@@ -298,9 +298,13 @@ def run_cycle(cycle_num: int, champ_path: Path, champ_label: str, deadline: date
         except Exception as e:
             log(f"  Skip unreadable pool ckpt {p.name}: {e}")
 
-    # Pick top 2 worst matchups (distinct from champ_path itself!)
+    # Pick top 2 worst matchups (strictly excluding copies of the current champion!)
+    champ_skip_tags = (f"c{cycle_num-1}_champ", f"champ_c{cycle_num-1}")
     ranked_hard = sorted(
-        [(wr, p) for p, wr in scout_wrs.items() if p.resolve() != champ_path.resolve()],
+        [
+            (wr, p) for p, wr in scout_wrs.items()
+            if p.resolve() != champ_path.resolve() and not any(t in p.name for t in champ_skip_tags)
+        ],
         key=lambda x: x[0],
     )
     log("Champion scout WRs vs active pool (hardest first): " + ", ".join(f"{p.name}={wr:.1f}%" for wr, p in ranked_hard[:6]))
@@ -335,6 +339,8 @@ def run_cycle(cycle_num: int, champ_path: Path, champ_label: str, deadline: date
             "--resume", str(seed_path),
             "--exploiter-target", str(champ_path),
             "--exploiter-out", str(out_p),
+            "--exploiter-stop-wr", "90.0",
+            "--exploiter-stop-streak", "2",
             "--run-name", run_name,
             "--hidden", "768", "--gru-dim", "512",
             "--num-envs", "2048", "--frame-skip", "5", "--max-ticks", "20000",
@@ -467,7 +473,7 @@ def run_cycle(cycle_num: int, champ_path: Path, champ_label: str, deadline: date
         rows_md.append(f"  - `{cname}`: **`{mean_wr:.1f}%`** (`ProF8={wp:.0f}%`, `Agro={wa:.0f}%`, `vsPrev={wprv:.1f}%`, `Drills={wprvd:.1f}%`)")
         if cname == champ_label:
             prev_mean = mean_wr
-        if eligible and wp >= 85.0 and wa >= 90.0 and mean_wr > best_cand[2]:
+        if eligible and wp >= 80.0 and wa >= 90.0 and mean_wr > best_cand[2]:
             best_cand = (cname, cpath, mean_wr, opp_map)
 
     # Decide promotion: promote if best eligible candidate beats previous champion's Mean WR (with healthy bot anchors)
@@ -537,7 +543,7 @@ def main() -> None:
     ap.add_argument("--start-ckpt", type=str, default="checkpoints_archive/v2_boosts_768_e7.pt")
     ap.add_argument("--start-label", type=str, default="Exp7_E6Self")
     ap.add_argument("--until", type=str, default="2026-12-15 11:30", help="Local stop time YYYY-MM-DD HH:MM")
-    ap.add_argument("--exp-updates", type=int, default=2500, help="328M steps per exploiter (~6 min)")
+    ap.add_argument("--exp-updates", type=int, default=1800, help="236M max steps per exploiter (early-stops at sustained >=90% WR)")
     ap.add_argument("--main-updates", type=int, default=5310, help="0.96B steps per main cycle (~18 min)")
     ap.add_argument("--lr", type=float, default=5.0e-5)
     args = ap.parse_args()

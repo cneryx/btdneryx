@@ -1668,6 +1668,7 @@ def train(args):
     recent_wins = deque(maxlen=200)
     recent_rounds = deque(maxlen=200)
     best_exploit_wr = -1.0
+    exploit_stop_streak = 0
     total_env_steps = 0
     dummy_p1 = np.zeros(N_h, dtype=np.int64)
     t_start = time.perf_counter()
@@ -2353,6 +2354,34 @@ def train(args):
                         },
                         Path(args.exploiter_out),
                     )
+                if (
+                    args.exploiter_stop_wr > 0.0
+                    and (update - start_update + 1) >= 400
+                    and len(recent_wins) >= 150
+                    and cur_wr >= args.exploiter_stop_wr
+                ):
+                    exploit_stop_streak += 1
+                    if exploit_stop_streak >= max(1, args.exploiter_stop_streak):
+                        if use_async_ppo:
+                            ppo_done_event.synchronize()
+                        elapsed = time.perf_counter() - t_start
+                        sps = total_env_steps / max(1e-6, elapsed)
+                        avg_rnd = (sum(recent_rounds) / len(recent_rounds)) if recent_rounds else 0.0
+                        pg_m, vf_m, ent_m = (
+                            torch.stack((pg_loss_acc, v_loss_acc, ent_acc)).div_(max(1, mbs_done)).cpu().tolist()
+                        )
+                        print(
+                            f"[EXPLOIT] EARLY-STOP upd={update:04d}/{args.total_updates} | steps={total_env_steps:8d} | "
+                            f"SPS={sps:6.0f} | win={cur_wr:5.1f}% (>={args.exploiter_stop_wr:.1f}% x{exploit_stop_streak}) | "
+                            f"avgR={avg_rnd:4.1f} ent={ent_m:.2f}",
+                            flush=True,
+                        )
+                        _write_live_status(
+                            update, sps, cur_wr, avg_rnd, pg_m, vf_m, ent_m, "EXPLOIT", done_flag=True,
+                        )
+                        break
+                elif args.exploiter_stop_wr > 0.0 and (update - start_update + 1) >= 400:
+                    exploit_stop_streak = 0
             elif not exploiter_mode and (update % args.save_every == 0 or update == args.total_updates):
                 if use_async_ppo:
                     ppo_done_event.synchronize()
@@ -2422,6 +2451,8 @@ def parse_args():
     p.add_argument("--no-async-ppo", action="store_true")
     p.add_argument("--exploiter-target", type=str, default="")
     p.add_argument("--exploiter-out", type=str, default="")
+    p.add_argument("--exploiter-stop-wr", type=float, default=0.0, help="Early-stop exploiter once sustained WR >= threshold (0 = off)")
+    p.add_argument("--exploiter-stop-streak", type=int, default=2, help="Consecutive 50-update checks >= exploiter-stop-wr before early-stopping")
     p.add_argument("--run-name", type=str, default="", help="Optional display name for multi-run training dashboard")
     p.add_argument("--vf-coef", type=float, default=0.5)
     p.add_argument("--ppo-epochs", type=int, default=2)

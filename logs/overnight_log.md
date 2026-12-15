@@ -977,3 +977,362 @@ Goal: Continuously iterate on simulator fidelity, training architecture/speed, e
   - **`B8_u33600` (`v2_boosts_768_c8.pt`, default live):** **`72.4%` Mean11 (+18.8% over B7!)** — **`97%` ProF8.1 (+67%!)**, **`98%` Agro**, **`90.6%` B5**, **`79.7%` B6**, **`82.8%` B7 R1 (+273 Elo!)**, **`67.2%` B7 Drills**, **`84.4%` E6Slf**, **`95.3%` E7Frm (+79.7%!)**, **`54.7%` E7Slf (+43.8%!)**, `28.1%` E7_E6, `18.8%` E6_E2.
   - **`Exp7_E6Self` (`v2_boosts_768_e7.pt`, alt champion):** **`76.1%` Mean11** — **`97%` ProF8.1**, **`100%` Agro**, **`95.3%` B5**, **`96.9%` B6**, **`84.4%` B7**, **`92.2%` E6Slf**, **`100.0%` E7Frm**, `32.8%` E7Slf, `17.2%` E6_E2.
   - **Audit Breakthrough:** `B8_u33600` naturally **dropped the wasted `$310` R1–R2 `3-0 → 3-2` Spike-o-pult upgrade** (`R1: Dart@Z13 → 3-0 → Dart@Z14 → 0-3`), learned **double R1–R2 `3-0` Spike-o-pults** (`Z13 + Z15`) to beat `ProFarmBot v8.1` on R11 (`TB=0, Spk=0`), and pushed mirrors to **Round 16**.
+
+---
+
+## Overnight Auto Cycle 9 (2026-12-15 00:14) — NEW #1: B9_u31800 (`67.8%` vs `44.1%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `Exp7_E6Self`):**
+  - `Exp9_Self          (self            ) | vsChamp= 79.7% (R13.1, F=0.00) | Drl= 82.8% | ProF8= 50% | Agro=100% | ADMIT`
+  - `Exp9_W1__b6_e2_768 (worst1 (23%)    ) | vsChamp=100.0% (R11.0, F=3.59) | Drl= 79.7% | ProF8= 50% | Agro=100% | ADMIT`
+  - `Exp9_W2_7_self_768 (worst2 (42%)    ) | vsChamp= 92.2% (R13.8, F=0.00) | Drl= 87.5% | ProF8= 20% | Agro=100% | ADMIT`
+- **Cycle 9 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `Exp7_E6Self`: **`44.1%`** (`ProF8=95%`, `Agro=100%`, `vsPrev=51.6%`, `Drills=42.2%`)
+  - `B9_u31200`: **`47.2%`** (`ProF8=73%`, `Agro=100%`, `vsPrev=42.2%`, `Drills=53.1%`)
+  - `B9_u31800`: **`67.8%`** (`ProF8=88%`, `Agro=100%`, `vsPrev=57.8%`, `Drills=73.4%`)
+  - `B9_u32400`: **`76.6%`** (`ProF8=83%`, `Agro=100%`, `vsPrev=73.4%`, `Drills=81.2%`)
+  - `B9_u33000`: **`62.7%`** (`ProF8=80%`, `Agro=100%`, `vsPrev=42.2%`, `Drills=53.1%`)
+  - `B9_u33600`: **`61.9%`** (`ProF8=81%`, `Agro=100%`, `vsPrev=46.9%`, `Drills=53.1%`)
+  - `B9_u34200`: **`63.1%`** (`ProF8=91%`, `Agro=100%`, `vsPrev=45.3%`, `Drills=53.1%`)
+  - `B9_u34410`: **`66.4%`** (`ProF8=91%`, `Agro=100%`, `vsPrev=35.9%`, `Drills=53.1%`)
+- **Audit (`B9_u31800`):**
+  - `vs ProFarm8.1`: `R24 (+1) F=0(+0) A=1 TB=3 BB=3 Spk=3 Snd=48 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:Dart@Z14 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2`
+  - `Mirror`: `R14 (+0) F=0(+0) A=0 TB=2 BB=2 Spk=3 Snd=65 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:Dart@Z14 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2`
+
+---
+
+## Overnight Auto Cycle 10 (2026-12-15 00:56) — NEW #1: B10_u36000 (`78.0%` vs `43.8%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B9_u31800`):**
+  - `Exp10_Self         (self            ) | vsChamp= 82.8% (R14.9, F=0.00) | Drl= 71.9% | ProF8= 50% | Agro=100% | ADMIT`
+  - `Exp10_W1_7_self_768 (worst1 (35%)    ) | vsChamp= 96.9% (R15.1, F=0.00) | Drl= 73.4% | ProF8= 12% | Agro=100% | ADMIT`
+  - `Exp10_W2_u_c9_champ (worst2 (48%)    ) | vsChamp= 87.5% (R14.5, F=0.00) | Drl= 71.9% | ProF8= 52% | Agro=100% | ADMIT`
+- **Cycle 10 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B9_u31800`: **`43.8%`** (`ProF8=84%`, `Agro=100%`, `vsPrev=50.0%`, `Drills=49.2%`)
+  - `B10_u33600`: **`52.2%`** (`ProF8=94%`, `Agro=100%`, `vsPrev=37.5%`, `Drills=48.4%`)
+  - `B10_u34200`: **`68.5%`** (`ProF8=95%`, `Agro=100%`, `vsPrev=76.6%`, `Drills=86.7%`)
+  - `B10_u34800`: **`67.8%`** (`ProF8=94%`, `Agro=100%`, `vsPrev=62.5%`, `Drills=75.0%`)
+  - `B10_u35400`: **`75.3%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=87.5%`, `Drills=78.1%`)
+  - `B10_u36000`: **`78.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=73.4%`, `Drills=76.6%`)
+  - `B10_u36600`: **`70.7%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=67.2%`, `Drills=68.8%`)
+  - `B10_u37110`: **`71.6%`** (`ProF8=97%`, `Agro=100%`, `vsPrev=75.0%`, `Drills=81.2%`)
+- **Audit (`B10_u36000`):**
+  - `vs ProFarm8.1`: `R11 (+1) F=0(+0) A=0 TB=0 BB=1 Spk=3 Snd=23 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z14 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15`
+  - `Mirror`: `R14 (+0) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=46 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15`
+
+---
+
+## Overnight Auto Cycle 11 (2026-12-15 01:25) — NEW #1: B11_u37800 (`85.2%` vs `42.2%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B10_u36000`):**
+  - `Exp11_Self         (self            ) | vsChamp= 93.8% (R11.0, F=0.03) | Drl= 75.0% | ProF8= 95% | Agro=100% | ADMIT`
+  - `Exp11_W1__b6_e2_768 (worst1 (2%)     ) | vsChamp= 98.4% (R11.0, F=3.25) | Drl= 73.4% | ProF8= 16% | Agro=100% | ADMIT`
+  - `Exp11_W2_u_c9_champ (worst2 (46%)    ) | vsChamp= 98.4% (R11.4, F=0.00) | Drl= 76.6% | ProF8= 48% | Agro=100% | ADMIT`
+- **Cycle 11 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B10_u36000`: **`42.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=49.2%`, `Drills=60.9%`)
+  - `Exp11_Self`: **`55.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=89.1%`, `Drills=73.4%`)
+  - `B11_u37800`: **`85.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=82.8%`, `Drills=68.8%`)
+  - `B11_u38400`: **`79.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=82.8%`, `Drills=75.0%`)
+  - `B11_u39000`: **`79.4%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=75.0%`, `Drills=70.3%`)
+  - `B11_u39600`: **`83.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=78.1%`, `Drills=72.7%`)
+  - `B11_u40200`: **`79.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=76.6%`, `Drills=84.4%`)
+  - `B11_u40800`: **`76.2%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=75.0%`, `Drills=75.0%`)
+  - `B11_u41310`: **`83.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=81.2%`, `Drills=87.5%`)
+- **Audit (`B11_u37800`):**
+  - `vs ProFarm8.1`: `R11 (+1) F=0(+0) A=0 TB=0 BB=0 Spk=0 Snd=45 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:Dart@Z14 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15 -> R2:UpgDartP2`
+  - `Mirror`: `R13 (+0) F=0(+0) A=0 TB=2 BB=1 Spk=3 Snd=53 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:UpgDartP1 -> R4:Dart@Z14 -> R4:UpgDartP2 -> R4:UpgDartP2 -> R4:Dart@Z15 -> R4:UpgDartP2 -> R4:UpgDartP2`
+
+---
+
+## Overnight Auto Cycle 12 (2026-12-15 02:01) — NEW #1: B12_u40800 (`64.3%` vs `51.6%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B11_u37800`):**
+  - `Exp12_Self         (self            ) | vsChamp= 76.6% (R13.2, F=0.00) | Drl= 71.9% | ProF8= 94% | Agro=100% | ADMIT`
+  - `Exp12_W1_7_self_768 (worst1 (42%)    ) | vsChamp= 85.9% (R15.9, F=0.00) | Drl= 68.0% | ProF8= 20% | Agro=100% | ADMIT`
+  - `Exp12_W2__b6_e2_768 (worst2 (50%)    ) | vsChamp= 76.6% (R12.5, F=1.45) | Drl= 60.9% | ProF8= 75% | Agro=100% | ADMIT`
+- **Cycle 12 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B11_u37800`: **`51.6%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=42.2%`, `Drills=59.4%`)
+  - `Exp12_Self`: **`62.2%`** (`ProF8=92%`, `Agro=100%`, `vsPrev=71.9%`, `Drills=65.6%`)
+  - `B12_u39600`: **`57.3%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=62.5%`, `Drills=59.4%`)
+  - `B12_u40200`: **`61.1%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=67.2%`, `Drills=64.1%`)
+  - `B12_u40800`: **`64.3%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=75.0%`, `Drills=74.2%`)
+  - `B12_u41400`: **`54.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=65.6%`, `Drills=57.8%`)
+  - `B12_u42000`: **`55.9%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=50.8%`, `Drills=53.1%`)
+  - `B12_u42600`: **`58.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=53.9%`, `Drills=57.8%`)
+  - `B12_u43110`: **`58.9%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=62.5%`, `Drills=59.4%`)
+- **Audit (`B12_u40800`):**
+  - `vs ProFarm8.1`: `R11 (+1) F=0(+0) A=0 TB=2 BB=0 Spk=0 Snd=47 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:TowerBoost -> R2:Dart@Z14 -> R2:Dart@Z15 -> R2:Dart@Z9 -> R2:UpgDartP2 -> R2:UpgDartP2`
+  - `Mirror`: `R14 (+0) F=0(+0) A=0 TB=2 BB=2 Spk=3 Snd=50 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:Dart@Z14 -> R2:Dart@Z15 -> R2:Dart@Z12 -> R2:Dart@Z9 -> R2:UpgDartP2 -> R2:UpgDartP2`
+
+---
+
+## Overnight Auto Cycle 13 (2026-12-15 02:31) — NEW #1: Exp13_W1__b6_e2_768 (`80.3%` vs `44.6%` Mean)
+- **Multi-Basin Exploiters (`2/3` admitted vs `B12_u40800`):**
+  - `Exp13_Self         (self            ) | vsChamp= 46.9% (R13.6, F=0.00) | Drl= 43.8% | ProF8=100% | Agro=100% | DROP`
+  - `Exp13_W1__b6_e2_768 (worst1 (2%)     ) | vsChamp= 98.4% (R11.2, F=4.09) | Drl= 75.0% | ProF8= 91% | Agro=100% | ADMIT`
+  - `Exp13_W2__b6_e2_768 (worst2 (12%)    ) | vsChamp= 93.8% (R11.4, F=0.02) | Drl= 71.9% | ProF8= 92% | Agro=100% | ADMIT`
+- **Cycle 13 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B12_u40800`: **`44.6%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=59.4%`, `Drills=36.7%`)
+  - `Exp13_W1__b6_e2_768`: **`80.3%`** (`ProF8=95%`, `Agro=100%`, `vsPrev=98.4%`, `Drills=75.0%`)
+  - `Exp13_W2__b6_e2_768`: **`61.2%`** (`ProF8=88%`, `Agro=100%`, `vsPrev=90.6%`, `Drills=68.8%`)
+  - `B13_u42600`: **`67.0%`** (`ProF8=97%`, `Agro=100%`, `vsPrev=32.8%`, `Drills=52.3%`)
+  - `B13_u43200`: **`63.4%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=43.8%`, `Drills=45.3%`)
+  - `B13_u43800`: **`67.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=53.1%`, `Drills=54.7%`)
+  - `B13_u44400`: **`61.0%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=42.2%`, `Drills=41.4%`)
+  - `B13_u45000`: **`63.7%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=47.7%`, `Drills=62.5%`)
+  - `B13_u45600`: **`58.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=38.3%`, `Drills=53.1%`)
+  - `B13_u46110`: **`57.9%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=42.2%`, `Drills=55.5%`)
+- **Audit (`Exp13_W1__b6_e2_768`):**
+  - `vs ProFarm8.1`: `R19 (+1) F=3(+0) A=0 TB=0 BB=1 Spk=0 Snd=165 | R1:Dart@Z5 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R1:Dart@Z15 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R2:Dart@Z13`
+  - `Mirror`: `R12 (+0) F=4(+0) A=0 TB=1 BB=1 Spk=3 Snd=61 | R1:Dart@Z5 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R1:Dart@Z15 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R2:Dart@Z13`
+
+---
+
+## Overnight Auto Cycle 14 (2026-12-15 02:59) — NEW #1: B14_u16200 (`68.8%` vs `41.6%` Mean)
+- **Multi-Basin Exploiters (`2/3` admitted vs `Exp13_W1__b6_e2_768`):**
+  - `Exp14_Self         (self            ) | vsChamp= 92.2% (R12.2, F=3.36) | Drl= 84.4% | ProF8= 45% | Agro=100% | ADMIT`
+  - `Exp14_W1_7_self_768 (worst1 (17%)    ) | vsChamp=100.0% (R12.1, F=0.00) | Drl= 89.1% | ProF8= 38% | Agro=100% | ADMIT`
+  - `Exp14_W2_7_self_768 (worst2 (25%)    ) | vsChamp= 35.9% (R11.0, F=0.00) | Drl= 34.4% | ProF8=  0% | Agro=100% | DROP`
+- **Cycle 14 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `Exp13_W1__b6_e2_768`: **`41.6%`** (`ProF8=86%`, `Agro=100%`, `vsPrev=56.2%`, `Drills=44.5%`)
+  - `B14_u14400`: **`61.6%`** (`ProF8=91%`, `Agro=100%`, `vsPrev=96.9%`, `Drills=98.4%`)
+  - `B14_u15000`: **`50.2%`** (`ProF8=83%`, `Agro=100%`, `vsPrev=75.0%`, `Drills=85.9%`)
+  - `B14_u15600`: **`61.2%`** (`ProF8=97%`, `Agro=98%`, `vsPrev=87.5%`, `Drills=82.8%`)
+  - `B14_u16200`: **`68.8%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=92.2%`, `Drills=90.6%`)
+  - `B14_u16800`: **`63.4%`** (`ProF8=92%`, `Agro=100%`, `vsPrev=85.9%`, `Drills=90.6%`)
+  - `B14_u17400`: **`62.3%`** (`ProF8=98%`, `Agro=98%`, `vsPrev=79.7%`, `Drills=92.2%`)
+  - `B14_u17510`: **`63.0%`** (`ProF8=97%`, `Agro=100%`, `vsPrev=82.8%`, `Drills=84.4%`)
+- **Audit (`B14_u16200`):**
+  - `vs ProFarm8.1`: `R11 (+1) F=4(+0) A=0 TB=0 BB=0 Spk=0 Snd=18 | R1:Dart@Z5 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:Dart@Z15 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1`
+  - `Mirror`: `R16 (+0) F=5(+0) A=0 TB=3 BB=1 Spk=3 Snd=65 | R1:Dart@Z5 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:Dart@Z15 -> R1:UpgDartP2 -> R1:Dart@Z13 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R1:UpgDartP1`
+
+---
+
+## Overnight Auto Cycle 15 (2026-12-15 03:28) — NEW #1: B15_u21510 (`57.5%` vs `39.1%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B14_u16200`):**
+  - `Exp15_Self         (self            ) | vsChamp= 75.0% (R14.3, F=2.25) | Drl= 64.1% | ProF8=  6% | Agro=100% | ADMIT`
+  - `Exp15_W1_exp12_self (worst1 (15%)    ) | vsChamp= 98.4% (R13.1, F=0.00) | Drl= 85.2% | ProF8= 83% | Agro=100% | ADMIT`
+  - `Exp15_W2_7_self_768 (worst2 (33%)    ) | vsChamp= 89.1% (R14.0, F=0.00) | Drl= 73.4% | ProF8=  0% | Agro=100% | ADMIT`
+- **Cycle 15 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B14_u16200`: **`39.1%`** (`ProF8=95%`, `Agro=97%`, `vsPrev=45.3%`, `Drills=44.5%`)
+  - `Exp15_W1_exp12_self`: **`79.7%`** (`ProF8=73%`, `Agro=100%`, `vsPrev=98.4%`, `Drills=87.5%`)
+  - `B15_u18000`: **`32.9%`** (`ProF8=94%`, `Agro=100%`, `vsPrev=12.5%`, `Drills=35.2%`)
+  - `B15_u18600`: **`36.3%`** (`ProF8=95%`, `Agro=98%`, `vsPrev=15.6%`, `Drills=37.5%`)
+  - `B15_u19200`: **`45.3%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=40.6%`, `Drills=43.8%`)
+  - `B15_u19800`: **`45.2%`** (`ProF8=97%`, `Agro=100%`, `vsPrev=25.0%`, `Drills=43.8%`)
+  - `B15_u20400`: **`53.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=53.1%`, `Drills=64.1%`)
+  - `B15_u21000`: **`50.9%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=34.4%`, `Drills=56.2%`)
+  - `B15_u21510`: **`57.5%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=57.8%`, `Drills=67.2%`)
+- **Audit (`B15_u21510`):**
+  - `vs ProFarm8.1`: `R11 (+1) F=1(+0) A=0 TB=0 BB=0 Spk=3 Snd=18 | R1:Dart@Z5 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:UpgDartP1 -> R2:UpgDartP2`
+  - `Mirror`: `R14 (+0) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=48 | R1:Dart@Z5 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:Dart@Z15 -> R1:Dart@Z13 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R3:UpgDartP1`
+
+---
+
+## Overnight Auto Cycle 16 (2026-12-15 03:54) — NEW #1: Exp16_W1_exp12_self (`71.2%` vs `41.4%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B15_u21510`):**
+  - `Exp16_Self         (self            ) | vsChamp= 92.2% (R13.0, F=0.02) | Drl= 76.6% | ProF8=100% | Agro= 89% | ADMIT`
+  - `Exp16_W1_exp12_self (worst1 (8%)     ) | vsChamp= 93.8% (R13.0, F=0.00) | Drl= 76.6% | ProF8= 86% | Agro=100% | ADMIT`
+  - `Exp16_W2_7_self_768 (worst2 (17%)    ) | vsChamp= 98.4% (R13.2, F=0.00) | Drl= 71.9% | ProF8= 17% | Agro=100% | ADMIT`
+- **Cycle 16 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B15_u21510`: **`41.4%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=56.2%`, `Drills=58.6%`)
+  - `Exp16_W1_exp12_self`: **`71.2%`** (`ProF8=86%`, `Agro=100%`, `vsPrev=96.9%`, `Drills=79.7%`)
+  - `B16_u23400`: **`43.1%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=46.9%`, `Drills=50.0%`)
+  - `B16_u24000`: **`48.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=60.9%`, `Drills=66.4%`)
+  - `B16_u24600`: **`51.1%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=65.6%`, `Drills=56.2%`)
+  - `B16_u25200`: **`51.6%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=56.2%`, `Drills=62.5%`)
+  - `B16_u25800`: **`52.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=64.1%`, `Drills=65.6%`)
+  - `B16_u26400`: **`56.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=75.0%`, `Drills=73.4%`)
+  - `B16_u26820`: **`52.1%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=78.1%`, `Drills=60.2%`)
+- **Audit (`Exp16_W1_exp12_self`):**
+  - `vs ProFarm8.1`: `R19 (-1) F=0(+0) A=0 TB=2 BB=1 Spk=3 Snd=9 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R3:UpgDartP1 -> R3:Dart@Z14 -> R3:UpgDartP2 -> R3:UpgDartP2 -> R3:UpgDartP2 -> R3:UpgDartP2 -> R3:Dart@Z15`
+  - `Mirror`: `R13 (+0) F=0(+0) A=0 TB=2 BB=0 Spk=3 Snd=37 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R3:UpgDartP1 -> R3:UpgDartP2 -> R3:UpgDartP2 -> R3:Dart@Z14 -> R3:UpgDartP2 -> R3:UpgDartP2 -> R3:UpgDartP2`
+
+---
+
+## Overnight Auto Cycle 17 (2026-12-15 04:26) — NEW #1: B17_u44400 (`86.8%` vs `42.8%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `Exp16_W1_exp12_self`):**
+  - `Exp17_Self         (self            ) | vsChamp= 79.7% (R13.1, F=0.00) | Drl= 70.3% | ProF8= 72% | Agro=100% | ADMIT`
+  - `Exp17_W1_exp12_self (worst1 (23%)    ) | vsChamp= 96.9% (R11.7, F=0.00) | Drl= 93.8% | ProF8= 88% | Agro=100% | ADMIT`
+  - `Exp17_W2_exp12_self (worst2 (33%)    ) | vsChamp= 93.0% (R12.0, F=0.02) | Drl= 82.8% | ProF8= 73% | Agro=100% | ADMIT`
+- **Cycle 17 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `Exp16_W1_exp12_self`: **`42.8%`** (`ProF8=83%`, `Agro=100%`, `vsPrev=50.0%`, `Drills=46.9%`)
+  - `Exp17_W1_exp12_self`: **`77.2%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=93.8%`, `Drills=92.2%`)
+  - `B17_u42000`: **`85.4%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=90.6%`, `Drills=89.1%`)
+  - `B17_u42600`: **`82.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=85.9%`, `Drills=87.5%`)
+  - `B17_u43200`: **`83.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=87.5%`, `Drills=84.4%`)
+  - `B17_u43800`: **`85.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=89.1%`, `Drills=84.4%`)
+  - `B17_u44400`: **`86.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=89.8%`, `Drills=89.1%`)
+  - `B17_u45000`: **`84.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=87.5%`, `Drills=85.9%`)
+  - `B17_u45410`: **`85.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=87.5%`, `Drills=88.3%`)
+- **Audit (`B17_u44400`):**
+  - `vs ProFarm8.1`: `R13 (+1) F=0(+0) A=0 TB=0 BB=1 Spk=2 Snd=99 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:Dart@Z15 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R2:Dart@Z12 -> R2:UpgDartP2`
+  - `Mirror`: `R13 (+0) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=43 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15`
+
+---
+
+## Overnight Auto Cycle 18 (2026-12-15 05:03) — NEW #1: B18_u49200 (`81.2%` vs `54.8%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B17_u44400`):**
+  - `Exp18_Self         (self            ) | vsChamp= 81.2% (R13.5, F=0.00) | Drl= 64.1% | ProF8= 86% | Agro= 94% | ADMIT`
+  - `Exp18_W1_exp12_self (worst1 (62%)    ) | vsChamp= 71.9% (R13.0, F=0.00) | Drl= 53.1% | ProF8= 73% | Agro=100% | ADMIT`
+  - `Exp18_W2_7_self_768 (worst2 (69%)    ) | vsChamp= 64.1% (R16.9, F=0.00) | Drl= 54.7% | ProF8= 77% | Agro=100% | ADMIT`
+- **Cycle 18 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B17_u44400`: **`54.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=58.6%`, `Drills=45.3%`)
+  - `Exp18_Self`: **`74.5%`** (`ProF8=77%`, `Agro=92%`, `vsPrev=87.5%`, `Drills=70.3%`)
+  - `B18_u46200`: **`68.6%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=60.9%`, `Drills=62.5%`)
+  - `B18_u46800`: **`72.5%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=71.9%`, `Drills=64.1%`)
+  - `B18_u47400`: **`76.1%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=71.9%`, `Drills=65.6%`)
+  - `B18_u48000`: **`78.6%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=79.7%`, `Drills=73.4%`)
+  - `B18_u48600`: **`77.7%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=74.2%`, `Drills=71.9%`)
+  - `B18_u49200`: **`81.2%`** (`ProF8=97%`, `Agro=100%`, `vsPrev=79.7%`, `Drills=76.6%`)
+  - `B18_u49710`: **`79.7%`** (`ProF8=97%`, `Agro=100%`, `vsPrev=65.6%`, `Drills=78.1%`)
+- **Audit (`B18_u49200`):**
+  - `vs ProFarm8.1`: `R13 (+1) F=0(+0) A=0 TB=0 BB=0 Spk=0 Snd=74 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15`
+  - `Mirror`: `R14 (+0) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=64 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15`
+
+---
+
+## Overnight Auto Cycle 19 (2026-12-15 05:36) — NEW #1: Exp19_Self (`72.9%` vs `50.8%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B18_u49200`):**
+  - `Exp19_Self         (self            ) | vsChamp= 93.8% (R13.5, F=0.00) | Drl= 71.1% | ProF8= 95% | Agro= 97% | ADMIT`
+  - `Exp19_W1_7_self_768 (worst1 (56%)    ) | vsChamp= 85.9% (R17.7, F=0.03) | Drl= 75.0% | ProF8=  9% | Agro=100% | ADMIT`
+  - `Exp19_W2_exp18_self (worst2 (77%)    ) | vsChamp= 67.2% (R13.8, F=0.00) | Drl= 48.4% | ProF8= 98% | Agro=100% | ADMIT`
+- **Cycle 19 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B18_u49200`: **`50.8%`** (`ProF8=97%`, `Agro=100%`, `vsPrev=57.8%`, `Drills=48.4%`)
+  - `Exp19_Self`: **`72.9%`** (`ProF8=100%`, `Agro=97%`, `vsPrev=87.5%`, `Drills=78.1%`)
+  - `Exp19_W2_exp18_self`: **`64.1%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=57.8%`, `Drills=39.1%`)
+  - `B19_u51000`: **`54.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=46.9%`, `Drills=43.0%`)
+  - `B19_u51600`: **`58.3%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=48.4%`, `Drills=49.2%`)
+  - `B19_u52200`: **`61.2%`** (`ProF8=95%`, `Agro=100%`, `vsPrev=57.8%`, `Drills=57.8%`)
+  - `B19_u52800`: **`68.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=67.2%`, `Drills=68.8%`)
+  - `B19_u53400`: **`57.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=51.6%`, `Drills=42.2%`)
+  - `B19_u54000`: **`67.0%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=78.1%`, `Drills=70.3%`)
+  - `B19_u54510`: **`62.9%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=48.4%`, `Drills=67.2%`)
+- **Audit (`Exp19_Self`):**
+  - `vs ProFarm8.1`: `R13 (+1) F=0(+0) A=0 TB=0 BB=0 Spk=3 Snd=69 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15`
+  - `Mirror`: `R19 (+0) F=0(+0) A=0 TB=1 BB=2 Spk=3 Snd=52 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R2:Dart@Z14 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z15`
+
+---
+
+## Overnight Auto Cycle 20 (2026-12-15 06:06) — NEW #1: B20_u54000 (`78.2%` vs `48.4%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `Exp19_Self`):**
+  - `Exp20_Self         (self            ) | vsChamp= 96.9% (R13.8, F=0.00) | Drl= 83.6% | ProF8=100% | Agro= 53% | ADMIT`
+  - `Exp20_W1_7_self_768 (worst1 (22%)    ) | vsChamp= 96.9% (R17.9, F=0.00) | Drl= 70.3% | ProF8=  0% | Agro=100% | ADMIT`
+  - `Exp20_W2_exp18_self (worst2 (44%)    ) | vsChamp= 65.6% (R13.7, F=0.00) | Drl= 75.0% | ProF8=100% | Agro=100% | ADMIT`
+- **Cycle 20 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `Exp19_Self`: **`48.4%`** (`ProF8=98%`, `Agro=97%`, `vsPrev=60.9%`, `Drills=47.7%`)
+  - `Exp20_W2_exp18_self`: **`71.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=60.9%`, `Drills=60.9%`)
+  - `B20_u52200`: **`68.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=59.4%`, `Drills=68.0%`)
+  - `B20_u52800`: **`67.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=54.7%`, `Drills=56.2%`)
+  - `B20_u53400`: **`74.3%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=62.5%`, `Drills=57.0%`)
+  - `B20_u54000`: **`78.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=79.7%`, `Drills=75.0%`)
+  - `B20_u54600`: **`69.1%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=75.0%`, `Drills=67.2%`)
+  - `B20_u55200`: **`59.3%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=36.7%`, `Drills=61.7%`)
+  - `B20_u55710`: **`71.8%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=86.7%`, `Drills=72.7%`)
+- **Audit (`B20_u54000`):**
+  - `vs ProFarm8.1`: `R13 (+1) F=0(+0) A=0 TB=0 BB=1 Spk=3 Snd=50 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R3:Dart@Z14 -> R3:Dart@Z9 -> R3:Dart@Z12 -> R3:UpgDartP2`
+  - `Mirror`: `R15 (+0) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=37 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z9`
+
+---
+
+## Overnight Auto Cycle 21 (2026-12-15 06:41) — NEW #1: Exp21_Self (`70.3%` vs `45.7%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B20_u54000`):**
+  - `Exp21_Self         (self            ) | vsChamp= 93.8% (R14.0, F=0.00) | Drl= 71.9% | ProF8= 97% | Agro= 95% | ADMIT`
+  - `Exp21_W1_7_self_768 (worst1 (31%)    ) | vsChamp= 92.2% (R18.0, F=0.00) | Drl= 67.2% | ProF8=  2% | Agro=100% | ADMIT`
+  - `Exp21_W2_exp18_self (worst2 (48%)    ) | vsChamp= 82.0% (R11.5, F=4.36) | Drl= 68.8% | ProF8= 95% | Agro=100% | ADMIT`
+- **Cycle 21 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B20_u54000`: **`45.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=56.2%`, `Drills=39.1%`)
+  - `Exp21_Self`: **`70.3%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=84.4%`, `Drills=78.1%`)
+  - `Exp21_W2_exp18_self`: **`66.6%`** (`ProF8=94%`, `Agro=100%`, `vsPrev=86.7%`, `Drills=68.8%`)
+  - `B21_u55800`: **`61.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=56.2%`, `Drills=53.9%`)
+  - `B21_u56400`: **`49.6%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=40.6%`, `Drills=44.5%`)
+  - `B21_u57000`: **`59.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=45.3%`, `Drills=48.4%`)
+  - `B21_u57600`: **`63.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=57.8%`, `Drills=45.3%`)
+  - `B21_u58200`: **`48.4%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=37.5%`, `Drills=44.5%`)
+  - `B21_u58800`: **`59.2%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=59.4%`, `Drills=57.8%`)
+  - `B21_u59310`: **`63.1%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=51.6%`, `Drills=65.6%`)
+- **Audit (`Exp21_Self`):**
+  - `vs ProFarm8.1`: `R13 (+1) F=0(+0) A=0 TB=0 BB=0 Spk=0 Snd=28 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:Dart@Z14 -> R2:Dart@Z9 -> R2:Dart@Z12 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:SellDart`
+  - `Mirror`: `R13 (+0) F=0(+0) A=0 TB=2 BB=1 Spk=3 Snd=29 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:Dart@Z9 -> R1:Dart@Z15 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:UpgDartP2`
+
+---
+
+## Overnight Auto Cycle 22 (2026-12-15 07:06) — NEW #1: B22_u59400 (`78.0%` vs `37.1%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `Exp21_Self`):**
+  - `Exp22_Self         (self            ) | vsChamp= 98.4% (R11.1, F=0.00) | Drl= 87.5% | ProF8=100% | Agro=100% | ADMIT`
+  - `Exp22_W1_7_self_768 (worst1 (15%)    ) | vsChamp= 96.1% (R18.0, F=0.00) | Drl= 78.9% | ProF8=  3% | Agro=100% | ADMIT`
+  - `Exp22_W2_7_self_768 (worst2 (15%)    ) | vsChamp= 98.4% (R12.3, F=0.00) | Drl= 82.8% | ProF8=  8% | Agro=100% | ADMIT`
+- **Cycle 22 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `Exp21_Self`: **`37.1%`** (`ProF8=98%`, `Agro=98%`, `vsPrev=49.2%`, `Drills=50.0%`)
+  - `Exp22_Self`: **`74.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=98.4%`, `Drills=85.9%`)
+  - `B22_u57000`: **`60.9%`** (`ProF8=89%`, `Agro=98%`, `vsPrev=39.1%`, `Drills=50.8%`)
+  - `B22_u57600`: **`54.9%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=31.2%`, `Drills=44.5%`)
+  - `B22_u58200`: **`67.0%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=25.8%`, `Drills=43.8%`)
+  - `B22_u58800`: **`71.4%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=46.9%`, `Drills=51.6%`)
+  - `B22_u59400`: **`78.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=60.9%`, `Drills=56.2%`)
+  - `B22_u60000`: **`74.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=71.9%`, `Drills=68.8%`)
+  - `B22_u60460`: **`73.8%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=62.5%`, `Drills=65.6%`)
+- **Audit (`B22_u59400`):**
+  - `vs ProFarm8.1`: `R12 (+1) F=0(+0) A=0 TB=0 BB=1 Spk=3 Snd=70 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z15 -> R1:Dart@Z9 -> R1:UpgDartP2`
+  - `Mirror`: `R15 (+0) F=0(+0) A=0 TB=3 BB=1 Spk=3 Snd=55 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:UpgDartP2 -> R2:UpgDartP2 -> R2:Dart@Z9`
+
+---
+
+## Overnight Auto Cycle 23 (2026-12-15 07:41) — NEW #1: B23_u64710 (`80.0%` vs `48.0%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B22_u59400`):**
+  - `Exp23_Self         (self            ) | vsChamp= 95.3% (R13.1, F=0.00) | Drl= 76.6% | ProF8=100% | Agro=100% | ADMIT`
+  - `Exp23_W1_7_self_768 (worst1 (50%)    ) | vsChamp= 71.9% (R17.7, F=0.00) | Drl= 56.2% | ProF8=  5% | Agro=100% | ADMIT`
+  - `Exp23_W2_7_self_768 (worst2 (50%)    ) | vsChamp= 87.5% (R18.0, F=0.00) | Drl= 71.9% | ProF8=  6% | Agro=100% | ADMIT`
+- **Cycle 23 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B22_u59400`: **`48.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=53.1%`, `Drills=48.4%`)
+  - `Exp23_Self`: **`69.7%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=89.1%`, `Drills=81.2%`)
+  - `B23_u61200`: **`70.7%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=48.4%`, `Drills=54.7%`)
+  - `B23_u61800`: **`64.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=55.5%`, `Drills=57.8%`)
+  - `B23_u62400`: **`68.8%`** (`ProF8=100%`, `Agro=98%`, `vsPrev=53.1%`, `Drills=42.2%`)
+  - `B23_u63000`: **`65.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=44.5%`, `Drills=57.8%`)
+  - `B23_u63600`: **`74.7%`** (`ProF8=98%`, `Agro=98%`, `vsPrev=64.1%`, `Drills=67.2%`)
+  - `B23_u64200`: **`72.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=60.9%`, `Drills=50.0%`)
+  - `B23_u64710`: **`80.0%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=62.5%`, `Drills=57.8%`)
+- **Audit (`B23_u64710`):**
+  - `vs ProFarm8.1`: `R14 (+1) F=0(+0) A=0 TB=1 BB=3 Spk=3 Snd=54 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:Dart@Z15 -> R1:UpgDartP2 -> R1:SpikeMid -> R1:SpikeMid -> R1:SpikeMid`
+  - `Mirror`: `R14 (+0) F=0(+0) A=0 TB=2 BB=1 Spk=3 Snd=56 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R2:UpgDartP2 -> R3:Dart@Z14 -> R3:UpgDartP2 -> R3:Dart@Z15 -> R3:Dart@Z9`
+
+---
+
+## Overnight Auto Cycle 24 (2026-12-15 08:15) — NEW #1: B24_u66600 (`77.3%` vs `51.2%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B23_u64710`):**
+  - `Exp24_Self         (self            ) | vsChamp= 75.0% (R13.3, F=0.00) | Drl= 77.3% | ProF8= 92% | Agro= 56% | ADMIT`
+  - `Exp24_W1__c22_champ (worst1 (50%)    ) | vsChamp= 85.9% (R13.8, F=0.00) | Drl= 65.6% | ProF8=100% | Agro=100% | ADMIT`
+  - `Exp24_W2__champ_c22 (worst2 (54%)    ) | vsChamp= 85.9% (R13.5, F=0.00) | Drl= 70.3% | ProF8=100% | Agro= 84% | ADMIT`
+- **Cycle 24 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B23_u64710`: **`51.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=48.4%`, `Drills=49.2%`)
+  - `Exp24_W1__c22_champ`: **`66.2%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=87.5%`, `Drills=67.2%`)
+  - `B24_u66600`: **`77.3%`** (`ProF8=100%`, `Agro=98%`, `vsPrev=57.8%`, `Drills=65.6%`)
+  - `B24_u67200`: **`66.6%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=46.9%`, `Drills=48.4%`)
+  - `B24_u67800`: **`71.1%`** (`ProF8=100%`, `Agro=98%`, `vsPrev=56.2%`, `Drills=56.2%`)
+  - `B24_u68400`: **`73.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=54.7%`, `Drills=69.5%`)
+  - `B24_u69000`: **`71.9%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=81.2%`, `Drills=67.2%`)
+  - `B24_u69600`: **`72.7%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=62.5%`, `Drills=62.5%`)
+  - `B24_u70020`: **`68.9%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=70.3%`, `Drills=60.9%`)
+- **Audit (`B24_u66600`):**
+  - `vs ProFarm8.1`: `R13 (+1) F=0(+0) A=0 TB=0 BB=3 Spk=3 Snd=36 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:Dart@Z15 -> R2:UpgDartP2 -> R2:UpgDartP2 -> R2:SpikeMid`
+  - `Mirror`: `R14 (+0) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=107 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:Dart@Z14 -> R1:Dart@Z15 -> R1:Dart@Z9 -> R2:SpacedBlues -> R2:SpacedBlues -> R2:SpacedBlues`
+
+---
+
+## Overnight Auto Cycle 25 (2026-12-15 08:50) — NEW #1: B25_u70200 (`84.8%` vs `48.4%` Mean)
+- **Multi-Basin Exploiters (`3/3` admitted vs `B24_u66600`):**
+  - `Exp25_Self         (self            ) | vsChamp= 76.6% (R13.8, F=0.00) | Drl= 57.8% | ProF8=100% | Agro=100% | ADMIT`
+  - `Exp25_W1__c23_champ (worst1 (58%)    ) | vsChamp= 92.2% (R14.0, F=0.02) | Drl= 73.4% | ProF8= 97% | Agro=100% | ADMIT`
+  - `Exp25_W2_exp24_self (worst2 (65%)    ) | vsChamp= 95.3% (R13.2, F=0.00) | Drl= 76.6% | ProF8=100% | Agro=100% | ADMIT`
+- **Cycle 25 Benchmark (`64` games/matchup, `ProFarmBot v8.1`, `±15%` s2r):**
+  - `B24_u66600`: **`48.4%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=46.1%`, `Drills=43.8%`)
+  - `Exp25_Self`: **`64.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=77.3%`, `Drills=70.3%`)
+  - `Exp25_W1__c23_champ`: **`68.1%`** (`ProF8=95%`, `Agro=100%`, `vsPrev=93.8%`, `Drills=73.4%`)
+  - `Exp25_W2_exp24_self`: **`79.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=90.6%`, `Drills=67.2%`)
+  - `B25_u68400`: **`64.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=43.8%`, `Drills=44.5%`)
+  - `B25_u69000`: **`66.6%`** (`ProF8=98%`, `Agro=100%`, `vsPrev=46.9%`, `Drills=43.8%`)
+  - `B25_u69600`: **`84.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=78.1%`, `Drills=81.2%`)
+  - `B25_u70200`: **`84.8%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=82.8%`, `Drills=68.8%`)
+  - `B25_u70800`: **`80.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=78.1%`, `Drills=68.8%`)
+  - `B25_u71400`: **`76.9%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=60.9%`, `Drills=60.9%`)
+  - `B25_u71910`: **`80.5%`** (`ProF8=100%`, `Agro=100%`, `vsPrev=68.8%`, `Drills=67.2%`)
+- **Audit (`B25_u70200`):**
+  - `vs ProFarm8.1`: `R12 (+1) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=54 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R1:UpgDartP2 -> R1:UpgDartP1 -> R1:UpgDartP2 -> R4:SpacedPinks -> R4:Dart@Z15 -> R4:UpgDartP2 -> R4:UpgDartP2`
+  - `Mirror`: `R15 (+0) F=0(+0) A=0 TB=1 BB=1 Spk=3 Snd=53 | R1:Dart@Z13 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R1:UpgDartP1 -> R2:Dart@Z14 -> R2:Dart@Z15 -> R2:Dart@Z9 -> R2:Dart@Z12 -> R2:UpgDartP2 -> R2:UpgDartP2`

@@ -50,6 +50,23 @@ def _default_checkpoint(old_school: bool = False) -> Path:
         candidates.append(PROJECT_ROOT / "checkpoints_archive" / "cycle36_oldschool_nobounce.pt")
         candidates.append(PROJECT_ROOT / "checkpoints_archive" / "cycle35_oldschool_sim2real.pt")
     candidates.extend([
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c25.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c24.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c23.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c22.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c21.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c20.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c19.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c18.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c17.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c16.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c15.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c14.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c13.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c12.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c11.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c10.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c9.pt",
         PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c8.pt",
         PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c7.pt",
         PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c6.pt",
