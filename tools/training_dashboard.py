@@ -1,9 +1,11 @@
 """
-Live BTDB1 RL Training Progress Dashboard.
+Live BTDB1 RL Training Progress Dashboard (Single-Run & Multi-Run / Multi-Exploiter).
 
-Auto-discovers the active training run from:
-  1. logs/current_run.json (written live by rl/train_ppo.py)
-  2. Latest active log in logs/*.log or T3/Antigravity task logs
+Auto-discovers active and recent training runs from:
+  1. logs/runs/*.json (written per-process by rl/train_ppo.py — supports simultaneous parallel runs!)
+  2. Multi-stage / sequential batch logs in logs/*.log or T3/Antigravity task logs
+     (parses EVERY 'Training Recurrent GRU-PPO' block so sequential exploiter batches show all runs side-by-side!)
+  3. logs/current_run.json (single-run fallback)
 
 Usage:
   # Generate standalone HTML snapshot -> logs/training_dashboard.html
@@ -16,7 +18,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -26,6 +28,7 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parent.parent
 STATUS_JSON = ROOT / "logs" / "current_run.json"
+RUNS_DIR = ROOT / "logs" / "runs"
 DEFAULT_OUT = ROOT / "logs" / "training_dashboard.html"
 
 LINE_RE = re.compile(
@@ -35,8 +38,10 @@ LINE_RE = re.compile(
 )
 ENV_RE = re.compile(r"num_envs=(\d+).*?learners=(\d+).*?frame_skip=(\d+),\s*drill_mix=(\w+)")
 RESUME_RE = re.compile(r"Resumed from (\S+) at update (\d+)")
+TARGET_RE = re.compile(r"EXPLOITER MODE: frozen target = (\S+)\s*\(hidden=(\d+),\s*gru=(\d+)\)")
 BANNER_RE = re.compile(r"^===\s*(.+?)\s*===$", re.M)
 EXPORT_RE = re.compile(r"Exported GRU-AI eval replay")
+START_MARKER = "Training Recurrent GRU-PPO"
 
 
 def _find_candidate_logs() -> list[Path]:
@@ -44,7 +49,6 @@ def _find_candidate_logs() -> list[Path]:
     logs_dir = ROOT / "logs"
     if logs_dir.exists():
         cands.extend(logs_dir.glob("*.log"))
-    # Also scan Antigravity/T3 task logs so background runs launched by the agent appear automatically
     t3_root = Path(os.environ.get("USERPROFILE", "")) / ".t3" / "userdata" / "providers" / "antigravity"
     if t3_root.exists():
         for p in t3_root.glob("*/antigravity-acp/brain/*/.system_generated/tasks/task-*.log"):
@@ -53,45 +57,41 @@ def _find_candidate_logs() -> list[Path]:
     return cands[:40]
 
 
-def _parse_log_file(path: Path) -> dict | None:
-    try:
-        text = path.read_text(encoding="utf-8", errors="ignore")
-    except Exception:
-        return None
-    matches = list(LINE_RE.finditer(text))
-    if not matches:
-        return None
-
-    # Use only the LAST training block in multi-stage logs (e.g., Stage 1 BC -> Cycle 1 RL)
-    last_start = text.rfind("Training Recurrent GRU-PPO")
-    block = text[last_start:] if last_start >= 0 else text
+def _parse_block(path: Path, block: str, prefix_before: str, block_idx: int, is_last: bool, mtime: float) -> dict | None:
     matches = list(LINE_RE.finditer(block))
     if not matches:
         return None
 
-    banners = BANNER_RE.findall(text[: last_start + 1] if last_start >= 0 else text)
-    run_title = banners[-1] if banners else path.stem
+    banners = BANNER_RE.findall(prefix_before)
+    run_title = banners[-1] if banners else (f"{path.stem} #{block_idx + 1}" if block_idx > 0 else path.stem)
 
     env_m = ENV_RE.search(block)
     num_envs = int(env_m.group(1)) if env_m else 2048
-    learners = int(env_m.group(2)) if env_m else 2944
+    learners = int(env_m.group(2)) if env_m else 2048
     drill_mix = (env_m.group(4) == "True") if env_m else True
 
     res_m = RESUME_RE.search(block)
     resume_from = res_m.group(1) if res_m else ""
     start_upd = int(res_m.group(2)) if res_m else 1
 
-    arch = "768/512" if "768" in run_title or "768" in resume_from else ("512/384")
-    if "oldschool" in (run_title + resume_from).lower():
+    tgt_m = TARGET_RE.search(block)
+    if tgt_m:
+        arch = f"{tgt_m.group(2)}/{tgt_m.group(3)}"
+    elif "768" in run_title or "768" in resume_from:
+        arch = "768/512"
+    else:
+        arch = "512/384"
+
+    low = (run_title + " " + resume_from).lower()
+    if "oldschool" in low:
         data_dir = "data_oldschool"
-    elif "boost" in (run_title + resume_from).lower():
+    elif "boost" in low or "exp" in low:
         data_dir = "data (Boosts-Only)"
     else:
         data_dir = "data"
 
-    history = []
-    for m in matches:
-        history.append({
+    history = [
+        {
             "upd": int(m.group(2)),
             "steps": int(m.group(4)),
             "sps": float(m.group(5)),
@@ -101,7 +101,9 @@ def _parse_log_file(path: Path) -> dict | None:
             "pg": float(m.group(9)),
             "vf": float(m.group(10)),
             "ent": float(m.group(11)),
-        })
+        }
+        for m in matches
+    ]
 
     last_m = matches[-1]
     phase = last_m.group(1)
@@ -114,17 +116,18 @@ def _parse_log_file(path: Path) -> dict | None:
     target_steps = run_upds_total * steps_per_upd
     elapsed_s = latest["steps"] / max(1.0, latest["sps"])
     rem_steps = max(0, target_steps - latest["steps"])
-    mtime = path.stat().st_mtime
-    completed = bool(EXPORT_RE.search(block)) or (cur_upd >= tot_upd)
+
+    completed = bool(EXPORT_RE.search(block)) or (cur_upd >= tot_upd) or (not is_last)
     stale = (not completed) and ((time.time() - mtime) > 180.0)
     status = "COMPLETED" if completed else ("IDLE" if stale else "RUNNING")
     eta_s = 0.0 if completed else (rem_steps / max(1.0, latest["sps"]))
 
     return {
+        "id": f"log:{path.stem}:{block_idx}",
         "title": run_title,
         "source": str(path),
         "status": status,
-        "updated_at": mtime,
+        "updated_at": mtime if is_last else (mtime - 1.0 - (10 - min(10, block_idx)) * 0.01),
         "elapsed_s": round(elapsed_s, 1),
         "eta_s": round(eta_s, 1),
         "phase": phase,
@@ -142,84 +145,156 @@ def _parse_log_file(path: Path) -> dict | None:
         "steps": latest["steps"],
         "target_steps": target_steps,
         "latest": latest,
-        "history": history,
+        "history": history[-400:],
     }
 
 
-def load_latest_run(explicit_log: str | None = None) -> dict:
+def _parse_log_blocks(path: Path) -> list[dict]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        mtime = path.stat().st_mtime
+    except Exception:
+        return []
+    if not LINE_RE.search(text):
+        return []
+
+    starts = [m.start() for m in re.finditer(re.escape(START_MARKER), text)]
+    if not starts:
+        single = _parse_block(path, text, text, 0, True, mtime)
+        return [single] if single else []
+
+    runs: list[dict] = []
+    for idx, s in enumerate(starts):
+        e = starts[idx + 1] if idx + 1 < len(starts) else len(text)
+        prev_e = starts[idx - 1] if idx > 0 else 0
+        prefix = text[prev_e:s]
+        block = text[s:e]
+        parsed = _parse_block(path, block, prefix, idx, idx == len(starts) - 1, mtime)
+        if parsed is not None:
+            runs.append(parsed)
+    return runs
+
+
+def _normalize_json_run(j: dict, src: str, fallback_id: str) -> dict | None:
+    if not j.get("history"):
+        return None
+    j = dict(j)
+    j.setdefault("id", fallback_id)
+    j.setdefault("title", f"{j.get('arch', '')} {j.get('data_dir', '')} ({j.get('phase', 'RL')})")
+    j["source"] = src
+    if j.get("status") == "RUNNING" and (time.time() - j.get("updated_at", 0)) > 180:
+        j["status"] = "IDLE"
+    return j
+
+
+def load_all_runs(explicit_log: str | None = None) -> dict:
+    now = time.time()
+    runs: list[dict] = []
+
     if explicit_log:
-        parsed = _parse_log_file(Path(explicit_log))
-        if parsed:
-            return parsed
+        runs = _parse_log_blocks(Path(explicit_log))
+    else:
+        # 1. Per-run JSON files from logs/runs/*.json (covers simultaneous parallel runs!)
+        json_runs: list[dict] = []
+        if RUNS_DIR.exists():
+            for p in sorted(RUNS_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:16]:
+                try:
+                    j = _normalize_json_run(json.loads(p.read_text(encoding="utf-8")), str(p), f"run:{p.stem}")
+                    if j is None:
+                        continue
+                    age = now - float(j.get("updated_at", 0))
+                    if j["status"] == "RUNNING" or age <= 3600.0:
+                        json_runs.append(j)
+                except Exception:
+                    pass
 
-    best: dict | None = None
-    if STATUS_JSON.exists():
-        try:
-            j = json.loads(STATUS_JSON.read_text(encoding="utf-8"))
-            if j.get("history"):
-                j.setdefault("title", f"{j.get('arch', '')} {j.get('data_dir', '')} ({j.get('phase', 'RL')})")
-                j["source"] = str(STATUS_JSON)
-                if j["status"] == "RUNNING" and (time.time() - j.get("updated_at", 0)) > 180:
-                    j["status"] = "IDLE"
-                best = j
-        except Exception:
-            pass
+        # 2. Active multi-stage/batch log (e.g. 3 sequential exploiters in one task log)
+        log_runs: list[dict] = []
+        for p in _find_candidate_logs():
+            parsed = _parse_log_blocks(p)
+            if parsed:
+                log_runs = parsed
+                break
 
-    for p in _find_candidate_logs():
-        parsed = _parse_log_file(p)
-        if parsed is None:
-            continue
-        if best is None or parsed["updated_at"] > best.get("updated_at", 0):
-            best = parsed
-        break
+        # Merge: keep all recent logs/runs/*.json runs (2s live cadence), and also retain
+        # any earlier completed blocks from the active batch log that don't have a JSON file yet!
+        def _sig(r: dict) -> tuple:
+            return (int(r.get("start_update", 0)), int(r.get("total_updates", 0)), str(r.get("phase", "")))
 
-    if best is None:
-        return {
-            "title": "No Active Training Run",
-            "source": "",
-            "status": "IDLE",
-            "updated_at": time.time(),
-            "elapsed_s": 0.0,
-            "eta_s": 0.0,
-            "phase": "IDLE",
-            "data_dir": "data",
-            "resume": "",
-            "arch": "-",
-            "num_envs": 0,
-            "learners": 0,
-            "sim2real": False,
-            "drill_mix": False,
-            "start_update": 0,
-            "update": 0,
-            "total_updates": 1,
-            "progress_pct": 0.0,
-            "steps": 0,
-            "target_steps": 1,
-            "latest": {"upd": 0, "steps": 0, "sps": 0, "x_rt": 0, "win": 0, "avgR": 0, "pg": 0, "vf": 0, "ent": 0},
-            "history": [],
-        }
-    return best
+        best_json_ts = max((r.get("updated_at", 0) for r in json_runs), default=0.0)
+        best_log_ts = max((r.get("updated_at", 0) for r in log_runs), default=0.0)
+
+        merged: list[dict] = []
+        json_by_sig = {_sig(r): r for r in json_runs}
+
+        # If the batch log is from the current session (within 15 min of latest JSON), use it to keep batch order + earlier blocks
+        if log_runs and (best_json_ts == 0.0 or best_log_ts >= best_json_ts - 900.0):
+            used_sigs: set[tuple] = set()
+            for lr in log_runs:
+                s = _sig(lr)
+                if s in json_by_sig:
+                    jr = dict(json_by_sig[s])
+                    # Preserve rich banner title from the batch log (e.g. "[2/3] Exp6_E2 ...")
+                    if lr.get("title") and "[" in lr["title"]:
+                        jr["title"] = lr["title"]
+                    merged.append(jr)
+                    used_sigs.add(s)
+                else:
+                    merged.append(lr)
+            for jr in sorted(json_runs, key=lambda r: r.get("started_at", r.get("updated_at", 0))):
+                if _sig(jr) not in used_sigs:
+                    merged.append(jr)
+            runs = merged
+        elif json_runs:
+            runs = sorted(json_runs, key=lambda r: r.get("started_at", r.get("updated_at", 0)))
+        elif STATUS_JSON.exists():
+            try:
+                j = _normalize_json_run(json.loads(STATUS_JSON.read_text(encoding="utf-8")), str(STATUS_JSON), "current")
+                if j:
+                    runs = [j]
+            except Exception:
+                pass
+
+    if not runs:
+        runs = [
+            {
+                "id": "idle",
+                "title": "No Active Training Run",
+                "source": "",
+                "status": "IDLE",
+                "updated_at": now,
+                "elapsed_s": 0.0,
+                "eta_s": 0.0,
+                "phase": "IDLE",
+                "data_dir": "data",
+                "resume": "",
+                "arch": "-",
+                "num_envs": 0,
+                "learners": 0,
+                "sim2real": False,
+                "drill_mix": False,
+                "start_update": 0,
+                "update": 0,
+                "total_updates": 1,
+                "progress_pct": 0.0,
+                "steps": 0,
+                "target_steps": 1,
+                "latest": {"upd": 0, "steps": 0, "sps": 0, "x_rt": 0, "win": 0, "avgR": 0, "pg": 0, "vf": 0, "ent": 0},
+                "history": [],
+            }
+        ]
+
+    running = [r for r in runs if r.get("status") == "RUNNING"]
+    active_id = running[-1]["id"] if running else runs[-1]["id"]
+    return {
+        "runs": runs,
+        "active_id": active_id,
+        "updated_at": now,
+    }
 
 
-def _fmt_dur(sec: float) -> str:
-    s = max(0, int(round(sec)))
-    m, s = divmod(s, 60)
-    h, m = divmod(m, 60)
-    return f"{h}h {m:02d}m {s:02d}s" if h else f"{m}m {s:02d}s"
-
-
-def _fmt_steps(n: int) -> str:
-    if n >= 1_000_000_000:
-        return f"{n / 1e9:.2f}B"
-    if n >= 1_000_000:
-        return f"{n / 1e6:.1f}M"
-    if n >= 1_000:
-        return f"{n / 1e3:.1f}k"
-    return str(n)
-
-
-def build_html(data: dict, live_poll: bool = False) -> str:
-    data_json = json.dumps(data)
+def build_html(payload: dict, live_poll: bool = False) -> str:
+    data_json = json.dumps(payload)
     standalone_css = (
         """
   :root {
@@ -228,6 +303,7 @@ def build_html(data: dict, live_poll: bool = False) -> str:
     --muted: #1c2128;
     --muted-foreground: #8b949e;
     --card: #161b22;
+    --secondary: #1c2128;
     --border: rgba(240, 246, 252, 0.12);
     --primary: #58a6ff;
     --success: #3fb950;
@@ -242,7 +318,7 @@ def build_html(data: dict, live_poll: bool = False) -> str:
     --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
-  body { background: var(--background); padding: 18px; max-width: 980px; margin: 0 auto; }
+  body { background: var(--background); padding: 18px; max-width: 1080px; margin: 0 auto; }
 """
         if live_poll
         else ""
@@ -254,11 +330,11 @@ async function pollStatus() {
     const r = await fetch('/api/status', { cache: 'no-store' });
     if (r.ok) {
       const d = await r.json();
-      render(d);
+      updateState(d);
     }
   } catch (_) {}
 }
-setInterval(pollStatus, 2000);
+setInterval(pollStatus, 1500);
 """
         if live_poll
         else ""
@@ -287,6 +363,134 @@ setInterval(pollStatus, 2000);
     gap: 12px;
     width: 100%;
   }}
+  .tabbar {{
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }}
+  .tabbar.visible {{ display: flex; }}
+  .tab-btn {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: calc(var(--radius) - 3px);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }}
+  .tab-btn:hover {{
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  }}
+  .tab-btn.active {{
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  }}
+  .tab-dot {{
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }}
+  .tab-dot.running {{ background: var(--success); }}
+  .tab-dot.completed {{ background: var(--primary); }}
+  .tab-dot.idle {{ background: var(--muted-foreground); }}
+  .tab-wr {{
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }}
+  .tab-btn.active .tab-wr {{ color: var(--foreground); }}
+
+  /* Multi-run overview grid ("All Runs") */
+  .overview-grid {{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }}
+  @media (max-width: 700px) {{
+    .overview-grid {{ grid-template-columns: 1fr; }}
+  }}
+  .run-card {{
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }}
+  .run-card:hover {{
+    border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  }}
+  .run-card.running {{
+    border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  }}
+  .rc-top {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }}
+  .rc-title {{
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .rc-metrics {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }}
+  .rc-m {{
+    background: color-mix(in srgb, var(--foreground) 4%, transparent);
+    border-radius: 7px;
+    padding: 6px 8px;
+  }}
+  .rc-ml {{
+    font-size: 10px;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    letter-spacing: 0.04em;
+  }}
+  .rc-mv {{
+    font-size: 14px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+  }}
+  .rc-ms {{
+    font-size: 10px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+  }}
+  .spark-box {{
+    width: 100%;
+    height: 82px;
+  }}
+  .spark-box svg {{
+    width: 100%;
+    height: 82px;
+    display: block;
+    overflow: visible;
+  }}
+
+  /* Single-run detail view */
   .header {{
     display: flex;
     flex-wrap: wrap;
@@ -302,6 +506,7 @@ setInterval(pollStatus, 2000);
     display: flex;
     flex-direction: column;
     gap: 3px;
+    width: 100%;
     min-width: 0;
   }}
   .title-row {{
@@ -325,6 +530,7 @@ setInterval(pollStatus, 2000);
     font-weight: 600;
     font-family: var(--font-mono);
     border: 1px solid var(--border);
+    flex-shrink: 0;
   }}
   .badge.running {{ color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }}
   .badge.completed {{ color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }}
@@ -342,7 +548,7 @@ setInterval(pollStatus, 2000);
   }}
   .prog-wrap {{
     width: 100%;
-    margin-top: 8px;
+    margin-top: 6px;
   }}
   .prog-labels {{
     display: flex;
@@ -350,12 +556,12 @@ setInterval(pollStatus, 2000);
     font-size: 11.5px;
     font-family: var(--font-mono);
     color: var(--muted-foreground);
-    margin-bottom: 5px;
+    margin-bottom: 4px;
   }}
   .prog-labels strong {{ color: var(--foreground); }}
   .prog-track {{
     width: 100%;
-    height: 9px;
+    height: 8px;
     background: color-mix(in srgb, var(--foreground) 10%, transparent);
     border-radius: 999px;
     overflow: hidden;
@@ -423,106 +629,99 @@ setInterval(pollStatus, 2000);
     align-items: baseline;
     gap: 8px;
   }}
-  .chart-title {{
-    font-size: 12px;
-    font-weight: 600;
-  }}
-  .chart-stat {{
-    font-size: 11.5px;
-    font-family: var(--font-mono);
-    color: var(--muted-foreground);
-  }}
-  .chart-box {{
-    width: 100%;
-    height: 128px;
-  }}
-  .chart-box svg {{
-    width: 100%;
-    height: 128px;
-    display: block;
-    overflow: visible;
-  }}
+  .chart-title {{ font-size: 12px; font-weight: 600; }}
+  .chart-stat {{ font-size: 11.5px; font-family: var(--font-mono); color: var(--muted-foreground); }}
+  .chart-box {{ width: 100%; height: 128px; }}
+  .chart-box svg {{ width: 100%; height: 128px; display: block; overflow: visible; }}
+  .hidden {{ display: none !important; }}
 </style>
 </head>
 <body>
 <div class="wrap" id="app">
-  <div class="header">
-    <div class="title-block" style="width:100%;">
-      <div class="title-row" style="justify-content:space-between;">
-        <div class="title-row">
-          <span class="run-title" id="run-title">Training Run</span>
-          <span class="badge running" id="status-badge"><span class="dot"></span><span id="status-text">RUNNING</span></span>
-        </div>
-        <span class="submeta" id="eta-text">ETA --</span>
-      </div>
-      <div class="submeta" id="run-meta"></div>
-      <div class="prog-wrap">
-        <div class="prog-labels">
-          <span id="prog-left">upd 0 / 0</span>
-          <span id="prog-right"><strong>0.0%</strong></span>
-        </div>
-        <div class="prog-track"><div class="prog-fill" id="prog-fill" style="width:0%;"></div></div>
-      </div>
-    </div>
-  </div>
+  <div class="tabbar" id="tabbar"></div>
 
-  <div class="kpis">
-    <div class="kpi">
-      <div class="kpi-label">Throughput</div>
-      <div class="kpi-val" id="kpi-sps" style="color:var(--chart-1)">--</div>
-      <div class="kpi-sub" id="kpi-xrt">--</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Win Rate</div>
-      <div class="kpi-val" id="kpi-win" style="color:var(--chart-2)">--</div>
-      <div class="kpi-sub" id="kpi-win-sub">--</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Avg Round</div>
-      <div class="kpi-val" id="kpi-avgr" style="color:var(--chart-3)">--</div>
-      <div class="kpi-sub" id="kpi-avgr-sub">--</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Value / Entropy</div>
-      <div class="kpi-val" id="kpi-vf" style="color:var(--chart-4)">--</div>
-      <div class="kpi-sub" id="kpi-ent">--</div>
-    </div>
-  </div>
+  <div class="overview-grid hidden" id="overview-view"></div>
 
-  <div class="charts">
-    <div class="chart-card">
-      <div class="chart-head">
-        <span class="chart-title">Win Rate (%)</span>
-        <span class="chart-stat" id="st-win">--</span>
+  <div class="wrap hidden" id="detail-view">
+    <div class="header">
+      <div class="title-block">
+        <div class="title-row" style="justify-content:space-between;">
+          <div class="title-row">
+            <span class="run-title" id="run-title">Training Run</span>
+            <span class="badge running" id="status-badge"><span class="dot"></span><span id="status-text">RUNNING</span></span>
+          </div>
+          <span class="submeta" id="eta-text">ETA --</span>
+        </div>
+        <div class="submeta" id="run-meta"></div>
+        <div class="prog-wrap">
+          <div class="prog-labels">
+            <span id="prog-left">upd 0 / 0</span>
+            <span id="prog-right"><strong>0.0%</strong></span>
+          </div>
+          <div class="prog-track"><div class="prog-fill" id="prog-fill" style="width:0%;"></div></div>
+        </div>
       </div>
-      <div class="chart-box" id="ch-win"></div>
     </div>
-    <div class="chart-card">
-      <div class="chart-head">
-        <span class="chart-title">Avg Match Depth (Round)</span>
-        <span class="chart-stat" id="st-avgr">--</span>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Throughput</div>
+        <div class="kpi-val" id="kpi-sps" style="color:var(--chart-1)">--</div>
+        <div class="kpi-sub" id="kpi-xrt">--</div>
       </div>
-      <div class="chart-box" id="ch-avgr"></div>
+      <div class="kpi">
+        <div class="kpi-label">Win Rate</div>
+        <div class="kpi-val" id="kpi-win" style="color:var(--chart-2)">--</div>
+        <div class="kpi-sub" id="kpi-win-sub">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Avg Round</div>
+        <div class="kpi-val" id="kpi-avgr" style="color:var(--chart-3)">--</div>
+        <div class="kpi-sub" id="kpi-avgr-sub">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Value / Entropy</div>
+        <div class="kpi-val" id="kpi-vf" style="color:var(--chart-4)">--</div>
+        <div class="kpi-sub" id="kpi-ent">--</div>
+      </div>
     </div>
-    <div class="chart-card">
-      <div class="chart-head">
-        <span class="chart-title">Throughput (k SPS)</span>
-        <span class="chart-stat" id="st-sps">--</span>
+
+    <div class="charts">
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Win Rate (%)</span>
+          <span class="chart-stat" id="st-win">--</span>
+        </div>
+        <div class="chart-box" id="ch-win"></div>
       </div>
-      <div class="chart-box" id="ch-sps"></div>
-    </div>
-    <div class="chart-card">
-      <div class="chart-head">
-        <span class="chart-title">Value Loss (vf) &amp; Entropy (ent)</span>
-        <span class="chart-stat" id="st-vf">--</span>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Avg Match Depth (Round)</span>
+          <span class="chart-stat" id="st-avgr">--</span>
+        </div>
+        <div class="chart-box" id="ch-avgr"></div>
       </div>
-      <div class="chart-box" id="ch-vf"></div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Throughput (k SPS)</span>
+          <span class="chart-stat" id="st-sps">--</span>
+        </div>
+        <div class="chart-box" id="ch-sps"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Value Loss (vf) &amp; Entropy (ent)</span>
+          <span class="chart-stat" id="st-vf">--</span>
+        </div>
+        <div class="chart-box" id="ch-vf"></div>
+      </div>
     </div>
   </div>
 </div>
 
 <script>
-const INITIAL_DATA = {data_json};
+let STATE = {data_json};
+let selectedTab = (STATE.runs && STATE.runs.length > 1) ? '__all__' : (STATE.active_id || null);
 
 function fmtDur(sec) {{
   const s = Math.max(0, Math.round(sec || 0));
@@ -537,14 +736,17 @@ function fmtSteps(n) {{
   if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
   return String(n);
 }}
+function statusCls(st) {{
+  const u = (st || 'IDLE').toUpperCase();
+  return u === 'RUNNING' ? 'running' : (u === 'COMPLETED' ? 'completed' : 'idle');
+}}
 
-function drawChart(containerId, xs, ys, color, opts = {{}}) {{
-  const el = document.getElementById(containerId);
+function buildSvgLine(gradId, xs, ys, color, opts = {{}}) {{
+  const W = opts.W || 320, H = opts.H || 128;
   if (!xs.length) {{
-    el.innerHTML = '<svg viewBox="0 0 320 128"><text x="160" y="68" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">Waiting for log points...</text></svg>';
-    return;
+    return `<svg viewBox="0 0 ${{W}} ${{H}}"><text x="${{W/2}}" y="${{H/2 + 4}}" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">Waiting for log points...</text></svg>`;
   }}
-  const W = 320, H = 128, padL = 34, padR = 8, padT = 10, padB = 20;
+  const padL = opts.padL ?? 34, padR = 8, padT = 8, padB = opts.padB ?? 20;
   const pw = W - padL - padR, ph = H - padT - padB;
   const ys2 = opts.ys2 || null;
   let yMin = opts.yMin !== undefined ? opts.yMin : Math.min(...ys);
@@ -565,9 +767,10 @@ function drawChart(containerId, xs, ys, color, opts = {{}}) {{
   const pts = xs.map((x, i) => `${{sx(x).toFixed(1)}},${{sy(ys[i]).toFixed(1)}}`).join(' ');
   const area = `${{sx(xs[0]).toFixed(1)}},${{(padT + ph).toFixed(1)}} ${{pts}} ${{sx(xs[xs.length-1]).toFixed(1)}},${{(padT + ph).toFixed(1)}}`;
 
+  const nGrid = opts.nGrid || 3;
   let grid = '';
-  for (let i = 0; i <= 3; i++) {{
-    const frac = i / 3;
+  for (let i = 0; i <= nGrid; i++) {{
+    const frac = i / nGrid;
     const yv = lo + (hi - lo) * (1 - frac);
     const yp = padT + ph * frac;
     const lbl = opts.fmtY ? opts.fmtY(yv) : yv.toFixed(1);
@@ -589,15 +792,15 @@ function drawChart(containerId, xs, ys, color, opts = {{}}) {{
 
   const lastX = sx(xs[xs.length - 1]).toFixed(1);
   const lastY = sy(ys[ys.length - 1]).toFixed(1);
-  el.innerHTML = `<svg viewBox="0 0 ${{W}} ${{H}}">
+  return `<svg viewBox="0 0 ${{W}} ${{H}}">
     <defs>
-      <linearGradient id="g-${{containerId}}" x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id="${{gradId}}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="${{color}}" stop-opacity="0.26" />
         <stop offset="100%" stop-color="${{color}}" stop-opacity="0.01" />
       </linearGradient>
     </defs>
     ${{grid}}
-    <polygon fill="url(#g-${{containerId}})" points="${{area}}" />
+    <polygon fill="url(#${{gradId}})" points="${{area}}" />
     <polyline fill="none" stroke="${{color}}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${{pts}}" />
     ${{secondLine}}
     <circle cx="${{lastX}}" cy="${{lastY}}" r="3.2" fill="${{color}}" />
@@ -605,11 +808,99 @@ function drawChart(containerId, xs, ys, color, opts = {{}}) {{
   </svg>`;
 }}
 
-function render(d) {{
+function drawChart(containerId, xs, ys, color, opts = {{}}) {{
+  document.getElementById(containerId).innerHTML = buildSvgLine('g-' + containerId, xs, ys, color, opts);
+}}
+
+function selectTab(id) {{
+  selectedTab = id;
+  renderAll();
+}}
+
+function renderTabs(runs) {{
+  const bar = document.getElementById('tabbar');
+  if (runs.length <= 1) {{
+    bar.classList.remove('visible');
+    return;
+  }}
+  bar.classList.add('visible');
+  const runningCnt = runs.filter(r => r.status === 'RUNNING').length;
+  let html = `<button class="tab-btn ${{selectedTab === '__all__' ? 'active' : ''}}" onclick="selectTab('__all__')">` +
+    `<span class="tab-dot ${{runningCnt > 0 ? 'running' : 'completed'}}"></span>` +
+    `<span>All Runs (${{runs.length}})</span></button>`;
+
+  runs.forEach((r, idx) => {{
+    const active = selectedTab === r.id ? 'active' : '';
+    const wr = r.latest && r.latest.win !== undefined ? `${{r.latest.win.toFixed(0)}}%` : '--';
+    const shortTitle = (r.title || `Run ${{idx+1}}`).replace(/\\s*\\([^)]*steps\\)/i, '');
+    html += `<button class="tab-btn ${{active}}" onclick="selectTab('${{r.id.replace(/'/g, "\\\\'")}}')">` +
+      `<span class="tab-dot ${{statusCls(r.status)}}"></span>` +
+      `<span>${{shortTitle}}</span>` +
+      `<span class="tab-wr">${{wr}}</span></button>`;
+  }});
+  bar.innerHTML = html;
+}}
+
+function renderOverview(runs) {{
+  const grid = document.getElementById('overview-view');
+  grid.innerHTML = runs.map((d, idx) => {{
+    const st = (d.status || 'IDLE').toUpperCase();
+    const cls = statusCls(st);
+    const lat = d.latest || {{}};
+    const hist = d.history || [];
+    const xs = hist.map(p => p.steps);
+    const wins = hist.map(p => p.win);
+    const peakWin = wins.length ? Math.max(...wins) : 0;
+    const spark = buildSvgLine(`sp-${{idx}}`, xs, wins, 'var(--chart-2)', {{
+      W: 360, H: 82, nGrid: 2, yMin: 0, yMax: 100, padL: 32, padB: 16,
+      fmtY: v => v.toFixed(0) + '%'
+    }});
+    const timeStr = st === 'COMPLETED' ? `Done ${{fmtDur(d.elapsed_s)}}` : `ETA ${{fmtDur(d.eta_s)}}`;
+    return `
+      <div class="run-card ${{cls}}" onclick="selectTab('${{d.id.replace(/'/g, "\\\\'")}}')">
+        <div class="rc-top">
+          <span class="rc-title" title="${{d.title}}">${{d.title}}</span>
+          <span class="badge ${{cls}}"><span class="dot"></span>${{st}}</span>
+        </div>
+        <div class="prog-wrap" style="margin-top:0;">
+          <div class="prog-labels">
+            <span>upd ${{d.update.toLocaleString()}}/${{d.total_updates.toLocaleString()}} (${{fmtSteps(d.steps)}}/${{fmtSteps(d.target_steps)}})</span>
+            <span><strong>${{d.progress_pct.toFixed(0)}}%</strong> · ${{timeStr}}</span>
+          </div>
+          <div class="prog-track"><div class="prog-fill" style="width:${{Math.min(100, d.progress_pct)}}%;"></div></div>
+        </div>
+        <div class="rc-metrics">
+          <div class="rc-m">
+            <div class="rc-ml">Win Rate</div>
+            <div class="rc-mv" style="color:var(--chart-2)">${{lat.win !== undefined ? lat.win.toFixed(1) + '%' : '--'}}</div>
+            <div class="rc-ms">peak ${{peakWin.toFixed(1)}}%</div>
+          </div>
+          <div class="rc-m">
+            <div class="rc-ml">Speed</div>
+            <div class="rc-mv" style="color:var(--chart-1)">${{lat.sps ? (lat.sps/1000).toFixed(0) + 'k' : '--'}}</div>
+            <div class="rc-ms">${{lat.x_rt ? (lat.x_rt/1000).toFixed(0) + 'k× RT' : '--'}}</div>
+          </div>
+          <div class="rc-m">
+            <div class="rc-ml">Avg Rnd</div>
+            <div class="rc-mv" style="color:var(--chart-3)">${{lat.avgR ? 'R' + lat.avgR.toFixed(1) : '--'}}</div>
+            <div class="rc-ms">${{d.phase}}</div>
+          </div>
+          <div class="rc-m">
+            <div class="rc-ml">vf / ent</div>
+            <div class="rc-mv" style="color:var(--chart-4)">${{lat.vf !== undefined ? lat.vf.toFixed(2) : '--'}}</div>
+            <div class="rc-ms">ent ${{lat.ent !== undefined ? lat.ent.toFixed(2) : '--'}}</div>
+          </div>
+        </div>
+        <div class="spark-box">${{spark}}</div>
+      </div>`;
+  }}).join('');
+}}
+
+function renderDetail(d) {{
   document.getElementById('run-title').textContent = d.title || 'BTDB1 RL Training';
   const st = (d.status || 'IDLE').toUpperCase();
   const badge = document.getElementById('status-badge');
-  badge.className = 'badge ' + (st === 'RUNNING' ? 'running' : (st === 'COMPLETED' ? 'completed' : 'idle'));
+  badge.className = 'badge ' + statusCls(st);
   document.getElementById('status-text').textContent = st;
   document.getElementById('eta-text').textContent = st === 'COMPLETED'
     ? `Done in ${{fmtDur(d.elapsed_s)}}`
@@ -653,7 +944,42 @@ function render(d) {{
   drawChart('ch-vf', xs, vfs, 'var(--chart-4)', {{ ys2: ents, color2: 'var(--chart-5)', yMin: 0, fmtY: v => v.toFixed(1) }});
 }}
 
-render(INITIAL_DATA);
+function renderAll() {{
+  const runs = STATE.runs || [];
+  const prevMulti = runs.length > 1;
+  if (!prevMulti) {{
+    selectedTab = runs[0] ? runs[0].id : null;
+  }} else if (selectedTab !== '__all__' && !runs.some(r => r.id === selectedTab)) {{
+    selectedTab = '__all__';
+  }}
+
+  renderTabs(runs);
+  const ov = document.getElementById('overview-view');
+  const dv = document.getElementById('detail-view');
+  if (runs.length > 1 && selectedTab === '__all__') {{
+    ov.classList.remove('hidden');
+    dv.classList.add('hidden');
+    renderOverview(runs);
+  }} else {{
+    ov.classList.add('hidden');
+    dv.classList.remove('hidden');
+    const target = runs.find(r => r.id === selectedTab) || runs[0];
+    if (target) renderDetail(target);
+  }}
+}}
+
+function updateState(next) {{
+  const prevLen = (STATE.runs || []).length;
+  const nextLen = (next.runs || []).length;
+  STATE = next;
+  // Auto-switch to "All Runs" when a second run dynamically appears
+  if (prevLen <= 1 && nextLen > 1) {{
+    selectedTab = '__all__';
+  }}
+  renderAll();
+}}
+
+renderAll();
 {poll_js}
 </script>
 </body>
@@ -667,26 +993,29 @@ def serve_dashboard(port: int, explicit_log: str | None, open_browser: bool):
             pass
 
         def do_GET(self):
-            if self.path.startswith("/api/status"):
-                payload = json.dumps(load_latest_run(explicit_log)).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(payload)
-            else:
-                html = build_html(load_latest_run(explicit_log), live_poll=True).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(html)
+            try:
+                if self.path.startswith("/api/status"):
+                    payload = json.dumps(load_all_runs(explicit_log)).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(payload)
+                else:
+                    html = build_html(load_all_runs(explicit_log), live_poll=True).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(html)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                pass
 
     url = f"http://127.0.0.1:{port}"
     print(f"Live BTDB1 Training Dashboard running at {url} (Ctrl+C to stop)")
     if open_browser:
         webbrowser.open(url)
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 
 def main():
@@ -704,11 +1033,13 @@ def main():
         serve_dashboard(args.port, explicit, args.open)
         return
 
-    data = load_latest_run(explicit)
+    payload = load_all_runs(explicit)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(build_html(data, live_poll=False), encoding="utf-8")
-    print(f"Wrote dashboard -> {out_path} ({data['status']} | upd={data['update']}/{data['total_updates']} | {data['progress_pct']:.1f}%)")
+    out_path.write_text(build_html(payload, live_poll=False), encoding="utf-8")
+    runs = payload["runs"]
+    summary = ", ".join(f"{r['title']}:{r['status']}({r['progress_pct']:.0f}%)" for r in runs)
+    print(f"Wrote dashboard -> {out_path} ({len(runs)} run(s): {summary})")
 
 
 if __name__ == "__main__":

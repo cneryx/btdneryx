@@ -2255,7 +2255,23 @@ fn map_profarm_actions_to_discrete(
                 let id = if track_frac >= 0.80 { 59 } else { 60 };
                 if mask[id] { Some(id) } else { None }
             }
-            Action::SetTarget { .. } => None, // Juggernauts auto-set Last in VecOffsideEnv
+            Action::SetTarget { tower_id, mode } => {
+                // Only emit ToggleTarget (action 62) if the primary Juggernaut/Spike-o-pult needs a different target mode
+                let primary_id = p
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::DartMonkey)
+                    .max_by_key(|t| (t.path1 >= 3, t.path1, t.path2, t.id))
+                    .map(|t| t.id);
+                if mask[62]
+                    && primary_id == Some(tower_id)
+                    && p.towers.iter().any(|t| t.id == tower_id && t.target_mode != mode)
+                {
+                    Some(62)
+                } else {
+                    None
+                }
+            }
         };
         if let Some(id) = mapped {
             return id;

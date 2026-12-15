@@ -50,6 +50,8 @@ def _default_checkpoint(old_school: bool = False) -> Path:
         candidates.append(PROJECT_ROOT / "checkpoints_archive" / "cycle36_oldschool_nobounce.pt")
         candidates.append(PROJECT_ROOT / "checkpoints_archive" / "cycle35_oldschool_sim2real.pt")
     candidates.extend([
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c8.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c7.pt",
         PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c6.pt",
         PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c5.pt",
         PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c4.pt",

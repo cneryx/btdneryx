@@ -129,9 +129,10 @@ def collect_chunked_dataset(
                 exec_a0 = exp_a0
 
             if opp is not None:
+                o1_in = (o1 * s2r_mask_np) if s2r_mask_np is not None else o1
                 dn_t = torch.from_numpy(prev_done.astype(np.float32)).to(device)
                 a1_t, hx1 = opp.act_only_step(
-                    torch.from_numpy(o1).to(device),
+                    torch.from_numpy(o1_in).to(device),
                     torch.from_numpy(m1).to(device),
                     hx1,
                     dn_t,

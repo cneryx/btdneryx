@@ -939,3 +939,41 @@ Goal: Continuously iterate on simulator fidelity, training architecture/speed, e
   - `B_Exp4`: `78.0%` Mean11 (`67%` ProF7, `100%` Agro/C34/E3, `75.0%` B2, `79.7%` B3, `100%` B4, `73.4%` B5, `49.2%` E2)
   - **`B6_u25110` (`v2_boosts_768_c6.pt`, #1 Undisputed Champion):** **`81.3%` Mean11 (10 wins, 1 tie, 0 losses!)** — **`98%` ProF7 (+31% over E4!)**, **`95%` Agro**, **`98%` C34**, **`71.9%` B2**, **`82.8%` B3**, **`89.1%` B4**, **`84.4%` B5 (+293 Elo!)**, **`64.1%` E4 Drills**, **`50.0%` E2 (+29.7% over B5!)**, **`86.7%` E3**, **`73.4%` vs B_Exp4 (+176 Elo!)**.
   - **Audit:** Preserves `B_Exp4`'s razor-sharp **R1 `Dart@Z13 → 3-2` Spike-o-pult → R2–R3 `Z14`/`Z15` → R4–R5 `Z12`/`Z9`** W-cluster, solves `ProFarmBot v7.2` on R14 with `TB=0, Spk=0`, beats `B_Exp2` deterministically on R11, and mixes in Monkey Ace on R14.
+
+---
+
+## Clean-Slate `768/512` (`3.21M` Params) Boosts-Only Cycle 7 — Multi-Basin Exploiters (`v2_boosts_768_c7.pt`, 9.23B total steps) — **`85.2%` 11-Benchmark Mean WR (+31.0% Leap over B6!)**
+- **Multi-Basin Exploiter Breakthrough (3-for-3 Admitted vs frozen `B6_u25110`, `262M` pure R1 steps each @ `856k–863k SPS`, `--lr 5.0e-5 --ent-coef 0.0025`):**
+  - `Exp6_Self` (seeded from `B6_u25110`): **`98.4%`** vs B6 R1, **`82.8%`** B6 Drills, **`100%`** ProF7, **`100%`** Agro (`79.3%` Mean11!)
+  - `Exp6_E2` (seeded from `B_Exp2`, `#1` worst matchup `50.0%`): **`98.4%`** vs B6 R1, **`78.1%`** B6 Drills, **`86%`** ProF7, **`100%`** Agro (`78.3%` Mean11!)
+  - `Exp6_B2` (seeded from `B2_u08400`, `#2` worst matchup `71.9%`): **`87.5%`** vs B6 R1, **`70.3%`** B6 Drills, `59%` ProF7, **`100%`** Agro
+- **Dashboard & Telemetry Upgrades (`rl/train_ppo.py`, `tools/training_dashboard.py`):**
+  - Decoupled live JSON telemetry from `--log-every` to flush every **2.0s** into `logs/current_run.json` + per-run `logs/runs/<id>.json`.
+  - Upgraded dashboard to `ThreadingHTTPServer`, multi-run **`All Runs (N)`** live sparkline grid + dynamic per-run tabs, polling every `1.5s`.
+- **Cycle 7 (`u25111 -> u30420`, `957.0M` steps in `18m 01s @ 891k SPS`, `mode=4` Hybrid Dual-SP + 10-opponent elite PFSP incl. all 3 `Exp6_*` + `ProFarmBot v7.2` + drills, `--lr 5.0e-5 --clip-coef 0.15`):**
+  - Peaked at **`95.0%` WR**, held `90%–93.5%` WR through the finish with our lowest value loss yet (`vf = 0.275–0.281`).
+  - Best snapshot **`B7_u28800`** promoted to **`checkpoints_archive/v2_boosts_768_c7.pt`** (now #1 default Boosts-Only checkpoint in `btdb_live/run_live.py`).
+- **Fixed Boosts-Only (`data/`, `ProFarmBot v7.2`, `±15%` s2r, 64 games/matchup) 11-Benchmark Scoreboard:**
+  - `B6_u25110`: `54.2%` Mean11 (`98%` ProF7, `97%` Agro, `89.1%` B4, `79.7%` B5, `50.0%` E2, `81.2%` E4, `3.1%` E6Slf, `0.0%` E6_E2, `3.1%` E6_B2)
+  - `Exp6_Self`: `79.3%` Mean11 (`100%` ProF7/Agro, `98.4%` B4/B6, `96.9%` B5, `78.1%` E2, `46.9%` E4, `36.7%` E6_E2, `83.6%` E6_B2)
+  - `Exp6_E2`: `78.3%` Mean11 (`80%` ProF7, `100%` Agro, `96.9%` B4, `95.3%` B5, `98.4%` B6, `76.6%` E2, `71.9%` E6Slf, `53.1%` E6_B2)
+  - **`B7_u28800` (`v2_boosts_768_c7.pt`, #1 Undisputed Champion):** **`85.2%` Mean11 (+31.0% over B6!)** — **`100%` ProF7 (`TB=0, BB=0, Spk=0` R14 win!)**, **`100%` Agro**, **`100.0%` B4**, **`92.2%` B5**, **`78.1%` B6 R1 (+221 Elo!)**, **`76.6%` B6 Drills**, **`92.2%` E2 (+42.2% — finally shattered the E2 RPS nemesis!)**, **`96.9%` E4**, **`54.7%` E6Slf (+51.6%!)**, `46.9%` E6_E2 (+46.9%, `win=+1` R13 deterministic!), **`100.0%` E6_B2 (+96.9%!)**. Mirrors now reach **Round 15**.
+
+---
+
+## Clean-Slate `768/512` (`3.21M` Params) Boosts-Only Cycle 8 — Hardened `ProFarmBot v8.1` + Farm-Seeded Multi-Basin Exploiters (`v2_boosts_768_c8.pt` & `v2_boosts_768_e7.pt`, 11.73B total steps)
+- **`ProFarmBot v8.1` Breakthrough (`crates/btdb-sim/src/bots.rs`, `34/34` Rust tests passing):**
+  - Fixed all 4 traced Farm-bot flaws (early Spike conservation, no 106-HP Plantation panic-sells, 2nd/3rd W-choke Juggernauts + R13 ODS Ace, Boosts-Only R13–R17 Bloon-Boosted Camo Regrow Rainbow punishes, and AI-discovered W-choke Dart spots `Z12/Z13/Z14/Z9`).
+  - Immediately crushed `B6_u25110` **`93.8%`** (`avgR=19.6, maxR=23`) and `B7_u28800` **`71.9%`** (`avgR=16.9, maxR=20`)!
+- **Multi-Basin Exploiters vs frozen `B7_u28800` (3-of-4 Admitted):**
+  - `Exp7_Farm` (`bc_profarm_v81_768.pt` → `105M` scripted boot → `262M + 393M` extended vs B7): climbed `11.5% → 81.0% →` **`95.5%` peak / `94.0%` final WR** (`avgR=8.4`, base-Dart swarm cheese).
+  - `Exp7_Self` (from `B7`): **`87.5%`** vs B7 R1, **`76.6%`** B7 Drills, `100%` Agro.
+  - `Exp7_E6Self` (from `Exp6_Self`): **`85.9%`** vs B7 R1, **`94%–97%`** vs `ProFarmBot v8.1`, `100%` Agro — hit **`76.1%` Mean11** overall! Archived at `checkpoints_archive/v2_boosts_768_e7.pt`.
+  - `Exp7_E6E2` (dropped at `48.4%` vs B7, notably spontaneously placed **`2.16` Banana Farms/game**!).
+- **Cycle 8 (`u28801 -> u34110`, `957.0M` steps in `18m 51s @ 852k SPS`, `mode=4` Hybrid Dual-SP + 9-opponent elite PFSP + `ProFarmBot v8.1` + drills, `--lr 5.0e-5`):**
+  - Best snapshot **`B8_u33600`** promoted to **`checkpoints_archive/v2_boosts_768_c8.pt`** (now #1 default Boosts-Only checkpoint in `btdb_live/run_live.py`).
+- **Fixed Boosts-Only (`data/`, `ProFarmBot v8.1`, `±15%` s2r, 64 games/matchup) 11-Benchmark Scoreboard:**
+  - `B7_u28800`: `53.6%` Mean11 (`30%` ProF8.1, `100%` Agro, `93.8%` B5, `82.8%` B6, `15.6%` E7Frm, `10.9%` E7Slf, `28.1%` E7_E6)
+  - **`B8_u33600` (`v2_boosts_768_c8.pt`, default live):** **`72.4%` Mean11 (+18.8% over B7!)** — **`97%` ProF8.1 (+67%!)**, **`98%` Agro**, **`90.6%` B5**, **`79.7%` B6**, **`82.8%` B7 R1 (+273 Elo!)**, **`67.2%` B7 Drills**, **`84.4%` E6Slf**, **`95.3%` E7Frm (+79.7%!)**, **`54.7%` E7Slf (+43.8%!)**, `28.1%` E7_E6, `18.8%` E6_E2.
+  - **`Exp7_E6Self` (`v2_boosts_768_e7.pt`, alt champion):** **`76.1%` Mean11** — **`97%` ProF8.1**, **`100%` Agro**, **`95.3%` B5**, **`96.9%` B6**, **`84.4%` B7**, **`92.2%` E6Slf**, **`100.0%` E7Frm**, `32.8%` E7Slf, `17.2%` E6_E2.
+  - **Audit Breakthrough:** `B8_u33600` naturally **dropped the wasted `$310` R1–R2 `3-0 → 3-2` Spike-o-pult upgrade** (`R1: Dart@Z13 → 3-0 → Dart@Z14 → 0-3`), learned **double R1–R2 `3-0` Spike-o-pults** (`Z13 + Z15`) to beat `ProFarmBot v8.1` on R11 (`TB=0, Spk=0`), and pushed mirrors to **Round 16**.

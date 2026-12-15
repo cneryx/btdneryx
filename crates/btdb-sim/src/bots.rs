@@ -782,11 +782,15 @@ impl ProFarmBot {
             }
         }
 
-        // 2. Reactive Red Hot Spikes & Tower Boost (NEVER die holding unused boosts or spikes!)
+        // 2. Reactive Red Hot Spikes & Tower Boost (v8: conserve Spikes R1-R9; NEVER die holding unused TB!)
         let has_goal_spikes = p.spike_piles.iter().any(|s| s.dist > map.ai_path.total_length * 0.78);
+        let need_spikes = if state.round <= 9 {
+            max_frac > 0.72 && ((p.lives <= 80 && threat_rbe >= 15) || threat_rbe >= 55)
+        } else {
+            max_frac > 0.68 && (threat_rbe >= 25 || (has_lead && max_frac > 0.74) || (p.lives <= 50 && threat_rbe >= 8))
+        };
         if state.pregame_remaining_s <= 0.0
-            && max_frac > 0.68
-            && (threat_rbe >= 10 || (p.lives <= 45 && threat_rbe >= 4))
+            && need_spikes
             && !has_goal_spikes
             && p.spikes_left > 0
             && p.spikes_cooldown_s <= 0.0
@@ -796,6 +800,7 @@ impl ProFarmBot {
 
         let need_tb = (opp_bb && sent_rbe >= 20 && max_sent_frac > 0.22)
             || (max_frac > 0.48 && threat_rbe >= 40)
+            || (max_frac > 0.35 && (threat_rbe >= 75 || p.bloons.len() >= 45))
             || (p.lives <= 55 && max_frac > 0.42 && threat_rbe >= 15)
             || (has_moab && moab_max_frac > 0.28);
         if state.pregame_remaining_s <= 0.0
@@ -814,10 +819,10 @@ impl ProFarmBot {
             }
         }
 
-        // 3. Opening 0-3 Triple Dart on prime main diagonal
+        // 3. Opening 0-3 Triple Dart on prime W-peak inner (Z12: hits both W legs!)
         if darts.is_empty() {
             if p.cash >= cfg.towers.dart_monkey.base_cost {
-                if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, 294.0, 256.0) {
+                if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, 242.0, 434.0) {
                     actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                 }
             }
@@ -852,9 +857,9 @@ impl ProFarmBot {
             }
         };
 
-        // 4. Reactive early/mid rush defense (v7.2: R4 SpacedPinks, R6 Blacks & R10 Leads resilience in BOTH Boosts & Old School!)
+        // 4. Reactive early/mid rush defense (v8: crisp R4-R10 Triple Dart scaling without panic-selling Plantations at 100+ HP!)
         let is_oldschool = cfg.towers.boosts.starting_tower_boosts == 0;
-        let panic_sell = p.lives <= 105 && max_frac > 0.55 && threat_rbe >= 20;
+        let panic_sell = p.lives <= 65 && max_frac > 0.65 && threat_rbe >= 35;
         let desired_trips = if state.round >= 10 && (sent_rbe >= 100 || heavy_rush || p.lives <= 90) {
             5
         } else if state.round >= 6 && (sent_rbe >= 35 || heavy_rush || p.lives < 128) {
@@ -879,13 +884,13 @@ impl ProFarmBot {
                         return;
                     }
                 }
-                if under_rush || heavy_rush || is_oldschool || sent_rbe >= 8 || p.lives < 146 {
+                if under_rush || heavy_rush || is_oldschool || sent_rbe >= 4 || state.round >= 4 || p.lives < 146 {
                     return;
                 }
             } else if p.cash >= cfg.towers.dart_monkey.base_cost {
                 let spots = [
-                    (238.0, 316.0), (348.0, 384.0), (372.0, 272.0),
-                    (268.0, 474.0), (344.0, 190.0), (124.0, 525.0),
+                    (124.0, 525.0), (102.0, 432.0), (268.0, 474.0),
+                    (136.0, 286.0), (238.0, 316.0), (348.0, 384.0),
                 ];
                 let start = n_trip_darts.saturating_sub(1) % spots.len();
                 for k in 0..spots.len() {
@@ -914,9 +919,11 @@ impl ProFarmBot {
                 }
             }
         }
-        let desired_juggs = if (state.round >= 12 && is_oldschool && (farms.len() >= 2 || p.cash >= 2600.0 || heavy_rush))
-            || (state.round >= 13 && (farms.len() >= 3 || p.cash >= 3500.0))
-            || (state.round >= 11 && heavy_rush && p.lives <= 75)
+        let desired_juggs = if !has_moab && state.round >= 13 && (heavy_rush || threat_rbe >= 120 || p.bloons.len() >= 35) {
+            3
+        } else if !has_moab
+            && ((state.round >= 11 && (has_lead || sent_rbe >= 55 || heavy_rush))
+                || (state.round >= 12 && (farms.len() >= 2 || p.cash >= 2400.0)))
         {
             2
         } else if state.round >= 9 || has_lead {
@@ -924,7 +931,7 @@ impl ProFarmBot {
         } else {
             0
         };
-        if n_juggs < desired_juggs {
+        if !has_moab && n_juggs < desired_juggs {
             let jugg_cand = darts.iter().map(|&di| &p.towers[di]).find(|d| d.path2 <= 2 && d.path1 < 4);
             if let Some(d) = jugg_cand {
                 if let Some(cost) = d.upgrade_cost(0, &cfg.towers) {
@@ -935,18 +942,18 @@ impl ProFarmBot {
                             actions.push(Action::SetTarget { tower_id: d.id, mode: want_mode });
                         }
                         return;
-                    } else if !has_jugg && ((has_lead && (max_frac > 0.45 || p.lives <= 125)) || imminent_leak || panic_sell) {
+                    } else if !has_jugg && ((has_lead && max_frac > 0.62 && p.lives <= 75) || imminent_leak || panic_sell) {
                         if sell_cheapest_farm(actions) {
                             return;
                         }
                     }
                 }
-                // Strictly save for required 1st Juggernaut (or 2nd under truly heavy rush)
-                if !has_jugg || (heavy_rush && p.lives <= 80) {
+                // Strictly save for required 1st Juggernaut (or 2nd/3rd under heavy rush / Lead spam)
+                if !has_jugg || (n_juggs < 2 && (has_lead || heavy_rush)) || (heavy_rush && p.lives <= 85) {
                     return;
                 }
             } else if p.cash >= cfg.towers.dart_monkey.base_cost {
-                let j_spots = [(348.0, 384.0), (242.0, 434.0), (340.0, 112.0), (418.0, 290.0)];
+                let j_spots = [(124.0, 525.0), (242.0, 434.0), (348.0, 384.0), (340.0, 112.0)];
                 let j_start = n_juggs % j_spots.len();
                 for k in 0..j_spots.len() {
                     let (jx, jy) = j_spots[(j_start + k) % j_spots.len()];
@@ -955,7 +962,7 @@ impl ProFarmBot {
                         return;
                     }
                 }
-            } else if !has_jugg && ((has_lead && max_frac > 0.60) || imminent_leak) && sell_cheapest_farm(actions) {
+            } else if !has_jugg && ((has_lead && max_frac > 0.68 && p.lives <= 70) || imminent_leak) && sell_cheapest_farm(actions) {
                 return;
             }
         }
@@ -1106,9 +1113,12 @@ impl ProFarmBot {
             }
         }
 
-        // R17+ 2-3 Operation: Dart Storm Ace (after economy is rolling so we don't starve Republics on R15-R16!)
+        // R13+ reactive 2-3 Operation: Dart Storm Ace under midgame rush, or R17+ standard scaling
         let n_republics_plus = farms.iter().filter(|&&fi| p.towers[fi].path1 >= 3).count();
-        if state.round >= 17 && !has_ods && (has_smfc || n_republics_plus >= 2 || p.cash >= 4500.0) {
+        let want_ods = !has_ods
+            && ((state.round >= 13 && (heavy_rush || threat_rbe >= 110 || p.bloons.len() >= 35))
+                || (state.round >= 17 && (has_smfc || n_republics_plus >= 2 || p.cash >= 4500.0)));
+        if want_ods {
             if aces.is_empty() {
                 if p.cash >= cfg.towers.monkey_ace.base_cost {
                     if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, 200.0, 240.0) {
@@ -1308,8 +1318,9 @@ impl ProFarmBot {
                 }
             } else {
                 match state.round {
-                    13..=17 if (is_oldschool && opp_farms == 0 && p.cash >= 2600.0) || p.cash >= 4800.0 => {
-                        Some((bs.camo_regrow_rainbows, if is_oldschool && opp_farms == 0 { 800.0 } else { 2200.0 }, true))
+                    // v8: Real BTDB1 Farm-backed R13-R17 Bloon-Boosted Camo Regrow Rainbow punish vs farmless opponents!
+                    13..=17 if (opp_farms == 0 && (p.cash >= 2200.0 || (farms.len() >= 2 && p.cash >= 1800.0))) || p.cash >= 4500.0 => {
+                        Some((bs.camo_regrow_rainbows, if opp_farms == 0 && p.lives >= 85 && !heavy_rush { 500.0 } else { 1600.0 }, true))
                     }
                     // R18-R19: Punish farm-less opponents with Bloon-Boosted MOAB / FC-MOAB pressure once defense is set!
                     18 if (opp_farms == 0 && (has_smfc || farms.len() >= 3) && p.cash >= 3600.0) || p.cash >= 5200.0 => {

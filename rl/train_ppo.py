@@ -1673,8 +1673,20 @@ def train(args):
     t_start = time.perf_counter()
     wall_start = time.time()
     status_path = Path("logs") / "current_run.json"
+    runs_dir = Path("logs") / "runs"
     status_path.parent.mkdir(parents=True, exist_ok=True)
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    if args.run_name:
+        run_title = args.run_name
+    elif exploiter_mode and args.exploiter_out:
+        run_title = Path(args.exploiter_out).stem
+    else:
+        run_title = f"{args.hidden}/{args.gru_dim} {ckpt_dir.name} ({'EXPLOIT' if exploiter_mode else 'LEAGUE'})"
+    safe_slug = "".join(c if (c.isalnum() or c in "-_") else "_" for c in run_title).strip("_") or "run"
+    run_id = f"{safe_slug}_{int(wall_start)}_{os.getpid()}"
+    run_status_path = runs_dir / f"{run_id}.json"
     run_history: list[dict] = []
+    last_status_t = 0.0
 
     def _write_live_status(upd: int, sps_val: float, wr_val: float, avgr_val: float,
                            pg_val: float, vf_val: float, ent_val: float, phase_str: str,
@@ -1699,6 +1711,9 @@ def train(args):
             if not run_history or run_history[-1]["upd"] != pt["upd"]:
                 run_history.append(pt)
             payload = {
+                "id": run_id,
+                "title": run_title,
+                "pid": os.getpid(),
                 "status": "COMPLETED" if done_flag else "RUNNING",
                 "updated_at": time.time(),
                 "started_at": wall_start,
@@ -1708,6 +1723,8 @@ def train(args):
                 "data_dir": args.data_dir,
                 "ckpt_dir": str(ckpt_dir),
                 "resume": args.resume,
+                "exploiter_target": args.exploiter_target,
+                "exploiter_out": args.exploiter_out,
                 "arch": f"{args.hidden}/{args.gru_dim}",
                 "num_envs": N,
                 "learners": L,
@@ -1722,11 +1739,15 @@ def train(args):
                 "steps": int(total_env_steps),
                 "target_steps": int(total_target_steps),
                 "latest": pt,
-                "history": run_history[-400:],
+                "history": run_history[-800:],
             }
-            tmp = status_path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(payload), encoding="utf-8")
-            os.replace(tmp, status_path)
+            encoded = json.dumps(payload)
+            run_tmp = run_status_path.with_suffix(f".{os.getpid()}.tmp")
+            run_tmp.write_text(encoded, encoding="utf-8")
+            os.replace(run_tmp, run_status_path)
+            cur_tmp = status_path.with_suffix(f".{os.getpid()}.tmp")
+            cur_tmp.write_text(encoded, encoding="utf-8")
+            os.replace(cur_tmp, status_path)
         except Exception:
             pass
 
@@ -2288,10 +2309,13 @@ def train(args):
                         if (epoch_kl_acc.item() / num_mbs_per_epoch) > args.target_kl:
                             kl_exceeded = True
 
-            if update % args.log_every == 0 or update == args.total_updates:
+            should_log = (update % args.log_every == 0) or (update == args.total_updates)
+            now_perf = time.perf_counter()
+            should_status = should_log or ((now_perf - last_status_t) >= 2.0)
+            if should_status:
                 if use_async_ppo:
                     ppo_done_event.synchronize()
-                elapsed = time.perf_counter() - t_start
+                elapsed = now_perf - t_start
                 sps = total_env_steps / max(1e-6, elapsed)
                 win_rate = 100.0 * (sum(recent_wins) / len(recent_wins)) if recent_wins else 0.0
                 avg_rnd = (sum(recent_rounds) / len(recent_rounds)) if recent_rounds else 0.0
@@ -2299,18 +2323,20 @@ def train(args):
                 pg_m, vf_m, ent_m = (
                     torch.stack((pg_loss_acc, v_loss_acc, ent_acc)).div_(max(1, mbs_done)).cpu().tolist()
                 )
-                print(
-                    f"[{phase}] upd={update:04d}/{args.total_updates} | steps={total_env_steps:8d} | "
-                    f"SPS={sps:6.0f} ({sps*args.frame_skip/getattr(btdb_env, 'TICK_HZ', 20.0):5.0f}x RT) | "
-                    f"win={win_rate:5.1f}% | avgR={avg_rnd:4.1f} | "
-                    f"pg={pg_m:+.4f} vf={vf_m:.3f} ent={ent_m:.2f} | "
-                    f"shape={shaping_w:.2f}",
-                    flush=True,
-                )
+                if should_log:
+                    print(
+                        f"[{phase}] upd={update:04d}/{args.total_updates} | steps={total_env_steps:8d} | "
+                        f"SPS={sps:6.0f} ({sps*args.frame_skip/getattr(btdb_env, 'TICK_HZ', 20.0):5.0f}x RT) | "
+                        f"win={win_rate:5.1f}% | avgR={avg_rnd:4.1f} | "
+                        f"pg={pg_m:+.4f} vf={vf_m:.3f} ent={ent_m:.2f} | "
+                        f"shape={shaping_w:.2f}",
+                        flush=True,
+                    )
                 _write_live_status(
                     update, sps, win_rate, avg_rnd, pg_m, vf_m, ent_m, phase,
                     done_flag=(update == args.total_updates),
                 )
+                last_status_t = now_perf
 
             if exploiter_mode and args.exploiter_out and len(recent_wins) >= 50 and (update % 50 == 0 or update == args.total_updates):
                 cur_wr = 100.0 * (sum(recent_wins) / len(recent_wins))
@@ -2396,6 +2422,7 @@ def parse_args():
     p.add_argument("--no-async-ppo", action="store_true")
     p.add_argument("--exploiter-target", type=str, default="")
     p.add_argument("--exploiter-out", type=str, default="")
+    p.add_argument("--run-name", type=str, default="", help="Optional display name for multi-run training dashboard")
     p.add_argument("--vf-coef", type=float, default=0.5)
     p.add_argument("--ppo-epochs", type=int, default=2)
     p.add_argument("--num-minibatches", type=int, default=4)
