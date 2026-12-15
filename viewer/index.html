@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>btdneryx — Offside DFA Replay Viewer</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #18212b;
+    --border: #2a394a;
+    --text: #e6edf3;
+    --muted: #8b9bb0;
+    --accent: #38bdf8;
+    --green: #4ade80;
+    --gold: #facc15;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px;
+    gap: 10px;
+  }
+  .bar {
+    width: 960px;
+    max-width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .hud-grid {
+    width: 960px;
+    max-width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 10px;
+  }
+  .hud-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+  }
+  .hud-center {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 18px;
+    text-align: center;
+    min-width: 170px;
+  }
+  .round-big { font-size: 20px; font-weight: 700; color: var(--accent); }
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat-label { font-size: 10px; text-transform: uppercase; color: var(--muted); }
+  .stat-val { font-weight: 700; font-size: 15px; }
+  .cash { color: var(--gold); }
+  .eco { color: var(--green); }
+  .lives { color: var(--red); }
+  canvas {
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #1b4332;
+    max-width: 100%;
+    height: auto;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+  button, select, label.btn {
+    background: #233040;
+    color: var(--text);
+    border: 1px solid #384c63;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover, label.btn:hover { background: #2d3e52; }
+  input[type="range"] { flex: 1; min-width: 240px; accent-color: var(--accent); }
+  input[type="file"] { display: none; }
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: #243447;
+    color: var(--accent);
+  }
+  .boost-on { background: #f59e0b33; color: #fbbf24; border: 1px solid #f59e0b; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <strong>btdneryx</strong>
+      <span class="badge">BTDB1 Offside DFA</span>
+      <label class="btn">
+        Load Replay JSON
+        <input id="fileInput" type="file" accept=".json" />
+      </label>
+      <span id="statusText" style="font-size:12px;color:var(--muted);">Drop a replay JSON anywhere or click Load</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+        <input id="showRanges" type="checkbox" checked /> Ranges
+      </label>
+      <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+        <input id="showPaths" type="checkbox" checked /> Track Paths
+      </label>
+    </div>
+  </div>
+
+  <div class="hud-grid">
+    <div class="hud-card" id="hudP0">
+      <div class="stat"><span class="stat-label" id="p0Name">Player 0</span><span class="stat-val cash" id="p0Cash">$650</span></div>
+      <div class="stat"><span class="stat-label">Eco</span><span class="stat-val eco" id="p0Eco">250</span></div>
+      <div class="stat"><span class="stat-label">Lives</span><span class="stat-val lives" id="p0Lives">150</span></div>
+      <div class="stat"><span class="stat-label">Powers (T/B/S)</span><span class="stat-val" id="p0Boosts">3 / 3 / 3</span></div>
+    </div>
+    <div class="hud-center">
+      <div class="round-big" id="roundDisp">Round 1</div>
+      <div style="font-size:12px;color:var(--muted);" id="timeDisp">0.0s</div>
+    </div>
+    <div class="hud-card" id="hudP1">
+      <div class="stat"><span class="stat-label" id="p1Name">Player 1</span><span class="stat-val cash" id="p1Cash">$650</span></div>
+      <div class="stat"><span class="stat-label">Eco</span><span class="stat-val eco" id="p1Eco">250</span></div>
+      <div class="stat"><span class="stat-label">Lives</span><span class="stat-val lives" id="p1Lives">150</span></div>
+      <div class="stat"><span class="stat-label">Powers (T/B/S)</span><span class="stat-val" id="p1Boosts">3 / 3 / 3</span></div>
+    </div>
+  </div>
+
+  <canvas id="arena" width="960" height="640"></canvas>
+
+  <div class="bar">
+    <button id="playBtn">Play</button>
+    <select id="speedSel">
+      <option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option>
+      <option value="2">2x</option>
+      <option value="4">4x</option>
+      <option value="8">8x</option>
+    </select>
+    <input id="scrubber" type="range" min="0" max="0" value="0" />
+    <span id="frameDisp" style="font-size:12px;color:var(--muted);min-width:90px;text-align:right;">0 / 0</span>
+  </div>
+
+<script>
+const canvas = document.getElementById('arena');
+const ctx = canvas.getContext('2d');
+const fileInput = document.getElementById('fileInput');
+const playBtn = document.getElementById('playBtn');
+const speedSel = document.getElementById('speedSel');
+const scrubber = document.getElementById('scrubber');
+const statusText = document.getElementById('statusText');
+
+const BLOON_COLORS = {
+  Red: '#ef4444', Blue: '#3b82f6', Green: '#22c55e', Yellow: '#eab308',
+  Pink: '#ec4899', Black: '#1f2937', White: '#f8fafc', Lead: '#64748b',
+  Zebra: '#cbd5e1', Rainbow: '#f97316', Ceramic: '#b45309',
+  Moab: '#0284c7', Bfb: '#dc2626', Zomg: '#15803d'
+};
+
+let replay = null;
+let frameIdx = 0;
+let playing = false;
+let lastRaf = 0;
+let accum = 0;
+
+function loadReplayObj(data) {
+  replay = data;
+  frameIdx = 0;
+  playing = true;
+  playBtn.textContent = 'Pause';
+  scrubber.max = Math.max(0, replay.frames.length - 1);
+  scrubber.value = 0;
+  document.getElementById('p0Name').textContent = replay.player_names[0] || 'Player 0';
+  document.getElementById('p1Name').textContent = replay.player_names[1] || 'Player 1';
+  statusText.textContent = `${replay.map_name} | ${replay.frames.length} frames | Winner: ${replay.winner ?? 'None'}`;
+  render();
+}
+
+fileInput.addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => loadReplayObj(JSON.parse(r.result));
+  r.readAsText(f);
+});
+
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => loadReplayObj(JSON.parse(r.result));
+  r.readAsText(f);
+});
+
+playBtn.addEventListener('click', () => {
+  if (!replay) return;
+  playing = !playing;
+  playBtn.textContent = playing ? 'Pause' : 'Play';
+});
+
+scrubber.addEventListener('input', () => {
+  frameIdx = Number(scrubber.value);
+  render();
+});
+
+function drawPitch() {
+  const W = 960, H = 640;
+  // Alternating grass stripes
+  const stripes = 12;
+  const sw = W / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#2b6a3e' : '#255c35';
+    ctx.fillRect(i * sw, 0, sw, H);
+  }
+  // White soccer pitch markings
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 22, W - 36, H - 44);
+  // Halfway divider
+  ctx.beginPath();
+  ctx.moveTo(480, 22);
+  ctx.lineTo(480, H - 22);
+  ctx.stroke();
+  // Center circle
+  ctx.beginPath();
+  ctx.arc(480, H / 2, 68, 0, Math.PI * 2);
+  ctx.stroke();
+  // Left & Right penalty boxes
+  ctx.strokeRect(18, H / 2 - 110, 82, 220);
+  ctx.strokeRect(W - 100, H / 2 - 110, 82, 220);
+  // Center divider highlight
+  ctx.strokeStyle = 'rgba(15, 20, 25, 0.85)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(480, 0);
+  ctx.lineTo(480, H);
+  ctx.stroke();
+}
+
+function mapX(x, side) {
+  return side === 0 ? x : (960 - x);
+}
+
+function drawPath(points, side, color, width) {
+  if (!points || points.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(mapX(points[0][0], side), points[0][1]);
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(mapX(points[i][0], side), points[i][1]);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPlayerSide(p, side) {
+  const showRanges = document.getElementById('showRanges').checked;
+
+  // Towers
+  for (const t of p.towers) {
+    const tx = mapX(t.x, side);
+    const ty = t.y;
+    if (showRanges && t.kind === 'DartMonkey') {
+      ctx.beginPath();
+      ctx.arc(tx, ty, t.range, 0, Math.PI * 2);
+      ctx.fillStyle = t.smfc ? 'rgba(56,189,248,0.12)' : 'rgba(255,255,255,0.06)';
+      ctx.fill();
+      ctx.strokeStyle = t.smfc ? 'rgba(56,189,248,0.45)' : 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(tx, ty, t.footprint, 0, Math.PI * 2);
+    if (t.kind === 'DartMonkey') {
+      ctx.fillStyle = t.smfc ? '#0284c7' : (t.path1 >= 4 ? '#475569' : '#92400e');
+    } else if (t.kind === 'BananaFarm') {
+      ctx.fillStyle = t.path2 >= 3 ? '#059669' : '#ca8a04';
+    } else {
+      ctx.fillStyle = '#334155';
+    }
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tag = t.kind === 'DartMonkey' ? 'D' : (t.kind === 'BananaFarm' ? 'F' : 'A');
+    ctx.fillText(`${tag} ${t.path1}-${t.path2}`, tx, ty);
+
+    // Draw flying Ace plane
+    if (t.kind === 'MonkeyAce') {
+      const px = mapX(t.plane_x, side);
+      const py = t.plane_y;
+      const ang = side === 0 ? t.plane_angle : Math.PI - t.plane_angle;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(ang);
+      ctx.fillStyle = t.path1 >= 4 ? '#f97316' : (t.path2 >= 4 ? '#ef4444' : '#e2e8f0');
+      ctx.beginPath();
+      ctx.moveTo(13, 0);
+      ctx.lineTo(-9, -9);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(-9, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Red Hot Spikes piles on track
+  for (const sp of (p.spike_piles || [])) {
+    const sx = mapX(sp.x, side);
+    const sy = sp.y;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.78)';
+    ctx.fill();
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(sp.pierce_left), sx, sy);
+  }
+
+  // Bloons
+  for (const b of p.bloons) {
+    const bx = mapX(b.x, side);
+    const by = b.y;
+    ctx.beginPath();
+    ctx.arc(bx, by, b.radius, 0, Math.PI * 2);
+    ctx.fillStyle = BLOON_COLORS[b.kind] || '#fff';
+    ctx.fill();
+    ctx.lineWidth = b.regrow ? 2.2 : 1.2;
+    ctx.strokeStyle = b.regrow ? '#f43f5e' : (b.camo ? '#a3e635' : '#0f172a');
+    ctx.stroke();
+    if (b.camo) {
+      ctx.beginPath();
+      ctx.arc(bx, by, b.radius * 0.45, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fill();
+    }
+  }
+
+  // Projectiles
+  for (const pr of p.projectiles) {
+    const px = mapX(pr.x, side);
+    const py = pr.y;
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(2.5, pr.radius * 0.65), 0, Math.PI * 2);
+    if (pr.kind === 'JuggernautBall' || pr.kind === 'SpikeBall') {
+      ctx.fillStyle = '#1e293b';
+    } else if (pr.kind === 'Pineapple' || pr.kind === 'SpectreBomb') {
+      ctx.fillStyle = '#facc15';
+    } else {
+      ctx.fillStyle = '#f8fafc';
+    }
+    ctx.fill();
+  }
+}
+
+function render() {
+  drawPitch();
+  if (!replay || replay.frames.length === 0) return;
+  const f = replay.frames[frameIdx];
+
+  if (document.getElementById('showPaths').checked) {
+    for (let side = 0; side < 2; side++) {
+      drawPath(replay.ai_path, side, 'rgba(217, 185, 132, 0.48)', replay.track_half_width * 1.9);
+      drawPath(replay.sent_path, side, 'rgba(180, 145, 98, 0.30)', replay.track_half_width * 1.35);
+    }
+  }
+
+  drawPlayerSide(f.players[0], 0);
+  drawPlayerSide(f.players[1], 1);
+
+  // HUD
+  document.getElementById('roundDisp').textContent = `Round ${f.round}`;
+  document.getElementById('timeDisp').textContent = `${f.time_s.toFixed(1)}s`;
+  document.getElementById('frameDisp').textContent = `${frameIdx + 1} / ${replay.frames.length}`;
+  scrubber.value = frameIdx;
+
+  for (let i = 0; i < 2; i++) {
+    const p = f.players[i];
+    document.getElementById(`p${i}Cash`).textContent = `$${Math.floor(p.cash)}`;
+    document.getElementById(`p${i}Eco`).textContent = `${Math.floor(p.eco)}`;
+    document.getElementById(`p${i}Lives`).textContent = `${p.lives}`;
+    const bEl = document.getElementById(`p${i}Boosts`);
+    bEl.textContent = `${p.tower_boosts_left} / ${p.bloon_boosts_left} / ${p.spikes_left ?? 3}`;
+    bEl.className = 'stat-val' + (p.tower_boost_active || p.bloon_boost_active ? ' boost-on' : '');
+  }
+}
+
+function loop(ts) {
+  if (!lastRaf) lastRaf = ts;
+  const dt = (ts - lastRaf) / 1000;
+  lastRaf = ts;
+
+  if (replay && playing) {
+    const speed = Number(speedSel.value);
+    const stepTime = 1 / (replay.sample_hz || 10);
+    accum += dt * speed;
+    while (accum >= stepTime) {
+      accum -= stepTime;
+      if (frameIdx + 1 < replay.frames.length) {
+        frameIdx++;
+      } else {
+        playing = false;
+        playBtn.textContent = 'Play';
+        break;
+      }
+    }
+    render();
+  }
+  requestAnimationFrame(loop);
+}
+
+drawPitch();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

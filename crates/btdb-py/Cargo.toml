@@ -1,0 +1,19 @@
+[package]
+name = "btdb-py"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "btdb_env"
+crate-type = ["cdylib"]
+
+[dependencies]
+btdb-sim = { path = "../btdb-sim" }
+pyo3 = { version = "0.23", features = ["extension-module"] }
+numpy = "0.23"
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

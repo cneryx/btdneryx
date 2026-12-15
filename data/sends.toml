@@ -1,0 +1,306 @@
+# Exact Mobile/Steam BTDB1 Assault Mode Bloon Sends
+# Source: https://bloons.fandom.com/wiki/Bloon_Sends_(BTDB1)
+# Key rules:
+# - NO bloon sends are available on Round 1! First sends unlock on Round 2.
+# - Mobile/Steam modifiers: Regrow = x1.8 cost (R8+), Camo = x2.2 cost (R12+), Camo+Regrow = x4.0 (R12+).
+# - Modifiers do NOT increase eco gain.
+# - Mobile/Steam MOAB-class eco penalties are 40% of Flash values (since Update 4.1).
+
+[[sends]]
+name = "GroupedReds"
+bloon = "Red"
+camo = false
+regrow = false
+unlock_round = 2
+lock_round = 11
+cost = 25.0
+eco_delta = 1.0
+count = 8
+spacing_s = 0.14
+cooldown_s = 0.85
+
+[[sends]]
+name = "SpacedBlues"
+bloon = "Blue"
+camo = false
+regrow = false
+unlock_round = 2
+lock_round = 11
+cost = 25.0
+eco_delta = 1.0
+count = 6
+spacing_s = 0.22
+cooldown_s = 1.00
+
+[[sends]]
+name = "GroupedBlues"
+bloon = "Blue"
+camo = false
+regrow = false
+unlock_round = 4
+lock_round = 13
+cost = 42.0
+eco_delta = 1.7
+count = 6
+spacing_s = 0.14
+cooldown_s = 0.65
+
+[[sends]]
+name = "SpacedPinks"
+bloon = "Pink"
+camo = false
+regrow = false
+unlock_round = 4
+lock_round = 13
+cost = 42.0
+eco_delta = 1.7
+count = 3
+spacing_s = 0.72
+cooldown_s = 2.16
+
+[[sends]]
+name = "GroupedGreens"
+bloon = "Green"
+camo = false
+regrow = false
+unlock_round = 6
+lock_round = 17
+cost = 60.0
+eco_delta = 2.4
+count = 5
+spacing_s = 0.14
+cooldown_s = 0.60
+
+[[sends]]
+name = "SpacedBlacks"
+bloon = "Black"
+camo = false
+regrow = false
+unlock_round = 6
+lock_round = 17
+cost = 60.0
+eco_delta = 2.4
+count = 3
+spacing_s = 0.70
+cooldown_s = 2.10
+
+[[sends]]
+name = "GroupedYellows"
+bloon = "Yellow"
+camo = false
+regrow = false
+unlock_round = 8
+lock_round = 19
+cost = 75.0
+eco_delta = 3.0
+count = 5
+spacing_s = 0.12
+cooldown_s = 0.55
+
+[[sends]]
+name = "SpacedWhites"
+bloon = "White"
+camo = false
+regrow = false
+unlock_round = 8
+lock_round = 19
+cost = 90.0
+eco_delta = 3.0
+count = 4
+spacing_s = 0.58
+cooldown_s = 2.30
+
+[[sends]]
+name = "GroupedPinks"
+bloon = "Pink"
+camo = false
+regrow = false
+unlock_round = 10
+lock_round = 0
+cost = 90.0
+eco_delta = 3.6
+count = 3
+spacing_s = 0.14
+cooldown_s = 0.55
+
+[[sends]]
+name = "SpacedLeads"
+bloon = "Lead"
+camo = false
+regrow = false
+unlock_round = 10
+lock_round = 0
+cost = 90.0
+eco_delta = 3.6
+count = 2
+spacing_s = 0.85
+cooldown_s = 1.70
+
+[[sends]]
+name = "GroupedWhites"
+bloon = "White"
+camo = false
+regrow = false
+unlock_round = 11
+lock_round = 0
+cost = 125.0
+eco_delta = 5.0
+count = 3
+spacing_s = 0.15
+cooldown_s = 0.55
+
+[[sends]]
+name = "GroupedBlacks"
+bloon = "Black"
+camo = false
+regrow = false
+unlock_round = 12
+lock_round = 0
+cost = 150.0
+eco_delta = 6.0
+count = 3
+spacing_s = 0.15
+cooldown_s = 0.55
+
+[[sends]]
+name = "CamoLeads"
+bloon = "Lead"
+camo = true
+regrow = false
+unlock_round = 12
+lock_round = 0
+cost = 198.0
+eco_delta = 3.6
+count = 2
+spacing_s = 0.85
+cooldown_s = 1.70
+
+[[sends]]
+name = "GroupedZebras"
+bloon = "Zebra"
+camo = false
+regrow = false
+unlock_round = 13
+lock_round = 0
+cost = 220.0
+eco_delta = 6.0
+count = 3
+spacing_s = 0.14
+cooldown_s = 0.55
+
+[[sends]]
+name = "RegrowRainbows"
+bloon = "Rainbow"
+camo = false
+regrow = true
+unlock_round = 13
+lock_round = 0
+cost = 990.0
+eco_delta = 3.0
+count = 3
+spacing_s = 0.13
+cooldown_s = 0.60
+
+[[sends]]
+name = "CamoRegrowRainbows"
+bloon = "Rainbow"
+camo = true
+regrow = true
+unlock_round = 13
+lock_round = 0
+cost = 2200.0
+eco_delta = 3.0
+count = 3
+spacing_s = 0.13
+cooldown_s = 0.60
+
+[[sends]]
+name = "FastCooldownCeramic"
+bloon = "Ceramic"
+camo = false
+regrow = false
+unlock_round = 18
+lock_round = 0
+cost = 450.0
+eco_delta = -5.0
+count = 1
+spacing_s = 0.50
+cooldown_s = 1.00
+
+[[sends]]
+name = "Moab"
+bloon = "Moab"
+camo = false
+regrow = false
+unlock_round = 18
+lock_round = 0
+cost = 1500.0
+eco_delta = -24.0
+count = 1
+spacing_s = 0.50
+cooldown_s = 11.0
+
+[[sends]]
+name = "FastCooldownMoab"
+bloon = "Moab"
+camo = false
+regrow = false
+unlock_round = 20
+lock_round = 0
+cost = 1500.0
+eco_delta = -56.0
+count = 1
+spacing_s = 0.50
+cooldown_s = 1.00
+
+[[sends]]
+name = "Bfb"
+bloon = "Bfb"
+camo = false
+regrow = false
+unlock_round = 20
+lock_round = 0
+cost = 2500.0
+eco_delta = -140.0
+count = 1
+spacing_s = 0.50
+cooldown_s = 10.0
+
+[[sends]]
+name = "FastCooldownBfb"
+bloon = "Bfb"
+camo = false
+regrow = false
+unlock_round = 22
+lock_round = 0
+cost = 2500.0
+eco_delta = -140.0
+count = 1
+spacing_s = 0.50
+cooldown_s = 1.00
+
+[[sends]]
+name = "Zomg"
+bloon = "Zomg"
+camo = false
+regrow = false
+unlock_round = 22
+lock_round = 0
+cost = 9000.0
+eco_delta = -600.0
+count = 1
+spacing_s = 0.50
+cooldown_s = 12.0
+
+[[sends]]
+name = "FastCooldownZomg"
+bloon = "Zomg"
+camo = false
+regrow = false
+unlock_round = 24
+lock_round = 0
+cost = 10000.0
+eco_delta = -900.0
+count = 1
+spacing_s = 0.50
+cooldown_s = 1.00

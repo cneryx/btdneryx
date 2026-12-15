@@ -1,0 +1,397 @@
+"""
+Calibrated geometry, action tables, TOML specs, and HUD UV regions for BTDB1 Offside (Steam/PC).
+
+All UV coordinates are normalized to the BTDB1 game client area (w, h) calibrated from
+`calibration/offside_live_frame.png` (1506x850) and `calibration/offside_left.png` (480x640).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
+from typing import Dict, List, Tuple
+
+import numpy as np
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / "data"
+CALIB_DIR = PROJECT_ROOT / "calibration"
+
+NUM_ACTIONS = 63
+NUM_SENDS = 23
+OBS_DIM = 796
+GLOBAL_FEAT_DIM = 28
+TRACK_BUCKETS = 16
+BUCKET_FEAT_DIM = 6
+MAX_OBS_TOWERS = 24
+TOWER_FEAT_DIM = 12
+DECISION_HZ = 4.0
+DECISION_DT = 1.0 / DECISION_HZ
+
+# Exact Offside logical half-field dimensions (matches data/offside.toml & Assets/Textures/High/offside.xml)
+MAP_WIDTH = 480.0
+MAP_HEIGHT = 640.0
+
+# Calibrated UV rectangles (u0, v0, u1, v1) inside the 16:9 BTDB1 Steam client window.
+# Verified by exact green-turf alignment against calibration/offside_left.png (480x640).
+LEFT_PITCH_UV: Tuple[float, float, float, float] = (0.1487, 0.0047, 0.4809, 0.8213)
+RIGHT_PITCH_UV: Tuple[float, float, float, float] = (0.5191, 0.0047, 0.8513, 0.8213)
+
+# Verified HUD OCR crop UV rectangles (u0, v0, u1, v1)
+HUD_UV: Dict[str, Tuple[float, float, float, float]] = {
+    "lives_p0": (0.177, 0.004, 0.222, 0.042),
+    "lives_p1": (0.805, 0.004, 0.854, 0.044),
+    "round_hdr": (0.455, 0.002, 0.540, 0.040),
+    "round": (0.478, 0.042, 0.516, 0.086),
+    "timer": (0.478, 0.782, 0.542, 0.826),
+    "cash": (0.474, 0.834, 0.544, 0.878),
+    "eco": (0.474, 0.888, 0.544, 0.932),
+    "practice_banner": (0.630, 0.006, 0.790, 0.042),
+}
+
+# Clickable UI button centers in normalized client UV coordinates (u, v)
+# Verified directly on live 16:9 BTDB1 client captures (logs/live_practice_overlay.png & live_practice_v2_overlay.png)
+UI_UV: Dict[str, Tuple[float, float]] = {
+    # Bottom-left tower slots (DFA must be equipped in slots 1, 2, 3!)
+    "tower_dart": (0.216, 0.870),
+    "tower_farm": (0.273, 0.870),
+    "tower_ace": (0.333, 0.870),
+    # Top-center boost circles
+    "tower_boost": (0.448, 0.080),
+    "bloon_boost": (0.498, 0.125),
+    "spikes": (0.548, 0.080),
+    # Activated abilities row (4-tower Practice/Classic layout)
+    "ability_0": (0.216, 0.960),
+    "ability_1": (0.273, 0.960),
+    "ability_2": (0.333, 0.960),
+    "ability_3": (0.390, 0.960),
+    # Old School 3-tower layout (verified from logs/oldschool_bottom_left.png: SMFC under Dart, Farmer under Farm, GZ under Ace)
+    "ability_smfc_os": (0.275, 0.955),
+    "ability_gz_os": (0.391, 0.955),
+    # Private Battle Bloon Send bar page arrows
+    "send_prev": (0.578, 0.912),
+    "send_next": (0.798, 0.912),
+    # Selected-tower bottom panel buttons (verified directly from logs/live_practice_overlay.png)
+    "panel_upg_p1": (0.672, 0.915),
+    "panel_upg_p2": (0.825, 0.915),
+    "panel_sell": (0.362, 0.905),
+    "panel_target": (0.315, 0.960),
+    # Safe neutral click point on center stone wall ABOVE the Private Battle '...' emote bubble (0.500, 0.500)!
+    "neutral_wall": (0.500, 0.280),
+}
+
+# BTDB1 Steam default keyboard shortcuts (Win32 virtual-key codes)
+# Note: Tower placement & boosts can use clicks or hotkeys; upgrades/sell/target use hotkeys
+# after clicking the tracked tower coordinate so no upgrade-panel layout assumptions are needed!
+VK_CODES: Dict[str, int] = {
+    "esc": 0x1B,
+    "space": 0x20,
+    "tab": 0x09,
+    "backspace": 0x08,
+    "comma": 0xBC,   # Path 1 upgrade (Left)
+    "period": 0xBE,  # Path 2 upgrade (Right)
+    "1": 0x31,       # Tower slot 1 (Dart)
+    "2": 0x32,       # Tower slot 2 (Farm)
+    "3": 0x33,       # Tower slot 3 (Ace)
+    "f9": 0x78,      # Emergency kill switch
+    "a": 0x41, "b": 0x42, "c": 0x43, "d": 0x44, "e": 0x45, "f": 0x46,
+    "g": 0x47, "q": 0x51, "r": 0x52, "s": 0x53, "t": 0x54, "v": 0x56,
+    "w": 0x57, "x": 0x58, "z": 0x5A,
+}
+
+# Exact 16 Dart zones, 4 Ace zones, and 18 Farm slots copied verbatim from crates/btdb-py/src/lib.rs
+DART_ZONES: List[Tuple[float, float]] = [
+    (444.0, 168.0),  # 0: Entrance anti-stall upper (nudged clear of track/wall seam)
+    (418.0, 290.0),  # 1: Entrance anti-stall inner
+    (340.0, 112.0),  # 2: Top-right peak outer
+    (344.0, 190.0),  # 3: Upper pocket inside U-turn
+    (244.0, 154.0),  # 4: Upper-left corner outer
+    (294.0, 256.0),  # 5: Main diagonal left side (prime Juggernaut / Trip Dart)
+    (372.0, 272.0),  # 6: Main diagonal right side (36px clear of diagonal track)
+    (348.0, 384.0),  # 7: Mid-right elbow inner
+    (426.0, 394.0),  # 8: Mid-right elbow outer
+    (268.0, 474.0),  # 9: Bottom-right valley inner
+    (354.0, 578.0),  # 10: Bottom-right valley outer (nudged clear of bottom W-vertex)
+    (238.0, 316.0),  # 11: Center-pitch peak upper
+    (242.0, 434.0),  # 12: Center-pitch peak inner (31px clear of W-peak)
+    (124.0, 525.0),  # 13: Bottom-left valley outer (visually verified dark-green grass clear of W-vertex)
+    (102.0, 432.0),  # 14: Penalty box approach
+    (136.0, 286.0),  # 15: Goal mouth last-line defense (nudged clear of real BTDB1 track collar)
+]
+
+ACE_ZONES: List[Tuple[float, float]] = [
+    (150.0, 205.0),  # 0: Center-left open pitch (nudged clear of diagonal track)
+    (428.0, 535.0),  # 1: Bottom-right open corner (nudged clear of lower-right track)
+    (135.0, 145.0),  # 2: Top-left open pitch
+    (430.0, 120.0),  # 3: Top-right corner
+]
+
+# Visually verified track-free, cleanly spaced (dx>=68, dy>=64) Banana Farm slots on real BTDB1 Offside
+FARM_SLOTS: List[Tuple[float, float]] = [
+    (74.0, 82.0),
+    (144.0, 82.0),
+    (214.0, 82.0),
+    (284.0, 82.0),
+    (74.0, 148.0),
+    (144.0, 148.0),
+    (214.0, 148.0),
+    (74.0, 214.0),
+    (144.0, 214.0),
+    (426.0, 84.0),
+    (74.0, 548.0),
+    (426.0, 482.0),
+    (246.0, 548.0),
+    (426.0, 552.0),
+    (74.0, 482.0),
+    (246.0, 482.0),
+]
+
+# BloonKind enum order matching crates/btdb-sim/src/config.rs (15 kinds total)
+BLOON_NAMES: List[str] = [
+    "Red", "Blue", "Green", "Yellow", "Pink",
+    "Black", "White", "Lead", "Zebra", "Rainbow",
+    "Ceramic", "Moab", "Bfb", "Zomg", "Ddt",
+]
+BLOON_RBE: List[float] = [
+    1.0, 2.0, 3.0, 4.0, 5.0,
+    11.0, 11.0, 23.0, 23.0, 47.0,
+    104.0, 616.0, 3164.0, 16656.0, 1000.0,
+]
+BLOON_IS_MOAB: List[bool] = [
+    False, False, False, False, False,
+    False, False, False, False, False,
+    False, True, True, True, True,
+]
+BLOON_MOAB_HP: List[float] = [
+    0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 200.0, 700.0, 4000.0, 400.0,
+]
+
+
+@dataclass(frozen=True)
+class SendSpec:
+    name: str
+    bloon: str
+    camo: bool
+    regrow: bool
+    unlock_round: int
+    lock_round: int
+    cost: float
+    eco_delta: float
+    count: int
+    spacing_s: float
+    cooldown_s: float
+
+    def is_available(self, round_num: int) -> bool:
+        if round_num < self.unlock_round:
+            return False
+        if self.lock_round > 0 and round_num >= self.lock_round:
+            return False
+        return True
+
+
+@dataclass(frozen=True)
+class TowerSpec:
+    base_cost: float
+    footprint_radius: float
+    path1_costs: Tuple[float, float, float, float]
+    path2_costs: Tuple[float, float, float, float]
+
+
+@dataclass
+class LiveGameSpecs:
+    dart: TowerSpec
+    farm: TowerSpec
+    ace: TowerSpec
+    sends: List[SendSpec]
+    track_pts: np.ndarray          # (N, 2) float32
+    seg_starts: np.ndarray         # (N-1, 2) float32
+    seg_vecs: np.ndarray           # (N-1, 2) float32
+    seg_lens: np.ndarray           # (N-1,) float32
+    seg_cum_lens: np.ndarray       # (N,) float32
+    total_track_len: float
+    min_x: float
+    max_x: float
+    min_y: float
+    max_y: float
+    track_half_width: float
+    sell_ratio: float
+    tb_cd: float
+    tb_init_cd: float
+    tb_dur: float
+    bb_cd: float
+    bb_dur: float
+    smfc_cd: float
+    smfc_dur: float
+    gz_cd: float
+
+    def point_at_frac(self, frac: float) -> Tuple[float, float]:
+        """Return Offside (x, y) at arc-length fraction in [0, 1]."""
+        target = float(np.clip(frac, 0.0, 1.0)) * self.total_track_len
+        for i in range(len(self.seg_lens)):
+            if target <= self.seg_cum_lens[i + 1] or i == len(self.seg_lens) - 1:
+                local = (target - self.seg_cum_lens[i]) / max(self.seg_lens[i], 1e-6)
+                local = float(np.clip(local, 0.0, 1.0))
+                pt = self.seg_starts[i] + local * self.seg_vecs[i]
+                return float(pt[0]), float(pt[1])
+        return float(self.track_pts[-1, 0]), float(self.track_pts[-1, 1])
+
+    def project_points(self, pts_xy: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Project (M, 2) Offside points onto the track polyline.
+        Returns (track_fracs [M], min_dists [M]).
+        """
+        if len(pts_xy) == 0:
+            return np.zeros((0,), dtype=np.float32), np.zeros((0,), dtype=np.float32)
+        p = pts_xy.astype(np.float32)  # (M, 2)
+        best_dist2 = np.full((len(p),), 1e18, dtype=np.float32)
+        best_s = np.zeros((len(p),), dtype=np.float32)
+        for i in range(len(self.seg_lens)):
+            a = self.seg_starts[i]
+            ab = self.seg_vecs[i]
+            ab_len2 = float(ab[0] * ab[0] + ab[1] * ab[1])
+            if ab_len2 < 1e-6:
+                continue
+            ap = p - a
+            t = np.clip((ap[:, 0] * ab[0] + ap[:, 1] * ab[1]) / ab_len2, 0.0, 1.0)
+            proj = a + t[:, None] * ab
+            d2 = np.sum((p - proj) ** 2, axis=1)
+            better = d2 < best_dist2
+            best_dist2 = np.where(better, d2, best_dist2)
+            best_s = np.where(better, self.seg_cum_lens[i] + t * self.seg_lens[i], best_s)
+        fracs = np.clip(best_s / max(self.total_track_len, 1e-6), 0.0, 0.9999)
+        return fracs, np.sqrt(best_dist2)
+
+    def can_place_static(self, x: float, y: float, radius: float) -> bool:
+        if x < self.min_x or x > self.max_x or y < self.min_y or y > self.max_y:
+            return False
+        _, d = self.project_points(np.array([[x, y]], dtype=np.float32))
+        return float(d[0]) >= (radius + self.track_half_width)
+
+
+def load_specs() -> LiveGameSpecs:
+    with open(DATA_DIR / "towers.toml", "rb") as f:
+        t = tomllib.load(f)
+    with open(DATA_DIR / "sends.toml", "rb") as f:
+        s = tomllib.load(f)
+    with open(DATA_DIR / "offside.toml", "rb") as f:
+        m = tomllib.load(f)
+
+    dart = TowerSpec(
+        base_cost=float(t["dart_monkey"]["base_cost"]),
+        footprint_radius=float(t["dart_monkey"]["footprint_radius"]),
+        path1_costs=tuple(float(x) for x in t["dart_monkey"]["path1_costs"]),
+        path2_costs=tuple(float(x) for x in t["dart_monkey"]["path2_costs"]),
+    )
+    farm = TowerSpec(
+        base_cost=float(t["banana_farm"]["base_cost"]),
+        footprint_radius=float(t["banana_farm"]["footprint_radius"]),
+        path1_costs=tuple(float(x) for x in t["banana_farm"]["path1_costs"]),
+        path2_costs=tuple(float(x) for x in t["banana_farm"]["path2_costs"]),
+    )
+    ace = TowerSpec(
+        base_cost=float(t["monkey_ace"]["base_cost"]),
+        footprint_radius=float(t["monkey_ace"]["footprint_radius"]),
+        path1_costs=tuple(float(x) for x in t["monkey_ace"]["path1_costs"]),
+        path2_costs=tuple(float(x) for x in t["monkey_ace"]["path2_costs"]),
+    )
+
+    sends = [
+        SendSpec(
+            name=str(item["name"]),
+            bloon=str(item["bloon"]),
+            camo=bool(item["camo"]),
+            regrow=bool(item["regrow"]),
+            unlock_round=int(item["unlock_round"]),
+            lock_round=int(item["lock_round"]),
+            cost=float(item["cost"]),
+            eco_delta=float(item["eco_delta"]),
+            count=int(item["count"]),
+            spacing_s=float(item["spacing_s"]),
+            cooldown_s=float(item["cooldown_s"]),
+        )
+        for item in s["sends"][:NUM_SENDS]
+    ]
+
+    pts = np.array(m["ai_path"], dtype=np.float32)
+    seg_starts = pts[:-1]
+    seg_vecs = pts[1:] - pts[:-1]
+    seg_lens = np.linalg.norm(seg_vecs, axis=1)
+    seg_cum = np.concatenate(([0.0], np.cumsum(seg_lens))).astype(np.float32)
+
+    b = t["boosts"]
+    return LiveGameSpecs(
+        dart=dart,
+        farm=farm,
+        ace=ace,
+        sends=sends,
+        track_pts=pts,
+        seg_starts=seg_starts,
+        seg_vecs=seg_vecs,
+        seg_lens=seg_lens,
+        seg_cum_lens=seg_cum,
+        total_track_len=float(seg_cum[-1]),
+        min_x=float(m["min_x"]),
+        max_x=float(m["max_x"]),
+        min_y=float(m["min_y"]),
+        max_y=float(m["max_y"]),
+        track_half_width=float(m["track_collision_half_width"]),
+        sell_ratio=float(t["sell_ratio"]),
+        tb_cd=float(b["tower_boost_cooldown_s"]),
+        tb_init_cd=float(b["tower_boost_initial_cooldown_s"]),
+        tb_dur=float(b["tower_boost_duration_s"]),
+        bb_cd=float(b["bloon_boost_cooldown_s"]),
+        bb_dur=float(b["bloon_boost_duration_s"]),
+        smfc_cd=float(t["dart_monkey"]["smfc_ability_cooldown_s"]),
+        smfc_dur=float(t["dart_monkey"]["smfc_duration_s"]),
+        gz_cd=float(t["monkey_ace"]["gz_ability_cooldown_s"]),
+    )
+
+
+def action_name(action_id: int, specs: LiveGameSpecs | None = None) -> str:
+    if action_id == 0:
+        return "Noop"
+    if 1 <= action_id <= 16:
+        z = action_id - 1
+        x, y = DART_ZONES[z]
+        return f"PlaceDart_Z{z}({int(x)},{int(y)})"
+    if action_id == 17:
+        return "PlaceFarm"
+    if 18 <= action_id <= 21:
+        z = action_id - 18
+        x, y = ACE_ZONES[z]
+        return f"PlaceAce_Z{z}({int(x)},{int(y)})"
+    fixed = {
+        22: "UpgDart_P1",
+        23: "UpgDart_P2",
+        24: "UpgFarm_P1",
+        25: "UpgFarm_P2",
+        26: "UpgAce_P1",
+        27: "UpgAce_P2",
+        28: "SellFarm",
+        29: "SellDart",
+        30: "CollectBank",
+        31: "CycleAcePath",
+        32: "Ability_SMFC",
+        33: "Ability_GZ",
+        34: "TowerBoost",
+        35: "BloonBoost",
+        59: "Spikes_Goal",
+        60: "Spikes_Mid",
+        61: "SellAce",
+        62: "ToggleDartTarget",
+    }
+    if action_id in fixed:
+        return fixed[action_id]
+    if 36 <= action_id <= 58:
+        idx = action_id - 36
+        if specs is not None and idx < len(specs.sends):
+            return f"Send_{specs.sends[idx].name}"
+        return f"Send_{idx}"
+    return f"Action_{action_id}"

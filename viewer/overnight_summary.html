@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>btdneryx — Overnight Autonomous Training & Elo Report</title>
+<style>
+  :root { --radius: 10px; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
+    color: var(--foreground, #e6edf3);
+    background: transparent;
+  }
+  .wrap { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+  .head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--border, rgba(128,128,128,0.28));
+    background: var(--secondary, rgba(128,128,128,0.14));
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  .pill-win { border-color: var(--chart-2, #4ade80); color: var(--chart-2, #4ade80); background: rgba(74,222,128,0.12); }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .card {
+    background: var(--card, rgba(128,128,128,0.08));
+    border: 1px solid var(--border, rgba(128,128,128,0.22));
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .k-lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground, #8b9bb0); }
+  .k-val { font-size: 20px; font-weight: 700; font-family: var(--font-mono, ui-monospace, monospace); margin-top: 3px; }
+  .k-sub { font-size: 11px; color: var(--muted-foreground, #8b9bb0); margin-top: 2px; }
+  .grid2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; }
+  @media (max-width: 680px) { .grid2 { grid-template-columns: 1fr; } }
+  .c-title { font-size: 12.5px; font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .c-sub { font-size: 11px; font-weight: 400; color: var(--muted-foreground, #8b9bb0); }
+  svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .lbl { font-size: 10.5px; fill: var(--foreground, #e6edf3); font-family: var(--font-mono, ui-monospace, monospace); }
+  .muted { font-size: 9.5px; fill: var(--muted-foreground, #8b9bb0); font-family: var(--font-mono, ui-monospace, monospace); }
+  .grid-l { stroke: var(--border, rgba(128,128,128,0.22)); stroke-dasharray: 3 3; stroke-width: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="pills">
+      <span class="pill pill-win">#1 CHAMPION: 1538.4 Elo (91.9% WR)</span>
+      <span class="pill">1.03B RL Steps · 512×384 GRU · 256 Envs · RTX 5070</span>
+      <span class="pill">00:45–05:00 PST</span>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="card">
+      <div class="k-lbl">Final Champion Elo</div>
+      <div class="k-val" style="color:var(--chart-2,#4ade80)">1538.4</div>
+      <div class="k-sub">+1,031 Elo over Cycle 1 (MacroBot = 1000)</div>
+    </div>
+    <div class="card">
+      <div class="k-lbl">Cumulative Training</div>
+      <div class="k-val" style="color:var(--chart-1,#38bdf8)">1.03B</div>
+      <div class="k-sub">RL steps · ~7,168 hrs BTDB1 · 8 cycles + 4 exploiters</div>
+    </div>
+    <div class="card">
+      <div class="k-lbl">Peak Throughput</div>
+      <div class="k-val" style="color:var(--chart-3,#facc15)">113.4k</div>
+      <div class="k-sub">SPS (28,351x real-time · 14.5x over baseline)</div>
+    </div>
+    <div class="card">
+      <div class="k-lbl">Mirror Depth &amp; Tests</div>
+      <div class="k-val" style="color:var(--chart-4,#c084fc)">R17.9</div>
+      <div class="k-sub">R1 mirror avg (max R21) · 23/23 Rust tests pass</div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="c-title">
+        <span>12-Agent Round-Robin Elo Ladder</span>
+        <span class="c-sub">1,560 R1 games · MacroBot = 1000</span>
+      </div>
+      <svg id="eloSvg" viewBox="0 0 430 295"></svg>
+    </div>
+
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <div class="c-title">
+          <span>R1 Self-Mirror Depth</span>
+          <span class="c-sub">Baseline → C8</span>
+        </div>
+        <svg id="roundSvg" viewBox="0 0 320 122"></svg>
+      </div>
+      <div>
+        <div class="c-title">
+          <span>Throughput (Steps/sec)</span>
+          <span class="c-sub">CUDA Graphs · 256 Envs</span>
+        </div>
+        <svg id="spsSvg" viewBox="0 0 320 122"></svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ns = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, text) => {
+  const n = document.createElementNS(ns, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+// 1. Horizontal Elo bar chart
+const ladder = [
+  { name: 'Cycle 8 Final (u31500)', elo: 1538.4, wr: '91.9%', type: 'champ' },
+  { name: 'Cycle 7 (u27000)',       elo: 1380.3, wr: '78.0%', type: 'main' },
+  { name: 'Cycle 6 (u19000)',       elo: 1330.9, wr: '72.9%', type: 'main' },
+  { name: 'Exploiter #3 (R1)',      elo: 1287.3, wr: '68.2%', type: 'exp' },
+  { name: 'Exploiter #4 (R1)',      elo: 1273.7, wr: '66.7%', type: 'exp' },
+  { name: 'Cycle 5 (u13000)',       elo: 1240.0, wr: '62.9%', type: 'main' },
+  { name: 'Cycle 4 (u8000)',        elo: 1039.7, wr: '40.2%', type: 'main' },
+  { name: 'MacroBot / AgroBot',     elo: 1000.0, wr: '34.6%', type: 'bot' },
+  { name: 'Cycle 3 (u3500)',        elo:  879.0, wr: '23.9%', type: 'main' },
+  { name: 'Cycle 2 (u3000)',        elo:  870.7, wr: '23.1%', type: 'main' },
+  { name: 'Cycle 1 (u2000)',        elo:  507.1, wr: ' 0.4%', type: 'main' },
+];
+
+const eloSvg = document.getElementById('eloSvg');
+const padL = 134, padR = 72, barW = 430 - padL - padR, rowH = 24.5;
+const xElo = v => padL + ((v - 400) / 1200) * barW;
+
+for (const tick of [500, 750, 1000, 1250, 1500]) {
+  const x = xElo(tick);
+  eloSvg.appendChild(el('line', { x1: x, x2: x, y1: 4, y2: ladder.length * rowH + 4, class: 'grid-l' }));
+  eloSvg.appendChild(el('text', { x, y: ladder.length * rowH + 17, 'text-anchor': 'middle', class: 'muted' }, String(tick)));
+}
+
+const colors = {
+  champ: 'var(--chart-2, #4ade80)',
+  main:  'var(--chart-1, #38bdf8)',
+  exp:   'var(--chart-4, #c084fc)',
+  bot:   'var(--chart-3, #facc15)',
+};
+
+ladder.forEach((d, i) => {
+  const y = 8 + i * rowH;
+  eloSvg.appendChild(el('text', { x: padL - 6, y: y + 12.5, 'text-anchor': 'end', class: 'lbl', 'font-weight': d.type === 'champ' ? '700' : '400' }, d.name));
+  const w = Math.max(4, xElo(d.elo) - padL);
+  eloSvg.appendChild(el('rect', { x: padL, y: y + 2, width: w, height: 14, rx: 4, fill: colors[d.type], opacity: d.type === 'champ' ? '0.95' : '0.8' }));
+  eloSvg.appendChild(el('text', { x: padL + w + 5, y: y + 12.5, class: 'muted' }, `${d.elo.toFixed(0)} (${d.wr})`));
+});
+
+// 2. Small line chart helper
+function drawMini(svgId, pts, yMin, yMax, color, fmtY, yTicks) {
+  const svg = document.getElementById(svgId);
+  const W = 320, H = 122, pL = 34, pR = 14, pT = 10, pB = 20;
+  const pw = W - pL - pR, ph = H - pT - pB;
+  const sx = i => pL + (i / (pts.length - 1)) * pw;
+  const sy = v => pT + ph - ((v - yMin) / (yMax - yMin)) * ph;
+
+  for (const tv of yTicks) {
+    const y = sy(tv);
+    svg.appendChild(el('line', { x1: pL, x2: W - pR, y1: y, y2: y, class: 'grid-l' }));
+    svg.appendChild(el('text', { x: pL - 5, y: y + 3, 'text-anchor': 'end', class: 'muted' }, fmtY(tv)));
+  }
+
+  const linePts = pts.map((p, i) => `${sx(i).toFixed(1)},${sy(p.v).toFixed(1)}`).join(' ');
+  svg.appendChild(el('polygon', {
+    points: `${sx(0).toFixed(1)},${(pT + ph).toFixed(1)} ${linePts} ${sx(pts.length - 1).toFixed(1)},${(pT + ph).toFixed(1)}`,
+    fill: color, 'fill-opacity': '0.14'
+  }));
+  svg.appendChild(el('polyline', { points: linePts, fill: 'none', stroke: color, 'stroke-width': '2.2' }));
+
+  pts.forEach((p, i) => {
+    const x = sx(i), y = sy(p.v);
+    svg.appendChild(el('circle', { cx: x, cy: y, r: '3.2', fill: color }));
+    svg.appendChild(el('text', { x, y: H - 4, 'text-anchor': 'middle', class: 'muted' }, p.lbl));
+    if (i === 0) {
+      svg.appendChild(el('text', { x: x + 6, y: y - 6, 'text-anchor': 'start', class: 'muted' }, fmtY(p.v)));
+    } else if (i === pts.length - 1 || p.hi) {
+      svg.appendChild(el('text', { x, y: y - 6, 'text-anchor': 'middle', class: 'muted' }, fmtY(p.v)));
+    }
+  });
+}
+
+drawMini('roundSvg', [
+  { lbl: 'Base', v: 4.0 },
+  { lbl: 'C1',   v: 10.4 },
+  { lbl: 'C2',   v: 10.4 },
+  { lbl: 'C3',   v: 12.6 },
+  { lbl: 'C4',   v: 15.6 },
+  { lbl: 'C5',   v: 17.9, hi: true },
+  { lbl: 'C6',   v: 17.8 },
+  { lbl: 'C7',   v: 17.5 },
+  { lbl: 'C8',   v: 16.9 },
+], 0, 21, 'var(--chart-4, #c084fc)', v => `R${v.toFixed(1)}`, [0, 7, 14, 21]);
+
+drawMini('spsSvg', [
+  { lbl: 'Pre',  v: 7.8 },
+  { lbl: 'Fast', v: 58.3 },
+  { lbl: 'C1',   v: 61.9 },
+  { lbl: 'C2',   v: 98.1 },
+  { lbl: 'C3',   v: 102.5 },
+  { lbl: 'C5',   v: 108.2 },
+  { lbl: 'Exp4', v: 113.4, hi: true },
+  { lbl: 'C8',   v: 105.3 },
+], 0, 125, 'var(--chart-3, #facc15)', v => `${v.toFixed(0)}k`, [0, 40, 80, 120]);
+</script>
+</body>
+</html>

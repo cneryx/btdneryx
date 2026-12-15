@@ -1,0 +1,302 @@
+"""
+Live BTDB1 Offside DFA Practice / Consenting Private-Battle AI Driver & Dry-Run Advisor.
+
+Usage:
+  # 1. Offline verification on a recorded screenshot or video (zero game window needed):
+  .venv/Scripts/python.exe -m btdb_live.run_live --offline calibration/offside_live_frame.png --save-overlay logs/live_debug_overlay.png
+
+  # 2. Live read-only advisor mode on BTDB1 Practice Mode (recommended first live test!):
+  .venv/Scripts/python.exe -m btdb_live.run_live --mode practice --dry-run
+
+  # 3. Live Practice Mode driver (controls mouse/hotkeys; press F9 or slam mouse to top-left corner to STOP!):
+  .venv/Scripts/python.exe -m btdb_live.run_live --mode practice --live
+
+  # 4. Consenting Private Friend Battle (enables all 63 actions including sends & right-half opponent vision):
+  .venv/Scripts/python.exe -m btdb_live.run_live --mode private --live
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+import time
+from typing import Optional
+
+import cv2
+import numpy as np
+import torch
+
+# Ensure repo root is importable
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from rl.train_ppo import OffsideDFAGruPolicy
+
+from .capture import OfflineFrameSource, WindowCapture
+from .config import DECISION_DT, NUM_ACTIONS, OBS_DIM, action_name, load_specs
+from .executor import KillSwitchTriggered, LiveExecutor
+from .state_tracker import LiveStateTracker
+from .vision import OffsideVision
+
+
+def _default_checkpoint(old_school: bool = False) -> Path:
+    candidates = []
+    if old_school:
+        candidates.append(PROJECT_ROOT / "checkpoints_archive" / "v2_oldschool_c5.pt")
+        candidates.append(PROJECT_ROOT / "checkpoints_archive" / "v2_oldschool_c3.pt")
+        candidates.append(PROJECT_ROOT / "checkpoints_archive" / "v2_oldschool_1b.pt")
+        candidates.append(PROJECT_ROOT / "checkpoints_archive" / "cycle36_oldschool_nobounce.pt")
+        candidates.append(PROJECT_ROOT / "checkpoints_archive" / "cycle35_oldschool_sim2real.pt")
+    candidates.extend([
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c6.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c5.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c4.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c3.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "v2_boosts_768_c2.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "cycle34_sim2real_600m.pt",
+        PROJECT_ROOT / "checkpoints" / "latest_gru.pt",
+        PROJECT_ROOT / "checkpoints_archive" / "cycle33_puresp_u134000.pt",
+    ])
+    for p in candidates:
+        if p.exists():
+            return p
+    return candidates[-1]
+
+
+def load_policy(ckpt_path: Path, device: torch.device) -> OffsideDFAGruPolicy:
+    ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
+    state_dict = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
+    hidden = int(state_dict["encoder.0.weight"].shape[0])
+    gru_dim = int(state_dict["head_norm.weight"].shape[0])
+    policy = OffsideDFAGruPolicy(OBS_DIM, NUM_ACTIONS, hidden=hidden, gru_dim=gru_dim).to(device)
+    policy.load_state_dict(state_dict)
+    policy.eval()
+    return policy
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Live BTDB1 Offside DFA AI Driver (Practice / Private Battle)")
+    ap.add_argument("--ckpt", type=str, default="", help="Path to GRU policy .pt checkpoint")
+    ap.add_argument("--mode", choices=["auto", "practice", "private"], default="auto", help="Match mode")
+    ap.add_argument("--old-school", action="store_true", help="Old School ruleset (0 boosts, 0 spikes, 0 energy)")
+    ap.add_argument("--live", action="store_true", help="Enable live mouse/hotkey control (omit for safe --dry-run)")
+    ap.add_argument("--dry-run", action="store_true", help="Read-only advisor mode (prints AI actions, never clicks)")
+    ap.add_argument("--deterministic", action="store_true", default=True, help="Argmax action selection (default True)")
+    ap.add_argument("--stochastic", action="store_true", help="Sample from policy distribution instead of argmax")
+    ap.add_argument("--offline", type=str, default="", help="Test offline on an image (.png) or video (.mp4)")
+    ap.add_argument("--max-steps", type=int, default=0, help="Stop after N steps (0 = unlimited)")
+    ap.add_argument("--ocr-every", type=int, default=1, help="Run HUD OCR every K steps (default 1 = 4Hz)")
+    ap.add_argument("--save-overlay", type=str, default="", help="Save annotated debug overlay PNG path")
+    ap.add_argument("--log-file", type=str, default="", help="Tee stdout to a log file")
+    ap.add_argument("--wait-for-match", action="store_true", help="Wait quietly until Pregame/Round HUD is visible before starting")
+    ap.add_argument("--cpu", action="store_true", help="Force CPU inference")
+    args = ap.parse_args()
+
+    if args.log_file:
+        lf_path = Path(args.log_file)
+        lf_path.parent.mkdir(parents=True, exist_ok=True)
+        _lf = open(lf_path, "w", encoding="utf-8", buffering=1)
+        class _Tee:
+            def __init__(self, a, b): self.a, self.b = a, b
+            def write(self, s): self.a.write(s); self.b.write(s)
+            def flush(self): self.a.flush(); self.b.flush()
+        sys.stdout = _Tee(sys.stdout, _lf)
+        sys.stderr = _Tee(sys.stderr, _lf)
+
+    dry_run = (not args.live) or args.dry_run or bool(args.offline)
+    deterministic = not args.stochastic
+    device = torch.device("cpu" if (args.cpu or not torch.cuda.is_available()) else "cuda")
+
+    specs = load_specs()
+    ckpt_path = Path(args.ckpt) if args.ckpt else _default_checkpoint(old_school=args.old_school)
+    print(f"[btdb_live] Loading policy: {ckpt_path} on {device}")
+    policy = load_policy(ckpt_path, device)
+    hx = policy.init_hidden(1, device=device, dtype=torch.float32)
+
+    vision = OffsideVision(specs, enable_ocr=True)
+    initial_practice = (args.mode != "private")
+    tracker = LiveStateTracker(specs, practice_mode=initial_practice, old_school=args.old_school)
+    executor = LiveExecutor(dry_run=dry_run, old_school=args.old_school)
+
+    source = OfflineFrameSource(args.offline, step_s=DECISION_DT) if args.offline else WindowCapture()
+
+    print(
+        f"[btdb_live] Mode={args.mode}{' (OLD SCHOOL - 0 boosts/spikes)' if args.old_school else ''} | "
+        f"Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
+        f"Rate={1.0/DECISION_DT:.1f}Hz | Kill-switch: F9 or mouse top-left corner"
+    )
+    if not args.offline:
+        print("[btdb_live] Make sure Dart=Slot 1, Farm=Slot 2, Ace=Slot 3 on Offside!")
+
+    if args.wait_for_match and not args.offline:
+        print("[btdb_live] Waiting for Offside match (Pregame / Round HUD) to appear...")
+        while True:
+            if executor.check_kill_switch():
+                raise KillSwitchTriggered("Kill switch pressed while waiting for match")
+            frame, rect = source.grab()
+            if frame is not None and rect is not None:
+                hud_w = vision.read_hud(frame, check_practice=False)
+                if hud_w.in_pregame or (hud_w.round_num is not None and hud_w.cash is not None and hud_w.eco is not None):
+                    print(f"[btdb_live] Match detected! (pregame={hud_w.in_pregame}, R={hud_w.round_num}, cash={hud_w.cash})")
+                    break
+            time.sleep(0.25)
+
+    step_idx = 0
+    zero_lives_steps = 0
+    last_hud = None
+    last_wall = time.perf_counter()
+
+    try:
+        while True:
+            t_loop_start = time.perf_counter()
+            if not args.offline and executor.check_kill_switch():
+                raise KillSwitchTriggered("Kill switch pressed before step")
+
+            frame, rect = source.grab()
+            if frame is None or rect is None:
+                if args.offline:
+                    print("[btdb_live] Offline source finished.")
+                    break
+                print("[btdb_live] Waiting for 'Bloons TD Battles' window...", end="\r", flush=True)
+                time.sleep(0.5)
+                last_wall = time.perf_counter()
+                continue
+
+            now_wall = time.perf_counter()
+            dt = DECISION_DT if args.offline else min(1.0, max(0.05, now_wall - last_wall))
+            last_wall = now_wall
+            tracker.advance_timers(dt)
+
+            # 1. HUD OCR (sync cash, eco, lives, round, timer, mode)
+            t_ocr0 = time.perf_counter()
+            if step_idx % max(1, args.ocr_every) == 0 or last_hud is None:
+                check_prac = (args.mode == "auto") or (step_idx == 0)
+                hud = vision.read_hud(frame, check_practice=check_prac)
+                if args.mode == "practice":
+                    hud.is_practice_mode = True
+                elif args.mode == "private":
+                    hud.is_practice_mode = False
+                rollback_note = tracker.update_from_hud(hud)
+                if rollback_note:
+                    print(f"  [reconcile] {rollback_note}")
+                last_hud = hud
+            else:
+                hud = last_hud
+            ocr_ms = (time.perf_counter() - t_ocr0) * 1000.0
+
+            # 2. Left-pitch Bloon Track Histogram (+ instant 1-frame visual confirmation of pending tower placement)
+            t_vis0 = time.perf_counter()
+            left_pitch = vision.warp_pitch(frame, right_side=False)
+            right_pitch = vision.warp_pitch(frame, right_side=True) if not tracker.practice_mode else None
+            if hud.in_pregame and len(tracker.towers) == 0 and not vision._bg_calibrated_live:
+                vision.calibrate_background(left_pitch, right_pitch_mirrored_bgr=right_pitch)
+            vis_note = tracker.confirm_pending_placement_visual(left_pitch, vision.ref_f32, track_mask=vision.track_mask)
+            if vis_note:
+                print(f"  [reconcile] {vis_note}")
+            excl = [
+                (t.x, t.y, max(28.0, t.footprint_radius(specs) + 18.0))
+                for t in tracker.towers
+            ] + [(sx, sy, 26.0) for (sx, sy, _r) in tracker.spike_piles_xyr]
+            round_elapsed = max(0.0, tracker.time_s - tracker.round_start_time_s)
+            hist_p0, bloons_p0 = vision.extract_bloons(
+                left_pitch,
+                exclude_towers_xyr=excl,
+                right_side=False,
+                round_num=tracker.round_num,
+                round_elapsed_s=round_elapsed,
+            )
+
+            # 3. Right-pitch Opponent Vision (Private Battle only)
+            hist_p1 = None
+            opp_towers = []
+            if right_pitch is not None:
+                hist_p1, _ = vision.extract_bloons(
+                    right_pitch,
+                    right_side=True,
+                    round_num=tracker.round_num,
+                    round_elapsed_s=round_elapsed,
+                )
+                opp_towers = vision.extract_opp_towers(right_pitch)
+                tracker.opp_towers = opp_towers
+            vis_ms = (time.perf_counter() - t_vis0) * 1000.0
+
+            # 4. Build exact 796-dim Sim2Real observation + 63-action mask
+            obs_np = tracker.build_observation(hist_p0, bloon_hist_p1=hist_p1, opp_towers=opp_towers)
+            mask_np = tracker.compute_action_mask()
+
+            # 5. Policy forward pass (GRU memory maintained across 4Hz steps)
+            t_nn0 = time.perf_counter()
+            obs_t = torch.from_numpy(obs_np).unsqueeze(0).to(device)
+            mask_t = torch.from_numpy(mask_np).unsqueeze(0).to(device)
+            action_t, _lp, val_t, hx = policy.act(obs_t, mask_t, hx, deterministic=deterministic)
+            action_id = int(action_t.item())
+            val_est = float(val_t.item())
+            nn_ms = (time.perf_counter() - t_nn0) * 1000.0
+
+            act_str = action_name(action_id, specs)
+
+            # 6. Execute action (or log in dry-run) + periodic Banana sweep
+            did_exec = False
+            if action_id != 0:
+                if dry_run:
+                    # In offline single-image mode or dry-run, show what the AI wants without mutating phantom towers
+                    pass
+                else:
+                    if rect.is_foreground:
+                        plan = tracker.apply_action_optimistic(action_id)
+                        did_exec = executor.execute_plan(plan, rect)
+            if not dry_run and rect.is_foreground:
+                executor.maybe_sweep_bananas(rect, tracker.towers, time.perf_counter(), interval_s=2.0)
+
+            # Save annotated debug overlay if requested
+            if args.save_overlay and (step_idx == 0 or (args.max_steps > 0 and step_idx == args.max_steps - 1)):
+                ov = vision.render_debug_overlay(frame, hud, bloons_p0, tracker.towers, act_str, val_est)
+                out_p = Path(args.save_overlay)
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                cv2.imwrite(str(out_p), ov)
+                print(f"[btdb_live] Saved debug overlay -> {out_p}")
+
+            focus_tag = "FG" if rect.is_foreground else "PAUSED(bg)"
+            if action_id != 0 or step_idx % 4 == 0 or args.offline:
+                print(
+                    f"[step {step_idx:04d} | {focus_tag}] R{tracker.round_num:02d} T={tracker.time_s:5.1f}s "
+                    f"${tracker.cash:6.0f} E={tracker.eco:4.0f} L={tracker.lives_p0:3d}v{tracker.lives_p1:3d} "
+                    f"Tow={len(tracker.towers):2d} OT={len(opp_towers):2d} Bln={len(bloons_p0):2d} | "
+                    f"Act={act_str:22s} V={val_est:+.3f} "
+                    f"({ocr_ms:.0f}+{vis_ms:.0f}+{nn_ms:.1f}ms)"
+                    + (" [EXEC]" if did_exec else "")
+                )
+
+            step_idx += 1
+            if not args.offline:
+                if tracker.lives_p0 <= 0 or (not tracker.practice_mode and tracker.lives_p1 <= 0):
+                    zero_lives_steps += 1
+                    if zero_lives_steps >= 12:
+                        print(f"[btdb_live] Match ended cleanly (L={tracker.lives_p0}v{tracker.lives_p1} at R{tracker.round_num} T={tracker.time_s:.1f}s).")
+                        break
+                else:
+                    zero_lives_steps = 0
+            if args.max_steps > 0 and step_idx >= args.max_steps:
+                break
+            if args.offline and not Path(args.offline).suffix.lower() in {".mp4", ".avi", ".mkv", ".mov"}:
+                break
+
+            # Maintain exact 4.0 Hz cadence
+            if not args.offline:
+                elapsed = time.perf_counter() - t_loop_start
+                rem = DECISION_DT - elapsed
+                if rem > 0.002:
+                    time.sleep(rem)
+
+    except KillSwitchTriggered as e:
+        print(f"\n[btdb_live] STOPPED SAFELY: {e}")
+    except KeyboardInterrupt:
+        print("\n[btdb_live] Stopped via Ctrl+C.")
+    finally:
+        source.close()
+
+
+if __name__ == "__main__":
+    main()

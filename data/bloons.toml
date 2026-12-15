@@ -1,0 +1,176 @@
+# BTDB1 Bloon definitions.
+# Base speed empirically measured from live BTDB1 v6.24 Offside 60fps capture:
+# 94.77 px/s across the 1387.2 px Offside track => exact 14.64 RBS.
+# All speeds are multipliers relative to `red_speed_px_per_s`.
+
+red_speed_px_per_s = 94.77
+regrow_interval_s = 3.0
+child_spacing_px = 14.0
+
+[[bloons]]
+id = "Red"
+hp = 1
+speed_mult = 1.0
+radius = 9.0
+rbe = 1
+cash_per_pop = 1
+children = []
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Blue"
+hp = 1
+speed_mult = 1.4
+radius = 9.5
+rbe = 2
+cash_per_pop = 1
+children = ["Red"]
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Green"
+hp = 1
+speed_mult = 1.8
+radius = 10.0
+rbe = 3
+cash_per_pop = 1
+children = ["Blue"]
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Yellow"
+hp = 1
+speed_mult = 3.2
+radius = 10.5
+rbe = 4
+cash_per_pop = 1
+children = ["Green"]
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Pink"
+hp = 1
+speed_mult = 3.5
+radius = 11.0
+rbe = 5
+cash_per_pop = 1
+children = ["Yellow"]
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Black"
+hp = 1
+speed_mult = 1.8
+radius = 8.5
+rbe = 11
+cash_per_pop = 1
+children = ["Pink", "Pink"]
+is_moab = false
+immune_sharp = false
+immune_explosion = true
+
+[[bloons]]
+id = "White"
+hp = 1
+speed_mult = 2.0
+radius = 8.5
+rbe = 11
+cash_per_pop = 1
+children = ["Pink", "Pink"]
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Lead"
+hp = 1
+speed_mult = 1.0
+radius = 11.5
+rbe = 23
+cash_per_pop = 1
+children = ["Black", "Black"]
+is_moab = false
+immune_sharp = true
+immune_explosion = false
+
+[[bloons]]
+id = "Zebra"
+hp = 1
+speed_mult = 1.8
+radius = 11.5
+rbe = 23
+cash_per_pop = 1
+children = ["Black", "White"]
+is_moab = false
+immune_sharp = false
+immune_explosion = true
+
+[[bloons]]
+id = "Rainbow"
+hp = 1
+speed_mult = 2.2
+radius = 12.0
+rbe = 47
+cash_per_pop = 1
+children = ["Zebra", "Zebra"]
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Ceramic"
+hp = 10
+speed_mult = 2.5
+radius = 12.5
+rbe = 104
+cash_per_pop = 1
+children = ["Rainbow", "Rainbow"]
+is_moab = false
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Moab"
+hp = 200
+speed_mult = 1.0
+radius = 24.0
+rbe = 616
+cash_per_pop = 1
+children = ["Ceramic", "Ceramic", "Ceramic", "Ceramic"]
+is_moab = true
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Bfb"
+hp = 700
+speed_mult = 0.25
+radius = 32.0
+rbe = 3164
+cash_per_pop = 1
+children = ["Moab", "Moab", "Moab", "Moab"]
+is_moab = true
+immune_sharp = false
+immune_explosion = false
+
+[[bloons]]
+id = "Zomg"
+hp = 4000
+speed_mult = 0.18
+radius = 40.0
+rbe = 16656
+cash_per_pop = 1
+children = ["Bfb", "Bfb", "Bfb", "Bfb"]
+is_moab = true
+immune_sharp = false
+immune_explosion = false

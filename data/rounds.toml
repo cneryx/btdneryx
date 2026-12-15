@@ -1,0 +1,365 @@
+# Exact Mobile/Steam BTDB1 Assault Mode Natural AI Rounds (R1..R43)
+# Bloon counts: https://bloons.fandom.com/wiki/Rounds_(BTDB)
+# Wave pacing & round durations empirically calibrated against live BTDB1 v6.24 recordings
+# (offside_r1_60fps.mp4 + btv_rounds_2x.mp4):
+#   Pregame: 00:00 -> 00:08 (8.0s)
+#   R1: 00:08 -> 00:22 (13.8s, 20 Reds @ 0.583s)
+#   R2: 00:22 -> 00:36 (14.4s)
+#   R3: 00:36 -> 00:52 (15.7s)
+#   R4: 00:52 -> 01:15 (22.9s)
+#   R5: 01:15 -> 01:35 (19.8s)
+#   R6..R11 -> R12 starts at 03:22 (~202s)
+
+starting_cash = 650.0
+starting_eco = 250.0
+starting_lives = 150
+pregame_duration_s = 8.0
+eco_interval_s = 6.0
+post_clear_delay_s = 2.6
+max_stall_after_spawn_s = 10.0
+max_round = 45
+
+# R1: 20 Red (spawn 11.1s + ~2.7s clear => 13.8s -> R2 @ 00:22)
+[[rounds]]
+round = 1
+waves = [{ start_s = 0.2, bloon = "Red", count = 20, spacing_s = 0.583, camo = false, regrow = false }]
+
+# R2: 20 Red, 5 Blue (spawn 11.8s -> R3 @ 00:36)
+[[rounds]]
+round = 2
+waves = [
+    { start_s = 0.2, bloon = "Red", count = 20, spacing_s = 0.44, camo = false, regrow = false },
+    { start_s = 9.0, bloon = "Blue", count = 5, spacing_s = 0.65, camo = false, regrow = false },
+]
+
+# R3: 5 Red, 25 Blue (spawn 13.1s -> R4 @ 00:52)
+[[rounds]]
+round = 3
+waves = [
+    { start_s = 0.2, bloon = "Red", count = 5, spacing_s = 0.45, camo = false, regrow = false },
+    { start_s = 2.5, bloon = "Blue", count = 25, spacing_s = 0.44, camo = false, regrow = false },
+]
+
+# R4: 20 Red, 25 Blue, 5 Green (spawn 20.3s -> R5 @ 01:15)
+[[rounds]]
+round = 4
+waves = [
+    { start_s = 0.2, bloon = "Red", count = 20, spacing_s = 0.34, camo = false, regrow = false },
+    { start_s = 7.2, bloon = "Blue", count = 25, spacing_s = 0.40, camo = false, regrow = false },
+    { start_s = 17.4, bloon = "Green", count = 5, spacing_s = 0.72, camo = false, regrow = false },
+]
+
+# R5: 30 Green (spawn 17.2s -> R6 @ 01:35)
+[[rounds]]
+round = 5
+waves = [{ start_s = 0.2, bloon = "Green", count = 30, spacing_s = 0.585, camo = false, regrow = false }]
+
+# R6: 10 Red, 10 Blue, 12 Green, 2 Yellow (spawn ~11.8s)
+[[rounds]]
+round = 6
+waves = [
+    { start_s = 0.2, bloon = "Red", count = 10, spacing_s = 0.30, camo = false, regrow = false },
+    { start_s = 3.4, bloon = "Blue", count = 10, spacing_s = 0.32, camo = false, regrow = false },
+    { start_s = 6.8, bloon = "Green", count = 12, spacing_s = 0.34, camo = false, regrow = false },
+    { start_s = 11.2, bloon = "Yellow", count = 2, spacing_s = 0.65, camo = false, regrow = false },
+]
+
+# R7: 100 Red, 23 Green, 4 Yellow (spawn ~14.2s)
+[[rounds]]
+round = 7
+waves = [
+    { start_s = 0.2, bloon = "Red", count = 100, spacing_s = 0.08, camo = false, regrow = false },
+    { start_s = 5.2, bloon = "Green", count = 23, spacing_s = 0.31, camo = false, regrow = false },
+    { start_s = 12.6, bloon = "Yellow", count = 4, spacing_s = 0.55, camo = false, regrow = false },
+]
+
+# R8: 20 Red, 12 Green, 5 Yellow, 3 Pink (spawn ~12.2s)
+[[rounds]]
+round = 8
+waves = [
+    { start_s = 0.2, bloon = "Red", count = 20, spacing_s = 0.21, camo = false, regrow = false },
+    { start_s = 4.5, bloon = "Green", count = 12, spacing_s = 0.34, camo = false, regrow = false },
+    { start_s = 8.8, bloon = "Yellow", count = 5, spacing_s = 0.44, camo = false, regrow = false },
+    { start_s = 11.2, bloon = "Pink", count = 3, spacing_s = 0.55, camo = false, regrow = false },
+]
+
+# R9: 22 Yellow Regrowth (spawn ~11.6s)
+[[rounds]]
+round = 9
+waves = [{ start_s = 0.2, bloon = "Yellow", count = 22, spacing_s = 0.54, camo = false, regrow = true }]
+
+# R10: 10 Green, 4 Yellow, 5 Yellow Regrowth, 7 Pink (spawn ~12.0s)
+[[rounds]]
+round = 10
+waves = [
+    { start_s = 0.2, bloon = "Green", count = 10, spacing_s = 0.34, camo = false, regrow = false },
+    { start_s = 3.8, bloon = "Yellow", count = 4, spacing_s = 0.45, camo = false, regrow = false },
+    { start_s = 5.9, bloon = "Yellow", count = 5, spacing_s = 0.45, camo = false, regrow = true },
+    { start_s = 8.8, bloon = "Pink", count = 7, spacing_s = 0.52, camo = false, regrow = false },
+]
+
+# R11: 26 Pink (spawn ~11.8s -> R12 @ ~03:22!)
+[[rounds]]
+round = 11
+waves = [{ start_s = 0.2, bloon = "Pink", count = 26, spacing_s = 0.465, camo = false, regrow = false }]
+
+# R12: 20 Green, 1 Green Camo (spawn ~14.0s)
+[[rounds]]
+round = 12
+waves = [
+    { start_s = 0.2, bloon = "Green", count = 20, spacing_s = 0.68, camo = false, regrow = false },
+    { start_s = 8.0, bloon = "Green", count = 1, spacing_s = 0.50, camo = true, regrow = false },
+]
+
+# R13: 31 Yellow Regrowth (spawn ~15.5s)
+[[rounds]]
+round = 13
+waves = [{ start_s = 0.2, bloon = "Yellow", count = 31, spacing_s = 0.51, camo = false, regrow = true }]
+
+# R14: 120 Red, 55 Blue, 45 Green, 45 Yellow (spawn ~18.5s)
+[[rounds]]
+round = 14
+waves = [
+    { start_s = 0.2, bloon = "Red", count = 120, spacing_s = 0.08, camo = false, regrow = false },
+    { start_s = 4.0, bloon = "Blue", count = 55, spacing_s = 0.16, camo = false, regrow = false },
+    { start_s = 8.5, bloon = "Green", count = 45, spacing_s = 0.18, camo = false, regrow = false },
+    { start_s = 12.5, bloon = "Yellow", count = 45, spacing_s = 0.14, camo = false, regrow = false },
+]
+
+# R15: 25 Yellow, 12 Pink Regrowth (spawn ~15.5s)
+[[rounds]]
+round = 15
+waves = [
+    { start_s = 0.2, bloon = "Yellow", count = 25, spacing_s = 0.42, camo = false, regrow = false },
+    { start_s = 10.5, bloon = "Pink", count = 12, spacing_s = 0.46, camo = false, regrow = true },
+]
+
+# R16: 18 Zebra, 2 Zebra Regrowth (spawn ~16.0s)
+[[rounds]]
+round = 16
+waves = [
+    { start_s = 0.2, bloon = "Zebra", count = 18, spacing_s = 0.78, camo = false, regrow = false },
+    { start_s = 14.5, bloon = "Zebra", count = 2, spacing_s = 1.20, camo = false, regrow = true },
+]
+
+# R17: 20 Yellow Camo (spawn ~14.5s)
+[[rounds]]
+round = 17
+waves = [{ start_s = 0.2, bloon = "Yellow", count = 20, spacing_s = 0.75, camo = true, regrow = false }]
+
+# R18: 35 Pink, 25 White, 5 Rainbow (spawn ~16.5s)
+[[rounds]]
+round = 18
+waves = [
+    { start_s = 0.2, bloon = "Pink", count = 35, spacing_s = 0.26, camo = false, regrow = false },
+    { start_s = 6.5, bloon = "White", count = 25, spacing_s = 0.30, camo = false, regrow = false },
+    { start_s = 13.8, bloon = "Rainbow", count = 5, spacing_s = 0.65, camo = false, regrow = false },
+]
+
+# R19: 20 Black, 20 White, 7 White Camo, 15 Lead, 10 Zebra (spawn ~18.0s)
+[[rounds]]
+round = 19
+waves = [
+    { start_s = 0.2, bloon = "Black", count = 20, spacing_s = 0.35, camo = false, regrow = false },
+    { start_s = 4.5, bloon = "White", count = 20, spacing_s = 0.35, camo = false, regrow = false },
+    { start_s = 9.0, bloon = "White", count = 7, spacing_s = 0.45, camo = true, regrow = false },
+    { start_s = 10.5, bloon = "Lead", count = 15, spacing_s = 0.40, camo = false, regrow = false },
+    { start_s = 14.5, bloon = "Zebra", count = 10, spacing_s = 0.38, camo = false, regrow = false },
+]
+
+# R20: 10 Black, 10 White, 20 Lead, 20 Zebra, 18 Rainbow (spawn ~19.5s)
+[[rounds]]
+round = 20
+waves = [
+    { start_s = 0.2, bloon = "Black", count = 10, spacing_s = 0.32, camo = false, regrow = false },
+    { start_s = 3.2, bloon = "White", count = 10, spacing_s = 0.32, camo = false, regrow = false },
+    { start_s = 6.5, bloon = "Lead", count = 20, spacing_s = 0.34, camo = false, regrow = false },
+    { start_s = 11.0, bloon = "Zebra", count = 20, spacing_s = 0.28, camo = false, regrow = false },
+    { start_s = 14.5, bloon = "Rainbow", count = 18, spacing_s = 0.30, camo = false, regrow = false },
+]
+
+# R21: 60 Black, 60 Zebra (spawn ~18.5s)
+[[rounds]]
+round = 21
+waves = [
+    { start_s = 0.2, bloon = "Black", count = 60, spacing_s = 0.18, camo = false, regrow = false },
+    { start_s = 8.0, bloon = "Zebra", count = 60, spacing_s = 0.18, camo = false, regrow = false },
+]
+
+# R22: 10 Rainbow, 7 Ceramic (spawn ~15.5s)
+[[rounds]]
+round = 22
+waves = [
+    { start_s = 0.2, bloon = "Rainbow", count = 10, spacing_s = 0.65, camo = false, regrow = false },
+    { start_s = 8.0, bloon = "Ceramic", count = 7, spacing_s = 1.15, camo = false, regrow = false },
+]
+
+# R23: 200 Pink, 8 Lead, 25 Rainbow (spawn ~19.5s)
+[[rounds]]
+round = 23
+waves = [
+    { start_s = 0.2, bloon = "Pink", count = 200, spacing_s = 0.06, camo = false, regrow = false },
+    { start_s = 7.0, bloon = "Lead", count = 8, spacing_s = 0.55, camo = false, regrow = false },
+    { start_s = 12.0, bloon = "Rainbow", count = 25, spacing_s = 0.30, camo = false, regrow = false },
+]
+
+# R24: 70 Pink Camo, 12 Ceramic (spawn ~16.5s)
+[[rounds]]
+round = 24
+waves = [
+    { start_s = 0.2, bloon = "Pink", count = 70, spacing_s = 0.14, camo = true, regrow = false },
+    { start_s = 9.0, bloon = "Ceramic", count = 12, spacing_s = 0.65, camo = false, regrow = false },
+]
+
+# R25: 340 Green, 20 Zebra, 10 Rainbow, 10 Rainbow Regrowth, 18 Ceramic
+[[rounds]]
+round = 25
+waves = [
+    { start_s = 0.2, bloon = "Green", count = 340, spacing_s = 0.04, camo = false, regrow = false },
+    { start_s = 5.0, bloon = "Zebra", count = 20, spacing_s = 0.24, camo = false, regrow = false },
+    { start_s = 9.0, bloon = "Rainbow", count = 10, spacing_s = 0.28, camo = false, regrow = false },
+    { start_s = 12.0, bloon = "Rainbow", count = 10, spacing_s = 0.28, camo = false, regrow = true },
+    { start_s = 14.5, bloon = "Ceramic", count = 18, spacing_s = 0.38, camo = false, regrow = false },
+]
+
+# R26: 18 Rainbow Regrowth, 20 Ceramic
+[[rounds]]
+round = 26
+waves = [
+    { start_s = 0.2, bloon = "Rainbow", count = 18, spacing_s = 0.42, camo = false, regrow = true },
+    { start_s = 8.0, bloon = "Ceramic", count = 20, spacing_s = 0.45, camo = false, regrow = false },
+]
+
+# R27: 80 Pink Camo, 3 MOAB (first natural MOABs!)
+[[rounds]]
+round = 27
+waves = [
+    { start_s = 0.2, bloon = "Pink", count = 80, spacing_s = 0.12, camo = true, regrow = false },
+    { start_s = 7.0, bloon = "Moab", count = 3, spacing_s = 3.20, camo = false, regrow = false },
+]
+
+# R28: 40 Ceramic, 1 MOAB
+[[rounds]]
+round = 28
+waves = [
+    { start_s = 0.2, bloon = "Ceramic", count = 40, spacing_s = 0.34, camo = false, regrow = false },
+    { start_s = 10.0, bloon = "Moab", count = 1, spacing_s = 1.0, camo = false, regrow = false },
+]
+
+# R29: 40 Rainbow, 4 MOAB
+[[rounds]]
+round = 29
+waves = [
+    { start_s = 0.2, bloon = "Rainbow", count = 40, spacing_s = 0.25, camo = false, regrow = false },
+    { start_s = 8.0, bloon = "Moab", count = 4, spacing_s = 2.40, camo = false, regrow = false },
+]
+
+# R30: 50 Ceramic, 28 Lead Camo
+[[rounds]]
+round = 30
+waves = [
+    { start_s = 0.2, bloon = "Ceramic", count = 50, spacing_s = 0.26, camo = false, regrow = false },
+    { start_s = 9.0, bloon = "Lead", count = 28, spacing_s = 0.30, camo = true, regrow = false },
+]
+
+# R31: 150 Zebra Regrowth, 5 MOAB
+[[rounds]]
+round = 31
+waves = [
+    { start_s = 0.2, bloon = "Zebra", count = 150, spacing_s = 0.09, camo = false, regrow = true },
+    { start_s = 8.0, bloon = "Moab", count = 5, spacing_s = 1.90, camo = false, regrow = false },
+]
+
+# R32: 75 Lead, 122 Ceramic
+[[rounds]]
+round = 32
+waves = [
+    { start_s = 0.2, bloon = "Lead", count = 75, spacing_s = 0.14, camo = false, regrow = false },
+    { start_s = 6.0, bloon = "Ceramic", count = 122, spacing_s = 0.11, camo = false, regrow = false },
+]
+
+# R33: 100 Zebra, 70 Rainbow, 50 Ceramic, 3 MOAB, 2 BFB
+[[rounds]]
+round = 33
+waves = [
+    { start_s = 0.2, bloon = "Zebra", count = 100, spacing_s = 0.09, camo = false, regrow = false },
+    { start_s = 4.0, bloon = "Rainbow", count = 70, spacing_s = 0.12, camo = false, regrow = false },
+    { start_s = 8.0, bloon = "Ceramic", count = 50, spacing_s = 0.16, camo = false, regrow = false },
+    { start_s = 12.0, bloon = "Moab", count = 3, spacing_s = 1.60, camo = false, regrow = false },
+    { start_s = 15.0, bloon = "Bfb", count = 2, spacing_s = 3.20, camo = false, regrow = false },
+]
+
+# R34: 15 Ceramic, 10 MOAB
+[[rounds]]
+round = 34
+waves = [
+    { start_s = 0.2, bloon = "Ceramic", count = 15, spacing_s = 0.32, camo = false, regrow = false },
+    { start_s = 4.5, bloon = "Moab", count = 10, spacing_s = 1.35, camo = false, regrow = false },
+]
+
+# R35: 60 Lead, 70 Ceramic Regrowth
+[[rounds]]
+round = 35
+waves = [
+    { start_s = 0.2, bloon = "Lead", count = 60, spacing_s = 0.16, camo = false, regrow = false },
+    { start_s = 6.0, bloon = "Ceramic", count = 70, spacing_s = 0.18, camo = false, regrow = true },
+]
+
+# R36: 30 Ceramic, 10 MOAB
+[[rounds]]
+round = 36
+waves = [
+    { start_s = 0.2, bloon = "Ceramic", count = 30, spacing_s = 0.24, camo = false, regrow = false },
+    { start_s = 5.5, bloon = "Moab", count = 10, spacing_s = 1.15, camo = false, regrow = false },
+]
+
+# R37: 9 MOAB, 2 BFB
+[[rounds]]
+round = 37
+waves = [
+    { start_s = 0.2, bloon = "Moab", count = 9, spacing_s = 1.25, camo = false, regrow = false },
+    { start_s = 9.0, bloon = "Bfb", count = 2, spacing_s = 3.20, camo = false, regrow = false },
+]
+
+# R38: 30 Lead, 4 MOAB, 3 BFB
+[[rounds]]
+round = 38
+waves = [
+    { start_s = 0.2, bloon = "Lead", count = 30, spacing_s = 0.18, camo = false, regrow = false },
+    { start_s = 4.5, bloon = "Moab", count = 4, spacing_s = 1.40, camo = false, regrow = false },
+    { start_s = 9.0, bloon = "Bfb", count = 3, spacing_s = 2.60, camo = false, regrow = false },
+]
+
+# R39: 14 MOAB, 5 BFB
+[[rounds]]
+round = 39
+waves = [
+    { start_s = 0.2, bloon = "Moab", count = 14, spacing_s = 0.85, camo = false, regrow = false },
+    { start_s = 8.0, bloon = "Bfb", count = 5, spacing_s = 2.10, camo = false, regrow = false },
+]
+
+# R40: 500 Rainbow Regrowth, 7 BFB
+[[rounds]]
+round = 40
+waves = [
+    { start_s = 0.2, bloon = "Rainbow", count = 500, spacing_s = 0.03, camo = false, regrow = true },
+    { start_s = 7.0, bloon = "Bfb", count = 7, spacing_s = 1.90, camo = false, regrow = false },
+]
+
+# R41: 9 BFB
+[[rounds]]
+round = 41
+waves = [{ start_s = 0.2, bloon = "Bfb", count = 9, spacing_s = 1.75, camo = false, regrow = false }]
+
+# R42: 150 Ceramic, 30 MOAB
+[[rounds]]
+round = 42
+waves = [
+    { start_s = 0.2, bloon = "Ceramic", count = 150, spacing_s = 0.09, camo = false, regrow = false },
+    { start_s = 5.0, bloon = "Moab", count = 30, spacing_s = 0.50, camo = false, regrow = false },
+]
+
+# R43: 1 ZOMG (final scripted BTDB1 round!)
+[[rounds]]
+round = 43
+waves = [{ start_s = 0.2, bloon = "Zomg", count = 1, spacing_s = 1.0, camo = false, regrow = false }]

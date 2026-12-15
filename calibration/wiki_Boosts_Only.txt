@@ -1,0 +1,12 @@
+{{stub}}
+[[File:Back 2 basics layout.png|thumb|Back 2 Basics game on Ceramic Crucible]]
+'''Boosts Only''' is a ruleset added to [[Bloons TD Battles Mobile]], added as a separate game mode on Version 6.3, much after the [[Powers (BTDB Mobile)|Powers]] update. It includes only [[Monkey Boost (BTD5)|Monkey Boost]] and [[Bloon Boost (BTDB1 Mobile)|Bloon Boost]].
+
+A sub-mode of Boosts Only exists as '''Back 2 Basics''', which was added on Version 6.9 (?), much after the [[Powers (BTDB Mobile)|Powers]] update. It was added to bring back pre-6.0 gameplay. It is normally available in Ceramic Crucible and above arenas.
+
+==Gallery==
+<gallery>
+back2basics boost used no cooldown of others.png|Monkey Boost used with forced global cooldown of others
+</gallery>
+
+[[Category:Bloons TD Battles Mobile]]

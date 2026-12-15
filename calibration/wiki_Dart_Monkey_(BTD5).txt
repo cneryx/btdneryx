@@ -1,0 +1,1068 @@
+{{GenTabber/Dart Monkey}}
+{{Infobox Tower BTD6
+|name = Dart Monkey
+|image = <gallery>
+BTD5 Mobile Dart Monkey.png|BTD5 Mobile
+BTD5F-DartMonkey-Portrait.svg|BTD5 Flash/BTD Battles
+BMCF-DartMonkey-Portrait.svg|BMC
+</gallery>
+|game =
+*''[[Bloons TD 5]]''
+*''[[Bloons TD Battles]]''
+*''[[Bloons Monkey City]]''
+|unlocked = Start
+|cost = '''''Bloons TD 5''''':
+* $170 ([[Easy]])
+* $200 ([[Medium]])
+* $215 ([[Hard]])
+* $240 ([[Impoppable]])
+'''''Bloons TD Battles''''':
+* $200
+'''''Bloons Monkey City''''':
+* $200
+* $215 ([[Hardcore Mode]])
+|abilities = [[Super Monkey Fan Club (BTD5)|Super Monkey Fan Club Ability]]
+|hotkey = {{Key press|Q}}
+|damage = 1
+|pierce = 1
+|attackspeed = 0.94s (0.9 in Flash version)
+|range = 100<br>125 (Long Range Darts)<br>150 (Enhanced Eyesight)<br>175 (Juggernaut)<br>([[Bloons TD 5#Resolution & FPS|Game Grid Units]])
+|camo = Restricted (2-X)
+|footprint = 24x24 circle (Flash)<br>16x16 circle (mobile)
+|targeting = [[First]], [[Last]], [[Close]], [[Strong]]
+|damage type={{TypeSharp}}[[Sharp|Piercing]]
+}}{{Quote|Shoots a single dart that pops a single bloon. A good, cheap tower suitable for the early rounds.|Flash series description}}
+The '''Dart Monkey''' is a [[Towers|tower]] in ''[[Bloons TD 5]]'', ''[[Bloons TD Battles]]'', and ''[[Bloons Monkey City]]''. It retains its name and role from the ''[[Bloons TD 4 Generation|Bloons TD  4]]'' and ''[[Classic Bloons TD Generation|Classic]]'' [[:Category:Game Generations|game generations]], with significant additions.
+
+The Dart Monkey attacks by throwing darts at the Bloons, with limited [[range]] and middling [[Attack Speed|attack speed]]. Without upgrades, each dart can only pop one Bloon at a time, and it cannot pop [[Frozen Bloon|Frozen Bloons]], [[Lead Bloon|Lead Bloons]], [[Camo Bloon|Camo Bloons]], or [[Dark Dirigible Titan (DDT)|DDTs]]. Because of its low cost and limited damage output, its primary role is as an early-game attacking tower, with limited use later on.
+
+==Description==
+===Appearance===
+The Dart Monkey is a standard-looking monkey with dark eyes, brown fur, and exposed tan skin on its face, ears, chest, hands, and feet. It has two small tufts of hair on the back of its head. It wields darts in its right hand, which it throws at Bloons to attack.
+
+If upgraded to either [[Long Range Darts (BTD1-BTD5)|Long Range Darts]] or [[Sharp Shots (BTD5)|Sharp Shots]], it wears a green headband. If upgraded to either [[Enhanced Eyesight (BTD5)|Enhanced Eyesight]] or [[Razor Sharp Shots (BTD5)|Razor Sharp Shots]], it wears a red headband. If upgraded to [[Spike-O-Pult (BTD5)|Spike-O-Pult]], it loses its headband and darts, replacing its weapon with a wooden catapult that launches large spiked balls. If upgraded to [[Juggernaut (BTD5)|Juggernaut]], the catapult launches much larger spiked balls. If upgraded to [[Triple Darts]] instead, it dons a quiver of darts and a black headband with a red marking in the middle. If upgraded to [[Super Monkey Fan Club (BTD5)|Super Monkey Fan Club]], it dons a [[Super Monkey (BTD5)|Super Monkey]]-esque outfit, which it covers with a green cloak. While transformed by the Super Monkey Fan Club's ability, it looks identical to an unupgraded Super Monkey.
+
+===Mechanics===
+{{TBA}}
+TBA
+===Targeting Priorities===
+The base Dart Monkey uses the standard [[Targeting Priority|Targeting Priorities]]: First, Last, Close, Strong. All its attacks are dependent on its given target priority.  
+
+*'''First:''' Targets the first Bloon visible within its range.
+* '''Last:''' Targets the last Bloon visible within its range.
+* '''Close:''' Targets the closest Bloon visible within its range.
+*'''Strong:''' Targets the strongest Bloon visible within its range.
+
+==Upgrades==
+===Path 1===
+{{Upgrade
+| name        = Long Range Darts
+| image       = BTD5F-LongRangeDarts-Icon.svg
+| link        = Long Range Darts (BTD1-BTD5)
+| description = Makes the dart monkey shoot further than normal.
+| cost        = 90
+| cost-easy   = 75
+| cost-hard   = 95
+| cost-impoppable = 110
+| unlock      = 30
+|effect=+25 range (125). In the Mobile series, darts also travel 25% further.}}
+{{Upgrade
+| name        = Enhanced Eyesight
+| image       = BTD5F-EnhancedEyesight-Icon.svg
+| link        = Enhanced Eyesight (BTD5)
+| description = Further increases attack range and allows Dart Monkey to see [[Camo Bloon]]s.
+| cost        = 120
+| cost-easy   = 100
+| cost-hard   = 130
+| cost-impoppable = 145
+| unlock      = 460
+|effect=+25 range (150) and grants [[Camo Detection]]. In the Mobile series, darts also travel 50% further.}}
+{{Upgrade
+| name        = Spike-O-Pult
+| image       = BTD5F-SpikeOPult-Icon.svg
+| link        = Spike-O-Pult (BTD4-BTD5)
+| description = Converts the Dart Monkey into a Spike-O-Pult, a powerful tower that hurls a large spiked ball instead of darts. Good range, but slower attack speed. Each ball can pop 18 bloons.
+| cost        = 500
+| unlock      = 1890
+|effect=Launches spiked balls that pop up to 18 Bloons (40 Bloons in ''BTDB Mobile''). Projectiles can travel much further but at a much lower velocity. Has a significantly slower reload speed (1.54s instead of 0.9s).}}
+{{Upgrade
+| name        = Juggernaut
+| image       = BTD5F-Juggernaut-Icon.svg
+| link        = Juggernaut (BTD5)
+| description = Hurls a giant unstoppable killer spiked ball that can pop lead bloons and excels at crushing ceramic bloons.
+| cost        = 1500
+| unlock      = 9330
+|effect=+25 range (175). Launches giant spiked balls that can pop up to 100 Bloons, can pop [[Lead Bloons]] and [[Frozen Bloon]]s, and [[Extra Damage to Ceramics|deals +4 damage to]] [[Ceramic Bloon]]s. Projectiles travel faster, but are still significantly slower than darts. Has a slightly faster reload speed (1.4s instead of 1.54s).}}
+
+===Path 2===
+{{Upgrade
+| name        = Sharp Shots
+| image       = BTD5F-SharpShots-Icon.svg
+| link        = Sharp Shots (BTD5)
+| description = Can pop 1 extra bloon per shot.
+| cost        = 140
+| cost-easy   = 120
+| cost-hard   = 150
+| cost-impoppable = 170
+| unlock      = 75
+|effect=Gains +1 [[pierce]], for a total of 2 pierce by default.}}
+{{Upgrade
+| name        = Razor Sharp Shots
+| image       = BTD5F-RazorSharpShots-Icon.svg
+| link        = Razor Sharp Shots (BTD5)
+| description = Can pop 2 extra bloons per shot.
+| cost        = 170
+| cost-easy   = 145
+| cost-hard   = 185
+| cost-impoppable = 205
+| unlock      = 580
+|effect=Gains +2 pierce, for a total of 4 pierce by default. In Bloons TD Battles, the upgrade grants +3 pierce, for a total of 5 pierce by default.}}
+{{Upgrade
+| name        = Triple Darts
+| image       = BTD5F-TripleDarts-Icon.svg
+| description = Throws 3 darts at a time instead of 1.
+| cost        = 330
+| cost-easy   = 280
+| cost-hard   = 355
+| cost-impoppable = 395
+| unlock      = 3250
+|effect=Throws three darts per shot. In the Flash series, the darts have a [[Angular Spray|spread]] of 0.43 radians (approx. 24.6°). In the Mobile series, the darts have a spread of 60°, centered 15° anticlockwise from the base Dart Monkey's throwing angle.}}
+{{Upgrade
+| name        = Super Monkey Fan Club
+| image       = BTD5F-SMFC-Icon.svg
+| link        = Super Monkey Fan Club (BTD5)
+| description = Super Monkey Fan Club Ability: Converts up to 10 nearby dart monkeys into Super Monkeys for 15 seconds.
+| cost        = 8000
+| unlock      = 14535
+|effect=[[Transform Others|Transforms]] itself and up to 9 other Dart Monkeys on the screen (prioritizing the Dart Monkeys closest to it) into Super Monkeys for 15 seconds. While transformed, Dart Monkeys have the same range as a Super Monkey (Long Range Darts and Enhanced Eyesight both still add 25) and throw darts with a cooldown of 0.05s (slightly faster than the Super Monkey's 0.058s). In the Flash version, instead increases attack speed by 20x, effectively reducing its cooldown to 0.045s.}}
+
+==General differences between the Flash series and Mobile series==
+{{Version History|1=
+*{{Buff}} Long Range Darts and Enhanced Eyesight also increase the maximum travel distance of the Dart Monkey's darts.
+*{{Change}} Triple Darts throws darts with a wider spread and at angles further towards the left of the tower.
+*Super Monkey Fan Club:
+**{{Nerf}} Has a longer attack cooldown during the transformation (0.045s → 0.05s).
+**{{Change}} Increases the maximum travel distance and reduces the velocity of transformed Dart Monkey's darts to match the Super Monkey's darts.
+**{{Nerf}} Does not stack range boosts on a single Dart Monkey if used multiple times concurrently. Using it on a Dart Monkey that is already transformed simply resets the duration of the transformation.
+**{{Change}} Can transform Spike-O-Pults and Juggernauts (without using [[Dart Monkey (BTD5)#Bugs|glitches]]). While transformed, they will launch spiked balls at their usual rate of fire in addition to throwing darts at high speeds. (This does not apply to the Mobile version of ''Bloons TD Battles'' as of version 3.2.)
+}}
+
+==In ''Bloons TD 5''==
+The Dart Monkey is unlocked at the start of the game. Its tier 4 upgrades are unlocked at [[Career Rank|Rank]] 19.
+
+It costs $170 on [[Easy Difficulty|Easy]], $200 on [[Medium Difficulty|Medium]], $215 on [[Hard Difficulty|Hard]], and $240 on [[Impoppable Difficulty (BTD5)|Impoppable]].
+===Costs===
+====Easy:====
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+!rowspan="2" style="width:6%; border-right:2px solid gray;"|Tier
+!colspan="4" style="width:47%; border-right:2px solid gray;"|Path 1
+!colspan="4"|Path 2
+|-
+!Base cost
+!Total cost
+!Base sell
+!style="border-right:2px solid gray;"|Total sell
+!Base cost
+!Total cost
+!Base sell
+!Total sell
+|-
+!style="border-right:2px solid gray;"|1
+|$75
+|$245
+|$60
+|style="border-right:2px solid gray;"|$196
+|$120
+|$290
+|$96
+|$232
+|-
+!style="border-right:2px solid gray;"|2
+|$100
+|$345
+|$80
+|style="border-right:2px solid gray;"|$276
+|$145
+|$435
+|$116
+|$348
+|-
+!style="border-right:2px solid gray;"|3
+|$425
+|$770
+|$340
+|style="border-right:2px solid gray;"|$616
+|$280
+|$715
+|$224
+|$572
+|-
+!style="border-right:2px solid gray;"|4
+|$1275
+|$2045
+|$1020
+|style="border-right:2px solid gray;"|$1636
+|$6800
+|$7515
+|$5440
+|$6012
+|}
+
+====Medium:====
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+!rowspan="2" style="width:6%; border-right:2px solid gray;"|Tier
+!colspan="4" style="width:47%; border-right:2px solid gray;"|Path 1
+!colspan="4"|Path 2
+|-
+!Base cost
+!Total cost
+!Base sell
+!style="border-right:2px solid gray;"|Total sell
+!Base cost
+!Total cost
+!Base sell
+!Total sell
+|-
+!style="border-right:2px solid gray;"|1
+|$90
+|$290
+|$72
+|style="border-right:2px solid gray;"|$232
+|$140
+|$340
+|$112
+|$272
+|-
+!style="border-right:2px solid gray;"|2
+|$120
+|$410
+|$96
+|style="border-right:2px solid gray;"|$328
+|$170
+|$510
+|$136
+|$408
+|-
+!style="border-right:2px solid gray;"|3
+|$500
+|$910
+|$400
+|style="border-right:2px solid gray;"|$728
+|$330
+|$840
+|$264
+|$672
+|-
+!style="border-right:2px solid gray;"|4
+|$1500
+|$2410
+|$1200
+|style="border-right:2px solid gray;"|$1928
+|$8000
+|$8840
+|$6400
+|$7072
+|}
+
+====Hard:====
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+!rowspan="2" style="width:6%; border-right:2px solid gray;"|Tier
+!colspan="4" style="width:47%; border-right:2px solid gray;"|Path 1
+!colspan="4"|Path 2
+|-
+!Base cost
+!Total cost
+!Base sell
+!style="border-right:2px solid gray;"|Total sell
+!Base cost
+!Total cost
+!Base sell
+!Total sell
+|-
+!style="border-right:2px solid gray;"|1
+|$95
+|$310
+|$76
+|style="border-right:2px solid gray;"|$248
+|$150
+|$365
+|$120
+|$292
+|-
+!style="border-right:2px solid gray;"|2
+|$130
+|$440
+|$104
+|style="border-right:2px solid gray;"|$352
+|$185
+|$550
+|$148
+|$440
+|-
+!style="border-right:2px solid gray;"|3
+|$540
+|$980
+|$432
+|style="border-right:2px solid gray;"|$784
+|$355
+|$905
+|$284
+|$724
+|-
+!style="border-right:2px solid gray;"|4
+|$1620
+|$2600
+|$1296
+|style="border-right:2px solid gray;"|$2080
+|$8640
+|$9545
+|$6912
+|$7636
+|}
+
+====Impoppable:====
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+!rowspan="2" style="width:6%; border-right:2px solid gray;"|Tier
+!colspan="4" style="width:47%; border-right:2px solid gray;"|Path 1
+!colspan="4"|Path 2
+|-
+!Base cost
+!Total cost
+!Base sell
+!style="border-right:2px solid gray;"|Total sell
+!Base cost
+!Total cost
+!Base sell
+!Total sell
+|-
+!style="border-right:2px solid gray;"|1
+|$110
+|$350
+|$88
+|style="border-right:2px solid gray;"|$280
+|$170
+|$410
+|$136
+|$328
+|-
+!style="border-right:2px solid gray;"|2
+|$145
+|$495
+|$116
+|style="border-right:2px solid gray;"|$396
+|$205
+|$615
+|$164
+|$492
+|-
+!style="border-right:2px solid gray;"|3
+|$600
+|$1095
+|$480
+|style="border-right:2px solid gray;"|$876
+|$395
+|$1010
+|$316
+|$808
+|-
+!style="border-right:2px solid gray;"|4
+|$1800
+|$2895
+|$1440
+|style="border-right:2px solid gray;"|$2316
+|$9600
+|$10610
+|$7680
+|$8488
+|}
+
+===Premium Upgrades===
+{{Premium Upgrade|name=Splodey Darts|image=Splodey_Darts_Icon.png|description=This awesome upgrade makes Dart Monkey's darts explode on their last pop, letting them pop heaps more stuff than normal.|effect=[[Burst|Upon expiring]], the Dart Monkey's projectiles will produce a small [[Area of Effect|explosion]] that deals 1 damage and has 10 pierce.|cost-btd5f-rent=250|cost-btd5f-nkc=22|cost-btd5dx=5400}}
+
+===Specialty Building===
+The Dart Monkey is enhanced when using the [[Dart Training Facility]], but is more expensive when using the [[Boomerang Dojo]].
+<tabber>
+|-|Mobile version=
+{{Specialty Building
+|name   =Dart Training Facility
+|image  =DTFTier4.PNG
+|cost1  =500
+|cost2  =500
+|cost3  =750
+|cost4  =1200
+|desc1  =Reduces tower and upgrade cost by 5%
+|descx  =Increases the cost of [[Boomerang Thrower (BTD5)|Boomerang Thrower]]s and upgrades by 5%
+|desc2  =Increases attack speed by 10%
+|desc3  =1 free dart monkey to start, then every 10 rounds
+|desc4  =Makes dart monkey darts explosive!
+|effect4=Upon expiring, the Dart Monkey's darts will produce a small explosion that deals 1 damage and has 2 pierce. With Triple Darts, only the middle dart in each shot will explode. Unlike [[Splodey Darts]], this has no effect on Spike-O-Pult or Juggernaut, nor on Dart Monkeys transformed by the Super Monkey Fan Club Ability.
+}}
+|-|Flash version=
+{{Specialty Building
+|name   =Dart Training Facility
+|image  =DartTrainingFacility.png
+|cost1  =500
+|cost2  =500
+|cost3  =750
+|desc1  =Reduces the cost of Dart Monkeys and their upgrades by 5%
+|descx  =Increases the cost of [[Boomerang Thrower (BTD5)|Boomerang Throwers]] and their upgrades by 5%
+|desc2  =Increases attack speed of Dart Monkeys by 10%
+|desc3  =You get one free Dart Monkey to start, and every 10 rounds
+|no-t4  =true
+}}
+</tabber>
+
+===Quests===
+{| class="article-table"
+!Name
+!Objective
+!Rewards
+!Duration
+|-
+|Fear the Juggernaut
+|<nowiki>Pop 300 Lead Bloons with 4 | X Dart Monkeys</nowiki>
+|
+*+1 [[Super Monkey Storm]]
+*+1 [[Sniper Monkey (BTD5)|Sniper Monkey]]
+*+5 [[Exploding Pineapples]]
+|1 day
+|-
+|Spike-o-Pult!
+|<nowiki>Pop 30,000 Bloons with 3 | X Dart Monkeys</nowiki>
+|
+*+50 [[Monkey Money]]
+*+2 [[Bomb Shooter (pre-BTD6)|Bomb Towers]]
+|5 days
+|}
+
+===Skins===
+TBA
+<!--Skins in BTD5 aren't explicitly named in-game, they're just referred to as "[tower name] Skin", so their official names should be taken from the DLC page on Steam: https://store.steampowered.com/dlc/306020/Bloons_TD_5/-->
+<!--"Medieval Dart Monkey"-->
+<!--"Halloween Dart Monkey"-->
+<!--"Classic Dart Monkey"-->
+
+===Differences between ''BTD5 Flash'' and ''BTD5 Deluxe''===
+{{Version History|
+The Dart Monkey has a lower base attack speed in ''[[Bloons TD 5 Deluxe]]''. This only applies up to tier 2; its attack speed with its tier 3 and tier 4 upgrades is unchanged.
+*{{nerf}}0-0 Dart Monkey attack cooldown is longer (0.9 → 0.94).
+}}
+
+==In ''Bloons TD Battles''==
+The Dart Monkey is unlocked at the start of the game. In the Flash version, its tier 4 upgrades can be purchased for {{Medallions}}30. In the Mobile version, its tier 3 upgrades can be purchased for {{Medallions}}35 starting at {{Battle Score}}70, while its tier 4 upgrades can be purchased for {{Medallions}}55 starting at {{Battle Score}}300.
+
+It costs $200 to place.
+
+===Costs===
+<!--last updated: version 6.17-->
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+!rowspan="2" style="width:6%; border-right:2px solid gray;"|Tier
+!colspan="4" style="width:47%; border-right:2px solid gray;"|Path 1
+!colspan="4"|Path 2
+|-
+!Base cost
+!Total cost
+!Base sell
+!style="border-right:2px solid gray;"|Total sell
+!Base cost
+!Total cost
+!Base sell
+!Total sell
+|-
+!style="border-right:2px solid gray;"|1
+|$90
+|$290
+|$72
+|style="border-right:2px solid gray;"|$232
+|$140
+|$340
+|$112
+|$272
+|-
+!style="border-right:2px solid gray;"|2
+|$160
+|$450
+|$128
+|style="border-right:2px solid gray;"|$360
+|$170
+|$510
+|$136
+|$408
+|-
+!style="border-right:2px solid gray;"|3
+|$500
+|$950
+|$400
+|style="border-right:2px solid gray;"|$760
+|$475
+|$985
+|$380
+|$788
+|-
+!style="border-right:2px solid gray;"|4
+|$1900
+|$2850
+|$1520
+|style="border-right:2px solid gray;"|$2280
+|$8000
+|$8985
+|$6400
+|$7188
+|}
+
+===Cards===
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+! colspan="4" style="width:36.5%; border-right:2px solid gray;"|Tower
+! colspan="6" style="border-right:2px solid gray;"|Bloon
+! rowspan="2" style="width:12%;"|Unlocked at
+|-
+!Tier
+!Name
+!Cost
+!style="border-right:2px solid gray;"|Sell
+!Count
+!Spacing
+!Type
+!Cost
+!Eco
+!style="border-right:2px solid gray;"|Min. round
+|-
+|0-0
+|Dart Monkey
+|$150
+|style="border-right:2px solid gray;"|$120
+|50
+|Tight
+|[[Red Bloon|Red Bloons]]
+|$150
+|<nowiki>+8</nowiki>
+|style="border-right:2px solid gray;"|2
+|Default
+|-
+|2-3
+|Triple Darts
+|$1250
+|style="border-right:2px solid gray;"|$1000
+|20
+|Tight
+|[[Zebra Bloon|Zebra Bloons]]
+|$1250
+|<nowiki>+38</nowiki>
+|style="border-right:2px solid gray;"|11
+|Default
+|-
+|4-0
+|Juggernaut
+|$2300
+|style="border-right:2px solid gray;"|$1840
+|6
+|Spaced
+|[[Lead Bloon|Lead Bloons]]
+|$600
+|<nowiki>+30</nowiki>
+|style="border-right:2px solid gray;"|9
+|Default
+|-
+|2-4
+|Super Monkey Fan Club
+|$7500
+|style="border-right:2px solid gray;"|$6000
+|3
+|Tight
+|[[Brutal Floating Behemoth (BFB)|BFBs]]
+|$7500
+|<nowiki>-300</nowiki>
+|style="border-right:2px solid gray;"|21
+|{{Battle Score}}300
+|-
+! colspan="11" |Veteran Set
+|-
+|1-2
+|Razor Sharp Shots
+|$275
+|style="border-right:2px solid gray;"|$220
+|40
+|Tight
+|[[Blue Bloon|Blue Bloons]]
+|$275
+|<nowiki>+18</nowiki>
+|style="border-right:2px solid gray;"|3
+|50 wins
+|-
+|0-3
+|Triple Darts
+|$750
+|style="border-right:2px solid gray;"|$600
+|48
+|Tight
+|[[Yellow Bloon|Yellow Bloons]]
+|$750
+|<nowiki>+30</nowiki>
+|style="border-right:2px solid gray;"|7
+|75 wins
+|}
+
+===Skins===
+TBA
+<!--skins in BTDB aren't explicitly named in-game, they're just referred to as "[tower name] Skin", so their official names have to come from other sources-->
+<!--skin 1: named "Medieval Dart Monkey" in BTD5 Steam's DLC page: https://store.steampowered.com/app/691480/Bloons_TD_5__Medieval_Dart_Monkey_Skin/-->
+<!--skin 2: internally named "ChristmasDartMonkey", but officially named "Santa Dart Monkey" in this Steam post: https://store.steampowered.com/news/app/444640/view/4040248138380186097/-->
+
+===Version History (Bloons TD Battles Mobile)===
+{{Version History|1=
+The Dart Monkey is one of the most used towers in the game due to its low cost and versatility. It has been nerfed significantly since its initial release (albeit not as severely as the [[Bloonchipper]]), but it continues to be a popular tower among players and is used in a wide variety of loadouts (most often with the [[Banana Farm]]).
+
+Popular loadouts include Dart-Farm-[[Monkey Ace (pre-BTD6)|Ace]] (one of the most popular loadouts as of Version 6.17), Dart-Farm-[[Bomb Shooter (pre-BTD6)|Bomb]], Dart-Farm-[[Ice Tower|Ice]], and Dart-Farm-[[Monkey Apprentice|Wizard]]. Dart-Farm-Chipper used to be arguably the most popular loadout until the nerfs to [[Super Wide Funnel]] and [[Supa-Vac]] in Version 4.1 hampered its late-game potential, though it still sees occasional play.
+
+;'''Initial Release'''
+*{{Nerf}} Juggernaut cannot pop Frozen Bloons.
+
+;3.1
+*{{Nerf}} Triple Darts price increased from $330 → $380.
+
+;3.2
+*{{Change}} Super Monkey Fan Club no longer affects Spike-O-Pults or Juggernauts.
+*{{Nerf}} Juggernaut price increased from $1500 → $1750.
+
+;3.4
+*{{Buff}} Juggernaut can now pop Frozen Bloons.
+
+;3.9
+*{{Nerf}} Triple Darts price increased from $380 → $400.
+
+;4.1
+{{quote|1=The Dart Monkey is one of the most popular towers in the game with extremely high use-rates, but we think it has a little too much value for the low cost - especially in the early game. This change should help with this and encourage players to consider other options.|2="[https://www.facebook.com/notes/391048268594506/ BTD Battles Update 4.1 - Big Balance Changes Incoming!]"}}
+*{{Nerf}} Triple Darts price increased from $400 → $500.
+*{{Nerf}} Enhanced Eyesight price increased from $120 → $160.
+*{{Nerf}} Juggernaut price increased from $1750 → $1900.
+*{{Nerf}} Super Monkey Fan Club ability duration reduced from 15s → 11s.
+
+;4.3
+{{quote|1=At the same price as Triple Darts, the Spike-O-Pult was simply a much less powerful upgrade than its opposite number. We've increased its pierce by over 100% which should bring the two third tiers more on par with each other. The slight reduction in price to Triple Darts will hopefully make the decision on which upgrade path to take that little bit tougher! |2="[https://www.facebook.com/notes/344817719948493/ BTD Battles 4.3 Update Balance Changes]"}}
+*{{Buff}} Triple Darts price reduced from $500 → $475.
+*{{Buff}} Spike-O-Pult pierce increased from 18 → 40.
+
+;6.22
+*{{Buff}} Razor Sharp Shots pierce increased from 2 → 3.
+*{{Buff}} Spike-o-pult pierce increased from 40 → 50.
+*{{Buff}} Supermonkey Fan Club ability duration increased from 11s → 15s.
+
+;6.23
+*{{Nerf}} X-4 Supermonkey Fan Club: Transformed monkeys decreased from 10 → 7.
+}}
+
+==In ''Bloons Monkey City''==
+The Dart Monkey is unlocked by building the [[Dart Monkey Hall]], two of which are provided at the start of the game. Each Dart Monkey Hall increases the population of Dart Monkeys by 1, allowing for more Dart Monkeys to be used at a time while attacking a tile.
+
+The Dart Monkey's upgrades can be researched by building the [[Monkey Academy]]. Its tier 4 upgrades, Juggernaut and Super Monkey Fan Club, require the [[Giant Projectile Workshop|Oversize Projectile Workshop]] and [[Super Monkey Fan Clubhouse]] to be built, respectively, in order to be researched.
+
+It is not favored on any terrain, but it is restricted on [[Hills Terrain]] and [[Snow Terrain]].
+
+It costs $200 normally, or $215 on [[Hardcore Mode]].
+
+===Costs===
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+!rowspan="2" style="width:6%; border-right:2px solid gray;"|Tier
+!colspan="4" style="width:47%; border-right:2px solid gray;"|Path 1
+!colspan="4"|Path 2
+|-
+!Base cost
+!Total cost
+!Base sell
+!style="border-right:2px solid gray;"|Total sell
+!Base cost
+!Total cost
+!Base sell
+!Total sell
+|-
+!style="border-right:2px solid gray;"|1
+|$90
+|$290
+|$72
+|style="border-right:2px solid gray;"|$232
+|$140
+|$340
+|$112
+|$272
+|-
+!style="border-right:2px solid gray;"|2
+|$120
+|$410
+|$96
+|style="border-right:2px solid gray;"|$328
+|$170
+|$510
+|$136
+|$408
+|-
+!style="border-right:2px solid gray;"|3
+|$500
+|$910
+|$400
+|style="border-right:2px solid gray;"|$728
+|$330
+|$840
+|$264
+|$672
+|-
+!style="border-right:2px solid gray;"|4
+|$1500
+|$2410
+|$1200
+|style="border-right:2px solid gray;"|$1928
+|$8000
+|$8840
+|$6400
+|$7072
+|}
+
+====Hardcore Mode====
+{| class="mw-collapsible mw-collapsed article-table" style="text-align:center; width:100%; font-size:85%;"
+|-
+!rowspan="2" style="width:6%; border-right:2px solid gray;"|Tier
+!colspan="4" style="width:47%; border-right:2px solid gray;"|Path 1
+!colspan="4"|Path 2
+|-
+!Base cost
+!Total cost
+!Base sell
+!style="border-right:2px solid gray;"|Total sell
+!Base cost
+!Total cost
+!Base sell
+!Total sell
+|-
+!style="border-right:2px solid gray;"|1
+|$95
+|$310
+|$76
+|style="border-right:2px solid gray;"|$248
+|$150
+|$365
+|$120
+|$292
+|-
+!style="border-right:2px solid gray;"|2
+|$130
+|$440
+|$104
+|style="border-right:2px solid gray;"|$352
+|$185
+|$550
+|$148
+|$440
+|-
+!style="border-right:2px solid gray;"|3
+|$540
+|$980
+|$432
+|style="border-right:2px solid gray;"|$784
+|$355
+|$905
+|$284
+|$724
+|-
+!style="border-right:2px solid gray;"|4
+|$1620
+|$2600
+|$1296
+|style="border-right:2px solid gray;"|$2080
+|$8640
+|$9545
+|$6912
+|$7636
+|}
+
+===Special Items===
+{{Special Item|image=BMCF-BlessedDart-Icon.svg|obtainedfrom=Random [[Treasure Chest]]|description=Increases Dart Monkey darts pierce by 20%.|effect=Flash: Increases the pierce of all the Dart Monkey's projectiles by a flat 0.2, giving every 5th shot +1 pierce.<br>Mobile: Gives the Dart Monkey's projectiles a 20% chance to have double pierce.|name=Blessed Dart}}
+{{Special Item|image=BMCF-PortableDartMonkey-Icon.svg|obtainedfrom=Random [[Treasure Chest]]|description=Folds up and slips into your pocket, this little guy can be used during every game as a free Dart Monkey.|name=Portable Dart Monkey}}
+
+===Monkey Knowledge===
+{| class="article-table"
+|-
+!1
+| style="border-right:2px solid gray;" |Base cost and all upgrade costs 3% cheaper
+!6
+| style="border-right:2px solid gray;" |Base cost and all upgrade costs 6% cheaper
+!11
+|Base cost and all upgrade costs 9% cheaper
+|-
+!2
+| style="border-right:2px solid gray;" |5% increased attack speed
+!7
+| style="border-right:2px solid gray;" |10% increased attack speed
+!12
+|15% increased attack speed
+|-
+!3
+| style="border-right:2px solid gray;" |1 free Dart Monkey each game
+!8
+| style="border-right:2px solid gray;" |2 free Dart Monkeys each game
+!13
+|3 free Dart Monkeys each game
+|-
+!4
+| style="border-right:2px solid gray;" |10% increased pierce<ref name="monkey-knowledge">In the Flash version, this increases the pierce of the Dart Monkey's projectiles by a flat amount (0.1, 0.2, and 0.3 respectively). In the Mobile version, it instead increases the chance of the Dart Monkey's projectiles having double pierce. In both versions, this stacks additively with the Blessed Dart.</ref>
+!9
+| style="border-right:2px solid gray;" |20% increased pierce<ref name="monkey-knowledge"></ref>
+!14
+|30% increased pierce<ref name="monkey-knowledge"></ref>
+|-
+!5
+| style="border-right:2px solid gray;" |5% increased range
+!10
+| style="border-right:2px solid gray;" |10% increased range
+!15
+|15% increased range
+|}
+
+==Strategies==
+{{Main|Dart Monkey (BTD5)/Strategies}}
+Due to its cheap cost and its pierce, it is advised to be used as an early-mid game tower.
+
+=== Price Upgrade Index ===
+{{Main|Bloons Tower Defense General Strategies/Price Upgrade Index}}
+
+==== Bloons TD 5 ====
+
+===== [[Dart Monkey (BTD5)|Dart Monkey]] =====
+{| class="wikitable"
+! !! Range !! Pierce !! Damage !! Popping Power
+|-
+! 0-0 || $0.00637 || $200<br>$188-Sec || $200<br>$188-Sec || $200<br>$188-Sec
+|-
+! 1-0 || style="background-color:gray; color:black;"|$0.00591<br>92.8% || - || - || -
+|-
+! 2-0 || style="background-color:gray; color:black;"|$0.0058<br>91.1% || - || - || -
+|-
+! 3-0 || - || style="background-color:green; color:black;"|$50.6<br>$77.9-Sec<br>41.4% || - || style="background-color:green; color:black;"|$50.6<br>$77.9-Sec<br>41.4%
+|-
+! 4-0 || style="background-color:red; color:black;"|$0.025<br>392% || style="background-color:green; color:black;"|$24.1<br>$33.7-Sec<br>17.9% || - || style="background-color:green; color:black;"|$24.1<br>$33.7-Sec<br>17.9%
+|-
+! 4-0<br>Ceramics || - || - || $482<br>$675-Sec || $4.82<br>$6.75-Sec
+|-
+! 0-1 || - || style="background-color:green; color:black;"|$170<br>$160-Sec<br>85.1% || - || style="background-color:green; color:black;"|$170<br>$160-Sec<br>85.1%
+|-
+! 0-2 || - || style="background-color:green; color:black;"|$128<br>$120-Sec<br>63.8% || - || style="background-color:green; color:black;"|$128<br>$120-Sec<br>63.8%
+|-
+! 0-3<br>3 Shots || - || style="background-color:green; color:black;"|$70<br>$65.8-Sec<br>35% || style="background-color:red; color:black;"|$280<br>$263-Sec<br>140% || style="background-color:green; color:black;"|$70<br>$65.8-Sec<br>35%
+|-
+! 0-4<br>3 Shots || style="background-color:red; color:black;"|$0.218<br>3,420% || style="background-color:red; color:black;"|$268-Sec<br>143% || style="background-color:red; color:black;"|$1,070-Sec<br>569% || style="background-color:red; color:black;"|$268-Sec<br>143%
+|-
+! 0-4<br>9 0-0 Monkeys || style="background-color:red; color:black;"|$0.0263<br>413% || style="background-color:gray; color:black;"|$114-Sec<br>60.6% || style="background-color:green; color:black;"|$154-Sec<br>81.9% || style="background-color:gray; color:black;"|$114-Sec<br>60.6%
+|-
+! 1-4<br>9 1-0 Monkeys || style="background-color:red; color:black;"|$0.0192<br>301% || - || - || -
+|-
+! 2-4<br>9 2-0 Monkeys || style="background-color:red; color:black;"|$0.0153<br>240% || - || - || -
+|-
+! 0-4<br>9 0-1 Monkeys || - || style="background-color:gray; color:black;"|$77.1-Sec<br>41% || - || style="background-color:gray; color:black;"|$77.1-Sec<br>41%
+|-
+! 0-4<br>9 0-2 Monkeys || - || style="background-color:green; color:black;"|$48.7-Sec<br>25.9% || - || style="background-color:green; color:black;"|$48.7-Sec<br>25.9%
+|}
+
+==== Bloons TD Battles ====
+
+===== [[Dart Monkey (BTD5)|Dart Monkey]] =====
+{| class="wikitable"
+! !! Range !! Pierce !! Damage !! Popping Power
+|-
+! 0-0 || $0.00637 || $200<br>$188-Sec || $200<br>$188-Sec || $200<br>$188-Sec
+|-
+! 1-0 || style="background-color:gray; color:black;"|$0.00591<br>92.8% || - || - || -
+|-
+! 2-0 || style="background-color:gray; color:black;"|$0.00637<br>100% || - || - || -
+|-
+! 3-0 || - || style="background-color:green; color:black;"|$19<br>$29.3-Sec<br>15.6% || - || style="background-color:green; color:black;"|$19<br>$29.3-Sec<br>15.6%
+|-
+! 4-0 || style="background-color:red; color:black;"|$0.0296<br>464% || style="background-color:gray; color:black;"|$28.5<br>$40-Sec<br>21.3% || - || style="background-color:gray; color:black;"|$28.5<br>$40-Sec<br>21.3%
+|-
+! 4-0<br>Ceramics || - || - || $570<br>$798-Sec || $5.7<br>$7.98-Sec
+|-
+! 0-1 || - || style="background-color:green; color:black;"|$170<br>$160-Sec<br>85.1% || - || style="background-color:green; color:black;"|$170<br>$160-Sec<br>85.1%
+|-
+! 0-2 || - || style="background-color:green; color:black;"|$102<br>$95.9-Sec<br>51% || - || style="background-color:green; color:black;"|$102<br>$95.9-Sec<br>51%
+|-
+! 0-3<br>3 Shots || - || style="background-color:green; color:black;"|$65.7<br>$61.7-Sec<br>32.8% || style="background-color:red; color:black;"|$328<br>$309-Sec<br>164% || style="background-color:green; color:black;"|$65.7<br>$61.7-Sec<br>32.8%
+|-
+! 0-4<br>3 Shots || style="background-color:red; color:black;"|$0.222<br>3,490% || style="background-color:red; color:black;"|$218-Sec<br>116% || style="background-color:red; color:black;"|$1,090-Sec<br>580% || style="background-color:red; color:black;"|$218-Sec<br>116%
+|-
+! 0-4<br>6 0-0 Monkeys || style="background-color:red; color:black;"|$0.036<br>565% || style="background-color:gray; color:black;"|$125-Sec<br>66.5% || style="background-color:red; color:black;"|$209-Sec<br>111% || style="background-color:gray; color:black;"|$125-Sec<br>66.5%
+|-
+! 1-4<br>6 1-0 Monkeys || style="background-color:red; color:black;"|$0.0257<br>403% || - || - || -
+|-
+! 2-4<br>6 2-0 Monkeys || style="background-color:red; color:black;"|$0.0204<br>320% || - || - || -
+|-
+! 0-4<br>6 0-1 Monkeys || - || style="background-color:gray; color:black;"|$90.3-Sec<br>48% || - || style="background-color:gray; color:black;"|$90.3-Sec<br>48%
+|-
+! 0-4<br>6 0-2 Monkeys || - || style="background-color:green; color:black;"|$49.5-Sec<br>26.3% || - || style="background-color:green; color:black;"|$49.5-Sec<br>26.3%
+|}
+
+==== Bloons TD Card Battles ====
+
+===== [[Dart Monkey (BTD5)|Dart Monkey]] =====
+{| class="wikitable"
+! !! Range !! Pierce !! Damage !! Popping Power
+|-
+! 0-0 || $0.00477 || $150<br>$141-Sec || $150<br>$141-Sec || $150<br>$141-Sec
+|-
+! 1-2 || style="background-color:red; color:black;"|$0.0056<br>117% || style="background-color:green; color:black;"|$55<br>$51.7-Sec<br>36.7% || style="background-color:red; color:black;"|$275<br>$259-Sec<br>184% || style="background-color:green; color:black;"|$55<br>$51.7-Sec<br>36.7%
+|-
+! 4-0 || style="background-color:red; color:black;"|$0.0239<br>501% || style="background-color:green; color:black;"|$23<br>$32.2-Sec<br>22.8% || style="background-color:red; color:black;"|$2,300<br>$3,220-Sec<br>2,280% || style="background-color:green; color:black;"|$23<br>$32.2-Sec<br>22.8%
+|-
+! 4-0<br>Ceramics || - || - || $460<br>$644-Sec || $4.6<br>$6.44-Sec
+|-
+! 0-3<br>3 Shots || style="background-color:red; color:black;"|$0.0239<br>501% || style="background-color:green; color:black;"|$50<br>$47-Sec<br>33% || style="background-color:red; color:black;"|$250<br>$235-Sec<br>167% || style="background-color:green; color:black;"|$50<br>$47-Sec<br>33%
+|-
+! 2-3<br>3 Shots || style="background-color:red; color:black;"|$0.0177<br>371% || style="background-color:green; color:black;"|$83.3<br>$78.3-Sec<br>55.5% || style="background-color:red; color:black;"|$417<br>$392-Sec<br>278% || style="background-color:green; color:black;"|$83.3<br>$78.3-Sec<br>55.5%
+|-
+! 2-4<br>3 Shots || style="background-color:red; color:black;"|$0.0898<br>1,880% || style="background-color:red; color:black;"|$182-Sec<br>129% || style="background-color:red; color:black;"|$911-Sec<br>646% || style="background-color:red; color:black;"|$182-Sec<br>129%
+|-
+! 2-4<br>6 0-0 Monkeys || style="background-color:red; color:black;"|$0.0257<br>539% || style="background-color:green; color:black;"|$103-Sec<br>73% || style="background-color:red; color:black;"|$172-Sec<br>122% || style="background-color:green; color:black;"|$103-Sec<br>73%
+|-
+! 2-4<br>6 1-2 Monkeys || style="background-color:red; color:black;"|$0.0206<br>432% || style="background-color:green; color:black;"|$37.6-Sec<br>26.7% || style="background-color:red; color:black;"|$188-Sec<br>133% || style="background-color:green; color:black;"|$37.6-Sec<br>26.7%
+|}
+
+==Bugs==
+===Flash series===
+<!--spult is formatted as "Spike-o-pult" on flash and "Spike-O-Pult" on mobile, hence the capitalisation differences where appropriate-->
+[[File:Screen Shot 2012-06-17 at 7.57.44 AM.png|thumb|240x240px|"Super Juggernaut" glitch demonstrated in ''Bloons TD 5'']]
+*If a Dart Monkey is upgraded to Spike-o-pult or Juggernaut while it is transformed by the Super Monkey Fan Club ability, the effects of the transformation are still applied, causing it to launch its spiked balls with the transformation's increased range and rate of fire until it wears off. This is often referred to as the "Super Catapult" or "Hypersonic Catapult" glitch by players, or the "Super Juggernaut" or "Hypersonic Juggernaut" glitch when referring to its use with Juggernaut specifically.
+
+===Mobile series===
+*Juggernaut registers each Bloon popped twice in its [[Pop Count|pop count]].
+*Juggernaut's increased damage to Ceramic Bloons also applies to [[MOAB-Class Bloon|MOAB-Class Bloons]] if it is under the influence of an [[Monkey Intelligence Bureau (BTD5)|MIB]].
+
+==Quotes==
+{{quote|Shoots a single dart that pops a single bloon.|Mobile series description}}
+{{quote|Juggernaut - hurls an unstoppable huge spiked ball into the bloons.<br>Super Monkey Fan Club - converts nearby Dart Monkeys into Super Monkeys for a short time.|''BTD5 Flash'' Rank 19 description}}
+{{quote|Core to any Monkey City, the Dart Monkey excels at inexpensive early game track coverage. Powerful upgrades include: Triple Darts, Very Long Range, Juggernaut, Super Monkey Fan Club.|''Bloons Monkey City'' "My Monkeys" description}}
+==Sounds==
+When activating the Super Monkey Fan Club ability (Flash series only):
+* {{audio|BTD5F-SMFC-Sound.mp3}} ''[Fanfare accompanied by monkey noises]''
+==Gallery==
+===Flash series===
+<gallery>
+BTD5F-DartMonkey-InGame.svg|In-game appearance
+BTD5F-DartMonkey-Projectile.svg|Dart projectile
+BTD5F-DartMonkey-Projectile-Halloween.svg|Halloween dart projectile
+</gallery>
+====Screenshots====
+<gallery>
+Dart Monkey Upgrade Menu BTD5 Flash.png|Upgrades in the ''Bloons TD 5'' "Towers" menu
+Dart Monkey Path 1 Upgrades.png|Path 1 upgrade appearances
+Dart Monkey Path 2 Upgrades.png|Path 2 upgrade appearances
+Dart Monkey - MOAB.png|MOAB being attacked by Dart Monkeys
+Dart Monkey.jpg|Knowledge Book in ''Bloons Monkey City'' at Rank 0
+</gallery>
+====Official artwork====
+<gallery>
+BTD5F-DartMonkey-Portrait.svg|''BTD5''/''BTD Battles'' artwork
+BTD5F-DartMonkey-Portrait-Old.svg|''BTD5'' pre-V300312 artwork<ref>Prior to V300312, for unknown reasons, this variant of the Dart Monkey's artwork was used exclusively in the Dart Monkey's section of the "Towers" menu. The artwork seen when the Dart Monkey is selected in-game has always used the same image.</ref>
+BMCF-DartMonkey-Portrait-Old.svg|''BMC'' pre-2.0 artwork<ref>Prior to version 2.0, this variant of the Dart Monkey's artwork was used exclusively in the Dart Monkey's section of the "My Monkeys" menu.</ref>
+File:BTD5 Mobile Dart Monkey.png|''BTD5 Mobile'' artwork
+BMCF-DartMonkey-Portrait.svg|''BMC'' artwork
+</gallery>
+====Promotional images====
+<gallery>
+Dartmonkey.jpg|''BTD5'' "Dart Monkey" wallpaper
+Juggernaut 1920x1080.jpg|''BTD5 Deluxe'' "Juggernaut" wallpaper
+Dart Monkey Tech Tree.png|Dart Monkey on the ''BTD5 Deluxe'' "Tech Tree Wallpaper"
+</gallery>
+=== Mobile series===
+<gallery>
+Dart Monkey Mobile.png|In-game appearance
+Dart-BTD5.png|Dart
+</gallery>
+<gallery>
+00 dart btd5 mobile no xp.png|0-0 Darts with zero XP gained
+unlockt4dart btd5mobile.png|Unlocking Tier 4 Dart upgrades in BTD5 Mobile
+</gallery>
+
+<!--<gallery>
+Dart Monkey - MOAB.png|Moab getting attacked by darts
+Dart Monkey Tech Tree.png|The Dart Monkey tech tree
+HalloweenDart.png|Halloween-themed dart
+Dart Monkey Path 1 Upgrades.png|Dart Monkey Path 1 Upgrades
+Dart Monkey Path 2 Upgrades.png|Dart Monkey Path 2 Upgrades
+Nice ball.PNG|Juggernaut
+Monkey.png|Dart Monkey in the Bloons TD5 Title Screen
+Xmas title screen BTD 5.jpg|Xmas BTD5 title screen (Monkey sitting on Bloons TD5 logo)
+Dart Monkey.jpg|Dart Monkey Knowledge Book in [[Bloons Monkey City]]
+Dart-BTD5.png|Dart from BTD5 and BTD Battles
+Dart Monkey Upgrade Menu BTD5 Flash.png|Upgrade menu for the Dart Monkey in BTD5 Flash
+Dart Monkey BTD5 Flash Throw.png|BTD5 Flash Dart Monkey throwing
+Dart Monkey Mobile.png|Mobile version
+Dart Monkey Flash.png|Flash version
+</gallery>
+
+===BTD5 Flash===
+TBA
+
+===BTDB Flash===
+TBA
+
+===BMC Flash===
+TBA
+
+===BTD5 Mobile===
+<gallery>
+00 dart btd5 mobile no xp.png|0-0 Darts with zero XP gained
+</gallery>
+
+===BTDB Mobile===
+TBA
+
+===BMC Mobile===
+TBA-->
+
+==Other languages==
+{{Other Languages
+|en=Dart Monkey
+|ar=القرد رامي السهام
+|zh-cn=飞镖猴
+|zh-hk=飛鏢猴子
+|da=Dart-Abe
+|fi=Tikka-apina
+|fr=Singe à fléchettes
+|de=Wurfpfeil Affe
+|it=Scimmia a freccette
+|ja=ダーツモンキー
+|ko=다트 원숭이
+|no=Dart-ape
+|pl=
+|pt=Macaco Dardo
+|ru=Обезьяна с дротиками
+|es=Mono lanzadardos
+|sv=Pilskjutarapa
+|th=
+|tr=Okçu Maymun
+|fr-des=Same as English name}}
+==Trivia==
+*An image of a Dart Monkey appears on the loading screen of the Flash version of ''Bloons TD 5''.
+* During limited-time Halloween events in the Flash version of ''Bloons TD 5'', the Dart Monkey's darts were reskinned to look like sharpened bones.
+*In ''Bloons Monkey City'', with the maximum number of Dart Monkey Halls, the Portable Dart Monkey, and the Dart Monkey's Monkey Knowledge at Rank 13+, it is possible to have up to 46 Dart Monkeys at a time, the most of any Monkey outside of [[Special Missions (BMC)|Special Missions]].
+**In the Mobile version, it is possible to have up to 47 Dart Monkeys at a time using a [[Bonus Monkey]].
+* The Dart Monkey's description in the "My Monkeys" menu in ''Bloons Monkey City'' erroneously mentions a nonexistent upgrade named "Very Long Range".
+==References==
+<references />
+{{Dart Monkey}}
+{{Towers}}
+[[Category:Towers]]
+[[Category:Dart Monkey]]
+[[Category:Monkey Towers]]
+[[Category:Dart Throwing Towers]]
+[[Category:Bloons TD 5]]
+[[Category:Bloons TD 5 Deluxe]]
+[[Category:Bloons TD 5 Mobile]]
+[[Category:Bloons TD Battles]]
+[[Category:Bloons TD Battles Mobile]]
+[[Category:Bloons Monkey City]]
+[[Category:Bloons Monkey City Mobile]]
+[[Category:The Story of Monkeys vs Bloons]]

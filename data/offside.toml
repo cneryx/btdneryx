@@ -1,0 +1,49 @@
+# Canonical BTDB1 Offside map configuration (left player half-field).
+# Right player half-field is the horizontal mirror: x_right = width - x_left.
+# Dimensions verified from Assets/Textures/High/offside.xml (offside_left: 480x640).
+# Track centerline empirically fitted to 3,729 live BTDB1 v6.24 Red bloon centroids
+# from calibration/offside_r1_60fps.mp4 (median perpendicular error: 0.21 px!).
+
+name = "Offside"
+width = 480.0
+height = 640.0
+target_rbs = 14.64
+
+# Playable tower-center bounds inside the 480x640 half-field (white pitch touchlines).
+min_x = 34.0
+max_x = 468.0
+min_y = 46.0
+max_y = 588.0
+
+# Effective half-width of the worn-grass track for tower footprint collision checks.
+track_collision_half_width = 16.0
+
+# Grid resolution (px) for the static distance field LUT and default RL placement grid.
+lut_cell_size = 2.0
+rl_grid_step = 8.0
+
+# Empirically measured BTDB1 v6.24 Offside single continuous track (total length: 1387.2 px).
+ai_path = [
+    [480.0, 315.1],
+    [377.5, 130.4],
+    [282.1, 171.0],
+    [390.2, 390.9],
+    [319.6, 519.2],
+    [240.9, 360.4],
+    [165.6, 529.1],
+    [86.9, 313.2],
+    [0.0, 332.0],
+]
+
+# On Offside, AI and player-sent bloons share the exact same path.
+sent_path = [
+    [480.0, 315.1],
+    [377.5, 130.4],
+    [282.1, 171.0],
+    [390.2, 390.9],
+    [319.6, 519.2],
+    [240.9, 360.4],
+    [165.6, 529.1],
+    [86.9, 313.2],
+    [0.0, 332.0],
+]

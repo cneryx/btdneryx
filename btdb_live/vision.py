@@ -1,0 +1,564 @@
+"""
+Fast computer-vision & OCR pipeline for BTDB1 Offside (Steam/PC).
+
+Extracts:
+  1. HUD scalars via RapidOCR on tight calibrated crops (cash, eco, lives, round, timer, mode).
+  2. Exact 16-bucket x 6-feature track bloon histograms via background subtraction against
+     `calibration/offside_left.png` restricted to the empirically fitted Offside track corridor.
+  3. Mirrored right-half opponent tower detections (in Private Battle mode only).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+from typing import List, Optional, Tuple
+
+import cv2
+import numpy as np
+from rapidocr_onnxruntime import RapidOCR
+
+from .config import (
+    BLOON_IS_MOAB,
+    BLOON_MOAB_HP,
+    BLOON_NAMES,
+    BLOON_RBE,
+    BUCKET_FEAT_DIM,
+    CALIB_DIR,
+    HUD_UV,
+    LEFT_PITCH_UV,
+    LiveGameSpecs,
+    MAP_HEIGHT,
+    MAP_WIDTH,
+    RIGHT_PITCH_UV,
+    TRACK_BUCKETS,
+)
+
+
+_INT_RE = re.compile(r"\d+")
+_TIME_RE = re.compile(r"(\d{1,2})\s*[:;.]\s*(\d{2})")
+
+
+@dataclass
+class HudReading:
+    lives_p0: Optional[int] = None
+    lives_p1: Optional[int] = None
+    round_num: Optional[int] = None
+    in_pregame: bool = False
+    timer_s: Optional[float] = None
+    cash: Optional[float] = None
+    eco: Optional[float] = None
+    is_practice_mode: Optional[bool] = None
+    raw_texts: dict = field(default_factory=dict)
+
+
+@dataclass
+class DetectedBloon:
+    x: float
+    y: float
+    track_frac: float
+    bucket: int
+    kind: int
+    count_est: float
+    area: float
+    camo: bool = False
+    regrow: bool = False
+
+
+@dataclass
+class DetectedOppTower:
+    kind: int        # 0=Dart, 1=Farm, 2=Ace
+    x: float
+    y: float
+    path1: int = 0
+    path2: int = 0
+
+
+def _crop_uv(frame: np.ndarray, uv: Tuple[float, float, float, float]) -> np.ndarray:
+    h, w = frame.shape[:2]
+    x0 = max(0, min(w - 1, int(round(uv[0] * w))))
+    y0 = max(0, min(h - 1, int(round(uv[1] * h))))
+    x1 = max(x0 + 1, min(w, int(round(uv[2] * w))))
+    y1 = max(y0 + 1, min(h, int(round(uv[3] * h))))
+    return frame[y0:y1, x0:x1]
+
+
+def _classify_bloon_hsv(
+    h_deg: float, s: float, v: float, area: float, circ_std_rad: float, round_num: int = 99
+) -> Tuple[int, float, bool]:
+    """
+    Classify a track foreground blob into (bloon_kind_idx [0..13], count_est, is_camo),
+    clamped strictly to round-legal BTDB1 bloon types (1-round buffer for OCR transition lag)
+    so grouped early-round bloons or Spike-o-pult projectiles NEVER trigger phantom MOABs/Leads/Camos!
+    """
+    # MOAB-class detection ONLY on rounds where MOAB/BFB/ZOMG can legally exist (R18/R20/R22, -1 buffer)
+    if area >= 3400.0 and round_num >= 17:
+        if round_num >= 21 and area >= 5200.0 and 35.0 <= h_deg <= 85.0 and v < 150.0:
+            return 13, max(1.0, area / 4800.0), False  # ZOMG
+        if round_num >= 19 and area >= 4200.0 and (h_deg <= 12.0 or h_deg >= 165.0) and s >= 110.0:
+            return 12, max(1.0, area / 3800.0), False  # BFB
+        return 11, max(1.0, area / 3200.0), False      # MOAB
+
+    # Normal bloon size on 480x640 is ~850-1050 px^2 (verified empirically on offside_r1_60fps.mp4)
+    single_area = 950.0
+    count_est = max(1.0, min(25.0, round(area / single_area)))
+    is_camo = (round_num >= 11) and (circ_std_rad > 0.65 and s > 40.0)
+
+    # High circular hue dispersion across many colors -> Rainbow (kind=9, legal R13+, -1 buffer)
+    if round_num >= 12 and circ_std_rad > 1.15 and s > 100.0 and v > 120.0:
+        return 9, count_est, False
+
+    # Low saturation: Black (5, R6+), White (6, R8+), Lead (7, R10+), Zebra (8, R11+)
+    if s < 55.0:
+        if round_num < 5:
+            # On R1-R4 no monochrome bloon exists (likely Spike-o-pult grey ball / dart pop flash!)
+            return -1, 0.0, False
+        if v < 75.0:
+            return 5, count_est, is_camo   # Black
+        if v > 205.0 and round_num >= 7:
+            return 6, count_est, is_camo   # White
+        if circ_std_rad > 0.50 and round_num >= 10:
+            return 8, count_est, is_camo   # Zebra
+        if round_num >= 9:
+            return 7, count_est, is_camo   # Lead (metallic grey)
+        return 5, count_est, is_camo
+
+    # Brownish / tan -> Ceramic (10, R15+, -1 buffer)
+    if round_num >= 14 and 10.0 <= h_deg <= 24.0 and 70.0 <= s <= 190.0 and 110.0 <= v <= 215.0:
+        return 10, count_est, is_camo
+
+    # Red (0) vs Pink (4, R4+, -1 buffer)
+    if h_deg <= 10.0 or h_deg >= 168.0:
+        if round_num >= 3 and (h_deg >= 152.0 or (s < 185.0 and v > 200.0)):
+            return 4, count_est, is_camo   # Pink
+        return 0, count_est, is_camo       # Red
+    if 140.0 <= h_deg < 168.0:
+        return (4 if round_num >= 3 else 0), count_est, is_camo
+
+    # Yellow (3, R3+)
+    if 20.0 <= h_deg <= 36.0:
+        return (3 if round_num >= 3 else 0), count_est, is_camo
+
+    # Green (2, R2+)
+    if 37.0 <= h_deg <= 85.0:
+        return (2 if round_num >= 2 else 0), count_est, is_camo
+
+    # Blue (1)
+    if 86.0 <= h_deg <= 139.0:
+        return 1, count_est, is_camo
+
+    return 0, count_est, is_camo
+
+
+class OffsideVision:
+    """Fast calibrated HUD OCR + track bloon histogram + opponent tower vision."""
+
+    def __init__(self, specs: LiveGameSpecs, enable_ocr: bool = True):
+        self.specs = specs
+        # Recognition-only RapidOCR skips DBNet text detection -> ~25x faster (~30-90ms for all 7 HUD boxes!)
+        self._ocr: Optional[RapidOCR] = RapidOCR(use_det=False, use_cls=False) if enable_ocr else None
+
+        # Load clean spotlight-lit 480x640 Offside reference pitch for background subtraction
+        live_bg = CALIB_DIR / "offside_live_bg.png"
+        ref_path = live_bg if live_bg.exists() else (CALIB_DIR / "offside_left.png")
+        ref = cv2.imread(str(ref_path))
+        if ref is None:
+            raise RuntimeError(f"Missing calibration reference: {ref_path}")
+        if ref.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
+            ref = cv2.resize(ref, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+        self.ref_bgr = ref
+        self.ref_hsv = cv2.cvtColor(ref, cv2.COLOR_BGR2HSV)
+        self.ref_f32 = ref.astype(np.int16)
+        self.ref_right_f32 = self.ref_f32.copy()
+        self._bg_calibrated_live = False
+        self._bg_right_calibrated_live = False
+
+        # Build exact binary track corridor mask (±22 px around empirically fitted polyline)
+        # Strictly inside playable green turf x in [36..464] so goal-net & stone-wall seams never false-trigger!
+        self.track_mask = np.zeros((int(MAP_HEIGHT), int(MAP_WIDTH)), dtype=np.uint8)
+        pts_i = np.round(specs.track_pts).astype(np.int32).reshape((-1, 1, 2))
+        cv2.polylines(self.track_mask, [pts_i], isClosed=False, color=255, thickness=44)
+        self.track_mask[:6, :] = 0
+        self.track_mask[-6:, :] = 0
+        self.track_mask[:, :36] = 0
+        self.track_mask[:, 464:] = 0
+
+        # Non-track playable mask for right-half opponent tower detection
+        self.opp_tower_mask = np.zeros((int(MAP_HEIGHT), int(MAP_WIDTH)), dtype=np.uint8)
+        cv2.rectangle(
+            self.opp_tower_mask,
+            (int(specs.min_x) - 10, int(specs.min_y) - 10),
+            (int(specs.max_x) + 6, int(specs.max_y) + 10),
+            255,
+            thickness=-1,
+        )
+        # Clear wider corridor around track so bloons aren't mistaken for opponent towers
+        wide_track = np.zeros_like(self.track_mask)
+        cv2.polylines(wide_track, [pts_i], isClosed=False, color=255, thickness=56)
+        self.opp_tower_mask = cv2.bitwise_and(self.opp_tower_mask, cv2.bitwise_not(wide_track))
+        # Mask out mirrored top-right spectator/thumbs-up overlay widget (0 eye / 0 thumbs)
+        self.opp_tower_mask[:95, :76] = 0
+
+        self._morph_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        self._morph_k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+
+    def _ocr_crop_text(self, crop: np.ndarray) -> str:
+        if self._ocr is None or crop.size == 0:
+            return ""
+        res, _ = self._ocr(crop, use_det=False, use_cls=False, use_rec=True)
+        if not res:
+            return ""
+        return str(res[0][0]).strip()
+
+    def read_hud(self, frame: np.ndarray, check_practice: bool = True) -> HudReading:
+        out = HudReading()
+        if self._ocr is None:
+            return out
+
+        def _norm_digits(txt: str) -> str:
+            return (
+                txt.replace("O", "0")
+                .replace("o", "0")
+                .replace("Q", "0")
+                .replace("I", "1")
+                .replace("l", "1")
+                .replace("S", "5")
+            )
+
+        def _parse_int(txt: str) -> Optional[int]:
+            m = _INT_RE.findall(_norm_digits(txt).replace(",", "").replace(".", ""))
+            if not m:
+                return None
+            try:
+                return int("".join(m))
+            except ValueError:
+                return None
+
+        if check_practice:
+            ptxt = self._ocr_crop_text(_crop_uv(frame, HUD_UV["practice_banner"]))
+            out.raw_texts["practice_banner"] = ptxt
+            out.is_practice_mode = "practice" in ptxt.lower()
+
+        # Lives P0
+        t_l0 = self._ocr_crop_text(_crop_uv(frame, HUD_UV["lives_p0"]))
+        out.raw_texts["lives_p0"] = t_l0
+        v_l0 = _parse_int(t_l0)
+        if v_l0 is not None and 0 <= v_l0 <= 500:
+            out.lives_p0 = v_l0
+
+        # Lives P1 (only if not Practice Mode)
+        if not out.is_practice_mode:
+            t_l1 = self._ocr_crop_text(_crop_uv(frame, HUD_UV["lives_p1"]))
+            out.raw_texts["lives_p1"] = t_l1
+            v_l1 = _parse_int(t_l1)
+            if v_l1 is not None and 0 <= v_l1 <= 500:
+                out.lives_p1 = v_l1
+
+        # Pregame vs Round header + round number
+        t_hdr = self._ocr_crop_text(_crop_uv(frame, HUD_UV["round_hdr"]))
+        out.raw_texts["round_hdr"] = t_hdr
+        if "pre" in t_hdr.lower():
+            out.in_pregame = True
+            out.round_num = 1
+        else:
+            t_r = self._ocr_crop_text(_crop_uv(frame, HUD_UV["round"]))
+            out.raw_texts["round"] = t_r
+            v_r = _parse_int(t_r)
+            if v_r is not None and 1 <= v_r <= 99:
+                out.round_num = v_r
+
+        # Match timer MM:SS
+        t_tm = self._ocr_crop_text(_crop_uv(frame, HUD_UV["timer"]))
+        out.raw_texts["timer"] = t_tm
+        mt = _TIME_RE.search(_norm_digits(t_tm))
+        if mt:
+            out.timer_s = int(mt.group(1)) * 60.0 + int(mt.group(2))
+
+        # Cash
+        t_c = self._ocr_crop_text(_crop_uv(frame, HUD_UV["cash"]))
+        out.raw_texts["cash"] = t_c
+        v_c = _parse_int(t_c)
+        if v_c is not None and 0 <= v_c <= 5_000_000:
+            out.cash = float(v_c)
+
+        # Eco
+        t_e = self._ocr_crop_text(_crop_uv(frame, HUD_UV["eco"]))
+        out.raw_texts["eco"] = t_e
+        v_e = _parse_int(t_e)
+        if v_e is not None and 0 <= v_e <= 50_000:
+            out.eco = float(v_e)
+
+        return out
+
+    def calibrate_background(
+        self,
+        pitch_bgr: np.ndarray,
+        right_pitch_mirrored_bgr: Optional[np.ndarray] = None,
+    ) -> None:
+        """Snapshot clean live Pregame pitches (left + optional mirrored right) for zero-error diffing."""
+        if pitch_bgr.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
+            pitch_bgr = cv2.resize(pitch_bgr, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+        self.ref_bgr = pitch_bgr.copy()
+        self.ref_hsv = cv2.cvtColor(self.ref_bgr, cv2.COLOR_BGR2HSV)
+        self.ref_f32 = self.ref_bgr.astype(np.int16)
+        self._bg_calibrated_live = True
+        if right_pitch_mirrored_bgr is not None:
+            rp = right_pitch_mirrored_bgr
+            if rp.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
+                rp = cv2.resize(rp, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+            self.ref_right_f32 = rp.astype(np.int16)
+            self._bg_right_calibrated_live = True
+
+    def warp_pitch(self, frame: np.ndarray, right_side: bool = False) -> np.ndarray:
+        uv = RIGHT_PITCH_UV if right_side else LEFT_PITCH_UV
+        crop = _crop_uv(frame, uv)
+        warped = cv2.resize(crop, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_LINEAR)
+        if right_side:
+            warped = cv2.flip(warped, 1)
+        return warped
+
+    def extract_bloons(
+        self,
+        pitch_bgr: np.ndarray,
+        exclude_towers_xyr: Optional[List[Tuple[float, float, float]]] = None,
+        right_side: bool = False,
+        round_num: int = 99,
+        round_elapsed_s: float = 99.0,
+    ) -> Tuple[np.ndarray, List[DetectedBloon]]:
+        """
+        Detect bloons along the track corridor on a 480x640 Offside half-field image.
+        Returns:
+          - hist: (96,) float32 matching crates/btdb-sim/src/obs.rs write_player_bloon_hist
+          - detected: list of DetectedBloon for debug overlays/logging
+        """
+        hist = np.zeros((TRACK_BUCKETS * BUCKET_FEAT_DIM,), dtype=np.float32)
+        detected: List[DetectedBloon] = []
+
+        # Color diff vs clean Offside background (use dedicated right-pitch ref when right_side=True!)
+        ref_arr = self.ref_right_f32 if right_side else self.ref_f32
+        diff = np.abs(pitch_bgr.astype(np.int16) - ref_arr)
+        diff_sum = diff[:, :, 0] + diff[:, :, 1] + diff[:, :, 2]
+
+        # Strong color change OR sharp non-green chroma on track
+        fg = (diff_sum > 95).astype(np.uint8) * 255
+        fg = cv2.bitwise_and(fg, self.track_mask)
+
+        # Exclude placed tower sprites & spike piles so overhanging sprites/range rings aren't misread as bloons
+        if exclude_towers_xyr:
+            for tx, ty, tr in exclude_towers_xyr:
+                cv2.circle(fg, (int(round(tx)), int(round(ty))), int(round(tr)), 0, thickness=-1)
+
+        fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, self._morph_k)
+        fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, self._morph_k)
+
+        contours, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return hist, detected
+
+        hsv = cv2.cvtColor(pitch_bgr, cv2.COLOR_BGR2HSV)
+
+        # Collect candidate centroids & features
+        pts = []
+        blobs = []
+        for cnt in contours:
+            area = float(cv2.contourArea(cnt))
+            if area < 90.0:
+                continue
+            m = cv2.moments(cnt)
+            if m["m00"] <= 1e-6:
+                continue
+            cx = float(m["m10"] / m["m00"])
+            cy = float(m["m01"] / m["m00"])
+
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            roi_mask = np.zeros((bh, bw), dtype=np.uint8)
+            cv2.drawContours(roi_mask, [cnt - np.array([[[x, y]]])], -1, 255, thickness=-1)
+            roi_hsv = hsv[y : y + bh, x : x + bw]
+            pix = roi_hsv[roi_mask > 0]
+            if len(pix) == 0:
+                continue
+            # Circular hue mean & dispersion (fixes Red wrap-around at H=0/179!)
+            ang = pix[:, 0].astype(np.float32) * (2.0 * np.pi / 180.0)
+            mc = float(np.mean(np.cos(ang)))
+            ms = float(np.mean(np.sin(ang)))
+            R = max(1e-5, min(1.0, float(np.hypot(mc, ms))))
+            mean_h = (float(np.arctan2(ms, mc)) % (2.0 * np.pi)) * (180.0 / (2.0 * np.pi))
+            circ_std = float(np.sqrt(max(0.0, -2.0 * np.log(R))))
+            med_s = float(np.median(pix[:, 1]))
+            med_v = float(np.median(pix[:, 2]))
+
+            # Reject subtle stadium-grass lighting shifts (pure green low-diff shadow)
+            if 36.0 <= mean_h <= 56.0 and 110.0 <= med_s <= 210.0 and 115.0 <= med_v <= 185.0 and area < 1500.0:
+                roi_diff = diff_sum[y : y + bh, x : x + bw][roi_mask > 0]
+                if float(np.median(roi_diff)) < 135.0:
+                    continue
+
+            # Reject transient orange/yellow "Round N" splash banner letters near center divider
+            if round_elapsed_s < 2.2 and cx >= 315.0 and 205.0 <= cy <= 325.0 and 10.0 <= mean_h <= 34.0:
+                continue
+
+            kind, cnt_est, is_camo = _classify_bloon_hsv(mean_h, med_s, med_v, area, circ_std, round_num=round_num)
+            if kind < 0:
+                continue
+            pts.append((cx, cy))
+            blobs.append((cx, cy, kind, cnt_est, area, is_camo))
+
+        if not pts:
+            return hist, detected
+
+        fracs, dists = self.specs.project_points(np.array(pts, dtype=np.float32))
+        rbe = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        counts = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        max_layer = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        camo_cnt = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        regrow_cnt = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        moab_hp = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+
+        inv_bloon_kinds = 1.0 / len(BLOON_NAMES)
+        for i, (cx, cy, kind, cnt_est, area, is_camo) in enumerate(blobs):
+            if float(dists[i]) > 26.0:
+                continue
+            frac = float(fracs[i])
+            b_idx = min(TRACK_BUCKETS - 1, int(frac * TRACK_BUCKETS))
+            rbe[b_idx] += BLOON_RBE[kind] * cnt_est
+            counts[b_idx] += cnt_est
+            layer_norm = (kind + 1.0) * inv_bloon_kinds
+            if layer_norm > max_layer[b_idx]:
+                max_layer[b_idx] = layer_norm
+            if is_camo:
+                camo_cnt[b_idx] += cnt_est
+            if BLOON_IS_MOAB[kind]:
+                moab_hp[b_idx] += (BLOON_MOAB_HP[kind] * cnt_est) / 4000.0
+
+            detected.append(
+                DetectedBloon(
+                    x=cx,
+                    y=cy,
+                    track_frac=frac,
+                    bucket=b_idx,
+                    kind=kind,
+                    count_est=cnt_est,
+                    area=area,
+                    camo=is_camo,
+                )
+            )
+
+        for idx in range(TRACK_BUCKETS):
+            c = float(counts[idx])
+            if c > 0.0:
+                base = idx * BUCKET_FEAT_DIM
+                inv_c = 1.0 / c
+                hist[base] = float(np.log(rbe[idx] + 1.0)) * 0.1
+                hist[base + 1] = float(np.log(c + 1.0)) * 0.2
+                hist[base + 2] = float(max_layer[idx])
+                hist[base + 3] = float(camo_cnt[idx] * inv_c)
+                hist[base + 4] = float(regrow_cnt[idx] * inv_c)
+                hist[base + 5] = float(min(5.0, moab_hp[idx]))
+
+        return hist, detected
+
+    def extract_opp_towers(self, right_pitch_mirrored_bgr: np.ndarray) -> List[DetectedOppTower]:
+        """Coarse visual detector for opponent Dart/Farm/Ace towers on the mirrored right half-field."""
+        diff = np.abs(right_pitch_mirrored_bgr.astype(np.int16) - self.ref_right_f32)
+        diff_sum = diff[:, :, 0] + diff[:, :, 1] + diff[:, :, 2]
+        fg = (diff_sum > 105).astype(np.uint8) * 255
+        fg = cv2.bitwise_and(fg, self.opp_tower_mask)
+        fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, self._morph_k)
+        fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, self._morph_k5)
+
+        contours, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        hsv = cv2.cvtColor(right_pitch_mirrored_bgr, cv2.COLOR_BGR2HSV)
+        towers: List[DetectedOppTower] = []
+        for cnt in contours:
+            area = float(cv2.contourArea(cnt))
+            if area < 240.0 or area > 12000.0:
+                continue
+            m = cv2.moments(cnt)
+            if m["m00"] <= 1e-6:
+                continue
+            cx = float(m["m10"] / m["m00"])
+            cy = float(m["m01"] / m["m00"])
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            roi_hsv = hsv[y : y + bh, x : x + bw]
+            med_s = float(np.median(roi_hsv[:, :, 1]))
+            yellow_frac = float(np.mean((roi_hsv[:, :, 0] >= 18) & (roi_hsv[:, :, 0] <= 38) & (roi_hsv[:, :, 1] >= 90)))
+
+            if area >= 1350.0 and (yellow_frac > 0.08 or med_s > 75.0):
+                kind = 1  # Banana Farm
+                p1 = 2 if yellow_frac > 0.22 else (1 if yellow_frac > 0.12 else 0)
+                p2 = 0
+            elif area >= 1050.0 and med_s < 75.0:
+                kind = 2  # Monkey Ace runway
+                p1, p2 = 0, 0
+            else:
+                kind = 0  # Dart Monkey
+                p1, p2 = 0, 0
+            towers.append(DetectedOppTower(kind=kind, x=cx, y=cy, path1=p1, path2=p2))
+
+        towers.sort(key=lambda t: (t.kind, t.y, t.x))
+        return towers[:24]
+
+    def render_debug_overlay(
+        self,
+        frame: np.ndarray,
+        hud: HudReading,
+        bloons_p0: List[DetectedBloon],
+        towers_p0: list,
+        chosen_action_str: str,
+        value_est: float,
+    ) -> np.ndarray:
+        """Render annotated debug frame showing calibrated pitch, HUD readings, bloons, and AI action."""
+        vis = frame.copy()
+        h, w = vis.shape[:2]
+
+        # Draw left pitch rectangle
+        u0, v0, u1, v1 = LEFT_PITCH_UV
+        px0, py0 = int(round(u0 * w)), int(round(v0 * h))
+        px1, py1 = int(round(u1 * w)), int(round(v1 * h))
+        cv2.rectangle(vis, (px0, py0), (px1, py1), (0, 255, 255), 2)
+
+        def _off_to_px(ox: float, oy: float) -> Tuple[int, int]:
+            return (
+                px0 + int(round((ox / MAP_WIDTH) * (px1 - px0))),
+                py0 + int(round((oy / MAP_HEIGHT) * (py1 - py0))),
+            )
+
+        # Draw fitted track polyline
+        poly_px = np.array([_off_to_px(float(p[0]), float(p[1])) for p in self.specs.track_pts], dtype=np.int32)
+        cv2.polylines(vis, [poly_px.reshape((-1, 1, 2))], False, (255, 255, 0), 2)
+
+        # Draw detected bloons
+        for b in bloons_p0:
+            bx, by = _off_to_px(b.x, b.y)
+            cv2.circle(vis, (bx, by), 10, (0, 0, 255), 2)
+            lbl = f"{BLOON_NAMES[b.kind]}x{int(b.count_est)} b{b.bucket}"
+            cv2.putText(vis, lbl, (bx - 24, by - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 2)
+            cv2.putText(vis, lbl, (bx - 24, by - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 1)
+
+        # Draw tracked self towers
+        colors = {0: (255, 180, 0), 1: (0, 230, 0), 2: (255, 0, 255)}
+        labels = {0: "D", 1: "F", 2: "A"}
+        for t in towers_p0:
+            tx, ty = _off_to_px(t.x, t.y)
+            c = colors.get(t.kind, (255, 255, 255))
+            cv2.circle(vis, (tx, ty), 12, c, 2)
+            cv2.putText(
+                vis,
+                f"{labels[t.kind]}({t.path1}-{t.path2})",
+                (tx - 18, ty + 22),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.45,
+                c,
+                2,
+            )
+
+        # Draw HUD summary banner at bottom-left
+        mode_s = "PRACTICE" if hud.is_practice_mode else "PRIVATE"
+        banner = (
+            f"[{mode_s}] R{hud.round_num} | Cash=${hud.cash} | Eco={hud.eco} | "
+            f"Lives={hud.lives_p0} | T={hud.timer_s}s | Bloons={len(bloons_p0)} | "
+            f"Act={chosen_action_str} | V={value_est:+.2f}"
+        )
+        cv2.rectangle(vis, (8, h - 36), (min(w - 8, 1280), h - 6), (20, 20, 20), -1)
+        cv2.putText(vis, banner, (14, h - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 180), 2)
+        return vis

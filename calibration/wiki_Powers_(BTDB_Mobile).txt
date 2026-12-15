@@ -1,0 +1,701 @@
+{{GenTabber|overview=Powers|btdb=Powers (BTDBM)|btd6=Powers (BTD6)|battd=Powers (BATTD)|bp=Powerups (Bloons Pop!)}}
+'''Battle Powers''', usually shortened to '''Powers''', are a game mechanic in the [[Bloons TD Battles Mobile|Mobile version of ''Bloons TD Battles'']].
+
+==Overview==
+Powers can be used during a match to activate a certain effect. Both players have three Powers in their loadout, each of which must be of a different category. Most Powers activate immediately upon pressing the slot they are assigned to, but some involve placing a [[tower]] or [[Road Items|road item]] instead. Each Power can only be used a limited number of times per match, ranging from one use to fifteen uses, depending on the Power. After each use, most Powers must undergo a cooldown period before they can be used again, with some exceptions.
+
+Powers are divided into five categories: '''Tower Powers''', '''Track Powers''', '''Bloon Powers''', '''Eco Powers''', and '''Sabotage Powers'''. Tower Powers and Track Powers are defense-oriented, boosting the power of the player's towers and providing additional stopping power, respectively. Bloon Powers and Sabotage Powers are offense-oriented, boosting the power of the player's [[Bloon Sends (BTDB1)|Bloon sends]] and weakening the opponent's towers, respectively. Eco Powers simply provide more cash or income, which can be used both offensively and defensively. Each category has its own [[Experience Points]], which are earned at the end of each match, split evenly across the categories of the player's three chosen Powers. XP is only earned if the player wins, where they will receive the full amount, or loses by running out of [[lives]], where they will receive a reduced amount; losing by [[Surrender|surrendering]] or disconnecting will not grant the player any XP.
+
+Each category has 13 Powers: one tier 1 Power that is unlocked by default, and 12 unlockable Powers, which are split across three upgrade paths and four tiers. Powers can be unlocked by spending a certain amount of their category's XP, any amount of which can be substituted with [[Universal XP (BTDB Mobile)|Universal XP]], but only if the previous Power on the same path has been unlocked; for example, [[Long Tower Boost]] cannot be unlocked until after the player has unlocked [[Improved Towers Boost]]. While many higher-tier Powers are "sidegrades" to lower-tier Powers, generally by having a mixture of pros and cons in comparison or by filling a different role entirely, others are direct improvements over their predecessors, such as [[Better Bundles]], which is strictly better than [[Red Hot Spikes]].
+
+Two Powers are only available in [[Mega Boosts]] [[Battle Arena (BTDB1)|Arenas]]; these Powers always take up two of both players' Power slots. Since one is considered a Tower Power and the other is considered a Bloon Power, the player's other chosen Power cannot be of either of these two categories.
+
+==List of Powers==
+{{ImageNeeded|needed=images for each Power}}
+===Tower Powers===
+The default Tower Power has existed in the game since launch. Additional Tower Powers were introduced in Version 6.0.
+{| class="mw-collapsible article-table" border="1" cellpadding="1" cellspacing="1" style="width: 100%;"
+|-
+!Name
+!Prerequisites
+!Description
+!Notes
+|-
+|align="center"|[[Tower Boost]]
+|align="center"|''Unlocked by default''
+|Boost your Towers attack speed by 80% for 12 seconds. Three uses.
+|
+|-
+!colspan=4|Path 1
+|-
+|align="center"|[[Range Boost]]
+|
+*500 XP
+|Boost your Towers range by 60% and attack speed by 50% for 20 seconds. Three uses.
+|
+|-
+|align="center"|[[Camo Shred]]
+|
+*2500 XP
+*Range Boost
+|Boosts attack speed and enables towers to see and do more damage to camo bloons for 20 seconds. Three uses.
+|Attack speed increased by 10% for the duration, as well as grants camo detection and extra camo damage for the duration.
+|-
+|align="center"|[[Pop Boost]]
+|
+*5000 XP
+*Camo Shred
+|All towers granted slight speed boost and double pierce for 20 seconds. Three uses.
+|Attack speed increased by 10% for the duration, as well as grants double pierce for the duration.
+|-
+|align="center"|[[Damage Boost]]
+|
+*7500 XP
+*Pop Boost
+|Pop two layers for the price of one. All towers get +1 damage and a 20% attack speed boost for 13 seconds. Three uses.
+|Attack speed increased by 10% for the duration, as well as grants +1 damage for the duration.
+|-
+!colspan=4|Path 2
+|-
+|align="center"|[[Improved Towers Boost]]
+|
+*500 XP
+|Boost your Towers attack speed by 100% for 10 seconds. Three uses.
+|
+|-
+|align="center"|Long Tower Boost
+|
+*2500 XP
+*Improved Towers Boost
+|Boost your Towers attack speed by 60% for 20 seconds. Three uses.
+|
+|-
+|align="center"|Intense Tower Boost
+|
+*5000 XP
+*Long Tower Boost
+|A quick but extreme boost for your Towers. Attack speed increased by 110% for 9 seconds. Three uses.
+|
+|-
+|align="center"|Super Tower Boost
+|
+*7500 XP
+*Intense Tower Boost
+|Boost your Towers attack speed by 85% and range by 20% for 16 seconds. Three uses.
+|
+|-
+!colspan=4|Path 3
+|-
+|align="center"|[[Big Bloon Beatdown]]
+|
+*500 XP
+|Towers do double damage to MOAB-Class Bloons for 22 seconds. Four uses.
+|Does not work on anything other than MOAB-class bloons. No attack speed bonus.
+|-
+|align="center"|[[Big Bloon Buster]]
+|
+*2500 XP
+*Big Bloon Beatdown
+|Towers do triple damage to MOAB-Class Bloons for 18 seconds. Three uses.
+|Does not work on anything other than MOAB-class bloons. No attack speed bonus.
+|-
+|align="center"|[[Big Bloon Slow]]
+|
+*5000 XP
+*Big Bloon Buster
+|Towers attack 50% speed and moves MOAB-class 90% slower in 70 seconds, Two uses.
+|Slows MOAB-Class Bloons by '''75%''', despite what the description states. Does not work on anything other than MOAB-class bloons. No attack speed bonus.
+|-
+|align="center"|[[Bloon Snipe]]
+|
+*7500 XP
+*Big Bloon Slow
+|Instantly destroy the largest Bloon on screen. Five uses.
+|No attack speed bonus.
+|-
+!colspan=4|Other
+|-
+|align="center"|[[Mega Tower Boost]]
+|align="center"|''Available in Mega Boosts only''
+|3x Tower Mega Boost
+|Mega Boosts exclusive power, it upgrades every tower in the map for free. Has three uses.
+|}
+
+===Track Powers===
+The default Track Power has existed in the game since launch. Additional Track Powers were introduced in Version 6.0.
+{| class="mw-collapsible article-table" border="1" cellpadding="1" cellspacing="1" style="width: 100%;"
+|-
+!Name
+!Prerequisites
+!Description
+!Notes
+|-
+|align="center"|[[Red Hot Spikes]]
+|align="center"|
+''Unlocked by default''
+|Place a bundle of 20 red hot spikes on the track. Three uses.
+|Placed on the track. Each pile can pop up to 20 Bloons, including [[Lead Bloon]]s and [[Camo Bloon]]s. Disappears after two rounds.
+|-
+!colspan=4|Path 1
+|-
+|align="center"|[[Better Bundles]]
+|
+*500 XP
+|Place a bundle of 30 red hot spikes. Three uses.
+|Similar to Red Hot Spikes, except each pile can pop up to 30 Bloons.
+|-
+|align="center"|[[Even Better Bundles]]
+|
+*2500 XP
+*Better Bundles
+|Place a bundle of 40 red hot spikes. Three uses.
+|Similar to Red Hot Spikes, except each pile can pop up to 40 Bloons.
+|-
+|align="center"|[[Best Bundles]]
+|
+*5000 XP
+*Even Better Bundles
+|Place a bundle of 50 red hot spikes. Three uses.
+|Similar to Red Hot Spikes, except each pile can pop up to 50 Bloons.
+|-
+|align="center"|[[Spike Storm (BTDB Mobile)|Spike Storm]]
+|
+*7500 XP
+*Best Bundles
+|Cover the entire track in red hot spikes. Two uses.
+|Launches 200 piles of spikes, each containing 3 spikes, from the center of the screen, covering the entire track. Each spike deals 1 damage, or 3 damage to [[MOAB-Class Bloons]], and can pop any Bloon type including Lead Bloons and Camo Bloons. Each pile lasts for 7.5 seconds.
+|-
+!colspan=4|Path 2
+|-
+|align="center"|[[File:MonkeyGlue.png.png|50px]]<br />[[Monkey Glue (BTDB Mobile)|Monkey Glue]]
+|
+*500 XP
+|Place a blob of corrosive glue on the track. Three uses.
+|Placed on the track. Slows Bloons by 50% and deals 1 damage every 2.29 seconds, lasting 11.428 seconds. Can affect up to 40 Bloons. Lasts for 70 seconds.
+|-
+|align="center"|[[Lots of Glue]]
+|
+*2500 XP
+*Monkey Glue
+|Place a bigger blob of corrosive glue on the track. Two uses.
+|Similar to Monkey Glue, except each glob can affect up to 80 Bloons.
+|-
+|align="center"|[[Monkey Acid]]
+|
+*5000 XP
+*Lots of Glue
+|Place a blob of bloon dissolver glue on the track. Three uses.
+| Applies on up to 30 bloons per blob, and slows them by 50%. Glue is 3-0 formula, but doesn't affect MOAB-Class bloons.
+|-
+|align="center"|[[Glue Storm (BTDB Mobile)|Glue Storm]]
+|
+*7500 XP
+*Monkey Acid
+|Cover all the bloons on screen in corrosive glue continuously for 3 seconds. Two uses.
+| Similar to Glue Striker, it affects every bloon on screen, and slows them by 50%. Does not affect MOAB Class Bloons. It has a cooldown of 15 seconds. Duration is 4 seconds. Glue is 2-4 formula, but doesn't affect MOAB-Class bloons.
+|-
+!colspan=4|Path 3
+|-
+|align="center"|[[Exploding Mega Pineapples]]
+|
+*500 XP
+|Drop a large exploding pineapple on the track to deal with groups of bloons. Fifteen uses.
+|Explosion radius is around 50% larger than the Ace Pineapples. Deals 2 damage on each bloon affected in the radius. Does not pop Black or Zebra bloons.
+|-
+|align="center"|[[Lightning Bolts (BTDB Mobile)|Lightning Bolts]]
+|
+*2500 XP
+*Exploding Mega Pineapples
+|Place a lightning tower to strike out at bloons on the screen. Three uses.
+|Similar to the Chain Lightning Power Card in Card Battles, shoots every 0.5 seconds, and lasts 7 seconds on the map. Cooldown of 4 seconds.
+|-
+|align="center"|[[Juggerlanche]]
+|
+*5000 XP
+*Lightning Bolts
+|An avalanche of Juggernauts roll down the screen wiping out any bloons. Two uses.
+|Similar to the Power Card in [[Card Battles]], it launches 15 Juggernaut balls and move downwards. Cooldown of 8 seconds.
+|-
+|align="center"|[[Shield]]
+|
+*7500 XP
+*Juggerlanche
+|Spawns a shield to block each exit, stopping 200 red bloons, or equivalent, from leaking. One use.
+|The power automatically places a shield at the end of the neutral bloon track. A pretty bad power if there are multiple bloon paths or the player sent bloons come from the opposite side.
+|}
+
+===Bloon Powers===
+The default Bloon Power has existed in the game since launch. Additional Bloon Powers were introduced in Version 6.0.
+{| class="mw-collapsible article-table" border="1" cellpadding="1" cellspacing="1" style="width: 100%;"
+|-
+!Name
+!Prerequisites
+!Description
+!Notes
+|-
+|align="center"|[[Bloon Boost]]
+|align="center"|''Unlocked by default''
+|Speed up sent bloons by 20% for 12 seconds. Three uses.
+|
+|-
+!colspan=4|Path 1
+|-
+|align="center"|[[Crowded Bloons]]
+|
+*500 XP
+|Increase the spawn rate of bloons by 50% for 15 seconds. Three uses.
+| -
+|-
+|align="center"|[[Jam Packed]]
+|
+*2500 XP
+*Crowded Bloons
+|Bloons move 15% faster and spawn twice as fast for 10 seconds. Two uses.
+| -
+|-
+|align="center"|[[Upgrade Bloons]]
+|
+*5000 XP
+*Jam Packed
+|Increases by one rank the next 15 bloons spawned, up to a maximum of Rainbow. Three uses.
+| 
+Before the 6.1 update, this power did not have a timer, meaning if activated multiple times without sending any bloons, the upgrades stacked, allowing the player to send rainbows as early as Round 6 or even Round 4.
+
+As of Version 6.1, however, the power now has a timer of 20 seconds before it wears off.
+|-
+|align="center"|[[Camo Regrow Efficiency]]
+|
+*7500 XP
+*Upgrade Bloons
+|The cost of Camo and Regrow upgrades are reduced by 40% for 15 seconds. Three uses.
+| -
+|-
+!colspan=4|Path 2
+|-
+|align="center"|[[Improved Bloon Boost]]
+|
+*500 XP
+|Speed up sent bloons by 40% for 12 seconds. Three uses.
+| Despite the description saying it boost sent bloons by 40% speed, it actually sounds and gives the same speed boost as Bloon Boost. This is most likely a bug in the game.
+|-
+|align="center"|[[Quick Shot]]
+|
+*2500 XP
+*Improved Bloon Boost
+|Speed up next 8 sent non-MOAB-Class Bloons by 100%. Three uses.
+| Affects up to Ceramics, meaning MOAB-class bloons do not waste this type of boost. Before the 6.1 update, the power did not have a timer. As of Version 6.1, however, it has a timer of 40 seconds before it wears off.
+|-
+|align="center"|[[Long Bloon Boost]]
+|
+*5000 XP
+*Quick Shot
+|Speed up sent bloons by 25% for 20 seconds. Three uses.
+|
+|-
+|align="center"|[[Super Bloon Boost]]
+|
+*7500 XP
+*Long Bloon Boost
+|Bloons reach super speed. Sent Bloons move 50% faster for 10 seconds. Three uses.
+|
+|-
+!colspan=4|Path 3
+|-
+|align="center"|[[MOAB Boost]]
+|
+*500 XP
+|Speed up sent MOAB-Class Bloons by 50% for 15 seconds. Three uses.
+|Only applies to MOAB-class bloons and affects child bloons.
+|-
+|align="center"|[[Beefy MOABs]]
+|
+*2500 XP
+*MOAB Boost
+|Increase health of sent MOAB-Class Bloons by 50% for 20 seconds. Three uses.
+|Only applies to MOAB-class Bloons. Does not affect child Bloons.
+|-
+|align="center"|[[Turbo MOABs]]
+|
+*5000 XP
+*Beefy MOABs
+|Speed up next 2 sent MOAB-Class Bloons by 75% for 20 seconds. Three uses.
+|Only applies to MOAB-class bloons. Speed affects MOAB class child bloons, but does not affect non-MOAB class child bloons.
+|-
+|align="center"|[[Empowered MOABs]]
+|
+*7500 XP
+*Turbo MOABs
+|Increase both health and speed of sent MOAB-Class Bloons by 35% for 15 seconds. Three uses.
+|Only applies to MOAB-class Bloons.  Speed affects child Bloons. Health does not affect child Bloons.
+|-
+!colspan=4|Other
+|-
+|align="center"|[[Mega Bloon Boost]]
+|align="center"|''Available in Mega Boosts only''
+|3x uses of Bloon MegaBoost
+|Mega Boosts exclusive power, it upgrades all player side bloons by 1 rank for 12 seconds. Also affects MOAB Class Bloons. Has three uses.
+|}
+
+===Eco Powers===
+Eco Powers were introduced in Version 6.2.
+{| class="mw-collapsible article-table" border="1" cellpadding="1" cellspacing="1" style="width: 100%;"
+|-
+!Name
+!Prerequisites
+!Description
+!Notes
+|-
+|align="center"|[[Eco Boost]]
+|align="center"|''Unlocked by default''
+|Boost your income by 5x the round number. Three uses.
+|Gives 6 income multiplied by the round number you are currently at. For example, if you are at Round 10, your power will grant +$60 income
+|-
+!colspan=4|Path 1
+|-
+|align="center"|[[Salted Wounds]]
+|
+*500 XP
+|Boost income by $10 per life lost by opponent for 25 seconds. Three uses, max $100 eco per use.
+|Every time a bloon leaks on your opponent's side, you get 10 income, and due to the gain cap, your opponent has to leak at most 10 Red bloons, or equivalent, to gain the max income amount. This value is multiplied by the leaked bloon's RBE, so, for instance, if your opponent leaks a Pink, you get 50 income per use; for a Zebra/Lead, you'll only gain 100 income per use.
+|-
+|align="center"|[[Cash Injection (BTDB Mobile)|Cash Injection]]
+|
+*2500 XP
+*Salted Wounds
+|Instant cash equal to $50 x round number. Five uses.
+|Gives $50 cash multiplied by the round number you are currently at, up to a maximum of $1000. For example, if you are at Round 8, your power will grant +$400 cash. However if you are past Round 20, you'll still gain the $1000 cash gap.
+|-
+|align="center"|[[Rubber to Gold (BTDB Mobile)|Rubber to Gold]]
+|
+*5000 XP
+*Cash Injection
+|Earn $3 per Bloon popped for 15 seconds. $50k per use maximum. Three uses.
+|Similar to the Bounty power in Card Battles, except it gives you no income and you get $3 cash per bloon popped instead of $1 for the said amount of time. You can stack both Rubber to Gold and Bounty in Cards to gain $4 cash per bloon popped, but the duration depends on the power you've activated.
+|-
+|align="center"|[[Budget Bloons]]
+|
+*7500 XP
+*Rubber to Gold
+|Reduces cost of sending Bloons by 50% and reduces negative eco penalty by 50% for 15 seconds. Two uses.
+|Combined with the Camo Regrow Efficiency power, the cost of Camo and Regen, or combined, rushes can become dealier and cheaper. Negative eco penalty only applies to Fast Cooldown Ceramics and MOAB Class bloon sends.
+|-
+!colspan=4|Path 2
+|-
+|align="center"|[[Copy Eco]]
+|
+*500 XP
+|Replaces your income with your opponent's, to a maximum of $600. Two uses.
+| Similar to the Tax power in Card Battles, except your income value is changed with your opponent's. However, if your opponent has over 600 income, you'll only get the max cap of 600 eco on your side, making it a bad power in late game, unless you have very low income from sending MOAB rushes.
+|-
+|align="center"|[[Improved Eco Boost]]
+|
+*2500 XP
+*Copy Eco
+|Boost your income by 6x the round number. Three uses.
+|Effect is similar to Eco Boost but gives more cash.
+|-
+|align="center"|[[Eco Amplifier]]
+|
+*5000 XP
+*Improved Eco Boost
+|Next income earned is doubled. Three uses.
+|Using this power will give you cash equal to two times your current income value.
+|-
+|align="center"|[[Super Eco Boost]]
+|
+*7500 XP
+*Eco Amplifier
+|Boost your income by 7x the round number. Three uses.
+|Effect is similar to Eco Boost but gives more cash.
+|-
+!colspan=4|Path 3
+|-
+|align="center"|[[Better Soil]]
+|
+*500 XP
+|All Farms earn 30% more for three rounds. Three uses.
+|Using this power will affect all current and newly placed Banana Farms and gives 30% more cash, regardless of the upgrades it has. You cannot stack multiple of this power.
+|-
+|align="center"|[[Fertile Soil]]
+|
+*2500 XP
+*Better Soil
+|All Farms earn 40% more for two rounds. Three uses.
+|Effect is similar to Better Soil, except Farms give 40% more cash. You cannot stack multiple of this power.
+|-
+|align="center"|[[Genetically Enhanced Crops]]
+|
+*5000 XP
+*Fertile Soil
+|All Farms instantly generate two rounds worth of income. One use.
+| Similar to the Rainstorm ability in Bloons Monkey City Flash, all Banana Farms on the field generate an extra pack of bananas depending on their upgrade without affecting the main pack they generate.
+|-
+|align="center"|[[Dual Eco Boost]]
+|
+*7500 XP
+*Genetically Enhanced Crops
+|All Farms earn 25% more for three rounds, and income boosted by 3x the round number. Three uses.
+|Effect is similar to Eco Boost and Better Soil combined, except they're slightly weaker. Farm cash multiplier does not stack with another Dual Eco Boost but you still gain income.
+|}
+
+===Sabotage Powers===
+Sabotage Powers were introduced in Version 6.3.
+{| class="mw-collapsible article-table" border="1" cellpadding="1" cellspacing="1" style="width: 100%;"
+|-
+!Name
+!Prerequisites
+!Description
+!Notes
+|-
+|align="center"|[[Slow]]
+|align="center"|''Unlocked by default''
+|Opponent's Towers attack 15% slower for 8s. Three uses.
+|This power acts in similar fashion to the Monkey Chill power card from Card Battles, but has a weaker effect on the opponent's towers.
+|-
+!colspan=4|Path 1
+|-
+|align="center"|[[Long Slow]]
+|
+*500 XP
+|Opponent's Towers attack 15% slower for 12 seconds. Three uses.
+|Similar to Slow, but adds 4 more seconds to its duration.
+|-
+|align="center"|[[Extra Slow]]
+|
+*2500 XP
+*Long Slow
+|Opponent's Towers attack 25% slower for 8 seconds. Three uses.
+|Similar to Slow, but adds an extra 10% slow to opponent's towers.
+|-
+|align="center"|[[Tower Blindness]]
+|
+*5000 XP
+*Extra Slow
+|Reduces opponent's Tower's attacking range by 55% for 12 seconds. Three uses.
+|This power not only reduces range of towers. It also reduces the lifespan and travel distance of all their projectiles by 66%. Doesn't affect Sniper Monkeys, Mortar Monkeys or Spike Factories.
+|-
+|align="center"|[[Cripple (BTDB Mobile)|Cripple]]
+|
+*7500 XP
+*Tower Blindness
+|Reduces pierce, attack speed and range of all opponent's Towers by 25% for 8 seconds. Three uses.
+|Similar to Extra Slow, but also reduces its pierce, range, projectile lifespan, and travel distance by 25%. The pierce reduction effect doesn't affect 1 pierce towers, explosives, Ice Monkey (excluding Ice Shards), Ray of Doom or Temples.
+|-
+!colspan=4|Path 2
+|-
+|align="center"|[[Sell Freeze]]
+|
+*500 XP
+|Opponent cannot sell any towers for 12s. Three uses.
+|A "Can't Sell" message will display on the sell button, similar to Portable Lake or Pontoon when you have at least a tower on top of them.
+|-
+|align="center"|[[Eco Nerf]]
+|
+*2500 XP
+*Sell Freeze
+|Opponent gets 50% income from all sources including selling for 12s. Two uses.
+|This power affects everything that gives cash, from Banana Farms and Supply Drop Snipers, to gaining income from Bloon sends or Eco Powers. Selling towers also gives 40% of their original price instead of the normal 80%.
+|-
+|align="center"|[[Eco Choke]]
+|
+*5000 XP
+*Eco Nerf
+|Opponent gets no income from any source except selling and Battle Powers for 4s. Four uses.
+|Anything that gives you extra cash, such as Banana Farms or your current income cap will give you 0 cash. However, you can get cash from the Cash Injection or Rubber to Gold powers for said duration.
+|-
+|align="center"|[[Price Gouge]]
+|
+*7500 XP
+*Eco Choke
+|Opponent's Towers and upgrades cost 50% more for 15s. Three uses.
+|Towers such as Dart Monkeys will be tougher to get for defense. For towers affected by the power that don't have their last digit a multiple of 5, however will round them to the closest multiple of 5(1 and 2 round to 0; 3, 4, 6 and 7 will round to 5; and 8 and 9 round to 10).
+|-
+!colspan=4|Path 3
+|-
+|align="center"|[[Deactivated Abilities]]
+|
+*500 XP
+|Opponent can't use any activated abilities for 15 seconds. Three uses.
+|Abilities such as Blade Maelstrom or Ground Zero will not be available to use for the duration and instead must rely on the towers' 'raw' popping power to clear any rushes sent at them
+|-
+|align="center"|[[Knock Out]]
+|
+*2500 XP
+*Deactivated Abilities
+|Choose one opponent tower to disable for 8 seconds. Three uses.
+|This power is compared to Blastapopoulos' attacks in BTD5 or Bloons Monkey City; a chosen tower will be immobilized.
+|-
+|align="center"|[[Team Tower Stun]]
+|
+*5000 XP
+*Knock Out
+|Stuns all opponent's Towers for 1.7 seconds. Two uses.
+| Similar to Knock Out, but immobilizes every on-screen and newly placed tower. Towers could be sold during the stun. Does not apply to towers spawned during the duration of the stun.
+|-
+|align="center"|[[Power Lock]]
+|
+*7500 XP
+*Team Tower Stun
+|Opponent can't use any Battle Powers for 10 seconds. Three uses.
+|Opponent is unable to use any power in their loadout. Does not affect Power Cards in Card Battles.
+|}
+
+==Version history==
+{{Version History|
+;Initial release
+*{{buff}} Original Powers released
+
+;3.7
+
+*{{nerf}} Tower boost reduced from 100% extra attack speed to 80% extra attack speed.
+
+;6.0
+*{{buff}} New Powers available for purchase of Power XP.
+*{{nerf}} Mega Bloon Boost Power no longer affects neutral bloons.
+
+;6.0.1
+*{{nerf}} Monkey Glue glues less bloons (50 —> 40)
+*{{buff}} Upgrade Bloons now affects more sent bloons (12 —> 15)
+*{{nerf}} Upgrade Bloons upgrades layers by one instead of two.
+*{{nerf}} Lots of Glue glues less bloons (100 —> 80)
+*{{nerf}} Monkey Acid uses lowered (4 —> 3)
+*{{nerf}} Monkey Acid glues less (50 —> 30)
+*{{buff}} Range Boost increases attack speed further (+20% —> +50%)
+*{{nerf}} Fixed a bug where Mega Tower Boost also applied normal tower boost
+*{{buff}} Mega Bloon Boost can affect neutral bloons again.
+
+;6.1
+*{{nerf}} Quick Shot now wears off after 8 non-MOAB-class bloons or after 40 seconds, whichever comes first.
+*{{nerf}} Upgrade Bloons now wears off after 15 non-MOAB-class bloons or 20 seconds, whichever comes first.
+*{{buff}} Lightning Bolts shoots 14 times per second for 7 seconds instead of 7 times per second for 14 second (effectively the same amount of lightnings but faster, making it more useful as emergency power)
+
+;6.1.1
+*{{change}} Random Trio and Random Cards now force players to use the default powers.
+*{{nerf}} Spike Storm pierce per spike pile decreased (5 —> 4)
+*{{nerf}} Turbo MOABs no longer affect Ceramic Bloons and below.
+
+;6.1.2
+*{{change}} Random Trio and Random Cards now equips both players with random Powers.
+
+;6.2
+
+*{{buff}} Eco Powers released with new Power XP set. You can also use Universal XP to buy Eco Powers.
+*{{Change}} You can now swap your Track, Tower, Bloon and Eco Powers in a set order for a three-Power loadout.
+*{{Change}} Random Trio and Random Cards can also randomize Eco Powers as well.
+*{{Buff}} Damage Boost attack speed multiplier slightly increased (+10% —> +30%)
+*{{Nerf}} Damage Boost gives towers less extra damage (+2 —> +1)
+*{{Buff}} Fixed a bug where Turbo MOABs did not affect MOAB children spawns. Does not affect Ceramics and lower.
+*{{Nerf}} Turbo MOABs speed multiplier decreased (100% —> 80%)
+*{{Nerf}} Turbo MOABs duration decreased (25s —> 20s)
+*{{Nerf}} Empowered MOABs health and speed multiplier decreased each (35% —> 30%)
+*{{Nerf}} Empowered MOABs duration decreased (20s —> 15s)
+<!--
+Likely a lie, but on patch notes
+*{{nerf}} Spike Storm pierce reduced per spike (4 —> 3)
+-->
+
+;6.2.3
+*{{nerf}} Salted Wounds now gives less income per leak (+$20 eco —> +$10)
+*{{nerf}} Salted Wounds max income gain per use decreased ($200 —> $150)
+
+;6.3
+*{{buff}} Sabotage Powers released with new Power XP set. You can also use Universal XP to buy Sabotage Powers.
+*{{Change}} The three-Power loadout has even more combo possibilities due to the release of Sabotage Powers.
+*{{change}} Random Trio and Random Cards can also randomize Sabotage Powers as well.
+*{{change}} New Battle Arena rule added that defaults each player to the classic Tower and Bloon Boosts. Third power is unavailable of use.
+*{{change}} Some Boss Arenas now default each player to Red Hot Spikes and the classic Tower and Bloon Boosts.
+*{{nerf}} Salted Wounds max income gain per use decreased ($150 —> $100)
+
+;6.4
+*{{nerf}} Team Tower Stun duration decreased (3s → 2s)
+*{{nerf}} Deactivated Abilities duration reduced (20s → 15s)
+*{{nerf}} Eco Choke duration decreased (14s → 7s)
+*{{buff}} Eco Choke uses increased (2 → 3)
+*{{nerf}} Sell Freeze duration decreased (20s → 12s)
+*{{nerf}} Damage Boost cooldown increased by 3s (30s (?) → 33s (?))
+*{{nerf}} Lightning Bolts now has a cooldown of 4s, instead of no cooldown.
+*{{nerf}} Juggerlanche now has a cooldown of 8s, instead of no cooldown.
+*{{buff}} Glue Storm duration increased by 2s.
+*{{buff}} Super Bloon Boost now has increased sent bloon speed (60% → 75%)
+*{{nerf}} Eco Amplifier income multiplier reduced (3x → 2x).
+*{{nerf}} Eco Amplifier uses lowered (3 → 2)
+*{{buff}} Eco Boost Power now shows much much eco that the player receives during the first 3 rounds.
+
+;6.5
+*{{nerf}} After using a Power, a global 4 second minimal cooldown will apply on all your powers, including Red Hot Spikes and Mega Pineapples. This change does not interact with Card Battles Power Cards.
+*{{nerf}} Power Lock will no longer lock activated abilities from being used
+*{{nerf}} Super Bloon Boost duration decreased (12s → 10s)
+*{{nerf}} Super Bloon Boost extra speed decreased (75% → 60%)
+*{{nerf}} Turbo MOABs extra speed decreased (75% → 60%)
+*{{buff}} Eco Amplifier uses increased (2 → 3)
+*{{nerf}} Super Bloon Boost uses lowered (3 → 2)
+*{{nerf}} Towers can now be sold under the effect of Knock Out
+*{{buff}} Knock Out now correctly disables Monkey Village buffs
+*{{change}} Fixed a visual issue with selecting tower targets on super wide devices
+
+;6.6
+*{{nerf}} Cripple pierce reduction reduced (50% → 25%)
+*{{Nerf}} Budget Bloons uses lowered (3 → 2)
+*{{nerf}} Jam Packed uses lowered (3 → 2)
+
+;6.7
+*{{nerf}} Copy Eco uses lowered from 3 to 2.
+*{{nerf}} Copy Eco maximum copied eco reduced from $700 to $600
+*{{nerf}} Eco Chock uses lowered (3 → 2)
+*{{buff}} Super Eco Boost uses increased (2 → 3)
+*{{nerf}} Power Lock uses lowered (3 → 2)
+*{{nerf}} Eco Nerf duration decreased (16s → 12s)
+*{{nerf}} Tower Blindness uses lowered (15s → 12s)
+*{{nerf}} Super Bloon Boost speed buff decreased (+60% → +50%)
+*{{nerf}} Price Gouge duration reduced (20s → 15s)
+*{{change}} Team Tower Stun effect now allows stunned towers to be sold, similar to Knock Out
+
+;6.9
+*{{nerf}} Super Eco Boost round quantity multiplicative income boost decreased (10x → 8x)
+*{{nerf}} Improved Eco Boost round quantity multiplicative income boost decreased (8x → 7x)
+*{{nerf}} Damage Boost duration decreased (18s → 15s)
+*{{nerf}} Glue Storm uses lowered (3 → 2)
+*{{nerf}} Eco Choke duration reduced (7s → 4s)
+*{{buff}} Eco Choke uses increased (2 → 3)
+*{{buff}} Camo Regrow Efficiency discount for Camo and Regrow upgrades increased (-25% → -40%)
+*{{nerf}} Quick Shot duration decreased (40s → 20s)
+*{{buff}} Better Bundles spike count increased (23 → 30)
+*{{buff}} Even Better Bundles spike count increased (25 → 40)
+*{{buff}} Best Bundles spike count increased (30 → 50)
+*{{nerf}} Team Tower Stun's stun effect no longer applies to newly spawned towers
+*{{buff}} Shield's RBE health increased (150 → 200)
+
+;6.10
+*{{nerf}} Damage Boost attack speed boost decreased (30% → 20%)
+*{{buff}} Lots of Glue now uses Corrosive Glue instead of unupgraded glue
+*{{nerf}} Lots of Glue uses lowered (5 → 3)
+*{{buff}} Empowered MOABs boosts for HP and speed increased (30% → 35%)
+*{{nerf}} Dual Eco Boost's eco boost decreased (5x → 3x)
+*{{nerf}} Eco Boost effect decreased (6x → 5x)
+*{{nerf}} Improved Eco Boost effect decreased (7x → 6x)
+*{{nerf}} Super Eco Boost effect decreased (8x → 7x)
+}}
+
+==Gallery==
+<gallery>
+Power XP Lose.png|XP earned from losing a game (actual XP gain depends from game to game)
+powerwin.png|XP earned from winning a game (actual XP gain depends from game to game)
+IMG 1560.png|Eco Powers some not unlocked
+Screen Shot 2018-12-03 at 2.57.47 pm.png|Track Powers (some locked)
+Screen Shot 2018-12-03 at 2.57.55 pm.png|Tower Powers (some locked)
+Screen Shot 2018-12-03 at 2.58.02 pm.png|Bloon Powers (some locked)
+Allboosts-version6.0.2.png|List of all Powers and their descriptions in Version 6.0.2
+unlockpathpowers.png|Certain path of Powers unlocked
+xpnotenough universalask.png|Not enough Track Power XP. Asks if Universal XP compensate the missing Track Power XP
+unlocked monkeyglue.png|Unlocked Monkey Glue, where it automatically equips soon after unlocking
+Eco Update Battles.png|Pop-up screen about new 6.2 update
+Eco New Popup.png|Notification about the new Eco Powers
+New Swap Powers.png|Eco Amplifier description menu, with options to swap with other three Powers of loadout 
+Sabo Powers.png|Sabotage Powers
+bettersoilbtdb.png|Better Soil used on a Banana Plantation without Valuable Bananas
+</gallery>
+
+==Trivia==
+*In BTDB Mobile, only Eco Powers all use the same sound effect. All other Powers each have a unique sound.
+
+{{Powers BTDBM}}

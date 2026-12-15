@@ -1,0 +1,9 @@
+[package]
+name = "btdb-sim"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true

@@ -1,0 +1,843 @@
+"""
+Deterministic self-tower state tracker, cash-reconciler, exact 63-action legal mask,
+and exact 796-dim Sim-to-Real observation builder matching `crates/btdb-sim/src/obs.rs`
+and `crates/btdb-py/src/lib.rs`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+from typing import List, Optional, Tuple
+
+import numpy as np
+
+from .config import (
+    ACE_ZONES,
+    BUCKET_FEAT_DIM,
+    DART_ZONES,
+    FARM_SLOTS,
+    GLOBAL_FEAT_DIM,
+    LiveGameSpecs,
+    MAP_HEIGHT,
+    MAP_WIDTH,
+    MAX_OBS_TOWERS,
+    NUM_ACTIONS,
+    NUM_SENDS,
+    OBS_DIM,
+    TOWER_FEAT_DIM,
+    TRACK_BUCKETS,
+)
+from .vision import DetectedOppTower, HudReading
+
+
+KIND_DART = 0
+KIND_FARM = 1
+KIND_ACE = 2
+
+
+@dataclass
+class TrackedTower:
+    tower_id: int
+    kind: int           # 0=Dart, 1=Farm, 2=Ace
+    x: float
+    y: float
+    path1: int = 0
+    path2: int = 0
+    total_invested: float = 0.0
+    ability_cd: float = 0.0
+    smfc_rem: float = 0.0
+    bank_balance: float = 0.0
+    target_mode: int = 0   # 0=First, 1=Last, 2=Close, 3=Strong
+    ace_path: int = 0      # 0=Circle, 1=FigInf, 2=Fig8
+    ace_path_cd: float = 0.0
+    placed_round: int = 1
+    placed_time: float = 0.0
+
+    def is_bank(self) -> bool:
+        return self.kind == KIND_FARM and self.path2 >= 3
+
+    def has_activated_ability(self) -> bool:
+        return (self.kind == KIND_DART and self.path2 == 4) or (self.kind == KIND_ACE and self.path2 == 4)
+
+    def upgrade_cost(self, path: int, specs: LiveGameSpecs) -> Optional[float]:
+        spec = specs.dart if self.kind == KIND_DART else (specs.farm if self.kind == KIND_FARM else specs.ace)
+        if path == 0:
+            if self.path1 >= 4 or (self.path2 >= 3 and self.path1 >= 2):
+                return None
+            return spec.path1_costs[self.path1]
+        else:
+            if self.path2 >= 4 or (self.path1 >= 3 and self.path2 >= 2):
+                return None
+            return spec.path2_costs[self.path2]
+
+    def footprint_radius(self, specs: LiveGameSpecs) -> float:
+        if self.kind == KIND_DART:
+            return specs.dart.footprint_radius
+        if self.kind == KIND_FARM:
+            return specs.farm.footprint_radius
+        return specs.ace.footprint_radius
+
+
+@dataclass
+class PendingExpectation:
+    """Tracks a recently-clicked placement/upgrade to verify cash dropped and auto-rollback failures."""
+    kind: str                  # "place" | "upgrade"
+    tower_id: int
+    expected_cost: float
+    cash_before: float
+    created_time: float
+    action_id: int = 0
+    farm_slot_idx: int = -1
+    prev_p1: int = 0
+    prev_p2: int = 0
+
+
+class LiveStateTracker:
+    """Maintains match & self-tower state, reconciles with OCR HUD, builds obs (796,) & mask (63,)."""
+
+    def __init__(self, specs: LiveGameSpecs, practice_mode: bool = True, old_school: bool = False):
+        self.specs = specs
+        self.practice_mode = practice_mode
+        self.old_school = old_school
+
+        # All DART_ZONES, FARM_SLOTS, ACE_ZONES are visually calibrated onto real BTDB1 dark-green grass
+        self.dart_static_ok = [True] * len(DART_ZONES)
+        self.farm_static_ok = [True] * len(FARM_SLOTS)
+        self.ace_static_ok = [True] * len(ACE_ZONES)
+
+        # Build exact Sim-to-Real numpy observation mask matching rl/train_ppo.py build_sim2real_obs_mask
+        self.sim2real_mask = np.ones((OBS_DIM,), dtype=np.float32)
+        for idx in (3, 4, 16, 17, 27):
+            self.sim2real_mask[idx] = 0.0
+        for s in range(MAX_OBS_TOWERS):
+            base = 508 + s * TOWER_FEAT_DIM
+            for off in (8, 10, 11):
+                self.sim2real_mask[base + off] = 0.0
+
+        self.reset(practice_mode=practice_mode)
+
+    def reset(self, practice_mode: Optional[bool] = None) -> None:
+        if practice_mode is not None:
+            self.practice_mode = practice_mode
+        self.round_num: int = 1
+        self.time_s: float = 0.0
+        self.round_start_time_s: float = 0.0
+        self.pregame_remaining_s: float = 0.0
+        self.cash: float = 650.0
+        self.eco: float = 250.0
+        self.lives_p0: int = 150
+        self.lives_p1: int = 150
+
+        self.tower_boosts_left: int = 0 if self.old_school else 3
+        self.tower_boost_active_s: float = 0.0
+        self.tower_boost_cd_s: float = self.specs.tb_init_cd
+        self.bloon_boosts_left: int = 0 if self.old_school else 3
+        self.bloon_boost_active_s: float = 0.0
+        self.bloon_boost_cd_s: float = 0.0
+        self.spikes_left: int = 0 if self.old_school else 3
+        self.active_spike_pierce: float = 0.0
+
+        self.opp_tower_boosts_left: int = 0 if self.old_school else 3
+        self.opp_bloon_boosts_left: int = 0 if self.old_school else 3
+        self.send_cooldowns: List[float] = [0.0] * NUM_SENDS
+        self.target_toggle_cd_s: float = 0.0
+        self.sell_cd_s: float = 0.0
+
+        self.towers: List[TrackedTower] = []
+        self.opp_towers: List[DetectedOppTower] = []
+        self.spike_piles_xyr: List[Tuple[float, float, int]] = []  # (x, y, placed_round)
+        self._next_tower_id: int = 1
+        self._pending: Optional[PendingExpectation] = None
+        self._pending_round_cand: Optional[int] = None
+        self._pending_round_hits: int = 0
+        self._pending_lives_p0_cand: Optional[int] = None
+        self._pending_lives_p0_hits: int = 0
+        self._pending_lives_p1_cand: Optional[int] = None
+        self._pending_lives_p1_hits: int = 0
+        self._heal_lives_p0_cand: Optional[int] = None
+        self._heal_lives_p0_hits: int = 0
+        self._heal_lives_p1_cand: Optional[int] = None
+        self._heal_lives_p1_hits: int = 0
+        self._place_fail_counts: dict = {}
+        self._blocked_place_actions: set = set()
+        self._farm_slot_fail_counts: dict = {}
+        self._blocked_farm_slots: set = set()
+        self._upg_fail_counts: dict = {}  # (tower_id, path) -> consecutive no-drop count
+
+    def advance_timers(self, dt: float) -> None:
+        dt = max(0.0, float(dt))
+        self.time_s += dt
+        self.pregame_remaining_s = max(0.0, self.pregame_remaining_s - dt)
+        self.tower_boost_active_s = max(0.0, self.tower_boost_active_s - dt)
+        self.tower_boost_cd_s = max(0.0, self.tower_boost_cd_s - dt)
+        self.bloon_boost_active_s = max(0.0, self.bloon_boost_active_s - dt)
+        self.bloon_boost_cd_s = max(0.0, self.bloon_boost_cd_s - dt)
+        self.target_toggle_cd_s = max(0.0, self.target_toggle_cd_s - dt)
+        self.sell_cd_s = max(0.0, self.sell_cd_s - dt)
+        for i in range(NUM_SENDS):
+            if self.send_cooldowns[i] > 0.0:
+                self.send_cooldowns[i] = max(0.0, self.send_cooldowns[i] - dt)
+        for t in self.towers:
+            if t.ability_cd > 0.0:
+                t.ability_cd = max(0.0, t.ability_cd - dt)
+            if t.smfc_rem > 0.0:
+                t.smfc_rem = max(0.0, t.smfc_rem - dt)
+            if t.ace_path_cd > 0.0:
+                t.ace_path_cd = max(0.0, t.ace_path_cd - dt)
+
+    def confirm_pending_placement_visual(
+        self,
+        pitch_bgr: np.ndarray,
+        ref_f32: np.ndarray,
+        track_mask: Optional[np.ndarray] = None,
+    ) -> Optional[str]:
+        """Instant 1-frame visual confirmation of a pending tower placement at (x, y) on non-track grass."""
+        p = self._pending
+        if p is None or p.kind != "place":
+            return None
+        tower = next((t for t in self.towers if t.tower_id == p.tower_id), None)
+        if tower is None:
+            return None
+        cx, cy = int(round(tower.x)), int(round(tower.y))
+        h, w = pitch_bgr.shape[:2]
+        x0, x1 = max(0, cx - 14), min(w, cx + 15)
+        y0, y1 = max(0, cy - 14), min(h, cy + 15)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        patch_diff = np.abs(pitch_bgr[y0:y1, x0:x1].astype(np.int16) - ref_f32[y0:y1, x0:x1]).sum(axis=2)
+        if track_mask is not None:
+            valid = track_mask[y0:y1, x0:x1] == 0
+            if int(np.sum(valid)) >= 40:
+                changed_frac = float(np.mean(patch_diff[valid] > 75))
+            else:
+                changed_frac = float(np.mean(patch_diff > 75))
+        else:
+            changed_frac = float(np.mean(patch_diff > 75))
+        if changed_frac >= 0.24:
+            # Real tower sprite visibly present on non-track grass -> unlock immediately for full 4Hz micro!
+            self._place_fail_counts[p.action_id] = 0
+            self._pending = None
+            return None
+        if (self.time_s - p.created_time) >= 0.35 and changed_frac < 0.08:
+            # Grass is still completely empty -> fast rollback without waiting 1.0s!
+            self.towers = [t for t in self.towers if t.tower_id != p.tower_id]
+            extra = ""
+            if p.action_id == 17 and p.farm_slot_idx >= 0:
+                sfc = self._farm_slot_fail_counts.get(p.farm_slot_idx, 0) + 1
+                self._farm_slot_fail_counts[p.farm_slot_idx] = sfc
+                if sfc >= 2:
+                    self._blocked_farm_slots.add(p.farm_slot_idx)
+                    extra = f" -> blacklisted farm slot F{p.farm_slot_idx}"
+            else:
+                fc = self._place_fail_counts.get(p.action_id, 0) + 1
+                self._place_fail_counts[p.action_id] = fc
+                if fc >= 2 and p.action_id != 17:
+                    self._blocked_place_actions.add(p.action_id)
+                    extra = f" -> blacklisted action {p.action_id}"
+            self._pending = None
+            return f"Fast visual rollback phantom placement id={p.tower_id} (diff={changed_frac:.2f}){extra}"
+        return None
+
+    def update_from_hud(self, hud: HudReading) -> Optional[str]:
+        """Merge sanitized HUD OCR into state and reconcile any pending tower placement/upgrade."""
+        note: Optional[str] = None
+        if hud.is_practice_mode is not None:
+            self.practice_mode = bool(hud.is_practice_mode)
+
+        # Self-healing debounced lives tracker:
+        # - Normal drop (<=30): 2 consecutive matching frames
+        # - Large drop (>30, e.g. 68->8 OCR clip): 4 consecutive matching frames
+        # - Recovery/heal upward (<=150): 3 consecutive consistent frames recover from any transient OCR dip!
+        if hud.lives_p0 is not None and 0 <= hud.lives_p0 <= 150:
+            if hud.lives_p0 < self.lives_p0:
+                self._heal_lives_p0_cand = None
+                self._heal_lives_p0_hits = 0
+                need = 4 if (self.lives_p0 - hud.lives_p0) > 30 else 2
+                if self._pending_lives_p0_cand is not None and abs(self._pending_lives_p0_cand - hud.lives_p0) <= 5:
+                    self._pending_lives_p0_hits += 1
+                    self._pending_lives_p0_cand = hud.lives_p0
+                else:
+                    self._pending_lives_p0_cand = hud.lives_p0
+                    self._pending_lives_p0_hits = 1
+                if self._pending_lives_p0_hits >= need:
+                    self.lives_p0 = hud.lives_p0
+                    self._pending_lives_p0_cand = None
+                    self._pending_lives_p0_hits = 0
+            elif hud.lives_p0 > self.lives_p0:
+                self._pending_lives_p0_cand = None
+                self._pending_lives_p0_hits = 0
+                if self._heal_lives_p0_cand is not None and abs(self._heal_lives_p0_cand - hud.lives_p0) <= 5:
+                    self._heal_lives_p0_hits += 1
+                    self._heal_lives_p0_cand = hud.lives_p0
+                else:
+                    self._heal_lives_p0_cand = hud.lives_p0
+                    self._heal_lives_p0_hits = 1
+                if self._heal_lives_p0_hits >= 3:
+                    self.lives_p0 = hud.lives_p0
+                    self._heal_lives_p0_cand = None
+                    self._heal_lives_p0_hits = 0
+            else:
+                self._pending_lives_p0_cand = None
+                self._pending_lives_p0_hits = 0
+                self._heal_lives_p0_cand = None
+                self._heal_lives_p0_hits = 0
+
+        if hud.lives_p1 is not None and 0 <= hud.lives_p1 <= 150:
+            if hud.lives_p1 < self.lives_p1:
+                self._heal_lives_p1_cand = None
+                self._heal_lives_p1_hits = 0
+                need = 4 if (self.lives_p1 - hud.lives_p1) > 30 else 2
+                if self._pending_lives_p1_cand is not None and abs(self._pending_lives_p1_cand - hud.lives_p1) <= 5:
+                    self._pending_lives_p1_hits += 1
+                    self._pending_lives_p1_cand = hud.lives_p1
+                else:
+                    self._pending_lives_p1_cand = hud.lives_p1
+                    self._pending_lives_p1_hits = 1
+                if self._pending_lives_p1_hits >= need:
+                    self.lives_p1 = hud.lives_p1
+                    self._pending_lives_p1_cand = None
+                    self._pending_lives_p1_hits = 0
+            elif hud.lives_p1 > self.lives_p1:
+                self._pending_lives_p1_cand = None
+                self._pending_lives_p1_hits = 0
+                if self._heal_lives_p1_cand is not None and abs(self._heal_lives_p1_cand - hud.lives_p1) <= 5:
+                    self._heal_lives_p1_hits += 1
+                    self._heal_lives_p1_cand = hud.lives_p1
+                else:
+                    self._heal_lives_p1_cand = hud.lives_p1
+                    self._heal_lives_p1_hits = 1
+                if self._heal_lives_p1_hits >= 3:
+                    self.lives_p1 = hud.lives_p1
+                    self._heal_lives_p1_cand = None
+                    self._heal_lives_p1_hits = 0
+            else:
+                self._pending_lives_p1_cand = None
+                self._pending_lives_p1_hits = 0
+                self._heal_lives_p1_cand = None
+                self._heal_lives_p1_hits = 0
+
+        if hud.in_pregame:
+            if hud.timer_s is not None:
+                self.pregame_remaining_s = max(0.5, 8.0 - hud.timer_s)
+            else:
+                self.pregame_remaining_s = max(self.pregame_remaining_s, 1.0)
+            self._pending_round_cand = None
+            self._pending_round_hits = 0
+        elif hud.round_num is not None:
+            self.pregame_remaining_s = 0.0
+            # Monotonic 2-frame debounce (+1..+4 handles fast early round skips while blocking 1-frame glitches)
+            if self.round_num < hud.round_num <= self.round_num + 4:
+                if self._pending_round_cand == hud.round_num:
+                    self._pending_round_hits += 1
+                else:
+                    self._pending_round_cand = hud.round_num
+                    self._pending_round_hits = 1
+                if self._pending_round_hits >= 2:
+                    self.round_num = hud.round_num
+                    self.round_start_time_s = self.time_s
+                    self._pending_round_cand = None
+                    self._pending_round_hits = 0
+                    # Expire Red Hot Spikes older than 2 rounds
+                    self.spike_piles_xyr = [
+                        sp for sp in self.spike_piles_xyr if (self.round_num - sp[2]) < 2
+                    ]
+                    if not self.spike_piles_xyr:
+                        self.active_spike_pierce = 0.0
+                    # Update estimated Monkey Bank / BIA balances on round transition
+                    for t in self.towers:
+                        if t.is_bank() and t.placed_round < self.round_num:
+                            if t.path2 == 3:
+                                t.bank_balance = min(5000.0, (t.bank_balance + 675.0) * 1.10)
+                            else:
+                                t.bank_balance = min(20000.0, (t.bank_balance + 1500.0) * 1.20)
+            else:
+                self._pending_round_cand = None
+                self._pending_round_hits = 0
+
+        if hud.timer_s is not None and hud.timer_s >= 0.0:
+            # Sync clock forward cleanly if match timer OCR is valid
+            if abs(hud.timer_s - self.time_s) <= 15.0 or self.time_s < 1.0:
+                self.time_s = max(self.time_s, hud.timer_s)
+
+        if hud.eco is not None and 0.0 <= hud.eco <= 25000.0:
+            self.eco = hud.eco
+
+        if hud.cash is not None:
+            if self._pending is not None:
+                p = self._pending
+                elapsed_p = self.time_s - p.created_time
+                crossed_eco = int(self.time_s // 6.0) > int(p.created_time // 6.0)
+                # Fast early-confirm: the instant cash starts dropping (>=20% of cost, no eco collision),
+                # unlock immediately so rapid 4Hz upgrade chains (e.g. 0-4 GZ / 0-3 Trip Dart) never stall!
+                if (not crossed_eco) and hud.cash <= (p.cash_before - max(25.0, p.expected_cost * 0.20)):
+                    if p.kind == "upgrade":
+                        path_idx = 0 if p.action_id in (22, 24, 26) else 1
+                        self._upg_fail_counts[(p.tower_id, path_idx)] = 0
+                    elif p.kind == "place":
+                        self._place_fail_counts[p.action_id] = 0
+                    self._pending = None
+                elif elapsed_p >= 0.90:
+                    # Fallback full check only if cash hasn't visibly started dropping (or collided with an eco tick)
+                    eco_pad = (self.eco + 40.0) if crossed_eco else 40.0
+                    max_expected_cash = p.cash_before + eco_pad - p.expected_cost * 0.65
+                    actual_drop = (p.cash_before + (self.eco if crossed_eco else 0.0)) - hud.cash
+                    if hud.cash > max_expected_cash and p.expected_cost >= 90.0:
+                        if p.kind == "place":
+                            self.towers = [t for t in self.towers if t.tower_id != p.tower_id]
+                            extra = ""
+                            if p.action_id == 17 and p.farm_slot_idx >= 0:
+                                sfc = self._farm_slot_fail_counts.get(p.farm_slot_idx, 0) + 1
+                                self._farm_slot_fail_counts[p.farm_slot_idx] = sfc
+                                if sfc >= 2:
+                                    self._blocked_farm_slots.add(p.farm_slot_idx)
+                                    extra = f" -> blacklisted farm slot F{p.farm_slot_idx}"
+                            else:
+                                fc = self._place_fail_counts.get(p.action_id, 0) + 1
+                                self._place_fail_counts[p.action_id] = fc
+                                if fc >= 2 and p.action_id != 17:
+                                    self._blocked_place_actions.add(p.action_id)
+                                    extra = f" -> blacklisted action {p.action_id}"
+                            note = f"Rollback phantom placement id={p.tower_id} (cash={hud.cash:.0f} vs before={p.cash_before:.0f}){extra}"
+                        elif p.kind == "upgrade":
+                            path_idx = 0 if p.action_id in (22, 24, 26) else 1
+                            ukey = (p.tower_id, path_idx)
+                            ufc = self._upg_fail_counts.get(ukey, 0) + 1
+                            self._upg_fail_counts[ukey] = ufc
+                            for t in self.towers:
+                                if t.tower_id == p.tower_id:
+                                    if ufc >= 3:
+                                        other = t.path2 if path_idx == 0 else t.path1
+                                        cap_tier = 2 if other >= 3 else 4
+                                        if path_idx == 0:
+                                            t.path1 = max(t.path1, cap_tier)
+                                        else:
+                                            t.path2 = max(t.path2, cap_tier)
+                                        self._upg_fail_counts[ukey] = 0
+                                        note = f"Synced maxed/locked upgrade id={p.tower_id} path={path_idx} -> tier {cap_tier}"
+                                    else:
+                                        t.path1 = p.prev_p1
+                                        t.path2 = p.prev_p2
+                                        t.total_invested = max(0.0, t.total_invested - p.expected_cost)
+                                        note = f"Rollback phantom upgrade id={p.tower_id} (cash={hud.cash:.0f} vs before={p.cash_before:.0f})"
+                                    break
+                    else:
+                        if p.kind == "upgrade":
+                            path_idx = 0 if p.action_id in (22, 24, 26) else 1
+                            self._upg_fail_counts[(p.tower_id, path_idx)] = 0
+                            for t in self.towers:
+                                if t.tower_id == p.tower_id:
+                                    spec = self.specs.dart if t.kind == KIND_DART else (self.specs.farm if t.kind == KIND_FARM else self.specs.ace)
+                                    costs = spec.path1_costs if path_idx == 0 else spec.path2_costs
+                                    for tier_i, c in enumerate(costs):
+                                        if c >= 400.0 and abs(actual_drop - c) <= max(60.0, 0.12 * c):
+                                            if path_idx == 0 and (tier_i + 1) > t.path1:
+                                                t.path1 = tier_i + 1
+                                            elif path_idx == 1 and (tier_i + 1) > t.path2:
+                                                t.path2 = tier_i + 1
+                                    break
+                    self._pending = None
+            self.cash = hud.cash
+
+        return note
+
+    def _tower_overlap_free(self, x: float, y: float, r: float) -> bool:
+        for other in self.towers:
+            min_d = r + other.footprint_radius(self.specs)
+            dx = x - other.x
+            dy = y - other.y
+            if dx * dx + dy * dy < min_d * min_d:
+                return False
+        return True
+
+    def next_farm_slot(self) -> Optional[Tuple[int, float, float]]:
+        r = self.specs.farm.footprint_radius
+        for i, (x, y) in enumerate(FARM_SLOTS):
+            if i not in self._blocked_farm_slots and self.farm_static_ok[i] and self._tower_overlap_free(x, y, r):
+                return i, x, y
+        return None
+
+    def pick_upgrade_target(self, kind: int, path: int) -> Optional[Tuple[TrackedTower, float]]:
+        cash_eps = self.cash + 1e-4
+        best: Optional[Tuple[TrackedTower, float, int]] = None
+        for t in self.towers:
+            if t.kind != kind:
+                continue
+            cost = t.upgrade_cost(path, self.specs)
+            if cost is None or cost > cash_eps:
+                continue
+            tier = t.path1 if path == 0 else t.path2
+            if best is None or tier > best[2]:
+                best = (t, cost, tier)
+        if best is None:
+            return None
+        return best[0], best[1]
+
+    def pick_sell_target(self, kind: int) -> Optional[TrackedTower]:
+        if kind == KIND_FARM:
+            farms = [t for t in self.towers if t.kind == KIND_FARM]
+            return min(farms, key=lambda t: t.total_invested) if farms else None
+        if kind == KIND_DART:
+            # Prefer selling a spent SMFC on cooldown, else cheapest Dart
+            spent = [
+                t for t in self.towers
+                if t.kind == KIND_DART and t.path2 == 4 and t.ability_cd > 0.0 and t.smfc_rem <= 0.0
+            ]
+            if spent:
+                return max(spent, key=lambda t: t.ability_cd)
+            darts = [t for t in self.towers if t.kind == KIND_DART]
+            return min(darts, key=lambda t: t.total_invested) if darts else None
+        if kind == KIND_ACE:
+            spent = [
+                t for t in self.towers
+                if t.kind == KIND_ACE and t.path2 == 4 and t.ability_cd > 0.0
+            ]
+            if spent:
+                return max(spent, key=lambda t: t.ability_cd)
+            aces = [t for t in self.towers if t.kind == KIND_ACE]
+            return min(aces, key=lambda t: t.total_invested) if aces else None
+        return None
+
+    def pick_toggle_dart_target(self) -> Optional[TrackedTower]:
+        if self.target_toggle_cd_s > 0.0:
+            return None
+        cands = [
+            t for t in self.towers
+            if t.kind == KIND_DART and t.path1 < 4 and (t.path1 >= 2 or t.path2 >= 2)
+        ]
+        if not cands:
+            return None
+        return max(cands, key=lambda t: t.total_invested)
+
+    def compute_action_mask(self, allow_sends: Optional[bool] = None) -> np.ndarray:
+        """Exact 63-action boolean legal mask matching crates/btdb-py/src/lib.rs."""
+        mask = np.zeros((NUM_ACTIONS,), dtype=np.bool_)
+        mask[0] = True
+        cash_eps = self.cash + 1e-4
+
+        # Block tower place/upgrade/sell while a previous placement/upgrade is still awaiting OCR cash confirmation
+        # (prevents rapid phantom buy-upgrade-sell desync loops!)
+        pending_lock = self._pending is not None
+
+        if (not pending_lock) and len(self.towers) < MAX_OBS_TOWERS:
+            if cash_eps >= self.specs.dart.base_cost:
+                r = self.specs.dart.footprint_radius
+                for i, (x, y) in enumerate(DART_ZONES):
+                    if (
+                        (1 + i) not in self._blocked_place_actions
+                        and self.dart_static_ok[i]
+                        and self._tower_overlap_free(x, y, r)
+                    ):
+                        mask[1 + i] = True
+            if cash_eps >= self.specs.farm.base_cost and self.next_farm_slot() is not None:
+                mask[17] = True
+            if cash_eps >= self.specs.ace.base_cost:
+                r = self.specs.ace.footprint_radius
+                for i, (x, y) in enumerate(ACE_ZONES):
+                    if (
+                        (18 + i) not in self._blocked_place_actions
+                        and self.ace_static_ok[i]
+                        and self._tower_overlap_free(x, y, r)
+                    ):
+                        mask[18 + i] = True
+
+        # Upgrades 22..27
+        if not pending_lock:
+            mask[22] = self.pick_upgrade_target(KIND_DART, 0) is not None
+            mask[23] = self.pick_upgrade_target(KIND_DART, 1) is not None
+            mask[24] = self.pick_upgrade_target(KIND_FARM, 0) is not None
+            mask[25] = self.pick_upgrade_target(KIND_FARM, 1) is not None
+            mask[26] = self.pick_upgrade_target(KIND_ACE, 0) is not None
+            mask[27] = self.pick_upgrade_target(KIND_ACE, 1) is not None
+
+        # Sells 28, 29, 61 (1.5s live sell cooldown prevents frantic sell/rebuy jitter)
+        can_sell = (not pending_lock) and self.sell_cd_s <= 0.0
+        mask[28] = can_sell and any(t.kind == KIND_FARM for t in self.towers)
+        mask[29] = can_sell and any(t.kind == KIND_DART for t in self.towers)
+        mask[61] = can_sell and any(t.kind == KIND_ACE for t in self.towers)
+
+        # Collect Bank (30), Cycle Ace Path (31), SMFC (32), GZ (33), Toggle Dart Target (62)
+        mask[30] = any(t.is_bank() and t.bank_balance > 0.0 for t in self.towers)
+        mask[31] = any(t.kind == KIND_ACE and t.ace_path_cd <= 0.0 for t in self.towers)
+        mask[32] = any(t.kind == KIND_DART and t.path2 == 4 and t.ability_cd <= 0.0 for t in self.towers)
+        mask[33] = any(t.kind == KIND_ACE and t.path2 == 4 and t.ability_cd <= 0.0 for t in self.towers)
+        mask[62] = self.pick_toggle_dart_target() is not None
+
+        # Boosts 34..35
+        in_pregame = self.pregame_remaining_s > 0.0
+        mask[34] = (not in_pregame) and self.tower_boosts_left > 0 and self.tower_boost_cd_s <= 0.0
+
+        sends_enabled = (not self.practice_mode) if allow_sends is None else allow_sends
+        mask[35] = (
+            sends_enabled
+            and (not in_pregame)
+            and self.round_num >= 2
+            and self.bloon_boosts_left > 0
+            and self.bloon_boost_cd_s <= 0.0
+        )
+
+        # Bloon sends 36..58 (disabled in Practice Mode since there is no opponent!)
+        if sends_enabled and (not in_pregame):
+            for i, spec in enumerate(self.specs.sends):
+                if spec.is_available(self.round_num) and self.send_cooldowns[i] <= 0.0 and cash_eps >= spec.cost:
+                    mask[36 + i] = True
+
+        # Red Hot Spikes 59..60
+        can_spikes = (not in_pregame) and self.spikes_left > 0
+        mask[59] = can_spikes
+        mask[60] = can_spikes
+        return mask
+
+    def apply_action_optimistic(self, action_id: int) -> dict:
+        """
+        Update internal state tracker optimistically for `action_id` and return an execution
+        plan dict describing the exact target tower/coordinates for `LiveExecutor`.
+        """
+        plan: dict = {"action_id": action_id, "type": "noop"}
+        if action_id == 0:
+            return plan
+
+        cash_before = self.cash
+
+        if 1 <= action_id <= 16:
+            x, y = DART_ZONES[action_id - 1]
+            cost = self.specs.dart.base_cost
+            tid = self._next_tower_id
+            self._next_tower_id += 1
+            self.towers.append(
+                TrackedTower(tid, KIND_DART, x, y, total_invested=cost, placed_round=self.round_num, placed_time=self.time_s)
+            )
+            self.cash = max(0.0, self.cash - cost)
+            self._pending = PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=action_id)
+            return {"action_id": action_id, "type": "place", "kind": KIND_DART, "x": x, "y": y, "tower_id": tid}
+
+        if action_id == 17:
+            slot = self.next_farm_slot()
+            if slot is None:
+                return plan
+            slot_idx, x, y = slot
+            cost = self.specs.farm.base_cost
+            tid = self._next_tower_id
+            self._next_tower_id += 1
+            self.towers.append(
+                TrackedTower(tid, KIND_FARM, x, y, total_invested=cost, placed_round=self.round_num, placed_time=self.time_s)
+            )
+            self.cash = max(0.0, self.cash - cost)
+            self._pending = PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=17, farm_slot_idx=slot_idx)
+            return {"action_id": action_id, "type": "place", "kind": KIND_FARM, "x": x, "y": y, "tower_id": tid}
+
+        if 18 <= action_id <= 21:
+            x, y = ACE_ZONES[action_id - 18]
+            cost = self.specs.ace.base_cost
+            tid = self._next_tower_id
+            self._next_tower_id += 1
+            self.towers.append(
+                TrackedTower(tid, KIND_ACE, x, y, total_invested=cost, placed_round=self.round_num, placed_time=self.time_s)
+            )
+            self.cash = max(0.0, self.cash - cost)
+            self._pending = PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=action_id)
+            return {"action_id": action_id, "type": "place", "kind": KIND_ACE, "x": x, "y": y, "tower_id": tid}
+
+        if 22 <= action_id <= 27:
+            mapping = {
+                22: (KIND_DART, 0),
+                23: (KIND_DART, 1),
+                24: (KIND_FARM, 0),
+                25: (KIND_FARM, 1),
+                26: (KIND_ACE, 0),
+                27: (KIND_ACE, 1),
+            }
+            kind, path = mapping[action_id]
+            res = self.pick_upgrade_target(kind, path)
+            if res is None:
+                return plan
+            t, cost = res
+            prev_p1, prev_p2 = t.path1, t.path2
+            auto_last = (kind == KIND_DART and path == 0 and t.path1 == 3)
+            if path == 0:
+                t.path1 += 1
+            else:
+                t.path2 += 1
+            if auto_last:
+                t.target_mode = 1  # Last
+            t.total_invested += cost
+            self.cash = max(0.0, self.cash - cost)
+            self._pending = PendingExpectation(
+                "upgrade", t.tower_id, cost, cash_before, self.time_s, action_id=action_id, prev_p1=prev_p1, prev_p2=prev_p2
+            )
+            return {
+                "action_id": action_id,
+                "type": "upgrade",
+                "kind": kind,
+                "path": path,
+                "x": t.x,
+                "y": t.y,
+                "tower_id": t.tower_id,
+                "auto_last": auto_last,
+            }
+
+        if action_id in (28, 29, 61):
+            kind = KIND_FARM if action_id == 28 else (KIND_DART if action_id == 29 else KIND_ACE)
+            t = self.pick_sell_target(kind)
+            if t is None:
+                return plan
+            self.towers = [x for x in self.towers if x.tower_id != t.tower_id]
+            self.cash += t.total_invested * self.specs.sell_ratio + t.bank_balance
+            self.sell_cd_s = 1.5
+            return {"action_id": action_id, "type": "sell", "kind": kind, "x": t.x, "y": t.y, "tower_id": t.tower_id}
+
+        if action_id == 30:
+            banks = [t for t in self.towers if t.is_bank() and t.bank_balance > 0.0]
+            if not banks:
+                return plan
+            t = max(banks, key=lambda b: b.bank_balance)
+            self.cash += t.bank_balance
+            t.bank_balance = 0.0
+            return {"action_id": action_id, "type": "collect_bank", "x": t.x, "y": t.y, "tower_id": t.tower_id}
+
+        if action_id == 31:
+            aces = [t for t in self.towers if t.kind == KIND_ACE and t.ace_path_cd <= 0.0]
+            if not aces:
+                return plan
+            t = aces[0]
+            t.ace_path = (t.ace_path + 1) % 3
+            t.ace_path_cd = 1.5
+            return {"action_id": action_id, "type": "cycle_ace", "x": t.x, "y": t.y, "tower_id": t.tower_id}
+
+        if action_id == 32:
+            for t in self.towers:
+                if t.kind == KIND_DART and t.path2 == 4 and t.ability_cd <= 0.0:
+                    t.ability_cd = self.specs.smfc_cd
+                    t.smfc_rem = self.specs.smfc_dur
+                    return {"action_id": action_id, "type": "ability_smfc", "tower_id": t.tower_id}
+            return plan
+
+        if action_id == 33:
+            for t in self.towers:
+                if t.kind == KIND_ACE and t.path2 == 4 and t.ability_cd <= 0.0:
+                    t.ability_cd = self.specs.gz_cd
+                    return {"action_id": action_id, "type": "ability_gz", "tower_id": t.tower_id}
+            return plan
+
+        if action_id == 34 and self.tower_boosts_left > 0 and self.tower_boost_cd_s <= 0.0:
+            self.tower_boosts_left -= 1
+            self.tower_boost_active_s = self.specs.tb_dur
+            self.tower_boost_cd_s = self.specs.tb_cd
+            return {"action_id": action_id, "type": "tower_boost"}
+
+        if action_id == 35 and self.bloon_boosts_left > 0 and self.bloon_boost_cd_s <= 0.0:
+            self.bloon_boosts_left -= 1
+            self.bloon_boost_active_s = self.specs.bb_dur
+            self.bloon_boost_cd_s = self.specs.bb_cd
+            return {"action_id": action_id, "type": "bloon_boost"}
+
+        if 36 <= action_id <= 58:
+            idx = action_id - 36
+            spec = self.specs.sends[idx]
+            self.cash = max(0.0, self.cash - spec.cost)
+            self.send_cooldowns[idx] = spec.cooldown_s
+            return {"action_id": action_id, "type": "send", "send_idx": idx, "spec": spec}
+
+        if action_id in (59, 60) and self.spikes_left > 0:
+            frac = 0.94 if action_id == 59 else 0.65
+            sx, sy = self.specs.point_at_frac(frac)
+            self.spikes_left -= 1
+            self.active_spike_pierce = min(60.0, self.active_spike_pierce + 20.0)
+            self.spike_piles_xyr.append((sx, sy, self.round_num))
+            return {"action_id": action_id, "type": "spikes", "x": sx, "y": sy, "track_frac": frac}
+
+        if action_id == 62:
+            t = self.pick_toggle_dart_target()
+            if t is None:
+                return plan
+            # Cycle First(0) <-> Strong(3); BTDB1 tab order is First -> Last -> Close -> Strong
+            prev = t.target_mode
+            nxt = 0 if prev == 3 else 3
+            tabs = (nxt - prev) % 4
+            t.target_mode = nxt
+            self.target_toggle_cd_s = 1.5
+            return {"action_id": action_id, "type": "toggle_target", "x": t.x, "y": t.y, "tabs": tabs, "tower_id": t.tower_id}
+
+        return plan
+
+    def build_observation(
+        self,
+        bloon_hist_p0: np.ndarray,
+        bloon_hist_p1: Optional[np.ndarray] = None,
+        opp_towers: Optional[List[DetectedOppTower]] = None,
+    ) -> np.ndarray:
+        """Build exact 796-dim Sim-to-Real observation vector matching `crates/btdb-sim/src/obs.rs`."""
+        obs = np.zeros((OBS_DIM,), dtype=np.float32)
+
+        round_elapsed = max(0.0, self.time_s - self.round_start_time_s)
+        eco_timer = 6.0 - (self.time_s % 6.0)
+
+        obs[0] = min(2.0, self.round_num / 40.0)
+        obs[1] = min(1.0, self.pregame_remaining_s / 8.0)
+        obs[2] = min(2.0, round_elapsed / 30.0)
+        obs[3] = 0.0  # masked in sim2real
+        obs[4] = 0.0  # masked in sim2real
+        obs[5] = max(0.0, min(1.0, eco_timer / 6.0))
+        obs[6] = min(3.0, self.time_s / 600.0)
+
+        obs[7] = math.log(max(0.0, self.cash) + 1.0) / 12.0
+        obs[8] = min(2.0, max(0.0, self.eco) / 3000.0)
+        obs[9] = min(1.5, max(0.0, self.lives_p0 / 150.0))
+        obs[10] = self.tower_boosts_left / 3.0
+        obs[11] = 1.0 if self.tower_boost_active_s > 0.0 else 0.0
+        obs[12] = min(1.0, self.tower_boost_cd_s / max(self.specs.tb_cd, 1.0))
+        obs[13] = self.bloon_boosts_left / 3.0
+        obs[14] = 1.0 if self.bloon_boost_active_s > 0.0 else 0.0
+        obs[15] = min(1.0, self.bloon_boost_cd_s / max(self.specs.bb_cd, 1.0))
+
+        # Opponent globals (cash/eco/spikes masked to 0.0)
+        obs[16] = 0.0
+        obs[17] = 0.0
+        obs[18] = min(1.5, max(0.0, self.lives_p1 / 150.0))
+        obs[19] = self.opp_tower_boosts_left / 3.0
+        obs[20] = 0.0
+        obs[21] = self.opp_bloon_boosts_left / 3.0
+        obs[22] = 0.0
+        obs[23] = min(1.5, len(self.towers) / float(MAX_OBS_TOWERS))
+        o_towers = opp_towers if opp_towers is not None else self.opp_towers
+        obs[24] = min(1.5, len(o_towers) / float(MAX_OBS_TOWERS))
+        obs[25] = self.spikes_left / 3.0
+        obs[26] = min(1.0, self.active_spike_pierce / 60.0)
+        obs[27] = 0.0
+
+        # Bloon histograms [28..124] and [124..220]
+        b_dim = TRACK_BUCKETS * BUCKET_FEAT_DIM
+        obs[GLOBAL_FEAT_DIM : GLOBAL_FEAT_DIM + b_dim] = bloon_hist_p0[:b_dim]
+        if bloon_hist_p1 is not None:
+            obs[GLOBAL_FEAT_DIM + b_dim : GLOBAL_FEAT_DIM + 2 * b_dim] = bloon_hist_p1[:b_dim]
+
+        # Own towers [220..508]
+        t0_start = GLOBAL_FEAT_DIM + 2 * b_dim
+        for slot, t in enumerate(self.towers[:MAX_OBS_TOWERS]):
+            base = t0_start + slot * TOWER_FEAT_DIM
+            obs[base] = 1.0
+            obs[base + 1 + t.kind] = 1.0
+            obs[base + 4] = t.x / MAP_WIDTH
+            obs[base + 5] = t.y / MAP_HEIGHT
+            obs[base + 6] = t.path1 * 0.25
+            obs[base + 7] = t.path2 * 0.25
+            obs[base + 8] = 1.0 if (t.has_activated_ability() and t.ability_cd <= 0.0) else 0.0
+            obs[base + 9] = 1.0 if t.smfc_rem > 0.0 else 0.0
+            if t.is_bank():
+                cap = 20000.0 if t.path2 == 4 else 5000.0
+                obs[base + 10] = min(1.0, t.bank_balance / cap)
+            obs[base + 11] = t.target_mode / 3.0
+
+        # Opponent towers [508..796] (private slots +8, +10, +11 stay 0.0 via sim2real_mask)
+        t1_start = t0_start + MAX_OBS_TOWERS * TOWER_FEAT_DIM
+        for slot, ot in enumerate(o_towers[:MAX_OBS_TOWERS]):
+            base = t1_start + slot * TOWER_FEAT_DIM
+            obs[base] = 1.0
+            obs[base + 1 + ot.kind] = 1.0
+            obs[base + 4] = ot.x / MAP_WIDTH
+            obs[base + 5] = ot.y / MAP_HEIGHT
+            obs[base + 6] = ot.path1 * 0.25
+            obs[base + 7] = ot.path2 * 0.25
+
+        obs *= self.sim2real_mask
+        return obs

@@ -1,0 +1,3546 @@
+use crate::action::{Action, ActionResult};
+use crate::bloon::{Bloon, DamageType};
+use crate::config::{BloonKind, GameConfig, RoundSpec, DT};
+use crate::map::OffsideMap;
+use crate::projectile::{HitIds, Projectile, ProjectileKind};
+use crate::tower::{TargetMode, Tower, TowerKind};
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::f32::consts::TAU;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Winner {
+    Player0,
+    Player1,
+    Draw,
+}
+
+/// Authentic BTDB1 Assault Mode single shared bloon-send queue limit (max 5 sends queued).
+pub const MAX_SEND_QUEUE: usize = 5;
+
+#[derive(Debug, Clone)]
+pub struct PendingSend {
+    pub bloon: BloonKind,
+    pub camo: bool,
+    pub regrow: bool,
+    pub remaining: u16,
+    pub spacing_s: f32,
+    pub timer_s: f32,
+    /// Minimum duration this send holds the shared FIFO send queue before the next queued send starts.
+    pub load_remaining_s: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoadSpikePile {
+    pub x: f32,
+    pub y: f32,
+    pub dist: f32,
+    pub pierce_left: u16,
+    pub rounds_left: u8,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerState {
+    pub cash: f32,
+    pub eco: f32,
+    pub lives: i32,
+    pub towers: Vec<Tower>,
+    pub bloons: Vec<Bloon>,
+    pub projectiles: Vec<Projectile>,
+    pub spike_piles: Vec<RoadSpikePile>,
+    pub send_cooldowns: Vec<f32>,
+    active_send_cd_mask: u32,
+    pub towers_version: u32,
+    /// Queue of bloons being spawned onto THIS player's track by the opponent.
+    pub incoming_sends: Vec<PendingSend>,
+    pub tower_boosts_left: u8,
+    pub tower_boost_active_s: f32,
+    pub tower_boost_cooldown_s: f32,
+    pub bloon_boosts_left: u8,
+    pub bloon_boost_active_s: f32,
+    pub bloon_boost_cooldown_s: f32,
+    pub spikes_left: u8,
+    pub spikes_cooldown_s: f32,
+    pub target_toggle_cd_s: f32,
+    pub ace_path_toggle_cd_s: f32,
+    pub next_entity_id: u32,
+    pub total_pops: u64,
+    pub total_sent_cost: f32,
+    pub round_clear_timer_s: f32,
+    scratch_children: Vec<Bloon>,
+}
+
+impl PlayerState {
+    pub fn new(cfg: &GameConfig) -> Self {
+        Self {
+            cash: cfg.rounds.starting_cash,
+            eco: cfg.rounds.starting_eco,
+            lives: cfg.rounds.starting_lives,
+            towers: Vec::with_capacity(32),
+            bloons: Vec::with_capacity(256),
+            projectiles: Vec::with_capacity(256),
+            spike_piles: Vec::with_capacity(6),
+            send_cooldowns: vec![0.0; cfg.sends.len()],
+            active_send_cd_mask: 0,
+            towers_version: 0,
+            incoming_sends: Vec::with_capacity(16),
+            tower_boosts_left: cfg.towers.boosts.starting_tower_boosts,
+            tower_boost_active_s: 0.0,
+            tower_boost_cooldown_s: cfg.towers.boosts.tower_boost_initial_cooldown_s,
+            bloon_boosts_left: cfg.towers.boosts.starting_bloon_boosts,
+            bloon_boost_active_s: 0.0,
+            bloon_boost_cooldown_s: 0.0,
+            spikes_left: cfg.towers.boosts.starting_spikes,
+            spikes_cooldown_s: 0.0,
+            target_toggle_cd_s: 0.0,
+            ace_path_toggle_cd_s: 0.0,
+            next_entity_id: 1,
+            total_pops: 0,
+            total_sent_cost: 0.0,
+            round_clear_timer_s: 0.0,
+            scratch_children: Vec::with_capacity(64),
+        }
+    }
+
+    /// Resets player state in-place, preserving Vec capacities for zero-alloc RL resets.
+    pub fn reset(&mut self, cfg: &GameConfig) {
+        self.cash = cfg.rounds.starting_cash;
+        self.eco = cfg.rounds.starting_eco;
+        self.lives = cfg.rounds.starting_lives;
+        self.towers.clear();
+        self.bloons.clear();
+        self.projectiles.clear();
+        self.spike_piles.clear();
+        self.send_cooldowns.resize(cfg.sends.len(), 0.0);
+        self.send_cooldowns.fill(0.0);
+        self.active_send_cd_mask = 0;
+        self.towers_version = self.towers_version.wrapping_add(1);
+        self.incoming_sends.clear();
+        self.tower_boosts_left = cfg.towers.boosts.starting_tower_boosts;
+        self.tower_boost_active_s = 0.0;
+        self.tower_boost_cooldown_s = cfg.towers.boosts.tower_boost_initial_cooldown_s;
+        self.bloon_boosts_left = cfg.towers.boosts.starting_bloon_boosts;
+        self.bloon_boost_active_s = 0.0;
+        self.bloon_boost_cooldown_s = 0.0;
+        self.spikes_left = cfg.towers.boosts.starting_spikes;
+        self.spikes_cooldown_s = 0.0;
+        self.target_toggle_cd_s = 0.0;
+        self.ace_path_toggle_cd_s = 0.0;
+        self.next_entity_id = 1;
+        self.total_pops = 0;
+        self.total_sent_cost = 0.0;
+        self.round_clear_timer_s = 0.0;
+        self.scratch_children.clear();
+    }
+
+    #[inline]
+    pub fn alloc_id(&mut self) -> u32 {
+        let id = self.next_entity_id;
+        self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
+        id
+    }
+
+    pub fn can_place_tower(&self, kind: TowerKind, x: f32, y: f32, map: &OffsideMap, cfg: &GameConfig) -> bool {
+        let r = Tower::footprint_radius(kind, &cfg.towers);
+        if !map.can_place_static(x, y, r) {
+            return false;
+        }
+        for other in &self.towers {
+            let min_dist = r + other.my_footprint(&cfg.towers);
+            let dx = x - other.x;
+            let dy = y - other.y;
+            if dx * dx + dy * dy < min_dist * min_dist {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn total_net_worth(&self, cfg: &GameConfig) -> f32 {
+        let tower_val: f32 = self.towers.iter().map(|t| t.sell_value(&cfg.towers)).sum();
+        self.cash + tower_val
+    }
+}
+
+const MAX_INLINE_WAVES: usize = 8;
+
+#[derive(Debug, Clone)]
+pub struct MatchState {
+    pub config: Arc<GameConfig>,
+    pub map: Arc<OffsideMap>,
+    pub players: [PlayerState; 2],
+    pub tick: u64,
+    pub time_s: f32,
+    /// Countdown before Round 1 begins (8.0s in BTDB1; 0.0 for mid-game drills).
+    pub pregame_remaining_s: f32,
+    pub round: u32,
+    round_spec_idx: Option<usize>,
+    freeplay_round_spec: Option<RoundSpec>,
+    pub round_elapsed_s: f32,
+    pub round_all_spawned: bool,
+    pub stall_timer_s: f32,
+    pub eco_timer_s: f32,
+    wave_cursors: [u16; MAX_INLINE_WAVES],
+    pub winner: Option<Winner>,
+}
+
+impl MatchState {
+    #[inline(always)]
+    fn current_round_spec_ref(&self) -> &RoundSpec {
+        if let Some(idx) = self.round_spec_idx {
+            &self.config.rounds.rounds[idx]
+        } else {
+            self.freeplay_round_spec.as_ref().expect("freeplay round spec")
+        }
+    }
+
+    #[inline]
+    fn load_round_spec(&mut self, round: u32) {
+        if let Some(idx) = self.config.rounds.get_scripted_round_idx(round) {
+            self.round_spec_idx = Some(idx);
+            self.freeplay_round_spec = None;
+        } else {
+            self.round_spec_idx = None;
+            self.freeplay_round_spec = Some(self.config.rounds.round_spec(round));
+        }
+        self.wave_cursors = [0; MAX_INLINE_WAVES];
+    }
+
+    pub fn new(config: Arc<GameConfig>, map: Arc<OffsideMap>) -> Self {
+        Self::new_at_round(config, map, 1)
+    }
+
+    /// Starts a match at `start_round` (1 for normal match, or 11 / 17 / 21 for mid-game RL drills
+    /// seeded with symmetric competitive Offside DFA boards & cash so agents learn R13/R18/R22 micro fast!).
+    pub fn new_at_round(config: Arc<GameConfig>, map: Arc<OffsideMap>, start_round: u32) -> Self {
+        let mut st = Self {
+            players: [PlayerState::new(&config), PlayerState::new(&config)],
+            eco_timer_s: config.rounds.eco_interval_s,
+            round_spec_idx: None,
+            freeplay_round_spec: None,
+            wave_cursors: [0; MAX_INLINE_WAVES],
+            config,
+            map,
+            tick: 0,
+            time_s: 0.0,
+            pregame_remaining_s: 0.0,
+            round: 1,
+            round_elapsed_s: 0.0,
+            round_all_spawned: false,
+            stall_timer_s: 0.0,
+            winner: None,
+        };
+        st.reset_at_round(start_round);
+        st
+    }
+
+    /// Resets match state in-place to `start_round`, reusing allocated Vec buffers.
+    pub fn reset_at_round(&mut self, start_round: u32) {
+        let round = start_round.max(1);
+        self.round = round;
+        self.load_round_spec(round);
+        self.players[0].reset(&self.config);
+        self.players[1].reset(&self.config);
+        self.tick = 0;
+        self.time_s = 0.0;
+        self.eco_timer_s = self.config.rounds.eco_interval_s;
+        self.round_elapsed_s = 0.0;
+        self.round_all_spawned = false;
+        self.stall_timer_s = 0.0;
+        self.winner = None;
+        self.pregame_remaining_s = if round == 1 {
+            self.config.rounds.pregame_duration_s
+        } else {
+            0.0
+        };
+
+        // Seed realistic symmetric Offside DFA mid-game boards for drill starts
+        if round >= 11 {
+            let config = &self.config;
+            for p in &mut self.players {
+                p.tower_boost_cooldown_s = 0.0; // Mid-game drills start past initial 20s cooldown
+            }
+            let (cash, eco, n_plantations, add_jugg, add_ods) = match round {
+                11..=15 => (2200.0, 420.0, 3, false, false),
+                16..=19 => (4500.0, 620.0, 4, true, false),
+                _ => (9500.0, 850.0, 5, true, true),
+            };
+            let farm_coords = [
+                (72.0, 82.0),
+                (130.0, 82.0),
+                (188.0, 82.0),
+                (72.0, 142.0),
+                (130.0, 142.0),
+            ];
+            for p in &mut self.players {
+                p.cash = cash;
+                p.eco = eco;
+                // Opening 2-3 Trip Dart on main diagonal (verified track-legal anchor)
+                let id = p.alloc_id();
+                let mut d0 = Tower::new(id, TowerKind::DartMonkey, 294.0, 256.0, &config.towers);
+                d0.path1 = 2;
+                d0.path2 = 3;
+                d0.total_invested = 1050.0;
+                p.towers.push(d0);
+
+                // Banana Plantations (2-0)
+                for &(fx, fy) in farm_coords.iter().take(n_plantations) {
+                    let fid = p.alloc_id();
+                    let mut f = Tower::new(fid, TowerKind::BananaFarm, fx, fy, &config.towers);
+                    f.path1 = if round >= 20 { 3 } else { 2 };
+                    f.total_invested = if round >= 20 { 6100.0 } else { 2900.0 };
+                    p.towers.push(f);
+                }
+
+                if add_jugg {
+                    let jid = p.alloc_id();
+                    let mut j = Tower::new(jid, TowerKind::DartMonkey, 238.0, 316.0, &config.towers);
+                    j.path1 = 4;
+                    j.path2 = 2;
+                    j.target_mode = TargetMode::Last;
+                    j.total_invested = 2720.0;
+                    p.towers.push(j);
+                }
+
+                if add_ods {
+                    let aid = p.alloc_id();
+                    let mut a = Tower::new(aid, TowerKind::MonkeyAce, 200.0, 240.0, &config.towers);
+                    // Real BTDB1 2-3 Operation: Dart Storm (Rapid Fire + Sharper Darts + Pineapple + Spy Plane + ODS)
+                    a.path1 = 2;
+                    a.path2 = 3;
+                    a.total_invested = 5700.0;
+                    p.towers.push(a);
+                }
+            }
+        }
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.winner.is_some()
+    }
+
+    pub fn apply_action(&mut self, player_idx: usize, action: Action) -> ActionResult {
+        if self.winner.is_some() {
+            return ActionResult::RejectedInvalid;
+        }
+        match action {
+            Action::Noop => ActionResult::Applied,
+            Action::Place { kind, x, y } => {
+                let cost = Tower::base_cost(kind, &self.config.towers);
+                let p = &mut self.players[player_idx];
+                if p.cash + 1e-4 < cost {
+                    return ActionResult::RejectedInsufficientCash;
+                }
+                if !p.can_place_tower(kind, x, y, &self.map, &self.config) {
+                    return ActionResult::RejectedPlacementBlocked;
+                }
+                p.cash -= cost;
+                let id = p.alloc_id();
+                let mut tower = Tower::new(id, kind, x, y, &self.config.towers);
+                if kind == TowerKind::BananaFarm
+                    && self.pregame_remaining_s <= 0.0
+                    && self.round > 0
+                    && self.round_elapsed_s > 0.0
+                {
+                    // Authentic BTDB1 rule: a Banana Farm placed mid-round only emits bunches
+                    // scheduled AFTER placement — never retroactive bunches from earlier in the round!
+                    let round_duration = self.current_round_spec_ref().spawn_end_s.max(8.0);
+                    let round_frac = (self.round_elapsed_s / round_duration).clamp(0.0, 1.0);
+                    let total_bunches = self.config.towers.banana_farm.bunches_per_round[0];
+                    tower.bunches_emitted_this_round =
+                        ((round_frac * total_bunches as f32).ceil() as u8).min(total_bunches);
+                }
+                self.players[player_idx].towers.push(tower);
+                self.players[player_idx].towers_version =
+                    self.players[player_idx].towers_version.wrapping_add(1);
+                ActionResult::Applied
+            }
+            Action::Upgrade { tower_id, path } => {
+                let p = &mut self.players[player_idx];
+                let Some(t_idx) = p.towers.iter().position(|t| t.id == tower_id) else {
+                    return ActionResult::RejectedInvalid;
+                };
+                let Some(cost) = p.towers[t_idx].upgrade_cost(path, &self.config.towers) else {
+                    return ActionResult::RejectedInvalid;
+                };
+                if p.cash + 1e-4 < cost {
+                    return ActionResult::RejectedInsufficientCash;
+                }
+                p.cash -= cost;
+                p.towers[t_idx].apply_upgrade(path, cost, &self.config.towers);
+                if self.pregame_remaining_s <= 0.0 && self.round > 0 && self.round_elapsed_s > 0.0 {
+                    let round_duration = self.current_round_spec_ref().spawn_end_s.max(8.0);
+                    let round_frac = (self.round_elapsed_s / round_duration).clamp(0.0, 1.0);
+                    let t = &mut self.players[player_idx].towers[t_idx];
+                    if t.kind == TowerKind::BananaFarm {
+                        if path == 0 && !t.is_bank() {
+                            let new_tot =
+                                self.config.towers.banana_farm.bunches_per_round[t.path1 as usize];
+                            let elapsed_bunches =
+                                ((round_frac * new_tot as f32).ceil() as u8).min(new_tot);
+                            t.bunches_emitted_this_round =
+                                t.bunches_emitted_this_round.max(elapsed_bunches);
+                        } else if path == 1 && t.path2 == 3 && self.round_elapsed_s > 0.5 {
+                            // Bloons Wiki BTDB1 rule: Monkey Bank gives no income on the partial round it is upgraded.
+                            t.bunches_emitted_this_round = 255;
+                        }
+                    }
+                }
+                ActionResult::Applied
+            }
+            Action::Sell { tower_id } => {
+                let p = &mut self.players[player_idx];
+                let Some(t_idx) = p.towers.iter().position(|t| t.id == tower_id) else {
+                    return ActionResult::RejectedInvalid;
+                };
+                let val = p.towers[t_idx].sell_value(&self.config.towers);
+                p.towers.swap_remove(t_idx);
+                p.towers_version = p.towers_version.wrapping_add(1);
+                p.cash += val;
+                ActionResult::Applied
+            }
+            Action::SetTarget { tower_id, mode } => {
+                let p = &mut self.players[player_idx];
+                let Some(t) = p.towers.iter_mut().find(|t| t.id == tower_id) else {
+                    return ActionResult::RejectedInvalid;
+                };
+                t.target_mode = mode;
+                t.target_cd_s = 4.0;
+                p.target_toggle_cd_s = 4.0;
+                ActionResult::Applied
+            }
+            Action::SetAcePath { tower_id, path } => {
+                let p = &mut self.players[player_idx];
+                if p.ace_path_toggle_cd_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let Some(t) = p.towers.iter_mut().find(|t| t.id == tower_id) else {
+                    return ActionResult::RejectedInvalid;
+                };
+                if t.kind != TowerKind::MonkeyAce {
+                    return ActionResult::RejectedInvalid;
+                }
+                if t.ace_path_cd_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                t.flight_path = path;
+                t.ace_path_cd_s = 4.0;
+                p.ace_path_toggle_cd_s = 4.0;
+                ActionResult::Applied
+            }
+            Action::CollectBank { tower_id } => {
+                let p = &mut self.players[player_idx];
+                let Some(t) = p.towers.iter_mut().find(|t| t.id == tower_id) else {
+                    return ActionResult::RejectedInvalid;
+                };
+                if !t.is_bank() || t.bank_balance <= 0.0 {
+                    return ActionResult::RejectedInvalid;
+                }
+                p.cash += t.bank_balance;
+                t.bank_balance = 0.0;
+                ActionResult::Applied
+            }
+            Action::ActivateAbility { tower_id } => self.activate_ability(player_idx, tower_id),
+            Action::SendBloon { send_idx } => {
+                if self.pregame_remaining_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let Some(spec) = self.config.sends.get(send_idx) else {
+                    return ActionResult::RejectedInvalid;
+                };
+                if !spec.is_available(self.round) {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let opp_idx = 1 - player_idx;
+                if self.players[opp_idx].incoming_sends.len() >= MAX_SEND_QUEUE {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let sender = &mut self.players[player_idx];
+                if sender.send_cooldowns[send_idx] > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                if sender.cash + 1e-4 < spec.cost {
+                    return ActionResult::RejectedInsufficientCash;
+                }
+                sender.cash -= spec.cost;
+                sender.eco = (sender.eco + spec.eco_delta).max(250.0);
+                // Long-cooldown single blimps (MOAB/BFB/ZOMG) keep a dedicated per-send cooldown;
+                // standard eco/rush sends are rate-limited sequentially by the shared FIFO queue.
+                if spec.cooldown_s > 2.0 {
+                    sender.send_cooldowns[send_idx] = spec.cooldown_s;
+                    if send_idx < 32 {
+                        sender.active_send_cd_mask |= 1u32 << send_idx;
+                    }
+                }
+                sender.total_sent_cost += spec.cost;
+
+                let load_s = spec.cooldown_s.max((spec.count as f32) * spec.spacing_s);
+                self.players[opp_idx].incoming_sends.push(PendingSend {
+                    bloon: spec.bloon,
+                    camo: spec.camo,
+                    regrow: spec.regrow,
+                    remaining: spec.count,
+                    spacing_s: spec.spacing_s,
+                    timer_s: 0.0,
+                    load_remaining_s: load_s,
+                });
+                ActionResult::Applied
+            }
+            Action::TowerBoost => {
+                if self.pregame_remaining_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let bcfg = &self.config.towers.boosts;
+                let p = &mut self.players[player_idx];
+                if p.tower_boosts_left == 0 || p.tower_boost_cooldown_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                p.tower_boosts_left -= 1;
+                p.tower_boost_active_s = bcfg.tower_boost_duration_s;
+                p.tower_boost_cooldown_s = bcfg.tower_boost_cooldown_s;
+                ActionResult::Applied
+            }
+            Action::BloonBoost => {
+                // In BTDB1 Assault Mode, Bloon Boost is locked during Pregame & Round 1
+                if self.pregame_remaining_s > 0.0 || self.round < 2 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let bcfg = &self.config.towers.boosts;
+                let p = &mut self.players[player_idx];
+                if p.bloon_boosts_left == 0 || p.bloon_boost_cooldown_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                p.bloon_boosts_left -= 1;
+                p.bloon_boost_active_s = bcfg.bloon_boost_duration_s;
+                p.bloon_boost_cooldown_s = bcfg.bloon_boost_cooldown_s;
+                ActionResult::Applied
+            }
+            Action::PlaceSpikes { track_frac } => {
+                if self.pregame_remaining_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let bcfg = &self.config.towers.boosts;
+                let p = &mut self.players[player_idx];
+                if p.spikes_left == 0 || p.spikes_cooldown_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
+                let frac = track_frac.clamp(0.05, 0.98);
+                let dist = frac * self.map.ai_path.total_length;
+                let (x, y) = self.map.ai_path.sample_pos(dist);
+                p.spikes_left -= 1;
+                p.spikes_cooldown_s = bcfg.spikes_cooldown_s;
+                p.spike_piles.push(RoadSpikePile {
+                    x,
+                    y,
+                    dist,
+                    pierce_left: bcfg.spikes_pierce,
+                    rounds_left: bcfg.spikes_max_rounds,
+                });
+                ActionResult::Applied
+            }
+        }
+    }
+
+    fn activate_ability(&mut self, player_idx: usize, tower_id: u32) -> ActionResult {
+        let p = &mut self.players[player_idx];
+        let Some(t_idx) = p.towers.iter().position(|t| t.id == tower_id) else {
+            return ActionResult::RejectedInvalid;
+        };
+        let t_kind = p.towers[t_idx].kind;
+        if !p.towers[t_idx].has_activated_ability() {
+            return ActionResult::RejectedInvalid;
+        }
+        if p.towers[t_idx].ability_cooldown > 0.0 {
+            return ActionResult::RejectedCooldownOrUnavailable;
+        }
+
+        match t_kind {
+            TowerKind::DartMonkey => {
+                // Super Monkey Fan Club: transforms up to 10 nearest Dart Monkeys within radius
+                let dcfg = &self.config.towers.dart_monkey;
+                let ox = p.towers[t_idx].x;
+                let oy = p.towers[t_idx].y;
+                p.towers[t_idx].ability_cooldown = dcfg.smfc_ability_cooldown_s;
+
+                let r_sq = dcfg.smfc_radius * dcfg.smfc_radius;
+                let mut candidates: Vec<(usize, f32)> = p
+                    .towers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.kind == TowerKind::DartMonkey && t.path1 < 3)
+                    .map(|(i, t)| {
+                        let dx = t.x - ox;
+                        let dy = t.y - oy;
+                        (i, dx * dx + dy * dy)
+                    })
+                    .filter(|(_, d2)| *d2 <= r_sq)
+                    .collect();
+                candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+                for (i, _) in candidates.into_iter().take(dcfg.smfc_max_targets) {
+                    p.towers[i].smfc_remaining_s = dcfg.smfc_duration_s;
+                }
+                ActionResult::Applied
+            }
+            TowerKind::MonkeyAce => {
+                // Ground Zero: 700 Normal damage to every bloon on player's side
+                let acfg = &self.config.towers.monkey_ace;
+                p.towers[t_idx].ability_cooldown = acfg.gz_ability_cooldown_s;
+                let gz_dmg = acfg.gz_damage;
+
+                let mut spawned_children = Vec::new();
+                let mut total_pops = 0u64;
+                let mut total_cash = 0i32;
+                let mut next_id = p.next_entity_id;
+
+                let mut i = 0;
+                while i < p.bloons.len() {
+                    let (pops, cash, alive) = p.bloons[i].apply_damage(
+                        gz_dmg,
+                        DamageType::Normal,
+                        0,
+                        &self.config.bloons,
+                        &self.map,
+                        &mut next_id,
+                        &mut spawned_children,
+                    );
+                    total_pops += pops as u64;
+                    total_cash += cash;
+                    if !alive {
+                        p.bloons.swap_remove(i);
+                    } else {
+                        i += 1;
+                    }
+                }
+                p.next_entity_id = next_id;
+                p.bloons.extend(spawned_children);
+                p.towers[t_idx].pops += total_pops;
+                p.total_pops += total_pops;
+                p.cash += total_cash as f32;
+                ActionResult::Applied
+            }
+            TowerKind::BananaFarm => ActionResult::RejectedInvalid,
+        }
+    }
+
+    /// Advances the entire 2-player match by exactly 1 tick (1/60 s).
+    pub fn step(&mut self, p0_actions: &[Action], p1_actions: &[Action]) {
+        SPATIAL_SCRATCH.with(|cell| {
+            let mut grid = cell.borrow_mut();
+            self.step_inner(p0_actions, p1_actions, &mut grid);
+        });
+    }
+
+    /// Advances 1 tick using a caller-held `SpatialScratch` (eliminates per-tick TLS borrows in batch loops).
+    #[inline]
+    pub fn step_with_scratch(
+        &mut self,
+        p0_actions: &[Action],
+        p1_actions: &[Action],
+        scratch: &mut SpatialScratch,
+    ) {
+        self.step_inner(p0_actions, p1_actions, &mut scratch.0);
+    }
+
+    #[inline]
+    fn step_inner(&mut self, p0_actions: &[Action], p1_actions: &[Action], grid: &mut SpatialGrid) {
+        if self.winner.is_some() {
+            return;
+        }
+
+        for &a in p0_actions {
+            self.apply_action(0, a);
+        }
+        for &a in p1_actions {
+            self.apply_action(1, a);
+        }
+
+        self.tick += 1;
+        self.time_s += DT;
+
+        let in_pregame = self.pregame_remaining_s > 0.0;
+        if in_pregame {
+            self.pregame_remaining_s = (self.pregame_remaining_s - DT).max(0.0);
+        } else {
+            self.round_elapsed_s += DT;
+            // 1. Spawn natural AI waves symmetrically onto both players' tracks
+            self.step_natural_spawns();
+        }
+
+        // 2. Tick timers, incoming player sends, farms, Ace flight, towers, projectiles, and bloons
+        let opp_bloon_boost_active = [
+            self.players[1].bloon_boost_active_s > 0.0,
+            self.players[0].bloon_boost_active_s > 0.0,
+        ];
+        self.step_player(0, opp_bloon_boost_active[0], grid);
+        self.step_player(1, opp_bloon_boost_active[1], grid);
+
+        // 3. Eco payout every 6.0 seconds (including first tick at 00:06 during Pregame!)
+        self.eco_timer_s -= DT;
+        if self.eco_timer_s <= 0.0 {
+            self.eco_timer_s += self.config.rounds.eco_interval_s;
+            for p in &mut self.players {
+                p.cash += p.eco;
+            }
+        }
+
+        // 4. Round progression (authentic BTDB1 anti-stall / max-stall logic)
+        if !in_pregame {
+            self.step_round_progression();
+        }
+
+        // 5. Win/loss check
+        self.check_winner();
+    }
+
+    fn step_natural_spawns(&mut self) {
+        if self.round_all_spawned {
+            return;
+        }
+        let waves_len = self.current_round_spec_ref().waves.len();
+        let mut all_done = true;
+        for w_idx in 0..waves_len {
+            let wave = self.current_round_spec_ref().waves[w_idx].clone();
+            let spawned = &mut self.wave_cursors[w_idx];
+            while *spawned < wave.count {
+                let spawn_t = wave.start_s + (*spawned as f32) * wave.spacing_s;
+                if self.round_elapsed_s + 1e-6 >= spawn_t {
+                    *spawned += 1;
+                    for p in &mut self.players {
+                        let id = p.alloc_id();
+                        let b = Bloon::spawn(
+                            id,
+                            wave.bloon,
+                            wave.bloon,
+                            0.0,
+                            false,
+                            wave.camo,
+                            wave.regrow,
+                            self.round,
+                            &self.config.bloons,
+                            &self.map,
+                        );
+                        p.bloons.push(b);
+                    }
+                } else {
+                    break;
+                }
+            }
+            if *spawned < wave.count {
+                all_done = false;
+            }
+        }
+        self.round_all_spawned = all_done;
+    }
+
+    fn step_player(&mut self, p_idx: usize, sent_bloons_boosted: bool, grid: &mut SpatialGrid) {
+        let cfg = &self.config;
+        let map = &self.map;
+        let round = self.round;
+        let round_duration = self.current_round_spec_ref().spawn_end_s.max(8.0);
+        let round_frac = (self.round_elapsed_s / round_duration).clamp(0.0, 1.0);
+
+        let p = &mut self.players[p_idx];
+
+        // Timers & cooldowns (bitmask skips 23-element scan when no long send cooldown is active)
+        if p.active_send_cd_mask != 0 {
+            let mut m = p.active_send_cd_mask;
+            while m != 0 {
+                let idx = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let cd = &mut p.send_cooldowns[idx];
+                let next = (*cd - DT).max(0.0);
+                *cd = next;
+                if next <= 0.0 {
+                    p.active_send_cd_mask &= !(1u32 << idx);
+                }
+            }
+        }
+        if p.tower_boost_active_s > 0.0 {
+            p.tower_boost_active_s = (p.tower_boost_active_s - DT).max(0.0);
+        }
+        if p.tower_boost_cooldown_s > 0.0 {
+            p.tower_boost_cooldown_s = (p.tower_boost_cooldown_s - DT).max(0.0);
+        }
+        if p.bloon_boost_active_s > 0.0 {
+            p.bloon_boost_active_s = (p.bloon_boost_active_s - DT).max(0.0);
+        }
+        if p.bloon_boost_cooldown_s > 0.0 {
+            p.bloon_boost_cooldown_s = (p.bloon_boost_cooldown_s - DT).max(0.0);
+        }
+        if p.spikes_cooldown_s > 0.0 {
+            p.spikes_cooldown_s = (p.spikes_cooldown_s - DT).max(0.0);
+        }
+        if p.target_toggle_cd_s > 0.0 {
+            p.target_toggle_cd_s = (p.target_toggle_cd_s - DT).max(0.0);
+        }
+        if p.ace_path_toggle_cd_s > 0.0 {
+            p.ace_path_toggle_cd_s = (p.ace_path_toggle_cd_s - DT).max(0.0);
+        }
+
+        // Incoming player-sent bloon queue: single shared FIFO queue (only front item spawns/loads!)
+        if let Some(front) = p.incoming_sends.first_mut() {
+            front.timer_s -= DT;
+            front.load_remaining_s = (front.load_remaining_s - DT).max(0.0);
+            while front.remaining > 0 && front.timer_s <= 0.0 {
+                let bloon = front.bloon;
+                let camo = front.camo;
+                let regrow = front.regrow;
+                let spacing = front.spacing_s;
+                front.remaining -= 1;
+                front.timer_s += spacing;
+                let id = p.next_entity_id;
+                p.next_entity_id = p.next_entity_id.wrapping_add(1).max(1);
+                let mut b = Bloon::spawn(
+                    id,
+                    bloon,
+                    bloon,
+                    0.0,
+                    true,
+                    camo,
+                    regrow,
+                    round,
+                    &cfg.bloons,
+                    map,
+                );
+                b.boosted = sent_bloons_boosted;
+                p.bloons.push(b);
+            }
+            if front.remaining == 0 && front.load_remaining_s <= 0.0 {
+                p.incoming_sends.remove(0);
+            }
+        }
+
+        let boost_speed_mult = if p.tower_boost_active_s > 0.0 {
+            cfg.towers.boosts.tower_boost_attack_speed_mult
+        } else {
+            1.0
+        };
+
+        let mut farm_cash_gain = 0.0_f32;
+        let inv_cx = 8.0 / map.width;
+        let inv_cy = 8.0 / map.height;
+
+        let PlayerState {
+            towers,
+            bloons,
+            projectiles,
+            scratch_children,
+            ..
+        } = p;
+
+        let mut cash_from_pops = 0i32;
+        let mut total_pops_added = 0u64;
+        let mut next_id = p.next_entity_id;
+
+        if bloons.is_empty() {
+            // Fast path when no bloons are on track (Pregame, between waves): skip spatial grid & collision completely!
+            for tower in towers.iter_mut() {
+                match tower.kind {
+                    TowerKind::BananaFarm => {
+                        if !tower.is_bank() {
+                            let fcfg = &cfg.towers.banana_farm;
+                            let total_bunches = fcfg.bunches_per_round[tower.path1 as usize];
+                            let target_emitted = ((round_frac * total_bunches as f32).floor() as u8)
+                                .min(total_bunches);
+                            if target_emitted > tower.bunches_emitted_this_round {
+                                let delta = target_emitted - tower.bunches_emitted_this_round;
+                                tower.bunches_emitted_this_round = target_emitted;
+                                let mut val = fcfg.value_per_bunch[tower.path1 as usize];
+                                if tower.path2 >= 2 {
+                                    val *= fcfg.valuable_bananas_mult;
+                                }
+                                farm_cash_gain += (delta as f32) * val;
+                            }
+                        }
+                    }
+                    TowerKind::DartMonkey => {
+                        if tower.ability_cooldown > 0.0 {
+                            tower.ability_cooldown = (tower.ability_cooldown - DT).max(0.0);
+                        }
+                        if tower.smfc_remaining_s > 0.0 {
+                            tower.smfc_remaining_s = (tower.smfc_remaining_s - DT).max(0.0);
+                        }
+                        if tower.attack_timer > 0.0 {
+                            tower.attack_timer = (tower.attack_timer - DT * boost_speed_mult).max(0.0);
+                        }
+                        if tower.target_cd_s > 0.0 {
+                            tower.target_cd_s = (tower.target_cd_s - DT).max(0.0);
+                        }
+                    }
+                    TowerKind::MonkeyAce => {
+                        if tower.ability_cooldown > 0.0 {
+                            tower.ability_cooldown = (tower.ability_cooldown - DT).max(0.0);
+                        }
+                        if tower.attack_timer > 0.0 {
+                            tower.attack_timer -= DT * boost_speed_mult;
+                        }
+                        if tower.ace_path_cd_s > 0.0 {
+                            tower.ace_path_cd_s = (tower.ace_path_cd_s - DT).max(0.0);
+                        }
+                        tower.step_ace_flight(DT, cfg);
+                        if tower.path2 >= 1 {
+                            tower.pineapple_timer -= DT * boost_speed_mult;
+                            if tower.pineapple_timer <= 0.0 {
+                                let acfg = &cfg.towers.monkey_ace;
+                                tower.pineapple_timer += acfg.pineapple_interval_s;
+                                projectiles.push(Projectile {
+                                    kind: ProjectileKind::Pineapple,
+                                    source_tower_id: tower.id,
+                                    x: tower.plane_x,
+                                    y: tower.plane_y,
+                                    vx: 0.0,
+                                    vy: 0.0,
+                                    radius: 10.0,
+                                    pierce_left: acfg.pineapple_pierce,
+                                    damage: acfg.pineapple_damage,
+                                    ceramic_bonus: 0,
+                                    dmg_type: DamageType::Explosion,
+                                    sees_camo: true,
+                                    lifetime_s: acfg.pineapple_fuse_s,
+                                    bounces_left: 0,
+                                    homing_turn_rate: 0.0,
+                                    blast_radius: acfg.pineapple_blast_radius,
+                                    hit_ids: HitIds::new(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Advance remaining in-flight projectiles without any bloon collision checks
+            let mut pr_i = 0;
+            while pr_i < projectiles.len() {
+                let pr = &mut projectiles[pr_i];
+                pr.lifetime_s -= DT;
+                let remove_proj = if pr.kind == ProjectileKind::Pineapple {
+                    pr.lifetime_s <= 0.0
+                } else {
+                    pr.x += pr.vx * DT;
+                    pr.y += pr.vy * DT;
+                    if pr.bounces_left > 0 {
+                        let mut bounced = false;
+                        if pr.x < pr.radius {
+                            pr.x = pr.radius;
+                            pr.vx = pr.vx.abs();
+                            bounced = true;
+                        } else if pr.x > map.width - pr.radius {
+                            pr.x = map.width - pr.radius;
+                            pr.vx = -pr.vx.abs();
+                            bounced = true;
+                        }
+                        if pr.y < pr.radius {
+                            pr.y = pr.radius;
+                            pr.vy = pr.vy.abs();
+                            bounced = true;
+                        } else if pr.y > map.height - pr.radius {
+                            pr.y = map.height - pr.radius;
+                            pr.vy = -pr.vy.abs();
+                            bounced = true;
+                        }
+                        if bounced {
+                            pr.bounces_left -= 1;
+                            pr.hit_ids.clear();
+                        }
+                    }
+                    pr.pierce_left == 0
+                        || pr.lifetime_s <= 0.0
+                        || pr.x < -30.0
+                        || pr.x > map.width + 30.0
+                        || pr.y < -30.0
+                        || pr.y > map.height + 30.0
+                };
+                if remove_proj {
+                    projectiles.swap_remove(pr_i);
+                } else {
+                    pr_i += 1;
+                }
+            }
+
+            p.cash += farm_cash_gain;
+            return;
+        }
+
+        // Active-bloons path: use L1-resident thread-local AVX2 SoA + 8x8 spatial grid (built lazily!)
+        {
+            let mut grid_built = false;
+
+            for tower in towers.iter_mut() {
+                match tower.kind {
+                    TowerKind::BananaFarm => {
+                        if !tower.is_bank() {
+                            let fcfg = &cfg.towers.banana_farm;
+                            let total_bunches = fcfg.bunches_per_round[tower.path1 as usize];
+                            let target_emitted = ((round_frac * total_bunches as f32).floor() as u8)
+                                .min(total_bunches);
+                            if target_emitted > tower.bunches_emitted_this_round {
+                                let delta = target_emitted - tower.bunches_emitted_this_round;
+                                tower.bunches_emitted_this_round = target_emitted;
+                                let mut val = fcfg.value_per_bunch[tower.path1 as usize];
+                                if tower.path2 >= 2 {
+                                    val *= fcfg.valuable_bananas_mult;
+                                }
+                                farm_cash_gain += (delta as f32) * val;
+                            }
+                        }
+                    }
+                    TowerKind::DartMonkey => {
+                        if tower.ability_cooldown > 0.0 {
+                            tower.ability_cooldown = (tower.ability_cooldown - DT).max(0.0);
+                        }
+                        if tower.smfc_remaining_s > 0.0 {
+                            tower.smfc_remaining_s = (tower.smfc_remaining_s - DT).max(0.0);
+                        }
+                        if tower.attack_timer > 0.0 {
+                            tower.attack_timer -= DT * boost_speed_mult;
+                        }
+                        if tower.target_cd_s > 0.0 {
+                            tower.target_cd_s = (tower.target_cd_s - DT).max(0.0);
+                        }
+                        if tower.attack_timer <= 0.0 {
+                            if !grid_built {
+                                grid.build(bloons, cfg, inv_cx, inv_cy);
+                                grid_built = true;
+                            }
+                            if let Some(target_idx) = select_target(tower, bloons, grid, cfg) {
+                                let b = &bloons[target_idx];
+                                let (tx, ty) = (b.x, b.y);
+                                let mut shots = 0u32;
+                                while tower.attack_timer <= 0.0 && shots < 4 {
+                                    fire_dart_monkey(tower, tx, ty, cfg, projectiles);
+                                    shots += 1;
+                                }
+                            } else {
+                                tower.attack_timer = 0.0;
+                            }
+                        }
+                    }
+                    TowerKind::MonkeyAce => {
+                        if tower.ability_cooldown > 0.0 {
+                            tower.ability_cooldown = (tower.ability_cooldown - DT).max(0.0);
+                        }
+                        if tower.attack_timer > 0.0 {
+                            tower.attack_timer -= DT * boost_speed_mult;
+                        }
+                        if tower.ace_path_cd_s > 0.0 {
+                            tower.ace_path_cd_s = (tower.ace_path_cd_s - DT).max(0.0);
+                        }
+                        tower.step_ace_flight(DT, cfg);
+                        // Exploding Pineapple (x-1)
+                        if tower.path2 >= 1 {
+                            tower.pineapple_timer -= DT * boost_speed_mult;
+                            if tower.pineapple_timer <= 0.0 {
+                                let acfg = &cfg.towers.monkey_ace;
+                                tower.pineapple_timer += acfg.pineapple_interval_s;
+                                projectiles.push(Projectile {
+                                    kind: ProjectileKind::Pineapple,
+                                    source_tower_id: tower.id,
+                                    x: tower.plane_x,
+                                    y: tower.plane_y,
+                                    vx: 0.0,
+                                    vy: 0.0,
+                                    radius: 10.0,
+                                    pierce_left: acfg.pineapple_pierce,
+                                    damage: acfg.pineapple_damage,
+                                    ceramic_bonus: 0,
+                                    dmg_type: DamageType::Explosion,
+                                    sees_camo: true, // Pineapples pop camo in BTDB1
+                                    lifetime_s: acfg.pineapple_fuse_s,
+                                    bounces_left: 0,
+                                    homing_turn_rate: 0.0,
+                                    blast_radius: acfg.pineapple_blast_radius,
+                                    hit_ids: HitIds::new(),
+                                });
+                            }
+                        }
+
+                        let mut ace_shots = 0u32;
+                        while tower.attack_timer <= 0.0 && ace_shots < 4 {
+                            let before = projectiles.len();
+                            fire_monkey_ace(tower, bloons, cfg, projectiles);
+                            if projectiles.len() == before {
+                                tower.attack_timer = 0.0;
+                                break;
+                            }
+                            ace_shots += 1;
+                        }
+                    }
+                }
+            }
+
+            // Move projectiles & resolve collisions via exact-order AVX2 SoA + 8x8 cell bitsets
+            if !projectiles.is_empty() {
+                if !grid_built {
+                    grid.build(bloons, cfg, inv_cx, inv_cy);
+                }
+                scratch_children.clear();
+                let radii = &cfg.bloons.radius;
+
+                let mut pr_i = 0;
+                while pr_i < projectiles.len() {
+                let mut remove_proj = false;
+                let pr = &mut projectiles[pr_i];
+                pr.lifetime_s -= DT;
+
+                if pr.kind == ProjectileKind::Pineapple {
+                    if pr.lifetime_s <= 0.0 {
+                        let (bx, by, br, dmg, pierce, dmg_type, sees_camo, src_id) = (
+                            pr.x,
+                            pr.y,
+                            pr.blast_radius,
+                            pr.damage,
+                            pr.pierce_left,
+                            pr.dmg_type,
+                            pr.sees_camo,
+                            pr.source_tower_id,
+                        );
+                        if !bloons.is_empty() && pierce > 0 {
+                            let proj_pops = resolve_blast_detonation(
+                                bx,
+                                by,
+                                br,
+                                dmg,
+                                pierce,
+                                dmg_type,
+                                sees_camo,
+                                bloons,
+                                grid,
+                                cfg,
+                                map,
+                                &mut next_id,
+                                scratch_children,
+                                &mut cash_from_pops,
+                            );
+                            if proj_pops > 0 {
+                                total_pops_added += proj_pops;
+                                if let Some(t) = towers.iter_mut().find(|t| t.id == src_id) {
+                                    t.pops += proj_pops;
+                                }
+                            }
+                        }
+                        remove_proj = true;
+                    }
+                } else {
+                    // Optional Neva-Miss / Spectre homing (AVX2 SIMD + trig-free vector rotation!)
+                    if pr.homing_turn_rate > 0.0 && !bloons.is_empty() {
+                        if let Some((best_dx, best_dy, best_d2)) =
+                            find_homing_target(pr, bloons, grid)
+                        {
+                            if best_d2 > 1e-12 {
+                                let vx = pr.vx;
+                                let vy = pr.vy;
+                                let v2 = vx * vx + vy * vy;
+                                let dot = vx * best_dx + vy * best_dy;
+                                let cross = vx * best_dy - vy * best_dx;
+                                // Fast exact constants for Neva-Miss (10.5) & Spectre (4.0) to avoid sin_cos completely!
+                                let (sin_mt, cos_mt) = if (DT - (1.0 / 20.0)).abs() < 1e-6 {
+                                    if pr.homing_turn_rate == 10.5 {
+                                        // Exact (10.5 / 20.0).sin_cos()
+                                        (0.501213_f32, 0.865324_f32)
+                                    } else if pr.homing_turn_rate == 4.0 {
+                                        // Exact (4.0 / 20.0).sin_cos()
+                                        (0.19866933_f32, 0.9800666_f32)
+                                    } else {
+                                        #[cold]
+                                        #[inline(never)]
+                                        fn homing_sc_cold(x: f32) -> (f32, f32) {
+                                            x.sin_cos()
+                                        }
+                                        homing_sc_cold(pr.homing_turn_rate * DT)
+                                    }
+                                } else {
+                                    #[cold]
+                                    #[inline(never)]
+                                    fn homing_sc_cold_dt(x: f32) -> (f32, f32) {
+                                        x.sin_cos()
+                                    }
+                                    homing_sc_cold_dt(pr.homing_turn_rate * DT)
+                                };
+                                if dot > 0.0 && dot * dot >= (cos_mt * cos_mt) * v2 * best_d2 {
+                                    // Fast exact reciprocal sqrt (rsqrtss + 1 Newton-Raphson step = full f32 precision in ~4 cycles!)
+                                    let x = best_d2 / v2.max(1.0);
+                                    #[cfg(target_arch = "x86_64")]
+                                    let scale = unsafe {
+                                        use std::arch::x86_64::*;
+                                        let vx = _mm_set_ss(x);
+                                        let y = _mm_cvtss_f32(_mm_rsqrt_ss(vx));
+                                        y * (1.5 - 0.5 * x * y * y)
+                                    };
+                                    #[cfg(not(target_arch = "x86_64"))]
+                                    let scale = (1.0 / x).sqrt();
+                                    pr.vx = best_dx * scale;
+                                    pr.vy = best_dy * scale;
+                                } else {
+                                    let s = if cross >= 0.0 { sin_mt } else { -sin_mt };
+                                    pr.vx = vx * cos_mt - vy * s;
+                                    pr.vy = vx * s + vy * cos_mt;
+                                }
+                            }
+                        }
+                    }
+
+                    let old_x = pr.x;
+                    let old_y = pr.y;
+                    pr.x += pr.vx * DT;
+                    pr.y += pr.vy * DT;
+
+                    // Juggernaut wall bouncing off Offside edges
+                    if pr.bounces_left > 0 {
+                        let mut bounced = false;
+                        if pr.x < pr.radius {
+                            pr.x = pr.radius;
+                            pr.vx = pr.vx.abs();
+                            bounced = true;
+                        } else if pr.x > map.width - pr.radius {
+                            pr.x = map.width - pr.radius;
+                            pr.vx = -pr.vx.abs();
+                            bounced = true;
+                        }
+                        if pr.y < pr.radius {
+                            pr.y = pr.radius;
+                            pr.vy = pr.vy.abs();
+                            bounced = true;
+                        } else if pr.y > map.height - pr.radius {
+                            pr.y = map.height - pr.radius;
+                            pr.vy = -pr.vy.abs();
+                            bounced = true;
+                        }
+                        if bounced {
+                            pr.bounces_left -= 1;
+                            pr.hit_ids.clear();
+                        }
+                    }
+
+                    // Swept segment-circle collision check against bloons (AVX2 SoA for <=64, exact-order cell bitsets for >64)
+                    let mut detonated_bomb = false;
+                    if !bloons.is_empty() && pr.pierce_left > 0 {
+                        let expand = pr.radius + grid.max_bloon_r;
+                        let seg_min_x = old_x.min(pr.x) - expand;
+                        let seg_max_x = old_x.max(pr.x) + expand;
+                        let seg_min_y = old_y.min(pr.y) - expand;
+                        let seg_max_y = old_y.max(pr.y) + expand;
+                        if seg_max_x >= grid.min_x
+                            && seg_min_x <= grid.max_x
+                            && seg_max_y >= grid.min_y
+                            && seg_min_y <= grid.max_y
+                        {
+                            let mut proj_pops = 0u64;
+                            if grid.small_mode {
+                                let abx = pr.x - old_x;
+                                let aby = pr.y - old_y;
+                                let mut inv_ab_len_sq = -1.0_f32;
+                                let mut w = 0usize;
+                                while (w << 6) < grid.len_small
+                                    && pr.pierce_left > 0
+                                    && !detonated_bomb
+                                {
+                                    let mut cand_bits = grid.aabb_mask_word(
+                                        w,
+                                        seg_min_x,
+                                        seg_max_x,
+                                        seg_min_y,
+                                        seg_max_y,
+                                        pr.sees_camo,
+                                    );
+                                    if cand_bits != 0 && inv_ab_len_sq < 0.0 {
+                                        let ab_len_sq = abx * abx + aby * aby;
+                                        inv_ab_len_sq = if ab_len_sq > 1e-8 {
+                                            1.0 / ab_len_sq
+                                        } else {
+                                            0.0
+                                        };
+                                    }
+                                    while cand_bits != 0 && pr.pierce_left > 0 {
+                                        let tz = cand_bits.trailing_zeros() as usize;
+                                        let bi = (w << 6) + tz;
+                                        let b = unsafe { bloons.get_unchecked_mut(bi) };
+                                        if !pr.already_hit(b.id) {
+                                            let b_rad = radii[b.kind as usize];
+                                            let hit_r = pr.radius + b_rad;
+                                            let apx = b.x - old_x;
+                                            let apy = b.y - old_y;
+                                            let d2 = if inv_ab_len_sq == 0.0 {
+                                                apx * apx + apy * apy
+                                            } else {
+                                                let t = ((apx * abx + apy * aby) * inv_ab_len_sq)
+                                                    .clamp(0.0, 1.0);
+                                                let dx = apx - abx * t;
+                                                let dy = apy - aby * t;
+                                                dx * dx + dy * dy
+                                            };
+                                            if d2 <= hit_r * hit_r {
+                                                if pr.kind == ProjectileKind::SpectreBomb {
+                                                    detonated_bomb = true;
+                                                    break;
+                                                }
+                                                let parent_id = b.id;
+                                                let prev_children = scratch_children.len();
+                                                if pr.pierce_left > 1 {
+                                                    pr.mark_hit(parent_id);
+                                                }
+                                                let (pops, cash, alive) = b.apply_damage(
+                                                    pr.damage,
+                                                    pr.dmg_type,
+                                                    pr.ceramic_bonus,
+                                                    &cfg.bloons,
+                                                    map,
+                                                    &mut next_id,
+                                                    scratch_children,
+                                                );
+                                                if pr.pierce_left > 1 {
+                                                    for ch in &scratch_children[prev_children..] {
+                                                        if ch.id != parent_id {
+                                                            pr.mark_hit(ch.id);
+                                                        }
+                                                    }
+                                                }
+                                                pr.pierce_left -= 1;
+                                                if pops > 0 {
+                                                    cash_from_pops += cash;
+                                                    proj_pops += pops as u64;
+                                                }
+                                                if !alive {
+                                                    let old_last = bloons.len() - 1;
+                                                    bloons.swap_remove(bi);
+                                                    grid.on_swap_remove_small_aabb_word(
+                                                        bi,
+                                                        old_last,
+                                                        w,
+                                                        tz,
+                                                        seg_min_x,
+                                                        seg_max_x,
+                                                        seg_min_y,
+                                                        seg_max_y,
+                                                        pr.sees_camo,
+                                                        &mut cand_bits,
+                                                    );
+                                                    continue;
+                                                }
+                                            }
+                                        }
+                                        cand_bits &= !(1u64 << tz);
+                                    }
+                                    w += 1;
+                                }
+                            } else {
+                                let proj_mask = grid_aabb_mask(
+                                    seg_min_x, seg_max_x, seg_min_y, seg_max_y, inv_cx, inv_cy,
+                                ) & grid.global_mask;
+                                if proj_mask != 0 {
+                                    let abx = pr.x - old_x;
+                                    let aby = pr.y - old_y;
+                                    let ab_len_sq = abx * abx + aby * aby;
+                                    let inv_ab_len_sq =
+                                        if ab_len_sq > 1e-8 { 1.0 / ab_len_sq } else { 0.0 };
+
+                                    let mut w = 0usize;
+                                    while w < GRID_MAX_WORDS
+                                        && (w << 6) < bloons.len()
+                                        && pr.pierce_left > 0
+                                        && !detonated_bomb
+                                    {
+                                        let mut bits = grid.gather_word(proj_mask, w);
+                                        while bits != 0 && pr.pierce_left > 0 {
+                                            let tz = bits.trailing_zeros() as usize;
+                                            let bi = (w << 6) + tz;
+                                            let b = unsafe { bloons.get_unchecked_mut(bi) };
+                                            if b.x >= seg_min_x
+                                                && b.x <= seg_max_x
+                                                && b.y >= seg_min_y
+                                                && b.y <= seg_max_y
+                                                && (!b.camo || pr.sees_camo)
+                                                && !pr.already_hit(b.id)
+                                            {
+                                                let b_rad = radii[b.kind as usize];
+                                                let hit_r = pr.radius + b_rad;
+                                                let apx = b.x - old_x;
+                                                let apy = b.y - old_y;
+                                                let d2 = if inv_ab_len_sq == 0.0 {
+                                                    apx * apx + apy * apy
+                                                } else {
+                                                    let t = ((apx * abx + apy * aby)
+                                                        * inv_ab_len_sq)
+                                                        .clamp(0.0, 1.0);
+                                                    let dx = apx - abx * t;
+                                                    let dy = apy - aby * t;
+                                                    dx * dx + dy * dy
+                                                };
+                                                if d2 <= hit_r * hit_r {
+                                                    if pr.kind == ProjectileKind::SpectreBomb {
+                                                        detonated_bomb = true;
+                                                        break;
+                                                    }
+                                                    let parent_id = b.id;
+                                                    let prev_children = scratch_children.len();
+                                                    if pr.pierce_left > 1 {
+                                                        pr.mark_hit(parent_id);
+                                                    }
+                                                    let (pops, cash, alive) = b.apply_damage(
+                                                        pr.damage,
+                                                        pr.dmg_type,
+                                                        pr.ceramic_bonus,
+                                                        &cfg.bloons,
+                                                        map,
+                                                        &mut next_id,
+                                                        scratch_children,
+                                                    );
+                                                    if pr.pierce_left > 1 {
+                                                        for ch in &scratch_children[prev_children..]
+                                                        {
+                                                            if ch.id != parent_id {
+                                                                pr.mark_hit(ch.id);
+                                                            }
+                                                        }
+                                                    }
+                                                    pr.pierce_left -= 1;
+                                                    if pops > 0 {
+                                                        cash_from_pops += cash;
+                                                        proj_pops += pops as u64;
+                                                    }
+                                                    if !alive {
+                                                        let old_last = bloons.len() - 1;
+                                                        bloons.swap_remove(bi);
+                                                        grid.on_swap_remove_in_word(
+                                                            bi,
+                                                            old_last,
+                                                            w,
+                                                            tz,
+                                                            proj_mask,
+                                                            &mut bits,
+                                                        );
+                                                        continue;
+                                                    }
+                                                }
+                                            }
+                                            bits &= !(1u64 << tz);
+                                        }
+                                        w += 1;
+                                    }
+
+                                    // Overflow fallback for >512 bloons
+                                    let mut bi = GRID_MAX_BLOONS;
+                                    while bi < bloons.len() && pr.pierce_left > 0 && !detonated_bomb
+                                    {
+                                        let b = &mut bloons[bi];
+                                        if b.x < seg_min_x
+                                            || b.x > seg_max_x
+                                            || b.y < seg_min_y
+                                            || b.y > seg_max_y
+                                            || (b.camo && !pr.sees_camo)
+                                            || pr.already_hit(b.id)
+                                        {
+                                            bi += 1;
+                                            continue;
+                                        }
+                                        let b_rad = radii[b.kind as usize];
+                                        let hit_r = pr.radius + b_rad;
+                                        let apx = b.x - old_x;
+                                        let apy = b.y - old_y;
+                                        let d2 = if inv_ab_len_sq == 0.0 {
+                                            apx * apx + apy * apy
+                                        } else {
+                                            let t = ((apx * abx + apy * aby) * inv_ab_len_sq)
+                                                .clamp(0.0, 1.0);
+                                            let dx = apx - abx * t;
+                                            let dy = apy - aby * t;
+                                            dx * dx + dy * dy
+                                        };
+                                        if d2 <= hit_r * hit_r {
+                                            if pr.kind == ProjectileKind::SpectreBomb {
+                                                detonated_bomb = true;
+                                                break;
+                                            }
+                                            let parent_id = b.id;
+                                            let prev_children = scratch_children.len();
+                                            if pr.pierce_left > 1 {
+                                                pr.mark_hit(parent_id);
+                                            }
+                                            let (pops, cash, alive) = b.apply_damage(
+                                                pr.damage,
+                                                pr.dmg_type,
+                                                pr.ceramic_bonus,
+                                                &cfg.bloons,
+                                                map,
+                                                &mut next_id,
+                                                scratch_children,
+                                            );
+                                            if pr.pierce_left > 1 {
+                                                for ch in &scratch_children[prev_children..] {
+                                                    if ch.id != parent_id {
+                                                        pr.mark_hit(ch.id);
+                                                    }
+                                                }
+                                            }
+                                            pr.pierce_left -= 1;
+                                            if pops > 0 {
+                                                cash_from_pops += cash;
+                                                proj_pops += pops as u64;
+                                            }
+                                            if !alive {
+                                                bloons.swap_remove(bi);
+                                                grid.on_swap_remove_overflow(bi);
+                                                continue;
+                                            }
+                                        }
+                                        bi += 1;
+                                    }
+                                }
+                            }
+
+                            if proj_pops > 0 {
+                                total_pops_added += proj_pops;
+                                let src_id = pr.source_tower_id;
+                                if let Some(t) = towers.iter_mut().find(|t| t.id == src_id) {
+                                    t.pops += proj_pops;
+                                }
+                            }
+                        }
+                    }
+                    if detonated_bomb {
+                        let (bx, by, br, dmg, pierce, dmg_type, sees_camo, src_id) = (
+                            pr.x,
+                            pr.y,
+                            pr.blast_radius,
+                            pr.damage,
+                            pr.pierce_left,
+                            pr.dmg_type,
+                            pr.sees_camo,
+                            pr.source_tower_id,
+                        );
+                        if !bloons.is_empty() && pierce > 0 {
+                            let proj_pops = resolve_blast_detonation(
+                                bx,
+                                by,
+                                br,
+                                dmg,
+                                pierce,
+                                dmg_type,
+                                sees_camo,
+                                bloons,
+                                grid,
+                                cfg,
+                                map,
+                                &mut next_id,
+                                scratch_children,
+                                &mut cash_from_pops,
+                            );
+                            if proj_pops > 0 {
+                                total_pops_added += proj_pops;
+                                if let Some(t) = towers.iter_mut().find(|t| t.id == src_id) {
+                                    t.pops += proj_pops;
+                                }
+                            }
+                        }
+                        remove_proj = true;
+                    } else if pr.pierce_left == 0
+                        || pr.lifetime_s <= 0.0
+                        || pr.x < -30.0
+                        || pr.x > map.width + 30.0
+                        || pr.y < -30.0
+                        || pr.y > map.height + 30.0
+                    {
+                        remove_proj = true;
+                    }
+                }
+
+                if remove_proj {
+                    projectiles.swap_remove(pr_i);
+                } else {
+                    pr_i += 1;
+                }
+
+                // Flush popped children immediately after each projectile so multi-dart volleys
+                // (Triple Darts, ODS, SMFC, Spectre) hit freshly spawned child layers on the same tick!
+                if !scratch_children.is_empty() {
+                    let start_idx = bloons.len();
+                    bloons.extend(scratch_children.drain(..));
+                    grid.insert_range(bloons, start_idx, cfg);
+                }
+            }
+            }
+        }
+
+        p.next_entity_id = next_id;
+        p.total_pops += total_pops_added;
+        p.cash += farm_cash_gain + cash_from_pops as f32;
+
+        if p.bloons.is_empty() {
+            return;
+        }
+
+        // Move bloons, check Red Hot Spikes collisions, tick regrow, and apply leaks
+        let round_speed_scale = crate::config::RoundsConfig::speed_scale(round);
+        let bloon_boost_mult = cfg.towers.boosts.bloon_boost_speed_mult;
+        let speed_dt = &cfg.bloons.speed_dt;
+        let rbe_lut = &cfg.bloons.rbe;
+        let rad_lut = &cfg.bloons.radius;
+        let same_paths = map.same_paths;
+
+        let spike_r = cfg.towers.boosts.spikes_radius;
+        let mut spike_cash = 0i32;
+        let mut spike_pops = 0u64;
+        let mut next_id_s = p.next_entity_id;
+
+        let PlayerState {
+            bloons,
+            spike_piles,
+            scratch_children,
+            lives,
+            ..
+        } = p;
+        scratch_children.clear();
+
+        let mut bi = 0;
+        if spike_piles.is_empty() {
+            // Hot path (~99.5% of ticks): tight bloon advance loop with zero spike-pile checks
+            let ai_path = &map.ai_path;
+            let sent_path = &map.sent_path;
+            let ai_len = ai_path.total_length;
+            while bi < bloons.len() {
+                let b = unsafe { bloons.get_unchecked_mut(bi) };
+                let k_idx = b.kind as usize;
+                let mut step_dist = speed_dt[k_idx] * round_speed_scale;
+                if b.boosted {
+                    step_dist *= bloon_boost_mult;
+                }
+                let ndist = b.dist + step_dist;
+                b.dist = ndist;
+
+                if b.regrow && (b.kind as u8) < (b.original_kind as u8) {
+                    b.regrow_timer -= DT;
+                    if b.regrow_timer <= 0.0 {
+                        b.regrow_timer += cfg.bloons.regrow_interval_s;
+                        if let Some(parent) = b.kind.regrow_parent() {
+                            if (parent as u8) <= (b.original_kind as u8) {
+                                b.kind = parent;
+                                b.hp = cfg.bloons.get(parent).hp;
+                            }
+                        }
+                    }
+                }
+
+                if same_paths || !b.is_sent {
+                    if ndist >= ai_len {
+                        *lives -= rbe_lut[k_idx];
+                        bloons.swap_remove(bi);
+                        continue;
+                    }
+                    let (nx, ny) = ai_path.sample_pos_inbounds(ndist);
+                    b.x = nx;
+                    b.y = ny;
+                } else {
+                    if ndist >= sent_path.total_length {
+                        *lives -= rbe_lut[k_idx];
+                        bloons.swap_remove(bi);
+                        continue;
+                    }
+                    let (nx, ny) = sent_path.sample_pos_inbounds(ndist);
+                    b.x = nx;
+                    b.y = ny;
+                }
+                bi += 1;
+            }
+        } else {
+            while bi < bloons.len() {
+                let b = &mut bloons[bi];
+                let k_idx = b.kind as usize;
+                let mut step_dist = speed_dt[k_idx] * round_speed_scale;
+                if b.boosted {
+                    step_dist *= bloon_boost_mult;
+                }
+                b.dist += step_dist;
+
+                // Regrow mechanic
+                if b.regrow && (b.kind as u8) < (b.original_kind as u8) {
+                    b.regrow_timer -= DT;
+                    if b.regrow_timer <= 0.0 {
+                        b.regrow_timer += cfg.bloons.regrow_interval_s;
+                        if let Some(parent) = b.kind.regrow_parent() {
+                            if (parent as u8) <= (b.original_kind as u8) {
+                                b.kind = parent;
+                                b.hp = cfg.bloons.get(parent).hp;
+                            }
+                        }
+                    }
+                }
+
+                let path = if same_paths || !b.is_sent {
+                    &map.ai_path
+                } else {
+                    &map.sent_path
+                };
+                if b.dist >= path.total_length {
+                    let leak = rbe_lut[k_idx];
+                    *lives -= leak;
+                    bloons.swap_remove(bi);
+                    continue;
+                }
+                let (nx, ny) = path.sample_pos_inbounds(b.dist);
+                b.x = nx;
+                b.y = ny;
+
+                // Check Red Hot Spikes piles (pops Lead + Camo, 1 damage per spike consumed)
+                let mut killed_by_spikes = false;
+                if !spike_piles.is_empty() {
+                    let b_rad = rad_lut[b.kind as usize];
+                    let hit_r = spike_r + b_rad;
+                    let hit_r2 = hit_r * hit_r;
+                    let mut sp_i = 0;
+                    while sp_i < spike_piles.len() {
+                        let dx = b.x - spike_piles[sp_i].x;
+                        let dy = b.y - spike_piles[sp_i].y;
+                        if dx * dx + dy * dy <= hit_r2 && spike_piles[sp_i].pierce_left > 0 {
+                            let dmg = spike_piles[sp_i].pierce_left.min(b.hp.max(1) as u16);
+                            spike_piles[sp_i].pierce_left -= dmg;
+                            let (pops, cash, alive) = b.apply_damage(
+                                dmg as i32,
+                                DamageType::Shatter, // Red Hot Spikes pop Lead & Camo!
+                                0,
+                                &cfg.bloons,
+                                map,
+                                &mut next_id_s,
+                                scratch_children,
+                            );
+                            spike_pops += pops as u64;
+                            spike_cash += cash;
+                            if spike_piles[sp_i].pierce_left == 0 {
+                                spike_piles.swap_remove(sp_i);
+                            } else {
+                                sp_i += 1;
+                            }
+                            if !alive {
+                                killed_by_spikes = true;
+                                break;
+                            }
+                        } else {
+                            sp_i += 1;
+                        }
+                    }
+                }
+
+                if killed_by_spikes {
+                    bloons.swap_remove(bi);
+                } else {
+                    bi += 1;
+                }
+            }
+        }
+        if !scratch_children.is_empty() {
+            bloons.extend(scratch_children.drain(..));
+        }
+        p.next_entity_id = next_id_s;
+        p.total_pops += spike_pops;
+        p.cash += spike_cash as f32;
+    }
+
+    fn step_round_progression(&mut self) {
+        if !self.round_all_spawned {
+            return;
+        }
+        self.stall_timer_s += DT;
+
+        // Authentic BTDB1 anti-stall: if EITHER player clears all their natural AI bloons
+        // from the current round, start the post-clear countdown for round advancement.
+        let mut either_cleared = false;
+        for p in &mut self.players {
+            let has_natural = p.bloons.iter().any(|b| !b.is_sent);
+            if !has_natural {
+                p.round_clear_timer_s += DT;
+                if p.round_clear_timer_s >= self.config.rounds.post_clear_delay_s {
+                    either_cleared = true;
+                }
+            } else {
+                p.round_clear_timer_s = 0.0;
+            }
+        }
+
+        if either_cleared || self.stall_timer_s >= self.config.rounds.max_stall_after_spawn_s {
+            self.advance_round();
+        }
+    }
+
+    fn advance_round(&mut self) {
+        // Settle end-of-round Banana Farm payouts & Monkey Bank / BIA compound interest
+        let fcfg = &self.config.towers.banana_farm;
+        for p in &mut self.players {
+            let mut end_cash = 0.0_f32;
+            for t in &mut p.towers {
+                if t.kind == TowerKind::BananaFarm {
+                    if t.is_bank() {
+                        if t.bunches_emitted_this_round == 255 {
+                            // Upgraded to Monkey Bank mid-round: skip first partial-round deposit.
+                            t.bunches_emitted_this_round = 0;
+                            continue;
+                        }
+                        let p1_idx = (t.path1 as usize).min(2);
+                        let (deposit, rate, cap) = if t.path2 >= 4 {
+                            (
+                                fcfg.bia_income_by_p1[p1_idx],
+                                fcfg.bia_interest_rate,
+                                fcfg.bia_capacity,
+                            )
+                        } else {
+                            (
+                                fcfg.bank_income_by_p1[p1_idx],
+                                fcfg.bank_interest_rate,
+                                fcfg.bank_capacity,
+                            )
+                        };
+                        t.bank_balance = ((t.bank_balance + deposit) * (1.0 + rate))
+                            .floor()
+                            .min(cap);
+                    } else {
+                        let total_bunches = fcfg.bunches_per_round[t.path1 as usize];
+                        if t.bunches_emitted_this_round < total_bunches {
+                            let rem = total_bunches - t.bunches_emitted_this_round;
+                            let mut val = fcfg.value_per_bunch[t.path1 as usize];
+                            if t.path2 >= 2 {
+                                val *= fcfg.valuable_bananas_mult;
+                            }
+                            end_cash += (rem as f32) * val;
+                        }
+                        t.bunches_emitted_this_round = 0;
+                    }
+                }
+            }
+            p.cash += end_cash;
+            p.round_clear_timer_s = 0.0;
+            // Red Hot Spikes disappear after 2 rounds!
+            p.spike_piles.retain_mut(|sp| {
+                sp.rounds_left = sp.rounds_left.saturating_sub(1);
+                sp.rounds_left > 0
+            });
+        }
+
+        self.round += 1;
+        self.round_elapsed_s = 0.0;
+        self.round_all_spawned = false;
+        self.stall_timer_s = 0.0;
+        self.load_round_spec(self.round);
+    }
+
+    fn check_winner(&mut self) {
+        let p0_dead = self.players[0].lives <= 0;
+        let p1_dead = self.players[1].lives <= 0;
+        if p0_dead && p1_dead {
+            self.winner = Some(Winner::Draw);
+        } else if p0_dead {
+            self.winner = Some(Winner::Player1);
+        } else if p1_dead {
+            self.winner = Some(Winner::Player0);
+        } else if self.round > self.config.rounds.max_round {
+            self.winner = Some(Winner::Draw);
+        }
+    }
+}
+
+const GRID_MAX_WORDS: usize = 8; // 8 * 64 = 512 bloons directly indexed in L1 bitsets
+const GRID_MAX_BLOONS: usize = GRID_MAX_WORDS * 64;
+const SMALL_WORDS: usize = 4; // 4 * 64 = 256 bloons in L1-resident AVX2 SoA (~99.5% of all ticks through R32!)
+const SMALL_LIMIT: usize = SMALL_WORDS * 64;
+
+#[repr(align(64))]
+struct AlignedSoA([f32; SMALL_LIMIT]);
+
+#[repr(align(32))]
+struct CamoInfLut([[f32; 8]; 256]);
+
+const fn build_camo_inf_lut() -> CamoInfLut {
+    let mut tbl = [[0.0_f32; 8]; 256];
+    let mut mask = 0usize;
+    while mask < 256 {
+        let mut lane = 0usize;
+        while lane < 8 {
+            if ((mask >> lane) & 1) != 0 {
+                tbl[mask][lane] = f32::INFINITY;
+            }
+            lane += 1;
+        }
+        mask += 1;
+    }
+    CamoInfLut(tbl)
+}
+
+static CAMO_INF_LUT: CamoInfLut = build_camo_inf_lut();
+
+struct SpatialGrid {
+    // Fast AVX2 SoA arrays for <= 256 bloons (covers ~99.5% of all ticks including R23-R32 waves!)
+    bx: AlignedSoA,
+    by: AlignedSoA,
+    bdist: AlignedSoA,
+    len_small: usize,
+    camo_mask: [u64; SMALL_WORDS],
+    any_camo: bool,
+    small_mode: bool,
+    min_x: f32,
+    max_x: f32,
+    min_y: f32,
+    max_y: f32,
+
+    // Exact-order 8x8 per-cell bitsets for > 256 bloons
+    cell_occ: [[u64; GRID_MAX_WORDS]; 64],
+    bloon_cells: Vec<u8>,
+    dirty_cells: u64,
+    dirty_words: usize,
+    global_mask: u64,
+    max_bloon_r: f32,
+    inv_cx: f32,
+    inv_cy: f32,
+}
+
+impl SpatialGrid {
+    fn new() -> Self {
+        Self {
+            bx: AlignedSoA([f32::INFINITY; SMALL_LIMIT]),
+            by: AlignedSoA([f32::INFINITY; SMALL_LIMIT]),
+            bdist: AlignedSoA([0.0; SMALL_LIMIT]),
+            len_small: 0,
+            camo_mask: [0; SMALL_WORDS],
+            any_camo: false,
+            small_mode: true,
+            min_x: f32::INFINITY,
+            max_x: f32::NEG_INFINITY,
+            min_y: f32::INFINITY,
+            max_y: f32::NEG_INFINITY,
+            cell_occ: [[0; GRID_MAX_WORDS]; 64],
+            bloon_cells: Vec::with_capacity(256),
+            dirty_cells: 0,
+            dirty_words: 0,
+            global_mask: 0,
+            max_bloon_r: 0.0,
+            inv_cx: 0.0,
+            inv_cy: 0.0,
+        }
+    }
+
+    #[inline]
+    fn clear_cell_occ(&mut self) {
+        let mut d = self.dirty_cells;
+        if d != 0 {
+            let dw = self.dirty_words;
+            while d != 0 {
+                let c = d.trailing_zeros() as usize;
+                d &= d - 1;
+                let row = unsafe { self.cell_occ.get_unchecked_mut(c) };
+                for w in 0..dw {
+                    unsafe {
+                        *row.get_unchecked_mut(w) = 0;
+                    }
+                }
+            }
+            self.dirty_cells = 0;
+            self.dirty_words = 0;
+        }
+    }
+
+    #[inline]
+    fn build(&mut self, bloons: &[Bloon], cfg: &GameConfig, inv_cx: f32, inv_cy: f32) {
+        let n = bloons.len();
+        self.inv_cx = inv_cx;
+        self.inv_cy = inv_cy;
+        let radii = &cfg.bloons.radius;
+
+        if n <= SMALL_LIMIT {
+            self.small_mode = true;
+            self.len_small = n;
+            let mut min_x = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            let mut min_y = f32::INFINITY;
+            let mut max_y = f32::NEG_INFINITY;
+            let mut max_r = 0.0_f32;
+            let mut cmask = [0u64; SMALL_WORDS];
+            let mut any_c = 0u64;
+            for (i, b) in bloons.iter().enumerate() {
+                let x = b.x;
+                let y = b.y;
+                unsafe {
+                    *self.bx.0.get_unchecked_mut(i) = x;
+                    *self.by.0.get_unchecked_mut(i) = y;
+                    *self.bdist.0.get_unchecked_mut(i) = b.dist;
+                }
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+                let r = radii[b.kind as usize];
+                max_r = max_r.max(r);
+                let cb = b.camo as u64;
+                any_c |= cb;
+                unsafe {
+                    *cmask.get_unchecked_mut(i >> 6) |= cb << (i & 63);
+                }
+            }
+            let padded = (n + 7) & !7;
+            for i in n..padded {
+                unsafe {
+                    *self.bx.0.get_unchecked_mut(i) = f32::INFINITY;
+                    *self.by.0.get_unchecked_mut(i) = f32::INFINITY;
+                }
+            }
+            self.min_x = min_x;
+            self.max_x = max_x;
+            self.min_y = min_y;
+            self.max_y = max_y;
+            self.max_bloon_r = max_r;
+            self.camo_mask = cmask;
+            self.any_camo = any_c != 0;
+            return;
+        }
+
+        self.build_grid_large(bloons, cfg, inv_cx, inv_cy);
+    }
+
+    fn build_grid_large(&mut self, bloons: &[Bloon], cfg: &GameConfig, inv_cx: f32, inv_cy: f32) {
+        self.clear_cell_occ();
+        self.small_mode = false;
+        self.global_mask = 0;
+        self.bloon_cells.clear();
+
+        let n = bloons.len();
+        if self.bloon_cells.capacity() < n {
+            self.bloon_cells.reserve(n - self.bloon_cells.len());
+        }
+        let mut min_x = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut max_r = 0.0_f32;
+        let mut gmask = 0u64;
+        let radii = &cfg.bloons.radius;
+        for (bi, b) in bloons.iter().enumerate() {
+            let x = b.x;
+            let y = b.y;
+            if x < min_x {
+                min_x = x;
+            }
+            if x > max_x {
+                max_x = x;
+            }
+            if y < min_y {
+                min_y = y;
+            }
+            if y > max_y {
+                max_y = y;
+            }
+            let r = radii[b.kind as usize];
+            if r > max_r {
+                max_r = r;
+            }
+            let c = grid_cell_idx(x, y, inv_cx, inv_cy);
+            self.bloon_cells.push(c as u8);
+            let bit = 1u64 << c;
+            gmask |= bit;
+            if bi < GRID_MAX_BLOONS {
+                unsafe {
+                    *self
+                        .cell_occ
+                        .get_unchecked_mut(c)
+                        .get_unchecked_mut(bi >> 6) |= 1u64 << (bi & 63);
+                }
+            }
+        }
+        self.min_x = min_x;
+        self.max_x = max_x;
+        self.min_y = min_y;
+        self.max_y = max_y;
+        self.global_mask = gmask;
+        self.dirty_cells = gmask;
+        self.dirty_words = ((n + 63) >> 6).min(GRID_MAX_WORDS);
+        self.max_bloon_r = max_r;
+    }
+
+    #[inline]
+    fn insert_range(&mut self, bloons: &[Bloon], start_idx: usize, cfg: &GameConfig) {
+        let n = bloons.len();
+        let radii = &cfg.bloons.radius;
+        if self.small_mode {
+            if n <= SMALL_LIMIT {
+                for bi in start_idx..n {
+                    let b = unsafe { bloons.get_unchecked(bi) };
+                    let x = b.x;
+                    let y = b.y;
+                    unsafe {
+                        *self.bx.0.get_unchecked_mut(bi) = x;
+                        *self.by.0.get_unchecked_mut(bi) = y;
+                        *self.bdist.0.get_unchecked_mut(bi) = b.dist;
+                    }
+                    if x < self.min_x {
+                        self.min_x = x;
+                    }
+                    if x > self.max_x {
+                        self.max_x = x;
+                    }
+                    if y < self.min_y {
+                        self.min_y = y;
+                    }
+                    if y > self.max_y {
+                        self.max_y = y;
+                    }
+                    let r = radii[b.kind as usize];
+                    if r > self.max_bloon_r {
+                        self.max_bloon_r = r;
+                    }
+                    let bw = bi >> 6;
+                    let bbit = 1u64 << (bi & 63);
+                    if b.camo {
+                        unsafe {
+                            *self.camo_mask.get_unchecked_mut(bw) |= bbit;
+                        }
+                        self.any_camo = true;
+                    } else {
+                        unsafe {
+                            *self.camo_mask.get_unchecked_mut(bw) &= !bbit;
+                        }
+                    }
+                }
+                let padded = (n + 7) & !7;
+                for i in n..padded {
+                    unsafe {
+                        *self.bx.0.get_unchecked_mut(i) = f32::INFINITY;
+                        *self.by.0.get_unchecked_mut(i) = f32::INFINITY;
+                    }
+                }
+                self.len_small = n;
+                return;
+            } else {
+                self.build_grid_large(bloons, cfg, self.inv_cx, self.inv_cy);
+                return;
+            }
+        }
+
+        for bi in start_idx..n {
+            let b = unsafe { bloons.get_unchecked(bi) };
+            let x = b.x;
+            let y = b.y;
+            if x < self.min_x {
+                self.min_x = x;
+            }
+            if x > self.max_x {
+                self.max_x = x;
+            }
+            if y < self.min_y {
+                self.min_y = y;
+            }
+            if y > self.max_y {
+                self.max_y = y;
+            }
+            let r = radii[b.kind as usize];
+            if r > self.max_bloon_r {
+                self.max_bloon_r = r;
+            }
+            let c = grid_cell_idx(x, y, self.inv_cx, self.inv_cy);
+            self.bloon_cells.push(c as u8);
+            let bit = 1u64 << c;
+            self.global_mask |= bit;
+            self.dirty_cells |= bit;
+            if bi < GRID_MAX_BLOONS {
+                unsafe {
+                    *self
+                        .cell_occ
+                        .get_unchecked_mut(c)
+                        .get_unchecked_mut(bi >> 6) |= 1u64 << (bi & 63);
+                }
+            }
+        }
+        let nw = ((n + 63) >> 6).min(GRID_MAX_WORDS);
+        if nw > self.dirty_words {
+            self.dirty_words = nw;
+        }
+    }
+
+    #[inline(always)]
+    fn aabb_mask_word(
+        &self,
+        w: usize,
+        min_x: f32,
+        max_x: f32,
+        min_y: f32,
+        max_y: f32,
+        sees_camo: bool,
+    ) -> u64 {
+        let base = w << 6;
+        let rem = self.len_small - base;
+        let cnt = rem.min(64);
+        if w == 0 && cnt == 1 {
+            let x = self.bx.0[0];
+            let y = self.by.0[0];
+            let hit = x >= min_x
+                && x <= max_x
+                && y >= min_y
+                && y <= max_y
+                && (sees_camo || (self.camo_mask[0] & 1) == 0);
+            return hit as u64;
+        }
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        let mut mask = unsafe {
+            use std::arch::x86_64::*;
+            let vmin_x = _mm256_set1_ps(min_x);
+            let vmax_x = _mm256_set1_ps(max_x);
+            let vmin_y = _mm256_set1_ps(min_y);
+            let vmax_y = _mm256_set1_ps(max_y);
+            let bx_ptr = self.bx.0.as_ptr().add(base);
+            let by_ptr = self.by.0.as_ptr().add(base);
+            let x0 = _mm256_load_ps(bx_ptr);
+            let y0 = _mm256_load_ps(by_ptr);
+            let cx0 = _mm256_and_ps(
+                _mm256_cmp_ps::<_CMP_GE_OQ>(x0, vmin_x),
+                _mm256_cmp_ps::<_CMP_LE_OQ>(x0, vmax_x),
+            );
+            let cy0 = _mm256_and_ps(
+                _mm256_cmp_ps::<_CMP_GE_OQ>(y0, vmin_y),
+                _mm256_cmp_ps::<_CMP_LE_OQ>(y0, vmax_y),
+            );
+            let mut acc = _mm256_movemask_ps(_mm256_and_ps(cx0, cy0)) as u32 as u64;
+            if cnt > 8 {
+                let padded = (cnt + 7) & !7;
+                let mut off = 8usize;
+                while off < padded {
+                    let x = _mm256_load_ps(bx_ptr.add(off));
+                    let y = _mm256_load_ps(by_ptr.add(off));
+                    let cx = _mm256_and_ps(
+                        _mm256_cmp_ps::<_CMP_GE_OQ>(x, vmin_x),
+                        _mm256_cmp_ps::<_CMP_LE_OQ>(x, vmax_x),
+                    );
+                    let cy = _mm256_and_ps(
+                        _mm256_cmp_ps::<_CMP_GE_OQ>(y, vmin_y),
+                        _mm256_cmp_ps::<_CMP_LE_OQ>(y, vmax_y),
+                    );
+                    let bits8 = _mm256_movemask_ps(_mm256_and_ps(cx, cy)) as u32 as u64;
+                    acc |= bits8 << off;
+                    off += 8;
+                }
+            }
+            acc
+        };
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+        let mut mask = {
+            let mut acc = 0u64;
+            for i in 0..cnt {
+                let x = self.bx.0[base + i];
+                let y = self.by.0[base + i];
+                if x >= min_x && x <= max_x && y >= min_y && y <= max_y {
+                    acc |= 1u64 << i;
+                }
+            }
+            acc
+        };
+        if !sees_camo {
+            mask &= !unsafe { *self.camo_mask.get_unchecked(w) };
+        }
+        mask
+    }
+
+    #[inline(always)]
+    fn range_mask_word(&self, w: usize, tx: f32, ty: f32, max_r2: f32, sees_camo: bool) -> u64 {
+        let base = w << 6;
+        let rem = self.len_small - base;
+        let cnt = rem.min(64);
+        if w == 0 && cnt == 1 {
+            let dx = self.bx.0[0] - tx;
+            let dy = self.by.0[0] - ty;
+            let hit = (dx * dx + dy * dy <= max_r2) && (sees_camo || (self.camo_mask[0] & 1) == 0);
+            return hit as u64;
+        }
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        let mut mask = unsafe {
+            use std::arch::x86_64::*;
+            let vtx = _mm256_set1_ps(tx);
+            let vty = _mm256_set1_ps(ty);
+            let vr2 = _mm256_set1_ps(max_r2);
+            let bx_ptr = self.bx.0.as_ptr().add(base);
+            let by_ptr = self.by.0.as_ptr().add(base);
+            let dx0 = _mm256_sub_ps(_mm256_load_ps(bx_ptr), vtx);
+            let dy0 = _mm256_sub_ps(_mm256_load_ps(by_ptr), vty);
+            let d2_0 = _mm256_fmadd_ps(dx0, dx0, _mm256_mul_ps(dy0, dy0));
+            let mut acc = _mm256_movemask_ps(_mm256_cmp_ps::<_CMP_LE_OQ>(d2_0, vr2)) as u32 as u64;
+            if cnt > 8 {
+                let padded = (cnt + 7) & !7;
+                let mut off = 8usize;
+                while off < padded {
+                    let dx = _mm256_sub_ps(_mm256_load_ps(bx_ptr.add(off)), vtx);
+                    let dy = _mm256_sub_ps(_mm256_load_ps(by_ptr.add(off)), vty);
+                    let d2 = _mm256_fmadd_ps(dx, dx, _mm256_mul_ps(dy, dy));
+                    let bits8 = _mm256_movemask_ps(_mm256_cmp_ps::<_CMP_LE_OQ>(d2, vr2)) as u32 as u64;
+                    acc |= bits8 << off;
+                    off += 8;
+                }
+            }
+            acc
+        };
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+        let mut mask = {
+            let mut acc = 0u64;
+            for i in 0..cnt {
+                let dx = self.bx.0[base + i] - tx;
+                let dy = self.by.0[base + i] - ty;
+                if dx * dx + dy * dy <= max_r2 {
+                    acc |= 1u64 << i;
+                }
+            }
+            acc
+        };
+        if !sees_camo {
+            mask &= !unsafe { *self.camo_mask.get_unchecked(w) };
+        }
+        mask
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn on_swap_remove_small_aabb_word(
+        &mut self,
+        bi: usize,
+        old_last: usize,
+        w: usize,
+        tz: usize,
+        min_x: f32,
+        max_x: f32,
+        min_y: f32,
+        max_y: f32,
+        sees_camo: bool,
+        cand_bits: &mut u64,
+    ) {
+        let lw = old_last >> 6;
+        let lbit_idx = old_last & 63;
+        if bi != old_last {
+            let lx = unsafe { *self.bx.0.get_unchecked(old_last) };
+            let ly = unsafe { *self.by.0.get_unchecked(old_last) };
+            let ld = unsafe { *self.bdist.0.get_unchecked(old_last) };
+            unsafe {
+                *self.bx.0.get_unchecked_mut(bi) = lx;
+                *self.by.0.get_unchecked_mut(bi) = ly;
+                *self.bdist.0.get_unchecked_mut(bi) = ld;
+            }
+            let moved_camo = (unsafe { *self.camo_mask.get_unchecked(lw) } >> lbit_idx) & 1;
+            unsafe {
+                *self.camo_mask.get_unchecked_mut(lw) &= !(1u64 << lbit_idx);
+                let cw = self.camo_mask.get_unchecked_mut(w);
+                *cw = (*cw & !(1u64 << tz)) | (moved_camo << tz);
+            }
+            if lw == w {
+                *cand_bits &= !(1u64 << lbit_idx);
+            }
+            let in_box = lx >= min_x
+                && lx <= max_x
+                && ly >= min_y
+                && ly <= max_y
+                && (sees_camo || moved_camo == 0);
+            if !in_box {
+                *cand_bits &= !(1u64 << tz);
+            }
+        } else {
+            unsafe {
+                *self.camo_mask.get_unchecked_mut(w) &= !(1u64 << tz);
+            }
+            *cand_bits &= !(1u64 << tz);
+        }
+        unsafe {
+            *self.bx.0.get_unchecked_mut(old_last) = f32::INFINITY;
+            *self.by.0.get_unchecked_mut(old_last) = f32::INFINITY;
+        }
+        self.len_small = old_last;
+    }
+
+    #[inline(always)]
+    fn gather_word(&self, mut mask: u64, w: usize) -> u64 {
+        let mut acc = 0u64;
+        while mask != 0 {
+            let c = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            acc |= unsafe { *self.cell_occ.get_unchecked(c).get_unchecked(w) };
+        }
+        acc
+    }
+
+    #[inline(always)]
+    fn on_swap_remove_in_word(
+        &mut self,
+        bi: usize,
+        old_last: usize,
+        w: usize,
+        tz: usize,
+        query_mask: u64,
+        bits: &mut u64,
+    ) {
+        let dead_c = unsafe { *self.bloon_cells.get_unchecked(bi) } as usize;
+        let bit_tz = 1u64 << tz;
+        unsafe {
+            *self.cell_occ.get_unchecked_mut(dead_c).get_unchecked_mut(w) &= !bit_tz;
+        }
+        if bi != old_last {
+            let last_c = unsafe { *self.bloon_cells.get_unchecked(old_last) } as usize;
+            unsafe {
+                *self.bloon_cells.get_unchecked_mut(bi) = last_c as u8;
+            }
+            if old_last < GRID_MAX_BLOONS {
+                let lw = old_last >> 6;
+                let lbit = 1u64 << (old_last & 63);
+                unsafe {
+                    *self.cell_occ.get_unchecked_mut(last_c).get_unchecked_mut(lw) &= !lbit;
+                }
+                if lw == w {
+                    *bits &= !lbit;
+                }
+            }
+            unsafe {
+                *self.cell_occ.get_unchecked_mut(last_c).get_unchecked_mut(w) |= bit_tz;
+            }
+            if (query_mask & (1u64 << last_c)) == 0 {
+                *bits &= !bit_tz;
+            }
+        } else {
+            *bits &= !bit_tz;
+        }
+        self.bloon_cells.pop();
+    }
+
+    #[inline(always)]
+    fn on_swap_remove_overflow(&mut self, bi: usize) {
+        self.bloon_cells.swap_remove(bi);
+    }
+}
+
+/// Opaque per-thread scratch space for `MatchState::step_with_scratch`.
+pub struct SpatialScratch(SpatialGrid);
+
+impl SpatialScratch {
+    pub fn new() -> Self {
+        Self(SpatialGrid::new())
+    }
+}
+
+impl Default for SpatialScratch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+thread_local! {
+    static SPATIAL_SCRATCH: RefCell<SpatialGrid> = RefCell::new(SpatialGrid::new());
+}
+
+#[inline(always)]
+fn grid_cell_idx(x: f32, y: f32, inv_cx: f32, inv_cy: f32) -> usize {
+    let cx = ((x * inv_cx) as i32).clamp(0, 7) as usize;
+    let cy = ((y * inv_cy) as i32).clamp(0, 7) as usize;
+    (cy << 3) | cx
+}
+
+#[inline(always)]
+fn grid_aabb_mask(
+    min_x: f32,
+    max_x: f32,
+    min_y: f32,
+    max_y: f32,
+    inv_cx: f32,
+    inv_cy: f32,
+) -> u64 {
+    let x0 = ((min_x * inv_cx) as i32).clamp(0, 7) as u32;
+    let x1 = ((max_x * inv_cx) as i32).clamp(0, 7) as u32;
+    let y0 = ((min_y * inv_cy) as i32).clamp(0, 7) as u32;
+    let y1 = ((max_y * inv_cy) as i32).clamp(0, 7) as u32;
+    let x_cols = (((1u64 << (x1 - x0 + 1)) - 1) << x0) * 0x0101_0101_0101_0101u64;
+    let y_bytes = (u64::MAX >> ((7 - (y1 - y0)) * 8)) << (y0 * 8);
+    x_cols & y_bytes
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn resolve_blast_detonation(
+    bx: f32,
+    by: f32,
+    br: f32,
+    dmg: i32,
+    pierce: u16,
+    dmg_type: DamageType,
+    sees_camo: bool,
+    bloons: &mut Vec<Bloon>,
+    grid: &mut SpatialGrid,
+    cfg: &GameConfig,
+    map: &OffsideMap,
+    next_id: &mut u32,
+    scratch_children: &mut Vec<Bloon>,
+    cash_from_pops: &mut i32,
+) -> u64 {
+    let expand = br + grid.max_bloon_r;
+    let min_x = bx - expand;
+    let max_x = bx + expand;
+    let min_y = by - expand;
+    let max_y = by + expand;
+    if max_x < grid.min_x || min_x > grid.max_x || max_y < grid.min_y || min_y > grid.max_y {
+        return 0;
+    }
+
+    let radii = &cfg.bloons.radius;
+    let mut rem = pierce;
+    let mut proj_pops = 0u64;
+
+    if grid.small_mode {
+        let mut w = 0usize;
+        while (w << 6) < grid.len_small && rem > 0 {
+            let mut cand_bits = grid.aabb_mask_word(w, min_x, max_x, min_y, max_y, sees_camo);
+            while cand_bits != 0 && rem > 0 {
+                let tz = cand_bits.trailing_zeros() as usize;
+                let bi = (w << 6) + tz;
+                let b = unsafe { bloons.get_unchecked_mut(bi) };
+                let b_rad = radii[b.kind as usize];
+                let dx = b.x - bx;
+                let dy = b.y - by;
+                let hit_r = br + b_rad;
+                if dx * dx + dy * dy <= hit_r * hit_r {
+                    let (pops, cash, alive) = b.apply_damage(
+                        dmg,
+                        dmg_type,
+                        0,
+                        &cfg.bloons,
+                        map,
+                        next_id,
+                        scratch_children,
+                    );
+                    if pops > 0 {
+                        rem -= 1;
+                        *cash_from_pops += cash;
+                        proj_pops += pops as u64;
+                    }
+                    if !alive {
+                        let old_last = bloons.len() - 1;
+                        bloons.swap_remove(bi);
+                        grid.on_swap_remove_small_aabb_word(
+                            bi,
+                            old_last,
+                            w,
+                            tz,
+                            min_x,
+                            max_x,
+                            min_y,
+                            max_y,
+                            sees_camo,
+                            &mut cand_bits,
+                        );
+                        continue;
+                    }
+                }
+                cand_bits &= !(1u64 << tz);
+            }
+            w += 1;
+        }
+        return proj_pops;
+    }
+
+    let blast_mask =
+        grid_aabb_mask(min_x, max_x, min_y, max_y, grid.inv_cx, grid.inv_cy) & grid.global_mask;
+    if blast_mask == 0 {
+        return 0;
+    }
+
+    let mut w = 0usize;
+    while w < GRID_MAX_WORDS && (w << 6) < bloons.len() && rem > 0 {
+        let mut bits = grid.gather_word(blast_mask, w);
+        while bits != 0 && rem > 0 {
+            let tz = bits.trailing_zeros() as usize;
+            let bi = (w << 6) + tz;
+            let b = unsafe { bloons.get_unchecked_mut(bi) };
+            if b.x >= min_x
+                && b.x <= max_x
+                && b.y >= min_y
+                && b.y <= max_y
+                && (!b.camo || sees_camo)
+            {
+                let b_rad = radii[b.kind as usize];
+                let dx = b.x - bx;
+                let dy = b.y - by;
+                let hit_r = br + b_rad;
+                if dx * dx + dy * dy <= hit_r * hit_r {
+                    let (pops, cash, alive) = b.apply_damage(
+                        dmg,
+                        dmg_type,
+                        0,
+                        &cfg.bloons,
+                        map,
+                        next_id,
+                        scratch_children,
+                    );
+                    if pops > 0 {
+                        rem -= 1;
+                        *cash_from_pops += cash;
+                        proj_pops += pops as u64;
+                    }
+                    if !alive {
+                        let old_last = bloons.len() - 1;
+                        bloons.swap_remove(bi);
+                        grid.on_swap_remove_in_word(bi, old_last, w, tz, blast_mask, &mut bits);
+                        continue;
+                    }
+                }
+            }
+            bits &= !(1u64 << tz);
+        }
+        w += 1;
+    }
+
+    let mut bi = GRID_MAX_BLOONS;
+    while bi < bloons.len() && rem > 0 {
+        let b = &mut bloons[bi];
+        if b.x < min_x || b.x > max_x || b.y < min_y || b.y > max_y || (b.camo && !sees_camo) {
+            bi += 1;
+            continue;
+        }
+        let b_rad = radii[b.kind as usize];
+        let dx = b.x - bx;
+        let dy = b.y - by;
+        let hit_r = br + b_rad;
+        if dx * dx + dy * dy <= hit_r * hit_r {
+            let (pops, cash, alive) = b.apply_damage(
+                dmg,
+                dmg_type,
+                0,
+                &cfg.bloons,
+                map,
+                next_id,
+                scratch_children,
+            );
+            if pops > 0 {
+                rem -= 1;
+                *cash_from_pops += cash;
+                proj_pops += pops as u64;
+            }
+            if !alive {
+                bloons.swap_remove(bi);
+                grid.on_swap_remove_overflow(bi);
+                continue;
+            }
+        }
+        bi += 1;
+    }
+
+    proj_pops
+}
+
+/// Exact nearest unhit bloon search: AVX2 SIMD reduction for <=64 bloons, 3x3-first spatial grid for >64.
+#[inline]
+fn find_homing_target(
+    pr: &Projectile,
+    bloons: &[Bloon],
+    grid: &SpatialGrid,
+) -> Option<(f32, f32, f32)> {
+    let px = pr.x;
+    let py = pr.y;
+    let sees_camo = pr.sees_camo;
+
+    if grid.small_mode {
+        let n = grid.len_small;
+        if n == 0 {
+            return None;
+        }
+        if n <= 4 {
+            let no_hits = pr.hit_ids.is_empty();
+            let mut best_d2 = f32::INFINITY;
+            let mut best_dx = 0.0_f32;
+            let mut best_dy = 0.0_f32;
+            let cmask = grid.camo_mask[0];
+            for i in 0..n {
+                if !sees_camo && ((cmask >> i) & 1) != 0 {
+                    continue;
+                }
+                let dx = unsafe { *grid.bx.0.get_unchecked(i) } - px;
+                let dy = unsafe { *grid.by.0.get_unchecked(i) } - py;
+                let d2 = dx * dx + dy * dy;
+                if d2 < best_d2
+                    && (no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(i).id }))
+                {
+                    best_d2 = d2;
+                    best_dx = dx;
+                    best_dy = dy;
+                }
+            }
+            if best_d2.is_finite() {
+                return Some((best_dx, best_dy, best_d2));
+            }
+            return None;
+        }
+        let no_hits = pr.hit_ids.is_empty();
+        let filter_camo = !sees_camo && grid.any_camo;
+
+        // Optimistic AVX2+FMA nearest-bloon reduction up to 256 bloons (EVEN with camo filtering via CAMO_INF_LUT!)
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+        {
+            let best_bi = unsafe {
+                use std::arch::x86_64::*;
+                let vpx = _mm256_set1_ps(px);
+                let vpy = _mm256_set1_ps(py);
+                let bx_ptr = grid.bx.0.as_ptr();
+                let by_ptr = grid.by.0.as_ptr();
+                let dx0 = _mm256_sub_ps(_mm256_load_ps(bx_ptr), vpx);
+                let dy0 = _mm256_sub_ps(_mm256_load_ps(by_ptr), vpy);
+                let mut best_d2_v = _mm256_fmadd_ps(dx0, dx0, _mm256_mul_ps(dy0, dy0));
+                if filter_camo {
+                    let cb0 = (grid.camo_mask[0] & 0xFF) as usize;
+                    if cb0 != 0 {
+                        best_d2_v = _mm256_max_ps(
+                            best_d2_v,
+                            _mm256_load_ps(CAMO_INF_LUT.0.get_unchecked(cb0).as_ptr()),
+                        );
+                    }
+                }
+                let mut best_idx_v = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
+                if n > 8 {
+                    let padded = (n + 7) & !7;
+                    let step_v = _mm256_set1_epi32(8);
+                    let mut cur_idx_v = _mm256_add_epi32(best_idx_v, step_v);
+                    let mut off = 8usize;
+                    if !filter_camo {
+                        while off < padded {
+                            let dx = _mm256_sub_ps(_mm256_load_ps(bx_ptr.add(off)), vpx);
+                            let dy = _mm256_sub_ps(_mm256_load_ps(by_ptr.add(off)), vpy);
+                            let d2 = _mm256_fmadd_ps(dx, dx, _mm256_mul_ps(dy, dy));
+                            let lt = _mm256_cmp_ps::<_CMP_LT_OQ>(d2, best_d2_v);
+                            best_d2_v = _mm256_blendv_ps(best_d2_v, d2, lt);
+                            best_idx_v = _mm256_castps_si256(_mm256_blendv_ps(
+                                _mm256_castsi256_ps(best_idx_v),
+                                _mm256_castsi256_ps(cur_idx_v),
+                                lt,
+                            ));
+                            cur_idx_v = _mm256_add_epi32(cur_idx_v, step_v);
+                            off += 8;
+                        }
+                    } else {
+                        while off < padded {
+                            let dx = _mm256_sub_ps(_mm256_load_ps(bx_ptr.add(off)), vpx);
+                            let dy = _mm256_sub_ps(_mm256_load_ps(by_ptr.add(off)), vpy);
+                            let mut d2 = _mm256_fmadd_ps(dx, dx, _mm256_mul_ps(dy, dy));
+                            let cw = *grid.camo_mask.get_unchecked(off >> 6);
+                            let cb = ((cw >> (off & 63)) & 0xFF) as usize;
+                            if cb != 0 {
+                                d2 = _mm256_max_ps(
+                                    d2,
+                                    _mm256_load_ps(CAMO_INF_LUT.0.get_unchecked(cb).as_ptr()),
+                                );
+                            }
+                            let lt = _mm256_cmp_ps::<_CMP_LT_OQ>(d2, best_d2_v);
+                            best_d2_v = _mm256_blendv_ps(best_d2_v, d2, lt);
+                            best_idx_v = _mm256_castps_si256(_mm256_blendv_ps(
+                                _mm256_castsi256_ps(best_idx_v),
+                                _mm256_castsi256_ps(cur_idx_v),
+                                lt,
+                            ));
+                            cur_idx_v = _mm256_add_epi32(cur_idx_v, step_v);
+                            off += 8;
+                        }
+                    }
+                }
+                // Branchless in-register 8 -> 4 -> 2 -> 1 horizontal min + exact lowest-index tie break
+                let d_lo = _mm256_castps256_ps128(best_d2_v);
+                let d_hi = _mm256_extractf128_ps::<1>(best_d2_v);
+                let i_lo = _mm256_castsi256_si128(best_idx_v);
+                let i_hi = _mm256_extracti128_si256::<1>(best_idx_v);
+                let take_hi = _mm_or_ps(
+                    _mm_cmplt_ps(d_hi, d_lo),
+                    _mm_and_ps(
+                        _mm_cmpeq_ps(d_hi, d_lo),
+                        _mm_castsi128_ps(_mm_cmpgt_epi32(i_lo, i_hi)),
+                    ),
+                );
+                let d4 = _mm_blendv_ps(d_lo, d_hi, take_hi);
+                let i4 = _mm_castps_si128(_mm_blendv_ps(
+                    _mm_castsi128_ps(i_lo),
+                    _mm_castsi128_ps(i_hi),
+                    take_hi,
+                ));
+
+                let d4_hi = _mm_movehl_ps(d4, d4);
+                let i4_hi = _mm_unpackhi_epi64(i4, i4);
+                let take_hi2 = _mm_or_ps(
+                    _mm_cmplt_ps(d4_hi, d4),
+                    _mm_and_ps(
+                        _mm_cmpeq_ps(d4_hi, d4),
+                        _mm_castsi128_ps(_mm_cmpgt_epi32(i4, i4_hi)),
+                    ),
+                );
+                let d2 = _mm_blendv_ps(d4, d4_hi, take_hi2);
+                let i2 = _mm_castps_si128(_mm_blendv_ps(
+                    _mm_castsi128_ps(i4),
+                    _mm_castsi128_ps(i4_hi),
+                    take_hi2,
+                ));
+
+                let d2_hi = _mm_shuffle_ps::<0x55>(d2, d2);
+                let i2_hi = _mm_shuffle_epi32::<0x55>(i2);
+                let take_hi1 = _mm_or_ps(
+                    _mm_cmplt_ps(d2_hi, d2),
+                    _mm_and_ps(
+                        _mm_cmpeq_ps(d2_hi, d2),
+                        _mm_castsi128_ps(_mm_cmpgt_epi32(i2, i2_hi)),
+                    ),
+                );
+                let d1 = _mm_blendv_ps(d2, d2_hi, take_hi1);
+                let i1 = _mm_castps_si128(_mm_blendv_ps(
+                    _mm_castsi128_ps(i2),
+                    _mm_castsi128_ps(i2_hi),
+                    take_hi1,
+                ));
+                if _mm_cvtss_f32(d1).is_finite() {
+                    _mm_cvtsi128_si32(i1) as usize
+                } else {
+                    usize::MAX
+                }
+            };
+            if best_bi < n {
+                if no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(best_bi).id }) {
+                    let dx = unsafe { *grid.bx.0.get_unchecked(best_bi) } - px;
+                    let dy = unsafe { *grid.by.0.get_unchecked(best_bi) } - py;
+                    return Some((dx, dy, dx * dx + dy * dy));
+                }
+            } else {
+                return None;
+            }
+        }
+
+        // Scalar fallback (only reached if the closest bloon was already hit by this projectile)
+        let mut best_d2 = f32::INFINITY;
+        let mut best_bi = usize::MAX;
+        let num_w = (n + 63) >> 6;
+        for w in 0..num_w {
+            let base = w << 6;
+            let cnt = (n - base).min(64);
+            let mut valid_mask = if cnt == 64 { u64::MAX } else { (1u64 << cnt) - 1 };
+            if !sees_camo {
+                valid_mask &= !unsafe { *grid.camo_mask.get_unchecked(w) };
+            }
+            while valid_mask != 0 {
+                let tz = valid_mask.trailing_zeros() as usize;
+                valid_mask &= valid_mask - 1;
+                let bi = base + tz;
+                let dx = unsafe { *grid.bx.0.get_unchecked(bi) } - px;
+                let dy = unsafe { *grid.by.0.get_unchecked(bi) } - py;
+                let d2 = dx * dx + dy * dy;
+                if d2 < best_d2 {
+                    if no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(bi).id }) {
+                        best_d2 = d2;
+                        best_bi = bi;
+                    }
+                }
+            }
+        }
+        if best_bi != usize::MAX {
+            let dx = unsafe { *grid.bx.0.get_unchecked(best_bi) } - px;
+            let dy = unsafe { *grid.by.0.get_unchecked(best_bi) } - py;
+            return Some((dx, dy, best_d2));
+        }
+        return None;
+    }
+
+    let n = bloons.len();
+    let num_words = ((n + 63) >> 6).min(GRID_MAX_WORDS);
+
+    let mut best_d2 = f32::INFINITY;
+    let mut best_bi = usize::MAX;
+    let mut best_dx = 0.0_f32;
+    let mut best_dy = 0.0_f32;
+
+    let pcx = ((px * grid.inv_cx) as i32).clamp(0, 7);
+    let pcy = ((py * grid.inv_cy) as i32).clamp(0, 7);
+    let x0 = (pcx - 1).max(0) as u32;
+    let x1 = (pcx + 1).min(7) as u32;
+    let y0 = (pcy - 1).max(0) as u32;
+    let y1 = (pcy + 1).min(7) as u32;
+    let x_cols = (((1u64 << (x1 - x0 + 1)) - 1) << x0) * 0x0101_0101_0101_0101u64;
+    let y_bytes = (u64::MAX >> ((7 - (y1 - y0)) * 8)) << (y0 * 8);
+    let near_mask = (x_cols & y_bytes) & grid.global_mask;
+
+    if near_mask != 0 {
+        for w in 0..num_words {
+            let mut bits = grid.gather_word(near_mask, w);
+            while bits != 0 {
+                let tz = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let bi = (w << 6) + tz;
+                let b = unsafe { bloons.get_unchecked(bi) };
+                if b.camo && !sees_camo {
+                    continue;
+                }
+                let dx = b.x - px;
+                let dy = b.y - py;
+                let d2 = dx * dx + dy * dy;
+                if (d2 < best_d2 || (d2 == best_d2 && bi < best_bi)) && !pr.already_hit(b.id) {
+                    best_d2 = d2;
+                    best_bi = bi;
+                    best_dx = dx;
+                    best_dy = dy;
+                }
+            }
+        }
+    }
+
+    let rem_mask = if best_bi != usize::MAX {
+        let r = best_d2.sqrt();
+        grid_aabb_mask(px - r, px + r, py - r, py + r, grid.inv_cx, grid.inv_cy)
+            & grid.global_mask
+            & !near_mask
+    } else {
+        grid.global_mask & !near_mask
+    };
+
+    if rem_mask != 0 {
+        for w in 0..num_words {
+            let mut bits = grid.gather_word(rem_mask, w);
+            while bits != 0 {
+                let tz = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let bi = (w << 6) + tz;
+                let b = unsafe { bloons.get_unchecked(bi) };
+                if b.camo && !sees_camo {
+                    continue;
+                }
+                let dx = b.x - px;
+                let dy = b.y - py;
+                let d2 = dx * dx + dy * dy;
+                if (d2 < best_d2 || (d2 == best_d2 && bi < best_bi)) && !pr.already_hit(b.id) {
+                    best_d2 = d2;
+                    best_bi = bi;
+                    best_dx = dx;
+                    best_dy = dy;
+                }
+            }
+        }
+    }
+
+    if n > GRID_MAX_BLOONS {
+        for (offset, b) in bloons[GRID_MAX_BLOONS..].iter().enumerate() {
+            if b.camo && !sees_camo {
+                continue;
+            }
+            let dx = b.x - px;
+            let dy = b.y - py;
+            let d2 = dx * dx + dy * dy;
+            let bi = GRID_MAX_BLOONS + offset;
+            if (d2 < best_d2 || (d2 == best_d2 && bi < best_bi)) && !pr.already_hit(b.id) {
+                best_d2 = d2;
+                best_bi = bi;
+                best_dx = dx;
+                best_dy = dy;
+            }
+        }
+    }
+
+    if best_bi != usize::MAX {
+        Some((best_dx, best_dy, best_d2))
+    } else {
+        None
+    }
+}
+
+fn select_target(
+    tower: &Tower,
+    bloons: &[Bloon],
+    grid: &SpatialGrid,
+    cfg: &GameConfig,
+) -> Option<usize> {
+    let range = tower.range(&cfg.towers);
+    let max_eff_r = range + grid.max_bloon_r;
+    let tx = tower.x;
+    let ty = tower.y;
+    if tx + max_eff_r < grid.min_x
+        || tx - max_eff_r > grid.max_x
+        || ty + max_eff_r < grid.min_y
+        || ty - max_eff_r > grid.max_y
+    {
+        return None;
+    }
+
+    let max_eff_r_sq = max_eff_r * max_eff_r;
+    let min_eff_r = range + cfg.bloons.min_radius;
+    let min_eff_r_sq = min_eff_r * min_eff_r;
+    let sees_camo = tower.detects_camo();
+    let radii = &cfg.bloons.radius;
+
+    if grid.small_mode {
+        let num_w = (grid.len_small + 63) >> 6;
+        let mut best_idx: Option<usize> = None;
+        let mut best_score = f32::NEG_INFINITY;
+        match tower.target_mode {
+            TargetMode::First => {
+                for w in 0..num_w {
+                    let mut bits = grid.range_mask_word(w, tx, ty, max_eff_r_sq, sees_camo);
+                    let base = w << 6;
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let i = base + tz;
+                        let dist = unsafe { *grid.bdist.0.get_unchecked(i) };
+                        if dist <= best_score {
+                            continue;
+                        }
+                        let dx = unsafe { *grid.bx.0.get_unchecked(i) } - tx;
+                        let dy = unsafe { *grid.by.0.get_unchecked(i) } - ty;
+                        let d2 = dx * dx + dy * dy;
+                        if d2 > min_eff_r_sq {
+                            let b = unsafe { bloons.get_unchecked(i) };
+                            let eff_r = range + radii[b.kind as usize];
+                            if d2 > eff_r * eff_r {
+                                continue;
+                            }
+                        }
+                        best_score = dist;
+                        best_idx = Some(i);
+                    }
+                }
+            }
+            TargetMode::Last => {
+                for w in 0..num_w {
+                    let mut bits = grid.range_mask_word(w, tx, ty, max_eff_r_sq, sees_camo);
+                    let base = w << 6;
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let i = base + tz;
+                        let score = -unsafe { *grid.bdist.0.get_unchecked(i) };
+                        if score <= best_score {
+                            continue;
+                        }
+                        let dx = unsafe { *grid.bx.0.get_unchecked(i) } - tx;
+                        let dy = unsafe { *grid.by.0.get_unchecked(i) } - ty;
+                        let d2 = dx * dx + dy * dy;
+                        if d2 > min_eff_r_sq {
+                            let b = unsafe { bloons.get_unchecked(i) };
+                            let eff_r = range + radii[b.kind as usize];
+                            if d2 > eff_r * eff_r {
+                                continue;
+                            }
+                        }
+                        best_score = score;
+                        best_idx = Some(i);
+                    }
+                }
+            }
+            TargetMode::Close => {
+                for w in 0..num_w {
+                    let mut bits = grid.range_mask_word(w, tx, ty, max_eff_r_sq, sees_camo);
+                    let base = w << 6;
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let i = base + tz;
+                        let b = unsafe { bloons.get_unchecked(i) };
+                        let dx = b.x - tx;
+                        let dy = b.y - ty;
+                        let d2 = dx * dx + dy * dy;
+                        let score = -d2;
+                        if score <= best_score {
+                            continue;
+                        }
+                        if d2 > min_eff_r_sq {
+                            let eff_r = range + radii[b.kind as usize];
+                            if d2 > eff_r * eff_r {
+                                continue;
+                            }
+                        }
+                        best_score = score;
+                        best_idx = Some(i);
+                    }
+                }
+            }
+            TargetMode::Strong => {
+                for w in 0..num_w {
+                    let mut bits = grid.range_mask_word(w, tx, ty, max_eff_r_sq, sees_camo);
+                    let base = w << 6;
+                    while bits != 0 {
+                        let tz = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let i = base + tz;
+                        let b = unsafe { bloons.get_unchecked(i) };
+                        let score = (b.kind as u8 as f32) * 10000.0 + b.dist;
+                        if score <= best_score {
+                            continue;
+                        }
+                        let dx = b.x - tx;
+                        let dy = b.y - ty;
+                        let d2 = dx * dx + dy * dy;
+                        if d2 > min_eff_r_sq {
+                            let eff_r = range + radii[b.kind as usize];
+                            if d2 > eff_r * eff_r {
+                                continue;
+                            }
+                        }
+                        best_score = score;
+                        best_idx = Some(i);
+                    }
+                }
+            }
+        }
+        return best_idx;
+    }
+
+    let tower_mask = grid_aabb_mask(
+        tx - max_eff_r,
+        tx + max_eff_r,
+        ty - max_eff_r,
+        ty + max_eff_r,
+        grid.inv_cx,
+        grid.inv_cy,
+    ) & grid.global_mask;
+    if tower_mask == 0 {
+        return None;
+    }
+
+    let n = bloons.len();
+    let num_words = ((n + 63) >> 6).min(GRID_MAX_WORDS);
+
+    let mut best_idx: Option<usize> = None;
+    let mut best_score = f32::NEG_INFINITY;
+
+    macro_rules! scan_candidates {
+        ($check_body:expr) => {
+            for w in 0..num_words {
+                let mut bits = grid.gather_word(tower_mask, w);
+                while bits != 0 {
+                    let tz = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let i = (w << 6) + tz;
+                    let b = unsafe { bloons.get_unchecked(i) };
+                    $check_body(i, b);
+                }
+            }
+            if n > GRID_MAX_BLOONS {
+                for (off, b) in bloons[GRID_MAX_BLOONS..].iter().enumerate() {
+                    $check_body(GRID_MAX_BLOONS + off, b);
+                }
+            }
+        };
+    }
+
+    match tower.target_mode {
+        TargetMode::First => {
+            scan_candidates!(|i: usize, b: &Bloon| {
+                if b.dist <= best_score || (b.camo && !sees_camo) {
+                    return;
+                }
+                let dx = b.x - tx;
+                let dy = b.y - ty;
+                let d2 = dx * dx + dy * dy;
+                if d2 > max_eff_r_sq {
+                    return;
+                }
+                if d2 > min_eff_r_sq {
+                    let eff_r = range + radii[b.kind as usize];
+                    if d2 > eff_r * eff_r {
+                        return;
+                    }
+                }
+                best_score = b.dist;
+                best_idx = Some(i);
+            });
+        }
+        TargetMode::Last => {
+            scan_candidates!(|i: usize, b: &Bloon| {
+                let score = -b.dist;
+                if score <= best_score || (b.camo && !sees_camo) {
+                    return;
+                }
+                let dx = b.x - tx;
+                let dy = b.y - ty;
+                let d2 = dx * dx + dy * dy;
+                if d2 > max_eff_r_sq {
+                    return;
+                }
+                if d2 > min_eff_r_sq {
+                    let eff_r = range + radii[b.kind as usize];
+                    if d2 > eff_r * eff_r {
+                        return;
+                    }
+                }
+                best_score = score;
+                best_idx = Some(i);
+            });
+        }
+        TargetMode::Close => {
+            scan_candidates!(|i: usize, b: &Bloon| {
+                if b.camo && !sees_camo {
+                    return;
+                }
+                let dx = b.x - tx;
+                let dy = b.y - ty;
+                let d2 = dx * dx + dy * dy;
+                let score = -d2;
+                if score <= best_score || d2 > max_eff_r_sq {
+                    return;
+                }
+                if d2 > min_eff_r_sq {
+                    let eff_r = range + radii[b.kind as usize];
+                    if d2 > eff_r * eff_r {
+                        return;
+                    }
+                }
+                best_score = score;
+                best_idx = Some(i);
+            });
+        }
+        TargetMode::Strong => {
+            scan_candidates!(|i: usize, b: &Bloon| {
+                let score = (b.kind as u8 as f32) * 10000.0 + b.dist;
+                if score <= best_score || (b.camo && !sees_camo) {
+                    return;
+                }
+                let dx = b.x - tx;
+                let dy = b.y - ty;
+                let d2 = dx * dx + dy * dy;
+                if d2 > max_eff_r_sq {
+                    return;
+                }
+                if d2 > min_eff_r_sq {
+                    let eff_r = range + radii[b.kind as usize];
+                    if d2 > eff_r * eff_r {
+                        return;
+                    }
+                }
+                best_score = score;
+                best_idx = Some(i);
+            });
+        }
+    }
+    best_idx
+}
+
+fn fire_dart_monkey(
+    tower: &mut Tower,
+    tx: f32,
+    ty: f32,
+    cfg: &GameConfig,
+    out: &mut Vec<Projectile>,
+) {
+    let dcfg = &cfg.towers.dart_monkey;
+    let dx = tx - tower.x;
+    let dy = ty - tower.y;
+    let d2 = dx * dx + dy * dy;
+    let (c, s) = if d2 > 1e-12 {
+        let inv_d = 1.0 / d2.sqrt();
+        (dx * inv_d, dy * inv_d)
+    } else {
+        (1.0, 0.0)
+    };
+    let sees_camo = tower.detects_camo();
+
+    if tower.smfc_remaining_s > 0.0 {
+        tower.attack_timer += dcfg.smfc_attack_cooldown_s;
+        let pierce = if tower.path2 >= 2 {
+            dcfg.razor_sharp_pierce
+        } else if tower.path2 >= 1 {
+            dcfg.sharp_shots_pierce
+        } else {
+            dcfg.smfc_pierce
+        };
+        let spd = dcfg.base_projectile_speed * 1.35;
+        out.push(Projectile {
+            kind: ProjectileKind::Dart,
+            source_tower_id: tower.id,
+            x: tower.x,
+            y: tower.y,
+            vx: spd * c,
+            vy: spd * s,
+            radius: dcfg.base_projectile_radius,
+            pierce_left: pierce,
+            damage: dcfg.smfc_damage,
+            ceramic_bonus: 0,
+            dmg_type: DamageType::Sharp,
+            sees_camo,
+            lifetime_s: dcfg.base_projectile_lifetime_s * 1.25,
+            bounces_left: 0,
+            homing_turn_rate: 0.0,
+            blast_radius: 0.0,
+            hit_ids: HitIds::new(),
+        });
+        return;
+    }
+
+    if tower.path1 >= 4 {
+        // Juggernaut (+1/+3 pierce from path2 Sharp/Razor crosspath per Bloons Wiki)
+        tower.attack_timer = (tower.attack_timer + dcfg.juggernaut_cooldown_s).max(0.0);
+        let jugg_pierce = dcfg.juggernaut_pierce
+            + if tower.path2 >= 2 {
+                3
+            } else if tower.path2 == 1 {
+                1
+            } else {
+                0
+            };
+        out.push(Projectile {
+            kind: ProjectileKind::JuggernautBall,
+            source_tower_id: tower.id,
+            x: tower.x,
+            y: tower.y,
+            vx: dcfg.juggernaut_projectile_speed * c,
+            vy: dcfg.juggernaut_projectile_speed * s,
+            radius: dcfg.juggernaut_projectile_radius,
+            pierce_left: jugg_pierce,
+            damage: dcfg.juggernaut_damage,
+            ceramic_bonus: dcfg.juggernaut_ceramic_bonus,
+            dmg_type: DamageType::Shatter,
+            sees_camo,
+            lifetime_s: dcfg.juggernaut_lifetime_s,
+            bounces_left: dcfg.juggernaut_max_bounces,
+            homing_turn_rate: 0.0,
+            blast_radius: 0.0,
+            hit_ids: HitIds::new(),
+        });
+        return;
+    }
+
+    if tower.path1 == 3 {
+        // Spike-o-pult
+        tower.attack_timer = (tower.attack_timer + dcfg.spikeopult_cooldown_s).max(0.0);
+        out.push(Projectile {
+            kind: ProjectileKind::SpikeBall,
+            source_tower_id: tower.id,
+            x: tower.x,
+            y: tower.y,
+            vx: dcfg.spikeopult_projectile_speed * c,
+            vy: dcfg.spikeopult_projectile_speed * s,
+            radius: dcfg.spikeopult_projectile_radius,
+            pierce_left: dcfg.spikeopult_pierce,
+            damage: dcfg.spikeopult_damage,
+            ceramic_bonus: 0,
+            dmg_type: DamageType::Sharp,
+            sees_camo,
+            lifetime_s: dcfg.spikeopult_lifetime_s,
+            bounces_left: 0,
+            homing_turn_rate: 0.0,
+            blast_radius: 0.0,
+            hit_ids: HitIds::new(),
+        });
+        return;
+    }
+
+    // Standard Dart or Triple Darts (x-3 / x-4)
+    let pierce = if tower.path2 >= 2 {
+        dcfg.razor_sharp_pierce
+    } else if tower.path2 >= 1 {
+        dcfg.sharp_shots_pierce
+    } else {
+        dcfg.base_pierce
+    };
+    let lifetime_mult = if tower.path1 >= 2 {
+        1.50
+    } else if tower.path1 == 1 {
+        1.25
+    } else {
+        1.0
+    };
+    let dart_lifetime = dcfg.base_projectile_lifetime_s * lifetime_mult;
+
+    if tower.path2 >= 3 {
+        tower.attack_timer = (tower.attack_timer + dcfg.triple_dart_cooldown_s).max(0.0);
+        let (ss, cs) = if dcfg.triple_dart_spread_deg == 14.0 {
+            (0.2419219_f32, 0.9702957_f32)
+        } else {
+            dcfg.triple_dart_spread_deg.to_radians().sin_cos()
+        };
+        let dirs = [
+            (c * cs + s * ss, s * cs - c * ss),
+            (c, s),
+            (c * cs - s * ss, s * cs + c * ss),
+        ];
+        for (dc, ds) in dirs {
+            out.push(Projectile {
+                kind: ProjectileKind::Dart,
+                source_tower_id: tower.id,
+                x: tower.x,
+                y: tower.y,
+                vx: dcfg.base_projectile_speed * dc,
+                vy: dcfg.base_projectile_speed * ds,
+                radius: dcfg.base_projectile_radius,
+                pierce_left: pierce,
+                damage: dcfg.base_damage,
+                ceramic_bonus: 0,
+                dmg_type: DamageType::Sharp,
+                sees_camo,
+                lifetime_s: dart_lifetime,
+                bounces_left: 0,
+                homing_turn_rate: 0.0,
+                blast_radius: 0.0,
+                hit_ids: HitIds::new(),
+            });
+        }
+    } else {
+        tower.attack_timer = (tower.attack_timer + dcfg.base_attack_cooldown_s).max(0.0);
+        out.push(Projectile {
+            kind: ProjectileKind::Dart,
+            source_tower_id: tower.id,
+            x: tower.x,
+            y: tower.y,
+            vx: dcfg.base_projectile_speed * c,
+            vy: dcfg.base_projectile_speed * s,
+            radius: dcfg.base_projectile_radius,
+            pierce_left: pierce,
+            damage: dcfg.base_damage,
+            ceramic_bonus: 0,
+            dmg_type: DamageType::Sharp,
+            sees_camo,
+            lifetime_s: dart_lifetime,
+            bounces_left: 0,
+            homing_turn_rate: 0.0,
+            blast_radius: 0.0,
+            hit_ids: HitIds::new(),
+        });
+    }
+}
+
+fn fire_monkey_ace(
+    tower: &mut Tower,
+    bloons: &[Bloon],
+    cfg: &GameConfig,
+    out: &mut Vec<Projectile>,
+) {
+    let acfg = &cfg.towers.monkey_ace;
+    let sees_camo = tower.detects_camo();
+
+    if tower.path1 >= 4 {
+        // Spectre: alternates rapid targeted darts and bombs toward First bloon
+        let mut best_b: Option<&Bloon> = None;
+        let mut best_dist = f32::NEG_INFINITY;
+        for b in bloons {
+            if (!b.camo || sees_camo) && b.dist >= best_dist {
+                best_dist = b.dist;
+                best_b = Some(b);
+            }
+        }
+        let Some(b) = best_b else {
+            return;
+        };
+        tower.attack_timer += acfg.spectre_attack_cooldown_s;
+        let dx = b.x - tower.plane_x;
+        let dy = b.y - tower.plane_y;
+        let d2 = dx * dx + dy * dy;
+        let (c, s) = if d2 > 1e-12 {
+            let inv_d = 1.0 / d2.sqrt();
+            (dx * inv_d, dy * inv_d)
+        } else {
+            (1.0, 0.0)
+        };
+        let is_bomb = tower.spectre_next_bomb;
+        tower.spectre_next_bomb = !tower.spectre_next_bomb;
+
+        if is_bomb {
+            out.push(Projectile {
+                kind: ProjectileKind::SpectreBomb,
+                source_tower_id: tower.id,
+                x: tower.plane_x,
+                y: tower.plane_y,
+                vx: acfg.spectre_projectile_speed * c,
+                vy: acfg.spectre_projectile_speed * s,
+                radius: 7.0,
+                pierce_left: acfg.spectre_bomb_pierce,
+                damage: acfg.spectre_bomb_damage,
+                ceramic_bonus: 0,
+                dmg_type: DamageType::Normal, // BTD5/BTDB1 Spectre bombs pop Black, Zebra, AND Lead!
+                sees_camo,
+                lifetime_s: 1.5,
+                bounces_left: 0,
+                homing_turn_rate: 4.0,
+                blast_radius: acfg.spectre_bomb_radius,
+                hit_ids: HitIds::new(),
+            });
+        } else {
+            out.push(Projectile {
+                kind: ProjectileKind::SpectreDart,
+                source_tower_id: tower.id,
+                x: tower.plane_x,
+                y: tower.plane_y,
+                vx: acfg.spectre_projectile_speed * c,
+                vy: acfg.spectre_projectile_speed * s,
+                radius: 5.0,
+                pierce_left: acfg.spectre_dart_pierce,
+                damage: acfg.spectre_dart_damage,
+                ceramic_bonus: 0,
+                dmg_type: DamageType::Sharp,
+                sees_camo,
+                lifetime_s: 1.5,
+                bounces_left: 0,
+                homing_turn_rate: 4.0,
+                blast_radius: 0.0,
+                hit_ids: HitIds::new(),
+            });
+        }
+        return;
+    }
+
+    // Exact BTDB1 Ace firing:
+    // Path 1: 1-x Rapid Fire, 2-x Sharper Darts (+4 pierce), 3-x Neva-Miss (10 seeking darts), 4-x Spectre
+    // Path 2: x-1 Pineapple, x-2 Spy Plane (camo), x-3 ODS (16 darts, 13 base pierce), x-4 Ground Zero
+    let is_ods = tower.path2 >= 3;
+    let is_neva_miss = tower.path1 == 3;
+
+    let count = if is_ods {
+        acfg.ods_dart_count
+    } else if is_neva_miss {
+        acfg.neva_miss_dart_count
+    } else {
+        acfg.base_dart_count
+    };
+
+    let mut cd = if is_ods {
+        acfg.ods_cooldown_s
+    } else if is_neva_miss {
+        acfg.neva_miss_cooldown_s
+    } else {
+        acfg.base_attack_cooldown_s
+    };
+    // Note: 3-0 Neva-Miss already requires 1-0 Rapid Fire; its 1.20s cooldown (v6.13 buff from 1.43s)
+    // is the post-Rapid-Fire interval and must NOT be multiplied by rapid_fire_mult a second time!
+    if tower.path1 >= 1 && !is_neva_miss {
+        cd *= if is_ods {
+            acfg.ods_rapid_fire_mult
+        } else {
+            acfg.rapid_fire_mult
+        };
+    }
+    tower.attack_timer = (tower.attack_timer + cd).max(0.0);
+
+    let mut pierce = if is_ods {
+        acfg.ods_dart_pierce
+    } else {
+        acfg.base_dart_pierce
+    };
+    if tower.path1 >= 2 {
+        pierce += acfg.sharper_darts_pierce_bonus;
+    }
+
+    let homing = if is_neva_miss {
+        acfg.neva_miss_turn_rate
+    } else {
+        0.0
+    };
+
+    let (s_step, c_step) = match count {
+        8 => (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2),
+        10 => (0.58778524_f32, 0.809017_f32),
+        16 => (0.38268343_f32, 0.9238795_f32),
+        _ => (TAU / count as f32).sin_cos(),
+    };
+    let (mut c, mut s) = tower.plane_dir_cos_sin();
+    out.reserve(count as usize);
+    for _ in 0..count {
+        out.push(Projectile {
+            kind: ProjectileKind::Dart,
+            source_tower_id: tower.id,
+            x: tower.plane_x,
+            y: tower.plane_y,
+            vx: acfg.dart_speed * c,
+            vy: acfg.dart_speed * s,
+            radius: acfg.dart_radius,
+            pierce_left: pierce,
+            damage: acfg.dart_damage,
+            ceramic_bonus: 0,
+            dmg_type: DamageType::Sharp,
+            sees_camo,
+            lifetime_s: acfg.dart_lifetime_s,
+            bounces_left: 0,
+            homing_turn_rate: homing,
+            blast_radius: 0.0,
+            hit_ids: HitIds::new(),
+        });
+        let nc = c * c_step - s * s_step;
+        let ns = s * c_step + c * s_step;
+        c = nc;
+        s = ns;
+    }
+}

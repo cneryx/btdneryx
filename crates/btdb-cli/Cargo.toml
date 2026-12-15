@@ -1,0 +1,9 @@
+[package]
+name = "btdb-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+btdb-sim = { path = "../btdb-sim" }
+rayon.workspace = true
+serde_json.workspace = true

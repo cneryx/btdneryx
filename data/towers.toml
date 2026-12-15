@@ -1,0 +1,157 @@
+# Exact BTDB1 Mobile/Steam v6.24 Boosts-Only Dart-Farm-Ace (DFA) tower & upgrade definitions.
+# Verified from Bloons Wiki (Dart_Monkey_(BTD5), Banana_Farm_(BTD5), Monkey_Ace_(BTD5) BTDB Mobile v6.23)
+# and live BTDB1 v6.24 HUD measurements (Sell: $160 on $200 Dart => 80% sellback).
+# Every tower follows BTDB1's 2-path x 4-tier rule (max 4-2 or 2-4).
+
+sell_ratio = 0.80
+
+[boosts]
+# Verified from Bloons Wiki Powers_(BTDB_Mobile):
+# - Tower Boost: +80% attack speed for 12s, 3 uses, 20s initial cd, 40s cooldown
+# - Bloon Boost: +20% sent bloon speed for 12s, 3 uses, R2+ unlock, 40s cooldown
+# - Red Hot Spikes: 20 pierce, pops Lead & Camo, disappears after 2 rounds, 3 uses
+starting_tower_boosts = 3
+starting_bloon_boosts = 3
+starting_spikes = 3
+tower_boost_duration_s = 12.0
+tower_boost_initial_cooldown_s = 20.0
+tower_boost_cooldown_s = 40.0
+tower_boost_attack_speed_mult = 1.80
+bloon_boost_duration_s = 12.0
+bloon_boost_cooldown_s = 40.0
+bloon_boost_speed_mult = 1.20
+spikes_pierce = 20
+spikes_radius = 16.0
+spikes_cooldown_s = 0.0
+spikes_max_rounds = 2
+
+[dart_monkey]
+base_cost = 200.0
+footprint_radius = 8.0                   # 16x16 circle in BTDB1 Mobile/Steam
+base_range = 100.0
+base_attack_cooldown_s = 0.94
+base_pierce = 1
+base_damage = 1
+base_projectile_speed = 1050.0           # Fast BTD5/BTDB1 dart velocity (~5 frames to 100px range; fixes Pink/Yellow whiffing)
+base_projectile_radius = 7.5             # Larger Mobile/Steam dart hitbox (per Bloons Wiki Triple Darts Mobile note)
+base_projectile_lifetime_s = 0.24        # +25% with Long Range, +50% with Enhanced Eyesight (Mobile rule)
+
+# Path 1: Long Range ($90) -> Enhanced Eyesight ($160) -> Spike-o-pult ($500) -> Juggernaut ($1900)
+path1_costs = [90.0, 160.0, 500.0, 1900.0]
+# Path 2: Sharp Shots ($140) -> Razor Sharp ($170) -> Triple Darts ($475) -> Super Monkey Fan Club ($8000)
+path2_costs = [140.0, 170.0, 475.0, 8000.0]
+
+long_range_bonus = 25.0                  # 125 range
+enhanced_eyesight_bonus = 25.0           # 150 range
+juggernaut_range_bonus = 25.0            # 175 range
+sharp_shots_pierce = 2
+razor_sharp_pierce = 5                   # BTDB1 v6.22: +3 pierce over Sharp Shots => 5 total
+
+# Spike-o-pult (3-x) & Juggernaut (4-x)
+spikeopult_cooldown_s = 1.54
+spikeopult_pierce = 50                   # BTDB1 v6.22 buff: 40 -> 50 pierce
+spikeopult_damage = 1
+spikeopult_projectile_speed = 320.0
+spikeopult_projectile_radius = 11.0
+spikeopult_lifetime_s = 1.35
+
+juggernaut_cooldown_s = 1.40             # Exact BTDB1 Mobile Juggernaut reload (Bloons Wiki)
+juggernaut_pierce = 100
+juggernaut_damage = 1                    # 1 base + 4 ceramic bonus = 5 dmg to Ceramics (Bloons Wiki)
+juggernaut_ceramic_bonus = 4
+juggernaut_projectile_speed = 360.0
+juggernaut_projectile_radius = 14.0
+juggernaut_lifetime_s = 1.65
+juggernaut_max_bounces = 0               # Real BTDB1/BTD5 Juggernaut does NOT bounce off walls (BTD6-only mechanic!)
+
+# Triple Darts (x-3)
+triple_dart_spread_deg = 14.0
+triple_dart_cooldown_s = 0.94
+
+# Super Monkey Fan Club (x-4) — BTDB1 v4.1 (11s), v6.23 (7 monkeys max, full-map), 0s initial cooldown!
+smfc_ability_cooldown_s = 50.0
+smfc_initial_cooldown_s = 0.0
+smfc_duration_s = 11.0
+smfc_max_targets = 7
+smfc_radius = 9999.0
+smfc_attack_cooldown_s = 0.05
+smfc_range = 140.0                       # Stacks with path1 (+25 Long Range, +50 Enhanced Eyesight)
+smfc_pierce = 1
+smfc_damage = 1
+
+[banana_farm]
+base_cost = 1100.0                       # Verified live v6.24 HUD & wiki v6.23
+footprint_radius = 28.0                  # Tight Offside packing (~12-14 max farms, matches real BTDB1)
+
+# Path 1: More Bananas ($400) -> Plantation ($1400) -> Republic ($3200) -> BRF ($12500)
+path1_costs = [400.0, 1400.0, 3200.0, 12500.0]
+# Path 2: Long Life ($500) -> Valuable Bananas ($3500) -> Monkey Bank ($2800) -> BIA ($5700)
+path2_costs = [500.0, 3500.0, 2800.0, 5700.0]
+
+# Exact BTDB1 Mobile/Steam income per round:
+# 0-0: 2x$60=$120 | 1-0: 3x$60=$180 | 2-0: 7x$60=$420 | 3-0: 15x$60=$900 | 4-0: 6x$600=$3600 (BTDB Mobile BRF!)
+bunches_per_round = [2, 3, 7, 15, 6]
+value_per_bunch = [60.0, 60.0, 60.0, 60.0, 600.0]
+valuable_bananas_mult = 1.50             # +50% ($3600 -> $5400 for 4-2 BRF)
+
+# Exact BTDB1 Mobile Monkey Bank (x-3) & BIA (x-4) per path1 tier [0-x, 1-x, 2-x]
+bank_income_by_p1 = [675.0, 735.0, 945.0]
+bank_interest_rate = 0.10
+bank_capacity = 5000.0
+
+bia_income_by_p1 = [1500.0, 1560.0, 1770.0]
+bia_interest_rate = 0.20
+bia_capacity = 20000.0
+
+[monkey_ace]
+base_cost = 850.0                        # Verified live v6.24 HUD & wiki v6.12
+footprint_radius = 18.0                  # 50x21 rectangle in BTDB1 Mobile/Steam
+flight_speed = 135.0
+circle_radius = 88.0
+figure_radius = 95.0
+
+# Exact BTDB1 Mobile/Steam Ace paths:
+# Path 1: Rapid Fire ($500) -> Sharper Darts ($500) -> Neva-Miss ($1800) -> Spectre ($16000)
+path1_costs = [500.0, 500.0, 1800.0, 16000.0]
+# Path 2: Pineapple Present ($200) -> Spy Plane ($350) -> ODS ($3300) -> Ground Zero ($17000)
+path2_costs = [200.0, 350.0, 3300.0, 17000.0]
+
+base_attack_cooldown_s = 2.29            # Exact BTDB1 Mobile 0-0 Ace volley interval
+rapid_fire_mult = 0.625                  # 60% faster on base/Neva-Miss
+ods_rapid_fire_mult = 0.70               # ~43% faster on ODS
+base_dart_count = 8
+neva_miss_dart_count = 10                # v6.22 buff: 8 -> 10 seeking darts
+neva_miss_cooldown_s = 1.20              # v6.13 buff: 1.43s -> 1.2s
+ods_dart_count = 16
+ods_cooldown_s = 1.00
+ods_dart_pierce = 13                     # v6.17 nerf: 15 -> 13 pierce
+base_dart_pierce = 5
+sharper_darts_pierce_bonus = 4           # v6.18: +4 pierce
+dart_damage = 1
+dart_speed = 620.0
+dart_radius = 5.5
+dart_lifetime_s = 1.15
+
+# Neva-Miss homing turn rate (rad/s)
+neva_miss_turn_rate = 10.5
+
+# Exploding Pineapple (x-1) — v6.22: 2.5s interval, 40 pierce
+pineapple_interval_s = 2.5
+pineapple_fuse_s = 2.0
+pineapple_blast_radius = 52.0
+pineapple_damage = 1
+pineapple_pierce = 40
+
+# Spectre (4-x) — 25 shots/sec (0.04s cd), 50-pierce darts, 2-dmg 100-pierce 75px bombs
+spectre_attack_cooldown_s = 0.04
+spectre_dart_damage = 1
+spectre_dart_pierce = 50
+spectre_bomb_damage = 2
+spectre_bomb_pierce = 100
+spectre_bomb_radius = 75.0
+spectre_projectile_speed = 950.0
+
+# Ground Zero (x-4) — BTDB1 v4.3.1+: 400 damage, 45s cooldown, 0s initial cooldown (enables buy-nuke-sell micro!)
+gz_ability_cooldown_s = 45.0
+gz_initial_cooldown_s = 0.0
+gz_damage = 400

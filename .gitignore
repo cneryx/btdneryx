@@ -1,0 +1,38 @@
+# Build & virtual environments
+target/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.pyd
+*.so
+
+# Model checkpoints & large generated replays
+checkpoints/
+checkpoints_archive/
+checkpoints_farm/
+checkpoints_v2_boosts/
+checkpoints_v2_oldschool/
+*.pt
+*.pth
+*.onnx
+replays/
+
+# Ephemeral training & live-run logs (keep curated overnight_log.md)
+logs/*
+!logs/overnight_log.md
+
+# Large raw capture videos & debug screenshots in calibration/
+calibration/*.mp4
+calibration/*.avi
+calibration/*.mov
+calibration/*.raw.png
+calibration/_*.png
+calibration/btdb_*.png
+calibration/map_pick.png
+calibration/dart_selected_range.png
+calibration/offside_live_frame.png
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

@@ -1,0 +1,414 @@
+{{Construction}}<!-- version history, flash/mobile differences, strategy, bugs, and trivia still need cleaning up to meet the standards of quality -->
+{{GenTabber/Monkey Ace}}{{Infobox tower
+|name = Monkey Ace
+|image = <gallery>
+BTD5M-MonkeyAce-Portrait.png|BTD5
+BTD5F-MonkeyAce-Portrait.svg|BTD5 Flash/BTD Battles
+BMCF-MonkeyAce-Portrait.svg|BMC
+</gallery>
+|appearances = * ''[[Bloons TD 5 Flash]]''
+* ''[[Bloons TD 5 Deluxe]]''
+* ''[[Bloons TD 5 Mobile]]''
+* ''[[Bloons TD 5 Steam]]''
+* ''[[Bloons TD 5 Console]]''
+* ''[[Bloons TD Battles Flash]]''
+* ''[[Bloons TD Battles Mobile]]''
+* ''[[Bloons Monkey City Flash]]''
+* ''[[Bloons Monkey City Mobile]]''
+|unlocked = [[Rank]] 12
+|range = Depends on path formation<br>("dummy range" of 50)
+|power = Flash: 15<br>Mobile: 5
+|damage = 1
+|camo = Yes (x/2)
+|speed = Slow<br>Flash: every 1.8s, {{eau}}<br>Mobile: every 2.29s, {{eau}}
+|targeting = [[Figure Eight|8 Path]], [[Figure Infinite|∞ Path]], [[Circle|O Path]]
+|cost = 
+''BTD5 Flash:''
+*$765 (Easy)
+*$900 (Medium)
+*$970 (Hard)
+''BTD5 Mobile:''
+*$785 (Easy)
+*$925 (Medium)
+*$1,000 (Hard)
+*$1,110 (Impoppable)
+''BTD Battles'':
+*$900 (Flash)
+*$850 (mobile/PC)
+''BMC'':
+*$925
+*$1,000 (Hardcore Mode)
+|tier4final = Spectre<br>Ground Zero
+|final =Flash: Rank 30<br>Mobile: Rank 31
+|abilities = [[Ground Zero (BTD5)|Ground Zero]]
+|specialty = [[Ace Private Hangar]]
+|hotkey = F
+|footprint = Flash: 80x35 rectangle<br>Mobile: 50x21 rectangle
+}}
+{{Quote|Patrols the skies above the action, regularly strafing the area with powerful darts in 8 directions.|Flash description}}
+The '''Monkey Ace''' is a [[Towers|tower]] in ''[[Bloons TD 5]]'', ''[[Bloons TD Battles]]'', and ''[[Bloons Monkey City]]''. It retains its name and role from ''[[Bloons TD 4]]'', but with significant additions and changes to its mechanics.
+
+The Monkey Ace is a [[flying]] tower that travels on a fixed path centered on its runway, firing volleys of 8 darts in a circle around itself as it travels. It excels at spreading damage across open [[Maps|tracks]], but struggles against [[MOAB-Class Bloon]]s due to its inability to target specific [[Bloon]]s.
+
+Cost of the Monkey Ace varies in each game.
+
+==Overview==
+{{Incomplete section}}
+===Flight paths===
+The Monkey Ace does not directly target Bloons by default. Instead of using [[Targeting Priority|target priorities]], it has three flight path options.
+*[[Figure Eight|8 Path]] (default)
+*[[Figure Infinite|∞ Path]]
+*[[Circle|O Path]]
+[[Neva-Miss Targeting (BTD5)|Neva-Miss Targeting]] and [[Spectre (BTD5)|Spectre]] target [[Close]] in the mobile, PC, and console versions. <!-- i have never been able to figure out how it works on flash, it's really weird -->
+
+==Upgrades==
+===Path 1===
+{{Upgrade
+| name            = Rapid Fire
+| image           = Rapid Fire Icon BTD5S.png
+| link            = Rapid Fire (BTD4-BTD5)
+| description     = Shoots darts more often.
+| cost            = 700
+| cost-hard       = 755
+| unlock          = 225
+| effect          = <br>'''Flash''': All attacks are 40% faster (~0.714x attack cooldown).<!-- multiplies cooldown by exactly 1/1.4x --><br>'''Mobile''': By default, dart volley attacks 60% faster (0.625x attack cooldown). With Operation: Dart Storm, dart volley attacks ~43% faster (0.7x cooldown).
+}}
+{{Upgrade
+| name            = Sharper Darts
+| image           = Sharper Darts.svg
+| link            = Sharper Darts (BTD5)
+| description     = Monkey Ace darts can pop 8 bloons each!
+| cost            = 500
+| unlock          = 2150
+| effect          = Increases pierce by 3.
+}}
+{{Upgrade
+| name            = Neva-Miss Targeting
+| image           = Neva-Miss Targeting Icon BTD5S.png
+| link            = Neva-Miss Targeting (BTD5)
+| description     = Darts seek out and pop bloons intelligently.
+| cost            = 2200
+| cost-hard       = 2,375
+| unlock          = 7725
+| effect          = Darts gain a {{Seeking1}}[[Weak Seeking|weak seeking]] effect. In the Flash version, also attacks 19% faster (0.84x attack cooldown).
+}}
+{{Upgrade
+| name            = Spectre
+| image           = Spectre BTD5S.png
+| link            = Spectre (BTD5)
+| description     = Flying fortress of bloon doom. 
+| cost            = 18000
+| unlock          = 23250
+| effect          = Exchanges volleys of seeking darts for alternating darts and bombs that both seek. Darts can pop up to 50 Bloons. Bombs deal 2 damage to up to 100 Bloons and have a blast radius of 75 units in [[Bloons TD 5#Resolution & FPS|Game Grid Units]]. Has a rate of fire of 25 shots per second (0.04s cooldown).
+}}
+
+===Path 2===
+{{Upgrade
+| name            = Pineapple Present
+| image           = Pineapple Present.svg
+| description     = Drops an exploding pineapple every 3 seconds.
+| cost            = 200
+| cost-hard       = 215
+| unlock          = 850
+| effect          = Deploys an [[Exploding Pineapple]] at its current position every 3 seconds. Pineapples explode after a short delay (1.8 seconds in the Flash version and 3 seconds in other versions) and can pop up to 40 Bloons.
+}}
+{{Upgrade
+| name            = Spy Plane
+| image           = Spyplanebmc.svg
+| link            = Spy Plane (BTD4-BTD5)
+| description     = Allows Monkey Ace to hit [[Camo Bloon]]s. Does not grant detection to other towers.
+| cost            = 350
+| cost-easy       = 300
+| cost-hard       = 380
+| unlock          = 3500
+}}
+{{Upgrade
+| name            = Operation: Dart Storm
+| image           = Operation Dart Storm Icon BTD5S.png
+| link            = Operation: Dart Storm (BTD4-BTD5)
+| description     = More darts = win.
+| cost            = 3000
+| unlock          = 12400
+| effect          = Shoots 16 darts per volley, with a fire rate of 1 per second (1s cooldown). Each dart now has 15 pierce.
+}}
+{{Upgrade
+| name            = Ground Zero
+| image           = Ground Zero Icon BMC.svg
+| link            = Ground Zero (BTD5)
+| description     = Drops a single devastating bomb that destroys all bloons on screen and heavily damages MOAB-class bloons.
+| cost            = 14000
+| unlock          = 35700
+| effect          = Ability instantly deals 350 damage to all Bloons on-screen. Has a 45 second cooldown.
+}}
+<!-- TODO: rewrite this with the vast amount of differences that aren't listed 
+==General differences between the Flash versions and the mobile, PC, and console versions==
+*{{Nerf}} The base cost of Monkey Ace is more expensive ($900 → $925).
+*{{Nerf}} Pineapples from Pineapple Present have smaller explosions.
+*{{Buff}} Ground Zero yields more cash when used against Ceramic Bloons.
+*{{Buff}} Spectre bomb explosions duplicate when its landing base is under a [[Monkey Fort]].
+-->
+
+==In ''Bloons TD 5''==
+The Monkey Ace is unlocked at [[Career Rank|Rank]] 12. Its tier 4 upgrades are unlocked at Rank 30 in the Flash version, or Rank 31 in other versions.
+
+It is enhanced when using the [[Ace Private Hangar]], but is more expensive when using the [[Pirate Cove (BTD5)|Pirate Cove]].
+
+In the Flash version, it costs $765 on [[Easy Difficulty|Easy]], $900 on [[Medium Difficulty|Medium]], and $970 on [[Hard Difficulty|Hard]]. In other versions, it costs $785 on Easy, $925 on Medium, $1,000 on Hard, and $1,110 on [[Impoppable Difficulty (BTD5)|Impoppable]].
+
+===Premium Upgrades===
+{{Premium Upgrade/Grilled Pineapples}}
+
+==In ''Bloons TD Battles''==
+In the Flash version, the Monkey Ace can be purchased for {{Medallions}}20 starting at {{Battle Score}}250. Its tier 4 upgrades can be purchased for {{Medallions}}60. It costs $900 to place.
+
+In the mobile and PC versions, the Super Monkey can be purchased for {{Medallions}}10 starting at {{Battle Score}}60. Its tier 3 upgrades can be purchased for {{Medallions}}35 starting at {{Battle Score}}190, while its tier 4 upgrades can be purchased for {{Medallions}}75 starting at {{Battle Score}}460. It costs $850 to place.
+
+===Version history (''Bloons TD Battles Mobile'')===
+{{Version History|
+In general, Monkey Ace is hardly buffed or nerfed in updates, but is still not very popular early game, due to its frequent missing as a lower-tier tower. However, Monkey Ace can be more useful in combination with other towers, as it does help in reducing the overload of Bloons. Whenever used, most players tend to aim towards purchasing [[Operation: Dart Storm (BTD4-BTD5)|Operation: Dart Storm]], in which they could also go towards Ground Zero which could be very useful against MOAB-Class Bloons.
+
+There are very few widely used Monkey Ace strategies, but one very popular strategy that uses Monkey Ace is Dart-Farm-Ace, the most popular loadout in the game, which is especially advantageous for doing the large-scale bloon cleanup. Another popular loadout that uses the Monkey Ace is Heli-Farm-Ace, with some considering it to be the new meta when update 4.6 came out. 
+
+;Initial release
+*{{Nerf}} Base Monkey Ace price increased ($900 → $950).
+
+;1.3.1
+*{{Nerf}} Ground Zero damage decreased (500 → 350).
+
+;1.4
+*{{Buff}} Base Monkey Ace price decreased ($950 -> $925). [Mobile only]
+*{{Buff}} Base Monkey Ace price decreased ($950 -> $900). [Flash only]
+
+;3.9
+*{{Nerf}} Ground Zero price increased ($14,000 → $16,000).
+
+;4.3
+{{quote|1=The poor Monkey Ace has been neglected in recent updates and we don't see it flying around the battlefield as often as we'd like. We've reduced the prices of two of it's more popular upgrades as well as bumped up the damage dealt by its activated ability. This will hopefully make it more useful in the later rounds when MOAB health starts to scale! |2="[https://www.facebook.com/notes/344817719948493/ BTD Battles 4.3 Update Balance Changes]"}}
+*{{Buff}} Neva-Miss Targeting price decreased ($2,200 → $1,800).
+*{{Buff}} Spectre price decreased ($18,000 → $17,000).
+*{{Nerf}} Spy Plane price increased ($350 → $400).
+
+;4.3.1
+{{quote|1=These changes are corrections to the ones which should have been made in the 4.3 update. The Ace is now balanced as intended.|2="[https://www.facebook.com/notes/733590413888982/ BTD Battles Update 4.3.1 Balance Changes]"}}
+*{{Buff}} Ground Zero damage increased (350 → 400).
+*{{Buff}} Spy Plane price decreased ($400 → $350).
+
+;6.11
+*{{nerf}} Spectre no longer creates more bomb explosions when given pierce buffs.
+
+;6.12
+*{{buff}} Monkey Ace price decreased ($925 → $850).
+*{{buff}} Rapid Fire price decreased ($700 → $500).
+*{{nerf}} Operation: Dart Storm price increased ($3,000 → $3,300).
+
+;6.13
+*{{buff}} Neva-Miss Targeting attack cooldown reduced (1.43s → 1.2s).
+*{{buff}} Neva-Miss Targeting projectile lifespan increased (500 → 650).
+*{{buff}} Neva-Miss Targeting seeking angle increased (90 → 360).
+
+;6.17
+*{{buff}} Sharper Darts pierce bonus increased (+3 → +5).
+*{{nerf}} Operation: Dart Storm pierce decreased (15 → 13).
+
+;6.18
+*{{nerf}} Sharper Darts pierce bonus decreased (+5 → +4).
+*{{buff}} Spectre price decreased ($17,000 → $16,000).
+*{{nerf}} Ground Zero price increased ($16,000 → $17,000).
+
+;6.22
+*{{buff}} Neva-Miss Darts shot amount increased (8 → 10).
+*{{buff}} Pineapple Present attack cooldown decreased (3s → 2.5s).
+}}
+
+==In ''Bloons Monkey City''==
+The Monkey Ace's population is increased by building [[Ace Airport]]s, and its upgrades can be researched by building the [[Aeronautics Laboratory]]. Its tier 4 upgrades require building the [[AC130 Construction Hangar]] and [[Super-Bomb Research Centre]], respectively, in order to be researched.
+
+It is favored on [[Grass Terrain]], [[Arid Grasslands Terrain]], and [[High Desert Terrain]], but is restricted on [[Mountain Terrain]], [[Caves Terrain]], and [[Badlands Terrain]].
+
+It costs $925 normally, or $1,000 on [[Hardcore Mode]].
+
+===Special Items===
+{{Special Item/Magic Spanner}}
+
+===Monkey Knowledge===
+{| class="article-table"
+|-
+!1
+| style="border-right:2px solid gray;" |Base cost 10% cheaper
+!6
+| style="border-right:2px solid gray;" |Base cost 20% cheaper
+!11
+|Base cost 30% cheaper
+|-
+!2
+| style="border-right:2px solid gray;" |Pierce increased by 1
+!7
+| style="border-right:2px solid gray;" |Pierce increased by 2
+!12
+|Pierce increased by 3
+|-
+!3
+| style="border-right:2px solid gray;" |Attack speed increased by 5%
+!8
+| style="border-right:2px solid gray;" |Attack speed increased by 10%
+!13
+|Attack speed increased by 15%
+|-
+!4
+| style="border-right:2px solid gray;" |Pineapples are dropped every 2.5 seconds
+!9
+| style="border-right:2px solid gray;" |Pineapples are dropped every 2 seconds
+!14
+|Pineapples explode immediately when dropped
+|-
+!5
+| style="border-right:2px solid gray;" |Spectre cost reduced by 2000
+!10
+| style="border-right:2px solid gray;" |Spectre cost reduced by 3000
+!15
+|Spectre cost reduced by 3500
+|}
+
+==Bugs==
+[[File:4_4_Monkey_Ace.png|thumb|200px]][[File:Uhhm.png|thumb|200px|An Operation: Dart Storm ace flying sideways]]
+*In BTD5, if you place a Monkey ace and switch from "vertical 8" circling to "round" circling, sometimes the Ace will indefinitely fly towards the top right, though eventually it will re-adjust and go back to normal.
+*Monkey Ace landing sites can be placed more closely together when below other landing sites than when on top. The landing sites also go slightly right when placed down (BTD5 Flash)
+*In BTD5 the ace's artwork shows a red cone but in the actual tower it's blue and in BMC Mobile if it's flying above your city it's green.
+**This reverses when upgraded to Pineapple Present, the artwork shows it has a blue cone, while the actual tower has a red cone.
+*(BTD5 Flash)You can glitch the Monkey Ace by buying one, this should take you so you can upgrade whenever you want, hover over the ace so it has white outlines on it, then, press backspace (this will sell the tower) and left-click your mouse again as fast as possible, then this should take you to a Monkey Ace with no picture, that you can upgrade, upgrade the Ace (you cannot use the upgrade hotkeys, nothing happens), and you will notice that there is another ace, that you even upgrade to 4/4 (Seriously), through you would just have a spectre with the Ground Zero ability. This glitch has been fixed. 
+*In BTD Battles, you can put a monkey fort next to the 4-x/Spectre Ace, and it will give +1 pierce to the missiles. This gives an advantage because the missiles deal 2 damage in the explosion radius, but if it pierces through, it will do another explosion, which also deals 2 damage, and if a bloon is in both explosion's radius, it will deal 4 damage to that bloon.
+[[File:Glitch-0.png|thumb|297x297px]]
+*In Bloons Monkey City, there is a glitch that makes the Monkey Ace fly off the screen to switch back to the track you've selected when alternating between the 8 pattern and the O pattern. It comes back around when the pattern is changed, though.
+{{clear}}
+
+==Strategies==
+{{Main|Monkey Ace (BTD5)/Strategies}}
+
+=== Price Upgrade Index ===
+{{Main|Bloons Tower Defense General Strategies/Price Upgrade Index}}
+
+==== Bloons TD 5 ====
+
+===== [[Monkey Ace (BTD5)|Monkey Ace]] =====
+{| class="wikitable"
+! !! Pierce !! Damage !! Popping Power !! Explosion Range
+|-
+! 0-0 || $185<br>$424-Sec || $925<br>$2,100-Sec || $185<br>$424-Sec || -
+|-
+! 0-0<br>8 Shots || $23.1<br>$53-Sec || - || $23.1<br>$53-Sec || -
+|-
+! 1-0 || style="background-color:red; color:black;"|$465-Sec<br>110% || style="background-color:red; color:black;"|$2,330-Sec<br>111% || style="background-color:red; color:black;"|$465-Sec<br>110% || -
+|-
+! 1-0<br>8 Shots || style="background-color:red; color:black;"|$58.1-Sec<br>110% || - || style="background-color:red; color:black;"|$58.1-Sec<br>110% || -
+|-
+! 2-0 || style="background-color:green; color:black;"|$266<br>$380-Sec<br>89.6% || - || style="background-color:green; color:black;"|$266<br>$380-Sec<br>89.6% || -
+|-
+! 2-0<br>8 Shots || style="background-color:green; color:black;"|$33.2<br>$47.5-Sec<br>89.6% || - || style="background-color:green; color:black;"|$33.2<br>$47.5-Sec<br>89.6% || -
+|-
+! 3-0<br>8 Shots || - || style="background-color:green; color:black;"|$541<br>$774-Sec<br>36.9% || - || -
+|-
+! 4-0 || style="background-color:green; color:black;"|$149<br>$11.8-Sec<br>22.3% || style="background-color:green; color:black;"|$7,440<br>$598-Sec<br>28.5% || style="background-color:green; color:black;"|$89.3<br>$7.14-Sec<br>13.5% || $1.26
+|-
+! 0-1<br>8 Shots || style="background-color:green; color:black;"|$14.1<br>$36.2-Sec<br>68.3% || - || style="background-color:green; color:black;"|$14.1<br>$36.2-Sec<br>68.3% || $0.0995
+|-
+! 0-3<br>16 Shots || style="background-color:green; color:black;"|$16<br>$17.7-Sec<br>33.4% || - || style="background-color:green; color:black;"|$16<br>$17.7-Sec<br>33.4% || -
+|-
+! 1-3<br>16 Shots || style="background-color:green; color:black;"|$14.5-Sec<br>27.4% || - || style="background-color:green; color:black;"|$14.5-Sec<br>27.4% || -
+|-
+! 2-3<br>16 Shots || style="background-color:gray; color:black;"|$17.3<br>$13.4-Sec<br>25.3% || - || style="background-color:gray; color:black;"|$17.3<br>$13.4-Sec<br>25.3% || -
+|-
+! 0-4 || N/A || style="background-color:gray; color:black;"|$2,100-Sec<br>100% || N/A || -
+|}
+
+==== Bloons TD Battles ====
+
+===== [[Monkey Ace (BTD5)|Monkey Ace]] =====
+{| class="wikitable"
+! !! Pierce !! Damage !! Popping Power !! Explosion Range
+|-
+! 0-0 || $170<br>$389-Sec || $850<br>$1,950-Sec || $170<br>$389-Sec || -
+|-
+! 0-0<br>8 Shots || $21.3<br>$48.7-Sec || - || $21.3<br>$48.7-Sec || -
+|-
+! 1-0 || style="background-color:gray; color:black;"|$389-Sec<br>100% || style="background-color:gray; color:black;"|$1,930-Sec<br>99% || style="background-color:gray; color:black;"|$389-Sec<br>100% || -
+|-
+! 1-0<br>8 Shots || style="background-color:gray; color:black;"|$48.7-Sec<br>100% || - || style="background-color:gray; color:black;"|$48.7-Sec<br>100% || -
+|-
+! 2-0 || style="background-color:green; color:black;"|$206<br>$294-Sec<br>75.6% || - || style="background-color:green; color:black;"|$206<br>$294-Sec<br>75.6% || -
+|-
+! 2-0<br>8 Shots || style="background-color:green; color:black;"|$25.7<br>$36.8-Sec<br>75.6% || - || style="background-color:green; color:black;"|$25.7<br>$36.8-Sec<br>75.6% || -
+|-
+! 3-0<br>10 Shots || style="background-color:red; color:black;"|$40.6<br>$48.7-Sec<br>100% || style="background-color:green; color:black;"|$365<br>$441-Sec<br>22.6% || style="background-color:red; color:black;"|$40.6<br>$48.7-Sec<br>100% || -
+|-
+! 4-0 || style="background-color:green; color:black;"|$131<br>$10.5-Sec<br>21.6% || style="background-color:red; color:black;"|$6,550<br>$526-Sec<br>27% || style="background-color:green; color:black;"|$78.6<br>$6.29-Sec<br>12.9% || $1.11
+|-
+! 0-1<br>8 Shots || style="background-color:green; color:black;"|$13.1<br>$31.4-Sec<br>64.5% || - || style="background-color:green; color:black;"|$13.1<br>$31.4-Sec<br>64.5% || $0.0928
+|-
+! 0-3<br>16 Shots || style="background-color:green; color:black;"|$19<br>$20.8-Sec<br>42.7% || - || style="background-color:green; color:black;"|$19<br>$21.1-Sec<br>43.3% || -
+|-
+! 1-3<br>16 Shots || style="background-color:green; color:black;"|$16.6-Sec<br>34.1% || - || style="background-color:green; color:black;"|$16.6-Sec<br>34.1% || -
+|-
+! 2-3<br>16 Shots || style="background-color:green; color:black;"|$18.3<br>$14.1-Sec<br>29% || - || style="background-color:green; color:black;"|$18.3<br>$14.1-Sec<br>29% || -
+|-
+! 0-4 || N/A || style="background-color:red; color:black;"|$2,190-Sec<br>112% || N/A || -
+|}
+
+==== Bloons TD Card Battles ====
+
+===== [[Monkey Ace (BTD5)|Monkey Ace]] =====
+{| class="wikitable"
+! !! Pierce !! Damage !! Popping Power !! Explosion Range
+|-
+! 1-1<br>8 Shots || $18.8<br>$34.1-Sec || $1,500<br>$2,150-Sec || $18.8<br>$34.1-Sec || $0.133
+|-
+! 3-0<br>10 Shots || style="background-color:gray; color:black;"|$28.9<br>$34.7-Sec<br>102% || style="background-color:green; color:black;"|$260<br>$312-Sec<br>14.5% || style="background-color:gray; color:black;"|$28.9<br>$34.7-Sec<br>102% || -
+|-
+! 4-0 || style="background-color:green; color:black;"|$93.3<br>$7.47-Sec<br>21.9% || style="background-color:green; color:black;"|$4,670<br>$373-Sec<br>14.4% || style="background-color:green; color:black;"|$56<br>$4.48-Sec<br>13.1% || $0.792
+|-
+! 0-4 || N/A || style="background-color:green; color:black;"|$1,670-Sec<br>77.7% || N/A || -
+|}
+
+===Summary===
+{{Incomplete section}}
+
+===Tips===
+*The monkey ace's purpose is to inflict great damage when bloons totally cover the track. However, it won't do much when bloons cover the track as the bloons would quickly reach the end and kill you.
+*Monkey Ace is quite useless until you get a tier 3 upgrade, as they often miss.
+*They are extremely expensive so it is not a good choice for early games.
+*[[Ground Zero (BTD5)|Ground Zero]], one of the last upgrades for the Monkey Ace, is very useful in higher levels since 2 of them can instantly pop [[Brutal Floating Behemoth (B.F.B.)|B.F.B.s]], leaving just [[Massive Ornary Air Blimp (M.O.A.B.)|M.O.A.B.s]]. The player will still need a way to pop [[Zeppelin Of Mighty Gargantuaness (Z.O.M.G.)|Z.O.M.G.s]], though.
+*On the Flash Version it is possible to decrease the space requirement of the runway, allowing you to place other towers closer to an existing Monkey Ace's runway. If you place some more Monkey Aces elsewhere and/or upgrade other Monkey Aces this can cause the space requirement of the hitbox of the first Monkey Ace to be horizontally shortened.
+
+==Quotes==
+{{quote|Monkey Aces rule the skies, and their wide area attacks are good for central track placement. Powerful upgrades include: Neva-Miss Targeting, Dart Storm, Spectre, Ground Zero.|BMC Flash description}}
+{{quote|Patrols the skies above the action, blasting the area with 8 powerful darts.|BMC Steam description}}
+
+==Gallery==
+<gallery>
+Monkey Ace.png|Runway
+Monkey Ace Path 1.png|Left upgrade path progression
+Monkey Ace Path 2.png|Right upgrade path progression
+MonkeyAceRunway.png|Monkey Ace and runway
+Monkey Ace Icon2.png|Monkey Ace icon in BTD5 Mobile
+BmcAceFlying.jpeg|2 aces flying above a Monkey City
+Screenshot 20260421 170903 Monkey City.png|2 Aces flying above a Monkey City at the same Y direction but different X location
+</gallery>
+
+==Trivia==
+*This is the first moving tower in the BTD series, with the second being the [[Heli Pilot]].
+*An Operation: Dart Storm appears dropping a crate of cash in BTD5 and in BTD6 when the player activates the [[Supply Drop (BTD5)|Supply Drop]] ability.
+*In BTD5, the icon for the Spectre shows the ace dropping 2 bombs with words on both bombs that are hard to read, the first saying "From: Ace" and the second saying "To: Bloons".
+*Both of the final upgrades are based on real planes, the [[wikipedia:Lockheed AC-130|AC-130]], and the [[wikipedia:Northrop Grumman B-2 Spirit|B-2 Spirit Bomber]] for the [[Spectre (BTD5)|Spectre]] and the [[Ground Zero (BTD5)|Ground Zero]] respectively.
+*In [[Bloons Tower Defense 5 Deluxe|BTD5 Deluxe]], the Ground Zero Ability does 1,000 damage instead of 350, instantly popping B.F.B.s. It also does 1,000 damage in [[Bloons Tower Defense Battles|BTD Battles]].
+*The Monkey ace is a biplane. Biplanes have two wings stacked on top of each other and they are connected by wires and struts to make one strong structure. The ace becomes a monoplane when at least x/3 or is 4/x.
+
+{{Monkey Ace}}
+{{Towersbox}}
+[[Category:Towers]]
+[[Category:Monkey Ace]]
+[[Category:Bloons TD 5]]
+[[Category:Bloons TD 5 Deluxe]]
+[[Category:Bloons TD 5 Mobile]]
+[[Category:Bloons TD Battles]]
+[[Category:Bloons Monkey City]]
+[[Category:Bloons Monkey City Mobile]]
+[[Category:The Story of Monkeys vs Bloons]]
