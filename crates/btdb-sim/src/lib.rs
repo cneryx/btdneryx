@@ -2,6 +2,7 @@ pub mod action;
 pub mod bloon;
 pub mod bots;
 pub mod config;
+pub mod extra_towers;
 pub mod map;
 pub mod obs;
 pub mod projectile;
@@ -10,12 +11,20 @@ pub mod state;
 pub mod tower;
 
 pub use action::{Action, ActionResult};
-pub use config::{BloonKind, GameConfig, DT, TICK_HZ};
-pub use map::OffsideMap;
+pub use config::{BloonKind, GameConfig, MapConfig, DT, TICK_HZ};
+pub use map::{
+    BattleMap, OffsideMap, TacticalZones, NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS,
+    NUM_PLACE_ZONES, OFFSIDE_LEGACY_ACE_ZONES, OFFSIDE_LEGACY_DART_ZONES,
+    OFFSIDE_LEGACY_FARM_SLOTS, TERRAIN_BLOCKED, TERRAIN_LAND, TERRAIN_TRACK, TERRAIN_WATER,
+    ZONE_FEAT_DIM,
+};
 pub use obs::{
-    extract_global_scalars_into, extract_global_scalars_into_bf16, extract_observation,
-    extract_observation_into, extract_observation_into_bf16, extract_observations_both_into,
-    extract_observations_both_into_bf16, GLOBAL_FEAT_DIM, OBS_DIM,
+    extract_global_scalars_into, extract_global_scalars_into_bf16,
+    extract_global_scalars_p1_from_p0_bf16, extract_observation, extract_observation_into,
+    extract_observation_into_bf16, extract_observation_into_bf16_cached, extract_observation_v3,
+    extract_observation_v3_into, extract_observation_v3_into_bf16, extract_observations_both_into,
+    extract_observations_both_into_bf16, extract_observations_v3_both_into_bf16, GLOBAL_FEAT_DIM,
+    OBS_DIM, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM,
 };
 pub use replay::ReplayFile;
 pub use state::{MatchState, SpatialScratch, Winner};
@@ -450,8 +459,14 @@ mod tests {
         assert_eq!(st.apply_action(0, Action::TowerBoost), ActionResult::RejectedCooldownOrUnavailable);
         assert_eq!(st.apply_action(0, Action::PlaceSpikes { track_frac: 0.9 }), ActionResult::RejectedCooldownOrUnavailable);
 
-        // Advance 20.5s: Tower Boost now ready!
+        // Advance 20.5s (8s pregame + 12.5s of R1): Tower Boost must STILL be locked (20s cooldown starts at R1)!
         for _ in 0..((20.5 * TICK_HZ).round() as usize) {
+            st.step(&[], &[]);
+        }
+        assert_eq!(st.apply_action(0, Action::TowerBoost), ActionResult::RejectedCooldownOrUnavailable);
+
+        // Advance 8.0s more (total 28.5s = 8s pregame + 20.5s of R1): Tower Boost now ready!
+        for _ in 0..((8.0 * TICK_HZ).round() as usize) {
             st.step(&[], &[]);
         }
         assert_eq!(st.apply_action(0, Action::TowerBoost), ActionResult::Applied);
@@ -609,8 +624,10 @@ mod tests {
             }
             st.step(&[], &[]);
         }
+        // With authentic FIFO-queued continuous SpacedPinks (24 Pinks / 120 RBE in 20s) + tightened 780px/s dart speed,
+        // a single 0-3 Trip Dart + 0-0 Dart defends R4 nonstop Pinks cleanly with >= 75 lives remaining.
         assert!(
-            st.players[0].lives >= 90,
+            st.players[0].lives >= 75,
             "0-3 Trip Dart + 0-0 Dart should defend R4 SpacedPinks cleanly (got {} lives left)",
             st.players[0].lives
         );
@@ -632,11 +649,19 @@ mod tests {
             x: px,
             y: py,
             is_sent: false,
+            lane_idx: 0,
             camo: false,
             regrow: false,
             regrow_timer: 3.0,
             spawn_round: 4,
             boosted: false,
+            status_flags: 0,
+            freeze_s: 0.0,
+            stun_s: 0.0,
+            slow_s: 0.0,
+            slow_mult: 1.0,
+            burn_s: 0.0,
+            burn_tick_s: 0.0,
         });
         st.players[0].projectiles.push(projectile::Projectile {
             kind: projectile::ProjectileKind::JuggernautBall,
@@ -649,12 +674,18 @@ mod tests {
             pierce_left: 100,
             damage: 1,
             ceramic_bonus: 4,
+            moab_bonus: 0,
             dmg_type: bloon::DamageType::Shatter,
             sees_camo: true,
             lifetime_s: 1.0,
             bounces_left: 0,
             homing_turn_rate: 0.0,
             blast_radius: 0.0,
+            stun_s: 0.0,
+            push_back_px: 0.0,
+            split_count: 0,
+            split_is_cluster: false,
+            strip_camo: false,
             hit_ids: projectile::HitIds::new(),
         });
         for _ in 0..15 {
@@ -1160,5 +1191,885 @@ mod tests {
             "Bank must pay full deposit + interest after a complete round (got {})",
             st.players[0].towers[0].bank_balance
         );
+    }
+
+    #[test]
+    fn synthetic_multilane_maps_and_tactical_zones_valid() {
+        let (cfg, _) = load_test_env();
+        let dart_r = cfg.towers.dart_monkey.footprint_radius;
+        let ace_r = cfg.towers.monkey_ace.footprint_radius;
+        let farm_r = cfg.towers.banana_farm.footprint_radius;
+
+        let mut saw_two_lane = false;
+        let mut saw_water = false;
+        for seed in 1..=25u64 {
+            let m = Arc::new(BattleMap::generate_synthetic(seed, dart_r, ace_r, farm_r));
+            if m.num_ai_lanes() >= 2 {
+                saw_two_lane = true;
+            }
+            if m.water_frac > 0.01 {
+                saw_water = true;
+            }
+            let valid_darts = m.tactical_zones.dart_valid.iter().filter(|&&v| v).count();
+            let valid_aces = m.tactical_zones.ace_valid.iter().filter(|&&v| v).count();
+            assert!(valid_darts >= 8, "seed {seed} had too few valid Dart zones: {valid_darts}");
+            assert!(valid_aces >= 2, "seed {seed} had too few valid Ace zones: {valid_aces}");
+            for (i, &ok) in m.tactical_zones.dart_valid.iter().enumerate() {
+                if ok {
+                    let [x, y] = m.tactical_zones.dart_zones[i];
+                    assert!(m.can_place_static(x, y, dart_r), "seed {seed} dart zone {i} invalid!");
+                }
+            }
+            // Verify R17 mid-game drill works cleanly on every synthetic map
+            let mut st = MatchState::new_at_round(cfg.clone(), m.clone(), 17);
+            assert!(!st.players[0].towers.is_empty());
+            for _ in 0..40 {
+                st.step(&[], &[]);
+            }
+        }
+        assert!(saw_two_lane, "Expected at least one 2-lane synthetic map in 25 seeds");
+        assert!(saw_water, "Expected at least one water-bearing synthetic map in 25 seeds");
+    }
+
+    #[test]
+    fn multilane_bloons_alternate_and_v3_obs_bf16_matches_f32() {
+        let (cfg, _) = load_test_env();
+        let mut mcfg = cfg.map.clone();
+        mcfg.name = "SplitTest".to_string();
+        mcfg.ai_paths = vec![
+            vec![[0.0, 140.0], [480.0, 140.0]],
+            vec![[0.0, 500.0], [480.0, 500.0]],
+        ];
+        mcfg.sent_paths = mcfg.ai_paths.clone();
+        mcfg.ai_path = mcfg.ai_paths[0].clone();
+        mcfg.sent_path = mcfg.sent_paths[0].clone();
+        let map = Arc::new(BattleMap::from_config(&mcfg));
+        assert_eq!(map.num_ai_lanes(), 2);
+        assert!(!map.single_lane);
+
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 0.0;
+        for _ in 0..80 {
+            st.step(&[], &[]);
+        }
+        let has_lane0 = st.players[0].bloons.iter().any(|b| b.lane_idx == 0 && (b.y - 140.0).abs() < 2.0);
+        let has_lane1 = st.players[0].bloons.iter().any(|b| b.lane_idx == 1 && (b.y - 500.0).abs() < 2.0);
+        assert!(has_lane0 && has_lane1, "Multi-lane map must alternate AI spawns across both lanes");
+
+        // Place Dart on zone 0 and confirm v3 obs occupied bit flips from 0 -> 1 and bf16 matches f32!
+        let z0 = map.tactical_zones.dart_zones[0];
+        let mut obs_before = vec![0.0_f32; V3_OBS_DIM];
+        extract_observation_v3_into(&st, 0, &map.tactical_zones, &mut obs_before);
+        assert_eq!(obs_before[OBS_DIM + V3_MAP_SCALAR_DIM + 9], 0.0);
+
+        st.players[0].cash = 5000.0;
+        assert_eq!(
+            st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: z0[0], y: z0[1] }),
+            ActionResult::Applied
+        );
+        let mut obs_after = vec![0.0_f32; V3_OBS_DIM];
+        let mut obs_bf16 = vec![0u16; V3_OBS_DIM];
+        extract_observation_v3_into(&st, 0, &map.tactical_zones, &mut obs_after);
+        extract_observation_v3_into_bf16(&st, 0, &map.tactical_zones, &mut obs_bf16);
+        assert_eq!(obs_after[OBS_DIM + V3_MAP_SCALAR_DIM + 9], 1.0);
+        for i in 0..V3_OBS_DIM {
+            assert_eq!(obs::f32_to_bf16_rne(obs_after[i]), obs_bf16[i], "bf16 mismatch at {i}");
+        }
+    }
+
+    fn place_and_upgrade(
+        st: &mut MatchState,
+        kind: TowerKind,
+        x: f32,
+        y: f32,
+        p1: u8,
+        p2: u8,
+    ) -> u32 {
+        st.players[0].cash = 500_000.0;
+        assert_eq!(
+            st.apply_action(0, Action::Place { kind, x, y }),
+            ActionResult::Applied,
+            "Failed to place {kind:?} at ({x:.1}, {y:.1})"
+        );
+        let tid = st.players[0].towers.last().unwrap().id;
+        for _ in 0..p1 {
+            assert_eq!(
+                st.apply_action(0, Action::Upgrade { tower_id: tid, path: 0 }),
+                ActionResult::Applied,
+                "Failed P1 upgrade on {kind:?}"
+            );
+        }
+        for _ in 0..p2 {
+            assert_eq!(
+                st.apply_action(0, Action::Upgrade { tower_id: tid, path: 1 }),
+                ActionResult::Applied,
+                "Failed P2 upgrade on {kind:?}"
+            );
+        }
+        tid
+    }
+
+    fn spawn_bloon_at(
+        st: &mut MatchState,
+        kind: BloonKind,
+        dist: f32,
+        camo: bool,
+        spawn_round: u32,
+    ) {
+        let id = st.players[0].next_entity_id;
+        st.players[0].next_entity_id += 1;
+        let b = crate::bloon::Bloon::spawn(
+            id,
+            kind,
+            kind,
+            dist,
+            true,
+            camo,
+            false,
+            spawn_round,
+            &st.config.bloons,
+            &st.map,
+        );
+        st.players[0].bloons.push(b);
+    }
+
+    fn water_test_map(cfg: &GameConfig) -> (Arc<BattleMap>, (f32, f32), (f32, f32)) {
+        // Find a synthetic map that has both water and land near track
+        let dart_r = cfg.towers.dart_monkey.footprint_radius;
+        let ace_r = cfg.towers.monkey_ace.footprint_radius;
+        let farm_r = cfg.towers.banana_farm.footprint_radius;
+        for seed in 1..=30u64 {
+            let m = BattleMap::generate_synthetic(seed, dart_r, ace_r, farm_r);
+            if m.water_frac > 0.02 {
+                // Find a water cell and a land cell
+                let mut water_pt = None;
+                let mut land_pt = None;
+                let boat_r = cfg.towers.extra.monkey_buccaneer.footprint_radius;
+                let max_gy = ((m.height * 0.5) as usize).saturating_sub(4);
+                let max_gx = ((m.width * 0.5) as usize).saturating_sub(4);
+                for gy in 4..max_gy {
+                    for gx in 4..max_gx {
+                        let x = (gx as f32 + 0.5) * 2.0;
+                        let y = (gy as f32 + 0.5) * 2.0;
+                        if water_pt.is_none() && m.can_place_water_static(x, y, boat_r) {
+                            water_pt = Some((x, y));
+                        }
+                        if land_pt.is_none() && m.can_place_static(x, y, boat_r) {
+                            land_pt = Some((x, y));
+                        }
+                    }
+                }
+                if let (Some(wp), Some(lp)) = (water_pt, land_pt) {
+                    return (Arc::new(m), wp, lp);
+                }
+            }
+        }
+        panic!("No water-bearing synthetic map found in seeds 1..=30");
+    }
+
+    #[test]
+    fn phase2_ninja_camo_bloonjitsu_flash_bomb_and_sabo() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0; // freeze natural AI spawns during isolated test
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+        let spot = bots::find_best_spot(&st, 0, TowerKind::NinjaMonkey, tx, ty - 28.0).unwrap();
+
+        // 1. Base 0-0 Ninja natively detects & pops Camo bloons
+        let nid = place_and_upgrade(&mut st, TowerKind::NinjaMonkey, spot.0, spot.1, 0, 0);
+        spawn_bloon_at(&mut st, BloonKind::Red, 280.0, true, 12);
+        for _ in 0..25 {
+            st.step(&[], &[]);
+        }
+        assert!(st.players[0].bloons.is_empty(), "0-0 Ninja must pop Camo Red natively");
+
+        // 2. 4-0 Bloonjitsu throws 5 shurikens in one volley
+        for _ in 0..4 {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: nid, path: 0 }), ActionResult::Applied);
+        }
+        st.players[0].towers[0].attack_timer = 0.0;
+        st.players[0].projectiles.clear();
+        spawn_bloon_at(&mut st, BloonKind::Ceramic, 290.0, false, 16);
+        st.step(&[], &[]);
+        let shurikens = st.players[0]
+            .projectiles
+            .iter()
+            .filter(|pr| pr.kind == crate::projectile::ProjectileKind::Shuriken)
+            .count();
+        assert_eq!(shurikens, 5, "4-0 Bloonjitsu must fire 5 shurikens per volley, got {shurikens}");
+
+        // 3. 0-3 Flash Bomb pops Lead & stuns bloons; 0-4 Sabo slows MOABs by 50% for 15s
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let sid = place_and_upgrade(&mut st2, TowerKind::NinjaMonkey, spot.0, spot.1, 0, 4);
+        // Set attack_count=3 so very next attack is the 4th throw (Flash Bomb)
+        st2.players[0].towers[0].attack_count = 3;
+        spawn_bloon_at(&mut st2, BloonKind::Lead, 290.0, false, 10);
+        for _ in 0..20 {
+            st2.step(&[], &[]);
+        }
+        assert!(
+            st2.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "0-3+ Flash Bomb must pop Lead bloons"
+        );
+
+        // Sabotage Supply Lines: measure MOAB movement with vs without Sabo
+        let mut st_no = MatchState::new(cfg.clone(), map.clone());
+        st_no.pregame_remaining_s = 100.0;
+        spawn_bloon_at(&mut st_no, BloonKind::Moab, 100.0, false, 18);
+        for _ in 0..40 {
+            st_no.step(&[], &[]);
+        }
+        let dist_normal = st_no.players[0].bloons[0].dist - 100.0;
+
+        st2.players[0].bloons.clear();
+        st2.players[0].towers[0].attack_timer = 999.0; // don't shoot, only measure Sabo slow
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: sid }), ActionResult::Applied);
+        assert!((st2.players[0].sabo_remaining_s - 15.0).abs() < 0.01);
+        // Spawn MOAB AFTER Sabo activated (authentic BTDB1: Sabo affects newly spawned bloons too!)
+        spawn_bloon_at(&mut st2, BloonKind::Moab, 100.0, false, 18);
+        for _ in 0..40 {
+            st2.step(&[], &[]);
+        }
+        let dist_sabo = st2.players[0].bloons[0].dist - 100.0;
+        let ratio = dist_sabo / dist_normal;
+        assert!(
+            (ratio - 0.50).abs() < 0.03,
+            "Sabotage Supply Lines must slow MOABs to 50% speed, got ratio={ratio:.3}"
+        );
+    }
+
+    #[test]
+    fn phase2_wizard_lightning_camo_dbreath_and_phoenix() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+
+        // 1. 2-0 Lightning pops Lead
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        let spot = bots::find_best_spot(&st, 0, TowerKind::WizardMonkey, tx, ty - 28.0).unwrap();
+        place_and_upgrade(&mut st, TowerKind::WizardMonkey, spot.0, spot.1, 2, 0);
+        spawn_bloon_at(&mut st, BloonKind::Lead, 290.0, false, 10);
+        for _ in 0..60 {
+            st.step(&[], &[]);
+        }
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "2-0 Lightning Wizard must pop Lead bloons"
+        );
+
+        // 2. 0-4 Wizard (Monkey Sense + Dragon's Breath + Summon Phoenix) pops Camo Lead & Phoenix deals global damage
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let wid = place_and_upgrade(&mut st2, TowerKind::WizardMonkey, spot.0, spot.1, 0, 4);
+        assert!(st2.players[0].towers[0].detects_camo());
+        spawn_bloon_at(&mut st2, BloonKind::Lead, 290.0, true, 12);
+        for _ in 0..40 {
+            st2.step(&[], &[]);
+        }
+        assert!(
+            st2.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "0-4 Wizard (Monkey Sense + Dragon's Breath) must pop Camo Lead"
+        );
+
+        // Summon Phoenix (23s authentic duration) hits a distant bloon out of base Wizard range
+        st2.players[0].bloons.clear();
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: wid }), ActionResult::Applied);
+        assert!((st2.players[0].towers[0].ability_active_s - 23.0).abs() < 0.01);
+        spawn_bloon_at(&mut st2, BloonKind::Moab, 40.0, false, 18);
+        let hp_before = st2.players[0].bloons[0].hp;
+        for _ in 0..40 {
+            st2.step(&[], &[]);
+        }
+        assert!(
+            st2.players[0].bloons.is_empty() || st2.players[0].bloons[0].hp < hp_before,
+            "Summon Phoenix must deal global Fire damage across the map"
+        );
+    }
+
+    #[test]
+    fn phase2_tack_ring_of_fire_and_blade_maelstrom() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+
+        // 1. 4-0 Ring of Fire pops Lead bloons
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        let spot = bots::find_best_spot(&st, 0, TowerKind::TackShooter, tx, ty - 26.0).unwrap();
+        place_and_upgrade(&mut st, TowerKind::TackShooter, spot.0, spot.1, 4, 0);
+        spawn_bloon_at(&mut st, BloonKind::Lead, 295.0, false, 10);
+        for _ in 0..30 {
+            st.step(&[], &[]);
+        }
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "4-0 Ring of Fire must pop Lead bloons"
+        );
+
+        // 2. 0-4 Blade Maelstrom shreds dense Rainbows, but is blocked by Lead (Sharp immunity!)
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let tid = place_and_upgrade(&mut st2, TowerKind::TackShooter, spot.0, spot.1, 0, 4);
+        for i in 0..12 {
+            spawn_bloon_at(&mut st2, BloonKind::Rainbow, 240.0 + i as f32 * 8.0, false, 13);
+        }
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: tid }), ActionResult::Applied);
+        for _ in 0..60 {
+            st2.step(&[], &[]);
+        }
+        assert!(st2.players[0].total_pops >= 200, "Blade Maelstrom must shred Rainbow rush (pops={})", st2.players[0].total_pops);
+
+        // Verify Sharp immunity: Lead is NOT popped by 0-4 Maelstrom without MIB
+        let mut st3 = MatchState::new(cfg.clone(), map.clone());
+        st3.pregame_remaining_s = 100.0;
+        let tid3 = place_and_upgrade(&mut st3, TowerKind::TackShooter, spot.0, spot.1, 0, 4);
+        spawn_bloon_at(&mut st3, BloonKind::Lead, 280.0, false, 10);
+        assert_eq!(st3.apply_action(0, Action::ActivateAbility { tower_id: tid3 }), ActionResult::Applied);
+        for _ in 0..30 {
+            st3.step(&[], &[]);
+        }
+        assert_eq!(st3.players[0].total_pops, 0, "Blade Maelstrom Sharp blades must NOT pop Lead without MIB");
+    }
+
+    #[test]
+    fn phase2_buccaneer_water_only_destroyer_and_monkey_pirates() {
+        let (cfg, _) = load_test_env();
+        let (wmap, water_pt, land_pt) = water_test_map(&cfg);
+        let mut st = MatchState::new(cfg.clone(), wmap.clone());
+        st.pregame_remaining_s = 100.0;
+        st.players[0].cash = 500_000.0;
+
+        // 1. Water-only enforcement: rejected on land, accepted on water
+        assert_eq!(
+            st.apply_action(0, Action::Place { kind: TowerKind::MonkeyBuccaneer, x: land_pt.0, y: land_pt.1 }),
+            ActionResult::RejectedPlacementBlocked,
+            "Buccaneer must be rejected on land"
+        );
+        let bid = place_and_upgrade(&mut st, TowerKind::MonkeyBuccaneer, water_pt.0, water_pt.1, 0, 4);
+
+        // 2. Monkey Pirates hooks & deletes BFB with 0 children!
+        spawn_bloon_at(&mut st, BloonKind::Bfb, 150.0, false, 20);
+        assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: bid }), ActionResult::Applied);
+        assert!(st.players[0].bloons.is_empty(), "Monkey Pirates must instantly hook & delete BFB with 0 children");
+        assert!((st.players[0].towers[0].ability_cooldown - 45.0).abs() < 0.01);
+
+        // 3. Monkey Pirates must NOT hook ZOMG!
+        st.players[0].towers[0].ability_cooldown = 0.0;
+        spawn_bloon_at(&mut st, BloonKind::Zomg, 150.0, false, 22);
+        assert_eq!(
+            st.apply_action(0, Action::ActivateAbility { tower_id: bid }),
+            ActionResult::RejectedCooldownOrUnavailable,
+            "Monkey Pirates must NOT be able to hook a ZOMG"
+        );
+        assert_eq!(st.players[0].bloons.len(), 1);
+    }
+
+    #[test]
+    fn phase2_sub_water_only_reactor_decamo_cd_and_first_strike() {
+        let (cfg, _) = load_test_env();
+        let (wmap, water_pt, land_pt) = water_test_map(&cfg);
+        let mut st = MatchState::new(cfg.clone(), wmap.clone());
+        st.pregame_remaining_s = 100.0;
+        st.players[0].cash = 500_000.0;
+
+        // 1. Water-only enforcement
+        assert_eq!(
+            st.apply_action(0, Action::Place { kind: TowerKind::MonkeySub, x: land_pt.0, y: land_pt.1 }),
+            ActionResult::RejectedPlacementBlocked,
+            "Monkey Sub must be rejected on land"
+        );
+
+        // 2. 0-4 First Strike Capability one-shots a 4,000-HP R22 ZOMG!
+        let fsid = place_and_upgrade(&mut st, TowerKind::MonkeySub, water_pt.0, water_pt.1, 0, 4);
+        spawn_bloon_at(&mut st, BloonKind::Zomg, 150.0, false, 22);
+        assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: fsid }), ActionResult::Applied);
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Zomg),
+            "First Strike (4,000 Normal dmg) must pop R22 ZOMG shell!"
+        );
+
+        // 3. 4-0 Bloontonium Reactor strips Camo, pops Lead (Energy), and reduces nearby water ability CD by 15%!
+        let mut st2 = MatchState::new(cfg.clone(), wmap.clone());
+        st2.pregame_remaining_s = 100.0;
+        let rid = place_and_upgrade(&mut st2, TowerKind::MonkeySub, water_pt.0, water_pt.1, 4, 0);
+        assert!(st2.players[0].towers[0].sub_submerged, "3-x/4-x Sub must auto-submerge");
+        // Put a Camo Lead right next to the Reactor
+        spawn_bloon_at(&mut st2, BloonKind::Lead, 100.0, true, 12);
+        st2.players[0].bloons[0].x = water_pt.0 + 10.0;
+        st2.players[0].bloons[0].y = water_pt.1;
+        st2.step(&[], &[]);
+        assert!(
+            st2.players[0].bloons.iter().all(|b| !b.camo && b.kind != BloonKind::Lead),
+            "Bloontonium Reactor must strip Camo AND pop Lead with Energy damage"
+        );
+        // Check Reactor -15% CD aura on a nearby Buccaneer (if second water spot exists inside Reactor range)
+        let r_range = st2.players[0].towers.iter().find(|t| t.id == rid).unwrap().range(&cfg.towers);
+        let sub_r = cfg.towers.extra.monkey_sub.footprint_radius;
+        let mut second_wp = None;
+        for dy in (-40..=40).step_by(4) {
+            for dx in (-40..=40).step_by(4) {
+                let d2 = (dx * dx + dy * dy) as f32;
+                if d2 > (sub_r * 2.2).powi(2) && d2 < (r_range * 0.9).powi(2) {
+                    let x = water_pt.0 + dx as f32;
+                    let y = water_pt.1 + dy as f32;
+                    if wmap.can_place_water_static(x, y, sub_r) {
+                        second_wp = Some((x, y));
+                        break;
+                    }
+                }
+            }
+            if second_wp.is_some() { break; }
+        }
+        if let Some((wx2, wy2)) = second_wp {
+            let pid = place_and_upgrade(&mut st2, TowerKind::MonkeyBuccaneer, wx2, wy2, 0, 4);
+            let pirate = st2.players[0].towers.iter().find(|t| t.id == pid).unwrap();
+            assert!((pirate.village_cd_mult - 0.85).abs() < 0.01, "Reactor must apply 0.85x CD aura to nearby water towers");
+        }
+    }
+
+    #[test]
+    fn phase2_bomb_mauler_assassin_cluster_and_bloon_impact() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::BombTower, tx, ty - 28.0).unwrap();
+
+        // 1. 0-4 MOAB Mauler (+10 MOAB dmg) + MOAB Assassin (750 Normal dmg ability)
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        let bid = place_and_upgrade(&mut st, TowerKind::BombTower, spot.0, spot.1, 0, 4);
+        spawn_bloon_at(&mut st, BloonKind::Bfb, 280.0, false, 20);
+        // Disable primary attack to isolate MOAB Assassin 750 dmg on 700-HP BFB -> pops BFB shell!
+        st.players[0].towers[0].attack_timer = 999.0;
+        assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: bid }), ActionResult::Applied);
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Bfb),
+            "MOAB Assassin (750 Normal dmg) must pop 700-HP R20 BFB shell!"
+        );
+
+        // Verify Mauler primary shot deals 11 dmg (1 base + 10 MOAB bonus) to a MOAB
+        st.players[0].bloons.clear();
+        st.players[0].towers[0].attack_timer = 0.0;
+        spawn_bloon_at(&mut st, BloonKind::Moab, 290.0, false, 18);
+        let hp0 = st.players[0].bloons[0].hp;
+        for _ in 0..15 {
+            st.step(&[], &[]);
+            if st.players[0].bloons[0].hp < hp0 {
+                break;
+            }
+        }
+        let dmg_dealt = hp0 - st.players[0].bloons[0].hp;
+        assert!(dmg_dealt >= 11, "MOAB Mauler must deal >=11 dmg/shot vs MOAB (got {dmg_dealt})");
+
+        // 2. 4-0 Bloon Impact stuns non-MOAB bloons in blast radius
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st2, TowerKind::BombTower, spot.0, spot.1, 4, 0);
+        spawn_bloon_at(&mut st2, BloonKind::Ceramic, 290.0, false, 16);
+        let mut saw_stun = false;
+        for _ in 0..20 {
+            st2.step(&[], &[]);
+            if st2.players[0].bloons.iter().any(|b| b.stun_s > 0.0) {
+                saw_stun = true;
+                break;
+            }
+        }
+        assert!(saw_stun, "4-0 Bloon Impact must stun Ceramics on blast hit");
+    }
+
+    #[test]
+    fn phase2_mortar_signal_flare_burny_big_one_and_pop_and_awe() {
+        let (cfg, map) = load_test_env();
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::MortarTower, 60.0, 60.0).unwrap();
+
+        // 1. 0-3 Signal Flare strips Camo + applies Burny Stuff Fire DoT; 0-4 Pop and Awe globally stuns!
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        let mid = place_and_upgrade(&mut st, TowerKind::MortarTower, spot.0, spot.1, 0, 4);
+        spawn_bloon_at(&mut st, BloonKind::Ceramic, 280.0, true, 16);
+        st.step(&[], &[]);
+        assert!(
+            st.players[0].bloons.iter().all(|b| !b.camo),
+            "0-3+ Signal Flare Mortar must strip Camo from bloons in blast radius"
+        );
+        assert!(
+            st.players[0].bloons.iter().any(|b| b.burn_s > 0.0),
+            "0-2+ Burny Stuff Mortar must ignite bloons with Fire DoT"
+        );
+        // Pop and Awe ability stuns bloons globally
+        assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: mid }), ActionResult::Applied);
+        st.step(&[], &[]);
+        assert!(
+            st.players[0].bloons.iter().any(|b| b.stun_s > 0.0),
+            "0-4 Pop and Awe must globally stun non-MOAB bloons"
+        );
+
+        // 2. 4-0 The Big One pops 5 layers in a huge blast (instantly deletes a Pink bloon!)
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st2, TowerKind::MortarTower, spot.0, spot.1, 4, 0);
+        spawn_bloon_at(&mut st2, BloonKind::Pink, 300.0, false, 8);
+        st2.step(&[], &[]);
+        assert!(st2.players[0].bloons.is_empty(), "4-0 The Big One (5 dmg) must one-shot a 5-layer Pink bloon");
+    }
+
+    #[test]
+    fn phase2_ice_freeze_immunities_shards_and_absolute_zero() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::IceTower, tx, ty - 26.0).unwrap();
+
+        // 1. 0-0 Ice freezes Pink; 0-0 Dart (Sharp) CANNOT pop frozen bloon; White & Zebra are immune to Cold!
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st, TowerKind::IceTower, spot.0, spot.1, 0, 0);
+        let dart_spot = bots::find_best_spot(&st, 0, TowerKind::DartMonkey, tx + 30.0, ty - 26.0).unwrap();
+        place_and_upgrade(&mut st, TowerKind::DartMonkey, dart_spot.0, dart_spot.1, 0, 0);
+        spawn_bloon_at(&mut st, BloonKind::Pink, 295.0, false, 6);
+        spawn_bloon_at(&mut st, BloonKind::White, 295.0, false, 6);
+        st.step(&[], &[]);
+        let pink = st.players[0].bloons.iter().find(|b| b.kind == BloonKind::Pink).unwrap();
+        let white = st.players[0].bloons.iter().find(|b| b.kind == BloonKind::White).unwrap();
+        assert!(pink.is_frozen(), "0-0 Ice must freeze Pink bloon");
+        assert!(!white.is_frozen(), "White bloon must be immune to Cold freeze");
+        assert!(pink.is_immune(crate::bloon::DamageType::Sharp, &cfg.bloons), "Frozen bloon must block Sharp darts");
+
+        // 2. 0-4 Absolute Zero freezes non-MOABs globally AND slows MOABs by 45% (0.55x speed) for 10s!
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let iid = place_and_upgrade(&mut st2, TowerKind::IceTower, spot.0, spot.1, 0, 4);
+        st2.players[0].towers[0].attack_timer = 999.0;
+        spawn_bloon_at(&mut st2, BloonKind::Rainbow, 60.0, false, 13);
+        spawn_bloon_at(&mut st2, BloonKind::Moab, 100.0, false, 18);
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: iid }), ActionResult::Applied);
+        let rb = st2.players[0].bloons.iter().find(|b| b.kind == BloonKind::Rainbow).unwrap();
+        let moab = st2.players[0].bloons.iter().find(|b| b.kind == BloonKind::Moab).unwrap();
+        assert!(rb.is_frozen(), "Absolute Zero must freeze non-MOABs globally");
+        assert!((moab.slow_mult - 0.55).abs() < 0.01 && (moab.slow_s - 10.0).abs() < 0.01, "Absolute Zero must slow MOABs to 0.55x for 10s");
+    }
+
+    #[test]
+    fn phase2_village_jungle_drums_radar_mib_and_call_to_arms() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        let dart_spot = bots::find_best_spot(&st, 0, TowerKind::DartMonkey, tx, ty - 28.0).unwrap();
+        place_and_upgrade(&mut st, TowerKind::DartMonkey, dart_spot.0, dart_spot.1, 0, 0);
+        let v_spot = bots::find_best_spot(&st, 0, TowerKind::MonkeyVillage, dart_spot.0 + 48.0, dart_spot.1 - 36.0).unwrap();
+        let vid = place_and_upgrade(&mut st, TowerKind::MonkeyVillage, v_spot.0, v_spot.1, 2, 4);
+
+        let dart = &st.players[0].towers[0];
+        assert!((dart.village_rate_mult - 1.18).abs() < 0.01, "2-x Jungle Drums must grant 1.18x attack rate");
+        assert!(dart.detects_camo(), "x-2 Radar Scanner must grant Camo detection to 0-0 Dart");
+        assert!(dart.village_mib, "x-3 MIB must grant Normal damage type to 0-0 Dart");
+
+        // 0-0 Dart under 2-4 Village must pop a Camo Lead bloon!
+        spawn_bloon_at(&mut st, BloonKind::Lead, 290.0, true, 12);
+        for _ in 0..30 {
+            st.step(&[], &[]);
+        }
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "0-0 Dart buffed by Radar+MIB Village must pop Camo Lead!"
+        );
+
+        // Call to Arms boosts nearby Dart speed by 1.5x AND pierce by +3 for 10s!
+        assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: vid }), ActionResult::Applied);
+        let dart_cta = &st.players[0].towers[0];
+        assert!(dart_cta.village_rate_mult > 1.70, "Call to Arms must stack +50% attack speed");
+        assert!(dart_cta.village_pierce_bonus >= 4, "Monkey Fort (+1) + CTA (+3) must grant >=4 bonus pierce");
+    }
+
+    #[test]
+    fn phase2_cobra_wired_adjustment_push_attrition_and_misdirection() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(280.0);
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::Cobra, tx, ty - 28.0).unwrap();
+
+        // 1. 4-0 COBRA: Offensive Push unlocks MOAB on R17 (normally R18!) + Monkey Stim reduces Tower Boost CD by 5s!
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 17);
+        st.pregame_remaining_s = 0.0;
+        let moab_idx = cfg.bot_sends.moab.unwrap();
+        st.players[0].cash = 50_000.0;
+        // Without COBRA, MOAB send must be rejected on R17
+        assert_eq!(
+            st.apply_action(0, Action::SendBloon { send_idx: moab_idx }),
+            ActionResult::RejectedCooldownOrUnavailable
+        );
+        place_and_upgrade(&mut st, TowerKind::Cobra, spot.0, spot.1, 4, 0);
+        // With 4-0 Offensive Push COBRA, MOAB send is UNLOCKED on R17!
+        assert_eq!(st.apply_action(0, Action::SendBloon { send_idx: moab_idx }), ActionResult::Applied);
+        // Monkey Stim (3-0+) shortens Tower Boost CD from 40s to 35s
+        assert_eq!(st.apply_action(0, Action::TowerBoost), ActionResult::Applied);
+        assert!((st.players[0].tower_boost_cooldown_s - 35.0).abs() < 0.01);
+
+        // 2. 2-0 Bloon Adjustment upgrades opponent's natural AI spawns!
+        let mut st2 = MatchState::new_at_round(cfg.clone(), map.clone(), 12);
+        st2.pregame_remaining_s = 0.0;
+        st2.players[0].towers.clear();
+        st2.players[1].towers.clear();
+        st2.players[0].bloons.clear();
+        st2.players[1].bloons.clear();
+        place_and_upgrade(&mut st2, TowerKind::Cobra, spot.0, spot.1, 2, 0);
+        for _ in 0..80 {
+            st2.step(&[], &[]);
+        }
+        assert!(
+            st2.players[1].bloons.iter().any(|b| b.camo),
+            "2-0 Bloon Adjustment must turn opponent's R12+ natural bloons into Camo!"
+        );
+
+        // 3. 0-4 COBRA: Attrition steals lives every 10s + Misdirection bounces BFB (NOT ZOMG!) to opponent!
+        let mut st3 = MatchState::new(cfg.clone(), map.clone());
+        st3.pregame_remaining_s = 0.0;
+        let cid = place_and_upgrade(&mut st3, TowerKind::Cobra, spot.0, spot.1, 0, 4);
+        st3.players[0].bloons.clear();
+        st3.players[1].bloons.clear();
+        let l0_before = st3.players[0].lives;
+        let l1_before = st3.players[1].lives;
+        // Step 10.2s (204 ticks) -> Attrition triggers at least once!
+        st3.round_all_spawned = true;
+        for _ in 0..205 {
+            st3.players[0].bloons.clear();
+            st3.players[1].bloons.clear();
+            st3.step(&[], &[]);
+        }
+        assert!(
+            st3.players[0].lives > l0_before && st3.players[1].lives < l1_before,
+            "0-2+ Attrition must steal lives from opponent and give to self"
+        );
+
+        // Misdirection bounces BFB in range directly onto opponent's track (and refuses ZOMG!)
+        st3.players[0].bloons.clear();
+        st3.players[1].bloons.clear();
+        spawn_bloon_at(&mut st3, BloonKind::Bfb, 280.0, false, 20);
+        assert_eq!(st3.apply_action(0, Action::ActivateAbility { tower_id: cid }), ActionResult::Applied);
+        assert!(st3.players[0].bloons.is_empty(), "Misdirection must remove BFB from own track");
+        assert!(
+            st3.players[1].bloons.iter().any(|b| b.kind == BloonKind::Bfb && b.is_sent),
+            "Misdirection must spawn bounced BFB onto opponent's track!"
+        );
+
+        st3.players[0].towers[0].ability_cooldown = 0.0;
+        spawn_bloon_at(&mut st3, BloonKind::Zomg, 280.0, false, 22);
+        assert_eq!(
+            st3.apply_action(0, Action::ActivateAbility { tower_id: cid }),
+            ActionResult::RejectedCooldownOrUnavailable,
+            "Misdirection must NOT bounce ZOMGs"
+        );
+    }
+
+    #[test]
+    fn phase2_heli_razor_rotors_downdraft_apache_and_chinook() {
+        let (cfg, map) = load_test_env();
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::HeliPilot, 120.0, 120.0).unwrap();
+
+        // 1. 3-2 Razor Rotors + IFR Heli flies across map & pops Camo Lead!
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st, TowerKind::HeliPilot, spot.0, spot.1, 3, 2);
+        spawn_bloon_at(&mut st, BloonKind::Lead, 260.0, true, 12);
+        for _ in 0..80 {
+            st.step(&[], &[]);
+        }
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "3-2 Razor Rotors + IFR Heli must pursue & pop Camo Lead!"
+        );
+
+        // 2. 0-4 Support Chinook ability grants +$1,500 cash and +10 lives
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let hid = place_and_upgrade(&mut st2, TowerKind::HeliPilot, spot.0, spot.1, 0, 4);
+        let cash_before = st2.players[0].cash;
+        let lives_before = st2.players[0].lives;
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: hid }), ActionResult::Applied);
+        assert!((st2.players[0].cash - (cash_before + 1500.0)).abs() < 1.0);
+        assert_eq!(st2.players[0].lives, lives_before + 10);
+    }
+
+    #[test]
+    fn phase2_boomerang_glaive_lord_red_hot_and_turbo_charge() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::BoomerangThrower, tx, ty - 26.0).unwrap();
+
+        // 1. 4-0 Glaive Lord orbital glaives pop Lead bloons passing nearby
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st, TowerKind::BoomerangThrower, spot.0, spot.1, 4, 0);
+        spawn_bloon_at(&mut st, BloonKind::Lead, 295.0, false, 10);
+        for _ in 0..25 {
+            st.step(&[], &[]);
+        }
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "4-0 Glaive Lord orbital glaives must shred Lead bloons"
+        );
+
+        // 2. 2-4 Turbo Charge shreds a Ceramic/MOAB with rapid 2-dmg Red Hot boomerangs!
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let bid = place_and_upgrade(&mut st2, TowerKind::BoomerangThrower, spot.0, spot.1, 2, 4);
+        spawn_bloon_at(&mut st2, BloonKind::Moab, 210.0, false, 18);
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: bid }), ActionResult::Applied);
+        for _ in 0..80 {
+            st2.step(&[], &[]);
+        }
+        assert!(
+            st2.players[0].total_pops >= 90,
+            "2-4 Turbo Charge must shred MOAB HP rapidly (pops={})",
+            st2.players[0].total_pops
+        );
+    }
+
+    #[test]
+    fn phase2_super_monkey_plasma_sun_god_and_tech_terror() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::SuperMonkey, tx, ty - 34.0).unwrap();
+
+        // 1. 2-0 Plasma pops Lead bloons rapidly
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st, TowerKind::SuperMonkey, spot.0, spot.1, 2, 0);
+        spawn_bloon_at(&mut st, BloonKind::Lead, 290.0, false, 10);
+        for _ in 0..25 {
+            st.step(&[], &[]);
+        }
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "2-0 Plasma Super Monkey must pop Lead bloons"
+        );
+
+        // 2. 0-4 Technological Terror Bloon Annihilation (1,000 Normal dmg) pops a 700-HP R20 BFB inside 135px!
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let sid = place_and_upgrade(&mut st2, TowerKind::SuperMonkey, spot.0, spot.1, 0, 4);
+        st2.players[0].towers[0].attack_timer = 999.0;
+        spawn_bloon_at(&mut st2, BloonKind::Bfb, 295.0, false, 20);
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: sid }), ActionResult::Applied);
+        assert!(
+            st2.players[0].bloons.iter().all(|b| b.kind != BloonKind::Bfb),
+            "Tech Terror Bloon Annihilation (1,000 Normal dmg) must pop 700-HP R20 BFB!"
+        );
+    }
+
+    #[test]
+    fn phase2_spike_factory_white_hot_mines_shredr_and_spike_storm() {
+        let (cfg, map) = load_test_env();
+        let (tx, ty) = map.ai_path.sample_pos(300.0);
+        let spot = bots::find_best_spot(&MatchState::new(cfg.clone(), map.clone()), 0, TowerKind::SpikeFactory, tx, ty - 28.0).unwrap();
+
+        // 1. 2-0 White Hot Spike Factory drops piles even with no bloons & pops Camo Lead!
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st, TowerKind::SpikeFactory, spot.0, spot.1, 2, 0);
+        for _ in 0..45 {
+            st.step(&[], &[]);
+        }
+        assert!(!st.players[0].spike_piles.is_empty(), "Spike Factory must drop piles between waves");
+        spawn_bloon_at(&mut st, BloonKind::Lead, 260.0, true, 12);
+        for _ in 0..80 {
+            st.step(&[], &[]);
+        }
+        assert!(
+            st.players[0].bloons.iter().all(|b| b.kind != BloonKind::Lead),
+            "2-0 White Hot Spikes must pop Camo Lead"
+        );
+
+        // 2. 2-4 Spike Storm blankets track with 24 MOAB-SHREDR piles (+4 MOAB dmg) and destroys a MOAB!
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let sfid = place_and_upgrade(&mut st2, TowerKind::SpikeFactory, spot.0, spot.1, 2, 4);
+        assert_eq!(st2.apply_action(0, Action::ActivateAbility { tower_id: sfid }), ActionResult::Applied);
+        assert_eq!(st2.players[0].spike_piles.len(), 24, "Spike Storm must drop 24 piles across track");
+        spawn_bloon_at(&mut st2, BloonKind::Moab, 20.0, false, 18);
+        for _ in 0..220 {
+            st2.step(&[], &[]);
+            if st2.players[0].bloons.is_empty() {
+                break;
+            }
+        }
+        assert!(
+            st2.players[0].bloons.iter().all(|b| b.kind != BloonKind::Moab),
+            "2-4 Spike Storm must shred a full R18 MOAB!"
+        );
+    }
+
+    #[test]
+    fn phase2_meta_loadout_bots_survive_and_farm_past_r15() {
+        let (cfg, map) = load_test_env();
+        let (wmap, _, _) = water_test_map(&cfg);
+        let cases = [
+            (bots::MetaLoadout::NinjaFarmIce, map.clone()),
+            (bots::MetaLoadout::TackFarmWiz, map.clone()),
+            (bots::MetaLoadout::BoatFarmWiz, wmap.clone()),
+            (bots::MetaLoadout::NinjaFarmMortar, map.clone()),
+            (bots::MetaLoadout::CobraBombMortar, map.clone()),
+            (bots::MetaLoadout::HeliFarmIce, map.clone()),
+            (bots::MetaLoadout::BoomerFarmSub, wmap.clone()),
+            (bots::MetaLoadout::NinjaIceVillage, map.clone()),
+            (bots::MetaLoadout::HeliIceVillage, map.clone()),
+        ];
+        for (loadout, m) in cases {
+            let mut st = MatchState::new(cfg.clone(), m);
+            let mut p0 = bots::MetaLoadoutBot::new(loadout, false);
+            let mut p1 = bots::ProFarmBot::new();
+            let mut a0 = Vec::new();
+            let mut a1 = Vec::new();
+            // Step up to 7000 ticks (350s ~ Round 18+)
+            for _ in 0..7000 {
+                if st.winner.is_some() || st.round >= 17 {
+                    break;
+                }
+                p0.decide_into(&st, 0, &mut a0);
+                p1.decide_into(&st, 1, &mut a1);
+                st.step(&a0, &a1);
+            }
+            assert!(
+                st.players[0].lives > 0 && (st.round >= 15 || st.winner == Some(Winner::Player0)),
+                "{loadout:?} failed at R{} (lives={}, winner={:?}, cash={:.0}, eco={:.0}, towers={})",
+                st.round,
+                st.players[0].lives,
+                st.winner,
+                st.players[0].cash,
+                st.players[0].eco,
+                st.players[0].towers.len()
+            );
+            if loadout == bots::MetaLoadout::CobraBombMortar {
+                assert!(
+                    st.players[0].towers.iter().any(|t| t.kind == TowerKind::Cobra && t.path1 >= 1),
+                    "CobraBombMortar should build Wired Funds COBRAs"
+                );
+            } else if matches!(
+                loadout,
+                bots::MetaLoadout::NinjaIceVillage | bots::MetaLoadout::HeliIceVillage
+            ) {
+                assert!(
+                    st.players[0].eco >= 600.0,
+                    "{loadout:?} pure-eco bot should scale eco >= 600 (got {:.0} at R{}, winner={:?})",
+                    st.players[0].eco,
+                    st.round,
+                    st.winner
+                );
+                assert!(
+                    st.round < 13 || st.players[0].towers.iter().any(|t| t.kind == TowerKind::MonkeyVillage),
+                    "{loadout:?} should build Monkey Village by R13+ (R{}, lives={}, winner={:?}, cash={:.0}, eco={:.0}, towers={:?})",
+                    st.round,
+                    st.players[0].lives,
+                    st.winner,
+                    st.players[0].cash,
+                    st.players[0].eco,
+                    st.players[0].towers.iter().map(|t| (t.kind, t.path1, t.path2)).collect::<Vec<_>>()
+                );
+            } else {
+                assert!(
+                    st.players[0].towers.iter().any(|t| t.kind == TowerKind::BananaFarm),
+                    "{loadout:?} should build Banana Farms"
+                );
+            }
+        }
     }
 }

@@ -22,12 +22,24 @@ def get_btdb_client_rect():
     user32.GetClientRect(hwnd, ctypes.byref(crect))
     pt = wintypes.POINT(0, 0)
     user32.ClientToScreen(hwnd, ctypes.byref(pt))
-    return hwnd, pt.x, pt.y, crect.right, crect.bottom
+    left, top, w, h = int(pt.x), int(pt.y), int(crect.right), int(crect.bottom)
+    target_aspect = 16.0 / 9.0
+    cur_aspect = w / float(max(1, h))
+    if cur_aspect > target_aspect + 0.002:
+        eff_w = int(round(h * target_aspect))
+        left += (w - eff_w) // 2
+        w = eff_w
+    elif cur_aspect < target_aspect - 0.002:
+        eff_h = int(round(w / target_aspect))
+        top += (h - eff_h) // 2
+        h = eff_h
+    return hwnd, left, top, w, h
 
 
 def click_uv(u: float, v: float, settle_s: float = 0.8):
     hwnd, cx, cy, cw, ch = get_btdb_client_rect()
-    user32.ShowWindow(hwnd, SW_RESTORE)
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.15)
     sx = int(cx + cw * u)

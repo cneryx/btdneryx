@@ -1,0 +1,365 @@
+# Authentic BTDB1 (Mobile/Steam v6.x) Tier-1 Meta Opponent Tower Specs (9 towers)
+# All costs, upgrade trees (2 paths x 4 tiers), pierce, damage types, and ability timings
+# grounded in real Bloons TD Battles 1 Mobile/Steam rules.
+
+[ninja_monkey]
+base_cost = 500.0
+footprint_radius = 12.0
+base_range = 120.0
+base_attack_cooldown_s = 0.43
+base_pierce = 2
+base_damage = 1
+projectile_speed = 540.0
+projectile_radius = 5.0
+projectile_lifetime_s = 0.85
+# Path 1: Ninja Discipline, Sharp Shurikens, Double Shot, Bloonjitsu
+path1_costs = [300.0, 350.0, 850.0, 2750.0]
+# Path 2: Seeking Shuriken, Distraction, Flash Bomb, Sabotage Supply Lines
+path2_costs = [250.0, 350.0, 2750.0, 5000.0]
+discipline_range_bonus = 24.0
+discipline_rate_mult = 1.35
+sharp_shurikens_pierce = 4
+seeking_turn_rate = 11.0
+distraction_chance = 0.22
+distraction_push_px = 45.0
+flash_bomb_every = 4
+flash_bomb_radius = 54.0
+flash_bomb_pierce = 60
+flash_bomb_stun_s = 1.0
+sabo_cooldown_s = 60.0
+sabo_duration_s = 15.0
+sabo_speed_mult = 0.50
+
+[wizard_monkey]
+base_cost = 500.0
+footprint_radius = 15.0
+base_range = 120.0
+base_attack_cooldown_s = 0.72
+base_pierce = 2
+base_damage = 1
+projectile_speed = 460.0
+projectile_radius = 6.0
+projectile_lifetime_s = 0.85
+# Path 1: Intense Magic, Lightning Bolt, Summon Whirlwind, Tempest Tornado
+path1_costs = [200.0, 1200.0, 2000.0, 4200.0]
+# Path 2: Fireball, Monkey Sense (Camo), Dragon's Breath, Summon Phoenix
+path2_costs = [250.0, 500.0, 2600.0, 4000.0]
+intense_pierce = 7
+lightning_cooldown_s = 1.55
+lightning_chain_radius = 110.0
+lightning_max_hits = 15
+whirlwind_cooldown_s = 2.8
+whirlwind_push_px = 115.0
+tempest_push_px = 165.0
+fireball_cooldown_s = 1.85
+fireball_blast_radius = 40.0
+fireball_pierce = 22
+dbreath_cooldown_s = 0.11
+dbreath_pierce = 4
+phoenix_cooldown_s = 60.0
+phoenix_duration_s = 23.0
+phoenix_attack_cooldown_s = 0.12
+phoenix_pierce = 8
+
+[tack_shooter]
+base_cost = 360.0
+footprint_radius = 13.0
+base_range = 82.0
+base_attack_cooldown_s = 1.15
+base_pierce = 1
+base_damage = 1
+projectile_speed = 440.0
+projectile_radius = 4.5
+projectile_lifetime_s = 0.24
+# Path 1: Faster Shooting, Even Faster Shooting, Tack Sprayer (16 tacks), Ring of Fire
+path1_costs = [210.0, 300.0, 500.0, 2500.0]
+# Path 2: Extra Range Tacks, Super Range Tacks, Blade Shooter, Blade Maelstrom
+path2_costs = [75.0, 175.0, 600.0, 2800.0]
+faster_cooldown_s = 0.85
+even_faster_cooldown_s = 0.62
+extra_range_bonus = 18.0
+super_range_bonus = 20.0
+blade_pierce = 2
+rof_cooldown_s = 0.35
+rof_pierce = 80
+rof_radius = 105.0
+maelstrom_cooldown_s = 20.0
+maelstrom_duration_s = 3.0
+maelstrom_blade_pierce = 100
+
+[monkey_buccaneer]
+base_cost = 500.0
+footprint_radius = 17.0
+base_range = 150.0
+base_attack_cooldown_s = 0.72
+base_pierce = 5
+base_damage = 1
+projectile_speed = 540.0
+projectile_radius = 5.0
+projectile_lifetime_s = 0.90
+# Path 1: Faster Shooting, Grape Shot, Destroyer, Aircraft Carrier
+path1_costs = [350.0, 500.0, 2200.0, 7000.0]
+# Path 2: Longer Cannon, Crow's Nest (Camo), Cannon Ship, Monkey Pirates
+path2_costs = [200.0, 350.0, 900.0, 3500.0]
+longer_range_bonus = 35.0
+faster_rate_mult = 1.35
+destroyer_rate_mult = 4.0
+grape_count = 5
+grape_pierce = 1
+cannon_cooldown_s = 1.65
+cannon_blast_radius = 38.0
+cannon_pierce = 25
+carrier_plane_cooldown_s = 0.20
+carrier_plane_pierce = 3
+pirates_cooldown_s = 45.0
+
+[monkey_sub]
+base_cost = 350.0
+footprint_radius = 14.0
+base_range = 135.0
+base_attack_cooldown_s = 0.72
+base_pierce = 2
+base_damage = 1
+projectile_speed = 560.0
+projectile_radius = 5.0
+projectile_lifetime_s = 1.15
+# Path 1: Longer Range, Advanced Intel, Submerge & Support, Bloontonium Reactor
+path1_costs = [150.0, 400.0, 700.0, 2800.0]
+# Path 2: Twin Guns, Airburst Darts, Ballistic Missile, First Strike Capability
+path2_costs = [450.0, 750.0, 1350.0, 14000.0]
+longer_range_bonus = 35.0
+twin_guns_rate_mult = 2.0
+airburst_split_count = 3
+airburst_split_pierce = 2
+submerge_pulse_s = 0.90
+reactor_pulse_s = 0.25
+reactor_pierce = 70
+reactor_cd_mult = 0.85
+ballistic_cooldown_s = 1.45
+ballistic_blast_radius = 38.0
+ballistic_pierce = 35
+ballistic_moab_bonus = 3
+first_strike_cooldown_s = 60.0
+first_strike_damage = 4000
+first_strike_splash_damage = 350
+first_strike_splash_radius = 85.0
+
+[bomb_tower]
+base_cost = 650.0
+footprint_radius = 15.0
+base_range = 120.0
+base_attack_cooldown_s = 1.30
+base_pierce = 18
+base_damage = 1
+base_blast_radius = 40.0
+projectile_speed = 420.0
+projectile_radius = 7.0
+projectile_lifetime_s = 0.95
+# Path 1: Extra Range, Frag Bombs, Cluster Bombs, Bloon Impact
+path1_costs = [200.0, 300.0, 800.0, 3200.0]
+# Path 2: Bigger Bombs, Missile Launcher, MOAB Mauler, MOAB Assassin
+path2_costs = [400.0, 400.0, 900.0, 3200.0]
+extra_range_bonus = 28.0
+bigger_bombs_pierce = 28
+bigger_bombs_radius = 54.0
+missile_rate_mult = 1.30
+missile_range_bonus = 18.0
+mauler_moab_bonus = 10
+impact_stun_s = 1.0
+impact_pierce = 50
+assassin_cooldown_s = 30.0
+assassin_damage = 750
+
+[mortar_tower]
+base_cost = 750.0
+footprint_radius = 18.0
+base_attack_cooldown_s = 2.0
+base_pierce = 40
+base_damage = 1
+base_blast_radius = 46.0
+# Path 1: Bigger Blast, Bloon Buster, The Big One (Note: BTDB1 Mobile P1 starts Bigger Blast -> Bloon Buster -> Big One)
+# Exact BTDB1 Mobile 4-tier Path 1: Increased Accuracy ($200), Bigger Blast ($400), Bloon Buster ($650), The Big One ($7500)
+path1_costs = [200.0, 400.0, 650.0, 7500.0]
+# Path 2: Rapid Reload ($250), Burny Stuff ($750), Signal Flare ($550), Pop and Awe ($7000)
+path2_costs = [250.0, 750.0, 550.0, 7000.0]
+bigger_blast_radius = 62.0
+bigger_blast_pierce = 55
+big_one_radius = 95.0
+big_one_pierce = 85
+big_one_damage = 5
+rapid_reload_rate_mult = 1.45
+burny_duration_s = 3.75
+burny_tick_s = 1.25
+pop_awe_cooldown_s = 60.0
+pop_awe_duration_s = 8.0
+pop_awe_rate_mult = 2.0
+
+[ice_tower]
+base_cost = 350.0
+footprint_radius = 12.0
+base_range = 74.0
+base_attack_cooldown_s = 2.20
+base_pierce = 40
+base_freeze_s = 1.40
+# Path 1: Enhanced Freeze, Snap Freeze, Arctic Wind, Viral Frost
+path1_costs = [200.0, 400.0, 2800.0, 7000.0]
+# Path 2: Deep Freeze, Permafrost, Ice Shards, Absolute Zero
+path2_costs = [250.0, 200.0, 2000.0, 3500.0]
+enhanced_range_bonus = 18.0
+enhanced_cooldown_s = 1.65
+enhanced_freeze_s = 2.10
+arctic_wind_radius = 105.0
+arctic_wind_slow_mult = 0.50
+viral_frost_freeze_s = 2.40
+permafrost_slow_mult = 0.50
+shards_burst_hits = 8
+shards_burst_radius = 52.0
+az_cooldown_s = 20.0
+az_freeze_s = 5.0
+az_slow_s = 10.0
+az_moab_slow_mult = 0.55
+
+[monkey_village]
+base_cost = 1200.0
+footprint_radius = 25.0
+base_range = 140.0
+# Path 1: Bigger Beacon, Jungle Drums, Monkey Town, High Energy Beacon
+path1_costs = [400.0, 1500.0, 2500.0, 4000.0]
+# Path 2: Monkey Fort, Radar Scanner, Monkey Intelligence Bureau, Call to Arms
+path2_costs = [700.0, 1700.0, 4000.0, 12000.0]
+bigger_beacon_range = 178.0
+base_range_mult = 1.15
+bigger_range_mult = 1.25
+jungle_drums_rate_mult = 1.18
+monkey_town_cash_mult = 1.20
+heb_cd_mult = 0.80
+cta_cooldown_s = 60.0
+cta_duration_s = 10.0
+cta_rate_mult = 1.50
+cta_pierce_mult = 1.50
+
+# 10. COBRA — Utility/Disruption powerhouse (Wired Funds, Bloon Adjustment, Offensive Push, Attrition, Misdirection)
+[cobra]
+base_cost = 425.0
+footprint_radius = 16.0
+base_range = 105.0
+path1_costs = [400.0, 650.0, 400.0, 1750.0]     # Wired Funds -> Bloon Adjustment -> Monkey Stim -> Offensive Push
+path2_costs = [325.0, 400.0, 400.0, 3500.0]     # Double Tap -> Attrition -> Finish Him! -> Misdirection
+base_attack_cooldown_s = 0.75
+double_tap_rate_mult = 2.0
+projectile_speed = 680.0
+projectile_radius = 4.0
+projectile_lifetime_s = 0.35
+wired_funds_base_cash = 70.0
+attrition_interval_s = 10.0
+monkey_stim_cd_reduce_s = 5.0
+finish_him_cd_reduce_s = 10.0
+misdirection_cooldown_s = 40.0
+
+# 11. Heli Pilot — Global Pursuit / Razor Rotors (v6.18 $1500) / Apache (v6.21 $16000) / Downdraft ($1500) / Chinook
+[heli_pilot]
+base_cost = 1600.0
+footprint_radius = 26.0
+base_range = 120.0
+path1_costs = [800.0, 500.0, 1500.0, 16000.0]   # Quad Darts -> Pursuit -> Razor Rotors -> Apache Dartship
+path2_costs = [300.0, 600.0, 1500.0, 7500.0]    # Bigger Jets -> IFR (Camo) -> Downdraft -> Support Chinook
+base_attack_cooldown_s = 0.58
+base_pierce = 3
+base_damage = 1
+flight_speed = 190.0
+bigger_jets_speed_mult = 1.50
+projectile_speed = 640.0
+projectile_radius = 4.5
+projectile_lifetime_s = 0.55
+razor_rotors_cooldown_s = 0.40
+razor_rotors_radius = 34.0
+razor_rotors_pierce = 10
+apache_mg_cooldown_s = 0.09
+apache_mg_pierce = 4
+apache_missile_cooldown_s = 0.85
+apache_missile_blast_radius = 42.0
+apache_missile_pierce = 30
+apache_missile_damage = 2
+apache_missile_moab_bonus = 3
+downdraft_cooldown_s = 0.35
+downdraft_radius = 48.0
+downdraft_push_px = 110.0
+chinook_cooldown_s = 60.0
+chinook_cash = 1500.0
+chinook_lives = 10
+
+# 12. Boomerang Thrower — Glaive Ricochet / Glaive Lord / Bionic Boomer / Turbo Charge
+[boomerang_thrower]
+base_cost = 325.0
+footprint_radius = 18.0
+base_range = 125.0
+path1_costs = [250.0, 300.0, 1300.0, 9000.0]    # Multi-Target -> Glaive Thrower -> Glaive Ricochet -> Glaive Lord
+path2_costs = [100.0, 200.0, 1100.0, 3000.0]    # Sonic Boom -> Red Hot 'Rangs -> Bionic Boomer -> Turbo Charge
+base_attack_cooldown_s = 0.95
+bionic_cooldown_s = 0.42
+turbo_cooldown_s = 0.04
+base_pierce = 3
+multi_target_pierce = 7
+glaive_pierce = 12
+ricochet_pierce = 30
+base_damage = 1
+turbo_damage = 2
+projectile_speed = 540.0
+projectile_radius = 7.0
+projectile_lifetime_s = 0.65
+ricochet_turn_rate = 28.0
+orbital_radius = 60.0
+orbital_tick_s = 0.15
+orbital_pierce = 50
+turbo_ability_cooldown_s = 40.0
+turbo_ability_duration_s = 10.0
+
+# 13. Super Monkey — Laser / Plasma / Sun God / Temple / Robo / Tech Terror
+[super_monkey]
+base_cost = 3500.0
+footprint_radius = 24.0
+base_range = 145.0
+path1_costs = [3500.0, 5000.0, 16500.0, 100000.0]  # Laser -> Plasma -> Sun God -> Temple
+path2_costs = [1000.0, 1500.0, 9000.0, 25000.0]    # Super Range -> Epic Range -> Robo Monkey -> Tech Terror
+super_range_bonus = 35.0
+epic_range_bonus = 45.0
+base_attack_cooldown_s = 0.06
+plasma_attack_cooldown_s = 0.05
+base_pierce = 1
+laser_pierce = 2
+plasma_pierce = 3
+sun_god_pierce = 5
+temple_pierce = 20
+temple_damage = 4
+tt_damage = 2
+tt_pierce = 6
+projectile_speed = 760.0
+projectile_radius = 5.0
+projectile_lifetime_s = 0.55
+tt_ability_cooldown_s = 60.0
+tt_ability_radius = 135.0
+tt_ability_damage = 1000
+
+# 14. Spike Factory — Bigger Stacks / White Hot / Spiked Balls / Spiked Mines (v6.22 $9000) / MOAB-SHREDR / Spike Storm (v6.22 $6000)
+[spike_factory]
+base_cost = 500.0
+footprint_radius = 20.0
+base_range = 105.0
+path1_costs = [500.0, 500.0, 2400.0, 9000.0]    # Bigger Stacks -> White Hot -> Spiked Balls -> Spiked Mines
+path2_costs = [500.0, 750.0, 2400.0, 6000.0]    # Faster Prod -> Even Faster -> MOAB-SHREDR -> Spike Storm
+base_cooldown_s = 1.75
+faster_rate_mult = 1.40
+even_faster_rate_mult = 2.00
+base_pierce = 5
+bigger_stacks_pierce = 10
+spiked_balls_pierce = 18
+spiked_balls_ceram_bonus = 1
+spiked_mines_ceram_bonus = 2
+spiked_mines_blast_radius = 45.0
+spiked_mines_blast_damage = 3
+spiked_mines_blast_pierce = 25
+shredr_moab_bonus = 4
+pile_radius = 15.0
+storm_cooldown_s = 40.0
+storm_pile_count = 24
+storm_pile_pierce = 5

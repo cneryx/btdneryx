@@ -68,6 +68,7 @@ impl DfaStandardBot {
                         n_aces += 1;
                     }
                 }
+                _ => {}
             }
         }
         let darts = &dart_idxs[..n_darts];
@@ -636,6 +637,7 @@ impl ProFarmBot {
                         n_aces += 1;
                     }
                 }
+                _ => {}
             }
         }
         let darts = &dart_idxs[..n_darts];
@@ -798,11 +800,20 @@ impl ProFarmBot {
             actions.push(Action::PlaceSpikes { track_frac: 0.94 });
         }
 
-        let need_tb = (opp_bb && sent_rbe >= 20 && max_sent_frac > 0.22)
-            || (max_frac > 0.48 && threat_rbe >= 40)
-            || (max_frac > 0.35 && (threat_rbe >= 75 || p.bloons.len() >= 45))
-            || (p.lives <= 55 && max_frac > 0.42 && threat_rbe >= 15)
-            || (has_moab && moab_max_frac > 0.28);
+        // v9: Preserve TowerBoosts on R1-R9 against light SpacedPinks/Blacks at high HP so we ALWAYS bring 2-3 TBs to R10-R13,
+        // while NEVER dying at R5-R9 holding unused TowerBoosts!
+        let need_tb = if state.round <= 9 {
+            (opp_bb && sent_rbe >= 30 && max_sent_frac > 0.30)
+                || (max_frac > 0.58 && threat_rbe >= 60 && p.lives <= 115)
+                || (p.lives <= 105 && max_frac > 0.55 && sent_rbe >= 20)
+                || (p.lives <= 75 && max_frac > 0.45 && threat_rbe >= 8)
+        } else {
+            (opp_bb && sent_rbe >= 25 && max_sent_frac > 0.25 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
+                || (max_frac > 0.52 && threat_rbe >= 55 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
+                || (max_frac > 0.38 && (threat_rbe >= 90 || p.bloons.len() >= 50))
+                || (p.lives <= 60 && max_frac > 0.45 && threat_rbe >= 18)
+                || (has_moab && moab_max_frac > 0.28)
+        };
         if state.pregame_remaining_s <= 0.0
             && need_tb
             && p.tower_boosts_left > 0
@@ -819,10 +830,15 @@ impl ProFarmBot {
             }
         }
 
-        // 3. Opening 0-3 Triple Dart on prime W-peak inner (Z12: hits both W legs!)
+        // 3. Opening 0-3 Triple Dart on prime W-peak inner (Offside) or best dual-path coverage zone (all other maps!)
         if darts.is_empty() {
             if p.cash >= cfg.towers.dart_monkey.base_cost {
-                if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, 242.0, 434.0) {
+                let spot = if map.slug == "offside" && p.can_place_tower(TowerKind::DartMonkey, 242.0, 434.0, map, cfg) {
+                    Some((242.0, 434.0))
+                } else {
+                    pick_best_coverage_zone(state, player_idx, TowerKind::DartMonkey, 0)
+                };
+                if let Some((x, y)) = spot {
                     actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                 }
             }
@@ -836,6 +852,18 @@ impl ProFarmBot {
         let has_ods = aces.iter().any(|&ai| p.towers[ai].path2 >= 3);
         let has_spectre = aces.iter().any(|&ai| p.towers[ai].path1 >= 4);
 
+        let is_multilane = !map.same_paths || map.num_ai_lanes() > 1;
+        // On split-path / 2-lane maps (A-Game, Indoor Pools, Ink Blot, Zen Garden, Hydro Dam),
+        // cover BOTH lanes immediately (Dart #1 -> 0-1 -> Dart #2 on uncovered lane) BEFORE finishing 0-3 or Farm #1!
+        if is_multilane && darts.len() < 2 && p.towers[darts[0]].path2 >= 1 {
+            if p.cash >= cfg.towers.dart_monkey.base_cost {
+                if let Some((x, y)) = pick_best_coverage_zone(state, player_idx, TowerKind::DartMonkey, 0) {
+                    actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                }
+            }
+            return;
+        }
+
         // Upgrade opening Dart to 0-3 Triple Darts immediately on R1/R2
         if n_trip_darts == 0 {
             let d0 = &p.towers[darts[0]];
@@ -845,6 +873,49 @@ impl ProFarmBot {
                 }
             }
             return;
+        }
+
+        // 3.5. v9 Immediate R10..R17 Lethal Punish BEFORE Defense/Farm `return;` branches!
+        // Never let saving $1,900 for Juggernaut #2 or Farms block spending $160/$198 to kill a 0-Lead/0-Camo opponent!
+        // (Only fires once we have our 1st Juggernaut OR no Leads on our own side yet; never starves Juggernaut #1.)
+        if state.pregame_remaining_s <= 0.0
+            && state.round >= 10
+            && state.round <= 17
+            && !imminent_leak
+            && !has_moab
+            && (has_jugg || (!has_lead && state.round >= 10 && p.cash >= 360.0))
+            && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
+        {
+            let opp_lead_cnt = opp.towers.iter().filter(|t| t.pops_lead()).count();
+            let opp_has_camo = opp.towers.iter().any(|t| t.detects_camo());
+            let bs = &cfg.bot_sends;
+            let lethal_opt: Option<(Option<usize>, bool)> = if state.round >= 12 && !opp_has_camo {
+                if state.round >= 13 && has_jugg && p.cash >= 2600.0 {
+                    Some((bs.camo_regrow_rainbows, true))
+                } else if p.cash >= 198.0 {
+                    Some((bs.camo_leads, true))
+                } else {
+                    None
+                }
+            } else if opp_lead_cnt == 0 && p.cash >= 160.0 {
+                // Opponent has ZERO Lead popping on R10+ -> immediately punish with SpacedLeads (+ BloonBoost)!
+                let want_bb = opp.incoming_sends.len() >= 1;
+                Some((bs.spaced_leads, want_bb))
+            } else {
+                None
+            };
+            if let Some((Some(send_idx), want_bb)) = lethal_opt {
+                let spec = &cfg.sends[send_idx];
+                if spec.is_available(state.round)
+                    && p.send_cooldowns[send_idx] <= 0.0
+                    && p.cash >= spec.cost
+                {
+                    if want_bb && p.bloon_boosts_left > 0 && p.bloon_boost_cooldown_s <= 0.0 {
+                        actions.push(Action::BloonBoost);
+                    }
+                    actions.push(Action::SendBloon { send_idx });
+                }
+            }
         }
 
         // Helper: emergency sell cheapest Banana Farm when threatened & short on cash
@@ -857,22 +928,26 @@ impl ProFarmBot {
             }
         };
 
-        // 4. Reactive early/mid rush defense (v8: crisp R4-R10 Triple Dart scaling without panic-selling Plantations at 100+ HP!)
+        // 4. Reactive early/mid rush defense (v9: crisp R4-R10 Triple Dart scaling + short/multilane map safety!)
         let is_oldschool = cfg.towers.boosts.starting_tower_boosts == 0;
+        let short_or_split = is_multilane || map.ai_rbs(cfg.bloons.red_speed_px_per_s) < 13.5;
         let panic_sell = p.lives <= 65 && max_frac > 0.65 && threat_rbe >= 35;
-        let desired_trips = if state.round >= 10 && (sent_rbe >= 100 || heavy_rush || p.lives <= 90) {
-            5
-        } else if state.round >= 6 && (sent_rbe >= 35 || heavy_rush || p.lives < 128) {
+        let desired_trips = if state.round >= 10 && (sent_rbe >= 95 || heavy_rush || p.lives <= 90) {
+            if p.cash >= 1100.0 && has_jugg { 6 } else { 5 }
+        } else if state.round >= 6 && (sent_rbe >= 30 || heavy_rush || p.lives < 128 || short_or_split) {
             4
-        } else if state.round >= 8 || (state.round >= 5 && (sent_rbe >= 15 || under_rush || p.lives < 142)) {
+        } else if state.round >= 8
+            || (state.round >= 4 && short_or_split && (sent_rbe >= 10 || under_rush || p.lives < 142))
+            || (state.round >= 5 && (sent_rbe >= 15 || under_rush || p.lives < 142))
+        {
             3
-        } else if state.round >= 4 || sent_rbe >= 8 || under_rush || p.lives < 146 {
+        } else if state.round >= 4 || is_multilane || sent_rbe >= 8 || under_rush || p.lives < 146 {
             2
         } else {
             1
         };
 
-        if n_trip_darts < desired_trips {
+        if !has_moab && n_trip_darts < desired_trips {
             // Upgrade an existing non-jugg dart to 0-3 first, or place a new one
             if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 < 3 && p.towers[di].path1 <= 2) {
                 let d = &p.towers[di];
@@ -888,23 +963,54 @@ impl ProFarmBot {
                     return;
                 }
             } else if p.cash >= cfg.towers.dart_monkey.base_cost {
-                let spots = [
-                    (124.0, 525.0), (102.0, 432.0), (268.0, 474.0),
-                    (136.0, 286.0), (238.0, 316.0), (348.0, 384.0),
-                ];
-                let start = n_trip_darts.saturating_sub(1) % spots.len();
-                for k in 0..spots.len() {
-                    let (px, py) = spots[(start + k) % spots.len()];
-                    if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, px, py) {
-                        actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
-                        return;
+                if map.slug == "offside" && p.can_place_tower(TowerKind::DartMonkey, 242.0, 434.0, map, cfg) {
+                    let spots = [
+                        (124.0, 525.0), (102.0, 432.0), (268.0, 474.0),
+                        (136.0, 286.0), (238.0, 316.0), (348.0, 384.0),
+                    ];
+                    let start = n_trip_darts.saturating_sub(1) % spots.len();
+                    for k in 0..spots.len() {
+                        let (px, py) = spots[(start + k) % spots.len()];
+                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, px, py) {
+                            actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                            return;
+                        }
                     }
+                } else if let Some((x, y)) = pick_best_coverage_zone(state, player_idx, TowerKind::DartMonkey, 0) {
+                    actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                    return;
                 }
             } else if (imminent_leak || panic_sell) && n_trip_darts < desired_trips && sell_cheapest_farm(actions) {
                 return;
             }
             if heavy_rush || under_rush || sent_rbe >= 15 || (is_oldschool && sent_rbe >= 8) {
                 return;
+            }
+        }
+
+        // 4.5. R11+ Camo Detection BEFORE 2nd Juggernaut!
+        // Only $250 per 2-3 Trip Dart — NEVER let saving $1,900 for Juggernaut #2 block Camo Detection on R11-R12!
+        let desired_camo = if state.round >= 12 || has_camo {
+            2
+        } else if state.round >= 11 {
+            1
+        } else {
+            0
+        };
+        if (has_jugg || has_camo) && n_camo_trips < desired_camo {
+            if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].path1 < 2) {
+                let d = &p.towers[di];
+                if let Some(cost) = d.upgrade_cost(0, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: d.id, path: 0 });
+                        return;
+                    } else if has_camo && n_camo_trips == 0 && sell_cheapest_farm(actions) {
+                        return;
+                    }
+                }
+                if has_camo || state.round >= 12 || n_camo_trips == 0 {
+                    return;
+                }
             }
         }
 
@@ -922,7 +1028,8 @@ impl ProFarmBot {
         let desired_juggs = if !has_moab && state.round >= 13 && (heavy_rush || threat_rbe >= 120 || p.bloons.len() >= 35) {
             3
         } else if !has_moab
-            && ((state.round >= 11 && (has_lead || sent_rbe >= 55 || heavy_rush))
+            && ((state.round >= 10 && (heavy_rush || threat_rbe >= 75 || (has_lead && sent_rbe >= 45)))
+                || (state.round >= 11 && (has_lead || sent_rbe >= 55))
                 || (state.round >= 12 && (farms.len() >= 2 || p.cash >= 2400.0)))
         {
             2
@@ -942,7 +1049,9 @@ impl ProFarmBot {
                             actions.push(Action::SetTarget { tower_id: d.id, mode: want_mode });
                         }
                         return;
-                    } else if !has_jugg && ((has_lead && max_frac > 0.62 && p.lives <= 75) || imminent_leak || panic_sell) {
+                    } else if !has_jugg && (has_lead || imminent_leak || panic_sell) {
+                        // v9: IMMEDIATELY sell cheapest Farm when Leads appear without 4-0 Juggernaut!
+                        // (3-0 Spike-o-pult CANNOT pop Leads — never wait until lives <= 75!)
                         if sell_cheapest_farm(actions) {
                             return;
                         }
@@ -953,16 +1062,26 @@ impl ProFarmBot {
                     return;
                 }
             } else if p.cash >= cfg.towers.dart_monkey.base_cost {
-                let j_spots = [(124.0, 525.0), (242.0, 434.0), (348.0, 384.0), (340.0, 112.0)];
-                let j_start = n_juggs % j_spots.len();
-                for k in 0..j_spots.len() {
-                    let (jx, jy) = j_spots[(j_start + k) % j_spots.len()];
+                // v9: Place Juggernaut #1 at an earlier straightaway (frac ~0.45-0.65) generalized across all maps!
+                let map_pts: [(f32, f32); 4] = if map.slug == "offside" {
+                    [(348.0, 384.0), (242.0, 434.0), (268.0, 474.0), (124.0, 525.0)]
+                } else {
+                    let len = map.ai_path.total_length.max(1.0);
+                    let p0 = map.ai_path.sample_pos(len * 0.45);
+                    let p1 = map.ai_path.sample_pos(len * 0.58);
+                    let p2 = map.ai_path.sample_pos(len * 0.35);
+                    let p3 = map.ai_path.sample_pos(len * 0.68);
+                    [p0, p1, p2, p3]
+                };
+                let j_start = n_juggs % map_pts.len();
+                for k in 0..map_pts.len() {
+                    let (jx, jy) = map_pts[(j_start + k) % map_pts.len()];
                     if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, jx, jy) {
                         actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                         return;
                     }
                 }
-            } else if !has_jugg && ((has_lead && max_frac > 0.68 && p.lives <= 70) || imminent_leak) && sell_cheapest_farm(actions) {
+            } else if !has_jugg && (has_lead || imminent_leak) && sell_cheapest_farm(actions) {
                 return;
             }
         }
@@ -1199,15 +1318,38 @@ impl ProFarmBot {
         //    Phase B: Starting R11+, upgrade 2-0 Plantations -> 3-0 Republics ($900/rnd) BEFORE buying 5th/6th farms!
         //    Phase C: R16+, scale into 4-0 / 4-2 BRFs ($3,600-$5,400/rnd) while keeping R19-R20 GZ money liquid!
         if !under_rush && !heavy_rush && !has_moab && !opp_sold_out_r20 {
-            let farm_slots = [
-                (74.0, 82.0), (144.0, 82.0), (214.0, 82.0),
-                (74.0, 148.0), (144.0, 148.0), (214.0, 148.0),
-            ];
-            // Keep liquid GZ/SMFC buffer on R17+ so R18-R20 rushes never catch us broke!
+            let place_farm = |actions: &mut Vec<Action>| -> bool {
+                if map.slug == "offside" {
+                    let farm_slots = [
+                        (74.0, 82.0), (144.0, 82.0), (214.0, 82.0),
+                        (74.0, 148.0), (144.0, 148.0), (214.0, 148.0),
+                    ];
+                    for &(fx, fy) in &farm_slots {
+                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::BananaFarm, fx, fy) {
+                            actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
+                            return true;
+                        }
+                    }
+                } else {
+                    for (si, &[fx, fy]) in map.tactical_zones.farm_slots.iter().enumerate() {
+                        if !map.tactical_zones.farm_valid[si] {
+                            continue;
+                        }
+                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::BananaFarm, fx, fy) {
+                            actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
+                            return true;
+                        }
+                    }
+                }
+                false
+            };
+            // v9: Reserve $1,000 on R8 if we don't have Juggernaut yet so 4-0 Juggernaut ($1,900) is ALWAYS ready BEFORE R10 Leads!
             let r17_reserve = if state.round >= 19 && !has_gz {
                 if has_ods { 6000.0 } else { 9000.0 }
             } else if state.round >= 17 && !has_smfc {
                 2800.0
+            } else if state.round >= 8 && !has_jugg && farms.len() >= 1 {
+                1000.0
             } else {
                 0.0
             };
@@ -1228,11 +1370,8 @@ impl ProFarmBot {
             // Step 8b: Build up to 4 Plantations first (3 before R8)
             let core_farms = if state.round >= 8 { 4 } else { 3 };
             if farms.len() < core_farms && p.cash >= cfg.towers.banana_farm.base_cost + r17_reserve {
-                for &(fx, fy) in &farm_slots {
-                    if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::BananaFarm, fx, fy) {
-                        actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
-                        return;
-                    }
+                if place_farm(actions) {
+                    return;
                 }
             }
             // Step 8c: Upgrade core 2-0 Plantations -> 3-0 Republics ($900/rnd) starting R11+!
@@ -1256,11 +1395,8 @@ impl ProFarmBot {
             // Step 8d: Expand to 5-6 farms once we have 3+ Republics
             let max_farms = if state.round >= 14 { 6 } else { 5 };
             if farms.len() < max_farms && n_republics_plus >= 3 && p.cash >= cfg.towers.banana_farm.base_cost + r17_reserve {
-                for &(fx, fy) in &farm_slots {
-                    if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::BananaFarm, fx, fy) {
-                        actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
-                        return;
-                    }
+                if place_farm(actions) {
+                    return;
                 }
             }
             // Step 8e: Upgrade 3-0 Republics -> 4-0 BRF ($3,600/rnd) -> 4-2 BRF ($5,400/rnd) on R16+
@@ -1377,6 +1513,120 @@ impl Bot for ProFarmBot {
 /// Finds the nearest valid Offside placement spot to `(pref_x, pref_y)` for `kind`.
 /// Uses an exact expanding-ring search on the 2D `rl_grid`, preserving identical tie-breaking
 /// to a full row-major scan while checking ~50x fewer points when `(pref_x, pref_y)` is occupied.
+/// Picks the highest track-coverage valid tactical zone for `kind`, strongly prioritizing ANY uncovered
+/// AI or Sent lane on split-path / multi-lane maps (`!map.same_paths || map.num_ai_lanes() > 1`)!
+pub fn pick_best_coverage_zone(
+    state: &MatchState,
+    player_idx: usize,
+    kind: TowerKind,
+    rank_skip: usize,
+) -> Option<(f32, f32)> {
+    let map = &state.map;
+    let tz = &map.tactical_zones;
+    let p = &state.players[player_idx];
+    let cfg = &state.config;
+    let mut scored: [(f32, usize); crate::map::NUM_DART_ZONES] = [(f32::NEG_INFINITY, 0); crate::map::NUM_DART_ZONES];
+    let mut n = 0usize;
+    let range_check_sq = 92.0_f32 * 92.0_f32;
+
+    // Detect which AI / Sent lanes currently have ZERO local combat towers within 92px
+    let is_local_combat = |t: &crate::tower::Tower| -> bool {
+        !matches!(
+            t.kind,
+            TowerKind::BananaFarm | TowerKind::MonkeyVillage | TowerKind::MonkeyAce | TowerKind::MortarTower | TowerKind::HeliPilot
+        )
+    };
+    let mut uncov_ai_mask = 0u8;
+    let n_ai = map.ai_paths.len().min(4);
+    for li in 0..n_ai {
+        let covered = p.towers.iter().any(|t| {
+            is_local_combat(t) && map.ai_paths[li].min_dist_to_point_sq(t.x, t.y) <= range_check_sq
+        });
+        if !covered {
+            uncov_ai_mask |= 1u8 << li;
+        }
+    }
+    let mut uncov_sent_mask = 0u8;
+    let n_sent = if map.same_paths { 0 } else { map.sent_paths.len().min(4) };
+    for li in 0..n_sent {
+        let covered = p.towers.iter().any(|t| {
+            is_local_combat(t) && map.sent_paths[li].min_dist_to_point_sq(t.x, t.y) <= range_check_sq
+        });
+        if !covered {
+            uncov_sent_mask |= 1u8 << li;
+        }
+    }
+    let any_uncov_ai = uncov_ai_mask != 0;
+    let any_uncov_sent = uncov_sent_mask != 0;
+
+    let mut best_covers_uncov = false;
+    for i in 0..crate::map::NUM_DART_ZONES {
+        if !tz.dart_valid[i] {
+            continue;
+        }
+        let [x, y] = tz.dart_zones[i];
+        if !p.can_place_tower(kind, x, y, map, cfg) {
+            continue;
+        }
+        let cov = tz.zone_feats[i][3]; // cov_r1_norm
+        let bend = tz.zone_feats[i][6]; // bend_score
+        let mut score = cov + 0.25 * bend;
+        let ai_m = tz.dart_zone_ai_lane_mask[i];
+        let sent_m = tz.dart_zone_sent_lane_mask[i];
+        let hits_ai = ai_m != 0;
+        let hits_sent = sent_m != 0;
+        let uncov_hits = (ai_m & uncov_ai_mask).count_ones() + (sent_m & uncov_sent_mask).count_ones();
+        if uncov_hits > 0 {
+            best_covers_uncov = true;
+            score += 2.2 * (uncov_hits as f32);
+        }
+        if hits_ai && hits_sent {
+            score += 0.90;
+        } else if !hits_ai && !hits_sent {
+            score -= 1.0;
+        }
+        scored[n] = (score, i);
+        n += 1;
+    }
+
+    // If an AI/Sent lane is uncovered and NO tactical zone reached it, snap directly to that lane's midpoint!
+    if (any_uncov_ai || any_uncov_sent) && !best_covers_uncov {
+        if any_uncov_sent {
+            for li in 0..n_sent {
+                if (uncov_sent_mask & (1u8 << li)) != 0 {
+                    let pt = map.sent_paths[li].sample_pos(map.sent_paths[li].total_length * 0.45);
+                    if let Some(pos) = find_best_spot(state, player_idx, kind, pt.0, pt.1) {
+                        return Some(pos);
+                    }
+                }
+            }
+        }
+        if any_uncov_ai {
+            for li in 0..n_ai {
+                if (uncov_ai_mask & (1u8 << li)) != 0 {
+                    let pt = map.ai_paths[li].sample_pos(map.ai_paths[li].total_length * 0.45);
+                    if let Some(pos) = find_best_spot(state, player_idx, kind, pt.0, pt.1) {
+                        return Some(pos);
+                    }
+                }
+            }
+        }
+    }
+
+    if n > 0 {
+        scored[..n].sort_by(|a, b| b.0.total_cmp(&a.0));
+        let pick_idx = scored[rank_skip.min(n - 1)].1;
+        let [x, y] = tz.dart_zones[pick_idx];
+        return Some((x, y));
+    }
+    let anchor = if any_uncov_sent {
+        map.sent_path.sample_pos(map.sent_path.total_length * 0.42)
+    } else {
+        map.ai_path.sample_pos(map.ai_path.total_length * 0.42)
+    };
+    find_best_spot(state, player_idx, kind, anchor.0, anchor.1)
+}
+
 pub fn find_best_spot(
     state: &MatchState,
     player_idx: usize,
@@ -1420,7 +1670,11 @@ pub fn find_best_spot(
                 return;
             }
         }
-        if !map.can_place_grid_point_static(idx, r) {
+        if kind.is_water_tower() {
+            if !map.can_place_water_static(x, y, r) {
+                return;
+            }
+        } else if !map.can_place_grid_point_static(idx, r) {
             return;
         }
         for other in &p.towers {
@@ -1478,4 +1732,1147 @@ pub fn find_best_spot(
     }
 
     best.map(|(x, y, _, _)| (x, y))
+}
+
+/// Phase-2 Multi-Loadout BTDB1 Meta Opponent Archetypes (map-agnostic via `tactical_zones` + water search).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetaLoadout {
+    NinjaFarmIce,
+    TackFarmWiz,
+    BoatFarmWiz,
+    NinjaFarmMortar,
+    CobraBombMortar,
+    HeliFarmIce,
+    BoomerFarmSub,
+    NinjaIceVillage,
+    HeliIceVillage,
+}
+
+pub struct MetaLoadoutBot {
+    pub loadout: MetaLoadout,
+    pub aggressive_sends: bool,
+    last_decision_tick: u64,
+}
+
+#[derive(Clone, Copy)]
+struct SmallIdxBuf {
+    data: [usize; 32],
+    len: usize,
+}
+
+impl SmallIdxBuf {
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            data: [0; 32],
+            len: 0,
+        }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, idx: usize) {
+        if self.len < 32 {
+            self.data[self.len] = idx;
+            self.len += 1;
+        }
+    }
+
+    #[inline(always)]
+    fn as_slice(&self) -> &[usize] {
+        &self.data[..self.len]
+    }
+}
+
+impl std::ops::Deref for SmallIdxBuf {
+    type Target = [usize];
+    #[inline(always)]
+    fn deref(&self) -> &[usize] {
+        self.as_slice()
+    }
+}
+
+impl MetaLoadoutBot {
+    pub fn new(loadout: MetaLoadout, aggressive_sends: bool) -> Self {
+        Self {
+            loadout,
+            aggressive_sends,
+            last_decision_tick: 0,
+        }
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        self.last_decision_tick = 0;
+    }
+
+    fn pick_combat_spot(state: &MatchState, player_idx: usize, kind: TowerKind, slot_pref: usize) -> Option<(f32, f32)> {
+        let map = &state.map;
+        if kind.is_water_tower() {
+            // Find water spot closest to track midpoint
+            let mid = map.ai_path.sample_pos(map.ai_path.total_length * 0.45);
+            return find_best_spot(state, player_idx, kind, mid.0, mid.1);
+        }
+        // Always rank tactical zones by actual track coverage + dual AI/Sent lane overlap!
+        let rank_skip = if slot_pref >= 6 { 2 } else { 0 };
+        pick_best_coverage_zone(state, player_idx, kind, rank_skip)
+    }
+
+    fn pick_farm_spot(state: &MatchState, player_idx: usize) -> Option<(f32, f32)> {
+        let map = &state.map;
+        let tz = &map.tactical_zones;
+        for i in 0..crate::map::NUM_FARM_SLOTS {
+            if tz.farm_valid[i] {
+                let [x, y] = tz.farm_slots[i];
+                if state.players[player_idx].can_place_tower(TowerKind::BananaFarm, x, y, map, &state.config) {
+                    return Some((x, y));
+                }
+            }
+        }
+        find_best_spot(state, player_idx, TowerKind::BananaFarm, 60.0, 60.0)
+    }
+
+    fn pick_village_spot(state: &MatchState, player_idx: usize, anchor: (f32, f32)) -> Option<(f32, f32)> {
+        if let Some(pos) = find_best_spot(state, player_idx, TowerKind::MonkeyVillage, anchor.0, anchor.1) {
+            return Some(pos);
+        }
+        Self::pick_combat_spot(state, player_idx, TowerKind::MonkeyVillage, 3)
+    }
+
+    pub fn decide_into(&mut self, state: &MatchState, player_idx: usize, actions: &mut Vec<Action>) {
+        actions.clear();
+        let cadence = ((crate::TICK_HZ / 5.0).round() as u64).max(1);
+        if state.tick.saturating_sub(self.last_decision_tick) < cadence {
+            return;
+        }
+        self.last_decision_tick = state.tick;
+
+        let p = &state.players[player_idx];
+        let cfg = &state.config;
+        let map = &state.map;
+        let round = state.round;
+        let mut cash = p.cash;
+
+        // Threat scan (precomputed inverse track length avoids division per bloon on single-lane maps!)
+        let inv_ai_len = 1.0 / map.ai_path.total_length.max(1.0);
+        let inv_sent_len = if map.same_paths {
+            inv_ai_len
+        } else {
+            1.0 / map.sent_path.total_length.max(1.0)
+        };
+        let same_paths = map.same_paths;
+        let single_lane = map.single_lane;
+        let rbe_lut = &cfg.bloons.rbe;
+        let is_moab_lut = &cfg.bloons.is_moab;
+
+        let mut max_frac = 0.0_f32;
+        let mut threat_rbe = 0i32;
+        let mut sent_rbe = 0i32;
+        let mut sent_cnt = 0usize;
+        let mut has_moab = false;
+        let mut has_bfb = false;
+        let mut has_camo = false;
+        let mut has_lead = false;
+        let bloon_cnt = p.bloons.len();
+        for b in &p.bloons {
+            let inv_len = if single_lane {
+                if same_paths || !b.is_sent {
+                    inv_ai_len
+                } else {
+                    inv_sent_len
+                }
+            } else {
+                1.0 / map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0)
+            };
+            let frac = (b.dist * inv_len).clamp(0.0, 1.0);
+            if frac > max_frac {
+                max_frac = frac;
+            }
+            let k = b.kind as usize;
+            let brbe = rbe_lut[k];
+            threat_rbe += brbe;
+            if b.is_sent {
+                sent_cnt += 1;
+                sent_rbe += brbe;
+            }
+            if is_moab_lut[k] {
+                has_moab = true;
+                if matches!(b.kind, BloonKind::Bfb | BloonKind::Zomg) {
+                    has_bfb = true;
+                }
+            }
+            if b.camo {
+                has_camo = true;
+            }
+            if b.kind == BloonKind::Lead {
+                has_lead = true;
+            }
+        }
+        // R2-R7 early pressure detector: reacts to opponent grouped rushes BEFORE greedy Farm #1/#2!
+        let is_multilane = !map.same_paths || map.num_ai_lanes() > 1;
+        let early_rush = round <= 7
+            && (sent_cnt >= 5
+                || sent_rbe >= 10
+                || (p.lives < 130 && (threat_rbe >= 12 || max_frac > 0.50)));
+        let heavy_early_rush = round <= 7
+            && (sent_cnt >= 12
+                || sent_rbe >= 24
+                || (p.lives < 100 && (threat_rbe >= 16 || max_frac > 0.45)));
+
+        // 1. Activate defensive abilities when threatened!
+        for t in &p.towers {
+            if !t.has_activated_ability() || t.ability_cooldown > 0.0 {
+                continue;
+            }
+            let trigger = match t.kind {
+                TowerKind::TackShooter => (threat_rbe >= 120 && max_frac > 0.35) || bloon_cnt >= 18,
+                TowerKind::WizardMonkey => has_moab || threat_rbe >= 160,
+                TowerKind::NinjaMonkey => (has_moab && p.sabo_remaining_s <= 0.5) || (threat_rbe >= 250 && max_frac > 0.45),
+                TowerKind::IceTower => has_moab || (threat_rbe >= 160 && max_frac > 0.45),
+                TowerKind::MonkeyBuccaneer => has_bfb || (has_moab && max_frac > 0.35),
+                TowerKind::MortarTower => threat_rbe >= 140 && max_frac > 0.45,
+                TowerKind::MonkeySub => has_moab && max_frac > 0.25,
+                TowerKind::BombTower => has_moab,
+                TowerKind::Cobra => has_bfb || (has_moab && max_frac > 0.20),
+                TowerKind::HeliPilot => true, // Vital Supplies crate whenever off CD!
+                TowerKind::BoomerangThrower => has_moab || (threat_rbe >= 90 && max_frac > 0.35),
+                TowerKind::SuperMonkey => has_moab || (threat_rbe >= 160 && max_frac > 0.40),
+                TowerKind::SpikeFactory => has_moab || (threat_rbe >= 180 && max_frac > 0.50),
+                TowerKind::MonkeyVillage => has_moab || (threat_rbe >= 140 && max_frac > 0.35),
+                _ => false,
+            };
+            if trigger {
+                actions.push(Action::ActivateAbility { tower_id: t.id });
+            }
+        }
+
+        // Emergency Tower Boost
+        if state.pregame_remaining_s <= 0.0
+            && p.tower_boosts_left > 0
+            && p.tower_boost_cooldown_s <= 0.0
+            && p.tower_boost_active_s <= 0.0
+            && ((max_frac > 0.62 && threat_rbe >= 35)
+                || (max_frac > 0.48 && threat_rbe >= 75)
+                || (early_rush && max_frac > 0.60 && (sent_rbe >= 20 || p.lives < 105))
+                || (p.lives <= 85 && max_frac > 0.45 && threat_rbe >= 10)
+                || (has_moab && max_frac > 0.42))
+        {
+            actions.push(Action::TowerBoost);
+        }
+
+        // Emergency Red Hot Spikes for early leaks (e.g. R2-R7 heavy rushes or R10 Leads before Flash Bomb finishes)
+        if state.pregame_remaining_s <= 0.0
+            && p.spikes_left > 0
+            && p.spikes_cooldown_s <= 0.0
+            && max_frac > 0.78
+            && (has_lead || threat_rbe >= 15 || (early_rush && p.lives < 115))
+        {
+            actions.push(Action::PlaceSpikes { track_frac: 0.92 });
+        }
+
+        // Helper closures for placing & upgrading
+        let try_place = |kind: TowerKind, slot: usize, cash: &mut f32, actions: &mut Vec<Action>| -> bool {
+            let cost = crate::tower::Tower::base_cost(kind, &cfg.towers);
+            if *cash + 1e-4 < cost {
+                return false;
+            }
+            let spot = if kind == TowerKind::BananaFarm {
+                Self::pick_farm_spot(state, player_idx)
+            } else {
+                Self::pick_combat_spot(state, player_idx, kind, slot)
+            };
+            if let Some((x, y)) = spot {
+                *cash -= cost;
+                actions.push(Action::Place { kind, x, y });
+                return true;
+            }
+            false
+        };
+
+        let try_upgrade = |t_idx: usize, path: u8, cash: &mut f32, actions: &mut Vec<Action>| -> bool {
+            let t = &p.towers[t_idx];
+            if let Some(cost) = t.upgrade_cost(path, &cfg.towers) {
+                if *cash + 1e-4 >= cost {
+                    *cash -= cost;
+                    actions.push(Action::Upgrade { tower_id: t.id, path });
+                    return true;
+                }
+            }
+            false
+        };
+
+        let mut farms = SmallIdxBuf::new();
+        for (i, t) in p.towers.iter().enumerate() {
+            if t.kind == TowerKind::BananaFarm {
+                farms.push(i);
+            }
+        }
+
+        // Helper for zero-alloc stack tower index gathering
+        let collect_kind = |k: TowerKind| -> SmallIdxBuf {
+            let mut buf = SmallIdxBuf::new();
+            for (i, t) in p.towers.iter().enumerate() {
+                if t.kind == k {
+                    buf.push(i);
+                }
+            }
+            buf
+        };
+
+        // 2. Loadout-specific defense milestones
+        let mut need_defense = false;
+        match self.loadout {
+            MetaLoadout::NinjaFarmIce => {
+                let ninjas = collect_kind(TowerKind::NinjaMonkey);
+                let ices = collect_kind(TowerKind::IceTower);
+                if ninjas.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::NinjaMonkey, 0, &mut cash, actions);
+                } else {
+                    let n0 = ninjas[0];
+                    if p.towers[n0].path1 < 1 {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if (round >= 3 || early_rush) && p.towers[n0].path1 < 2 {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if (round >= 5 || early_rush) && p.towers[n0].path1 < 3 {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if (round >= 6 || early_rush) && p.towers[n0].path2 < 1 {
+                        need_defense = true;
+                        try_upgrade(n0, 1, &mut cash, actions);
+                    } else if heavy_early_rush && ninjas.len() < 2 {
+                        need_defense = true;
+                        try_place(TowerKind::NinjaMonkey, 1, &mut cash, actions);
+                    } else if heavy_early_rush && ninjas.len() >= 2 && p.towers[ninjas[1]].path1 < 2 {
+                        need_defense = true;
+                        try_upgrade(ninjas[1], 0, &mut cash, actions);
+                    } else if (round >= 8 || has_lead) && !ninjas.iter().any(|&i| p.towers[i].path2 >= 3) {
+                        need_defense = true;
+                        if ninjas.len() < 2 {
+                            try_place(TowerKind::NinjaMonkey, 1, &mut cash, actions);
+                        } else {
+                            let n1 = ninjas[1];
+                            if p.towers[n1].path2 < 3 {
+                                if !try_upgrade(n1, 1, &mut cash, actions) && has_lead && max_frac > 0.45 {
+                                    if let Some(&fi) = farms.last() {
+                                        actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                    }
+                                }
+                            }
+                        }
+                    } else if ninjas.len() >= 2 && p.towers[ninjas[1]].path1 < 1 {
+                        need_defense = true;
+                        try_upgrade(ninjas[1], 0, &mut cash, actions);
+                    } else if round >= 11 && p.towers[n0].path1 < 4 {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if round >= 12 && ices.is_empty() {
+                        need_defense = true;
+                        try_place(TowerKind::IceTower, 2, &mut cash, actions);
+                    } else if round >= 12 && !ices.is_empty() && p.towers[ices[0]].path2 < 3 {
+                        need_defense = true;
+                        try_upgrade(ices[0], 1, &mut cash, actions);
+                    } else if round >= 16 && ninjas.len() >= 2 && p.towers[ninjas[1]].path2 < 4 {
+                        need_defense = true;
+                        try_upgrade(ninjas[1], 1, &mut cash, actions);
+                    } else if round >= 17 && !ices.is_empty() && p.towers[ices[0]].path2 < 4 {
+                        need_defense = true;
+                        try_upgrade(ices[0], 1, &mut cash, actions);
+                    } else if round >= 17 && ninjas.len() < 4 && (has_moab || cash > 5000.0) {
+                        // Stack extra 4-0 Bloonjitsus for MOAB/BFB DPS
+                        if let Some(&ni) = ninjas.iter().find(|&&i| p.towers[i].path2 < 3 && p.towers[i].path1 < 4) {
+                            try_upgrade(ni, 0, &mut cash, actions);
+                        } else {
+                            try_place(TowerKind::NinjaMonkey, ninjas.len() + 2, &mut cash, actions);
+                        }
+                    }
+                }
+            }
+            MetaLoadout::TackFarmWiz => {
+                let tacks = collect_kind(TowerKind::TackShooter);
+                let wizs = collect_kind(TowerKind::WizardMonkey);
+                if tacks.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::TackShooter, 0, &mut cash, actions);
+                } else if (round >= 2 || early_rush) && p.towers[tacks[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(tacks[0], 0, &mut cash, actions);
+                } else if (round >= 3 || early_rush || is_multilane) && wizs.is_empty() {
+                    // Long-range Wizard covers 2nd lane / fast Pinks that slip past 70px Tack!
+                    need_defense = true;
+                    try_place(TowerKind::WizardMonkey, 1, &mut cash, actions);
+                } else if !wizs.is_empty() && (round >= 4 || early_rush) && p.towers[wizs[0]].path2 < 1 {
+                    // 0-1 Fireball shreds grouped R4-R6 Pinks/Greens/Blacks!
+                    need_defense = true;
+                    try_upgrade(wizs[0], 1, &mut cash, actions);
+                } else if (round >= 5 || early_rush) && p.towers[tacks[0]].path2 < 3 {
+                    need_defense = true;
+                    try_upgrade(tacks[0], 1, &mut cash, actions);
+                } else if (round >= 6 || has_lead || heavy_early_rush) && !wizs.is_empty() && p.towers[wizs[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(wizs[0], 0, &mut cash, actions);
+                } else if (round >= 10 || has_camo) && !wizs.is_empty() && p.towers[wizs[0]].path2 < 3 {
+                    need_defense = true;
+                    try_upgrade(wizs[0], 1, &mut cash, actions);
+                } else if round >= 11 && p.towers[tacks[0]].path2 < 4 {
+                    need_defense = true;
+                    try_upgrade(tacks[0], 1, &mut cash, actions);
+                } else if round >= 13 && wizs.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::WizardMonkey, 2, &mut cash, actions);
+                } else if round >= 14 && wizs.len() >= 2 && p.towers[wizs[1]].path2 < 4 {
+                    need_defense = true;
+                    try_upgrade(wizs[1], 1, &mut cash, actions);
+                } else if round >= 17 && wizs.len() < 4 && (has_moab || cash > 5000.0) {
+                    if let Some(&wi) = wizs.iter().find(|&&i| p.towers[i].path1 == 0 && p.towers[i].path2 < 3) {
+                        try_upgrade(wi, 1, &mut cash, actions);
+                    } else {
+                        try_place(TowerKind::WizardMonkey, wizs.len() + 2, &mut cash, actions);
+                    }
+                }
+            }
+            MetaLoadout::BoatFarmWiz => {
+                let boats = collect_kind(TowerKind::MonkeyBuccaneer);
+                let wizs = collect_kind(TowerKind::WizardMonkey);
+                let has_water = map.water_frac > 0.01;
+                if has_water && boats.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::MonkeyBuccaneer, 0, &mut cash, actions);
+                } else if !boats.is_empty() && p.towers[boats[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(boats[0], 0, &mut cash, actions);
+                } else if !boats.is_empty() && (round >= 4 || early_rush) && p.towers[boats[0]].path2 < 1 {
+                    need_defense = true;
+                    try_upgrade(boats[0], 1, &mut cash, actions);
+                } else if !boats.is_empty() && heavy_early_rush && p.towers[boats[0]].path1 < 3 {
+                    need_defense = true;
+                    try_upgrade(boats[0], 0, &mut cash, actions);
+                } else if wizs.is_empty() && (!has_water || round >= 6 || has_lead || has_camo || heavy_early_rush) {
+                    need_defense = true;
+                    try_place(TowerKind::WizardMonkey, 0, &mut cash, actions);
+                } else if !wizs.is_empty() && (round >= 7 || has_lead || early_rush) && p.towers[wizs[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(wizs[0], 0, &mut cash, actions);
+                } else if !wizs.is_empty() && (round >= 9 || has_camo) && p.towers[wizs[0]].path2 < 2 {
+                    need_defense = true;
+                    try_upgrade(wizs[0], 1, &mut cash, actions);
+                } else if !boats.is_empty() && round >= 10 && p.towers[boats[0]].path1 < 3 {
+                    need_defense = true;
+                    try_upgrade(boats[0], 0, &mut cash, actions);
+                } else if !wizs.is_empty() && round >= 12 && p.towers[wizs[0]].path2 < 3 {
+                    need_defense = true;
+                    try_upgrade(wizs[0], 1, &mut cash, actions);
+                } else if has_water && round >= 16 && boats.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::MonkeyBuccaneer, 1, &mut cash, actions);
+                } else if boats.len() >= 2 && round >= 17 && p.towers[boats[1]].path2 < 4 {
+                    need_defense = true;
+                    try_upgrade(boats[1], 1, &mut cash, actions);
+                } else if !wizs.is_empty() && round >= 18 && p.towers[wizs[0]].path2 < 4 {
+                    need_defense = true;
+                    try_upgrade(wizs[0], 1, &mut cash, actions);
+                }
+            }
+            MetaLoadout::NinjaFarmMortar => {
+                let ninjas = collect_kind(TowerKind::NinjaMonkey);
+                let mortars = collect_kind(TowerKind::MortarTower);
+                if ninjas.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::NinjaMonkey, 0, &mut cash, actions);
+                } else if p.towers[ninjas[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(ninjas[0], 0, &mut cash, actions);
+                } else if (round >= 5 || early_rush) && p.towers[ninjas[0]].path1 < 3 {
+                    need_defense = true;
+                    try_upgrade(ninjas[0], 0, &mut cash, actions);
+                } else if (round >= 6 || early_rush) && p.towers[ninjas[0]].path2 < 1 {
+                    need_defense = true;
+                    try_upgrade(ninjas[0], 1, &mut cash, actions);
+                } else if (round >= 8 || has_lead || heavy_early_rush) && mortars.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::MortarTower, 6, &mut cash, actions);
+                } else if !mortars.is_empty() && round >= 9 && p.towers[mortars[0]].path2 < 3 {
+                    need_defense = true;
+                    try_upgrade(mortars[0], 1, &mut cash, actions);
+                } else if !mortars.is_empty() && round >= 10 && p.towers[mortars[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(mortars[0], 0, &mut cash, actions);
+                } else if round >= 10 && p.towers[ninjas[0]].path1 < 4 {
+                    need_defense = true;
+                    try_upgrade(ninjas[0], 0, &mut cash, actions);
+                } else if round >= 13 && mortars.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::MortarTower, 7, &mut cash, actions);
+                } else if mortars.len() >= 2 && round >= 14 && p.towers[mortars[1]].path1 < 4 {
+                    need_defense = true;
+                    try_upgrade(mortars[1], 0, &mut cash, actions);
+                } else if round >= 16 && ninjas.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::NinjaMonkey, 1, &mut cash, actions);
+                } else if ninjas.len() >= 2 && round >= 17 && p.towers[ninjas[1]].path2 < 4 {
+                    need_defense = true;
+                    try_upgrade(ninjas[1], 1, &mut cash, actions);
+                }
+            }
+            MetaLoadout::CobraBombMortar => {
+                let cobras = collect_kind(TowerKind::Cobra);
+                let bombs = collect_kind(TowerKind::BombTower);
+                let mortars = collect_kind(TowerKind::MortarTower);
+                if cobras.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::Cobra, 0, &mut cash, actions);
+                } else if bombs.is_empty() && (round >= 2 || early_rush || is_multilane) {
+                    // Get Bomb #1 online on R2 (before 1-0 Wired Funds if rushed/split-path!) so R3-R5 rushes never leak
+                    need_defense = true;
+                    try_place(TowerKind::BombTower, 1, &mut cash, actions);
+                } else if !bombs.is_empty() && (round >= 3 || early_rush) && p.towers[bombs[0]].path1 < 2 {
+                    // 2-0 Frag Bombs spawns Sharp frags -> pops Black & Zebra bloons!
+                    need_defense = true;
+                    try_upgrade(bombs[0], 0, &mut cash, actions);
+                } else if !bombs.is_empty() && (round >= 4 || early_rush) && p.towers[bombs[0]].path2 < 2 {
+                    need_defense = true;
+                    try_upgrade(bombs[0], 1, &mut cash, actions);
+                } else if mortars.is_empty() && (round >= 4 || early_rush) {
+                    // Global-range Mortar covers ALL lanes against R4-R6 SpacedPinks/GroupedGreens!
+                    need_defense = true;
+                    try_place(TowerKind::MortarTower, 6, &mut cash, actions);
+                } else if !mortars.is_empty() && (round >= 4 || early_rush) && p.towers[mortars[0]].path2 < 1 {
+                    // 0-1 Rapid Reload Mortar + 1-1 Double Tap COBRA shreds R4-R6 SpacedPinks/Blacks!
+                    need_defense = true;
+                    try_upgrade(mortars[0], 1, &mut cash, actions);
+                } else if (round >= 4 || early_rush) && p.towers[cobras[0]].path2 < 1 {
+                    need_defense = true;
+                    try_upgrade(cobras[0], 1, &mut cash, actions);
+                } else if p.towers[cobras[0]].path1 < 1 {
+                    need_defense = true;
+                    try_upgrade(cobras[0], 0, &mut cash, actions);
+                } else if (round >= 5 || heavy_early_rush) && cobras.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::Cobra, 2, &mut cash, actions);
+                } else if cobras.len() >= 2 && (round >= 5 || heavy_early_rush) && p.towers[cobras[1]].path2 < 1 {
+                    need_defense = true;
+                    try_upgrade(cobras[1], 1, &mut cash, actions);
+                } else if !mortars.is_empty() && round >= 6 && p.towers[mortars[0]].path2 < 3 {
+                    need_defense = true;
+                    try_upgrade(mortars[0], 1, &mut cash, actions);
+                } else if !mortars.is_empty() && round >= 8 && p.towers[mortars[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(mortars[0], 0, &mut cash, actions);
+                } else if round >= 8 && cobras.len() < 3 {
+                    need_defense = true;
+                    if let Some(&ci) = cobras.iter().find(|&&i| p.towers[i].path1 < 1) {
+                        // 1-0 Wired Funds first on every COBRA
+                        try_upgrade(ci, 0, &mut cash, actions);
+                    } else if let Some(&ci) = cobras.iter().find(|&&i| p.towers[i].path2 < 1) {
+                        // 1-1 Double Tap COBRAs pop Black bloons & generate Wired Funds!
+                        try_upgrade(ci, 1, &mut cash, actions);
+                    } else if let Some(&ci) = cobras.iter().find(|&&i| p.towers[i].path1 < 2) {
+                        // 2-1 Bloon Adjustment pressures opponent with Camo/Regrow upgrades!
+                        try_upgrade(ci, 0, &mut cash, actions);
+                    } else {
+                        try_place(TowerKind::Cobra, 2 + cobras.len(), &mut cash, actions);
+                    }
+                } else if !bombs.is_empty() && round >= 9 && p.towers[bombs[0]].path1 < 3 {
+                    // 3-2 Cluster Bombs ($800) shreds R10-R16 grouped rushes!
+                    need_defense = true;
+                    try_upgrade(bombs[0], 0, &mut cash, actions);
+                } else if round >= 10 && bombs.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::BombTower, 2, &mut cash, actions);
+                } else if bombs.len() >= 2 && round >= 10 && p.towers[bombs[1]].path1 < 4 {
+                    need_defense = true;
+                    try_upgrade(bombs[1], 0, &mut cash, actions);
+                } else if round >= 13 && mortars.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::MortarTower, 7, &mut cash, actions);
+                } else if mortars.len() >= 2 && round >= 13 && p.towers[mortars[1]].path1 < 3 {
+                    need_defense = true;
+                    try_upgrade(mortars[1], 0, &mut cash, actions);
+                } else if mortars.len() >= 2 && round >= 13 && p.towers[mortars[1]].path2 < 2 {
+                    // 3-2 Rapid Reload + Burny Stuff Mortar before saving $7500 for 4-2 Big One!
+                    need_defense = true;
+                    try_upgrade(mortars[1], 1, &mut cash, actions);
+                } else if mortars.len() >= 2 && round >= 14 && p.towers[mortars[1]].path1 < 4 {
+                    need_defense = true;
+                    try_upgrade(mortars[1], 0, &mut cash, actions);
+                } else if round >= 15 && cobras.iter().any(|&i| p.towers[i].path1 < 2 || p.towers[i].path2 < 1) {
+                    if let Some(&ci) = cobras.iter().find(|&&i| p.towers[i].path1 < 2) {
+                        try_upgrade(ci, 0, &mut cash, actions);
+                    } else if let Some(&ci) = cobras.iter().find(|&&i| p.towers[i].path2 < 1) {
+                        try_upgrade(ci, 1, &mut cash, actions);
+                    }
+                } else if round >= 15 && p.towers[cobras[0]].path2 < 2 {
+                    // 2-2 Attrition life drain!
+                    try_upgrade(cobras[0], 1, &mut cash, actions);
+                } else if round >= 16 && p.towers[cobras[0]].path1 < 4 {
+                    // 4-2 Offensive Push unlocks early R17 MOABs / R19 BFBs!
+                    try_upgrade(cobras[0], 0, &mut cash, actions);
+                } else if round >= 17 && cobras.len() >= 2 && p.towers[cobras[1]].path2 < 4 {
+                    // 2-4 Misdirection bounces MOABs/BFBs back!
+                    try_upgrade(cobras[1], 1, &mut cash, actions);
+                }
+            }
+            MetaLoadout::HeliFarmIce => {
+                let helis = collect_kind(TowerKind::HeliPilot);
+                let ices = collect_kind(TowerKind::IceTower);
+                if ices.is_empty() {
+                    // Cheap $350 Ice opener holds R1-R3 cleanly instead of sitting undefended waiting for $1,600 Heli!
+                    need_defense = true;
+                    try_place(TowerKind::IceTower, 0, &mut cash, actions);
+                } else if p.towers[ices[0]].path1 < 2 && (round <= 3 || early_rush) {
+                    need_defense = true;
+                    try_upgrade(ices[0], 0, &mut cash, actions);
+                } else if is_multilane && helis.is_empty() && ices.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::IceTower, 1, &mut cash, actions);
+                } else if helis.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::HeliPilot, 4, &mut cash, actions);
+                } else if (round >= 4 || early_rush) && p.towers[helis[0]].path1 < 2 {
+                    // 1-0 Quad Darts -> 2-0 Pursuit tracks ALL lanes globally!
+                    need_defense = true;
+                    try_upgrade(helis[0], 0, &mut cash, actions);
+                } else if (round >= 6 || heavy_early_rush) && p.towers[helis[0]].path1 < 3 {
+                    // 3-0 Razor Rotors shreds Leads & grouped R6-R12 rushes!
+                    need_defense = true;
+                    try_upgrade(helis[0], 0, &mut cash, actions);
+                } else if (round >= 10 || has_camo) && p.towers[helis[0]].path2 < 2 {
+                    need_defense = true;
+                    try_upgrade(helis[0], 1, &mut cash, actions);
+                } else if round >= 12 && !ices.is_empty() && p.towers[ices[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(ices[0], 0, &mut cash, actions);
+                } else if round >= 12 && !ices.is_empty() && p.towers[ices[0]].path2 < 3 {
+                    need_defense = true;
+                    try_upgrade(ices[0], 1, &mut cash, actions);
+                } else if round >= 15 && helis.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::HeliPilot, 5, &mut cash, actions);
+                } else if round >= 16 && helis.len() >= 2 && p.towers[helis[1]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(helis[1], 0, &mut cash, actions);
+                } else if round >= 16 && helis.len() >= 2 && p.towers[helis[1]].path2 < 4 {
+                    // 2-4 Support Chinook crates ($1,500 + 10 lives) + Downdraft stall
+                    try_upgrade(helis[1], 1, &mut cash, actions);
+                } else if round >= 17 && !ices.is_empty() && p.towers[ices[0]].path2 < 4 {
+                    need_defense = true;
+                    try_upgrade(ices[0], 1, &mut cash, actions);
+                } else if round >= 18 && p.towers[helis[0]].path1 < 4 {
+                    try_upgrade(helis[0], 0, &mut cash, actions);
+                }
+            }
+            MetaLoadout::BoomerFarmSub => {
+                let boomers = collect_kind(TowerKind::BoomerangThrower);
+                let subs = collect_kind(TowerKind::MonkeySub);
+                let has_water = map.water_frac > 0.01;
+                if boomers.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::BoomerangThrower, 0, &mut cash, actions);
+                } else if (round >= 2 || early_rush) && p.towers[boomers[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(boomers[0], 0, &mut cash, actions);
+                } else if has_water && (round >= 3 || early_rush) && subs.is_empty() {
+                    // Cheap $350 homing Monkey Sub catches fast R4-R6 Pinks that Boomerangs whiff!
+                    need_defense = true;
+                    try_place(TowerKind::MonkeySub, 0, &mut cash, actions);
+                } else if !subs.is_empty() && (round >= 4 || early_rush) && p.towers[subs[0]].path2 < 1 {
+                    need_defense = true;
+                    try_upgrade(subs[0], 1, &mut cash, actions);
+                } else if (is_multilane || early_rush || round >= 4) && boomers.len() < 2 {
+                    // 2nd Boomer covers split-path / 2nd lane & stops R4-R6 Pink/Black rushes!
+                    need_defense = true;
+                    try_place(TowerKind::BoomerangThrower, 1, &mut cash, actions);
+                } else if (round >= 4 || early_rush) && p.towers[boomers[0]].path1 < 3 {
+                    // 3-0 Glaive Ricochet shreds R4-R9 grouped rushes!
+                    need_defense = true;
+                    try_upgrade(boomers[0], 0, &mut cash, actions);
+                } else if (round >= 4 || early_rush) && boomers.len() >= 2 && p.towers[boomers[1]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(boomers[1], 0, &mut cash, actions);
+                } else if (round >= 6 || heavy_early_rush) && boomers.len() >= 2 && p.towers[boomers[1]].path1 < 3 {
+                    need_defense = true;
+                    try_upgrade(boomers[1], 0, &mut cash, actions);
+                } else if (round >= 8 || has_lead) && p.towers[boomers[0]].path2 < 2 {
+                    need_defense = true;
+                    try_upgrade(boomers[0], 1, &mut cash, actions);
+                } else if has_water && (round >= 10 || has_camo) && subs.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::MonkeySub, 0, &mut cash, actions);
+                } else if !subs.is_empty() && round >= 10 && p.towers[subs[0]].path1 < 4 {
+                    need_defense = true;
+                    try_upgrade(subs[0], 0, &mut cash, actions);
+                } else if round >= 12 && boomers.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::BoomerangThrower, 1, &mut cash, actions);
+                } else if boomers.len() >= 2 && round >= 12 && p.towers[boomers[1]].path2 < 4 {
+                    need_defense = true;
+                    try_upgrade(boomers[1], 1, &mut cash, actions);
+                } else if has_water && round >= 18 && subs.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::MonkeySub, 1, &mut cash, actions);
+                } else if subs.len() >= 2 && round >= 19 && p.towers[subs[1]].path2 < 4 {
+                    try_upgrade(subs[1], 1, &mut cash, actions);
+                }
+            }
+            MetaLoadout::NinjaIceVillage => {
+                // Authentic BTDB1 Pure-Eco Ninja-Ice-Village (Eco NIV):
+                // Bloonjitsu (4-2) + Sabo (1-4) + Ice Shards/AZ (2-4) + Arctic Wind/Viral Frost (4-2) + MIB/CTA Village (2-4)
+                let ninjas = collect_kind(TowerKind::NinjaMonkey);
+                let ices = collect_kind(TowerKind::IceTower);
+                let villages = collect_kind(TowerKind::MonkeyVillage);
+                let try_place_village = |anchor: (f32, f32), cash: &mut f32, actions: &mut Vec<Action>| -> bool {
+                    let cost = crate::tower::Tower::base_cost(TowerKind::MonkeyVillage, &cfg.towers);
+                    if *cash + 1e-4 < cost {
+                        return false;
+                    }
+                    if let Some((x, y)) = Self::pick_village_spot(state, player_idx, anchor) {
+                        *cash -= cost;
+                        actions.push(Action::Place { kind: TowerKind::MonkeyVillage, x, y });
+                        return true;
+                    }
+                    false
+                };
+                if ninjas.is_empty() {
+                    need_defense = true;
+                    try_place(TowerKind::NinjaMonkey, 0, &mut cash, actions);
+                } else {
+                    let n0 = ninjas[0];
+                    if p.towers[n0].path1 < 1 {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if (round >= 3 || early_rush) && p.towers[n0].path1 < 2 {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if (round >= 5 || early_rush) && p.towers[n0].path1 < 3 {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if (round >= 6 || early_rush) && p.towers[n0].path2 < 1 {
+                        need_defense = true;
+                        try_upgrade(n0, 1, &mut cash, actions);
+                    } else if heavy_early_rush && ninjas.len() < 2 {
+                        need_defense = true;
+                        try_place(TowerKind::NinjaMonkey, 1, &mut cash, actions);
+                    } else if heavy_early_rush && ninjas.len() >= 2 && p.towers[ninjas[1]].path1 < 2 {
+                        need_defense = true;
+                        try_upgrade(ninjas[1], 0, &mut cash, actions);
+                    } else if (round >= 8 || has_lead)
+                        && !ices.iter().any(|&i| p.towers[i].path1 >= 2)
+                        && !ninjas.iter().any(|&i| p.towers[i].path2 >= 3)
+                    {
+                        // Authentic Eco-NIV: cheap $950 2-0 Snap Freeze Ice pops R10-R11 Leads before 1-3 Flash Bomb & 2-3 Shards!
+                        need_defense = true;
+                        if ices.is_empty() {
+                            try_place(TowerKind::IceTower, 2, &mut cash, actions);
+                        } else {
+                            try_upgrade(ices[0], 0, &mut cash, actions);
+                        }
+                    } else if (round >= 10 || (has_lead && round >= 11)) && !ninjas.iter().any(|&i| p.towers[i].path2 >= 3) {
+                        need_defense = true;
+                        if ninjas.len() < 2 {
+                            try_place(TowerKind::NinjaMonkey, 1, &mut cash, actions);
+                        } else {
+                            let n1 = ninjas[1];
+                            if p.towers[n1].path2 < 3 {
+                                try_upgrade(n1, 1, &mut cash, actions);
+                            }
+                        }
+                    } else if ninjas.len() >= 2 && p.towers[ninjas[1]].path1 < 1 {
+                        need_defense = true;
+                        try_upgrade(ninjas[1], 0, &mut cash, actions);
+                    } else if round >= 10 && p.towers[n0].path1 < 4 && (p.eco >= 560.0 || threat_rbe >= 60 || round >= 12) {
+                        need_defense = true;
+                        try_upgrade(n0, 0, &mut cash, actions);
+                    } else if round >= 11 && villages.is_empty() && (p.eco >= 680.0 || round >= 13) {
+                        // Early Village buffs 4-1 Bloonjitsu + 1-3 Flash Bomb + Ice with Jungle Drums & MIB!
+                        need_defense = true;
+                        let anchor = (p.towers[n0].x, p.towers[n0].y);
+                        try_place_village(anchor, &mut cash, actions);
+                    } else if !villages.is_empty() && round >= 12 && p.towers[villages[0]].path1 < 2 && (p.eco >= 780.0 || threat_rbe >= 70) {
+                        // 2-0 Jungle Drums (+18% attack speed +25% range)
+                        need_defense = true;
+                        try_upgrade(villages[0], 0, &mut cash, actions);
+                    } else if round >= 12 && ices.is_empty() && (p.eco >= 820.0 || threat_rbe >= 70) {
+                        need_defense = true;
+                        try_place(TowerKind::IceTower, 2, &mut cash, actions);
+                    } else if round >= 12 && !ices.is_empty() && p.towers[ices[0]].path1 < 2 && (p.eco >= 850.0 || threat_rbe >= 70) {
+                        need_defense = true;
+                        try_upgrade(ices[0], 0, &mut cash, actions);
+                    } else if round >= 13 && !ices.is_empty() && p.towers[ices[0]].path2 < 3 && (p.eco >= 950.0 || threat_rbe >= 80) {
+                        // 2-3 Ice Shards shreds grouped R13+ bloons!
+                        need_defense = true;
+                        try_upgrade(ices[0], 1, &mut cash, actions);
+                    } else if !villages.is_empty() && round >= 14 && p.towers[villages[0]].path2 < 1 && (p.eco >= 1050.0 || threat_rbe >= 80) {
+                        // 2-1 Monkey Fort (+1 pierce to all Ninjas/Ices in range)
+                        need_defense = true;
+                        try_upgrade(villages[0], 1, &mut cash, actions);
+                    } else if !villages.is_empty() && round >= 15 && p.towers[villages[0]].path2 < 3 && (p.eco >= 1250.0 || has_moab) {
+                        // 2-2 Radar -> 2-3 MIB (Normal damage type + Camo to Ice & Ninjas!)
+                        need_defense = true;
+                        try_upgrade(villages[0], 1, &mut cash, actions);
+                    } else if round >= 15 && p.towers[n0].path2 < 2 && p.eco >= 1350.0 {
+                        need_defense = true;
+                        try_upgrade(n0, 1, &mut cash, actions);
+                    } else if round >= 16 && ninjas.len() >= 2 && p.towers[ninjas[1]].path2 < 4 && (p.eco >= 1450.0 || has_moab) {
+                        // 1-4 Sabotage Supply Lines
+                        need_defense = true;
+                        try_upgrade(ninjas[1], 1, &mut cash, actions);
+                    } else if round >= 17 && !ices.is_empty() && p.towers[ices[0]].path2 < 4 && (p.eco >= 1650.0 || has_moab) {
+                        // 2-4 Absolute Zero
+                        need_defense = true;
+                        try_upgrade(ices[0], 1, &mut cash, actions);
+                    } else if round >= 18 && ices.len() < 2 {
+                        // 2nd Ice for 3-2 Arctic Wind -> 4-2 Viral Frost stall!
+                        need_defense = true;
+                        try_place(TowerKind::IceTower, 3, &mut cash, actions);
+                    } else if ices.len() >= 2 && round >= 18 && p.towers[ices[1]].path1 < 3 {
+                        need_defense = true;
+                        try_upgrade(ices[1], 0, &mut cash, actions);
+                    } else if ices.len() >= 2 && round >= 18 && p.towers[ices[1]].path2 < 2 {
+                        need_defense = true;
+                        try_upgrade(ices[1], 1, &mut cash, actions);
+                    } else if !villages.is_empty() && round >= 19 && p.towers[villages[0]].path2 < 4 {
+                        // 2-4 Call to Arms (+50% attack speed & +3 pierce burst!)
+                        try_upgrade(villages[0], 1, &mut cash, actions);
+                    } else if ices.len() >= 2 && round >= 20 && p.towers[ices[1]].path1 < 4 {
+                        // 4-2 Viral Frost
+                        try_upgrade(ices[1], 0, &mut cash, actions);
+                    } else if round >= 18 && (has_moab || cash > 5500.0) && ninjas.len() < 5 {
+                        // Stack extra 4-2 Bloonjitsus under MIB/CTA Village for late-game MOAB/BFB/ZOMG DPS
+                        if let Some(&ni) = ninjas.iter().find(|&&i| p.towers[i].path2 < 3 && p.towers[i].path1 < 4) {
+                            try_upgrade(ni, 0, &mut cash, actions);
+                        } else if let Some(&ni) = ninjas.iter().find(|&&i| p.towers[i].path1 == 4 && p.towers[i].path2 < 2) {
+                            try_upgrade(ni, 1, &mut cash, actions);
+                        } else {
+                            try_place(TowerKind::NinjaMonkey, ninjas.len() + 2, &mut cash, actions);
+                        }
+                    }
+                }
+            }
+            MetaLoadout::HeliIceVillage => {
+                // Authentic BTDB1 Pure-Eco Heli-Ice-Village (Eco HIV):
+                // Snap Freeze opener -> 3-2 Razor Rotors -> 4-2 Apache + 2-4 Chinook + 2-4 AZ + 4-2 Viral Frost + 2-4 MIB/CTA Village
+                let helis = collect_kind(TowerKind::HeliPilot);
+                let ices = collect_kind(TowerKind::IceTower);
+                let villages = collect_kind(TowerKind::MonkeyVillage);
+                let try_place_village = |anchor: (f32, f32), cash: &mut f32, actions: &mut Vec<Action>| -> bool {
+                    let cost = crate::tower::Tower::base_cost(TowerKind::MonkeyVillage, &cfg.towers);
+                    if *cash + 1e-4 < cost {
+                        return false;
+                    }
+                    if let Some((x, y)) = Self::pick_village_spot(state, player_idx, anchor) {
+                        *cash -= cost;
+                        actions.push(Action::Place { kind: TowerKind::MonkeyVillage, x, y });
+                        return true;
+                    }
+                    false
+                };
+                if ices.is_empty() {
+                    // Cheap $350 Ice opener holds R1-R2 while rushing $1,600 Heli by R3!
+                    need_defense = true;
+                    try_place(TowerKind::IceTower, 0, &mut cash, actions);
+                } else if p.towers[ices[0]].path1 < 2 {
+                    // 2-0 Snap Freeze actually pops 1 layer per freeze (1-0 does 0 dmg!) + pops Leads!
+                    need_defense = true;
+                    try_upgrade(ices[0], 0, &mut cash, actions);
+                } else if is_multilane && helis.is_empty() && ices.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::IceTower, 1, &mut cash, actions);
+                } else if helis.is_empty() && (round >= 2 || early_rush || cash >= 1600.0) {
+                    need_defense = true;
+                    try_place(TowerKind::HeliPilot, 4, &mut cash, actions);
+                } else if !helis.is_empty() && (round >= 3 || early_rush) && p.towers[helis[0]].path1 < 2 {
+                    need_defense = true;
+                    try_upgrade(helis[0], 0, &mut cash, actions);
+                } else if !helis.is_empty() && (round >= 5 || early_rush) && p.towers[helis[0]].path1 < 3 {
+                    // 3-0 Razor Rotors shreds Leads & grouped mid-game sends
+                    need_defense = true;
+                    try_upgrade(helis[0], 0, &mut cash, actions);
+                } else if !helis.is_empty() && (round >= 10 || has_camo) && p.towers[helis[0]].path2 < 2 {
+                    // 3-2 IFR Camo detection
+                    need_defense = true;
+                    try_upgrade(helis[0], 1, &mut cash, actions);
+                } else if round >= 11 && villages.is_empty() && (p.eco >= 680.0 || round >= 13) {
+                    need_defense = true;
+                    let anchor = (p.towers[ices[0]].x, p.towers[ices[0]].y);
+                    try_place_village(anchor, &mut cash, actions);
+                } else if !villages.is_empty() && round >= 12 && p.towers[villages[0]].path1 < 2 && (p.eco >= 780.0 || threat_rbe >= 70) {
+                    // 2-0 Jungle Drums
+                    need_defense = true;
+                    try_upgrade(villages[0], 0, &mut cash, actions);
+                } else if round >= 12 && p.towers[ices[0]].path1 < 2 && (p.eco >= 820.0 || threat_rbe >= 70) {
+                    need_defense = true;
+                    try_upgrade(ices[0], 0, &mut cash, actions);
+                } else if round >= 13 && p.towers[ices[0]].path2 < 3 && (p.eco >= 920.0 || threat_rbe >= 80) {
+                    // 2-3 Ice Shards
+                    need_defense = true;
+                    try_upgrade(ices[0], 1, &mut cash, actions);
+                } else if !villages.is_empty() && round >= 14 && p.towers[villages[0]].path2 < 3 && (p.eco >= 1150.0 || has_moab) {
+                    // 2-1 Monkey Fort -> 2-2 Radar -> 2-3 MIB
+                    need_defense = true;
+                    try_upgrade(villages[0], 1, &mut cash, actions);
+                } else if round >= 15 && helis.len() < 2 && (p.eco >= 1300.0 || has_moab) {
+                    need_defense = true;
+                    try_place(TowerKind::HeliPilot, 5, &mut cash, actions);
+                } else if helis.len() >= 2 && round >= 15 && p.towers[helis[1]].path1 < 2 && (p.eco >= 1350.0 || has_moab) {
+                    need_defense = true;
+                    try_upgrade(helis[1], 0, &mut cash, actions);
+                } else if helis.len() >= 2 && round >= 16 && p.towers[helis[1]].path2 < 4 && (p.eco >= 1450.0 || has_moab) {
+                    // 2-3 Downdraft -> 2-4 Support Chinook ($1,500 + 10 lives crates!)
+                    need_defense = true;
+                    try_upgrade(helis[1], 1, &mut cash, actions);
+                } else if round >= 17 && p.towers[ices[0]].path2 < 4 && (p.eco >= 1650.0 || has_moab) {
+                    // 2-4 Absolute Zero
+                    need_defense = true;
+                    try_upgrade(ices[0], 1, &mut cash, actions);
+                } else if !helis.is_empty() && round >= 18 && p.towers[helis[0]].path1 < 4 {
+                    // 4-2 Apache Dartship
+                    try_upgrade(helis[0], 0, &mut cash, actions);
+                } else if round >= 18 && ices.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::IceTower, 1, &mut cash, actions);
+                } else if ices.len() >= 2 && round >= 18 && p.towers[ices[1]].path1 < 4 {
+                    // 3-2 Arctic Wind -> 4-2 Viral Frost
+                    if p.towers[ices[1]].path1 < 3 {
+                        try_upgrade(ices[1], 0, &mut cash, actions);
+                    } else if p.towers[ices[1]].path2 < 2 {
+                        try_upgrade(ices[1], 1, &mut cash, actions);
+                    } else {
+                        try_upgrade(ices[1], 0, &mut cash, actions);
+                    }
+                } else if !villages.is_empty() && round >= 19 && p.towers[villages[0]].path2 < 4 {
+                    // 2-4 Call to Arms
+                    try_upgrade(villages[0], 1, &mut cash, actions);
+                } else if round >= 20 && (has_moab || cash > 7000.0) && helis.len() < 4 {
+                    // Stack additional 4-2 Apache Dartships late-game
+                    if let Some(&hi) = helis.iter().find(|&&i| p.towers[i].path2 < 3 && p.towers[i].path1 < 4) {
+                        try_upgrade(hi, 0, &mut cash, actions);
+                    } else if let Some(&hi) = helis.iter().find(|&&i| p.towers[i].path1 == 4 && p.towers[i].path2 < 2) {
+                        try_upgrade(hi, 1, &mut cash, actions);
+                    } else {
+                        try_place(TowerKind::HeliPilot, 6 + helis.len(), &mut cash, actions);
+                    }
+                }
+            }
+        }
+
+        // 3. Aggressive Farming (authentic BTDB1 2-0 -> 3-0 Plantation scaling; COBRA uses Wired Funds; NIV/HIV use pure Eco!)
+        let is_pure_eco = matches!(self.loadout, MetaLoadout::NinjaIceVillage | MetaLoadout::HeliIceVillage);
+        let uses_farms = !is_pure_eco && self.loadout != MetaLoadout::CobraBombMortar;
+        if need_defense
+            && actions.is_empty()
+            && max_frac > 0.55
+            && (threat_rbe >= 25 || (early_rush && p.lives < 110))
+        {
+            if let Some(&fi) = farms.last() {
+                actions.push(Action::Sell { tower_id: p.towers[fi].id });
+            }
+        }
+        if uses_farms && !need_defense && !early_rush && round <= 21 {
+            if let Some(&fi) = farms.iter().find(|&&i| p.towers[i].path1 < 2) {
+                try_upgrade(fi, 0, &mut cash, actions);
+            } else if farms.len() < 3 && round <= 14 {
+                try_place(TowerKind::BananaFarm, 0, &mut cash, actions);
+            } else if let Some(&fi) = farms.iter().find(|&&i| p.towers[i].path1 == 2) {
+                try_upgrade(fi, 0, &mut cash, actions);
+            } else if farms.len() < 5 && cash >= 1200.0 {
+                try_place(TowerKind::BananaFarm, 0, &mut cash, actions);
+            }
+        }
+
+        // 4. Authentic BTDB1 eco engine (Pure-Eco NIV/HIV) + pressure/counter-rush sends via `cfg.bot_sends`
+        let opp = &state.players[1 - player_idx];
+        if state.pregame_remaining_s <= 0.0
+            && round >= 2
+            && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
+        {
+            let bs = &cfg.bot_sends;
+            if is_pure_eco {
+                // Constant grouped eco scaling R2..R20 (stopping at R21+ or >=3000 eco) + R18/R20/R22/R24 counter-rushes!
+                let urgent_threat = has_moab || early_rush || (threat_rbe >= 55 && max_frac > 0.35) || p.lives < 90;
+                let eco_target = match round {
+                    2..=3 => 310.0,
+                    4..=5 => 390.0,
+                    6..=7 => 510.0,
+                    8..=9 => 660.0,
+                    10..=11 => 880.0,
+                    12..=14 => 1350.0,
+                    15..=17 => 1950.0,
+                    18..=20 => 2700.0,
+                    _ => 3000.0,
+                };
+                // 4a. Authentic R10+ 0-Lead/0-Camo punishes + R18/R20/R22/R24 counter-rushes!
+                let mut sent_rush = false;
+                if self.aggressive_sends && !urgent_threat {
+                    let opp_has_camo = opp.towers.iter().any(|t| t.detects_camo());
+                    let opp_has_lead = opp.towers.iter().any(|t| t.pops_lead());
+                    let rush_opt: Option<(Option<usize>, f32, bool)> = if round >= 12 && !opp_has_camo {
+                        if round >= 13 && cash >= 2600.0 {
+                            Some((bs.camo_regrow_rainbows, 400.0, true))
+                        } else if cash >= 250.0 {
+                            Some((bs.camo_leads, 50.0, true))
+                        } else {
+                            None
+                        }
+                    } else if round >= 10 && !opp_has_lead && cash >= 140.0 {
+                        Some((bs.spaced_leads, 50.0, opp.incoming_sends.len() >= 1))
+                    } else if need_defense {
+                        None
+                    } else if round >= 24 && cash >= 13000.0 {
+                        Some((bs.fc_zomg.or(bs.zomg), 2500.0, true))
+                    } else if round >= 22 && cash >= 11500.0 {
+                        Some((bs.zomg, 2200.0, true))
+                    } else if round >= 20 && (p.eco >= 1600.0 || cash >= 8500.0) {
+                        Some((if round >= 22 { bs.fc_bfb.or(bs.bfb) } else { bs.bfb }, 2500.0, true))
+                    } else if round >= 18 && (p.eco >= 1400.0 || cash >= 6500.0) {
+                        Some((if round >= 20 { bs.fc_moab.or(bs.moab) } else { bs.moab }, 2200.0, true))
+                    } else {
+                        None
+                    };
+                    if let Some((Some(send_idx), reserve, want_bb)) = rush_opt {
+                        let spec = &cfg.sends[send_idx];
+                        if spec.is_available(round)
+                            && p.send_cooldowns[send_idx] <= 0.0
+                            && cash >= spec.cost + reserve
+                        {
+                            if want_bb && p.bloon_boosts_left > 0 && p.bloon_boost_cooldown_s <= 0.0 {
+                                actions.push(Action::BloonBoost);
+                            }
+                            actions.push(Action::SendBloon { send_idx });
+                            sent_rush = true;
+                        }
+                    }
+                }
+                // 4b. Continuous grouped eco sends R2..R20 while keeping safe defense cash reserve!
+                // On R2..R7 (cheap upgrades <= $850), eco smoothly even while saving; on R8+, pause eco briefly
+                // during `need_defense` so expensive milestones (Flash Bomb / Bloonjitsu / Village / MIB / AZ / Apache) never starve!
+                // Pause eco on HeliIceVillage until Heli #1 is online (round >= 2) so $1,600 Heli lands by R3!
+                let hiv_saving_heli = self.loadout == MetaLoadout::HeliIceVillage
+                    && round >= 2
+                    && !p.towers.iter().any(|t| t.kind == TowerKind::HeliPilot);
+                let allow_eco_while_saving = round <= 7 && p.eco < eco_target * 0.85 && !hiv_saving_heli;
+                if !sent_rush
+                    && round <= 20
+                    && p.eco < 3000.0
+                    && !urgent_threat
+                    && (!need_defense || allow_eco_while_saving)
+                {
+                    let eco_send = match round {
+                        2..=3 => bs.grouped_reds,
+                        4..=5 => bs.grouped_blues,
+                        6..=7 => bs.grouped_greens,
+                        8..=9 => bs.grouped_yellows,
+                        10 => bs.grouped_pinks,
+                        11 => bs.grouped_whites,
+                        12..=15 => bs.grouped_blacks,
+                        16..=20 => {
+                            if cash >= 1800.0 {
+                                bs.grouped_zebras
+                            } else {
+                                bs.grouped_pinks
+                            }
+                        }
+                        _ => None,
+                    };
+                    let safe_reserve = if !need_defense {
+                        match round {
+                            2..=7 => 120.0,
+                            8..=12 => 260.0,
+                            13..=17 => 500.0,
+                            _ => 1000.0,
+                        }
+                    } else {
+                        match round {
+                            2..=5 => 220.0,
+                            6..=9 => 400.0,
+                            10..=14 => 750.0,
+                            _ => 1400.0,
+                        }
+                    };
+                    if let Some(send_idx) = eco_send {
+                        let spec = &cfg.sends[send_idx];
+                        if spec.is_available(round)
+                            && p.send_cooldowns[send_idx] <= 0.0
+                            && cash >= spec.cost + safe_reserve
+                        {
+                            actions.push(Action::SendBloon { send_idx });
+                        }
+                    }
+                }
+            } else if self.aggressive_sends && (!need_defense || (round >= 10 && !opp.towers.iter().any(|t| t.pops_lead())) || (round >= 12 && !opp.towers.iter().any(|t| t.detects_camo()))) {
+                let opp_has_lead = opp.towers.iter().any(|t| t.pops_lead());
+                let opp_has_camo = opp.towers.iter().any(|t| t.detects_camo());
+                let offensive_push_bonus = p
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::Cobra && t.path1 >= 4)
+                    .count()
+                    .min(3) as u32;
+                let eff_round = round + offensive_push_bonus;
+                let send_opt = if round >= 12 && !opp_has_camo {
+                    if round >= 13 && cash >= 2200.0 { bs.camo_regrow_rainbows } else { bs.camo_leads }
+                } else if round >= 10 && !opp_has_lead {
+                    bs.spaced_leads
+                } else if need_defense {
+                    None
+                } else {
+                    match eff_round {
+                        2..=3 => bs.grouped_reds,
+                        4..=5 => bs.spaced_pinks,
+                        6..=7 => bs.grouped_greens,
+                        8..=9 => bs.grouped_yellows,
+                        10 => bs.spaced_leads,
+                        11 => bs.grouped_whites,
+                        12 => bs.camo_leads,
+                        13..=17 => bs.camo_regrow_rainbows,
+                        18..=19 => bs.moab,
+                        20..=21 => bs.bfb,
+                        22..=23 => bs.zomg,
+                        _ => bs.fc_zomg.or(bs.zomg),
+                    }
+                };
+                if let Some(send_idx) = send_opt {
+                    let spec = &cfg.sends[send_idx];
+                    let lethal_punish = (round >= 10 && !opp_has_lead) || (round >= 12 && !opp_has_camo);
+                    let reserve = if lethal_punish { 50.0 } else if eff_round >= 18 { 600.0 } else { 200.0 };
+                    if spec.is_available(eff_round)
+                        && cash >= spec.cost + reserve
+                        && p.send_cooldowns[send_idx] <= 0.0
+                    {
+                        if (lethal_punish || matches!(
+                            spec.bloon,
+                            BloonKind::Rainbow | BloonKind::Moab | BloonKind::Bfb | BloonKind::Zomg
+                        )) && p.bloon_boosts_left > 0
+                            && p.bloon_boost_cooldown_s <= 0.0
+                        {
+                            actions.push(Action::BloonBoost);
+                        }
+                        actions.push(Action::SendBloon { send_idx });
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Bot for MetaLoadoutBot {
+    fn name(&self) -> &str {
+        match self.loadout {
+            MetaLoadout::NinjaFarmIce => "Meta-NinjaFarmIce",
+            MetaLoadout::TackFarmWiz => "Meta-TackFarmWiz",
+            MetaLoadout::BoatFarmWiz => "Meta-BoatFarmWiz",
+            MetaLoadout::NinjaFarmMortar => "Meta-NinjaFarmMortar",
+            MetaLoadout::CobraBombMortar => "Meta-CobraBombMortar",
+            MetaLoadout::HeliFarmIce => "Meta-HeliFarmIce",
+            MetaLoadout::BoomerFarmSub => "Meta-BoomerFarmSub",
+            MetaLoadout::NinjaIceVillage => "Meta-NinjaIceVillage",
+            MetaLoadout::HeliIceVillage => "Meta-HeliIceVillage",
+        }
+    }
+
+    fn decide(&mut self, state: &MatchState, player_idx: usize) -> Vec<Action> {
+        let mut actions = Vec::new();
+        self.decide_into(state, player_idx, &mut actions);
+        actions
+    }
 }

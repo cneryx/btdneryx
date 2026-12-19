@@ -32,11 +32,12 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from rl.train_ppo import OffsideDFAGruPolicy
+from rl.train_ppo import OffsideDFAGruPolicy, UniversalDFAGruPolicy, V3_OBS_DIM
 
 from .capture import OfflineFrameSource, WindowCapture
 from .config import DECISION_DT, NUM_ACTIONS, OBS_DIM, action_name, load_specs
 from .executor import KillSwitchTriggered, LiveExecutor
+from .map_loader import auto_detect_map, detect_player_side, load_map_profile
 from .state_tracker import LiveStateTracker
 from .vision import OffsideVision
 
@@ -84,21 +85,30 @@ def _default_checkpoint(old_school: bool = False) -> Path:
     return candidates[-1]
 
 
-def load_policy(ckpt_path: Path, device: torch.device) -> OffsideDFAGruPolicy:
+def load_policy(ckpt_path: Path, device: torch.device):
     ckpt = torch.load(str(ckpt_path), map_location=device, weights_only=False)
     state_dict = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
     hidden = int(state_dict["encoder.0.weight"].shape[0])
+    obs_dim = int(state_dict["encoder.0.weight"].shape[1])
     gru_dim = int(state_dict["head_norm.weight"].shape[0])
-    policy = OffsideDFAGruPolicy(OBS_DIM, NUM_ACTIONS, hidden=hidden, gru_dim=gru_dim).to(device)
+    is_v3 = ("zone_query.weight" in state_dict) or (obs_dim >= V3_OBS_DIM)
+    if is_v3:
+        policy = UniversalDFAGruPolicy(obs_dim, NUM_ACTIONS, hidden=hidden, gru_dim=gru_dim).to(device)
+    else:
+        policy = OffsideDFAGruPolicy(obs_dim, NUM_ACTIONS, hidden=hidden, gru_dim=gru_dim).to(device)
     policy.load_state_dict(state_dict)
     policy.eval()
-    return policy
+    return policy, is_v3
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Live BTDB1 Offside DFA AI Driver (Practice / Private Battle)")
     ap.add_argument("--ckpt", type=str, default="", help="Path to GRU policy .pt checkpoint")
     ap.add_argument("--mode", choices=["auto", "practice", "private"], default="auto", help="Match mode")
+    ap.add_argument("--map", type=str, default="auto", help="Map slug, .toml path, or 'auto' for pregame visual detection")
+    ap.add_argument("--side", choices=["auto", "left", "right"], default="auto", help="Arena side (auto-mirrors right side!)")
+    ap.add_argument("--hover-verify", action="store_true", default=True, help="Closed-loop Hover-Verify-Nudge for 1-2px live placements")
+    ap.add_argument("--no-hover-verify", action="store_true", help="Disable closed-loop Hover-Verify-Nudge")
     ap.add_argument("--old-school", action="store_true", help="Old School ruleset (0 boosts, 0 spikes, 0 energy)")
     ap.add_argument("--live", action="store_true", help="Enable live mouse/hotkey control (omit for safe --dry-run)")
     ap.add_argument("--dry-run", action="store_true", help="Read-only advisor mode (prints AI actions, never clicks)")
@@ -131,31 +141,57 @@ def main() -> None:
     specs = load_specs()
     ckpt_path = Path(args.ckpt) if args.ckpt else _default_checkpoint(old_school=args.old_school)
     print(f"[btdb_live] Loading policy: {ckpt_path} on {device}")
-    policy = load_policy(ckpt_path, device)
+    policy, is_v3_policy = load_policy(ckpt_path, device)
     hx = policy.init_hidden(1, device=device, dtype=torch.float32)
 
+    player_side = "left" if args.side == "auto" else args.side
+    hover_verify = bool(args.hover_verify and (not args.no_hover_verify) and (not dry_run))
+
+    # Load initial map profile if explicitly specified (or Offside default until auto-detected on frame 0)
+    map_profile = None
+    map_resolved = False
+    if args.map != "auto":
+        map_profile = load_map_profile(args.map, legacy_offside=(not is_v3_policy and args.map.lower() == "offside"))
+        map_resolved = True
+    else:
+        map_profile = load_map_profile("offside", legacy_offside=(not is_v3_policy))
+
     vision = OffsideVision(specs, enable_ocr=True)
+    vision.set_map_profile(map_profile, player_side=player_side)
     initial_practice = (args.mode != "private")
-    tracker = LiveStateTracker(specs, practice_mode=initial_practice, old_school=args.old_school)
-    executor = LiveExecutor(dry_run=dry_run, old_school=args.old_school)
+    tracker = LiveStateTracker(
+        specs,
+        practice_mode=initial_practice,
+        old_school=args.old_school,
+        map_profile=map_profile,
+        use_v3_obs=is_v3_policy,
+    )
+    executor = LiveExecutor(
+        dry_run=dry_run,
+        old_school=args.old_school,
+        player_side=player_side,
+        hover_verify=hover_verify,
+    )
+    executor.set_map_context(map_profile.slug, clean_bg_bgr=vision.ref_bgr, player_side=player_side)
 
     source = OfflineFrameSource(args.offline, step_s=DECISION_DT) if args.offline else WindowCapture()
 
     print(
-        f"[btdb_live] Mode={args.mode}{' (OLD SCHOOL - 0 boosts/spikes)' if args.old_school else ''} | "
-        f"Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
+        f"[btdb_live] Arch={'v3-Universal' if is_v3_policy else 'v2-Offside'} | Mode={args.mode}"
+        f"{' (OLD SCHOOL)' if args.old_school else ''} | Map={args.map} | Side={args.side} | "
+        f"HoverVerify={hover_verify} | Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
         f"Rate={1.0/DECISION_DT:.1f}Hz | Kill-switch: F9 or mouse top-left corner"
     )
     if not args.offline:
-        print("[btdb_live] Make sure Dart=Slot 1, Farm=Slot 2, Ace=Slot 3 on Offside!")
+        print("[btdb_live] Make sure Dart=Slot 1, Farm=Slot 2, Ace=Slot 3!")
 
     if args.wait_for_match and not args.offline:
-        print("[btdb_live] Waiting for Offside match (Pregame / Round HUD) to appear...")
+        print("[btdb_live] Waiting for BTDB1 match (Pregame / Round HUD in foreground) to appear...")
         while True:
             if executor.check_kill_switch():
                 raise KillSwitchTriggered("Kill switch pressed while waiting for match")
             frame, rect = source.grab()
-            if frame is not None and rect is not None:
+            if frame is not None and rect is not None and rect.is_foreground:
                 hud_w = vision.read_hud(frame, check_practice=False)
                 if hud_w.in_pregame or (hud_w.round_num is not None and hud_w.cash is not None and hud_w.eco is not None):
                     print(f"[btdb_live] Match detected! (pregame={hud_w.in_pregame}, R={hud_w.round_num}, cash={hud_w.cash})")
@@ -163,6 +199,8 @@ def main() -> None:
             time.sleep(0.25)
 
     step_idx = 0
+    side_resolved = (args.side != "auto")
+    map_detect_attempts = 0
     zero_lives_steps = 0
     last_hud = None
     last_wall = time.perf_counter()
@@ -188,6 +226,42 @@ def main() -> None:
             last_wall = now_wall
             tracker.advance_timers(dt)
 
+            # 0. Foreground Side + Map Auto-Detection (retries cleanly if BTDB1 starts behind another window or mid-fade!)
+            if (args.offline or rect.is_foreground) and ((not side_resolved) or (not map_resolved)):
+                if not side_resolved:
+                    player_side = detect_player_side(frame, practice_mode=(True if args.mode == "practice" else None))
+                    vision.player_side = player_side
+                    executor.player_side = player_side
+                    side_resolved = True
+                if not map_resolved:
+                    map_detect_attempts += 1
+                    det = auto_detect_map(frame, side=player_side)
+                    if det is not None:
+                        det_slug, det_score = det
+                        try:
+                            map_profile = load_map_profile(
+                                det_slug,
+                                legacy_offside=(not is_v3_policy and det_slug == "offside"),
+                            )
+                            vision.set_map_profile(map_profile, player_side=player_side)
+                            tracker.set_map_profile(map_profile)
+                            executor.set_map_context(
+                                map_profile.slug,
+                                clean_bg_bgr=vision.ref_bgr,
+                                player_side=player_side,
+                            )
+                            print(
+                                f"[btdb_live] Auto-detected map='{map_profile.name}' (corr={det_score:.3f}, "
+                                f"side={player_side}, empirical_lut={map_profile.has_empirical_terrain})"
+                            )
+                            map_resolved = True
+                        except Exception as e:
+                            print(f"[btdb_live] Auto-map load fallback ({det_slug}): {e}")
+                            map_resolved = True
+                    elif map_detect_attempts >= 20 or args.offline:
+                        print(f"[btdb_live] Auto-map fallback to '{map_profile.name}' after {map_detect_attempts} frames.")
+                        map_resolved = True
+
             # 1. HUD OCR (sync cash, eco, lives, round, timer, mode)
             t_ocr0 = time.perf_counter()
             if step_idx % max(1, args.ocr_every) == 0 or last_hud is None:
@@ -205,12 +279,14 @@ def main() -> None:
                 hud = last_hud
             ocr_ms = (time.perf_counter() - t_ocr0) * 1000.0
 
-            # 2. Left-pitch Bloon Track Histogram (+ instant 1-frame visual confirmation of pending tower placement)
+            # 2. Own-pitch Bloon Track Histogram (auto-mirrors right side into canonical left-facing 480x640!)
             t_vis0 = time.perf_counter()
-            left_pitch = vision.warp_pitch(frame, right_side=False)
-            right_pitch = vision.warp_pitch(frame, right_side=True) if not tracker.practice_mode else None
-            if hud.in_pregame and len(tracker.towers) == 0 and not vision._bg_calibrated_live:
+            own_is_right = (player_side == "right")
+            left_pitch = vision.warp_pitch(frame, right_side=own_is_right)
+            right_pitch = vision.warp_pitch(frame, right_side=(not own_is_right)) if not tracker.practice_mode else None
+            if (args.offline or rect.is_foreground) and hud.in_pregame and len(tracker.towers) == 0 and not vision._bg_calibrated_live:
                 vision.calibrate_background(left_pitch, right_pitch_mirrored_bgr=right_pitch)
+                executor.set_map_context(map_profile.slug, clean_bg_bgr=vision.ref_bgr, player_side=player_side)
             vis_note = tracker.confirm_pending_placement_visual(left_pitch, vision.ref_f32, track_mask=vision.track_mask)
             if vis_note:
                 print(f"  [reconcile] {vis_note}")
@@ -265,7 +341,9 @@ def main() -> None:
                 else:
                     if rect.is_foreground:
                         plan = tracker.apply_action_optimistic(action_id)
-                        did_exec = executor.execute_plan(plan, rect)
+                        did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
+                        if did_exec and plan.get("type") == "place" and "tower_id" in plan:
+                            tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
             if not dry_run and rect.is_foreground:
                 executor.maybe_sweep_bananas(rect, tracker.towers, time.perf_counter(), interval_s=2.0)
 

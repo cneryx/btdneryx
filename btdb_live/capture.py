@@ -107,10 +107,23 @@ def get_client_rect(hwnd: int) -> Optional[ClientRect]:
     if not user32.ClientToScreen(hwnd, ctypes.byref(pt)):
         return None
     fg = int(user32.GetForegroundWindow())
+    left = int(pt.x)
+    top = int(pt.y)
+    # BTDB1 renders an exact 16:9 viewport centered inside maximized/ultrawide windows with black bars.
+    target_aspect = 16.0 / 9.0
+    cur_aspect = w / float(h)
+    if cur_aspect > target_aspect + 0.002:
+        eff_w = int(round(h * target_aspect))
+        left += (w - eff_w) // 2
+        w = eff_w
+    elif cur_aspect < target_aspect - 0.002:
+        eff_h = int(round(w / target_aspect))
+        top += (h - eff_h) // 2
+        h = eff_h
     return ClientRect(
         hwnd=hwnd,
-        left=int(pt.x),
-        top=int(pt.y),
+        left=left,
+        top=top,
         width=w,
         height=h,
         is_foreground=(fg == hwnd),

@@ -68,8 +68,8 @@ lock_round = 17
 cost = 60.0
 eco_delta = 2.4
 count = 5
-spacing_s = 0.14
-cooldown_s = 0.60
+spacing_s = 0.16
+cooldown_s = 0.85
 
 [[sends]]
 name = "SpacedBlacks"
@@ -93,9 +93,9 @@ unlock_round = 8
 lock_round = 19
 cost = 75.0
 eco_delta = 3.0
-count = 5
-spacing_s = 0.12
-cooldown_s = 0.55
+count = 4
+spacing_s = 0.16
+cooldown_s = 0.90
 
 [[sends]]
 name = "SpacedWhites"
@@ -120,8 +120,8 @@ lock_round = 0
 cost = 90.0
 eco_delta = 3.6
 count = 3
-spacing_s = 0.14
-cooldown_s = 0.55
+spacing_s = 0.16
+cooldown_s = 0.85
 
 [[sends]]
 name = "SpacedLeads"
@@ -133,8 +133,8 @@ lock_round = 0
 cost = 90.0
 eco_delta = 3.6
 count = 2
-spacing_s = 0.85
-cooldown_s = 1.70
+spacing_s = 1.05
+cooldown_s = 2.10
 
 [[sends]]
 name = "GroupedWhites"
@@ -146,8 +146,8 @@ lock_round = 0
 cost = 125.0
 eco_delta = 5.0
 count = 3
-spacing_s = 0.15
-cooldown_s = 0.55
+spacing_s = 0.18
+cooldown_s = 0.95
 
 [[sends]]
 name = "GroupedBlacks"
@@ -159,8 +159,8 @@ lock_round = 0
 cost = 150.0
 eco_delta = 6.0
 count = 3
-spacing_s = 0.15
-cooldown_s = 0.55
+spacing_s = 0.18
+cooldown_s = 0.95
 
 [[sends]]
 name = "CamoLeads"
@@ -172,8 +172,8 @@ lock_round = 0
 cost = 198.0
 eco_delta = 3.6
 count = 2
-spacing_s = 0.85
-cooldown_s = 1.70
+spacing_s = 1.05
+cooldown_s = 2.10
 
 [[sends]]
 name = "GroupedZebras"
@@ -185,8 +185,8 @@ lock_round = 0
 cost = 220.0
 eco_delta = 6.0
 count = 3
-spacing_s = 0.14
-cooldown_s = 0.55
+spacing_s = 0.18
+cooldown_s = 0.95
 
 [[sends]]
 name = "RegrowRainbows"
@@ -198,8 +198,8 @@ lock_round = 0
 cost = 990.0
 eco_delta = 3.0
 count = 3
-spacing_s = 0.13
-cooldown_s = 0.60
+spacing_s = 0.15
+cooldown_s = 0.75
 
 [[sends]]
 name = "CamoRegrowRainbows"
@@ -211,8 +211,8 @@ lock_round = 0
 cost = 2200.0
 eco_delta = 3.0
 count = 3
-spacing_s = 0.13
-cooldown_s = 0.60
+spacing_s = 0.15
+cooldown_s = 0.75
 
 [[sends]]
 name = "FastCooldownCeramic"

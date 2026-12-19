@@ -7,6 +7,31 @@ pub enum TowerKind {
     DartMonkey = 0,
     BananaFarm = 1,
     MonkeyAce = 2,
+    // Phase 2 Tier-1 Meta Opponent Towers (authentic BTDB1 Mobile/Steam v6.x)
+    NinjaMonkey = 3,
+    WizardMonkey = 4,
+    TackShooter = 5,
+    MonkeyBuccaneer = 6,
+    MonkeySub = 7,
+    BombTower = 8,
+    MortarTower = 9,
+    IceTower = 10,
+    MonkeyVillage = 11,
+    // Phase 2 Wave-2 High-ELO Staples (authentic BTDB1 Mobile/Steam v6.x)
+    Cobra = 12,
+    HeliPilot = 13,
+    BoomerangThrower = 14,
+    SuperMonkey = 15,
+    SpikeFactory = 16,
+}
+
+impl TowerKind {
+    pub const COUNT: usize = 17;
+
+    #[inline]
+    pub fn is_water_tower(self) -> bool {
+        matches!(self, Self::MonkeyBuccaneer | Self::MonkeySub)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -61,6 +86,40 @@ pub struct Tower {
     pub spectre_next_bomb: bool,
     pub ace_path_cd_s: f32,
     pub target_cd_s: f32,
+
+    // Phase-2 Tier-1 tower timers & state (zero cost in DFA matches!)
+    #[serde(default)]
+    pub secondary_timer: f32,
+    #[serde(default)]
+    pub tertiary_timer: f32,
+    #[serde(default)]
+    pub ability_active_s: f32,
+    #[serde(default)]
+    pub attack_count: u32,
+    #[serde(default)]
+    pub mortar_target: [f32; 2],
+    #[serde(default)]
+    pub sub_submerged: bool,
+
+    // Cached Village / Reactor aura buffs (recomputed ONLY when a Village/Sub changes!)
+    #[serde(default = "default_one")]
+    pub village_rate_mult: f32,
+    #[serde(default = "default_one")]
+    pub village_range_mult: f32,
+    #[serde(default)]
+    pub village_pierce_bonus: u16,
+    #[serde(default)]
+    pub village_camo: bool,
+    #[serde(default)]
+    pub village_mib: bool,
+    #[serde(default = "default_one")]
+    pub village_cd_mult: f32,
+    #[serde(default = "default_one")]
+    pub village_cash_mult: f32,
+}
+
+fn default_one() -> f32 {
+    1.0
 }
 
 impl Tower {
@@ -94,6 +153,19 @@ impl Tower {
             spectre_next_bomb: false,
             ace_path_cd_s: 0.0,
             target_cd_s: 0.0,
+            secondary_timer: 0.0,
+            tertiary_timer: 0.0,
+            ability_active_s: 0.0,
+            attack_count: 0,
+            mortar_target: [x, y],
+            sub_submerged: false,
+            village_rate_mult: 1.0,
+            village_range_mult: 1.0,
+            village_pierce_bonus: 0,
+            village_camo: false,
+            village_mib: false,
+            village_cd_mult: 1.0,
+            village_cash_mult: 1.0,
         }
     }
 
@@ -103,6 +175,20 @@ impl Tower {
             TowerKind::DartMonkey => cfg.dart_monkey.base_cost,
             TowerKind::BananaFarm => cfg.banana_farm.base_cost,
             TowerKind::MonkeyAce => cfg.monkey_ace.base_cost,
+            TowerKind::NinjaMonkey => cfg.extra.ninja_monkey.base_cost,
+            TowerKind::WizardMonkey => cfg.extra.wizard_monkey.base_cost,
+            TowerKind::TackShooter => cfg.extra.tack_shooter.base_cost,
+            TowerKind::MonkeyBuccaneer => cfg.extra.monkey_buccaneer.base_cost,
+            TowerKind::MonkeySub => cfg.extra.monkey_sub.base_cost,
+            TowerKind::BombTower => cfg.extra.bomb_tower.base_cost,
+            TowerKind::MortarTower => cfg.extra.mortar_tower.base_cost,
+            TowerKind::IceTower => cfg.extra.ice_tower.base_cost,
+            TowerKind::MonkeyVillage => cfg.extra.monkey_village.base_cost,
+            TowerKind::Cobra => cfg.extra.cobra.base_cost,
+            TowerKind::HeliPilot => cfg.extra.heli_pilot.base_cost,
+            TowerKind::BoomerangThrower => cfg.extra.boomerang_thrower.base_cost,
+            TowerKind::SuperMonkey => cfg.extra.super_monkey.base_cost,
+            TowerKind::SpikeFactory => cfg.extra.spike_factory.base_cost,
         }
     }
 
@@ -112,6 +198,20 @@ impl Tower {
             TowerKind::DartMonkey => cfg.dart_monkey.footprint_radius,
             TowerKind::BananaFarm => cfg.banana_farm.footprint_radius,
             TowerKind::MonkeyAce => cfg.monkey_ace.footprint_radius,
+            TowerKind::NinjaMonkey => cfg.extra.ninja_monkey.footprint_radius,
+            TowerKind::WizardMonkey => cfg.extra.wizard_monkey.footprint_radius,
+            TowerKind::TackShooter => cfg.extra.tack_shooter.footprint_radius,
+            TowerKind::MonkeyBuccaneer => cfg.extra.monkey_buccaneer.footprint_radius,
+            TowerKind::MonkeySub => cfg.extra.monkey_sub.footprint_radius,
+            TowerKind::BombTower => cfg.extra.bomb_tower.footprint_radius,
+            TowerKind::MortarTower => cfg.extra.mortar_tower.footprint_radius,
+            TowerKind::IceTower => cfg.extra.ice_tower.footprint_radius,
+            TowerKind::MonkeyVillage => cfg.extra.monkey_village.footprint_radius,
+            TowerKind::Cobra => cfg.extra.cobra.footprint_radius,
+            TowerKind::HeliPilot => cfg.extra.heli_pilot.footprint_radius,
+            TowerKind::BoomerangThrower => cfg.extra.boomerang_thrower.footprint_radius,
+            TowerKind::SuperMonkey => cfg.extra.super_monkey.footprint_radius,
+            TowerKind::SpikeFactory => cfg.extra.spike_factory.footprint_radius,
         }
     }
 
@@ -132,6 +232,20 @@ impl Tower {
                     TowerKind::DartMonkey => cfg.dart_monkey.path1_costs[tier_idx],
                     TowerKind::BananaFarm => cfg.banana_farm.path1_costs[tier_idx],
                     TowerKind::MonkeyAce => cfg.monkey_ace.path1_costs[tier_idx],
+                    TowerKind::NinjaMonkey => cfg.extra.ninja_monkey.path1_costs[tier_idx],
+                    TowerKind::WizardMonkey => cfg.extra.wizard_monkey.path1_costs[tier_idx],
+                    TowerKind::TackShooter => cfg.extra.tack_shooter.path1_costs[tier_idx],
+                    TowerKind::MonkeyBuccaneer => cfg.extra.monkey_buccaneer.path1_costs[tier_idx],
+                    TowerKind::MonkeySub => cfg.extra.monkey_sub.path1_costs[tier_idx],
+                    TowerKind::BombTower => cfg.extra.bomb_tower.path1_costs[tier_idx],
+                    TowerKind::MortarTower => cfg.extra.mortar_tower.path1_costs[tier_idx],
+                    TowerKind::IceTower => cfg.extra.ice_tower.path1_costs[tier_idx],
+                    TowerKind::MonkeyVillage => cfg.extra.monkey_village.path1_costs[tier_idx],
+                    TowerKind::Cobra => cfg.extra.cobra.path1_costs[tier_idx],
+                    TowerKind::HeliPilot => cfg.extra.heli_pilot.path1_costs[tier_idx],
+                    TowerKind::BoomerangThrower => cfg.extra.boomerang_thrower.path1_costs[tier_idx],
+                    TowerKind::SuperMonkey => cfg.extra.super_monkey.path1_costs[tier_idx],
+                    TowerKind::SpikeFactory => cfg.extra.spike_factory.path1_costs[tier_idx],
                 };
                 Some(cost)
             }
@@ -144,6 +258,20 @@ impl Tower {
                     TowerKind::DartMonkey => cfg.dart_monkey.path2_costs[tier_idx],
                     TowerKind::BananaFarm => cfg.banana_farm.path2_costs[tier_idx],
                     TowerKind::MonkeyAce => cfg.monkey_ace.path2_costs[tier_idx],
+                    TowerKind::NinjaMonkey => cfg.extra.ninja_monkey.path2_costs[tier_idx],
+                    TowerKind::WizardMonkey => cfg.extra.wizard_monkey.path2_costs[tier_idx],
+                    TowerKind::TackShooter => cfg.extra.tack_shooter.path2_costs[tier_idx],
+                    TowerKind::MonkeyBuccaneer => cfg.extra.monkey_buccaneer.path2_costs[tier_idx],
+                    TowerKind::MonkeySub => cfg.extra.monkey_sub.path2_costs[tier_idx],
+                    TowerKind::BombTower => cfg.extra.bomb_tower.path2_costs[tier_idx],
+                    TowerKind::MortarTower => cfg.extra.mortar_tower.path2_costs[tier_idx],
+                    TowerKind::IceTower => cfg.extra.ice_tower.path2_costs[tier_idx],
+                    TowerKind::MonkeyVillage => cfg.extra.monkey_village.path2_costs[tier_idx],
+                    TowerKind::Cobra => cfg.extra.cobra.path2_costs[tier_idx],
+                    TowerKind::HeliPilot => cfg.extra.heli_pilot.path2_costs[tier_idx],
+                    TowerKind::BoomerangThrower => cfg.extra.boomerang_thrower.path2_costs[tier_idx],
+                    TowerKind::SuperMonkey => cfg.extra.super_monkey.path2_costs[tier_idx],
+                    TowerKind::SpikeFactory => cfg.extra.spike_factory.path2_costs[tier_idx],
                 };
                 Some(cost)
             }
@@ -177,6 +305,10 @@ impl Tower {
         } else if self.kind == TowerKind::MonkeyAce && path == 1 && self.path2 == 4 {
             self.ability_cooldown = cfg.monkey_ace.gz_initial_cooldown_s;
         }
+        // Auto-submerge Sub on 3-x Submerge & Support / 4-x Bloontonium Reactor
+        if self.kind == TowerKind::MonkeySub && path == 0 && self.path1 >= 3 {
+            self.sub_submerged = true;
+        }
     }
 
     #[inline]
@@ -186,19 +318,58 @@ impl Tower {
 
     #[inline]
     pub fn detects_camo(&self) -> bool {
+        if self.village_camo {
+            return true;
+        }
         match self.kind {
             TowerKind::DartMonkey => self.path1 >= 2,
             TowerKind::BananaFarm => false,
             TowerKind::MonkeyAce => self.path2 >= 2,
+            TowerKind::NinjaMonkey => true,
+            TowerKind::WizardMonkey => self.path2 >= 2,
+            TowerKind::TackShooter => false,
+            TowerKind::MonkeyBuccaneer => self.path2 >= 2,
+            TowerKind::MonkeySub => self.path1 >= 3, // Submerge & Support / Reactor decamos
+            TowerKind::BombTower => false,
+            TowerKind::MortarTower => self.path2 >= 3, // Signal Flare hits & strips Camo
+            TowerKind::IceTower => false,
+            TowerKind::MonkeyVillage => self.path2 >= 2,
+            TowerKind::Cobra => false, // Misdirection ability hits Camo directly
+            TowerKind::HeliPilot => self.path2 >= 2, // IFR
+            TowerKind::BoomerangThrower => false,
+            TowerKind::SuperMonkey => self.path1 >= 4, // Temple sees Camo natively
+            TowerKind::SpikeFactory => true, // Track spikes pop Camo natively!
+        }
+    }
+
+    #[inline]
+    pub fn pops_lead(&self) -> bool {
+        if self.village_mib {
+            return true;
+        }
+        match self.kind {
+            TowerKind::DartMonkey => self.path1 >= 4, // Juggernaut only (3-0 Spike-o-pult cannot pop Leads!)
+            TowerKind::BananaFarm | TowerKind::MonkeyVillage | TowerKind::Cobra => false,
+            TowerKind::MonkeyAce => self.path2 >= 1 || self.path1 >= 4, // Pineapple / Spectre
+            TowerKind::NinjaMonkey => self.path2 >= 3,                  // Flash Bomb
+            TowerKind::WizardMonkey => self.path1 >= 2 || self.path2 >= 1, // Lightning / Fireball (0-0 Wizard cannot pop Leads!)
+            TowerKind::TackShooter => self.path1 >= 4,                  // Ring of Fire
+            TowerKind::MonkeyBuccaneer => self.path2 >= 3,              // Cannon Ship
+            TowerKind::MonkeySub => self.path1 >= 4 || self.path2 >= 3, // Reactor / Ballistic Missile
+            TowerKind::BombTower | TowerKind::MortarTower => true,
+            TowerKind::IceTower => self.path1 >= 2,                     // Snap Freeze / Viral Frost
+            TowerKind::HeliPilot => self.path1 >= 3,                    // Razor Rotors / Apache
+            TowerKind::BoomerangThrower => self.path2 >= 2 || self.path1 >= 4, // Red Hot Rangs / Glaive Lord
+            TowerKind::SuperMonkey => self.path1 >= 2 || self.path2 >= 3, // Plasma / Robo-Sun-Temple
+            TowerKind::SpikeFactory => self.path1 >= 2,                 // White Hot Spikes (Path 1!)
         }
     }
 
     #[inline]
     pub fn range(&self, cfg: &TowersConfig) -> f32 {
-        match self.kind {
+        let base_r = match self.kind {
             TowerKind::DartMonkey => {
                 if self.smfc_remaining_s > 0.0 {
-                    // Exact BTDB1 rule: SMFC 140 base range stacks with Long Range (+25) & Enhanced Eyesight (+25)
                     let mut r = cfg.dart_monkey.smfc_range;
                     if self.path1 >= 1 {
                         r += cfg.dart_monkey.long_range_bonus;
@@ -206,29 +377,177 @@ impl Tower {
                     if self.path1 >= 2 {
                         r += cfg.dart_monkey.enhanced_eyesight_bonus;
                     }
-                    return r;
+                    r
+                } else {
+                    let mut r = cfg.dart_monkey.base_range;
+                    if self.path1 >= 1 {
+                        r += cfg.dart_monkey.long_range_bonus;
+                    }
+                    if self.path1 >= 2 {
+                        r += cfg.dart_monkey.enhanced_eyesight_bonus;
+                    }
+                    if self.path1 >= 4 {
+                        r += cfg.dart_monkey.juggernaut_range_bonus;
+                    }
+                    r
                 }
-                let mut r = cfg.dart_monkey.base_range;
+            }
+            TowerKind::BananaFarm => 0.0,
+            TowerKind::MonkeyAce | TowerKind::MortarTower => return 9999.0,
+            TowerKind::NinjaMonkey => {
+                let mut r = cfg.extra.ninja_monkey.base_range;
                 if self.path1 >= 1 {
-                    r += cfg.dart_monkey.long_range_bonus;
-                }
-                if self.path1 >= 2 {
-                    r += cfg.dart_monkey.enhanced_eyesight_bonus;
-                }
-                if self.path1 >= 4 {
-                    r += cfg.dart_monkey.juggernaut_range_bonus;
+                    r += cfg.extra.ninja_monkey.discipline_range_bonus;
                 }
                 r
             }
-            TowerKind::BananaFarm => 0.0,
-            TowerKind::MonkeyAce => 9999.0, // Global map coverage
+            TowerKind::WizardMonkey => cfg.extra.wizard_monkey.base_range,
+            TowerKind::TackShooter => {
+                let mut r = cfg.extra.tack_shooter.base_range;
+                if self.path2 >= 1 {
+                    r += cfg.extra.tack_shooter.extra_range_bonus;
+                }
+                if self.path2 >= 2 {
+                    r += cfg.extra.tack_shooter.super_range_bonus;
+                }
+                if self.path1 >= 4 {
+                    r = r.max(cfg.extra.tack_shooter.rof_radius);
+                }
+                r
+            }
+            TowerKind::MonkeyBuccaneer => {
+                let mut r = cfg.extra.monkey_buccaneer.base_range;
+                if self.path2 >= 1 {
+                    r += cfg.extra.monkey_buccaneer.longer_range_bonus;
+                }
+                r
+            }
+            TowerKind::MonkeySub => {
+                let mut r = cfg.extra.monkey_sub.base_range;
+                if self.path1 >= 1 {
+                    r += cfg.extra.monkey_sub.longer_range_bonus;
+                }
+                r
+            }
+            TowerKind::BombTower => {
+                let mut r = cfg.extra.bomb_tower.base_range;
+                if self.path1 >= 1 {
+                    r += cfg.extra.bomb_tower.extra_range_bonus;
+                }
+                if self.path2 >= 2 {
+                    r += cfg.extra.bomb_tower.missile_range_bonus;
+                }
+                r
+            }
+            TowerKind::IceTower => {
+                let mut r = cfg.extra.ice_tower.base_range;
+                if self.path1 >= 1 {
+                    r += cfg.extra.ice_tower.enhanced_range_bonus;
+                }
+                if self.path1 >= 3 {
+                    r = r.max(cfg.extra.ice_tower.arctic_wind_radius);
+                }
+                r
+            }
+            TowerKind::MonkeyVillage => {
+                if self.path1 >= 1 {
+                    cfg.extra.monkey_village.bigger_beacon_range
+                } else {
+                    cfg.extra.monkey_village.base_range
+                }
+            }
+            TowerKind::Cobra => cfg.extra.cobra.base_range,
+            TowerKind::HeliPilot => cfg.extra.heli_pilot.base_range,
+            TowerKind::BoomerangThrower => cfg.extra.boomerang_thrower.base_range,
+            TowerKind::SuperMonkey => {
+                let mut r = cfg.extra.super_monkey.base_range;
+                if self.path2 >= 1 {
+                    r += cfg.extra.super_monkey.super_range_bonus;
+                }
+                if self.path2 >= 2 {
+                    r += cfg.extra.super_monkey.epic_range_bonus;
+                }
+                r
+            }
+            TowerKind::SpikeFactory => cfg.extra.spike_factory.base_range,
+        };
+        if self.kind == TowerKind::MonkeyVillage {
+            base_r
+        } else {
+            base_r * self.village_range_mult
         }
     }
 
     #[inline]
     pub fn has_activated_ability(&self) -> bool {
-        (self.kind == TowerKind::DartMonkey && self.path2 == 4)
-            || (self.kind == TowerKind::MonkeyAce && self.path2 == 4)
+        self.path2 == 4 && self.kind != TowerKind::BananaFarm
+    }
+
+    /// 7-dim functional capability vector `[can_camo, can_lead, is_aoe, is_moab_dps, is_stall, is_eco, is_water]`
+    /// for Phase-2 opponent-tower generalization.
+    #[inline]
+    pub fn capability_tags(&self) -> [f32; 7] {
+        let can_camo = if self.detects_camo() { 1.0 } else { 0.0 };
+        let can_lead = if self.pops_lead() { 1.0 } else { 0.0 };
+        let is_aoe = if match self.kind {
+            TowerKind::TackShooter | TowerKind::BombTower | TowerKind::MortarTower | TowerKind::IceTower => true,
+            TowerKind::WizardMonkey => self.path1 >= 2 || self.path2 >= 1,
+            TowerKind::MonkeySub => self.path1 >= 4 || self.path2 >= 2,
+            TowerKind::MonkeyBuccaneer => self.path2 >= 3,
+            TowerKind::MonkeyAce => self.path2 >= 4 || self.path1 >= 4,
+            TowerKind::BoomerangThrower => self.path1 >= 3,
+            TowerKind::HeliPilot => self.path1 >= 3,
+            TowerKind::SuperMonkey => self.path2 >= 4,
+            TowerKind::SpikeFactory => self.path1 >= 4 || self.path2 >= 4,
+            _ => false,
+        } {
+            1.0
+        } else {
+            0.0
+        };
+        let is_moab_dps = if match self.kind {
+            TowerKind::DartMonkey => self.path2 == 4,
+            TowerKind::MonkeyAce => self.path1 >= 4 || self.path2 >= 4,
+            TowerKind::NinjaMonkey => self.path1 >= 4,
+            TowerKind::MonkeyBuccaneer => self.path1 >= 3 || self.path2 == 4,
+            TowerKind::MonkeySub => self.path2 >= 3,
+            TowerKind::BombTower => self.path2 >= 3,
+            TowerKind::WizardMonkey => self.path2 == 4,
+            TowerKind::HeliPilot => self.path1 >= 4,
+            TowerKind::BoomerangThrower => self.path2 >= 4,
+            TowerKind::SuperMonkey => true,
+            TowerKind::SpikeFactory => self.path2 >= 3,
+            TowerKind::Cobra => self.path2 >= 4,
+            _ => false,
+        } {
+            1.0
+        } else {
+            0.0
+        };
+        let is_stall = if match self.kind {
+            TowerKind::IceTower => true,
+            TowerKind::NinjaMonkey => self.path2 >= 2,
+            TowerKind::WizardMonkey => self.path1 >= 3,
+            TowerKind::BombTower => self.path1 >= 4,
+            TowerKind::MortarTower => self.path2 == 4,
+            TowerKind::HeliPilot => self.path2 >= 3,
+            _ => false,
+        } {
+            1.0
+        } else {
+            0.0
+        };
+        let is_eco = if self.kind == TowerKind::BananaFarm
+            || (self.kind == TowerKind::MonkeyVillage && self.path1 >= 3)
+            || (self.kind == TowerKind::Cobra && self.path1 >= 1)
+            || (self.kind == TowerKind::HeliPilot && self.path2 >= 4)
+        {
+            1.0
+        } else {
+            0.0
+        };
+        let is_water = if self.kind.is_water_tower() { 1.0 } else { 0.0 };
+        [can_camo, can_lead, is_aoe, is_moab_dps, is_stall, is_eco, is_water]
     }
 
     #[inline]

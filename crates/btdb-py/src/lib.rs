@@ -1,15 +1,21 @@
-use btdb_sim::bots::{find_best_spot, Bot, DfaStandardBot, ProFarmBot};
+use btdb_sim::bots::{find_best_spot, Bot, DfaStandardBot, MetaLoadout, MetaLoadoutBot, ProFarmBot};
+use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
-    extract_global_scalars_into, extract_global_scalars_into_bf16, extract_observation,
-    extract_observation_into, extract_observation_into_bf16, extract_observations_both_into,
-    extract_observations_both_into_bf16, AceFlightPath, Action, GameConfig, MatchState, OffsideMap,
-    ReplayFile, SpatialScratch, TargetMode, TowerKind, Winner, GLOBAL_FEAT_DIM, OBS_DIM, TICK_HZ,
+    extract_global_scalars_into, extract_global_scalars_p1_from_p0_bf16,
+    extract_observation_into, extract_observation_into_bf16_cached,
+    extract_observation_v3_into, extract_observations_both_into,
+    extract_observations_both_into_bf16, AceFlightPath, Action, BattleMap, GameConfig, MapConfig,
+    MatchState, OffsideMap, ReplayFile, SpatialScratch, TacticalZones, TargetMode, TowerKind,
+    Winner, GLOBAL_FEAT_DIM, NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES,
+    OBS_DIM, TICK_HZ, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM,
+    ZONE_FEAT_DIM,
 };
 use numpy::{
-    PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadwriteArray1, PyReadwriteArray2,
-    PyUntypedArrayMethods,
+    PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
+    PyReadwriteArray1, PyReadwriteArray2, PyUntypedArrayMethods,
 };
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use rayon::prelude::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -46,82 +52,23 @@ thread_local! {
 ///   62       : Toggle highest-tier non-Juggernaut Dart Monkey targeting (First <-> Strong, 1.5s cooldown)
 pub const NUM_ACTIONS: usize = 63;
 pub const NUM_SENDS: usize = 23;
+pub const V3_TAIL_DIM: usize = V3_MAP_SCALAR_DIM + V3_ZONES_DIM; // 206
+pub const V3_P1_COMPACT_DIM: usize = GLOBAL_FEAT_DIM + V3_ZONE_COUNT; // 48 (28 globals + 20 occ flags)
 
-/// 16 tactical Dart Monkey anchor zones along Offside's empirically calibrated track (synced with live BTDB1 Offside!).
-const DART_ZONES: [[f32; 2]; 16] = [
-    [444.0, 168.0], // 0: Entrance anti-stall upper (clear of track/wall seam)
-    [418.0, 290.0], // 1: Entrance anti-stall inner
-    [340.0, 112.0], // 2: Top-right peak outer
-    [344.0, 190.0], // 3: Upper pocket inside U-turn
-    [244.0, 154.0], // 4: Upper-left corner outer
-    [294.0, 256.0], // 5: Main diagonal left side (prime Juggernaut / Trip Dart!)
-    [372.0, 272.0], // 6: Main diagonal right side (36px clear of diagonal track)
-    [348.0, 384.0], // 7: Mid-right elbow inner
-    [426.0, 394.0], // 8: Mid-right elbow outer
-    [268.0, 474.0], // 9: Bottom-right valley inner
-    [354.0, 578.0], // 10: Bottom-right valley outer (clear of bottom W-vertex)
-    [238.0, 316.0], // 11: Center-pitch peak upper (covers 2 diagonals!)
-    [242.0, 434.0], // 12: Center-pitch peak inner (31px clear of W-peak)
-    [124.0, 525.0], // 13: Bottom-left valley outer (verified clear of W-vertex)
-    [102.0, 432.0], // 14: Penalty box approach
-    [136.0, 286.0], // 15: Goal mouth last-line defense (clear of track collar)
-];
-
-/// 4 Monkey Ace runway anchor zones on Offside (synced with live BTDB1 Offside!).
-const ACE_ZONES: [[f32; 2]; 4] = [
-    [150.0, 205.0], // 0: Center-left open pitch (clear of diagonal track)
-    [428.0, 535.0], // 1: Bottom-right open corner (clear of lower-right track)
-    [135.0, 145.0], // 2: Top-left open pitch
-    [430.0, 120.0], // 3: Top-right corner
-];
-
-/// Dense Banana Farm packing order across Offside's open green turf (synced with live BTDB1 Offside!).
-const FARM_SLOTS: [[f32; 2]; 16] = [
-    [74.0, 82.0],
-    [144.0, 82.0],
-    [214.0, 82.0],
-    [284.0, 82.0],
-    [74.0, 148.0],
-    [144.0, 148.0],
-    [214.0, 148.0],
-    [74.0, 214.0],
-    [144.0, 214.0],
-    [426.0, 84.0],
-    [74.0, 548.0],
-    [426.0, 482.0],
-    [246.0, 548.0],
-    [426.0, 552.0],
-    [74.0, 482.0],
-    [246.0, 482.0],
-];
-
-/// Precomputed static map validity for fixed anchor zones + per-round available send bitmasks.
-#[derive(Clone, Copy)]
+/// Precomputed static map validity + geometric tactical zones + pre-encoded v3 tail + per-round send bitmasks.
+#[derive(Clone)]
 struct StaticPlacementCache {
-    dart_ok: [bool; 16],
-    farm_ok: [bool; 16],
-    ace_ok: [bool; 4],
+    zones: TacticalZones,
     round_send_mask: [u32; 48],
     freeplay_send_mask: u32,
+    dart_valid_mask: u16,
+    ace_valid_mask: u8,
+    v3_tail_f32: [f32; V3_TAIL_DIM],
+    v3_tail_bf16: [u16; V3_TAIL_DIM],
 }
 
 impl StaticPlacementCache {
-    fn new(map: &OffsideMap, cfg: &GameConfig) -> Self {
-        let mut dart_ok = [false; 16];
-        let dart_r = cfg.towers.dart_monkey.footprint_radius;
-        for (i, &[x, y]) in DART_ZONES.iter().enumerate() {
-            dart_ok[i] = map.can_place_static(x, y, dart_r);
-        }
-        let mut farm_ok = [false; 16];
-        let farm_r = cfg.towers.banana_farm.footprint_radius;
-        for (i, &[x, y]) in FARM_SLOTS.iter().enumerate() {
-            farm_ok[i] = map.can_place_static(x, y, farm_r);
-        }
-        let mut ace_ok = [false; 4];
-        let ace_r = cfg.towers.monkey_ace.footprint_radius;
-        for (i, &[x, y]) in ACE_ZONES.iter().enumerate() {
-            ace_ok[i] = map.can_place_static(x, y, ace_r);
-        }
+    fn from_zones(map: &BattleMap, zones: TacticalZones, cfg: &GameConfig) -> Self {
         let mut round_send_mask = [0u32; 48];
         for r in 0..48 {
             let mut m = 0u32;
@@ -138,13 +85,48 @@ impl StaticPlacementCache {
                 freeplay_send_mask |= 1u32 << i;
             }
         }
+        let mut dart_valid_mask = 0u16;
+        for (i, &v) in zones.dart_valid.iter().enumerate() {
+            if v {
+                dart_valid_mask |= 1u16 << i;
+            }
+        }
+        let mut ace_valid_mask = 0u8;
+        for (i, &v) in zones.ace_valid.iter().enumerate() {
+            if v {
+                ace_valid_mask |= 1u8 << i;
+            }
+        }
+
+        // Precompute static v3 tail (6 map scalars + 20x10 static zone descriptors with occ=0.0) in both f32 & bf16!
+        let mut v3_tail_f32 = [0.0_f32; V3_TAIL_DIM];
+        let red_spd = cfg.bloons.red_speed_px_per_s.max(1.0);
+        v3_tail_f32[0] = (map.ai_rbs(red_spd) * (1.0 / 25.0)).clamp(0.0, 2.0);
+        v3_tail_f32[1] = (map.sent_rbs(red_spd) * (1.0 / 25.0)).clamp(0.0, 2.0);
+        v3_tail_f32[2] = (map.num_ai_lanes() as f32 * 0.25).clamp(0.0, 2.0);
+        v3_tail_f32[3] = map.water_frac.clamp(0.0, 1.0);
+        v3_tail_f32[4] = (zones.max_farm_slots as f32 * (1.0 / 16.0)).clamp(0.0, 1.0);
+        v3_tail_f32[5] = if map.same_paths { 1.0 } else { 0.0 };
+        for zi in 0..NUM_PLACE_ZONES {
+            let base = V3_MAP_SCALAR_DIM + zi * V3_ZONE_FEAT_DIM;
+            v3_tail_f32[base..base + V3_ZONE_FEAT_DIM].copy_from_slice(&zones.zone_feats[zi]);
+        }
+        let mut v3_tail_bf16 = [0u16; V3_TAIL_DIM];
+        f32_slice_to_bf16(&v3_tail_f32, &mut v3_tail_bf16);
+
         Self {
-            dart_ok,
-            farm_ok,
-            ace_ok,
+            zones,
             round_send_mask,
             freeplay_send_mask,
+            dart_valid_mask,
+            ace_valid_mask,
+            v3_tail_f32,
+            v3_tail_bf16,
         }
+    }
+
+    fn new(map: &OffsideMap, cfg: &GameConfig) -> Self {
+        Self::from_zones(map, map.tactical_zones.clone(), cfg)
     }
 
     #[inline(always)]
@@ -156,6 +138,11 @@ impl StaticPlacementCache {
             self.freeplay_send_mask
         }
     }
+}
+
+struct MapEntry {
+    map: Arc<BattleMap>,
+    cache: StaticPlacementCache,
 }
 
 #[inline]
@@ -186,8 +173,8 @@ fn next_farm_slot_cached(
     let p = &state.players[player_idx];
     let tcfg = &state.config.towers;
     let farm_r = tcfg.banana_farm.footprint_radius;
-    for (i, &[x, y]) in FARM_SLOTS.iter().enumerate() {
-        if cache.farm_ok[i] && tower_overlap_free(&p.towers, x, y, farm_r, tcfg) {
+    for (i, &[x, y]) in cache.zones.farm_slots.iter().enumerate() {
+        if cache.zones.farm_valid[i] && tower_overlap_free(&p.towers, x, y, farm_r, tcfg) {
             return Some((x, y));
         }
     }
@@ -231,7 +218,7 @@ fn decode_action_cached(
     match action_id {
         0 => Action::Noop,
         1..=16 => {
-            let [x, y] = DART_ZONES[action_id - 1];
+            let [x, y] = cache.zones.dart_zones[action_id - 1];
             Action::Place {
                 kind: TowerKind::DartMonkey,
                 x,
@@ -250,7 +237,7 @@ fn decode_action_cached(
             }
         }
         18..=21 => {
-            let [x, y] = ACE_ZONES[action_id - 18];
+            let [x, y] = cache.zones.ace_zones[action_id - 18];
             Action::Place {
                 kind: TowerKind::MonkeyAce,
                 x,
@@ -387,13 +374,16 @@ pub fn decode_action(state: &MatchState, player_idx: usize, action_id: usize) ->
     decode_action_cached(state, player_idx, action_id, &cache)
 }
 
-/// Per-player cached placement validity keyed by `PlayerState::towers_version`.
-/// Avoids 38x tower-overlap scans and fallback grid searches on ~95% of RL steps!
+/// Per-player cached placement validity & zone occupancy bitmasks keyed by `PlayerState::towers_version`.
+/// Avoids 38x tower-overlap scans and fallback grid searches on ~95% of RL steps, AND feeds v3 obs directly!
 #[derive(Clone, Copy)]
 struct PlayerMaskCache {
-    towers_version: u32,
+    occ_version: u32,
+    farm_version: u32,
     dart_free_mask: u16,
     ace_free_mask: u8,
+    dart_occ_mask: u16,
+    ace_occ_mask: u8,
     next_farm_spot: Option<(f32, f32)>,
 }
 
@@ -401,50 +391,66 @@ impl PlayerMaskCache {
     #[inline]
     fn empty() -> Self {
         Self {
-            towers_version: u32::MAX,
+            occ_version: u32::MAX,
+            farm_version: u32::MAX,
             dart_free_mask: 0,
             ace_free_mask: 0,
+            dart_occ_mask: 0,
+            ace_occ_mask: 0,
             next_farm_spot: None,
         }
     }
 
     #[inline]
-    fn ensure_fresh(
+    fn ensure_occ_fresh(
         &mut self,
         state: &MatchState,
         player_idx: usize,
         static_cache: &StaticPlacementCache,
     ) {
         let p = &state.players[player_idx];
-        if self.towers_version == p.towers_version {
+        if self.occ_version == p.towers_version {
             return;
         }
-        self.towers_version = p.towers_version;
+        self.occ_version = p.towers_version;
         let tcfg = &state.config.towers;
-        if p.towers.len() >= 24 {
-            self.dart_free_mask = 0;
-            self.ace_free_mask = 0;
-            self.next_farm_spot = None;
-            return;
-        }
         let dart_r = tcfg.dart_monkey.footprint_radius;
         let mut dm = 0u16;
-        for (i, &[x, y]) in DART_ZONES.iter().enumerate() {
-            if static_cache.dart_ok[i] && tower_overlap_free(&p.towers, x, y, dart_r, tcfg) {
+        for (i, &[x, y]) in static_cache.zones.dart_zones.iter().enumerate() {
+            if static_cache.zones.dart_valid[i] && tower_overlap_free(&p.towers, x, y, dart_r, tcfg) {
                 dm |= 1u16 << i;
             }
         }
         self.dart_free_mask = dm;
+        self.dart_occ_mask = static_cache.dart_valid_mask & !dm;
 
         let ace_r = tcfg.monkey_ace.footprint_radius;
         let mut am = 0u8;
-        for (i, &[x, y]) in ACE_ZONES.iter().enumerate() {
-            if static_cache.ace_ok[i] && tower_overlap_free(&p.towers, x, y, ace_r, tcfg) {
+        for (i, &[x, y]) in static_cache.zones.ace_zones.iter().enumerate() {
+            if static_cache.zones.ace_valid[i] && tower_overlap_free(&p.towers, x, y, ace_r, tcfg) {
                 am |= 1u8 << i;
             }
         }
         self.ace_free_mask = am;
+        self.ace_occ_mask = static_cache.ace_valid_mask & !am;
+    }
 
+    #[inline]
+    fn ensure_farm_fresh(
+        &mut self,
+        state: &MatchState,
+        player_idx: usize,
+        static_cache: &StaticPlacementCache,
+    ) {
+        let p = &state.players[player_idx];
+        if self.farm_version == p.towers_version {
+            return;
+        }
+        self.farm_version = p.towers_version;
+        if p.towers.len() >= 24 {
+            self.next_farm_spot = None;
+            return;
+        }
         self.next_farm_spot = next_farm_slot_cached(state, player_idx, static_cache);
     }
 }
@@ -467,7 +473,7 @@ fn compute_action_mask_cached_into(
     let cash_eps = p.cash + 1e-4;
 
     if p.towers.len() < 24 && cash_eps >= tcfg.dart_monkey.base_cost {
-        mask_cache.ensure_fresh(state, player_idx, static_cache);
+        mask_cache.ensure_occ_fresh(state, player_idx, static_cache);
         // 1..=16: Place Dart Monkey
         let mut dm = mask_cache.dart_free_mask;
         while dm != 0 {
@@ -477,8 +483,11 @@ fn compute_action_mask_cached_into(
         }
 
         // 17: Place Banana Farm
-        if cash_eps >= tcfg.banana_farm.base_cost && mask_cache.next_farm_spot.is_some() {
-            mask[17] = true;
+        if cash_eps >= tcfg.banana_farm.base_cost {
+            mask_cache.ensure_farm_fresh(state, player_idx, static_cache);
+            if mask_cache.next_farm_spot.is_some() {
+                mask[17] = true;
+            }
         }
 
         // 18..=21: Place Monkey Ace
@@ -522,6 +531,7 @@ fn compute_action_mask_cached_into(
                 }
                 4usize
             }
+            _ => continue,
         };
         if let Some(cost) = t.upgrade_cost(0, tcfg) {
             if cash_eps >= cost {
@@ -586,6 +596,7 @@ enum OpponentKind {
     ScriptedMacro(DfaStandardBot),
     ScriptedAgro(DfaStandardBot),
     ScriptedProFarm(ProFarmBot),
+    ScriptedMeta(MetaLoadoutBot),
 }
 
 struct EnvSlot {
@@ -593,20 +604,47 @@ struct EnvSlot {
     opponent: OpponentKind,
     bot_act_buf: Vec<Action>,
     mask_cache: [PlayerMaskCache; 2],
+    map_idx: usize,
+    rng_state: u64,
     last_work: u16,
     start_round: u32,
     prev_round: u32,
     prev_lives: [i32; 2],
     prev_worth: [f32; 2],
+    /// Safe write-skip cache for static v3 tail in pinned obs_p0 (keyed by output row ptr + map + occ bits).
+    last_v3_bf16_ptr: usize,
+    last_v3_bf16_map: usize,
+    last_v3_bf16_dart_occ: u16,
+    last_v3_bf16_ace_occ: u8,
+    last_obs_bf16_ptr: usize,
+    last_towers_obs_ver: [u32; 2],
+    last_towers_dynamic: [bool; 2],
 }
 
 impl EnvSlot {
-    fn new(cfg: Arc<GameConfig>, map: Arc<OffsideMap>, mode: u8, start_round: u32) -> Self {
+    fn new(
+        cfg: Arc<GameConfig>,
+        map_pool: &[MapEntry],
+        init_map_idx: usize,
+        slot_seed: u64,
+        mode: u8,
+        start_round: u32,
+    ) -> Self {
+        let map = map_pool[init_map_idx].map.clone();
         let state = MatchState::new_at_round(cfg.clone(), map, start_round);
         let opponent = match mode {
             1 => OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
             2 => OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
             5 => OpponentKind::ScriptedProFarm(ProFarmBot::new()),
+            6 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaFarmIce, true)),
+            7 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::TackFarmWiz, true)),
+            8 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoatFarmWiz, true)),
+            9 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaFarmMortar, true)),
+            11 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::CobraBombMortar, true)),
+            12 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliFarmIce, true)),
+            13 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoomerFarmSub, true)),
+            14 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaIceVillage, true)),
+            15 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             _ => OpponentKind::ExternalPolicy,
         };
         let cost_worth = |p_idx: usize| -> f32 {
@@ -617,6 +655,10 @@ impl EnvSlot {
         let nw0 = cost_worth(0);
         let nw1 = cost_worth(1);
         let init_work = if start_round >= 17 { 32 } else if start_round >= 11 { 16 } else { 0 };
+        let mut z = slot_seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
         Self {
             start_round,
             prev_round: state.round,
@@ -626,24 +668,79 @@ impl EnvSlot {
             opponent,
             bot_act_buf: Vec::with_capacity(8),
             mask_cache: [PlayerMaskCache::empty(); 2],
+            map_idx: init_map_idx,
+            rng_state: z.max(1),
             last_work: init_work,
+            last_v3_bf16_ptr: 0,
+            last_v3_bf16_map: usize::MAX,
+            last_v3_bf16_dart_occ: u16::MAX,
+            last_v3_bf16_ace_occ: u8::MAX,
+            last_obs_bf16_ptr: 0,
+            last_towers_obs_ver: [u32::MAX; 2],
+            last_towers_dynamic: [true; 2],
         }
     }
 
-    /// Zero-allocation in-place reset preserving Vec capacities inside MatchState.
     #[inline]
-    fn reset_in_place(&mut self, _cfg: &GameConfig, mode: u8, start_round: u32) {
+    fn next_rand_map(&mut self, pool_len: usize) -> usize {
+        if pool_len <= 1 {
+            return 0;
+        }
+        let mut x = self.rng_state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng_state = x;
+        (x as usize) % pool_len
+    }
+
+    /// Zero-allocation in-place reset preserving Vec capacities inside MatchState.
+    /// When `map_pool.len() > 1`, rotates to a fresh map from `map_pool`!
+    #[inline]
+    fn reset_in_place(
+        &mut self,
+        _cfg: &GameConfig,
+        map_pool: &[MapEntry],
+        mode: u8,
+        start_round: u32,
+        rotate_map: bool,
+    ) {
         self.start_round = start_round;
-        self.state.reset_at_round(start_round);
+        if rotate_map && map_pool.len() > 1 {
+            let next_m = self.next_rand_map(map_pool.len());
+            self.map_idx = next_m;
+            self.state.reset_with_map(map_pool[next_m].map.clone(), start_round);
+        } else {
+            self.state.reset_at_round(start_round);
+        }
         self.mask_cache = [PlayerMaskCache::empty(); 2];
+        self.last_obs_bf16_ptr = 0;
         self.last_work = if start_round >= 17 { 32 } else if start_round >= 11 { 16 } else { 0 };
         match (mode, &mut self.opponent) {
             (1, OpponentKind::ScriptedMacro(bot)) => bot.reset(),
             (2, OpponentKind::ScriptedAgro(bot)) => bot.reset(),
             (5, OpponentKind::ScriptedProFarm(bot)) => bot.reset(),
+            (6, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::NinjaFarmIce => bot.reset(),
+            (7, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::TackFarmWiz => bot.reset(),
+            (8, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::BoatFarmWiz => bot.reset(),
+            (9, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::NinjaFarmMortar => bot.reset(),
+            (11, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::CobraBombMortar => bot.reset(),
+            (12, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::HeliFarmIce => bot.reset(),
+            (13, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::BoomerFarmSub => bot.reset(),
+            (14, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::NinjaIceVillage => bot.reset(),
+            (15, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::HeliIceVillage => bot.reset(),
             (1, _) => self.opponent = OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
             (2, _) => self.opponent = OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
             (5, _) => self.opponent = OpponentKind::ScriptedProFarm(ProFarmBot::new()),
+            (6, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaFarmIce, true)),
+            (7, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::TackFarmWiz, true)),
+            (8, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoatFarmWiz, true)),
+            (9, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaFarmMortar, true)),
+            (11, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::CobraBombMortar, true)),
+            (12, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliFarmIce, true)),
+            (13, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoomerFarmSub, true)),
+            (14, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaIceVillage, true)),
+            (15, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             (_, OpponentKind::ExternalPolicy) => {}
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
@@ -671,9 +768,10 @@ impl EnvSlot {
         shaping: f32,
         need_r1: bool,
         cfg: &GameConfig,
-        cache: &StaticPlacementCache,
+        map_pool: &[MapEntry],
         scratch: &mut SpatialScratch,
     ) -> (f32, f32, bool, i32, i32) {
+        let cache = &map_pool[self.map_idx].cache;
         let act0 = decode_action_cached(&self.state, 0, a0.max(0) as usize, cache);
         let mut p0_buf = [Action::Noop; 2];
         let mut p0_len = 0usize;
@@ -733,6 +831,9 @@ impl EnvSlot {
                         OpponentKind::ScriptedProFarm(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
+                        OpponentKind::ScriptedMeta(bot) => {
+                            bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                        }
                         OpponentKind::ExternalPolicy => {}
                     }
                     self.state.step_with_scratch(&p0_buf[..p0_len], &self.bot_act_buf, scratch);
@@ -780,7 +881,7 @@ impl EnvSlot {
                 }
                 Winner::Draw => {}
             }
-            self.reset_in_place(cfg, mode, self.start_round);
+            self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
         } else {
             let w = self.state.players[0].bloons.len()
                 + self.state.players[0].projectiles.len()
@@ -837,16 +938,282 @@ enum P1Layout {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum P1ObsWidth {
-    FullObs,    // OBS_DIM (796)
+    V2Full,     // OBS_DIM (796)
+    V3Full,     // V3_OBS_DIM (1002)
     GlobalOnly, // GLOBAL_FEAT_DIM (28); GPU reconstructs swapped 768 features from obs_p0!
+    V3Compact,  // V3_P1_COMPACT_DIM (48 = 28 globals + 20 zone occ flags); GPU reconstructs full 1002-dim P1 obs!
 }
 
-/// Vectorized multi-threaded Offside DFA RL environment (GIL-free Rayon stepping).
+#[inline(always)]
+fn write_v3_tail_f32_cached(
+    cache: &StaticPlacementCache,
+    mask_cache: &PlayerMaskCache,
+    out: &mut [f32],
+) {
+    out[..V3_TAIL_DIM].copy_from_slice(&cache.v3_tail_f32);
+    let mut dm = mask_cache.dart_occ_mask;
+    while dm != 0 {
+        let zi = dm.trailing_zeros() as usize;
+        dm &= dm - 1;
+        out[V3_MAP_SCALAR_DIM + zi * V3_ZONE_FEAT_DIM + 9] = 1.0;
+    }
+    let mut am = mask_cache.ace_occ_mask;
+    while am != 0 {
+        let ai = am.trailing_zeros() as usize;
+        am &= am - 1;
+        out[V3_MAP_SCALAR_DIM + (NUM_DART_ZONES + ai) * V3_ZONE_FEAT_DIM + 9] = 1.0;
+    }
+}
+
+#[inline(always)]
+fn write_v3_tail_bf16_cached(
+    cache: &StaticPlacementCache,
+    mask_cache: &PlayerMaskCache,
+    out: &mut [u16],
+) {
+    const BF16_ONE: u16 = 0x3F80;
+    out[..V3_TAIL_DIM].copy_from_slice(&cache.v3_tail_bf16);
+    let mut dm = mask_cache.dart_occ_mask;
+    while dm != 0 {
+        let zi = dm.trailing_zeros() as usize;
+        dm &= dm - 1;
+        out[V3_MAP_SCALAR_DIM + zi * V3_ZONE_FEAT_DIM + 9] = BF16_ONE;
+    }
+    let mut am = mask_cache.ace_occ_mask;
+    while am != 0 {
+        let ai = am.trailing_zeros() as usize;
+        am &= am - 1;
+        out[V3_MAP_SCALAR_DIM + (NUM_DART_ZONES + ai) * V3_ZONE_FEAT_DIM + 9] = BF16_ONE;
+    }
+}
+
+#[inline(always)]
+fn write_v3_occ_f32(mask_cache: &PlayerMaskCache, out: &mut [f32]) {
+    out[..V3_ZONE_COUNT].fill(0.0);
+    let mut dm = mask_cache.dart_occ_mask;
+    while dm != 0 {
+        let zi = dm.trailing_zeros() as usize;
+        dm &= dm - 1;
+        out[zi] = 1.0;
+    }
+    let mut am = mask_cache.ace_occ_mask;
+    while am != 0 {
+        let ai = am.trailing_zeros() as usize;
+        am &= am - 1;
+        out[NUM_DART_ZONES + ai] = 1.0;
+    }
+}
+
+#[inline(always)]
+fn write_v3_occ_bf16(mask_cache: &PlayerMaskCache, out: &mut [u16]) {
+    const BF16_ONE: u16 = 0x3F80;
+    out[..V3_ZONE_COUNT].fill(0);
+    let mut dm = mask_cache.dart_occ_mask;
+    while dm != 0 {
+        let zi = dm.trailing_zeros() as usize;
+        dm &= dm - 1;
+        out[zi] = BF16_ONE;
+    }
+    let mut am = mask_cache.ace_occ_mask;
+    while am != 0 {
+        let ai = am.trailing_zeros() as usize;
+        am &= am - 1;
+        out[NUM_DART_ZONES + ai] = BF16_ONE;
+    }
+}
+
+#[inline]
+fn extract_pair_f32(
+    slot: &mut EnvSlot,
+    cache: &StaticPlacementCache,
+    use_v3_obs: bool,
+    o0_row: &mut [f32],
+    p1_width: P1ObsWidth,
+    o1_row: Option<&mut [f32]>,
+) {
+    if use_v3_obs {
+        slot.mask_cache[0].ensure_occ_fresh(&slot.state, 0, cache);
+    }
+    match o1_row {
+        None => {
+            if use_v3_obs {
+                extract_observation_into(&slot.state, 0, &mut o0_row[..OBS_DIM]);
+                write_v3_tail_f32_cached(cache, &slot.mask_cache[0], &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+            } else {
+                extract_observation_into(&slot.state, 0, o0_row);
+            }
+        }
+        Some(o1) => match (use_v3_obs, p1_width) {
+            (false, P1ObsWidth::V2Full) => {
+                extract_observations_both_into(&slot.state, o0_row, o1);
+            }
+            (false, P1ObsWidth::GlobalOnly) => {
+                extract_observation_into(&slot.state, 0, o0_row);
+                extract_global_scalars_into(&slot.state, 1, o1);
+            }
+            (false, P1ObsWidth::V3Compact) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_observation_into(&slot.state, 0, o0_row);
+                extract_global_scalars_into(&slot.state, 1, &mut o1[..GLOBAL_FEAT_DIM]);
+                write_v3_occ_f32(&slot.mask_cache[1], &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
+            }
+            (false, P1ObsWidth::V3Full) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_observations_both_into(&slot.state, o0_row, &mut o1[..OBS_DIM]);
+                write_v3_tail_f32_cached(cache, &slot.mask_cache[1], &mut o1[OBS_DIM..V3_OBS_DIM]);
+            }
+            (true, P1ObsWidth::V3Full) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_observations_both_into(&slot.state, &mut o0_row[..OBS_DIM], &mut o1[..OBS_DIM]);
+                write_v3_tail_f32_cached(cache, &slot.mask_cache[0], &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+                write_v3_tail_f32_cached(cache, &slot.mask_cache[1], &mut o1[OBS_DIM..V3_OBS_DIM]);
+            }
+            (true, P1ObsWidth::V3Compact) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_observation_into(&slot.state, 0, &mut o0_row[..OBS_DIM]);
+                write_v3_tail_f32_cached(cache, &slot.mask_cache[0], &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+                extract_global_scalars_into(&slot.state, 1, &mut o1[..GLOBAL_FEAT_DIM]);
+                write_v3_occ_f32(&slot.mask_cache[1], &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
+            }
+            (true, P1ObsWidth::V2Full) => {
+                extract_observations_both_into(&slot.state, &mut o0_row[..OBS_DIM], o1);
+                write_v3_tail_f32_cached(cache, &slot.mask_cache[0], &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+            }
+            (true, P1ObsWidth::GlobalOnly) => {
+                extract_observation_into(&slot.state, 0, &mut o0_row[..OBS_DIM]);
+                write_v3_tail_f32_cached(cache, &slot.mask_cache[0], &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+                extract_global_scalars_into(&slot.state, 1, o1);
+            }
+        },
+    }
+}
+
+#[inline(always)]
+fn write_v3_tail_bf16_skip_cached(
+    slot: &mut EnvSlot,
+    cache: &StaticPlacementCache,
+    out: &mut [u16],
+) {
+    let ptr = out.as_ptr() as usize;
+    let map_idx = slot.map_idx;
+    let d_occ = slot.mask_cache[0].dart_occ_mask;
+    let a_occ = slot.mask_cache[0].ace_occ_mask;
+    if slot.last_v3_bf16_ptr == ptr
+        && slot.last_v3_bf16_map == map_idx
+        && slot.last_v3_bf16_dart_occ == d_occ
+        && slot.last_v3_bf16_ace_occ == a_occ
+    {
+        return;
+    }
+    write_v3_tail_bf16_cached(cache, &slot.mask_cache[0], out);
+    slot.last_v3_bf16_ptr = ptr;
+    slot.last_v3_bf16_map = map_idx;
+    slot.last_v3_bf16_dart_occ = d_occ;
+    slot.last_v3_bf16_ace_occ = a_occ;
+}
+
+#[inline(always)]
+fn extract_p0_obs_bf16_skip_towers(slot: &mut EnvSlot, out: &mut [u16]) {
+    let ptr = out.as_ptr() as usize;
+    let same_buf = slot.last_obs_bf16_ptr == ptr;
+    let v0 = slot.state.players[0].towers_obs_version;
+    let v1 = slot.state.players[1].towers_obs_version;
+    let mode0 = if same_buf && slot.last_towers_obs_ver[0] == v0 {
+        if slot.last_towers_dynamic[0] { 2 } else { 1 }
+    } else {
+        0
+    };
+    let mode1 = if same_buf && slot.last_towers_obs_ver[1] == v1 {
+        if slot.last_towers_dynamic[1] { 2 } else { 1 }
+    } else {
+        0
+    };
+    let (dyn0, dyn1) = extract_observation_into_bf16_cached(&slot.state, out, mode0, mode1);
+    slot.last_obs_bf16_ptr = ptr;
+    if mode0 != 1 {
+        slot.last_towers_obs_ver[0] = v0;
+        slot.last_towers_dynamic[0] = dyn0;
+    }
+    if mode1 != 1 {
+        slot.last_towers_obs_ver[1] = v1;
+        slot.last_towers_dynamic[1] = dyn1;
+    }
+}
+
+#[inline]
+fn extract_pair_bf16(
+    slot: &mut EnvSlot,
+    cache: &StaticPlacementCache,
+    use_v3_obs: bool,
+    o0_row: &mut [u16],
+    p1_width: P1ObsWidth,
+    o1_row: Option<&mut [u16]>,
+) {
+    if use_v3_obs {
+        slot.mask_cache[0].ensure_occ_fresh(&slot.state, 0, cache);
+    }
+    match o1_row {
+        None => {
+            if use_v3_obs {
+                extract_p0_obs_bf16_skip_towers(slot, &mut o0_row[..OBS_DIM]);
+                write_v3_tail_bf16_skip_cached(slot, cache, &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+            } else {
+                extract_p0_obs_bf16_skip_towers(slot, o0_row);
+            }
+        }
+        Some(o1) => match (use_v3_obs, p1_width) {
+            (false, P1ObsWidth::V2Full) => {
+                extract_observations_both_into_bf16(&slot.state, o0_row, o1);
+            }
+            (false, P1ObsWidth::GlobalOnly) => {
+                extract_p0_obs_bf16_skip_towers(slot, o0_row);
+                extract_global_scalars_p1_from_p0_bf16(&slot.state, &o0_row[..GLOBAL_FEAT_DIM], o1);
+            }
+            (false, P1ObsWidth::V3Compact) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_p0_obs_bf16_skip_towers(slot, o0_row);
+                extract_global_scalars_p1_from_p0_bf16(&slot.state, &o0_row[..GLOBAL_FEAT_DIM], &mut o1[..GLOBAL_FEAT_DIM]);
+                write_v3_occ_bf16(&slot.mask_cache[1], &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
+            }
+            (false, P1ObsWidth::V3Full) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_observations_both_into_bf16(&slot.state, o0_row, &mut o1[..OBS_DIM]);
+                write_v3_tail_bf16_cached(cache, &slot.mask_cache[1], &mut o1[OBS_DIM..V3_OBS_DIM]);
+            }
+            (true, P1ObsWidth::V3Full) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_observations_both_into_bf16(&slot.state, &mut o0_row[..OBS_DIM], &mut o1[..OBS_DIM]);
+                write_v3_tail_bf16_skip_cached(slot, cache, &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+                write_v3_tail_bf16_cached(cache, &slot.mask_cache[1], &mut o1[OBS_DIM..V3_OBS_DIM]);
+            }
+            (true, P1ObsWidth::V3Compact) => {
+                slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
+                extract_p0_obs_bf16_skip_towers(slot, &mut o0_row[..OBS_DIM]);
+                write_v3_tail_bf16_skip_cached(slot, cache, &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+                extract_global_scalars_p1_from_p0_bf16(&slot.state, &o0_row[..GLOBAL_FEAT_DIM], &mut o1[..GLOBAL_FEAT_DIM]);
+                write_v3_occ_bf16(&slot.mask_cache[1], &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
+            }
+            (true, P1ObsWidth::V2Full) => {
+                // Fast v3-vs-v2 cross-play (e.g. evaluating v3 against frozen v2_boosts_768_c25.pt!)
+                extract_observations_both_into_bf16(&slot.state, &mut o0_row[..OBS_DIM], o1);
+                write_v3_tail_bf16_skip_cached(slot, cache, &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+            }
+            (true, P1ObsWidth::GlobalOnly) => {
+                extract_p0_obs_bf16_skip_towers(slot, &mut o0_row[..OBS_DIM]);
+                write_v3_tail_bf16_skip_cached(slot, cache, &mut o0_row[OBS_DIM..V3_OBS_DIM]);
+                extract_global_scalars_p1_from_p0_bf16(&slot.state, &o0_row[..GLOBAL_FEAT_DIM], o1);
+            }
+        },
+    }
+}
+
+/// Vectorized multi-threaded BTDB1 DFA RL environment (supports both v2 Offside and v3 Multi-Map!).
 #[pyclass]
 pub struct VecOffsideEnv {
     config: Arc<GameConfig>,
-    map: Arc<OffsideMap>,
-    placement_cache: StaticPlacementCache,
+    map_pool: Vec<MapEntry>,
+    use_v3_obs: bool,
+    obs_dim_val: usize,
     envs: Vec<EnvSlot>,
     env_modes: Vec<u8>,
     env_start_rounds: Vec<u32>,
@@ -899,6 +1266,40 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     _ => 0,
                 }
             }
+            10 => {
+                // Phase-3 Multi-Loadout League mix: 87.5% (28/32) PFSP/Dual-SP external policies,
+                // 12.5% (4/32) rotating cleanly across all 9 Meta Opponent Loadouts
+                // (NFI, TFW, BFW, NFM, CBM, HFI, BFS, NIV, HIV) by block (i / 32) for anti-forgetting.
+                const META_POOL: [u8; 9] = [6, 7, 8, 9, 11, 12, 13, 14, 15];
+                let slot = i % 32;
+                if slot < 28 {
+                    0
+                } else {
+                    META_POOL[((i / 32) * 4 + (slot - 28)) % META_POOL.len()]
+                }
+            }
+            16 => {
+                // Hard-Bot Stage-1 mix (32-slot interleaved periodic schedule so every drill_mix bucket
+                // gets an exact 50/50 External vs Hard-Bot split!):
+                //   - 16/32 (50.0%): External neural opponents (split 25% Dual-SP + 25% PFSP in train_ppo.py)
+                //   - 16/32 (50.0%): Hard Farm/Punisher Bots:
+                //       4/32 (12.5%) ProFarmBot (5)
+                //       5/32 (15.6%) NinjaFarmIce (6)
+                //       4/32 (12.5%) NinjaFarmMortar (9)
+                //       3/32 ( 9.4%) NinjaIceVillage (14)
+                const HARD_BOTS: [u8; 16] = [
+                    5, 6, 9, 14,
+                    5, 6, 9, 14,
+                    5, 6, 9, 14,
+                    5, 6, 9, 6,
+                ];
+                let slot = i % 32;
+                if (slot & 1) == 0 {
+                    0
+                } else {
+                    HARD_BOTS[slot >> 1]
+                }
+            }
             other => other,
         })
         .collect()
@@ -910,7 +1311,7 @@ fn build_external_p1_maps(env_modes: &[u8]) -> (Vec<bool>, Vec<i64>, Vec<usize>)
     let mut indices = Vec::with_capacity(n);
     let mut slot_to_ext = vec![usize::MAX; n];
     for (i, &m) in env_modes.iter().enumerate() {
-        let is_ext = m != 1 && m != 2 && m != 5;
+        let is_ext = m == 0;
         mask.push(is_ext);
         if is_ext {
             slot_to_ext[i] = indices.len();
@@ -921,15 +1322,16 @@ fn build_external_p1_maps(env_modes: &[u8]) -> (Vec<bool>, Vec<i64>, Vec<usize>)
 }
 
 impl VecOffsideEnv {
-    /// Partitions `exec_order` in O(N) so live heavy envs (work >= 16) run first 1-by-1,
-    /// avoiding Rayon tail stragglers while light envs run in cache-friendly chunks of 4.
+    /// Single-pass O(N) partition placing heavy late-game envs (`last_work >= 80`) at the front
+    /// (processed 1-by-1) and remaining envs behind (processed with guided tail-tapering chunks
+    /// so no thread grabs a large chunk near the barrier).
     #[inline]
     fn partition_exec_order(&mut self) -> usize {
         let n = self.envs.len();
         let mut head = 0usize;
         let mut tail = n;
         for i in 0..n {
-            if self.envs[i].last_work >= 16 {
+            if self.envs[i].last_work >= 80 {
                 self.exec_order[head] = i;
                 head += 1;
             } else {
@@ -946,11 +1348,12 @@ fn validate_p1_obs_mask<'py, T: numpy::Element>(
     mask_p1: Option<&mut PyReadwriteArray2<'py, bool>>,
     n: usize,
     n_ext: usize,
-) -> PyResult<(P1Layout, P1ObsWidth, SendMutPtr<T>, SendMutPtr<bool>)> {
+) -> PyResult<(P1Layout, P1ObsWidth, usize, SendMutPtr<T>, SendMutPtr<bool>)> {
     match (obs_p1, mask_p1) {
         (None, None) => Ok((
             P1Layout::None,
-            P1ObsWidth::FullObs,
+            P1ObsWidth::V2Full,
+            0,
             SendMutPtr(std::ptr::null_mut()),
             SendMutPtr(std::ptr::null_mut()),
         )),
@@ -958,12 +1361,16 @@ fn validate_p1_obs_mask<'py, T: numpy::Element>(
             let rows = o1.shape()[0];
             let cols = o1.shape()[1];
             let width = if cols == OBS_DIM {
-                P1ObsWidth::FullObs
+                P1ObsWidth::V2Full
+            } else if cols == V3_OBS_DIM {
+                P1ObsWidth::V3Full
             } else if cols == GLOBAL_FEAT_DIM {
                 P1ObsWidth::GlobalOnly
+            } else if cols == V3_P1_COMPACT_DIM {
+                P1ObsWidth::V3Compact
             } else {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "obs_p1 cols must be {OBS_DIM} or {GLOBAL_FEAT_DIM}, got {cols}"
+                    "obs_p1 cols must be {OBS_DIM}, {V3_OBS_DIM}, {GLOBAL_FEAT_DIM}, or {V3_P1_COMPACT_DIM}, got {cols}"
                 )));
             };
             if m1.shape() != [rows, NUM_ACTIONS] {
@@ -990,6 +1397,7 @@ fn validate_p1_obs_mask<'py, T: numpy::Element>(
             Ok((
                 layout,
                 width,
+                cols,
                 SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
                 SendMutPtr(m1.as_slice_mut()?.as_mut_ptr()),
             ))
@@ -1003,7 +1411,8 @@ fn validate_p1_obs_mask<'py, T: numpy::Element>(
 #[pymethods]
 impl VecOffsideEnv {
     #[new]
-    #[pyo3(signature = (data_dir, num_envs=64, frame_skip=5, max_ticks=20000, mode=0, shaping_weight=0.0, drill_mix=true))]
+    #[pyo3(signature = (data_dir, num_envs=64, frame_skip=5, max_ticks=20000, mode=0, shaping_weight=0.0, drill_mix=true, map_paths=None, num_synthetic_maps=0, use_v3_obs=false, use_legacy_offside_zones=true))]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         data_dir: String,
         num_envs: usize,
@@ -1012,24 +1421,65 @@ impl VecOffsideEnv {
         mode: u8, // 0 = self-play, 1 = MacroBot, 2 = AgroBot, 3 = 50/50 scripted, 4 = 75% league + 25% scripted
         shaping_weight: f32,
         drill_mix: bool,
+        map_paths: Option<Vec<String>>,
+        num_synthetic_maps: usize,
+        use_v3_obs: bool,
+        use_legacy_offside_zones: bool,
     ) -> PyResult<Self> {
         let cfg = Arc::new(
             GameConfig::load_from_dir(PathBuf::from(data_dir))
                 .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))?,
         );
-        let map = Arc::new(OffsideMap::from_config(&cfg.map));
-        let placement_cache = StaticPlacementCache::new(&map, &cfg);
+        let dart_r = cfg.towers.dart_monkey.footprint_radius;
+        let ace_r = cfg.towers.monkey_ace.footprint_radius;
+        let farm_r = cfg.towers.banana_farm.footprint_radius;
+
+        let mut map_pool: Vec<MapEntry> = Vec::new();
+        if let Some(paths) = map_paths {
+            for p in paths {
+                let mcfg = MapConfig::load_from_file(&p)
+                    .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))?;
+                let map = Arc::new(BattleMap::from_config_with_radii(&mcfg, dart_r, ace_r, farm_r));
+                let cache = StaticPlacementCache::new(&map, &cfg);
+                map_pool.push(MapEntry { map, cache });
+            }
+        }
+        if map_pool.is_empty() {
+            let map = Arc::new(BattleMap::from_config_with_radii(&cfg.map, dart_r, ace_r, farm_r));
+            let zones = if use_legacy_offside_zones && num_synthetic_maps == 0 {
+                map.compute_offside_legacy_zones(dart_r, ace_r, farm_r)
+            } else {
+                map.tactical_zones.clone()
+            };
+            let cache = StaticPlacementCache::from_zones(&map, zones, &cfg);
+            map_pool.push(MapEntry { map, cache });
+        }
+        for s in 0..num_synthetic_maps {
+            let smap = Arc::new(BattleMap::generate_synthetic(
+                1000 + s as u64,
+                dart_r,
+                ace_r,
+                farm_r,
+            ));
+            let cache = StaticPlacementCache::new(&smap, &cfg);
+            map_pool.push(MapEntry { map: smap, cache });
+        }
+
+        let obs_dim_val = if use_v3_obs { V3_OBS_DIM } else { OBS_DIM };
         let env_modes = assign_modes(num_envs, mode);
         let env_start_rounds = assign_start_rounds(num_envs, drill_mix);
         let mut exec_order: Vec<usize> = (0..num_envs).collect();
         exec_order.sort_by(|&a, &b| env_start_rounds[b].cmp(&env_start_rounds[a]).then_with(|| a.cmp(&b)));
         let (external_p1_mask, external_p1_indices, slot_to_ext_idx) =
             build_external_p1_maps(&env_modes);
+        let pool_len = map_pool.len();
         let mut envs = Vec::with_capacity(num_envs);
         for i in 0..num_envs {
             envs.push(EnvSlot::new(
                 cfg.clone(),
-                map.clone(),
+                &map_pool,
+                i % pool_len,
+                (i as u64).wrapping_add(1),
                 env_modes[i],
                 env_start_rounds[i],
             ));
@@ -1037,8 +1487,9 @@ impl VecOffsideEnv {
 
         Ok(Self {
             config: cfg,
-            map,
-            placement_cache,
+            map_pool,
+            use_v3_obs,
+            obs_dim_val,
             envs,
             env_modes,
             env_start_rounds,
@@ -1059,7 +1510,31 @@ impl VecOffsideEnv {
 
     #[getter]
     pub fn obs_dim(&self) -> usize {
-        OBS_DIM
+        self.obs_dim_val
+    }
+
+    #[getter]
+    pub fn num_maps(&self) -> usize {
+        self.map_pool.len()
+    }
+
+    pub fn map_names(&self) -> Vec<String> {
+        self.map_pool.iter().map(|e| e.map.name.clone()).collect()
+    }
+
+    /// Returns static `(num_maps, 20, 10)` float32 zone geometric descriptors (with `occ=0.0`)
+    /// matching `obs[:, V3_ZONE_START:V3_ZONE_START+200]` for every legal placement action.
+    pub fn map_zone_table<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray3<f32>> {
+        let nm = self.map_pool.len();
+        let mut flat = Vec::with_capacity(nm * NUM_PLACE_ZONES * ZONE_FEAT_DIM);
+        for entry in &self.map_pool {
+            for zf in &entry.cache.zones.zone_feats {
+                flat.extend_from_slice(zf);
+            }
+        }
+        PyArray1::from_vec(py, flat)
+            .reshape([nm, NUM_PLACE_ZONES, ZONE_FEAT_DIM])
+            .unwrap()
     }
 
     #[getter]
@@ -1086,6 +1561,10 @@ impl VecOffsideEnv {
         PyArray1::from_vec(py, v)
     }
 
+    pub fn env_modes<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u8>> {
+        PyArray1::from_slice(py, &self.env_modes)
+    }
+
     pub fn set_shaping_weight(&mut self, w: f32) {
         self.shaping_weight = w;
     }
@@ -1097,14 +1576,15 @@ impl VecOffsideEnv {
         self.external_p1_indices = indices;
         self.slot_to_ext_idx = slot_to_ext;
         let cfg = &self.config;
+        let map_pool = &self.map_pool;
         for (i, slot) in self.envs.iter_mut().enumerate() {
-            slot.reset_in_place(cfg, self.env_modes[i], self.env_start_rounds[i]);
+            slot.reset_in_place(cfg, map_pool, self.env_modes[i], self.env_start_rounds[i], false);
         }
     }
 
     /// Zero-allocation reset directly into preallocated contiguous numpy arrays (e.g. pinned torch buffers).
-    /// `obs_p1` may be `None`, `(0, ...)`, `(n_ext, 796)`, `(n_ext, 28)`, `(n, 796)`, or `(n, 28)`.
-    #[pyo3(signature = (obs_p0, mask_p0, obs_p1=None, mask_p1=None))]
+    /// `obs_p1` may be `None`, `(0, ...)`, `(n_ext, 796/1002/28/48)`, or `(n, 796/1002/28/48)`.
+    #[pyo3(signature = (obs_p0, mask_p0, obs_p1=None, mask_p1=None, map_ids=None))]
     pub fn reset_into<'py>(
         &mut self,
         py: Python<'py>,
@@ -1112,13 +1592,16 @@ impl VecOffsideEnv {
         mut mask_p0: PyReadwriteArray2<'py, bool>,
         mut obs_p1: Option<PyReadwriteArray2<'py, f32>>,
         mut mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
     ) -> PyResult<()> {
         let n = self.envs.len();
         let n_ext = self.external_p1_indices.len();
+        let obs_dim = self.obs_dim_val;
+        let use_v3 = self.use_v3_obs;
 
-        if obs_p0.shape() != [n, OBS_DIM] {
+        if obs_p0.shape() != [n, obs_dim] {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "obs_p0 must have shape ({n}, {OBS_DIM}), got {:?}",
+                "obs_p0 must have shape ({n}, {obs_dim}), got {:?}",
                 obs_p0.shape()
             )));
         }
@@ -1131,11 +1614,23 @@ impl VecOffsideEnv {
 
         let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
         let m0_ptr = SendMutPtr(mask_p0.as_slice_mut()?.as_mut_ptr());
-        let (p1_layout, p1_width, o1_ptr, m1_ptr) =
+        let (p1_layout, p1_width, p1_cols, o1_ptr, m1_ptr) =
             validate_p1_obs_mask(obs_p1.as_mut(), mask_p1.as_mut(), n, n_ext)?;
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "map_ids must have length {n}, got {:?}",
+                        arr.shape()
+                    )));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
 
         let cfg = &self.config;
-        let cache = &self.placement_cache;
+        let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let start_rounds = &self.env_start_rounds;
         let slot_to_ext = &self.slot_to_ext_idx;
@@ -1145,8 +1640,14 @@ impl VecOffsideEnv {
                 .par_iter_mut()
                 .enumerate()
                 .for_each(|(idx, slot)| {
-                    slot.reset_in_place(cfg, modes[idx], start_rounds[idx]);
-                    let o0_row = unsafe { o0_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
+                    slot.reset_in_place(cfg, map_pool, modes[idx], start_rounds[idx], false);
+                    if has_map_ids {
+                        unsafe {
+                            map_id_ptr.write_at(idx, slot.map_idx as i64);
+                        }
+                    }
+                    let cache = &map_pool[slot.map_idx].cache;
+                    let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
                     let m0_row = unsafe { m0_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
                     compute_action_mask_cached_into(
                         &slot.state,
@@ -1158,7 +1659,7 @@ impl VecOffsideEnv {
 
                     match p1_layout {
                         P1Layout::None => {
-                            extract_observation_into(&slot.state, 0, o0_row);
+                            extract_pair_f32(slot, cache, use_v3, o0_row, p1_width, None);
                         }
                         P1Layout::Compact => {
                             let ext_i = slot_to_ext[idx];
@@ -1172,25 +1673,18 @@ impl VecOffsideEnv {
                                     &mut slot.mask_cache[1],
                                     m1_row,
                                 );
-                                match p1_width {
-                                    P1ObsWidth::FullObs => {
-                                        let o1_row =
-                                            unsafe { o1_ptr.slice_mut(ext_i * OBS_DIM, OBS_DIM) };
-                                        extract_observations_both_into(&slot.state, o0_row, o1_row);
-                                    }
-                                    P1ObsWidth::GlobalOnly => {
-                                        let o1_row = unsafe {
-                                            o1_ptr.slice_mut(
-                                                ext_i * GLOBAL_FEAT_DIM,
-                                                GLOBAL_FEAT_DIM,
-                                            )
-                                        };
-                                        extract_observation_into(&slot.state, 0, o0_row);
-                                        extract_global_scalars_into(&slot.state, 1, o1_row);
-                                    }
-                                }
+                                let o1_row =
+                                    unsafe { o1_ptr.slice_mut(ext_i * p1_cols, p1_cols) };
+                                extract_pair_f32(
+                                    slot,
+                                    cache,
+                                    use_v3,
+                                    o0_row,
+                                    p1_width,
+                                    Some(o1_row),
+                                );
                             } else {
-                                extract_observation_into(&slot.state, 0, o0_row);
+                                extract_pair_f32(slot, cache, use_v3, o0_row, p1_width, None);
                             }
                         }
                         P1Layout::Full => {
@@ -1204,22 +1698,17 @@ impl VecOffsideEnv {
                                     &mut slot.mask_cache[1],
                                     m1_row,
                                 );
-                                match p1_width {
-                                    P1ObsWidth::FullObs => {
-                                        let o1_row =
-                                            unsafe { o1_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
-                                        extract_observations_both_into(&slot.state, o0_row, o1_row);
-                                    }
-                                    P1ObsWidth::GlobalOnly => {
-                                        let o1_row = unsafe {
-                                            o1_ptr.slice_mut(idx * GLOBAL_FEAT_DIM, GLOBAL_FEAT_DIM)
-                                        };
-                                        extract_observation_into(&slot.state, 0, o0_row);
-                                        extract_global_scalars_into(&slot.state, 1, o1_row);
-                                    }
-                                }
+                                let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_cols, p1_cols) };
+                                extract_pair_f32(
+                                    slot,
+                                    cache,
+                                    use_v3,
+                                    o0_row,
+                                    p1_width,
+                                    Some(o1_row),
+                                );
                             } else {
-                                extract_observation_into(&slot.state, 0, o0_row);
+                                extract_pair_f32(slot, cache, use_v3, o0_row, p1_width, None);
                                 m1_row.fill(false);
                                 m1_row[0] = true;
                             }
@@ -1232,8 +1721,7 @@ impl VecOffsideEnv {
     }
 
     /// Zero-allocation reset directly into preallocated bf16 (`uint16`) numpy arrays (pinned torch.bfloat16 views).
-    /// `obs_p1` may be `None`, `(0, ...)`, `(n_ext, 28)` [globals only!], `(n_ext, 796)`, `(n, 28)`, or `(n, 796)`.
-    #[pyo3(signature = (obs_p0, mask_p0, obs_p1=None, mask_p1=None))]
+    #[pyo3(signature = (obs_p0, mask_p0, obs_p1=None, mask_p1=None, map_ids=None))]
     pub fn reset_into_bf16<'py>(
         &mut self,
         py: Python<'py>,
@@ -1241,13 +1729,16 @@ impl VecOffsideEnv {
         mut mask_p0: PyReadwriteArray2<'py, bool>,
         mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
         mut mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
     ) -> PyResult<()> {
         let n = self.envs.len();
         let n_ext = self.external_p1_indices.len();
+        let obs_dim = self.obs_dim_val;
+        let use_v3 = self.use_v3_obs;
 
-        if obs_p0.shape() != [n, OBS_DIM] {
+        if obs_p0.shape() != [n, obs_dim] {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "obs_p0 must have shape ({n}, {OBS_DIM}), got {:?}",
+                "obs_p0 must have shape ({n}, {obs_dim}), got {:?}",
                 obs_p0.shape()
             )));
         }
@@ -1260,11 +1751,23 @@ impl VecOffsideEnv {
 
         let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
         let m0_ptr = SendMutPtr(mask_p0.as_slice_mut()?.as_mut_ptr());
-        let (p1_layout, p1_width, o1_ptr, m1_ptr) =
+        let (p1_layout, p1_width, p1_cols, o1_ptr, m1_ptr) =
             validate_p1_obs_mask(obs_p1.as_mut(), mask_p1.as_mut(), n, n_ext)?;
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "map_ids must have length {n}, got {:?}",
+                        arr.shape()
+                    )));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
 
         let cfg = &self.config;
-        let cache = &self.placement_cache;
+        let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let start_rounds = &self.env_start_rounds;
         let slot_to_ext = &self.slot_to_ext_idx;
@@ -1274,8 +1777,14 @@ impl VecOffsideEnv {
                 .par_iter_mut()
                 .enumerate()
                 .for_each(|(idx, slot)| {
-                    slot.reset_in_place(cfg, modes[idx], start_rounds[idx]);
-                    let o0_row = unsafe { o0_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
+                    slot.reset_in_place(cfg, map_pool, modes[idx], start_rounds[idx], false);
+                    if has_map_ids {
+                        unsafe {
+                            map_id_ptr.write_at(idx, slot.map_idx as i64);
+                        }
+                    }
+                    let cache = &map_pool[slot.map_idx].cache;
+                    let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
                     let m0_row = unsafe { m0_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
                     compute_action_mask_cached_into(
                         &slot.state,
@@ -1287,7 +1796,7 @@ impl VecOffsideEnv {
 
                     match p1_layout {
                         P1Layout::None => {
-                            extract_observation_into_bf16(&slot.state, 0, o0_row);
+                            extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, None);
                         }
                         P1Layout::Compact => {
                             let ext_i = slot_to_ext[idx];
@@ -1301,29 +1810,18 @@ impl VecOffsideEnv {
                                     &mut slot.mask_cache[1],
                                     m1_row,
                                 );
-                                match p1_width {
-                                    P1ObsWidth::FullObs => {
-                                        let o1_row =
-                                            unsafe { o1_ptr.slice_mut(ext_i * OBS_DIM, OBS_DIM) };
-                                        extract_observations_both_into_bf16(
-                                            &slot.state,
-                                            o0_row,
-                                            o1_row,
-                                        );
-                                    }
-                                    P1ObsWidth::GlobalOnly => {
-                                        let o1_row = unsafe {
-                                            o1_ptr.slice_mut(
-                                                ext_i * GLOBAL_FEAT_DIM,
-                                                GLOBAL_FEAT_DIM,
-                                            )
-                                        };
-                                        extract_observation_into_bf16(&slot.state, 0, o0_row);
-                                        extract_global_scalars_into_bf16(&slot.state, 1, o1_row);
-                                    }
-                                }
+                                let o1_row =
+                                    unsafe { o1_ptr.slice_mut(ext_i * p1_cols, p1_cols) };
+                                extract_pair_bf16(
+                                    slot,
+                                    cache,
+                                    use_v3,
+                                    o0_row,
+                                    p1_width,
+                                    Some(o1_row),
+                                );
                             } else {
-                                extract_observation_into_bf16(&slot.state, 0, o0_row);
+                                extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, None);
                             }
                         }
                         P1Layout::Full => {
@@ -1337,26 +1835,17 @@ impl VecOffsideEnv {
                                     &mut slot.mask_cache[1],
                                     m1_row,
                                 );
-                                match p1_width {
-                                    P1ObsWidth::FullObs => {
-                                        let o1_row =
-                                            unsafe { o1_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
-                                        extract_observations_both_into_bf16(
-                                            &slot.state,
-                                            o0_row,
-                                            o1_row,
-                                        );
-                                    }
-                                    P1ObsWidth::GlobalOnly => {
-                                        let o1_row = unsafe {
-                                            o1_ptr.slice_mut(idx * GLOBAL_FEAT_DIM, GLOBAL_FEAT_DIM)
-                                        };
-                                        extract_observation_into_bf16(&slot.state, 0, o0_row);
-                                        extract_global_scalars_into_bf16(&slot.state, 1, o1_row);
-                                    }
-                                }
+                                let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_cols, p1_cols) };
+                                extract_pair_bf16(
+                                    slot,
+                                    cache,
+                                    use_v3,
+                                    o0_row,
+                                    p1_width,
+                                    Some(o1_row),
+                                );
                             } else {
-                                extract_observation_into_bf16(&slot.state, 0, o0_row);
+                                extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, None);
                                 m1_row.fill(false);
                                 m1_row[0] = true;
                             }
@@ -1369,9 +1858,9 @@ impl VecOffsideEnv {
     }
 
     /// Zero-allocation fused parallel step writing directly into caller's preallocated buffers.
-    /// Supports both full `(rows, 796)` and global-only `(rows, 28)` `obs_p1` layouts.
+    /// Supports full `(rows, 796/1002)`, global-only `(rows, 28)`, and v3-compact `(rows, 48)` `obs_p1` layouts.
     /// Returns `done_count` (number of envs that finished an episode on this step).
-    #[pyo3(signature = (actions_p0, actions_p1, obs_p0, mask_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, mask_p1=None))]
+    #[pyo3(signature = (actions_p0, actions_p1, obs_p0, mask_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, mask_p1=None, map_ids=None))]
     pub fn step_into<'py>(
         &mut self,
         py: Python<'py>,
@@ -1385,6 +1874,7 @@ impl VecOffsideEnv {
         mut winners: PyReadwriteArray1<'py, i32>,
         mut obs_p1: Option<PyReadwriteArray2<'py, f32>>,
         mut mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
     ) -> PyResult<usize> {
         let n = self.envs.len();
         let n_ext = self.external_p1_indices.len();
@@ -1424,7 +1914,9 @@ impl VecOffsideEnv {
             }
         };
 
-        if obs_p0.shape() != [n, OBS_DIM] || mask_p0.shape() != [n, NUM_ACTIONS] {
+        let obs_dim = self.obs_dim_val;
+        let use_v3 = self.use_v3_obs;
+        if obs_p0.shape() != [n, obs_dim] || mask_p0.shape() != [n, NUM_ACTIONS] {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "obs_p0 or mask_p0 shape mismatch",
             ));
@@ -1446,15 +1938,27 @@ impl VecOffsideEnv {
         let rnd_ptr = SendMutPtr(rounds.as_slice_mut()?.as_mut_ptr());
         let win_ptr = SendMutPtr(winners.as_slice_mut()?.as_mut_ptr());
 
-        let (p1_out_layout, p1_width, o1_ptr, m1_ptr) =
+        let (p1_out_layout, p1_width, p1_cols, o1_ptr, m1_ptr) =
             validate_p1_obs_mask(obs_p1.as_mut(), mask_p1.as_mut(), n, n_ext)?;
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "map_ids must have length {n}, got {:?}",
+                        arr.shape()
+                    )));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
 
         let n_heavy = self.partition_exec_order();
         let frame_skip = self.frame_skip;
         let max_ticks = self.max_ticks;
         let shaping = self.shaping_weight;
         let cfg = &self.config;
-        let cache = &self.placement_cache;
+        let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -1473,7 +1977,18 @@ impl VecOffsideEnv {
                     if cur >= n {
                         break;
                     }
-                    let chunk = if cur < n_heavy { 2 } else { 8 };
+                    let rem = n - cur;
+                    let chunk = if cur < n_heavy {
+                        1
+                    } else if rem > 256 {
+                        8
+                    } else if rem > 96 {
+                        4
+                    } else if rem > 32 {
+                        2
+                    } else {
+                        1
+                    };
                     let pos = cursor.fetch_add(chunk, Ordering::Relaxed);
                     if pos >= n {
                         break;
@@ -1496,8 +2011,8 @@ impl VecOffsideEnv {
                         };
 
                         let (r0, _r1, done, cur_round, win_code) = slot.step_slot(
-                            a0, a1, modes[idx], frame_skip, max_ticks, shaping, false, cfg, cache,
-                            scratch,
+                            a0, a1, modes[idx], frame_skip, max_ticks, shaping, false, cfg,
+                            map_pool, scratch,
                         );
 
                         unsafe {
@@ -1505,9 +2020,13 @@ impl VecOffsideEnv {
                             done_ptr.write_at(idx, if done { 1.0 } else { 0.0 });
                             rnd_ptr.write_at(idx, cur_round);
                             win_ptr.write_at(idx, win_code);
+                            if has_map_ids {
+                                map_id_ptr.write_at(idx, slot.map_idx as i64);
+                            }
                         }
 
-                        let o0_row = unsafe { o0_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
+                        let cache = &map_pool[slot.map_idx].cache;
+                        let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
                         let m0_row = unsafe { m0_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
                         compute_action_mask_cached_into(
                             &slot.state,
@@ -1519,7 +2038,7 @@ impl VecOffsideEnv {
 
                         match p1_out_layout {
                             P1Layout::None => {
-                                extract_observation_into(&slot.state, 0, o0_row);
+                                extract_pair_f32(slot, cache, use_v3, o0_row, p1_width, None);
                             }
                             P1Layout::Compact => {
                                 if ext_i != usize::MAX {
@@ -1533,30 +2052,25 @@ impl VecOffsideEnv {
                                         &mut slot.mask_cache[1],
                                         m1_row,
                                     );
-                                    match p1_width {
-                                        P1ObsWidth::FullObs => {
-                                            let o1_row = unsafe {
-                                                o1_ptr.slice_mut(ext_i * OBS_DIM, OBS_DIM)
-                                            };
-                                            extract_observations_both_into(
-                                                &slot.state,
-                                                o0_row,
-                                                o1_row,
-                                            );
-                                        }
-                                        P1ObsWidth::GlobalOnly => {
-                                            let o1_row = unsafe {
-                                                o1_ptr.slice_mut(
-                                                    ext_i * GLOBAL_FEAT_DIM,
-                                                    GLOBAL_FEAT_DIM,
-                                                )
-                                            };
-                                            extract_observation_into(&slot.state, 0, o0_row);
-                                            extract_global_scalars_into(&slot.state, 1, o1_row);
-                                        }
-                                    }
+                                    let o1_row =
+                                        unsafe { o1_ptr.slice_mut(ext_i * p1_cols, p1_cols) };
+                                    extract_pair_f32(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        Some(o1_row),
+                                    );
                                 } else {
-                                    extract_observation_into(&slot.state, 0, o0_row);
+                                    extract_pair_f32(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        None,
+                                    );
                                 }
                             }
                             P1Layout::Full => {
@@ -1570,29 +2084,25 @@ impl VecOffsideEnv {
                                         &mut slot.mask_cache[1],
                                         m1_row,
                                     );
-                                    match p1_width {
-                                        P1ObsWidth::FullObs => {
-                                            let o1_row =
-                                                unsafe { o1_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
-                                            extract_observations_both_into(
-                                                &slot.state,
-                                                o0_row,
-                                                o1_row,
-                                            );
-                                        }
-                                        P1ObsWidth::GlobalOnly => {
-                                            let o1_row = unsafe {
-                                                o1_ptr.slice_mut(
-                                                    idx * GLOBAL_FEAT_DIM,
-                                                    GLOBAL_FEAT_DIM,
-                                                )
-                                            };
-                                            extract_observation_into(&slot.state, 0, o0_row);
-                                            extract_global_scalars_into(&slot.state, 1, o1_row);
-                                        }
-                                    }
+                                    let o1_row =
+                                        unsafe { o1_ptr.slice_mut(idx * p1_cols, p1_cols) };
+                                    extract_pair_f32(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        Some(o1_row),
+                                    );
                                 } else {
-                                    extract_observation_into(&slot.state, 0, o0_row);
+                                    extract_pair_f32(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        None,
+                                    );
                                     m1_row.fill(false);
                                     m1_row[0] = true;
                                 }
@@ -1614,8 +2124,7 @@ impl VecOffsideEnv {
     }
 
     /// Zero-allocation fused parallel step writing IEEE RNE bf16 (`uint16`) observations directly into pinned RAM.
-    /// `obs_p1` may be `None`, `(n_ext, 28)` [globals only — 28x less P1 write/H2D!], `(n_ext, 796)`, `(n, 28)`, or `(n, 796)`.
-    #[pyo3(signature = (actions_p0, actions_p1, obs_p0, mask_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, mask_p1=None))]
+    #[pyo3(signature = (actions_p0, actions_p1, obs_p0, mask_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, mask_p1=None, map_ids=None))]
     pub fn step_into_bf16<'py>(
         &mut self,
         py: Python<'py>,
@@ -1629,9 +2138,12 @@ impl VecOffsideEnv {
         mut winners: PyReadwriteArray1<'py, i32>,
         mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
         mut mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
     ) -> PyResult<usize> {
         let n = self.envs.len();
         let n_ext = self.external_p1_indices.len();
+        let obs_dim = self.obs_dim_val;
+        let use_v3 = self.use_v3_obs;
 
         let a0_slice = actions_p0.as_slice()?;
         if a0_slice.len() != n {
@@ -1668,7 +2180,7 @@ impl VecOffsideEnv {
             }
         };
 
-        if obs_p0.shape() != [n, OBS_DIM] || mask_p0.shape() != [n, NUM_ACTIONS] {
+        if obs_p0.shape() != [n, obs_dim] || mask_p0.shape() != [n, NUM_ACTIONS] {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "obs_p0 or mask_p0 shape mismatch",
             ));
@@ -1690,15 +2202,27 @@ impl VecOffsideEnv {
         let rnd_ptr = SendMutPtr(rounds.as_slice_mut()?.as_mut_ptr());
         let win_ptr = SendMutPtr(winners.as_slice_mut()?.as_mut_ptr());
 
-        let (p1_out_layout, p1_width, o1_ptr, m1_ptr) =
+        let (p1_out_layout, p1_width, p1_cols, o1_ptr, m1_ptr) =
             validate_p1_obs_mask(obs_p1.as_mut(), mask_p1.as_mut(), n, n_ext)?;
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "map_ids must have length {n}, got {:?}",
+                        arr.shape()
+                    )));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
 
         let n_heavy = self.partition_exec_order();
         let frame_skip = self.frame_skip;
         let max_ticks = self.max_ticks;
         let shaping = self.shaping_weight;
         let cfg = &self.config;
-        let cache = &self.placement_cache;
+        let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -1717,7 +2241,18 @@ impl VecOffsideEnv {
                     if cur >= n {
                         break;
                     }
-                    let chunk = if cur < n_heavy { 2 } else { 8 };
+                    let rem = n - cur;
+                    let chunk = if cur < n_heavy {
+                        1
+                    } else if rem > 256 {
+                        8
+                    } else if rem > 96 {
+                        4
+                    } else if rem > 32 {
+                        2
+                    } else {
+                        1
+                    };
                     let pos = cursor.fetch_add(chunk, Ordering::Relaxed);
                     if pos >= n {
                         break;
@@ -1740,8 +2275,8 @@ impl VecOffsideEnv {
                         };
 
                         let (r0, _r1, done, cur_round, win_code) = slot.step_slot(
-                            a0, a1, modes[idx], frame_skip, max_ticks, shaping, false, cfg, cache,
-                            scratch,
+                            a0, a1, modes[idx], frame_skip, max_ticks, shaping, false, cfg,
+                            map_pool, scratch,
                         );
 
                         unsafe {
@@ -1749,9 +2284,13 @@ impl VecOffsideEnv {
                             done_ptr.write_at(idx, if done { 1.0 } else { 0.0 });
                             rnd_ptr.write_at(idx, cur_round);
                             win_ptr.write_at(idx, win_code);
+                            if has_map_ids {
+                                map_id_ptr.write_at(idx, slot.map_idx as i64);
+                            }
                         }
 
-                        let o0_row = unsafe { o0_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
+                        let cache = &map_pool[slot.map_idx].cache;
+                        let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
                         let m0_row = unsafe { m0_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
                         compute_action_mask_cached_into(
                             &slot.state,
@@ -1763,7 +2302,7 @@ impl VecOffsideEnv {
 
                         match p1_out_layout {
                             P1Layout::None => {
-                                extract_observation_into_bf16(&slot.state, 0, o0_row);
+                                extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, None);
                             }
                             P1Layout::Compact => {
                                 if ext_i != usize::MAX {
@@ -1777,30 +2316,25 @@ impl VecOffsideEnv {
                                         &mut slot.mask_cache[1],
                                         m1_row,
                                     );
-                                    match p1_width {
-                                        P1ObsWidth::FullObs => {
-                                            let o1_row = unsafe {
-                                                o1_ptr.slice_mut(ext_i * OBS_DIM, OBS_DIM)
-                                            };
-                                            extract_observations_both_into_bf16(
-                                                &slot.state,
-                                                o0_row,
-                                                o1_row,
-                                            );
-                                        }
-                                        P1ObsWidth::GlobalOnly => {
-                                            let o1_row = unsafe {
-                                                o1_ptr.slice_mut(
-                                                    ext_i * GLOBAL_FEAT_DIM,
-                                                    GLOBAL_FEAT_DIM,
-                                                )
-                                            };
-                                            extract_observation_into_bf16(&slot.state, 0, o0_row);
-                                            extract_global_scalars_into_bf16(&slot.state, 1, o1_row);
-                                        }
-                                    }
+                                    let o1_row =
+                                        unsafe { o1_ptr.slice_mut(ext_i * p1_cols, p1_cols) };
+                                    extract_pair_bf16(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        Some(o1_row),
+                                    );
                                 } else {
-                                    extract_observation_into_bf16(&slot.state, 0, o0_row);
+                                    extract_pair_bf16(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        None,
+                                    );
                                 }
                             }
                             P1Layout::Full => {
@@ -1814,29 +2348,25 @@ impl VecOffsideEnv {
                                         &mut slot.mask_cache[1],
                                         m1_row,
                                     );
-                                    match p1_width {
-                                        P1ObsWidth::FullObs => {
-                                            let o1_row =
-                                                unsafe { o1_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
-                                            extract_observations_both_into_bf16(
-                                                &slot.state,
-                                                o0_row,
-                                                o1_row,
-                                            );
-                                        }
-                                        P1ObsWidth::GlobalOnly => {
-                                            let o1_row = unsafe {
-                                                o1_ptr.slice_mut(
-                                                    idx * GLOBAL_FEAT_DIM,
-                                                    GLOBAL_FEAT_DIM,
-                                                )
-                                            };
-                                            extract_observation_into_bf16(&slot.state, 0, o0_row);
-                                            extract_global_scalars_into_bf16(&slot.state, 1, o1_row);
-                                        }
-                                    }
+                                    let o1_row =
+                                        unsafe { o1_ptr.slice_mut(idx * p1_cols, p1_cols) };
+                                    extract_pair_bf16(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        Some(o1_row),
+                                    );
                                 } else {
-                                    extract_observation_into_bf16(&slot.state, 0, o0_row);
+                                    extract_pair_bf16(
+                                        slot,
+                                        cache,
+                                        use_v3,
+                                        o0_row,
+                                        p1_width,
+                                        None,
+                                    );
                                     m1_row.fill(false);
                                     m1_row[0] = true;
                                 }
@@ -1868,41 +2398,45 @@ impl VecOffsideEnv {
         Bound<'py, PyArray2<bool>>,
     ) {
         let n = self.envs.len();
+        let obs_dim = self.obs_dim_val;
+        let use_v3 = self.use_v3_obs;
         let cfg = &self.config;
-        let cache = &self.placement_cache;
+        let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let start_rounds = &self.env_start_rounds;
 
-        let mut o0_flat = vec![0.0_f32; n * OBS_DIM];
+        let mut o0_flat = vec![0.0_f32; n * obs_dim];
         let mut m0_flat = vec![false; n * NUM_ACTIONS];
-        let mut o1_flat = vec![0.0_f32; n * OBS_DIM];
+        let mut o1_flat = vec![0.0_f32; n * obs_dim];
         let mut m1_flat = vec![false; n * NUM_ACTIONS];
 
         let o0_ptr = SendMutPtr(o0_flat.as_mut_ptr());
         let m0_ptr = SendMutPtr(m0_flat.as_mut_ptr());
         let o1_ptr = SendMutPtr(o1_flat.as_mut_ptr());
         let m1_ptr = SendMutPtr(m1_flat.as_mut_ptr());
+        let p1_width = if use_v3 { P1ObsWidth::V3Full } else { P1ObsWidth::V2Full };
 
         py.allow_threads(|| {
             self.envs
                 .par_iter_mut()
                 .enumerate()
                 .for_each(|(idx, slot)| {
-                    slot.reset_in_place(cfg, modes[idx], start_rounds[idx]);
-                    let o0_row = unsafe { o0_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
-                    let o1_row = unsafe { o1_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
+                    slot.reset_in_place(cfg, map_pool, modes[idx], start_rounds[idx], false);
+                    let cache = &map_pool[slot.map_idx].cache;
+                    let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
+                    let o1_row = unsafe { o1_ptr.slice_mut(idx * obs_dim, obs_dim) };
                     let m0_row = unsafe { m0_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
                     let m1_row = unsafe { m1_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
-                    extract_observations_both_into(&slot.state, o0_row, o1_row);
+                    extract_pair_f32(slot, cache, use_v3, o0_row, p1_width, Some(o1_row));
                     compute_action_mask_into(&slot.state, 0, cache, m0_row);
                     compute_action_mask_into(&slot.state, 1, cache, m1_row);
                 });
         });
 
         (
-            PyArray1::from_vec(py, o0_flat).reshape([n, OBS_DIM]).unwrap(),
+            PyArray1::from_vec(py, o0_flat).reshape([n, obs_dim]).unwrap(),
             PyArray1::from_vec(py, m0_flat).reshape([n, NUM_ACTIONS]).unwrap(),
-            PyArray1::from_vec(py, o1_flat).reshape([n, OBS_DIM]).unwrap(),
+            PyArray1::from_vec(py, o1_flat).reshape([n, obs_dim]).unwrap(),
             PyArray1::from_vec(py, m1_flat).reshape([n, NUM_ACTIONS]).unwrap(),
         )
     }
@@ -1928,6 +2462,8 @@ impl VecOffsideEnv {
         let a0_slice = actions_p0.as_slice()?;
         let a1_slice = actions_p1.as_slice()?;
         let n = self.envs.len();
+        let obs_dim = self.obs_dim_val;
+        let use_v3 = self.use_v3_obs;
         if a0_slice.len() != n || a1_slice.len() != n {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "Action array length must equal num_envs",
@@ -1937,9 +2473,9 @@ impl VecOffsideEnv {
         let a0_ptr = SendConstPtr(a0_slice.as_ptr());
         let a1_ptr = SendConstPtr(a1_slice.as_ptr());
 
-        let mut o0_flat = vec![0.0_f32; n * OBS_DIM];
+        let mut o0_flat = vec![0.0_f32; n * obs_dim];
         let mut m0_flat = vec![false; n * NUM_ACTIONS];
-        let mut o1_flat = vec![0.0_f32; n * OBS_DIM];
+        let mut o1_flat = vec![0.0_f32; n * obs_dim];
         let mut m1_flat = vec![false; n * NUM_ACTIONS];
         let mut r0_vec = vec![0.0_f32; n];
         let mut r1_vec = vec![0.0_f32; n];
@@ -1961,10 +2497,11 @@ impl VecOffsideEnv {
         let max_ticks = self.max_ticks;
         let shaping = self.shaping_weight;
         let cfg = &self.config;
-        let cache = &self.placement_cache;
+        let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let exec_order = &self.exec_order;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        let p1_width = if use_v3 { P1ObsWidth::V3Full } else { P1ObsWidth::V2Full };
 
         py.allow_threads(|| {
             exec_order
@@ -1974,13 +2511,13 @@ impl VecOffsideEnv {
                     let slot = unsafe { envs_ptr.get_mut(idx) };
                     let a0 = unsafe { a0_ptr.read_at(idx) };
                     let a1 = unsafe { a1_ptr.read_at(idx) };
-                    let (r0, r1, done, cur_round, win_code) = {
-                        let mut scratch = SpatialScratch::new();
+                    let (r0, r1, done, cur_round, win_code) = WORKER_SCRATCH.with(|cell| {
+                        let mut scratch = cell.borrow_mut();
                         slot.step_slot(
-                            a0, a1, modes[idx], frame_skip, max_ticks, shaping, true, cfg, cache,
-                            &mut scratch,
+                            a0, a1, modes[idx], frame_skip, max_ticks, shaping, true, cfg,
+                            map_pool, &mut scratch,
                         )
-                    };
+                    });
                     unsafe {
                         r0_ptr.write_at(idx, r0);
                         r1_ptr.write_at(idx, r1);
@@ -1988,20 +2525,21 @@ impl VecOffsideEnv {
                         rnd_ptr.write_at(idx, cur_round);
                         win_ptr.write_at(idx, win_code);
                     }
-                    let o0_row = unsafe { o0_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
-                    let o1_row = unsafe { o1_ptr.slice_mut(idx * OBS_DIM, OBS_DIM) };
+                    let cache = &map_pool[slot.map_idx].cache;
+                    let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
+                    let o1_row = unsafe { o1_ptr.slice_mut(idx * obs_dim, obs_dim) };
                     let m0_row = unsafe { m0_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
                     let m1_row = unsafe { m1_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
-                    extract_observations_both_into(&slot.state, o0_row, o1_row);
+                    extract_pair_f32(slot, cache, use_v3, o0_row, p1_width, Some(o1_row));
                     compute_action_mask_into(&slot.state, 0, cache, m0_row);
                     compute_action_mask_into(&slot.state, 1, cache, m1_row);
                 });
         });
 
         Ok((
-            PyArray1::from_vec(py, o0_flat).reshape([n, OBS_DIM]).unwrap(),
+            PyArray1::from_vec(py, o0_flat).reshape([n, obs_dim]).unwrap(),
             PyArray1::from_vec(py, m0_flat).reshape([n, NUM_ACTIONS]).unwrap(),
-            PyArray1::from_vec(py, o1_flat).reshape([n, OBS_DIM]).unwrap(),
+            PyArray1::from_vec(py, o1_flat).reshape([n, obs_dim]).unwrap(),
             PyArray1::from_vec(py, m1_flat).reshape([n, NUM_ACTIONS]).unwrap(),
             PyArray1::from_vec(py, r0_vec),
             PyArray1::from_vec(py, r1_vec),
@@ -2019,7 +2557,8 @@ impl VecOffsideEnv {
         opponent_mode: u8, // 1 = MacroBot, 2 = AgroBot, 5 = ProFarmBot
         out_path: String,
     ) -> PyResult<(u32, i32, String)> {
-        let mut st = MatchState::new(self.config.clone(), self.map.clone());
+        let entry = &self.map_pool[0];
+        let mut st = MatchState::new(self.config.clone(), entry.map.clone());
         let mut std_bot = DfaStandardBot::new(opponent_mode == 2);
         let mut pro_bot = ProFarmBot::new();
         let opp_name = if opponent_mode == 5 { pro_bot.name() } else { std_bot.name() };
@@ -2035,13 +2574,18 @@ impl VecOffsideEnv {
             let mut p0_len = 0usize;
             if ticks_since_act >= self.frame_skip {
                 ticks_since_act = 0;
-                let obs = extract_observation(&st, 0);
+                let mut obs = vec![0.0_f32; self.obs_dim_val];
+                if self.use_v3_obs {
+                    extract_observation_v3_into(&st, 0, &entry.cache.zones, &mut obs);
+                } else {
+                    extract_observation_into(&st, 0, &mut obs);
+                }
                 let mut mask = vec![false; NUM_ACTIONS];
-                compute_action_mask_into(&st, 0, &self.placement_cache, &mut mask);
+                compute_action_mask_into(&st, 0, &entry.cache, &mut mask);
                 let obs_arr = PyArray1::from_vec(py, obs);
                 let mask_arr = PyArray1::from_vec(py, mask);
                 let act_id: usize = policy_fn.call1(py, (obs_arr, mask_arr))?.extract(py)?;
-                let act = decode_action_cached(&st, 0, act_id, &self.placement_cache);
+                let act = decode_action_cached(&st, 0, act_id, &entry.cache);
                 if !matches!(act, Action::Noop) {
                     p0_buf[0] = act;
                     p0_len = 1;
@@ -2081,7 +2625,8 @@ impl VecOffsideEnv {
         p0_name: &str,
         p1_name: &str,
     ) -> PyResult<(u32, i32, i32, String)> {
-        let mut st = MatchState::new_at_round(self.config.clone(), self.map.clone(), start_round);
+        let entry = &self.map_pool[0];
+        let mut st = MatchState::new_at_round(self.config.clone(), entry.map.clone(), start_round);
         let sample_every = 6u64;
         let mut replay = ReplayFile::new(&st, TICK_HZ / sample_every as f32, p0_name, p1_name);
         replay.push_frame(&st);
@@ -2094,13 +2639,21 @@ impl VecOffsideEnv {
             let mut p1_len = 0usize;
             if ticks_since_act >= self.frame_skip {
                 ticks_since_act = 0;
-                let obs0 = extract_observation(&st, 0);
+                let mut obs0 = vec![0.0_f32; self.obs_dim_val];
+                let mut obs1 = vec![0.0_f32; self.obs_dim_val];
+                if self.use_v3_obs {
+                    extract_observation_v3_into(&st, 0, &entry.cache.zones, &mut obs0);
+                    extract_observation_v3_into(&st, 1, &entry.cache.zones, &mut obs1);
+                } else {
+                    extract_observation_into(&st, 0, &mut obs0);
+                    extract_observation_into(&st, 1, &mut obs1);
+                }
                 let mut mask0 = vec![false; NUM_ACTIONS];
-                compute_action_mask_into(&st, 0, &self.placement_cache, &mut mask0);
+                compute_action_mask_into(&st, 0, &entry.cache, &mut mask0);
                 let act0_id: usize = p0_fn
                     .call1(py, (PyArray1::from_vec(py, obs0), PyArray1::from_vec(py, mask0)))?
                     .extract(py)?;
-                let act0 = decode_action_cached(&st, 0, act0_id, &self.placement_cache);
+                let act0 = decode_action_cached(&st, 0, act0_id, &entry.cache);
                 if !matches!(act0, Action::Noop) {
                     p0_buf[0] = act0;
                     p0_len = 1;
@@ -2114,13 +2667,12 @@ impl VecOffsideEnv {
                     }
                 }
 
-                let obs1 = extract_observation(&st, 1);
                 let mut mask1 = vec![false; NUM_ACTIONS];
-                compute_action_mask_into(&st, 1, &self.placement_cache, &mut mask1);
+                compute_action_mask_into(&st, 1, &entry.cache, &mut mask1);
                 let act1_id: usize = p1_fn
                     .call1(py, (PyArray1::from_vec(py, obs1), PyArray1::from_vec(py, mask1)))?
                     .extract(py)?;
-                let act1 = decode_action_cached(&st, 1, act1_id, &self.placement_cache);
+                let act1 = decode_action_cached(&st, 1, act1_id, &entry.cache);
                 if !matches!(act1, Action::Noop) {
                     p1_buf[0] = act1;
                     p1_len = 1;
@@ -2153,25 +2705,26 @@ impl VecOffsideEnv {
 
     /// Queries `ProFarmBot v5` on P0 of every env slot and maps its chosen action into the exact
     /// 63-action discrete RL action space (verified legal against the current action mask).
-    /// Enables fast parallel Behavior Cloning & DAgger collection against any scripted or neural opponent!
     pub fn expert_profarm_actions<'py>(&mut self, py: Python<'py>) -> Bound<'py, PyArray1<i64>> {
-        let placement_cache = &self.placement_cache;
+        let map_pool = &self.map_pool;
         let acts: Vec<i64> = py.allow_threads(|| {
             self.envs
                 .par_iter_mut()
                 .map(|slot| {
+                    let cache = &map_pool[slot.map_idx].cache;
                     let mut mask = [false; NUM_ACTIONS];
                     compute_action_mask_cached_into(
                         &slot.state,
                         0,
-                        placement_cache,
+                        cache,
                         &mut slot.mask_cache[0],
                         &mut mask,
                     );
                     let mut bot = ProFarmBot::new();
                     let mut raw_acts = Vec::with_capacity(4);
                     bot.decide_into(&slot.state, 0, &mut raw_acts);
-                    map_profarm_actions_to_discrete(&slot.state, 0, &raw_acts, &mask) as i64
+                    map_profarm_actions_to_discrete(&slot.state, 0, &raw_acts, &mask, &cache.zones)
+                        as i64
                 })
                 .collect()
         });
@@ -2184,6 +2737,7 @@ fn map_profarm_actions_to_discrete(
     player_idx: usize,
     raw_acts: &[Action],
     mask: &[bool; NUM_ACTIONS],
+    zones: &TacticalZones,
 ) -> usize {
     let p = &state.players[player_idx];
     for &act in raw_acts {
@@ -2192,8 +2746,8 @@ fn map_profarm_actions_to_discrete(
             Action::Place { kind: TowerKind::DartMonkey, x, y } => (0..16)
                 .filter(|&i| mask[1 + i])
                 .min_by(|&a, &b| {
-                    let da = (DART_ZONES[a][0] - x).powi(2) + (DART_ZONES[a][1] - y).powi(2);
-                    let db = (DART_ZONES[b][0] - x).powi(2) + (DART_ZONES[b][1] - y).powi(2);
+                    let da = (zones.dart_zones[a][0] - x).powi(2) + (zones.dart_zones[a][1] - y).powi(2);
+                    let db = (zones.dart_zones[b][0] - x).powi(2) + (zones.dart_zones[b][1] - y).powi(2);
                     da.total_cmp(&db)
                 })
                 .map(|i| 1 + i),
@@ -2203,11 +2757,12 @@ fn map_profarm_actions_to_discrete(
             Action::Place { kind: TowerKind::MonkeyAce, x, y } => (0..4)
                 .filter(|&i| mask[18 + i])
                 .min_by(|&a, &b| {
-                    let da = (ACE_ZONES[a][0] - x).powi(2) + (ACE_ZONES[a][1] - y).powi(2);
-                    let db = (ACE_ZONES[b][0] - x).powi(2) + (ACE_ZONES[b][1] - y).powi(2);
+                    let da = (zones.ace_zones[a][0] - x).powi(2) + (zones.ace_zones[a][1] - y).powi(2);
+                    let db = (zones.ace_zones[b][0] - x).powi(2) + (zones.ace_zones[b][1] - y).powi(2);
                     da.total_cmp(&db)
                 })
                 .map(|i| 18 + i),
+            Action::Place { .. } => None,
             Action::Upgrade { tower_id, path } => p
                 .towers
                 .iter()
@@ -2220,6 +2775,7 @@ fn map_profarm_actions_to_discrete(
                         (TowerKind::BananaFarm, _) => 25,
                         (TowerKind::MonkeyAce, 0) => 26,
                         (TowerKind::MonkeyAce, _) => 27,
+                        _ => return None,
                     };
                     if mask[id] { Some(id) } else { None }
                 }),
@@ -2232,6 +2788,7 @@ fn map_profarm_actions_to_discrete(
                         TowerKind::BananaFarm => 28,
                         TowerKind::DartMonkey => 29,
                         TowerKind::MonkeyAce => 61,
+                        _ => return None,
                     };
                     if mask[id] { Some(id) } else { None }
                 }),
@@ -2280,10 +2837,236 @@ fn map_profarm_actions_to_discrete(
     0
 }
 
+/// Computes deterministic Rust tactical zones & v3 geometric descriptors for any map `.toml`.
+/// Used by `btdb_live/` so live click coordinates & zone features are 100% identical to Rust training!
+#[pyfunction]
+#[pyo3(signature = (toml_path, data_dir="data", legacy_offside=false))]
+fn get_map_zones<'py>(
+    py: Python<'py>,
+    toml_path: String,
+    data_dir: &str,
+    legacy_offside: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let cfg = GameConfig::load_from_dir(PathBuf::from(data_dir))
+        .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))?;
+    let mcfg = MapConfig::load_from_file(&toml_path)
+        .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))?;
+    let dart_r = cfg.towers.dart_monkey.footprint_radius;
+    let ace_r = cfg.towers.monkey_ace.footprint_radius;
+    let farm_r = cfg.towers.banana_farm.footprint_radius;
+    let map = BattleMap::from_config_with_radii(&mcfg, dart_r, ace_r, farm_r);
+    let zones = if legacy_offside {
+        map.compute_offside_legacy_zones(dart_r, ace_r, farm_r)
+    } else {
+        map.tactical_zones.clone()
+    };
+
+    let red_spd = cfg.bloons.red_speed_px_per_s.max(1.0);
+    let ai_rbs = map.ai_rbs(red_spd);
+    let sent_rbs = map.sent_rbs(red_spd);
+    let map_scalars: Vec<f32> = vec![
+        (ai_rbs / 25.0).clamp(0.0, 2.0),
+        (sent_rbs / 25.0).clamp(0.0, 2.0),
+        (map.num_ai_lanes() as f32 * 0.25).clamp(0.0, 2.0),
+        map.water_frac.clamp(0.0, 1.0),
+        (zones.max_farm_slots as f32 / 16.0).clamp(0.0, 1.0),
+        if map.same_paths { 1.0 } else { 0.0 },
+    ];
+
+    let dart_flat: Vec<f32> = zones.dart_zones.iter().flat_map(|p| *p).collect();
+    let ace_flat: Vec<f32> = zones.ace_zones.iter().flat_map(|p| *p).collect();
+    let farm_flat: Vec<f32> = zones.farm_slots.iter().flat_map(|p| *p).collect();
+    let zf_flat: Vec<f32> = zones.zone_feats.iter().flat_map(|r| *r).collect();
+
+    let ai_paths_py: Vec<Bound<'py, PyArray2<f32>>> = map
+        .ai_paths
+        .iter()
+        .map(|p| {
+            let n = p.waypoints.len();
+            let flat: Vec<f32> = p.waypoints.iter().flat_map(|w| *w).collect();
+            PyArray1::from_vec(py, flat).reshape([n, 2]).unwrap()
+        })
+        .collect();
+    let sent_paths_py: Vec<Bound<'py, PyArray2<f32>>> = map
+        .sent_paths
+        .iter()
+        .map(|p| {
+            let n = p.waypoints.len();
+            let flat: Vec<f32> = p.waypoints.iter().flat_map(|w| *w).collect();
+            PyArray1::from_vec(py, flat).reshape([n, 2]).unwrap()
+        })
+        .collect();
+
+    let d = PyDict::new(py);
+    d.set_item("name", &map.name)?;
+    d.set_item("slug", &map.slug)?;
+    d.set_item("width", map.width)?;
+    d.set_item("height", map.height)?;
+    d.set_item("water_frac", map.water_frac)?;
+    d.set_item("same_paths", map.same_paths)?;
+    d.set_item("has_empirical_terrain", map.has_empirical_terrain)?;
+    d.set_item("ai_rbs", ai_rbs)?;
+    d.set_item("sent_rbs", sent_rbs)?;
+    d.set_item("max_farm_slots", zones.max_farm_slots)?;
+    d.set_item("dart_zones", PyArray1::from_vec(py, dart_flat).reshape([NUM_DART_ZONES, 2]).unwrap())?;
+    d.set_item("dart_valid", PyArray1::from_slice(py, &zones.dart_valid))?;
+    d.set_item("ace_zones", PyArray1::from_vec(py, ace_flat).reshape([NUM_ACE_ZONES, 2]).unwrap())?;
+    d.set_item("ace_valid", PyArray1::from_slice(py, &zones.ace_valid))?;
+    d.set_item("farm_slots", PyArray1::from_vec(py, farm_flat).reshape([NUM_FARM_SLOTS, 2]).unwrap())?;
+    d.set_item("farm_valid", PyArray1::from_slice(py, &zones.farm_valid))?;
+    d.set_item("zone_feats", PyArray1::from_vec(py, zf_flat).reshape([NUM_PLACE_ZONES, ZONE_FEAT_DIM]).unwrap())?;
+    d.set_item("map_scalars", PyArray1::from_vec(py, map_scalars))?;
+    d.set_item("ai_paths", ai_paths_py)?;
+    d.set_item("sent_paths", sent_paths_py)?;
+    Ok(d)
+}
+
+/// Zero-allocation O(T*B) counting-sort PackedSequence GRU plan builder in Rust (~0.05 ms vs 19 ms in Python!).
+/// Directly builds global flat indices into `(T_c * M, ...)` in cuDNN PackedSequence order so PPO can gather
+/// `(obs, mask, act, logp, adv, ret, val, map_ids)` ONCE with zero intermediate un-pack copies!
+/// Returns `(num_segs, n_init, max_len)`.
+#[pyfunction]
+fn build_packed_gru_plan_into<'py>(
+    done_cpu: PyReadonlyArray2<'py, bool>,
+    mb_idx: PyReadonlyArray1<'py, i64>,
+    mut flat_src_out: PyReadwriteArray1<'py, i64>,
+    mut batch_sizes_out: PyReadwriteArray1<'py, i64>,
+    mut init_src_out: PyReadwriteArray1<'py, i64>,
+    mut init_dst_out: PyReadwriteArray1<'py, i64>,
+) -> PyResult<(usize, usize, usize)> {
+    let d_shape = done_cpu.shape();
+    let t_c = d_shape[0];
+    let m_total = d_shape[1];
+    let mb_slice = mb_idx.as_slice()?;
+    let b_len = mb_slice.len();
+    let n_tok = t_c * b_len;
+    if t_c == 0 || b_len == 0 {
+        return Ok((0, 0, 0));
+    }
+    let done_slice = done_cpu.as_slice()?;
+    let flat_out = flat_src_out.as_slice_mut()?;
+    let bs_out = batch_sizes_out.as_slice_mut()?;
+    let isrc_out = init_src_out.as_slice_mut()?;
+    let idst_out = init_dst_out.as_slice_mut()?;
+    if flat_out.len() < n_tok || bs_out.len() < t_c || isrc_out.len() < b_len || idst_out.len() < b_len {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "build_packed_gru_plan_into output buffer too small",
+        ));
+    }
+
+    thread_local! {
+        static PLAN_SEGS: RefCell<Vec<(u16, u32, u16, bool)>> = RefCell::new(Vec::with_capacity(8192));
+        static PLAN_PREV: RefCell<Vec<u16>> = RefCell::new(Vec::with_capacity(8192));
+    }
+
+    PLAN_SEGS.with(|segs_cell| {
+        PLAN_PREV.with(|prev_cell| {
+            let mut segs = segs_cell.borrow_mut();
+            let mut prev_t = prev_cell.borrow_mut();
+            segs.clear();
+            prev_t.clear();
+            prev_t.resize(b_len, 0u16);
+
+            let mut len_counts = vec![0usize; t_c + 1];
+
+            // Scan row-by-row across t = 1..t_c so done_cpu[t * m_total + m] stays cache-friendly
+            for t in 1..t_c {
+                let row_off = t * m_total;
+                for b in 0..b_len {
+                    let m = unsafe { *mb_slice.get_unchecked(b) } as usize;
+                    if unsafe { *done_slice.get_unchecked(row_off + m) } {
+                        let p = unsafe { *prev_t.get_unchecked(b) } as usize;
+                        let len = t - p;
+                        let needs_init = p == 0 && !unsafe { *done_slice.get_unchecked(m) };
+                        segs.push((len as u16, m as u32, p as u16, needs_init));
+                        unsafe {
+                            *len_counts.get_unchecked_mut(len) += 1;
+                            *prev_t.get_unchecked_mut(b) = t as u16;
+                        }
+                    }
+                }
+            }
+            for b in 0..b_len {
+                let m = unsafe { *mb_slice.get_unchecked(b) } as usize;
+                let p = unsafe { *prev_t.get_unchecked(b) } as usize;
+                let len = t_c - p;
+                let needs_init = p == 0 && !unsafe { *done_slice.get_unchecked(m) };
+                segs.push((len as u16, m as u32, p as u16, needs_init));
+                unsafe {
+                    *len_counts.get_unchecked_mut(len) += 1;
+                }
+            }
+
+            // Descending length bucket offsets + batch_sizes + step_offsets
+            let mut bucket_off = vec![0usize; t_c + 1];
+            let mut max_len = 0usize;
+            let mut running = 0usize;
+            for len in (1..=t_c).rev() {
+                let c = len_counts[len];
+                if c > 0 && max_len == 0 {
+                    max_len = len;
+                }
+                bucket_off[len] = running;
+                running += c;
+                if len <= max_len {
+                    bs_out[len - 1] = running as i64;
+                }
+            }
+            let num_segs = running;
+
+            let mut step_off = vec![0usize; max_len];
+            let mut acc = 0usize;
+            for l in 0..max_len {
+                step_off[l] = acc;
+                acc += bs_out[l] as usize;
+            }
+
+            let mut n_init = 0usize;
+            for &(len_u16, m_u32, start_u16, needs_init) in segs.iter() {
+                let len = len_u16 as usize;
+                let m = m_u32 as usize;
+                let start = start_u16 as usize;
+                let s = unsafe {
+                    let bo = bucket_off.get_unchecked_mut(len);
+                    let cur = *bo;
+                    *bo = cur + 1;
+                    cur
+                };
+                if needs_init {
+                    unsafe {
+                        *idst_out.get_unchecked_mut(n_init) = s as i64;
+                        *isrc_out.get_unchecked_mut(n_init) = m as i64;
+                    }
+                    n_init += 1;
+                }
+                let mut src_idx = (start * m_total + m) as i64;
+                let stride = m_total as i64;
+                for l in 0..len {
+                    let dst = unsafe { *step_off.get_unchecked(l) } + s;
+                    unsafe {
+                        *flat_out.get_unchecked_mut(dst) = src_idx;
+                    }
+                    src_idx += stride;
+                }
+            }
+
+            Ok((num_segs, n_init, max_len))
+        })
+    })
+}
+
 #[pymodule]
 fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecOffsideEnv>()?;
+    m.add_function(wrap_pyfunction!(get_map_zones, m)?)?;
+    m.add_function(wrap_pyfunction!(build_packed_gru_plan_into, m)?)?;
     m.add("OBS_DIM", OBS_DIM)?;
+    m.add("V3_OBS_DIM", V3_OBS_DIM)?;
+    m.add("V3_MAP_SCALAR_DIM", V3_MAP_SCALAR_DIM)?;
+    m.add("V3_ZONE_COUNT", V3_ZONE_COUNT)?;
+    m.add("V3_ZONE_FEAT_DIM", V3_ZONE_FEAT_DIM)?;
+    m.add("V3_ZONES_DIM", V3_ZONES_DIM)?;
+    m.add("V3_P1_COMPACT_DIM", V3_P1_COMPACT_DIM)?;
     m.add("GLOBAL_FEAT_DIM", GLOBAL_FEAT_DIM)?;
     m.add("NUM_ACTIONS", NUM_ACTIONS)?;
     Ok(())

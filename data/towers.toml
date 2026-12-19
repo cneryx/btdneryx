@@ -32,8 +32,8 @@ base_range = 100.0
 base_attack_cooldown_s = 0.94
 base_pierce = 1
 base_damage = 1
-base_projectile_speed = 1050.0           # Fast BTD5/BTDB1 dart velocity (~5 frames to 100px range; fixes Pink/Yellow whiffing)
-base_projectile_radius = 7.5             # Larger Mobile/Steam dart hitbox (per Bloons Wiki Triple Darts Mobile note)
+base_projectile_speed = 780.0            # Authentic BTDB1 dart velocity (0-0 spam whiffs angled fast Pinks/Yellows; 0-3 stays crisp)
+base_projectile_radius = 5.5             # Tightened dart hitbox so un-upgraded 0-0 spam doesn't overperform
 base_projectile_lifetime_s = 0.24        # +25% with Long Range, +50% with Enhanced Eyesight (Mobile rule)
 
 # Path 1: Long Range ($90) -> Enhanced Eyesight ($160) -> Spike-o-pult ($500) -> Juggernaut ($1900)

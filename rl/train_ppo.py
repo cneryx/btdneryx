@@ -17,13 +17,15 @@ Usage:
 """
 
 import argparse
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 import json
+import math
 import os
 import random
 import threading
 import time
-from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +38,51 @@ import btdb_env
 
 
 OBS_GLOBAL_DIM = getattr(btdb_env, "GLOBAL_FEAT_DIM", 28)
+V2_OBS_DIM = getattr(btdb_env, "OBS_DIM", 796)
+V3_OBS_DIM = getattr(btdb_env, "V3_OBS_DIM", 1002)
+V3_MAP_SCALAR_DIM = getattr(btdb_env, "V3_MAP_SCALAR_DIM", 6)
+V3_ZONE_COUNT = getattr(btdb_env, "V3_ZONE_COUNT", 20)
+V3_ZONE_FEAT_DIM = getattr(btdb_env, "V3_ZONE_FEAT_DIM", 10)
+V3_ZONES_DIM = getattr(btdb_env, "V3_ZONES_DIM", 200)
+V3_P1_COMPACT_DIM = getattr(btdb_env, "V3_P1_COMPACT_DIM", OBS_GLOBAL_DIM + V3_ZONE_COUNT)
+V3_ZONE_START = V2_OBS_DIM + V3_MAP_SCALAR_DIM
+V3_PTR_CHUNK_TOK = 8192
+V3_TABLE_PTR_CHUNK_TOK = 16384
+V3_TABLE_MM_MAX_MAPS = 64
+LEAGUE_CACHE_MAX = 48
 _FUSED_GRU_CELL = getattr(torch.ops.aten, "_thnn_fused_gru_cell", None)
+
+
+def _get_process_rss_mb() -> float:
+    """Return current process resident set size (WorkingSetSize) in MiB with zero external deps."""
+    if os.name == "nt":
+        try:
+            class _PMC(ctypes.Structure):
+                _fields_ = [
+                    ("cb", ctypes.c_ulong),
+                    ("PageFaultCount", ctypes.c_ulong),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+            pmc = _PMC()
+            pmc.cb = ctypes.sizeof(pmc)
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            psapi = ctypes.windll.psapi
+            psapi.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PMC), ctypes.c_ulong]
+            psapi.GetProcessMemoryInfo.restype = ctypes.c_int
+            h_proc = k32.GetCurrentProcess()
+            if psapi.GetProcessMemoryInfo(h_proc, ctypes.byref(pmc), pmc.cb):
+                return pmc.WorkingSetSize / (1024.0 * 1024.0)
+        except Exception:
+            return 0.0
+    return 0.0
 
 
 def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
@@ -102,6 +148,158 @@ def _gru_step_fast(gru: nn.GRU, feat_2d: torch.Tensor, hx_2d: torch.Tensor) -> t
     return out.squeeze(0)
 
 
+@torch.jit.script
+def _ppo_loss_v3_jit(
+    base_logits: torch.Tensor,  # (N, 63) bf16
+    dart_l: torch.Tensor,       # (N, 16) bf16
+    ace_l: torch.Tensor,        # (N, 4) bf16
+    values_f: torch.Tensor,     # (N,) fp32
+    mask: torch.Tensor,         # (N, 63) bool
+    act: torch.Tensor,          # (N,) int64
+    old_logp: torch.Tensor,     # (N,) fp32
+    adv: torch.Tensor,          # (N,) fp32
+    ret: torch.Tensor,          # (N,) fp32
+    old_val: torch.Tensor,      # (N,) fp32
+    clip_coef: float,
+    clip_vloss: bool,
+    vf_coef: float,
+    ent_coef: torch.Tensor,
+):
+    logits_f = torch.cat(
+        (base_logits[:, :1], dart_l, base_logits[:, 17:18], ace_l, base_logits[:, 22:]), dim=-1
+    ).float().masked_fill(~mask, -1e9)
+    log_probs = F.log_softmax(logits_f, dim=-1)
+    probs = log_probs.exp()
+    ent = -(probs * log_probs).sum(dim=-1)
+    new_logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+
+    log_ratio = (new_logp - old_logp).clamp(-20.0, 20.0)
+    ratio = log_ratio.exp()
+    # NOTE: Use torch.where(a >= b, a, b) instead of torch.max(a, b) inside @torch.jit.script!
+    # TorchScript's fused autodiff (call 1+) uses strict `>` for torch.max backward, which zeroes
+    # BOTH branches whenever pg1 == pg2 (all unclipped on-policy samples!) or v1 == v2!
+    pg1 = -adv * ratio
+    pg2 = -adv * ratio.clamp(1.0 - clip_coef, 1.0 + clip_coef)
+    pg_loss = torch.where(pg1 >= pg2, pg1, pg2).mean()
+    if clip_vloss:
+        v_clipped = old_val + (values_f - old_val).clamp(-clip_coef, clip_coef)
+        v1 = (values_f - ret) ** 2
+        v2 = (v_clipped - ret) ** 2
+        v_loss = 0.5 * torch.where(v1 >= v2, v1, v2).mean()
+    else:
+        v_loss = 0.5 * ((values_f - ret) ** 2).mean()
+    ent_mean = ent.mean()
+    loss = pg_loss + vf_coef * v_loss - ent_coef * ent_mean
+    kl = ((ratio.detach() - 1.0) - log_ratio.detach()).mean()
+    return loss, pg_loss.detach(), v_loss.detach(), ent_mean.detach(), kl
+
+
+@torch.jit.script
+def _ppo_loss_v3_bc_jit(
+    base_logits: torch.Tensor,  # (N, 63) bf16
+    dart_l: torch.Tensor,       # (N, 16) bf16
+    ace_l: torch.Tensor,        # (N, 4) bf16
+    values_f: torch.Tensor,     # (N,) fp32
+    mask: torch.Tensor,         # (N, 63) bool
+    act: torch.Tensor,          # (N,) int64
+    old_logp: torch.Tensor,     # (N,) fp32
+    adv: torch.Tensor,          # (N,) fp32
+    ret: torch.Tensor,          # (N,) fp32
+    old_val: torch.Tensor,      # (N,) fp32
+    bc_logp_bf: torch.Tensor,   # (N, 63) bf16
+    clip_coef: float,
+    clip_vloss: bool,
+    vf_coef: float,
+    ent_coef: torch.Tensor,
+    bc_kl_coef: torch.Tensor,
+):
+    logits_f = torch.cat(
+        (base_logits[:, :1], dart_l, base_logits[:, 17:18], ace_l, base_logits[:, 22:]), dim=-1
+    ).float().masked_fill(~mask, -1e9)
+    log_probs = F.log_softmax(logits_f, dim=-1)
+    probs = log_probs.exp()
+    ent = -(probs * log_probs).sum(dim=-1)
+    new_logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+
+    log_ratio = (new_logp - old_logp).clamp(-20.0, 20.0)
+    ratio = log_ratio.exp()
+    pg1 = -adv * ratio
+    pg2 = -adv * ratio.clamp(1.0 - clip_coef, 1.0 + clip_coef)
+    pg_loss = torch.where(pg1 >= pg2, pg1, pg2).mean()
+    if clip_vloss:
+        v_clipped = old_val + (values_f - old_val).clamp(-clip_coef, clip_coef)
+        v1 = (values_f - ret) ** 2
+        v2 = (v_clipped - ret) ** 2
+        v_loss = 0.5 * torch.where(v1 >= v2, v1, v2).mean()
+    else:
+        v_loss = 0.5 * ((values_f - ret) ** 2).mean()
+    ent_mean = ent.mean()
+    # Exact masked reverse KL: sum_{a in legal} pi_theta(a) * (log pi_theta(a) - log pi_bc(a))
+    # Zero both operands on illegal actions via torch.where so 0*inf/NaN is impossible in fwd & bwd!
+    zeros = torch.zeros_like(log_probs)
+    lp_safe = torch.where(mask, log_probs, zeros)
+    bc_lp_safe = torch.where(mask, bc_logp_bf.float().clamp(-30.0, 0.0), zeros)
+    kl_bc = (probs * (lp_safe - bc_lp_safe)).sum(dim=-1).mean()
+    loss = pg_loss + vf_coef * v_loss - ent_coef * ent_mean + bc_kl_coef * kl_bc
+    kl = ((ratio.detach() - 1.0) - log_ratio.detach()).mean()
+    return loss, pg_loss.detach(), v_loss.detach(), ent_mean.detach(), kl, kl_bc.detach()
+
+
+@torch.jit.script
+def _ppo_loss_v2_jit(
+    logits_bf: torch.Tensor,    # (N, 63) bf16 or fp32
+    values_f: torch.Tensor,     # (N,) fp32
+    mask: torch.Tensor,         # (N, 63) bool
+    act: torch.Tensor,          # (N,) int64
+    old_logp: torch.Tensor,     # (N,) fp32
+    adv: torch.Tensor,          # (N,) fp32
+    ret: torch.Tensor,          # (N,) fp32
+    old_val: torch.Tensor,      # (N,) fp32
+    clip_coef: float,
+    clip_vloss: bool,
+    vf_coef: float,
+    ent_coef: torch.Tensor,
+):
+    logits_f = logits_bf.float().masked_fill(~mask, -1e9)
+    log_probs = F.log_softmax(logits_f, dim=-1)
+    probs = log_probs.exp()
+    ent = -(probs * log_probs).sum(dim=-1)
+    new_logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+
+    log_ratio = (new_logp - old_logp).clamp(-20.0, 20.0)
+    ratio = log_ratio.exp()
+    # NOTE: Use torch.where(a >= b, a, b) instead of torch.max(a, b) inside @torch.jit.script!
+    # TorchScript's fused autodiff (call 1+) uses strict `>` for torch.max backward, which zeroes
+    # BOTH branches whenever pg1 == pg2 (all unclipped on-policy samples!) or v1 == v2!
+    pg1 = -adv * ratio
+    pg2 = -adv * ratio.clamp(1.0 - clip_coef, 1.0 + clip_coef)
+    pg_loss = torch.where(pg1 >= pg2, pg1, pg2).mean()
+    if clip_vloss:
+        v_clipped = old_val + (values_f - old_val).clamp(-clip_coef, clip_coef)
+        v1 = (values_f - ret) ** 2
+        v2 = (v_clipped - ret) ** 2
+        v_loss = 0.5 * torch.where(v1 >= v2, v1, v2).mean()
+    else:
+        v_loss = 0.5 * ((values_f - ret) ** 2).mean()
+    ent_mean = ent.mean()
+    loss = pg_loss + vf_coef * v_loss - ent_coef * ent_mean
+    kl = ((ratio.detach() - 1.0) - log_ratio.detach()).mean()
+    return loss, pg_loss.detach(), v_loss.detach(), ent_mean.detach(), kl
+
+
+def _gru_cast_weights(gru: nn.GRU, dt: torch.dtype) -> list[torch.Tensor]:
+    """Pack FP32 master GRU weights into one contiguous `dt` buffer (zero cuDNN compaction copy, true BF16!)."""
+    params = gru._flat_weights
+    flat = torch.cat([p.reshape(-1) for p in params]).to(dt)
+    out = []
+    off = 0
+    for p in params:
+        n = p.numel()
+        out.append(flat[off : off + n].view(p.shape))
+        off += n
+    return out
+
+
 def _gru_batched_shifted_exact(
     gru: nn.GRU,
     feats: torch.Tensor,        # (T, B, H)
@@ -111,10 +309,12 @@ def _gru_batched_shifted_exact(
     r_pos: torch.Tensor,        # (K,) reset step in 1..T-1, or T for dummy clean slots
     t_grid: torch.Tensor,       # (T, 1) arange(T)
     r_zero_hx: torch.Tensor,    # (1, K, G) zeros
+    use_bf16_weights: bool = False,
 ) -> torch.Tensor:
     """
     100% exact forward & backward done-aware GRU for chunks with <= 1 mid-chunk reset.
-    Runs the main (T, B) cuDNN GRU with zero copy, then corrects only the K reset suffixes via index_add.
+    Runs the main (T, B) cuDNN GRU directly on `feats` (zero 138 MB cat/copy!) and corrects
+    only the K reset suffixes in a separate small (T, K) GRU launch.
     """
     T, B, H = feats.shape
     K = r_env_idx.shape[0]
@@ -129,10 +329,13 @@ def _gru_batched_shifted_exact(
     r_feats_shifted = r_feats_raw.gather(0, r_gather_t.unsqueeze(-1).expand(T, K, H))
     zhx = r_zero_hx if r_zero_hx.dtype == feats.dtype else r_zero_hx.to(feats.dtype)
 
-    # Single fused cuDNN GRU launch over (T, B + K) avoids launching a tiny serialized K-only GRU!
-    both_out, _ = gru(torch.cat((feats, r_feats_shifted), dim=1), torch.cat((hx0, zhx), dim=1))
-    out_all = both_out[:, :B]
-    r_out_shifted = both_out[:, B:]
+    if use_bf16_weights and feats.is_cuda:
+        w = _gru_cast_weights(gru, feats.dtype)
+        out_all, _ = torch._VF.gru(feats, hx0, w, gru.bias, gru.num_layers, gru.dropout, gru.training, gru.bidirectional, gru.batch_first)
+        r_out_shifted, _ = torch._VF.gru(r_feats_shifted, zhx, w, gru.bias, gru.num_layers, gru.dropout, gru.training, gru.bidirectional, gru.batch_first)
+    else:
+        out_all, _ = gru(feats, hx0)
+        r_out_shifted, _ = gru(r_feats_shifted, zhx)
 
     r_out_aligned = r_out_shifted.gather(0, r_scatter_t.unsqueeze(-1).expand(T, K, r_out_shifted.shape[-1]))
     orig_r = out_all.index_select(1, r_env_idx)
@@ -143,6 +346,7 @@ def _gru_batched_shifted_exact(
 class OffsideDFAGruPolicy(nn.Module):
     def __init__(self, obs_dim: int, num_actions: int, hidden: int = 384, gru_dim: int = 256):
         super().__init__()
+        self.obs_dim = obs_dim
         self.gru_dim = gru_dim
         self.encoder = nn.Sequential(
             nn.Linear(obs_dim, hidden),
@@ -185,12 +389,51 @@ class OffsideDFAGruPolicy(nn.Module):
         x = F.layer_norm(x, (h_dim,), e[4].weight.to(dt), e[4].bias.to(dt), e[4].eps)
         return F.gelu(x)
 
+    def refresh_zone_key_cache(self, map_zone_table: torch.Tensor | None):
+        """No-op for v2 policy; overridden by v3 UniversalDFAGruPolicy to cache static map zone keys."""
+        return
+
+    def compute_logits(
+        self,
+        h: torch.Tensor,
+        obs: torch.Tensor,
+        map_ids: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        return self.actor(h)
+
+    def compute_logits_cast(
+        self,
+        h: torch.Tensor,
+        obs: torch.Tensor,
+        dt: torch.dtype,
+        map_ids: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        return F.linear(h, self.actor.weight.to(dt), self.actor.bias.to(dt))
+
+    def compute_head_packed_cast(
+        self,
+        h_flat: torch.Tensor,
+        obs_flat: torch.Tensor,
+        dt: torch.dtype,
+        map_ids_flat: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
+    ):
+        """Fused aligned (64, gru_dim) actor+critic projection for v2 packed PPO."""
+        w_ac = torch.cat((self.actor.weight, self.critic.weight), dim=0).to(dt)
+        b_ac = torch.cat((self.actor.bias, self.critic.bias), dim=0).to(dt)
+        out = F.linear(h_flat, w_ac, b_ac)
+        logits_bf = out[:, :-1]
+        values_f = out[:, -1].float()
+        return logits_bf, None, None, values_f
+
     def forward_step(self, obs: torch.Tensor, mask: torch.Tensor, hx: torch.Tensor):
         # obs: (B, obs_dim), hx: (1, B, gru_dim)
         feat = self.encoder(obs).unsqueeze(0)  # (1, B, hidden)
         out, next_hx = self.gru(feat, hx)
         h = self.head_norm(out.squeeze(0))
-        logits = self.actor(h).masked_fill(~mask, -1e9)
+        logits = self.compute_logits(h, obs).masked_fill(~mask, -1e9)
         value = self.critic(h).squeeze(-1)
         return logits, value, next_hx
 
@@ -226,17 +469,26 @@ class OffsideDFAGruPolicy(nn.Module):
     @torch.no_grad()
     def act_only_step(self, obs: torch.Tensor, mask: torch.Tensor, hx: torch.Tensor, prev_done: torch.Tensor):
         # Fast opponent path: skips critic head, log_softmax, and gather
+        if obs.shape[-1] > self.obs_dim:
+            obs = obs[..., : self.obs_dim]
         hx = hx * (1.0 - prev_done).view(1, -1, 1)
         feat = self.encoder(obs).unsqueeze(0)
         out, next_hx = self.gru(feat, hx)
         h = self.head_norm(out.squeeze(0))
-        logits = self.actor(h).masked_fill(~mask, -1e9)
+        logits = self.compute_logits(h, obs).masked_fill(~mask, -1e9)
         gumbel = torch.empty_like(logits).exponential_().clamp_min_(1e-30).log()
         action = (logits - gumbel).masked_fill(~mask, -1e30).argmax(dim=-1)
         return action, next_hx
 
     @torch.no_grad()
-    def act_step_inf(self, obs: torch.Tensor, mask: torch.Tensor, hx: torch.Tensor, prev_done: torch.Tensor):
+    def act_step_inf(
+        self,
+        obs: torch.Tensor,
+        mask: torch.Tensor,
+        hx: torch.Tensor,
+        prev_done: torch.Tensor,
+        map_ids: torch.Tensor | None = None,
+    ):
         """Fast T=1 critical-path action sampling on pre-cast mirror (defers critic/logp to store graph)."""
         dt = self.actor.weight.dtype
         hx_dt = hx.squeeze(0) if hx.dtype == dt else hx.squeeze(0).to(dt)
@@ -245,14 +497,23 @@ class OffsideDFAGruPolicy(nn.Module):
         feat = self.encoder(obs_in)
         next_h = _gru_step_fast(self.gru, feat, hx_in)
         h = self.head_norm(next_h)
-        logits = self.actor(h).float().masked_fill(~mask, -1e9)
+        logits = self.compute_logits(h, obs_in, map_ids=map_ids).float().masked_fill(~mask, -1e9)
         gumbel = torch.empty_like(logits).exponential_().clamp_min_(1e-30).log()
         action = (logits - gumbel).masked_fill(~mask, -1e30).argmax(dim=-1)
         return action, h, logits, next_h.unsqueeze(0)
 
     @torch.no_grad()
-    def act_only_step_inf(self, obs: torch.Tensor, mask: torch.Tensor, hx: torch.Tensor, prev_done: torch.Tensor):
+    def act_only_step_inf(
+        self,
+        obs: torch.Tensor,
+        mask: torch.Tensor,
+        hx: torch.Tensor,
+        prev_done: torch.Tensor,
+        map_ids: torch.Tensor | None = None,
+    ):
         """Fast T=1 opponent-only inference on a pre-cast mirror policy."""
+        if obs.shape[-1] > self.obs_dim:
+            obs = obs[..., : self.obs_dim]
         dt = self.actor.weight.dtype
         hx_dt = hx.squeeze(0) if hx.dtype == dt else hx.squeeze(0).to(dt)
         hx_in = hx_dt * (1.0 - prev_done).to(dt).unsqueeze(-1)
@@ -260,10 +521,31 @@ class OffsideDFAGruPolicy(nn.Module):
         feat = self.encoder(obs_in)
         next_h = _gru_step_fast(self.gru, feat, hx_in)
         h = self.head_norm(next_h)
-        logits = self.actor(h).float()
+        logits = self.compute_logits(h, obs_in, map_ids=map_ids).float()
         gumbel = torch.empty_like(logits).exponential_().clamp_min_(1e-30).log()
         action = (logits - gumbel).masked_fill(~mask, -1e30).argmax(dim=-1)
         return action, next_h.unsqueeze(0)
+
+    @torch.no_grad()
+    def logp_step_inf(
+        self,
+        obs: torch.Tensor,
+        mask: torch.Tensor,
+        hx: torch.Tensor,
+        prev_done: torch.Tensor,
+        map_ids: torch.Tensor | None = None,
+    ):
+        """Fast T=1 frozen BC-anchor masked log-probabilities (returns bf16 logp, next_hx)."""
+        dt = self.actor.weight.dtype
+        hx_dt = hx.squeeze(0) if hx.dtype == dt else hx.squeeze(0).to(dt)
+        hx_in = hx_dt * (1.0 - prev_done).to(dt).unsqueeze(-1)
+        obs_in = obs if obs.dtype == dt else obs.to(dt)
+        feat = self.encoder(obs_in)
+        next_h = _gru_step_fast(self.gru, feat, hx_in)
+        h = self.head_norm(next_h)
+        logits = self.compute_logits(h, obs_in, map_ids=map_ids).float().masked_fill(~mask, -1e9)
+        logp_bf = F.log_softmax(logits, dim=-1).clamp(-30.0, 0.0).to(dt)
+        return logp_bf, next_h.unsqueeze(0)
 
     @torch.no_grad()
     def act_selfplay_fused_inf(
@@ -276,6 +558,8 @@ class OffsideDFAGruPolicy(nn.Module):
         mask1: torch.Tensor,
         hx1: torch.Tensor,
         done1: torch.Tensor,
+        map_ids0: torch.Tensor | None = None,
+        map_ids1: torch.Tensor | None = None,
     ):
         """Fused single-pass P0 + P1 critical-path inference when opponent weights == current policy weights."""
         dt = self.actor.weight.dtype
@@ -291,7 +575,8 @@ class OffsideDFAGruPolicy(nn.Module):
         next_h_both = _gru_step_fast(self.gru, feat_both, hx_in)
         h_both = self.head_norm(next_h_both)
         mask_both = torch.cat((mask0, mask1), dim=0)
-        logits_both = self.actor(h_both).float().masked_fill(~mask_both, -1e9)
+        map_both = torch.cat((map_ids0, map_ids1), dim=0) if (map_ids0 is not None and map_ids1 is not None) else None
+        logits_both = self.compute_logits(h_both, obs_both, map_ids=map_both).float().masked_fill(~mask_both, -1e9)
         gumbel_both = torch.empty_like(logits_both).exponential_().clamp_min_(1e-30).log()
         acts_both = (logits_both - gumbel_both).masked_fill(~mask_both, -1e30).argmax(dim=-1)
         next_h = next_h_both.unsqueeze(0)
@@ -303,6 +588,7 @@ class OffsideDFAGruPolicy(nn.Module):
         done_seq: torch.Tensor,
         init_hx: torch.Tensor,
         done_cpu: np.ndarray | None = None,
+        use_bf16_weights: bool = False,
     ) -> torch.Tensor:
         T, B, H = feats.shape
         if done_cpu is None:
@@ -310,10 +596,19 @@ class OffsideDFAGruPolicy(nn.Module):
         else:
             done_np = done_cpu
 
+        w_bf = _gru_cast_weights(self.gru, feats.dtype) if (use_bf16_weights and feats.is_cuda) else None
+
         # Fast path: no mid-sequence resets (t > 0) -> single contiguous cuDNN GRU launch
         if T <= 1 or not done_np[1:].any():
             hx = init_hx * (1.0 - done_seq[0]).view(1, B, 1) if done_np[0].any() else init_hx
-            out, _ = self.gru(feats, hx.to(feats.dtype))
+            hx_in = hx.to(feats.dtype)
+            if w_bf is not None:
+                out, _ = torch._VF.gru(
+                    feats, hx_in, w_bf, self.gru.bias, self.gru.num_layers,
+                    self.gru.dropout, self.gru.training, self.gru.bidirectional, self.gru.batch_first,
+                )
+            else:
+                out, _ = self.gru(feats, hx_in)
             return out
 
         # Exact done-aware packed execution: splits each env at resets into independent segments
@@ -364,9 +659,17 @@ class OffsideDFAGruPolicy(nn.Module):
         if n_init > 0:
             hx_seg[0].index_copy_(0, init_dst_t, init_hx[0].to(feats.dtype).index_select(0, init_src_t))
 
-        packed_out, _ = self.gru(packed_in, hx_seg)
-        out = packed_out.data.new_empty((T * B, self.gru_dim))
-        out.index_copy_(0, flat_src_t, packed_out.data)
+        if w_bf is not None:
+            packed_data_out, _ = torch._VF.gru(
+                packed_in.data, packed_in.batch_sizes, hx_seg, w_bf, self.gru.bias,
+                self.gru.num_layers, self.gru.dropout, self.gru.training, self.gru.bidirectional,
+            )
+            out = packed_data_out.new_empty((T * B, self.gru_dim))
+            out.index_copy_(0, flat_src_t, packed_data_out)
+        else:
+            packed_out, _ = self.gru(packed_in, hx_seg)
+            out = packed_out.data.new_empty((T * B, self.gru_dim))
+            out.index_copy_(0, flat_src_t, packed_out.data)
         return out.view(T, B, self.gru_dim)
 
     def evaluate_sequence(
@@ -378,12 +681,15 @@ class OffsideDFAGruPolicy(nn.Module):
         init_hx: torch.Tensor,   # (1, B, gru_dim)
         done_cpu: np.ndarray | None = None,
         use_bf16: bool = False,
+        map_ids_seq: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
     ):
         T, B, _ = obs_seq.shape
         if use_bf16 and obs_seq.is_cuda:
             feats = self.encode_cast(obs_seq.reshape(T * B, -1), torch.bfloat16).reshape(T, B, -1)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                gru_out = self._run_gru_done_aware(feats, done_seq, init_hx, done_cpu=done_cpu)
+            gru_out = self._run_gru_done_aware(
+                feats, done_seq, init_hx, done_cpu=done_cpu, use_bf16_weights=True
+            )
             gdt = gru_out.dtype
             h_seq = F.layer_norm(
                 gru_out,
@@ -392,20 +698,593 @@ class OffsideDFAGruPolicy(nn.Module):
                 self.head_norm.bias.to(gdt),
                 self.head_norm.eps,
             )
-            logits = F.linear(h_seq, self.actor.weight.to(gdt), self.actor.bias.to(gdt)).float().masked_fill(~mask_seq, -1e9)
+            logits = (
+                self.compute_logits_cast(
+                    h_seq, obs_seq, gdt, map_ids=map_ids_seq, map_zone_table=map_zone_table
+                )
+                .float()
+                .masked_fill(~mask_seq, -1e9)
+            )
             values = F.linear(h_seq, self.critic.weight.to(gdt), self.critic.bias.to(gdt)).squeeze(-1).float()
         else:
             obs_f = obs_seq.float() if obs_seq.dtype != torch.float32 else obs_seq
             feats = self.encoder(obs_f.reshape(T * B, -1)).reshape(T, B, -1)
             gru_out = self._run_gru_done_aware(feats, done_seq, init_hx, done_cpu=done_cpu)
             h_seq = self.head_norm(gru_out)  # (T, B, gru_dim)
-            logits = self.actor(h_seq).masked_fill(~mask_seq, -1e9)
+            logits = self.compute_logits(
+                h_seq, obs_f, map_ids=map_ids_seq, map_zone_table=map_zone_table
+            ).masked_fill(~mask_seq, -1e9)
             values = self.critic(h_seq).squeeze(-1)
         log_probs = F.log_softmax(logits, dim=-1)
         probs = log_probs.exp()
         entropy = -(probs * log_probs).sum(dim=-1)
         act_logp = log_probs.gather(-1, act_seq.unsqueeze(-1)).squeeze(-1)
         return act_logp, entropy, values
+
+
+def _pointer_slice_core(
+    h_s: torch.Tensor,
+    obs_s: torch.Tensor,
+    zk0_w: torch.Tensor,
+    zk0_b: torch.Tensor,
+    zk1_w: torch.Tensor,
+    zk1_b: torch.Tensor,
+    zk3_w: torch.Tensor,
+    zk3_b: torch.Tensor,
+    zq_w: torch.Tensor,
+    zq_b: torch.Tensor,
+    gain: torch.Tensor,
+    zk1_eps: float,
+    ptr_dim: int,
+    ptr_scale: float,
+) -> torch.Tensor:
+    work_dt = h_s.dtype
+    z_raw = obs_s[:, V3_ZONE_START : V3_ZONE_START + V3_ZONES_DIM].reshape(-1, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM)
+    z_in = z_raw if z_raw.dtype == work_dt else z_raw.to(work_dt)
+    k = F.linear(z_in, zk0_w, zk0_b)
+    k = F.layer_norm(k, (ptr_dim,), zk1_w, zk1_b, zk1_eps)
+    k = F.gelu(k)
+    k = F.linear(k, zk3_w, zk3_b)
+    q = F.linear(h_s, zq_w, zq_b)
+    # QK-Norm: strictly bounds bilinear dot-product variance & prevents quadratic logit/KL blowup in BF16 PPO!
+    q = F.layer_norm(q, (ptr_dim,), eps=1e-5)
+    k = F.layer_norm(k, (ptr_dim,), eps=1e-5)
+    # bmm uses Tensor Cores and avoids materializing the (B_s, 20, ptr_dim) elementwise product tensor!
+    return torch.bmm(k, q.unsqueeze(-1)).squeeze(-1) * (ptr_scale * gain.clamp(0.05, 3.0))
+
+
+class _ChunkedPointerLogits(torch.autograd.Function):
+    """
+    Memory-efficient exact zone pointer attention over flattened sequences (N_tok = T_c * mb_size).
+    Processes `chunk_tok` tokens at a time in forward (saving ZERO (N_tok, 20, ptr_dim) activations)
+    and recomputes each chunk during backward — cutting v3 pointer VRAM from ~3.6 GB to ~0.24 GB
+    with 100% exact forward/gradient values and full CUDA Graph compatibility.
+    """
+
+    @staticmethod
+    def forward(
+        ctx,
+        h_flat: torch.Tensor,
+        obs_flat: torch.Tensor,
+        zk0_w: torch.Tensor,
+        zk0_b: torch.Tensor,
+        zk1_w: torch.Tensor,
+        zk1_b: torch.Tensor,
+        zk3_w: torch.Tensor,
+        zk3_b: torch.Tensor,
+        zq_w: torch.Tensor,
+        zq_b: torch.Tensor,
+        gain: torch.Tensor,
+        zk1_eps: float,
+        ptr_dim: int,
+        ptr_scale: float,
+        chunk_tok: int,
+    ) -> torch.Tensor:
+        work_dt = h_flat.dtype
+        n_tok = h_flat.shape[0]
+        zk0_wc = zk0_w if zk0_w.dtype == work_dt else zk0_w.to(work_dt)
+        zk0_bc = zk0_b if zk0_b.dtype == work_dt else zk0_b.to(work_dt)
+        zk1_wc = zk1_w if zk1_w.dtype == work_dt else zk1_w.to(work_dt)
+        zk1_bc = zk1_b if zk1_b.dtype == work_dt else zk1_b.to(work_dt)
+        zk3_wc = zk3_w if zk3_w.dtype == work_dt else zk3_w.to(work_dt)
+        zk3_bc = zk3_b if zk3_b.dtype == work_dt else zk3_b.to(work_dt)
+        zq_wc = zq_w if zq_w.dtype == work_dt else zq_w.to(work_dt)
+        zq_bc = zq_b if zq_b.dtype == work_dt else zq_b.to(work_dt)
+        gain_c = gain if gain.dtype == work_dt else gain.to(work_dt)
+
+        out = torch.empty((n_tok, V3_ZONE_COUNT), dtype=work_dt, device=h_flat.device)
+        for s in range(0, n_tok, chunk_tok):
+            e = min(s + chunk_tok, n_tok)
+            out[s:e] = _pointer_slice_core(
+                h_flat[s:e],
+                obs_flat[s:e],
+                zk0_wc, zk0_bc, zk1_wc, zk1_bc, zk3_wc, zk3_bc, zq_wc, zq_bc,
+                gain_c, zk1_eps, ptr_dim, ptr_scale,
+            )
+
+        ctx.save_for_backward(
+            h_flat, obs_flat,
+            zk0_w, zk0_b, zk1_w, zk1_b, zk3_w, zk3_b, zq_w, zq_b, gain,
+        )
+        ctx.zk1_eps = zk1_eps
+        ctx.ptr_dim = ptr_dim
+        ctx.ptr_scale = ptr_scale
+        ctx.chunk_tok = chunk_tok
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        (
+            h_flat, obs_flat,
+            zk0_w, zk0_b, zk1_w, zk1_b, zk3_w, zk3_b, zq_w, zq_b, gain,
+        ) = ctx.saved_tensors
+        work_dt = h_flat.dtype
+        n_tok = h_flat.shape[0]
+        chunk_tok = ctx.chunk_tok
+        zk1_eps = ctx.zk1_eps
+        ptr_dim = ctx.ptr_dim
+        ptr_scale = ctx.ptr_scale
+
+        need_h = ctx.needs_input_grad[0]
+        grad_h = torch.empty_like(h_flat) if need_h else None
+        raw_params = (zk0_w, zk0_b, zk1_w, zk1_b, zk3_w, zk3_b, zq_w, zq_b, gain)
+        param_needs = ctx.needs_input_grad[2:11]
+        grad_params = [
+            torch.zeros_like(p, dtype=torch.float32) if need else None
+            for p, need in zip(raw_params, param_needs)
+        ]
+
+        with torch.enable_grad():
+            p_leaves = [
+                (p.detach() if p.dtype == work_dt else p.detach().to(work_dt)).requires_grad_(need)
+                for p, need in zip(raw_params, param_needs)
+            ]
+            active_p_idx = [i for i, need in enumerate(param_needs) if need]
+            active_p_leaves = [p_leaves[i] for i in active_p_idx]
+
+            for s in range(0, n_tok, chunk_tok):
+                e = min(s + chunk_tok, n_tok)
+                h_s = h_flat[s:e].detach().requires_grad_(need_h)
+                ptr_s = _pointer_slice_core(
+                    h_s,
+                    obs_flat[s:e],
+                    p_leaves[0], p_leaves[1], p_leaves[2], p_leaves[3],
+                    p_leaves[4], p_leaves[5], p_leaves[6], p_leaves[7],
+                    p_leaves[8], zk1_eps, ptr_dim, ptr_scale,
+                )
+                go_s = grad_out[s:e]
+                if go_s.dtype != work_dt:
+                    go_s = go_s.to(work_dt)
+                diff_inputs = ([h_s] if need_h else []) + active_p_leaves
+                if diff_inputs:
+                    grads = torch.autograd.grad(ptr_s, diff_inputs, go_s)
+                    offset = 0
+                    if need_h:
+                        grad_h[s:e] = grads[0]
+                        offset = 1
+                    for j, pi in enumerate(active_p_idx):
+                        grad_params[pi].add_(grads[offset + j].float())
+
+        out_p_grads = [
+            (gp.to(p.dtype) if (gp is not None and gp.dtype != p.dtype) else gp)
+            for gp, p in zip(grad_params, raw_params)
+        ]
+        return (grad_h, None, *out_p_grads, None, None, None, None)
+
+
+class _TablePointerDot(torch.autograd.Function):
+    """
+    Exact, memory-efficient bilinear dot product between per-token queries `q (N, D)` and
+    static per-map zone keys `k_table (M_maps, 20, D)` indexed by `map_idx (N,)`.
+    Because every legal placement action (`mask[a] == True`) has `occupied == 0.0`,
+    computing `k_table` ONCE on `(M_maps, 20, 10)` (~660 rows) instead of `(N_tok, 20, 10)`
+    (~1.8M rows) cuts Pointer-Head compute by ~20x with 100% exact forward logits & gradients
+    and full CUDA Graph compatibility.
+    """
+
+    @staticmethod
+    def forward(
+        ctx,
+        q: torch.Tensor,          # (N, D)
+        k_table: torch.Tensor,    # (M, 20, D)
+        map_idx: torch.Tensor,    # (N,) int64
+        chunk_tok: int,
+    ) -> torch.Tensor:
+        N, D = q.shape
+        M = k_table.shape[0]
+        dt = q.dtype
+        out = torch.empty((N, V3_ZONE_COUNT), dtype=dt, device=q.device)
+        use_mm = M <= V3_TABLE_MM_MAX_MAPS
+        eff_chunk = max(chunk_tok, 262144) if (use_mm and M <= 24) else chunk_tok
+        if use_mm:
+            k_flat = k_table.reshape(M * V3_ZONE_COUNT, D)
+            for s in range(0, N, eff_chunk):
+                e = min(s + eff_chunk, N)
+                scores = F.linear(q[s:e], k_flat).view(e - s, M, V3_ZONE_COUNT)
+                idx = map_idx[s:e].view(-1, 1, 1).expand(-1, 1, V3_ZONE_COUNT)
+                out[s:e] = scores.gather(1, idx).squeeze(1)
+        else:
+            for s in range(0, N, eff_chunk):
+                e = min(s + eff_chunk, N)
+                k_s = k_table.index_select(0, map_idx[s:e])
+                out[s:e] = torch.bmm(k_s, q[s:e].unsqueeze(-1)).squeeze(-1)
+        ctx.save_for_backward(q, k_table, map_idx)
+        ctx.chunk_tok = eff_chunk
+        ctx.use_mm = use_mm
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        q, k_table, map_idx = ctx.saved_tensors
+        chunk_tok = ctx.chunk_tok
+        use_mm = ctx.use_mm
+        N, D = q.shape
+        M = k_table.shape[0]
+        dt = q.dtype
+        go = grad_out if grad_out.dtype == dt else grad_out.to(dt)
+        need_q = ctx.needs_input_grad[0]
+        need_k = ctx.needs_input_grad[1]
+        grad_q = torch.empty_like(q) if need_q else None
+
+        if use_mm:
+            k_flat = k_table.reshape(M * V3_ZONE_COUNT, D)
+            grad_k_flat = torch.zeros((M * V3_ZONE_COUNT, D), dtype=torch.float32, device=q.device) if need_k else None
+            go_buf = torch.empty((min(chunk_tok, N), M, V3_ZONE_COUNT), dtype=dt, device=q.device)
+            for s in range(0, N, chunk_tok):
+                e = min(s + chunk_tok, N)
+                c = e - s
+                buf = go_buf[:c]
+                buf.zero_()
+                idx = map_idx[s:e].view(-1, 1, 1).expand(-1, 1, V3_ZONE_COUNT)
+                buf.scatter_(1, idx, go[s:e].unsqueeze(1))
+                buf_2d = buf.view(c, M * V3_ZONE_COUNT)
+                if need_q:
+                    grad_q[s:e] = torch.mm(buf_2d, k_flat)
+                if need_k:
+                    grad_k_flat.add_(torch.mm(buf_2d.T, q[s:e]).float())
+            grad_k = grad_k_flat.view(M, V3_ZONE_COUNT, D).to(k_table.dtype) if need_k else None
+        else:
+            grad_k_f32 = torch.zeros((M, V3_ZONE_COUNT, D), dtype=torch.float32, device=q.device) if need_k else None
+            for s in range(0, N, chunk_tok):
+                e = min(s + chunk_tok, N)
+                m_s = map_idx[s:e]
+                if need_q:
+                    k_s = k_table.index_select(0, m_s)
+                    grad_q[s:e] = torch.bmm(go[s:e].unsqueeze(1), k_s).squeeze(1)
+                if need_k:
+                    gk_s = torch.bmm(go[s:e].unsqueeze(-1), q[s:e].unsqueeze(1)).float()
+                    grad_k_f32.index_add_(0, m_s, gk_s)
+            grad_k = grad_k_f32.to(k_table.dtype) if need_k else None
+
+        return grad_q, grad_k, None, None
+
+
+class UniversalDFAGruPolicy(OffsideDFAGruPolicy):
+    """
+    v3 Universal Multi-Map Boosts-Only DFA Policy with a geometry-driven Zone Pointer Head.
+    Produces exact 63-action logits where:
+      - Actions 1..16 (Place Dart) and 18..21 (Place Ace) are scored purely via dot-product
+        attention between the GRU tactical query and each candidate zone's 10-dim geometric
+        descriptor (permutation-invariant across ANY BTDB1 map!).
+      - All 43 non-placement actions (Noop, Farm, Upgrades, Sells, Boosts, Spikes, Abilities,
+        23 Sends, ToggleTarget) come from the standard actor projection.
+    """
+
+    def __init__(
+        self,
+        obs_dim: int,
+        num_actions: int,
+        hidden: int = 768,
+        gru_dim: int = 512,
+        ptr_dim: int = 128,
+    ):
+        super().__init__(obs_dim, num_actions, hidden=hidden, gru_dim=gru_dim)
+        self.ptr_dim = ptr_dim
+        self.ptr_scale = ptr_dim ** -0.5
+        self.zone_key = nn.Sequential(
+            nn.Linear(V3_ZONE_FEAT_DIM, ptr_dim),
+            nn.LayerNorm(ptr_dim),
+            nn.GELU(),
+            nn.Linear(ptr_dim, ptr_dim),
+        )
+        self.zone_query = nn.Linear(gru_dim, ptr_dim)
+        self.zone_type_bias = nn.Parameter(torch.zeros(2))  # [dart_bias, ace_bias]
+        self.ptr_gain = nn.Parameter(torch.tensor(0.25))
+        # Non-persistent rollout caches (plain Python attrs -> zero impact on state_dict!)
+        self._cached_k_table: torch.Tensor | None = None
+        self._cached_k_flat: torch.Tensor | None = None
+        self._cached_zone_bias: torch.Tensor | None = None
+        self._cached_head_w: torch.Tensor | None = None
+        self._cached_head_b: torch.Tensor | None = None
+
+        for m in (self.zone_key[0], self.zone_key[3], self.zone_query):
+            nn.init.orthogonal_(m.weight, gain=0.5)
+            nn.init.zeros_(m.bias)
+
+    def apply_balanced_init(self) -> None:
+        """
+        Pure-RL balanced action-category prior (only for from-scratch training):
+          - Equalizes 16 Dart zones & 4 Ace zones 1:1 with single-logit PlaceFarm,
+          - Sets Noop prior bias=+2.5 (~1 action/s instead of 4/s) so early random exploration
+            naturally lets cash float past $1,100 to discover Farms / Juggernauts / Aces,
+          - Sets ptr_gain=0.5 for healthy initial geometric differentiation.
+        """
+        with torch.no_grad():
+            self.zone_type_bias.data[0] = -math.log(16.0)
+            self.zone_type_bias.data[1] = -math.log(4.0)
+            self.actor.bias.data[0] = 2.5
+            self.ptr_gain.data.fill_(0.5)
+
+    def _encode_zone_table(self, z_table: torch.Tensor, work_dt: torch.dtype) -> torch.Tensor:
+        zk = self.zone_key
+        z_in = z_table if z_table.dtype == work_dt else z_table.to(work_dt)
+        zk0_w = zk[0].weight if zk[0].weight.dtype == work_dt else zk[0].weight.to(work_dt)
+        zk0_b = zk[0].bias if zk[0].bias.dtype == work_dt else zk[0].bias.to(work_dt)
+        zk1_w = zk[1].weight if zk[1].weight.dtype == work_dt else zk[1].weight.to(work_dt)
+        zk1_b = zk[1].bias if zk[1].bias.dtype == work_dt else zk[1].bias.to(work_dt)
+        zk3_w = zk[3].weight if zk[3].weight.dtype == work_dt else zk[3].weight.to(work_dt)
+        zk3_b = zk[3].bias if zk[3].bias.dtype == work_dt else zk[3].bias.to(work_dt)
+        k = F.linear(z_in, zk0_w, zk0_b)
+        k = F.layer_norm(k, (self.ptr_dim,), zk1_w, zk1_b, zk[1].eps)
+        k = F.gelu(k)
+        k = F.linear(k, zk3_w, zk3_b)
+        return F.layer_norm(k, (self.ptr_dim,), eps=1e-5)
+
+    @torch.no_grad()
+    def refresh_zone_key_cache(self, map_zone_table: torch.Tensor | None):
+        """Recompute L2-resident `(M_maps, 20, ptr_dim)` scaled zone keys & fused `(192, gru_dim)` head IN-PLACE (CUDA Graph address-safe!)."""
+        if map_zone_table is None:
+            self._cached_k_table = None
+            self._cached_k_flat = None
+            self._cached_zone_bias = None
+            self._cached_head_w = None
+            self._cached_head_b = None
+            return
+        dt = self.actor.weight.dtype
+        gain = self.ptr_gain if self.ptr_gain.dtype == dt else self.ptr_gain.to(dt)
+        scale = self.ptr_scale * gain.clamp(0.05, 3.0)
+        k_new = self._encode_zone_table(map_zone_table, dt) * scale
+        if (
+            self._cached_k_table is None
+            or self._cached_k_table.shape != k_new.shape
+            or self._cached_k_table.dtype != k_new.dtype
+            or self._cached_k_table.device != k_new.device
+        ):
+            self._cached_k_table = k_new.contiguous()
+            self._cached_k_flat = self._cached_k_table.view(-1, self.ptr_dim)
+        else:
+            self._cached_k_table.copy_(k_new)
+
+        bias = self.zone_type_bias if self.zone_type_bias.dtype == dt else self.zone_type_bias.to(dt)
+        zb_new = torch.cat((bias[0].expand(16), bias[1].expand(4)), dim=0)
+        if (
+            self._cached_zone_bias is None
+            or self._cached_zone_bias.dtype != dt
+            or self._cached_zone_bias.device != k_new.device
+        ):
+            self._cached_zone_bias = zb_new.contiguous()
+        else:
+            self._cached_zone_bias.copy_(zb_new)
+
+        hw_new = torch.cat((self.actor.weight, self.zone_query.weight, self.critic.weight), dim=0)
+        hb_new = torch.cat((self.actor.bias, self.zone_query.bias, self.critic.bias), dim=0)
+        if hw_new.dtype != dt:
+            hw_new = hw_new.to(dt)
+            hb_new = hb_new.to(dt)
+        if (
+            self._cached_head_w is None
+            or self._cached_head_w.shape != hw_new.shape
+            or self._cached_head_w.dtype != dt
+            or self._cached_head_w.device != hw_new.device
+        ):
+            self._cached_head_w = hw_new.contiguous()
+            self._cached_head_b = hb_new.contiguous()
+        else:
+            self._cached_head_w.copy_(hw_new)
+            self._cached_head_b.copy_(hb_new)
+
+    def _pointer_logits(
+        self,
+        h: torch.Tensor,
+        obs: torch.Tensor,
+        dt: torch.dtype | None = None,
+        map_ids: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
+    ):
+        lead = obs.shape[:-1]
+        work_dt = h.dtype if dt is None else dt
+        h_in = h if h.dtype == work_dt else h.to(work_dt)
+        h_flat = h_in.reshape(-1, self.gru_dim)
+        bias = self.zone_type_bias if self.zone_type_bias.dtype == work_dt else self.zone_type_bias.to(work_dt)
+        gain = self.ptr_gain if self.ptr_gain.dtype == work_dt else self.ptr_gain.to(work_dt)
+
+        # Ultra-fast Map-Table path (rollout inference with cached K_table OR PPO training with differentiable K_table)
+        if map_ids is not None:
+            map_flat = map_ids.reshape(-1)
+            zq_w = self.zone_query.weight if self.zone_query.weight.dtype == work_dt else self.zone_query.weight.to(work_dt)
+            zq_b = self.zone_query.bias if self.zone_query.bias.dtype == work_dt else self.zone_query.bias.to(work_dt)
+            q = F.layer_norm(F.linear(h_flat, zq_w, zq_b), (self.ptr_dim,), eps=1e-5)
+
+            if (not torch.is_grad_enabled()) and self._cached_k_table is not None:
+                k_tab = self._cached_k_table if self._cached_k_table.dtype == work_dt else self._cached_k_table.to(work_dt)
+                M = k_tab.shape[0]
+                if M <= V3_TABLE_MM_MAX_MAPS:
+                    k_flat = self._cached_k_flat if k_tab.data_ptr() == self._cached_k_table.data_ptr() else k_tab.reshape(M * V3_ZONE_COUNT, self.ptr_dim)
+                    scores = F.linear(q, k_flat).view(q.shape[0], M, V3_ZONE_COUNT)
+                    idx = map_flat.view(-1, 1, 1).expand(-1, 1, V3_ZONE_COUNT)
+                    raw_ptr = scores.gather(1, idx).squeeze(1)
+                else:
+                    k_s = k_tab.index_select(0, map_flat)
+                    raw_ptr = torch.bmm(k_s, q.unsqueeze(-1)).squeeze(-1)
+                # `_cached_k_table` already has `ptr_scale * gain.clamp(0.05, 3.0)` baked in!
+                if self._cached_zone_bias is not None and self._cached_zone_bias.dtype == work_dt:
+                    ptr = (raw_ptr + self._cached_zone_bias).reshape(*lead, V3_ZONE_COUNT)
+                    return ptr[..., :16], ptr[..., 16:20]
+                ptr = raw_ptr.reshape(*lead, V3_ZONE_COUNT)
+                return ptr[..., :16] + bias[0], ptr[..., 16:20] + bias[1]
+
+            if map_zone_table is not None:
+                k_tab = self._encode_zone_table(map_zone_table, work_dt)
+                raw_ptr = _TablePointerDot.apply(q, k_tab, map_flat, V3_TABLE_PTR_CHUNK_TOK)
+                ptr = (raw_ptr * (self.ptr_scale * gain.clamp(0.05, 3.0))).reshape(*lead, V3_ZONE_COUNT)
+                return ptr[..., :16] + bias[0], ptr[..., 16:20] + bias[1]
+
+        # Generic obs-driven fallback (standalone eval scripts, live bridge, unknown maps)
+        obs_flat = obs.reshape(-1, obs.shape[-1])
+        zk = self.zone_key
+        n_tok = h_flat.shape[0]
+
+        if torch.is_grad_enabled() and n_tok > V3_PTR_CHUNK_TOK:
+            ptr = _ChunkedPointerLogits.apply(
+                h_flat,
+                obs_flat,
+                zk[0].weight,
+                zk[0].bias,
+                zk[1].weight,
+                zk[1].bias,
+                zk[3].weight,
+                zk[3].bias,
+                self.zone_query.weight,
+                self.zone_query.bias,
+                self.ptr_gain,
+                zk[1].eps,
+                self.ptr_dim,
+                self.ptr_scale,
+                V3_PTR_CHUNK_TOK,
+            ).reshape(*lead, V3_ZONE_COUNT)
+        else:
+            zk0_w = zk[0].weight if zk[0].weight.dtype == work_dt else zk[0].weight.to(work_dt)
+            zk0_b = zk[0].bias if zk[0].bias.dtype == work_dt else zk[0].bias.to(work_dt)
+            zk1_w = zk[1].weight if zk[1].weight.dtype == work_dt else zk[1].weight.to(work_dt)
+            zk1_b = zk[1].bias if zk[1].bias.dtype == work_dt else zk[1].bias.to(work_dt)
+            zk3_w = zk[3].weight if zk[3].weight.dtype == work_dt else zk[3].weight.to(work_dt)
+            zk3_b = zk[3].bias if zk[3].bias.dtype == work_dt else zk[3].bias.to(work_dt)
+            zq_w = self.zone_query.weight if self.zone_query.weight.dtype == work_dt else self.zone_query.weight.to(work_dt)
+            zq_b = self.zone_query.bias if self.zone_query.bias.dtype == work_dt else self.zone_query.bias.to(work_dt)
+            ptr = _pointer_slice_core(
+                h_flat,
+                obs_flat,
+                zk0_w, zk0_b, zk1_w, zk1_b, zk3_w, zk3_b, zq_w, zq_b,
+                gain, zk[1].eps, self.ptr_dim, self.ptr_scale,
+            ).reshape(*lead, V3_ZONE_COUNT)
+
+        dart_l = ptr[..., :16] + bias[0]
+        ace_l = ptr[..., 16:20] + bias[1]
+        return dart_l, ace_l
+
+    def compute_logits(
+        self,
+        h: torch.Tensor,
+        obs: torch.Tensor,
+        map_ids: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        # Ultra-fast Rollout inference path: ONE aligned (192, gru_dim) GEMM + pre-scaled L2 zone keys!
+        if (
+            (not torch.is_grad_enabled())
+            and map_ids is not None
+            and self._cached_head_w is not None
+            and self._cached_k_table is not None
+            and h.dtype == self._cached_head_w.dtype
+        ):
+            lead = obs.shape[:-1]
+            h_flat = h.reshape(-1, self.gru_dim)
+            map_flat = map_ids.reshape(-1)
+            head_out = F.linear(h_flat, self._cached_head_w, self._cached_head_b)
+            n_act = self.actor.out_features
+            base = head_out[:, :n_act]
+            q = F.layer_norm(head_out[:, n_act : n_act + self.ptr_dim], (self.ptr_dim,), eps=1e-5)
+            M = self._cached_k_table.shape[0]
+            if M <= V3_TABLE_MM_MAX_MAPS:
+                scores = F.linear(q, self._cached_k_flat).view(q.shape[0], M, V3_ZONE_COUNT)
+                idx = map_flat.view(-1, 1, 1).expand(-1, 1, V3_ZONE_COUNT)
+                ptr = scores.gather(1, idx).squeeze(1) + self._cached_zone_bias
+            else:
+                k_s = self._cached_k_table.index_select(0, map_flat)
+                ptr = torch.bmm(k_s, q.unsqueeze(-1)).squeeze(-1) + self._cached_zone_bias
+            out = torch.cat((base[:, :1], ptr[:, :16], base[:, 17:18], ptr[:, 16:20], base[:, 22:]), dim=-1)
+            return out.reshape(*lead, n_act)
+        base = self.actor(h)
+        dart_l, ace_l = self._pointer_logits(h, obs, dt=None, map_ids=map_ids, map_zone_table=map_zone_table)
+        return torch.cat((base[..., :1], dart_l, base[..., 17:18], ace_l, base[..., 22:]), dim=-1)
+
+    def compute_logits_cast(
+        self,
+        h: torch.Tensor,
+        obs: torch.Tensor,
+        dt: torch.dtype,
+        map_ids: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        base = F.linear(h, self.actor.weight.to(dt), self.actor.bias.to(dt))
+        dart_l, ace_l = self._pointer_logits(h, obs, dt=dt, map_ids=map_ids, map_zone_table=map_zone_table)
+        return torch.cat((base[..., :1], dart_l, base[..., 17:18], ace_l, base[..., 22:]), dim=-1)
+
+    def compute_head_packed_cast(
+        self,
+        h_flat: torch.Tensor,
+        obs_flat: torch.Tensor,
+        dt: torch.dtype,
+        map_ids_flat: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
+    ):
+        """
+        Fused 64-aligned `(63+128+1 = 192, gru_dim)` projection for actor + zone_query + critic (2.7x faster
+        than 3 separate linears, zero checkpoint format changes!).
+        Returns `(base_logits, dart_l, ace_l, values_f)`.
+        """
+        w_head = torch.cat((self.actor.weight, self.zone_query.weight, self.critic.weight), dim=0).to(dt)
+        b_head = torch.cat((self.actor.bias, self.zone_query.bias, self.critic.bias), dim=0).to(dt)
+        head_out = F.linear(h_flat, w_head, b_head)
+        n_act = self.actor.out_features
+        base, q_raw, val_bf = head_out.split((n_act, self.ptr_dim, 1), dim=-1)
+        values_f = val_bf.squeeze(-1).float()
+
+        bias = self.zone_type_bias.to(dt)
+        gain = self.ptr_gain.to(dt)
+        if map_ids_flat is not None and map_zone_table is not None:
+            q = F.layer_norm(q_raw, (self.ptr_dim,), eps=1e-5)
+            k_tab = self._encode_zone_table(map_zone_table, dt)
+            raw_ptr = _TablePointerDot.apply(q, k_tab, map_ids_flat, V3_TABLE_PTR_CHUNK_TOK)
+            ptr = raw_ptr * (self.ptr_scale * gain.clamp(0.05, 3.0))
+            return base, ptr[:, :16] + bias[0], ptr[:, 16:20] + bias[1], values_f
+
+        dart_l, ace_l = self._pointer_logits(h_flat, obs_flat, dt=dt, map_ids=map_ids_flat, map_zone_table=map_zone_table)
+        return base, dart_l, ace_l, values_f
+
+
+def build_policy(
+    obs_dim: int,
+    num_actions: int,
+    hidden: int = 768,
+    gru_dim: int = 512,
+    use_v3: bool = False,
+) -> OffsideDFAGruPolicy:
+    if use_v3 or obs_dim >= V3_OBS_DIM:
+        return UniversalDFAGruPolicy(obs_dim, num_actions, hidden=hidden, gru_dim=gru_dim)
+    return OffsideDFAGruPolicy(obs_dim, num_actions, hidden=hidden, gru_dim=gru_dim)
+
+
+def _resolve_map_paths(maps_arg: str) -> list[str] | None:
+    if not maps_arg:
+        return None
+    out: list[str] = []
+    for raw in maps_arg.split(","):
+        tok = raw.strip()
+        if not tok:
+            continue
+        p = Path(tok)
+        if p.is_dir():
+            out.extend(str(f) for f in sorted(p.glob("*.toml")))
+        elif p.exists():
+            out.append(str(p))
+        else:
+            cand = Path("data/maps") / (tok if tok.endswith(".toml") else f"{tok}.toml")
+            if cand.exists():
+                out.append(str(cand))
+            else:
+                raise FileNotFoundError(f"Map config not found: {tok}")
+    return out or None
 
 
 class _PackedH2DBuffer:
@@ -420,19 +1299,29 @@ class _PackedH2DBuffer:
         use_bf16_env: bool,
         pin: bool,
         device: torch.device,
+        track_map_ids: bool = False,
     ):
         self.n_envs = n_envs
         self.n_ext = n_ext
         self.obs_dim = obs_dim
         self.num_actions = num_actions
         self.use_bf16_env = use_bf16_env
-        self.p1_compact_global = use_bf16_env
+        self.track_map_ids = track_map_ids
+        # Fast compact P1 swap for BOTH v2 (28 globals) AND v3 (28 globals + 20 zone occ flags = 48)!
+        self.p1_compact_v2 = use_bf16_env and (obs_dim == V2_OBS_DIM)
+        self.p1_compact_v3 = use_bf16_env and (obs_dim == V3_OBS_DIM) and hasattr(btdb_env, "V3_P1_COMPACT_DIM")
+        self.p1_compact_global = self.p1_compact_v2 or self.p1_compact_v3
 
         def align16(x: int) -> int:
             return (x + 15) & ~15
 
         obs_elem_bytes = 2 if use_bf16_env else 4
-        p1_cols = OBS_GLOBAL_DIM if self.p1_compact_global else obs_dim
+        if self.p1_compact_v2:
+            p1_cols = OBS_GLOBAL_DIM
+        elif self.p1_compact_v3:
+            p1_cols = V3_P1_COMPACT_DIM
+        else:
+            p1_cols = obs_dim
 
         off = 0
         o0_off, o0_sz = off, n_envs * obs_dim * obs_elem_bytes
@@ -441,6 +1330,11 @@ class _PackedH2DBuffer:
         off = align16(off + m0_sz)
         dn_off, dn_sz = off, n_envs * 4
         off = align16(off + dn_sz)
+        if track_map_ids:
+            mid_off, mid_sz = off, n_envs * 8
+            off = align16(off + mid_sz)
+        else:
+            mid_off = mid_sz = 0
         if n_ext > 0:
             o1_off, o1_sz = off, n_ext * p1_cols * obs_elem_bytes
             off = align16(off + o1_sz)
@@ -467,6 +1361,13 @@ class _PackedH2DBuffer:
         self.h_done = self.h_pack[dn_off : dn_off + dn_sz].view(torch.float32).view(n_envs)
         self.d_done = self.d_pack[dn_off : dn_off + dn_sz].view(torch.float32).view(n_envs)
         self.np_done = self.h_done.numpy()
+
+        if track_map_ids:
+            self.h_map_ids = self.h_pack[mid_off : mid_off + mid_sz].view(torch.int64).view(n_envs)
+            self.d_map_ids = self.d_pack[mid_off : mid_off + mid_sz].view(torch.int64).view(n_envs)
+            self.np_map_ids = self.h_map_ids.numpy()
+        else:
+            self.h_map_ids = self.d_map_ids = self.np_map_ids = None
 
         if n_ext > 0:
             self.h_o1 = self.h_pack[o1_off : o1_off + o1_sz].view(obs_np_dt).view(n_ext, p1_cols)
@@ -520,6 +1421,11 @@ class _CUDARolloutGraph:
         pfsp_env_idx_t: torch.Tensor | None = None,
         sim2real_mask: torch.Tensor | None = None,
         sim2real_bloon_noise: float = 0.0,
+        step_slot_table: torch.Tensor | None = None,
+        buf_map_ids_h: torch.Tensor | None = None,
+        bc_anchor_pol: OffsideDFAGruPolicy | None = None,
+        hx_bc: torch.Tensor | None = None,
+        buf_bc_logp_h: torch.Tensor | None = None,
     ):
         n_p0 = pack.n_envs
         n_ext = pack.n_ext
@@ -527,6 +1433,7 @@ class _CUDARolloutGraph:
         n_pfsp = n_ext - n_sp
         device = pack.d_pack.device
         inf_dt = pol_inf.actor.weight.dtype
+        use_map_ids = pack.d_map_ids is not None
         self.d_acts = torch.empty((n_p0 + n_ext,), dtype=torch.int64, device=device)
         self.opp_obs_buf = (
             torch.empty((n_ext, pack.obs_dim), dtype=inf_dt, device=device)
@@ -537,10 +1444,12 @@ class _CUDARolloutGraph:
         # Static staging buffers between act graph (critical path to D2H) and store graph (overlapped with env.step!)
         self._h0 = torch.empty((n_learn, pol_inf.gru_dim), dtype=inf_dt, device=device)
         self._logits0 = torch.empty((n_learn, pack.num_actions), dtype=torch.float32, device=device)
+        self._act_learn = torch.empty((n_learn,), dtype=torch.int64, device=device) if n_sp > 0 else None
         if n_sp > 0:
             self._obs_learn = torch.empty((n_learn, pack.obs_dim), dtype=inf_dt, device=device)
             self._mask_learn = torch.empty((n_learn, pack.num_actions), dtype=torch.bool, device=device)
             self._done_learn = torch.empty((n_learn,), dtype=torch.float32, device=device)
+            self._map_learn = torch.empty((n_learn,), dtype=torch.int64, device=device) if use_map_ids else None
         else:
             self._obs_learn = (
                 torch.empty((n_p0, pack.obs_dim), dtype=inf_dt, device=device)
@@ -549,24 +1458,32 @@ class _CUDARolloutGraph:
             )
             self._mask_learn = None
             self._done_learn = None
+            self._map_learn = None
         obs_learn = self._obs_learn
         mask_learn = self._mask_learn
         done_learn = self._done_learn
+        map_learn = self._map_learn
+        act_learn_buf = self._act_learn
+
+        def _reconstruct_obs1(obs0_cast: torch.Tensor) -> torch.Tensor:
+            if pack.p1_compact_global:
+                d_o1_c = pack.d_o1 if pack.d_o1.dtype == inf_dt else pack.d_o1.to(inf_dt)
+                opp_obs_buf[:, :OBS_GLOBAL_DIM].copy_(d_o1_c[:, :OBS_GLOBAL_DIM])
+                p0_ext = obs0_cast if n_ext == n_p0 else obs0_cast.index_select(0, ext_idx_t)
+                torch.index_select(p0_ext, 1, swap_cols_t, out=opp_obs_buf[:, OBS_GLOBAL_DIM:])
+                if pack.p1_compact_v3:
+                    opp_obs_buf[:, V3_ZONE_START + 9 : V3_ZONE_START + V3_ZONES_DIM : V3_ZONE_FEAT_DIM].copy_(
+                        d_o1_c[:, OBS_GLOBAL_DIM:]
+                    )
+                return opp_obs_buf
+            return pack.d_o1 if pack.d_o1.dtype == inf_dt else pack.d_o1.to(inf_dt)
 
         def _act_body():
             obs0_cast = pack.d_o0 if pack.d_o0.dtype == inf_dt else pack.d_o0.to(inf_dt)
             if n_sp > 0:
-                # Dual-player on-policy self-play (mode=0 Pure OR mode=4 Hybrid Mixed League!):
+                # Dual-player on-policy self-play (mode=0 Pure OR mode=4/10 Hybrid Mixed League!):
                 # P0[0..n_p0] + P1[sp_ext_pos_t] run in ONE fused pol_inf forward pass!
-                if pack.p1_compact_global:
-                    opp_obs_buf[:, :OBS_GLOBAL_DIM].copy_(
-                        pack.d_o1 if pack.d_o1.dtype == inf_dt else pack.d_o1.to(inf_dt)
-                    )
-                    p0_ext = obs0_cast if n_ext == n_p0 else obs0_cast.index_select(0, ext_idx_t)
-                    torch.index_select(p0_ext, 1, swap_cols_t, out=opp_obs_buf[:, OBS_GLOBAL_DIM:])
-                    obs1_in = opp_obs_buf
-                else:
-                    obs1_in = pack.d_o1 if pack.d_o1.dtype == inf_dt else pack.d_o1.to(inf_dt)
+                obs1_in = _reconstruct_obs1(obs0_cast)
 
                 obs_learn[:n_p0].copy_(obs0_cast)
                 torch.index_select(obs1_in, 0, sp_ext_pos_t, out=obs_learn[n_p0:])
@@ -581,9 +1498,15 @@ class _CUDARolloutGraph:
                 torch.index_select(pack.d_m1, 0, sp_ext_pos_t, out=mask_learn[n_p0:])
                 done_learn[:n_p0].copy_(pack.d_done)
                 torch.index_select(pack.d_done, 0, sp_env_idx_t, out=done_learn[n_p0:])
+                if use_map_ids:
+                    map_learn[:n_p0].copy_(pack.d_map_ids)
+                    torch.index_select(pack.d_map_ids, 0, sp_env_idx_t, out=map_learn[n_p0:])
 
-                act_learn, h0, logits0, next_hx0 = pol_inf.act_step_inf(obs_learn, mask_learn, hx0, done_learn)
+                act_learn, h0, logits0, next_hx0 = pol_inf.act_step_inf(
+                    obs_learn, mask_learn, hx0, done_learn, map_ids=map_learn
+                )
                 hx0.copy_(next_hx0)
+                act_learn_buf.copy_(act_learn)
                 self.d_acts[:n_p0].copy_(act_learn[:n_p0])
                 self.d_acts[n_p0:].index_copy_(0, sp_ext_pos_t, act_learn[n_p0:])
                 if n_pfsp > 0:
@@ -592,20 +1515,20 @@ class _CUDARolloutGraph:
                         obs_pfsp = obs_pfsp * sim2real_mask
                     mask_pfsp = pack.d_m1.index_select(0, pfsp_ext_pos_t)
                     done_pfsp = pack.d_done.index_select(0, pfsp_env_idx_t)
-                    act_pfsp, next_hx1 = opp_inf.act_only_step_inf(obs_pfsp, mask_pfsp, hx1, done_pfsp)
+                    map_pfsp = pack.d_map_ids.index_select(0, pfsp_env_idx_t) if use_map_ids else None
+                    act_pfsp, next_hx1 = opp_inf.act_only_step_inf(
+                        obs_pfsp, mask_pfsp, hx1, done_pfsp, map_ids=map_pfsp
+                    )
                     hx1.copy_(next_hx1)
                     self.d_acts[n_p0:].index_copy_(0, pfsp_ext_pos_t, act_pfsp)
             elif n_ext > 0:
-                if pack.p1_compact_global:
-                    opp_obs_buf[:, :OBS_GLOBAL_DIM].copy_(
-                        pack.d_o1 if pack.d_o1.dtype == inf_dt else pack.d_o1.to(inf_dt)
-                    )
-                    p0_ext = obs0_cast if n_ext == n_p0 else obs0_cast.index_select(0, ext_idx_t)
-                    torch.index_select(p0_ext, 1, swap_cols_t, out=opp_obs_buf[:, OBS_GLOBAL_DIM:])
-                    obs1_in = opp_obs_buf
-                else:
-                    obs1_in = pack.d_o1 if pack.d_o1.dtype == inf_dt else pack.d_o1.to(inf_dt)
+                obs1_in = _reconstruct_obs1(obs0_cast)
                 done1 = pack.d_done if n_ext == n_p0 else pack.d_done.index_select(0, ext_idx_t)
+                map1 = (
+                    (pack.d_map_ids if n_ext == n_p0 else pack.d_map_ids.index_select(0, ext_idx_t))
+                    if use_map_ids
+                    else None
+                )
 
                 if sim2real_mask is not None:
                     obs_learn.copy_(obs0_cast)
@@ -624,14 +1547,20 @@ class _CUDARolloutGraph:
                     acts_both, h0, logits0, next_hx0, next_hx1 = pol_inf.act_selfplay_fused_inf(
                         obs0_in, pack.d_m0, hx0, pack.d_done,
                         obs1_in, pack.d_m1, hx1, done1,
+                        map_ids0=pack.d_map_ids,
+                        map_ids1=map1,
                     )
                     hx0.copy_(next_hx0)
                     hx1.copy_(next_hx1)
                     self.d_acts.copy_(acts_both)
                 else:
-                    act0, h0, logits0, next_hx0 = pol_inf.act_step_inf(obs0_in, pack.d_m0, hx0, pack.d_done)
+                    act0, h0, logits0, next_hx0 = pol_inf.act_step_inf(
+                        obs0_in, pack.d_m0, hx0, pack.d_done, map_ids=pack.d_map_ids
+                    )
                     hx0.copy_(next_hx0)
-                    act1, next_hx1 = opp_inf.act_only_step_inf(obs1_in, pack.d_m1, hx1, done1)
+                    act1, next_hx1 = opp_inf.act_only_step_inf(
+                        obs1_in, pack.d_m1, hx1, done1, map_ids=map1
+                    )
                     hx1.copy_(next_hx1)
                     self.d_acts[:n_p0].copy_(act0)
                     self.d_acts[n_p0:].copy_(act1)
@@ -647,7 +1576,9 @@ class _CUDARolloutGraph:
                     obs0_in = obs_learn
                 else:
                     obs0_in = obs0_cast
-                act0, h0, logits0, next_hx0 = pol_inf.act_step_inf(obs0_in, pack.d_m0, hx0, pack.d_done)
+                act0, h0, logits0, next_hx0 = pol_inf.act_step_inf(
+                    obs0_in, pack.d_m0, hx0, pack.d_done, map_ids=pack.d_map_ids
+                )
                 hx0.copy_(next_hx0)
                 self.d_acts.copy_(act0)
 
@@ -657,28 +1588,40 @@ class _CUDARolloutGraph:
         def _store_body():
             # Runs on GPU AFTER d2h_event.record(), 100% overlapped with CPU env.step_into!
             if n_sp > 0:
-                act_s = torch.cat((self.d_acts[:n_p0], self.d_acts[n_p0:].index_select(0, sp_ext_pos_t)), dim=0)
+                act_s = act_learn_buf
                 obs_store = obs_learn if buf_obs_h.dtype == obs_learn.dtype else obs_learn.to(buf_obs_h.dtype)
                 mask_store = mask_learn
                 done_store = done_learn
+                map_store = map_learn
             else:
                 act_s = self.d_acts[:n_p0]
                 src_obs = obs_learn if obs_learn is not None else pack.d_o0
                 obs_store = src_obs if buf_obs_h.dtype == src_obs.dtype else src_obs.to(buf_obs_h.dtype)
                 mask_store = pack.d_m0
                 done_store = pack.d_done
+                map_store = pack.d_map_ids
             val_s = pol_inf.critic(self._h0).squeeze(-1).float()
             logp_s = F.log_softmax(self._logits0, dim=-1).gather(-1, act_s.unsqueeze(-1)).squeeze(-1)
-            buf_obs_h.index_copy_(0, step_idx, obs_store.unsqueeze(0))
-            buf_mask_h.index_copy_(0, step_idx, mask_store.unsqueeze(0))
-            buf_prev_done_h.index_copy_(0, step_idx, done_store.unsqueeze(0))
-            buf_act_h.index_copy_(0, step_idx, act_s.unsqueeze(0))
-            buf_logp_h.index_copy_(0, step_idx, logp_s.unsqueeze(0))
+            dst_idx = step_slot_table.index_select(0, step_idx) if step_slot_table is not None else step_idx
+            buf_obs_h.index_copy_(0, dst_idx, obs_store.unsqueeze(0))
+            buf_mask_h.index_copy_(0, dst_idx, mask_store.unsqueeze(0))
+            buf_prev_done_h.index_copy_(0, dst_idx, done_store.unsqueeze(0))
+            buf_act_h.index_copy_(0, dst_idx, act_s.unsqueeze(0))
+            buf_logp_h.index_copy_(0, dst_idx, logp_s.unsqueeze(0))
+            if buf_map_ids_h is not None and map_store is not None:
+                buf_map_ids_h.index_copy_(0, dst_idx, map_store.unsqueeze(0))
+            if bc_anchor_pol is not None and hx_bc is not None and buf_bc_logp_h is not None:
+                bc_lp_s, next_hx_bc = bc_anchor_pol.logp_step_inf(
+                    obs_store, mask_store, hx_bc, done_store, map_ids=map_store
+                )
+                hx_bc.copy_(next_hx_bc)
+                buf_bc_logp_h.index_copy_(0, dst_idx, bc_lp_s.unsqueeze(0))
             buf_val_h.index_copy_(0, step_idx, val_s.unsqueeze(0))
             step_idx.add_(1)
 
         saved_hx0 = hx0.clone()
         saved_hx1 = hx1.clone() if hx1 is not None else None
+        saved_hx_bc = hx_bc.clone() if hx_bc is not None else None
         saved_step = step_idx.clone()
 
         s = torch.cuda.Stream()
@@ -689,6 +1632,7 @@ class _CUDARolloutGraph:
                 _act_body()
                 _store_body()
         torch.cuda.current_stream().wait_stream(s)
+        torch.cuda.empty_cache()
 
         step_idx.zero_()
         self.act_graph = torch.cuda.CUDAGraph()
@@ -696,12 +1640,14 @@ class _CUDARolloutGraph:
             _act_body()
 
         self.store_graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(self.store_graph), torch.no_grad():
+        with torch.cuda.graph(self.store_graph, pool=self.act_graph.pool()), torch.no_grad():
             _store_body()
 
         hx0.copy_(saved_hx0)
         if hx1 is not None:
             hx1.copy_(saved_hx1)
+        if hx_bc is not None:
+            hx_bc.copy_(saved_hx_bc)
         step_idx.copy_(saved_step)
 
     def replay_act(self):
@@ -751,6 +1697,11 @@ class _CUDAGAEAndReshapeGraph:
         sp_ext_pos_t_list: list[torch.Tensor | None] | None = None,
         sp_env_idx_t_list: list[torch.Tensor | None] | None = None,
         sim2real_mask: torch.Tensor | None = None,
+        buf_map_ids: torch.Tensor | None = None,
+        ppo_map_ids: torch.Tensor | None = None,
+        buf_is_chunked: bool = False,
+        buf_bc_logp: torch.Tensor | None = None,
+        ppo_bc_logp: torch.Tensor | None = None,
     ):
         T, H_halves, L_h = buf_rew.shape
         N = H_halves * L_h
@@ -764,11 +1715,16 @@ class _CUDAGAEAndReshapeGraph:
             else None
         )
 
-        def _to_chunks(x: torch.Tensor, dst: torch.Tensor):
-            if C == 1:
+        def _to_chunks(x: torch.Tensor, dst: torch.Tensor, already_chunked: bool = False):
+            if x.data_ptr() == dst.data_ptr():
+                return
+            if already_chunked:
+                dst.copy_(x.view_as(dst))
+            elif C == 1:
                 dst.copy_(x.view(T, N, *x.shape[3:]))
             else:
-                dst.copy_(x.view(C, T_c, N, *x.shape[3:]).transpose(0, 1).reshape(T_c, M, *x.shape[3:]))
+                # Zero-allocation strided copy directly into dst (avoids 689 MB temp copy in CUDAGraph pool!)
+                dst.view(T_c, C, N, *x.shape[3:]).copy_(x.view(C, T_c, N, *x.shape[3:]).transpose(0, 1))
 
         def _bootstrap_half(h: int) -> torch.Tensor:
             pack = packs[h]
@@ -781,9 +1737,14 @@ class _CUDAGAEAndReshapeGraph:
             if pack.p1_compact_global:
                 sb = sp1_obs_bufs[h]
                 d_o1_sp = pack.d_o1.index_select(0, sp_ext_pos)
-                sb[:, :OBS_GLOBAL_DIM].copy_(d_o1_sp if d_o1_sp.dtype == inf_dt else d_o1_sp.to(inf_dt))
+                d_o1_c = d_o1_sp if d_o1_sp.dtype == inf_dt else d_o1_sp.to(inf_dt)
+                sb[:, :OBS_GLOBAL_DIM].copy_(d_o1_c[:, :OBS_GLOBAL_DIM])
                 o0_sp = o0_c.index_select(0, sp_env_idx)
                 torch.index_select(o0_sp, 1, swap_cols_t, out=sb[:, OBS_GLOBAL_DIM:])
+                if pack.p1_compact_v3:
+                    sb[:, V3_ZONE_START + 9 : V3_ZONE_START + V3_ZONES_DIM : V3_ZONE_FEAT_DIM].copy_(
+                        d_o1_c[:, OBS_GLOBAL_DIM:]
+                    )
                 o1_c = sb
             else:
                 d_o1_sp = pack.d_o1.index_select(0, sp_ext_pos)
@@ -819,11 +1780,15 @@ class _CUDAGAEAndReshapeGraph:
             returns = adv + val_2d
             adv_norm = (adv - adv.mean()) / (adv.std() + 1e-8)
 
-            _to_chunks(buf_obs, ppo_obs)
-            _to_chunks(buf_mask, ppo_mask)
-            _to_chunks(buf_act, ppo_act)
-            _to_chunks(buf_logp, ppo_logp)
-            _to_chunks(buf_prev_done, ppo_prev_done)
+            _to_chunks(buf_obs, ppo_obs, already_chunked=buf_is_chunked)
+            _to_chunks(buf_mask, ppo_mask, already_chunked=buf_is_chunked)
+            _to_chunks(buf_act, ppo_act, already_chunked=buf_is_chunked)
+            _to_chunks(buf_logp, ppo_logp, already_chunked=buf_is_chunked)
+            _to_chunks(buf_prev_done, ppo_prev_done, already_chunked=buf_is_chunked)
+            if buf_map_ids is not None and ppo_map_ids is not None:
+                _to_chunks(buf_map_ids, ppo_map_ids, already_chunked=buf_is_chunked)
+            if buf_bc_logp is not None and ppo_bc_logp is not None:
+                _to_chunks(buf_bc_logp, ppo_bc_logp, already_chunked=buf_is_chunked)
             _to_chunks(buf_val, ppo_val)
             _to_chunks(returns.view(T, H_halves, L_h), ppo_ret)
             _to_chunks(adv_norm.view(T, H_halves, L_h), ppo_adv)
@@ -835,6 +1800,7 @@ class _CUDAGAEAndReshapeGraph:
             for _ in range(3):
                 _compute()
         torch.cuda.current_stream().wait_stream(s)
+        torch.cuda.empty_cache()
 
         self.graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(self.graph), torch.no_grad():
@@ -877,6 +1843,8 @@ class _CUDAPPOGraph:
         epoch_kl_acc: torch.Tensor,
         track_kl: bool,
         use_bf16: bool,
+        ppo_map_ids: torch.Tensor | None = None,
+        map_zone_table: torch.Tensor | None = None,
     ):
         T_c, M = ppo_act.shape
         device = ppo_act.device
@@ -899,13 +1867,16 @@ class _CUDAPPOGraph:
         t_grid = self.t_grid
         r_zero_hx = self.r_zero_hx
 
-        # Save real weights & optimizer state before warmup/capture so resume checkpoints are untouched!
-        saved_params = [p.detach().clone() for p in policy_params]
+        # Save real weights & optimizer state on CPU before warmup/capture so VRAM stays minimal & resume state is untouched!
+        saved_params = [p.detach().to("cpu", copy=True) for p in policy_params]
         had_opt_state = len(optimizer.state) > 0
         saved_opt_state = {}
         if had_opt_state:
             for p, st in optimizer.state.items():
-                saved_opt_state[p] = {k: (v.detach().clone() if torch.is_tensor(v) else v) for k, v in st.items()}
+                saved_opt_state[p] = {
+                    k: (v.detach().to("cpu", copy=True) if torch.is_tensor(v) else v)
+                    for k, v in st.items()
+                }
 
         def _mb_step():
             optimizer.zero_grad(set_to_none=False)
@@ -921,13 +1892,13 @@ class _CUDAPPOGraph:
             old_logp = ppo_logp.index_select(1, mb_idx)
             mb_adv = ppo_adv.index_select(1, mb_idx)
             mb_ret = ppo_ret.index_select(1, mb_idx)
+            mb_map_ids = ppo_map_ids.index_select(1, mb_idx) if ppo_map_ids is not None else None
 
             if use_bf16:
                 feats = policy.encode_cast(obs.reshape(T_c * mb_size, -1), torch.bfloat16).reshape(T_c, mb_size, -1)
-                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                    gru_out = _gru_batched_shifted_exact(
-                        policy.gru, feats, done, init_hx, r_env_idx, r_pos, t_grid, r_zero_hx
-                    )
+                gru_out = _gru_batched_shifted_exact(
+                    policy.gru, feats, done, init_hx, r_env_idx, r_pos, t_grid, r_zero_hx, use_bf16_weights=True
+                )
                 gdt = gru_out.dtype
                 h_seq = F.layer_norm(
                     gru_out,
@@ -937,7 +1908,9 @@ class _CUDAPPOGraph:
                     policy.head_norm.eps,
                 )
                 logits_f = (
-                    F.linear(h_seq, policy.actor.weight.to(gdt), policy.actor.bias.to(gdt))
+                    policy.compute_logits_cast(
+                        h_seq, obs, gdt, map_ids=mb_map_ids, map_zone_table=map_zone_table
+                    )
                     .float()
                     .masked_fill(~mask, -1e9)
                 )
@@ -949,7 +1922,9 @@ class _CUDAPPOGraph:
                     policy.gru, feats, done, init_hx, r_env_idx, r_pos, t_grid, r_zero_hx
                 )
                 h_seq = policy.head_norm(gru_out)
-                logits_f = policy.actor(h_seq).masked_fill(~mask, -1e9)
+                logits_f = policy.compute_logits(
+                    h_seq, obs_f, map_ids=mb_map_ids, map_zone_table=map_zone_table
+                ).masked_fill(~mask, -1e9)
                 values_f = policy.critic(h_seq).squeeze(-1)
 
             log_probs = F.log_softmax(logits_f, dim=-1)
@@ -957,7 +1932,7 @@ class _CUDAPPOGraph:
             ent = -(probs * log_probs).sum(dim=-1)
             new_logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
 
-            log_ratio = new_logp - old_logp
+            log_ratio = (new_logp - old_logp).clamp(-20.0, 20.0)
             ratio = log_ratio.exp()
             pg1 = -mb_adv * ratio
             pg2 = -mb_adv * ratio.clamp(1.0 - clip_coef, 1.0 + clip_coef)
@@ -988,6 +1963,9 @@ class _CUDAPPOGraph:
             for _ in range(3):
                 _mb_step()
         torch.cuda.current_stream().wait_stream(s)
+        # Flush default caching allocator pool BEFORE private CUDAGraph pool allocation (avoids 2x activation VRAM!)
+        torch.cuda.synchronize()
+        torch.cuda.empty_cache()
 
         self.graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(self.graph):
@@ -1014,6 +1992,8 @@ class _CUDAPPOGraph:
             v_loss_acc.zero_()
             ent_acc.zero_()
             epoch_kl_acc.zero_()
+        del saved_params, saved_opt_state
+        torch.cuda.empty_cache()
 
     def replay(self):
         self.graph.replay()
@@ -1138,9 +2118,16 @@ def train(args):
     ckpt_dir.mkdir(parents=True, exist_ok=True)
 
     exploiter_mode = bool(args.exploiter_target)
-    league_mode = 0 if args.pure_selfplay else 4
+    fixed_bot_mode = (not exploiter_mode) and (args.bot_mode >= 0)
+    league_mode = (
+        0
+        if args.pure_selfplay
+        else (16 if args.hard_bot_stage1 else (10 if args.multi_loadout else 4))
+    )
     if exploiter_mode:
         init_mode = 0  # 100% pure head-to-head vs frozen target checkpoint!
+    elif fixed_bot_mode:
+        init_mode = int(args.bot_mode)
     else:
         init_mode = 3 if args.curriculum_updates > 0 else league_mode
 
@@ -1157,6 +2144,9 @@ def train(args):
     H_halves = 2 if want_pipeline else 1
     N_h = N // H_halves
 
+    map_paths = _resolve_map_paths(args.maps)
+    use_v3 = bool(args.v3 or map_paths is not None or args.synthetic_maps > 0)
+
     envs = [
         btdb_env.VecOffsideEnv(
             data_dir=args.data_dir,
@@ -1166,6 +2156,10 @@ def train(args):
             mode=init_mode,
             shaping_weight=args.shaping_start,
             drill_mix=not args.no_drills,
+            map_paths=map_paths,
+            num_synthetic_maps=args.synthetic_maps,
+            use_v3_obs=use_v3,
+            use_legacy_offside_zones=(not use_v3),
         )
         for _ in range(H_halves)
     ]
@@ -1196,16 +2190,25 @@ def train(args):
                 mode=init_mode,
                 shaping_weight=args.shaping_start,
                 drill_mix=not args.no_drills,
+                map_paths=map_paths,
+                num_synthetic_maps=args.synthetic_maps,
+                use_v3_obs=use_v3,
+                use_legacy_offside_zones=(not use_v3),
             )
         ]
         env0 = envs[0]
 
     # Dual-player symmetric on-policy self-play (mode=0 Pure OR mode=4 Hybrid Mixed League!):
     # Both P0 and P1 learn on N_sp_h self-play envs (zero extra CPU sim!)
-    dual_sp = use_cuda and args.dual_selfplay and (not exploiter_mode) and (args.curriculum_updates == 0)
+    dual_sp = use_cuda and args.dual_selfplay and (not exploiter_mode) and (not fixed_bot_mode) and (args.curriculum_updates == 0)
     sp_frac = args.selfplay_frac
     if sp_frac is None:
-        sp_frac = 0.60 if args.pure_selfplay else 0.375
+        if args.pure_selfplay:
+            sp_frac = 0.60
+        elif args.hard_bot_stage1:
+            sp_frac = 0.25
+        else:
+            sp_frac = 0.375
     n_ext_init = int(env0.num_external_p1) if hasattr(env0, "num_external_p1") else N_h
     N_sp_h = max(1, min(n_ext_init, int(round(N_h * sp_frac)))) if (dual_sp and n_ext_init > 0) else 0
     if N_sp_h == 0:
@@ -1214,29 +2217,40 @@ def train(args):
     L = H_halves * L_h
     M = L * C
 
+    map_summary = f"maps={env0.num_maps}" if hasattr(env0, "num_maps") else "maps=1"
     print(
-        f"VecOffsideEnv ready: num_envs={N} (halves={H_halves}x{N_h}, learners={L}), obs_dim={obs_dim}, num_actions={num_actions}, "
-        f"frame_skip={args.frame_skip}, drill_mix={not args.no_drills}, bptt_chunk={T_c}, bf16_env={use_bf16_env}"
+        f"VecOffsideEnv ready: num_envs={N} (halves={H_halves}x{N_h}, learners={L}), obs_dim={obs_dim} ({'v3-ptr' if use_v3 else 'v2'}), "
+        f"{map_summary}, num_actions={num_actions}, frame_skip={args.frame_skip}, drill_mix={not args.no_drills}, "
+        f"bptt_chunk={T_c}, bf16_env={use_bf16_env}"
     )
 
-    policy = OffsideDFAGruPolicy(obs_dim, num_actions, hidden=args.hidden, gru_dim=args.gru_dim).to(device)
+    policy = build_policy(obs_dim, num_actions, hidden=args.hidden, gru_dim=args.gru_dim, use_v3=use_v3).to(device)
+    if args.balanced_init and (not args.resume) and isinstance(policy, UniversalDFAGruPolicy):
+        policy.apply_balanced_init()
+        print(
+            f"BALANCED-INIT active (from-scratch pure RL): "
+            f"dart_bias={policy.zone_type_bias[0].item():.3f}, ace_bias={policy.zone_type_bias[1].item():.3f}, "
+            f"noop_bias={policy.actor.bias[0].item():.2f}, ptr_gain={policy.ptr_gain.item():.2f}"
+        )
     inf_dt = torch.bfloat16 if use_bf16 else torch.float32
     pol_inf = (
-        OffsideDFAGruPolicy(obs_dim, num_actions, hidden=args.hidden, gru_dim=args.gru_dim)
+        build_policy(obs_dim, num_actions, hidden=args.hidden, gru_dim=args.gru_dim, use_v3=use_v3)
         .to(device=device, dtype=inf_dt)
         .eval()
         if use_cuda
         else policy
     )
 
-    opp_hidden, opp_gru_dim = args.hidden, args.gru_dim
+    opp_hidden, opp_gru_dim, opp_obs_dim, opp_use_v3 = args.hidden, args.gru_dim, obs_dim, use_v3
     if exploiter_mode:
         t_ckpt = torch.load(args.exploiter_target, map_location="cpu", weights_only=False)
         t_sd = t_ckpt["model"]
         opp_hidden = t_sd["encoder.0.weight"].shape[0]
+        opp_obs_dim = t_sd["encoder.0.weight"].shape[1]
         opp_gru_dim = t_sd["actor.weight"].shape[1]
+        opp_use_v3 = ("zone_query.weight" in t_sd) or (opp_obs_dim >= V3_OBS_DIM)
     opp_inf = (
-        OffsideDFAGruPolicy(obs_dim, num_actions, hidden=opp_hidden, gru_dim=opp_gru_dim)
+        build_policy(opp_obs_dim, num_actions, hidden=opp_hidden, gru_dim=opp_gru_dim, use_v3=opp_use_v3)
         .to(device=device, dtype=(inf_dt if use_cuda else torch.float32))
         .eval()
     )
@@ -1246,13 +2260,42 @@ def train(args):
         opp_inf.gru.flatten_parameters()
     if exploiter_mode:
         _copy_state_inplace(opp_inf, [t_sd[k] for k in opp_inf.state_dict().keys()], non_blocking=use_cuda)
-        print(f"EXPLOITER MODE: frozen target = {args.exploiter_target} (hidden={opp_hidden}, gru={opp_gru_dim})")
+        del t_ckpt, t_sd
+        print(
+            f"EXPLOITER MODE: frozen target = {args.exploiter_target} "
+            f"(obs_dim={opp_obs_dim}, v3={opp_use_v3}, hidden={opp_hidden}, gru={opp_gru_dim})"
+        )
+
+    use_bc_kl = bool(args.bc_kl_ckpt) and (args.bc_kl_coef > 0.0 or args.bc_kl_coef_end > 0.0)
+    bc_anchor_pol = None
+    if use_bc_kl:
+        bc_ckpt = torch.load(args.bc_kl_ckpt, map_location="cpu", weights_only=False)
+        bc_sd = bc_ckpt["model"]
+        bc_anchor_pol = (
+            build_policy(obs_dim, num_actions, hidden=args.hidden, gru_dim=args.gru_dim, use_v3=use_v3)
+            .to(device=device, dtype=(inf_dt if use_cuda else torch.float32))
+            .eval()
+        )
+        for p_bc in bc_anchor_pol.parameters():
+            p_bc.requires_grad_(False)
+        if use_cuda:
+            bc_anchor_pol.gru.flatten_parameters()
+        _copy_state_inplace(bc_anchor_pol, [bc_sd[k] for k in bc_anchor_pol.state_dict().keys()], non_blocking=use_cuda)
+        del bc_ckpt, bc_sd
+        print(
+            f"ALPHA-STAR BC-KL ANCHOR ACTIVE: {args.bc_kl_ckpt} | "
+            f"coef={args.bc_kl_coef:.4f} -> {args.bc_kl_coef_end:.4f} (linear anneal)"
+        )
 
     policy_params = list(policy.parameters())
+    critic_param_ids = {id(p) for p in policy.critic.parameters()}
+    non_critic_params = [p for p in policy_params if id(p) not in critic_param_ids]
     policy_sd_keys = list(policy.state_dict().keys())
 
-    lr_t = torch.tensor(args.lr, dtype=torch.float32, device=device)
+    init_lr = float(args.lr * 0.05) if args.lr_warmup_updates > 0 else float(args.lr)
+    lr_t = torch.tensor(init_lr, dtype=torch.float32, device=device)
     ent_coef_t = torch.tensor(args.ent_coef, dtype=torch.float32, device=device)
+    bc_kl_coef_t = torch.tensor(args.bc_kl_coef, dtype=torch.float32, device=device)
     if use_cuda:
         optimizer = torch.optim.AdamW(
             policy_params, lr=lr_t, eps=1e-5, weight_decay=1e-4, fused=True, capturable=True
@@ -1262,7 +2305,7 @@ def train(args):
 
     start_update = 1
     if args.resume and Path(args.resume).exists():
-        ckpt = torch.load(args.resume, map_location=device, weights_only=False)
+        ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
         policy.load_state_dict(ckpt["model"])
         if not args.fresh_schedule and "optimizer" in ckpt:
             optimizer.load_state_dict(ckpt["optimizer"])
@@ -1272,20 +2315,61 @@ def train(args):
                     pg["fused"] = True
                     pg["capturable"] = True
                 for st in optimizer.state.values():
-                    if "step" in st and torch.is_tensor(st["step"]):
-                        st["step"] = st["step"].to(device)
+                    for sk, sv in list(st.items()):
+                        if torch.is_tensor(sv):
+                            st[sk] = sv.to(device)
         start_update = ckpt.get("update", 0) + 1
+        del ckpt
+        if use_cuda:
+            torch.cuda.empty_cache()
         print(f"Resumed from {args.resume} at update {start_update} (fresh_schedule={args.fresh_schedule})")
 
     if use_cuda:
         _copy_state_inplace(pol_inf, list(policy.state_dict().values()), non_blocking=True)
 
+    # Static per-map v3 zone geometric table `(M_maps, 20, 10)` on GPU for 20x faster Map-Table Pointer Head!
+    use_map_table = use_v3 and use_cuda and use_step_into and hasattr(env0, "map_zone_table")
+    map_zone_table_dt = (
+        torch.from_numpy(np.asarray(env0.map_zone_table(), dtype=np.float32)).to(device=device, dtype=inf_dt)
+        if use_map_table
+        else None
+    )
+    if use_map_table:
+        pol_inf.refresh_zone_key_cache(map_zone_table_dt)
+        if exploiter_mode:
+            opp_inf.refresh_zone_key_cache(map_zone_table_dt)
+        if bc_anchor_pol is not None:
+            bc_anchor_pol.refresh_zone_key_cache(map_zone_table_dt)
+
     # Load all compatible league checkpoints (main snapshots + frozen Exploiters!)
+    # Bounded bf16 pinned LRU cache prevents multi-GB non-pageable host RAM growth across long runs!
     league_paths: list[Path] = []
-    league_cache: dict[Path, list[torch.Tensor]] = {}
+    league_cache: OrderedDict[Path, list[torch.Tensor]] = OrderedDict()
     league_wr: dict[Path, float] = {}
+    opp_cache_dt = inf_dt if use_cuda else torch.float32
+
+    def _put_league_cache(path: Path, sd: dict[str, torch.Tensor]) -> list[torch.Tensor]:
+        tensors = []
+        for k in policy_sd_keys:
+            t = sd[k].detach()
+            if t.is_floating_point() and t.dtype != opp_cache_dt:
+                t = t.to(dtype=opp_cache_dt)
+            if t.device.type != "cpu":
+                t = t.to("cpu", copy=True)
+            elif not t.is_contiguous():
+                t = t.contiguous()
+            if use_cuda:
+                t = t.pin_memory()
+            tensors.append(t)
+        league_cache[path] = tensors
+        league_cache.move_to_end(path)
+        while len(league_cache) > LEAGUE_CACHE_MAX:
+            league_cache.popitem(last=False)
+        return tensors
+
     if not exploiter_mode:
-        for pat in ("league_gru_*.pt", "league_exploiter_*.pt"):
+        n_anchors = n_exps = n_snaps = 0
+        for pat in ("league_anchor_*.pt", "league_gru_*.pt", "league_exploiter_*.pt"):
             for p in sorted(ckpt_dir.glob(pat)):
                 try:
                     sd = torch.load(p, map_location="cpu", weights_only=False)["model"]
@@ -1294,16 +2378,31 @@ def train(args):
                         and sd["actor.weight"].shape == policy.actor.weight.shape
                     ):
                         league_paths.append(p)
-                        league_wr[p] = 0.35 if "exploiter" in p.name else 0.50
+                        if "exploiter" in p.name:
+                            league_wr[p] = 0.35
+                            n_exps += 1
+                        elif "anchor" in p.name:
+                            league_wr[p] = 0.45
+                            n_anchors += 1
+                        else:
+                            league_wr[p] = 0.50
+                            n_snaps += 1
+                    del sd
                 except Exception:
                     pass
+        print(
+            f"PFSP pool loaded: total={len(league_paths)} "
+            f"(anchors={n_anchors}, exploiters={n_exps}, snapshots={n_snaps})"
+        )
 
-    in_self_play = exploiter_mode or (args.curriculum_updates == 0) or (start_update > args.curriculum_updates)
+    in_self_play = (not fixed_bot_mode) and (exploiter_mode or (args.curriculum_updates == 0) or (start_update > args.curriculum_updates))
     if in_self_play and not exploiter_mode and init_mode != 4:
         for e in envs:
             e.set_mode(league_mode)
     if in_self_play and not exploiter_mode:
         _copy_state_inplace(opp_inf, list(policy.state_dict().values()), non_blocking=use_cuda)
+        if use_map_table:
+            opp_inf.refresh_zone_key_cache(map_zone_table_dt)
     active_opp_path: Path | None = None
     opp_is_self = (not exploiter_mode) and in_self_play and (not dual_sp)
     opp_ep_wins = 0.0
@@ -1312,12 +2411,70 @@ def train(args):
     pin = use_cuda
     obs_buf_dt = torch.bfloat16 if use_bf16 else torch.float32
 
-    # Rollout GPU buffers: (T, H_halves, L_h, ...) where L_h = N_h (+ N_sp_h in dual self-play)
-    buf_obs = torch.zeros((T, H_halves, L_h, obs_dim), dtype=obs_buf_dt, device=device)
-    buf_mask = torch.zeros((T, H_halves, L_h, num_actions), dtype=torch.bool, device=device)
-    buf_act = torch.zeros((T, H_halves, L_h), dtype=torch.int64, device=device)
-    buf_logp = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
-    buf_prev_done = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
+    # Compute PPO minibatch & async flags BEFORE allocating rollout/PPO buffers so non-async mode can alias them!
+    seqs_per_mb = max(1, M // args.num_minibatches)
+    num_mbs_per_epoch = (M + seqs_per_mb - 1) // seqs_per_mb
+    even_mbs = (M % seqs_per_mb == 0)
+    use_async_ppo = use_cuda and even_mbs and (seqs_per_mb >= 4) and args.async_ppo and (not args.no_async_ppo) and (not use_bc_kl)
+    use_packed_e2e_ppo = use_cuda and (not use_async_ppo) and hasattr(btdb_env, "build_packed_gru_plan_into")
+    use_ppo_graph = use_cuda and even_mbs and (seqs_per_mb >= 4) and (not use_packed_e2e_ppo) and (not use_bc_kl)
+    reset_frac = max(0.08, (T_c / 32.0) * 0.22)
+    k_reset = min(seqs_per_mb, max(24, int(round(seqs_per_mb * reset_frac)))) if use_ppo_graph else 0
+    share_rollout_ppo_bufs = use_cuda and (not use_async_ppo)
+    buf_is_chunked = use_cuda
+
+    # Rollout & PPO GPU buffers: rollout always writes directly into chunk-contiguous
+    # (T_c, C, H_halves, L_h, ...) storage (aliased as ppo_* when non-async for -716 MB VRAM,
+    # or contiguous linear memcpy into ppo_* when async!).
+    if buf_is_chunked:
+        buf_obs = torch.zeros((T_c, C, H_halves, L_h, obs_dim), dtype=obs_buf_dt, device=device)
+        buf_mask = torch.ones((T_c, C, H_halves, L_h, num_actions), dtype=torch.bool, device=device)
+        buf_act = torch.zeros((T_c, C, H_halves, L_h), dtype=torch.int64, device=device)
+        buf_logp = torch.zeros((T_c, C, H_halves, L_h), dtype=torch.float32, device=device)
+        buf_prev_done = torch.zeros((T_c, C, H_halves, L_h), dtype=torch.float32, device=device)
+        buf_map_ids = torch.zeros((T_c, C, H_halves, L_h), dtype=torch.int64, device=device) if use_map_table else None
+        buf_bc_logp = torch.zeros((T_c, C, H_halves, L_h, num_actions), dtype=obs_buf_dt, device=device) if use_bc_kl else None
+        if share_rollout_ppo_bufs:
+            ppo_obs = buf_obs.view(T_c, M, obs_dim)
+            ppo_mask = buf_mask.view(T_c, M, num_actions)
+            ppo_act = buf_act.view(T_c, M)
+            ppo_logp = buf_logp.view(T_c, M)
+            ppo_prev_done = buf_prev_done.view(T_c, M)
+            ppo_map_ids = buf_map_ids.view(T_c, M) if use_map_table else None
+            ppo_bc_logp = buf_bc_logp.view(T_c, M, num_actions) if use_bc_kl else None
+        else:
+            ppo_obs = torch.zeros((T_c, M, obs_dim), dtype=obs_buf_dt, device=device)
+            ppo_mask = torch.ones((T_c, M, num_actions), dtype=torch.bool, device=device)
+            ppo_act = torch.zeros((T_c, M), dtype=torch.int64, device=device)
+            ppo_logp = torch.zeros((T_c, M), dtype=torch.float32, device=device)
+            ppo_prev_done = torch.zeros((T_c, M), dtype=torch.float32, device=device)
+            ppo_map_ids = torch.zeros((T_c, M), dtype=torch.int64, device=device) if use_map_table else None
+            ppo_bc_logp = torch.zeros((T_c, M, num_actions), dtype=obs_buf_dt, device=device) if use_bc_kl else None
+        step_slot_tables = [
+            torch.tensor(
+                [((t % T_c) * C + (t // T_c)) * H_halves + h for t in range(T)],
+                dtype=torch.int64,
+                device=device,
+            )
+            for h in range(H_halves)
+        ]
+    else:
+        buf_obs = torch.zeros((T, H_halves, L_h, obs_dim), dtype=obs_buf_dt, device=device)
+        buf_mask = torch.zeros((T, H_halves, L_h, num_actions), dtype=torch.bool, device=device)
+        buf_act = torch.zeros((T, H_halves, L_h), dtype=torch.int64, device=device)
+        buf_logp = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
+        buf_prev_done = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
+        buf_map_ids = None
+        buf_bc_logp = None
+        ppo_obs = torch.zeros((T_c, M, obs_dim), dtype=obs_buf_dt, device=device)
+        ppo_mask = torch.ones((T_c, M, num_actions), dtype=torch.bool, device=device)
+        ppo_act = torch.zeros((T_c, M), dtype=torch.int64, device=device)
+        ppo_logp = torch.zeros((T_c, M), dtype=torch.float32, device=device)
+        ppo_prev_done = torch.zeros((T_c, M), dtype=torch.float32, device=device)
+        ppo_map_ids = None
+        ppo_bc_logp = None
+        step_slot_tables = [None] * H_halves
+
     buf_rew = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
     buf_done = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
     buf_val = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
@@ -1334,33 +2491,31 @@ def train(args):
     np_buf_done = h_buf_done.numpy()
     buf_prev_done_cpu = np.zeros((T, H_halves, L_h), dtype=np.bool_)
 
-    # Contiguous PPO chunk buffers: (T_c, M, ...)
-    ppo_obs = torch.zeros((T_c, M, obs_dim), dtype=obs_buf_dt, device=device)
-    ppo_mask = torch.ones((T_c, M, num_actions), dtype=torch.bool, device=device)
-    ppo_act = torch.zeros((T_c, M), dtype=torch.int64, device=device)
-    ppo_logp = torch.zeros((T_c, M), dtype=torch.float32, device=device)
-    ppo_prev_done = torch.zeros((T_c, M), dtype=torch.float32, device=device)
     ppo_val = torch.zeros((T_c, M), dtype=torch.float32, device=device)
     ppo_ret = torch.zeros((T_c, M), dtype=torch.float32, device=device)
     ppo_adv = torch.zeros((T_c, M), dtype=torch.float32, device=device)
 
-    # Column swap permutation for reconstructing obs_p1[28..796] from obs_p0 on GPU:
-    # obs_p0 = [g0(0..28), b0(28..124), b1(124..220), t0(220..508), t1(508..796)]
-    swap_cols_t = (
-        torch.cat(
-            (
-                torch.arange(124, 220),
-                torch.arange(28, 124),
-                torch.arange(508, 796),
-                torch.arange(220, 508),
-            )
-        ).to(device=device, dtype=torch.int64)
-        if use_cuda
-        else None
-    )
+    # Column swap permutation for reconstructing obs_p1[28..] from obs_p0 on GPU:
+    # obs_p0 = [g0(0..28), b0(28..124), b1(124..220), t0(220..508), t1(508..796), (v3 tail 796..1002)]
+    if use_cuda:
+        _swap_parts = [
+            torch.arange(124, 220),
+            torch.arange(28, 124),
+            torch.arange(508, 796),
+            torch.arange(220, 508),
+        ]
+        if obs_dim > V2_OBS_DIM:
+            _swap_parts.append(torch.arange(V2_OBS_DIM, obs_dim))
+        swap_cols_t = torch.cat(_swap_parts).to(device=device, dtype=torch.int64)
+    else:
+        swap_cols_t = None
 
     # Per-half state (hx0 holds all L_h learners; hx1 holds opp_inf slots)
     hx0_list = [policy.init_hidden(L_h, device, dtype=hx_dt) for _ in range(H_halves)]
+    hx_bc_list: list[torch.Tensor | None] = [
+        bc_anchor_pol.init_hidden(L_h, device, dtype=hx_dt) if bc_anchor_pol is not None else None
+        for _ in range(H_halves)
+    ]
     hx1_list: list[torch.Tensor | None] = [None] * H_halves
     step_idx_list = [torch.zeros((1,), dtype=torch.int64, device=device) for _ in range(H_halves)]
     d2h_events = [torch.cuda.Event() if use_cuda else None for _ in range(H_halves)]
@@ -1396,10 +2551,22 @@ def train(args):
             f"+ round_all_spawned/stall_timer, bloon_noise=+/-{sim2real_bloon_noise*100:.0f}%"
         )
 
+    def _rollout_buf_view(buf: torch.Tensor | None, h: int) -> torch.Tensor | None:
+        if buf is None:
+            return None
+        if buf_is_chunked:
+            return buf.view(T_c * C * H_halves, L_h, *buf.shape[4:])
+        return buf[:, h]
+
     def setup_p1_and_reset():
         nonlocal g_gae
         if use_cuda:
             torch.cuda.synchronize()
+            for h_old in range(H_halves):
+                g_rollout_diff[h_old] = None
+                g_rollout_same[h_old] = None
+            g_gae = None
+            torch.cuda.empty_cache()
 
         for h in range(H_halves):
             e = envs[h]
@@ -1443,9 +2610,13 @@ def train(args):
                     pfsp_mask_h[ext_np] = True
             pfsp_env_mask_list[h] = pfsp_mask_h
 
-            pack = _PackedH2DBuffer(N_h, n_ext_h, obs_dim, num_actions, use_bf16_env, pin, device)
+            pack = _PackedH2DBuffer(
+                N_h, n_ext_h, obs_dim, num_actions, use_bf16_env, pin, device, track_map_ids=use_map_table
+            )
             packs[h] = pack
             hx0_list[h].zero_()
+            if hx_bc_list[h] is not None:
+                hx_bc_list[h].zero_()
             n_opp_hx = (n_ext_h - N_sp_h) if dual_sp else n_ext_h
             hx1_list[h] = opp_inf.init_hidden(n_opp_hx, device, dtype=hx_dt) if n_opp_hx > 0 else None
             prev_done_cpu_list[h].fill(False)
@@ -1453,14 +2624,26 @@ def train(args):
 
             if use_bf16_env:
                 if n_ext_h > 0:
-                    e.reset_into_bf16(pack.np_o0, pack.np_m0, pack.np_o1, pack.np_m1)
+                    if use_map_table:
+                        e.reset_into_bf16(pack.np_o0, pack.np_m0, pack.np_o1, pack.np_m1, pack.np_map_ids)
+                    else:
+                        e.reset_into_bf16(pack.np_o0, pack.np_m0, pack.np_o1, pack.np_m1)
                 else:
-                    e.reset_into_bf16(pack.np_o0, pack.np_m0, None, None)
+                    if use_map_table:
+                        e.reset_into_bf16(pack.np_o0, pack.np_m0, None, None, pack.np_map_ids)
+                    else:
+                        e.reset_into_bf16(pack.np_o0, pack.np_m0, None, None)
             elif use_step_into:
                 if n_ext_h > 0:
-                    e.reset_into(pack.np_o0, pack.np_m0, pack.np_o1, pack.np_m1)
+                    if use_map_table:
+                        e.reset_into(pack.np_o0, pack.np_m0, pack.np_o1, pack.np_m1, pack.np_map_ids)
+                    else:
+                        e.reset_into(pack.np_o0, pack.np_m0, pack.np_o1, pack.np_m1)
                 else:
-                    e.reset_into(pack.np_o0, pack.np_m0, None, None)
+                    if use_map_table:
+                        e.reset_into(pack.np_o0, pack.np_m0, None, None, pack.np_map_ids)
+                    else:
+                        e.reset_into(pack.np_o0, pack.np_m0, None, None)
             else:
                 o0, m0, o1, m1 = e.reset()
                 pack.np_o0[:] = o0
@@ -1480,11 +2663,11 @@ def train(args):
                     ext_idx_t=ext_t,
                     swap_cols_t=swap_cols_t,
                     step_idx=step_idx_list[h],
-                    buf_obs_h=buf_obs[:, h],
-                    buf_mask_h=buf_mask[:, h],
-                    buf_prev_done_h=buf_prev_done[:, h],
-                    buf_act_h=buf_act[:, h],
-                    buf_logp_h=buf_logp[:, h],
+                    buf_obs_h=_rollout_buf_view(buf_obs, h),
+                    buf_mask_h=_rollout_buf_view(buf_mask, h),
+                    buf_prev_done_h=_rollout_buf_view(buf_prev_done, h),
+                    buf_act_h=_rollout_buf_view(buf_act, h),
+                    buf_logp_h=_rollout_buf_view(buf_logp, h),
                     buf_val_h=buf_val[:, h],
                     selfplay_fused=False,
                     n_sp=N_sp_h,
@@ -1494,6 +2677,11 @@ def train(args):
                     pfsp_env_idx_t=pfsp_env_idx_t_list[h],
                     sim2real_mask=sim2real_mask,
                     sim2real_bloon_noise=sim2real_bloon_noise,
+                    step_slot_table=step_slot_tables[h],
+                    buf_map_ids_h=_rollout_buf_view(buf_map_ids, h),
+                    bc_anchor_pol=bc_anchor_pol,
+                    hx_bc=hx_bc_list[h],
+                    buf_bc_logp_h=_rollout_buf_view(buf_bc_logp, h),
                 )
                 if (not dual_sp) and n_ext_h > 0 and not exploiter_mode:
                     g_rollout_same[h] = _CUDARolloutGraph(
@@ -1505,14 +2693,21 @@ def train(args):
                         ext_idx_t=ext_t,
                         swap_cols_t=swap_cols_t,
                         step_idx=step_idx_list[h],
-                        buf_obs_h=buf_obs[:, h],
-                        buf_mask_h=buf_mask[:, h],
-                        buf_prev_done_h=buf_prev_done[:, h],
-                        buf_act_h=buf_act[:, h],
-                        buf_logp_h=buf_logp[:, h],
+                        buf_obs_h=_rollout_buf_view(buf_obs, h),
+                        buf_mask_h=_rollout_buf_view(buf_mask, h),
+                        buf_prev_done_h=_rollout_buf_view(buf_prev_done, h),
+                        buf_act_h=_rollout_buf_view(buf_act, h),
+                        buf_logp_h=_rollout_buf_view(buf_logp, h),
                         buf_val_h=buf_val[:, h],
                         selfplay_fused=True,
                         n_sp=0,
+                        sim2real_mask=sim2real_mask,
+                        sim2real_bloon_noise=sim2real_bloon_noise,
+                        step_slot_table=step_slot_tables[h],
+                        buf_map_ids_h=_rollout_buf_view(buf_map_ids, h),
+                        bc_anchor_pol=bc_anchor_pol,
+                        hx_bc=hx_bc_list[h],
+                        buf_bc_logp_h=_rollout_buf_view(buf_bc_logp, h),
                     )
                 else:
                     g_rollout_same[h] = None
@@ -1547,25 +2742,21 @@ def train(args):
                 sp_ext_pos_t_list=sp_ext_pos_t_list,
                 sp_env_idx_t_list=sp_env_idx_t_list,
                 sim2real_mask=sim2real_mask,
+                buf_map_ids=buf_map_ids,
+                ppo_map_ids=ppo_map_ids,
+                buf_is_chunked=buf_is_chunked,
+                buf_bc_logp=buf_bc_logp,
+                ppo_bc_logp=ppo_bc_logp,
             )
 
     setup_p1_and_reset()
 
-    # PPO minibatch sizing over M = N * C sequences
-    seqs_per_mb = max(1, M // args.num_minibatches)
-    num_mbs_per_epoch = (M + seqs_per_mb - 1) // seqs_per_mb
-    even_mbs = (M % seqs_per_mb == 0)
-
     pg_loss_acc = torch.zeros((), dtype=torch.float32, device=device)
     v_loss_acc = torch.zeros((), dtype=torch.float32, device=device)
     ent_acc = torch.zeros((), dtype=torch.float32, device=device)
+    bc_kl_acc = torch.zeros((), dtype=torch.float32, device=device)
     epoch_kl_acc = torch.zeros((), dtype=torch.float32, device=device)
 
-    use_ppo_graph = use_cuda and even_mbs and (seqs_per_mb >= 4)
-    # Episode resets scale linearly with chunk length T_c; keep generous headroom to avoid eager-Python fallback stalls
-    reset_frac = max(0.065, (T_c / 32.0) * 0.11)
-    k_reset = min(seqs_per_mb, max(24, int(round(seqs_per_mb * reset_frac)))) if use_ppo_graph else 0
-    use_async_ppo = use_ppo_graph and args.async_ppo and (not args.no_async_ppo)
     rollout_stream = torch.cuda.Stream(priority=-1) if use_async_ppo else None
     ppo_stream = torch.cuda.Stream(priority=0) if use_async_ppo else None
     gae_done_event = torch.cuda.Event() if use_async_ppo else None
@@ -1598,16 +2789,65 @@ def train(args):
             epoch_kl_acc=epoch_kl_acc,
             track_kl=(args.target_kl > 0.0),
             use_bf16=use_bf16,
+            ppo_map_ids=ppo_map_ids,
+            map_zone_table=map_zone_table_dt,
         )
         if use_ppo_graph
         else None
     )
+
+    if use_cuda:
+        torch.cuda.synchronize()
+        torch.cuda.empty_cache()
+        vram_alloc_mb = torch.cuda.memory_allocated(device) / (1024.0 * 1024.0)
+        vram_rsvd_mb = torch.cuda.memory_reserved(device) / (1024.0 * 1024.0)
+        vram_peak_mb = torch.cuda.max_memory_allocated(device) / (1024.0 * 1024.0)
+        free_b, total_b = torch.cuda.mem_get_info(device)
+        vram_drv_mb = (total_b - free_b) / (1024.0 * 1024.0)
+        vram_tot_mb = total_b / (1024.0 * 1024.0)
+        rss_mb = _get_process_rss_mb()
+        print(
+            f"Memory ready: VRAM alloc={vram_alloc_mb:.0f}MB rsvd={vram_rsvd_mb:.0f}MB "
+            f"peak={vram_peak_mb:.0f}MB driver={vram_drv_mb:.0f}/{vram_tot_mb:.0f}MB | "
+            f"Host RSS={rss_mb:.0f}MB | mb={seqs_per_mb}x{num_mbs_per_epoch} "
+            f"buf_share={share_rollout_ppo_bufs} ppo_mode={'packed_e2e' if use_packed_e2e_ppo else ('graph' if use_ppo_graph else 'eager')} "
+            f"ptr_mode={'map_table' if use_map_table else (f'chunk{V3_PTR_CHUNK_TOK}' if use_v3 else 'v2')} "
+            f"p1_compact={packs[0].p1_compact_global} k_reset={k_reset} league_lru={LEAGUE_CACHE_MAX}",
+            flush=True,
+        )
+    else:
+        rss_mb = _get_process_rss_mb()
+        print(f"Memory ready: CPU mode | Host RSS={rss_mb:.0f}MB | mb={seqs_per_mb}x{num_mbs_per_epoch}", flush=True)
 
     # Preallocated per-minibatch pinned metadata rows (zero CPU/GPU write hazard across an update!)
     total_mbs_cap = max(1, args.ppo_epochs * num_mbs_per_epoch)
     if use_ppo_graph:
         h_meta_all = torch.empty((total_mbs_cap, seqs_per_mb + 2 * k_reset), dtype=torch.int64, pin_memory=True)
         np_meta_all = h_meta_all.numpy()
+    if use_packed_e2e_ppo:
+        pack_slots = 4
+        h_pack_flat = torch.empty((pack_slots, T_c * seqs_per_mb), dtype=torch.int64, pin_memory=True)
+        h_pack_bs = torch.empty((pack_slots, T_c), dtype=torch.int64)
+        h_pack_isrc = torch.empty((pack_slots, seqs_per_mb), dtype=torch.int64, pin_memory=True)
+        h_pack_idst = torch.empty((pack_slots, seqs_per_mb), dtype=torch.int64, pin_memory=True)
+        np_pack_flat = h_pack_flat.numpy()
+        np_pack_bs = h_pack_bs.numpy()
+        np_pack_isrc = h_pack_isrc.numpy()
+        np_pack_idst = h_pack_idst.numpy()
+        pack_events = [torch.cuda.Event() for _ in range(pack_slots)]
+        pack_used = [False] * pack_slots
+        pack_ring_idx = 0
+        # Flat views for single-gather Packed-Order End-to-End PPO
+        ppo_obs_flat = ppo_obs.view(T_c * M, obs_dim)
+        ppo_mask_flat = ppo_mask.view(T_c * M, num_actions)
+        ppo_act_flat = ppo_act.view(T_c * M)
+        ppo_logp_flat = ppo_logp.view(T_c * M)
+        ppo_val_flat = ppo_val.view(T_c * M)
+        ppo_ret_flat = ppo_ret.view(T_c * M)
+        ppo_adv_flat = ppo_adv.view(T_c * M)
+        ppo_map_flat = ppo_map_ids.view(T_c * M) if ppo_map_ids is not None else None
+        ppo_bc_logp_flat = ppo_bc_logp.view(T_c * M, num_actions) if ppo_bc_logp is not None else None
+        is_v3_policy = isinstance(policy, UniversalDFAGruPolicy)
     h_perm = torch.empty((max(1, args.ppo_epochs), M), dtype=torch.int64, pin_memory=pin)
     np_perm = h_perm.numpy()
     seq_perm_gpu = torch.empty((M,), dtype=torch.int64, device=device)
@@ -1661,8 +2901,10 @@ def train(args):
         def _write():
             path.parent.mkdir(parents=True, exist_ok=True)
             torch.save(payload, path)
-        # Reap completed futures so list stays tiny
+        # Reap completed futures and bound queued payloads so host RAM cannot grow if disk lags
         pending_saves[:] = [f for f in pending_saves if not f.done()]
+        while len(pending_saves) >= 2:
+            pending_saves.pop(0).result()
         pending_saves.append(save_executor.submit(_write))
 
     recent_wins = deque(maxlen=200)
@@ -1758,6 +3000,20 @@ def train(args):
         a0_np = np_acts_list[h][:N_h]
         a1_np = np_acts_list[h][N_h : N_h + n_ext_h] if n_ext_h > 0 else None
         if use_bf16_env:
+            if use_map_table:
+                return envs[h].step_into_bf16(
+                    a0_np,
+                    a1_np,
+                    pack.np_o0,
+                    pack.np_m0,
+                    pack.np_r0,
+                    pack.np_done,
+                    pack.np_rounds,
+                    pack.np_winners,
+                    pack.np_o1 if n_ext_h > 0 else None,
+                    pack.np_m1 if n_ext_h > 0 else None,
+                    pack.np_map_ids,
+                )
             return envs[h].step_into_bf16(
                 a0_np,
                 a1_np,
@@ -1771,6 +3027,20 @@ def train(args):
                 pack.np_m1 if n_ext_h > 0 else None,
             )
         if use_step_into:
+            if use_map_table:
+                return envs[h].step_into(
+                    a0_np,
+                    a1_np,
+                    pack.np_o0,
+                    pack.np_m0,
+                    pack.np_r0,
+                    pack.np_done,
+                    pack.np_rounds,
+                    pack.np_winners,
+                    pack.np_o1 if n_ext_h > 0 else None,
+                    pack.np_m1 if n_ext_h > 0 else None,
+                    pack.np_map_ids,
+                )
             return envs[h].step_into(
                 a0_np,
                 a1_np,
@@ -1856,8 +3126,10 @@ def train(args):
             ppo_hx.index_select(1, mb_seqs),
             done_cpu=mb_done_cpu,
             use_bf16=use_bf16,
+            map_ids_seq=(ppo_map_ids.index_select(1, mb_seqs) if ppo_map_ids is not None else None),
+            map_zone_table=map_zone_table_dt,
         )
-        log_ratio = new_logp - ppo_logp.index_select(1, mb_seqs)
+        log_ratio = (new_logp - ppo_logp.index_select(1, mb_seqs)).clamp(-20.0, 20.0)
         ratio = log_ratio.exp()
         mb_adv = ppo_adv.index_select(1, mb_seqs)
         mb_ret = ppo_ret.index_select(1, mb_seqs)
@@ -1882,6 +3154,10 @@ def train(args):
         ent_acc.add_(ent_mean.detach())
         if args.target_kl > 0.0:
             epoch_kl_acc.add_(((ratio.detach() - 1.0) - log_ratio.detach()).mean())
+        if use_cuda and use_ppo_graph:
+            # Release rare eager-fallback default-pool buffers so they never sit alongside the CUDA Graph pool
+            del new_logp, ent, new_val, log_ratio, ratio, mb_adv, mb_ret, pg_loss, v_loss, ent_mean, loss
+            torch.cuda.empty_cache()
 
     has_pending_ppo = False
     pending_ppo_done_cpu = np.zeros((T_c, M), dtype=np.bool_)
@@ -1951,7 +3227,7 @@ def train(args):
         if use_async_ppo:
             torch.cuda.synchronize()
         for update in range(start_update, args.total_updates + 1):
-            if not exploiter_mode and not in_self_play and update > args.curriculum_updates:
+            if not exploiter_mode and not fixed_bot_mode and not in_self_play and update > args.curriculum_updates:
                 if use_async_ppo and has_pending_ppo:
                     _pump_async_ppo(T, drain=True)
                     ppo_stream.synchronize()
@@ -1962,8 +3238,10 @@ def train(args):
                 async_save_ckpt({"model": snap_sd, "update": update}, snap_path)
                 league_paths.append(snap_path)
                 league_wr[snap_path] = 0.50
-                league_cache[snap_path] = [snap_sd[k].pin_memory() if pin else snap_sd[k] for k in policy_sd_keys]
+                _put_league_cache(snap_path, snap_sd)
                 _copy_state_inplace(opp_inf, list(policy.state_dict().values()), non_blocking=use_cuda)
+                if use_map_table:
+                    opp_inf.refresh_zone_key_cache(map_zone_table_dt)
                 active_opp_path = None
                 opp_is_self = True
                 for e in envs:
@@ -1983,7 +3261,7 @@ def train(args):
                 if snap_path not in league_wr:
                     league_paths.append(snap_path)
                     league_wr[snap_path] = 0.50
-                league_cache[snap_path] = [snap_sd[k].pin_memory() if pin else snap_sd[k] for k in policy_sd_keys]
+                _put_league_cache(snap_path, snap_sd)
 
             if not exploiter_mode and in_self_play and update % 8 == 0 and league_paths:
                 # Record EMA win rate against previous sampled league opponent (AlphaStar PFSP!)
@@ -2000,8 +3278,12 @@ def train(args):
                     if use_async_ppo:
                         with torch.cuda.stream(rollout_stream):
                             _copy_state_inplace(opp_inf, list(pol_inf.state_dict().values()), non_blocking=True)
+                            if use_map_table:
+                                opp_inf.refresh_zone_key_cache(map_zone_table_dt)
                     else:
                         _copy_state_inplace(opp_inf, list(policy.state_dict().values()), non_blocking=use_cuda)
+                        if use_map_table:
+                            opp_inf.refresh_zone_key_cache(map_zone_table_dt)
                 else:
                     # PFSP weighting: (1 - win_rate)^2 + 0.05 focuses training on toughest opponents & exploiters
                     weights = [((1.0 - league_wr.get(p, 0.50)) ** 2) + 0.05 for p in league_paths]
@@ -2011,13 +3293,19 @@ def train(args):
                     cached = league_cache.get(pick)
                     if cached is None:
                         sd = torch.load(pick, map_location="cpu", weights_only=False)["model"]
-                        cached = [sd[k].pin_memory() if pin else sd[k] for k in policy_sd_keys]
-                        league_cache[pick] = cached
+                        cached = _put_league_cache(pick, sd)
+                        del sd
+                    else:
+                        league_cache.move_to_end(pick)
                     if use_async_ppo:
                         with torch.cuda.stream(rollout_stream):
                             _copy_state_inplace(opp_inf, cached, non_blocking=True)
+                            if use_map_table:
+                                opp_inf.refresh_zone_key_cache(map_zone_table_dt)
                     else:
                         _copy_state_inplace(opp_inf, cached, non_blocking=use_cuda)
+                        if use_map_table:
+                            opp_inf.refresh_zone_key_cache(map_zone_table_dt)
 
             if args.fresh_schedule:
                 progress = min(1.0, (update - start_update + 1) / max(1, args.total_updates - start_update + 1))
@@ -2027,10 +3315,31 @@ def train(args):
             for e in envs:
                 e.set_shaping_weight(shaping_w)
 
-            # Smooth cosine LR & linear entropy annealing
-            cos_mult = 0.5 * (1.0 + np.cos(np.pi * progress))
-            lr_now = float(args.lr * (0.12 + 0.88 * cos_mult))
+            # Optional critic-only warmup (freezes trunk+actor for first N updates on BC->PPO handoff)
+            # followed by linear LR warmup (0.05*lr -> lr) before cosine decay!
+            u_done = update - start_update + 1
+            in_critic_warmup = (args.critic_warmup_updates > 0) and (u_done <= args.critic_warmup_updates)
+            if in_critic_warmup:
+                lr_now = float(max(args.lr * 3.0, 3.0e-4))
+            else:
+                u_eff = u_done - max(0, args.critic_warmup_updates)
+                if args.lr_warmup_updates > 0 and u_eff <= args.lr_warmup_updates:
+                    warm_frac = (u_eff - 1) / max(1, args.lr_warmup_updates - 1) if args.lr_warmup_updates > 1 else 1.0
+                    lr_now = float(args.lr * (0.05 + 0.95 * warm_frac))
+                else:
+                    if args.fresh_schedule and (args.lr_warmup_updates > 0 or args.critic_warmup_updates > 0):
+                        decay_den = max(1, (args.total_updates - start_update + 1) - args.critic_warmup_updates - args.lr_warmup_updates)
+                        decay_prog = min(1.0, max(0, u_eff - args.lr_warmup_updates) / decay_den)
+                    else:
+                        decay_prog = progress
+                    cos_mult = 0.5 * (1.0 + np.cos(np.pi * decay_prog))
+                    lr_now = float(args.lr * (0.12 + 0.88 * cos_mult))
             ent_coef_now = float(args.ent_coef_end + (args.ent_coef - args.ent_coef_end) * (1.0 - progress))
+            bc_kl_coef_now = (
+                float(args.bc_kl_coef_end + (args.bc_kl_coef - args.bc_kl_coef_end) * (1.0 - progress))
+                if use_bc_kl
+                else 0.0
+            )
 
             if use_async_ppo:
                 # Start PPO for previous rollout on ppo_stream CONCURRENTLY with current rollout on CPU + rollout_stream!
@@ -2039,6 +3348,8 @@ def train(args):
                 else:
                     with torch.cuda.stream(rollout_stream):
                         _copy_state_inplace(pol_inf, list(policy.state_dict().values()), non_blocking=True)
+                        if use_map_table:
+                            pol_inf.refresh_zone_key_cache(map_zone_table_dt)
 
                 with torch.cuda.stream(rollout_stream):
                     for h in range(H_halves):
@@ -2100,6 +3411,8 @@ def train(args):
                 with torch.cuda.stream(rollout_stream):
                     # Sync updated weights to BF16 rollout mirror + set LR/entropy for the upcoming PPO pass
                     _copy_state_inplace(pol_inf, list(policy.state_dict().values()), non_blocking=True)
+                    if use_map_table:
+                        pol_inf.refresh_zone_key_cache(map_zone_table_dt)
                     lr_t.fill_(lr_now)
                     ent_coef_t.fill_(ent_coef_now)
                     buf_rew.copy_(h_buf_rew, non_blocking=True)
@@ -2127,6 +3440,8 @@ def train(args):
                 if use_cuda:
                     lr_t.fill_(lr_now)
                     ent_coef_t.fill_(ent_coef_now)
+                    if use_bc_kl:
+                        bc_kl_coef_t.fill_(bc_kl_coef_now)
                 else:
                     for pg in optimizer.param_groups:
                         pg["lr"] = lr_now
@@ -2134,6 +3449,8 @@ def train(args):
                 # Sync pre-cast rollout mirror once per update (~0.03 ms)
                 if use_cuda:
                     _copy_state_inplace(pol_inf, list(policy.state_dict().values()), non_blocking=True)
+                    if use_map_table:
+                        pol_inf.refresh_zone_key_cache(map_zone_table_dt)
                     for h in range(H_halves):
                         step_idx_list[h].zero_()
 
@@ -2148,14 +3465,16 @@ def train(args):
 
                     for step in range(T):
                         _launch_gpu_half(1, step, use_same_graph)
-                        d2h_events[1].synchronize()
+                        # Join CPU worker BEFORE syncing d2h_events so the main thread sleeps cleanly on OS futex
+                        # instead of 100%-CPU busy-spinning inside WDDM cudaEventSynchronize and stealing a core from Rayon!
                         dc0 = step_worker.join()
+                        d2h_events[1].synchronize()
                         step_worker.start(1)
                         _finish_half_step(0, step, dc0)
                         if step + 1 < T:
                             _launch_gpu_half(0, step + 1, use_same_graph)
-                            d2h_events[0].synchronize()
                             dc1 = step_worker.join()
+                            d2h_events[0].synchronize()
                             step_worker.start(0)
                             _finish_half_step(1, step, dc1)
                         else:
@@ -2218,25 +3537,28 @@ def train(args):
                             ppo_ret.copy_(returns_2d)
                             ppo_adv.copy_(adv_2d)
                         else:
-                            ppo_obs.copy_(buf_obs.view(C, T_c, N, obs_dim).transpose(0, 1).reshape(T_c, M, obs_dim))
-                            ppo_mask.copy_(buf_mask.view(C, T_c, N, num_actions).transpose(0, 1).reshape(T_c, M, num_actions))
-                            ppo_act.copy_(buf_act.view(C, T_c, N).transpose(0, 1).reshape(T_c, M))
-                            ppo_logp.copy_(buf_logp.view(C, T_c, N).transpose(0, 1).reshape(T_c, M))
-                            ppo_prev_done.copy_(buf_prev_done.view(C, T_c, N).transpose(0, 1).reshape(T_c, M))
-                            ppo_val.copy_(buf_val.view(C, T_c, N).transpose(0, 1).reshape(T_c, M))
-                            ppo_ret.copy_(returns_2d.view(C, T_c, N).transpose(0, 1).reshape(T_c, M))
-                            ppo_adv.copy_(adv_2d.view(C, T_c, N).transpose(0, 1).reshape(T_c, M))
+                            ppo_obs.view(T_c, C, N, obs_dim).copy_(buf_obs.view(C, T_c, N, obs_dim).transpose(0, 1))
+                            ppo_mask.view(T_c, C, N, num_actions).copy_(buf_mask.view(C, T_c, N, num_actions).transpose(0, 1))
+                            ppo_act.view(T_c, C, N).copy_(buf_act.view(C, T_c, N).transpose(0, 1))
+                            ppo_logp.view(T_c, C, N).copy_(buf_logp.view(C, T_c, N).transpose(0, 1))
+                            ppo_prev_done.view(T_c, C, N).copy_(buf_prev_done.view(C, T_c, N).transpose(0, 1))
+                            ppo_val.view(T_c, C, N).copy_(buf_val.view(C, T_c, N).transpose(0, 1))
+                            ppo_ret.view(T_c, C, N).copy_(returns_2d.view(C, T_c, N).transpose(0, 1))
+                            ppo_adv.view(T_c, C, N).copy_(adv_2d.view(C, T_c, N).transpose(0, 1))
 
                 if C == 1:
-                    ppo_prev_done_cpu = buf_prev_done_cpu.reshape(T, L)
+                    ppo_prev_done_cpu = np.ascontiguousarray(buf_prev_done_cpu.reshape(T, L))
                 else:
-                    ppo_prev_done_cpu = buf_prev_done_cpu.reshape(C, T_c, L).transpose(1, 0, 2).reshape(T_c, M)
+                    ppo_prev_done_cpu = np.ascontiguousarray(
+                        buf_prev_done_cpu.reshape(C, T_c, L).transpose(1, 0, 2).reshape(T_c, M)
+                    )
 
                 # 3. Sequence-chunked Recurrent PPO update over sequence minibatches
                 policy.train()
                 pg_loss_acc.zero_()
                 v_loss_acc.zero_()
                 ent_acc.zero_()
+                bc_kl_acc.zero_()
                 kl_exceeded = False
                 mbs_done = 0
                 meta_slot = 0
@@ -2247,7 +3569,114 @@ def train(args):
                     np_perm[epoch_idx] = np.random.permutation(M)
                     epoch_kl_acc.zero_()
 
-                    if use_ppo_graph:
+                    if use_packed_e2e_ppo:
+                        for start in range(0, M, seqs_per_mb):
+                            mb_np = np_perm[epoch_idx, start : start + seqs_per_mb]
+                            b_cur = int(len(mb_np))
+                            n_tok_cur = T_c * b_cur
+
+                            ps = pack_ring_idx
+                            pack_ring_idx = (ps + 1) % pack_slots
+                            if pack_used[ps]:
+                                pack_events[ps].synchronize()
+
+                            num_segs, n_init, max_len = btdb_env.build_packed_gru_plan_into(
+                                ppo_prev_done_cpu,
+                                mb_np,
+                                np_pack_flat[ps, :n_tok_cur],
+                                np_pack_bs[ps, :T_c],
+                                np_pack_isrc[ps, :b_cur],
+                                np_pack_idst[ps, :b_cur],
+                            )
+                            flat_src_t = h_pack_flat[ps, :n_tok_cur].to(device, non_blocking=True)
+                            bs_t = h_pack_bs[ps, :max_len]
+                            if n_init > 0:
+                                init_src_t = h_pack_isrc[ps, :n_init].to(device, non_blocking=True)
+                                init_dst_t = h_pack_idst[ps, :n_init].to(device, non_blocking=True)
+                            pack_events[ps].record()
+                            pack_used[ps] = True
+
+                            optimizer.zero_grad(set_to_none=True)
+                            obs_p = ppo_obs_flat.index_select(0, flat_src_t)
+                            mask_p = ppo_mask_flat.index_select(0, flat_src_t)
+                            act_p = ppo_act_flat.index_select(0, flat_src_t)
+                            old_logp_p = ppo_logp_flat.index_select(0, flat_src_t)
+                            adv_p = ppo_adv_flat.index_select(0, flat_src_t)
+                            ret_p = ppo_ret_flat.index_select(0, flat_src_t)
+                            old_val_p = ppo_val_flat.index_select(0, flat_src_t)
+                            map_p = ppo_map_flat.index_select(0, flat_src_t) if ppo_map_flat is not None else None
+
+                            if use_bf16:
+                                feats_p = policy.encode_cast(obs_p, torch.bfloat16)
+                                w_bf = _gru_cast_weights(policy.gru, torch.bfloat16)
+                                hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.bfloat16)
+                                if n_init > 0:
+                                    hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].index_select(0, init_src_t))
+                                gru_out_p, _ = torch._VF.gru(
+                                    feats_p, bs_t, hx_seg, w_bf, policy.gru.bias,
+                                    policy.gru.num_layers, policy.gru.dropout, policy.gru.training, policy.gru.bidirectional,
+                                )
+                                gdt = gru_out_p.dtype
+                                h_p = F.layer_norm(
+                                    gru_out_p,
+                                    (policy.gru_dim,),
+                                    policy.head_norm.weight.to(gdt),
+                                    policy.head_norm.bias.to(gdt),
+                                    policy.head_norm.eps,
+                                )
+                                base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
+                                    h_p, obs_p, gdt, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
+                                )
+                            else:
+                                obs_pf = obs_p.float() if obs_p.dtype != torch.float32 else obs_p
+                                feats_p = policy.encoder(obs_pf)
+                                hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.float32)
+                                if n_init > 0:
+                                    hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].float().index_select(0, init_src_t))
+                                packed_in = PackedSequence(feats_p, bs_t, None, None)
+                                packed_out, _ = policy.gru(packed_in, hx_seg)
+                                h_p = policy.head_norm(packed_out.data)
+                                base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
+                                    h_p, obs_pf, torch.float32, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
+                                )
+
+                            if is_v3_policy and use_bc_kl and ppo_bc_logp_flat is not None:
+                                bc_logp_p = ppo_bc_logp_flat.index_select(0, flat_src_t)
+                                loss, pg_d, vl_d, ent_d, kl_d, kl_bc_d = _ppo_loss_v3_bc_jit(
+                                    base_l, dart_l, ace_l, values_f, mask_p, act_p, old_logp_p,
+                                    adv_p, ret_p, old_val_p, bc_logp_p, args.clip_coef, args.clip_vloss,
+                                    args.vf_coef, ent_coef_t, bc_kl_coef_t,
+                                )
+                                bc_kl_acc.add_(kl_bc_d)
+                            elif is_v3_policy:
+                                loss, pg_d, vl_d, ent_d, kl_d = _ppo_loss_v3_jit(
+                                    base_l, dart_l, ace_l, values_f, mask_p, act_p, old_logp_p,
+                                    adv_p, ret_p, old_val_p, args.clip_coef, args.clip_vloss,
+                                    args.vf_coef, ent_coef_t,
+                                )
+                            else:
+                                loss, pg_d, vl_d, ent_d, kl_d = _ppo_loss_v2_jit(
+                                    base_l, values_f, mask_p, act_p, old_logp_p,
+                                    adv_p, ret_p, old_val_p, args.clip_coef, args.clip_vloss,
+                                    args.vf_coef, ent_coef_t,
+                                )
+
+                            loss.backward()
+                            if in_critic_warmup:
+                                for p_nc in non_critic_params:
+                                    p_nc.grad = None
+                                nn.utils.clip_grad_norm_(list(policy.critic.parameters()), 0.5)
+                            else:
+                                nn.utils.clip_grad_norm_(policy_params, 0.5)
+                            optimizer.step()
+
+                            pg_loss_acc.add_(pg_d)
+                            v_loss_acc.add_(vl_d)
+                            ent_acc.add_(ent_d)
+                            if args.target_kl > 0.0:
+                                epoch_kl_acc.add_(kl_d)
+                            mbs_done += 1
+                    elif use_ppo_graph:
                         for mb_i, start in enumerate(range(0, M, seqs_per_mb)):
                             mb_np = np_perm[epoch_idx, start : start + seqs_per_mb]
                             mb_done_cpu = ppo_prev_done_cpu[:, mb_np]
@@ -2279,6 +3708,8 @@ def train(args):
                                 ppo_hx.index_select(1, mb_seqs),
                                 done_cpu=ppo_prev_done_cpu[:, mb_np],
                                 use_bf16=use_bf16,
+                                map_ids_seq=(ppo_map_ids.index_select(1, mb_seqs) if ppo_map_ids is not None else None),
+                                map_zone_table=map_zone_table_dt,
                             )
                             log_ratio = new_logp - ppo_logp.index_select(1, mb_seqs)
                             ratio = log_ratio.exp()
@@ -2297,7 +3728,12 @@ def train(args):
                             loss = pg_loss + args.vf_coef * v_loss - ent_coef_now * ent_mean
                             optimizer.zero_grad(set_to_none=True)
                             loss.backward()
-                            nn.utils.clip_grad_norm_(policy_params, 0.5)
+                            if in_critic_warmup:
+                                for p_nc in non_critic_params:
+                                    p_nc.grad = None
+                                nn.utils.clip_grad_norm_(list(policy.critic.parameters()), 0.5)
+                            else:
+                                nn.utils.clip_grad_norm_(policy_params, 0.5)
                             optimizer.step()
                             pg_loss_acc.add_(pg_loss.detach())
                             v_loss_acc.add_(v_loss.detach())
@@ -2321,16 +3757,18 @@ def train(args):
                 win_rate = 100.0 * (sum(recent_wins) / len(recent_wins)) if recent_wins else 0.0
                 avg_rnd = (sum(recent_rounds) / len(recent_rounds)) if recent_rounds else 0.0
                 phase = "EXPLOIT" if exploiter_mode else ("LEAGUE" if in_self_play else "CURRIC")
-                pg_m, vf_m, ent_m = (
-                    torch.stack((pg_loss_acc, v_loss_acc, ent_acc)).div_(max(1, mbs_done)).cpu().tolist()
+                pg_m, vf_m, ent_m, bc_kl_m = (
+                    torch.stack((pg_loss_acc, v_loss_acc, ent_acc, bc_kl_acc)).div_(max(1, mbs_done)).cpu().tolist()
                 )
                 if should_log:
+                    pgain_str = f" | pgain={policy.ptr_gain.item():.2f}" if isinstance(policy, UniversalDFAGruPolicy) else ""
+                    bckl_str = f" | kl_bc={bc_kl_m:.3f}(c={bc_kl_coef_now:.4f})" if use_bc_kl else ""
                     print(
                         f"[{phase}] upd={update:04d}/{args.total_updates} | steps={total_env_steps:8d} | "
                         f"SPS={sps:6.0f} ({sps*args.frame_skip/getattr(btdb_env, 'TICK_HZ', 20.0):5.0f}x RT) | "
                         f"win={win_rate:5.1f}% | avgR={avg_rnd:4.1f} | "
                         f"pg={pg_m:+.4f} vf={vf_m:.3f} ent={ent_m:.2f} | "
-                        f"shape={shaping_w:.2f}",
+                        f"shape={shaping_w:.2f}{pgain_str}{bckl_str}",
                         flush=True,
                     )
                 _write_live_status(
@@ -2356,7 +3794,7 @@ def train(args):
                     )
                 if (
                     args.exploiter_stop_wr > 0.0
-                    and (update - start_update + 1) >= 400
+                    and (update - start_update + 1) >= 200
                     and len(recent_wins) >= 150
                     and cur_wr >= args.exploiter_stop_wr
                 ):
@@ -2380,7 +3818,7 @@ def train(args):
                             update, sps, cur_wr, avg_rnd, pg_m, vf_m, ent_m, "EXPLOIT", done_flag=True,
                         )
                         break
-                elif args.exploiter_stop_wr > 0.0 and (update - start_update + 1) >= 400:
+                elif args.exploiter_stop_wr > 0.0 and (update - start_update + 1) >= 200:
                     exploit_stop_streak = 0
             elif not exploiter_mode and (update % args.save_every == 0 or update == args.total_updates):
                 if use_async_ppo:
@@ -2434,6 +3872,8 @@ def parse_args():
     p.add_argument("--hidden", type=int, default=384)
     p.add_argument("--gru-dim", type=int, default=256)
     p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--lr-warmup-updates", type=int, default=0, help="Linearly ramp LR from 0.05*lr -> lr over first N updates before cosine decay")
+    p.add_argument("--critic-warmup-updates", type=int, default=0, help="Freeze trunk+actor and train ONLY critic head for first N updates (BC->PPO handoff)")
     p.add_argument("--gamma", type=float, default=0.997)
     p.add_argument("--gae-lambda", type=float, default=0.95)
     p.add_argument("--clip-coef", type=float, default=0.2)
@@ -2463,6 +3903,16 @@ def parse_args():
     p.add_argument("--pipeline", action="store_true")
     p.add_argument("--no-pipeline", action="store_true")
     p.add_argument("--no-bf16", action="store_true")
+    p.add_argument("--v3", action="store_true", help="Enable v3 Universal Multi-Map obs (1002-dim) + Zone Pointer Head")
+    p.add_argument("--balanced-init", action="store_true", help="From-scratch pure-RL balanced prior (zone_type_bias=[-log16,-log4], noop_bias=+2.5, ptr_gain=0.5)")
+    p.add_argument("--bot-mode", type=int, default=-1, help="Fixed opponent bot mode (e.g. 5=ProFarmBot, 3=Curriculum mix) without switching to self-play")
+    p.add_argument("--maps", type=str, default="", help="Comma-separated map .toml paths or directory (e.g. data/maps)")
+    p.add_argument("--synthetic-maps", type=int, default=0, help="Number of procedural synthetic maps to add to the training pool")
+    p.add_argument("--multi-loadout", action="store_true", help="Phase-2 asymmetric league mode: include Ninja/Wiz/Tack/Boat/Mortar/Ice meta bots in P1 pool")
+    p.add_argument("--hard-bot-stage1", action="store_true", help="Stage-1 Hard-Bot League mode (mode=16): 50% Hard Bots (ProFarm+NFI+NFM+NIV) + 25% Dual-SP + 25% PFSP")
+    p.add_argument("--bc-kl-ckpt", type=str, default="", help="Optional frozen BC anchor checkpoint for AlphaStar-style decaying reverse-KL penalty (empty = off)")
+    p.add_argument("--bc-kl-coef", type=float, default=0.0, help="Starting reverse-KL penalty weight to --bc-kl-ckpt (e.g. 0.015)")
+    p.add_argument("--bc-kl-coef-end", type=float, default=0.0, help="Ending reverse-KL penalty weight (linearly annealed over run)")
     p.add_argument("--sim2real", action="store_true", help="Mask hidden opponent features & add bloon vision noise for real BTDB1 deployment")
     p.add_argument("--sim2real-bloon-noise", type=float, default=0.15)
     p.add_argument("--cpu", action="store_true")

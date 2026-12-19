@@ -10,21 +10,34 @@ pub enum ProjectileKind {
     Pineapple = 3,
     SpectreDart = 4,
     SpectreBomb = 5,
+    Shuriken = 6,
+    FlashBomb = 7,
+    MagicBolt = 8,
+    Fireball = 9,
+    Flame = 10,
+    Tack = 11,
+    Blade = 12,
+    Bomb = 13,
+    Frag = 14,
+    AirburstDart = 15,
+    Missile = 16,
+    Boomerang = 17,
+    LaserBeam = 18,
 }
 
 #[derive(Debug, Clone)]
 pub enum HitIds {
-    /// Inline storage for up to 5 bloon IDs (24 bytes total — same size as `Vec<u32>`).
-    /// Covers 100% of Dart Monkey projectiles (pierce 1..=4) and most Ace darts with zero heap allocations.
-    Inline { buf: [u32; 5], len: u8 },
-    Heap(Vec<u32>),
+    /// Inline storage for up to 3 bloon IDs (16 bytes total — half the size of `Vec<u32>` enum!).
+    /// Covers 100% of Dart Monkey projectiles (pierce 1..=4, since the final hit needs no `mark_hit`).
+    Inline { buf: [u32; 3], len: u8 },
+    Heap(Box<Vec<u32>>),
 }
 
 impl Default for HitIds {
     #[inline]
     fn default() -> Self {
         Self::Inline {
-            buf: [0; 5],
+            buf: [0; 3],
             len: 0,
         }
     }
@@ -75,14 +88,14 @@ impl HitIds {
         match self {
             Self::Inline { buf, len } => {
                 let n = *len as usize;
-                if n < 5 {
+                if n < 3 {
                     buf[n] = bloon_id;
                     *len = (n + 1) as u8;
                 } else {
                     let mut v = Vec::with_capacity(16);
                     v.extend_from_slice(buf);
                     v.push(bloon_id);
-                    *self = Self::Heap(v);
+                    *self = Self::Heap(Box::new(v));
                 }
             }
             Self::Heap(v) => {
@@ -106,12 +119,18 @@ pub struct Projectile {
     pub pierce_left: u16,
     pub damage: i32,
     pub ceramic_bonus: i32,
+    pub moab_bonus: i32,
     pub dmg_type: DamageType,
     pub sees_camo: bool,
     pub lifetime_s: f32,
     pub bounces_left: u8,
-    pub homing_turn_rate: f32, // >0 for Neva-Miss
-    pub blast_radius: f32,     // >0 for Pineapple / SpectreBomb
+    pub homing_turn_rate: f32, // >0 for Neva-Miss, Seeking Shuriken, Sub darts
+    pub blast_radius: f32,     // >0 for Pineapple / SpectreBomb / Bomb / Fireball / FlashBomb
+    pub stun_s: f32,           // >0 for Flash Bomb / Bloon Impact
+    pub push_back_px: f32,     // >0 for Distraction / Whirlwind / Tempest
+    pub split_count: u8,       // >0 for Airburst Darts (3), Frag Bombs (8), Cluster Bombs (8)
+    pub split_is_cluster: bool,
+    pub strip_camo: bool,
     pub hit_ids: HitIds,
 }
 

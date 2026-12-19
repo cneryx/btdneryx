@@ -217,36 +217,24 @@ def load_all_runs(explicit_log: str | None = None) -> dict:
                 break
 
         # Merge: keep all recent logs/runs/*.json runs (2s live cadence), and also retain
-        # any earlier completed blocks from the active batch log that don't have a JSON file yet!
-        def _sig(r: dict) -> tuple:
-            return (int(r.get("start_update", 0)), int(r.get("total_updates", 0)), str(r.get("phase", "")))
-
+        # When per-process logs/runs/*.json files exist and are current, show every distinct JSON run
+        # directly (RUNNING first, then newest updated_at first) so two exploiters sharing the same
+        # (start_update, total_updates, phase) never collide or overwrite each other!
         best_json_ts = max((r.get("updated_at", 0) for r in json_runs), default=0.0)
         best_log_ts = max((r.get("updated_at", 0) for r in log_runs), default=0.0)
 
-        merged: list[dict] = []
-        json_by_sig = {_sig(r): r for r in json_runs}
-
-        # If the batch log is from the current session (within 15 min of latest JSON), use it to keep batch order + earlier blocks
-        if log_runs and (best_json_ts == 0.0 or best_log_ts >= best_json_ts - 900.0):
-            used_sigs: set[tuple] = set()
-            for lr in log_runs:
-                s = _sig(lr)
-                if s in json_by_sig:
-                    jr = dict(json_by_sig[s])
-                    # Preserve rich banner title from the batch log (e.g. "[2/3] Exp6_E2 ...")
-                    if lr.get("title") and "[" in lr["title"]:
-                        jr["title"] = lr["title"]
-                    merged.append(jr)
-                    used_sigs.add(s)
-                else:
-                    merged.append(lr)
-            for jr in sorted(json_runs, key=lambda r: r.get("started_at", r.get("updated_at", 0))):
-                if _sig(jr) not in used_sigs:
-                    merged.append(jr)
-            runs = merged
+        if json_runs and (not log_runs or best_json_ts >= best_log_ts - 60.0):
+            runs = sorted(
+                json_runs,
+                key=lambda r: (0 if r.get("status") == "RUNNING" else 1, -float(r.get("updated_at", 0))),
+            )
+        elif log_runs:
+            runs = log_runs
         elif json_runs:
-            runs = sorted(json_runs, key=lambda r: r.get("started_at", r.get("updated_at", 0)))
+            runs = sorted(
+                json_runs,
+                key=lambda r: (0 if r.get("status") == "RUNNING" else 1, -float(r.get("updated_at", 0))),
+            )
         elif STATUS_JSON.exists():
             try:
                 j = _normalize_json_run(json.loads(STATUS_JSON.read_text(encoding="utf-8")), str(STATUS_JSON), "current")

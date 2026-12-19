@@ -201,6 +201,82 @@ class OffsideVision:
 
         self._morph_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         self._morph_k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        self.player_side: str = "left"
+        self._lanes_proj: Optional[List[Tuple[np.ndarray, np.ndarray, np.ndarray, float]]] = None
+
+    def set_map_profile(self, map_profile, player_side: Optional[str] = None) -> None:
+        """Hot-swap background reference, multi-lane track corridor mask, and lane projection tables."""
+        if player_side is not None:
+            self.player_side = player_side
+        if map_profile.bg_path is not None and map_profile.bg_path.exists():
+            ref = cv2.imread(str(map_profile.bg_path))
+            if ref is not None:
+                if ref.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
+                    ref = cv2.resize(ref, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+                self.ref_bgr = ref
+                self.ref_hsv = cv2.cvtColor(ref, cv2.COLOR_BGR2HSV)
+                self.ref_f32 = ref.astype(np.int16)
+                self.ref_right_f32 = self.ref_f32.copy()
+                self._bg_calibrated_live = False
+                self._bg_right_calibrated_live = False
+
+        # Stamp ALL AI + Sent lanes into track_mask & opp_tower_mask
+        self.track_mask = np.zeros((int(MAP_HEIGHT), int(MAP_WIDTH)), dtype=np.uint8)
+        wide_track = np.zeros_like(self.track_mask)
+        all_lanes = list(map_profile.ai_paths) + list(map_profile.sent_paths)
+        for wp in all_lanes:
+            pts_i = np.round(wp).astype(np.int32).reshape((-1, 1, 2))
+            cv2.polylines(self.track_mask, [pts_i], isClosed=False, color=255, thickness=44)
+            cv2.polylines(wide_track, [pts_i], isClosed=False, color=255, thickness=56)
+        self.track_mask[:6, :] = 0
+        self.track_mask[-6:, :] = 0
+        self.track_mask[:, :12] = 0
+        self.track_mask[:, -12:] = 0
+
+        self.opp_tower_mask = np.zeros((int(MAP_HEIGHT), int(MAP_WIDTH)), dtype=np.uint8)
+        cv2.rectangle(self.opp_tower_mask, (14, 22), (int(MAP_WIDTH) - 14, int(MAP_HEIGHT) - 22), 255, thickness=-1)
+        self.opp_tower_mask = cv2.bitwise_and(self.opp_tower_mask, cv2.bitwise_not(wide_track))
+        self.opp_tower_mask[:95, :76] = 0
+
+        # Precompute fast multi-lane polyline projection tables (BOTH AI + Sent lanes so split-lane sends project cleanly!)
+        lanes_proj = []
+        seen_lanes: List[np.ndarray] = []
+        for wp in all_lanes:
+            arr = np.asarray(wp, dtype=np.float32)
+            if len(arr) < 2:
+                continue
+            if any(arr.shape == prev.shape and np.allclose(arr, prev, atol=1.0) for prev in seen_lanes):
+                continue
+            seen_lanes.append(arr)
+            a = arr[:-1]
+            b = arr[1:]
+            ab = b - a
+            seg_lens = np.sqrt((ab * ab).sum(axis=1)).clip(min=1e-6)
+            cum = np.concatenate(([0.0], np.cumsum(seg_lens)))
+            lanes_proj.append((a, ab, cum, float(cum[-1])))
+        self._lanes_proj = lanes_proj
+
+    def _project_points(self, pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        if not self._lanes_proj:
+            return self.specs.project_points(pts)
+        n = len(pts)
+        best_frac = np.zeros((n,), dtype=np.float32)
+        best_dist = np.full((n,), np.inf, dtype=np.float32)
+        for a, ab, cum, total in self._lanes_proj:
+            ab_len2 = (ab * ab).sum(axis=1).clip(min=1e-6)
+            # pts: (N, 1, 2), a: (1, S, 2)
+            ap = pts[:, None, :] - a[None, :, :]
+            t = np.clip((ap * ab[None, :, :]).sum(axis=2) / ab_len2[None, :], 0.0, 1.0)
+            proj = a[None, :, :] + t[:, :, None] * ab[None, :, :]
+            d = np.linalg.norm(pts[:, None, :] - proj, axis=2)  # (N, S)
+            idx = np.argmin(d, axis=1)
+            d_min = d[np.arange(n), idx]
+            seg_len = np.sqrt(ab_len2[idx])
+            frac = (cum[idx] + t[np.arange(n), idx] * seg_len) / max(total, 1.0)
+            better = d_min < best_dist
+            best_dist[better] = d_min[better]
+            best_frac[better] = np.clip(frac[better], 0.0, 1.0)
+        return best_frac, best_dist
 
     def _ocr_crop_text(self, crop: np.ndarray) -> str:
         if self._ocr is None or crop.size == 0:
@@ -253,6 +329,8 @@ class OffsideVision:
             v_l1 = _parse_int(t_l1)
             if v_l1 is not None and 0 <= v_l1 <= 500:
                 out.lives_p1 = v_l1
+            if self.player_side == "right":
+                out.lives_p0, out.lives_p1 = out.lives_p1, out.lives_p0
 
         # Pregame vs Round header + round number
         t_hdr = self._ocr_crop_text(_crop_uv(frame, HUD_UV["round_hdr"]))
@@ -406,7 +484,7 @@ class OffsideVision:
         if not pts:
             return hist, detected
 
-        fracs, dists = self.specs.project_points(np.array(pts, dtype=np.float32))
+        fracs, dists = self._project_points(np.array(pts, dtype=np.float32))
         rbe = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
         counts = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
         max_layer = np.zeros((TRACK_BUCKETS,), dtype=np.float32)

@@ -1,8 +1,9 @@
 use crate::config::BloonKind;
+use crate::map::{TacticalZones, NUM_ACE_ZONES, NUM_DART_ZONES, NUM_PLACE_ZONES, ZONE_FEAT_DIM};
 use crate::state::MatchState;
 use crate::tower::TowerKind;
 
-/// Number of arc-length progress buckets along Offside's track for bloon density features.
+/// Number of arc-length progress buckets along the map's track(s) for bloon density features.
 pub const TRACK_BUCKETS: usize = 16;
 /// Fixed tower entity slots per player in canonical observation tensor.
 pub const MAX_OBS_TOWERS: usize = 24;
@@ -16,9 +17,19 @@ pub const BUCKET_FEAT_DIM: usize = 6;
 pub const BLOON_HIST_DIM: usize = TRACK_BUCKETS * BUCKET_FEAT_DIM;
 pub const PLAYER_TOWERS_DIM: usize = MAX_OBS_TOWERS * TOWER_FEAT_DIM;
 
+/// v2 Offside-only observation size (796 floats; preserved verbatim for v2 checkpoints!).
 pub const OBS_DIM: usize = GLOBAL_FEAT_DIM
     + 2 * BLOON_HIST_DIM
     + 2 * PLAYER_TOWERS_DIM;
+
+/// v3 Universal Multi-Map observation tail:
+///   - 6 map geometry scalars: [ai_rbs_norm, sent_rbs_norm, num_lanes_norm, water_frac, max_farm_slots_norm, same_paths]
+///   - 20 x 10 candidate placement zone descriptors (16 Dart + 4 Ace, including dynamic `occupied` bit)
+pub const V3_MAP_SCALAR_DIM: usize = 6;
+pub const V3_ZONE_COUNT: usize = NUM_PLACE_ZONES;
+pub const V3_ZONE_FEAT_DIM: usize = ZONE_FEAT_DIM;
+pub const V3_ZONES_DIM: usize = V3_ZONE_COUNT * V3_ZONE_FEAT_DIM;
+pub const V3_OBS_DIM: usize = OBS_DIM + V3_MAP_SCALAR_DIM + V3_ZONES_DIM;
 
 /// Fast IEEE-754 natural log approximation for positive `x >= 1.0` (max error < 2e-4, ~10x faster than libm::lnf
 /// and 30x tighter than bf16 mantissa quantization!).
@@ -105,11 +116,16 @@ fn write_player_bloon_hist(state: &MatchState, player_idx: usize, out: &mut [f32
     let mut regrow_cnt = [0.0_f32; TRACK_BUCKETS];
     let mut moab_hp = [0.0_f32; TRACK_BUCKETS];
 
+    let single_lane = state.map.single_lane;
     for b in &p.bloons {
-        let inv_len = if same_paths || !b.is_sent {
-            inv_ai_len
+        let inv_len = if single_lane {
+            if same_paths || !b.is_sent {
+                inv_ai_len
+            } else {
+                inv_sent_len
+            }
         } else {
-            inv_sent_len
+            1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0)
         };
         let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
         let idx = (frac * TRACK_BUCKETS as f32) as usize;
@@ -167,6 +183,7 @@ fn write_player_towers(state: &MatchState, player_idx: usize, out: &mut [f32]) {
             TowerKind::DartMonkey => (1.0, 0.0, 0.0),
             TowerKind::BananaFarm => (0.0, 1.0, 0.0),
             TowerKind::MonkeyAce => (0.0, 0.0, 1.0),
+            _ => (0.0, 0.0, 0.0),
         };
         let ability_ready = if t.has_activated_ability() && t.ability_cooldown <= 0.0 {
             1.0
@@ -244,13 +261,159 @@ pub fn f32_to_bf16_rne(v: f32) -> u16 {
     (rounded >> 16) as u16
 }
 
-/// Vectorizable slice conversion from f32 to IEEE RNE bf16 raw u16 bits.
+/// SIMD-accelerated IEEE RNE slice conversion from f32 to raw bf16 u16 bits (bit-exact with `f32_to_bf16_rne`).
 #[inline]
 pub fn f32_slice_to_bf16(src: &[f32], dst: &mut [u16]) {
     debug_assert_eq!(src.len(), dst.len());
-    for (d, &s) in dst.iter_mut().zip(src.iter()) {
-        *d = f32_to_bf16_rne(s);
+    let n = src.len();
+    let mut i = 0usize;
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
+    unsafe {
+        use std::arch::x86_64::*;
+        let v_one = _mm512_set1_epi32(1);
+        let v_bias = _mm512_set1_epi32(0x7FFF);
+        let sp = src.as_ptr() as *const i32;
+        let dp = dst.as_mut_ptr();
+        while i + 16 <= n {
+            let bits = _mm512_loadu_si512(sp.add(i) as *const _);
+            let lsb = _mm512_and_si512(_mm512_srli_epi32::<16>(bits), v_one);
+            let rounded = _mm512_add_epi32(bits, _mm512_add_epi32(v_bias, lsb));
+            let shifted = _mm512_srli_epi32::<16>(rounded);
+            let packed = _mm512_cvtepi32_epi16(shifted);
+            _mm256_storeu_si256(dp.add(i) as *mut _, packed);
+            i += 16;
+        }
     }
+    while i < n {
+        unsafe {
+            *dst.get_unchecked_mut(i) = f32_to_bf16_rne(*src.get_unchecked(i));
+        }
+        i += 1;
+    }
+}
+
+/// Direct bf16 bloon histogram writer: skips f32 conversion completely on empty buckets!
+#[inline]
+fn write_player_bloon_hist_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) {
+    let p = &state.players[player_idx];
+    if p.bloons.is_empty() {
+        out[..BLOON_HIST_DIM].fill(0);
+        return;
+    }
+
+    let cfg = &state.config;
+    let inv_ai_len = 1.0 / state.map.ai_path.total_length.max(1.0);
+    let inv_sent_len = if state.map.same_paths {
+        inv_ai_len
+    } else {
+        1.0 / state.map.sent_path.total_length.max(1.0)
+    };
+    let same_paths = state.map.same_paths;
+    let inv_bloon_kinds = 1.0 / BloonKind::COUNT as f32;
+    let rbe_lut = &cfg.bloons.rbe;
+    let is_moab_lut = &cfg.bloons.is_moab;
+
+    let mut rbe = [0.0_f32; TRACK_BUCKETS];
+    let mut counts = [0.0_f32; TRACK_BUCKETS];
+    let mut max_layer = [0.0_f32; TRACK_BUCKETS];
+    let mut camo_cnt = [0.0_f32; TRACK_BUCKETS];
+    let mut regrow_cnt = [0.0_f32; TRACK_BUCKETS];
+    let mut moab_hp = [0.0_f32; TRACK_BUCKETS];
+
+    let single_lane = state.map.single_lane;
+    for b in &p.bloons {
+        let inv_len = if single_lane {
+            if same_paths || !b.is_sent {
+                inv_ai_len
+            } else {
+                inv_sent_len
+            }
+        } else {
+            1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0)
+        };
+        let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
+        let idx = (frac * TRACK_BUCKETS as f32) as usize;
+        let k = b.kind as usize;
+        rbe[idx] += rbe_lut[k] as f32;
+        counts[idx] += 1.0;
+        let layer_norm = (k as f32 + 1.0) * inv_bloon_kinds;
+        if layer_norm > max_layer[idx] {
+            max_layer[idx] = layer_norm;
+        }
+        if b.camo {
+            camo_cnt[idx] += 1.0;
+        }
+        if b.regrow {
+            regrow_cnt[idx] += 1.0;
+        }
+        if is_moab_lut[k] {
+            moab_hp[idx] += b.hp as f32 * (1.0 / 4000.0);
+        }
+    }
+
+    for idx in 0..TRACK_BUCKETS {
+        let base = idx * BUCKET_FEAT_DIM;
+        let c = counts[idx];
+        if c == 0.0 {
+            out[base] = 0;
+            out[base + 1] = 0;
+            out[base + 2] = 0;
+            out[base + 3] = 0;
+            out[base + 4] = 0;
+            out[base + 5] = 0;
+        } else {
+            let inv_c = 1.0 / c;
+            out[base] = f32_to_bf16_rne(fast_ln(rbe[idx] + 1.0) * 0.1);
+            out[base + 1] = f32_to_bf16_rne(fast_ln(c + 1.0) * 0.2);
+            out[base + 2] = f32_to_bf16_rne(max_layer[idx]);
+            out[base + 3] = f32_to_bf16_rne(camo_cnt[idx] * inv_c);
+            out[base + 4] = f32_to_bf16_rne(regrow_cnt[idx] * inv_c);
+            out[base + 5] = f32_to_bf16_rne(moab_hp[idx].clamp(0.0, 5.0));
+        }
+    }
+}
+
+/// Derives P1's 28 bf16 global scalars directly from P0's already-encoded bf16 globals,
+/// avoiding redundant `fast_ln` and shared match-scalar conversions!
+#[inline]
+pub fn extract_global_scalars_p1_from_p0_bf16(
+    state: &MatchState,
+    g0: &[u16],
+    out1: &mut [u16],
+) {
+    debug_assert!(g0.len() >= GLOBAL_FEAT_DIM && out1.len() >= GLOBAL_FEAT_DIM);
+    let p1 = &state.players[1];
+    let cfg = &state.config;
+    // Shared match scalars 0..7 are identical for both players
+    out1[0..7].copy_from_slice(&g0[0..7]);
+    // P1 own economy/boosts <- P0's opp slots (16..23) + P1-only cooldowns
+    out1[7] = g0[16];  // p1.cash
+    out1[8] = g0[17];  // p1.eco
+    out1[9] = g0[18];  // p1.lives
+    out1[10] = g0[19]; // p1.tower_boosts_left
+    out1[11] = g0[20]; // p1.tower_boost_active
+    out1[12] = f32_to_bf16_rne(
+        (p1.tower_boost_cooldown_s / cfg.towers.boosts.tower_boost_cooldown_s).clamp(0.0, 1.0),
+    );
+    out1[13] = g0[21]; // p1.bloon_boosts_left
+    out1[14] = g0[22]; // p1.bloon_boost_active
+    out1[15] = f32_to_bf16_rne(
+        (p1.bloon_boost_cooldown_s / cfg.towers.boosts.bloon_boost_cooldown_s).clamp(0.0, 1.0),
+    );
+    // P1 opponent (P0) visible state <- P0's own slots
+    out1[16] = g0[7];  // p0.cash
+    out1[17] = g0[8];  // p0.eco
+    out1[18] = g0[9];  // p0.lives
+    out1[19] = g0[10]; // p0.tower_boosts_left
+    out1[20] = g0[11]; // p0.tower_boost_active
+    out1[21] = g0[13]; // p0.bloon_boosts_left
+    out1[22] = g0[14]; // p0.bloon_boost_active
+    out1[23] = g0[24]; // p1.towers.len
+    out1[24] = g0[23]; // p0.towers.len
+    out1[25] = g0[27]; // p1.spikes_left
+    let active_spike_pierce: f32 = p1.spike_piles.iter().map(|s| s.pierce_left as f32).sum();
+    out1[26] = f32_to_bf16_rne((active_spike_pierce * (1.0 / 60.0)).clamp(0.0, 1.0));
+    out1[27] = g0[25]; // p0.spikes_left
 }
 
 /// Zero-allocation canonical observation writer directly into bf16 (`u16`) output slice.
@@ -264,33 +427,90 @@ pub fn extract_observation_into_bf16(state: &MatchState, player_idx: usize, out:
     write_global_scalars(state, player_idx, &mut g_tmp);
     f32_slice_to_bf16(&g_tmp, &mut out[0..GLOBAL_FEAT_DIM]);
 
-    // 2. Bloon histograms (96 + 96) — skip f32 conversion when player has 0 bloons!
+    // 2. Bloon histograms (96 + 96) — write directly to bf16, skipping empty buckets!
     let b0_start = GLOBAL_FEAT_DIM;
     let b1_start = b0_start + BLOON_HIST_DIM;
     let t0_start = b1_start + BLOON_HIST_DIM;
     let t1_start = t0_start + PLAYER_TOWERS_DIM;
 
-    let mut b_tmp = [0.0_f32; BLOON_HIST_DIM];
-    if state.players[player_idx].bloons.is_empty() {
-        out[b0_start..b1_start].fill(0);
-    } else {
-        write_player_bloon_hist(state, player_idx, &mut b_tmp);
-        f32_slice_to_bf16(&b_tmp, &mut out[b0_start..b1_start]);
-    }
-    if state.players[opp_idx].bloons.is_empty() {
-        out[b1_start..t0_start].fill(0);
-    } else {
-        write_player_bloon_hist(state, opp_idx, &mut b_tmp);
-        f32_slice_to_bf16(&b_tmp, &mut out[b1_start..t0_start]);
-    }
+    write_player_bloon_hist_bf16(state, player_idx, &mut out[b0_start..b1_start]);
+    write_player_bloon_hist_bf16(state, opp_idx, &mut out[b1_start..t0_start]);
 
     // 3. Tower encodings (288 + 288) — convert ONLY active towers, zero-fill unused slots directly in u16!
     write_player_towers_bf16(state, player_idx, &mut out[t0_start..t1_start]);
     write_player_towers_bf16(state, opp_idx, &mut out[t1_start..OBS_DIM]);
 }
 
+/// Same as `extract_observation_into_bf16`, with per-player tower caching mode:
+/// - `0`: full rewrite of all 24 tower slots
+/// - `1`: unchanged & non-dynamic — skip completely (0 writes!)
+/// - `2`: unchanged tower list, dynamic only — update only `(ability_ready, smfc_active, bank_norm)` on active slots!
 #[inline]
-fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) {
+pub fn extract_observation_into_bf16_cached(
+    state: &MatchState,
+    out: &mut [u16],
+    mode_p0: u8,
+    mode_p1: u8,
+) -> (bool, bool) {
+    debug_assert!(out.len() >= OBS_DIM);
+
+    // 1. Global scalars (28)
+    let mut g_tmp = [0.0_f32; GLOBAL_FEAT_DIM];
+    write_global_scalars(state, 0, &mut g_tmp);
+    f32_slice_to_bf16(&g_tmp, &mut out[0..GLOBAL_FEAT_DIM]);
+
+    // 2. Bloon histograms (96 + 96)
+    let b0_start = GLOBAL_FEAT_DIM;
+    let b1_start = b0_start + BLOON_HIST_DIM;
+    let t0_start = b1_start + BLOON_HIST_DIM;
+    let t1_start = t0_start + PLAYER_TOWERS_DIM;
+
+    write_player_bloon_hist_bf16(state, 0, &mut out[b0_start..b1_start]);
+    write_player_bloon_hist_bf16(state, 1, &mut out[b1_start..t0_start]);
+
+    // 3. Tower encodings (288 + 288)
+    let dyn0 = match mode_p0 {
+        1 => false,
+        2 => update_player_towers_dynamic_bf16(state, 0, &mut out[t0_start..t1_start]),
+        _ => write_player_towers_bf16(state, 0, &mut out[t0_start..t1_start]),
+    };
+    let dyn1 = match mode_p1 {
+        1 => false,
+        2 => update_player_towers_dynamic_bf16(state, 1, &mut out[t1_start..OBS_DIM]),
+        _ => write_player_towers_bf16(state, 1, &mut out[t1_start..OBS_DIM]),
+    };
+    (dyn0, dyn1)
+}
+
+#[inline]
+fn update_player_towers_dynamic_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) -> bool {
+    const BF16_ONE: u16 = 0x3F80;
+    const BF16_ZERO: u16 = 0x0000;
+    let p = &state.players[player_idx];
+    let cfg = &state.config;
+    let mut any_dynamic = false;
+    let n = p.towers.len().min(MAX_OBS_TOWERS);
+    for (slot, t) in p.towers.iter().take(n).enumerate() {
+        let base = slot * TOWER_FEAT_DIM;
+        let has_ab = t.has_activated_ability();
+        let is_bk = t.is_bank();
+        let smfc_on = t.smfc_remaining_s > 0.0;
+        if has_ab || is_bk || smfc_on {
+            any_dynamic = true;
+        }
+        out[base + 8] = if has_ab && t.ability_cooldown <= 0.0 { BF16_ONE } else { BF16_ZERO };
+        out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
+        out[base + 10] = if is_bk {
+            f32_to_bf16_rne((t.bank_balance / t.bank_capacity(&cfg.towers).max(1.0)).clamp(0.0, 1.0))
+        } else {
+            BF16_ZERO
+        };
+    }
+    any_dynamic
+}
+
+#[inline]
+fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) -> bool {
     let p = &state.players[player_idx];
     let cfg = &state.config;
     let inv_w = 1.0 / state.map.width;
@@ -301,6 +521,7 @@ fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u1
     const BF16_TIER: [u16; 5] = [0x0000, 0x3E80, 0x3F00, 0x3F40, 0x3F80]; // 0.0, 0.25, 0.5, 0.75, 1.0
     const BF16_TARGET: [u16; 4] = [0x0000, 0x3EAB, 0x3F2B, 0x3F80]; // 0.0, 1/3, 2/3, 1.0 (exact RNE)
 
+    let mut any_dynamic = false;
     let n = p.towers.len().min(MAX_OBS_TOWERS);
     for (slot, t) in p.towers.iter().take(n).enumerate() {
         let base = slot * TOWER_FEAT_DIM;
@@ -308,13 +529,20 @@ fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u1
             TowerKind::DartMonkey => (BF16_ONE, BF16_ZERO, BF16_ZERO),
             TowerKind::BananaFarm => (BF16_ZERO, BF16_ONE, BF16_ZERO),
             TowerKind::MonkeyAce => (BF16_ZERO, BF16_ZERO, BF16_ONE),
+            _ => (BF16_ZERO, BF16_ZERO, BF16_ZERO),
         };
-        let ability_ready = if t.has_activated_ability() && t.ability_cooldown <= 0.0 {
+        let has_ab = t.has_activated_ability();
+        let is_bk = t.is_bank();
+        let smfc_on = t.smfc_remaining_s > 0.0;
+        if has_ab || is_bk || smfc_on {
+            any_dynamic = true;
+        }
+        let ability_ready = if has_ab && t.ability_cooldown <= 0.0 {
             BF16_ONE
         } else {
             BF16_ZERO
         };
-        let bank_norm = if t.is_bank() {
+        let bank_norm = if is_bk {
             f32_to_bf16_rne((t.bank_balance / t.bank_capacity(&cfg.towers).max(1.0)).clamp(0.0, 1.0))
         } else {
             BF16_ZERO
@@ -328,13 +556,14 @@ fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u1
         out[base + 6] = BF16_TIER[(t.path1 as usize).min(4)];
         out[base + 7] = BF16_TIER[(t.path2 as usize).min(4)];
         out[base + 8] = ability_ready;
-        out[base + 9] = if t.smfc_remaining_s > 0.0 { BF16_ONE } else { BF16_ZERO };
+        out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
         out[base + 10] = bank_norm;
         out[base + 11] = BF16_TARGET[(t.target_mode as usize).min(3)];
     }
     if n < MAX_OBS_TOWERS {
         out[n * TOWER_FEAT_DIM..PLAYER_TOWERS_DIM].fill(0);
     }
+    any_dynamic
 }
 
 /// Extracts ONLY the 28 global scalar features for `player_idx` directly into bf16 (`u16`).
@@ -354,7 +583,7 @@ pub fn extract_observations_both_into_bf16(
 ) {
     debug_assert!(out0.len() >= OBS_DIM && out1.len() >= OBS_DIM);
     extract_observation_into_bf16(state, 0, out0);
-    extract_global_scalars_into_bf16(state, 1, &mut out1[..GLOBAL_FEAT_DIM]);
+    extract_global_scalars_p1_from_p0_bf16(state, &out0[..GLOBAL_FEAT_DIM], &mut out1[..GLOBAL_FEAT_DIM]);
     let b0_start = GLOBAL_FEAT_DIM;
     let b1_start = b0_start + BLOON_HIST_DIM;
     let t0_start = b1_start + BLOON_HIST_DIM;
@@ -366,10 +595,118 @@ pub fn extract_observations_both_into_bf16(
 }
 
 /// Extracts a normalized, canonical left-side observation vector for `player_idx` (0 or 1).
-/// Both players always perceive Offside in the exact same coordinate frame (left half [0..480] x [0..640]),
+/// Both players always perceive the active map in the exact same coordinate frame (left half [0..480] x [0..640]),
 /// giving free 2x sample efficiency during self-play RL.
 pub fn extract_observation(state: &MatchState, player_idx: usize) -> Vec<f32> {
     let mut out = vec![0.0_f32; OBS_DIM];
     extract_observation_into(state, player_idx, &mut out);
+    out
+}
+
+#[inline]
+fn write_v3_tail(state: &MatchState, player_idx: usize, zones: &TacticalZones, out: &mut [f32]) {
+    debug_assert!(out.len() >= V3_MAP_SCALAR_DIM + V3_ZONES_DIM);
+    let map = &state.map;
+    let red_spd = state.config.bloons.red_speed_px_per_s.max(1.0);
+    out[0] = (map.ai_rbs(red_spd) * (1.0 / 25.0)).clamp(0.0, 2.0);
+    out[1] = (map.sent_rbs(red_spd) * (1.0 / 25.0)).clamp(0.0, 2.0);
+    out[2] = (map.num_ai_lanes() as f32 * 0.25).clamp(0.0, 2.0);
+    out[3] = map.water_frac.clamp(0.0, 1.0);
+    out[4] = (zones.max_farm_slots as f32 * (1.0 / 16.0)).clamp(0.0, 1.0);
+    out[5] = if map.same_paths { 1.0 } else { 0.0 };
+
+    let p = &state.players[player_idx];
+    let tcfg = &state.config.towers;
+    let dart_r = tcfg.dart_monkey.footprint_radius;
+    let ace_r = tcfg.monkey_ace.footprint_radius;
+
+    let z_out = &mut out[V3_MAP_SCALAR_DIM..V3_MAP_SCALAR_DIM + V3_ZONES_DIM];
+    for zi in 0..NUM_DART_ZONES {
+        let base = zi * V3_ZONE_FEAT_DIM;
+        let feats = zones.zone_feats[zi];
+        z_out[base..base + V3_ZONE_FEAT_DIM].copy_from_slice(&feats);
+        if zones.dart_valid[zi] {
+            let [zx, zy] = zones.dart_zones[zi];
+            let mut occ = 0.0_f32;
+            for other in &p.towers {
+                let min_d = dart_r + other.my_footprint(tcfg);
+                let dx = zx - other.x;
+                let dy = zy - other.y;
+                if dx * dx + dy * dy < min_d * min_d {
+                    occ = 1.0;
+                    break;
+                }
+            }
+            z_out[base + 9] = occ;
+        }
+    }
+    for ai in 0..NUM_ACE_ZONES {
+        let zi = NUM_DART_ZONES + ai;
+        let base = zi * V3_ZONE_FEAT_DIM;
+        let feats = zones.zone_feats[zi];
+        z_out[base..base + V3_ZONE_FEAT_DIM].copy_from_slice(&feats);
+        if zones.ace_valid[ai] {
+            let [zx, zy] = zones.ace_zones[ai];
+            let mut occ = 0.0_f32;
+            for other in &p.towers {
+                let min_d = ace_r + other.my_footprint(tcfg);
+                let dx = zx - other.x;
+                let dy = zy - other.y;
+                if dx * dx + dy * dy < min_d * min_d {
+                    occ = 1.0;
+                    break;
+                }
+            }
+            z_out[base + 9] = occ;
+        }
+    }
+}
+
+/// Zero-allocation v3 observation writer (`1002` f32s: v2 796 + 6 map scalars + 20x10 zone descriptors).
+pub fn extract_observation_v3_into(
+    state: &MatchState,
+    player_idx: usize,
+    zones: &TacticalZones,
+    out: &mut [f32],
+) {
+    debug_assert!(out.len() >= V3_OBS_DIM);
+    extract_observation_into(state, player_idx, &mut out[..OBS_DIM]);
+    write_v3_tail(state, player_idx, zones, &mut out[OBS_DIM..V3_OBS_DIM]);
+}
+
+/// Zero-allocation v3 observation writer directly into bf16 (`u16`) slice (`1002` dims).
+pub fn extract_observation_v3_into_bf16(
+    state: &MatchState,
+    player_idx: usize,
+    zones: &TacticalZones,
+    out: &mut [u16],
+) {
+    debug_assert!(out.len() >= V3_OBS_DIM);
+    extract_observation_into_bf16(state, player_idx, &mut out[..OBS_DIM]);
+    let mut tail = [0.0_f32; V3_MAP_SCALAR_DIM + V3_ZONES_DIM];
+    write_v3_tail(state, player_idx, zones, &mut tail);
+    f32_slice_to_bf16(&tail, &mut out[OBS_DIM..V3_OBS_DIM]);
+}
+
+/// Extracts BOTH players' v3 observations directly into bf16 (`u16`) slices in one pass.
+pub fn extract_observations_v3_both_into_bf16(
+    state: &MatchState,
+    zones: &TacticalZones,
+    out0: &mut [u16],
+    out1: &mut [u16],
+) {
+    debug_assert!(out0.len() >= V3_OBS_DIM && out1.len() >= V3_OBS_DIM);
+    extract_observations_both_into_bf16(state, &mut out0[..OBS_DIM], &mut out1[..OBS_DIM]);
+    let mut tail0 = [0.0_f32; V3_MAP_SCALAR_DIM + V3_ZONES_DIM];
+    write_v3_tail(state, 0, zones, &mut tail0);
+    f32_slice_to_bf16(&tail0, &mut out0[OBS_DIM..V3_OBS_DIM]);
+    let mut tail1 = [0.0_f32; V3_MAP_SCALAR_DIM + V3_ZONES_DIM];
+    write_v3_tail(state, 1, zones, &mut tail1);
+    f32_slice_to_bf16(&tail1, &mut out1[OBS_DIM..V3_OBS_DIM]);
+}
+
+pub fn extract_observation_v3(state: &MatchState, player_idx: usize) -> Vec<f32> {
+    let mut out = vec![0.0_f32; V3_OBS_DIM];
+    extract_observation_v3_into(state, player_idx, &state.map.tactical_zones, &mut out);
     out
 }

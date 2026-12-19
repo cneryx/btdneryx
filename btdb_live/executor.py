@@ -14,10 +14,13 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 import time
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
+
+import cv2
+import numpy as np
 
 from .capture import ClientRect
-from .config import LEFT_PITCH_UV, UI_UV, VK_CODES
+from .config import LEFT_PITCH_UV, MAP_HEIGHT, MAP_WIDTH, RIGHT_PITCH_UV, UI_UV, VK_CODES
 from .state_tracker import KIND_ACE, KIND_DART, KIND_FARM, TrackedTower
 
 
@@ -85,16 +88,80 @@ class KillSwitchTriggered(Exception):
     """Raised immediately when user presses F9 or moves mouse to top-left corner."""
 
 
-class LiveExecutor:
-    """Translates 63-action plans into clean, human-paced OS clicks and hotkeys."""
+# Expanding 2px-step spiral offsets (canonical 480x640 pixels) for closed-loop live Hover-Verify-Nudge
+_NUDGE_SPIRAL: Tuple[Tuple[float, float], ...] = (
+    (0.0, 0.0),
+    (2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0),
+    (2.0, 2.0), (-2.0, 2.0), (2.0, -2.0), (-2.0, -2.0),
+    (4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0),
+    (4.0, 2.0), (-4.0, 2.0), (2.0, 4.0), (-2.0, 4.0),
+    (4.0, -2.0), (-4.0, -2.0), (2.0, -4.0), (-2.0, -4.0),
+    (6.0, 0.0), (-6.0, 0.0), (0.0, 6.0), (0.0, -6.0),
+)
 
-    def __init__(self, dry_run: bool = True, click_delay_s: float = 0.022, old_school: bool = False):
+
+def classify_hover_ring(patch_bgr: np.ndarray, bg_patch_bgr: np.ndarray, ring_mask: np.ndarray) -> str:
+    """Exact OpenGL alpha-blend classifier (RED=blocked, DARK-GRAY=legal, NONE=no circle)."""
+    cur = patch_bgr.astype(np.float32)
+    bg = bg_patch_bgr.astype(np.float32)
+    delta = cur - bg
+    db = float(np.median(delta[:, :, 0][ring_mask]))
+    dg = float(np.median(delta[:, :, 1][ring_mask]))
+    dr = float(np.median(delta[:, :, 2][ring_mask]))
+    med_cur_r = float(np.median(cur[:, :, 2][ring_mask]))
+    if (dr > 12.0 or med_cur_r > 85.0) and dr > -2.0 and (dr - dg) > 24.0 and (dr - db) > 18.0:
+        return "blocked"
+    cur_l = 0.114 * cur[:, :, 0] + 0.587 * cur[:, :, 1] + 0.299 * cur[:, :, 2]
+    bg_l = 0.114 * bg[:, :, 0] + 0.587 * bg[:, :, 1] + 0.299 * bg[:, :, 2]
+    med_bg_l = float(np.median(bg_l[ring_mask]))
+    rel_dark = (float(np.median(cur_l[ring_mask])) - med_bg_l) / max(med_bg_l, 15.0)
+    if rel_dark < -0.18:
+        return "legal"
+    return "none"
+
+
+class LiveExecutor:
+    """Translates 63-action plans into clean OS clicks/hotkeys with Left/Right mirroring & Hover-Verify-Nudge."""
+
+    def __init__(
+        self,
+        dry_run: bool = True,
+        click_delay_s: float = 0.022,
+        old_school: bool = False,
+        player_side: str = "left",
+        hover_verify: bool = False,
+    ):
         self.dry_run = dry_run
         self.click_delay_s = click_delay_s
         self.old_school = old_school
+        self.player_side = player_side  # "left" or "right"
+        self.hover_verify = hover_verify
         self._last_banana_sweep_t: float = 0.0
         self._send_page: int = 0
         self._killed: bool = False
+        # Per-map, per-spot cached (dx, dy) canonical nudge learned automatically from Hover-Verify-Nudge
+        self._nudge_cache: Dict[Tuple[str, int, int, int], Tuple[float, float]] = {}
+        self._bg_pad: Optional[np.ndarray] = None
+        self._map_slug: str = "offside"
+        self._hover_r_can: int = 32
+        yy, xx = np.ogrid[-32:33, -32:33]
+        self._hover_ring_mask = (xx * xx + yy * yy >= 18 * 18) & (xx * xx + yy * yy <= 30 * 30)
+
+    def set_map_context(
+        self,
+        map_slug: str,
+        clean_bg_bgr: Optional[np.ndarray] = None,
+        player_side: Optional[str] = None,
+    ) -> None:
+        self._map_slug = map_slug
+        if player_side is not None:
+            self.player_side = player_side
+        if clean_bg_bgr is not None:
+            bg = clean_bg_bgr
+            if bg.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
+                bg = cv2.resize(bg, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+            r = self._hover_r_can
+            self._bg_pad = cv2.copyMakeBorder(bg, r, r, r, r, cv2.BORDER_REPLICATE)
 
     def check_kill_switch(self) -> bool:
         """Return True if F9 is pressed or mouse is in top-left corner (x<=8, y<=8)."""
@@ -153,12 +220,24 @@ class LiveExecutor:
         user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
         time.sleep(self.click_delay_s)
 
-    def _click_uv(self, rect: ClientRect, uv: Tuple[float, float]) -> None:
-        sx, sy = rect.uv_to_screen(uv[0], uv[1])
+    def _ui_uv(self, uv: Tuple[float, float], mirror_on_right: bool = False) -> Tuple[float, float]:
+        if mirror_on_right and self.player_side == "right":
+            return (1.0 - uv[0], uv[1])
+        return uv
+
+    def _click_uv(self, rect: ClientRect, uv: Tuple[float, float], mirror_on_right: bool = False) -> None:
+        u, v = self._ui_uv(uv, mirror_on_right=mirror_on_right)
+        sx, sy = rect.uv_to_screen(u, v)
         self._click(sx, sy)
 
+    def _to_screen(self, rect: ClientRect, x: float, y: float) -> Tuple[int, int]:
+        """Convert canonical left-facing (x, y) in [0..480]x[0..640] to screen coords (mirrors if right side)."""
+        if self.player_side == "right":
+            return rect.offside_to_screen(MAP_WIDTH - x, y, RIGHT_PITCH_UV)
+        return rect.offside_to_screen(x, y, LEFT_PITCH_UV)
+
     def _click_offside(self, rect: ClientRect, x: float, y: float) -> None:
-        sx, sy = rect.offside_to_screen(x, y, LEFT_PITCH_UV)
+        sx, sy = self._to_screen(rect, x, y)
         self._click(sx, sy)
 
     def _deselect(self, rect: ClientRect) -> None:
@@ -166,7 +245,71 @@ class LiveExecutor:
         # clicking neutral center wall cleanly deselects any selected tower panel.
         self._click_uv(rect, UI_UV["neutral_wall"])
 
-    def execute_plan(self, plan: dict, rect: ClientRect) -> bool:
+    def _hover_verify_and_nudge(
+        self,
+        rect: ClientRect,
+        cap_sct,
+        x: float,
+        y: float,
+        kind: int,
+        settle_s: float = 0.036,
+    ) -> Optional[Tuple[float, float]]:
+        """
+        Closed-loop live Hover-Verify-Nudge:
+        Checks if the currently held tower's OpenGL range preview at `(x, y)` is GRAY (legal) or RED (blocked).
+        If RED, runs a fast expanding 2px spiral search and caches the winning `(dx, dy)` offset per map spot!
+        Returns canonical `(placed_x, placed_y)` if legal, or `None` if every spiral offset stayed RED.
+        """
+        if cap_sct is None or self._bg_pad is None:
+            return (x, y)
+        pitch_uv = RIGHT_PITCH_UV if self.player_side == "right" else LEFT_PITCH_UV
+        u0, v0, u1, v1 = pitch_uv
+        scale_x = ((u1 - u0) * rect.width) / MAP_WIDTH
+        scale_y = ((v1 - v0) * rect.height) / MAP_HEIGHT
+        r_can = self._hover_r_can
+        patch_sz = 2 * r_can + 1
+        half_sw = max(4, int(round(r_can * scale_x)))
+        half_sh = max(4, int(round(r_can * scale_y)))
+
+        cache_key = (self._map_slug, kind, int(round(x)), int(round(y)))
+        cached = self._nudge_cache.get(cache_key)
+        offsets: List[Tuple[float, float]] = []
+        if cached is not None:
+            offsets.append(cached)
+        for off in _NUDGE_SPIRAL:
+            if off != cached:
+                offsets.append(off)
+
+        for dx, dy in offsets:
+            cx = float(np.clip(x + dx, 8.0, MAP_WIDTH - 9.0))
+            cy = float(np.clip(y + dy, 8.0, MAP_HEIGHT - 9.0))
+            sx, sy = self._to_screen(rect, cx, cy)
+            self._move(sx, sy)
+            time.sleep(settle_s)
+            mon = {
+                "left": sx - half_sw,
+                "top": sy - half_sh,
+                "width": 2 * half_sw + 1,
+                "height": 2 * half_sh + 1,
+            }
+            raw = cap_sct.grab(mon)
+            sub_bgr = np.asarray(raw, dtype=np.uint8)[:, :, :3]
+            if self.player_side == "right":
+                sub_bgr = cv2.flip(sub_bgr, 1)
+            patch = cv2.resize(sub_bgr, (patch_sz, patch_sz), interpolation=cv2.INTER_LINEAR)
+            icx, icy = int(round(cx)), int(round(cy))
+            bg_patch = self._bg_pad[icy : icy + patch_sz, icx : icx + patch_sz]
+            status = classify_hover_ring(patch, bg_patch, self._hover_ring_mask)
+            if status == "legal":
+                if (dx, dy) != (0.0, 0.0):
+                    self._nudge_cache[cache_key] = (dx, dy)
+                return (cx, cy)
+            if status == "none":
+                # Tower wasn't held or HUD obscured -> fall back to original coordinate without wasting spiral steps
+                return (x, y)
+        return None
+
+    def execute_plan(self, plan: dict, rect: ClientRect, cap_sct=None) -> bool:
         """Execute an action plan dict produced by `LiveStateTracker.apply_action_optimistic`."""
         self._guard()
         ptype = plan.get("type", "noop")
@@ -178,11 +321,26 @@ class LiveExecutor:
         if ptype == "place":
             kind = int(plan["kind"])
             hk = {KIND_DART: VK_CODES["1"], KIND_FARM: VK_CODES["2"], KIND_ACE: VK_CODES["3"]}[kind]
-            sx, sy = rect.offside_to_screen(float(plan["x"]), float(plan["y"]), LEFT_PITCH_UV)
+            px, py = float(plan["x"]), float(plan["y"])
+            sx, sy = self._to_screen(rect, px, py)
             self._move(sx, sy)
-            time.sleep(0.025)
+            time.sleep(0.020)
             self._send_key(hk)
-            time.sleep(0.035)
+            time.sleep(0.025)
+
+            if self.hover_verify and cap_sct is not None and self._bg_pad is not None:
+                verified = self._hover_verify_and_nudge(rect, cap_sct, px, py, kind)
+                if verified is None:
+                    nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
+                    self._click(nx, ny, right=True)
+                    self._deselect(rect)
+                    return False
+                px, py = verified
+                plan["x"], plan["y"] = px, py
+                sx, sy = self._to_screen(rect, px, py)
+            else:
+                time.sleep(0.015)
+
             self._click(sx, sy)
             # Right-click neutral divider cleanly cancels if placement was blocked & deselects tower
             nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
@@ -232,18 +390,18 @@ class LiveExecutor:
 
         if ptype == "ability_smfc":
             if self.old_school:
-                self._click_uv(rect, UI_UV["ability_smfc_os"])
+                self._click_uv(rect, UI_UV["ability_smfc_os"], mirror_on_right=True)
             else:
-                self._click_uv(rect, UI_UV["ability_0"])
+                self._click_uv(rect, UI_UV["ability_0"], mirror_on_right=True)
             return True
 
         if ptype == "ability_gz":
             if self.old_school:
                 # Old School places Ground Zero strictly under Ace slot (avoids Monkey Farmer in middle!)
-                self._click_uv(rect, UI_UV["ability_gz_os"])
+                self._click_uv(rect, UI_UV["ability_gz_os"], mirror_on_right=True)
             else:
-                self._click_uv(rect, UI_UV["ability_1"])
-                self._click_uv(rect, UI_UV["ability_0"])
+                self._click_uv(rect, UI_UV["ability_1"], mirror_on_right=True)
+                self._click_uv(rect, UI_UV["ability_0"], mirror_on_right=True)
             return True
 
         if ptype == "tower_boost":
@@ -260,29 +418,29 @@ class LiveExecutor:
             return True
 
         if ptype == "send":
-            # Private Battle bloon send via exact host-side send button clicks + page arrows + Camo/Regen toggles
+            # Private Battle bloon send via exact send button clicks + page arrows + Camo/Regen toggles
+            # (mirrors horizontally onto bottom-left when playing on right side!)
             spec = plan["spec"]
             send_idx = int(plan["send_idx"])
-            # BTDB1 send bar shows 4 columns (8 buttons) per page; Page 0 = idx 0..7 (R2-R8), Page 1 = idx 8..15 (R10-R13), Page 2 = idx 16+ (R18+)
             target_page = min(2, send_idx // 8)
             while self._send_page < target_page:
-                self._click_uv(rect, UI_UV["send_next"])
+                self._click_uv(rect, UI_UV["send_next"], mirror_on_right=True)
                 time.sleep(0.16)
                 self._send_page += 1
             while self._send_page > target_page:
-                self._click_uv(rect, UI_UV["send_prev"])
+                self._click_uv(rect, UI_UV["send_prev"], mirror_on_right=True)
                 time.sleep(0.16)
                 self._send_page -= 1
             if spec.camo:
-                self._click_uv(rect, CAMO_MOD_UV)
+                self._click_uv(rect, CAMO_MOD_UV, mirror_on_right=True)
             if spec.regrow:
-                self._click_uv(rect, REGROW_MOD_UV)
+                self._click_uv(rect, REGROW_MOD_UV, mirror_on_right=True)
             uv = PRIVATE_SEND_UI_UV[send_idx % len(PRIVATE_SEND_UI_UV)]
-            self._click_uv(rect, uv)
+            self._click_uv(rect, uv, mirror_on_right=True)
             if spec.camo:
-                self._click_uv(rect, CAMO_MOD_UV)
+                self._click_uv(rect, CAMO_MOD_UV, mirror_on_right=True)
             if spec.regrow:
-                self._click_uv(rect, REGROW_MOD_UV)
+                self._click_uv(rect, REGROW_MOD_UV, mirror_on_right=True)
             return True
 
         return False
@@ -306,6 +464,6 @@ class LiveExecutor:
         for f in farms:
             # Sweep 3 points around each farm's drop radius so bunches are cleanly collected
             for dx, dy in ((-22.0, 0.0), (0.0, 14.0), (22.0, -8.0)):
-                sx, sy = rect.offside_to_screen(f.x + dx, f.y + dy, LEFT_PITCH_UV)
+                sx, sy = self._to_screen(rect, f.x + dx, f.y + dy)
                 self._move(sx, sy)
         return True

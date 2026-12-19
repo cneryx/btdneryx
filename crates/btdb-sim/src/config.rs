@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const TICK_HZ: f32 = 20.0;
 pub const DT: f32 = 1.0 / TICK_HZ;
@@ -86,6 +86,8 @@ impl BloonKind {
 #[derive(Debug, Clone, Deserialize)]
 pub struct MapConfig {
     pub name: String,
+    #[serde(default)]
+    pub slug: Option<String>,
     pub width: f32,
     pub height: f32,
     pub target_rbs: f32,
@@ -96,8 +98,80 @@ pub struct MapConfig {
     pub track_collision_half_width: f32,
     pub lut_cell_size: f32,
     pub rl_grid_step: f32,
+    #[serde(default)]
+    pub terrain_lut: Option<String>,
+    #[serde(default)]
     pub ai_path: Vec<[f32; 2]>,
+    #[serde(default)]
     pub sent_path: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub ai_paths: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    pub sent_paths: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    pub priority_spots: Vec<[f32; 2]>,
+    /// Directory anchor used to resolve relative `terrain_lut` paths (set automatically on load).
+    #[serde(skip)]
+    pub base_dir: Option<PathBuf>,
+}
+
+impl MapConfig {
+    pub fn load_from_file(path: impl AsRef<Path>) -> Result<Self, String> {
+        let p = path.as_ref();
+        let text = fs::read_to_string(p).map_err(|e| format!("read {}: {e}", p.display()))?;
+        let mut cfg: MapConfig =
+            toml::from_str(&text).map_err(|e| format!("parse {}: {e}", p.display()))?;
+        if cfg.ai_paths.is_empty() && !cfg.ai_path.is_empty() {
+            cfg.ai_paths.push(cfg.ai_path.clone());
+        } else if cfg.ai_path.is_empty() && !cfg.ai_paths.is_empty() {
+            cfg.ai_path = cfg.ai_paths[0].clone();
+        }
+        if cfg.sent_paths.is_empty() {
+            if !cfg.sent_path.is_empty() {
+                cfg.sent_paths.push(cfg.sent_path.clone());
+            } else {
+                cfg.sent_paths = cfg.ai_paths.clone();
+                if !cfg.sent_paths.is_empty() {
+                    cfg.sent_path = cfg.sent_paths[0].clone();
+                }
+            }
+        } else if cfg.sent_path.is_empty() {
+            cfg.sent_path = cfg.sent_paths[0].clone();
+        }
+        // Anchor to project root if file is inside `data/` or `data/maps/`
+        let parent = p.parent().map(|d| d.to_path_buf());
+        let project_root = parent.as_ref().and_then(|d| {
+            if d.file_name().and_then(|n| n.to_str()) == Some("maps") {
+                d.parent().and_then(|g| g.parent()).map(|r| r.to_path_buf())
+            } else if d.file_name().and_then(|n| n.to_str()) == Some("data") {
+                d.parent().map(|r| r.to_path_buf())
+            } else {
+                Some(d.clone())
+            }
+        });
+        cfg.base_dir = project_root;
+        Ok(cfg)
+    }
+
+    pub fn effective_ai_paths(&self) -> Vec<Vec<[f32; 2]>> {
+        if !self.ai_paths.is_empty() {
+            self.ai_paths.clone()
+        } else if !self.ai_path.is_empty() {
+            vec![self.ai_path.clone()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn effective_sent_paths(&self) -> Vec<Vec<[f32; 2]>> {
+        if !self.sent_paths.is_empty() {
+            self.sent_paths.clone()
+        } else if !self.sent_path.is_empty() {
+            vec![self.sent_path.clone()]
+        } else {
+            self.effective_ai_paths()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -223,12 +297,405 @@ pub struct MonkeyAceConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct NinjaMonkeyConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub discipline_range_bonus: f32,
+    pub discipline_rate_mult: f32,
+    pub sharp_shurikens_pierce: u16,
+    pub seeking_turn_rate: f32,
+    pub distraction_chance: f32,
+    pub distraction_push_px: f32,
+    pub flash_bomb_every: u32,
+    pub flash_bomb_radius: f32,
+    pub flash_bomb_pierce: u16,
+    pub flash_bomb_stun_s: f32,
+    pub sabo_cooldown_s: f32,
+    pub sabo_duration_s: f32,
+    pub sabo_speed_mult: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WizardMonkeyConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub intense_pierce: u16,
+    pub lightning_cooldown_s: f32,
+    pub lightning_chain_radius: f32,
+    pub lightning_max_hits: usize,
+    pub whirlwind_cooldown_s: f32,
+    pub whirlwind_push_px: f32,
+    pub tempest_push_px: f32,
+    pub fireball_cooldown_s: f32,
+    pub fireball_blast_radius: f32,
+    pub fireball_pierce: u16,
+    pub dbreath_cooldown_s: f32,
+    pub dbreath_pierce: u16,
+    pub phoenix_cooldown_s: f32,
+    pub phoenix_duration_s: f32,
+    pub phoenix_attack_cooldown_s: f32,
+    pub phoenix_pierce: u16,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TackShooterConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub faster_cooldown_s: f32,
+    pub even_faster_cooldown_s: f32,
+    pub extra_range_bonus: f32,
+    pub super_range_bonus: f32,
+    pub blade_pierce: u16,
+    pub rof_cooldown_s: f32,
+    pub rof_pierce: u16,
+    pub rof_radius: f32,
+    pub maelstrom_cooldown_s: f32,
+    pub maelstrom_duration_s: f32,
+    pub maelstrom_blade_pierce: u16,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MonkeyBuccaneerConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub longer_range_bonus: f32,
+    pub faster_rate_mult: f32,
+    pub destroyer_rate_mult: f32,
+    pub grape_count: u8,
+    pub grape_pierce: u16,
+    pub cannon_cooldown_s: f32,
+    pub cannon_blast_radius: f32,
+    pub cannon_pierce: u16,
+    pub carrier_plane_cooldown_s: f32,
+    pub carrier_plane_pierce: u16,
+    pub pirates_cooldown_s: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MonkeySubConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub longer_range_bonus: f32,
+    pub twin_guns_rate_mult: f32,
+    pub airburst_split_count: u8,
+    pub airburst_split_pierce: u16,
+    pub submerge_pulse_s: f32,
+    pub reactor_pulse_s: f32,
+    pub reactor_pierce: u16,
+    pub reactor_cd_mult: f32,
+    pub ballistic_cooldown_s: f32,
+    pub ballistic_blast_radius: f32,
+    pub ballistic_pierce: u16,
+    pub ballistic_moab_bonus: i32,
+    pub first_strike_cooldown_s: f32,
+    pub first_strike_damage: i32,
+    pub first_strike_splash_damage: i32,
+    pub first_strike_splash_radius: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BombTowerConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub base_blast_radius: f32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub extra_range_bonus: f32,
+    pub bigger_bombs_pierce: u16,
+    pub bigger_bombs_radius: f32,
+    pub missile_rate_mult: f32,
+    pub missile_range_bonus: f32,
+    pub mauler_moab_bonus: i32,
+    pub impact_stun_s: f32,
+    pub impact_pierce: u16,
+    pub assassin_cooldown_s: f32,
+    pub assassin_damage: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MortarTowerConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub base_blast_radius: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub bigger_blast_radius: f32,
+    pub bigger_blast_pierce: u16,
+    pub big_one_radius: f32,
+    pub big_one_pierce: u16,
+    pub big_one_damage: i32,
+    pub rapid_reload_rate_mult: f32,
+    pub burny_duration_s: f32,
+    pub burny_tick_s: f32,
+    pub pop_awe_cooldown_s: f32,
+    pub pop_awe_duration_s: f32,
+    pub pop_awe_rate_mult: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct IceTowerConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_freeze_s: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub enhanced_range_bonus: f32,
+    pub enhanced_cooldown_s: f32,
+    pub enhanced_freeze_s: f32,
+    pub arctic_wind_radius: f32,
+    pub arctic_wind_slow_mult: f32,
+    pub viral_frost_freeze_s: f32,
+    pub permafrost_slow_mult: f32,
+    pub shards_burst_hits: usize,
+    pub shards_burst_radius: f32,
+    pub az_cooldown_s: f32,
+    pub az_freeze_s: f32,
+    pub az_slow_s: f32,
+    pub az_moab_slow_mult: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MonkeyVillageConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub bigger_beacon_range: f32,
+    pub base_range_mult: f32,
+    pub bigger_range_mult: f32,
+    pub jungle_drums_rate_mult: f32,
+    pub monkey_town_cash_mult: f32,
+    pub heb_cd_mult: f32,
+    pub cta_cooldown_s: f32,
+    pub cta_duration_s: f32,
+    pub cta_rate_mult: f32,
+    pub cta_pierce_mult: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CobraConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub base_attack_cooldown_s: f32,
+    pub double_tap_rate_mult: f32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub wired_funds_base_cash: f32,
+    pub attrition_interval_s: f32,
+    pub monkey_stim_cd_reduce_s: f32,
+    pub finish_him_cd_reduce_s: f32,
+    pub misdirection_cooldown_s: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct HeliPilotConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub base_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub base_damage: i32,
+    pub flight_speed: f32,
+    pub bigger_jets_speed_mult: f32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub razor_rotors_cooldown_s: f32,
+    pub razor_rotors_radius: f32,
+    pub razor_rotors_pierce: u16,
+    pub apache_mg_cooldown_s: f32,
+    pub apache_mg_pierce: u16,
+    pub apache_missile_cooldown_s: f32,
+    pub apache_missile_blast_radius: f32,
+    pub apache_missile_pierce: u16,
+    pub apache_missile_damage: i32,
+    pub apache_missile_moab_bonus: i32,
+    pub downdraft_cooldown_s: f32,
+    pub downdraft_radius: f32,
+    pub downdraft_push_px: f32,
+    pub chinook_cooldown_s: f32,
+    pub chinook_cash: f32,
+    pub chinook_lives: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BoomerangThrowerConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub base_attack_cooldown_s: f32,
+    pub bionic_cooldown_s: f32,
+    pub turbo_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub multi_target_pierce: u16,
+    pub glaive_pierce: u16,
+    pub ricochet_pierce: u16,
+    pub base_damage: i32,
+    pub turbo_damage: i32,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub ricochet_turn_rate: f32,
+    pub orbital_radius: f32,
+    pub orbital_tick_s: f32,
+    pub orbital_pierce: u16,
+    pub turbo_ability_cooldown_s: f32,
+    pub turbo_ability_duration_s: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SuperMonkeyConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub super_range_bonus: f32,
+    pub epic_range_bonus: f32,
+    pub base_attack_cooldown_s: f32,
+    pub plasma_attack_cooldown_s: f32,
+    pub base_pierce: u16,
+    pub laser_pierce: u16,
+    pub plasma_pierce: u16,
+    pub sun_god_pierce: u16,
+    pub temple_pierce: u16,
+    pub temple_damage: i32,
+    pub tt_damage: i32,
+    pub tt_pierce: u16,
+    pub projectile_speed: f32,
+    pub projectile_radius: f32,
+    pub projectile_lifetime_s: f32,
+    pub tt_ability_cooldown_s: f32,
+    pub tt_ability_radius: f32,
+    pub tt_ability_damage: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SpikeFactoryConfig {
+    pub base_cost: f32,
+    pub footprint_radius: f32,
+    pub base_range: f32,
+    pub path1_costs: [f32; 4],
+    pub path2_costs: [f32; 4],
+    pub base_cooldown_s: f32,
+    pub faster_rate_mult: f32,
+    pub even_faster_rate_mult: f32,
+    pub base_pierce: u16,
+    pub bigger_stacks_pierce: u16,
+    pub spiked_balls_pierce: u16,
+    pub spiked_balls_ceram_bonus: i32,
+    pub spiked_mines_ceram_bonus: i32,
+    pub spiked_mines_blast_radius: f32,
+    pub spiked_mines_blast_damage: i32,
+    pub spiked_mines_blast_pierce: u16,
+    pub shredr_moab_bonus: i32,
+    pub pile_radius: f32,
+    pub storm_cooldown_s: f32,
+    pub storm_pile_count: usize,
+    pub storm_pile_pierce: u16,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExtraTowersConfig {
+    pub ninja_monkey: NinjaMonkeyConfig,
+    pub wizard_monkey: WizardMonkeyConfig,
+    pub tack_shooter: TackShooterConfig,
+    pub monkey_buccaneer: MonkeyBuccaneerConfig,
+    pub monkey_sub: MonkeySubConfig,
+    pub bomb_tower: BombTowerConfig,
+    pub mortar_tower: MortarTowerConfig,
+    pub ice_tower: IceTowerConfig,
+    pub monkey_village: MonkeyVillageConfig,
+    pub cobra: CobraConfig,
+    pub heli_pilot: HeliPilotConfig,
+    pub boomerang_thrower: BoomerangThrowerConfig,
+    pub super_monkey: SuperMonkeyConfig,
+    pub spike_factory: SpikeFactoryConfig,
+}
+
+impl Default for ExtraTowersConfig {
+    fn default() -> Self {
+        toml::from_str(include_str!("../../../data/towers_extra.toml"))
+            .expect("embedded data/towers_extra.toml must parse")
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct TowersConfig {
     pub sell_ratio: f32,
     pub boosts: BoostsConfig,
     pub dart_monkey: DartMonkeyConfig,
     pub banana_farm: BananaFarmConfig,
     pub monkey_ace: MonkeyAceConfig,
+    #[serde(default)]
+    pub extra: ExtraTowersConfig,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -514,10 +981,16 @@ impl GameConfig {
             fs::read_to_string(&p).map_err(|e| format!("Failed reading {}: {e}", p.display()))
         };
 
-        let map: MapConfig =
-            toml::from_str(&read_str("offside.toml")?).map_err(|e| format!("offside.toml: {e}"))?;
-        let towers: TowersConfig =
+        let map: MapConfig = MapConfig::load_from_file(dir.join("offside.toml"))?;
+        let mut towers: TowersConfig =
             toml::from_str(&read_str("towers.toml")?).map_err(|e| format!("towers.toml: {e}"))?;
+        let extra_path = dir.join("towers_extra.toml");
+        if extra_path.exists() {
+            let extra_str = fs::read_to_string(&extra_path)
+                .map_err(|e| format!("Failed reading {}: {e}", extra_path.display()))?;
+            towers.extra = toml::from_str(&extra_str)
+                .map_err(|e| format!("towers_extra.toml: {e}"))?;
+        }
         let raw_bloons: RawBloonsFile =
             toml::from_str(&read_str("bloons.toml")?).map_err(|e| format!("bloons.toml: {e}"))?;
         let raw_sends: RawSendsFile =

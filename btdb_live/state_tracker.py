@@ -94,17 +94,31 @@ class PendingExpectation:
 
 
 class LiveStateTracker:
-    """Maintains match & self-tower state, reconciles with OCR HUD, builds obs (796,) & mask (63,)."""
+    """Maintains match & self-tower state, reconciles with OCR HUD, builds v2 (796,) or v3 (1002,) obs & mask (63,)."""
 
-    def __init__(self, specs: LiveGameSpecs, practice_mode: bool = True, old_school: bool = False):
+    def __init__(
+        self,
+        specs: LiveGameSpecs,
+        practice_mode: bool = True,
+        old_school: bool = False,
+        map_profile=None,
+        use_v3_obs: bool = False,
+    ):
         self.specs = specs
         self.practice_mode = practice_mode
         self.old_school = old_school
+        self.use_v3_obs = use_v3_obs
+        self.map_profile = None
 
-        # All DART_ZONES, FARM_SLOTS, ACE_ZONES are visually calibrated onto real BTDB1 dark-green grass
-        self.dart_static_ok = [True] * len(DART_ZONES)
-        self.farm_static_ok = [True] * len(FARM_SLOTS)
-        self.ace_static_ok = [True] * len(ACE_ZONES)
+        self.dart_zones: List[Tuple[float, float]] = list(DART_ZONES)
+        self.ace_zones: List[Tuple[float, float]] = list(ACE_ZONES)
+        self.farm_slots: List[Tuple[float, float]] = list(FARM_SLOTS)
+        self.dart_static_ok = [True] * len(self.dart_zones)
+        self.farm_static_ok = [True] * len(self.farm_slots)
+        self.ace_static_ok = [True] * len(self.ace_zones)
+
+        if map_profile is not None:
+            self.set_map_profile(map_profile)
 
         # Build exact Sim-to-Real numpy observation mask matching rl/train_ppo.py build_sim2real_obs_mask
         self.sim2real_mask = np.ones((OBS_DIM,), dtype=np.float32)
@@ -116,6 +130,22 @@ class LiveStateTracker:
                 self.sim2real_mask[base + off] = 0.0
 
         self.reset(practice_mode=practice_mode)
+
+    def set_map_profile(self, map_profile) -> None:
+        self.map_profile = map_profile
+        self.dart_zones = list(map_profile.dart_zones)
+        self.dart_static_ok = list(map_profile.dart_valid)
+        self.ace_zones = list(map_profile.ace_zones)
+        self.ace_static_ok = list(map_profile.ace_valid)
+        self.farm_slots = list(map_profile.farm_slots)
+        self.farm_static_ok = list(map_profile.farm_valid)
+
+    def update_tower_pos(self, tower_id: int, x: float, y: float) -> None:
+        for t in self.towers:
+            if t.tower_id == tower_id:
+                t.x = float(x)
+                t.y = float(y)
+                break
 
     def reset(self, practice_mode: Optional[bool] = None) -> None:
         if practice_mode is not None:
@@ -452,7 +482,7 @@ class LiveStateTracker:
 
     def next_farm_slot(self) -> Optional[Tuple[int, float, float]]:
         r = self.specs.farm.footprint_radius
-        for i, (x, y) in enumerate(FARM_SLOTS):
+        for i, (x, y) in enumerate(self.farm_slots):
             if i not in self._blocked_farm_slots and self.farm_static_ok[i] and self._tower_overlap_free(x, y, r):
                 return i, x, y
         return None
@@ -522,7 +552,7 @@ class LiveStateTracker:
         if (not pending_lock) and len(self.towers) < MAX_OBS_TOWERS:
             if cash_eps >= self.specs.dart.base_cost:
                 r = self.specs.dart.footprint_radius
-                for i, (x, y) in enumerate(DART_ZONES):
+                for i, (x, y) in enumerate(self.dart_zones):
                     if (
                         (1 + i) not in self._blocked_place_actions
                         and self.dart_static_ok[i]
@@ -533,7 +563,7 @@ class LiveStateTracker:
                 mask[17] = True
             if cash_eps >= self.specs.ace.base_cost:
                 r = self.specs.ace.footprint_radius
-                for i, (x, y) in enumerate(ACE_ZONES):
+                for i, (x, y) in enumerate(self.ace_zones):
                     if (
                         (18 + i) not in self._blocked_place_actions
                         and self.ace_static_ok[i]
@@ -600,7 +630,7 @@ class LiveStateTracker:
         cash_before = self.cash
 
         if 1 <= action_id <= 16:
-            x, y = DART_ZONES[action_id - 1]
+            x, y = self.dart_zones[action_id - 1]
             cost = self.specs.dart.base_cost
             tid = self._next_tower_id
             self._next_tower_id += 1
@@ -627,7 +657,7 @@ class LiveStateTracker:
             return {"action_id": action_id, "type": "place", "kind": KIND_FARM, "x": x, "y": y, "tower_id": tid}
 
         if 18 <= action_id <= 21:
-            x, y = ACE_ZONES[action_id - 18]
+            x, y = self.ace_zones[action_id - 18]
             cost = self.specs.ace.base_cost
             tid = self._next_tower_id
             self._next_tower_id += 1
@@ -740,7 +770,10 @@ class LiveStateTracker:
 
         if action_id in (59, 60) and self.spikes_left > 0:
             frac = 0.94 if action_id == 59 else 0.65
-            sx, sy = self.specs.point_at_frac(frac)
+            if self.map_profile is not None:
+                sx, sy = self.map_profile.point_at_frac(frac)
+            else:
+                sx, sy = self.specs.point_at_frac(frac)
             self.spikes_left -= 1
             self.active_spike_pierce = min(60.0, self.active_spike_pierce + 20.0)
             self.spike_piles_xyr.append((sx, sy, self.round_num))
@@ -840,4 +873,22 @@ class LiveStateTracker:
             obs[base + 7] = ot.path2 * 0.25
 
         obs *= self.sim2real_mask
-        return obs
+        if not self.use_v3_obs:
+            return obs
+
+        # Append v3 tail: 6 map scalars + 20x10 candidate zone descriptors (with live occupied bit!)
+        v3 = np.zeros((OBS_DIM + 6 + 200,), dtype=np.float32)
+        v3[:OBS_DIM] = obs
+        if self.map_profile is not None:
+            v3[OBS_DIM : OBS_DIM + 6] = self.map_profile.map_scalars[:6]
+            zf = self.map_profile.zone_feats.copy()  # (20, 10)
+            dart_r = self.specs.dart.footprint_radius
+            ace_r = self.specs.ace.footprint_radius
+            for i, (zx, zy) in enumerate(self.dart_zones[:16]):
+                if self.dart_static_ok[i]:
+                    zf[i, 9] = 0.0 if self._tower_overlap_free(zx, zy, dart_r) else 1.0
+            for i, (zx, zy) in enumerate(self.ace_zones[:4]):
+                if self.ace_static_ok[i]:
+                    zf[16 + i, 9] = 0.0 if self._tower_overlap_free(zx, zy, ace_r) else 1.0
+            v3[OBS_DIM + 6 :] = zf.reshape(-1)
+        return v3

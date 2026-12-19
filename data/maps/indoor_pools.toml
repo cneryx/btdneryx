@@ -1,0 +1,85 @@
+# Empirically calibrated BTDB1 Indoor Pools map (live Practice Mode measurement).
+name = "Indoor Pools"
+slug = "indoor_pools"
+width = 480.0
+height = 640.0
+target_rbs = 7.91
+min_x = 12.0
+max_x = 468.0
+min_y = 26.0
+max_y = 628.0
+track_collision_half_width = 16.0
+lut_cell_size = 2.0
+rl_grid_step = 8.0
+terrain_lut = "calibration/maps/indoor_pools_terrain.png"
+
+# Primary AI track (backward-compatible single-lane field)
+ai_path = [
+    [370.4, 0.0],
+    [364.9, 248.6],
+    [150.7, 250.4],
+    [139.8, 240.4],
+    [141.6, 0.0],
+]
+
+sent_path = [
+    [89.0, 0.0],
+    [89.0, 324.0],
+    [426.0, 324.0],
+    [426.0, 640.0],
+]
+
+# Full multi-lane paths (1+ lanes)
+ai_paths = [
+  [
+      [370.4, 0.0],
+      [364.9, 248.6],
+      [150.7, 250.4],
+      [139.8, 240.4],
+      [141.6, 0.0],
+  ],
+  [
+      [135.5, 640.0],
+      [139.4, 382.9],
+      [342.5, 379.5],
+      [360.6, 380.1],
+      [367.9, 389.0],
+      [365.2, 640.0],
+  ],
+]
+sent_paths = [
+  [
+      [89.0, 0.0],
+      [89.0, 324.0],
+      [426.0, 324.0],
+      [426.0, 640.0],
+  ],
+]
+
+# Top 1px-refined high-elo Dart placement spots (Pareto coverage + straightaways)
+priority_spots = [
+    [342.0, 110.0],
+    [46.0, 50.0],
+    [398.0, 446.0],
+    [398.0, 490.0],
+    [354.0, 346.0],
+    [162.0, 290.0],
+    [158.0, 346.0],
+    [126.0, 274.0],
+    [390.0, 346.0],
+    [122.0, 346.0],
+    [354.0, 290.0],
+    [174.0, 226.0],
+    [394.0, 410.0],
+    [170.0, 186.0],
+    [210.0, 226.0],
+    [106.0, 242.0],
+    [170.0, 150.0],
+    [278.0, 226.0],
+    [390.0, 290.0],
+    [314.0, 226.0],
+    [398.0, 526.0],
+    [246.0, 206.0],
+    [170.0, 114.0],
+    [110.0, 382.0],
+]
