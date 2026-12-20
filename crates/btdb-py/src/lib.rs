@@ -1358,15 +1358,24 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 }
             }
             10 => {
-                // Phase-3 Multi-Loadout League mix: 87.5% (28/32) PFSP/Dual-SP external policies,
-                // 12.5% (4/32) rotating cleanly across ProFarmBot + all 9 Meta Opponent Loadouts
-                // (PF, NFI, TFW, BFW, NFM, CBM, HFI, BFS, NIV, HIV) by block (i / 32) for anti-forgetting.
-                const META_POOL: [u8; 10] = [5, 6, 7, 8, 9, 11, 12, 13, 14, 15];
+                // Phase-3 Multi-Loadout League mix (interleaved every 4th slot so every drill_mix
+                // bucket gets an exact 75% Neural / 25% Scripted-Bot split):
+                //   - 24/32 (75.0%): External neural policies (37.5% Dual-SP + 37.5% PFSP in train_ppo.py)
+                //   -  8/32 (25.0%): Anti-forgetting & late-game macro bots:
+                //       6/32 (18.75%) Hard Macro/Lead-Punisher Bots: NFI(6)x2, NFM(9)x2, ProFarm(5)x1, NIV(14)x1
+                //       2/32 ( 6.25%) Rotating across the remaining 6 Meta Loadouts (TFW, BFW, CBM, HFI, BFS, HIV)
+                const HARD_CORE: [u8; 6] = [6, 9, 5, 6, 9, 14];
+                const OTHER_META: [u8; 6] = [7, 8, 11, 12, 13, 15];
                 let slot = i % 32;
-                if slot < 28 {
+                if (slot & 3) != 3 {
                     0
                 } else {
-                    META_POOL[((i / 32) * 4 + (slot - 28)) % META_POOL.len()]
+                    let b_idx = slot >> 2; // 0..8
+                    if b_idx < 6 {
+                        HARD_CORE[b_idx]
+                    } else {
+                        OTHER_META[((i / 32) * 2 + (b_idx - 6)) % OTHER_META.len()]
+                    }
                 }
             }
             16 => {
