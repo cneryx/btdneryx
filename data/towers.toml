@@ -32,7 +32,7 @@ base_range = 132.7                       # Live BTDB1 Sandbox calibrated (100.0 
 base_attack_cooldown_s = 0.94
 base_pierce = 1
 base_damage = 1
-base_projectile_speed = 780.0            # Authentic BTDB1 dart velocity (0-0 spam whiffs angled fast Pinks/Yellows; 0-3 stays crisp)
+base_projectile_speed = 880.0            # Live Sandbox measured (~880-900 u/s from consecutive 31ms frames)
 base_projectile_radius = 5.5             # Tightened dart hitbox so un-upgraded 0-0 spam doesn't overperform
 base_projectile_lifetime_s = 0.30        # Covers 132.7 base (+25% Long Range, +50% Enhanced Eyesight)
 
@@ -51,8 +51,8 @@ razor_sharp_pierce = 5                   # BTDB1 v6.22: +3 pierce over Sharp Sho
 spikeopult_cooldown_s = 1.54
 spikeopult_pierce = 50                   # BTDB1 v6.22 buff: 40 -> 50 pierce
 spikeopult_damage = 1
-spikeopult_projectile_speed = 320.0
-spikeopult_projectile_radius = 11.0
+spikeopult_projectile_speed = 335.0
+spikeopult_projectile_radius = 12.5
 spikeopult_lifetime_s = 1.35
 
 juggernaut_cooldown_s = 1.40             # Exact BTDB1 Mobile Juggernaut reload (Bloons Wiki)
@@ -60,7 +60,7 @@ juggernaut_pierce = 100
 juggernaut_damage = 1                    # 1 base + 4 ceramic bonus = 5 dmg to Ceramics (Bloons Wiki)
 juggernaut_ceramic_bonus = 4
 juggernaut_projectile_speed = 360.0
-juggernaut_projectile_radius = 14.0
+juggernaut_projectile_radius = 28.0
 juggernaut_lifetime_s = 1.65
 juggernaut_max_bounces = 0               # Real BTDB1/BTD5 Juggernaut does NOT bounce off walls (BTD6-only mechanic!)
 
@@ -138,7 +138,7 @@ neva_miss_turn_rate = 10.5
 # Exploding Pineapple (x-1) — v6.22: 2.5s interval, 40 pierce
 pineapple_interval_s = 2.5
 pineapple_fuse_s = 2.0
-pineapple_blast_radius = 52.0
+pineapple_blast_radius = 82.0
 pineapple_damage = 1
 pineapple_pierce = 40
 
