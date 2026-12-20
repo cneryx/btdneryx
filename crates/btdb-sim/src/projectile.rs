@@ -27,17 +27,20 @@ pub enum ProjectileKind {
 
 #[derive(Debug, Clone)]
 pub enum HitIds {
-    /// Inline storage for up to 3 bloon IDs (16 bytes total — half the size of `Vec<u32>` enum!).
-    /// Covers 100% of Dart Monkey projectiles (pierce 1..=4, since the final hit needs no `mark_hit`).
-    Inline { buf: [u32; 3], len: u8 },
-    Heap(Box<Vec<u32>>),
+    /// Inline storage for up to 7 bloon IDs (32 bytes total).
+    /// Covers 100% of Dart Monkey (pierce 1..=5), Monkey Ace ODS/Neva-Miss (pierce 8, last hit unmarked),
+    /// Ninja, Wizard, Tack, Super Monkey projectiles with ZERO heap allocations!
+    Inline { buf: [u32; 7], len: u8 },
+    /// Heap fallback for ultra-high-pierce projectiles (Juggernaut pierce=100, Spike-o-pult pierce=22)
+    /// with a 64-bit fast-reject bitmask (`1u64 << (id & 63)`) that skips pointer deref on misses!
+    Heap { bloom: u64, vec: Box<Vec<u32>> },
 }
 
 impl Default for HitIds {
     #[inline]
     fn default() -> Self {
         Self::Inline {
-            buf: [0; 3],
+            buf: [0; 7],
             len: 0,
         }
     }
@@ -53,7 +56,10 @@ impl HitIds {
     pub fn clear(&mut self) {
         match self {
             Self::Inline { len, .. } => *len = 0,
-            Self::Heap(v) => v.clear(),
+            Self::Heap { bloom, vec } => {
+                *bloom = 0;
+                vec.clear();
+            }
         }
     }
 
@@ -61,25 +67,30 @@ impl HitIds {
     pub fn is_empty(&self) -> bool {
         match self {
             Self::Inline { len, .. } => *len == 0,
-            Self::Heap(v) => v.is_empty(),
+            Self::Heap { vec, .. } => vec.is_empty(),
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn contains(&self, bloon_id: u32) -> bool {
         match self {
             Self::Inline { buf, len } => {
                 let n = *len as usize;
                 let mut i = 0;
                 while i < n {
-                    if buf[i] == bloon_id {
+                    if unsafe { *buf.get_unchecked(i) } == bloon_id {
                         return true;
                     }
                     i += 1;
                 }
                 false
             }
-            Self::Heap(v) => v.contains(&bloon_id),
+            Self::Heap { bloom, vec } => {
+                if ((*bloom >> (bloon_id & 63)) & 1) == 0 {
+                    return false;
+                }
+                vec.contains(&bloon_id)
+            }
         }
     }
 
@@ -88,19 +99,29 @@ impl HitIds {
         match self {
             Self::Inline { buf, len } => {
                 let n = *len as usize;
-                if n < 3 {
-                    buf[n] = bloon_id;
+                if n < 7 {
+                    unsafe {
+                        *buf.get_unchecked_mut(n) = bloon_id;
+                    }
                     *len = (n + 1) as u8;
                 } else {
-                    let mut v = Vec::with_capacity(16);
+                    let mut bloom = 1u64 << (bloon_id & 63);
+                    for &id in buf.iter() {
+                        bloom |= 1u64 << (id & 63);
+                    }
+                    let mut v = Vec::with_capacity(32);
                     v.extend_from_slice(buf);
                     v.push(bloon_id);
-                    *self = Self::Heap(Box::new(v));
+                    *self = Self::Heap {
+                        bloom,
+                        vec: Box::new(v),
+                    };
                 }
             }
-            Self::Heap(v) => {
-                if v.len() < 256 {
-                    v.push(bloon_id);
+            Self::Heap { bloom, vec } => {
+                if vec.len() < 256 {
+                    *bloom |= 1u64 << (bloon_id & 63);
+                    vec.push(bloon_id);
                 }
             }
         }

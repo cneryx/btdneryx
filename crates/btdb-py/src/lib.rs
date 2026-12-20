@@ -61,6 +61,7 @@ struct StaticPlacementCache {
     zones: TacticalZones,
     round_send_mask: [u32; 48],
     freeplay_send_mask: u32,
+    send_costs: [f32; NUM_SENDS],
     dart_valid_mask: u16,
     ace_valid_mask: u8,
     v3_tail_f32: [f32; V3_TAIL_DIM],
@@ -80,7 +81,9 @@ impl StaticPlacementCache {
             round_send_mask[r] = m;
         }
         let mut freeplay_send_mask = 0u32;
+        let mut send_costs = [f32::INFINITY; NUM_SENDS];
         for (i, spec) in cfg.sends.iter().enumerate().take(NUM_SENDS) {
+            send_costs[i] = spec.cost;
             if spec.is_available(100) {
                 freeplay_send_mask |= 1u32 << i;
             }
@@ -118,6 +121,7 @@ impl StaticPlacementCache {
             zones,
             round_send_mask,
             freeplay_send_mask,
+            send_costs,
             dart_valid_mask,
             ace_valid_mask,
             v3_tail_f32,
@@ -374,16 +378,29 @@ pub fn decode_action(state: &MatchState, player_idx: usize, action_id: usize) ->
     decode_action_cached(state, player_idx, action_id, &cache)
 }
 
-/// Per-player cached placement validity & zone occupancy bitmasks keyed by `PlayerState::towers_version`.
-/// Avoids 38x tower-overlap scans and fallback grid searches on ~95% of RL steps, AND feeds v3 obs directly!
+const TF_HAS_DART: u8 = 1 << 0;
+const TF_HAS_FARM: u8 = 1 << 1;
+const TF_HAS_ACE: u8 = 1 << 2;
+const TF_HAS_TARGET_DART: u8 = 1 << 3;
+const TF_HAS_BANK: u8 = 1 << 4;
+const TF_HAS_SMFC: u8 = 1 << 5;
+const TF_HAS_GZ: u8 = 1 << 6;
+
+/// Per-player cached placement validity, zone occupancy bitmasks, and tower upgrade thresholds
+/// keyed by `PlayerState::towers_version` / `towers_obs_version`.
+/// Eliminates ~95% of tower-overlap & upgrade-cost scans on RL steps!
 #[derive(Clone, Copy)]
 struct PlayerMaskCache {
     occ_version: u32,
     farm_version: u32,
+    upg_version: u32,
+    upg_valid: bool,
+    tower_flags: u8,
     dart_free_mask: u16,
     ace_free_mask: u8,
     dart_occ_mask: u16,
     ace_occ_mask: u8,
+    min_upg_cost: [f32; 6],
     next_farm_spot: Option<(f32, f32)>,
 }
 
@@ -393,12 +410,70 @@ impl PlayerMaskCache {
         Self {
             occ_version: u32::MAX,
             farm_version: u32::MAX,
+            upg_version: u32::MAX,
+            upg_valid: false,
+            tower_flags: 0,
             dart_free_mask: 0,
             ace_free_mask: 0,
             dart_occ_mask: 0,
             ace_occ_mask: 0,
+            min_upg_cost: [f32::INFINITY; 6],
             next_farm_spot: None,
         }
+    }
+
+    #[inline]
+    fn ensure_upg_fresh(&mut self, state: &MatchState, player_idx: usize) {
+        let p = &state.players[player_idx];
+        if self.upg_valid && self.upg_version == p.towers_obs_version {
+            return;
+        }
+        self.upg_valid = true;
+        self.upg_version = p.towers_obs_version;
+        let tcfg = &state.config.towers;
+        let mut flags = 0u8;
+        let mut mins = [f32::INFINITY; 6];
+        for t in &p.towers {
+            let base_k = match t.kind {
+                TowerKind::DartMonkey => {
+                    flags |= TF_HAS_DART;
+                    if t.path2 == 4 {
+                        flags |= TF_HAS_SMFC;
+                    }
+                    if t.path1 < 4 && (t.path1 >= 2 || t.path2 >= 2) {
+                        flags |= TF_HAS_TARGET_DART;
+                    }
+                    0usize
+                }
+                TowerKind::BananaFarm => {
+                    flags |= TF_HAS_FARM;
+                    if t.is_bank() {
+                        flags |= TF_HAS_BANK;
+                    }
+                    2usize
+                }
+                TowerKind::MonkeyAce => {
+                    flags |= TF_HAS_ACE;
+                    if t.path2 == 4 {
+                        flags |= TF_HAS_GZ;
+                    }
+                    4usize
+                }
+                _ => continue,
+            };
+            if let Some(cost) = t.upgrade_cost(0, tcfg) {
+                if cost < mins[base_k] {
+                    mins[base_k] = cost;
+                }
+            }
+            if let Some(cost) = t.upgrade_cost(1, tcfg) {
+                if cost < mins[base_k + 1] {
+                    mins[base_k + 1] = cost;
+                }
+            }
+        }
+        self.tower_flags = flags;
+        self.min_upg_cost = mins;
     }
 
     #[inline]
@@ -501,46 +576,44 @@ fn compute_action_mask_cached_into(
         }
     }
 
-    // 22..=33: Upgrades (any AFFORDABLE eligible tower!), Sell, Bank, Ace flight path, Activated abilities
-    for t in &p.towers {
-        let base_k = match t.kind {
-            TowerKind::DartMonkey => {
-                mask[29] = true;
-                if t.path2 == 4 && t.ability_cooldown <= 0.0 {
-                    mask[32] = true;
-                }
-                if t.path1 < 4 && (t.path1 >= 2 || t.path2 >= 2) && p.target_toggle_cd_s <= 0.0 {
-                    mask[62] = true;
-                }
-                0usize
-            }
-            TowerKind::BananaFarm => {
-                mask[28] = true;
-                if t.is_bank() && t.bank_balance > 0.0 {
-                    mask[30] = true;
-                }
-                2usize
-            }
-            TowerKind::MonkeyAce => {
-                mask[61] = true;
-                if p.ace_path_toggle_cd_s <= 0.0 && t.ace_path_cd_s <= 0.0 {
-                    mask[31] = true;
-                }
-                if t.path2 == 4 && t.ability_cooldown <= 0.0 {
-                    mask[33] = true;
-                }
-                4usize
-            }
-            _ => continue,
-        };
-        if let Some(cost) = t.upgrade_cost(0, tcfg) {
-            if cash_eps >= cost {
-                mask[22 + base_k] = true;
+    // 22..=33, 61..=62: Cached tower presence + min upgrade costs (zero tower scan on ~97% of steps!)
+    mask_cache.ensure_upg_fresh(state, player_idx);
+    let tf = mask_cache.tower_flags;
+    if tf != 0 {
+        mask[29] = (tf & TF_HAS_DART) != 0;
+        mask[28] = (tf & TF_HAS_FARM) != 0;
+        mask[61] = (tf & TF_HAS_ACE) != 0;
+        mask[62] = (tf & TF_HAS_TARGET_DART) != 0 && p.target_toggle_cd_s <= 0.0;
+        for k in 0..6 {
+            if cash_eps >= mask_cache.min_upg_cost[k] {
+                mask[22 + k] = true;
             }
         }
-        if let Some(cost) = t.upgrade_cost(1, tcfg) {
-            if cash_eps >= cost {
-                mask[22 + base_k + 1] = true;
+        let check_ace_path = (tf & TF_HAS_ACE) != 0 && p.ace_path_toggle_cd_s <= 0.0;
+        let check_dyn = (tf & (TF_HAS_SMFC | TF_HAS_GZ | TF_HAS_BANK)) != 0 || check_ace_path;
+        if check_dyn {
+            for t in &p.towers {
+                match t.kind {
+                    TowerKind::DartMonkey => {
+                        if t.path2 == 4 && t.ability_cooldown <= 0.0 {
+                            mask[32] = true;
+                        }
+                    }
+                    TowerKind::BananaFarm => {
+                        if t.is_bank() && t.bank_balance > 0.0 {
+                            mask[30] = true;
+                        }
+                    }
+                    TowerKind::MonkeyAce => {
+                        if check_ace_path && t.ace_path_cd_s <= 0.0 {
+                            mask[31] = true;
+                        }
+                        if t.path2 == 4 && t.ability_cooldown <= 0.0 {
+                            mask[33] = true;
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
     }
@@ -557,12 +630,22 @@ fn compute_action_mask_cached_into(
     let opp = &state.players[1 - player_idx];
     if !in_pregame && opp.incoming_sends.len() < btdb_sim::state::MAX_SEND_QUEUE {
         let mut avail = static_cache.sends_for_round(state.round);
-        while avail != 0 {
-            let i = avail.trailing_zeros() as usize;
-            avail &= avail - 1;
-            let spec = unsafe { cfg.sends.get_unchecked(i) };
-            if p.send_cooldowns[i] <= 0.0 && cash_eps >= spec.cost {
-                mask[36 + i] = true;
+        let costs = &static_cache.send_costs;
+        if !p.has_active_send_cooldown() {
+            while avail != 0 {
+                let i = avail.trailing_zeros() as usize;
+                avail &= avail - 1;
+                if cash_eps >= unsafe { *costs.get_unchecked(i) } {
+                    unsafe { *mask.get_unchecked_mut(36 + i) = true; }
+                }
+            }
+        } else {
+            while avail != 0 {
+                let i = avail.trailing_zeros() as usize;
+                avail &= avail - 1;
+                if p.send_cooldowns[i] <= 0.0 && cash_eps >= unsafe { *costs.get_unchecked(i) } {
+                    unsafe { *mask.get_unchecked_mut(36 + i) = true; }
+                }
             }
         }
     }
@@ -606,16 +689,17 @@ struct EnvSlot {
     mask_cache: [PlayerMaskCache; 2],
     map_idx: usize,
     rng_state: u64,
-    last_work: u16,
     start_round: u32,
     prev_round: u32,
-    prev_lives: [i32; 2],
-    prev_worth: [f32; 2],
     /// Safe write-skip cache for static v3 tail in pinned obs_p0 (keyed by output row ptr + map + occ bits).
     last_v3_bf16_ptr: usize,
     last_v3_bf16_map: usize,
     last_v3_bf16_dart_occ: u16,
     last_v3_bf16_ace_occ: u8,
+    /// Safe write-skip cache for P1 compact zone occupancy in pinned obs_p1.
+    last_p1_occ_ptr: usize,
+    last_p1_dart_occ: u16,
+    last_p1_ace_occ: u8,
     last_obs_bf16_ptr: usize,
     last_towers_obs_ver: [u32; 2],
     last_towers_dynamic: [bool; 2],
@@ -647,14 +731,6 @@ impl EnvSlot {
             15 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             _ => OpponentKind::ExternalPolicy,
         };
-        let cost_worth = |p_idx: usize| -> f32 {
-            let p = &state.players[p_idx];
-            let inv: f32 = p.towers.iter().map(|t| t.total_invested + t.bank_balance).sum();
-            p.cash + inv + p.eco * 1.5
-        };
-        let nw0 = cost_worth(0);
-        let nw1 = cost_worth(1);
-        let init_work = if start_round >= 17 { 32 } else if start_round >= 11 { 16 } else { 0 };
         let mut z = slot_seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -662,19 +738,19 @@ impl EnvSlot {
         Self {
             start_round,
             prev_round: state.round,
-            prev_lives: [state.players[0].lives, state.players[1].lives],
-            prev_worth: [nw0, nw1],
             state,
             opponent,
             bot_act_buf: Vec::with_capacity(8),
             mask_cache: [PlayerMaskCache::empty(); 2],
             map_idx: init_map_idx,
             rng_state: z.max(1),
-            last_work: init_work,
             last_v3_bf16_ptr: 0,
             last_v3_bf16_map: usize::MAX,
             last_v3_bf16_dart_occ: u16::MAX,
             last_v3_bf16_ace_occ: u8::MAX,
+            last_p1_occ_ptr: 0,
+            last_p1_dart_occ: u16::MAX,
+            last_p1_ace_occ: u8::MAX,
             last_obs_bf16_ptr: 0,
             last_towers_obs_ver: [u32::MAX; 2],
             last_towers_dynamic: [true; 2],
@@ -715,7 +791,7 @@ impl EnvSlot {
         }
         self.mask_cache = [PlayerMaskCache::empty(); 2];
         self.last_obs_bf16_ptr = 0;
-        self.last_work = if start_round >= 17 { 32 } else if start_round >= 11 { 16 } else { 0 };
+        self.last_p1_occ_ptr = 0;
         match (mode, &mut self.opponent) {
             (1, OpponentKind::ScriptedMacro(bot)) => bot.reset(),
             (2, OpponentKind::ScriptedAgro(bot)) => bot.reset(),
@@ -746,13 +822,6 @@ impl EnvSlot {
         }
         self.bot_act_buf.clear();
         self.prev_round = self.state.round;
-        self.prev_lives = [self.state.players[0].lives, self.state.players[1].lives];
-        let cost_worth = |p_idx: usize| -> f32 {
-            let p = &self.state.players[p_idx];
-            let inv: f32 = p.towers.iter().map(|t| t.total_invested + t.bank_balance).sum();
-            p.cash + inv + p.eco * 1.5
-        };
-        self.prev_worth = [cost_worth(0), cost_worth(1)];
     }
 
     /// Advances this slot by `frame_skip` ticks and computes rewards/done/reset.
@@ -770,7 +839,7 @@ impl EnvSlot {
         cfg: &GameConfig,
         map_pool: &[MapEntry],
         scratch: &mut SpatialScratch,
-    ) -> (f32, f32, bool, i32, i32) {
+    ) -> (f32, f32, bool, i32, i32, u16) {
         let cache = &map_pool[self.map_idx].cache;
         let act0 = decode_action_cached(&self.state, 0, a0.max(0) as usize, cache);
         let mut p0_buf = [Action::Noop; 2];
@@ -865,6 +934,7 @@ impl EnvSlot {
 
         let mut win_code = 0i32;
 
+        let work: u16;
         if done {
             // If a match ever hits max_ticks without a KO, treat it as a true Draw (never break ties by lives!).
             let winner = self.state.winner.unwrap_or(Winner::Draw);
@@ -882,15 +952,17 @@ impl EnvSlot {
                 Winner::Draw => {}
             }
             self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
+            work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
         } else {
-            let w = self.state.players[0].bloons.len()
-                + self.state.players[0].projectiles.len()
-                + self.state.players[1].bloons.len()
-                + self.state.players[1].projectiles.len();
-            self.last_work = w.min(u16::MAX as usize) as u16;
+            let b0 = self.state.players[0].bloons.len();
+            let p0 = self.state.players[0].projectiles.len();
+            let b1 = self.state.players[1].bloons.len();
+            let p1 = self.state.players[1].projectiles.len();
+            let w = (b0 + b1) + ((p0 + p1) << 1) + ((b0 * p0 + b1 * p1) >> 4);
+            work = w.min(u16::MAX as usize) as u16;
         }
 
-        (r0, r1, done, cur_round as i32, win_code)
+        (r0, r1, done, cur_round as i32, win_code, work)
     }
 }
 
@@ -1089,6 +1161,23 @@ fn extract_pair_f32(
 }
 
 #[inline(always)]
+fn write_v3_occ_bf16_skip_cached(slot: &mut EnvSlot, out: &mut [u16]) {
+    let ptr = out.as_ptr() as usize;
+    let d_occ = slot.mask_cache[1].dart_occ_mask;
+    let a_occ = slot.mask_cache[1].ace_occ_mask;
+    if slot.last_p1_occ_ptr == ptr
+        && slot.last_p1_dart_occ == d_occ
+        && slot.last_p1_ace_occ == a_occ
+    {
+        return;
+    }
+    write_v3_occ_bf16(&slot.mask_cache[1], out);
+    slot.last_p1_occ_ptr = ptr;
+    slot.last_p1_dart_occ = d_occ;
+    slot.last_p1_ace_occ = a_occ;
+}
+
+#[inline(always)]
 fn write_v3_tail_bf16_skip_cached(
     slot: &mut EnvSlot,
     cache: &StaticPlacementCache,
@@ -1173,7 +1262,7 @@ fn extract_pair_bf16(
                 slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
                 extract_p0_obs_bf16_skip_towers(slot, o0_row);
                 extract_global_scalars_p1_from_p0_bf16(&slot.state, &o0_row[..GLOBAL_FEAT_DIM], &mut o1[..GLOBAL_FEAT_DIM]);
-                write_v3_occ_bf16(&slot.mask_cache[1], &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
+                write_v3_occ_bf16_skip_cached(slot, &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
             }
             (false, P1ObsWidth::V3Full) => {
                 slot.mask_cache[1].ensure_occ_fresh(&slot.state, 1, cache);
@@ -1191,7 +1280,7 @@ fn extract_pair_bf16(
                 extract_p0_obs_bf16_skip_towers(slot, &mut o0_row[..OBS_DIM]);
                 write_v3_tail_bf16_skip_cached(slot, cache, &mut o0_row[OBS_DIM..V3_OBS_DIM]);
                 extract_global_scalars_p1_from_p0_bf16(&slot.state, &o0_row[..GLOBAL_FEAT_DIM], &mut o1[..GLOBAL_FEAT_DIM]);
-                write_v3_occ_bf16(&slot.mask_cache[1], &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
+                write_v3_occ_bf16_skip_cached(slot, &mut o1[GLOBAL_FEAT_DIM..V3_P1_COMPACT_DIM]);
             }
             (true, P1ObsWidth::V2Full) => {
                 // Fast v3-vs-v2 cross-play (e.g. evaluating v3 against frozen v2_boosts_768_c25.pt!)
@@ -1217,7 +1306,9 @@ pub struct VecOffsideEnv {
     envs: Vec<EnvSlot>,
     env_modes: Vec<u8>,
     env_start_rounds: Vec<u32>,
-    /// Execution permutation sorted heavy-first (R21 -> R17 -> R11 -> R01) so Rayon avoids tail stragglers.
+    /// Flat L1-resident work estimates (6 KB for 3072 envs instead of 2.7 MB strided EnvSlot scan!).
+    last_work: Vec<u16>,
+    /// Execution permutation placing heavy late-game envs at front so Rayon avoids tail stragglers.
     exec_order: Vec<usize>,
     external_p1_mask: Vec<bool>,
     external_p1_indices: Vec<i64>,
@@ -1322,24 +1413,32 @@ fn build_external_p1_maps(env_modes: &[u8]) -> (Vec<bool>, Vec<i64>, Vec<usize>)
 }
 
 impl VecOffsideEnv {
-    /// Single-pass O(N) partition placing heavy late-game envs (`last_work >= 80`) at the front
-    /// (processed 1-by-1) and remaining envs behind (processed with guided tail-tapering chunks
-    /// so no thread grabs a large chunk near the barrier).
+    /// Forward-preserving L1-resident O(N) partition over `self.last_work` (6 KB in L1!):
+    /// places heavy late-game envs (`work >= 120`) at the front (processed 1-by-1) and light envs
+    /// in ascending index order behind them (preserving forward hardware stream prefetching!).
     #[inline]
     fn partition_exec_order(&mut self) -> usize {
-        let n = self.envs.len();
-        let mut head = 0usize;
-        let mut tail = n;
-        for i in 0..n {
-            if self.envs[i].last_work >= 80 {
-                self.exec_order[head] = i;
-                head += 1;
+        const HEAVY_THRESH: u16 = 120;
+        let work = &self.last_work;
+        let n = work.len();
+        let mut n_heavy = 0usize;
+        for &w in work {
+            n_heavy += usize::from(w >= HEAVY_THRESH);
+        }
+        let mut h = 0usize;
+        let mut l = n_heavy;
+        let order = &mut self.exec_order;
+        for (i, &w) in work.iter().enumerate() {
+            if w >= HEAVY_THRESH {
+                unsafe { *order.get_unchecked_mut(h) = i; }
+                h += 1;
             } else {
-                tail -= 1;
-                self.exec_order[tail] = i;
+                unsafe { *order.get_unchecked_mut(l) = i; }
+                l += 1;
             }
         }
-        head
+        let _ = n;
+        n_heavy
     }
 }
 
@@ -1474,14 +1573,17 @@ impl VecOffsideEnv {
             build_external_p1_maps(&env_modes);
         let pool_len = map_pool.len();
         let mut envs = Vec::with_capacity(num_envs);
+        let mut last_work = Vec::with_capacity(num_envs);
         for i in 0..num_envs {
+            let sr = env_start_rounds[i];
+            last_work.push(if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 });
             envs.push(EnvSlot::new(
                 cfg.clone(),
                 &map_pool,
                 i % pool_len,
                 (i as u64).wrapping_add(1),
                 env_modes[i],
-                env_start_rounds[i],
+                sr,
             ));
         }
 
@@ -1493,6 +1595,7 @@ impl VecOffsideEnv {
             envs,
             env_modes,
             env_start_rounds,
+            last_work,
             exec_order,
             external_p1_mask,
             external_p1_indices,
@@ -1578,7 +1681,9 @@ impl VecOffsideEnv {
         let cfg = &self.config;
         let map_pool = &self.map_pool;
         for (i, slot) in self.envs.iter_mut().enumerate() {
-            slot.reset_in_place(cfg, map_pool, self.env_modes[i], self.env_start_rounds[i], false);
+            let sr = self.env_start_rounds[i];
+            slot.reset_in_place(cfg, map_pool, self.env_modes[i], sr, false);
+            self.last_work[i] = if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 };
         }
     }
 
@@ -1633,6 +1738,9 @@ impl VecOffsideEnv {
         let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let start_rounds = &self.env_start_rounds;
+        for (w, &sr) in self.last_work.iter_mut().zip(start_rounds.iter()) {
+            *w = if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 };
+        }
         let slot_to_ext = &self.slot_to_ext_idx;
 
         py.allow_threads(|| {
@@ -1770,6 +1878,9 @@ impl VecOffsideEnv {
         let map_pool = &self.map_pool;
         let modes = &self.env_modes;
         let start_rounds = &self.env_start_rounds;
+        for (w, &sr) in self.last_work.iter_mut().zip(start_rounds.iter()) {
+            *w = if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 };
+        }
         let slot_to_ext = &self.slot_to_ext_idx;
 
         py.allow_threads(|| {
@@ -1963,6 +2074,7 @@ impl VecOffsideEnv {
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        let work_ptr = SendMutPtr(self.last_work.as_mut_ptr());
 
         let done_count: usize = py.allow_threads(|| {
             let cursor = AtomicUsize::new(0);
@@ -2010,12 +2122,13 @@ impl VecOffsideEnv {
                             P1Layout::Full => unsafe { a1_ptr.read_at(idx) },
                         };
 
-                        let (r0, _r1, done, cur_round, win_code) = slot.step_slot(
+                        let (r0, _r1, done, cur_round, win_code, work) = slot.step_slot(
                             a0, a1, modes[idx], frame_skip, max_ticks, shaping, false, cfg,
                             map_pool, scratch,
                         );
 
                         unsafe {
+                            work_ptr.write_at(idx, work);
                             r0_ptr.write_at(idx, r0);
                             done_ptr.write_at(idx, if done { 1.0 } else { 0.0 });
                             rnd_ptr.write_at(idx, cur_round);
@@ -2227,6 +2340,7 @@ impl VecOffsideEnv {
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        let work_ptr = SendMutPtr(self.last_work.as_mut_ptr());
 
         let done_count: usize = py.allow_threads(|| {
             let cursor = AtomicUsize::new(0);
@@ -2274,12 +2388,13 @@ impl VecOffsideEnv {
                             P1Layout::Full => unsafe { a1_ptr.read_at(idx) },
                         };
 
-                        let (r0, _r1, done, cur_round, win_code) = slot.step_slot(
+                        let (r0, _r1, done, cur_round, win_code, work) = slot.step_slot(
                             a0, a1, modes[idx], frame_skip, max_ticks, shaping, false, cfg,
                             map_pool, scratch,
                         );
 
                         unsafe {
+                            work_ptr.write_at(idx, work);
                             r0_ptr.write_at(idx, r0);
                             done_ptr.write_at(idx, if done { 1.0 } else { 0.0 });
                             rnd_ptr.write_at(idx, cur_round);
@@ -2511,7 +2626,7 @@ impl VecOffsideEnv {
                     let slot = unsafe { envs_ptr.get_mut(idx) };
                     let a0 = unsafe { a0_ptr.read_at(idx) };
                     let a1 = unsafe { a1_ptr.read_at(idx) };
-                    let (r0, r1, done, cur_round, win_code) = WORKER_SCRATCH.with(|cell| {
+                    let (r0, r1, done, cur_round, win_code, _work) = WORKER_SCRATCH.with(|cell| {
                         let mut scratch = cell.borrow_mut();
                         slot.step_slot(
                             a0, a1, modes[idx], frame_skip, max_ticks, shaping, true, cfg,

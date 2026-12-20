@@ -85,7 +85,7 @@ impl ArcLengthPath {
         }
 
         let num_samples = ((total / PATH_LUT_STEP_PX).ceil() as usize).max(2) + 1;
-        let mut samples = Vec::with_capacity(num_samples);
+        let mut samples = Vec::with_capacity(num_samples + 2);
         let mut seg = 0usize;
 
         for i in 0..num_samples {
@@ -99,6 +99,10 @@ impl ArcLengthPath {
             let p1 = waypoints[seg + 1];
             samples.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
         }
+        // Duplicate terminal sentinel so branchless `sample_pos_inbounds` never reads OOB even on rounding edge cases.
+        let last_pt = *samples.last().unwrap();
+        samples.push(last_pt);
+        samples.push(last_pt);
 
         Self {
             waypoints: waypoints.to_vec(),
@@ -110,7 +114,7 @@ impl ArcLengthPath {
 
     #[inline]
     pub fn samples(&self) -> &[[f32; 2]] {
-        &self.samples
+        &self.samples[..self.samples.len() - 2]
     }
 
     /// O(1) arc-length position lookup via precomputed 2px LUT.
@@ -131,11 +135,7 @@ impl ArcLengthPath {
     #[inline(always)]
     pub fn sample_pos_inbounds(&self, dist: f32) -> (f32, f32) {
         let f = dist * self.inv_step;
-        let max_idx = self.samples.len() - 2;
-        let mut idx = unsafe { f.to_int_unchecked::<usize>() };
-        if idx > max_idx {
-            idx = max_idx;
-        }
+        let idx = unsafe { f.to_int_unchecked::<usize>() };
         let frac = f - idx as f32;
         let a = unsafe { *self.samples.get_unchecked(idx) };
         let b = unsafe { *self.samples.get_unchecked(idx + 1) };

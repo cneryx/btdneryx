@@ -1,0 +1,176 @@
+use btdb_sim::bots::{MetaLoadout, MetaLoadoutBot, ProFarmBot};
+use btdb_sim::obs::{extract_observation_into_bf16, OBS_DIM};
+use btdb_sim::{Action, BattleMap, GameConfig, MapConfig, MatchState, SpatialScratch, TowerKind};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+fn fnv_u64(mut h: u64, v: u64) -> u64 {
+    h ^= v;
+    h.wrapping_mul(0x100000001b3)
+}
+
+fn state_checksum(st: &MatchState) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    h = fnv_u64(h, st.tick);
+    h = fnv_u64(h, st.round as u64);
+    for p in &st.players {
+        h = fnv_u64(h, p.lives as u64);
+        h = fnv_u64(h, p.cash.to_bits() as u64);
+        h = fnv_u64(h, p.eco.to_bits() as u64);
+        h = fnv_u64(h, p.total_pops);
+        h = fnv_u64(h, p.bloons.len() as u64);
+        h = fnv_u64(h, p.projectiles.len() as u64);
+        h = fnv_u64(h, p.towers.len() as u64);
+        for b in &p.bloons {
+            h = fnv_u64(h, b.id as u64);
+            h = fnv_u64(h, ((b.kind as u64) << 32) | (b.hp as u32 as u64));
+            h = fnv_u64(h, b.dist.to_bits() as u64);
+        }
+        for pr in &p.projectiles {
+            h = fnv_u64(h, pr.x.to_bits() as u64);
+            h = fnv_u64(h, pr.y.to_bits() as u64);
+            h = fnv_u64(h, pr.pierce_left as u64);
+        }
+    }
+    let mut obs = [0u16; OBS_DIM];
+    extract_observation_into_bf16(st, 0, &mut obs);
+    for &v in &obs {
+        h = fnv_u64(h, v as u64);
+    }
+    h
+}
+
+fn load_maps(cfg: &GameConfig) -> Vec<Arc<BattleMap>> {
+    let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let dr = cfg.towers.dart_monkey.footprint_radius;
+    let ar = cfg.towers.monkey_ace.footprint_radius;
+    let fr = cfg.towers.banana_farm.footprint_radius;
+    let mut maps = Vec::new();
+    for slug in ["offside", "battle_river", "indoor_pools", "yin_yang"] {
+        let p = data_dir.join("maps").join(format!("{slug}.toml"));
+        let mc = MapConfig::load_from_file(&p).expect("load map");
+        maps.push(Arc::new(BattleMap::from_config_with_radii(&mc, dr, ar, fr)));
+    }
+    maps.push(Arc::new(BattleMap::generate_synthetic(1001, dr, ar, fr)));
+    maps.push(Arc::new(BattleMap::generate_synthetic(1007, dr, ar, fr)));
+    maps
+}
+
+#[test]
+fn golden_bit_exact_simulation_parity() {
+    let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load cfg"));
+    let maps = load_maps(&cfg);
+    let mut sc = SpatialScratch::new();
+    let mut a0 = Vec::with_capacity(8);
+    let mut a1 = Vec::with_capacity(8);
+
+    // 1. ProFarm mirror across 6 maps (R1 + R17)
+    let mut h_profarm = 0xcbf29ce484222325u64;
+    for (i, m) in maps.iter().enumerate() {
+        let sr = if i % 2 == 0 { 1 } else { 17 };
+        let mut st = MatchState::new_at_round(cfg.clone(), m.clone(), sr);
+        let mut b0 = ProFarmBot::new();
+        let mut b1 = ProFarmBot::new();
+        for step in 0..400 {
+            if st.is_done() { break; }
+            b0.decide_into(&st, 0, &mut a0);
+            b1.decide_into(&st, 1, &mut a1);
+            for sub in 0..5 {
+                if st.is_done() { break; }
+                if sub == 0 { st.step_with_scratch(&a0, &a1, &mut sc); }
+                else { st.step_with_scratch(&[], &[], &mut sc); }
+            }
+            if step % 50 == 49 {
+                h_profarm = fnv_u64(h_profarm, state_checksum(&st));
+            }
+        }
+        h_profarm = fnv_u64(h_profarm, state_checksum(&st));
+    }
+
+    // 2. Heavy RL Combat (12 Darts + 3 Aces + R18 rushes, crossing small & dense counts)
+    let r13_idx = cfg.send_index_by_name("CamoRegrowRainbows").unwrap_or(10);
+    let mut h_heavy = 0xcbf29ce484222325u64;
+    for m in &maps[..4] {
+        let mut st = MatchState::new_at_round(cfg.clone(), m.clone(), 18);
+        for p_idx in 0..2 {
+            st.players[p_idx].cash = 200_000.0;
+            st.players[p_idx].lives = 5000;
+            let tz = &m.tactical_zones;
+            let mut placed = 0;
+            for i in 0..16 {
+                if tz.dart_valid[i] && placed < 12 {
+                    let [x, y] = tz.dart_zones[i];
+                    if matches!(st.apply_action(p_idx, Action::Place { kind: TowerKind::DartMonkey, x, y }), btdb_sim::ActionResult::Applied) {
+                        let tid = st.players[p_idx].towers.last().unwrap().id;
+                        if placed < 2 {
+                            for _ in 0..4 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 0 }); }
+                            for _ in 0..2 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 1 }); }
+                        } else {
+                            for _ in 0..2 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 0 }); }
+                            for _ in 0..3 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 1 }); }
+                        }
+                        placed += 1;
+                    }
+                }
+            }
+            let mut aces = 0;
+            for i in 0..4 {
+                if tz.ace_valid[i] && aces < 3 {
+                    let [x, y] = tz.ace_zones[i];
+                    if matches!(st.apply_action(p_idx, Action::Place { kind: TowerKind::MonkeyAce, x, y }), btdb_sim::ActionResult::Applied) {
+                        let tid = st.players[p_idx].towers.last().unwrap().id;
+                        if aces < 2 {
+                            for _ in 0..2 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 0 }); }
+                            for _ in 0..3 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 1 }); }
+                        } else {
+                            for _ in 0..3 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 0 }); }
+                            for _ in 0..2 { st.apply_action(p_idx, Action::Upgrade { tower_id: tid, path: 1 }); }
+                        }
+                        aces += 1;
+                    }
+                }
+            }
+        }
+        let send = [Action::SendBloon { send_idx: r13_idx }];
+        for step in 0..160 {
+            if st.is_done() { break; }
+            for sub in 0..5 {
+                if sub == 0 && (step % 2 == 0) { st.step_with_scratch(&send, &send, &mut sc); }
+                else { st.step_with_scratch(&[], &[], &mut sc); }
+            }
+            if step % 40 == 39 {
+                h_heavy = fnv_u64(h_heavy, state_checksum(&st));
+            }
+        }
+        h_heavy = fnv_u64(h_heavy, state_checksum(&st));
+    }
+
+    // 3. All 9 MetaLoadoutBots vs ProFarmBot
+    let loadouts = [
+        MetaLoadout::NinjaFarmIce, MetaLoadout::TackFarmWiz, MetaLoadout::BoatFarmWiz,
+        MetaLoadout::NinjaFarmMortar, MetaLoadout::CobraBombMortar, MetaLoadout::HeliFarmIce,
+        MetaLoadout::BoomerFarmSub, MetaLoadout::NinjaIceVillage, MetaLoadout::HeliIceVillage,
+    ];
+    let mut h_meta = 0xcbf29ce484222325u64;
+    for (i, &lo) in loadouts.iter().enumerate() {
+        let mut st = MatchState::new_at_round(cfg.clone(), maps[i % maps.len()].clone(), 1);
+        let mut b0 = ProFarmBot::new();
+        let mut b1 = MetaLoadoutBot::new(lo, true);
+        for _ in 0..400 {
+            if st.is_done() { break; }
+            b0.decide_into(&st, 0, &mut a0);
+            b1.decide_into(&st, 1, &mut a1);
+            for sub in 0..5 {
+                if st.is_done() { break; }
+                if sub == 0 { st.step_with_scratch(&a0, &a1, &mut sc); }
+                else { st.step_with_scratch(&[], &[], &mut sc); }
+            }
+        }
+        h_meta = fnv_u64(h_meta, state_checksum(&st));
+    }
+
+    assert_eq!(h_profarm, 0x89f2883547309d8d, "ProFarm mirror parity diverged!");
+    assert_eq!(h_heavy, 0xff5ae1e89bd3dc32, "Heavy RL combat parity diverged!");
+    assert_eq!(h_meta, 0x2d465fd3dbd0063f, "MetaLoadouts parity diverged!");
+}
