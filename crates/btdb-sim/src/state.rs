@@ -400,6 +400,32 @@ impl MatchState {
                 p.cash -= cost;
                 let id = p.alloc_id();
                 let mut tower = Tower::new(id, kind, x, y, &self.config.towers);
+                if kind == TowerKind::MonkeyAce {
+                    // Deterministic splitmix64 phase/timer jitter so the GRU cannot memorize fixed
+                    // pineapple drop spots along the flight path (still bit-exact across SIMD/scalar).
+                    let mut z = (self.tick as u64)
+                        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        ^ ((player_idx as u64) << 48)
+                        ^ ((id as u64) << 32)
+                        ^ (x.to_bits() as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+                        ^ (y.to_bits() as u64);
+                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                    z ^= z >> 31;
+                    let u0 = ((z & 0xFFFF_FFFF) as f32) / (u32::MAX as f32);
+                    let u1 = (((z >> 32) & 0xFFFF_FFFF) as f32) / (u32::MAX as f32);
+                    let phase = u0 * std::f32::consts::TAU;
+                    let (ps, pc) = phase.sin_cos();
+                    let r = self.config.towers.monkey_ace.circle_radius;
+                    tower.flight_phase = phase;
+                    tower.phase_cos = pc;
+                    tower.phase_sin = ps;
+                    tower.plane_x = x + r * pc;
+                    tower.plane_y = y + r * ps;
+                    tower.plane_dx = -ps;
+                    tower.plane_dy = pc;
+                    tower.pineapple_timer = u1 * self.config.towers.monkey_ace.pineapple_interval_s;
+                }
                 if kind == TowerKind::BananaFarm
                     && self.pregame_remaining_s <= 0.0
                     && self.round > 0

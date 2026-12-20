@@ -63,6 +63,8 @@ class DetectedBloon:
     area: float
     camo: bool = False
     regrow: bool = False
+    lane_idx: int = 0
+    track_id: int = 0
 
 
 @dataclass
@@ -256,13 +258,15 @@ class OffsideVision:
             lanes_proj.append((a, ab, cum, float(cum[-1])))
         self._lanes_proj = lanes_proj
 
-    def _project_points(self, pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    def _project_points_with_lane(self, pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         if not self._lanes_proj:
-            return self.specs.project_points(pts)
+            fracs, dists = self.specs.project_points(pts)
+            return fracs, dists, np.zeros((len(pts),), dtype=np.int32)
         n = len(pts)
         best_frac = np.zeros((n,), dtype=np.float32)
         best_dist = np.full((n,), np.inf, dtype=np.float32)
-        for a, ab, cum, total in self._lanes_proj:
+        best_lane = np.zeros((n,), dtype=np.int32)
+        for lane_idx, (a, ab, cum, total) in enumerate(self._lanes_proj):
             ab_len2 = (ab * ab).sum(axis=1).clip(min=1e-6)
             # pts: (N, 1, 2), a: (1, S, 2)
             ap = pts[:, None, :] - a[None, :, :]
@@ -276,7 +280,12 @@ class OffsideVision:
             better = d_min < best_dist
             best_dist[better] = d_min[better]
             best_frac[better] = np.clip(frac[better], 0.0, 1.0)
-        return best_frac, best_dist
+            best_lane[better] = lane_idx
+        return best_frac, best_dist, best_lane
+
+    def _project_points(self, pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        fracs, dists, _ = self._project_points_with_lane(pts)
+        return fracs, dists
 
     def _ocr_crop_text(self, crop: np.ndarray) -> str:
         if self._ocr is None or crop.size == 0:
@@ -484,7 +493,7 @@ class OffsideVision:
         if not pts:
             return hist, detected
 
-        fracs, dists = self._project_points(np.array(pts, dtype=np.float32))
+        fracs, dists, lanes = self._project_points_with_lane(np.array(pts, dtype=np.float32))
         rbe = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
         counts = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
         max_layer = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
@@ -518,6 +527,7 @@ class OffsideVision:
                     count_est=cnt_est,
                     area=area,
                     camo=is_camo,
+                    lane_idx=int(lanes[i]),
                 )
             )
 
@@ -605,11 +615,13 @@ class OffsideVision:
         poly_px = np.array([_off_to_px(float(p[0]), float(p[1])) for p in self.specs.track_pts], dtype=np.int32)
         cv2.polylines(vis, [poly_px.reshape((-1, 1, 2))], False, (255, 255, 0), 2)
 
-        # Draw detected bloons
+        # Draw detected / tracked bloons
         for b in bloons_p0:
             bx, by = _off_to_px(b.x, b.y)
             cv2.circle(vis, (bx, by), 10, (0, 0, 255), 2)
-            lbl = f"{BLOON_NAMES[b.kind]}x{int(b.count_est)} b{b.bucket}"
+            flags = ("C" if b.camo else "") + ("R" if b.regrow else "")
+            tid = f"#{b.track_id} " if b.track_id > 0 else ""
+            lbl = f"{tid}{BLOON_NAMES[b.kind]}{flags}x{int(round(b.count_est))} b{b.bucket}"
             cv2.putText(vis, lbl, (bx - 24, by - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 2)
             cv2.putText(vis, lbl, (bx - 24, by - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 1)
 

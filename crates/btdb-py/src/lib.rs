@@ -1268,9 +1268,9 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
             }
             10 => {
                 // Phase-3 Multi-Loadout League mix: 87.5% (28/32) PFSP/Dual-SP external policies,
-                // 12.5% (4/32) rotating cleanly across all 9 Meta Opponent Loadouts
-                // (NFI, TFW, BFW, NFM, CBM, HFI, BFS, NIV, HIV) by block (i / 32) for anti-forgetting.
-                const META_POOL: [u8; 9] = [6, 7, 8, 9, 11, 12, 13, 14, 15];
+                // 12.5% (4/32) rotating cleanly across ProFarmBot + all 9 Meta Opponent Loadouts
+                // (PF, NFI, TFW, BFW, NFM, CBM, HFI, BFS, NIV, HIV) by block (i / 32) for anti-forgetting.
+                const META_POOL: [u8; 10] = [5, 6, 7, 8, 9, 11, 12, 13, 14, 15];
                 let slot = i % 32;
                 if slot < 28 {
                     0

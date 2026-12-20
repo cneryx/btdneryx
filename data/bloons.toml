@@ -94,7 +94,7 @@ immune_explosion = false
 [[bloons]]
 id = "Lead"
 hp = 1
-speed_mult = 1.0
+speed_mult = 1.2
 radius = 11.5
 rbe = 23
 cash_per_pop = 1

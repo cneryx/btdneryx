@@ -1513,6 +1513,11 @@ class _CUDARolloutGraph:
                     obs_pfsp = obs1_in.index_select(0, pfsp_ext_pos_t)
                     if sim2real_mask is not None:
                         obs_pfsp = obs_pfsp * sim2real_mask
+                        if sim2real_bloon_noise > 0.0:
+                            j_pfsp = torch.empty((n_pfsp, 192), dtype=inf_dt, device=device).uniform_(
+                                1.0 - sim2real_bloon_noise, 1.0 + sim2real_bloon_noise
+                            )
+                            obs_pfsp[:, 28:220].mul_(j_pfsp)
                     mask_pfsp = pack.d_m1.index_select(0, pfsp_ext_pos_t)
                     done_pfsp = pack.d_done.index_select(0, pfsp_env_idx_t)
                     map_pfsp = pack.d_map_ids.index_select(0, pfsp_env_idx_t) if use_map_ids else None
@@ -1540,6 +1545,11 @@ class _CUDARolloutGraph:
                         obs_learn[:, 28:220].mul_(j)
                     obs0_in = obs_learn
                     obs1_in = obs1_in * sim2real_mask
+                    if sim2real_bloon_noise > 0.0:
+                        j1 = torch.empty((n_ext, 192), dtype=inf_dt, device=device).uniform_(
+                            1.0 - sim2real_bloon_noise, 1.0 + sim2real_bloon_noise
+                        )
+                        obs1_in[:, 28:220].mul_(j1)
                 else:
                     obs0_in = obs0_cast
 
@@ -1709,11 +1719,12 @@ class _CUDAGAEAndReshapeGraph:
         C = T // T_c
         device = buf_rew.device
         inf_dt = pol_inf.actor.weight.dtype
-        sp1_obs_bufs = (
+        self._sp1_obs_bufs = (
             [torch.empty((n_sp, buf_obs.shape[-1]), dtype=inf_dt, device=device) for _ in range(H_halves)]
             if n_sp > 0
             else None
         )
+        sp1_obs_bufs = self._sp1_obs_bufs
 
         def _to_chunks(x: torch.Tensor, dst: torch.Tensor, already_chunked: bool = False):
             if x.data_ptr() == dst.data_ptr():
@@ -3748,7 +3759,8 @@ def train(args):
 
             should_log = (update % args.log_every == 0) or (update == args.total_updates)
             now_perf = time.perf_counter()
-            should_status = should_log or ((now_perf - last_status_t) >= 2.0)
+            status_interval = 2.0 if use_async_ppo else 0.5
+            should_status = should_log or ((now_perf - last_status_t) >= status_interval)
             if should_status:
                 if use_async_ppo:
                     ppo_done_event.synchronize()
@@ -3777,7 +3789,13 @@ def train(args):
                 )
                 last_status_t = now_perf
 
-            if exploiter_mode and args.exploiter_out and len(recent_wins) >= 50 and (update % 50 == 0 or update == args.total_updates):
+            if (
+                exploiter_mode
+                and args.exploiter_out
+                and len(recent_wins) >= 50
+                and ((update - start_update + 1) >= 100 or update == args.total_updates)
+                and (update % 50 == 0 or update == args.total_updates)
+            ):
                 cur_wr = 100.0 * (sum(recent_wins) / len(recent_wins))
                 if cur_wr >= best_exploit_wr:
                     best_exploit_wr = cur_wr

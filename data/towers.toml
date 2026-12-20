@@ -28,22 +28,22 @@ spikes_max_rounds = 2
 [dart_monkey]
 base_cost = 200.0
 footprint_radius = 8.0                   # 16x16 circle in BTDB1 Mobile/Steam
-base_range = 100.0
+base_range = 132.7                       # Live BTDB1 Sandbox calibrated (100.0 BTD5 * 1.327)
 base_attack_cooldown_s = 0.94
 base_pierce = 1
 base_damage = 1
 base_projectile_speed = 780.0            # Authentic BTDB1 dart velocity (0-0 spam whiffs angled fast Pinks/Yellows; 0-3 stays crisp)
 base_projectile_radius = 5.5             # Tightened dart hitbox so un-upgraded 0-0 spam doesn't overperform
-base_projectile_lifetime_s = 0.24        # +25% with Long Range, +50% with Enhanced Eyesight (Mobile rule)
+base_projectile_lifetime_s = 0.30        # Covers 132.7 base (+25% Long Range, +50% Enhanced Eyesight)
 
 # Path 1: Long Range ($90) -> Enhanced Eyesight ($160) -> Spike-o-pult ($500) -> Juggernaut ($1900)
 path1_costs = [90.0, 160.0, 500.0, 1900.0]
 # Path 2: Sharp Shots ($140) -> Razor Sharp ($170) -> Triple Darts ($475) -> Super Monkey Fan Club ($8000)
 path2_costs = [140.0, 170.0, 475.0, 8000.0]
 
-long_range_bonus = 25.0                  # 125 range
-enhanced_eyesight_bonus = 25.0           # 150 range
-juggernaut_range_bonus = 25.0            # 175 range
+long_range_bonus = 33.2                  # 165.9 range (25 * 1.327)
+enhanced_eyesight_bonus = 33.2           # 199.1 range (25 * 1.327)
+juggernaut_range_bonus = 33.2            # 232.3 range (25 * 1.327)
 sharp_shots_pierce = 2
 razor_sharp_pierce = 5                   # BTDB1 v6.22: +3 pierce over Sharp Shots => 5 total
 
@@ -75,7 +75,7 @@ smfc_duration_s = 11.0
 smfc_max_targets = 7
 smfc_radius = 9999.0
 smfc_attack_cooldown_s = 0.05
-smfc_range = 140.0                       # Stacks with path1 (+25 Long Range, +50 Enhanced Eyesight)
+smfc_range = 185.8                       # 140 * 1.327; stacks with path1 (+33.2 Long Range, +66.4 Enhanced Eyesight)
 smfc_pierce = 1
 smfc_damage = 1
 

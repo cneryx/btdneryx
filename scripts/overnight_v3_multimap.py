@@ -782,15 +782,15 @@ def main() -> None:
             worst2_p = worst_candidates[1] if len(worst_candidates) >= 2 else worst1_p
 
             exp_specs = [
-                ("self_r1", latest, latest, False, "0.0003", "0.0001"),
-                (f"macro_drills_{worst1_p.stem[-6:]}", worst1_p, latest, True, "0.0003", "0.0001"),
-                (f"worst2_basin_{worst2_p.stem[-6:]}", worst2_p, latest, False, "0.0003", "0.0001"),
+                ("self_r1", latest, latest, False, "0.00015", "0.00005"),
+                (f"macro_drills_{worst1_p.stem[-6:]}", worst1_p, latest, True, "0.00015", "0.00005"),
+                (f"worst2_basin_{worst2_p.stem[-6:]}", worst2_p, latest, False, "0.00015", "0.00005"),
             ]
             # Optional cross-architecture v2 exploiter (e.g. direct v3 counter against v2_boosts_768_c13.pt)
             if args.v2_exploiter_target and args.v2_exploiter_every > 0:
                 v2_target_p = ROOT / args.v2_exploiter_target
                 if v2_target_p.exists() and ((cyc - start_cyc) % args.v2_exploiter_every == 0):
-                    exp_specs.append((f"v2_{v2_target_p.stem[-3:]}", latest, v2_target_p, True, "0.0003", "0.0001"))
+                    exp_specs.append((f"v2_{v2_target_p.stem[-3:]}", latest, v2_target_p, True, "0.00015", "0.00005"))
 
             # Free parent GPU model allocations before spawning child train_ppo.py subprocesses!
             del champ_pol
@@ -819,8 +819,9 @@ def main() -> None:
                 "--pipeline",
                 "--shaping-start", "0.0", "--shaping-end", "0.0",
                 "--hidden", "768", "--gru-dim", "512",
-                "--lr", "1.0e-4",
-                "--lr-warmup-updates", "40",
+                "--lr", "4.0e-5",
+                "--critic-warmup-updates", "25",
+                "--lr-warmup-updates", "25",
                 "--vf-coef", str(args.main_vf_coef),
                 "--target-kl", "0.015",
                 "--ent-coef", ent_start, "--ent-coef-end", ent_end,

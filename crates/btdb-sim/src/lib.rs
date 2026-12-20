@@ -793,7 +793,13 @@ mod tests {
         assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: did }), ActionResult::Applied);
         let d = st.players[0].towers.iter().find(|t| t.id == did).unwrap();
         assert!((d.smfc_remaining_s - 11.0).abs() < 1e-3, "BTDB1 SMFC duration must be 11.0s");
-        assert!((d.range(&cfg.towers) - 190.0).abs() < 1e-3, "2-4 SMFC range must stack 140 + 25 + 25 = 190");
+        let expected_smfc = cfg.towers.dart_monkey.smfc_range
+            + cfg.towers.dart_monkey.long_range_bonus
+            + cfg.towers.dart_monkey.enhanced_eyesight_bonus;
+        assert!(
+            (d.range(&cfg.towers) - expected_smfc).abs() < 1e-3,
+            "2-4 SMFC range must stack smfc_range + long_range + enhanced_eyesight ({expected_smfc})"
+        );
     }
 
     #[test]

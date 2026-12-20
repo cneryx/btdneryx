@@ -34,6 +34,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from rl.train_ppo import OffsideDFAGruPolicy, UniversalDFAGruPolicy, V3_OBS_DIM
 
+from .bloon_tracker import TemporalBloonTracker, load_bloon_physics
 from .capture import OfflineFrameSource, WindowCapture
 from .config import DECISION_DT, NUM_ACTIONS, OBS_DIM, action_name, load_specs
 from .executor import KillSwitchTriggered, LiveExecutor
@@ -117,6 +118,8 @@ def main() -> None:
     ap.add_argument("--offline", type=str, default="", help="Test offline on an image (.png) or video (.mp4)")
     ap.add_argument("--max-steps", type=int, default=0, help="Stop after N steps (0 = unlimited)")
     ap.add_argument("--ocr-every", type=int, default=1, help="Run HUD OCR every K steps (default 1 = 4Hz)")
+    ap.add_argument("--track-hz", type=float, default=20.0, help="Sub-step visual bloon tracking rate between 4Hz decisions (default 20Hz; 0 = 4Hz only)")
+    ap.add_argument("--no-temporal-tracker", action="store_true", help="Disable temporal 1D bloon tracker (fallback to raw single-frame vision)")
     ap.add_argument("--save-overlay", type=str, default="", help="Save annotated debug overlay PNG path")
     ap.add_argument("--log-file", type=str, default="", help="Tee stdout to a log file")
     ap.add_argument("--wait-for-match", action="store_true", help="Wait quietly until Pregame/Round HUD is visible before starting")
@@ -158,6 +161,12 @@ def main() -> None:
 
     vision = OffsideVision(specs, enable_ocr=True)
     vision.set_map_profile(map_profile, player_side=player_side)
+    use_temporal = not args.no_temporal_tracker
+    bloon_physics = load_bloon_physics()
+    bloon_tracker_p0 = TemporalBloonTracker(specs, physics=bloon_physics, is_opponent=False)
+    bloon_tracker_p1 = TemporalBloonTracker(specs, physics=bloon_physics, is_opponent=True)
+    bloon_tracker_p0.set_map_profile(map_profile)
+    bloon_tracker_p1.set_map_profile(map_profile)
     initial_practice = (args.mode != "private")
     tracker = LiveStateTracker(
         specs,
@@ -179,7 +188,8 @@ def main() -> None:
     print(
         f"[btdb_live] Arch={'v3-Universal' if is_v3_policy else 'v2-Offside'} | Mode={args.mode}"
         f"{' (OLD SCHOOL)' if args.old_school else ''} | Map={args.map} | Side={args.side} | "
-        f"HoverVerify={hover_verify} | Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
+        f"HoverVerify={hover_verify} | TemporalTrack={use_temporal}({args.track_hz:.0f}Hz) | "
+        f"Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
         f"Rate={1.0/DECISION_DT:.1f}Hz | Kill-switch: F9 or mouse top-left corner"
     )
     if not args.offline:
@@ -204,6 +214,8 @@ def main() -> None:
     zero_lives_steps = 0
     last_hud = None
     last_wall = time.perf_counter()
+    last_vis_wall = last_wall
+    is_offline_image = bool(args.offline) and (Path(args.offline).suffix.lower() not in {".mp4", ".avi", ".mkv", ".mov"})
 
     try:
         while True:
@@ -245,6 +257,8 @@ def main() -> None:
                             )
                             vision.set_map_profile(map_profile, player_side=player_side)
                             tracker.set_map_profile(map_profile)
+                            bloon_tracker_p0.set_map_profile(map_profile)
+                            bloon_tracker_p1.set_map_profile(map_profile)
                             executor.set_map_context(
                                 map_profile.slug,
                                 clean_bg_bgr=vision.ref_bgr,
@@ -295,24 +309,49 @@ def main() -> None:
                 for t in tracker.towers
             ] + [(sx, sy, 26.0) for (sx, sy, _r) in tracker.spike_piles_xyr]
             round_elapsed = max(0.0, tracker.time_s - tracker.round_start_time_s)
-            hist_p0, bloons_p0 = vision.extract_bloons(
+            now_vis = time.perf_counter()
+            vis_dt = DECISION_DT if args.offline else min(1.0, max(0.01, now_vis - last_vis_wall))
+            last_vis_wall = now_vis
+
+            raw_hist_p0, raw_bloons_p0 = vision.extract_bloons(
                 left_pitch,
                 exclude_towers_xyr=excl,
                 right_side=False,
                 round_num=tracker.round_num,
                 round_elapsed_s=round_elapsed,
             )
+            if use_temporal:
+                hist_p0, bloons_p0 = bloon_tracker_p0.update(
+                    raw_bloons_p0,
+                    dt=vis_dt,
+                    round_num=tracker.round_num,
+                    bloon_boost_active=False,
+                    exclude_towers_xyr=excl,
+                    single_frame_init=is_offline_image,
+                )
+            else:
+                hist_p0, bloons_p0 = raw_hist_p0, raw_bloons_p0
 
             # 3. Right-pitch Opponent Vision (Private Battle only)
             hist_p1 = None
             opp_towers = []
             if right_pitch is not None:
-                hist_p1, _ = vision.extract_bloons(
+                raw_hist_p1, raw_bloons_p1 = vision.extract_bloons(
                     right_pitch,
                     right_side=True,
                     round_num=tracker.round_num,
                     round_elapsed_s=round_elapsed,
                 )
+                if use_temporal:
+                    hist_p1, _ = bloon_tracker_p1.update(
+                        raw_bloons_p1,
+                        dt=vis_dt,
+                        round_num=tracker.round_num,
+                        bloon_boost_active=(tracker.bloon_boost_active_s > 0.0),
+                        single_frame_init=is_offline_image,
+                    )
+                else:
+                    hist_p1 = raw_hist_p1
                 opp_towers = vision.extract_opp_towers(right_pitch)
                 tracker.opp_towers = opp_towers
             vis_ms = (time.perf_counter() - t_vis0) * 1000.0
@@ -344,6 +383,10 @@ def main() -> None:
                         did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
                         if did_exec and plan.get("type") == "place" and "tower_id" in plan:
                             tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
+                        if did_exec and use_temporal and (not tracker.practice_mode) and 36 <= action_id <= 58:
+                            send_idx = action_id - 36
+                            if 0 <= send_idx < len(specs.sends):
+                                bloon_tracker_p1.enqueue_known_send(specs.sends[send_idx])
             if not dry_run and rect.is_foreground:
                 executor.maybe_sweep_bananas(rect, tracker.towers, time.perf_counter(), interval_s=2.0)
 
@@ -380,10 +423,60 @@ def main() -> None:
             if args.offline and not Path(args.offline).suffix.lower() in {".mp4", ".avi", ".mkv", ".mov"}:
                 break
 
-            # Maintain exact 4.0 Hz cadence
+            # Maintain exact 4.0 Hz policy cadence while sub-stepping temporal bloon tracking at --track-hz
             if not args.offline:
-                elapsed = time.perf_counter() - t_loop_start
-                rem = DECISION_DT - elapsed
+                sub_dt = (1.0 / args.track_hz) if (use_temporal and args.track_hz > 4.0) else 0.0
+                target_next = t_loop_start + DECISION_DT
+                if sub_dt > 0.0 and rect.is_foreground:
+                    while True:
+                        now_sub = time.perf_counter()
+                        rem_total = target_next - now_sub
+                        if rem_total <= 0.012:
+                            break
+                        sleep_s = min(sub_dt, rem_total - 0.004)
+                        if sleep_s > 0.002:
+                            time.sleep(sleep_s)
+                        if executor.check_kill_switch():
+                            raise KillSwitchTriggered("Kill switch pressed during sub-step tracking")
+                        if (target_next - time.perf_counter()) <= 0.008:
+                            break
+                        sub_frame, sub_rect = source.grab()
+                        if sub_frame is None or sub_rect is None or not sub_rect.is_foreground:
+                            continue
+                        t_sub = time.perf_counter()
+                        dt_sub = min(0.5, max(0.005, t_sub - last_vis_wall))
+                        last_vis_wall = t_sub
+                        sub_elapsed = max(0.0, (tracker.time_s + (t_sub - last_wall)) - tracker.round_start_time_s)
+                        sub_left = vision.warp_pitch(sub_frame, right_side=own_is_right)
+                        _, sub_raw_p0 = vision.extract_bloons(
+                            sub_left,
+                            exclude_towers_xyr=excl,
+                            right_side=False,
+                            round_num=tracker.round_num,
+                            round_elapsed_s=sub_elapsed,
+                        )
+                        bloon_tracker_p0.update(
+                            sub_raw_p0,
+                            dt=dt_sub,
+                            round_num=tracker.round_num,
+                            bloon_boost_active=False,
+                            exclude_towers_xyr=excl,
+                        )
+                        if not tracker.practice_mode:
+                            sub_right = vision.warp_pitch(sub_frame, right_side=(not own_is_right))
+                            _, sub_raw_p1 = vision.extract_bloons(
+                                sub_right,
+                                right_side=True,
+                                round_num=tracker.round_num,
+                                round_elapsed_s=sub_elapsed,
+                            )
+                            bloon_tracker_p1.update(
+                                sub_raw_p1,
+                                dt=dt_sub,
+                                round_num=tracker.round_num,
+                                bloon_boost_active=(tracker.bloon_boost_active_s > 0.0),
+                            )
+                rem = target_next - time.perf_counter()
                 if rem > 0.002:
                     time.sleep(rem)
 

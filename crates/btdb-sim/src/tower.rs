@@ -350,7 +350,7 @@ impl Tower {
         match self.kind {
             TowerKind::DartMonkey => self.path1 >= 4, // Juggernaut only (3-0 Spike-o-pult cannot pop Leads!)
             TowerKind::BananaFarm | TowerKind::MonkeyVillage | TowerKind::Cobra => false,
-            TowerKind::MonkeyAce => self.path2 >= 1 || self.path1 >= 4, // Pineapple / Spectre
+            TowerKind::MonkeyAce => self.path1 >= 4, // Spectre only (0-1 Exploding Pineapple is unreliable along the flight path)
             TowerKind::NinjaMonkey => self.path2 >= 3,                  // Flash Bomb
             TowerKind::WizardMonkey => self.path1 >= 2 || self.path2 >= 1, // Lightning / Fireball (0-0 Wizard cannot pop Leads!)
             TowerKind::TackShooter => self.path1 >= 4,                  // Ring of Fire
