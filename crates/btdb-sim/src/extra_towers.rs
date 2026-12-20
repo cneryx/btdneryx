@@ -273,7 +273,7 @@ fn apply_instant_aoe(
     cfg: &GameConfig,
     map: &BattleMap,
 ) -> (u64, i32) {
-    let r2 = radius * radius;
+    let radii = &cfg.bloons.radius;
     let mut hits = 0usize;
     let mut total_pops = 0u64;
     let mut total_cash = 0i32;
@@ -288,7 +288,8 @@ fn apply_instant_aoe(
         }
         let dx = b.x - cx;
         let dy = b.y - cy;
-        if dx * dx + dy * dy > r2 {
+        let hit_r = radius + radii[b.kind as usize];
+        if dx * dx + dy * dy > hit_r * hit_r {
             i += 1;
             continue;
         }
@@ -1284,10 +1285,33 @@ pub(crate) fn step_extra_tower(
             }
 
             if towers[t_idx].attack_timer <= 0.0 {
-                // Aim at front-most bloon (models active human Mortar micro cleanly!)
+                // Aim at front-most bloon (models active human Mortar micro) with authentic shell scatter
+                // that shrinks once Path 1 tier 1 (Increased Accuracy) is purchased.
                 if let Some(bi) = find_target_bloon(&towers[t_idx], towers, bloons, grid, cfg, true) {
-                    let (tx, ty) = (bloons[bi].x, bloons[bi].y);
-                    towers[t_idx].mortar_target = [tx, ty];
+                    let (aim_x, aim_y) = (bloons[bi].x, bloons[bi].y);
+                    towers[t_idx].mortar_target = [aim_x, aim_y];
+                    let shot_seq = towers[t_idx].attack_count;
+                    towers[t_idx].attack_count = shot_seq.wrapping_add(1);
+                    let scatter_r = if p1 >= 1 {
+                        mcfg.increased_accuracy_scatter_radius
+                    } else {
+                        mcfg.base_scatter_radius
+                    };
+                    let (tx, ty) = if scatter_r > 0.0 {
+                        let mut z = (towers[t_idx].id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                            ^ (shot_seq as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+                            ^ (bloons[bi].id as u64).wrapping_mul(0x94D0_49BB_1331_11EB);
+                        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                        z ^= z >> 31;
+                        let u0 = ((z & 0xFFFF_FFFF) as f32) / (u32::MAX as f32);
+                        let u1 = (((z >> 32) & 0xFFFF_FFFF) as f32) / (u32::MAX as f32);
+                        let r = scatter_r * u0.sqrt();
+                        let (sn, cs) = (u1 * std::f32::consts::TAU).sin_cos();
+                        (aim_x + r * cs, aim_y + r * sn)
+                    } else {
+                        (aim_x, aim_y)
+                    };
                     let mut rate = if p2 >= 1 { mcfg.rapid_reload_rate_mult } else { 1.0 };
                     if p2 >= 4 {
                         rate *= mcfg.pop_awe_rate_mult;

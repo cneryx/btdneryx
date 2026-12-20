@@ -472,6 +472,8 @@ pub struct MortarTowerConfig {
     pub base_pierce: u16,
     pub base_damage: i32,
     pub base_blast_radius: f32,
+    pub base_scatter_radius: f32,
+    pub increased_accuracy_scatter_radius: f32,
     pub path1_costs: [f32; 4],
     pub path2_costs: [f32; 4],
     pub bigger_blast_radius: f32,

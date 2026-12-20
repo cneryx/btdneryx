@@ -170,8 +170,8 @@ fn golden_bit_exact_simulation_parity() {
         h_meta = fnv_u64(h_meta, state_checksum(&st));
     }
 
-    // Golden checksums locked after BTDB1 v6.24 Sandbox range/hitbox/blast calibration.
-    assert_eq!(h_profarm, 0x42f948249e7cdb49, "ProFarm mirror parity diverged!");
-    assert_eq!(h_heavy, 0x5bc616633bfc610c, "Heavy RL combat parity diverged!");
+    // Golden checksums locked after live Sandbox blast-radius calibration (Ace/Bomb/Wizard/Ninja/Mortar).
+    assert_eq!(h_profarm, 0x57b514de237172fd, "ProFarm mirror parity diverged!");
+    assert_eq!(h_heavy, 0x0a8bece8934fe0a2, "Heavy RL combat parity diverged!");
     assert_eq!(h_meta, 0x698c1040800a51c5, "MetaLoadouts parity diverged!");
 }

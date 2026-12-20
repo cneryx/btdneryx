@@ -895,7 +895,10 @@ class _TablePointerDot(torch.autograd.Function):
         dt = q.dtype
         out = torch.empty((N, V3_ZONE_COUNT), dtype=dt, device=q.device)
         use_mm = M <= V3_TABLE_MM_MAX_MAPS
-        eff_chunk = max(chunk_tok, 262144) if (use_mm and M <= 24) else chunk_tok
+        if use_mm:
+            eff_chunk = max(chunk_tok, 262144 if M <= 24 else (131072 if M <= 48 else 65536))
+        else:
+            eff_chunk = chunk_tok
         if use_mm:
             k_flat = k_table.reshape(M * V3_ZONE_COUNT, D)
             for s in range(0, N, eff_chunk):
@@ -1512,7 +1515,7 @@ class _CUDARolloutGraph:
                 if n_pfsp > 0:
                     obs_pfsp = obs1_in.index_select(0, pfsp_ext_pos_t)
                     if sim2real_mask is not None:
-                        obs_pfsp = obs_pfsp * sim2real_mask
+                        obs_pfsp.mul_(sim2real_mask)
                         if sim2real_bloon_noise > 0.0:
                             j_pfsp = torch.empty((n_pfsp, 192), dtype=inf_dt, device=device).uniform_(
                                 1.0 - sim2real_bloon_noise, 1.0 + sim2real_bloon_noise
@@ -1544,7 +1547,10 @@ class _CUDARolloutGraph:
                         )
                         obs_learn[:, 28:220].mul_(j)
                     obs0_in = obs_learn
-                    obs1_in = obs1_in * sim2real_mask
+                    if pack.p1_compact_global:
+                        obs1_in.mul_(sim2real_mask)
+                    else:
+                        obs1_in = obs1_in * sim2real_mask
                     if sim2real_bloon_noise > 0.0:
                         j1 = torch.empty((n_ext, 192), dtype=inf_dt, device=device).uniform_(
                             1.0 - sim2real_bloon_noise, 1.0 + sim2real_bloon_noise

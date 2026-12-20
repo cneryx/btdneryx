@@ -136,19 +136,22 @@ dart_lifetime_s = 1.15
 neva_miss_turn_rate = 10.5
 
 # Exploding Pineapple (x-1) — v6.22: 2.5s interval, 40 pierce
+# Blast radius calibrated in live BTDB1 v6.24 Offside Sandbox vs spaced Lead line:
+# effective hit_r ~= 70.5 u (<=71.5 u); state.rs adds bloon.radius (11.5 for Lead) -> 59.0.
 pineapple_interval_s = 2.5
 pineapple_fuse_s = 2.0
-pineapple_blast_radius = 82.0
+pineapple_blast_radius = 59.0
 pineapple_damage = 1
 pineapple_pierce = 40
 
-# Spectre (4-x) — 25 shots/sec (0.04s cd), 50-pierce darts, 2-dmg 100-pierce 75px bombs
+# Spectre (4-x) — 25 shots/sec (0.04s cd), 50-pierce darts, 2-dmg 100-pierce bombs
+# Live Sandbox calibrated vs Lead line: eff_r ~= 116 u - 11.5 Lead radius -> 105.0
 spectre_attack_cooldown_s = 0.04
 spectre_dart_damage = 1
 spectre_dart_pierce = 50
 spectre_bomb_damage = 2
 spectre_bomb_pierce = 100
-spectre_bomb_radius = 75.0
+spectre_bomb_radius = 105.0
 spectre_projectile_speed = 950.0
 
 # Ground Zero (x-4) — BTDB1 v4.3.1+: 400 damage, 45s cooldown, 0s initial cooldown (enables buy-nuke-sell micro!)
