@@ -34,7 +34,7 @@ pub const V3_OBS_DIM: usize = OBS_DIM + V3_MAP_SCALAR_DIM + V3_ZONES_DIM;
 /// Fast IEEE-754 natural log approximation for positive `x >= 1.0` (max error < 2e-4, ~10x faster than libm::lnf
 /// and 30x tighter than bf16 mantissa quantization!).
 #[inline(always)]
-fn fast_ln(x: f32) -> f32 {
+const fn fast_ln(x: f32) -> f32 {
     let bits = x.to_bits();
     let exp = ((bits >> 23) as i32) - 127;
     let m = f32::from_bits((bits & 0x007F_FFFF) | 0x3F80_0000); // m in [1.0, 2.0)
@@ -254,7 +254,7 @@ pub fn extract_global_scalars_into(state: &MatchState, player_idx: usize, out: &
 
 /// IEEE 754 round-to-nearest-even f32 -> bf16 bit conversion (valid for all finite observations).
 #[inline(always)]
-pub fn f32_to_bf16_rne(v: f32) -> u16 {
+pub const fn f32_to_bf16_rne(v: f32) -> u16 {
     let bits = v.to_bits();
     let lsb = (bits >> 16) & 1;
     let rounded = bits.wrapping_add(0x7FFF + lsb);
@@ -292,7 +292,49 @@ pub fn f32_slice_to_bf16(src: &[f32], dst: &mut [u16]) {
     }
 }
 
-/// Direct bf16 bloon histogram writer: skips f32 conversion completely on empty buckets!
+const BF16_LAYER_NORM_LUT: [u16; BloonKind::COUNT + 1] = {
+    let mut t = [0u16; BloonKind::COUNT + 1];
+    let inv = 1.0 / BloonKind::COUNT as f32;
+    let mut i = 1usize;
+    while i <= BloonKind::COUNT {
+        t[i] = f32_to_bf16_rne((i as f32) * inv);
+        i += 1;
+    }
+    t
+};
+
+const BF16_COUNT_NORM_LUT: [u16; 65] = {
+    let mut t = [0u16; 65];
+    let mut c = 1usize;
+    while c <= 64 {
+        t[c] = f32_to_bf16_rne(fast_ln(c as f32 + 1.0) * 0.2);
+        c += 1;
+    }
+    t
+};
+
+const BF16_RBE_NORM_LUT: [u16; 129] = {
+    let mut t = [0u16; 129];
+    let mut r = 1usize;
+    while r <= 128 {
+        t[r] = f32_to_bf16_rne(fast_ln(r as f32 + 1.0) * 0.1);
+        r += 1;
+    }
+    t
+};
+
+const INV_COUNT_LUT: [f32; 65] = {
+    let mut t = [0.0_f32; 65];
+    let mut c = 1usize;
+    while c <= 64 {
+        t[c] = 1.0 / (c as f32);
+        c += 1;
+    }
+    t
+};
+
+/// Direct bf16 bloon histogram writer: integer accumulators + compile-time bf16 LUTs,
+/// skipping float conversions on empty buckets and zero camo/regrow/MOAB channels!
 #[inline]
 fn write_player_bloon_hist_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) {
     let p = &state.players[player_idx];
@@ -309,52 +351,85 @@ fn write_player_bloon_hist_bf16(state: &MatchState, player_idx: usize, out: &mut
         1.0 / state.map.sent_path.total_length.max(1.0)
     };
     let same_paths = state.map.same_paths;
-    let inv_bloon_kinds = 1.0 / BloonKind::COUNT as f32;
+    let single_lane = state.map.single_lane;
     let rbe_lut = &cfg.bloons.rbe;
     let is_moab_lut = &cfg.bloons.is_moab;
 
-    let mut rbe = [0.0_f32; TRACK_BUCKETS];
-    let mut counts = [0.0_f32; TRACK_BUCKETS];
-    let mut max_layer = [0.0_f32; TRACK_BUCKETS];
-    let mut camo_cnt = [0.0_f32; TRACK_BUCKETS];
-    let mut regrow_cnt = [0.0_f32; TRACK_BUCKETS];
+    let mut rbe = [0u32; TRACK_BUCKETS];
+    let mut counts = [0u16; TRACK_BUCKETS];
+    let mut max_kind1 = [0u8; TRACK_BUCKETS];
+    let mut camo_cnt = [0u16; TRACK_BUCKETS];
+    let mut regrow_cnt = [0u16; TRACK_BUCKETS];
     let mut moab_hp = [0.0_f32; TRACK_BUCKETS];
 
-    let single_lane = state.map.single_lane;
-    for b in &p.bloons {
-        let inv_len = if single_lane {
-            if same_paths || !b.is_sent {
-                inv_ai_len
-            } else {
-                inv_sent_len
+    if single_lane && same_paths {
+        for b in &p.bloons {
+            let frac = (b.dist * inv_ai_len).clamp(0.0, 0.9999);
+            let idx = (frac * TRACK_BUCKETS as f32) as usize;
+            let k = b.kind as usize;
+            unsafe {
+                *rbe.get_unchecked_mut(idx) += *rbe_lut.get_unchecked(k) as u32;
+                *counts.get_unchecked_mut(idx) += 1;
+                let k1 = (k + 1) as u8;
+                let mk = max_kind1.get_unchecked_mut(idx);
+                if k1 > *mk {
+                    *mk = k1;
+                }
+                *camo_cnt.get_unchecked_mut(idx) += b.camo as u16;
+                *regrow_cnt.get_unchecked_mut(idx) += b.regrow as u16;
+                if *is_moab_lut.get_unchecked(k) {
+                    *moab_hp.get_unchecked_mut(idx) += b.hp as f32 * (1.0 / 4000.0);
+                }
             }
-        } else {
-            1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0)
-        };
-        let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
-        let idx = (frac * TRACK_BUCKETS as f32) as usize;
-        let k = b.kind as usize;
-        rbe[idx] += rbe_lut[k] as f32;
-        counts[idx] += 1.0;
-        let layer_norm = (k as f32 + 1.0) * inv_bloon_kinds;
-        if layer_norm > max_layer[idx] {
-            max_layer[idx] = layer_norm;
         }
-        if b.camo {
-            camo_cnt[idx] += 1.0;
+    } else if single_lane {
+        for b in &p.bloons {
+            let inv_len = if !b.is_sent { inv_ai_len } else { inv_sent_len };
+            let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
+            let idx = (frac * TRACK_BUCKETS as f32) as usize;
+            let k = b.kind as usize;
+            unsafe {
+                *rbe.get_unchecked_mut(idx) += *rbe_lut.get_unchecked(k) as u32;
+                *counts.get_unchecked_mut(idx) += 1;
+                let k1 = (k + 1) as u8;
+                let mk = max_kind1.get_unchecked_mut(idx);
+                if k1 > *mk {
+                    *mk = k1;
+                }
+                *camo_cnt.get_unchecked_mut(idx) += b.camo as u16;
+                *regrow_cnt.get_unchecked_mut(idx) += b.regrow as u16;
+                if *is_moab_lut.get_unchecked(k) {
+                    *moab_hp.get_unchecked_mut(idx) += b.hp as f32 * (1.0 / 4000.0);
+                }
+            }
         }
-        if b.regrow {
-            regrow_cnt[idx] += 1.0;
-        }
-        if is_moab_lut[k] {
-            moab_hp[idx] += b.hp as f32 * (1.0 / 4000.0);
+    } else {
+        for b in &p.bloons {
+            let inv_len = 1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0);
+            let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
+            let idx = (frac * TRACK_BUCKETS as f32) as usize;
+            let k = b.kind as usize;
+            unsafe {
+                *rbe.get_unchecked_mut(idx) += *rbe_lut.get_unchecked(k) as u32;
+                *counts.get_unchecked_mut(idx) += 1;
+                let k1 = (k + 1) as u8;
+                let mk = max_kind1.get_unchecked_mut(idx);
+                if k1 > *mk {
+                    *mk = k1;
+                }
+                *camo_cnt.get_unchecked_mut(idx) += b.camo as u16;
+                *regrow_cnt.get_unchecked_mut(idx) += b.regrow as u16;
+                if *is_moab_lut.get_unchecked(k) {
+                    *moab_hp.get_unchecked_mut(idx) += b.hp as f32 * (1.0 / 4000.0);
+                }
+            }
         }
     }
 
     for idx in 0..TRACK_BUCKETS {
         let base = idx * BUCKET_FEAT_DIM;
-        let c = counts[idx];
-        if c == 0.0 {
+        let c = counts[idx] as usize;
+        if c == 0 {
             out[base] = 0;
             out[base + 1] = 0;
             out[base + 2] = 0;
@@ -362,13 +437,38 @@ fn write_player_bloon_hist_bf16(state: &MatchState, player_idx: usize, out: &mut
             out[base + 4] = 0;
             out[base + 5] = 0;
         } else {
-            let inv_c = 1.0 / c;
-            out[base] = f32_to_bf16_rne(fast_ln(rbe[idx] + 1.0) * 0.1);
-            out[base + 1] = f32_to_bf16_rne(fast_ln(c + 1.0) * 0.2);
-            out[base + 2] = f32_to_bf16_rne(max_layer[idx]);
-            out[base + 3] = f32_to_bf16_rne(camo_cnt[idx] * inv_c);
-            out[base + 4] = f32_to_bf16_rne(regrow_cnt[idx] * inv_c);
-            out[base + 5] = f32_to_bf16_rne(moab_hp[idx].clamp(0.0, 5.0));
+            let r = rbe[idx] as usize;
+            out[base] = if r < BF16_RBE_NORM_LUT.len() {
+                BF16_RBE_NORM_LUT[r]
+            } else {
+                f32_to_bf16_rne(fast_ln(r as f32 + 1.0) * 0.1)
+            };
+            out[base + 1] = if c < BF16_COUNT_NORM_LUT.len() {
+                BF16_COUNT_NORM_LUT[c]
+            } else {
+                f32_to_bf16_rne(fast_ln(c as f32 + 1.0) * 0.2)
+            };
+            out[base + 2] = BF16_LAYER_NORM_LUT[max_kind1[idx] as usize];
+            let cc = camo_cnt[idx];
+            let rc = regrow_cnt[idx];
+            if (cc | rc) == 0 {
+                out[base + 3] = 0;
+                out[base + 4] = 0;
+            } else {
+                let inv_c = if c < INV_COUNT_LUT.len() {
+                    INV_COUNT_LUT[c]
+                } else {
+                    1.0 / (c as f32)
+                };
+                out[base + 3] = if cc == 0 { 0 } else { f32_to_bf16_rne(cc as f32 * inv_c) };
+                out[base + 4] = if rc == 0 { 0 } else { f32_to_bf16_rne(rc as f32 * inv_c) };
+            }
+            let mh = moab_hp[idx];
+            out[base + 5] = if mh == 0.0 {
+                0
+            } else {
+                f32_to_bf16_rne(mh.clamp(0.0, 5.0))
+            };
         }
     }
 }
