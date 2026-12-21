@@ -2085,7 +2085,23 @@ impl MetaLoadoutBot {
                     } else if heavy_early_rush && ninjas.len() >= 2 && p.towers[ninjas[1]].path1 < 2 {
                         need_defense = true;
                         try_upgrade(ninjas[1], 0, &mut cash, actions);
-                    } else if (round >= 8 || has_lead) && !ninjas.iter().any(|&i| p.towers[i].path2 >= 3) {
+                    } else if (round >= 8 || has_lead)
+                        && !ices.iter().any(|&i| p.towers[i].path1 >= 2)
+                        && !ninjas.iter().any(|&i| p.towers[i].path2 >= 3)
+                    {
+                        // Authentic BTDB1 NFI: cheap $950 2-0 Snap Freeze Ice pops R10 Leads and builds straight into 2-3 Ice Shards!
+                        need_defense = true;
+                        let acted = if ices.is_empty() {
+                            try_place(TowerKind::IceTower, 2, &mut cash, actions)
+                        } else {
+                            try_upgrade(ices[0], 0, &mut cash, actions)
+                        };
+                        if !acted && has_lead && max_frac > 0.45 {
+                            if let Some(&fi) = farms.last() {
+                                actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                            }
+                        }
+                    } else if (round >= 10 || (has_lead && round >= 11)) && !ninjas.iter().any(|&i| p.towers[i].path2 >= 3) {
                         need_defense = true;
                         if ninjas.len() < 2 {
                             try_place(TowerKind::NinjaMonkey, 1, &mut cash, actions);
@@ -2189,9 +2205,15 @@ impl MetaLoadoutBot {
                 } else if wizs.is_empty() && (!has_water || round >= 6 || has_lead || has_camo || heavy_early_rush) {
                     need_defense = true;
                     try_place(TowerKind::WizardMonkey, 0, &mut cash, actions);
-                } else if !wizs.is_empty() && (round >= 7 || has_lead || early_rush) && p.towers[wizs[0]].path1 < 2 {
+                } else if !has_water && !wizs.is_empty() && (round >= 3 || early_rush) && p.towers[wizs[0]].path2 < 1 {
+                    need_defense = true;
+                    try_upgrade(wizs[0], 1, &mut cash, actions);
+                } else if !wizs.is_empty() && ((!has_water && (round >= 5 || early_rush)) || round >= 7 || has_lead || early_rush) && p.towers[wizs[0]].path1 < 2 {
                     need_defense = true;
                     try_upgrade(wizs[0], 0, &mut cash, actions);
+                } else if !has_water && heavy_early_rush && wizs.len() < 2 {
+                    need_defense = true;
+                    try_place(TowerKind::WizardMonkey, 1, &mut cash, actions);
                 } else if !wizs.is_empty() && (round >= 9 || has_camo) && p.towers[wizs[0]].path2 < 2 {
                     need_defense = true;
                     try_upgrade(wizs[0], 1, &mut cash, actions);
@@ -2229,13 +2251,27 @@ impl MetaLoadoutBot {
                     try_upgrade(ninjas[0], 1, &mut cash, actions);
                 } else if (round >= 8 || has_lead || heavy_early_rush) && mortars.is_empty() {
                     need_defense = true;
-                    try_place(TowerKind::MortarTower, 6, &mut cash, actions);
-                } else if !mortars.is_empty() && round >= 9 && p.towers[mortars[0]].path2 < 3 {
-                    need_defense = true;
-                    try_upgrade(mortars[0], 1, &mut cash, actions);
-                } else if !mortars.is_empty() && round >= 10 && p.towers[mortars[0]].path1 < 2 {
+                    if !try_place(TowerKind::MortarTower, 6, &mut cash, actions) && has_lead && max_frac > 0.45 {
+                        if let Some(&fi) = farms.last() {
+                            actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                        }
+                    }
+                } else if !mortars.is_empty() && (round >= 8 || has_lead || heavy_early_rush) && p.towers[mortars[0]].path1 < 1 {
+                    // 1-0 Increased Accuracy ($200) shrinks scatter 25u -> 8u immediately for R10 Leads!
                     need_defense = true;
                     try_upgrade(mortars[0], 0, &mut cash, actions);
+                } else if !mortars.is_empty() && (round >= 8 || has_lead || heavy_early_rush) && p.towers[mortars[0]].path2 < 1 {
+                    // 1-1 Rapid Reload ($250) gives 1.45x fire rate!
+                    need_defense = true;
+                    try_upgrade(mortars[0], 1, &mut cash, actions);
+                } else if !mortars.is_empty() && (round >= 9 || has_lead) && p.towers[mortars[0]].path1 < 2 {
+                    // 2-1 Bigger Blast ($400) gives 150u radius + 55 pierce vs grouped R10 Leads!
+                    need_defense = true;
+                    try_upgrade(mortars[0], 0, &mut cash, actions);
+                } else if !mortars.is_empty() && (round >= 10 || has_camo) && p.towers[mortars[0]].path2 < 3 {
+                    // 2-2 Burny Stuff -> 2-3 Signal Flare decamo for R12!
+                    need_defense = true;
+                    try_upgrade(mortars[0], 1, &mut cash, actions);
                 } else if round >= 10 && p.towers[ninjas[0]].path1 < 4 {
                     need_defense = true;
                     try_upgrade(ninjas[0], 0, &mut cash, actions);

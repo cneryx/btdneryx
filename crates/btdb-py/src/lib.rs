@@ -1433,7 +1433,7 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 //       4/32 (12.50%) ProFarmBot (5) — authentic DFA Farm + R10 Juggernaut + R13/R18 punisher
                 //       2/32 ( 6.25%) Hardest Meta Bots: NFI(6), NFM(9), BFW(8), BFS(13)
                 //       2/32 ( 6.25%) All 9 Meta Bots anti-forgetting rotation
-                const HARD_META: [u8; 4] = [6, 9, 8, 13];
+                const HARD_META: [u8; 4] = [6, 9, 14, 12];
                 const ALL_META: [u8; 9] = [6, 7, 8, 9, 11, 12, 13, 14, 15];
                 let slot = i % 32;
                 if (slot & 3) != 3 {
