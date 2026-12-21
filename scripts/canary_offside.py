@@ -477,6 +477,8 @@ def main() -> None:
                 "--run-name", f"{args.prefix}_c{cyc}_exp_{exp_tag}",
             ]
             if use_challenger:
+                if args.no_drills:
+                    exp_args.append("--no-drills")
                 exp_args.extend(["--critic-warmup-updates", "20", "--resume", str(exp_resume_p)])
             elif args.fresh_exploiter:
                 exp_args.append("--balanced-init")
