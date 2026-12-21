@@ -170,8 +170,8 @@ fn golden_bit_exact_simulation_parity() {
         h_meta = fnv_u64(h_meta, state_checksum(&st));
     }
 
-    // Golden checksums locked after ProFarmBot R12 Camo Lead & Offside Trip Dart spot fix (h_heavy bit-exact unchanged!).
-    assert_eq!(h_profarm, 0x74b8db8805daceb2, "ProFarm mirror parity diverged!");
+    // Golden checksums locked after ProFarmBot v10 greed-farm + R11-R13 Jugg/SMFC/counter-rush hardening (h_heavy bit-exact unchanged!).
+    assert_eq!(h_profarm, 0x9495519c80b3408b, "ProFarm mirror parity diverged!");
     assert_eq!(h_heavy, 0x0a8bece8934fe0a2, "Heavy RL combat parity diverged!");
-    assert_eq!(h_meta, 0xcd0bd70984cceffe, "MetaLoadouts parity diverged!");
+    assert_eq!(h_meta, 0xd2f7629ddfd90b0e, "MetaLoadouts parity diverged!");
 }

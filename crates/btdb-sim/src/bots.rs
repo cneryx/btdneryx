@@ -664,6 +664,7 @@ impl ProFarmBot {
         let mut moab_rbe = 0i32;
         let mut has_lead = false;
         let mut has_camo = false;
+        let mut has_regrow = false;
         let mut moab_max_frac = 0.0_f32;
 
         for b in &p.bloons {
@@ -688,6 +689,9 @@ impl ProFarmBot {
             }
             if b.camo {
                 has_camo = true;
+            }
+            if b.regrow {
+                has_regrow = true;
             }
             if is_moab_lut[k] {
                 has_moab = true;
@@ -718,7 +722,7 @@ impl ProFarmBot {
         let smfc_active = darts.iter().any(|&di| p.towers[di].smfc_remaining_s > 0.0);
 
         // 1. Instant activated abilities (Ground Zero & SMFC) + Pro Buy-Sell-Rebuy Micro!
-        if has_moab || threat_rbe >= 160 || (p.lives <= 60 && threat_rbe >= 60) {
+        if has_moab || threat_rbe >= 140 || (has_regrow && sent_rbe >= 140 && max_frac > 0.25) || (p.lives <= 60 && threat_rbe >= 60) {
             for &ai in aces {
                 let a = &p.towers[ai];
                 if a.path2 == 4
@@ -735,7 +739,13 @@ impl ProFarmBot {
             if !smfc_active {
                 for &di in darts {
                     let d = &p.towers[di];
-                    if d.path2 == 4 && d.ability_cooldown <= 0.0 && (moab_max_frac > 0.10 || threat_rbe >= 140 || p.lives <= 60) {
+                    if d.path2 == 4
+                        && d.ability_cooldown <= 0.0
+                        && (moab_max_frac > 0.10
+                            || threat_rbe >= 140
+                            || (has_regrow && sent_rbe >= 140 && max_frac > 0.25)
+                            || p.lives <= 60)
+                    {
                         actions.push(Action::ActivateAbility { tower_id: d.id });
                         return;
                     }
@@ -808,11 +818,14 @@ impl ProFarmBot {
                 || (p.lives <= 105 && max_frac > 0.55 && sent_rbe >= 20)
                 || (p.lives <= 75 && max_frac > 0.45 && threat_rbe >= 8)
         } else {
-            (opp_bb && sent_rbe >= 25 && max_sent_frac > 0.25 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
-                || (has_lead && max_frac > 0.55 && p.towers.iter().any(|t| t.pops_lead()))
-                || (max_frac > 0.52 && threat_rbe >= 55 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
-                || (max_frac > 0.38 && (threat_rbe >= 90 || p.bloons.len() >= 50))
-                || (p.lives <= 60 && max_frac > 0.45 && threat_rbe >= 18)
+            // v10: Don't get TB-baited at frac=0.25 on R10-R12 Spaced Leads/CamoLeads when Juggernaut can hold!
+            // Save Tower Boost for genuine late-track leaks (frac > 0.64) or R13+ Bloon-Boosted Zebra/Rainbow all-outs!
+            (opp_bb && state.round >= 13 && sent_rbe >= 60 && max_sent_frac > 0.32 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
+                || (opp_bb && state.round < 13 && sent_rbe >= 40 && max_sent_frac > 0.62 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
+                || (has_lead && max_frac > 0.68 && p.towers.iter().any(|t| t.pops_lead()))
+                || (max_frac > 0.56 && threat_rbe >= 95 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
+                || (state.round >= 13 && max_frac > 0.42 && (threat_rbe >= 130 || p.bloons.len() >= 55))
+                || (p.lives <= 65 && max_frac > 0.52 && threat_rbe >= 20)
                 || (has_moab && moab_max_frac > 0.28)
         };
         if state.pregame_remaining_s <= 0.0
@@ -828,6 +841,68 @@ impl ProFarmBot {
             let f = &p.towers[fi];
             if f.is_bank() && f.bank_balance >= f.bank_capacity(&cfg.towers) * 0.90 {
                 actions.push(Action::CollectBank { tower_id: f.id });
+            }
+        }
+
+        // 2.5. Authentic Pro BTDB1 Mid-Game Counter-Rush:
+        // If the opponent sells down their defense on R11-R19 (e.g., sell-all R11-R13 all-in) or lacks R12+ camo,
+        // IMMEDIATELY counter-rush with Bloon Boost so they die before their rush reaches our exit!
+        if state.pregame_remaining_s <= 0.0
+            && state.round >= 11
+            && state.round <= 19
+            && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
+        {
+            let opp_def_val: f32 = opp
+                .towers
+                .iter()
+                .filter(|t| t.kind != TowerKind::BananaFarm)
+                .map(|t| t.total_invested)
+                .sum();
+            let opp_has_camo_now = opp.towers.iter().any(|t| t.detects_camo());
+            let opp_thin_def = opp_def_val < if state.round >= 13 { 4500.0 } else { 3600.0 };
+            let opp_no_camo_r12 = state.round >= 12 && !opp_has_camo_now;
+            if opp_thin_def || opp_no_camo_r12 {
+                let bs = &cfg.bot_sends;
+                let avail = |opt: Option<usize>| -> Option<usize> {
+                    let idx = opt?;
+                    let spec = &cfg.sends[idx];
+                    if spec.is_available(state.round) && p.send_cooldowns[idx] <= 0.0 {
+                        Some(idx)
+                    } else {
+                        None
+                    }
+                };
+                let pick = if opp_no_camo_r12 {
+                    avail(bs.camo_regrow_rainbows)
+                        .or_else(|| avail(bs.camo_leads))
+                        .or_else(|| avail(bs.regrow_rainbows))
+                } else if state.round >= 13 {
+                    avail(bs.regrow_rainbows)
+                        .or_else(|| avail(bs.grouped_zebras))
+                        .or_else(|| avail(bs.grouped_blacks))
+                } else if state.round == 12 {
+                    avail(bs.grouped_blacks).or_else(|| avail(bs.grouped_whites))
+                } else {
+                    avail(bs.grouped_whites).or_else(|| avail(bs.grouped_pinks))
+                };
+                if let Some(send_idx) = pick {
+                    let cost = cfg.sends[send_idx].cost;
+                    if p.cash >= cost {
+                        if p.bloon_boosts_left > 0
+                            && p.bloon_boost_cooldown_s <= 0.0
+                            && p.bloon_boost_active_s <= 0.0
+                        {
+                            actions.push(Action::BloonBoost);
+                        }
+                        actions.push(Action::SendBloon { send_idx });
+                        return;
+                    } else if opp_thin_def && !farms.is_empty() && p.lives >= 60 {
+                        if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                            actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                            return;
+                        }
+                    }
+                }
             }
         }
 
@@ -933,16 +1008,23 @@ impl ProFarmBot {
         let is_oldschool = cfg.towers.boosts.starting_tower_boosts == 0;
         let short_or_split = is_multilane || map.ai_rbs(cfg.bloons.red_speed_px_per_s) < 13.5;
         let panic_sell = p.lives <= 65 && max_frac > 0.65 && threat_rbe >= 35;
-        let desired_trips = if state.round >= 10 && (sent_rbe >= 95 || heavy_rush || p.lives <= 90) {
-            if p.cash >= 1100.0 && has_jugg { 6 } else { 5 }
-        } else if state.round >= 6 && (sent_rbe >= 30 || heavy_rush || p.lives < 128 || short_or_split) {
+        let desired_trips = if state.round >= 10 && (sent_rbe >= 95 || heavy_rush || p.lives <= 80) {
+            // v10: Cap at 4 Trip Darts until 2nd Juggernaut is online so we never dump $2,500 into 6 Trip Darts
+            // (which causes Regrow Farms & starves Juggernaut #2 / SMFC on R11-R13!).
+            if n_juggs >= 2 && p.cash >= 1400.0 { 5 } else { 4 }
+        } else if state.round >= 8 && (heavy_rush || sent_rbe >= 85 || p.lives < 85 || (short_or_split && sent_rbe >= 35)) {
             4
         } else if state.round >= 8
-            || (state.round >= 4 && short_or_split && (sent_rbe >= 10 || under_rush || p.lives < 142))
-            || (state.round >= 5 && (sent_rbe >= 15 || under_rush || p.lives < 142))
+            || (state.round >= 6 && (heavy_rush || sent_rbe >= 55 || (opp_bb && sent_rbe >= 25) || p.lives < 100 || short_or_split))
+            || (state.round >= 4 && short_or_split && (sent_rbe >= 15 || under_rush || p.lives < 130))
         {
             3
-        } else if state.round >= 4 || is_multilane || sent_rbe >= 8 || under_rush || p.lives < 146 {
+        } else if (state.round >= 4 && (farms.len() >= 1 || sent_rbe >= 25 || opp_bb || p.lives < 118))
+            || is_multilane
+            || (opp_bb && sent_rbe >= 15)
+            || sent_rbe >= 35
+            || p.lives < 115
+        {
             2
         } else {
             1
@@ -989,11 +1071,12 @@ impl ProFarmBot {
             }
         }
 
-        // 4.5. R11+ Camo Detection BEFORE 2nd Juggernaut!
-        // Only $250 per 2-3 Trip Dart — upgrade ALL existing Trip Darts to 2-3 on R12/Camo so Camo Black
-        // children from R12 CamoLeads NEVER sneak past non-Camo 0-3 Trip Darts!
-        let desired_camo = if state.round >= 12 || has_camo {
+        // 4.5. R11+ Camo Detection (v10: only upgrade ALL Trip Darts when Camo is actually present or Jugg #2 is online;
+        // otherwise cap preemptive Camo at 2 Trip Darts so Jugg #2 finishes BEFORE R11-R13 rushes!)
+        let desired_camo = if has_camo {
             n_trip_darts.max(3)
+        } else if state.round >= 12 {
+            if n_juggs >= 2 { n_trip_darts.max(3) } else { 2 }
         } else if state.round >= 11 && (!has_lead || n_juggs >= 2) {
             2
         } else {
@@ -1016,18 +1099,28 @@ impl ProFarmBot {
             }
         }
 
-        // 5. Juggernaut (4-0) by R9-R10 for Leads + 2nd Juggernaut on R13+ (v6: Strong vs Leads so Leads NEVER slip past!)
-        // Dynamically toggle Juggernaut targeting: Strong whenever Leads are present, else Last down the straightaway!
+        // 5. Juggernaut (4-0) by R9-R10 for Leads + 2nd/3rd Juggernaut on R10-R13 rushes!
+        // v10: When >= 2 Juggernauts exist, keep Jugg #1 on Strong (if Leads) and Jugg #2+ on Last
+        // so one bowls straight down the Offside straightaway through Regrow Rainbow/Zebra packs!
+        let mut jugg_seen = 0usize;
         for &di in darts {
             let d = &p.towers[di];
             if d.path1 >= 3 {
-                let want_mode = if has_lead { TargetMode::Strong } else { TargetMode::Last };
+                let want_mode = if has_lead && jugg_seen == 0 {
+                    TargetMode::Strong
+                } else {
+                    TargetMode::Last
+                };
+                jugg_seen += 1;
                 if d.target_mode != want_mode {
                     actions.push(Action::SetTarget { tower_id: d.id, mode: want_mode });
                 }
             }
         }
-        let desired_juggs = if !has_moab && state.round >= 13 && (heavy_rush || threat_rbe >= 120 || p.bloons.len() >= 35) {
+        let desired_juggs = if !has_moab
+            && state.round >= 12
+            && (heavy_rush || threat_rbe >= 130 || (has_regrow && sent_rbe >= 120) || p.bloons.len() >= 35)
+        {
             3
         } else if !has_moab
             && ((state.round >= 10 && (heavy_rush || threat_rbe >= 75 || (has_lead && sent_rbe >= 45)))
@@ -1046,23 +1139,24 @@ impl ProFarmBot {
                 if let Some(cost) = d.upgrade_cost(0, &cfg.towers) {
                     if p.cash >= cost {
                         actions.push(Action::Upgrade { tower_id: d.id, path: 0 });
-                        let want_mode = if has_lead { TargetMode::Strong } else { TargetMode::Last };
+                        let want_mode = if has_lead && n_juggs == 0 { TargetMode::Strong } else { TargetMode::Last };
                         if d.target_mode != want_mode {
                             actions.push(Action::SetTarget { tower_id: d.id, mode: want_mode });
                         }
                         return;
                     } else if (!has_jugg && (has_lead || imminent_leak || panic_sell))
-                        || (has_lead && has_camo && n_juggs < 2 && max_frac > 0.40)
+                        || (n_juggs < 2 && ((has_lead && max_frac > 0.42) || (heavy_rush && max_frac > 0.40) || imminent_leak || panic_sell))
+                        || (n_juggs < 3 && state.round >= 12 && (heavy_rush || (has_regrow && sent_rbe >= 120) || threat_rbe >= 130) && max_frac > 0.42)
                     {
-                        // v9: IMMEDIATELY sell cheapest Farm when Leads appear without 4-0 Juggernaut
-                        // (or R12 CamoLeads push past 1st Juggernaut)!
+                        // v10: IMMEDIATELY sell cheapest Farm when Leads or R11-R13 Zebra/Rainbow rushes
+                        // threaten before Jugg #1/#2/#3 finishes — never die holding unsold Farms + half-built Spult!
                         if sell_cheapest_farm(actions) {
                             return;
                         }
                     }
                 }
-                // Strictly save for required 1st Juggernaut (or 2nd/3rd under heavy rush / Lead spam)
-                if !has_jugg || (n_juggs < 2 && (has_lead || heavy_rush)) || (heavy_rush && p.lives <= 85) {
+                // Strictly save for required 1st/2nd/3rd Juggernaut under rush
+                if !has_jugg || (n_juggs < 2 && (has_lead || heavy_rush)) || (n_juggs < 3 && state.round >= 12 && (heavy_rush || has_regrow)) {
                     return;
                 }
             } else if p.cash >= cfg.towers.dart_monkey.base_cost {
@@ -1166,7 +1260,14 @@ impl ProFarmBot {
             }
         }
 
-        if has_moab && !has_smfc {
+        // v10: Also allow authentic Pro BTDB1 emergency 2-4 SMFC on R13+ massive All-Out Regrow Rainbow / Ceramic rushes
+        // when Tower Boost is not active and selling Farms + cash covers the $8,000 SMFC upgrade (0s initial cooldown)!
+        let emergency_r13_smfc = state.round >= 13
+            && p.tower_boost_active_s <= 0.0
+            && (threat_rbe >= 220 || (has_regrow && sent_rbe >= 180))
+            && max_frac > 0.28
+            && (p.cash + farm_sell_total >= cfg.towers.dart_monkey.path2_costs[3]);
+        if (has_moab || emergency_r13_smfc) && !has_smfc {
             if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 == 3) {
                 let d = &p.towers[di];
                 if let Some(cost) = d.upgrade_cost(1, &cfg.towers) {
@@ -1321,7 +1422,9 @@ impl ProFarmBot {
         //    Phase A: Strictly finish each 2-0 Plantation ($420/rnd) before buying the next farm up to 4 Plantations!
         //    Phase B: Starting R11+, upgrade 2-0 Plantations -> 3-0 Republics ($900/rnd) BEFORE buying 5th/6th farms!
         //    Phase C: R16+, scale into 4-0 / 4-2 BRFs ($3,600-$5,400/rnd) while keeping R19-R20 GZ money liquid!
-        if !under_rush && !heavy_rush && !has_moab && !opp_sold_out_r20 {
+        //    v10: Keep greed-farming through harmless R4-R9 eco sends (`under_rush`) when HP is healthy (>= 105)
+        //    and bloons aren't deep on the track (`max_frac <= 0.62`) — just like real pro BTDB1 DFA!
+        if !heavy_rush && !has_moab && !opp_sold_out_r20 && !(under_rush && (p.lives < 105 || max_frac > 0.62)) {
             let place_farm = |actions: &mut Vec<Action>| -> bool {
                 if map.slug == "offside" {
                     let farm_slots = [

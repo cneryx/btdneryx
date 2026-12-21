@@ -361,6 +361,9 @@ def main() -> None:
     ap.add_argument("--challenger-seed", type=str, default="", help="Persistent distinct-basin challenger seed (e.g. c19 Juggernaut)")
     ap.add_argument("--exploit-updates", type=int, default=350, help="Max updates for exploiter (~2-3m at 1.2M SPS)")
     ap.add_argument("--exploit-gate-wr", type=float, default=60.0, help="Min R1 H2H WR vs champ to admit exploiter")
+    ap.add_argument("--exploit-lr", type=float, default=0.0, help="Optional LR override for exploiter (0 = default)")
+    ap.add_argument("--exploit-ent", type=float, default=0.0, help="Optional start entropy override for exploiter (0 = default)")
+    ap.add_argument("--exploit-ent-end", type=float, default=0.0, help="Optional end entropy override for exploiter (0 = default)")
     ap.add_argument("--hard-bot-stage1", action="store_true", default=False, help="Use mode=16 (50% ProFarm+FarmAllOut+NFI+NFM+NIV + 25% Dual-SP + 25% PFSP) instead of mode=10")
     ap.add_argument("--dfa-macro-lab", action="store_true", default=False, help="Use mode=18 (25% ProFarm + 25% FarmAllOut + 25% Dual-SP + 25% PFSP)")
     ap.add_argument("--no-drills", action="store_true", default=False, help="Disable R11/R17/R21 drills (100% R1 full games, prevents short-drill gradient skew)")
@@ -444,6 +447,9 @@ def main() -> None:
                 exp_resume_p = latest
                 exp_total_upd = base_upd + args.exploit_updates
 
+            exp_lr = args.exploit_lr if args.exploit_lr > 0 else (3.0e-4 if args.fresh_exploiter else (1.2e-4 if use_challenger else 1.0e-4))
+            exp_ent = args.exploit_ent if args.exploit_ent > 0 else (0.004 if args.fresh_exploiter else (0.0005 if use_challenger else 0.0004))
+            exp_ent_end = args.exploit_ent_end if args.exploit_ent_end > 0 else (0.0005 if args.fresh_exploiter else 0.0001)
             exp_args = [
                 "--v3",
                 "--maps", args.map,
@@ -456,14 +462,14 @@ def main() -> None:
                 "--pipeline",
                 "--shaping-start", "0.0", "--shaping-end", "0.0",
                 "--hidden", str(args.hidden), "--gru-dim", str(args.gru_dim),
-                "--lr", "3.0e-4" if args.fresh_exploiter else ("1.2e-4" if use_challenger else "1.0e-4"),
+                "--lr", f"{exp_lr:.6g}",
                 "--gamma", f"{args.gamma:.6g}",
                 "--gae-lambda", f"{args.gae_lambda:.6g}",
                 "--lr-warmup-updates", "25" if args.fresh_exploiter else "20",
                 "--vf-coef", "0.5",
                 "--target-kl", "0.015",
-                "--ent-coef", "0.004" if args.fresh_exploiter else ("0.0005" if use_challenger else "0.0004"),
-                "--ent-coef-end", "0.0005" if args.fresh_exploiter else "0.0001",
+                "--ent-coef", f"{exp_ent:.6g}",
+                "--ent-coef-end", f"{exp_ent_end:.6g}",
                 "--curriculum-updates", "0",
                 "--total-updates", str(exp_total_upd),
                 "--fresh-schedule",
