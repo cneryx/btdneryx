@@ -351,6 +351,9 @@ def main() -> None:
     ap.add_argument("--ent-mid-end", type=float, default=0.0002)
     ap.add_argument("--ent-late", type=float, default=0.00025)
     ap.add_argument("--ent-late-end", type=float, default=0.00008)
+    ap.add_argument("--gamma", type=float, default=0.9992, help="Discount factor (0.9992 keeps R18 credit ~38%% at 4Hz)")
+    ap.add_argument("--gae-lambda", type=float, default=0.97, help="GAE lambda for long-horizon credit assignment")
+    ap.add_argument("--critic-warmup-first", type=int, default=0, help="Critic-only warmup updates on start_cycle (e.g. 25 on gamma change)")
     ap.add_argument("--exploiter", action="store_true", default=True, help="Run fast R1 exploiter before each cycle >= 2")
     ap.add_argument("--no-exploiter", dest="exploiter", action="store_false")
     ap.add_argument("--exploit-updates", type=int, default=250, help="Max updates for fast R1 exploiter (~2-3m)")
@@ -383,7 +386,7 @@ def main() -> None:
         f"Offside Canary Lab ready | prefix={args.prefix} | arch=v3 {args.hidden}/{args.gru_dim} | "
         f"map={map_path.name} | mode=10 (DFA vs All Strategies) | cycles={start_cyc}..{end_cyc} | "
         f"{args.num_envs}env/mb{args.num_minibatches}/ep{args.ppo_epochs}x{args.cycle_updates} | "
-        f"async_ppo={args.async_ppo} | rayon={args.rayon_threads or 'default'}"
+        f"gamma={args.gamma} lam={args.gae_lambda} | async_ppo={args.async_ppo} | rayon={args.rayon_threads or 'default'}"
     )
 
     best_meta_wr = 0.0
@@ -417,6 +420,8 @@ def main() -> None:
                 "--shaping-start", "0.0", "--shaping-end", "0.0",
                 "--hidden", str(args.hidden), "--gru-dim", str(args.gru_dim),
                 "--lr", "1.0e-4",
+                "--gamma", f"{args.gamma:.6g}",
+                "--gae-lambda", f"{args.gae_lambda:.6g}",
                 "--critic-warmup-updates", "20",
                 "--lr-warmup-updates", "20",
                 "--vf-coef", "0.5",
@@ -476,7 +481,10 @@ def main() -> None:
             "--shaping-start", "0.0", "--shaping-end", "0.0",
             "--hidden", str(args.hidden), "--gru-dim", str(args.gru_dim),
             "--lr", f"{lr:.6g}",
+            "--gamma", f"{args.gamma:.6g}",
+            "--gae-lambda", f"{args.gae_lambda:.6g}",
             "--lr-warmup-updates", str(warmup),
+            "--critic-warmup-updates", str(args.critic_warmup_first if cyc == start_cyc else 0),
             "--vf-coef", "0.5",
             "--target-kl", "0.015",
             "--ent-coef", f"{ent_s:.6g}", "--ent-coef-end", f"{ent_e:.6g}",
