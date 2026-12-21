@@ -28,6 +28,8 @@ import threading
 import time
 from pathlib import Path
 
+os.environ.setdefault("RAYON_NUM_THREADS", str(max(1, (os.cpu_count() or 12) - 1)))
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -149,6 +151,70 @@ def _gru_step_fast(gru: nn.GRU, feat_2d: torch.Tensor, hx_2d: torch.Tensor) -> t
 
 
 @torch.jit.script
+def _v3_ref_logp_jit(
+    base_logits: torch.Tensor,  # (N, 63) bf16 or fp32
+    dart_l: torch.Tensor,       # (N, 16) bf16 or fp32
+    ace_l: torch.Tensor,        # (N, 4) bf16 or fp32
+    mask: torch.Tensor,         # (N, 63) bool
+    act: torch.Tensor,          # (N,) int64
+) -> torch.Tensor:
+    logits_f = torch.cat(
+        (base_logits[:, :1], dart_l, base_logits[:, 17:18], ace_l, base_logits[:, 22:]), dim=-1
+    ).float().masked_fill(~mask, -1e9)
+    return F.log_softmax(logits_f, dim=-1).gather(-1, act.unsqueeze(-1)).squeeze(-1)
+
+
+@torch.jit.script
+def _compute_vtrace_jit(
+    rew_2d: torch.Tensor,       # (T, L) fp32
+    done_2d: torch.Tensor,      # (T, L) fp32
+    val_2d: torch.Tensor,       # (T, L) fp32  V_{pi_t}(s_t)
+    next_val: torch.Tensor,     # (L,)   fp32  bootstrap V(s_T)
+    mu_logp_2d: torch.Tensor,   # (T, L) fp32  log mu(a_t | s_t)
+    ref_logp_2d: torch.Tensor,  # (T, L) fp32  log pi_t(a_t | s_t)
+    gamma: float,
+    gae_lambda: float,
+    rho_bar: float,
+    c_bar: float,
+):
+    T = rew_2d.shape[0]
+    log_r = (ref_logp_2d - mu_logp_2d).clamp(-20.0, 20.0)
+    r_stale = log_r.exp()
+    stale_kl = ((r_stale - 1.0) - log_r).mean()
+    rho = r_stale.clamp(max=rho_bar)
+    c = r_stale.clamp(max=c_bar) * gae_lambda
+
+    non_term = 1.0 - done_2d
+    next_vals = torch.empty_like(val_2d)
+    if T > 1:
+        next_vals[:-1].copy_(val_2d[1:])
+    next_vals[-1].copy_(next_val)
+
+    # Exact IMPALA V-trace with GAE-lambda attenuation:
+    #   td_raw_t = r_t + gamma * (1 - d_t) * V(s_{t+1}) - V(s_t)
+    #   delta_t  = rho_t * td_raw_t
+    #   v_minus_V_t = delta_t + gamma * (1 - d_t) * c_t * v_minus_V_{t+1}
+    #   vs_t = V(s_t) + v_minus_V_t
+    #   A_t  = rho_t * (td_raw_t + gamma * lambda * (1 - d_t) * v_minus_V_{t+1})
+    # Reduces identically to GAE(lambda) when pi_t == mu, and to IMPALA Eq.(1)-(2) when lambda == 1.
+    td_raw = rew_2d + gamma * next_vals * non_term - val_2d
+    deltas = rho * td_raw
+    v_minus_V = torch.empty_like(val_2d)
+    acc = torch.zeros_like(next_val)
+    for t in range(T - 1, -1, -1):
+        acc = deltas[t] + (gamma * non_term[t] * c[t]) * acc
+        v_minus_V[t] = acc
+    vs = val_2d + v_minus_V
+
+    next_v_minus_V = torch.zeros_like(val_2d)
+    if T > 1:
+        next_v_minus_V[:-1].copy_(v_minus_V[1:])
+    adv = rho * (td_raw + (gamma * gae_lambda) * non_term * next_v_minus_V)
+    adv_norm = (adv - adv.mean()) / (adv.std() + 1e-8)
+    return vs, adv_norm, stale_kl, rho.mean()
+
+
+@torch.jit.script
 def _ppo_loss_v3_jit(
     base_logits: torch.Tensor,  # (N, 63) bf16
     dart_l: torch.Tensor,       # (N, 16) bf16
@@ -164,6 +230,7 @@ def _ppo_loss_v3_jit(
     clip_vloss: bool,
     vf_coef: float,
     ent_coef: torch.Tensor,
+    dual_clip_coef: float = 0.0,
 ):
     logits_f = torch.cat(
         (base_logits[:, :1], dart_l, base_logits[:, 17:18], ace_l, base_logits[:, 22:]), dim=-1
@@ -180,7 +247,11 @@ def _ppo_loss_v3_jit(
     # BOTH branches whenever pg1 == pg2 (all unclipped on-policy samples!) or v1 == v2!
     pg1 = -adv * ratio
     pg2 = -adv * ratio.clamp(1.0 - clip_coef, 1.0 + clip_coef)
-    pg_loss = torch.where(pg1 >= pg2, pg1, pg2).mean()
+    pg_clip = torch.where(pg1 >= pg2, pg1, pg2)
+    if dual_clip_coef > 1.0:
+        pg_dual = -adv * dual_clip_coef
+        pg_clip = torch.where(adv < 0.0, torch.where(pg_clip <= pg_dual, pg_clip, pg_dual), pg_clip)
+    pg_loss = pg_clip.mean()
     if clip_vloss:
         v_clipped = old_val + (values_f - old_val).clamp(-clip_coef, clip_coef)
         v1 = (values_f - ret) ** 2
@@ -212,6 +283,7 @@ def _ppo_loss_v3_bc_jit(
     vf_coef: float,
     ent_coef: torch.Tensor,
     bc_kl_coef: torch.Tensor,
+    dual_clip_coef: float = 0.0,
 ):
     logits_f = torch.cat(
         (base_logits[:, :1], dart_l, base_logits[:, 17:18], ace_l, base_logits[:, 22:]), dim=-1
@@ -225,7 +297,11 @@ def _ppo_loss_v3_bc_jit(
     ratio = log_ratio.exp()
     pg1 = -adv * ratio
     pg2 = -adv * ratio.clamp(1.0 - clip_coef, 1.0 + clip_coef)
-    pg_loss = torch.where(pg1 >= pg2, pg1, pg2).mean()
+    pg_clip = torch.where(pg1 >= pg2, pg1, pg2)
+    if dual_clip_coef > 1.0:
+        pg_dual = -adv * dual_clip_coef
+        pg_clip = torch.where(adv < 0.0, torch.where(pg_clip <= pg_dual, pg_clip, pg_dual), pg_clip)
+    pg_loss = pg_clip.mean()
     if clip_vloss:
         v_clipped = old_val + (values_f - old_val).clamp(-clip_coef, clip_coef)
         v1 = (values_f - ret) ** 2
@@ -259,6 +335,7 @@ def _ppo_loss_v2_jit(
     clip_vloss: bool,
     vf_coef: float,
     ent_coef: torch.Tensor,
+    dual_clip_coef: float = 0.0,
 ):
     logits_f = logits_bf.float().masked_fill(~mask, -1e9)
     log_probs = F.log_softmax(logits_f, dim=-1)
@@ -273,7 +350,11 @@ def _ppo_loss_v2_jit(
     # BOTH branches whenever pg1 == pg2 (all unclipped on-policy samples!) or v1 == v2!
     pg1 = -adv * ratio
     pg2 = -adv * ratio.clamp(1.0 - clip_coef, 1.0 + clip_coef)
-    pg_loss = torch.where(pg1 >= pg2, pg1, pg2).mean()
+    pg_clip = torch.where(pg1 >= pg2, pg1, pg2)
+    if dual_clip_coef > 1.0:
+        pg_dual = -adv * dual_clip_coef
+        pg_clip = torch.where(adv < 0.0, torch.where(pg_clip <= pg_dual, pg_clip, pg_dual), pg_clip)
+    pg_loss = pg_clip.mean()
     if clip_vloss:
         v_clipped = old_val + (values_f - old_val).clamp(-clip_coef, clip_coef)
         v1 = (values_f - ret) ** 2
@@ -428,12 +509,18 @@ class OffsideDFAGruPolicy(nn.Module):
         values_f = out[:, -1].float()
         return logits_bf, None, None, values_f
 
-    def forward_step(self, obs: torch.Tensor, mask: torch.Tensor, hx: torch.Tensor):
+    def forward_step(
+        self,
+        obs: torch.Tensor,
+        mask: torch.Tensor,
+        hx: torch.Tensor,
+        map_ids: torch.Tensor | None = None,
+    ):
         # obs: (B, obs_dim), hx: (1, B, gru_dim)
         feat = self.encoder(obs).unsqueeze(0)  # (1, B, hidden)
         out, next_hx = self.gru(feat, hx)
         h = self.head_norm(out.squeeze(0))
-        logits = self.compute_logits(h, obs).masked_fill(~mask, -1e9)
+        logits = self.compute_logits(h, obs, map_ids=map_ids).masked_fill(~mask, -1e9)
         value = self.critic(h).squeeze(-1)
         return logits, value, next_hx
 
@@ -449,9 +536,16 @@ class OffsideDFAGruPolicy(nn.Module):
         return self.critic(h).squeeze(-1).float()
 
     @torch.no_grad()
-    def act(self, obs: torch.Tensor, mask: torch.Tensor, hx: torch.Tensor, deterministic: bool = False):
-        logits, value, next_hx = self.forward_step(obs, mask, hx)
-        log_probs = F.log_softmax(logits, dim=-1)
+    def act(
+        self,
+        obs: torch.Tensor,
+        mask: torch.Tensor,
+        hx: torch.Tensor,
+        deterministic: bool = False,
+        map_ids: torch.Tensor | None = None,
+    ):
+        logits, value, next_hx = self.forward_step(obs, mask, hx, map_ids=map_ids)
+        log_probs = F.log_softmax(logits.float(), dim=-1)
         if deterministic:
             action = logits.argmax(dim=-1)
         else:
@@ -896,7 +990,7 @@ class _TablePointerDot(torch.autograd.Function):
         out = torch.empty((N, V3_ZONE_COUNT), dtype=dt, device=q.device)
         use_mm = M <= V3_TABLE_MM_MAX_MAPS
         if use_mm:
-            eff_chunk = max(chunk_tok, 262144 if M <= 24 else (131072 if M <= 48 else 65536))
+            eff_chunk = max(chunk_tok, 65536)
         else:
             eff_chunk = chunk_tok
         if use_mm:
@@ -1718,6 +1812,9 @@ class _CUDAGAEAndReshapeGraph:
         buf_is_chunked: bool = False,
         buf_bc_logp: torch.Tensor | None = None,
         ppo_bc_logp: torch.Tensor | None = None,
+        ppo_rew: torch.Tensor | None = None,
+        ppo_done: torch.Tensor | None = None,
+        ppo_next_val: torch.Tensor | None = None,
     ):
         T, H_halves, L_h = buf_rew.shape
         N = H_halves * L_h
@@ -1809,6 +1906,12 @@ class _CUDAGAEAndReshapeGraph:
             _to_chunks(buf_val, ppo_val)
             _to_chunks(returns.view(T, H_halves, L_h), ppo_ret)
             _to_chunks(adv_norm.view(T, H_halves, L_h), ppo_adv)
+            if ppo_rew is not None:
+                ppo_rew.copy_(rew_2d)
+            if ppo_done is not None:
+                ppo_done.copy_(done_2d)
+            if ppo_next_val is not None:
+                ppo_next_val.copy_(next_val)
             ppo_hx[0].copy_(buf_chunk_hx.view(M, -1))
 
         s = torch.cuda.Stream()
@@ -2432,9 +2535,40 @@ def train(args):
     seqs_per_mb = max(1, M // args.num_minibatches)
     num_mbs_per_epoch = (M + seqs_per_mb - 1) // seqs_per_mb
     even_mbs = (M % seqs_per_mb == 0)
-    use_async_ppo = use_cuda and even_mbs and (seqs_per_mb >= 4) and args.async_ppo and (not args.no_async_ppo) and (not use_bc_kl)
-    use_packed_e2e_ppo = use_cuda and (not use_async_ppo) and hasattr(btdb_env, "build_packed_gru_plan_into")
+    use_packed_e2e_ppo = use_cuda and hasattr(btdb_env, "build_packed_gru_plan_into")
+    use_async_ppo = (
+        use_cuda
+        and args.async_ppo
+        and (not args.no_async_ppo)
+        and (use_packed_e2e_ppo or (even_mbs and (seqs_per_mb >= 4) and (not use_bc_kl)))
+    )
+    if use_async_ppo:
+        # Guard against OOM when double-buffering giant rollouts on 12 GB GPUs alongside desktop apps
+        obs_b = 2 if use_bf16 else 4
+        extra_async_bytes = T * L * (
+            obs_dim * obs_b
+            + num_actions
+            + 8  # act
+            + 4  # logp
+            + 4  # prev_done
+            + (8 if use_map_table else 0)
+            + (num_actions * obs_b if use_bc_kl else 0)
+        )
+        # Estimate total needed VRAM: 2x rollout buffers + activations (~1.4 GB per 65k tokens/mb) + 1.0 GB margin
+        mb_tok_est = T_c * seqs_per_mb
+        est_total_bytes = int(2.0 * extra_async_bytes + (mb_tok_est / 65536.0) * 1.45e9 + 1.0e9)
+        free_b, _total_b = torch.cuda.mem_get_info(device)
+        if free_b < est_total_bytes:
+            print(
+                f"Warning: --async-ppo needs ~{est_total_bytes/1e9:.2f}GB VRAM (free={free_b/1e9:.2f}GB at "
+                f"num_envs={N}, learners={L}); falling back to shared-buffer sync PPO. "
+                f"Use --num-envs 3072 or 4096 to enable Async Packed-E2E PPO.",
+                flush=True,
+            )
+            use_async_ppo = False
     use_ppo_graph = use_cuda and even_mbs and (seqs_per_mb >= 4) and (not use_packed_e2e_ppo) and (not use_bc_kl)
+    use_async_vtrace = use_async_ppo and use_packed_e2e_ppo and (not args.no_vtrace)
+    dual_clip_coef = float(args.dual_clip) if args.dual_clip >= 0.0 else (3.0 if use_async_ppo else 0.0)
     reset_frac = max(0.08, (T_c / 32.0) * 0.22)
     k_reset = min(seqs_per_mb, max(24, int(round(seqs_per_mb * reset_frac)))) if use_ppo_graph else 0
     share_rollout_ppo_bufs = use_cuda and (not use_async_ppo)
@@ -2511,6 +2645,10 @@ def train(args):
     ppo_val = torch.zeros((T_c, M), dtype=torch.float32, device=device)
     ppo_ret = torch.zeros((T_c, M), dtype=torch.float32, device=device)
     ppo_adv = torch.zeros((T_c, M), dtype=torch.float32, device=device)
+    ppo_rew = torch.zeros((T, L), dtype=torch.float32, device=device) if use_async_vtrace else None
+    ppo_done = torch.zeros((T, L), dtype=torch.float32, device=device) if use_async_vtrace else None
+    ppo_next_val = torch.zeros((L,), dtype=torch.float32, device=device) if use_async_vtrace else None
+    ppo_ref_logp = torch.zeros((T_c, M), dtype=torch.float32, device=device) if use_async_vtrace else None
 
     # Column swap permutation for reconstructing obs_p1[28..] from obs_p0 on GPU:
     # obs_p0 = [g0(0..28), b0(28..124), b1(124..220), t0(220..508), t1(508..796), (v3 tail 796..1002)]
@@ -2539,6 +2677,9 @@ def train(args):
     h_acts_list = [torch.empty((2 * N_h,), dtype=torch.int64, pin_memory=pin) for _ in range(H_halves)]
     np_acts_list = [t.numpy() for t in h_acts_list]
     prev_done_cpu_list = [np.zeros((N_h,), dtype=np.bool_) for _ in range(H_halves)]
+    sp_rew_tmp = [np.empty((N_sp_h,), dtype=np.float32) for _ in range(H_halves)] if dual_sp else None
+    sp_done_tmp = [np.empty((N_sp_h,), dtype=np.float32) for _ in range(H_halves)] if dual_sp else None
+    sp_prev_done_tmp = [np.empty((N_sp_h,), dtype=np.bool_) for _ in range(H_halves)] if dual_sp else None
     packs: list[_PackedH2DBuffer | None] = [None] * H_halves
     ext_idx_t_list: list[torch.Tensor | None] = [None] * H_halves
     sp_ext_pos_t_list: list[torch.Tensor | None] = [None] * H_halves
@@ -2764,6 +2905,9 @@ def train(args):
                 buf_is_chunked=buf_is_chunked,
                 buf_bc_logp=buf_bc_logp,
                 ppo_bc_logp=ppo_bc_logp,
+                ppo_rew=ppo_rew,
+                ppo_done=ppo_done,
+                ppo_next_val=ppo_next_val,
             )
 
     setup_p1_and_reset()
@@ -2773,6 +2917,8 @@ def train(args):
     ent_acc = torch.zeros((), dtype=torch.float32, device=device)
     bc_kl_acc = torch.zeros((), dtype=torch.float32, device=device)
     epoch_kl_acc = torch.zeros((), dtype=torch.float32, device=device)
+    stale_kl_acc = torch.zeros((), dtype=torch.float32, device=device)
+    vtrace_rho_acc = torch.ones((), dtype=torch.float32, device=device)
 
     rollout_stream = torch.cuda.Stream(priority=-1) if use_async_ppo else None
     ppo_stream = torch.cuda.Stream(priority=0) if use_async_ppo else None
@@ -2823,11 +2969,16 @@ def train(args):
         vram_drv_mb = (total_b - free_b) / (1024.0 * 1024.0)
         vram_tot_mb = total_b / (1024.0 * 1024.0)
         rss_mb = _get_process_rss_mb()
+        ppo_mode_str = (
+            ("async_vtrace_e2e" if use_async_vtrace else "async_packed_e2e")
+            if (use_async_ppo and use_packed_e2e_ppo)
+            else ("packed_e2e" if use_packed_e2e_ppo else ("graph" if use_ppo_graph else "eager"))
+        )
         print(
             f"Memory ready: VRAM alloc={vram_alloc_mb:.0f}MB rsvd={vram_rsvd_mb:.0f}MB "
             f"peak={vram_peak_mb:.0f}MB driver={vram_drv_mb:.0f}/{vram_tot_mb:.0f}MB | "
-            f"Host RSS={rss_mb:.0f}MB | mb={seqs_per_mb}x{num_mbs_per_epoch} "
-            f"buf_share={share_rollout_ppo_bufs} ppo_mode={'packed_e2e' if use_packed_e2e_ppo else ('graph' if use_ppo_graph else 'eager')} "
+            f"Host RSS={rss_mb:.0f}MB | mb={seqs_per_mb}x{num_mbs_per_epoch} ep={args.ppo_epochs} "
+            f"buf_share={share_rollout_ppo_bufs} ppo_mode={ppo_mode_str} "
             f"ptr_mode={'map_table' if use_map_table else (f'chunk{V3_PTR_CHUNK_TOK}' if use_v3 else 'v2')} "
             f"p1_compact={packs[0].p1_compact_global} k_reset={k_reset} league_lru={LEAGUE_CACHE_MAX}",
             flush=True,
@@ -2842,7 +2993,7 @@ def train(args):
         h_meta_all = torch.empty((total_mbs_cap, seqs_per_mb + 2 * k_reset), dtype=torch.int64, pin_memory=True)
         np_meta_all = h_meta_all.numpy()
     if use_packed_e2e_ppo:
-        pack_slots = 4
+        pack_slots = 8 if use_async_ppo else 4
         h_pack_flat = torch.empty((pack_slots, T_c * seqs_per_mb), dtype=torch.int64, pin_memory=True)
         h_pack_bs = torch.empty((pack_slots, T_c), dtype=torch.int64)
         h_pack_isrc = torch.empty((pack_slots, seqs_per_mb), dtype=torch.int64, pin_memory=True)
@@ -2864,7 +3015,10 @@ def train(args):
         ppo_adv_flat = ppo_adv.view(T_c * M)
         ppo_map_flat = ppo_map_ids.view(T_c * M) if ppo_map_ids is not None else None
         ppo_bc_logp_flat = ppo_bc_logp.view(T_c * M, num_actions) if ppo_bc_logp is not None else None
+        ppo_ref_logp_flat = ppo_ref_logp.view(T_c * M) if ppo_ref_logp is not None else None
         is_v3_policy = isinstance(policy, UniversalDFAGruPolicy)
+        mb_kl_events = [torch.cuda.Event() for _ in range(total_mbs_cap)] if args.target_kl > 0.0 else []
+        h_mb_kl = torch.zeros((total_mbs_cap,), dtype=torch.float32, pin_memory=pin) if args.target_kl > 0.0 else None
     h_perm = torch.empty((max(1, args.ppo_epochs), M), dtype=torch.int64, pin_memory=pin)
     np_perm = h_perm.numpy()
     seq_perm_gpu = torch.empty((M,), dtype=torch.int64, device=device)
@@ -2924,8 +3078,8 @@ def train(args):
             pending_saves.pop(0).result()
         pending_saves.append(save_executor.submit(_write))
 
-    recent_wins = deque(maxlen=200)
-    recent_rounds = deque(maxlen=200)
+    recent_wins = deque(maxlen=2000)
+    recent_rounds = deque(maxlen=2000)
     best_exploit_wr = -1.0
     exploit_stop_streak = 0
     total_env_steps = 0
@@ -3086,14 +3240,16 @@ def train(args):
     def _finish_half_step(h: int, step: int, done_count: int):
         nonlocal opp_ep_wins, opp_ep_count
         pack = packs[h]
+        pack.copy_h2d(non_blocking=use_cuda)
         np_buf_rew[step, h, :N_h] = pack.np_r0
         np_buf_done[step, h, :N_h] = pack.np_done
         if dual_sp:
             # Exact zero-sum P1 mirror rewards & dones for the N_sp_h dual self-play envs!
             sp_idx = sp_env_idx_np_list[h]
-            np.negative(pack.np_r0[sp_idx], out=np_buf_rew[step, h, N_h:L_h])
-            np_buf_done[step, h, N_h:L_h] = pack.np_done[sp_idx]
-        pack.copy_h2d(non_blocking=use_cuda)
+            np.take(pack.np_r0, sp_idx, out=sp_rew_tmp[h])
+            np.negative(sp_rew_tmp[h], out=np_buf_rew[step, h, N_h:L_h])
+            np.take(pack.np_done, sp_idx, out=sp_done_tmp[h])
+            np_buf_done[step, h, N_h:L_h] = sp_done_tmp[h]
         if done_count:
             np.not_equal(pack.np_done, 0.0, out=prev_done_cpu_list[h])
             pfsp_mask_h = pfsp_env_mask_list[h]
@@ -3111,7 +3267,8 @@ def train(args):
     def _launch_gpu_half(h: int, step: int, use_same_graph: bool):
         buf_prev_done_cpu[step, h, :N_h] = prev_done_cpu_list[h]
         if dual_sp:
-            buf_prev_done_cpu[step, h, N_h:L_h] = prev_done_cpu_list[h][sp_env_idx_np_list[h]]
+            np.take(prev_done_cpu_list[h], sp_env_idx_np_list[h], out=sp_prev_done_tmp[h])
+            buf_prev_done_cpu[step, h, N_h:L_h] = sp_prev_done_tmp[h]
         if (step % T_c) == 0:
             buf_chunk_hx[step // T_c, h].copy_(hx0_list[h][0])
         g = g_rollout_same[h] if (use_same_graph and g_rollout_same[h] is not None) else g_rollout_diff[h]
@@ -3124,12 +3281,235 @@ def train(args):
     step_worker = _FastStepWorker(_step_env_half) if H_halves == 2 else None
 
     if use_async_ppo:
+        vt_str = (
+            f"vtrace(rho={args.vtrace_rho_bar:.2f},c={args.vtrace_c_bar:.2f},dual={dual_clip_coef:.1f})"
+            if use_async_vtrace
+            else f"no-vtrace(dual={dual_clip_coef:.1f})"
+        )
         print(
-            f"Async Pipelined PPO active: rollout_stream(hi) || ppo_stream(lo), "
-            f"k_reset={k_reset}, league_mode={league_mode} "
+            f"Async Pipelined PPO active: rollout_stream(hi) || ppo_stream(lo) "
+            f"({'packed_e2e ' + vt_str if use_packed_e2e_ppo else f'graph k_reset={k_reset}'}), "
+            f"ep={args.ppo_epochs}, mb_kl={'on' if args.target_kl > 0.0 else 'off'}({args.target_kl:.4f}), "
+            f"league_mode={league_mode} "
             f"({'DUAL-SP ' + str(L) + ' learners/' + str(N) + ' envs' if dual_sp else ('PURE-SP' if args.pure_selfplay else 'MIXED')})",
             flush=True,
         )
+
+    def _run_vtrace_ref_slice(mb_np: np.ndarray, done_cpu_src: np.ndarray):
+        nonlocal pack_ring_idx
+        b_cur = int(len(mb_np))
+        n_tok_cur = T_c * b_cur
+
+        ps = pack_ring_idx
+        pack_ring_idx = (ps + 1) % pack_slots
+        if pack_used[ps]:
+            pack_events[ps].synchronize()
+
+        num_segs, n_init, max_len = btdb_env.build_packed_gru_plan_into(
+            done_cpu_src,
+            mb_np,
+            np_pack_flat[ps, :n_tok_cur],
+            np_pack_bs[ps, :T_c],
+            np_pack_isrc[ps, :b_cur],
+            np_pack_idst[ps, :b_cur],
+        )
+        flat_src_t = h_pack_flat[ps, :n_tok_cur].to(device, non_blocking=True)
+        bs_t = h_pack_bs[ps, :max_len]
+        if n_init > 0:
+            init_src_t = h_pack_isrc[ps, :n_init].to(device, non_blocking=True)
+            init_dst_t = h_pack_idst[ps, :n_init].to(device, non_blocking=True)
+        pack_events[ps].record()
+        pack_used[ps] = True
+
+        with torch.no_grad():
+            obs_p = ppo_obs_flat.index_select(0, flat_src_t)
+            mask_p = ppo_mask_flat.index_select(0, flat_src_t)
+            act_p = ppo_act_flat.index_select(0, flat_src_t)
+            map_p = ppo_map_flat.index_select(0, flat_src_t) if ppo_map_flat is not None else None
+
+            if use_bf16:
+                feats_p = policy.encode_cast(obs_p, torch.bfloat16)
+                w_bf = _gru_cast_weights(policy.gru, torch.bfloat16)
+                hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.bfloat16)
+                if n_init > 0:
+                    hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].index_select(0, init_src_t))
+                gru_out_p, _ = torch._VF.gru(
+                    feats_p, bs_t, hx_seg, w_bf, policy.gru.bias,
+                    policy.gru.num_layers, policy.gru.dropout, False, policy.gru.bidirectional,
+                )
+                gdt = gru_out_p.dtype
+                h_p = F.layer_norm(
+                    gru_out_p,
+                    (policy.gru_dim,),
+                    policy.head_norm.weight.to(gdt),
+                    policy.head_norm.bias.to(gdt),
+                    policy.head_norm.eps,
+                )
+                base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
+                    h_p, obs_p, gdt, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
+                )
+            else:
+                obs_pf = obs_p.float() if obs_p.dtype != torch.float32 else obs_p
+                feats_p = policy.encoder(obs_pf)
+                hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.float32)
+                if n_init > 0:
+                    hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].float().index_select(0, init_src_t))
+                packed_in = PackedSequence(feats_p, bs_t, None, None)
+                packed_out, _ = policy.gru(packed_in, hx_seg)
+                h_p = policy.head_norm(packed_out.data)
+                base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
+                    h_p, obs_pf, torch.float32, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
+                )
+
+            if is_v3_policy:
+                ref_lp = _v3_ref_logp_jit(base_l, dart_l, ace_l, mask_p, act_p)
+            else:
+                logits_f = base_l.float().masked_fill(~mask_p, -1e9)
+                ref_lp = F.log_softmax(logits_f, dim=-1).gather(-1, act_p.unsqueeze(-1)).squeeze(-1)
+
+            ppo_ref_logp_flat.index_copy_(0, flat_src_t, ref_lp)
+            ppo_val_flat.index_copy_(0, flat_src_t, values_f)
+
+    def _finalize_vtrace_targets():
+        # Convert (T_c, M) == (T_c, C, L) -> (T, L), compute full-horizon V-trace, scatter back to (T_c, M),
+        # and anchor PPO proximal ratios at pi_t (ppo_logp <- ppo_ref_logp) so minibatch 0 starts at ratio == 1.0!
+        with torch.no_grad():
+            if C == 1:
+                val_tl = ppo_val.view(T, L)
+                mu_lp_tl = ppo_logp.view(T, L)
+                ref_lp_tl = ppo_ref_logp.view(T, L)
+            else:
+                val_tl = ppo_val.view(T_c, C, L).transpose(0, 1).reshape(T, L)
+                mu_lp_tl = ppo_logp.view(T_c, C, L).transpose(0, 1).reshape(T, L)
+                ref_lp_tl = ppo_ref_logp.view(T_c, C, L).transpose(0, 1).reshape(T, L)
+            vs_tl, adv_tl, s_kl, r_mean = _compute_vtrace_jit(
+                ppo_rew,
+                ppo_done,
+                val_tl,
+                ppo_next_val,
+                mu_lp_tl,
+                ref_lp_tl,
+                args.gamma,
+                args.gae_lambda,
+                args.vtrace_rho_bar,
+                args.vtrace_c_bar,
+            )
+            if C == 1:
+                ppo_ret.copy_(vs_tl)
+                ppo_adv.copy_(adv_tl)
+            else:
+                ppo_ret.view(T_c, C, L).copy_(vs_tl.view(C, T_c, L).transpose(0, 1))
+                ppo_adv.view(T_c, C, L).copy_(adv_tl.view(C, T_c, L).transpose(0, 1))
+            ppo_logp.copy_(ppo_ref_logp)
+            stale_kl_acc.copy_(s_kl)
+            vtrace_rho_acc.copy_(r_mean)
+
+    def _run_packed_e2e_mb(mb_np: np.ndarray, done_cpu_src: np.ndarray, critic_warmup_flag: bool) -> torch.Tensor:
+        nonlocal pack_ring_idx
+        b_cur = int(len(mb_np))
+        n_tok_cur = T_c * b_cur
+
+        ps = pack_ring_idx
+        pack_ring_idx = (ps + 1) % pack_slots
+        if pack_used[ps]:
+            pack_events[ps].synchronize()
+
+        num_segs, n_init, max_len = btdb_env.build_packed_gru_plan_into(
+            done_cpu_src,
+            mb_np,
+            np_pack_flat[ps, :n_tok_cur],
+            np_pack_bs[ps, :T_c],
+            np_pack_isrc[ps, :b_cur],
+            np_pack_idst[ps, :b_cur],
+        )
+        flat_src_t = h_pack_flat[ps, :n_tok_cur].to(device, non_blocking=True)
+        bs_t = h_pack_bs[ps, :max_len]
+        if n_init > 0:
+            init_src_t = h_pack_isrc[ps, :n_init].to(device, non_blocking=True)
+            init_dst_t = h_pack_idst[ps, :n_init].to(device, non_blocking=True)
+        pack_events[ps].record()
+        pack_used[ps] = True
+
+        optimizer.zero_grad(set_to_none=True)
+        obs_p = ppo_obs_flat.index_select(0, flat_src_t)
+        mask_p = ppo_mask_flat.index_select(0, flat_src_t)
+        act_p = ppo_act_flat.index_select(0, flat_src_t)
+        old_logp_p = ppo_logp_flat.index_select(0, flat_src_t)
+        adv_p = ppo_adv_flat.index_select(0, flat_src_t)
+        ret_p = ppo_ret_flat.index_select(0, flat_src_t)
+        old_val_p = ppo_val_flat.index_select(0, flat_src_t)
+        map_p = ppo_map_flat.index_select(0, flat_src_t) if ppo_map_flat is not None else None
+
+        if use_bf16:
+            feats_p = policy.encode_cast(obs_p, torch.bfloat16)
+            w_bf = _gru_cast_weights(policy.gru, torch.bfloat16)
+            hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.bfloat16)
+            if n_init > 0:
+                hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].index_select(0, init_src_t))
+            gru_out_p, _ = torch._VF.gru(
+                feats_p, bs_t, hx_seg, w_bf, policy.gru.bias,
+                policy.gru.num_layers, policy.gru.dropout, policy.gru.training, policy.gru.bidirectional,
+            )
+            gdt = gru_out_p.dtype
+            h_p = F.layer_norm(
+                gru_out_p,
+                (policy.gru_dim,),
+                policy.head_norm.weight.to(gdt),
+                policy.head_norm.bias.to(gdt),
+                policy.head_norm.eps,
+            )
+            base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
+                h_p, obs_p, gdt, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
+            )
+        else:
+            obs_pf = obs_p.float() if obs_p.dtype != torch.float32 else obs_p
+            feats_p = policy.encoder(obs_pf)
+            hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.float32)
+            if n_init > 0:
+                hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].float().index_select(0, init_src_t))
+            packed_in = PackedSequence(feats_p, bs_t, None, None)
+            packed_out, _ = policy.gru(packed_in, hx_seg)
+            h_p = policy.head_norm(packed_out.data)
+            base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
+                h_p, obs_pf, torch.float32, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
+            )
+
+        if is_v3_policy and use_bc_kl and ppo_bc_logp_flat is not None:
+            bc_logp_p = ppo_bc_logp_flat.index_select(0, flat_src_t)
+            loss, pg_d, vl_d, ent_d, kl_d, kl_bc_d = _ppo_loss_v3_bc_jit(
+                base_l, dart_l, ace_l, values_f, mask_p, act_p, old_logp_p,
+                adv_p, ret_p, old_val_p, bc_logp_p, args.clip_coef, args.clip_vloss,
+                args.vf_coef, ent_coef_t, bc_kl_coef_t, dual_clip_coef,
+            )
+            bc_kl_acc.add_(kl_bc_d)
+        elif is_v3_policy:
+            loss, pg_d, vl_d, ent_d, kl_d = _ppo_loss_v3_jit(
+                base_l, dart_l, ace_l, values_f, mask_p, act_p, old_logp_p,
+                adv_p, ret_p, old_val_p, args.clip_coef, args.clip_vloss,
+                args.vf_coef, ent_coef_t, dual_clip_coef,
+            )
+        else:
+            loss, pg_d, vl_d, ent_d, kl_d = _ppo_loss_v2_jit(
+                base_l, values_f, mask_p, act_p, old_logp_p,
+                adv_p, ret_p, old_val_p, args.clip_coef, args.clip_vloss,
+                args.vf_coef, ent_coef_t, dual_clip_coef,
+            )
+
+        loss.backward()
+        if critic_warmup_flag:
+            for p_nc in non_critic_params:
+                p_nc.grad = None
+            nn.utils.clip_grad_norm_(list(policy.critic.parameters()), 0.5)
+        else:
+            nn.utils.clip_grad_norm_(policy_params, 0.5)
+        optimizer.step()
+
+        pg_loss_acc.add_(pg_d)
+        v_loss_acc.add_(vl_d)
+        ent_acc.add_(ent_d)
+        if args.target_kl > 0.0:
+            epoch_kl_acc.add_(kl_d)
+        return kl_d
 
     def _run_ppo_fallback_mb(mb_np: np.ndarray, slot: int):
         seq_perm_gpu[:seqs_per_mb].copy_(h_meta_all[slot, :seqs_per_mb], non_blocking=True)
@@ -3177,50 +3557,110 @@ def train(args):
             torch.cuda.empty_cache()
 
     has_pending_ppo = False
+    pending_in_critic_warmup = False
     pending_ppo_done_cpu = np.zeros((T_c, M), dtype=np.bool_)
+    vtrace_seq_arange = np.arange(M, dtype=np.int64) if use_async_vtrace else None
+    vtrace_slices: list[np.ndarray] = (
+        [vtrace_seq_arange[start : start + seqs_per_mb] for start in range(0, M, seqs_per_mb)]
+        if use_async_vtrace
+        else []
+    )
+    vtrace_sched_steps: list[int] = []
+    vtrace_cursor = 0
+    vtrace_active = False
+    vtrace_finalized = True
+    async_ppo_updates_done = 0
     ppo_plan: list[tuple[int, int, int, bool, np.ndarray]] = []
     ppo_sched_steps: list[int] = []
     ppo_cursor = 0
     ppo_mbs_done_async = 0
     ppo_kl_stopped = False
+    mb_kl_checked_async = 0
 
     def _begin_async_ppo_from_pending():
-        nonlocal ppo_plan, ppo_sched_steps, ppo_cursor, ppo_mbs_done_async, ppo_kl_stopped
+        nonlocal ppo_plan, ppo_sched_steps, ppo_cursor, ppo_mbs_done_async, ppo_kl_stopped, mb_kl_checked_async
+        nonlocal vtrace_sched_steps, vtrace_cursor, vtrace_active, vtrace_finalized
         ppo_plan = []
         slot = 0
         for ep_i in range(args.ppo_epochs):
             np_perm[ep_i] = np.random.permutation(M)
             for mb_i, start in enumerate(range(0, M, seqs_per_mb)):
                 mb_np = np_perm[ep_i, start : start + seqs_per_mb]
-                row = np_meta_all[slot]
-                row[:seqs_per_mb] = mb_np
-                ok = _fill_shifted_reset_plan(
-                    pending_ppo_done_cpu[:, mb_np],
-                    k_reset,
-                    row[seqs_per_mb : seqs_per_mb + k_reset],
-                    row[seqs_per_mb + k_reset :],
-                )
-                ppo_plan.append((ep_i, mb_i, slot, ok, mb_np))
+                if use_packed_e2e_ppo:
+                    ppo_plan.append((ep_i, mb_i, slot, True, mb_np))
+                else:
+                    row = np_meta_all[slot]
+                    row[:seqs_per_mb] = mb_np
+                    ok = _fill_shifted_reset_plan(
+                        pending_ppo_done_cpu[:, mb_np],
+                        k_reset,
+                        row[seqs_per_mb : seqs_per_mb + k_reset],
+                        row[seqs_per_mb + k_reset :],
+                    )
+                    ppo_plan.append((ep_i, mb_i, slot, ok, mb_np))
                 slot += 1
+        # First async PPO pass trains on rollout 1 collected by identical policy (0-step lag);
+        # all subsequent passes have 1-update lag -> run V-trace pre-pass across rollout steps 0..vt_span!
+        vtrace_active = use_async_vtrace and (async_ppo_updates_done > 0)
+        vtrace_cursor = 0
+        vtrace_finalized = not vtrace_active
         total_p = max(1, len(ppo_plan))
-        ppo_sched_steps = [(k * max(1, T - 2)) // total_p for k in range(len(ppo_plan))]
+        if vtrace_active:
+            n_vt = max(1, len(vtrace_slices))
+            vt_span = max(1, T // 5)
+            vtrace_sched_steps = [(k * vt_span) // n_vt for k in range(len(vtrace_slices))]
+            ppo_start_step = vt_span + 1
+            ppo_span = max(1, (T - 2) - ppo_start_step)
+            ppo_sched_steps = [ppo_start_step + (k * ppo_span) // total_p for k in range(len(ppo_plan))]
+        else:
+            vtrace_sched_steps = []
+            ppo_sched_steps = [(k * max(1, T - 2)) // total_p for k in range(len(ppo_plan))]
         ppo_cursor = 0
         ppo_mbs_done_async = 0
         ppo_kl_stopped = False
+        mb_kl_checked_async = 0
         policy.train()
         with torch.cuda.stream(ppo_stream):
             ppo_stream.wait_event(gae_done_event)
             pg_loss_acc.zero_()
             v_loss_acc.zero_()
             ent_acc.zero_()
+            bc_kl_acc.zero_()
+            if not vtrace_active:
+                stale_kl_acc.zero_()
+                vtrace_rho_acc.fill_(1.0)
 
     def _pump_async_ppo(cur_step: int, drain: bool = False):
-        nonlocal ppo_cursor, ppo_mbs_done_async, ppo_kl_stopped
-        if (not has_pending_ppo) or ppo_kl_stopped or ppo_cursor >= len(ppo_plan):
+        nonlocal ppo_cursor, ppo_mbs_done_async, ppo_kl_stopped, mb_kl_checked_async
+        nonlocal vtrace_cursor, vtrace_finalized
+        if (not has_pending_ppo) or ppo_kl_stopped:
             return
         with torch.cuda.stream(ppo_stream):
+            # Stage 1: Incremental no-grad V-trace reference pass on pi_t (spread across early rollout steps)
+            if vtrace_active and not vtrace_finalized:
+                while vtrace_cursor < len(vtrace_slices) and (drain or vtrace_sched_steps[vtrace_cursor] <= cur_step):
+                    _run_vtrace_ref_slice(vtrace_slices[vtrace_cursor], pending_ppo_done_cpu)
+                    vtrace_cursor += 1
+                if vtrace_cursor >= len(vtrace_slices):
+                    _finalize_vtrace_targets()
+                    vtrace_finalized = True
+                else:
+                    return
+
+            # Stage 2: PPO minibatches with zero-stall minibatch-level KL early stopping (works even at ep=1!)
             while ppo_cursor < len(ppo_plan) and (drain or ppo_sched_steps[ppo_cursor] <= cur_step):
                 ep_i, mb_i, slot, ok, mb_np = ppo_plan[ppo_cursor]
+                if use_packed_e2e_ppo and args.target_kl > 0.0:
+                    while mb_kl_checked_async < ppo_mbs_done_async:
+                        if not mb_kl_events[mb_kl_checked_async].query():
+                            break
+                        if h_mb_kl[mb_kl_checked_async].item() > args.target_kl:
+                            ppo_kl_stopped = True
+                            ppo_cursor = len(ppo_plan)
+                            break
+                        mb_kl_checked_async += 1
+                    if ppo_kl_stopped:
+                        break
                 if mb_i == 0 and ep_i > 0 and args.target_kl > 0.0:
                     if kl_events[ep_i - 1].query():
                         if (h_epoch_kl[ep_i - 1].item() / num_mbs_per_epoch) > args.target_kl:
@@ -3229,7 +3669,12 @@ def train(args):
                             break
                 if mb_i == 0:
                     epoch_kl_acc.zero_()
-                if ok:
+                if use_packed_e2e_ppo:
+                    kl_d = _run_packed_e2e_mb(mb_np, pending_ppo_done_cpu, pending_in_critic_warmup)
+                    if args.target_kl > 0.0:
+                        h_mb_kl[slot].copy_(kl_d, non_blocking=True)
+                        mb_kl_events[slot].record(ppo_stream)
+                elif ok:
                     g_ppo.d_meta.copy_(h_meta_all[slot], non_blocking=True)
                     g_ppo.replay()
                 else:
@@ -3249,6 +3694,7 @@ def train(args):
                     _pump_async_ppo(T, drain=True)
                     ppo_stream.synchronize()
                     has_pending_ppo = False
+                    async_ppo_updates_done = 0
                 in_self_play = True
                 snap_path = ckpt_dir / f"league_gru_u{update:05d}.pt"
                 snap_sd = _snapshot_cpu_state_dict(policy)
@@ -3383,23 +3829,25 @@ def train(args):
                     for step in range(T):
                         with torch.cuda.stream(rollout_stream):
                             _launch_gpu_half(1, step, use_same_graph)
-                        d2h_events[1].synchronize()
+                        # Join CPU worker BEFORE syncing d2h_events so the main thread sleeps cleanly on OS futex
+                        # instead of 100%-CPU busy-spinning inside WDDM cudaEventSynchronize!
                         dc0 = step_worker.join()
+                        d2h_events[1].synchronize()
                         step_worker.start(1)
                         with torch.cuda.stream(rollout_stream):
                             _finish_half_step(0, step, dc0)
                         if step + 1 < T:
                             with torch.cuda.stream(rollout_stream):
                                 _launch_gpu_half(0, step + 1, use_same_graph)
-                            d2h_events[0].synchronize()
-                            # Launch PPO minibatch AFTER d2h_events[0] sync so WDDM never stalls Half-0 D2H!
-                            _pump_async_ppo(step)
+                            # Queue scheduled PPO minibatch on lower-priority ppo_stream while CPU steps Half 1!
+                            _pump_async_ppo(step + 1)
                             dc1 = step_worker.join()
+                            d2h_events[0].synchronize()
                             step_worker.start(0)
                             with torch.cuda.stream(rollout_stream):
                                 _finish_half_step(1, step, dc1)
                         else:
-                            _pump_async_ppo(step)
+                            _pump_async_ppo(T, drain=False)
                             dc1 = step_worker.join()
                             with torch.cuda.stream(rollout_stream):
                                 _finish_half_step(1, step, dc1)
@@ -3422,19 +3870,23 @@ def train(args):
                     ppo_done_event.record(ppo_stream)
                     rollout_stream.wait_event(ppo_done_event)
                     mbs_done = ppo_mbs_done_async
+                    async_ppo_updates_done += 1
                 else:
                     mbs_done = 0
 
                 with torch.cuda.stream(rollout_stream):
-                    # Sync updated weights to BF16 rollout mirror + set LR/entropy for the upcoming PPO pass
+                    # Copy rollout -> ppo_* & compute bootstrap next_val while pol_inf STILL matches behavior hx0!
+                    buf_rew.copy_(h_buf_rew, non_blocking=True)
+                    buf_done.copy_(h_buf_done, non_blocking=True)
+                    g_gae.replay()
+                    # Now sync updated weights to BF16 rollout mirror + set LR/entropy/BC-KL for the upcoming PPO pass
                     _copy_state_inplace(pol_inf, list(policy.state_dict().values()), non_blocking=True)
                     if use_map_table:
                         pol_inf.refresh_zone_key_cache(map_zone_table_dt)
                     lr_t.fill_(lr_now)
                     ent_coef_t.fill_(ent_coef_now)
-                    buf_rew.copy_(h_buf_rew, non_blocking=True)
-                    buf_done.copy_(h_buf_done, non_blocking=True)
-                    g_gae.replay()
+                    if use_bc_kl:
+                        bc_kl_coef_t.fill_(bc_kl_coef_now)
                     gae_done_event.record(rollout_stream)
 
                 if C == 1:
@@ -3444,14 +3896,17 @@ def train(args):
                         pending_ppo_done_cpu,
                         buf_prev_done_cpu.reshape(C, T_c, L).transpose(1, 0, 2).reshape(T_c, M),
                     )
+                pending_in_critic_warmup = in_critic_warmup
                 has_pending_ppo = True
 
                 # On the final update, drain the last rollout's PPO synchronously so latest_gru.pt has all updates!
                 if update == args.total_updates:
                     _begin_async_ppo_from_pending()
                     _pump_async_ppo(T, drain=True)
+                    ppo_done_event.record(ppo_stream)
                     ppo_stream.synchronize()
                     mbs_done = ppo_mbs_done_async
+                    async_ppo_updates_done += 1
                     has_pending_ppo = False
             else:
                 if use_cuda:
@@ -3579,6 +4034,7 @@ def train(args):
                 kl_exceeded = False
                 mbs_done = 0
                 meta_slot = 0
+                mb_kl_checked_sync = 0
 
                 for epoch_idx in range(args.ppo_epochs):
                     if kl_exceeded:
@@ -3588,110 +4044,21 @@ def train(args):
 
                     if use_packed_e2e_ppo:
                         for start in range(0, M, seqs_per_mb):
-                            mb_np = np_perm[epoch_idx, start : start + seqs_per_mb]
-                            b_cur = int(len(mb_np))
-                            n_tok_cur = T_c * b_cur
-
-                            ps = pack_ring_idx
-                            pack_ring_idx = (ps + 1) % pack_slots
-                            if pack_used[ps]:
-                                pack_events[ps].synchronize()
-
-                            num_segs, n_init, max_len = btdb_env.build_packed_gru_plan_into(
-                                ppo_prev_done_cpu,
-                                mb_np,
-                                np_pack_flat[ps, :n_tok_cur],
-                                np_pack_bs[ps, :T_c],
-                                np_pack_isrc[ps, :b_cur],
-                                np_pack_idst[ps, :b_cur],
-                            )
-                            flat_src_t = h_pack_flat[ps, :n_tok_cur].to(device, non_blocking=True)
-                            bs_t = h_pack_bs[ps, :max_len]
-                            if n_init > 0:
-                                init_src_t = h_pack_isrc[ps, :n_init].to(device, non_blocking=True)
-                                init_dst_t = h_pack_idst[ps, :n_init].to(device, non_blocking=True)
-                            pack_events[ps].record()
-                            pack_used[ps] = True
-
-                            optimizer.zero_grad(set_to_none=True)
-                            obs_p = ppo_obs_flat.index_select(0, flat_src_t)
-                            mask_p = ppo_mask_flat.index_select(0, flat_src_t)
-                            act_p = ppo_act_flat.index_select(0, flat_src_t)
-                            old_logp_p = ppo_logp_flat.index_select(0, flat_src_t)
-                            adv_p = ppo_adv_flat.index_select(0, flat_src_t)
-                            ret_p = ppo_ret_flat.index_select(0, flat_src_t)
-                            old_val_p = ppo_val_flat.index_select(0, flat_src_t)
-                            map_p = ppo_map_flat.index_select(0, flat_src_t) if ppo_map_flat is not None else None
-
-                            if use_bf16:
-                                feats_p = policy.encode_cast(obs_p, torch.bfloat16)
-                                w_bf = _gru_cast_weights(policy.gru, torch.bfloat16)
-                                hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.bfloat16)
-                                if n_init > 0:
-                                    hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].index_select(0, init_src_t))
-                                gru_out_p, _ = torch._VF.gru(
-                                    feats_p, bs_t, hx_seg, w_bf, policy.gru.bias,
-                                    policy.gru.num_layers, policy.gru.dropout, policy.gru.training, policy.gru.bidirectional,
-                                )
-                                gdt = gru_out_p.dtype
-                                h_p = F.layer_norm(
-                                    gru_out_p,
-                                    (policy.gru_dim,),
-                                    policy.head_norm.weight.to(gdt),
-                                    policy.head_norm.bias.to(gdt),
-                                    policy.head_norm.eps,
-                                )
-                                base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
-                                    h_p, obs_p, gdt, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
-                                )
-                            else:
-                                obs_pf = obs_p.float() if obs_p.dtype != torch.float32 else obs_p
-                                feats_p = policy.encoder(obs_pf)
-                                hx_seg = ppo_hx.new_zeros((1, num_segs, policy.gru_dim), dtype=torch.float32)
-                                if n_init > 0:
-                                    hx_seg[0].index_copy_(0, init_dst_t, ppo_hx[0].float().index_select(0, init_src_t))
-                                packed_in = PackedSequence(feats_p, bs_t, None, None)
-                                packed_out, _ = policy.gru(packed_in, hx_seg)
-                                h_p = policy.head_norm(packed_out.data)
-                                base_l, dart_l, ace_l, values_f = policy.compute_head_packed_cast(
-                                    h_p, obs_pf, torch.float32, map_ids_flat=map_p, map_zone_table=map_zone_table_dt
-                                )
-
-                            if is_v3_policy and use_bc_kl and ppo_bc_logp_flat is not None:
-                                bc_logp_p = ppo_bc_logp_flat.index_select(0, flat_src_t)
-                                loss, pg_d, vl_d, ent_d, kl_d, kl_bc_d = _ppo_loss_v3_bc_jit(
-                                    base_l, dart_l, ace_l, values_f, mask_p, act_p, old_logp_p,
-                                    adv_p, ret_p, old_val_p, bc_logp_p, args.clip_coef, args.clip_vloss,
-                                    args.vf_coef, ent_coef_t, bc_kl_coef_t,
-                                )
-                                bc_kl_acc.add_(kl_bc_d)
-                            elif is_v3_policy:
-                                loss, pg_d, vl_d, ent_d, kl_d = _ppo_loss_v3_jit(
-                                    base_l, dart_l, ace_l, values_f, mask_p, act_p, old_logp_p,
-                                    adv_p, ret_p, old_val_p, args.clip_coef, args.clip_vloss,
-                                    args.vf_coef, ent_coef_t,
-                                )
-                            else:
-                                loss, pg_d, vl_d, ent_d, kl_d = _ppo_loss_v2_jit(
-                                    base_l, values_f, mask_p, act_p, old_logp_p,
-                                    adv_p, ret_p, old_val_p, args.clip_coef, args.clip_vloss,
-                                    args.vf_coef, ent_coef_t,
-                                )
-
-                            loss.backward()
-                            if in_critic_warmup:
-                                for p_nc in non_critic_params:
-                                    p_nc.grad = None
-                                nn.utils.clip_grad_norm_(list(policy.critic.parameters()), 0.5)
-                            else:
-                                nn.utils.clip_grad_norm_(policy_params, 0.5)
-                            optimizer.step()
-
-                            pg_loss_acc.add_(pg_d)
-                            v_loss_acc.add_(vl_d)
-                            ent_acc.add_(ent_d)
                             if args.target_kl > 0.0:
-                                epoch_kl_acc.add_(kl_d)
+                                while mb_kl_checked_sync < mbs_done:
+                                    if not mb_kl_events[mb_kl_checked_sync].query():
+                                        break
+                                    if h_mb_kl[mb_kl_checked_sync].item() > args.target_kl:
+                                        kl_exceeded = True
+                                        break
+                                    mb_kl_checked_sync += 1
+                                if kl_exceeded:
+                                    break
+                            mb_np = np_perm[epoch_idx, start : start + seqs_per_mb]
+                            kl_d = _run_packed_e2e_mb(mb_np, ppo_prev_done_cpu, in_critic_warmup)
+                            if args.target_kl > 0.0:
+                                h_mb_kl[mbs_done].copy_(kl_d, non_blocking=True)
+                                mb_kl_events[mbs_done].record()
                             mbs_done += 1
                     elif use_ppo_graph:
                         for mb_i, start in enumerate(range(0, M, seqs_per_mb)):
@@ -3781,12 +4148,16 @@ def train(args):
                 if should_log:
                     pgain_str = f" | pgain={policy.ptr_gain.item():.2f}" if isinstance(policy, UniversalDFAGruPolicy) else ""
                     bckl_str = f" | kl_bc={bc_kl_m:.3f}(c={bc_kl_coef_now:.4f})" if use_bc_kl else ""
+                    vt_str = ""
+                    if use_async_vtrace:
+                        vt_kl_m, vt_rho_m = torch.stack((stale_kl_acc, vtrace_rho_acc)).cpu().tolist()
+                        vt_str = f" | vt_kl={vt_kl_m:.4f} rho={vt_rho_m:.3f} mb={mbs_done}/{total_mbs_cap}"
                     print(
                         f"[{phase}] upd={update:04d}/{args.total_updates} | steps={total_env_steps:8d} | "
                         f"SPS={sps:6.0f} ({sps*args.frame_skip/getattr(btdb_env, 'TICK_HZ', 20.0):5.0f}x RT) | "
                         f"win={win_rate:5.1f}% | avgR={avg_rnd:4.1f} | "
                         f"pg={pg_m:+.4f} vf={vf_m:.3f} ent={ent_m:.2f} | "
-                        f"shape={shaping_w:.2f}{pgain_str}{bckl_str}",
+                        f"shape={shaping_w:.2f}{pgain_str}{bckl_str}{vt_str}",
                         flush=True,
                     )
                 _write_live_status(
@@ -3844,6 +4215,31 @@ def train(args):
                         break
                 elif args.exploiter_stop_wr > 0.0 and (update - start_update + 1) >= 200:
                     exploit_stop_streak = 0
+                if (
+                    args.exploiter_fail_wr > 0.0
+                    and (update - start_update + 1) >= max(250, int(0.40 * (args.total_updates - start_update + 1)))
+                    and len(recent_wins) >= 150
+                    and cur_wr < args.exploiter_fail_wr
+                    and best_exploit_wr < (args.exploiter_fail_wr + 10.0)
+                ):
+                    if use_async_ppo:
+                        ppo_done_event.synchronize()
+                    elapsed = time.perf_counter() - t_start
+                    sps = total_env_steps / max(1e-6, elapsed)
+                    avg_rnd = (sum(recent_rounds) / len(recent_rounds)) if recent_rounds else 0.0
+                    pg_m, vf_m, ent_m = (
+                        torch.stack((pg_loss_acc, v_loss_acc, ent_acc)).div_(max(1, mbs_done)).cpu().tolist()
+                    )
+                    print(
+                        f"[EXPLOIT] FAST-FAIL upd={update:04d}/{args.total_updates} | steps={total_env_steps:8d} | "
+                        f"SPS={sps:6.0f} | win={cur_wr:5.1f}% (<{args.exploiter_fail_wr:.1f}%, peak={best_exploit_wr:.1f}%) | "
+                        f"avgR={avg_rnd:4.1f} ent={ent_m:.2f}",
+                        flush=True,
+                    )
+                    _write_live_status(
+                        update, sps, cur_wr, avg_rnd, pg_m, vf_m, ent_m, "EXPLOIT", done_flag=True,
+                    )
+                    break
             elif not exploiter_mode and (update % args.save_every == 0 or update == args.total_updates):
                 if use_async_ppo:
                     ppo_done_event.synchronize()
@@ -3856,6 +4252,8 @@ def train(args):
                     ckpt_dir / "latest_gru.pt",
                 )
     finally:
+        if use_cuda:
+            torch.cuda.synchronize()
         for f in pending_saves:
             f.result()
         if step_worker is not None:
@@ -3913,10 +4311,15 @@ def parse_args():
     p.add_argument("--selfplay-frac", type=float, default=None)
     p.add_argument("--async-ppo", action="store_true")
     p.add_argument("--no-async-ppo", action="store_true")
+    p.add_argument("--no-vtrace", action="store_true", help="Disable IMPALA V-trace off-policy correction under --async-ppo")
+    p.add_argument("--vtrace-rho-bar", type=float, default=1.0, help="V-trace truncated importance weight cap rho_bar (default 1.0)")
+    p.add_argument("--vtrace-c-bar", type=float, default=1.0, help="V-trace trace-cutting cap c_bar (default 1.0)")
+    p.add_argument("--dual-clip", type=float, default=-1.0, help="Dual-clip PPO cap for negative advantages (-1=auto: 3.0 async, 0.0 sync; 0=off)")
     p.add_argument("--exploiter-target", type=str, default="")
     p.add_argument("--exploiter-out", type=str, default="")
     p.add_argument("--exploiter-stop-wr", type=float, default=0.0, help="Early-stop exploiter once sustained WR >= threshold (0 = off)")
     p.add_argument("--exploiter-stop-streak", type=int, default=2, help="Consecutive 50-update checks >= exploiter-stop-wr before early-stopping")
+    p.add_argument("--exploiter-fail-wr", type=float, default=0.0, help="Fast-fail abort exploiter if WR stays below threshold past 40% budget (0 = off)")
     p.add_argument("--run-name", type=str, default="", help="Optional display name for multi-run training dashboard")
     p.add_argument("--vf-coef", type=float, default=0.5)
     p.add_argument("--ppo-epochs", type=int, default=2)

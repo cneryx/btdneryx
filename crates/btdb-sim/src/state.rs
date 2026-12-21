@@ -1,16 +1,17 @@
 use crate::action::{Action, ActionResult};
 use crate::bloon::{
-    Bloon, DamageType, STATUS_BURNING, STATUS_FROZEN, STATUS_PERMAFROST, STATUS_SLOWED,
-    STATUS_STUNNED,
+    Bloon, BloonStatusTable, DamageType, STATUS_BURNING, STATUS_FLOAT_MASK, STATUS_FROZEN,
+    STATUS_PERMAFROST, STATUS_SLOWED, STATUS_STUNNED,
 };
 use crate::config::{BloonKind, GameConfig, RoundSpec, DT};
 use crate::extra_towers;
 use crate::map::OffsideMap;
-use crate::projectile::{HitIds, Projectile, ProjectileKind};
+use crate::projectile::{HitIdArena, HitIds, Projectile, ProjectileKind};
 use crate::tower::{TargetMode, Tower, TowerKind};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::f32::consts::TAU;
+use std::mem::MaybeUninit;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +56,13 @@ pub struct PlayerState {
     pub lives: i32,
     pub towers: Vec<Tower>,
     pub bloons: Vec<Bloon>,
+    /// Sparse cold Phase-2 status floats keyed by `bloon_id` (empty / 0B in pure DFA).
+    pub bloon_statuses: BloonStatusTable,
     pub projectiles: Vec<Projectile>,
+    /// Parallel hit-ID tracking kept in sync with `projectiles` (so `Projectile` is 64B = 1 cache line).
+    pub proj_hits: Vec<HitIds>,
+    /// Pooled zero-malloc overflow arena for >7-pierce projectiles (ODS, Juggernaut, Spike-o-pult).
+    pub hit_id_arena: HitIdArena,
     pub spike_piles: Vec<RoadSpikePile>,
     pub send_cooldowns: [f32; 24],
     active_send_cd_mask: u32,
@@ -92,7 +99,10 @@ impl PlayerState {
             lives: cfg.rounds.starting_lives,
             towers: Vec::with_capacity(8),
             bloons: Vec::with_capacity(16),
+            bloon_statuses: BloonStatusTable::new(),
             projectiles: Vec::with_capacity(8),
+            proj_hits: Vec::with_capacity(8),
+            hit_id_arena: HitIdArena::new(),
             spike_piles: Vec::new(),
             send_cooldowns: [0.0; 24],
             active_send_cd_mask: 0,
@@ -127,7 +137,10 @@ impl PlayerState {
         self.lives = cfg.rounds.starting_lives;
         self.towers.clear();
         self.bloons.clear();
+        self.bloon_statuses.clear();
         self.projectiles.clear();
+        self.proj_hits.clear();
+        self.hit_id_arena.reset();
         self.spike_piles.clear();
         // Trim oversized buffers from late-game R18-R32 spikes so 6144 parallel envs stay L3-resident!
         if self.towers.capacity() > 24 {
@@ -138,6 +151,9 @@ impl PlayerState {
         }
         if self.projectiles.capacity() > 32 {
             self.projectiles.shrink_to(8);
+        }
+        if self.proj_hits.capacity() > 32 {
+            self.proj_hits.shrink_to(8);
         }
         self.send_cooldowns = [0.0; 24];
         self.active_send_cd_mask = 0;
@@ -779,6 +795,7 @@ impl MatchState {
                         &self.map,
                         &mut next_id,
                         &mut spawned_children,
+                        &mut p.bloon_statuses,
                     );
                     total_pops += pops as u64;
                     total_cash += cash;
@@ -1137,7 +1154,10 @@ impl MatchState {
         let PlayerState {
             towers,
             bloons,
+            bloon_statuses,
             projectiles,
+            proj_hits,
+            hit_id_arena,
             spike_piles,
             ..
         } = p;
@@ -1219,8 +1239,6 @@ impl MatchState {
                                     push_back_px: 0.0,
                                     split_count: 0,
                                     split_is_cluster: false,
-                                    strip_camo: false,
-                                    hit_ids: HitIds::new(),
                                 });
                             }
                         }
@@ -1250,6 +1268,9 @@ impl MatchState {
             }
 
             // Advance remaining in-flight projectiles without any bloon collision checks
+            if !projectiles.is_empty() {
+                sync_proj_hits(projectiles.len(), proj_hits, hit_id_arena);
+            }
             let mut pr_i = 0;
             while pr_i < projectiles.len() {
                 let pr = &mut projectiles[pr_i];
@@ -1281,7 +1302,7 @@ impl MatchState {
                         }
                         if bounced {
                             pr.bounces_left -= 1;
-                            pr.hit_ids.clear();
+                            unsafe { proj_hits.get_unchecked_mut(pr_i).clear() };
                         }
                     }
                     pr.pierce_left == 0
@@ -1293,6 +1314,7 @@ impl MatchState {
                 };
                 if remove_proj {
                     projectiles.swap_remove(pr_i);
+                    proj_hits.swap_remove(pr_i).release(hit_id_arena);
                 } else {
                     pr_i += 1;
                 }
@@ -1401,8 +1423,6 @@ impl MatchState {
                                     push_back_px: 0.0,
                                     split_count: 0,
                                     split_is_cluster: false,
-                                    strip_camo: false,
-                                    hit_ids: HitIds::new(),
                                 });
                             }
                         }
@@ -1432,7 +1452,7 @@ impl MatchState {
                             grid.build(bloons, cfg, inv_cx, inv_cy);
                             grid_built = true;
                         }
-                        let (dp, dc, chg) = extra_towers::step_extra_tower(
+                        let (dp, dc, chg, grid_mutated) = extra_towers::step_extra_tower(
                             t_idx,
                             towers,
                             bloons,
@@ -1440,6 +1460,7 @@ impl MatchState {
                             projectiles,
                             scratch_children,
                             &mut next_id,
+                            bloon_statuses,
                             boost_speed_mult,
                             cfg,
                             map,
@@ -1449,12 +1470,8 @@ impl MatchState {
                         if chg {
                             need_aura_recompute = true;
                         }
-                        if dp > 0
-                            || (grid.any_camo
-                                && towers[t_idx].kind == TowerKind::MonkeySub
-                                && towers[t_idx].path1 >= 3)
-                        {
-                            grid_built = false; // bloons mutated by instant AoE or 0-dmg Submerge decamo
+                        if grid_mutated {
+                            grid_built = false; // bloons mutated by instant AoE, pushback, or actual decamo
                         }
                     }
                 }
@@ -1465,6 +1482,7 @@ impl MatchState {
 
             // Move projectiles & resolve collisions via exact-order AVX-512 SoA + 8x8 cell bitsets
             if !projectiles.is_empty() {
+                sync_proj_hits(projectiles.len(), proj_hits, hit_id_arena);
                 if !grid_built {
                     grid.build(bloons, cfg, inv_cx, inv_cy);
                 }
@@ -1473,11 +1491,16 @@ impl MatchState {
                 let mut last_pop_src_id = 0u32;
                 let mut last_pop_src_idx = usize::MAX;
                 let mut shard_bursts = [(0.0_f32, 0.0_f32); 16];
+                let mut sub_projs: [MaybeUninit<Projectile>; 16] =
+                    unsafe { MaybeUninit::uninit().assume_init() };
 
                 let mut pr_i = 0;
                 while pr_i < projectiles.len() {
                 let mut remove_proj = false;
+                let mut sub_len = 0usize;
+                let mut shard_bursts_len = 0usize;
                 let pr = &mut projectiles[pr_i];
+                let hits = unsafe { proj_hits.get_unchecked_mut(pr_i) };
                 pr.lifetime_s -= DT;
 
                 if pr.kind == ProjectileKind::Pineapple {
@@ -1506,13 +1529,18 @@ impl MatchState {
                                 cfg,
                                 map,
                                 &mut next_id,
+                                bloon_statuses,
                                 scratch_children,
                                 &mut cash_from_pops,
                             );
                             if proj_pops > 0 {
                                 total_pops_added += proj_pops;
-                                if let Some(t) = towers.iter_mut().find(|t| t.id == src_id) {
-                                    t.pops += proj_pops;
+                                if src_id == last_pop_src_id && last_pop_src_idx < towers.len() {
+                                    unsafe { towers.get_unchecked_mut(last_pop_src_idx).pops += proj_pops; }
+                                } else if let Some(idx) = towers.iter().position(|t| t.id == src_id) {
+                                    towers[idx].pops += proj_pops;
+                                    last_pop_src_id = src_id;
+                                    last_pop_src_idx = idx;
                                 }
                             }
                         }
@@ -1521,7 +1549,7 @@ impl MatchState {
                 } else {
                     // Optional Neva-Miss / Spectre homing (outlined so straight-line darts stay lean!)
                     if pr.homing_turn_rate > 0.0 && !bloons.is_empty() {
-                        step_projectile_homing(pr, bloons, grid);
+                        step_projectile_homing(pr, hits, hit_id_arena, bloons, grid);
                     }
 
                     let old_x = pr.x;
@@ -1531,13 +1559,12 @@ impl MatchState {
 
                     // Juggernaut wall bouncing off map edges (outlined cold path)
                     if pr.bounces_left > 0 {
-                        step_projectile_wall_bounce(pr, map.width, map.height);
+                        step_projectile_wall_bounce(pr, hits, map.width, map.height);
                     }
 
                     // Swept segment-circle collision check against bloons
                     let mut detonated_bomb = false;
                     let mut airburst_hit: Option<(f32, f32, u8, u32, bool, DamageType)> = None;
-                    let mut shard_bursts_len = 0usize;
                     if !bloons.is_empty() && pr.pierce_left > 0 {
                         let expand = pr.radius + grid.max_bloon_r;
                         let (seg_min_x, seg_max_x) = if old_x < pr.x {
@@ -1585,7 +1612,7 @@ impl MatchState {
                                         let tz = hit_bits.trailing_zeros() as usize;
                                         let bi = (w << 6) + tz;
                                         let b = unsafe { bloons.get_unchecked_mut(bi) };
-                                        if pr.hit_ids.is_empty() || !pr.already_hit(b.id) {
+                                        if hits.is_empty() || !hits.contains(b.id, hit_id_arena) {
                                             if pr.blast_radius > 0.0 {
                                                 detonated_bomb = true;
                                                 break;
@@ -1610,6 +1637,7 @@ impl MatchState {
                                                 map,
                                                 &mut next_id,
                                                 scratch_children,
+                                                bloon_statuses,
                                             );
                                             if pr.split_count > 0 && pr.blast_radius == 0.0 {
                                                 airburst_hit = Some((bx_hit, by_hit, pr.split_count, pr.source_tower_id, pr.sees_camo, pr.dmg_type));
@@ -1617,10 +1645,10 @@ impl MatchState {
                                             }
                                             if pr.pierce_left > 1 && pr.lifetime_s > 0.0 {
                                                 if alive {
-                                                    pr.mark_hit(parent_id);
+                                                    hits.push(parent_id, hit_id_arena);
                                                 }
                                                 for ch in &scratch_children[prev_children..] {
-                                                    pr.mark_hit(ch.id);
+                                                    hits.push(ch.id, hit_id_arena);
                                                 }
                                             }
                                             pr.pierce_left -= 1;
@@ -1631,6 +1659,7 @@ impl MatchState {
                                                     let nr = radii[b.kind as usize];
                                                     unsafe {
                                                         *grid.br.0.get_unchecked_mut(bi) = nr;
+                                                        *grid.bkind.0.get_unchecked_mut(bi) = b.kind as u8;
                                                     }
                                                     if nr > grid.max_bloon_r {
                                                         grid.max_bloon_r = nr;
@@ -1718,7 +1747,7 @@ impl MatchState {
                                                 };
                                                 if d2 <= hit_r * hit_r {
                                                     let b = unsafe { bloons.get_unchecked_mut(bi) };
-                                                    if pr.hit_ids.is_empty() || !pr.already_hit(b.id) {
+                                                    if hits.is_empty() || !hits.contains(b.id, hit_id_arena) {
                                                         if pr.blast_radius > 0.0 {
                                                             detonated_bomb = true;
                                                             break;
@@ -1743,6 +1772,7 @@ impl MatchState {
                                                             map,
                                                             &mut next_id,
                                                             scratch_children,
+                                                            bloon_statuses,
                                                         );
                                                         if pr.split_count > 0 && pr.blast_radius == 0.0 {
                                                             airburst_hit = Some((bx_hit, by_hit, pr.split_count, pr.source_tower_id, pr.sees_camo, pr.dmg_type));
@@ -1750,10 +1780,10 @@ impl MatchState {
                                                         }
                                                         if pr.pierce_left > 1 && pr.lifetime_s > 0.0 {
                                                             if alive {
-                                                                pr.mark_hit(parent_id);
+                                                                hits.push(parent_id, hit_id_arena);
                                                             }
                                                             for ch in &scratch_children[prev_children..] {
-                                                                pr.mark_hit(ch.id);
+                                                                hits.push(ch.id, hit_id_arena);
                                                             }
                                                         }
                                                         pr.pierce_left -= 1;
@@ -1764,6 +1794,7 @@ impl MatchState {
                                                                 let nr = radii[b.kind as usize];
                                                                 unsafe {
                                                                     *grid.br.0.get_unchecked_mut(bi) = nr;
+                                                                    *grid.bkind.0.get_unchecked_mut(bi) = b.kind as u8;
                                                                 }
                                                                 if nr > grid.max_bloon_r {
                                                                     grid.max_bloon_r = nr;
@@ -1814,7 +1845,7 @@ impl MatchState {
                                                 || b.y < seg_min_y
                                                 || b.y > seg_max_y
                                                 || (b.camo && !sees_camo)
-                                                || pr.already_hit(b.id)
+                                                || (!hits.is_empty() && hits.contains(b.id, hit_id_arena))
                                             {
                                                 bi += 1;
                                                 continue;
@@ -1840,7 +1871,7 @@ impl MatchState {
                                                 let parent_id = b.id;
                                                 let prev_children = scratch_children.len();
                                                 if pr.pierce_left > 1 {
-                                                    pr.mark_hit(parent_id);
+                                                    hits.push(parent_id, hit_id_arena);
                                                 }
                                                 let (pops, cash, alive) = b.apply_damage_ext_inplace(
                                                     pr.damage,
@@ -1851,11 +1882,12 @@ impl MatchState {
                                                     map,
                                                     &mut next_id,
                                                     scratch_children,
+                                                    bloon_statuses,
                                                 );
                                                 if pr.pierce_left > 1 {
                                                     for ch in &scratch_children[prev_children..] {
                                                         if ch.id != parent_id {
-                                                            pr.mark_hit(ch.id);
+                                                            hits.push(ch.id, hit_id_arena);
                                                         }
                                                     }
                                                 }
@@ -1889,11 +1921,13 @@ impl MatchState {
                             }
                         }
                     }
-                    let mut spawned_sub_projs: Vec<Projectile> = Vec::new();
                     if let Some((ax, ay, cnt, src_id, scamo, dt_sub)) = airburst_hit {
                         for k in 0..cnt {
+                            if sub_len >= sub_projs.len() {
+                                break;
+                            }
                             let ang = (k as f32 / cnt as f32) * TAU;
-                            spawned_sub_projs.push(Projectile {
+                            sub_projs[sub_len].write(Projectile {
                                 kind: ProjectileKind::Dart,
                                 source_tower_id: src_id,
                                 x: ax,
@@ -1915,9 +1949,8 @@ impl MatchState {
                                 push_back_px: 0.0,
                                 split_count: 0,
                                 split_is_cluster: false,
-                                strip_camo: false,
-                                hit_ids: HitIds::new(),
                             });
+                            sub_len += 1;
                         }
                     }
                     if detonated_bomb {
@@ -1951,20 +1984,28 @@ impl MatchState {
                                 cfg,
                                 map,
                                 &mut next_id,
+                                bloon_statuses,
                                 scratch_children,
                                 &mut cash_from_pops,
                             );
                             if proj_pops > 0 {
                                 total_pops_added += proj_pops;
-                                if let Some(t) = towers.iter_mut().find(|t| t.id == src_id) {
-                                    t.pops += proj_pops;
+                                if src_id == last_pop_src_id && last_pop_src_idx < towers.len() {
+                                    unsafe { towers.get_unchecked_mut(last_pop_src_idx).pops += proj_pops; }
+                                } else if let Some(idx) = towers.iter().position(|t| t.id == src_id) {
+                                    towers[idx].pops += proj_pops;
+                                    last_pop_src_id = src_id;
+                                    last_pop_src_idx = idx;
                                 }
                             }
                         }
                         if split_n > 0 {
                             for k in 0..split_n {
+                                if sub_len >= sub_projs.len() {
+                                    break;
+                                }
                                 let ang = (k as f32 / split_n as f32) * TAU;
-                                spawned_sub_projs.push(Projectile {
+                                sub_projs[sub_len].write(Projectile {
                                     kind: if split_cl { ProjectileKind::Bomb } else { ProjectileKind::Frag },
                                     source_tower_id: src_id,
                                     x: bx + ang.cos() * 8.0,
@@ -1986,9 +2027,8 @@ impl MatchState {
                                     push_back_px: 0.0,
                                     split_count: 0,
                                     split_is_cluster: false,
-                                    strip_camo: false,
-                                    hit_ids: HitIds::new(),
                                 });
+                                sub_len += 1;
                             }
                         }
                         remove_proj = true;
@@ -2001,13 +2041,10 @@ impl MatchState {
                     {
                         remove_proj = true;
                     }
-                    if !spawned_sub_projs.is_empty() {
-                        projectiles.extend(spawned_sub_projs);
-                    }
                     if shard_bursts_len > 0 {
                         for &(sx, sy) in &shard_bursts[..shard_bursts_len] {
                             let (sp, sc) = extra_towers::trigger_ice_shards_burst(
-                                sx, sy, bloons, scratch_children, &mut next_id, cfg, map,
+                                sx, sy, bloons, scratch_children, &mut next_id, bloon_statuses, cfg, map,
                             );
                             total_pops_added += sp;
                             cash_from_pops += sc;
@@ -2016,8 +2053,16 @@ impl MatchState {
                     }
                 }
 
+                if sub_len > 0 {
+                    for s_idx in 0..sub_len {
+                        projectiles.push(unsafe { sub_projs[s_idx].assume_init_read() });
+                        proj_hits.push(HitIds::new());
+                    }
+                }
+
                 if remove_proj {
                     projectiles.swap_remove(pr_i);
+                    proj_hits.swap_remove(pr_i).release(hit_id_arena);
                 } else {
                     pr_i += 1;
                 }
@@ -2058,6 +2103,7 @@ impl MatchState {
 
         let PlayerState {
             bloons,
+            bloon_statuses,
             spike_piles,
             lives,
             ..
@@ -2086,6 +2132,7 @@ impl MatchState {
                 cfg: &GameConfig,
                 map: &OffsideMap,
                 next_id_s: &mut u32,
+                statuses: &mut BloonStatusTable,
                 scratch_children: &mut Vec<Bloon>,
                 spike_pops: &mut u64,
                 spike_cash: &mut i32,
@@ -2093,26 +2140,32 @@ impl MatchState {
                 if b.boosted {
                     *step_dist *= bloon_boost_mult;
                 }
-                if b.status_flags != 0 || sabo_active {
+                let has_float = (b.status_flags & STATUS_FLOAT_MASK) != 0;
+                if has_float || (b.status_flags & STATUS_PERMAFROST) != 0 || sabo_active {
+                    let mut st = if has_float {
+                        statuses.get_copied(b.id)
+                    } else {
+                        Default::default()
+                    };
                     if (b.status_flags & STATUS_FROZEN) != 0 {
-                        b.freeze_s -= DT;
-                        if b.freeze_s <= 0.0 {
-                            b.freeze_s = 0.0;
+                        st.freeze_s -= DT;
+                        if st.freeze_s <= 0.0 {
+                            st.freeze_s = 0.0;
                             b.status_flags &= !STATUS_FROZEN;
                         }
                     }
                     if (b.status_flags & STATUS_STUNNED) != 0 {
-                        b.stun_s -= DT;
-                        if b.stun_s <= 0.0 {
-                            b.stun_s = 0.0;
+                        st.stun_s -= DT;
+                        if st.stun_s <= 0.0 {
+                            st.stun_s = 0.0;
                             b.status_flags &= !STATUS_STUNNED;
                         }
                     }
                     if (b.status_flags & STATUS_SLOWED) != 0 {
-                        b.slow_s -= DT;
-                        if b.slow_s <= 0.0 {
-                            b.slow_s = 0.0;
-                            b.slow_mult = 1.0;
+                        st.slow_s -= DT;
+                        if st.slow_s <= 0.0 {
+                            st.slow_s = 0.0;
+                            st.slow_mult = 1.0;
                             b.status_flags &= !STATUS_SLOWED;
                         }
                     }
@@ -2121,7 +2174,7 @@ impl MatchState {
                     } else {
                         let mut slow = 1.0_f32;
                         if (b.status_flags & STATUS_SLOWED) != 0 {
-                            slow = slow.min(b.slow_mult);
+                            slow = slow.min(st.slow_mult);
                         }
                         if (b.status_flags & STATUS_PERMAFROST) != 0 {
                             slow = slow.min(0.50);
@@ -2132,10 +2185,19 @@ impl MatchState {
                         *step_dist *= slow;
                     }
                     if (b.status_flags & STATUS_BURNING) != 0 {
-                        b.burn_s -= DT;
-                        b.burn_tick_s -= DT;
-                        if b.burn_tick_s <= 0.0 {
-                            b.burn_tick_s += burn_tick_interval;
+                        st.burn_s -= DT;
+                        st.burn_tick_s -= DT;
+                        let mut burn_tick = false;
+                        if st.burn_tick_s <= 0.0 {
+                            st.burn_tick_s += burn_tick_interval;
+                            burn_tick = true;
+                        }
+                        if st.burn_s <= 0.0 {
+                            st.burn_s = 0.0;
+                            b.status_flags &= !STATUS_BURNING;
+                        }
+                        if burn_tick {
+                            statuses.set(b.id, st);
                             let (bpops, bcash, alive) = b.apply_damage(
                                 1,
                                 DamageType::Fire,
@@ -2144,16 +2206,26 @@ impl MatchState {
                                 map,
                                 next_id_s,
                                 scratch_children,
+                                statuses,
                             );
                             *spike_pops += bpops as u64;
                             *spike_cash += bcash;
                             if !alive {
                                 return true; // died_burn
                             }
+                            if (b.status_flags & STATUS_FLOAT_MASK) == 0 {
+                                statuses.remove(b.id);
+                            }
+                        } else if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                            statuses.set(b.id, st);
+                        } else {
+                            statuses.remove(b.id);
                         }
-                        if b.burn_s <= 0.0 {
-                            b.burn_s = 0.0;
-                            b.status_flags &= !STATUS_BURNING;
+                    } else if has_float {
+                        if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                            statuses.set(b.id, st);
+                        } else {
+                            statuses.remove(b.id);
                         }
                     }
                 }
@@ -2177,10 +2249,11 @@ impl MatchState {
                     let b = unsafe { bloons.get_unchecked_mut(bi) };
                     let k_idx = b.kind as usize;
                     let mut step_dist = speed_dt[k_idx] * round_speed_scale;
-                    if (b.status_flags | (b.boosted as u8) | (b.regrow as u8)) != 0 || sabo_active {
+                    let active_regrow = (b.regrow && (b.kind as u8) < (b.original_kind as u8)) as u8;
+                    if (b.status_flags | (b.boosted as u8) | active_regrow) != 0 || sabo_active {
                         if step_bloon_special(
                             b, &mut step_dist, bloon_boost_mult, sabo_active, burn_tick_interval,
-                            cfg, map, &mut next_id_s, scratch_children, &mut spike_pops, &mut spike_cash,
+                            cfg, map, &mut next_id_s, bloon_statuses, scratch_children, &mut spike_pops, &mut spike_cash,
                         ) {
                             bloons.swap_remove(bi);
                             continue;
@@ -2190,6 +2263,9 @@ impl MatchState {
                     b.dist = ndist;
                     if ndist >= ai_len {
                         *lives -= rbe_lut[k_idx];
+                        if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                            bloon_statuses.remove(b.id);
+                        }
                         bloons.swap_remove(bi);
                         continue;
                     }
@@ -2203,10 +2279,11 @@ impl MatchState {
                     let b = unsafe { bloons.get_unchecked_mut(bi) };
                     let k_idx = b.kind as usize;
                     let mut step_dist = speed_dt[k_idx] * round_speed_scale;
-                    if (b.status_flags | (b.boosted as u8) | (b.regrow as u8)) != 0 || sabo_active {
+                    let active_regrow = (b.regrow && (b.kind as u8) < (b.original_kind as u8)) as u8;
+                    if (b.status_flags | (b.boosted as u8) | active_regrow) != 0 || sabo_active {
                         if step_bloon_special(
                             b, &mut step_dist, bloon_boost_mult, sabo_active, burn_tick_interval,
-                            cfg, map, &mut next_id_s, scratch_children, &mut spike_pops, &mut spike_cash,
+                            cfg, map, &mut next_id_s, bloon_statuses, scratch_children, &mut spike_pops, &mut spike_cash,
                         ) {
                             bloons.swap_remove(bi);
                             continue;
@@ -2217,6 +2294,9 @@ impl MatchState {
                     let (path, plen) = if !b.is_sent { (ai_path, ai_len) } else { (sent_path, sent_len) };
                     if ndist >= plen {
                         *lives -= rbe_lut[k_idx];
+                        if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                            bloon_statuses.remove(b.id);
+                        }
                         bloons.swap_remove(bi);
                         continue;
                     }
@@ -2230,10 +2310,11 @@ impl MatchState {
                     let b = unsafe { bloons.get_unchecked_mut(bi) };
                     let k_idx = b.kind as usize;
                     let mut step_dist = speed_dt[k_idx] * round_speed_scale;
-                    if (b.status_flags | (b.boosted as u8) | (b.regrow as u8)) != 0 || sabo_active {
+                    let active_regrow = (b.regrow && (b.kind as u8) < (b.original_kind as u8)) as u8;
+                    if (b.status_flags | (b.boosted as u8) | active_regrow) != 0 || sabo_active {
                         if step_bloon_special(
                             b, &mut step_dist, bloon_boost_mult, sabo_active, burn_tick_interval,
-                            cfg, map, &mut next_id_s, scratch_children, &mut spike_pops, &mut spike_cash,
+                            cfg, map, &mut next_id_s, bloon_statuses, scratch_children, &mut spike_pops, &mut spike_cash,
                         ) {
                             bloons.swap_remove(bi);
                             continue;
@@ -2244,6 +2325,9 @@ impl MatchState {
                     let path = map.path_for_lane(b.is_sent, b.lane_idx);
                     if ndist >= path.total_length {
                         *lives -= rbe_lut[k_idx];
+                        if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                            bloon_statuses.remove(b.id);
+                        }
                         bloons.swap_remove(bi);
                         continue;
                     }
@@ -2278,26 +2362,32 @@ impl MatchState {
                 if b.boosted {
                     step_dist *= bloon_boost_mult;
                 }
-                if b.status_flags != 0 || sabo_active {
+                let has_float = (b.status_flags & STATUS_FLOAT_MASK) != 0;
+                if has_float || (b.status_flags & STATUS_PERMAFROST) != 0 || sabo_active {
+                    let mut st = if has_float {
+                        bloon_statuses.get_copied(b.id)
+                    } else {
+                        Default::default()
+                    };
                     if (b.status_flags & STATUS_FROZEN) != 0 {
-                        b.freeze_s -= DT;
-                        if b.freeze_s <= 0.0 {
-                            b.freeze_s = 0.0;
+                        st.freeze_s -= DT;
+                        if st.freeze_s <= 0.0 {
+                            st.freeze_s = 0.0;
                             b.status_flags &= !STATUS_FROZEN;
                         }
                     }
                     if (b.status_flags & STATUS_STUNNED) != 0 {
-                        b.stun_s -= DT;
-                        if b.stun_s <= 0.0 {
-                            b.stun_s = 0.0;
+                        st.stun_s -= DT;
+                        if st.stun_s <= 0.0 {
+                            st.stun_s = 0.0;
                             b.status_flags &= !STATUS_STUNNED;
                         }
                     }
                     if (b.status_flags & STATUS_SLOWED) != 0 {
-                        b.slow_s -= DT;
-                        if b.slow_s <= 0.0 {
-                            b.slow_s = 0.0;
-                            b.slow_mult = 1.0;
+                        st.slow_s -= DT;
+                        if st.slow_s <= 0.0 {
+                            st.slow_s = 0.0;
+                            st.slow_mult = 1.0;
                             b.status_flags &= !STATUS_SLOWED;
                         }
                     }
@@ -2306,7 +2396,7 @@ impl MatchState {
                     } else {
                         let mut slow = 1.0_f32;
                         if (b.status_flags & STATUS_SLOWED) != 0 {
-                            slow = slow.min(b.slow_mult);
+                            slow = slow.min(st.slow_mult);
                         }
                         if (b.status_flags & STATUS_PERMAFROST) != 0 {
                             slow = slow.min(0.50);
@@ -2317,11 +2407,19 @@ impl MatchState {
                         step_dist *= slow;
                     }
                     if (b.status_flags & STATUS_BURNING) != 0 {
-                        b.burn_s -= DT;
-                        b.burn_tick_s -= DT;
-                        let mut died_burn = false;
-                        if b.burn_tick_s <= 0.0 {
-                            b.burn_tick_s += burn_tick_interval;
+                        st.burn_s -= DT;
+                        st.burn_tick_s -= DT;
+                        let mut burn_tick = false;
+                        if st.burn_tick_s <= 0.0 {
+                            st.burn_tick_s += burn_tick_interval;
+                            burn_tick = true;
+                        }
+                        if st.burn_s <= 0.0 {
+                            st.burn_s = 0.0;
+                            b.status_flags &= !STATUS_BURNING;
+                        }
+                        if burn_tick {
+                            bloon_statuses.set(b.id, st);
                             let (bpops, bcash, alive) = b.apply_damage(
                                 1,
                                 DamageType::Fire,
@@ -2330,20 +2428,27 @@ impl MatchState {
                                 map,
                                 &mut next_id_s,
                                 scratch_children,
+                                bloon_statuses,
                             );
                             spike_pops += bpops as u64;
                             spike_cash += bcash;
                             if !alive {
-                                died_burn = true;
+                                bloons.swap_remove(bi);
+                                continue;
                             }
+                            if (b.status_flags & STATUS_FLOAT_MASK) == 0 {
+                                bloon_statuses.remove(b.id);
+                            }
+                        } else if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                            bloon_statuses.set(b.id, st);
+                        } else {
+                            bloon_statuses.remove(b.id);
                         }
-                        if died_burn {
-                            bloons.swap_remove(bi);
-                            continue;
-                        }
-                        if b.burn_s <= 0.0 {
-                            b.burn_s = 0.0;
-                            b.status_flags &= !STATUS_BURNING;
+                    } else if has_float {
+                        if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                            bloon_statuses.set(b.id, st);
+                        } else {
+                            bloon_statuses.remove(b.id);
                         }
                     }
                 }
@@ -2367,6 +2472,9 @@ impl MatchState {
                 if b.dist >= path.total_length {
                     let leak = rbe_lut[k_idx];
                     *lives -= leak;
+                    if (b.status_flags & STATUS_FLOAT_MASK) != 0 {
+                        bloon_statuses.remove(b.id);
+                    }
                     bloons.swap_remove(bi);
                     continue;
                 }
@@ -2414,6 +2522,7 @@ impl MatchState {
                                 map,
                                 &mut next_id_s,
                                 scratch_children,
+                                bloon_statuses,
                             );
                             spike_pops += pops as u64;
                             spike_cash += cash;
@@ -2444,7 +2553,7 @@ impl MatchState {
                 if mine_blasts_len > 0 {
                     for &(mx, my) in &mine_blasts[..mine_blasts_len] {
                         let (mp, mc) = extra_towers::trigger_spiked_mine_blast(
-                            mx, my, bloons, scratch_children, &mut next_id_s, cfg, map,
+                            mx, my, bloons, scratch_children, &mut next_id_s, bloon_statuses, cfg, map,
                         );
                         spike_pops += mp;
                         spike_cash += mc;
@@ -2565,13 +2674,29 @@ impl MatchState {
     }
 }
 
+#[inline]
+fn sync_proj_hits(proj_len: usize, proj_hits: &mut Vec<HitIds>, arena: &mut HitIdArena) {
+    let hit_len = proj_hits.len();
+    if proj_len > hit_len {
+        proj_hits.resize(proj_len, HitIds::new());
+    } else if proj_len < hit_len {
+        for h in &mut proj_hits[proj_len..] {
+            h.release(arena);
+        }
+        proj_hits.truncate(proj_len);
+    }
+}
+
 const GRID_MAX_WORDS: usize = 8; // 8 * 64 = 512 bloons directly indexed in L1 SoA + 8x8 bitsets
 const GRID_MAX_BLOONS: usize = GRID_MAX_WORDS * 64;
-const SMALL_WORDS: usize = 4; // 4 * 64 = 256 bloons in L1-resident AVX-512 SoA (~99.5% of all ticks through R32!)
+const SMALL_WORDS: usize = 8; // 8 * 64 = 512 bloons in L1-resident AVX-512 SoA (zero cell_occ build/clear!)
 const SMALL_LIMIT: usize = SMALL_WORDS * 64;
 
 #[repr(align(64))]
 struct AlignedSoA([f32; GRID_MAX_BLOONS]);
+
+#[repr(align(64))]
+struct AlignedSoAU8([u8; GRID_MAX_BLOONS]);
 
 #[allow(dead_code)]
 #[repr(align(32))]
@@ -2603,6 +2728,7 @@ pub(crate) struct SpatialGrid {
     by: AlignedSoA,
     bdist: AlignedSoA,
     br: AlignedSoA,
+    bkind: AlignedSoAU8,
     len_small: usize,
     camo_mask: [u64; GRID_MAX_WORDS],
     any_camo: bool,
@@ -2630,6 +2756,7 @@ impl SpatialGrid {
             by: AlignedSoA([f32::INFINITY; GRID_MAX_BLOONS]),
             bdist: AlignedSoA([0.0; GRID_MAX_BLOONS]),
             br: AlignedSoA([0.0; GRID_MAX_BLOONS]),
+            bkind: AlignedSoAU8([0; GRID_MAX_BLOONS]),
             len_small: 0,
             camo_mask: [0; GRID_MAX_WORDS],
             any_camo: false,
@@ -2696,6 +2823,7 @@ impl SpatialGrid {
                     *self.by.0.get_unchecked_mut(i) = y;
                     *self.bdist.0.get_unchecked_mut(i) = b.dist;
                     *self.br.0.get_unchecked_mut(i) = r;
+                    *self.bkind.0.get_unchecked_mut(i) = b.kind as u8;
                 }
                 if x < min_x { min_x = x; }
                 if x > max_x { max_x = x; }
@@ -2771,6 +2899,7 @@ impl SpatialGrid {
                     *self.by.0.get_unchecked_mut(bi) = y;
                     *self.bdist.0.get_unchecked_mut(bi) = b.dist;
                     *self.br.0.get_unchecked_mut(bi) = r;
+                    *self.bkind.0.get_unchecked_mut(bi) = b.kind as u8;
                     *self.camo_mask.get_unchecked_mut(w) |= cb << (bi & 63);
                     *self.cell_occ.get_unchecked_mut(c).get_unchecked_mut(w) |= bbit;
                 }
@@ -2805,6 +2934,7 @@ impl SpatialGrid {
                         *self.by.0.get_unchecked_mut(bi) = y;
                         *self.bdist.0.get_unchecked_mut(bi) = b.dist;
                         *self.br.0.get_unchecked_mut(bi) = r;
+                        *self.bkind.0.get_unchecked_mut(bi) = b.kind as u8;
                     }
                     if x < self.min_x { self.min_x = x; }
                     if x > self.max_x { self.max_x = x; }
@@ -2861,6 +2991,7 @@ impl SpatialGrid {
                     *self.by.0.get_unchecked_mut(bi) = y;
                     *self.bdist.0.get_unchecked_mut(bi) = b.dist;
                     *self.br.0.get_unchecked_mut(bi) = r;
+                    *self.bkind.0.get_unchecked_mut(bi) = b.kind as u8;
                     *self.cell_occ.get_unchecked_mut(c).get_unchecked_mut(w) |= bbit;
                     if b.camo {
                         *self.camo_mask.get_unchecked_mut(w) |= bbit;
@@ -2942,104 +3073,47 @@ impl SpatialGrid {
             let by_ptr = self.by.0.as_ptr().add(base);
             let br_ptr = self.br.0.as_ptr().add(base);
 
-            let x0 = _mm512_load_ps(bx_ptr);
-            let y0 = _mm512_load_ps(by_ptr);
-            let m0 = _mm512_cmp_ps_mask::<_CMP_GE_OQ>(x0, vmin_x)
-                & _mm512_cmp_ps_mask::<_CMP_LE_OQ>(x0, vmax_x)
-                & _mm512_cmp_ps_mask::<_CMP_GE_OQ>(y0, vmin_y)
-                & _mm512_cmp_ps_mask::<_CMP_LE_OQ>(y0, vmax_y)
-                & !(cmask as u16);
-
-            if cnt <= 16 {
-                if m0 == 0 {
-                    return 0;
-                }
-                let inv_ab2 = if *inv_ab_len_sq < 0.0 {
-                    let ab2 = abx * abx + aby * aby;
-                    let v = if ab2 > 1e-8 { 1.0 / ab2 } else { 0.0 };
-                    *inv_ab_len_sq = v;
-                    v
-                } else {
-                    *inv_ab_len_sq
-                };
-                let apx = _mm512_sub_ps(x0, _mm512_set1_ps(old_x));
-                let apy = _mm512_sub_ps(y0, _mm512_set1_ps(old_y));
-                let d2 = if inv_ab2 == 0.0 {
-                    _mm512_fmadd_ps(apx, apx, _mm512_mul_ps(apy, apy))
-                } else {
-                    let vabx = _mm512_set1_ps(abx);
-                    let vaby = _mm512_set1_ps(aby);
-                    let dot = _mm512_fmadd_ps(apx, vabx, _mm512_mul_ps(apy, vaby));
-                    let t = _mm512_min_ps(
-                        _mm512_max_ps(_mm512_mul_ps(dot, _mm512_set1_ps(inv_ab2)), _mm512_setzero_ps()),
-                        _mm512_set1_ps(1.0),
-                    );
-                    let dx = _mm512_fnmadd_ps(vabx, t, apx);
-                    let dy = _mm512_fnmadd_ps(vaby, t, apy);
-                    _mm512_fmadd_ps(dx, dx, _mm512_mul_ps(dy, dy))
-                };
-                let hr = _mm512_add_ps(_mm512_set1_ps(pr_r), _mm512_load_ps(br_ptr));
-                return _mm512_mask_cmp_ps_mask::<_CMP_LE_OQ>(m0, d2, _mm512_mul_ps(hr, hr)) as u64;
-            }
-
-            let mut aabb_bits = m0 as u64;
             let padded = (cnt + 15) & !15;
-            let mut off = 16usize;
+            let mut out = 0u64;
+            let mut off = 0usize;
             while off < padded {
                 let x = _mm512_load_ps(bx_ptr.add(off));
                 let y = _mm512_load_ps(by_ptr.add(off));
                 let m = _mm512_cmp_ps_mask::<_CMP_GE_OQ>(x, vmin_x)
                     & _mm512_cmp_ps_mask::<_CMP_LE_OQ>(x, vmax_x)
                     & _mm512_cmp_ps_mask::<_CMP_GE_OQ>(y, vmin_y)
-                    & _mm512_cmp_ps_mask::<_CMP_LE_OQ>(y, vmax_y);
-                aabb_bits |= (m as u64) << off;
-                off += 16;
-            }
-            aabb_bits &= !cmask;
-            if aabb_bits == 0 {
-                return 0;
-            }
-
-            let inv_ab2 = if *inv_ab_len_sq < 0.0 {
-                let ab2 = abx * abx + aby * aby;
-                let v = if ab2 > 1e-8 { 1.0 / ab2 } else { 0.0 };
-                *inv_ab_len_sq = v;
-                v
-            } else {
-                *inv_ab_len_sq
-            };
-            let vold_x = _mm512_set1_ps(old_x);
-            let vold_y = _mm512_set1_ps(old_y);
-            let vabx = _mm512_set1_ps(abx);
-            let vaby = _mm512_set1_ps(aby);
-            let vinv = _mm512_set1_ps(inv_ab2);
-            let vzero = _mm512_setzero_ps();
-            let vone = _mm512_set1_ps(1.0);
-            let vpr = _mm512_set1_ps(pr_r);
-
-            let mut out = 0u64;
-            let mut coff = 0usize;
-            while coff < padded {
-                let m = ((aabb_bits >> coff) & 0xFFFF) as u16;
+                    & _mm512_cmp_ps_mask::<_CMP_LE_OQ>(y, vmax_y)
+                    & !((cmask >> off) as u16);
                 if m != 0 {
-                    let x = _mm512_load_ps(bx_ptr.add(coff));
-                    let y = _mm512_load_ps(by_ptr.add(coff));
-                    let apx = _mm512_sub_ps(x, vold_x);
-                    let apy = _mm512_sub_ps(y, vold_y);
+                    let inv_ab2 = if *inv_ab_len_sq < 0.0 {
+                        let ab2 = abx * abx + aby * aby;
+                        let v = if ab2 > 1e-8 { 1.0 / ab2 } else { 0.0 };
+                        *inv_ab_len_sq = v;
+                        v
+                    } else {
+                        *inv_ab_len_sq
+                    };
+                    let apx = _mm512_sub_ps(x, _mm512_set1_ps(old_x));
+                    let apy = _mm512_sub_ps(y, _mm512_set1_ps(old_y));
                     let d2 = if inv_ab2 == 0.0 {
                         _mm512_fmadd_ps(apx, apx, _mm512_mul_ps(apy, apy))
                     } else {
+                        let vabx = _mm512_set1_ps(abx);
+                        let vaby = _mm512_set1_ps(aby);
                         let dot = _mm512_fmadd_ps(apx, vabx, _mm512_mul_ps(apy, vaby));
-                        let t = _mm512_min_ps(_mm512_max_ps(_mm512_mul_ps(dot, vinv), vzero), vone);
+                        let t = _mm512_min_ps(
+                            _mm512_max_ps(_mm512_mul_ps(dot, _mm512_set1_ps(inv_ab2)), _mm512_setzero_ps()),
+                            _mm512_set1_ps(1.0),
+                        );
                         let dx = _mm512_fnmadd_ps(vabx, t, apx);
                         let dy = _mm512_fnmadd_ps(vaby, t, apy);
                         _mm512_fmadd_ps(dx, dx, _mm512_mul_ps(dy, dy))
                     };
-                    let hr = _mm512_add_ps(vpr, _mm512_load_ps(br_ptr.add(coff)));
+                    let hr = _mm512_add_ps(_mm512_set1_ps(pr_r), _mm512_load_ps(br_ptr.add(off)));
                     let h = _mm512_mask_cmp_ps_mask::<_CMP_LE_OQ>(m, d2, _mm512_mul_ps(hr, hr));
-                    out |= (h as u64) << coff;
+                    out |= (h as u64) << off;
                 }
-                coff += 16;
+                off += 16;
             }
             return out;
         }
@@ -3106,11 +3180,13 @@ impl SpatialGrid {
             let ly = unsafe { *self.by.0.get_unchecked(old_last) };
             let ld = unsafe { *self.bdist.0.get_unchecked(old_last) };
             let lr = unsafe { *self.br.0.get_unchecked(old_last) };
+            let lk = unsafe { *self.bkind.0.get_unchecked(old_last) };
             unsafe {
                 *self.bx.0.get_unchecked_mut(bi) = lx;
                 *self.by.0.get_unchecked_mut(bi) = ly;
                 *self.bdist.0.get_unchecked_mut(bi) = ld;
                 *self.br.0.get_unchecked_mut(bi) = lr;
+                *self.bkind.0.get_unchecked_mut(bi) = lk;
             }
             let moved_camo = (unsafe { *self.camo_mask.get_unchecked(lw) } >> lbit_idx) & 1;
             unsafe {
@@ -3178,11 +3254,13 @@ impl SpatialGrid {
             let ly = unsafe { *self.by.0.get_unchecked(old_last) };
             let ld = unsafe { *self.bdist.0.get_unchecked(old_last) };
             let lr = unsafe { *self.br.0.get_unchecked(old_last) };
+            let lk = unsafe { *self.bkind.0.get_unchecked(old_last) };
             unsafe {
                 *self.bx.0.get_unchecked_mut(bi) = lx;
                 *self.by.0.get_unchecked_mut(bi) = ly;
                 *self.bdist.0.get_unchecked_mut(bi) = ld;
                 *self.br.0.get_unchecked_mut(bi) = lr;
+                *self.bkind.0.get_unchecked_mut(bi) = lk;
             }
             let moved_camo = (unsafe { *self.camo_mask.get_unchecked(lw) } >> lbit_idx) & 1;
             unsafe {
@@ -3457,6 +3535,7 @@ impl SpatialGrid {
                     *self.by.0.get_unchecked_mut(bi) = *self.by.0.get_unchecked(old_last);
                     *self.bdist.0.get_unchecked_mut(bi) = *self.bdist.0.get_unchecked(old_last);
                     *self.br.0.get_unchecked_mut(bi) = *self.br.0.get_unchecked(old_last);
+                    *self.bkind.0.get_unchecked_mut(bi) = *self.bkind.0.get_unchecked(old_last);
                     *self.cell_occ.get_unchecked_mut(last_c).get_unchecked_mut(lw) &= !lbit;
                     moved_camo = (*self.camo_mask.get_unchecked(lw) >> lbit_idx) & 1;
                     *self.camo_mask.get_unchecked_mut(lw) &= !lbit;
@@ -3472,6 +3551,7 @@ impl SpatialGrid {
                     *self.by.0.get_unchecked_mut(bi) = mb.y;
                     *self.bdist.0.get_unchecked_mut(bi) = mb.dist;
                     *self.br.0.get_unchecked_mut(bi) = radii[mb.kind as usize];
+                    *self.bkind.0.get_unchecked_mut(bi) = mb.kind as u8;
                 }
             }
             unsafe {
@@ -3519,9 +3599,10 @@ impl SpatialGrid {
                 let by_ptr = self.by.0.as_ptr();
                 let bd_ptr = self.bdist.0.as_ptr();
                 let padded = (self.len_small + 15) & !15;
-                let mut best_idx: Option<usize> = None;
-                let mut best_dist = -1.0_f32;
+                let step_v = _mm512_set1_epi32(16);
+                let mut cur_idx_v = _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
                 let mut v_best = _mm512_set1_ps(-1.0_f32);
+                let mut v_best_idx = _mm512_set1_epi32(i32::MAX);
                 let mut off = 0usize;
                 while off < padded {
                     let dx = _mm512_sub_ps(_mm512_load_ps(bx_ptr.add(off)), vtx);
@@ -3534,24 +3615,19 @@ impl SpatialGrid {
                     }
                     if k != 0 {
                         let bd = _mm512_load_ps(bd_ptr.add(off));
-                        let mut better = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, bd, v_best);
-                        if better != 0 {
-                            while better != 0 {
-                                let tz = better.trailing_zeros() as usize;
-                                better &= better - 1;
-                                let i = off + tz;
-                                let dist = *self.bdist.0.get_unchecked(i);
-                                if dist > best_dist {
-                                    best_dist = dist;
-                                    best_idx = Some(i);
-                                }
-                            }
-                            v_best = _mm512_set1_ps(best_dist);
-                        }
+                        let better = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, bd, v_best);
+                        v_best = _mm512_mask_mov_ps(v_best, better, bd);
+                        v_best_idx = _mm512_mask_mov_epi32(v_best_idx, better, cur_idx_v);
                     }
+                    cur_idx_v = _mm512_add_epi32(cur_idx_v, step_v);
                     off += 16;
                 }
-                return best_idx;
+                let max_val = _mm512_reduce_max_ps(v_best);
+                if max_val == -1.0_f32 {
+                    return None;
+                }
+                let eq = _mm512_cmp_ps_mask::<_CMP_EQ_OQ>(v_best, _mm512_set1_ps(max_val));
+                return Some(_mm512_mask_reduce_min_epi32(eq, v_best_idx) as usize);
             }
         }
         let num_w = (self.len_small + 63) >> 6;
@@ -3566,11 +3642,11 @@ impl SpatialGrid {
                 bits &= bits - 1;
                 let i = base + tz;
                 if strong {
-                    let b = unsafe { bloons.get_unchecked(i) };
-                    let rank = b.kind as i32;
-                    if rank > best_rank || (rank == best_rank && b.dist > best_dist) {
+                    let rank = unsafe { *self.bkind.0.get_unchecked(i) } as i32;
+                    let dist = unsafe { *self.bdist.0.get_unchecked(i) };
+                    if rank > best_rank || (rank == best_rank && dist > best_dist) {
                         best_rank = rank;
-                        best_dist = b.dist;
+                        best_dist = dist;
                         best_idx = Some(i);
                     }
                 } else {
@@ -3582,6 +3658,7 @@ impl SpatialGrid {
                 }
             }
         }
+        let _ = bloons;
         best_idx
     }
 
@@ -3656,6 +3733,7 @@ fn resolve_blast_detonation(
     cfg: &GameConfig,
     map: &OffsideMap,
     next_id: &mut u32,
+    statuses: &mut BloonStatusTable,
     scratch_children: &mut Vec<Bloon>,
     cash_from_pops: &mut i32,
 ) -> u64 {
@@ -3674,6 +3752,7 @@ fn resolve_blast_detonation(
         cfg,
         map,
         next_id,
+        statuses,
         scratch_children,
         cash_from_pops,
     )
@@ -3696,6 +3775,7 @@ fn resolve_blast_detonation_ext(
     cfg: &GameConfig,
     map: &OffsideMap,
     next_id: &mut u32,
+    statuses: &mut BloonStatusTable,
     scratch_children: &mut Vec<Bloon>,
     cash_from_pops: &mut i32,
 ) -> u64 {
@@ -3736,6 +3816,7 @@ fn resolve_blast_detonation_ext(
                         map,
                         next_id,
                         scratch_children,
+                        statuses,
                     );
                     if pops > 0 {
                         rem -= 1;
@@ -3745,6 +3826,7 @@ fn resolve_blast_detonation_ext(
                             let nr = radii[b.kind as usize];
                             unsafe {
                                 *grid.br.0.get_unchecked_mut(bi) = nr;
+                                *grid.bkind.0.get_unchecked_mut(bi) = b.kind as u8;
                             }
                             if nr > grid.max_bloon_r {
                                 grid.max_bloon_r = nr;
@@ -3752,10 +3834,10 @@ fn resolve_blast_detonation_ext(
                         }
                         if stun_s > 0.0 {
                             if alive {
-                                b.apply_stun(stun_s, &cfg.bloons);
+                                b.apply_stun(stun_s, &cfg.bloons, statuses);
                             }
                             for ch in &mut scratch_children[prev_ch..] {
-                                ch.apply_stun(stun_s, &cfg.bloons);
+                                ch.apply_stun(stun_s, &cfg.bloons, statuses);
                             }
                         }
                     }
@@ -3817,6 +3899,7 @@ fn resolve_blast_detonation_ext(
                         map,
                         next_id,
                         scratch_children,
+                        statuses,
                     );
                     if pops > 0 {
                         rem -= 1;
@@ -3826,6 +3909,7 @@ fn resolve_blast_detonation_ext(
                             let nr = radii[b.kind as usize];
                             unsafe {
                                 *grid.br.0.get_unchecked_mut(bi) = nr;
+                                *grid.bkind.0.get_unchecked_mut(bi) = b.kind as u8;
                             }
                             if nr > grid.max_bloon_r {
                                 grid.max_bloon_r = nr;
@@ -3833,10 +3917,10 @@ fn resolve_blast_detonation_ext(
                         }
                         if stun_s > 0.0 {
                             if alive {
-                                b.apply_stun(stun_s, &cfg.bloons);
+                                b.apply_stun(stun_s, &cfg.bloons, statuses);
                             }
                             for ch in &mut scratch_children[prev_ch..] {
-                                ch.apply_stun(stun_s, &cfg.bloons);
+                                ch.apply_stun(stun_s, &cfg.bloons, statuses);
                             }
                         }
                     }
@@ -3885,6 +3969,7 @@ fn resolve_blast_detonation_ext(
                 map,
                 next_id,
                 scratch_children,
+                statuses,
             );
             if pops > 0 {
                 rem -= 1;
@@ -3892,10 +3977,10 @@ fn resolve_blast_detonation_ext(
                 proj_pops += pops as u64;
                 if stun_s > 0.0 {
                     if alive {
-                        b.apply_stun(stun_s, &cfg.bloons);
+                        b.apply_stun(stun_s, &cfg.bloons, statuses);
                     } else {
                         for ch in &mut scratch_children[prev_ch..] {
-                            ch.apply_stun(stun_s, &cfg.bloons);
+                            ch.apply_stun(stun_s, &cfg.bloons, statuses);
                         }
                     }
                 }
@@ -3914,7 +3999,7 @@ fn resolve_blast_detonation_ext(
 
 #[cold]
 #[inline(never)]
-fn step_projectile_wall_bounce(pr: &mut Projectile, map_w: f32, map_h: f32) {
+fn step_projectile_wall_bounce(pr: &mut Projectile, hits: &mut HitIds, map_w: f32, map_h: f32) {
     let mut bounced = false;
     if pr.x < pr.radius {
         pr.x = pr.radius;
@@ -3936,14 +4021,20 @@ fn step_projectile_wall_bounce(pr: &mut Projectile, map_w: f32, map_h: f32) {
     }
     if bounced {
         pr.bounces_left -= 1;
-        pr.hit_ids.clear();
+        hits.clear();
     }
 }
 
 #[cold]
 #[inline(never)]
-fn step_projectile_homing(pr: &mut Projectile, bloons: &[Bloon], grid: &SpatialGrid) {
-    if let Some((best_dx, best_dy, best_d2)) = find_homing_target(pr, bloons, grid) {
+fn step_projectile_homing(
+    pr: &mut Projectile,
+    hits: &HitIds,
+    arena: &HitIdArena,
+    bloons: &[Bloon],
+    grid: &SpatialGrid,
+) {
+    if let Some((best_dx, best_dy, best_d2)) = find_homing_target(pr, hits, arena, bloons, grid) {
         if best_d2 > 1e-12 {
             let vx = pr.vx;
             let vy = pr.vy;
@@ -3997,6 +4088,8 @@ fn step_projectile_homing(pr: &mut Projectile, bloons: &[Bloon], grid: &SpatialG
 #[inline]
 fn find_homing_target(
     pr: &Projectile,
+    hits: &HitIds,
+    arena: &HitIdArena,
     bloons: &[Bloon],
     grid: &SpatialGrid,
 ) -> Option<(f32, f32, f32)> {
@@ -4010,7 +4103,7 @@ fn find_homing_target(
             return None;
         }
         if n <= 4 {
-            let no_hits = pr.hit_ids.is_empty();
+            let no_hits = hits.is_empty();
             let mut best_d2 = f32::INFINITY;
             let mut best_dx = 0.0_f32;
             let mut best_dy = 0.0_f32;
@@ -4023,7 +4116,7 @@ fn find_homing_target(
                 let dy = unsafe { *grid.by.0.get_unchecked(i) } - py;
                 let d2 = dx * dx + dy * dy;
                 if d2 < best_d2
-                    && (no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(i).id }))
+                    && (no_hits || !hits.contains(unsafe { bloons.get_unchecked(i).id }, arena))
                 {
                     best_d2 = d2;
                     best_dx = dx;
@@ -4035,7 +4128,7 @@ fn find_homing_target(
             }
             return None;
         }
-        let no_hits = pr.hit_ids.is_empty();
+        let no_hits = hits.is_empty();
         #[allow(unused_variables)]
         let filter_camo = !sees_camo && grid.any_camo;
 
@@ -4165,7 +4258,7 @@ fn find_homing_target(
                 }
             };
             if best_bi < n {
-                if no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(best_bi).id }) {
+                if no_hits || !hits.contains(unsafe { bloons.get_unchecked(best_bi).id }, arena) {
                     let dx = unsafe { *grid.bx.0.get_unchecked(best_bi) } - px;
                     let dy = unsafe { *grid.by.0.get_unchecked(best_bi) } - py;
                     return Some((dx, dy, dx * dx + dy * dy));
@@ -4299,7 +4392,7 @@ fn find_homing_target(
                 }
             };
             if best_bi < n {
-                if no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(best_bi).id }) {
+                if no_hits || !hits.contains(unsafe { bloons.get_unchecked(best_bi).id }, arena) {
                     let dx = unsafe { *grid.bx.0.get_unchecked(best_bi) } - px;
                     let dy = unsafe { *grid.by.0.get_unchecked(best_bi) } - py;
                     return Some((dx, dy, dx * dx + dy * dy));
@@ -4328,7 +4421,7 @@ fn find_homing_target(
                 let dy = unsafe { *grid.by.0.get_unchecked(bi) } - py;
                 let d2 = dx * dx + dy * dy;
                 if d2 < best_d2 {
-                    if no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(bi).id }) {
+                    if no_hits || !hits.contains(unsafe { bloons.get_unchecked(bi).id }, arena) {
                         best_d2 = d2;
                         best_bi = bi;
                     }
@@ -4345,7 +4438,7 @@ fn find_homing_target(
 
     let n = bloons.len();
     let num_words = ((n + 63) >> 6).min(GRID_MAX_WORDS);
-    let no_hits = pr.hit_ids.is_empty();
+    let no_hits = hits.is_empty();
 
     let mut best_d2 = f32::INFINITY;
     let mut best_bi = usize::MAX;
@@ -4376,7 +4469,7 @@ fn find_homing_target(
                 let dy = unsafe { *grid.by.0.get_unchecked(bi) } - py;
                 let d2 = dx * dx + dy * dy;
                 if (d2 < best_d2 || (d2 == best_d2 && bi < best_bi))
-                    && (no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(bi).id }))
+                    && (no_hits || !hits.contains(unsafe { bloons.get_unchecked(bi).id }, arena))
                 {
                     best_d2 = d2;
                     best_bi = bi;
@@ -4410,7 +4503,7 @@ fn find_homing_target(
                 let dy = unsafe { *grid.by.0.get_unchecked(bi) } - py;
                 let d2 = dx * dx + dy * dy;
                 if (d2 < best_d2 || (d2 == best_d2 && bi < best_bi))
-                    && (no_hits || !pr.already_hit(unsafe { bloons.get_unchecked(bi).id }))
+                    && (no_hits || !hits.contains(unsafe { bloons.get_unchecked(bi).id }, arena))
                 {
                     best_d2 = d2;
                     best_bi = bi;
@@ -4430,7 +4523,9 @@ fn find_homing_target(
             let dy = b.y - py;
             let d2 = dx * dx + dy * dy;
             let bi = GRID_MAX_BLOONS + offset;
-            if (d2 < best_d2 || (d2 == best_d2 && bi < best_bi)) && !pr.already_hit(b.id) {
+            if (d2 < best_d2 || (d2 == best_d2 && bi < best_bi))
+                && (no_hits || !hits.contains(b.id, arena))
+            {
                 best_d2 = d2;
                 best_bi = bi;
                 best_dx = dx;
@@ -4484,9 +4579,11 @@ fn select_target(
                     let by_ptr = grid.by.0.as_ptr();
                     let br_ptr = grid.br.0.as_ptr();
                     let bd_ptr = grid.bdist.0.as_ptr();
-                    let mut best_idx: Option<usize> = None;
-                    let mut best_score = f32::NEG_INFINITY;
+                    let step_v = _mm512_set1_epi32(16);
+                    let mut cur_idx_v =
+                        _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
                     let mut v_best = _mm512_set1_ps(f32::NEG_INFINITY);
+                    let mut v_best_idx = _mm512_set1_epi32(i32::MAX);
                     let mut off = 0usize;
                     while off < padded {
                         let dx = _mm512_sub_ps(_mm512_load_ps(bx_ptr.add(off)), vtx);
@@ -4501,24 +4598,19 @@ fn select_target(
                         }
                         if k != 0 {
                             let bd = _mm512_load_ps(bd_ptr.add(off));
-                            let mut better = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, bd, v_best);
-                            if better != 0 {
-                                while better != 0 {
-                                    let tz = better.trailing_zeros() as usize;
-                                    better &= better - 1;
-                                    let i = off + tz;
-                                    let dist = *grid.bdist.0.get_unchecked(i);
-                                    if dist > best_score {
-                                        best_score = dist;
-                                        best_idx = Some(i);
-                                    }
-                                }
-                                v_best = _mm512_set1_ps(best_score);
-                            }
+                            let better = _mm512_mask_cmp_ps_mask::<_CMP_GT_OQ>(k, bd, v_best);
+                            v_best = _mm512_mask_mov_ps(v_best, better, bd);
+                            v_best_idx = _mm512_mask_mov_epi32(v_best_idx, better, cur_idx_v);
                         }
+                        cur_idx_v = _mm512_add_epi32(cur_idx_v, step_v);
                         off += 16;
                     }
-                    return best_idx;
+                    let max_val = _mm512_reduce_max_ps(v_best);
+                    if max_val == f32::NEG_INFINITY {
+                        return None;
+                    }
+                    let eq = _mm512_cmp_ps_mask::<_CMP_EQ_OQ>(v_best, _mm512_set1_ps(max_val));
+                    return Some(_mm512_mask_reduce_min_epi32(eq, v_best_idx) as usize);
                 },
                 TargetMode::Last => unsafe {
                     let vtx = _mm512_set1_ps(tx);
@@ -4528,9 +4620,11 @@ fn select_target(
                     let by_ptr = grid.by.0.as_ptr();
                     let br_ptr = grid.br.0.as_ptr();
                     let bd_ptr = grid.bdist.0.as_ptr();
-                    let mut best_idx: Option<usize> = None;
-                    let mut best_dist = f32::INFINITY;
+                    let step_v = _mm512_set1_epi32(16);
+                    let mut cur_idx_v =
+                        _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
                     let mut v_best = _mm512_set1_ps(f32::INFINITY);
+                    let mut v_best_idx = _mm512_set1_epi32(i32::MAX);
                     let mut off = 0usize;
                     while off < padded {
                         let dx = _mm512_sub_ps(_mm512_load_ps(bx_ptr.add(off)), vtx);
@@ -4545,24 +4639,19 @@ fn select_target(
                         }
                         if k != 0 {
                             let bd = _mm512_load_ps(bd_ptr.add(off));
-                            let mut better = _mm512_mask_cmp_ps_mask::<_CMP_LT_OQ>(k, bd, v_best);
-                            if better != 0 {
-                                while better != 0 {
-                                    let tz = better.trailing_zeros() as usize;
-                                    better &= better - 1;
-                                    let i = off + tz;
-                                    let dist = *grid.bdist.0.get_unchecked(i);
-                                    if dist < best_dist {
-                                        best_dist = dist;
-                                        best_idx = Some(i);
-                                    }
-                                }
-                                v_best = _mm512_set1_ps(best_dist);
-                            }
+                            let better = _mm512_mask_cmp_ps_mask::<_CMP_LT_OQ>(k, bd, v_best);
+                            v_best = _mm512_mask_mov_ps(v_best, better, bd);
+                            v_best_idx = _mm512_mask_mov_epi32(v_best_idx, better, cur_idx_v);
                         }
+                        cur_idx_v = _mm512_add_epi32(cur_idx_v, step_v);
                         off += 16;
                     }
-                    return best_idx;
+                    let min_val = _mm512_reduce_min_ps(v_best);
+                    if min_val == f32::INFINITY {
+                        return None;
+                    }
+                    let eq = _mm512_cmp_ps_mask::<_CMP_EQ_OQ>(v_best, _mm512_set1_ps(min_val));
+                    return Some(_mm512_mask_reduce_min_epi32(eq, v_best_idx) as usize);
                 },
                 TargetMode::Close => unsafe {
                     let vtx = _mm512_set1_ps(tx);
@@ -4571,9 +4660,11 @@ fn select_target(
                     let bx_ptr = grid.bx.0.as_ptr();
                     let by_ptr = grid.by.0.as_ptr();
                     let br_ptr = grid.br.0.as_ptr();
-                    let mut best_idx: Option<usize> = None;
-                    let mut best_d2 = f32::INFINITY;
+                    let step_v = _mm512_set1_epi32(16);
+                    let mut cur_idx_v =
+                        _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
                     let mut v_best = _mm512_set1_ps(f32::INFINITY);
+                    let mut v_best_idx = _mm512_set1_epi32(i32::MAX);
                     let mut off = 0usize;
                     while off < padded {
                         let dx = _mm512_sub_ps(_mm512_load_ps(bx_ptr.add(off)), vtx);
@@ -4587,25 +4678,19 @@ fn select_target(
                             k &= !((cw >> (off & 63)) as u16);
                         }
                         if k != 0 {
-                            let mut better = _mm512_mask_cmp_ps_mask::<_CMP_LT_OQ>(k, d2, v_best);
-                            if better != 0 {
-                                let mut d2_arr = [0.0_f32; 16];
-                                _mm512_storeu_ps(d2_arr.as_mut_ptr(), d2);
-                                while better != 0 {
-                                    let tz = better.trailing_zeros() as usize;
-                                    better &= better - 1;
-                                    let cand_d2 = d2_arr[tz];
-                                    if cand_d2 < best_d2 {
-                                        best_d2 = cand_d2;
-                                        best_idx = Some(off + tz);
-                                    }
-                                }
-                                v_best = _mm512_set1_ps(best_d2);
-                            }
+                            let better = _mm512_mask_cmp_ps_mask::<_CMP_LT_OQ>(k, d2, v_best);
+                            v_best = _mm512_mask_mov_ps(v_best, better, d2);
+                            v_best_idx = _mm512_mask_mov_epi32(v_best_idx, better, cur_idx_v);
                         }
+                        cur_idx_v = _mm512_add_epi32(cur_idx_v, step_v);
                         off += 16;
                     }
-                    return best_idx;
+                    let min_val = _mm512_reduce_min_ps(v_best);
+                    if min_val == f32::INFINITY {
+                        return None;
+                    }
+                    let eq = _mm512_cmp_ps_mask::<_CMP_EQ_OQ>(v_best, _mm512_set1_ps(min_val));
+                    return Some(_mm512_mask_reduce_min_epi32(eq, v_best_idx) as usize);
                 },
                 TargetMode::Strong => {
                     let num_w = (grid.len_small + 63) >> 6;
@@ -4618,16 +4703,17 @@ fn select_target(
                             let tz = bits.trailing_zeros() as usize;
                             bits &= bits - 1;
                             let i = base + tz;
-                            let b = unsafe { bloons.get_unchecked(i) };
-                            let score = (b.kind as u8 as f32) * 10000.0 + b.dist;
+                            let bkind = unsafe { *grid.bkind.0.get_unchecked(i) };
+                            let bdist = unsafe { *grid.bdist.0.get_unchecked(i) };
+                            let score = (bkind as f32) * 10000.0 + bdist;
                             if score <= best_score {
                                 continue;
                             }
-                            let dx = b.x - tx;
-                            let dy = b.y - ty;
+                            let dx = unsafe { *grid.bx.0.get_unchecked(i) } - tx;
+                            let dy = unsafe { *grid.by.0.get_unchecked(i) } - ty;
                             let d2 = dx * dx + dy * dy;
                             if d2 > min_eff_r_sq {
-                                let eff_r = range + radii[b.kind as usize];
+                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
                                 if d2 > eff_r * eff_r {
                                     continue;
                                 }
@@ -4946,13 +5032,14 @@ fn select_target(
                     if d2 > max_eff_r_sq {
                         continue;
                     }
-                    let b = unsafe { bloons.get_unchecked(i) };
-                    let score = (b.kind as u8 as f32) * 10000.0 + b.dist;
+                    let bkind = unsafe { *grid.bkind.0.get_unchecked(i) };
+                    let bdist = unsafe { *grid.bdist.0.get_unchecked(i) };
+                    let score = (bkind as f32) * 10000.0 + bdist;
                     if score <= best_score {
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + radii[b.kind as usize];
+                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -5045,8 +5132,6 @@ fn fire_dart_monkey(
             push_back_px: 0.0,
             split_count: 0,
             split_is_cluster: false,
-            strip_camo: false,
-            hit_ids: HitIds::new(),
         });
         return;
     }
@@ -5085,8 +5170,6 @@ fn fire_dart_monkey(
             push_back_px: 0.0,
             split_count: 0,
             split_is_cluster: false,
-            strip_camo: false,
-            hit_ids: HitIds::new(),
         });
         return;
     }
@@ -5116,8 +5199,6 @@ fn fire_dart_monkey(
             push_back_px: 0.0,
             split_count: 0,
             split_is_cluster: false,
-            strip_camo: false,
-            hit_ids: HitIds::new(),
         });
         return;
     }
@@ -5174,8 +5255,6 @@ fn fire_dart_monkey(
                 push_back_px: 0.0,
                 split_count: 0,
                 split_is_cluster: false,
-                strip_camo: false,
-                hit_ids: HitIds::new(),
             });
         }
     } else {
@@ -5202,8 +5281,6 @@ fn fire_dart_monkey(
             push_back_px: 0.0,
             split_count: 0,
             split_is_cluster: false,
-            strip_camo: false,
-            hit_ids: HitIds::new(),
         });
     }
 }
@@ -5272,8 +5349,6 @@ fn fire_monkey_ace(
                 push_back_px: 0.0,
                 split_count: 0,
                 split_is_cluster: false,
-                strip_camo: false,
-                hit_ids: HitIds::new(),
             });
         } else {
             out.push(Projectile {
@@ -5298,8 +5373,6 @@ fn fire_monkey_ace(
                 push_back_px: 0.0,
                 split_count: 0,
                 split_is_cluster: false,
-                strip_camo: false,
-                hit_ids: HitIds::new(),
             });
         }
         return;
@@ -5384,8 +5457,6 @@ fn fire_monkey_ace(
             push_back_px: 0.0,
             split_count: 0,
             split_is_cluster: false,
-            strip_camo: false,
-            hit_ids: HitIds::new(),
         });
         let nc = c * c_step - s * s_step;
         let ns = s * c_step + c * s_step;

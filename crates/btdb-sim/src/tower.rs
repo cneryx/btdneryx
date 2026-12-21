@@ -100,6 +100,11 @@ pub struct Tower {
     pub mortar_target: [f32; 2],
     #[serde(default)]
     pub sub_submerged: bool,
+    /// Cached Spike Factory drop point `[sx, sy, dist]` keyed by `spike_drop_range`.
+    #[serde(default)]
+    pub spike_drop_range: f32,
+    #[serde(default)]
+    pub spike_drop: [f32; 3],
 
     // Cached Village / Reactor aura buffs (recomputed ONLY when a Village/Sub changes!)
     #[serde(default = "default_one")]
@@ -159,6 +164,8 @@ impl Tower {
             attack_count: 0,
             mortar_target: [x, y],
             sub_submerged: false,
+            spike_drop_range: -1.0,
+            spike_drop: [0.0; 3],
             village_rate_mult: 1.0,
             village_range_mult: 1.0,
             village_pierce_bonus: 0,

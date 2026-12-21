@@ -313,10 +313,10 @@ const BF16_COUNT_NORM_LUT: [u16; 65] = {
     t
 };
 
-const BF16_RBE_NORM_LUT: [u16; 129] = {
-    let mut t = [0u16; 129];
+const BF16_RBE_NORM_LUT: [u16; 4096] = {
+    let mut t = [0u16; 4096];
     let mut r = 1usize;
-    while r <= 128 {
+    while r < 4096 {
         t[r] = f32_to_bf16_rne(fast_ln(r as f32 + 1.0) * 0.1);
         r += 1;
     }
@@ -404,23 +404,67 @@ fn write_player_bloon_hist_bf16(state: &MatchState, player_idx: usize, out: &mut
             }
         }
     } else {
-        for b in &p.bloons {
-            let inv_len = 1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0);
-            let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
-            let idx = (frac * TRACK_BUCKETS as f32) as usize;
-            let k = b.kind as usize;
-            unsafe {
-                *rbe.get_unchecked_mut(idx) += *rbe_lut.get_unchecked(k) as u32;
-                *counts.get_unchecked_mut(idx) += 1;
-                let k1 = (k + 1) as u8;
-                let mk = max_kind1.get_unchecked_mut(idx);
-                if k1 > *mk {
-                    *mk = k1;
+        let n_ai = state.map.ai_paths.len();
+        let n_sent = state.map.sent_paths.len();
+        if n_ai <= 4 && n_sent <= 4 {
+            let mut inv_ai_lanes = [inv_ai_len; 4];
+            for (i, path) in state.map.ai_paths.iter().enumerate() {
+                inv_ai_lanes[i] = 1.0 / path.total_length.max(1.0);
+            }
+            let mut inv_sent_lanes = inv_ai_lanes;
+            if !same_paths {
+                for (i, path) in state.map.sent_paths.iter().enumerate() {
+                    inv_sent_lanes[i] = 1.0 / path.total_length.max(1.0);
                 }
-                *camo_cnt.get_unchecked_mut(idx) += b.camo as u16;
-                *regrow_cnt.get_unchecked_mut(idx) += b.regrow as u16;
-                if *is_moab_lut.get_unchecked(k) {
-                    *moab_hp.get_unchecked_mut(idx) += b.hp as f32 * (1.0 / 4000.0);
+            }
+            for b in &p.bloons {
+                let inv_len = if same_paths || !b.is_sent {
+                    let li = b.lane_idx as usize;
+                    let idx = if li < n_ai { li } else { li % n_ai };
+                    unsafe { *inv_ai_lanes.get_unchecked(idx) }
+                } else {
+                    let li = b.lane_idx as usize;
+                    let idx = if li < n_sent { li } else { li % n_sent };
+                    unsafe { *inv_sent_lanes.get_unchecked(idx) }
+                };
+                let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
+                let idx = (frac * TRACK_BUCKETS as f32) as usize;
+                let k = b.kind as usize;
+                unsafe {
+                    *rbe.get_unchecked_mut(idx) += *rbe_lut.get_unchecked(k) as u32;
+                    *counts.get_unchecked_mut(idx) += 1;
+                    let k1 = (k + 1) as u8;
+                    let mk = max_kind1.get_unchecked_mut(idx);
+                    if k1 > *mk {
+                        *mk = k1;
+                    }
+                    *camo_cnt.get_unchecked_mut(idx) += b.camo as u16;
+                    *regrow_cnt.get_unchecked_mut(idx) += b.regrow as u16;
+                    if *is_moab_lut.get_unchecked(k) {
+                        *moab_hp.get_unchecked_mut(idx) += b.hp as f32 * (1.0 / 4000.0);
+                    }
+                }
+            }
+        } else {
+            for b in &p.bloons {
+                let inv_len =
+                    1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0);
+                let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
+                let idx = (frac * TRACK_BUCKETS as f32) as usize;
+                let k = b.kind as usize;
+                unsafe {
+                    *rbe.get_unchecked_mut(idx) += *rbe_lut.get_unchecked(k) as u32;
+                    *counts.get_unchecked_mut(idx) += 1;
+                    let k1 = (k + 1) as u8;
+                    let mk = max_kind1.get_unchecked_mut(idx);
+                    if k1 > *mk {
+                        *mk = k1;
+                    }
+                    *camo_cnt.get_unchecked_mut(idx) += b.camo as u16;
+                    *regrow_cnt.get_unchecked_mut(idx) += b.regrow as u16;
+                    if *is_moab_lut.get_unchecked(k) {
+                        *moab_hp.get_unchecked_mut(idx) += b.hp as f32 * (1.0 / 4000.0);
+                    }
                 }
             }
         }
@@ -522,10 +566,12 @@ pub fn extract_observation_into_bf16(state: &MatchState, player_idx: usize, out:
     debug_assert!(out.len() >= OBS_DIM);
     let opp_idx = 1 - player_idx;
 
-    // 1. Global scalars (28)
-    let mut g_tmp = [0.0_f32; GLOBAL_FEAT_DIM];
+    // 1. Global scalars (28, padded to 32 for 2 full AVX-512 vectors with zero scalar tail)
+    let mut g_tmp = [0.0_f32; 32];
     write_global_scalars(state, player_idx, &mut g_tmp);
-    f32_slice_to_bf16(&g_tmp, &mut out[0..GLOBAL_FEAT_DIM]);
+    let mut g_bf = [0u16; 32];
+    f32_slice_to_bf16(&g_tmp, &mut g_bf);
+    out[0..GLOBAL_FEAT_DIM].copy_from_slice(&g_bf[0..GLOBAL_FEAT_DIM]);
 
     // 2. Bloon histograms (96 + 96) — write directly to bf16, skipping empty buckets!
     let b0_start = GLOBAL_FEAT_DIM;
@@ -554,10 +600,12 @@ pub fn extract_observation_into_bf16_cached(
 ) -> (bool, bool) {
     debug_assert!(out.len() >= OBS_DIM);
 
-    // 1. Global scalars (28)
-    let mut g_tmp = [0.0_f32; GLOBAL_FEAT_DIM];
+    // 1. Global scalars (28, padded to 32 for 2 full AVX-512 vectors with zero scalar tail)
+    let mut g_tmp = [0.0_f32; 32];
     write_global_scalars(state, 0, &mut g_tmp);
-    f32_slice_to_bf16(&g_tmp, &mut out[0..GLOBAL_FEAT_DIM]);
+    let mut g_bf = [0u16; 32];
+    f32_slice_to_bf16(&g_tmp, &mut g_bf);
+    out[0..GLOBAL_FEAT_DIM].copy_from_slice(&g_bf[0..GLOBAL_FEAT_DIM]);
 
     // 2. Bloon histograms (96 + 96)
     let b0_start = GLOBAL_FEAT_DIM;

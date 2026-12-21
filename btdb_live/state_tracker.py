@@ -34,6 +34,7 @@ from .vision import DetectedOppTower, HudReading
 KIND_DART = 0
 KIND_FARM = 1
 KIND_ACE = 2
+MAX_SEND_QUEUE = 5
 
 
 @dataclass
@@ -91,6 +92,7 @@ class PendingExpectation:
     farm_slot_idx: int = -1
     prev_p1: int = 0
     prev_p2: int = 0
+    other_spend: float = 0.0
 
 
 class LiveStateTracker:
@@ -171,6 +173,7 @@ class LiveStateTracker:
         self.opp_tower_boosts_left: int = 0 if self.old_school else 3
         self.opp_bloon_boosts_left: int = 0 if self.old_school else 3
         self.send_cooldowns: List[float] = [0.0] * NUM_SENDS
+        self.send_queue: List[float] = []  # Shared 5-slot FIFO load_remaining_s queue matching btdb-sim
         self.target_toggle_cd_s: float = 0.0
         self.sell_cd_s: float = 0.0
 
@@ -193,7 +196,8 @@ class LiveStateTracker:
         self._blocked_place_actions: set = set()
         self._farm_slot_fail_counts: dict = {}
         self._blocked_farm_slots: set = set()
-        self._upg_fail_counts: dict = {}  # (tower_id, path) -> consecutive no-drop count
+        self._upg_fail_counts: dict = {}      # (tower_id, path) -> consecutive no-drop count
+        self._upg_cooldown_until: dict = {}   # (tower_id, path) -> time_s to re-enable stuck upgrade
 
     def advance_timers(self, dt: float) -> None:
         dt = max(0.0, float(dt))
@@ -208,6 +212,13 @@ class LiveStateTracker:
         for i in range(NUM_SENDS):
             if self.send_cooldowns[i] > 0.0:
                 self.send_cooldowns[i] = max(0.0, self.send_cooldowns[i] - dt)
+        rem_q = dt
+        while self.send_queue and rem_q > 0.0:
+            if self.send_queue[0] > rem_q:
+                self.send_queue[0] -= rem_q
+                rem_q = 0.0
+            else:
+                rem_q -= self.send_queue.pop(0)
         for t in self.towers:
             if t.ability_cd > 0.0:
                 t.ability_cd = max(0.0, t.ability_cd - dt)
@@ -398,9 +409,10 @@ class LiveStateTracker:
                 p = self._pending
                 elapsed_p = self.time_s - p.created_time
                 crossed_eco = int(self.time_s // 6.0) > int(p.created_time // 6.0)
-                # Fast early-confirm: the instant cash starts dropping (>=20% of cost, no eco collision),
-                # unlock immediately so rapid 4Hz upgrade chains (e.g. 0-4 GZ / 0-3 Trip Dart) never stall!
-                if (not crossed_eco) and hud.cash <= (p.cash_before - max(25.0, p.expected_cost * 0.20)):
+                # Fast early-confirm: the instant cash starts dropping (>=20% of cost beyond concurrent sends,
+                # no eco collision), unlock immediately so rapid 4Hz upgrade chains never stall!
+                eff_cash_before = p.cash_before - p.other_spend
+                if (not crossed_eco) and hud.cash <= (eff_cash_before - max(25.0, p.expected_cost * 0.20)):
                     if p.kind == "upgrade":
                         path_idx = 0 if p.action_id in (22, 24, 26) else 1
                         self._upg_fail_counts[(p.tower_id, path_idx)] = 0
@@ -410,8 +422,7 @@ class LiveStateTracker:
                 elif elapsed_p >= 0.90:
                     # Fallback full check only if cash hasn't visibly started dropping (or collided with an eco tick)
                     eco_pad = (self.eco + 40.0) if crossed_eco else 40.0
-                    max_expected_cash = p.cash_before + eco_pad - p.expected_cost * 0.65
-                    actual_drop = (p.cash_before + (self.eco if crossed_eco else 0.0)) - hud.cash
+                    max_expected_cash = eff_cash_before + eco_pad - p.expected_cost * 0.65
                     if hud.cash > max_expected_cash and p.expected_cost >= 90.0:
                         if p.kind == "place":
                             self.towers = [t for t in self.towers if t.tower_id != p.tower_id]
@@ -436,36 +447,24 @@ class LiveStateTracker:
                             self._upg_fail_counts[ukey] = ufc
                             for t in self.towers:
                                 if t.tower_id == p.tower_id:
+                                    # Always roll back failed upgrades — never fabricate tier 4 (e.g. phantom SMFC/GZ)!
+                                    t.path1 = p.prev_p1
+                                    t.path2 = p.prev_p2
+                                    t.total_invested = max(0.0, t.total_invested - p.expected_cost)
                                     if ufc >= 3:
-                                        other = t.path2 if path_idx == 0 else t.path1
-                                        cap_tier = 2 if other >= 3 else 4
-                                        if path_idx == 0:
-                                            t.path1 = max(t.path1, cap_tier)
-                                        else:
-                                            t.path2 = max(t.path2, cap_tier)
+                                        self._upg_cooldown_until[ukey] = self.time_s + 15.0
                                         self._upg_fail_counts[ukey] = 0
-                                        note = f"Synced maxed/locked upgrade id={p.tower_id} path={path_idx} -> tier {cap_tier}"
+                                        note = (
+                                            f"Rollback + 15s cooldown stuck upgrade id={p.tower_id} path={path_idx} "
+                                            f"(stays {t.path1}-{t.path2}, cash={hud.cash:.0f} vs before={p.cash_before:.0f})"
+                                        )
                                     else:
-                                        t.path1 = p.prev_p1
-                                        t.path2 = p.prev_p2
-                                        t.total_invested = max(0.0, t.total_invested - p.expected_cost)
                                         note = f"Rollback phantom upgrade id={p.tower_id} (cash={hud.cash:.0f} vs before={p.cash_before:.0f})"
                                     break
                     else:
                         if p.kind == "upgrade":
                             path_idx = 0 if p.action_id in (22, 24, 26) else 1
                             self._upg_fail_counts[(p.tower_id, path_idx)] = 0
-                            for t in self.towers:
-                                if t.tower_id == p.tower_id:
-                                    spec = self.specs.dart if t.kind == KIND_DART else (self.specs.farm if t.kind == KIND_FARM else self.specs.ace)
-                                    costs = spec.path1_costs if path_idx == 0 else spec.path2_costs
-                                    for tier_i, c in enumerate(costs):
-                                        if c >= 400.0 and abs(actual_drop - c) <= max(60.0, 0.12 * c):
-                                            if path_idx == 0 and (tier_i + 1) > t.path1:
-                                                t.path1 = tier_i + 1
-                                            elif path_idx == 1 and (tier_i + 1) > t.path2:
-                                                t.path2 = tier_i + 1
-                                    break
                     self._pending = None
             self.cash = hud.cash
 
@@ -492,6 +491,8 @@ class LiveStateTracker:
         best: Optional[Tuple[TrackedTower, float, int]] = None
         for t in self.towers:
             if t.kind != kind:
+                continue
+            if self._upg_cooldown_until.get((t.tower_id, path), 0.0) > self.time_s:
                 continue
             cost = t.upgrade_cost(path, self.specs)
             if cost is None or cost > cash_eps:
@@ -606,8 +607,8 @@ class LiveStateTracker:
             and self.bloon_boost_cd_s <= 0.0
         )
 
-        # Bloon sends 36..58 (disabled in Practice Mode since there is no opponent!)
-        if sends_enabled and (not in_pregame):
+        # Bloon sends 36..58 (disabled in Practice Mode; single shared 5-slot FIFO queue matching BTDB1/btdb-sim)
+        if sends_enabled and (not in_pregame) and len(self.send_queue) < MAX_SEND_QUEUE:
             for i, spec in enumerate(self.specs.sends):
                 if spec.is_available(self.round_num) and self.send_cooldowns[i] <= 0.0 and cash_eps >= spec.cost:
                     mask[36 + i] = True
@@ -712,6 +713,9 @@ class LiveStateTracker:
             if t is None:
                 return plan
             self.towers = [x for x in self.towers if x.tower_id != t.tower_id]
+            for p_idx in (0, 1):
+                self._upg_fail_counts.pop((t.tower_id, p_idx), None)
+                self._upg_cooldown_until.pop((t.tower_id, p_idx), None)
             self.cash += t.total_invested * self.specs.sell_ratio + t.bank_balance
             self.sell_cd_s = 1.5
             return {"action_id": action_id, "type": "sell", "kind": kind, "x": t.x, "y": t.y, "tower_id": t.tower_id}
@@ -765,7 +769,14 @@ class LiveStateTracker:
             idx = action_id - 36
             spec = self.specs.sends[idx]
             self.cash = max(0.0, self.cash - spec.cost)
-            self.send_cooldowns[idx] = spec.cooldown_s
+            if self._pending is not None:
+                self._pending.other_spend += spec.cost
+            # Match crates/btdb-sim/src/state.rs: only long-cooldown blimps (MOAB/BFB/ZOMG, cd >= 5.0s)
+            # get a per-send cooldown; eco/rush sends queue sequentially in the shared 5-slot FIFO queue!
+            if spec.cooldown_s >= 5.0:
+                self.send_cooldowns[idx] = spec.cooldown_s
+            load_s = max(spec.cooldown_s, float(spec.count) * spec.spacing_s)
+            self.send_queue.append(load_s)
             return {"action_id": action_id, "type": "send", "send_idx": idx, "spec": spec}
 
         if action_id in (59, 60) and self.spikes_left > 0:

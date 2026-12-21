@@ -217,6 +217,7 @@ fn decode_action_cached(
     player_idx: usize,
     action_id: usize,
     cache: &StaticPlacementCache,
+    mask_cache: Option<&mut PlayerMaskCache>,
 ) -> Action {
     let p = &state.players[player_idx];
     match action_id {
@@ -230,7 +231,18 @@ fn decode_action_cached(
             }
         }
         17 => {
-            if let Some((x, y)) = next_farm_slot_cached(state, player_idx, cache) {
+            let spot = if let Some(mc) = mask_cache {
+                if p.towers.len() < 24 && p.cash + 1e-4 >= state.config.towers.banana_farm.base_cost
+                {
+                    mc.ensure_farm_fresh(state, player_idx, cache);
+                    mc.next_farm_spot
+                } else {
+                    None
+                }
+            } else {
+                next_farm_slot_cached(state, player_idx, cache)
+            };
+            if let Some((x, y)) = spot {
                 Action::Place {
                     kind: TowerKind::BananaFarm,
                     x,
@@ -375,7 +387,7 @@ fn decode_action_cached(
 
 pub fn decode_action(state: &MatchState, player_idx: usize, action_id: usize) -> Action {
     let cache = StaticPlacementCache::new(&state.map, &state.config);
-    decode_action_cached(state, player_idx, action_id, &cache)
+    decode_action_cached(state, player_idx, action_id, &cache, None)
 }
 
 const TF_HAS_DART: u8 = 1 << 0;
@@ -841,7 +853,13 @@ impl EnvSlot {
         scratch: &mut SpatialScratch,
     ) -> (f32, f32, bool, i32, i32, u16) {
         let cache = &map_pool[self.map_idx].cache;
-        let act0 = decode_action_cached(&self.state, 0, a0.max(0) as usize, cache);
+        let act0 = decode_action_cached(
+            &self.state,
+            0,
+            a0.max(0) as usize,
+            cache,
+            Some(&mut self.mask_cache[0]),
+        );
         let mut p0_buf = [Action::Noop; 2];
         let mut p0_len = 0usize;
         if !matches!(act0, Action::Noop) {
@@ -866,7 +884,13 @@ impl EnvSlot {
         let mut p1_ext_len = 0usize;
         let is_external = matches!(self.opponent, OpponentKind::ExternalPolicy);
         if is_external {
-            let act1 = decode_action_cached(&self.state, 1, a1.max(0) as usize, cache);
+            let act1 = decode_action_cached(
+                &self.state,
+                1,
+                a1.max(0) as usize,
+                cache,
+                Some(&mut self.mask_cache[1]),
+            );
             if !matches!(act1, Action::Noop) {
                 p1_ext_buf[0] = act1;
                 p1_ext_len = 1;
@@ -954,11 +978,42 @@ impl EnvSlot {
             self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
             work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
         } else {
-            let b0 = self.state.players[0].bloons.len();
-            let p0 = self.state.players[0].projectiles.len();
-            let b1 = self.state.players[1].bloons.len();
-            let p1 = self.state.players[1].projectiles.len();
-            let w = (b0 + b1) + ((p0 + p1) << 1) + ((b0 * p0 + b1 * p1) >> 4);
+            let p0s = &self.state.players[0];
+            let p1s = &self.state.players[1];
+            let b0 = p0s.bloons.len();
+            let p0 = p0s.projectiles.len();
+            let b1 = p1s.bloons.len();
+            let p1 = p1s.projectiles.len();
+            let t_cnt = p0s.towers.len() + p1s.towers.len();
+            let mut extra_t = 0usize;
+            for t in &p0s.towers {
+                if !matches!(
+                    t.kind,
+                    TowerKind::DartMonkey | TowerKind::BananaFarm | TowerKind::MonkeyAce
+                ) {
+                    extra_t += 1;
+                }
+            }
+            for t in &p1s.towers {
+                if !matches!(
+                    t.kind,
+                    TowerKind::DartMonkey | TowerKind::BananaFarm | TowerKind::MonkeyAce
+                ) {
+                    extra_t += 1;
+                }
+            }
+            let bot_w = match self.opponent {
+                OpponentKind::ScriptedMeta(_) => 24,
+                OpponentKind::ScriptedProFarm(_) => 12,
+                OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
+                OpponentKind::ExternalPolicy => 0,
+            };
+            let w = (b0 + b1)
+                + ((p0 + p1) << 1)
+                + ((b0 * p0 + b1 * p1) >> 4)
+                + (t_cnt << 1)
+                + (extra_t << 2)
+                + bot_w;
             work = w.min(u16::MAX as usize) as u16;
         }
 
@@ -1296,6 +1351,17 @@ fn extract_pair_bf16(
     }
 }
 
+#[derive(Clone, Copy)]
+struct ScalarOut {
+    idx: usize,
+    map_idx: i64,
+    r0: f32,
+    cur_round: i32,
+    win_code: i32,
+    work: u16,
+    done: bool,
+}
+
 /// Vectorized multi-threaded BTDB1 DFA RL environment (supports both v2 Offside and v3 Multi-Map!).
 #[pyclass]
 pub struct VecOffsideEnv {
@@ -1310,6 +1376,8 @@ pub struct VecOffsideEnv {
     last_work: Vec<u16>,
     /// Execution permutation placing heavy late-game envs at front so Rayon avoids tail stragglers.
     exec_order: Vec<usize>,
+    /// Reusable per-Rayon-thread scalar output buffers to eliminate false sharing on pinned host arrays & `last_work`.
+    scalar_bufs: Vec<Vec<ScalarOut>>,
     external_p1_mask: Vec<bool>,
     external_p1_indices: Vec<i64>,
     slot_to_ext_idx: Vec<usize>,
@@ -1361,20 +1429,22 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 // Phase-3 Multi-Loadout League mix (interleaved every 4th slot so every drill_mix
                 // bucket gets an exact 75% Neural / 25% Scripted-Bot split):
                 //   - 24/32 (75.0%): External neural policies (37.5% Dual-SP + 37.5% PFSP in train_ppo.py)
-                //   -  8/32 (25.0%): Anti-forgetting & late-game macro bots:
-                //       6/32 (18.75%) Hard Macro/Lead-Punisher Bots: NFI(6)x2, NFM(9)x2, ProFarm(5)x1, NIV(14)x1
-                //       2/32 ( 6.25%) Rotating across the remaining 6 Meta Loadouts (TFW, BFW, CBM, HFI, BFS, HIV)
-                const HARD_CORE: [u8; 6] = [6, 9, 5, 6, 9, 14];
-                const OTHER_META: [u8; 6] = [7, 8, 11, 12, 13, 15];
+                //   -  8/32 (25.0%): Anti-forgetting & R10-Jugg/Farm macro bots:
+                //       4/32 (12.50%) ProFarmBot (5) — authentic DFA Farm + R10 Juggernaut + R13/R18 punisher
+                //       2/32 ( 6.25%) Hardest Meta Bots: NFI(6), NFM(9), BFW(8), BFS(13)
+                //       2/32 ( 6.25%) All 9 Meta Bots anti-forgetting rotation
+                const HARD_META: [u8; 4] = [6, 9, 8, 13];
+                const ALL_META: [u8; 9] = [6, 7, 8, 9, 11, 12, 13, 14, 15];
                 let slot = i % 32;
                 if (slot & 3) != 3 {
                     0
                 } else {
                     let b_idx = slot >> 2; // 0..8
-                    if b_idx < 6 {
-                        HARD_CORE[b_idx]
-                    } else {
-                        OTHER_META[((i / 32) * 2 + (b_idx - 6)) % OTHER_META.len()]
+                    let blk = i / 32;
+                    match b_idx {
+                        0 | 2 | 4 | 6 => 5, // 4/32 (12.5%) ProFarmBot interleaved evenly across all drill buckets
+                        1 | 5 => HARD_META[(blk * 2 + usize::from(b_idx == 5)) % HARD_META.len()],
+                        _ => ALL_META[(blk * 2 + usize::from(b_idx == 7)) % ALL_META.len()],
                     }
                 }
             }
@@ -1447,6 +1517,11 @@ impl VecOffsideEnv {
             }
         }
         let _ = n;
+        if n_heavy > 1 {
+            order[..n_heavy].sort_unstable_by(|&a, &b| unsafe {
+                work.get_unchecked(b).cmp(work.get_unchecked(a))
+            });
+        }
         n_heavy
     }
 }
@@ -1606,6 +1681,7 @@ impl VecOffsideEnv {
             env_start_rounds,
             last_work,
             exec_order,
+            scalar_bufs: Vec::new(),
             external_p1_mask,
             external_p1_indices,
             slot_to_ext_idx,
@@ -2083,16 +2159,25 @@ impl VecOffsideEnv {
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
-        let work_ptr = SendMutPtr(self.last_work.as_mut_ptr());
+        let n_threads = rayon::current_num_threads().max(1);
+        if self.scalar_bufs.len() < n_threads {
+            let cap = (n / n_threads) + 64;
+            self.scalar_bufs.resize_with(n_threads, || Vec::with_capacity(cap));
+        }
+        for b in &mut self.scalar_bufs {
+            b.clear();
+        }
+        let bufs_ptr = SendMutPtr(self.scalar_bufs.as_mut_ptr());
 
-        let done_count: usize = py.allow_threads(|| {
+        py.allow_threads(|| {
             let cursor = AtomicUsize::new(0);
-            let done_total = AtomicUsize::new(0);
-            rayon::broadcast(|_| {
+            rayon::broadcast(|ctx| {
+                let tid = ctx.index();
+                debug_assert!(tid < n_threads);
+                let local_buf = unsafe { bufs_ptr.get_mut(tid) };
                 WORKER_SCRATCH.with(|cell| {
                 let mut scratch_guard = cell.borrow_mut();
                 let scratch = &mut *scratch_guard;
-                let mut local_done = 0usize;
                 loop {
                     let cur = cursor.load(Ordering::Relaxed);
                     if cur >= n {
@@ -2102,11 +2187,11 @@ impl VecOffsideEnv {
                     let chunk = if cur < n_heavy {
                         1
                     } else if rem > 256 {
-                        8
+                        16
                     } else if rem > 96 {
-                        4
+                        8
                     } else if rem > 32 {
-                        2
+                        4
                     } else {
                         1
                     };
@@ -2136,16 +2221,15 @@ impl VecOffsideEnv {
                             map_pool, scratch,
                         );
 
-                        unsafe {
-                            work_ptr.write_at(idx, work);
-                            r0_ptr.write_at(idx, r0);
-                            done_ptr.write_at(idx, if done { 1.0 } else { 0.0 });
-                            rnd_ptr.write_at(idx, cur_round);
-                            win_ptr.write_at(idx, win_code);
-                            if has_map_ids {
-                                map_id_ptr.write_at(idx, slot.map_idx as i64);
-                            }
-                        }
+                        local_buf.push(ScalarOut {
+                            idx,
+                            map_idx: slot.map_idx as i64,
+                            r0,
+                            cur_round,
+                            win_code,
+                            work,
+                            done,
+                        });
 
                         let cache = &map_pool[slot.map_idx].cache;
                         let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
@@ -2230,17 +2314,28 @@ impl VecOffsideEnv {
                                 }
                             }
                         }
-
-                        local_done += usize::from(done);
                     }
-                }
-                if local_done > 0 {
-                    done_total.fetch_add(local_done, Ordering::Relaxed);
                 }
                 });
             });
-            done_total.into_inner()
         });
+
+        let mut done_count = 0usize;
+        for buf in &mut self.scalar_bufs {
+            for s in buf.drain(..) {
+                unsafe {
+                    *self.last_work.get_unchecked_mut(s.idx) = s.work;
+                    r0_ptr.write_at(s.idx, s.r0);
+                    done_ptr.write_at(s.idx, if s.done { 1.0 } else { 0.0 });
+                    rnd_ptr.write_at(s.idx, s.cur_round);
+                    win_ptr.write_at(s.idx, s.win_code);
+                    if has_map_ids {
+                        map_id_ptr.write_at(s.idx, s.map_idx);
+                    }
+                }
+                done_count += usize::from(s.done);
+            }
+        }
 
         Ok(done_count)
     }
@@ -2349,16 +2444,25 @@ impl VecOffsideEnv {
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
-        let work_ptr = SendMutPtr(self.last_work.as_mut_ptr());
+        let n_threads = rayon::current_num_threads().max(1);
+        if self.scalar_bufs.len() < n_threads {
+            let cap = (n / n_threads) + 64;
+            self.scalar_bufs.resize_with(n_threads, || Vec::with_capacity(cap));
+        }
+        for b in &mut self.scalar_bufs {
+            b.clear();
+        }
+        let bufs_ptr = SendMutPtr(self.scalar_bufs.as_mut_ptr());
 
-        let done_count: usize = py.allow_threads(|| {
+        py.allow_threads(|| {
             let cursor = AtomicUsize::new(0);
-            let done_total = AtomicUsize::new(0);
-            rayon::broadcast(|_| {
+            rayon::broadcast(|ctx| {
+                let tid = ctx.index();
+                debug_assert!(tid < n_threads);
+                let local_buf = unsafe { bufs_ptr.get_mut(tid) };
                 WORKER_SCRATCH.with(|cell| {
                 let mut scratch_guard = cell.borrow_mut();
                 let scratch = &mut *scratch_guard;
-                let mut local_done = 0usize;
                 loop {
                     let cur = cursor.load(Ordering::Relaxed);
                     if cur >= n {
@@ -2368,11 +2472,11 @@ impl VecOffsideEnv {
                     let chunk = if cur < n_heavy {
                         1
                     } else if rem > 256 {
-                        8
+                        16
                     } else if rem > 96 {
-                        4
+                        8
                     } else if rem > 32 {
-                        2
+                        4
                     } else {
                         1
                     };
@@ -2402,16 +2506,15 @@ impl VecOffsideEnv {
                             map_pool, scratch,
                         );
 
-                        unsafe {
-                            work_ptr.write_at(idx, work);
-                            r0_ptr.write_at(idx, r0);
-                            done_ptr.write_at(idx, if done { 1.0 } else { 0.0 });
-                            rnd_ptr.write_at(idx, cur_round);
-                            win_ptr.write_at(idx, win_code);
-                            if has_map_ids {
-                                map_id_ptr.write_at(idx, slot.map_idx as i64);
-                            }
-                        }
+                        local_buf.push(ScalarOut {
+                            idx,
+                            map_idx: slot.map_idx as i64,
+                            r0,
+                            cur_round,
+                            win_code,
+                            work,
+                            done,
+                        });
 
                         let cache = &map_pool[slot.map_idx].cache;
                         let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
@@ -2496,17 +2599,28 @@ impl VecOffsideEnv {
                                 }
                             }
                         }
-
-                        local_done += usize::from(done);
                     }
-                }
-                if local_done > 0 {
-                    done_total.fetch_add(local_done, Ordering::Relaxed);
                 }
                 });
             });
-            done_total.into_inner()
         });
+
+        let mut done_count = 0usize;
+        for buf in &mut self.scalar_bufs {
+            for s in buf.drain(..) {
+                unsafe {
+                    *self.last_work.get_unchecked_mut(s.idx) = s.work;
+                    r0_ptr.write_at(s.idx, s.r0);
+                    done_ptr.write_at(s.idx, if s.done { 1.0 } else { 0.0 });
+                    rnd_ptr.write_at(s.idx, s.cur_round);
+                    win_ptr.write_at(s.idx, s.win_code);
+                    if has_map_ids {
+                        map_id_ptr.write_at(s.idx, s.map_idx);
+                    }
+                }
+                done_count += usize::from(s.done);
+            }
+        }
 
         Ok(done_count)
     }
@@ -2709,7 +2823,7 @@ impl VecOffsideEnv {
                 let obs_arr = PyArray1::from_vec(py, obs);
                 let mask_arr = PyArray1::from_vec(py, mask);
                 let act_id: usize = policy_fn.call1(py, (obs_arr, mask_arr))?.extract(py)?;
-                let act = decode_action_cached(&st, 0, act_id, &entry.cache);
+                let act = decode_action_cached(&st, 0, act_id, &entry.cache, None);
                 if !matches!(act, Action::Noop) {
                     p0_buf[0] = act;
                     p0_len = 1;
@@ -2777,7 +2891,7 @@ impl VecOffsideEnv {
                 let act0_id: usize = p0_fn
                     .call1(py, (PyArray1::from_vec(py, obs0), PyArray1::from_vec(py, mask0)))?
                     .extract(py)?;
-                let act0 = decode_action_cached(&st, 0, act0_id, &entry.cache);
+                let act0 = decode_action_cached(&st, 0, act0_id, &entry.cache, None);
                 if !matches!(act0, Action::Noop) {
                     p0_buf[0] = act0;
                     p0_len = 1;
@@ -2796,7 +2910,7 @@ impl VecOffsideEnv {
                 let act1_id: usize = p1_fn
                     .call1(py, (PyArray1::from_vec(py, obs1), PyArray1::from_vec(py, mask1)))?
                     .extract(py)?;
-                let act1 = decode_action_cached(&st, 1, act1_id, &entry.cache);
+                let act1 = decode_action_cached(&st, 1, act1_id, &entry.cache, None);
                 if !matches!(act1, Action::Noop) {
                     p1_buf[0] = act1;
                     p1_len = 1;

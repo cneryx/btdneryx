@@ -8,6 +8,261 @@ pub const STATUS_SLOWED: u8 = 1 << 2;
 pub const STATUS_BURNING: u8 = 1 << 3;
 pub const STATUS_ICE_SHARDS: u8 = 1 << 4;
 pub const STATUS_PERMAFROST: u8 = 1 << 5;
+pub const STATUS_FLOAT_MASK: u8 = STATUS_FROZEN | STATUS_STUNNED | STATUS_SLOWED | STATUS_BURNING;
+
+/// Cold Phase-2 status floats stored sparsely in `PlayerState::bloon_statuses` (zero memory in pure DFA!).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct BloonStatus {
+    pub freeze_s: f32,
+    pub stun_s: f32,
+    pub slow_s: f32,
+    pub slow_mult: f32,
+    pub burn_s: f32,
+    pub burn_tick_s: f32,
+}
+
+impl Default for BloonStatus {
+    #[inline]
+    fn default() -> Self {
+        Self {
+            freeze_s: 0.0,
+            stun_s: 0.0,
+            slow_s: 0.0,
+            slow_mult: 1.0,
+            burn_s: 0.0,
+            burn_tick_s: 0.0,
+        }
+    }
+}
+
+/// Sparse side table mapping `bloon_id -> BloonStatus`.
+/// Linear scan for `<= 8` active entries (1 cache line, zero hash table allocation);
+/// automatically promotes to a power-of-two open-addressing index above 8 entries so
+/// global abilities (Absolute Zero, Sabotage, Pop and Awe) stay O(1)!
+#[derive(Debug, Clone, Default)]
+pub struct BloonStatusTable {
+    entries: Vec<(u32, BloonStatus)>,
+    buckets: Vec<u32>,
+}
+
+impl BloonStatusTable {
+    const HASH_THRESHOLD: usize = 8;
+
+    #[inline]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[inline(always)]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[inline(always)]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.buckets.clear();
+        if self.entries.capacity() > 64 {
+            self.entries.shrink_to(16);
+        }
+        if self.buckets.capacity() > 128 {
+            self.buckets.shrink_to(0);
+        }
+    }
+
+    #[inline(always)]
+    fn hash_id(id: u32) -> usize {
+        id.wrapping_mul(0x9E37_79B9) as usize
+    }
+
+    fn rebuild_index(&mut self, min_buckets: usize) {
+        let cap = min_buckets.max(self.entries.len().next_power_of_two() * 2).max(32);
+        self.buckets.clear();
+        self.buckets.resize(cap, 0);
+        let mask = cap - 1;
+        for (i, &(id, _)) in self.entries.iter().enumerate() {
+            let mut slot = Self::hash_id(id) & mask;
+            while unsafe { *self.buckets.get_unchecked(slot) } != 0 {
+                slot = (slot + 1) & mask;
+            }
+            unsafe {
+                *self.buckets.get_unchecked_mut(slot) = (i + 1) as u32;
+            }
+        }
+    }
+
+    #[inline]
+    fn find_entry_idx(&self, id: u32) -> Option<usize> {
+        if self.buckets.is_empty() {
+            for (i, &(eid, _)) in self.entries.iter().enumerate() {
+                if eid == id {
+                    return Some(i);
+                }
+            }
+            return None;
+        }
+        let mask = self.buckets.len() - 1;
+        let mut slot = Self::hash_id(id) & mask;
+        loop {
+            let v = unsafe { *self.buckets.get_unchecked(slot) };
+            if v == 0 {
+                return None;
+            }
+            let idx = (v - 1) as usize;
+            if unsafe { self.entries.get_unchecked(idx).0 } == id {
+                return Some(idx);
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    #[inline]
+    fn remove_bucket_ref(&mut self, id: u32) {
+        if self.buckets.is_empty() {
+            return;
+        }
+        let mask = self.buckets.len() - 1;
+        let mut slot = Self::hash_id(id) & mask;
+        loop {
+            let v = unsafe { *self.buckets.get_unchecked(slot) };
+            if v == 0 {
+                return;
+            }
+            let idx = (v - 1) as usize;
+            if unsafe { self.entries.get_unchecked(idx).0 } == id {
+                break;
+            }
+            slot = (slot + 1) & mask;
+        }
+        // Backward-shift deletion preserves open-addressing probe chains with zero tombstones.
+        let mut hole = slot;
+        loop {
+            slot = (slot + 1) & mask;
+            let v = unsafe { *self.buckets.get_unchecked(slot) };
+            if v == 0 {
+                unsafe {
+                    *self.buckets.get_unchecked_mut(hole) = 0;
+                }
+                return;
+            }
+            let eid = unsafe { self.entries.get_unchecked((v - 1) as usize).0 };
+            let ideal = Self::hash_id(eid) & mask;
+            let dist_hole = slot.wrapping_sub(hole) & mask;
+            let dist_ideal = slot.wrapping_sub(ideal) & mask;
+            if dist_ideal >= dist_hole {
+                unsafe {
+                    *self.buckets.get_unchecked_mut(hole) = v;
+                }
+                hole = slot;
+            }
+        }
+    }
+
+    #[inline]
+    fn update_bucket_ref(&mut self, id: u32, new_entry_idx: usize) {
+        if self.buckets.is_empty() {
+            return;
+        }
+        let mask = self.buckets.len() - 1;
+        let mut slot = Self::hash_id(id) & mask;
+        loop {
+            let v = unsafe { *self.buckets.get_unchecked(slot) };
+            if v == 0 {
+                return;
+            }
+            let idx = (v - 1) as usize;
+            if unsafe { self.entries.get_unchecked(idx).0 } == id {
+                unsafe {
+                    *self.buckets.get_unchecked_mut(slot) = (new_entry_idx + 1) as u32;
+                }
+                return;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, id: u32) -> Option<&BloonStatus> {
+        let idx = self.find_entry_idx(id)?;
+        Some(unsafe { &self.entries.get_unchecked(idx).1 })
+    }
+
+    #[inline]
+    pub fn get_copied(&self, id: u32) -> BloonStatus {
+        self.get(id).copied().unwrap_or_default()
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, id: u32) -> Option<&mut BloonStatus> {
+        let idx = self.find_entry_idx(id)?;
+        Some(unsafe { &mut self.entries.get_unchecked_mut(idx).1 })
+    }
+
+    #[inline]
+    pub fn set(&mut self, id: u32, status: BloonStatus) {
+        if let Some(idx) = self.find_entry_idx(id) {
+            unsafe {
+                self.entries.get_unchecked_mut(idx).1 = status;
+            }
+            return;
+        }
+        let idx = self.entries.len();
+        self.entries.push((id, status));
+        if self.buckets.is_empty() {
+            if self.entries.len() > Self::HASH_THRESHOLD {
+                self.rebuild_index(32);
+            }
+        } else {
+            if self.entries.len() * 2 >= self.buckets.len() {
+                self.rebuild_index(self.buckets.len() * 2);
+            } else {
+                let mask = self.buckets.len() - 1;
+                let mut slot = Self::hash_id(id) & mask;
+                while unsafe { *self.buckets.get_unchecked(slot) } != 0 {
+                    slot = (slot + 1) & mask;
+                }
+                unsafe {
+                    *self.buckets.get_unchecked_mut(slot) = (idx + 1) as u32;
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub fn get_or_insert(&mut self, id: u32) -> &mut BloonStatus {
+        if let Some(idx) = self.find_entry_idx(id) {
+            return unsafe { &mut self.entries.get_unchecked_mut(idx).1 };
+        }
+        self.set(id, BloonStatus::default());
+        let last = self.entries.len() - 1;
+        unsafe { &mut self.entries.get_unchecked_mut(last).1 }
+    }
+
+    #[inline]
+    pub fn remove(&mut self, id: u32) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let Some(idx) = self.find_entry_idx(id) else {
+            return;
+        };
+        let last = self.entries.len() - 1;
+        self.remove_bucket_ref(id);
+        self.entries.swap_remove(idx);
+        if idx != last {
+            let moved_id = unsafe { self.entries.get_unchecked(idx).0 };
+            self.update_bucket_ref(moved_id, idx);
+        }
+        if self.entries.is_empty() && !self.buckets.is_empty() {
+            self.buckets.clear();
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DamageType {
@@ -20,6 +275,8 @@ pub enum DamageType {
     Normal,    // Pops EVERYTHING (Ground Zero, MIB-buffed towers, First Strike, MOAB Assassin, Spikes)
 }
 
+/// Hot bloon struct packed into 36 bytes (down from 60 bytes — cold Phase-2 status floats
+/// live sparsely in `PlayerState::bloon_statuses`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bloon {
     // Hot spatial & identity fields packed in first 16 bytes for cache locality
@@ -40,18 +297,6 @@ pub struct Bloon {
     /// Flat bitmask of active Phase-2 status effects (0 in pure DFA -> single predicted branch!).
     #[serde(default)]
     pub status_flags: u8,
-    #[serde(default)]
-    pub freeze_s: f32,
-    #[serde(default)]
-    pub stun_s: f32,
-    #[serde(default)]
-    pub slow_s: f32,
-    #[serde(default)]
-    pub slow_mult: f32,
-    #[serde(default)]
-    pub burn_s: f32,
-    #[serde(default)]
-    pub burn_tick_s: f32,
 }
 
 impl Bloon {
@@ -103,7 +348,13 @@ impl Bloon {
         } else {
             stats.hp
         };
-        let (x, y) = map.path_for_lane(is_sent, lane_idx).sample_pos(dist);
+        let path = map.path_for_lane(is_sent, lane_idx);
+        let (x, y) = if dist == 0.0 {
+            let p0 = unsafe { *path.samples().get_unchecked(0) };
+            (p0[0], p0[1])
+        } else {
+            path.sample_pos(dist)
+        };
         Self {
             id,
             kind,
@@ -120,22 +371,24 @@ impl Bloon {
             spawn_round,
             boosted: false,
             status_flags: 0,
-            freeze_s: 0.0,
-            stun_s: 0.0,
-            slow_s: 0.0,
-            slow_mult: 1.0,
-            burn_s: 0.0,
-            burn_tick_s: 0.0,
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn is_frozen(&self) -> bool {
-        (self.status_flags & STATUS_FROZEN) != 0 && self.freeze_s > 0.0
+        (self.status_flags & STATUS_FROZEN) != 0
     }
 
     #[inline]
-    pub fn apply_freeze(&mut self, duration_s: f32, can_hit_lead: bool, with_shards: bool, with_permafrost: bool, bloons_cfg: &BloonsConfig) {
+    pub fn apply_freeze(
+        &mut self,
+        duration_s: f32,
+        can_hit_lead: bool,
+        with_shards: bool,
+        with_permafrost: bool,
+        bloons_cfg: &BloonsConfig,
+        statuses: &mut BloonStatusTable,
+    ) {
         let stats = bloons_cfg.get(self.kind);
         if stats.is_moab || self.kind == BloonKind::White || self.kind == BloonKind::Zebra {
             return;
@@ -143,7 +396,8 @@ impl Bloon {
         if self.kind == BloonKind::Lead && !can_hit_lead {
             return;
         }
-        self.freeze_s = self.freeze_s.max(duration_s);
+        let s = statuses.get_or_insert(self.id);
+        s.freeze_s = s.freeze_s.max(duration_s);
         self.status_flags |= STATUS_FROZEN;
         if with_shards {
             self.status_flags |= STATUS_ICE_SHARDS;
@@ -154,29 +408,34 @@ impl Bloon {
     }
 
     #[inline]
-    pub fn apply_stun(&mut self, duration_s: f32, bloons_cfg: &BloonsConfig) {
+    pub fn apply_stun(&mut self, duration_s: f32, bloons_cfg: &BloonsConfig, statuses: &mut BloonStatusTable) {
         if bloons_cfg.get(self.kind).is_moab {
             return;
         }
-        self.stun_s = self.stun_s.max(duration_s);
+        let s = statuses.get_or_insert(self.id);
+        s.stun_s = s.stun_s.max(duration_s);
         self.status_flags |= STATUS_STUNNED;
     }
 
     #[inline]
-    pub fn apply_slow(&mut self, duration_s: f32, speed_mult: f32) {
-        if (self.status_flags & STATUS_SLOWED) == 0 || speed_mult <= self.slow_mult {
-            self.slow_mult = speed_mult.clamp(0.15, 1.0);
+    pub fn apply_slow(&mut self, duration_s: f32, speed_mult: f32, statuses: &mut BloonStatusTable) {
+        let was_slowed = (self.status_flags & STATUS_SLOWED) != 0;
+        let s = statuses.get_or_insert(self.id);
+        if !was_slowed || speed_mult <= s.slow_mult {
+            s.slow_mult = speed_mult.clamp(0.15, 1.0);
         }
-        self.slow_s = self.slow_s.max(duration_s);
+        s.slow_s = s.slow_s.max(duration_s);
         self.status_flags |= STATUS_SLOWED;
     }
 
     #[inline]
-    pub fn apply_burn(&mut self, duration_s: f32, tick_s: f32) {
-        if (self.status_flags & STATUS_BURNING) == 0 {
-            self.burn_tick_s = tick_s;
+    pub fn apply_burn(&mut self, duration_s: f32, tick_s: f32, statuses: &mut BloonStatusTable) {
+        let was_burning = (self.status_flags & STATUS_BURNING) != 0;
+        let s = statuses.get_or_insert(self.id);
+        if !was_burning {
+            s.burn_tick_s = tick_s;
         }
-        self.burn_s = self.burn_s.max(duration_s);
+        s.burn_s = s.burn_s.max(duration_s);
         self.status_flags |= STATUS_BURNING;
     }
 
@@ -207,6 +466,7 @@ impl Bloon {
         map: &OffsideMap,
         next_id: &mut u32,
         out_children: &mut Vec<Bloon>,
+        statuses: &mut BloonStatusTable,
     ) -> (u32, i32, bool) {
         self.apply_damage_ext(
             damage,
@@ -217,6 +477,7 @@ impl Bloon {
             map,
             next_id,
             out_children,
+            statuses,
         )
     }
 
@@ -232,6 +493,7 @@ impl Bloon {
         map: &OffsideMap,
         next_id: &mut u32,
         out_children: &mut Vec<Bloon>,
+        statuses: &mut BloonStatusTable,
     ) -> (u32, i32, bool) {
         if damage <= 0 || self.is_immune(dmg_type, bloons_cfg) {
             return (0, 0, true);
@@ -253,11 +515,28 @@ impl Bloon {
         let mut total_pops = self.hp as u32;
         let mut total_cash = if self.is_sent { 0 } else { stats.cash_per_pop };
 
+        let old_flags = self.status_flags;
+        let has_float_status = (old_flags & STATUS_FLOAT_MASK) != 0;
+        let child_float_flags = old_flags & (STATUS_SLOWED | STATUS_BURNING);
+        let child_status_flags = old_flags & (STATUS_SLOWED | STATUS_BURNING | STATUS_PERMAFROST);
+
         let children = stats.children_slice();
         let child_count = children.len();
         if child_count == 0 {
+            if has_float_status {
+                statuses.remove(self.id);
+            }
             return (total_pops, total_cash, false);
         }
+
+        let inherited_status = if child_float_flags != 0 {
+            let mut s = statuses.get_copied(self.id);
+            s.freeze_s = 0.0;
+            s.stun_s = 0.0;
+            Some(s)
+        } else {
+            None
+        };
 
         let spacing = bloons_cfg.child_spacing_px;
         let path = map.path_for_lane(self.is_sent, self.lane_idx);
@@ -294,6 +573,9 @@ impl Bloon {
                     let (px, py) = path.sample_pos(cd);
                     (cd, px, py)
                 };
+                if let Some(st) = inherited_status {
+                    statuses.set(id, st);
+                }
                 out_children.push(Bloon {
                     id,
                     kind: ckind,
@@ -309,14 +591,11 @@ impl Bloon {
                     regrow_timer: bloons_cfg.regrow_interval_s,
                     spawn_round: self.spawn_round,
                     boosted: self.boosted,
-                    status_flags: self.status_flags & (STATUS_SLOWED | STATUS_BURNING | STATUS_PERMAFROST),
-                    freeze_s: 0.0,
-                    stun_s: 0.0,
-                    slow_s: self.slow_s,
-                    slow_mult: self.slow_mult,
-                    burn_s: self.burn_s,
-                    burn_tick_s: self.burn_tick_s,
+                    status_flags: child_status_flags,
                 });
+            }
+            if has_float_status && child_float_flags == 0 {
+                statuses.remove(self.id);
             }
             return (total_pops, total_cash, false);
         }
@@ -396,6 +675,9 @@ impl Bloon {
             } else {
                 path.sample_pos(cdist)
             };
+            if let Some(st) = inherited_status {
+                statuses.set(id, st);
+            }
             out_children.push(Bloon {
                 id,
                 kind: ckind,
@@ -411,14 +693,12 @@ impl Bloon {
                 regrow_timer: bloons_cfg.regrow_interval_s,
                 spawn_round: self.spawn_round,
                 boosted: self.boosted,
-                status_flags: self.status_flags & (STATUS_SLOWED | STATUS_BURNING | STATUS_PERMAFROST),
-                freeze_s: 0.0,
-                stun_s: 0.0,
-                slow_s: self.slow_s,
-                slow_mult: self.slow_mult,
-                burn_s: self.burn_s,
-                burn_tick_s: self.burn_tick_s,
+                status_flags: child_status_flags,
             });
+        }
+
+        if has_float_status && (!reused_self_id || child_float_flags == 0) {
+            statuses.remove(self.id);
         }
 
         (total_pops, total_cash, false)
@@ -440,6 +720,7 @@ impl Bloon {
         map: &OffsideMap,
         next_id: &mut u32,
         out_children: &mut Vec<Bloon>,
+        statuses: &mut BloonStatusTable,
     ) -> (u32, i32, bool) {
         if damage <= 0 || self.is_immune(dmg_type, bloons_cfg) {
             return (0, 0, true);
@@ -466,22 +747,42 @@ impl Bloon {
                 map,
                 next_id,
                 out_children,
+                statuses,
             );
         }
 
         let total_pops = self.hp as u32;
         let total_cash = if self.is_sent { 0 } else { stats_pre.cash_per_pop };
+        let old_flags = self.status_flags;
+        let has_float_status = (old_flags & STATUS_FLOAT_MASK) != 0;
         let children = stats_pre.children_slice();
         let child_count = children.len();
         if child_count == 0 {
+            if has_float_status {
+                statuses.remove(self.id);
+            }
             return (total_pops, total_cash, false);
         }
+
+        let child_float_flags = old_flags & (STATUS_SLOWED | STATUS_BURNING);
+        let child_status_flags = old_flags & (STATUS_SLOWED | STATUS_BURNING | STATUS_PERMAFROST);
+        let inherited_status = if child_float_flags != 0 {
+            let mut s = statuses.get_copied(self.id);
+            s.freeze_s = 0.0;
+            s.stun_s = 0.0;
+            statuses.set(self.id, s);
+            Some(s)
+        } else {
+            if has_float_status {
+                statuses.remove(self.id);
+            }
+            None
+        };
 
         let mut moab_scale = -1.0_f32;
         if child_count > 1 {
             let spacing = bloons_cfg.child_spacing_px;
             let path = map.path_for_lane(self.is_sent, self.lane_idx);
-            let child_status = self.status_flags & (STATUS_SLOWED | STATUS_BURNING | STATUS_PERMAFROST);
             for i in (1..child_count).rev() {
                 let ckind = children[i];
                 let cstats = bloons_cfg.get(ckind);
@@ -497,6 +798,9 @@ impl Bloon {
                 *next_id += 1;
                 let cd = (self.dist - (i as f32) * spacing).max(0.0);
                 let (px, py) = path.sample_pos(cd);
+                if let Some(st) = inherited_status {
+                    statuses.set(nid, st);
+                }
                 out_children.push(Bloon {
                     id: nid,
                     kind: ckind,
@@ -512,13 +816,7 @@ impl Bloon {
                     regrow_timer: bloons_cfg.regrow_interval_s,
                     spawn_round: self.spawn_round,
                     boosted: self.boosted,
-                    status_flags: child_status,
-                    freeze_s: 0.0,
-                    stun_s: 0.0,
-                    slow_s: self.slow_s,
-                    slow_mult: self.slow_mult,
-                    burn_s: self.burn_s,
-                    burn_tick_s: self.burn_tick_s,
+                    status_flags: child_status_flags,
                 });
             }
         }
@@ -539,9 +837,7 @@ impl Bloon {
         self.camo = self.camo && !c0_stats.is_moab;
         self.regrow = self.regrow && !c0_stats.is_moab;
         self.regrow_timer = bloons_cfg.regrow_interval_s;
-        self.status_flags &= STATUS_SLOWED | STATUS_BURNING | STATUS_PERMAFROST;
-        self.freeze_s = 0.0;
-        self.stun_s = 0.0;
+        self.status_flags = child_status_flags;
 
         (total_pops, total_cash, true)
     }

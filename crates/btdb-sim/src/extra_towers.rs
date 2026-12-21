@@ -5,11 +5,11 @@
 
 use crate::action::ActionResult;
 use crate::bloon::{
-    Bloon, DamageType, STATUS_FROZEN, STATUS_ICE_SHARDS, STATUS_PERMAFROST,
+    Bloon, BloonStatusTable, DamageType, STATUS_FROZEN, STATUS_ICE_SHARDS, STATUS_PERMAFROST,
 };
 use crate::config::{GameConfig, TowersConfig, DT};
 use crate::map::BattleMap;
-use crate::projectile::{HitIds, Projectile, ProjectileKind};
+use crate::projectile::{Projectile, ProjectileKind};
 use crate::state::{PlayerState, RoadSpikePile, SpatialGrid};
 use crate::tower::{Tower, TowerKind};
 use std::f32::consts::TAU;
@@ -150,8 +150,6 @@ fn mk_proj(
         push_back_px: 0.0,
         split_count: 0,
         split_is_cluster: false,
-        strip_camo: false,
-        hit_ids: HitIds::new(),
     }
 }
 
@@ -253,6 +251,7 @@ fn find_target_bloon(
 }
 
 /// Applies instant AoE damage + optional status effects directly to `bloons` within `radius` of `(cx, cy)`.
+/// Returns `(total_pops, total_cash, grid_mutated)`.
 #[allow(clippy::too_many_arguments)]
 fn apply_instant_aoe(
     cx: f32,
@@ -270,13 +269,15 @@ fn apply_instant_aoe(
     bloons: &mut Vec<Bloon>,
     scratch_children: &mut Vec<Bloon>,
     next_id: &mut u32,
+    statuses: &mut BloonStatusTable,
     cfg: &GameConfig,
     map: &BattleMap,
-) -> (u64, i32) {
+) -> (u64, i32, bool) {
     let radii = &cfg.bloons.radius;
     let mut hits = 0usize;
     let mut total_pops = 0u64;
     let mut total_cash = 0i32;
+    let mut grid_mutated = false;
     scratch_children.clear();
 
     let mut i = 0;
@@ -294,14 +295,15 @@ fn apply_instant_aoe(
             continue;
         }
         hits += 1;
-        if strip_camo {
+        if strip_camo && b.camo {
             b.camo = false;
+            grid_mutated = true;
         }
         if stun_s > 0.0 {
-            b.apply_stun(stun_s, &cfg.bloons);
+            b.apply_stun(stun_s, &cfg.bloons, statuses);
         }
         if burn_s > 0.0 {
-            b.apply_burn(burn_s, burn_tick_s);
+            b.apply_burn(burn_s, burn_tick_s, statuses);
         }
         if damage > 0 {
             let (pops, cash, alive) = b.apply_damage_ext_inplace(
@@ -313,7 +315,11 @@ fn apply_instant_aoe(
                 map,
                 next_id,
                 scratch_children,
+                statuses,
             );
+            if pops > 0 {
+                grid_mutated = true;
+            }
             total_pops += pops as u64;
             total_cash += cash;
             if !alive {
@@ -324,9 +330,10 @@ fn apply_instant_aoe(
         i += 1;
     }
     if !scratch_children.is_empty() {
+        grid_mutated = true;
         bloons.append(scratch_children);
     }
-    (total_pops, total_cash)
+    (total_pops, total_cash, grid_mutated)
 }
 
 /// Activates Tier-4 Path-2 ability for any of the 9 Phase-2 towers.
@@ -348,7 +355,7 @@ pub fn activate_extra_ability(
             p.towers[t_idx].ability_active_s = ncfg.sabo_duration_s;
             p.sabo_remaining_s = p.sabo_remaining_s.max(ncfg.sabo_duration_s);
             for b in &mut p.bloons {
-                b.apply_slow(ncfg.sabo_duration_s, ncfg.sabo_speed_mult);
+                b.apply_slow(ncfg.sabo_duration_s, ncfg.sabo_speed_mult, &mut p.bloon_statuses);
             }
             ActionResult::Applied
         }
@@ -391,6 +398,9 @@ pub fn activate_extra_ability(
                 return ActionResult::RejectedCooldownOrUnavailable;
             };
             let hooked = p.bloons.swap_remove(bi);
+            if (hooked.status_flags & crate::bloon::STATUS_FLOAT_MASK) != 0 {
+                p.bloon_statuses.remove(hooked.id);
+            }
             let pops = hooked.hp.max(1) as u64;
             p.towers[t_idx].ability_cooldown = bcfg.pirates_cooldown_s * cd_mult;
             p.towers[t_idx].pops += pops;
@@ -425,21 +435,29 @@ pub fn activate_extra_ability(
                 map,
                 &mut next_id,
                 &mut children,
+                &mut p.bloon_statuses,
             );
             if !alive {
                 // Authentic BTDB1 First Strike overkill deletes MOAB/ZOMG cleanly if 4000 >= HP!
                 let was_zomg_oneshot = p.bloons[bi].hp <= scfg.first_strike_damage
                     && cfg.bloons.get(p.bloons[bi].kind).is_moab;
-                p.bloons.swap_remove(bi);
+                let removed = p.bloons.swap_remove(bi);
                 if was_zomg_oneshot {
+                    for ch in &children {
+                        if (ch.status_flags & crate::bloon::STATUS_FLOAT_MASK) != 0 {
+                            p.bloon_statuses.remove(ch.id);
+                        }
+                    }
                     children.clear();
+                } else if (removed.status_flags & crate::bloon::STATUS_FLOAT_MASK) != 0 {
+                    p.bloon_statuses.remove(removed.id);
                 }
             }
             if !children.is_empty() {
                 p.bloons.extend(children);
             }
             let mut splash_buf = Vec::new();
-            let (sp_pops, sp_cash) = apply_instant_aoe(
+            let (sp_pops, sp_cash, _) = apply_instant_aoe(
                 tx,
                 ty,
                 scfg.first_strike_splash_radius,
@@ -455,6 +473,7 @@ pub fn activate_extra_ability(
                 &mut p.bloons,
                 &mut splash_buf,
                 &mut next_id,
+                &mut p.bloon_statuses,
                 cfg,
                 map,
             );
@@ -493,6 +512,7 @@ pub fn activate_extra_ability(
                 map,
                 &mut next_id,
                 &mut children,
+                &mut p.bloon_statuses,
             );
             if !alive {
                 p.bloons.swap_remove(bi);
@@ -517,8 +537,8 @@ pub fn activate_extra_ability(
             let icfg = &ecfg.ice_tower;
             p.towers[t_idx].ability_cooldown = icfg.az_cooldown_s * cd_mult;
             for b in &mut p.bloons {
-                b.apply_freeze(icfg.az_freeze_s, true, false, true, &cfg.bloons);
-                b.apply_slow(icfg.az_slow_s, icfg.az_moab_slow_mult);
+                b.apply_freeze(icfg.az_freeze_s, true, false, true, &cfg.bloons, &mut p.bloon_statuses);
+                b.apply_slow(icfg.az_slow_s, icfg.az_moab_slow_mult, &mut p.bloon_statuses);
             }
             ActionResult::Applied
         }
@@ -552,7 +572,7 @@ pub fn activate_extra_ability(
             let (tx, ty) = (p.towers[t_idx].x, p.towers[t_idx].y);
             let mut next_id = p.next_entity_id;
             let mut scratch = Vec::new();
-            let (pops, cash) = apply_instant_aoe(
+            let (pops, cash, _) = apply_instant_aoe(
                 tx,
                 ty,
                 scfg.tt_ability_radius,
@@ -568,6 +588,7 @@ pub fn activate_extra_ability(
                 &mut p.bloons,
                 &mut scratch,
                 &mut next_id,
+                &mut p.bloon_statuses,
                 cfg,
                 map,
             );
@@ -615,7 +636,7 @@ pub fn activate_extra_ability(
 }
 
 /// Steps one Phase-2 Tier-1 tower for 1 tick (20 Hz), firing projectiles or instant AoE/status effects.
-/// Returns `(direct_pops, direct_cash, needs_aura_recompute)`.
+/// Returns `(direct_pops, direct_cash, needs_aura_recompute, grid_mutated)`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn step_extra_tower(
     t_idx: usize,
@@ -625,13 +646,15 @@ pub(crate) fn step_extra_tower(
     projectiles: &mut Vec<Projectile>,
     scratch_children: &mut Vec<Bloon>,
     next_id: &mut u32,
+    statuses: &mut BloonStatusTable,
     boost_speed_mult: f32,
     cfg: &GameConfig,
     map: &BattleMap,
-) -> (u64, i32, bool) {
+) -> (u64, i32, bool, bool) {
     let mut direct_pops = 0u64;
     let mut direct_cash = 0i32;
     let mut aura_changed = false;
+    let mut grid_mutated = false;
 
     let rate_mult = boost_speed_mult * towers[t_idx].village_rate_mult;
     {
@@ -657,7 +680,7 @@ pub(crate) fn step_extra_tower(
     }
 
     if bloons.is_empty() {
-        return (0, 0, aura_changed);
+        return (0, 0, aura_changed, false);
     }
 
     let kind = towers[t_idx].kind;
@@ -798,7 +821,7 @@ pub(crate) fn step_extra_tower(
                     let sees_camo = towers[t_idx].detects_camo();
                     if p1 >= 2 {
                         towers[t_idx].secondary_timer += wcfg.lightning_cooldown_s;
-                        let (pops, cash) = apply_instant_aoe(
+                        let (pops, cash, mutd) = apply_instant_aoe(
                             tx,
                             ty,
                             wcfg.lightning_chain_radius,
@@ -814,11 +837,13 @@ pub(crate) fn step_extra_tower(
                             bloons,
                             scratch_children,
                             next_id,
+                            statuses,
                             cfg,
                             map,
                         );
                         direct_pops += pops;
                         direct_cash += cash;
+                        grid_mutated |= mutd;
                     }
                     if p2 >= 1 {
                         towers[t_idx].secondary_timer = towers[t_idx].secondary_timer.max(wcfg.fireball_cooldown_s);
@@ -867,6 +892,7 @@ pub(crate) fn step_extra_tower(
                             b.x = nx;
                             b.y = ny;
                             blown += 1;
+                            grid_mutated = true;
                         }
                     }
                 }
@@ -934,7 +960,7 @@ pub(crate) fn step_extra_tower(
                     if p1 >= 4 {
                         // Ring of Fire: instant Fire AoE ring (80 pierce, pops Lead!)
                         towers[t_idx].attack_timer += tcfg.rof_cooldown_s;
-                        let (pops, cash) = apply_instant_aoe(
+                        let (pops, cash, mutd) = apply_instant_aoe(
                             towers[t_idx].x,
                             towers[t_idx].y,
                             towers[t_idx].range(&cfg.towers),
@@ -950,11 +976,13 @@ pub(crate) fn step_extra_tower(
                             bloons,
                             scratch_children,
                             next_id,
+                            statuses,
                             cfg,
                             map,
                         );
                         direct_pops += pops;
                         direct_cash += cash;
+                        grid_mutated |= mutd;
                     } else {
                         let t = &mut towers[t_idx];
                         let cd = if p1 >= 2 {
@@ -1113,7 +1141,7 @@ pub(crate) fn step_extra_tower(
                     } else {
                         scfg.submerge_pulse_s
                     };
-                    let (pops, cash) = apply_instant_aoe(
+                    let (pops, cash, mutd) = apply_instant_aoe(
                         towers[t_idx].x,
                         towers[t_idx].y,
                         towers[t_idx].range(&cfg.towers),
@@ -1129,11 +1157,13 @@ pub(crate) fn step_extra_tower(
                         bloons,
                         scratch_children,
                         next_id,
+                        statuses,
                         cfg,
                         map,
                     );
                     direct_pops += pops;
                     direct_cash += cash;
+                    grid_mutated |= mutd;
                 }
             } else {
                 // Surfaced Sub: homing darts (+ Twin Guns 2x + Airburst 3-way split + Advanced Intel global vision!)
@@ -1261,7 +1291,7 @@ pub(crate) fn step_extra_tower(
             // Active Pop and Awe ability: global stun + damage pulse every 0.5s!
             if towers[t_idx].ability_active_s > 0.0 && towers[t_idx].secondary_timer <= 0.0 {
                 towers[t_idx].secondary_timer += 0.50;
-                let (pops, cash) = apply_instant_aoe(
+                let (pops, cash, mutd) = apply_instant_aoe(
                     map.width * 0.5,
                     map.height * 0.5,
                     900.0,
@@ -1277,11 +1307,13 @@ pub(crate) fn step_extra_tower(
                     bloons,
                     scratch_children,
                     next_id,
+                    statuses,
                     cfg,
                     map,
                 );
                 direct_pops += pops;
                 direct_cash += cash;
+                grid_mutated |= mutd;
             }
 
             if towers[t_idx].attack_timer <= 0.0 {
@@ -1339,7 +1371,7 @@ pub(crate) fn step_extra_tower(
                         mcfg.base_damage
                     };
                     let burn_s = if p2 >= 2 { mcfg.burny_duration_s } else { 0.0 };
-                    let (pops, cash) = apply_instant_aoe(
+                    let (pops, cash, mutd) = apply_instant_aoe(
                         tx,
                         ty,
                         radius,
@@ -1355,11 +1387,13 @@ pub(crate) fn step_extra_tower(
                         bloons,
                         scratch_children,
                         next_id,
+                        statuses,
                         cfg,
                         map,
                     );
                     direct_pops += pops;
                     direct_cash += cash;
+                    grid_mutated |= mutd;
                 } else {
                     towers[t_idx].attack_timer = 0.0;
                 }
@@ -1384,7 +1418,7 @@ pub(crate) fn step_extra_tower(
                     let dx = b.x - ox;
                     let dy = b.y - oy;
                     if dx * dx + dy * dy <= r2 {
-                        b.apply_slow(0.25, icfg.arctic_wind_slow_mult);
+                        b.apply_slow(0.25, icfg.arctic_wind_slow_mult, statuses);
                     }
                 }
             }
@@ -1431,7 +1465,7 @@ pub(crate) fn step_extra_tower(
                     }
                     hit_any = true;
                     hits += 1;
-                    b.apply_freeze(freeze_s, can_lead, with_shards, with_perma, &cfg.bloons);
+                    b.apply_freeze(freeze_s, can_lead, with_shards, with_perma, &cfg.bloons, statuses);
                     if snap_dmg > 0 {
                         let (pops, cash, alive) = b.apply_damage(
                             snap_dmg,
@@ -1441,7 +1475,11 @@ pub(crate) fn step_extra_tower(
                             map,
                             next_id,
                             scratch_children,
+                            statuses,
                         );
+                        if pops > 0 {
+                            grid_mutated = true;
+                        }
                         direct_pops += pops as u64;
                         direct_cash += cash;
                         if !alive {
@@ -1452,10 +1490,11 @@ pub(crate) fn step_extra_tower(
                     i += 1;
                 }
                 if !scratch_children.is_empty() {
+                    grid_mutated = true;
                     // Viral Frost / Deep Freeze keeps freshly spawned children frozen/tagged
                     for ch in scratch_children.iter_mut() {
                         if p2 >= 1 || p1 >= 4 {
-                            ch.apply_freeze(freeze_s * 0.75, can_lead, with_shards, with_perma, &cfg.bloons);
+                            ch.apply_freeze(freeze_s * 0.75, can_lead, with_shards, with_perma, &cfg.bloons, statuses);
                         }
                         if with_perma {
                             ch.status_flags |= STATUS_PERMAFROST;
@@ -1476,7 +1515,7 @@ pub(crate) fn step_extra_tower(
                 if let Some(bi) = find_target_bloon(&towers[t_idx], towers, bloons, grid, cfg, false) {
                     towers[t_idx].attack_timer += 0.85;
                     let (tx, ty) = (bloons[bi].x, bloons[bi].y);
-                    let (pops, cash) = apply_instant_aoe(
+                    let (pops, cash, mutd) = apply_instant_aoe(
                         tx,
                         ty,
                         36.0,
@@ -1492,11 +1531,13 @@ pub(crate) fn step_extra_tower(
                         bloons,
                         scratch_children,
                         next_id,
+                        statuses,
                         cfg,
                         map,
                     );
                     direct_pops += pops;
                     direct_cash += cash;
+                    grid_mutated |= mutd;
                 } else {
                     towers[t_idx].attack_timer = 0.0;
                 }
@@ -1604,7 +1645,7 @@ pub(crate) fn step_extra_tower(
                 if p1 >= 3 && towers[t_idx].secondary_timer <= 0.0 {
                     towers[t_idx].secondary_timer += hcfg.razor_rotors_cooldown_s;
                     let (hx, hy) = (towers[t_idx].plane_x, towers[t_idx].plane_y);
-                    let (pops, cash) = apply_instant_aoe(
+                    let (pops, cash, mutd) = apply_instant_aoe(
                         hx,
                         hy,
                         hcfg.razor_rotors_radius,
@@ -1620,11 +1661,13 @@ pub(crate) fn step_extra_tower(
                         bloons,
                         scratch_children,
                         next_id,
+                        statuses,
                         cfg,
                         map,
                     );
                     direct_pops += pops;
                     direct_cash += cash;
+                    grid_mutated |= mutd;
                 } else if p2 >= 3 && towers[t_idx].secondary_timer <= 0.0 {
                     towers[t_idx].secondary_timer += hcfg.downdraft_cooldown_s;
                     let (hx, hy) = (towers[t_idx].plane_x, towers[t_idx].plane_y);
@@ -1646,6 +1689,7 @@ pub(crate) fn step_extra_tower(
                             b.x = nx;
                             b.y = ny;
                             blown += 1;
+                            grid_mutated = true;
                         }
                     }
                 }
@@ -1682,7 +1726,7 @@ pub(crate) fn step_extra_tower(
             // Glaive Lord (4-x): permanent orbital Shatter glaives shredding everything within 60px!
             if p1 >= 4 && towers[t_idx].secondary_timer <= 0.0 {
                 towers[t_idx].secondary_timer += bcfg.orbital_tick_s;
-                let (pops, cash) = apply_instant_aoe(
+                let (pops, cash, mutd) = apply_instant_aoe(
                     towers[t_idx].x,
                     towers[t_idx].y,
                     bcfg.orbital_radius,
@@ -1698,11 +1742,13 @@ pub(crate) fn step_extra_tower(
                     bloons,
                     scratch_children,
                     next_id,
+                    statuses,
                     cfg,
                     map,
                 );
                 direct_pops += pops;
                 direct_cash += cash;
+                grid_mutated |= mutd;
             }
 
             let mut shots = 0u32;
@@ -1837,7 +1883,7 @@ pub(crate) fn step_extra_tower(
     } else {
         0
     };
-    (direct_pops, scaled_cash, aura_changed)
+    (direct_pops, scaled_cash, aura_changed, grid_mutated)
 }
 
 /// Triggers Ice Shards radial sharp burst when a frozen `STATUS_ICE_SHARDS`-tagged bloon pops!
@@ -1848,11 +1894,12 @@ pub fn trigger_ice_shards_burst(
     bloons: &mut Vec<Bloon>,
     scratch_children: &mut Vec<Bloon>,
     next_id: &mut u32,
+    statuses: &mut BloonStatusTable,
     cfg: &GameConfig,
     map: &BattleMap,
 ) -> (u64, i32) {
     let icfg = &cfg.towers.extra.ice_tower;
-    apply_instant_aoe(
+    let (pops, cash, _) = apply_instant_aoe(
         cx,
         cy,
         icfg.shards_burst_radius,
@@ -1868,9 +1915,11 @@ pub fn trigger_ice_shards_burst(
         bloons,
         scratch_children,
         next_id,
+        statuses,
         cfg,
         map,
-    )
+    );
+    (pops, cash)
 }
 
 #[inline]
@@ -1911,26 +1960,38 @@ pub fn step_spike_factory(
         return;
     }
     let range = tower.range(&cfg.towers);
-    let r2 = range * range;
-    let total_len = map.ai_path.total_length.max(1.0);
-    // Sample track near tower to find closest valid drop point within range
-    let mut best: Option<(f32, f32, f32, f32)> = None;
-    let steps = 48usize;
-    for k in 0..=steps {
-        let dist = (k as f32 / steps as f32) * total_len;
-        let (sx, sy) = map.ai_path.sample_pos(dist);
-        let dx = sx - tower.x;
-        let dy = sy - tower.y;
-        let d2 = dx * dx + dy * dy;
-        if d2 <= r2 {
-            if best.is_none() || d2 < best.unwrap().3 {
-                best = Some((sx, sy, dist, d2));
+    let (sx, sy, dist) = if tower.spike_drop_range == range {
+        (tower.spike_drop[0], tower.spike_drop[1], tower.spike_drop[2])
+    } else {
+        let r2 = range * range;
+        let total_len = map.ai_path.total_length.max(1.0);
+        // Sample track near tower to find closest valid drop point within range
+        let mut best: Option<(f32, f32, f32, f32)> = None;
+        let steps = 48usize;
+        for k in 0..=steps {
+            let d = (k as f32 / steps as f32) * total_len;
+            let (px, py) = map.ai_path.sample_pos(d);
+            let dx = px - tower.x;
+            let dy = py - tower.y;
+            let d2 = dx * dx + dy * dy;
+            if d2 <= r2 {
+                if best.is_none() || d2 < best.unwrap().3 {
+                    best = Some((px, py, d, d2));
+                }
             }
         }
-    }
-    let Some((sx, sy, dist, _)) = best else {
-        return;
+        let Some((px, py, d, _)) = best else {
+            tower.spike_drop_range = range;
+            tower.spike_drop = [f32::NAN, 0.0, 0.0];
+            return;
+        };
+        tower.spike_drop_range = range;
+        tower.spike_drop = [px, py, d];
+        (px, py, d)
     };
+    if sx.is_nan() {
+        return;
+    }
     let pierce = if tower.path1 >= 3 {
         fcfg.spiked_balls_pierce
     } else if tower.path1 >= 1 {
@@ -1978,11 +2039,12 @@ pub fn trigger_spiked_mine_blast(
     bloons: &mut Vec<Bloon>,
     scratch_children: &mut Vec<Bloon>,
     next_id: &mut u32,
+    statuses: &mut BloonStatusTable,
     cfg: &GameConfig,
     map: &BattleMap,
 ) -> (u64, i32) {
     let fcfg = &cfg.towers.extra.spike_factory;
-    apply_instant_aoe(
+    let (pops, cash, _) = apply_instant_aoe(
         cx,
         cy,
         fcfg.spiked_mines_blast_radius,
@@ -1998,7 +2060,9 @@ pub fn trigger_spiked_mine_blast(
         bloons,
         scratch_children,
         next_id,
+        statuses,
         cfg,
         map,
-    )
+    );
+    (pops, cash)
 }

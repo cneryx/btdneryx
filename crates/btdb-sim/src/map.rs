@@ -197,6 +197,10 @@ pub struct BattleMap {
     pub ai_paths: Vec<ArcLengthPath>,
     /// All Sent lanes (1+ lanes).
     pub sent_paths: Vec<ArcLengthPath>,
+    /// Precomputed reciprocals `1.0 / total_length.max(1.0)` for AI lanes.
+    pub inv_ai_lane_len: Vec<f32>,
+    /// Precomputed reciprocals `1.0 / total_length.max(1.0)` for Sent lanes.
+    pub inv_sent_lane_len: Vec<f32>,
     pub same_paths: bool,
     pub single_lane: bool,
     pub target_rbs: f32,
@@ -231,6 +235,9 @@ pub struct BattleMap {
     pub inv_rl_grid_step: f32,
     pub rl_grid_w: usize,
     pub rl_grid_h: usize,
+    /// L1-resident precomputed static validity bitsets keyed by `(radius_bits, is_water)`.
+    /// Bit `i` is 1 iff `rl_grid_points[i]` passes the exact static placement check.
+    static_valid_bitsets: Vec<(u32, bool, [u64; 70])>,
 }
 
 /// Backward-compatible alias for all v1/v2 callers.
@@ -531,6 +538,14 @@ impl BattleMap {
             .iter()
             .map(|wp| ArcLengthPath::from_waypoints(wp))
             .collect();
+        let inv_ai_lane_len: Vec<f32> = ai_paths
+            .iter()
+            .map(|p| 1.0 / p.total_length.max(1.0))
+            .collect();
+        let inv_sent_lane_len: Vec<f32> = sent_paths
+            .iter()
+            .map(|p| 1.0 / p.total_length.max(1.0))
+            .collect();
         let same_paths = raw_ai == raw_sent;
         let single_lane = ai_paths.len() == 1 && sent_paths.len() == 1;
         let ai_path = ai_paths[0].clone();
@@ -659,6 +674,8 @@ impl BattleMap {
             sent_path,
             ai_paths,
             sent_paths,
+            inv_ai_lane_len,
+            inv_sent_lane_len,
             same_paths,
             single_lane,
             target_rbs: cfg.target_rbs,
@@ -681,8 +698,10 @@ impl BattleMap {
             inv_rl_grid_step: 1.0 / step,
             rl_grid_w,
             rl_grid_h,
+            static_valid_bitsets: Vec::new(),
         };
 
+        map.build_static_valid_bitsets(dart_r, ace_r, farm_r);
         map.tactical_zones = map.compute_tactical_zones(dart_r, ace_r, farm_r, &cfg.priority_spots);
         map
     }
@@ -1191,6 +1210,11 @@ impl BattleMap {
             let ai_path = ai_paths[0].clone();
             let sent_path = ai_paths[0].clone();
             let sent_paths = ai_paths.clone();
+            let inv_ai_lane_len: Vec<f32> = ai_paths
+                .iter()
+                .map(|p| 1.0 / p.total_length.max(1.0))
+                .collect();
+            let inv_sent_lane_len = inv_ai_lane_len.clone();
             let single_lane = ai_paths.len() == 1;
             let mut map = Self {
                 name: format!("Synthetic_{seed}"),
@@ -1206,6 +1230,8 @@ impl BattleMap {
                 sent_path,
                 ai_paths,
                 sent_paths,
+                inv_ai_lane_len,
+                inv_sent_lane_len,
                 same_paths: true,
                 single_lane,
                 target_rbs,
@@ -1228,7 +1254,9 @@ impl BattleMap {
                 inv_rl_grid_step: 1.0 / step,
                 rl_grid_w,
                 rl_grid_h,
+                static_valid_bitsets: Vec::new(),
             };
+            map.build_static_valid_bitsets(dart_r, ace_r, farm_r);
             map.tactical_zones = map.compute_tactical_zones(dart_r, ace_r, farm_r, &[]);
             let valid_darts = map.tactical_zones.dart_valid.iter().filter(|&&v| v).count();
             let valid_aces = map.tactical_zones.ace_valid.iter().filter(|&&v| v).count();
@@ -1293,12 +1321,70 @@ impl BattleMap {
             return self.path_for(is_sent);
         }
         if self.same_paths || !is_sent {
-            let idx = (lane_idx as usize) % self.ai_paths.len();
-            unsafe { self.ai_paths.get_unchecked(idx) }
+            let len = self.ai_paths.len();
+            let idx = lane_idx as usize;
+            let i = if idx < len { idx } else { idx % len };
+            unsafe { self.ai_paths.get_unchecked(i) }
         } else {
-            let idx = (lane_idx as usize) % self.sent_paths.len();
-            unsafe { self.sent_paths.get_unchecked(idx) }
+            let len = self.sent_paths.len();
+            let idx = lane_idx as usize;
+            let i = if idx < len { idx } else { idx % len };
+            unsafe { self.sent_paths.get_unchecked(i) }
         }
+    }
+
+    fn build_static_valid_bitsets(&mut self, dart_r: f32, ace_r: f32, farm_r: f32) {
+        self.static_valid_bitsets.clear();
+        let n = self.rl_grid_points.len();
+        if n == 0 || n > 70 * 64 {
+            return;
+        }
+        let mut land_radii = [
+            dart_r, ace_r, farm_r, 8.0, 12.0, 13.0, 14.0, 15.0, 16.0, 18.0, 20.0, 24.0, 25.0, 26.0,
+            28.0,
+        ];
+        land_radii.sort_by(|a, b| a.total_cmp(b));
+        let mut prev_bits = u32::MAX;
+        for r in land_radii {
+            let rb = r.to_bits();
+            if rb == prev_bits {
+                continue;
+            }
+            prev_bits = rb;
+            let mut bits = [0u64; 70];
+            for idx in 0..n {
+                if self.can_place_grid_point_static(idx, r) {
+                    bits[idx >> 6] |= 1u64 << (idx & 63);
+                }
+            }
+            self.static_valid_bitsets.push((rb, false, bits));
+        }
+        if self.water_frac > 0.0 {
+            for r in [14.0_f32, 17.0_f32] {
+                let rb = r.to_bits();
+                let mut bits = [0u64; 70];
+                for idx in 0..n {
+                    let [x, y] = self.rl_grid_points[idx];
+                    if self.can_place_water_static(x, y, r) {
+                        bits[idx >> 6] |= 1u64 << (idx & 63);
+                    }
+                }
+                self.static_valid_bitsets.push((rb, true, bits));
+            }
+        }
+    }
+
+    /// Returns the precomputed L1-resident `[u64; 70]` static validity bitset for `(footprint_radius, is_water)`
+    /// if the map's RL placement grid fits inside 4480 points and that radius is cached.
+    #[inline]
+    pub fn static_valid_bitset(&self, footprint_radius: f32, is_water: bool) -> Option<&[u64; 70]> {
+        let rb = footprint_radius.to_bits();
+        for (r, w, bits) in &self.static_valid_bitsets {
+            if *r == rb && *w == is_water {
+                return Some(bits);
+            }
+        }
+        None
     }
 
     #[inline]

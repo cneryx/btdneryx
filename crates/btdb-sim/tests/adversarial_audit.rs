@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use btdb_sim::action::{Action, ActionResult};
-use btdb_sim::bloon::{Bloon, DamageType};
+use btdb_sim::bloon::{Bloon, BloonStatusTable, DamageType};
 use btdb_sim::bots::{MetaLoadout, MetaLoadoutBot, ProFarmBot};
 use btdb_sim::config::{BloonKind, GameConfig, MapConfig};
 use btdb_sim::map::{BattleMap, NUM_DART_ZONES};
@@ -12,7 +12,7 @@ use btdb_sim::obs::{
     extract_observation_v3_into_bf16, extract_observations_both_into_bf16,
     f32_slice_to_bf16, f32_to_bf16_rne, GLOBAL_FEAT_DIM, OBS_DIM, V3_OBS_DIM,
 };
-use btdb_sim::projectile::HitIds;
+use btdb_sim::projectile::{HitIdArena, HitIds};
 use btdb_sim::state::MatchState;
 use btdb_sim::tower::{TargetMode, Tower, TowerKind};
 
@@ -112,27 +112,29 @@ fn audit_1_bf16_simd_exact_match_and_edge_cases() {
 #[test]
 fn audit_2_hit_ids_high_pierce_and_large_entity_ids() {
     let mut h = HitIds::new();
+    let mut arena = HitIdArena::new();
     assert!(h.is_empty());
-    // Push 120 bloon IDs crossing u16::MAX (65535 -> 65655) and crossing Inline(3) -> Heap spill!
+    // Push 120 bloon IDs crossing u16::MAX (65535 -> 65655) and crossing Inline(7) -> Arena spill!
     let base = 65530u32;
     for k in 0..120u32 {
         let id = base + k;
-        assert!(!h.contains(id), "false positive before push id={id}");
-        h.push(id);
-        assert!(h.contains(id), "missing id={id} immediately after push");
+        assert!(!h.contains(id, &arena), "false positive before push id={id}");
+        h.push(id, &mut arena);
+        assert!(h.contains(id, &arena), "missing id={id} immediately after push");
     }
     // Ensure NO u16 aliasing (id + 65536 must NOT match id!)
     for k in 0..120u32 {
         let id = base + k;
-        assert!(h.contains(id));
+        assert!(h.contains(id, &arena));
         assert!(
-            !h.contains(id.wrapping_add(65536)),
+            !h.contains(id.wrapping_add(65536), &arena),
             "CRITICAL: HitIds u16 truncation/aliasing detected for id={id}!"
         );
     }
     h.clear();
     assert!(h.is_empty());
-    assert!(!h.contains(base));
+    assert!(!h.contains(base, &arena));
+    h.release(&mut arena);
 
     // Live Juggernaut (pierce=100) + Spike-o-pult (pierce=50) vs 110 high-ID bloons
     let (cfg, maps) = load_cfg_and_maps();
@@ -568,12 +570,14 @@ fn audit_5_inplace_pop_vs_out_of_place_pop_exact_equivalence() {
                             let mut nid_inp = 1000u32;
                             let mut ch_ref = Vec::new();
                             let mut ch_inp = Vec::new();
+                            let mut st_ref = BloonStatusTable::new();
+                            let mut st_inp = BloonStatusTable::new();
 
                             let (p_ref, c_ref, a_ref) = b_ref.apply_damage_ext(
-                                dmg, dt, 2, 10, &cfg.bloons, &map, &mut nid_ref, &mut ch_ref,
+                                dmg, dt, 2, 10, &cfg.bloons, &map, &mut nid_ref, &mut ch_ref, &mut st_ref,
                             );
                             let (p_inp, c_inp, a_inp) = b_inp.apply_damage_ext_inplace(
-                                dmg, dt, 2, 10, &cfg.bloons, &map, &mut nid_inp, &mut ch_inp,
+                                dmg, dt, 2, 10, &cfg.bloons, &map, &mut nid_inp, &mut ch_inp, &mut st_inp,
                             );
 
                             assert_eq!(p_ref, p_inp, "pops mismatch kind={kind:?} dt={dt:?} dmg={dmg}");
@@ -611,8 +615,14 @@ fn audit_5_inplace_pop_vs_out_of_place_pop_exact_equivalence() {
                                 assert_eq!(r.regrow, x.regrow);
                                 assert_eq!(r.regrow_timer.to_bits(), x.regrow_timer.to_bits());
                                 assert_eq!(r.status_flags, x.status_flags);
-                                assert_eq!(r.freeze_s.to_bits(), x.freeze_s.to_bits());
-                                assert_eq!(r.stun_s.to_bits(), x.stun_s.to_bits());
+                                let rs = st_ref.get_copied(r.id);
+                                let xs = st_inp.get_copied(x.id);
+                                assert_eq!(rs.freeze_s.to_bits(), xs.freeze_s.to_bits());
+                                assert_eq!(rs.stun_s.to_bits(), xs.stun_s.to_bits());
+                                assert_eq!(rs.slow_s.to_bits(), xs.slow_s.to_bits());
+                                assert_eq!(rs.slow_mult.to_bits(), xs.slow_mult.to_bits());
+                                assert_eq!(rs.burn_s.to_bits(), xs.burn_s.to_bits());
+                                assert_eq!(rs.burn_tick_s.to_bits(), xs.burn_tick_s.to_bits());
                             }
                             total_cases += 1;
                         }

@@ -6,7 +6,7 @@
 base_cost = 500.0
 footprint_radius = 12.0
 base_range = 159.3
-base_attack_cooldown_s = 0.43
+base_attack_cooldown_s = 0.61           # Live BTDB1 v6.24 Sandbox measured (593-625ms @ 32Hz)
 base_pierce = 2
 base_damage = 1
 projectile_speed = 540.0
@@ -34,7 +34,7 @@ sabo_speed_mult = 0.50
 base_cost = 500.0
 footprint_radius = 15.0
 base_range = 159.3
-base_attack_cooldown_s = 0.72
+base_attack_cooldown_s = 1.11           # Live BTDB1 v6.24 Sandbox measured (1095-1124ms @ 32Hz)
 base_pierce = 2
 base_damage = 1
 projectile_speed = 460.0
@@ -148,7 +148,7 @@ first_strike_splash_radius = 85.0
 base_cost = 650.0
 footprint_radius = 15.0
 base_range = 165.9
-base_attack_cooldown_s = 1.30
+base_attack_cooldown_s = 1.55           # Live BTDB1 v6.24 Sandbox measured (1531-1563ms @ 32Hz)
 base_pierce = 18
 base_damage = 1
 base_blast_radius = 79.0                # Live Sandbox vs Lead line: eff_r ~= 90 u - 11.5

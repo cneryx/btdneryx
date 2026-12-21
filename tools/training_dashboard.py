@@ -29,6 +29,74 @@ ROOT = Path(__file__).resolve().parent.parent
 STATUS_JSON = ROOT / "logs" / "current_run.json"
 RUNS_DIR = ROOT / "logs" / "runs"
 DEFAULT_OUT = ROOT / "logs" / "training_dashboard.html"
+ASSETS_DIR = ROOT / "tools" / "dashboard_assets"
+
+PWA_MANIFEST = json.dumps({
+    "id": "/",
+    "name": "BTDB1 Training Telemetry",
+    "short_name": "BTDB1",
+    "description": "Live BTDB1 RL training telemetry and win-rate curves.",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#0c0e12",
+    "theme_color": "#0c0e12",
+    "icons": [
+        {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": "/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    ],
+}).encode("utf-8")
+
+PWA_SW_JS = r"""const CACHE = 'btdb1-dash-v1';
+const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-512-maskable.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((c) => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  // Never intercept live SSE stream or API calls
+  if (url.pathname.startsWith('/api/')) return;
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put('/', copy)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match('/'))
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(req).then((cached) => cached || fetch(req).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    }))
+  );
+});
+""".encode("utf-8")
 
 LINE_RE = re.compile(
     r"\[(LEAGUE|EXPLOIT|CURRIC)\]\s+upd=\s*(\d+)/(\d+)\s*\|\s*steps=\s*(\d+)\s*\|\s*"
@@ -451,6 +519,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0c0e12" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="BTDB1" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+<link rel="apple-touch-icon" href="/icon-180.png" />
 <title>BTDB1 Training</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -490,10 +565,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .shell {
     max-width: 1120px;
     margin: 0 auto;
-    padding: 0 20px 48px;
+    padding: 0 20px calc(48px + env(safe-area-inset-bottom, 0px));
   }
   @media (max-width: 640px) {
-    .shell { padding: 0 14px 36px; }
+    .shell { padding: 0 14px calc(36px + env(safe-area-inset-bottom, 0px)); }
   }
 
   /* Slim sticky top bar */
@@ -501,20 +576,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     position: sticky;
     top: 0;
     z-index: 40;
-    height: 46px;
+    min-height: 46px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     margin: 0 -20px;
-    padding: 0 20px;
+    padding: env(safe-area-inset-top, 0px) 20px 0;
     background: rgba(12, 14, 18, 0.88);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--line);
   }
   @media (max-width: 640px) {
-    .topbar { margin: 0 -14px; padding: 0 14px; height: 42px; }
+    .topbar { margin: 0 -14px; padding: env(safe-area-inset-top, 0px) 14px 0; min-height: 42px; }
   }
   .brand {
     display: flex;
@@ -549,20 +624,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .conn-dot.warn { background: var(--warn); }
   .conn-dot.bad { background: var(--bad); }
   .conn-dot.info { background: var(--info); }
-  .conn-dot.pulse::after {
-    content: "";
-    position: absolute;
-    inset: -3px;
-    border-radius: 50%;
-    border: 1.5px solid var(--live);
-    animation: ping 0.65s ease-out forwards;
-  }
-  @keyframes ping {
-    0% { transform: scale(0.75); opacity: 0.9; }
-    100% { transform: scale(2.2); opacity: 0; }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .conn-dot.pulse::after { animation: none; opacity: 0; }
     .prog-fill { transition: none !important; }
     .dial-reel { transition: none !important; }
   }
@@ -738,12 +800,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     line-height: 1.12;
     height: 1.12em;
     color: var(--ink);
-    transition: color 0.35s ease;
   }
   @media (max-width: 640px) {
     .focal-num { font-size: 33px; }
   }
-  .focal-num.flash { color: var(--live); }
   .delta {
     font-family: var(--mono);
     font-size: 12px;
@@ -1189,7 +1249,6 @@ let winMode = 'both';
 let streamConnected = false;
 let serverOffsetSec = ((STATE.server_now || (Date.now() / 1000)) - Date.now() / 1000);
 let lastListKey = '';
-let prevWinText = '';
 const CHART_DATA = {};
 
 (STATE.runs || []).forEach(r => {
@@ -1325,7 +1384,7 @@ function selectRun(id) {
   if (window.innerWidth <= 800) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function updateConnBadge(pulse = false) {
+function updateConnBadge() {
   const dot = document.getElementById('conn-dot');
   const txt = document.getElementById('conn-text');
   if (!LIVE_MODE) {
@@ -1358,11 +1417,6 @@ function updateConnBadge(pulse = false) {
   } else {
     dot.className = 'conn-dot';
     txt.textContent = age > 5 ? `Idle · ${fmtAge(age)}` : 'Idle';
-  }
-  if (pulse && st === 'RUNNING' && age <= 18) {
-    dot.classList.remove('pulse');
-    void dot.offsetWidth;
-    dot.classList.add('pulse');
   }
 }
 
@@ -1667,12 +1721,6 @@ function renderView() {
 
   const curWinText = lat.win !== undefined ? `${lat.win.toFixed(1)}%` : '—';
   const fWinEl = document.getElementById('f-win');
-  if (prevWinText && prevWinText !== curWinText) {
-    fWinEl.classList.add('flash');
-    clearTimeout(fWinEl._t);
-    fWinEl._t = setTimeout(() => fWinEl.classList.remove('flash'), 380);
-  }
-  prevWinText = curWinText;
   setDial(fWinEl, curWinText, lat.win);
 
   const deltaEl = document.getElementById('f-delta');
@@ -1847,6 +1895,12 @@ if (LIVE_MODE) {
   } else {
     startFallback();
   }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
 }
 </script>
 </body>
@@ -1866,6 +1920,11 @@ def build_html(payload: dict, live_poll: bool = False) -> str:
 
 def serve_dashboard(port: int, explicit_log: str | None, open_browser: bool):
     store = LiveStore(explicit_log)
+    icon_cache: dict[str, bytes] = {}
+    for icon_name in ("icon-180.png", "icon-192.png", "icon-512.png", "icon-512-maskable.png"):
+        icon_path = ASSETS_DIR / icon_name
+        if icon_path.exists():
+            icon_cache[f"/{icon_name}"] = icon_path.read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -1873,18 +1932,39 @@ def serve_dashboard(port: int, explicit_log: str | None, open_browser: bool):
         def log_message(self, fmt, *args):
             pass
 
-        def _send_bytes(self, body: bytes, content_type: str, status: int = 200):
+        def _send_bytes(
+            self,
+            body: bytes,
+            content_type: str,
+            status: int = 200,
+            cache_control: str = "no-store",
+            extra_headers: dict[str, str] | None = None,
+        ):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache_control)
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
             try:
                 parsed = urlparse(self.path)
-                if parsed.path == "/api/stream":
+                if parsed.path == "/manifest.webmanifest":
+                    self._send_bytes(PWA_MANIFEST, "application/manifest+json; charset=utf-8", cache_control="public, max-age=3600")
+                elif parsed.path == "/sw.js":
+                    self._send_bytes(
+                        PWA_SW_JS,
+                        "application/javascript; charset=utf-8",
+                        cache_control="no-cache",
+                        extra_headers={"Service-Worker-Allowed": "/"},
+                    )
+                elif parsed.path in icon_cache:
+                    self._send_bytes(icon_cache[parsed.path], "image/png", cache_control="public, max-age=86400")
+                elif parsed.path == "/api/stream":
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                     self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -1923,6 +2003,13 @@ def serve_dashboard(port: int, explicit_log: str | None, open_browser: bool):
     class FastServer(ThreadingHTTPServer):
         daemon_threads = True
         allow_reuse_address = True
+
+        def handle_error(self, request, client_address):
+            import sys
+            exc = sys.exc_info()[1]
+            if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError)):
+                return
+            super().handle_error(request, client_address)
 
     url = f"http://127.0.0.1:{port}"
     print(f"Live BTDB1 Training Dashboard (SSE) running at {url} (Ctrl+C to stop)", flush=True)

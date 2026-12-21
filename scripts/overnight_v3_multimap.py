@@ -53,21 +53,40 @@ def log(msg: str) -> None:
     print(f"[{ts}] {msg}", flush=True)
 
 
-def load_any_policy(path: Path, dev: torch.device):
-    ckpt = torch.load(str(path), map_location=dev, weights_only=False)
+def _eval_dtype(dev: torch.device) -> torch.dtype:
+    return torch.bfloat16 if (dev.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float32
+
+
+def load_any_policy(path: Path, dev: torch.device, dtype: torch.dtype | None = None):
+    ckpt = torch.load(str(path), map_location="cpu", weights_only=False)
     sd = ckpt["model"]
     hidden = sd["encoder.0.weight"].shape[0]
     obs_dim = sd["encoder.0.weight"].shape[1]
     gru_dim = sd["actor.weight"].shape[1]
     use_v3 = ("zone_query.weight" in sd) or (obs_dim >= V3_OBS_DIM)
-    pol = build_policy(obs_dim, 63, hidden=hidden, gru_dim=gru_dim, use_v3=use_v3).to(dev).eval()
+    dt = _eval_dtype(dev) if dtype is None else dtype
+    pol = build_policy(obs_dim, 63, hidden=hidden, gru_dim=gru_dim, use_v3=use_v3)
     pol.load_state_dict(sd)
+    pol = pol.to(device=dev, dtype=dt).eval()
+    if dev.type == "cuda":
+        pol.gru.flatten_parameters()
     return pol, obs_dim, use_v3
 
 
 def ckpt_update(path: Path) -> int:
     c = torch.load(str(path), map_location="cpu", weights_only=False)
     return int(c.get("update", 0))
+
+
+def _prep_eval_map_table(env, dev: torch.device, dt: torch.dtype, *pols):
+    if dev.type == "cuda" and hasattr(env, "map_zone_table"):
+        mz = torch.from_numpy(np.asarray(env.map_zone_table(), dtype=np.float32)).to(device=dev, dtype=dt)
+        for p in pols:
+            p.refresh_zone_key_cache(mz)
+        return True
+    for p in pols:
+        p.refresh_zone_key_cache(None)
+    return False
 
 
 @torch.no_grad()
@@ -93,27 +112,68 @@ def eval_vs_bot(
         True,
         False,
     )
-    o0, m0, _, _ = env.reset()
-    hx = pol.init_hidden(n, dev)
+    dt = pol.actor.weight.dtype
+    s2r_dt = s2r if s2r.dtype == dt else s2r.to(dt)
+    use_map_ids = _prep_eval_map_table(env, dev, dt, pol)
+    use_bf16_io = (dt == torch.bfloat16) and hasattr(env, "step_into_bf16") and hasattr(env, "reset_into_bf16")
+    hx = pol.init_hidden(n, dev, dtype=dt)
     dm = np.zeros(n, dtype=np.bool_)
     w = np.zeros(n, dtype=np.float32)
     r = np.zeros(n, dtype=np.int32)
-    dummy = np.zeros(n, dtype=np.int64)
-    for _ in range(3600):
-        ot = torch.from_numpy(o0).to(dev) * s2r
-        ot[:, 28:220] *= torch.empty((n, 192), device=dev).uniform_(0.85, 1.15)
-        a, _, _, hx = pol.act(ot, torch.from_numpy(m0).to(dev), hx, deterministic=False)
-        res = env.step(a.cpu().numpy(), dummy)
-        o0, m0 = res[0], res[1]
-        nw = (res[6] > 0.5) & (~dm)
-        if nw.any():
-            for i in np.flatnonzero(nw):
-                wi = int(res[8][i])
-                w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
-                r[i] = int(res[7][i])
-            dm |= nw
-            if dm.all():
-                break
+    if use_bf16_io:
+        h_o0 = torch.empty((n, env.obs_dim), dtype=torch.uint16, pin_memory=True)
+        h_m0 = torch.empty((n, env.num_actions), dtype=torch.bool, pin_memory=True)
+        h_mid = torch.empty((n,), dtype=torch.int64, pin_memory=True)
+        np_o0, np_m0, np_mid = h_o0.numpy(), h_m0.numpy(), h_mid.numpy()
+        np_r0 = np.zeros(n, dtype=np.float32)
+        np_dn = np.zeros(n, dtype=np.float32)
+        np_rnd = np.zeros(n, dtype=np.int32)
+        np_win = np.zeros(n, dtype=np.int32)
+        env.reset_into_bf16(np_o0, np_m0, None, None, np_mid if use_map_ids else None)
+        d_dn = torch.zeros((n,), dtype=torch.float32, device=dev)
+        noise_buf = torch.empty((n, 192), dtype=dt, device=dev)
+        for _ in range(3600):
+            ot = h_o0.view(torch.bfloat16).to(dev, non_blocking=True)
+            ot.mul_(s2r_dt)
+            ot[:, 28:220].mul_(noise_buf.uniform_(0.85, 1.15))
+            mt = h_m0.to(dev, non_blocking=True)
+            mid_t = h_mid.to(dev, non_blocking=True) if use_map_ids else None
+            a, hx = pol.act_only_step_inf(ot, mt, hx, d_dn, map_ids=mid_t)
+            done_c = env.step_into_bf16(
+                a.cpu().numpy(), None, np_o0, np_m0, np_r0, np_dn, np_rnd, np_win, None, None,
+                np_mid if use_map_ids else None,
+            )
+            if done_c:
+                d_dn.copy_(torch.from_numpy(np_dn), non_blocking=True)
+                nw = (np_dn > 0.5) & (~dm)
+                if nw.any():
+                    for i in np.flatnonzero(nw):
+                        wi = int(np_win[i])
+                        w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
+                        r[i] = int(np_rnd[i])
+                    dm |= nw
+                    if dm.all():
+                        break
+            else:
+                d_dn.zero_()
+    else:
+        o0, m0, _, _ = env.reset()
+        dummy = np.zeros(n, dtype=np.int64)
+        for _ in range(3600):
+            ot = torch.from_numpy(o0).to(device=dev, dtype=dt) * s2r_dt
+            ot[:, 28:220] *= torch.empty((n, 192), device=dev, dtype=dt).uniform_(0.85, 1.15)
+            a, _, _, hx = pol.act(ot, torch.from_numpy(m0).to(dev), hx, deterministic=False)
+            res = env.step(a.cpu().numpy(), dummy)
+            o0, m0 = res[0], res[1]
+            nw = (res[6] > 0.5) & (~dm)
+            if nw.any():
+                for i in np.flatnonzero(nw):
+                    wi = int(res[8][i])
+                    w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
+                    r[i] = int(res[7][i])
+                dm |= nw
+                if dm.all():
+                    break
     return 100.0 * float(w.mean()), float(r.mean())
 
 
@@ -131,53 +191,114 @@ def eval_vs_bot_farm_audit(
     env = btdb_env.VecOffsideEnv(
         "data", n, 5, 20000, mode, 0.0, False, map_paths, num_synth, True, False
     )
-    o0, m0, _, _ = env.reset()
-    hx = pol.init_hidden(n, dev)
+    dt = pol.actor.weight.dtype
+    s2r_dt = s2r if s2r.dtype == dt else s2r.to(dt)
+    use_map_ids = _prep_eval_map_table(env, dev, dt, pol)
+    use_bf16_io = (dt == torch.bfloat16) and hasattr(env, "step_into_bf16") and hasattr(env, "reset_into_bf16")
+    hx = pol.init_hidden(n, dev, dtype=dt)
     dm = np.zeros(n, dtype=np.bool_)
     w = np.zeros(n, dtype=np.float32)
     r = np.zeros(n, dtype=np.int32)
-    dummy = np.zeros(n, dtype=np.int64)
     place_farm = np.zeros(n, dtype=np.int32)
     upg_farm_p1 = np.zeros(n, dtype=np.int32)
     place_ace = np.zeros(n, dtype=np.int32)
     max_farms = np.zeros(n, dtype=np.int32)
     reached_jugg = np.zeros(n, dtype=np.bool_)
 
-    for _ in range(3600):
-        ot = torch.from_numpy(o0).to(dev) * s2r
-        ot[:, 28:220] *= torch.empty((n, 192), device=dev).uniform_(0.85, 1.15)
-        a, _, _, hx = pol.act(ot, torch.from_numpy(m0).to(dev), hx, deterministic=False)
-        anp = a.cpu().numpy()
-        active = ~dm
-        for i in np.flatnonzero(active):
-            ai = int(anp[i])
-            if ai == 17:
-                place_farm[i] += 1
-            elif ai == 24:
-                upg_farm_p1[i] += 1
-            elif 18 <= ai <= 21:
-                place_ace[i] += 1
-        res = env.step(anp, dummy)
-        o0, m0 = res[0], res[1]
-        tw = o0[:, 220:508].reshape(n, 24, 12)
-        for i in np.flatnonzero(active):
-            pres = tw[i, :, 0] > 0.5
-            is_dart = pres & (tw[i, :, 1] > 0.5)
-            is_farm = pres & (tw[i, :, 2] > 0.5)
-            if np.any(is_dart & (tw[i, :, 6] > 0.9)):
-                reached_jugg[i] = True
-            nf = int(is_farm.sum())
-            if nf > max_farms[i]:
-                max_farms[i] = nf
-        nw = (res[6] > 0.5) & active
-        if nw.any():
-            for i in np.flatnonzero(nw):
-                wi = int(res[8][i])
-                w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
-                r[i] = int(res[7][i])
-            dm |= nw
-            if dm.all():
-                break
+    if use_bf16_io:
+        h_o0 = torch.empty((n, env.obs_dim), dtype=torch.uint16, pin_memory=True)
+        h_m0 = torch.empty((n, env.num_actions), dtype=torch.bool, pin_memory=True)
+        h_mid = torch.empty((n,), dtype=torch.int64, pin_memory=True)
+        np_o0, np_m0, np_mid = h_o0.numpy(), h_m0.numpy(), h_mid.numpy()
+        np_r0 = np.zeros(n, dtype=np.float32)
+        np_dn = np.zeros(n, dtype=np.float32)
+        np_rnd = np.zeros(n, dtype=np.int32)
+        np_win = np.zeros(n, dtype=np.int32)
+        env.reset_into_bf16(np_o0, np_m0, None, None, np_mid if use_map_ids else None)
+        d_dn = torch.zeros((n,), dtype=torch.float32, device=dev)
+        noise_buf = torch.empty((n, 192), dtype=dt, device=dev)
+        for _ in range(3600):
+            ot = h_o0.view(torch.bfloat16).to(dev, non_blocking=True)
+            ot.mul_(s2r_dt)
+            ot[:, 28:220].mul_(noise_buf.uniform_(0.85, 1.15))
+            mt = h_m0.to(dev, non_blocking=True)
+            mid_t = h_mid.to(dev, non_blocking=True) if use_map_ids else None
+            a, hx = pol.act_only_step_inf(ot, mt, hx, d_dn, map_ids=mid_t)
+            anp = a.cpu().numpy()
+            active = ~dm
+            for i in np.flatnonzero(active):
+                ai = int(anp[i])
+                if ai == 17:
+                    place_farm[i] += 1
+                elif ai == 24:
+                    upg_farm_p1[i] += 1
+                elif 18 <= ai <= 21:
+                    place_ace[i] += 1
+            done_c = env.step_into_bf16(
+                anp, None, np_o0, np_m0, np_r0, np_dn, np_rnd, np_win, None, None,
+                np_mid if use_map_ids else None,
+            )
+            tw = (np_o0[:, 220:508].astype(np.uint32) << 16).view(np.float32).reshape(n, 24, 12)
+            for i in np.flatnonzero(active):
+                pres = tw[i, :, 0] > 0.5
+                is_dart = pres & (tw[i, :, 1] > 0.5)
+                is_farm = pres & (tw[i, :, 2] > 0.5)
+                if np.any(is_dart & (tw[i, :, 6] > 0.9)):
+                    reached_jugg[i] = True
+                nf = int(is_farm.sum())
+                if nf > max_farms[i]:
+                    max_farms[i] = nf
+            if done_c:
+                d_dn.copy_(torch.from_numpy(np_dn), non_blocking=True)
+                nw = (np_dn > 0.5) & active
+                if nw.any():
+                    for i in np.flatnonzero(nw):
+                        wi = int(np_win[i])
+                        w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
+                        r[i] = int(np_rnd[i])
+                    dm |= nw
+                    if dm.all():
+                        break
+            else:
+                d_dn.zero_()
+    else:
+        o0, m0, _, _ = env.reset()
+        dummy = np.zeros(n, dtype=np.int64)
+        for _ in range(3600):
+            ot = torch.from_numpy(o0).to(device=dev, dtype=dt) * s2r_dt
+            ot[:, 28:220] *= torch.empty((n, 192), device=dev, dtype=dt).uniform_(0.85, 1.15)
+            a, _, _, hx = pol.act(ot, torch.from_numpy(m0).to(dev), hx, deterministic=False)
+            anp = a.cpu().numpy()
+            active = ~dm
+            for i in np.flatnonzero(active):
+                ai = int(anp[i])
+                if ai == 17:
+                    place_farm[i] += 1
+                elif ai == 24:
+                    upg_farm_p1[i] += 1
+                elif 18 <= ai <= 21:
+                    place_ace[i] += 1
+            res = env.step(anp, dummy)
+            o0, m0 = res[0], res[1]
+            tw = o0[:, 220:508].reshape(n, 24, 12)
+            for i in np.flatnonzero(active):
+                pres = tw[i, :, 0] > 0.5
+                is_dart = pres & (tw[i, :, 1] > 0.5)
+                is_farm = pres & (tw[i, :, 2] > 0.5)
+                if np.any(is_dart & (tw[i, :, 6] > 0.9)):
+                    reached_jugg[i] = True
+                nf = int(is_farm.sum())
+                if nf > max_farms[i]:
+                    max_farms[i] = nf
+            nw = (res[6] > 0.5) & active
+            if nw.any():
+                for i in np.flatnonzero(nw):
+                    wi = int(res[8][i])
+                    w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
+                    r[i] = int(res[7][i])
+                dm |= nw
+                if dm.all():
+                    break
     pgain = float(pol.ptr_gain.item()) if hasattr(pol, "ptr_gain") else 0.0
     return {
         "wr": 100.0 * float(w.mean()),
@@ -217,32 +338,94 @@ def eval_h2h_v3(
         True,
         False,
     )
-    o0, m0, o1, m1 = env.reset()
-    h0 = a_pol.init_hidden(n, dev)
-    h1 = b_pol.init_hidden(n, dev)
+    dt_a = a_pol.actor.weight.dtype
+    dt_b = b_pol.actor.weight.dtype
+    s2r_a_dt = s2r_a if s2r_a.dtype == dt_a else s2r_a.to(dt_a)
+    s2r_b_dt = s2r_b if s2r_b.dtype == dt_b else s2r_b.to(dt_b)
+    use_map_ids = _prep_eval_map_table(env, dev, dt_a, a_pol)
+    if b_obs_dim >= V3_OBS_DIM and dev.type == "cuda" and hasattr(env, "map_zone_table"):
+        mz_b = torch.from_numpy(np.asarray(env.map_zone_table(), dtype=np.float32)).to(device=dev, dtype=dt_b)
+        b_pol.refresh_zone_key_cache(mz_b)
+    else:
+        b_pol.refresh_zone_key_cache(None)
+    use_bf16_io = (
+        (dt_a == torch.bfloat16)
+        and (dt_b == torch.bfloat16)
+        and hasattr(env, "step_into_bf16")
+        and hasattr(env, "reset_into_bf16")
+    )
+    h0 = a_pol.init_hidden(n, dev, dtype=dt_a)
+    h1 = b_pol.init_hidden(n, dev, dtype=dt_b)
     dm = np.zeros(n, dtype=np.bool_)
     w = np.zeros(n, dtype=np.float32)
     r = np.zeros(n, dtype=np.int32)
-    for _ in range(3600):
-        ot0 = torch.from_numpy(o0).to(dev) * s2r_a
-        ot0[:, 28:220] *= torch.empty((n, 192), device=dev).uniform_(0.85, 1.15)
-        o1_in = o1[:, :b_obs_dim] if o1.shape[1] > b_obs_dim else o1
-        ot1 = torch.from_numpy(o1_in).to(dev) * s2r_b
-        ot1[:, 28:220] *= torch.empty((n, 192), device=dev).uniform_(0.85, 1.15)
+    if use_bf16_io:
+        h_o0 = torch.empty((n, env.obs_dim), dtype=torch.uint16, pin_memory=True)
+        h_m0 = torch.empty((n, env.num_actions), dtype=torch.bool, pin_memory=True)
+        h_o1 = torch.empty((n, b_obs_dim), dtype=torch.uint16, pin_memory=True)
+        h_m1 = torch.empty((n, env.num_actions), dtype=torch.bool, pin_memory=True)
+        h_mid = torch.empty((n,), dtype=torch.int64, pin_memory=True)
+        np_o0, np_m0, np_o1, np_m1, np_mid = h_o0.numpy(), h_m0.numpy(), h_o1.numpy(), h_m1.numpy(), h_mid.numpy()
+        np_r0 = np.zeros(n, dtype=np.float32)
+        np_dn = np.zeros(n, dtype=np.float32)
+        np_rnd = np.zeros(n, dtype=np.int32)
+        np_win = np.zeros(n, dtype=np.int32)
+        env.reset_into_bf16(np_o0, np_m0, np_o1, np_m1, np_mid if use_map_ids else None)
+        d_dn = torch.zeros((n,), dtype=torch.float32, device=dev)
+        n0_buf = torch.empty((n, 192), dtype=dt_a, device=dev)
+        n1_buf = torch.empty((n, 192), dtype=dt_b, device=dev)
+        b_use_mid = use_map_ids and (b_obs_dim >= V3_OBS_DIM)
+        for _ in range(3600):
+            ot0 = h_o0.view(torch.bfloat16).to(dev, non_blocking=True)
+            ot0.mul_(s2r_a_dt)
+            ot0[:, 28:220].mul_(n0_buf.uniform_(0.85, 1.15))
+            ot1 = h_o1.view(torch.bfloat16).to(dev, non_blocking=True)
+            ot1.mul_(s2r_b_dt)
+            ot1[:, 28:220].mul_(n1_buf.uniform_(0.85, 1.15))
+            mt0 = h_m0.to(dev, non_blocking=True)
+            mt1 = h_m1.to(dev, non_blocking=True)
+            mid_t = h_mid.to(dev, non_blocking=True) if use_map_ids else None
+            a0, h0 = a_pol.act_only_step_inf(ot0, mt0, h0, d_dn, map_ids=mid_t)
+            a1, h1 = b_pol.act_only_step_inf(ot1, mt1, h1, d_dn, map_ids=(mid_t if b_use_mid else None))
+            done_c = env.step_into_bf16(
+                a0.cpu().numpy(), a1.cpu().numpy(), np_o0, np_m0, np_r0, np_dn, np_rnd, np_win,
+                np_o1, np_m1, np_mid if use_map_ids else None,
+            )
+            if done_c:
+                d_dn.copy_(torch.from_numpy(np_dn), non_blocking=True)
+                nw = (np_dn > 0.5) & (~dm)
+                if nw.any():
+                    for i in np.flatnonzero(nw):
+                        wi = int(np_win[i])
+                        w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
+                        r[i] = int(np_rnd[i])
+                    dm |= nw
+                    if dm.all():
+                        break
+            else:
+                d_dn.zero_()
+    else:
+        o0, m0, o1, m1 = env.reset()
+        for _ in range(3600):
+            ot0 = torch.from_numpy(o0).to(device=dev, dtype=dt_a) * s2r_a_dt
+            ot0[:, 28:220] *= torch.empty((n, 192), device=dev, dtype=dt_a).uniform_(0.85, 1.15)
+            o1_in = o1[:, :b_obs_dim] if o1.shape[1] > b_obs_dim else o1
+            ot1 = torch.from_numpy(o1_in).to(device=dev, dtype=dt_b) * s2r_b_dt
+            ot1[:, 28:220] *= torch.empty((n, 192), device=dev, dtype=dt_b).uniform_(0.85, 1.15)
 
-        a0, _, _, h0 = a_pol.act(ot0, torch.from_numpy(m0).to(dev), h0, deterministic=False)
-        a1, _, _, h1 = b_pol.act(ot1, torch.from_numpy(m1).to(dev), h1, deterministic=False)
-        res = env.step(a0.cpu().numpy(), a1.cpu().numpy())
-        o0, m0, o1, m1 = res[0], res[1], res[2], res[3]
-        nw = (res[6] > 0.5) & (~dm)
-        if nw.any():
-            for i in np.flatnonzero(nw):
-                wi = int(res[8][i])
-                w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
-                r[i] = int(res[7][i])
-            dm |= nw
-            if dm.all():
-                break
+            a0, _, _, h0 = a_pol.act(ot0, torch.from_numpy(m0).to(dev), h0, deterministic=False)
+            a1, _, _, h1 = b_pol.act(ot1, torch.from_numpy(m1).to(dev), h1, deterministic=False)
+            res = env.step(a0.cpu().numpy(), a1.cpu().numpy())
+            o0, m0, o1, m1 = res[0], res[1], res[2], res[3]
+            nw = (res[6] > 0.5) & (~dm)
+            if nw.any():
+                for i in np.flatnonzero(nw):
+                    wi = int(res[8][i])
+                    w[i] = 1.0 if wi == 1 else (0.5 if wi == 0 else 0.0)
+                    r[i] = int(res[7][i])
+                dm |= nw
+                if dm.all():
+                    break
     return 100.0 * float(w.mean()), float(r.mean())
 
 
@@ -444,15 +627,18 @@ def main() -> None:
     ap.add_argument("--seed-ckpt", type=str, default="checkpoints_archive/v3_pretrain_synth.pt")
     ap.add_argument("--pin-seed-anchor", action="store_true", help="Pin --seed-ckpt permanently into PFSP pool & benchmark anchors")
     ap.add_argument("--skip-exploiters-first", action="store_true", help="Skip exploiters on the first cycle (ideal for BC->RL handoff Cycle 1)")
+    ap.add_argument("--skip-exploiters", action="store_true", help="Skip exploiters on all cycles in this run (straight Main League progression)")
     ap.add_argument("--maps", type=str, default="data/maps", help="Comma-separated map .toml paths or directory")
-    ap.add_argument("--synthetic-maps", type=int, default=24)
+    ap.add_argument("--synthetic-maps", type=int, default=2)
     ap.add_argument("--multi-loadout", action="store_true", help="Include all 9 Phase-2 meta bots (incl. Eco NIV & HIV) in league")
-    ap.add_argument("--num-envs", type=int, default=2048)
-    ap.add_argument("--num-minibatches", type=int, default=4)
+    ap.add_argument("--num-envs", type=int, default=3072)
+    ap.add_argument("--num-minibatches", type=int, default=8)
     ap.add_argument("--rollout-steps", type=int, default=128)
+    ap.add_argument("--ppo-epochs", type=int, default=1, help="PPO epochs per rollout update (1 recommended for high-throughput large-batch PPO)")
     ap.add_argument("--exploit-num-envs", type=int, default=0, help="Override --num-envs for Exploiters (0 = use --num-envs)")
     ap.add_argument("--exploit-num-minibatches", type=int, default=0, help="Override --num-minibatches for Exploiters (0 = use --num-minibatches)")
-    ap.add_argument("--async-ppo", action="store_true", help="Enable 1-update async pipelined PPO overlap on CUDA (default: strictly on-policy Sync PPO)")
+    ap.add_argument("--async-ppo", action="store_true", default=True, help="Enable 1-update async pipelined Packed-E2E PPO overlap on CUDA (default: on, auto-falls back if VRAM tight)")
+    ap.add_argument("--no-async-ppo", action="store_false", dest="async_ppo", help="Disable async PPO overlap and use strictly synchronous shared-buffer PPO")
     ap.add_argument("--main-lr", type=float, default=1.0e-4)
     ap.add_argument("--main-warmup", type=int, default=25, help="LR warmup updates on first cycle (subsequent cycles use min(25, main_warmup))")
     ap.add_argument("--main-critic-warmup", type=int, default=15, help="Critic-only warmup updates on first cycle when starting from BC (0 = off)")
@@ -467,6 +653,10 @@ def main() -> None:
     ap.add_argument("--v2-exploiter-target", type=str, default="", help="Optional cross-arch v2 checkpoint (e.g. checkpoints_archive/v2_boosts_768_c13.pt) to exploit & admit into PFSP")
     ap.add_argument("--v2-exploiter-every", type=int, default=0, help="Run cross-arch v2 exploiter every N cycles when --v2-exploiter-target is set (0 = disabled)")
     ap.add_argument("--only-v2-exploiter-first", action="store_true", help="On the first cycle only, skip scouting + 3 v3 exploiters and run only the cross-arch v2 exploiter before Main League")
+    ap.add_argument("--farm-exploiter-seed", type=str, default="", help="Optional Farm+Jugg macro exploiter seed (e.g. checkpoints_archive/v3_cal3_stage1.pt) trained on pure R1 vs champion")
+    ap.add_argument("--farm-exploiter-bc-kl-ckpt", type=str, default="", help="Optional decaying BC-KL anchor for the Farm+Jugg exploiter only (anneals to 0.0)")
+    ap.add_argument("--farm-exploiter-bc-kl", type=float, default=0.008, help="Initial BC-KL coef for Farm+Jugg exploiter (linearly annealed to 0.0)")
+    ap.add_argument("--farm-exploiter-updates", type=int, default=1000, help="Update budget for Farm+Jugg exploiter (with 90%x2 early stop)")
     ap.add_argument("--until", type=str, default="", help="Optional local wall-clock stop time HH:MM")
     ap.add_argument("--eval-games", type=int, default=48)
     ap.add_argument("--stage2-first", action="store_true", help="Run Stage 2 multi-loadout pretrain to --stage2-total-updates, archive, then chain into Stage 3 cycles")
@@ -474,7 +664,7 @@ def main() -> None:
     ap.add_argument("--stage2-seed", type=str, default="checkpoints_archive/v3_pretrain_synth.pt")
     ap.add_argument("--stage2-total-updates", type=int, default=9500)
     ap.add_argument("--stage2-archive", type=str, default="checkpoints_archive/v3_stage2_multiloadout.pt")
-    ap.add_argument("--stage2-synthetic-maps", type=int, default=32)
+    ap.add_argument("--stage2-synthetic-maps", type=int, default=2)
     ap.add_argument("--hard-bot-stage1-first", action="store_true", help="Run Stage-1 Hard-Bot (mode=16) + decaying AlphaStar BC-KL anchor before Zero-KL Self-Play League Cycles")
     ap.add_argument("--stage1-ckpt-dir", type=str, default="checkpoints_v3_bc_stage1")
     ap.add_argument("--stage1-archive", type=str, default="checkpoints_archive/v3_bc_stage1.pt")
@@ -485,8 +675,9 @@ def main() -> None:
     args = ap.parse_args()
 
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    s2r_v3 = build_sim2real_obs_mask(V3_OBS_DIM, dev, torch.float32)
-    s2r_v2 = build_sim2real_obs_mask(796, dev, torch.float32)
+    eval_dt = _eval_dtype(dev)
+    s2r_v3 = build_sim2real_obs_mask(V3_OBS_DIM, dev, eval_dt)
+    s2r_v2 = build_sim2real_obs_mask(796, dev, eval_dt)
 
     ckpt_dir = ROOT / args.ckpt_dir
     ckpt_dir.mkdir(parents=True, exist_ok=True)
@@ -536,6 +727,7 @@ def main() -> None:
                     "--sim2real",
                     "--num-envs", str(args.num_envs),
                     "--num-minibatches", str(args.num_minibatches),
+                    "--ppo-epochs", str(args.ppo_epochs),
                     "--pipeline",
                     "--dual-selfplay",
                     "--hidden", "768", "--gru-dim", "512",
@@ -628,6 +820,7 @@ def main() -> None:
                     "--num-envs", str(args.num_envs),
                     "--num-minibatches", str(args.num_minibatches),
                     "--rollout-steps", str(args.rollout_steps),
+                    "--ppo-epochs", str(args.ppo_epochs),
                     "--pipeline",
                     "--dual-selfplay",
                     "--shaping-start", "0.0", "--shaping-end", "0.0",
@@ -651,8 +844,11 @@ def main() -> None:
                     "--ckpt-dir", str(s1_dir),
                     "--eval-replay", f"replays/{s1_arch.stem}.json",
                     "--run-name", f"{arch_prefix}_stage1_hardbot_bckl",
-                    "--no-async-ppo",
                 ]
+                if args.async_ppo:
+                    s1_args.append("--async-ppo")
+                else:
+                    s1_args.append("--no-async-ppo")
                 run_train(
                     s1_args,
                     f"Stage 1 Hard-Bot + BC-KL ({cur_s1_upd} -> {s1_target}, kl={args.stage1_bc_kl}->{args.stage1_bc_kl_end})",
@@ -730,8 +926,8 @@ def main() -> None:
     log(
         f"v3 Multi-Map Stage 3 Orchestrator ready | prefix={arch_prefix} | cycles={start_cyc}..{end_cyc} | "
         f"real_maps={len(map_paths or [])} | synth={args.synthetic_maps} | multi_loadout={args.multi_loadout} | "
-        f"main={args.num_envs}env/mb{args.num_minibatches}x{args.main_updates} | "
-        f"exploit={exp_num_envs}env/mb{exp_num_mbs}x{args.exploit_updates} | async_ppo={args.async_ppo} | "
+        f"main={args.num_envs}env/mb{args.num_minibatches}/ep{args.ppo_epochs}x{args.main_updates} | "
+        f"exploit={exp_num_envs}env/mb{exp_num_mbs}/ep{args.ppo_epochs}x{args.exploit_updates} | async_ppo={args.async_ppo} | "
         f"pinned_anchors={[p.name for p in pinned_anchors]}"
     )
 
@@ -742,10 +938,11 @@ def main() -> None:
 
         log(f"================ CYCLE {cyc} (run {cyc - start_cyc + 1}/{args.cycles}) ================")
         base_upd = ckpt_update(latest)
+        macro_is_farm = False
 
-        if args.skip_exploiters_first and cyc == start_cyc:
+        if args.skip_exploiters or (args.skip_exploiters_first and cyc == start_cyc):
             exp_specs: list[tuple[str, Path, Path, bool, str, str]] = []
-            log(f"  --skip-exploiters-first active on Cycle {cyc}: launching Main League straight from {latest.name}")
+            log(f"  --skip-exploiters active on Cycle {cyc}: launching Main League straight from {latest.name}")
         elif args.only_v2_exploiter_first and cyc == start_cyc:
             exp_specs = []
             if args.v2_exploiter_target:
@@ -773,31 +970,58 @@ def main() -> None:
                     log(f"  Skip scout {opp_p.name}: {exc}")
             scores.sort(key=lambda x: x[0])
 
-            # Select 3 structurally diverse exploiters:
-            #   1) self_r1:      seeded from latest, --no-drills, ent 0.0015 -> 0.00025 (pure R1 rush/timing)
-            #   2) macro_drills: seeded from worst #1, drill_mix=True, ent 0.0020 -> 0.0003 (R13-R24+ macro/defensive counters)
-            #   3) worst2_basin: seeded from worst #2, --no-drills, ent 0.0015 -> 0.00025 (alternative basin)
+            # Select 2 sharp, genuinely diverse exploiters (higher LR + exploration, 85%x2 early stop, <25% fast-fail):
+            #   1) r1_hunter:    seeded from champ, pure R1 (--no-drills), lr=1e-4, ent=0.0010 -> 0.00015
+            #   2) macro_hunter: seeded from strongest distinct basin (Farm lineage if configured, else #1 worst opp),
+            #                    drill_mix=True (R1 + R11/R17/R21 macro drills), lr=1e-4, ent=0.0012 -> 0.00020
             worst_candidates = [p for _wr, p in scores if p.resolve() != latest.resolve()]
             worst1_p = worst_candidates[0] if len(worst_candidates) >= 1 else latest
-            worst2_p = worst_candidates[1] if len(worst_candidates) >= 2 else worst1_p
+
+            macro_seed_p = worst1_p
+            macro_is_farm = False
+            if args.farm_exploiter_seed:
+                prev_farm_exps = sorted(
+                    [
+                        p for p in ckpt_dir.glob("league_exploiter_c*_farm_macro.pt")
+                        if (m := re.search(r"_c(\d+)_farm_macro", p.name)) and int(m.group(1)) <= cyc
+                    ] + [
+                        p for p in ckpt_dir.glob("league_exploiter_c*_macro_hunter.pt")
+                        if (m := re.search(r"_c(\d+)_macro_hunter", p.name)) and int(m.group(1)) < cyc
+                    ],
+                    key=lambda p: p.stat().st_mtime,
+                )
+                cand_farm = prev_farm_exps[-1] if prev_farm_exps else (ROOT / args.farm_exploiter_seed)
+                if cand_farm.exists():
+                    macro_seed_p = cand_farm
+                    macro_is_farm = True
+                    log(f"  Macro/Farm exploiter lineage seed: {macro_seed_p.name}")
 
             exp_specs = [
-                ("self_r1", latest, latest, False, "0.00015", "0.00005"),
-                (f"macro_drills_{worst1_p.stem[-6:]}", worst1_p, latest, True, "0.00015", "0.00005"),
-                (f"worst2_basin_{worst2_p.stem[-6:]}", worst2_p, latest, False, "0.00015", "0.00005"),
+                ("r1_hunter", latest, latest, False, "0.00020", "0.00005"),
+                ("macro_hunter", macro_seed_p, latest, True, "0.00025", "0.00005"),
             ]
-            # Optional cross-architecture v2 exploiter (e.g. direct v3 counter against v2_boosts_768_c13.pt)
+            # Conditional cross-architecture v2 exploiter: only run when champ live H2H vs v2 target < 85.0%!
             if args.v2_exploiter_target and args.v2_exploiter_every > 0:
                 v2_target_p = ROOT / args.v2_exploiter_target
                 if v2_target_p.exists() and ((cyc - start_cyc) % args.v2_exploiter_every == 0):
-                    exp_specs.append((f"v2_{v2_target_p.stem[-3:]}", latest, v2_target_p, True, "0.00015", "0.00005"))
+                    v2_pol, v2_dim, _ = load_any_policy(v2_target_p, dev)
+                    s2r_v2t = s2r_v3 if v2_dim >= V3_OBS_DIM else s2r_v2
+                    v2_wr, v2_r = eval_h2h_v3(
+                        champ_pol, v2_pol, v2_dim, dev, s2r_v3, s2r_v2t, None, 0, n=args.eval_games, drill=False
+                    )
+                    del v2_pol
+                    if v2_wr < 85.0:
+                        log(f"  v2 target {v2_target_p.name} check: champ WR={v2_wr:.1f}% (R{v2_r:.1f}) < 85% -> queueing v2 exploiter")
+                        exp_specs.append((f"v2_{v2_target_p.stem[-3:]}", latest, v2_target_p, True, "0.00020", "0.00005"))
+                    else:
+                        log(f"  v2 target {v2_target_p.name} check: champ WR={v2_wr:.1f}% (R{v2_r:.1f}) >= 85% -> skipping redundant v2 exploiter")
 
             # Free parent GPU model allocations before spawning child train_ppo.py subprocesses!
             del champ_pol
             if dev.type == "cuda":
                 torch.cuda.empty_cache()
 
-        # 2. Train & gate multi-horizon exploiters (1500 updates, 90% x 2 early stop!)
+        # 2. Train & gate sharp multi-horizon exploiters (85% x 2 early stop, <25% fast-fail!)
         admitted: list[Path] = []
         for tag, seed_p, target_p, use_drills, ent_start, ent_end in exp_specs:
             if deadline is not None and time.time() >= deadline:
@@ -806,8 +1030,11 @@ def main() -> None:
             exp_dir = ckpt_dir / f"tmp_exp_{cyc}_{tag}"
             seed_upd = ckpt_update(seed_p)
             is_cross_v2 = target_p.resolve() != latest.resolve()
+            is_macro_farm = (tag == "macro_hunter") and macro_is_farm
             exp_maps = "data/offside.toml" if (is_cross_v2 and (ROOT / "data" / "offside.toml").exists()) else args.maps
             exp_synth = 0 if is_cross_v2 else args.synthetic_maps
+            exp_lr = "6.0e-5"
+            exp_budget = int(args.farm_exploiter_updates) if is_macro_farm else int(args.exploit_updates)
             exp_args = [
                 "--v3",
                 "--maps", exp_maps,
@@ -816,27 +1043,38 @@ def main() -> None:
                 "--num-envs", str(exp_num_envs),
                 "--num-minibatches", str(exp_num_mbs),
                 "--rollout-steps", str(args.rollout_steps),
+                "--ppo-epochs", str(args.ppo_epochs),
                 "--pipeline",
                 "--shaping-start", "0.0", "--shaping-end", "0.0",
                 "--hidden", "768", "--gru-dim", "512",
-                "--lr", "4.0e-5",
+                "--lr", exp_lr,
                 "--critic-warmup-updates", "25",
                 "--lr-warmup-updates", "25",
                 "--vf-coef", str(args.main_vf_coef),
                 "--target-kl", "0.015",
                 "--ent-coef", ent_start, "--ent-coef-end", ent_end,
                 "--curriculum-updates", "0",
-                "--total-updates", str(seed_upd + args.exploit_updates),
+                "--total-updates", str(seed_upd + exp_budget),
                 "--fresh-schedule",
                 "--resume", str(seed_p),
                 "--exploiter-target", str(target_p),
                 "--exploiter-out", str(exp_out),
-                "--exploiter-stop-wr", "90.0",
+                "--exploiter-stop-wr", "85.0",
                 "--exploiter-stop-streak", "2",
+                "--exploiter-fail-wr", "25.0",
                 "--save-every", "200", "--log-every", "50",
                 "--ckpt-dir", str(exp_dir),
                 "--run-name", f"{arch_prefix}_c{cyc}_exp_{tag}",
             ]
+            if is_macro_farm and args.farm_exploiter_bc_kl_ckpt and args.farm_exploiter_bc_kl > 0.0:
+                bc_kl_p = ROOT / args.farm_exploiter_bc_kl_ckpt
+                if bc_kl_p.exists():
+                    farm_kl = args.farm_exploiter_bc_kl * (0.4 if ("farm_macro" in seed_p.name or "macro_hunter" in seed_p.name) else 1.0)
+                    exp_args.extend([
+                        "--bc-kl-ckpt", str(bc_kl_p),
+                        "--bc-kl-coef", f"{farm_kl:.4f}",
+                        "--bc-kl-coef-end", "0.0",
+                    ])
             if not use_drills:
                 exp_args.append("--no-drills")
             if args.async_ppo:
@@ -911,6 +1149,7 @@ def main() -> None:
             "--num-envs", str(args.num_envs),
             "--num-minibatches", str(args.num_minibatches),
             "--rollout-steps", str(args.rollout_steps),
+            "--ppo-epochs", str(args.ppo_epochs),
             "--pipeline",
             "--dual-selfplay",
             "--shaping-start", "0.0", "--shaping-end", "0.0",

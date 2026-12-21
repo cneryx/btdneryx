@@ -160,6 +160,7 @@ mod tests {
         let mut next_id = 100;
 
         // Sharp dart cannot pop Lead
+        let mut statuses = bloon::BloonStatusTable::new();
         let (pops, _, alive) = b.apply_damage(
             1,
             bloon::DamageType::Sharp,
@@ -168,6 +169,7 @@ mod tests {
             &map,
             &mut next_id,
             &mut children,
+            &mut statuses,
         );
         assert_eq!(pops, 0);
         assert!(alive);
@@ -182,6 +184,7 @@ mod tests {
             &map,
             &mut next_id,
             &mut children,
+            &mut statuses,
         );
         assert!(pops >= 1);
         assert!(!alive);
@@ -323,8 +326,9 @@ mod tests {
         let mut sent = bloon::Bloon::spawn(
             2, BloonKind::Red, BloonKind::Red, 50.0, true, false, false, 2, &cfg.bloons, &map,
         );
-        let (_, cash_nat, _) = natural.apply_damage(1, bloon::DamageType::Sharp, 0, &cfg.bloons, &map, &mut next_id, &mut children);
-        let (_, cash_sent, _) = sent.apply_damage(1, bloon::DamageType::Sharp, 0, &cfg.bloons, &map, &mut next_id, &mut children);
+        let mut statuses = bloon::BloonStatusTable::new();
+        let (_, cash_nat, _) = natural.apply_damage(1, bloon::DamageType::Sharp, 0, &cfg.bloons, &map, &mut next_id, &mut children, &mut statuses);
+        let (_, cash_sent, _) = sent.apply_damage(1, bloon::DamageType::Sharp, 0, &cfg.bloons, &map, &mut next_id, &mut children, &mut statuses);
         assert_eq!(cash_nat, 1);
         assert_eq!(cash_sent, 0);
     }
@@ -656,12 +660,6 @@ mod tests {
             spawn_round: 4,
             boosted: false,
             status_flags: 0,
-            freeze_s: 0.0,
-            stun_s: 0.0,
-            slow_s: 0.0,
-            slow_mult: 1.0,
-            burn_s: 0.0,
-            burn_tick_s: 0.0,
         });
         st.players[0].projectiles.push(projectile::Projectile {
             kind: projectile::ProjectileKind::JuggernautBall,
@@ -685,8 +683,6 @@ mod tests {
             push_back_px: 0.0,
             split_count: 0,
             split_is_cluster: false,
-            strip_camo: false,
-            hit_ids: projectile::HitIds::new(),
         });
         for _ in 0..15 {
             st.step(&[], &[]);
@@ -751,7 +747,8 @@ mod tests {
         // Pop 1 layer and verify child inherits boosted=true even after Bloon Boost expires
         let mut next_id = 9999;
         let mut children = Vec::new();
-        boosted_pink.apply_damage(1, bloon::DamageType::Sharp, 0, &cfg.bloons, &map, &mut next_id, &mut children);
+        let mut statuses = bloon::BloonStatusTable::new();
+        boosted_pink.apply_damage(1, bloon::DamageType::Sharp, 0, &cfg.bloons, &map, &mut next_id, &mut children, &mut statuses);
         assert_eq!(children.len(), 1);
         assert!(children[0].boosted, "Child of boosted bloon must inherit boosted=true");
     }
@@ -1674,7 +1671,7 @@ mod tests {
         let mut saw_stun = false;
         for _ in 0..20 {
             st2.step(&[], &[]);
-            if st2.players[0].bloons.iter().any(|b| b.stun_s > 0.0) {
+            if st2.players[0].bloons.iter().any(|b| st2.players[0].bloon_statuses.get(b.id).is_some_and(|s| s.stun_s > 0.0)) {
                 saw_stun = true;
                 break;
             }
@@ -1698,14 +1695,16 @@ mod tests {
             "0-3+ Signal Flare Mortar must strip Camo from bloons in blast radius"
         );
         assert!(
-            st.players[0].bloons.iter().any(|b| b.burn_s > 0.0),
+            st.players[0].bloons.iter().any(|b| st.players[0].bloon_statuses.get(b.id).is_some_and(|s| s.burn_s > 0.0)),
             "0-2+ Burny Stuff Mortar must ignite bloons with Fire DoT"
         );
         // Pop and Awe ability stuns bloons globally
+        assert!(std::mem::size_of::<bloon::Bloon>() <= 36, "Bloon size={}", std::mem::size_of::<bloon::Bloon>());
+        assert_eq!(std::mem::size_of::<projectile::Projectile>(), 64, "Projectile size={}", std::mem::size_of::<projectile::Projectile>());
         assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: mid }), ActionResult::Applied);
         st.step(&[], &[]);
         assert!(
-            st.players[0].bloons.iter().any(|b| b.stun_s > 0.0),
+            st.players[0].bloons.iter().any(|b| st.players[0].bloon_statuses.get(b.id).is_some_and(|s| s.stun_s > 0.0)),
             "0-4 Pop and Awe must globally stun non-MOAB bloons"
         );
 
@@ -1750,7 +1749,8 @@ mod tests {
         let rb = st2.players[0].bloons.iter().find(|b| b.kind == BloonKind::Rainbow).unwrap();
         let moab = st2.players[0].bloons.iter().find(|b| b.kind == BloonKind::Moab).unwrap();
         assert!(rb.is_frozen(), "Absolute Zero must freeze non-MOABs globally");
-        assert!((moab.slow_mult - 0.55).abs() < 0.01 && (moab.slow_s - 10.0).abs() < 0.01, "Absolute Zero must slow MOABs to 0.55x for 10s");
+        let moab_st = st2.players[0].bloon_statuses.get(moab.id).expect("moab status");
+        assert!((moab_st.slow_mult - 0.55).abs() < 0.01 && (moab_st.slow_s - 10.0).abs() < 0.01, "Absolute Zero must slow MOABs to 0.55x for 10s");
     }
 
     #[test]

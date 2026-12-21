@@ -1657,11 +1657,25 @@ pub fn find_best_spot(
         .max(cy)
         .max(gh as isize - 1 - cy);
 
+    let is_water = kind.is_water_tower();
+    let static_bits = map.static_valid_bitset(r, is_water);
+
+    // Hoist placed tower footprints `(x, y, min_dist_sq)` onto stack once before the ring scan.
+    let n_towers = p.towers.len();
+    let mut placed = [(0.0_f32, 0.0_f32, 0.0_f32); 32];
+    let use_stack_placed = n_towers <= placed.len();
+    if use_stack_placed {
+        for (i, other) in p.towers.iter().enumerate() {
+            let min_dist = r + other.my_footprint(&cfg.towers);
+            placed[i] = (other.x, other.y, min_dist * min_dist);
+        }
+    }
+
     let mut best: Option<(f32, f32, f32, usize)> = None;
 
     let check_cell = |gx: isize, gy: isize, best: &mut Option<(f32, f32, f32, usize)>| {
         let idx = (gy as usize) * gw + (gx as usize);
-        let [x, y] = map.rl_grid_points[idx];
+        let [x, y] = unsafe { *map.rl_grid_points.get_unchecked(idx) };
         let dx = x - pref_x;
         let dy = y - pref_y;
         let d2 = dx * dx + dy * dy;
@@ -1670,19 +1684,33 @@ pub fn find_best_spot(
                 return;
             }
         }
-        if kind.is_water_tower() {
+        if let Some(bits) = static_bits {
+            if ((unsafe { *bits.get_unchecked(idx >> 6) } >> (idx & 63)) & 1) == 0 {
+                return;
+            }
+        } else if is_water {
             if !map.can_place_water_static(x, y, r) {
                 return;
             }
         } else if !map.can_place_grid_point_static(idx, r) {
             return;
         }
-        for other in &p.towers {
-            let min_dist = r + other.my_footprint(&cfg.towers);
-            let tdx = x - other.x;
-            let tdy = y - other.y;
-            if tdx * tdx + tdy * tdy < min_dist * min_dist {
-                return;
+        if use_stack_placed {
+            for &(ox, oy, min_d2) in &placed[..n_towers] {
+                let tdx = x - ox;
+                let tdy = y - oy;
+                if tdx * tdx + tdy * tdy < min_d2 {
+                    return;
+                }
+            }
+        } else {
+            for other in &p.towers {
+                let min_dist = r + other.my_footprint(&cfg.towers);
+                let tdx = x - other.x;
+                let tdy = y - other.y;
+                if tdx * tdx + tdy * tdy < min_dist * min_dist {
+                    return;
+                }
             }
         }
         *best = Some((x, y, d2, idx));
@@ -1881,7 +1909,17 @@ impl MetaLoadoutBot {
                     inv_sent_len
                 }
             } else {
-                1.0 / map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0)
+                let li = b.lane_idx as usize;
+                let lens = if map.same_paths || !b.is_sent {
+                    &map.inv_ai_lane_len
+                } else {
+                    &map.inv_sent_lane_len
+                };
+                if li < lens.len() {
+                    unsafe { *lens.get_unchecked(li) }
+                } else {
+                    unsafe { *lens.get_unchecked(li % lens.len()) }
+                }
             };
             let frac = (b.dist * inv_len).clamp(0.0, 1.0);
             if frac > max_frac {
