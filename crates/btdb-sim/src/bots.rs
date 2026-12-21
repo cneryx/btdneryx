@@ -809,6 +809,7 @@ impl ProFarmBot {
                 || (p.lives <= 75 && max_frac > 0.45 && threat_rbe >= 8)
         } else {
             (opp_bb && sent_rbe >= 25 && max_sent_frac > 0.25 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
+                || (has_lead && max_frac > 0.55 && p.towers.iter().any(|t| t.pops_lead()))
                 || (max_frac > 0.52 && threat_rbe >= 55 && (!has_lead || p.towers.iter().any(|t| t.pops_lead())))
                 || (max_frac > 0.38 && (threat_rbe >= 90 || p.bloons.len() >= 50))
                 || (p.lives <= 60 && max_frac > 0.45 && threat_rbe >= 18)
@@ -993,7 +994,7 @@ impl ProFarmBot {
         // children from R12 CamoLeads NEVER sneak past non-Camo 0-3 Trip Darts!
         let desired_camo = if state.round >= 12 || has_camo {
             n_trip_darts.max(3)
-        } else if state.round >= 11 {
+        } else if state.round >= 11 && (!has_lead || n_juggs >= 2) {
             2
         } else {
             0
