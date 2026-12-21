@@ -482,6 +482,8 @@ def main() -> None:
                     exp_args.append("--no-drills")
                 exp_args.extend(["--critic-warmup-updates", "20", "--resume", str(exp_resume_p)])
             elif args.fresh_exploiter:
+                if args.no_drills:
+                    exp_args.append("--no-drills")
                 exp_args.append("--balanced-init")
             else:
                 exp_args.extend(["--no-drills", "--critic-warmup-updates", "20", "--resume", str(latest)])
