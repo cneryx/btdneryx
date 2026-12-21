@@ -1,4 +1,6 @@
-use btdb_sim::bots::{find_best_spot, Bot, DfaStandardBot, MetaLoadout, MetaLoadoutBot, ProFarmBot};
+use btdb_sim::bots::{
+    find_best_spot, Bot, DfaStandardBot, FarmAllOutBot, MetaLoadout, MetaLoadoutBot, ProFarmBot,
+};
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
     extract_global_scalars_into, extract_global_scalars_p1_from_p0_bf16,
@@ -691,6 +693,7 @@ enum OpponentKind {
     ScriptedMacro(DfaStandardBot),
     ScriptedAgro(DfaStandardBot),
     ScriptedProFarm(ProFarmBot),
+    ScriptedFarmAllOut(FarmAllOutBot),
     ScriptedMeta(MetaLoadoutBot),
 }
 
@@ -741,6 +744,7 @@ impl EnvSlot {
             13 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoomerFarmSub, true)),
             14 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaIceVillage, true)),
             15 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
+            17 => OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(slot_seed)),
             _ => OpponentKind::ExternalPolicy,
         };
         let mut z = slot_seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -817,6 +821,7 @@ impl EnvSlot {
             (13, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::BoomerFarmSub => bot.reset(),
             (14, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::NinjaIceVillage => bot.reset(),
             (15, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::HeliIceVillage => bot.reset(),
+            (17, OpponentKind::ScriptedFarmAllOut(bot)) => bot.reset(),
             (1, _) => self.opponent = OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
             (2, _) => self.opponent = OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
             (5, _) => self.opponent = OpponentKind::ScriptedProFarm(ProFarmBot::new()),
@@ -829,6 +834,7 @@ impl EnvSlot {
             (13, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoomerFarmSub, true)),
             (14, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaIceVillage, true)),
             (15, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
+            (17, _) => self.opponent = OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(self.rng_state)),
             (_, OpponentKind::ExternalPolicy) => {}
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
@@ -924,6 +930,9 @@ impl EnvSlot {
                         OpponentKind::ScriptedProFarm(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
+                        OpponentKind::ScriptedFarmAllOut(bot) => {
+                            bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                        }
                         OpponentKind::ScriptedMeta(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
@@ -1004,7 +1013,7 @@ impl EnvSlot {
             }
             let bot_w = match self.opponent {
                 OpponentKind::ScriptedMeta(_) => 24,
-                OpponentKind::ScriptedProFarm(_) => 12,
+                OpponentKind::ScriptedProFarm(_) | OpponentKind::ScriptedFarmAllOut(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -1442,7 +1451,8 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     let b_idx = slot >> 2; // 0..8
                     let blk = i / 32;
                     match b_idx {
-                        0 | 2 | 4 | 6 => 5, // 4/32 (12.5%) ProFarmBot interleaved evenly across all drill buckets
+                        0 | 4 => 5,  // 2/32 (6.25%) ProFarmBot
+                        2 | 6 => 17, // 2/32 (6.25%) FarmAllOutBot (farms, defends tight, sells Farms to R13/R15/R18 all-out!)
                         1 | 5 => HARD_META[(blk * 2 + usize::from(b_idx == 5)) % HARD_META.len()],
                         _ => ALL_META[(blk * 2 + usize::from(b_idx == 7)) % ALL_META.len()],
                     }
@@ -1452,16 +1462,17 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 // Hard-Bot Stage-1 mix (32-slot interleaved periodic schedule so every drill_mix bucket
                 // gets an exact 50/50 External vs Hard-Bot split!):
                 //   - 16/32 (50.0%): External neural opponents (split 25% Dual-SP + 25% PFSP in train_ppo.py)
-                //   - 16/32 (50.0%): Hard Farm/Punisher Bots:
+                //   - 16/32 (50.0%): Hard Farm/All-Out/Punisher Bots:
                 //       4/32 (12.5%) ProFarmBot (5)
-                //       5/32 (15.6%) NinjaFarmIce (6)
-                //       4/32 (12.5%) NinjaFarmMortar (9)
-                //       3/32 ( 9.4%) NinjaIceVillage (14)
+                //       4/32 (12.5%) FarmAllOutBot (17) — sells Farms on R13/R15/R18 for Bloon-Boosted All-Outs!
+                //       3/32 ( 9.4%) NinjaFarmIce (6)
+                //       3/32 ( 9.4%) NinjaFarmMortar (9)
+                //       2/32 ( 6.3%) NinjaIceVillage (14)
                 const HARD_BOTS: [u8; 16] = [
-                    5, 6, 9, 14,
-                    5, 6, 9, 14,
-                    5, 6, 9, 14,
-                    5, 6, 9, 6,
+                    5, 17, 6, 9,
+                    5, 17, 6, 14,
+                    5, 17, 9, 6,
+                    5, 17, 9, 14,
                 ];
                 let slot = i % 32;
                 if (slot & 1) == 0 {

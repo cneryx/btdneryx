@@ -553,6 +553,7 @@ def main() -> None:
         pol, _, _ = load_any_policy(arch_path, dev)
         mir = eval_strategy_audit(pol, 0, dev, s2r_v3, map_paths, n=args.eval_games)
         pf = eval_strategy_audit(pol, 5, dev, s2r_v3, map_paths, n=args.eval_games)
+        fao = eval_strategy_audit(pol, 17, dev, s2r_v3, map_paths, n=args.eval_games)
         nfi = eval_strategy_audit(pol, 6, dev, s2r_v3, map_paths, n=args.eval_games)
 
         meta_rows: list[tuple[str, float, float]] = [("NFI", nfi["wr"], nfi["avg_r"])]
@@ -624,6 +625,7 @@ def main() -> None:
             f"- vs Prior Champ: {prev_str}\n"
             f"- Mirror: avgR={mir['avg_r']:.2f} (max R{mir['max_r']:.0f}) | Farm={mir['place_farm']:.2f} (max {mir['max_farms']:.2f}) | Jugg40={mir['jugg40_pct']:.0f}% | Ace={mir['place_ace']:.2f} | SMFC={mir['smfc_pct']:.0f}% GZ={mir['gz_pct']:.0f}% | SellD={mir['sell_dart']:.1f}/g\n"
             f"- vs ProFarmBot: **{pf['wr']:.1f}%** (R{pf['avg_r']:.1f}, max R{pf['max_r']:.0f}) | Farm={pf['place_farm']:.2f} (max {pf['max_farms']:.2f}) | Jugg40={pf['jugg40_pct']:.0f}% | Ace={pf['place_ace']:.2f} | SMFC={pf['smfc_pct']:.0f}% GZ={pf['gz_pct']:.0f}% | SellD={pf['sell_dart']:.1f}/g\n"
+            f"- vs FarmAllOut: **{fao['wr']:.1f}%** (R{fao['avg_r']:.1f}, max R{fao['max_r']:.0f}) | Farm={fao['place_farm']:.2f} (max {fao['max_farms']:.2f}) | Jugg40={fao['jugg40_pct']:.0f}% | Ace={fao['place_ace']:.2f} | SMFC={fao['smfc_pct']:.0f}% GZ={fao['gz_pct']:.0f}% | SellD={fao['sell_dart']:.1f}/g\n"
             f"- vs Meta Bots (avg **{meta_avg:.1f}%**, weakest `{weakest[0]}={weakest[1]:.0f}%`): {meta_str}\n"
             f"- vs Offside v2 R1: {', '.join(v2_r1_strs) if v2_r1_strs else 'n/a'} | Drill: {', '.join(v2_dr_strs) if v2_dr_strs else 'n/a'}\n\n"
         )

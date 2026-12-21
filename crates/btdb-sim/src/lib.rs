@@ -2101,4 +2101,60 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn farm_all_out_bot_farms_defends_and_sells_farms_to_rush() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut fao = bots::FarmAllOutBot::new_with_seed(0);
+        fao.trigger_round = 13;
+        let mut def = bots::ProFarmBot::new();
+        let mut a0 = Vec::with_capacity(8);
+        let mut a1 = Vec::with_capacity(8);
+        let mut peak_farms = 0usize;
+        let mut saw_sell_farm = false;
+        let mut saw_bloon_boost = false;
+        let mut saw_r13_send = false;
+        let mut darts_kept_after_sell = false;
+        for _ in 0..8000 {
+            if st.is_done() || st.round > 14 {
+                break;
+            }
+            fao.decide_into(&st, 0, &mut a0);
+            def.decide_into(&st, 1, &mut a1);
+            if st.round >= 13 {
+                for act in &a0 {
+                    match *act {
+                        Action::Sell { tower_id } => {
+                            if st.players[0].towers.iter().any(|t| t.id == tower_id && t.kind == TowerKind::BananaFarm) {
+                                saw_sell_farm = true;
+                            }
+                        }
+                        Action::BloonBoost => saw_bloon_boost = true,
+                        Action::SendBloon { send_idx } => {
+                            let n = cfg.sends[send_idx].name.as_str();
+                            if matches!(n, "RegrowRainbows" | "CamoRegrowRainbows" | "GroupedZebras") {
+                                saw_r13_send = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            st.step(&a0, &a1);
+            let nf = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::BananaFarm).count();
+            peak_farms = peak_farms.max(nf);
+            if saw_sell_farm && nf == 0 {
+                let nd = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::DartMonkey).count();
+                if nd >= 2 {
+                    darts_kept_after_sell = true;
+                }
+            }
+        }
+        assert!(peak_farms >= 3, "FarmAllOutBot should build >=3 Banana Farms before R13 (peak={peak_farms})");
+        assert!(saw_sell_farm, "FarmAllOutBot must sell Banana Farms on R13");
+        assert!(saw_bloon_boost, "FarmAllOutBot must pop BloonBoost on its R13 All-Out");
+        assert!(saw_r13_send, "FarmAllOutBot must send RegrowRainbows / CamoRegrowRainbows / GroupedZebras on R13");
+        assert!(darts_kept_after_sell, "FarmAllOutBot must keep its defensive Darts alive while selling Farms");
+    }
 }

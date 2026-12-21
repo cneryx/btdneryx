@@ -1510,6 +1510,259 @@ impl Bot for ProFarmBot {
     }
 }
 
+/// Authentic BTDB1 "Farm, Defend Tight, Sell Farms & All-Out" DFA opponent.
+///
+/// Plays rock-solid `ProFarmBot` defense + Banana Farm macro until its trigger round
+/// (rotating across R13 Regrow Rainbows, R15 Deeper-Farmed Rainbows/Camo, and R18 MOAB/Ceram All-Outs),
+/// then keeps its defensive towers alive while selling all Banana Farms to fund a massive,
+/// Bloon-Boosted kill wave. Once the war chest is spent, it hands control back to `ProFarmBot`
+/// defense so an opponent who survives the All-Out cleanly punishes the farm sacrifice.
+pub struct FarmAllOutBot {
+    inner: ProFarmBot,
+    seed: u64,
+    match_counter: u64,
+    pub trigger_round: u32,
+    allout_started: bool,
+    allout_done: bool,
+    last_decision_tick: u64,
+}
+
+impl FarmAllOutBot {
+    pub fn new() -> Self {
+        Self::new_with_seed(0)
+    }
+
+    pub fn new_with_seed(seed: u64) -> Self {
+        let mut s = Self {
+            inner: ProFarmBot::new(),
+            seed,
+            match_counter: 0,
+            trigger_round: 13,
+            allout_started: false,
+            allout_done: false,
+            last_decision_tick: 0,
+        };
+        s.pick_trigger_round();
+        s
+    }
+
+    #[inline]
+    fn pick_trigger_round(&mut self) {
+        let h = self
+            .seed
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(self.match_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        self.trigger_round = match (h ^ (h >> 17)) & 3 {
+            0 | 1 => 13, // 50%: classic BTDB1 R13 Regrow Rainbow / Camo Regrow Rainbow All-Out!
+            2 => 15,     // 25%: greedier R15 deeper-farmed Regrow Rainbow / Camo All-Out!
+            _ => 18,     // 25%: R18 Sell-Farms MOAB + Fast-Cooldown Ceramic + Rainbow All-Out!
+        };
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        self.inner.reset();
+        self.match_counter = self.match_counter.wrapping_add(1);
+        self.allout_started = false;
+        self.allout_done = false;
+        self.last_decision_tick = 0;
+        self.pick_trigger_round();
+    }
+
+    pub fn decide_into(&mut self, state: &MatchState, player_idx: usize, actions: &mut Vec<Action>) {
+        actions.clear();
+
+        // Phase 1 (before trigger) or Phase 3 (post-allout): standard ProFarmBot defense & macro
+        if self.allout_done || state.pregame_remaining_s > 0.0 || state.round < self.trigger_round {
+            self.inner.decide_into(state, player_idx, actions);
+            return;
+        }
+
+        // Wait briefly into the trigger round so round-start bunches drop before selling farms
+        if !self.allout_started && state.round_elapsed_s < 1.2 {
+            self.inner.decide_into(state, player_idx, actions);
+            return;
+        }
+
+        let cadence = ((crate::TICK_HZ / 10.0).round() as u64).max(1);
+        if state.tick.saturating_sub(self.last_decision_tick) < cadence {
+            return;
+        }
+        self.last_decision_tick = state.tick;
+
+        let p = &state.players[player_idx];
+        let opp = &state.players[1 - player_idx];
+        let cfg = &state.config;
+        let map = &state.map;
+
+        // Collect farms & check emergency defensive threats (keep ALL defensive towers alive!)
+        let mut farm_ids = [0u32; 16];
+        let mut n_farms = 0usize;
+        let mut ready_gz = None;
+        let mut ready_smfc = None;
+        for t in &p.towers {
+            match t.kind {
+                TowerKind::BananaFarm => {
+                    if n_farms < 16 {
+                        farm_ids[n_farms] = t.id;
+                        n_farms += 1;
+                    }
+                }
+                TowerKind::MonkeyAce if t.path2 == 4 && t.ability_cooldown <= 0.0 => {
+                    ready_gz = Some(t.id);
+                }
+                TowerKind::DartMonkey if t.path2 == 4 && t.ability_cooldown <= 0.0 => {
+                    ready_smfc = Some(t.id);
+                }
+                _ => {}
+            }
+        }
+
+        let inv_ai_len = 1.0 / map.ai_path.total_length.max(1.0);
+        let inv_sent_len = if map.same_paths {
+            inv_ai_len
+        } else {
+            1.0 / map.sent_path.total_length.max(1.0)
+        };
+        let mut max_frac = 0.0_f32;
+        let mut threat_rbe = 0i32;
+        let mut has_moab = false;
+        for b in &p.bloons {
+            let inv_len = if map.same_paths || !b.is_sent { inv_ai_len } else { inv_sent_len };
+            let frac = b.dist * inv_len;
+            if frac > max_frac {
+                max_frac = frac;
+            }
+            let k = b.kind as usize;
+            if frac > 0.35 {
+                threat_rbe += cfg.bloons.rbe[k];
+            }
+            if cfg.bloons.is_moab[k] {
+                has_moab = true;
+            }
+        }
+
+        // Defend against opponent counter-rushes without sacrificing our all-out
+        if let Some(id) = ready_gz {
+            if (has_moab && max_frac > 0.45) || (threat_rbe >= 220 && max_frac > 0.45) {
+                actions.push(Action::ActivateAbility { tower_id: id });
+            }
+        } else if let Some(id) = ready_smfc {
+            if (has_moab && max_frac > 0.35) || (threat_rbe >= 180 && max_frac > 0.45) {
+                actions.push(Action::ActivateAbility { tower_id: id });
+            }
+        }
+        if p.tower_boosts_left > 0
+            && p.tower_boost_cooldown_s <= 0.0
+            && p.tower_boost_active_s <= 0.0
+            && ((max_frac > 0.55 && threat_rbe >= 75) || (has_moab && max_frac > 0.40))
+        {
+            actions.push(Action::TowerBoost);
+        }
+        if p.spikes_left > 0 && p.spikes_cooldown_s <= 0.0 && max_frac > 0.80 && threat_rbe >= 15 {
+            actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+        }
+
+        // Only launch the all-out if we actually have Farms to sell (or substantial cash in drills)
+        if !self.allout_started {
+            if n_farms == 0 && p.cash < 2400.0 {
+                self.inner.decide_into(state, player_idx, actions);
+                return;
+            }
+            self.allout_started = true;
+        }
+
+        // Sell Banana Farms to build an instant war chest (keeping all Darts & Aces!)
+        let mut eff_cash = p.cash;
+        if n_farms > 0 && eff_cash < 6500.0 {
+            let fid = farm_ids[n_farms - 1];
+            if let Some(ft) = p.towers.iter().find(|t| t.id == fid) {
+                eff_cash += ft.sell_value(&cfg.towers);
+            }
+            actions.push(Action::Sell { tower_id: fid });
+        }
+
+        // Unleash Bloon-Boosted kill wave!
+        let bs = &cfg.bot_sends;
+        let opp_camo_count = opp
+            .towers
+            .iter()
+            .filter(|t| t.kind != TowerKind::BananaFarm && t.detects_camo())
+            .count();
+
+        let pick_send = |round: u32, cash: f32| -> Option<usize> {
+            let avail = |opt: Option<usize>| -> Option<usize> {
+                let idx = opt?;
+                let spec = &cfg.sends[idx];
+                if spec.is_available(round) && p.send_cooldowns[idx] <= 0.0 && cash >= spec.cost {
+                    Some(idx)
+                } else {
+                    None
+                }
+            };
+            if round >= 20 {
+                avail(bs.fc_bfb)
+                    .or_else(|| avail(bs.bfb))
+                    .or_else(|| avail(bs.fc_moab))
+                    .or_else(|| avail(bs.fc_ceramic))
+                    .or_else(|| avail(bs.regrow_rainbows))
+            } else if round >= 18 {
+                avail(bs.moab)
+                    .or_else(|| avail(bs.fc_ceramic))
+                    .or_else(|| if opp_camo_count <= 1 { avail(bs.camo_regrow_rainbows) } else { None })
+                    .or_else(|| avail(bs.regrow_rainbows))
+                    .or_else(|| avail(bs.grouped_zebras))
+            } else {
+                // R13-R17 iconic BTDB1 Sell-Farms All-Out:
+                // Camo Regrow Rainbows if opponent has <=1 camo tower; otherwise pure Regrow Rainbows
+                // (2.2x more Rainbows per dollar!) + Grouped Zebras tail to overwhelm pierce!
+                if opp_camo_count <= 1 {
+                    avail(bs.camo_regrow_rainbows)
+                        .or_else(|| avail(bs.regrow_rainbows))
+                        .or_else(|| avail(bs.grouped_zebras))
+                } else {
+                    avail(bs.regrow_rainbows).or_else(|| avail(bs.grouped_zebras))
+                }
+            }
+        };
+
+        if opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE {
+            if let Some(send_idx) = pick_send(state.round, eff_cash) {
+                if p.bloon_boosts_left > 0
+                    && p.bloon_boost_cooldown_s <= 0.0
+                    && p.bloon_boost_active_s <= 0.0
+                {
+                    actions.push(Action::BloonBoost);
+                }
+                actions.push(Action::SendBloon { send_idx });
+            }
+        }
+
+        // Once all farms are sold and war chest is spent, return to defensive ProFarmBot play
+        if n_farms == 0 && p.cash < 500.0 {
+            self.allout_done = true;
+        }
+    }
+}
+
+impl Default for FarmAllOutBot {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Bot for FarmAllOutBot {
+    fn name(&self) -> &str {
+        "DFA-FarmAllOutBot"
+    }
+
+    fn decide(&mut self, state: &MatchState, player_idx: usize) -> Vec<Action> {
+        let mut actions = Vec::new();
+        self.decide_into(state, player_idx, &mut actions);
+        actions
+    }
+}
+
 /// Finds the nearest valid Offside placement spot to `(pref_x, pref_y)` for `kind`.
 /// Uses an exact expanding-ring search on the 2D `rl_grid`, preserving identical tie-breaking
 /// to a full row-major scan while checking ~50x fewer points when `(pref_x, pref_y)` is occupied.
