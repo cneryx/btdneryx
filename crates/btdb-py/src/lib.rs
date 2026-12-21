@@ -1459,26 +1459,21 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 }
             }
             16 => {
-                // Hard-Bot Stage-1 mix (32-slot interleaved periodic schedule so every drill_mix bucket
-                // gets an exact 50/50 External vs Hard-Bot split!):
-                //   - 16/32 (50.0%): External neural opponents (split 25% Dual-SP + 25% PFSP in train_ppo.py)
-                //   - 16/32 (50.0%): Hard Farm/All-Out/Punisher Bots:
-                //       4/32 (12.5%) ProFarmBot (5)
-                //       4/32 (12.5%) FarmAllOutBot (17) — sells Farms on R13/R15/R18 for Bloon-Boosted All-Outs!
-                //       3/32 ( 9.4%) NinjaFarmIce (6)
-                //       3/32 ( 9.4%) NinjaFarmMortar (9)
-                //       2/32 ( 6.3%) NinjaIceVillage (14)
-                const HARD_BOTS: [u8; 16] = [
-                    5, 17, 6, 9,
-                    5, 17, 6, 14,
-                    5, 17, 9, 6,
-                    5, 17, 9, 14,
-                ];
+                // Hard-Bot Stage-1 mix (episode-length-balanced 25/25/25/25 periodic schedule!):
+                // Because ProFarm/FarmAllOut macro games take ~1.7x longer (R15-R19) than R10-R11 games,
+                // allocating 50% of env slots to ProFarm+FarmAllOut yields an exact ~37% / 31.5% / 31.5%
+                // completed-episode balance across Macro Farm/All-Out, Hard Meta Bots, and Neural SP/PFSP!
+                //   - 8/32 (25.0%): External neural opponents (SP/PFSP)
+                //   - 8/32 (25.0%): ProFarmBot (5)
+                //   - 8/32 (25.0%): FarmAllOutBot (17) — sells Farms on R13/R15/R18 for Bloon-Boosted All-Outs!
+                //   - 8/32 (25.0%): Hardest Meta Bots: 3x NFM(9), 2x NFI(6), 2x NIV(14), 1x CBM(11)
+                const HARD_META: [u8; 8] = [6, 9, 14, 9, 6, 11, 9, 14];
                 let slot = i % 32;
-                if (slot & 1) == 0 {
-                    0
-                } else {
-                    HARD_BOTS[slot >> 1]
+                match slot & 3 {
+                    0 => 0,
+                    1 => 5,
+                    2 => 17,
+                    _ => HARD_META[slot >> 2],
                 }
             }
             18 => {

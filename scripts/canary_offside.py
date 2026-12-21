@@ -393,7 +393,7 @@ def main() -> None:
         "mode=18 (DFA Macro Lab: 25% ProFarm + 25% FarmAllOut + 50% SP/PFSP)"
         if args.dfa_macro_lab
         else (
-            "mode=16 (Hard-Bot Stage-1: 50% ProFarm+FarmAllOut+NFI+NFM+NIV + 50% SP/PFSP)"
+            "mode=16 (Hard-Bot Stage-1: 25% ProFarm + 25% FarmAllOut + 25% NFI/NFM/NIV/CBM + 25% SP/PFSP)"
             if args.hard_bot_stage1
             else "mode=10 (DFA vs All Strategies)"
         )
