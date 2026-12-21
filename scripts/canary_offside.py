@@ -360,7 +360,8 @@ def main() -> None:
     ap.add_argument("--challenger-seed", type=str, default="", help="Persistent distinct-basin challenger seed (e.g. c19 Juggernaut)")
     ap.add_argument("--exploit-updates", type=int, default=350, help="Max updates for exploiter (~2-3m at 1.2M SPS)")
     ap.add_argument("--exploit-gate-wr", type=float, default=60.0, help="Min R1 H2H WR vs champ to admit exploiter")
-    ap.add_argument("--hard-bot-stage1", action="store_true", default=False, help="Use mode=16 (50% ProFarm+NFI+NFM+NIV + 25% Dual-SP + 25% PFSP) instead of mode=10")
+    ap.add_argument("--hard-bot-stage1", action="store_true", default=False, help="Use mode=16 (50% ProFarm+FarmAllOut+NFI+NFM+NIV + 25% Dual-SP + 25% PFSP) instead of mode=10")
+    ap.add_argument("--dfa-macro-lab", action="store_true", default=False, help="Use mode=18 (25% ProFarm + 25% FarmAllOut + 25% Dual-SP + 25% PFSP)")
     ap.add_argument("--watchdog-stop", action="store_true", default=True, help="Auto-rollback & halt on severe collapse")
     ap.add_argument("--no-watchdog-stop", dest="watchdog_stop", action="store_false")
     args = ap.parse_args()
@@ -385,7 +386,15 @@ def main() -> None:
     end_cyc = start_cyc + args.cycles - 1
     latest = ckpt_dir / "latest_gru.pt"
 
-    mode_label = "mode=16 (Hard-Bot Stage-1: 50% ProFarm+NFI+NFM+NIV + 50% SP/PFSP)" if args.hard_bot_stage1 else "mode=10 (DFA vs All Strategies)"
+    mode_label = (
+        "mode=18 (DFA Macro Lab: 25% ProFarm + 25% FarmAllOut + 50% SP/PFSP)"
+        if args.dfa_macro_lab
+        else (
+            "mode=16 (Hard-Bot Stage-1: 50% ProFarm+FarmAllOut+NFI+NFM+NIV + 50% SP/PFSP)"
+            if args.hard_bot_stage1
+            else "mode=10 (DFA vs All Strategies)"
+        )
+    )
     log(
         f"Offside Canary Lab ready | prefix={args.prefix} | arch=v3 {args.hidden}/{args.gru_dim} | "
         f"map={map_path.name} | {mode_label} | cycles={start_cyc}..{end_cyc} | "
@@ -508,7 +517,7 @@ def main() -> None:
 
         train_args = [
             "--v3",
-            "--hard-bot-stage1" if args.hard_bot_stage1 else "--multi-loadout",
+            "--dfa-macro-lab" if args.dfa_macro_lab else ("--hard-bot-stage1" if args.hard_bot_stage1 else "--multi-loadout"),
             "--maps", args.map,
             "--synthetic-maps", "0",
             "--sim2real",

@@ -2242,7 +2242,7 @@ def train(args):
     league_mode = (
         0
         if args.pure_selfplay
-        else (16 if args.hard_bot_stage1 else (10 if args.multi_loadout else 4))
+        else (18 if args.dfa_macro_lab else (16 if args.hard_bot_stage1 else (10 if args.multi_loadout else 4)))
     )
     if exploiter_mode:
         init_mode = 0  # 100% pure head-to-head vs frozen target checkpoint!
@@ -2325,7 +2325,7 @@ def train(args):
     if sp_frac is None:
         if args.pure_selfplay:
             sp_frac = 0.60
-        elif args.hard_bot_stage1:
+        elif args.hard_bot_stage1 or args.dfa_macro_lab:
             sp_frac = 0.25
         else:
             sp_frac = 0.375
@@ -4336,7 +4336,8 @@ def parse_args():
     p.add_argument("--maps", type=str, default="", help="Comma-separated map .toml paths or directory (e.g. data/maps)")
     p.add_argument("--synthetic-maps", type=int, default=0, help="Number of procedural synthetic maps to add to the training pool")
     p.add_argument("--multi-loadout", action="store_true", help="Phase-2 asymmetric league mode: include Ninja/Wiz/Tack/Boat/Mortar/Ice meta bots in P1 pool")
-    p.add_argument("--hard-bot-stage1", action="store_true", help="Stage-1 Hard-Bot League mode (mode=16): 50% Hard Bots (ProFarm+NFI+NFM+NIV) + 25% Dual-SP + 25% PFSP")
+    p.add_argument("--hard-bot-stage1", action="store_true", help="Stage-1 Hard-Bot League mode (mode=16): 50% Hard Bots (ProFarm+FarmAllOut+NFI+NFM+NIV) + 25% Dual-SP + 25% PFSP")
+    p.add_argument("--dfa-macro-lab", action="store_true", help="DFA Macro & All-Out Lab mode (mode=18): 25% ProFarmBot + 25% FarmAllOutBot + 25% Dual-SP + 25% PFSP")
     p.add_argument("--bc-kl-ckpt", type=str, default="", help="Optional frozen BC anchor checkpoint for AlphaStar-style decaying reverse-KL penalty (empty = off)")
     p.add_argument("--bc-kl-coef", type=float, default=0.0, help="Starting reverse-KL penalty weight to --bc-kl-ckpt (e.g. 0.015)")
     p.add_argument("--bc-kl-coef-end", type=float, default=0.0, help="Ending reverse-KL penalty weight (linearly annealed over run)")

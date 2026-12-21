@@ -1481,6 +1481,17 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     HARD_BOTS[slot >> 1]
                 }
             }
+            18 => {
+                // DFA Macro & All-Out Lab mix (exact 50/50 External vs DFA Farm/All-Out Bots across all drill buckets!):
+                //   - 2/4 (50.0%): External neural opponents (25% Dual-SP + 25% PFSP in train_ppo.py)
+                //   - 1/4 (25.0%): ProFarmBot (5) — tight defense + greedy Farms + R13/R18/R20/R22+ punisher
+                //   - 1/4 (25.0%): FarmAllOutBot (17) — farms hard, keeps defense, sells Farms on R13/R15/R18 All-Outs!
+                match i % 4 {
+                    0 | 2 => 0,
+                    1 => 5,
+                    _ => 17,
+                }
+            }
             other => other,
         })
         .collect()
