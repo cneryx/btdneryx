@@ -362,6 +362,9 @@ def main() -> None:
     ap.add_argument("--exploit-gate-wr", type=float, default=60.0, help="Min R1 H2H WR vs champ to admit exploiter")
     ap.add_argument("--hard-bot-stage1", action="store_true", default=False, help="Use mode=16 (50% ProFarm+FarmAllOut+NFI+NFM+NIV + 25% Dual-SP + 25% PFSP) instead of mode=10")
     ap.add_argument("--dfa-macro-lab", action="store_true", default=False, help="Use mode=18 (25% ProFarm + 25% FarmAllOut + 25% Dual-SP + 25% PFSP)")
+    ap.add_argument("--no-drills", action="store_true", default=False, help="Disable R11/R17/R21 drills (100% R1 full games, prevents short-drill gradient skew)")
+    ap.add_argument("--dual-selfplay", action="store_true", default=False, help="Enable dual-player symmetric mirror learning (double-weights mirrors; OFF by default in mixed bot+league labs)")
+    ap.add_argument("--no-dual-selfplay", dest="dual_selfplay", action="store_false")
     ap.add_argument("--watchdog-stop", action="store_true", default=True, help="Auto-rollback & halt on severe collapse")
     ap.add_argument("--no-watchdog-stop", dest="watchdog_stop", action="store_false")
     args = ap.parse_args()
@@ -526,7 +529,6 @@ def main() -> None:
             "--rollout-steps", str(args.rollout_steps),
             "--ppo-epochs", str(args.ppo_epochs),
             "--pipeline",
-            "--dual-selfplay",
             "--shaping-start", "0.0", "--shaping-end", "0.0",
             "--hidden", str(args.hidden), "--gru-dim", str(args.gru_dim),
             "--lr", f"{lr:.6g}",
@@ -547,6 +549,10 @@ def main() -> None:
             "--eval-replay", f"replays/{args.prefix}_c{cyc}.json",
             "--run-name", f"{args.prefix}_c{cyc}",
         ]
+        if args.dual_selfplay:
+            train_args.append("--dual-selfplay")
+        if args.no_drills:
+            train_args.append("--no-drills")
         if is_fresh:
             train_args.append("--balanced-init")
         else:
