@@ -1439,7 +1439,7 @@ pub(crate) fn step_extra_tower(
                 let mut hit_any = false;
                 let mut hits = 0usize;
                 let max_hits = icfg.base_pierce as usize;
-                let can_lead = p1 >= 4 || towers[t_idx].village_mib;
+                let can_lead = p1 >= 2 || towers[t_idx].village_mib;
                 let with_shards = p2 >= 3;
                 let with_perma = p2 >= 2;
                 let snap_dmg = if p1 >= 2 { 1 } else { 0 };

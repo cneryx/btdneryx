@@ -1751,6 +1751,29 @@ mod tests {
         assert!(rb.is_frozen(), "Absolute Zero must freeze non-MOABs globally");
         let moab_st = st2.players[0].bloon_statuses.get(moab.id).expect("moab status");
         assert!((moab_st.slow_mult - 0.55).abs() < 0.01 && (moab_st.slow_s - 10.0).abs() < 0.01, "Absolute Zero must slow MOABs to 0.55x for 10s");
+
+        // 3. Authentic BTDB1 Snap Freeze (2-0) pops Leads into 2 Blacks; 0-0 Ice does NOT freeze or pop Leads; White remains immune!
+        let mut st3 = MatchState::new(cfg.clone(), map.clone());
+        st3.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st3, TowerKind::IceTower, spot.0, spot.1, 0, 0);
+        spawn_bloon_at(&mut st3, BloonKind::Lead, 295.0, false, 10);
+        st3.step(&[], &[]);
+        assert_eq!(st3.players[0].bloons.len(), 1);
+        assert_eq!(st3.players[0].bloons[0].kind, BloonKind::Lead, "0-0 Ice must NOT pop Lead");
+        assert!(!st3.players[0].bloons[0].is_frozen(), "0-0 Ice must NOT freeze Lead");
+
+        let mut st4 = MatchState::new(cfg.clone(), map.clone());
+        st4.pregame_remaining_s = 100.0;
+        place_and_upgrade(&mut st4, TowerKind::IceTower, spot.0, spot.1, 2, 0);
+        spawn_bloon_at(&mut st4, BloonKind::Lead, 295.0, false, 10);
+        spawn_bloon_at(&mut st4, BloonKind::White, 295.0, false, 10);
+        st4.step(&[], &[]);
+        let blacks = st4.players[0].bloons.iter().filter(|b| b.kind == BloonKind::Black).count();
+        let leads = st4.players[0].bloons.iter().filter(|b| b.kind == BloonKind::Lead).count();
+        let whites = st4.players[0].bloons.iter().filter(|b| b.kind == BloonKind::White).count();
+        assert_eq!(leads, 0, "2-0 Snap Freeze must pop Lead bloon");
+        assert_eq!(blacks, 2, "2-0 Snap Freeze popping Lead must spawn 2 Black bloons");
+        assert_eq!(whites, 1, "2-0 Snap Freeze must NOT pop White bloon");
     }
 
     #[test]

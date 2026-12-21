@@ -354,10 +354,13 @@ def main() -> None:
     ap.add_argument("--gamma", type=float, default=0.9992, help="Discount factor (0.9992 keeps R18 credit ~38%% at 4Hz)")
     ap.add_argument("--gae-lambda", type=float, default=0.97, help="GAE lambda for long-horizon credit assignment")
     ap.add_argument("--critic-warmup-first", type=int, default=0, help="Critic-only warmup updates on start_cycle (e.g. 25 on gamma change)")
-    ap.add_argument("--exploiter", action="store_true", default=True, help="Run fast R1 exploiter before each cycle >= 2")
+    ap.add_argument("--exploiter", action="store_true", default=True, help="Run exploiter before each cycle >= 2")
     ap.add_argument("--no-exploiter", dest="exploiter", action="store_false")
-    ap.add_argument("--exploit-updates", type=int, default=250, help="Max updates for fast R1 exploiter (~2-3m)")
+    ap.add_argument("--fresh-exploiter", action="store_true", default=False, help="Seed exploiter from scratch (--balanced-init)")
+    ap.add_argument("--challenger-seed", type=str, default="", help="Persistent distinct-basin challenger seed (e.g. c19 Juggernaut)")
+    ap.add_argument("--exploit-updates", type=int, default=350, help="Max updates for exploiter (~2-3m at 1.2M SPS)")
     ap.add_argument("--exploit-gate-wr", type=float, default=60.0, help="Min R1 H2H WR vs champ to admit exploiter")
+    ap.add_argument("--hard-bot-stage1", action="store_true", default=False, help="Use mode=16 (50% ProFarm+NFI+NFM+NIV + 25% Dual-SP + 25% PFSP) instead of mode=10")
     ap.add_argument("--watchdog-stop", action="store_true", default=True, help="Auto-rollback & halt on severe collapse")
     ap.add_argument("--no-watchdog-stop", dest="watchdog_stop", action="store_false")
     args = ap.parse_args()
@@ -382,9 +385,10 @@ def main() -> None:
     end_cyc = start_cyc + args.cycles - 1
     latest = ckpt_dir / "latest_gru.pt"
 
+    mode_label = "mode=16 (Hard-Bot Stage-1: 50% ProFarm+NFI+NFM+NIV + 50% SP/PFSP)" if args.hard_bot_stage1 else "mode=10 (DFA vs All Strategies)"
     log(
         f"Offside Canary Lab ready | prefix={args.prefix} | arch=v3 {args.hidden}/{args.gru_dim} | "
-        f"map={map_path.name} | mode=10 (DFA vs All Strategies) | cycles={start_cyc}..{end_cyc} | "
+        f"map={map_path.name} | {mode_label} | cycles={start_cyc}..{end_cyc} | "
         f"{args.num_envs}env/mb{args.num_minibatches}/ep{args.ppo_epochs}x{args.cycle_updates} | "
         f"gamma={args.gamma} lam={args.gae_lambda} | async_ppo={args.async_ppo} | rayon={args.rayon_threads or 'default'}"
     )
@@ -402,16 +406,36 @@ def main() -> None:
         lr, ent_s, ent_e, warmup = cycle_hyperparams(cyc, args)
         admitted_exp = "none"
 
-        # Optional fast R1 Exploiter (breaks degenerate mirror Nash equilibria like R10 Lead coin-flips in ~2-3m!)
+        # Optional Exploiter: supports (a) persistent distinct-basin challenger (--challenger-seed),
+        # (b) fresh-init AlphaStar exploiter (--fresh-exploiter), or (c) self-seeded R1 exploiter.
         if args.exploiter and (not is_fresh) and args.exploit_updates > 0:
-            exp_out = ckpt_dir / f"league_exploiter_c{cyc}_r1.pt"
+            use_challenger = bool(args.challenger_seed)
+            exp_tag = "macro" if use_challenger else ("fresh" if args.fresh_exploiter else "r1")
+            exp_out = ckpt_dir / f"league_exploiter_c{cyc}_{exp_tag}.pt"
             exp_dir = ckpt_dir / f"tmp_exp_c{cyc}"
+            challenger_persist = ckpt_dir / "challenger_macro.pt"
+            if use_challenger:
+                if not challenger_persist.exists():
+                    seed_p = ROOT / args.challenger_seed
+                    if not seed_p.exists():
+                        raise FileNotFoundError(f"Challenger seed not found: {seed_p}")
+                    shutil.copy2(seed_p, challenger_persist)
+                    log(f"Initialized persistent challenger {challenger_persist.name} from {seed_p.name}")
+                exp_resume_p = challenger_persist
+                exp_base_upd = ckpt_update(exp_resume_p)
+                exp_total_upd = exp_base_upd + args.exploit_updates
+            elif args.fresh_exploiter:
+                exp_resume_p = None
+                exp_total_upd = args.exploit_updates
+            else:
+                exp_resume_p = latest
+                exp_total_upd = base_upd + args.exploit_updates
+
             exp_args = [
                 "--v3",
                 "--maps", args.map,
                 "--synthetic-maps", "0",
                 "--sim2real",
-                "--no-drills",
                 "--num-envs", str(args.num_envs),
                 "--num-minibatches", str(args.num_minibatches),
                 "--rollout-steps", str(args.rollout_steps),
@@ -419,45 +443,61 @@ def main() -> None:
                 "--pipeline",
                 "--shaping-start", "0.0", "--shaping-end", "0.0",
                 "--hidden", str(args.hidden), "--gru-dim", str(args.gru_dim),
-                "--lr", "1.0e-4",
+                "--lr", "3.0e-4" if args.fresh_exploiter else ("1.2e-4" if use_challenger else "1.0e-4"),
                 "--gamma", f"{args.gamma:.6g}",
                 "--gae-lambda", f"{args.gae_lambda:.6g}",
-                "--critic-warmup-updates", "20",
-                "--lr-warmup-updates", "20",
+                "--lr-warmup-updates", "25" if args.fresh_exploiter else "20",
                 "--vf-coef", "0.5",
                 "--target-kl", "0.015",
-                "--ent-coef", "0.0004", "--ent-coef-end", "0.0001",
+                "--ent-coef", "0.004" if args.fresh_exploiter else ("0.0005" if use_challenger else "0.0004"),
+                "--ent-coef-end", "0.0005" if args.fresh_exploiter else "0.0001",
                 "--curriculum-updates", "0",
-                "--total-updates", str(base_upd + args.exploit_updates),
+                "--total-updates", str(exp_total_upd),
                 "--fresh-schedule",
-                "--resume", str(latest),
                 "--exploiter-target", str(latest),
                 "--exploiter-out", str(exp_out),
                 "--exploiter-stop-wr", "85.0",
                 "--exploiter-stop-streak", "2",
-                "--exploiter-fail-wr", "25.0",
+                "--exploiter-fail-wr", "0.0" if (args.fresh_exploiter or use_challenger) else "25.0",
                 "--save-every", "250",
                 "--log-every", "50",
                 "--ckpt-dir", str(exp_dir),
-                "--run-name", f"{args.prefix}_c{cyc}_exp_r1",
+                "--run-name", f"{args.prefix}_c{cyc}_exp_{exp_tag}",
             ]
+            if use_challenger:
+                exp_args.extend(["--critic-warmup-updates", "20", "--resume", str(exp_resume_p)])
+            elif args.fresh_exploiter:
+                exp_args.append("--balanced-init")
+            else:
+                exp_args.extend(["--no-drills", "--critic-warmup-updates", "20", "--resume", str(latest)])
             exp_args.append("--async-ppo" if args.async_ppo else "--no-async-ppo")
-            run_train_capture(exp_args, f"Canary C{cyc} R1 Exploiter", rayon_threads=args.rayon_threads)
+            exp_label = "Persistent Challenger" if use_challenger else ("Fresh-Init Exploiter" if args.fresh_exploiter else "R1 Exploiter")
+            run_train_capture(exp_args, f"Canary C{cyc} {exp_label}", rayon_threads=args.rayon_threads)
+            # Persist challenger progress across cycles even if it hasn't hit the R1 gate yet!
+            if use_challenger:
+                ch_src = exp_out if exp_out.exists() else (exp_dir / "latest_gru.pt")
+                if ch_src.exists():
+                    shutil.copy2(ch_src, challenger_persist)
             if exp_out.exists():
                 epol, _, _ = load_any_policy(exp_out, dev)
                 cpol, _, _ = load_any_policy(latest, dev)
                 ewr, er = eval_h2h_v3(
                     epol, cpol, V3_OBS_DIM, dev, s2r_v3, s2r_v3, map_paths, 0, n=args.eval_games, drill=False
                 )
+                ewr_d, er_d = eval_h2h_v3(
+                    epol, cpol, V3_OBS_DIM, dev, s2r_v3, s2r_v3, map_paths, 0, n=args.eval_games, drill=True
+                )
+                ep_audit = eval_strategy_audit(epol, 5, dev, s2r_v3, map_paths, n=12)
                 del epol, cpol
                 if dev.type == "cuda":
                     torch.cuda.empty_cache()
-                if ewr >= args.exploit_gate_wr:
-                    admitted_exp = f"{exp_out.name} ({ewr:.1f}% R{er:.1f})"
+                strat_tag = f"PF={ep_audit['wr']:.0f}% F={ep_audit['place_farm']:.1f} J={ep_audit['jugg40_pct']:.0f}% A={ep_audit['place_ace']:.1f}"
+                if ewr >= args.exploit_gate_wr or ((use_challenger or args.fresh_exploiter) and ewr_d >= 75.0 and ewr >= 45.0):
+                    admitted_exp = f"{exp_out.name} (R1={ewr:.1f}% R{er:.1f}, Dr={ewr_d:.1f}% R{er_d:.1f}, {strat_tag})"
                     log(f"  ADMITTED {admitted_exp} into PFSP pool!")
                 else:
                     exp_out.unlink(missing_ok=True)
-                    admitted_exp = f"dropped ({ewr:.1f}% < {args.exploit_gate_wr:.0f}%)"
+                    admitted_exp = f"dropped (R1={ewr:.1f}%, Dr={ewr_d:.1f}%, {strat_tag})"
                     log(f"  DROPPED {exp_out.name}: {admitted_exp}")
             shutil.rmtree(exp_dir, ignore_errors=True)
 
@@ -468,7 +508,7 @@ def main() -> None:
 
         train_args = [
             "--v3",
-            "--multi-loadout",
+            "--hard-bot-stage1" if args.hard_bot_stage1 else "--multi-loadout",
             "--maps", args.map,
             "--synthetic-maps", "0",
             "--sim2real",
@@ -560,10 +600,13 @@ def main() -> None:
             warnings.append(f"SellDart churn (mirror={mir['sell_dart']:.1f}/g, ProFarm={pf['sell_dart']:.1f}/g)")
         if cyc >= 3 and pf["max_farms"] < 0.05 and mir["max_farms"] < 0.05:
             warnings.append("0 Farms placed (pure Dart/Ace eco equilibrium)")
-        if best_meta_wr >= 40.0 and (best_meta_wr - meta_avg) > 15.0:
+        if best_meta_wr >= 40.0 and (best_meta_wr - meta_avg) > 15.0 and pf["wr"] <= best_profarm_wr:
             severe.append(f"Meta Bot WR crash ({meta_avg:.1f}% vs best {best_meta_wr:.1f}%)")
-        if best_profarm_wr >= 50.0 and (best_profarm_wr - pf["wr"]) > 25.0:
-            severe.append(f"ProFarmBot WR crash ({pf['wr']:.1f}% vs best {best_profarm_wr:.1f}%)")
+        if best_profarm_wr >= 50.0 and (best_profarm_wr - pf["wr"]) > 35.0:
+            if meta_avg < best_meta_wr - 5.0:
+                severe.append(f"Joint ProFarm+Meta WR crash (ProFarm {pf['wr']:.1f}% vs {best_profarm_wr:.1f}%, Meta {meta_avg:.1f}%)")
+            else:
+                warnings.append(f"ProFarmBot pivot dip ({pf['wr']:.1f}% vs best {best_profarm_wr:.1f}%, Meta={meta_avg:.1f}%)")
 
         best_meta_wr = max(best_meta_wr, meta_avg)
         best_profarm_wr = max(best_profarm_wr, pf["wr"])

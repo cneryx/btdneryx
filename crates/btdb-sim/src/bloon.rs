@@ -271,7 +271,7 @@ pub enum DamageType {
     Explosion, // Pops Lead & Frozen, blocked by Black & Zebra (Pineapple, Spectre Bomb, Bomb, Mortar, Fireball, Cannon Ship)
     Fire,      // Pops Lead & Frozen & Black & White (Ring of Fire, Dragon's Breath, Phoenix, Burny Stuff)
     Energy,    // Pops Lead & Frozen & Black & White (Wizard bolts/Lightning, Bloontonium Reactor)
-    Cold,      // Blocked by White, Zebra, Lead (Snap Freeze / Ice Tower)
+    Cold,      // Blocked by White, Zebra, MOABs (2-x Snap Freeze pops Lead!)
     Normal,    // Pops EVERYTHING (Ground Zero, MIB-buffed towers, First Strike, MOAB Assassin, Spikes)
 }
 
@@ -448,7 +448,6 @@ impl Bloon {
             DamageType::Cold => {
                 self.kind == BloonKind::White
                     || self.kind == BloonKind::Zebra
-                    || self.kind == BloonKind::Lead
                     || stats.is_moab
             }
             DamageType::Shatter | DamageType::Fire | DamageType::Energy | DamageType::Normal => false,
@@ -629,7 +628,6 @@ impl Bloon {
                 DamageType::Cold => {
                     ckind == BloonKind::White
                         || ckind == BloonKind::Zebra
-                        || ckind == BloonKind::Lead
                         || cstats.is_moab
                 }
                 DamageType::Shatter
