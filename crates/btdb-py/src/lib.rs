@@ -1399,15 +1399,15 @@ fn assign_start_rounds(num_envs: usize, drill_mix: bool) -> Vec<u32> {
     if !drill_mix {
         return vec![1; num_envs];
     }
-    // 75% Round 1 full matches (balances episode-completion rate vs shorter drills!),
-    // 10% R11 (R13 Rainbow drill), 10% R17 (R18/R20 MOAB/BFB drill), 5% R21 (R22 ZOMG/GZ drill)
+    // 85% Round 1 full matches (keeps R1 sharp while preventing shorter drills from dominating completed episodes!),
+    // 5% R11 (R13 Rainbow drill), 5% R17 (R18/R20 MOAB/BFB drill), 5% R21 (R22 ZOMG/GZ drill)
     (0..num_envs)
         .map(|i| {
             let bucket = (i * 20) / num_envs.max(1);
             match bucket {
-                0..=14 => 1,
-                15..=16 => 11,
-                17..=18 => 17,
+                0..=16 => 1,
+                17 => 11,
+                18 => 17,
                 _ => 21,
             }
         })
