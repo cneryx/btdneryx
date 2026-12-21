@@ -963,7 +963,7 @@ impl ProFarmBot {
                     return;
                 }
             } else if p.cash >= cfg.towers.dart_monkey.base_cost {
-                if map.slug == "offside" && p.can_place_tower(TowerKind::DartMonkey, 242.0, 434.0, map, cfg) {
+                if map.slug == "offside" {
                     let spots = [
                         (124.0, 525.0), (102.0, 432.0), (268.0, 474.0),
                         (136.0, 286.0), (238.0, 316.0), (348.0, 384.0),
@@ -989,11 +989,12 @@ impl ProFarmBot {
         }
 
         // 4.5. R11+ Camo Detection BEFORE 2nd Juggernaut!
-        // Only $250 per 2-3 Trip Dart — NEVER let saving $1,900 for Juggernaut #2 block Camo Detection on R11-R12!
+        // Only $250 per 2-3 Trip Dart — upgrade ALL existing Trip Darts to 2-3 on R12/Camo so Camo Black
+        // children from R12 CamoLeads NEVER sneak past non-Camo 0-3 Trip Darts!
         let desired_camo = if state.round >= 12 || has_camo {
-            2
+            n_trip_darts.max(3)
         } else if state.round >= 11 {
-            1
+            2
         } else {
             0
         };
@@ -1004,7 +1005,7 @@ impl ProFarmBot {
                     if p.cash >= cost {
                         actions.push(Action::Upgrade { tower_id: d.id, path: 0 });
                         return;
-                    } else if has_camo && n_camo_trips == 0 && sell_cheapest_farm(actions) {
+                    } else if has_camo && (n_camo_trips < 2 || imminent_leak) && sell_cheapest_farm(actions) {
                         return;
                     }
                 }
@@ -1030,7 +1031,7 @@ impl ProFarmBot {
         } else if !has_moab
             && ((state.round >= 10 && (heavy_rush || threat_rbe >= 75 || (has_lead && sent_rbe >= 45)))
                 || (state.round >= 11 && (has_lead || sent_rbe >= 55))
-                || (state.round >= 12 && (farms.len() >= 2 || p.cash >= 2400.0)))
+                || (state.round >= 12 && (has_camo || farms.len() >= 2 || p.cash >= 2400.0)))
         {
             2
         } else if state.round >= 9 || has_lead {
@@ -1049,9 +1050,11 @@ impl ProFarmBot {
                             actions.push(Action::SetTarget { tower_id: d.id, mode: want_mode });
                         }
                         return;
-                    } else if !has_jugg && (has_lead || imminent_leak || panic_sell) {
-                        // v9: IMMEDIATELY sell cheapest Farm when Leads appear without 4-0 Juggernaut!
-                        // (3-0 Spike-o-pult CANNOT pop Leads — never wait until lives <= 75!)
+                    } else if (!has_jugg && (has_lead || imminent_leak || panic_sell))
+                        || (has_lead && has_camo && n_juggs < 2 && max_frac > 0.40)
+                    {
+                        // v9: IMMEDIATELY sell cheapest Farm when Leads appear without 4-0 Juggernaut
+                        // (or R12 CamoLeads push past 1st Juggernaut)!
                         if sell_cheapest_farm(actions) {
                             return;
                         }
@@ -1672,9 +1675,9 @@ impl FarmAllOutBot {
             self.allout_started = true;
         }
 
-        // Sell Banana Farms to build an instant war chest (keeping all Darts & Aces!)
+        // Sell ALL Banana Farms to build a full instant war chest (keeping all Darts & Aces!)
         let mut eff_cash = p.cash;
-        if n_farms > 0 && eff_cash < 6500.0 {
+        if n_farms > 0 {
             let fid = farm_ids[n_farms - 1];
             if let Some(ft) = p.towers.iter().find(|t| t.id == fid) {
                 eff_cash += ft.sell_value(&cfg.towers);
