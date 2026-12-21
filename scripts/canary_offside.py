@@ -356,6 +356,7 @@ def main() -> None:
     ap.add_argument("--critic-warmup-first", type=int, default=0, help="Critic-only warmup updates on start_cycle (e.g. 25 on gamma change)")
     ap.add_argument("--exploiter", action="store_true", default=True, help="Run exploiter before each cycle >= 2")
     ap.add_argument("--no-exploiter", dest="exploiter", action="store_false")
+    ap.add_argument("--exploit-every", type=int, default=1, help="Run exploiter every N cycles starting on start_cycle (e.g. 2 = exploit/consolidate cadence)")
     ap.add_argument("--fresh-exploiter", action="store_true", default=False, help="Seed exploiter from scratch (--balanced-init)")
     ap.add_argument("--challenger-seed", type=str, default="", help="Persistent distinct-basin challenger seed (e.g. c19 Juggernaut)")
     ap.add_argument("--exploit-updates", type=int, default=350, help="Max updates for exploiter (~2-3m at 1.2M SPS)")
@@ -393,7 +394,7 @@ def main() -> None:
         "mode=18 (DFA Macro Lab: 25% ProFarm + 25% FarmAllOut + 50% SP/PFSP)"
         if args.dfa_macro_lab
         else (
-            "mode=16 (Hard-Bot Stage-1: 25% ProFarm + 25% FarmAllOut + 25% NFI/NFM/NIV/CBM + 25% SP/PFSP)"
+            "mode=16 (Hard-Bot Stage-1: 25% ProFarm + 25% FarmAllOut + 25% NFM/HFI/NFI/NIV/CBM/TFW + 25% SP/PFSP)"
             if args.hard_bot_stage1
             else "mode=10 (DFA vs All Strategies)"
         )
@@ -420,7 +421,7 @@ def main() -> None:
 
         # Optional Exploiter: supports (a) persistent distinct-basin challenger (--challenger-seed),
         # (b) fresh-init AlphaStar exploiter (--fresh-exploiter), or (c) self-seeded R1 exploiter.
-        if args.exploiter and (not is_fresh) and args.exploit_updates > 0:
+        if args.exploiter and (not is_fresh) and args.exploit_updates > 0 and ((cyc - start_cyc) % max(1, args.exploit_every) == 0):
             use_challenger = bool(args.challenger_seed)
             exp_tag = "macro" if use_challenger else ("fresh" if args.fresh_exploiter else "r1")
             exp_out = ckpt_dir / f"league_exploiter_c{cyc}_{exp_tag}.pt"

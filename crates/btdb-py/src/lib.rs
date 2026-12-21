@@ -1466,8 +1466,8 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 //   - 8/32 (25.0%): External neural opponents (SP/PFSP)
                 //   - 8/32 (25.0%): ProFarmBot (5)
                 //   - 8/32 (25.0%): FarmAllOutBot (17) — sells Farms on R13/R15/R18 for Bloon-Boosted All-Outs!
-                //   - 8/32 (25.0%): Hardest Meta Bots: 3x NFM(9), 2x NFI(6), 2x NIV(14), 1x CBM(11)
-                const HARD_META: [u8; 8] = [6, 9, 14, 9, 6, 11, 9, 14];
+                //   - 8/32 (25.0%): Hardest Meta Bots: 2x NFM(9), 2x HFI(12), 1x NFI(6), 1x NIV(14), 1x CBM(11), 1x TFW(7)
+                const HARD_META: [u8; 8] = [6, 9, 14, 12, 9, 11, 12, 7];
                 let slot = i % 32;
                 match slot & 3 {
                     0 => 0,
