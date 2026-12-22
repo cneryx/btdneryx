@@ -72,6 +72,7 @@ def main() -> None:
     ap.add_argument("--label-prefix", default="")
     ap.add_argument("--lr-max", type=float, default=1.8e-4)
     ap.add_argument("--lr-floor", type=float, default=8e-5)
+    ap.add_argument("--ent-max", type=float, default=0.0020)
     ap.add_argument("--ent-floor", type=float, default=0.0008)
     ap.add_argument("--critic-warmup-updates", type=int, default=0, help="Critic-only warmup updates on start-cycle (prevents BC actor shock)")
     args = ap.parse_args()
@@ -93,8 +94,8 @@ def main() -> None:
     cur_ckpt = args.init_ckpt
     for cyc in range(args.start_cycle, args.end_cycle + 1):
         # Smooth entropy & LR schedule across cycles (2D ConvNet + Decoupled Factored PPO)
-        ent_hi = max(args.ent_floor, 0.0020 * (0.85 ** (cyc - 1)))
-        ent_lo = max(args.ent_floor * 0.625, 0.0012 * (0.85 ** (cyc - 1)))
+        ent_hi = max(args.ent_floor, args.ent_max * (0.85 ** (cyc - 1)))
+        ent_lo = max(args.ent_floor * 0.625, (args.ent_max * 0.6) * (0.85 ** (cyc - 1)))
         sp_ent = max(0.008, 0.025 * (0.85 ** (cyc - 1)))
         lr_hi = max(args.lr_floor, args.lr_max * (0.92 ** (cyc - 1)))
         lr_lo = max(args.lr_floor * 0.625, (args.lr_max * (1.0 / 1.8)) * (0.92 ** (cyc - 1)))

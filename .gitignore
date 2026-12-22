@@ -5,10 +5,12 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 *.pyd
+*.dll
 *.so
 
 # Model checkpoints & large generated replays
 checkpoints/
+checkpoints_*/
 checkpoints_archive/
 checkpoints_farm/
 checkpoints_v2_boosts/
@@ -16,6 +18,7 @@ checkpoints_v2_oldschool/
 *.pt
 *.pth
 *.onnx
+*.npz
 replays/
 
 # Ephemeral training & live-run logs (keep curated overnight_log.md)
