@@ -455,15 +455,29 @@ def _masked_log_softmax_and_sample(
     logits: torch.Tensor,
     mask: torch.Tensor,
     greedy: bool = False,
+    explore_eps: float = 0.0,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Fast sync-free masked categorical sampling (Gumbel-max via exponential_) -> `(action, logp, logp)`."""
+    """Fast sync-free masked categorical sampling (Gumbel-max via exponential_) -> `(action, logp, logp)`.
+    When `explore_eps > 0` (and not greedy), samples from the exact off-policy uniform legal-action
+    mixture `mu = (1 - eps) * pi + eps / |legal|` and returns exact `log mu(a)` for IMPALA V-trace.
+    """
     l = logits.float().masked_fill(~mask, -1e9)
     log_probs = F.log_softmax(l, dim=-1)
     if greedy:
         act = l.argmax(dim=-1)
-    else:
-        noise = torch.empty_like(l).exponential_(1.0).clamp_min_(1e-9)
-        act = (l - noise.log()).argmax(dim=-1)
+        logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+        return act, logp, logp
+    if explore_eps > 0.0:
+        m_f = mask.float()
+        n_legal = m_f.sum(dim=-1, keepdim=True).clamp_min_(1.0)
+        probs_mu = (1.0 - explore_eps) * log_probs.exp() + (explore_eps / n_legal) * m_f
+        log_mu = probs_mu.clamp_min_(1e-12).log().masked_fill(~mask, -1e9)
+        noise = torch.empty_like(log_mu).exponential_(1.0).clamp_min_(1e-9)
+        act = (log_mu - noise.log()).argmax(dim=-1)
+        logp = log_mu.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+        return act, logp, logp
+    noise = torch.empty_like(l).exponential_(1.0).clamp_min_(1e-9)
+    act = (l - noise.log()).argmax(dim=-1)
     logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
     return act, logp, logp
 
@@ -1036,12 +1050,14 @@ class _SpatialCoarseFineGraphs:
         cap_pf_small: int = 0,
         fine_tables: Optional[_SpatialFineMaskTables] = None,
         max_towers: int = GPU_MAX_TOWERS,
+        coarse_explore_eps: float = 0.0,
     ):
         self.cap_live = int(cap_live)
         self.cap_pf = int(cap_pf) if (sp is not None and opp_inf is not None and d_k_tab_opp is not None) else 0
         self.cap_live_small = int(cap_live_small) if (0 < int(cap_live_small) < self.cap_live) else 0
         self.cap_pf_small = min(int(cap_pf_small), self.cap_pf) if (self.cap_live_small > 0 and self.cap_pf > 0 and int(cap_pf_small) > 0) else 0
         self.max_towers = int(max_towers)
+        self.coarse_explore_eps = float(coarse_explore_eps)
         self.enabled = False
         self.small_enabled = False
         self.fused_enabled = False
@@ -1129,7 +1145,9 @@ class _SpatialCoarseFineGraphs:
                     torch.index_select(tr.d_mids_live, 0, idx_l_v, out=mids_l_v)
                     c_mask_l = unpack_u64_bits_1200(cbits_l_v, bit_masks_64)
                     c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l_v, slots_l_v, mids_l_v, d_k_tab_live)
-                    c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(c_logits_l, c_mask_l, greedy=False)
+                    c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(
+                        c_logits_l, c_mask_l, greedy=False, explore_eps=self.coarse_explore_eps
+                    )
                     f_mask_l, fbits_l = _compute_fine_mask_gpu(
                         mids_l_v, slots_l_v, c_act_l, towers_l_v, fine_tables, bit_masks_64
                     )
@@ -1230,7 +1248,9 @@ class _SpatialCoarseFineGraphs:
                 torch.index_select(tr.d_mids_live, 0, idx_l_v, out=mids_l_v)
                 c_mask_l = unpack_u64_bits_1200(cbits_l_v, bit_masks_64)
                 c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l_v, slots_l_v, mids_l_v, d_k_tab_live)
-                c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(c_logits_l, c_mask_l, greedy=False)
+                c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(
+                    c_logits_l, c_mask_l, greedy=False, explore_eps=self.coarse_explore_eps
+                )
                 cact_l_v.copy_(c_act_l)
                 lpc_l_v.copy_(lp_c_l)
                 if b_p > 0 and opp_inf is not None and d_k_tab_opp is not None:
@@ -1919,6 +1939,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         d_k_tab_live = pol_inf.encode_coarse_table(sp_table_inf).contiguous()
         d_k_tab_opp = opp_inf.encode_coarse_table(sp_table_inf).contiguous() if opp_inf is not None else None
 
+    coarse_explore_eps = max(0.0, min(0.5, float(getattr(args, "coarse_explore_eps", 0.0))))
+    spatial_ent_coef = float(getattr(args, "spatial_ent_coef", -1.0))
+
     # Bind Stage-1 store CUDA Graphs + Stage-2/3 padded Coarse/Fine CUDA Graphs per half!
     cf_graphs: List[_SpatialCoarseFineGraphs] = []
     for h_i in range(H_halves):
@@ -1951,6 +1974,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 cap_live_small=cap_l_small,
                 cap_pf_small=cap_p_small,
                 fine_tables=fine_tables,
+                coarse_explore_eps=coarse_explore_eps,
             )
         )
 
@@ -2475,7 +2499,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l, slots_l, mids_l, d_k_tab_live)
                 if k_learn > 0:
                     c_act_lrn, logp_c_lrn, _ = _masked_log_softmax_and_sample(
-                        c_logits_l[:k_learn], c_mask_l[:k_learn], greedy=False
+                        c_logits_l[:k_learn], c_mask_l[:k_learn], greedy=False, explore_eps=coarse_explore_eps
                     )
                     if k_learn < k_live:
                         c_act_rest = _masked_sample_only(c_logits_l[k_learn:], c_mask_l[k_learn:], greedy=False)
@@ -2781,17 +2805,24 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         pg_raw_f = torch.where(adv_sp < 0.0, torch.minimum(pg_raw_f, -adv_sp * dual_clip_coef), pg_raw_f)
                     pg_loss = pg_type + 0.06 * pg_raw_c.mean() + 0.04 * pg_raw_f.mean()
                     ent_c_mean = ent_c.mean()
+                    # Sync-free equal per-tower coarse entropy so low-count Dart placements aren't drowned out by Farms/Aces!
+                    one_hot_s = F.one_hot(slots.clamp(0, 2), num_classes=3).float()
+                    cnt_s = one_hot_s.sum(dim=0)
+                    ent_sum_s = (ent_c.unsqueeze(1) * one_hot_s).sum(dim=0)
+                    present_s = (cnt_s > 0.5).float()
+                    ent_c_opt = (ent_sum_s / cnt_s.clamp_min(1.0) * present_s).sum() / present_s.sum().clamp_min(1.0)
                     ent_f_mean = ent_f.mean()
                 else:
                     pg_loss = pg_type
                     ent_c_mean = torch.zeros((), device=device)
+                    ent_c_opt = torch.zeros((), device=device)
                     ent_f_mean = torch.zeros((), device=device)
 
                 vf_loss = 0.5 * F.mse_loss(new_val.float(), ret_p)
                 ent_t_mean = ent_t.mean()
-                ent_loss = ent_t_mean + args.spatial_ent_mult * (ent_c_mean + 0.5 * ent_f_mean)
+                sp_ent_w = spatial_ent_coef if spatial_ent_coef >= 0.0 else (cur_ent * args.spatial_ent_mult)
 
-                loss = pg_loss + args.vf_coef * vf_loss - cur_ent * ent_loss
+                loss = pg_loss + args.vf_coef * vf_loss - cur_ent * ent_t_mean - sp_ent_w * (ent_c_opt + 0.5 * ent_f_mean)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
                 opt.step()
@@ -3002,7 +3033,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 # 2. Launch PPO asynchronously on ppo_stream (overlaps with upd+1 rollout!)
                 with torch.cuda.stream(ppo_stream):
                     ppo_stream.wait_event(rollout_ready_event)
-                    _run_ppo_update_on_current_stream(cur_lr, cur_ent, do_vtrace_ref=(upd > first_upd))
+                    _run_ppo_update_on_current_stream(
+                        cur_lr, cur_ent, do_vtrace_ref=(upd > first_upd) or (coarse_explore_eps > 0.0)
+                    )
                     ppo_done_event.record(ppo_stream)
 
                 ppo_pending = True
@@ -3120,6 +3153,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--ent-coef", type=float, default=0.012)
     p.add_argument("--ent-coef-end", type=float, default=0.006)
     p.add_argument("--spatial-ent-mult", type=float, default=0.15)
+    p.add_argument("--spatial-ent-coef", type=float, default=-1.0, help="Decoupled absolute spatial entropy coef (>=0 overrides ent_coef*spatial_ent_mult)")
+    p.add_argument("--coarse-explore-eps", type=float, default=0.0, help="Off-policy uniform legal-cell coarse exploration mix (exact V-trace mu_logp)")
     p.add_argument("--max-grad-norm", type=float, default=0.5)
     p.add_argument("--target-kl", type=float, default=0.025)
     p.add_argument("--log-every", type=int, default=10)

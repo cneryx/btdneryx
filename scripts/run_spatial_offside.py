@@ -54,6 +54,8 @@ def main() -> None:
     ap.add_argument("--num-envs", type=int, default=3072)
     ap.add_argument("--minibatches", type=int, default=8)
     ap.add_argument("--gamma", type=float, default=0.9997)
+    ap.add_argument("--spatial-ent-coef", type=float, default=0.0003)
+    ap.add_argument("--coarse-explore-eps", type=float, default=0.05)
     ap.add_argument("--eval-games", type=int, default=24)
     ap.add_argument("--no-drill-mix", action="store_true", default=False, help="Disable 15%% R11/R17/R21 drills (default: 85%% R1 + 15%% drills)")
     ap.add_argument("--dual-selfplay", action="store_true", default=False, help="Enable dual-learner self-play (default: off to preserve 37.5/62.5 bot mix)")
@@ -91,6 +93,8 @@ def main() -> None:
             "--ent-coef", f"{ent_hi:.5f}",
             "--ent-coef-end", f"{ent_lo:.5f}",
             "--spatial-ent-mult", f"{sp_ent:.5f}",
+            "--spatial-ent-coef", f"{args.spatial_ent_coef:.6f}",
+            "--coarse-explore-eps", f"{args.coarse_explore_eps:.4f}",
             "--target-kl", "0.020",
             "--log-every", "20",
             "--save-every", "100",
