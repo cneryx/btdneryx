@@ -1307,10 +1307,10 @@ impl MatchState {
                     }
                     pr.pierce_left == 0
                         || pr.lifetime_s <= 0.0
-                        || pr.x < -30.0
-                        || pr.x > map.width + 30.0
-                        || pr.y < -30.0
-                        || pr.y > map.height + 30.0
+                        || pr.x < -120.0
+                        || pr.x > map.width + 120.0
+                        || pr.y < -120.0
+                        || pr.y > map.height + 120.0
                 };
                 if remove_proj {
                     projectiles.swap_remove(pr_i);
@@ -2034,10 +2034,10 @@ impl MatchState {
                         remove_proj = true;
                     } else if pr.pierce_left == 0
                         || pr.lifetime_s <= 0.0
-                        || pr.x < -30.0
-                        || pr.x > map.width + 30.0
-                        || pr.y < -30.0
-                        || pr.y > map.height + 30.0
+                        || pr.x < -120.0
+                        || pr.x > map.width + 120.0
+                        || pr.y < -120.0
+                        || pr.y > map.height + 120.0
                     {
                         remove_proj = true;
                     }

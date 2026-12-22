@@ -2421,4 +2421,28 @@ mod tests {
             "GrandmasterDfaBot should snowball >= 3 upgraded 2-0+ Plantations/Republics, got peak={peak_upgraded_farms}"
         );
     }
+
+    #[test]
+    fn ace_edge_placement_flies_offscreen_without_wall_clamp() {
+        let (cfg, map) = load_test_env();
+        let mut t = tower::Tower::new(1, tower::TowerKind::MonkeyAce, map.width - 2.0, 200.0, &cfg.towers);
+        let mut max_px = t.plane_x;
+        let mut min_px = t.plane_x;
+        for _ in 0..200 {
+            t.step_ace_flight(1.0 / 32.0, &cfg);
+            max_px = max_px.max(t.plane_x);
+            min_px = min_px.min(t.plane_x);
+        }
+        assert!(
+            max_px > map.width + 60.0,
+            "Edge-placed Ace must orbit smoothly off-screen past map.width ({}), got max_px={}",
+            map.width,
+            max_px
+        );
+        assert!(
+            min_px < map.width - 60.0,
+            "Edge-placed Ace must still return on-screen for the inner half of its orbit, got min_px={}",
+            min_px
+        );
+    }
 }

@@ -649,7 +649,9 @@ impl Tower {
             self.plane_dx = dx;
             self.plane_dy = dy;
         }
-        self.plane_x = nx.clamp(4.0, cfg.map.width - 4.0);
-        self.plane_y = ny.clamp(4.0, cfg.map.height - 4.0);
+        // Authentic BTDB1 Ace physics: planes follow their true orbit smoothly past map edges
+        // (never wall-clamping/hovering along the pitch border!).
+        self.plane_x = nx;
+        self.plane_y = ny;
     }
 }
