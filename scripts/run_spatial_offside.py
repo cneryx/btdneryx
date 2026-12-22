@@ -76,6 +76,7 @@ def main() -> None:
     ap.add_argument("--ent-floor", type=float, default=0.0008)
     ap.add_argument("--critic-warmup-updates", type=int, default=0, help="Critic-only warmup updates on start-cycle (prevents BC actor shock)")
     ap.add_argument("--vf-detach-trunk", action="store_true", default=False, help="Detach trunk from vf_loss")
+    ap.add_argument("--no-async-ppo", action="store_true", default=False, help="Use exact on-policy sync GAE PPO")
     ap.add_argument("--bc-kl-ckpt", default="", help="Frozen BC anchor checkpoint for AlphaStar KL regularization")
     ap.add_argument("--bc-kl-coef", type=float, default=0.0, help="Forward KL(pi_BC || pi) coefficient")
     args = ap.parse_args()
@@ -140,6 +141,8 @@ def main() -> None:
             cmd.extend(["--critic-warmup-updates", str(args.critic_warmup_updates)])
         if args.vf_detach_trunk:
             cmd.append("--vf-detach-trunk")
+        if args.no_async_ppo:
+            cmd.append("--no-async-ppo")
         if args.bc_kl_ckpt and args.bc_kl_coef > 0.0:
             cmd.extend(["--bc-kl-ckpt", args.bc_kl_ckpt, "--bc-kl-coef", f"{args.bc_kl_coef:.6f}"])
         if cyc > 1 and cur_ckpt:
