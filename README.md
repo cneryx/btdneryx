@@ -31,3 +31,6 @@ $env:VIRTUAL_ENV = (Resolve-Path ".venv").Path
 ```
 
 Open `viewer/index.html` in a browser and drop `replays/ai_eval_offside.json` onto the page to watch your trained AI play.
+
+## Project History & Experiments
+See [docs/PROJECT_HISTORY.md](docs/PROJECT_HISTORY.md) for a full breakdown of every architecture, simulator calibration fix, throughput optimization, training cycle, and dead end across the entire build (with detailed chronological chapters in `docs/history/`).
