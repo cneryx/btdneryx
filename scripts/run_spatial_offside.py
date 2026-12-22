@@ -55,7 +55,8 @@ def main() -> None:
     ap.add_argument("--minibatches", type=int, default=8)
     ap.add_argument("--gamma", type=float, default=0.9997)
     ap.add_argument("--eval-games", type=int, default=24)
-    ap.add_argument("--drill-mix", action="store_true", default=False, help="Enable R11/R17/R21 drills (default: 100% pure R1)")
+    ap.add_argument("--no-drill-mix", action="store_true", default=False, help="Disable 15%% R11/R17/R21 drills (default: 85%% R1 + 15%% drills)")
+    ap.add_argument("--dual-selfplay", action="store_true", default=False, help="Enable dual-learner self-play (default: off to preserve 37.5/62.5 bot mix)")
     args = ap.parse_args()
 
     SAVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -95,8 +96,10 @@ def main() -> None:
             "--save-every", "100",
             "--eval-games", str(args.eval_games),
         ]
-        if args.drill_mix:
+        if not args.no_drill_mix:
             cmd.append("--drill-mix")
+        if not args.dual_selfplay:
+            cmd.append("--no-dual-selfplay")
         if cyc > 1:
             cmd.append("--resume")
         print(f"\n================ SPATIAL CYCLE {cyc} (ent={ent_hi:.4f}->{ent_lo:.4f}, sp={sp_ent:.4f}, lr={lr_hi:.1e}) ================", flush=True)
