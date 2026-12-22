@@ -1624,6 +1624,23 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     _ => 0,                                                       // 24/32 External Neural
                 }
             }
+            25 => {
+                // v4.8 Pure-Bot Hard Gauntlet (0% Self-Play — forces Mid-W defense, Farms & Ace before SP!):
+                //   - 8/32 (25.0%): GrandmasterDfaBot v8 (21) — Mid-W Dart, Under-W Ace, BRFs/BIA, R20+ punisher
+                //   - 8/32 (25.0%): GreedyExploiterBot (19) — minimal R1-R8 defense + Plantation snowball + rushes
+                //   - 4/32 (12.5%): ProFarmBot (5) — baseline anchor
+                //   - 4/32 (12.5%): FarmAllOutBot (17) — R13/R15/R18 Bloon-Boosted sell-all rusher
+                //   - 8/32 (25.0%): Weighted Hard Meta Bots (NFM/NFI/HFI/TFW/CBM/NIV — crushes weak corner Darts!)
+                const WEIGHTED_META: [u8; 13] = [9, 6, 12, 7, 14, 11, 9, 6, 12, 7, 13, 8, 15];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot & 3 {
+                    0 => 21,                                                      // 8/32 GrandmasterDfaBot v8
+                    1 => 19,                                                      // 8/32 GreedyExploiterBot
+                    2 => if (slot & 4) == 0 { 5 } else { 17 },                    // 4/32 ProFarm + 4/32 FAO
+                    _ => WEIGHTED_META[(blk * 8 + (slot >> 2)) % WEIGHTED_META.len()], // 8/32 Hard Meta
+                }
+            }
             other => other,
         })
         .collect()
