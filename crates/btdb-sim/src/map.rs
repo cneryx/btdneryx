@@ -16,6 +16,19 @@ pub const NUM_FARM_SLOTS: usize = 16;
 pub const NUM_PLACE_ZONES: usize = NUM_DART_ZONES + NUM_ACE_ZONES; // 20
 pub const ZONE_FEAT_DIM: usize = 10;
 
+/// v4 Unrestricted Coarse-to-Fine Spatial Placement Grid:
+///   - Coarse: 30 x 40 = 1,200 blocks (16x16 px each across full 480x640 pitch, 19 u64 words)
+///   - Fine:   8 x 8   = 64 sub-pixels per coarse block (2x2 px exact = full 240x320 = 76,800 spots, 1 u64 word!)
+/// Exact 1:1 pixel parity with empirical 240x320 *_terrain.png LUTs; zero heuristic spot pruning!
+pub const SPATIAL_W: usize = 30;
+pub const SPATIAL_H: usize = 40;
+pub const SPATIAL_CELLS: usize = SPATIAL_W * SPATIAL_H; // 1200 coarse blocks
+pub const SPATIAL_WORDS: usize = (SPATIAL_CELLS + 63) / 64; // 19 u64 words
+pub const SPATIAL_FINE_W: usize = 8;
+pub const SPATIAL_FINE_H: usize = 8;
+pub const SPATIAL_FINE_CELLS: usize = SPATIAL_FINE_W * SPATIAL_FINE_H; // 64 exact 2x2px sub-pixels (1 u64!)
+pub const SPATIAL_FEAT_DIM: usize = 10;
+
 /// Legacy Offside fixed anchor zones (preserved bit-for-bit for v2 checkpoint compatibility).
 pub const OFFSIDE_LEGACY_DART_ZONES: [[f32; 2]; NUM_DART_ZONES] = [
     [444.0, 168.0],
@@ -178,6 +191,222 @@ pub struct TacticalZones {
     pub dart_zone_sent_lane_mask: [u8; NUM_DART_ZONES],
 }
 
+/// Full-map unrestricted Coarse-to-Fine 30x40 x 8x8 (= 240x320 = 76,800 exact 2px positions)
+/// spatial placement grid. Every legal 2x2px pixel on the map is directly selectable!
+#[derive(Debug, Clone)]
+pub struct SpatialGrid {
+    pub cell_w: f32,     // 16.0 px
+    pub cell_h: f32,     // 16.0 px
+    pub inv_cell_w: f32, // 1/16
+    pub inv_cell_h: f32, // 1/16
+    pub sub_w: f32,      // 2.0 px
+    pub sub_h: f32,      // 2.0 px
+    /// Exact static 64-bit sub-pixel legality mask per coarse block (`[Dart, Farm, Ace]`, each len 1200).
+    pub fine_static: [Vec<u64>; 3],
+    /// Exact static 1200-bit coarse block legality mask (`[Dart, Farm, Ace]`, bit c set iff `fine_static[k][c] != 0`).
+    pub coarse_static: [[u64; SPATIAL_WORDS]; 3],
+    /// Neutral raw geometric descriptors per coarse block (`1200` entries):
+    /// `[valid_dart, x_norm, y_norm, dist_to_track_norm, cov_r55_norm, cov_r132_norm, straight_norm, bend_norm, mean_frac, farm_clear_norm]`
+    pub cell_feats: Vec<[f32; SPATIAL_FEAT_DIM]>,
+}
+
+/// Live dynamic coarse + fine legal masks for `[Dart, Farm, Ace]`.
+#[derive(Debug, Clone)]
+pub struct LiveSpatialMasks {
+    pub coarse: [[u64; SPATIAL_WORDS]; 3],
+    pub fine: [Vec<u64>; 3],
+}
+
+impl SpatialGrid {
+    pub fn empty(width: f32, height: f32) -> Self {
+        let cell_w = width / SPATIAL_W as f32;
+        let cell_h = height / SPATIAL_H as f32;
+        let sub_w = cell_w / SPATIAL_FINE_W as f32;
+        let sub_h = cell_h / SPATIAL_FINE_H as f32;
+        Self {
+            cell_w,
+            cell_h,
+            inv_cell_w: 1.0 / cell_w.max(1e-5),
+            inv_cell_h: 1.0 / cell_h.max(1e-5),
+            sub_w,
+            sub_h,
+            fine_static: [
+                vec![0u64; SPATIAL_CELLS],
+                vec![0u64; SPATIAL_CELLS],
+                vec![0u64; SPATIAL_CELLS],
+            ],
+            coarse_static: [[0u64; SPATIAL_WORDS]; 3],
+            cell_feats: vec![[0.0; SPATIAL_FEAT_DIM]; SPATIAL_CELLS],
+        }
+    }
+
+    /// Exact canonical `(x, y)` coordinate for `(coarse_cell in 0..1200, fine_sub in 0..64)`.
+    #[inline(always)]
+    pub fn cell_sub_to_xy(&self, coarse: usize, fine: usize) -> [f32; 2] {
+        let gx = coarse % SPATIAL_W;
+        let gy = coarse / SPATIAL_W;
+        let sx = fine & 7;
+        let sy = fine >> 3;
+        let x = gx as f32 * self.cell_w + (sx as f32 + 0.5) * self.sub_w;
+        let y = gy as f32 * self.cell_h + (sy as f32 + 0.5) * self.sub_h;
+        [x, y]
+    }
+
+    /// Exact O(n_towers * local_coarse_bbox) live 2px-resolution legal masks for `[Dart, Farm, Ace]`.
+    pub fn compute_live_masks(
+        &self,
+        towers: &[crate::tower::Tower],
+        tcfg: &crate::config::TowersConfig,
+    ) -> LiveSpatialMasks {
+        let mut live = LiveSpatialMasks {
+            coarse: self.coarse_static,
+            fine: self.fine_static.clone(),
+        };
+        self.update_live_masks_into(towers, tcfg, &mut live);
+        live
+    }
+
+    /// Zero-allocation in-place update of `live` masks for `[Dart, Farm, Ace]`.
+    pub fn update_live_masks_into(
+        &self,
+        towers: &[crate::tower::Tower],
+        tcfg: &crate::config::TowersConfig,
+        live: &mut LiveSpatialMasks,
+    ) {
+        live.coarse = self.coarse_static;
+        for k in 0..3 {
+            live.fine[k].copy_from_slice(&self.fine_static[k]);
+        }
+        if towers.is_empty() {
+            return;
+        }
+        let place_radii = [
+            tcfg.dart_monkey.footprint_radius,
+            tcfg.banana_farm.footprint_radius,
+            tcfg.monkey_ace.footprint_radius,
+        ];
+        for t in towers {
+            let tr = t.my_footprint(tcfg);
+            let tx = t.x;
+            let ty = t.y;
+            for k in 0..3 {
+                let min_d = place_radii[k] + tr;
+                let min_d2 = min_d * min_d;
+                let x_lo = (((tx - min_d) * self.inv_cell_w).floor() as isize).clamp(0, SPATIAL_W as isize - 1) as usize;
+                let x_hi = (((tx + min_d) * self.inv_cell_w).floor() as isize).clamp(0, SPATIAL_W as isize - 1) as usize;
+                let y_lo = (((ty - min_d) * self.inv_cell_h).floor() as isize).clamp(0, SPATIAL_H as isize - 1) as usize;
+                let y_hi = (((ty + min_d) * self.inv_cell_h).floor() as isize).clamp(0, SPATIAL_H as isize - 1) as usize;
+                let cm = &mut live.coarse[k];
+                let fm = &mut live.fine[k];
+                for gy in y_lo..=y_hi {
+                    let row = gy * SPATIAL_W;
+                    let cy0 = gy as f32 * self.cell_h;
+                    for gx in x_lo..=x_hi {
+                        let cidx = row + gx;
+                        let mut bits = fm[cidx];
+                        if bits == 0 {
+                            continue;
+                        }
+                        let cx0 = gx as f32 * self.cell_w;
+                        // Fast full-block interior clear: if farthest corner is inside min_d, clear all 64 bits at once!
+                        let fdx = (cx0 - tx).abs().max((cx0 + self.cell_w - tx).abs());
+                        let fdy = (cy0 - ty).abs().max((cy0 + self.cell_h - ty).abs());
+                        if fdx * fdx + fdy * fdy < min_d2 {
+                            fm[cidx] = 0;
+                            cm[cidx >> 6] &= !(1u64 << (cidx & 63));
+                            continue;
+                        }
+                        let mut rem = bits;
+                        while rem != 0 {
+                            let sub = rem.trailing_zeros() as usize;
+                            rem &= rem - 1;
+                            let sx = sub & 7;
+                            let sy = sub >> 3;
+                            let px = cx0 + (sx as f32 + 0.5) * self.sub_w;
+                            let py = cy0 + (sy as f32 + 0.5) * self.sub_h;
+                            let dx = px - tx;
+                            let dy = py - ty;
+                            if dx * dx + dy * dy < min_d2 {
+                                bits &= !(1u64 << sub);
+                            }
+                        }
+                        fm[cidx] = bits;
+                        if bits == 0 {
+                            cm[cidx >> 6] &= !(1u64 << (cidx & 63));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Maps an arbitrary `(x, y)` coordinate to its nearest exact legal `(coarse_cell, fine_sub)` pair!
+    pub fn nearest_legal_cell_sub(
+        &self,
+        slot: usize,
+        x: f32,
+        y: f32,
+        live: &LiveSpatialMasks,
+    ) -> Option<(usize, usize)> {
+        let cm = &live.coarse[slot];
+        let fm = &live.fine[slot];
+        // Fast path: check the containing coarse block first!
+        let gx = ((x * self.inv_cell_w) as isize).clamp(0, SPATIAL_W as isize - 1) as usize;
+        let gy = ((y * self.inv_cell_h) as isize).clamp(0, SPATIAL_H as isize - 1) as usize;
+        let c0 = gy * SPATIAL_W + gx;
+        let mut best: Option<(usize, usize)> = None;
+        let mut best_d2 = f32::INFINITY;
+        if fm[c0] != 0 {
+            let mut rem = fm[c0];
+            while rem != 0 {
+                let sub = rem.trailing_zeros() as usize;
+                rem &= rem - 1;
+                let [px, py] = self.cell_sub_to_xy(c0, sub);
+                let d2 = (px - x) * (px - x) + (py - y) * (py - y);
+                if d2 < best_d2 {
+                    best_d2 = d2;
+                    best = Some((c0, sub));
+                }
+            }
+            if best_d2 <= 4.0 {
+                return best;
+            }
+        }
+        // Full exact fallback over all legal coarse blocks
+        for w in 0..SPATIAL_WORDS {
+            let mut cbits = cm[w];
+            while cbits != 0 {
+                let tz = cbits.trailing_zeros() as usize;
+                let cidx = (w << 6) + tz;
+                cbits &= cbits - 1;
+                if cidx >= SPATIAL_CELLS {
+                    break;
+                }
+                // Lower-bound distance to coarse block AABB
+                let bx = (cidx % SPATIAL_W) as f32 * self.cell_w;
+                let by = (cidx / SPATIAL_W) as f32 * self.cell_h;
+                let dx_box = if x < bx { bx - x } else if x > bx + self.cell_w { x - (bx + self.cell_w) } else { 0.0 };
+                let dy_box = if y < by { by - y } else if y > by + self.cell_h { y - (by + self.cell_h) } else { 0.0 };
+                if dx_box * dx_box + dy_box * dy_box >= best_d2 {
+                    continue;
+                }
+                let mut rem = fm[cidx];
+                while rem != 0 {
+                    let sub = rem.trailing_zeros() as usize;
+                    rem &= rem - 1;
+                    let [px, py] = self.cell_sub_to_xy(cidx, sub);
+                    let d2 = (px - x) * (px - x) + (py - y) * (py - y);
+                    if d2 < best_d2 {
+                        best_d2 = d2;
+                        best = Some((cidx, sub));
+                    }
+                }
+            }
+        }
+        best
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BattleMap {
     pub name: String,
@@ -227,6 +456,8 @@ pub struct BattleMap {
     pub priority_spots: Vec<[f32; 2]>,
     /// Precomputed deterministic geometric tactical zones (16 Dart + 4 Ace + 16 Farm + 20x10 descriptors).
     pub tactical_zones: TacticalZones,
+    /// Precomputed v4 unrestricted 60x80 (4,800-cell) legal spatial placement grid.
+    pub spatial_grid: SpatialGrid,
     /// Candidate RL placement grid points across map (filtered statically by bounds).
     pub rl_grid_points: Vec<[f32; 2]>,
     /// Precomputed exact distance from each `rl_grid_points[i]` to the nearest track segment.
@@ -692,6 +923,7 @@ impl BattleMap {
             water_frac,
             priority_spots: cfg.priority_spots.clone(),
             tactical_zones: placeholder_zones,
+            spatial_grid: SpatialGrid::empty(cfg.width, cfg.height),
             rl_grid_points,
             rl_grid_track_dist,
             rl_grid_step: step,
@@ -703,6 +935,7 @@ impl BattleMap {
 
         map.build_static_valid_bitsets(dart_r, ace_r, farm_r);
         map.tactical_zones = map.compute_tactical_zones(dart_r, ace_r, farm_r, &cfg.priority_spots);
+        map.spatial_grid = map.compute_spatial_grid(dart_r, ace_r, farm_r);
         map
     }
 
@@ -1248,6 +1481,7 @@ impl BattleMap {
                 water_frac,
                 priority_spots: Vec::new(),
                 tactical_zones: placeholder_zones,
+                spatial_grid: SpatialGrid::empty(width, height),
                 rl_grid_points,
                 rl_grid_track_dist,
                 rl_grid_step: step,
@@ -1258,6 +1492,7 @@ impl BattleMap {
             };
             map.build_static_valid_bitsets(dart_r, ace_r, farm_r);
             map.tactical_zones = map.compute_tactical_zones(dart_r, ace_r, farm_r, &[]);
+            map.spatial_grid = map.compute_spatial_grid(dart_r, ace_r, farm_r);
             let valid_darts = map.tactical_zones.dart_valid.iter().filter(|&&v| v).count();
             let valid_aces = map.tactical_zones.ace_valid.iter().filter(|&&v| v).count();
             if valid_darts >= 8 && valid_aces >= 2 {
@@ -1294,6 +1529,135 @@ impl BattleMap {
             base_dir: None,
         };
         Self::from_config_with_radii(&fallback_cfg, dart_r, ace_r, farm_r)
+    }
+
+    /// Builds the v4 unrestricted Coarse-to-Fine 30x40 x 8x8 (= 240x320 exact 2px) spatial grid
+    /// with 100% exact per-subpixel static legality bitmasks and neutral geometric coarse features.
+    pub fn compute_spatial_grid(&self, dart_r: f32, ace_r: f32, farm_r: f32) -> SpatialGrid {
+        let mut grid = SpatialGrid::empty(self.width, self.height);
+        let cw = grid.cell_w;
+        let ch = grid.cell_h;
+        let sw = grid.sub_w;
+        let sh = grid.sub_h;
+        let dense = build_dense_track_samples(&self.ai_paths);
+        let radii = [dart_r, farm_r, ace_r];
+
+        let r55_sq = 55.0_f32 * 55.0_f32;
+        let r132_sq = 132.7_f32 * 132.7_f32;
+        let jug_sq = 180.0_f32 * 180.0_f32;
+
+        for gy in 0..SPATIAL_H {
+            let cy0 = gy as f32 * ch;
+            for gx in 0..SPATIAL_W {
+                let cx0 = gx as f32 * cw;
+                let cidx = gy * SPATIAL_W + gx;
+                let w = cidx >> 6;
+                let cbit = 1u64 << (cidx & 63);
+                let cx = cx0 + 0.5 * cw;
+                let cy = cy0 + 0.5 * ch;
+
+                let mut fine_bits = [0u64; 3];
+                let mut best_dart_pt: Option<[f32; 2]> = None;
+                let mut best_dart_d2 = f32::INFINITY;
+                for sy in 0..SPATIAL_FINE_H {
+                    let py = cy0 + (sy as f32 + 0.5) * sh;
+                    for sx in 0..SPATIAL_FINE_W {
+                        let px = cx0 + (sx as f32 + 0.5) * sw;
+                        let sub = sy * SPATIAL_FINE_W + sx;
+                        let sbit = 1u64 << sub;
+                        if self.can_place_static(px, py, radii[0]) {
+                            fine_bits[0] |= sbit;
+                            let d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+                            if d2 < best_dart_d2 {
+                                best_dart_d2 = d2;
+                                best_dart_pt = Some([px, py]);
+                            }
+                        }
+                        if self.can_place_static(px, py, radii[1]) {
+                            fine_bits[1] |= sbit;
+                        }
+                        if self.can_place_static(px, py, radii[2]) {
+                            fine_bits[2] |= sbit;
+                        }
+                    }
+                }
+                for k in 0..3 {
+                    grid.fine_static[k][cidx] = fine_bits[k];
+                    if fine_bits[k] != 0 {
+                        grid.coarse_static[k][w] |= cbit;
+                    }
+                }
+
+                let valid_any = (fine_bits[0] | fine_bits[1] | fine_bits[2]) != 0;
+                let [ax, ay] = best_dart_pt.unwrap_or([cx, cy]);
+
+                let mut cov55 = 0.0_f32;
+                let mut cov132 = 0.0_f32;
+                let mut straight = 0.0_f32;
+                let mut bend = 0.0_f32;
+                let mut frac_wsum = 0.0_f32;
+                let mut w_sum = 0.0_f32;
+                let mut nearest_frac = 0.5_f32;
+                let mut nearest_d2 = f32::INFINITY;
+
+                if valid_any && !dense.pts.is_empty() {
+                    for i in 0..dense.pts.len() {
+                        let dx = dense.pts[i][0] - ax;
+                        let dy = dense.pts[i][1] - ay;
+                        let d2 = dx * dx + dy * dy;
+                        let fr = dense.fracs[i];
+                        if d2 < nearest_d2 {
+                            nearest_d2 = d2;
+                            nearest_frac = fr;
+                        }
+                        if d2 <= r132_sq {
+                            cov132 += 6.0;
+                            let wt = if d2 <= r55_sq {
+                                cov55 += 6.0;
+                                2.0
+                            } else {
+                                1.0
+                            };
+                            frac_wsum += fr * wt;
+                            w_sum += wt;
+                            bend += dense.curvatures[i];
+                        }
+                        if d2 <= jug_sq && d2 > 1.0 {
+                            let inv_d = 1.0 / d2.sqrt();
+                            let align = (dx * inv_d * dense.tangents[i][0]
+                                + dy * inv_d * dense.tangents[i][1])
+                                .abs();
+                            if align >= 0.90 {
+                                straight += 6.0;
+                            }
+                        }
+                    }
+                }
+
+                let mean_frac = if w_sum > 0.0 {
+                    frac_wsum / w_sum
+                } else {
+                    nearest_frac
+                };
+                let lgx = ((ax * self.inv_lut_cell) as isize).clamp(0, self.lut_w as isize - 1) as usize;
+                let lgy = ((ay * self.inv_lut_cell) as isize).clamp(0, self.lut_h as isize - 1) as usize;
+                let lclear = self.land_clear_lut[lgy * self.lut_w + lgx];
+
+                grid.cell_feats[cidx] = [
+                    if fine_bits[0] != 0 { 1.0 } else { 0.0 },
+                    (ax / self.width).clamp(0.0, 1.0),
+                    (ay / self.height).clamp(0.0, 1.0),
+                    (self.dist_to_track_fast(ax, ay) / 160.0).clamp(0.0, 1.0),
+                    (cov55 / 220.0).clamp(0.0, 2.0),
+                    (cov132 / 500.0).clamp(0.0, 2.0),
+                    (straight / 260.0).clamp(0.0, 2.0),
+                    (bend / 12.0).clamp(0.0, 2.0),
+                    mean_frac.clamp(0.0, 1.0),
+                    (lclear / 40.0).clamp(0.0, 1.0),
+                ];
+            }
+        }
+        grid
     }
 
     #[inline(always)]

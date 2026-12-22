@@ -13,10 +13,11 @@ pub mod tower;
 pub use action::{Action, ActionResult};
 pub use config::{BloonKind, GameConfig, MapConfig, DT, TICK_HZ};
 pub use map::{
-    BattleMap, OffsideMap, TacticalZones, NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS,
-    NUM_PLACE_ZONES, OFFSIDE_LEGACY_ACE_ZONES, OFFSIDE_LEGACY_DART_ZONES,
-    OFFSIDE_LEGACY_FARM_SLOTS, TERRAIN_BLOCKED, TERRAIN_LAND, TERRAIN_TRACK, TERRAIN_WATER,
-    ZONE_FEAT_DIM,
+    BattleMap, LiveSpatialMasks, OffsideMap, SpatialGrid, TacticalZones, NUM_ACE_ZONES,
+    NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES, OFFSIDE_LEGACY_ACE_ZONES,
+    OFFSIDE_LEGACY_DART_ZONES, OFFSIDE_LEGACY_FARM_SLOTS, SPATIAL_CELLS, SPATIAL_FEAT_DIM,
+    SPATIAL_FINE_CELLS, SPATIAL_FINE_H, SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS,
+    TERRAIN_BLOCKED, TERRAIN_LAND, TERRAIN_TRACK, TERRAIN_WATER, ZONE_FEAT_DIM,
 };
 pub use obs::{
     extract_global_scalars_into, extract_global_scalars_into_bf16,
@@ -25,6 +26,7 @@ pub use obs::{
     extract_observation_v3_into, extract_observation_v3_into_bf16, extract_observations_both_into,
     extract_observations_both_into_bf16, extract_observations_v3_both_into_bf16, GLOBAL_FEAT_DIM,
     OBS_DIM, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM,
+    V4_OBS_DIM,
 };
 pub use replay::ReplayFile;
 pub use state::{MatchState, SpatialScratch, Winner};
@@ -2156,5 +2158,101 @@ mod tests {
         assert!(saw_bloon_boost, "FarmAllOutBot must pop BloonBoost on its R13 All-Out");
         assert!(saw_r13_send, "FarmAllOutBot must send RegrowRainbows / CamoRegrowRainbows / GroupedZebras on R13");
         assert!(darts_kept_after_sell, "FarmAllOutBot must keep its defensive Darts alive while selling Farms");
+    }
+
+    #[test]
+    fn spatial_grid_exact_2px_legality_parity() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data configs"));
+        let dr = cfg.towers.dart_monkey.footprint_radius;
+        let ar = cfg.towers.monkey_ace.footprint_radius;
+        let fr = cfg.towers.banana_farm.footprint_radius;
+        let mcfg = MapConfig::load_from_file(data_dir.join("maps/offside.toml")).expect("load offside");
+        let map = Arc::new(BattleMap::from_config_with_radii(&mcfg, dr, ar, fr));
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.players[0].cash = 50_000.0;
+        let sg = &map.spatial_grid;
+
+        // Place a Farm and a Dart Monkey to verify dynamic overlap clearing across all 76,800 2px spots
+        let live0 = sg.compute_live_masks(&st.players[0].towers, &cfg.towers);
+        let (dc, ds) = sg.nearest_legal_cell_sub(0, 339.0, 459.0, &live0).expect("U-turn Dart spot");
+        let [dx, dy] = sg.cell_sub_to_xy(dc, ds);
+        assert_eq!(
+            st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: dx, y: dy }),
+            ActionResult::Applied
+        );
+        let (fc, fs) = sg.nearest_legal_cell_sub(1, 74.0, 82.0, &live0).expect("Corner Farm spot");
+        let [fx, fy] = sg.cell_sub_to_xy(fc, fs);
+        assert_eq!(
+            st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: fx, y: fy }),
+            ActionResult::Applied
+        );
+
+        let live = sg.compute_live_masks(&st.players[0].towers, &cfg.towers);
+        let kinds = [TowerKind::DartMonkey, TowerKind::BananaFarm, TowerKind::MonkeyAce];
+        for (slot, &kind) in kinds.iter().enumerate() {
+            let mut n_legal = 0usize;
+            for c in 0..SPATIAL_CELLS {
+                let c_set = (live.coarse[slot][c >> 6] & (1u64 << (c & 63))) != 0;
+                let fbits = live.fine[slot][c];
+                assert_eq!(c_set, fbits != 0, "coarse/fine bit mismatch slot={slot} c={c}");
+                for sub in 0..SPATIAL_FINE_CELLS {
+                    let bit = (fbits & (1u64 << sub)) != 0;
+                    let [px, py] = sg.cell_sub_to_xy(c, sub);
+                    let exact = st.players[0].can_place_tower(kind, px, py, &map, &cfg);
+                    assert_eq!(
+                        bit, exact,
+                        "2px legality mismatch slot={slot} c={c} sub={sub} ({px},{py})"
+                    );
+                    if bit {
+                        n_legal += 1;
+                    }
+                }
+            }
+            assert!(n_legal > 200, "Expected rich 2px legal spots on Offside for slot={slot}, got {n_legal}");
+        }
+    }
+
+    #[test]
+    fn greedy_exploiter_bot_greed_farms_with_minimal_darts() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut g0 = bots::GreedyExploiterBot::new_with_seed(1);
+        let mut agro = bots::DfaStandardBot::new(true);
+        let mut a0 = Vec::with_capacity(8);
+        let mut a1 = Vec::with_capacity(8);
+        let mut max_darts_r6 = 0usize;
+        let mut farms_by_r7 = 0usize;
+        let mut plants_by_r8 = 0usize;
+        let mut saw_jugg_r10 = false;
+        let max_ticks = (260.0 * TICK_HZ) as usize;
+        for _ in 0..max_ticks {
+            if st.is_done() {
+                break;
+            }
+            g0.decide_into(&st, 0, &mut a0);
+            agro.decide_into(&st, 1, &mut a1);
+            st.step(&a0, &a1);
+            let nd = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::DartMonkey).count();
+            let nf = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::BananaFarm).count();
+            let np = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2).count();
+            if st.round <= 6 {
+                max_darts_r6 = max_darts_r6.max(nd);
+            }
+            if st.round <= 7 {
+                farms_by_r7 = farms_by_r7.max(nf);
+            }
+            if st.round <= 8 {
+                plants_by_r8 = plants_by_r8.max(np);
+            }
+            if st.round <= 11 && st.players[0].towers.iter().any(|t| t.kind == TowerKind::DartMonkey && t.path1 >= 4) {
+                saw_jugg_r10 = true;
+            }
+        }
+        assert!(max_darts_r6 <= 2, "GreedyExploiterBot should defend R1-R6 with <=2 Darts (got {max_darts_r6})");
+        assert!(farms_by_r7 >= 2, "GreedyExploiterBot should have >=2 Farms by R7 (got {farms_by_r7})");
+        assert!(plants_by_r8 >= 2, "GreedyExploiterBot should have >=2 Plantations by R8 (got {plants_by_r8})");
+        assert!(saw_jugg_r10 || st.is_done(), "GreedyExploiterBot should transition to Juggernaut by R11");
+        assert_ne!(st.winner, Some(Winner::Player1), "GreedyExploiterBot should not lose to DfaStandardBot (round={}, lives={})", st.round, st.players[0].lives);
     }
 }

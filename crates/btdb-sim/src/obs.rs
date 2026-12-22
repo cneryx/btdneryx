@@ -30,6 +30,9 @@ pub const V3_ZONE_COUNT: usize = NUM_PLACE_ZONES;
 pub const V3_ZONE_FEAT_DIM: usize = ZONE_FEAT_DIM;
 pub const V3_ZONES_DIM: usize = V3_ZONE_COUNT * V3_ZONE_FEAT_DIM;
 pub const V3_OBS_DIM: usize = OBS_DIM + V3_MAP_SCALAR_DIM + V3_ZONES_DIM;
+/// v4 Unrestricted Spatial observation size (802 floats: v2 796 + 6 map geometry scalars;
+/// the 768-cell spatial pointer head reads per-map geometry directly from GPU table!).
+pub const V4_OBS_DIM: usize = OBS_DIM + V3_MAP_SCALAR_DIM;
 
 /// Fast IEEE-754 natural log approximation for positive `x >= 1.0` (max error < 2e-4, ~10x faster than libm::lnf
 /// and 30x tighter than bf16 mantissa quantization!).

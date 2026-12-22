@@ -1,20 +1,23 @@
 use btdb_sim::bots::{
-    find_best_spot, Bot, DfaStandardBot, FarmAllOutBot, MetaLoadout, MetaLoadoutBot, ProFarmBot,
+    find_best_spot, Bot, DfaStandardBot, FarmAllOutBot, GreedyExploiterBot, MetaLoadout,
+    MetaLoadoutBot, ProFarmBot,
 };
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
     extract_global_scalars_into, extract_global_scalars_p1_from_p0_bf16,
     extract_observation_into, extract_observation_into_bf16_cached,
     extract_observation_v3_into, extract_observations_both_into,
-    extract_observations_both_into_bf16, AceFlightPath, Action, BattleMap, GameConfig, MapConfig,
-    MatchState, OffsideMap, ReplayFile, SpatialScratch, TacticalZones, TargetMode, TowerKind,
-    Winner, GLOBAL_FEAT_DIM, NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES,
-    OBS_DIM, TICK_HZ, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM,
+    extract_observations_both_into_bf16, AceFlightPath, Action, BattleMap, GameConfig,
+    LiveSpatialMasks, MapConfig, MatchState, OffsideMap, ReplayFile, SpatialScratch,
+    TacticalZones, TargetMode, TowerKind, Winner, GLOBAL_FEAT_DIM, NUM_ACE_ZONES, NUM_DART_ZONES,
+    NUM_FARM_SLOTS, NUM_PLACE_ZONES, OBS_DIM, SPATIAL_CELLS, SPATIAL_FEAT_DIM, SPATIAL_FINE_CELLS,
+    SPATIAL_FINE_H, SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS, TICK_HZ,
+    V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_OBS_DIM,
     ZONE_FEAT_DIM,
 };
 use numpy::{
     PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
-    PyReadwriteArray1, PyReadwriteArray2, PyUntypedArrayMethods,
+    PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3, PyUntypedArrayMethods,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -54,6 +57,7 @@ thread_local! {
 ///   62       : Toggle highest-tier non-Juggernaut Dart Monkey targeting (First <-> Strong, 1.5s cooldown)
 pub const NUM_ACTIONS: usize = 63;
 pub const NUM_SENDS: usize = 23;
+pub const SPATIAL_NUM_TYPES: usize = 45;
 pub const V3_TAIL_DIM: usize = V3_MAP_SCALAR_DIM + V3_ZONES_DIM; // 206
 pub const V3_P1_COMPACT_DIM: usize = GLOBAL_FEAT_DIM + V3_ZONE_COUNT; // 48 (28 globals + 20 occ flags)
 
@@ -694,6 +698,7 @@ enum OpponentKind {
     ScriptedAgro(DfaStandardBot),
     ScriptedProFarm(ProFarmBot),
     ScriptedFarmAllOut(FarmAllOutBot),
+    ScriptedGreedy(GreedyExploiterBot),
     ScriptedMeta(MetaLoadoutBot),
 }
 
@@ -702,6 +707,9 @@ struct EnvSlot {
     opponent: OpponentKind,
     bot_act_buf: Vec<Action>,
     mask_cache: [PlayerMaskCache; 2],
+    /// Lazily allocated live 2px spatial masks for v4 unrestricted placement (zero cost in v3!).
+    live_spatial: [Option<LiveSpatialMasks>; 2],
+    spatial_ver: [u32; 2],
     map_idx: usize,
     rng_state: u64,
     start_round: u32,
@@ -745,6 +753,7 @@ impl EnvSlot {
             14 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaIceVillage, true)),
             15 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             17 => OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(slot_seed)),
+            19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(slot_seed)),
             _ => OpponentKind::ExternalPolicy,
         };
         let mut z = slot_seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -758,6 +767,8 @@ impl EnvSlot {
             opponent,
             bot_act_buf: Vec::with_capacity(8),
             mask_cache: [PlayerMaskCache::empty(); 2],
+            live_spatial: [None, None],
+            spatial_ver: [u32::MAX; 2],
             map_idx: init_map_idx,
             rng_state: z.max(1),
             last_v3_bf16_ptr: 0,
@@ -806,6 +817,7 @@ impl EnvSlot {
             self.state.reset_at_round(start_round);
         }
         self.mask_cache = [PlayerMaskCache::empty(); 2];
+        self.spatial_ver = [u32::MAX; 2];
         self.last_obs_bf16_ptr = 0;
         self.last_p1_occ_ptr = 0;
         match (mode, &mut self.opponent) {
@@ -822,6 +834,7 @@ impl EnvSlot {
             (14, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::NinjaIceVillage => bot.reset(),
             (15, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::HeliIceVillage => bot.reset(),
             (17, OpponentKind::ScriptedFarmAllOut(bot)) => bot.reset(),
+            (19, OpponentKind::ScriptedGreedy(bot)) => bot.reset(),
             (1, _) => self.opponent = OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
             (2, _) => self.opponent = OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
             (5, _) => self.opponent = OpponentKind::ScriptedProFarm(ProFarmBot::new()),
@@ -835,6 +848,7 @@ impl EnvSlot {
             (14, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaIceVillage, true)),
             (15, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             (17, _) => self.opponent = OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(self.rng_state)),
+            (19, _) => self.opponent = OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(self.rng_state)),
             (_, OpponentKind::ExternalPolicy) => {}
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
@@ -933,6 +947,9 @@ impl EnvSlot {
                         OpponentKind::ScriptedFarmAllOut(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
+                        OpponentKind::ScriptedGreedy(bot) => {
+                            bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                        }
                         OpponentKind::ScriptedMeta(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
@@ -1013,7 +1030,9 @@ impl EnvSlot {
             }
             let bot_w = match self.opponent {
                 OpponentKind::ScriptedMeta(_) => 24,
-                OpponentKind::ScriptedProFarm(_) | OpponentKind::ScriptedFarmAllOut(_) => 12,
+                OpponentKind::ScriptedProFarm(_)
+                | OpponentKind::ScriptedFarmAllOut(_)
+                | OpponentKind::ScriptedGreedy(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -1485,6 +1504,31 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     0 | 2 => 0,
                     1 => 5,
                     _ => 17,
+                }
+            }
+            20 => {
+                // v4 Unrestricted Spatial League Mix:
+                //   - 16/32 (50.00%): External neural policies (Dual-SP + PFSP)
+                //   -  6/32 (18.75%): GreedyExploiterBot (19) — minimal 2x 0-3 + early Plantations + R9 Jugg + sell-Farms kill
+                //   -  4/32 (12.50%): ProFarmBot (5) & FarmAllOutBot (17) (6.25% each)
+                //   -  6/32 (18.75%): All 9 Meta Bots rotation (anti-forgetting vs non-DFA loadouts!)
+                const ALL_META: [u8; 9] = [6, 7, 8, 9, 11, 12, 13, 14, 15];
+                let slot = i % 32;
+                let blk = i / 32;
+                if (slot & 1) == 0 {
+                    0 // 16/32 = 50% External
+                } else {
+                    match slot >> 1 {
+                        0 | 3 | 6 | 9 | 12 | 15 => 19, // 6/32 = 18.75% GreedyExploiterBot
+                        1 | 8 => 5,                    // 2/32 = 6.25% ProFarmBot
+                        4 | 11 => 17,                  // 2/32 = 6.25% FarmAllOutBot
+                        2 => ALL_META[(blk * 6 + 0) % ALL_META.len()],
+                        5 => ALL_META[(blk * 6 + 1) % ALL_META.len()],
+                        7 => ALL_META[(blk * 6 + 2) % ALL_META.len()],
+                        10 => ALL_META[(blk * 6 + 3) % ALL_META.len()],
+                        13 => ALL_META[(blk * 6 + 4) % ALL_META.len()],
+                        _ => ALL_META[(blk * 6 + 5) % ALL_META.len()],
+                    }
                 }
             }
             other => other,
@@ -2985,6 +3029,1045 @@ impl VecOffsideEnv {
         });
         PyArray1::from_vec(py, acts)
     }
+
+    /// Returns static `(num_maps, 1200, 10)` float32 neutral coarse geometric features for v4 Spatial Policy.
+    pub fn map_spatial_table<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray3<f32>> {
+        let nm = self.map_pool.len();
+        let mut flat = Vec::with_capacity(nm * SPATIAL_CELLS * SPATIAL_FEAT_DIM);
+        for entry in &self.map_pool {
+            for cf in &entry.map.spatial_grid.cell_feats {
+                flat.extend_from_slice(cf);
+            }
+        }
+        PyArray1::from_vec(py, flat)
+            .reshape([nm, SPATIAL_CELLS, SPATIAL_FEAT_DIM])
+            .unwrap()
+    }
+
+    /// Zero-allocation reset writing v4 bf16 obs `(N, 802)`, action-type masks `(N, 45)`,
+    /// and packed coarse legality bitmasks `(N, 3, 19)` `u64` for `[Dart, Farm, Ace]`.
+    #[pyo3(signature = (obs_p0, type_mask_p0, coarse_bits_p0, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None))]
+    pub fn reset_spatial_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        mut obs_p0: PyReadwriteArray2<'py, u16>,
+        mut type_mask_p0: PyReadwriteArray2<'py, bool>,
+        mut coarse_bits_p0: PyReadwriteArray3<'py, u64>,
+        mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        mut type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<()> {
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        if obs_p0.shape() != [n, V4_OBS_DIM]
+            || type_mask_p0.shape() != [n, SPATIAL_NUM_TYPES]
+            || coarse_bits_p0.shape() != [n, 3, SPATIAL_WORDS]
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "reset_spatial_into_bf16 p0 buffer shape mismatch",
+            ));
+        }
+        let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
+        let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let cb0_ptr = SendMutPtr(coarse_bits_p0.as_slice_mut()?.as_mut_ptr());
+
+        let (p1_layout, o1_ptr, tm1_ptr, cb1_ptr) = match (obs_p1.as_mut(), type_mask_p1.as_mut(), coarse_bits_p1.as_mut()) {
+            (None, None, None) => (
+                P1Layout::None,
+                SendMutPtr(std::ptr::null_mut()),
+                SendMutPtr(std::ptr::null_mut()),
+                SendMutPtr(std::ptr::null_mut()),
+            ),
+            (Some(o1), Some(tm1), Some(cb1)) => {
+                let rows = o1.shape()[0];
+                if o1.shape() != [rows, V4_OBS_DIM]
+                    || tm1.shape() != [rows, SPATIAL_NUM_TYPES]
+                    || cb1.shape() != [rows, 3, SPATIAL_WORDS]
+                {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "reset_spatial_into_bf16 p1 buffer shape mismatch",
+                    ));
+                }
+                let layout = if rows == 0 {
+                    P1Layout::None
+                } else if rows == n_ext {
+                    P1Layout::Compact
+                } else if rows == n {
+                    P1Layout::Full
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "reset_spatial_into_bf16 p1 row count mismatch",
+                    ));
+                };
+                (
+                    layout,
+                    SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(cb1.as_slice_mut()?.as_mut_ptr()),
+                )
+            }
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "obs_p1, type_mask_p1, coarse_bits_p1 must all be provided or all None",
+                ));
+            }
+        };
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("map_ids length mismatch"));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let cfg = &self.config;
+        let map_pool = &self.map_pool;
+        let modes = &self.env_modes;
+        let start_rounds = &self.env_start_rounds;
+        let slot_to_ext = &self.slot_to_ext_idx;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+
+        py.allow_threads(|| {
+            (0..n).into_par_iter().for_each(|idx| {
+                let slot = unsafe { envs_ptr.get_mut(idx) };
+                slot.reset_in_place(cfg, map_pool, modes[idx], start_rounds[idx], false);
+                let cache = &map_pool[slot.map_idx].cache;
+                let o0_row = unsafe { o0_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
+                let tm0_row = unsafe { tm0_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                let cb0_row = unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
+                write_spatial_player_masks(slot, 0, cache, tm0_row, cb0_row);
+                let ext_i = slot_to_ext[idx];
+                match p1_layout {
+                    P1Layout::None => extract_v4_pair_bf16(slot, cache, o0_row, None),
+                    P1Layout::Compact => {
+                        if ext_i != usize::MAX {
+                            let o1_row = unsafe { o1_ptr.slice_mut(ext_i * V4_OBS_DIM, V4_OBS_DIM) };
+                            let tm1_row = unsafe { tm1_ptr.slice_mut(ext_i * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                            let cb1_row = unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
+                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
+                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                        } else {
+                            extract_v4_pair_bf16(slot, cache, o0_row, None);
+                        }
+                    }
+                    P1Layout::Full => {
+                        let tm1_row = unsafe { tm1_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                        let cb1_row = unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
+                        if ext_i != usize::MAX {
+                            let o1_row = unsafe { o1_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
+                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
+                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                        } else {
+                            extract_v4_pair_bf16(slot, cache, o0_row, None);
+                            tm1_row.fill(false);
+                            tm1_row[0] = true;
+                            cb1_row.fill(0);
+                        }
+                    }
+                }
+                if has_map_ids {
+                    unsafe { map_id_ptr.write_at(idx, slot.map_idx as i64) };
+                }
+            });
+        });
+        Ok(())
+    }
+
+    /// Ultra-fast lookup of exact 64-bit (`2x2px`) fine legality masks for ONLY the `K` envs
+    /// that selected a placement action (`tower_slot in 0..3`, `coarse_cell in 0..1200`).
+    /// Takes <5 microseconds for ~50 placements out of 3,072 envs!
+    pub fn get_spatial_fine_bits<'py>(
+        &mut self,
+        py: Python<'py>,
+        player_idx: usize,
+        env_indices: PyReadonlyArray1<'py, i64>,
+        tower_slots: PyReadonlyArray1<'py, i64>,
+        coarse_cells: PyReadonlyArray1<'py, i64>,
+    ) -> PyResult<Bound<'py, PyArray1<u64>>> {
+        let pi = player_idx.min(1);
+        let eidx = env_indices.as_slice()?;
+        let tsl = tower_slots.as_slice()?;
+        let ccs = coarse_cells.as_slice()?;
+        let k = eidx.len();
+        if tsl.len() != k || ccs.len() != k {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "get_spatial_fine_bits input lengths must match",
+            ));
+        }
+        let mut out = Vec::with_capacity(k);
+        for i in 0..k {
+            let ei = eidx[i] as usize;
+            let ts = (tsl[i] as usize).min(2);
+            let cc = (ccs[i] as usize).min(SPATIAL_CELLS - 1);
+            let slot = &mut self.envs[ei];
+            slot.ensure_spatial_fresh(pi);
+            let fbits = slot.live_spatial[pi].as_ref().unwrap().fine[ts][cc];
+            out.push(fbits);
+        }
+        Ok(PyArray1::from_vec(py, out))
+    }
+
+    /// Zero-allocation fused parallel step for v4 Unrestricted Spatial `(type, coarse, fine)` actions!
+    #[pyo3(signature = (type_p0, coarse_p0, fine_p0, type_p1, coarse_p1, fine_p1, obs_p0, type_mask_p0, coarse_bits_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_spatial_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        type_p0: PyReadonlyArray1<'py, i64>,
+        coarse_p0: PyReadonlyArray1<'py, i64>,
+        fine_p0: PyReadonlyArray1<'py, i64>,
+        type_p1: Option<PyReadonlyArray1<'py, i64>>,
+        coarse_p1: Option<PyReadonlyArray1<'py, i64>>,
+        fine_p1: Option<PyReadonlyArray1<'py, i64>>,
+        mut obs_p0: PyReadwriteArray2<'py, u16>,
+        mut type_mask_p0: PyReadwriteArray2<'py, bool>,
+        mut coarse_bits_p0: PyReadwriteArray3<'py, u64>,
+        mut rew_p0: PyReadwriteArray1<'py, f32>,
+        mut dones_f32: PyReadwriteArray1<'py, f32>,
+        mut rounds: PyReadwriteArray1<'py, i32>,
+        mut winners: PyReadwriteArray1<'py, i32>,
+        mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        mut type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<usize> {
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        let t0_s = type_p0.as_slice()?;
+        let c0_s = coarse_p0.as_slice()?;
+        let f0_s = fine_p0.as_slice()?;
+        if t0_s.len() != n || c0_s.len() != n || f0_s.len() != n {
+            return Err(pyo3::exceptions::PyValueError::new_err("p0 action length mismatch"));
+        }
+        let t0_ptr = SendConstPtr(t0_s.as_ptr());
+        let c0_ptr = SendConstPtr(c0_s.as_ptr());
+        let f0_ptr = SendConstPtr(f0_s.as_ptr());
+
+        let (a1_layout, t1_ptr, c1_ptr, f1_ptr) = match (type_p1.as_ref(), coarse_p1.as_ref(), fine_p1.as_ref()) {
+            (None, None, None) => {
+                if n_ext > 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "p1 spatial actions required when num_external_p1 > 0",
+                    ));
+                }
+                (P1Layout::None, SendConstPtr(std::ptr::null()), SendConstPtr(std::ptr::null()), SendConstPtr(std::ptr::null()))
+            }
+            (Some(t1), Some(c1), Some(f1)) => {
+                let ts = t1.as_slice()?;
+                let cs = c1.as_slice()?;
+                let fs = f1.as_slice()?;
+                if ts.len() != cs.len() || ts.len() != fs.len() {
+                    return Err(pyo3::exceptions::PyValueError::new_err("p1 spatial action lengths mismatch"));
+                }
+                let lay = if n_ext == 0 {
+                    P1Layout::None
+                } else if ts.len() == n_ext {
+                    P1Layout::Compact
+                } else if ts.len() == n {
+                    P1Layout::Full
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err("p1 spatial action len invalid"));
+                };
+                (lay, SendConstPtr(ts.as_ptr()), SendConstPtr(cs.as_ptr()), SendConstPtr(fs.as_ptr()))
+            }
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "type_p1, coarse_p1, fine_p1 must all be Some or all None",
+                ));
+            }
+        };
+
+        if obs_p0.shape() != [n, V4_OBS_DIM]
+            || type_mask_p0.shape() != [n, SPATIAL_NUM_TYPES]
+            || coarse_bits_p0.shape() != [n, 3, SPATIAL_WORDS]
+            || rew_p0.shape() != [n]
+            || dones_f32.shape() != [n]
+            || rounds.shape() != [n]
+            || winners.shape() != [n]
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 p0 buffer mismatch"));
+        }
+        let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
+        let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let cb0_ptr = SendMutPtr(coarse_bits_p0.as_slice_mut()?.as_mut_ptr());
+        let r0_ptr = SendMutPtr(rew_p0.as_slice_mut()?.as_mut_ptr());
+        let done_ptr = SendMutPtr(dones_f32.as_slice_mut()?.as_mut_ptr());
+        let rnd_ptr = SendMutPtr(rounds.as_slice_mut()?.as_mut_ptr());
+        let win_ptr = SendMutPtr(winners.as_slice_mut()?.as_mut_ptr());
+
+        let (p1_out_layout, o1_ptr, tm1_ptr, cb1_ptr) = match (obs_p1.as_mut(), type_mask_p1.as_mut(), coarse_bits_p1.as_mut()) {
+            (None, None, None) => (
+                P1Layout::None,
+                SendMutPtr(std::ptr::null_mut()),
+                SendMutPtr(std::ptr::null_mut()),
+                SendMutPtr(std::ptr::null_mut()),
+            ),
+            (Some(o1), Some(tm1), Some(cb1)) => {
+                let rows = o1.shape()[0];
+                if o1.shape() != [rows, V4_OBS_DIM]
+                    || tm1.shape() != [rows, SPATIAL_NUM_TYPES]
+                    || cb1.shape() != [rows, 3, SPATIAL_WORDS]
+                {
+                    return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 p1 buffer mismatch"));
+                }
+                let lay = if rows == 0 {
+                    P1Layout::None
+                } else if rows == n_ext {
+                    P1Layout::Compact
+                } else if rows == n {
+                    P1Layout::Full
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 p1 rows invalid"));
+                };
+                (
+                    lay,
+                    SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(cb1.as_slice_mut()?.as_mut_ptr()),
+                )
+            }
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "obs_p1, type_mask_p1, coarse_bits_p1 must all be Some or all None",
+                ));
+            }
+        };
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("map_ids length mismatch"));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let n_heavy = self.partition_exec_order();
+        let frame_skip = self.frame_skip;
+        let max_ticks = self.max_ticks;
+        let shaping = self.shaping_weight;
+        let cfg = &self.config;
+        let map_pool = &self.map_pool;
+        let modes = &self.env_modes;
+        let slot_to_ext = &self.slot_to_ext_idx;
+        let exec_order = &self.exec_order;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        let n_threads = rayon::current_num_threads().max(1);
+        if self.scalar_bufs.len() < n_threads {
+            let cap = (n / n_threads) + 64;
+            self.scalar_bufs.resize_with(n_threads, || Vec::with_capacity(cap));
+        }
+        for b in &mut self.scalar_bufs {
+            b.clear();
+        }
+        let bufs_ptr = SendMutPtr(self.scalar_bufs.as_mut_ptr());
+
+        py.allow_threads(|| {
+            let cursor = AtomicUsize::new(0);
+            rayon::broadcast(|ctx| {
+                let tid = ctx.index();
+                let local_buf = unsafe { bufs_ptr.get_mut(tid) };
+                WORKER_SCRATCH.with(|cell| {
+                    let mut scratch_guard = cell.borrow_mut();
+                    let scratch = &mut *scratch_guard;
+                    loop {
+                        let cur = cursor.load(Ordering::Relaxed);
+                        if cur >= n {
+                            break;
+                        }
+                        let rem = n - cur;
+                        let chunk = if cur < n_heavy {
+                            1
+                        } else if rem > 256 {
+                            16
+                        } else if rem > 96 {
+                            8
+                        } else if rem > 32 {
+                            4
+                        } else {
+                            1
+                        };
+                        let pos = cursor.fetch_add(chunk, Ordering::Relaxed);
+                        if pos >= n {
+                            break;
+                        }
+                        let end = (pos + chunk).min(n);
+                        for &idx in &exec_order[pos..end] {
+                            let slot = unsafe { envs_ptr.get_mut(idx) };
+                            let t0 = unsafe { t0_ptr.read_at(idx) };
+                            let c0 = unsafe { c0_ptr.read_at(idx) };
+                            let f0 = unsafe { f0_ptr.read_at(idx) };
+                            let ext_i = slot_to_ext[idx];
+                            let (t1, c1, f1) = match a1_layout {
+                                P1Layout::None => (0, 0, 0),
+                                P1Layout::Compact => {
+                                    if ext_i != usize::MAX {
+                                        unsafe { (t1_ptr.read_at(ext_i), c1_ptr.read_at(ext_i), f1_ptr.read_at(ext_i)) }
+                                    } else {
+                                        (0, 0, 0)
+                                    }
+                                }
+                                P1Layout::Full => unsafe { (t1_ptr.read_at(idx), c1_ptr.read_at(idx), f1_ptr.read_at(idx)) },
+                            };
+
+                            let (r0, done, cur_round, win_code, work) = slot.step_slot_spatial(
+                                (t0, c0, f0),
+                                (t1, c1, f1),
+                                modes[idx],
+                                frame_skip,
+                                max_ticks,
+                                shaping,
+                                cfg,
+                                map_pool,
+                                scratch,
+                            );
+
+                            local_buf.push(ScalarOut {
+                                idx,
+                                map_idx: slot.map_idx as i64,
+                                r0,
+                                cur_round,
+                                win_code,
+                                work,
+                                done,
+                            });
+
+                            let cache = &map_pool[slot.map_idx].cache;
+                            let o0_row = unsafe { o0_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
+                            let tm0_row = unsafe { tm0_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                            let cb0_row = unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
+                            write_spatial_player_masks(slot, 0, cache, tm0_row, cb0_row);
+
+                            match p1_out_layout {
+                                P1Layout::None => extract_v4_pair_bf16(slot, cache, o0_row, None),
+                                P1Layout::Compact => {
+                                    if ext_i != usize::MAX {
+                                        let o1_row = unsafe { o1_ptr.slice_mut(ext_i * V4_OBS_DIM, V4_OBS_DIM) };
+                                        let tm1_row = unsafe { tm1_ptr.slice_mut(ext_i * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                                        let cb1_row = unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
+                                        write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
+                                        extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                                    } else {
+                                        extract_v4_pair_bf16(slot, cache, o0_row, None);
+                                    }
+                                }
+                                P1Layout::Full => {
+                                    let tm1_row = unsafe { tm1_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                                    let cb1_row = unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
+                                    if ext_i != usize::MAX {
+                                        let o1_row = unsafe { o1_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
+                                        write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
+                                        extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                                    } else {
+                                        extract_v4_pair_bf16(slot, cache, o0_row, None);
+                                        tm1_row.fill(false);
+                                        tm1_row[0] = true;
+                                        cb1_row.fill(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        });
+
+        let mut done_count = 0usize;
+        for buf in &mut self.scalar_bufs {
+            for s in buf.drain(..) {
+                unsafe {
+                    *self.last_work.get_unchecked_mut(s.idx) = s.work;
+                    r0_ptr.write_at(s.idx, s.r0);
+                    done_ptr.write_at(s.idx, if s.done { 1.0 } else { 0.0 });
+                    rnd_ptr.write_at(s.idx, s.cur_round);
+                    win_ptr.write_at(s.idx, s.win_code);
+                    if has_map_ids {
+                        map_id_ptr.write_at(s.idx, s.map_idx);
+                    }
+                }
+                done_count += usize::from(s.done);
+            }
+        }
+        Ok(done_count)
+    }
+
+    /// Queries `GreedyExploiterBot` (or `ProFarmBot` when `use_profarm=true`) on P0 of every env
+    /// and maps its chosen action into exact legal `(action_type, coarse_cell, fine_sub, fine_mask_u64)`
+    /// tuples for 60-second v4 Spatial DAgger-KL warmup!
+    #[pyo3(signature = (use_profarm=false))]
+    pub fn expert_greedy_spatial_actions<'py>(
+        &mut self,
+        py: Python<'py>,
+        use_profarm: bool,
+    ) -> (
+        Bound<'py, PyArray1<i64>>,
+        Bound<'py, PyArray1<i64>>,
+        Bound<'py, PyArray1<i64>>,
+        Bound<'py, PyArray1<u64>>,
+    ) {
+        let map_pool = &self.map_pool;
+        let out: Vec<(i64, i64, i64, u64)> = py.allow_threads(|| {
+            self.envs
+                .par_iter_mut()
+                .enumerate()
+                .map(|(idx, slot)| {
+                    let cache = &map_pool[slot.map_idx].cache;
+                    let mut tmask = [false; SPATIAL_NUM_TYPES];
+                    let mut cbits = [0u64; 3 * SPATIAL_WORDS];
+                    write_spatial_player_masks(slot, 0, cache, &mut tmask, &mut cbits);
+                    let mut raw_acts = Vec::with_capacity(4);
+                    if use_profarm {
+                        let mut bot = ProFarmBot::new();
+                        bot.decide_into(&slot.state, 0, &mut raw_acts);
+                    } else {
+                        let mut bot = GreedyExploiterBot::new_with_seed((idx as u64).wrapping_add(slot.rng_state));
+                        bot.decide_into(&slot.state, 0, &mut raw_acts);
+                    }
+                    let live = slot.live_spatial[0].as_ref().unwrap();
+                    map_bot_actions_to_spatial(&slot.state, 0, &raw_acts, &tmask, live)
+                })
+                .collect()
+        });
+        let mut at = Vec::with_capacity(out.len());
+        let mut ac = Vec::with_capacity(out.len());
+        let mut af = Vec::with_capacity(out.len());
+        let mut fm = Vec::with_capacity(out.len());
+        for (t, c, f, m) in out {
+            at.push(t);
+            ac.push(c);
+            af.push(f);
+            fm.push(m);
+        }
+        (
+            PyArray1::from_vec(py, at),
+            PyArray1::from_vec(py, ac),
+            PyArray1::from_vec(py, af),
+            PyArray1::from_vec(py, fm),
+        )
+    }
+
+    /// Runs a single full match for a v4 Spatial policy against a scripted opponent and writes a JSON replay.
+    /// `policy_fn(obs_f32_802, type_mask_45, coarse_bits_3x19, fine_lookup_fn) -> (type_id, coarse_id, fine_id)`.
+    #[pyo3(signature = (policy_fn, opponent_mode, out_path, start_round=1, sample_hz=3.33, map_index=0))]
+    pub fn export_spatial_eval_replay(
+        &self,
+        py: Python<'_>,
+        policy_fn: PyObject,
+        opponent_mode: u8,
+        out_path: String,
+        start_round: u32,
+        sample_hz: f32,
+        map_index: usize,
+    ) -> PyResult<(u32, i32, i32, String)> {
+        let entry = &self.map_pool[map_index % self.map_pool.len()];
+        let mut st = MatchState::new_at_round(self.config.clone(), entry.map.clone(), start_round);
+        let mut opp: OpponentKind = match opponent_mode {
+            1 => OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
+            2 => OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
+            5 => OpponentKind::ScriptedProFarm(ProFarmBot::new()),
+            6 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaFarmIce, true)),
+            7 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::TackFarmWiz, true)),
+            8 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoatFarmWiz, true)),
+            9 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaFarmMortar, true)),
+            11 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::CobraBombMortar, true)),
+            12 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliFarmIce, true)),
+            13 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::BoomerFarmSub, true)),
+            14 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::NinjaIceVillage, true)),
+            15 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
+            17 => OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new()),
+            19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new()),
+            _ => OpponentKind::ScriptedProFarm(ProFarmBot::new()),
+        };
+        let opp_name = match &opp {
+            OpponentKind::ScriptedMacro(_) => "MacroBot",
+            OpponentKind::ScriptedAgro(_) => "AgroBot",
+            OpponentKind::ScriptedProFarm(_) => "ProFarmBot",
+            OpponentKind::ScriptedFarmAllOut(_) => "FarmAllOutBot",
+            OpponentKind::ScriptedGreedy(_) => "GreedyExploiterBot",
+            OpponentKind::ScriptedMeta(b) => b.name(),
+            OpponentKind::ExternalPolicy => "External",
+        };
+        let mut replay = ReplayFile::new(&st, sample_hz, "SpatialRL", opp_name);
+        let sample_every = ((TICK_HZ / sample_hz.max(0.5)).round() as u64).max(1);
+        let mut bot_buf = Vec::with_capacity(8);
+        let mut ticks_since_act = self.frame_skip;
+        let mut mc = PlayerMaskCache::empty();
+        let mut live = entry.map.spatial_grid.compute_live_masks(&st.players[0].towers, &self.config.towers);
+        let mut sp_ver = st.players[0].towers_version;
+
+        replay.push_frame(&st);
+        while !st.is_done() && st.tick < self.max_ticks {
+            let mut p0_buf = [Action::Noop; 2];
+            let mut p0_len = 0usize;
+            if ticks_since_act >= self.frame_skip {
+                ticks_since_act = 0;
+                if st.players[0].towers_version != sp_ver {
+                    entry.map.spatial_grid.update_live_masks_into(&st.players[0].towers, &self.config.towers, &mut live);
+                    sp_ver = st.players[0].towers_version;
+                }
+                let mut obs = vec![0.0_f32; V4_OBS_DIM];
+                extract_observation_into(&st, 0, &mut obs[..OBS_DIM]);
+                obs[OBS_DIM..V4_OBS_DIM].copy_from_slice(&entry.cache.v3_tail_f32[..V3_MAP_SCALAR_DIM]);
+                let mut tmask = vec![false; SPATIAL_NUM_TYPES];
+                compute_spatial_type_mask_into(&st, 0, &entry.cache, &mut mc, &live, &mut tmask);
+                let mut cflat = Vec::with_capacity(3 * SPATIAL_WORDS);
+                for k in 0..3 {
+                    cflat.extend_from_slice(&live.coarse[k]);
+                }
+                let mut fflat = Vec::with_capacity(3 * SPATIAL_CELLS);
+                for k in 0..3 {
+                    fflat.extend_from_slice(&live.fine[k]);
+                }
+                let (at, ac, af): (usize, usize, usize) = policy_fn
+                    .call1(
+                        py,
+                        (
+                            PyArray1::from_vec(py, obs),
+                            PyArray1::from_vec(py, tmask),
+                            PyArray1::from_vec(py, cflat).reshape([3, SPATIAL_WORDS]).unwrap(),
+                            PyArray1::from_vec(py, fflat).reshape([3, SPATIAL_CELLS]).unwrap(),
+                        ),
+                    )?
+                    .extract(py)?;
+                let act = decode_spatial_action(&st, 0, at, ac, af, &entry.cache, Some(&mut mc));
+                if !matches!(act, Action::Noop) {
+                    p0_buf[0] = act;
+                    p0_len = 1;
+                    if let Action::Upgrade { tower_id, path: 0 } = act {
+                        if let Some(t) = st.players[0].towers.iter().find(|t| t.id == tower_id) {
+                            if t.kind == TowerKind::DartMonkey && t.path1 == 3 {
+                                p0_buf[1] = Action::SetTarget { tower_id, mode: TargetMode::Last };
+                                p0_len = 2;
+                            }
+                        }
+                    }
+                }
+                match &mut opp {
+                    OpponentKind::ScriptedMacro(b) | OpponentKind::ScriptedAgro(b) => b.decide_into(&st, 1, &mut bot_buf),
+                    OpponentKind::ScriptedProFarm(b) => b.decide_into(&st, 1, &mut bot_buf),
+                    OpponentKind::ScriptedFarmAllOut(b) => b.decide_into(&st, 1, &mut bot_buf),
+                    OpponentKind::ScriptedGreedy(b) => b.decide_into(&st, 1, &mut bot_buf),
+                    OpponentKind::ScriptedMeta(b) => b.decide_into(&st, 1, &mut bot_buf),
+                    OpponentKind::ExternalPolicy => bot_buf.clear(),
+                }
+                st.step(&p0_buf[..p0_len], &bot_buf);
+            } else {
+                st.step(&[], &[]);
+            }
+            ticks_since_act += 1;
+            if st.tick % sample_every == 0 {
+                replay.push_frame(&st);
+            }
+        }
+        replay.winner = st.winner;
+        replay.push_frame(&st);
+        replay
+            .save_json(&out_path)
+            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))?;
+        Ok((st.round, st.players[0].lives, st.players[1].lives, format!("{:?}", st.winner)))
+    }
+}
+
+#[inline]
+fn any_u64_set(words: &[u64; SPATIAL_WORDS]) -> bool {
+    let mut acc = 0u64;
+    for &w in words {
+        acc |= w;
+    }
+    acc != 0
+}
+
+impl EnvSlot {
+    #[inline]
+    fn ensure_spatial_fresh(&mut self, player_idx: usize) {
+        let ver = self.state.players[player_idx].towers_version;
+        if self.live_spatial[player_idx].is_some() && self.spatial_ver[player_idx] == ver {
+            return;
+        }
+        self.spatial_ver[player_idx] = ver;
+        let sg = &self.state.map.spatial_grid;
+        let towers = &self.state.players[player_idx].towers;
+        let tcfg = &self.state.config.towers;
+        if let Some(live) = self.live_spatial[player_idx].as_mut() {
+            sg.update_live_masks_into(towers, tcfg, live);
+        } else {
+            self.live_spatial[player_idx] = Some(sg.compute_live_masks(towers, tcfg));
+        }
+    }
+
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn step_slot_spatial(
+        &mut self,
+        a0: (i64, i64, i64),
+        a1: (i64, i64, i64),
+        mode: u8,
+        frame_skip: usize,
+        max_ticks: u64,
+        shaping: f32,
+        cfg: &GameConfig,
+        map_pool: &[MapEntry],
+        scratch: &mut SpatialScratch,
+    ) -> (f32, bool, i32, i32, u16) {
+        let cache = &map_pool[self.map_idx].cache;
+        let act0 = decode_spatial_action(
+            &self.state,
+            0,
+            a0.0.max(0) as usize,
+            a0.1.max(0) as usize,
+            a0.2.max(0) as usize,
+            cache,
+            Some(&mut self.mask_cache[0]),
+        );
+        let mut p0_buf = [Action::Noop; 2];
+        let mut p0_len = 0usize;
+        if !matches!(act0, Action::Noop) {
+            p0_buf[0] = act0;
+            p0_len = 1;
+        }
+        if let Action::Upgrade { tower_id, path: 0 } = act0 {
+            if let Some(t) = self.state.players[0].towers.iter().find(|t| t.id == tower_id) {
+                if t.kind == TowerKind::DartMonkey && t.path1 == 3 {
+                    p0_buf[p0_len] = Action::SetTarget { tower_id, mode: TargetMode::Last };
+                    p0_len += 1;
+                }
+            }
+        }
+
+        let mut p1_ext_buf = [Action::Noop; 2];
+        let mut p1_ext_len = 0usize;
+        let is_external = matches!(self.opponent, OpponentKind::ExternalPolicy);
+        if is_external {
+            let act1 = decode_spatial_action(
+                &self.state,
+                1,
+                a1.0.max(0) as usize,
+                a1.1.max(0) as usize,
+                a1.2.max(0) as usize,
+                cache,
+                Some(&mut self.mask_cache[1]),
+            );
+            if !matches!(act1, Action::Noop) {
+                p1_ext_buf[0] = act1;
+                p1_ext_len = 1;
+            }
+            if let Action::Upgrade { tower_id, path: 0 } = act1 {
+                if let Some(t) = self.state.players[1].towers.iter().find(|t| t.id == tower_id) {
+                    if t.kind == TowerKind::DartMonkey && t.path1 == 3 {
+                        p1_ext_buf[p1_ext_len] = Action::SetTarget { tower_id, mode: TargetMode::Last };
+                        p1_ext_len += 1;
+                    }
+                }
+            }
+        }
+
+        for t in 0..frame_skip {
+            if self.state.is_done() || self.state.tick >= max_ticks {
+                break;
+            }
+            if t == 0 {
+                if is_external {
+                    self.state.step_with_scratch(&p0_buf[..p0_len], &p1_ext_buf[..p1_ext_len], scratch);
+                } else {
+                    match &mut self.opponent {
+                        OpponentKind::ScriptedMacro(bot) | OpponentKind::ScriptedAgro(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
+                        OpponentKind::ScriptedProFarm(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
+                        OpponentKind::ScriptedFarmAllOut(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
+                        OpponentKind::ScriptedGreedy(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
+                        OpponentKind::ScriptedMeta(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
+                        OpponentKind::ExternalPolicy => {}
+                    }
+                    self.state.step_with_scratch(&p0_buf[..p0_len], &self.bot_act_buf, scratch);
+                }
+            } else {
+                self.state.step_with_scratch(&[], &[], scratch);
+            }
+        }
+
+        let timed_out = self.state.tick >= max_ticks && !self.state.is_done();
+        let done = self.state.is_done() || timed_out;
+        let cur_round = self.state.round;
+        let mut r0 = 0.0_f32;
+        if shaping > 0.0 {
+            let dr = cur_round.saturating_sub(self.prev_round) as f32;
+            r0 += shaping * (dr * 0.05);
+        }
+        self.prev_round = cur_round;
+
+        let mut win_code = 0i32;
+        let work: u16;
+        if done {
+            match self.state.winner.unwrap_or(Winner::Draw) {
+                Winner::Player0 => { r0 += 10.0; win_code = 1; }
+                Winner::Player1 => { r0 -= 10.0; win_code = -1; }
+                Winner::Draw => {}
+            }
+            self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
+            work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
+        } else {
+            let p0s = &self.state.players[0];
+            let p1s = &self.state.players[1];
+            let w_val = p0s.bloons.len() + p1s.bloons.len() + p0s.projectiles.len() + p1s.projectiles.len() + (p0s.towers.len() + p1s.towers.len()) * 4;
+            work = w_val.min(u16::MAX as usize) as u16;
+        }
+        (r0, done, cur_round as i32, win_code, work)
+    }
+}
+
+#[inline]
+fn decode_spatial_action(
+    state: &MatchState,
+    player_idx: usize,
+    action_type: usize,
+    coarse: usize,
+    fine: usize,
+    cache: &StaticPlacementCache,
+    mask_cache: Option<&mut PlayerMaskCache>,
+) -> Action {
+    match action_type {
+        0 => Action::Noop,
+        1..=3 => {
+            let c = coarse.min(SPATIAL_CELLS - 1);
+            let f = fine.min(SPATIAL_FINE_CELLS - 1);
+            let [x, y] = state.map.spatial_grid.cell_sub_to_xy(c, f);
+            let kind = match action_type {
+                1 => TowerKind::DartMonkey,
+                2 => TowerKind::BananaFarm,
+                _ => TowerKind::MonkeyAce,
+            };
+            Action::Place { kind, x, y }
+        }
+        4..=44 => decode_action_cached(state, player_idx, action_type + 18, cache, mask_cache),
+        _ => Action::Noop,
+    }
+}
+
+#[inline]
+fn compute_spatial_type_mask_into(
+    state: &MatchState,
+    player_idx: usize,
+    static_cache: &StaticPlacementCache,
+    mc: &mut PlayerMaskCache,
+    live: &LiveSpatialMasks,
+    mask: &mut [bool],
+) {
+    debug_assert!(mask.len() >= SPATIAL_NUM_TYPES);
+    mask[..SPATIAL_NUM_TYPES].fill(false);
+    mask[0] = true;
+
+    let p = &state.players[player_idx];
+    let tcfg = &state.config.towers;
+    let cash_eps = p.cash + 1e-4;
+    if p.towers.len() < 24 {
+        if cash_eps >= tcfg.dart_monkey.base_cost && any_u64_set(&live.coarse[0]) {
+            mask[1] = true;
+        }
+        if cash_eps >= tcfg.banana_farm.base_cost && any_u64_set(&live.coarse[1]) {
+            mask[2] = true;
+        }
+        if cash_eps >= tcfg.monkey_ace.base_cost && any_u64_set(&live.coarse[2]) {
+            mask[3] = true;
+        }
+    }
+
+    mc.ensure_upg_fresh(state, player_idx);
+    let flags = mc.tower_flags;
+    for i in 0..6 {
+        mask[4 + i] = cash_eps >= mc.min_upg_cost[i];
+    }
+    mask[10] = (flags & TF_HAS_FARM) != 0;
+    mask[11] = (flags & TF_HAS_DART) != 0;
+    mask[43] = (flags & TF_HAS_ACE) != 0;
+    mask[44] = (flags & TF_HAS_TARGET_DART) != 0 && p.target_toggle_cd_s <= 0.0;
+
+    if (flags & (TF_HAS_BANK | TF_HAS_ACE | TF_HAS_SMFC | TF_HAS_GZ)) != 0 {
+        for t in &p.towers {
+            match t.kind {
+                TowerKind::BananaFarm if t.is_bank() && t.bank_balance > 0.0 => mask[12] = true,
+                TowerKind::MonkeyAce => {
+                    if t.ace_path_cd_s <= 0.0 { mask[13] = true; }
+                    if t.path2 == 4 && t.ability_cooldown <= 0.0 { mask[15] = true; }
+                }
+                TowerKind::DartMonkey if t.path2 == 4 && t.ability_cooldown <= 0.0 => mask[14] = true,
+                _ => {}
+            }
+        }
+    }
+
+    let in_pregame = state.pregame_remaining_s > 0.0;
+    mask[16] = !in_pregame && p.tower_boosts_left > 0 && p.tower_boost_cooldown_s <= 0.0;
+    mask[17] = !in_pregame && state.round >= 2 && p.bloon_boosts_left > 0 && p.bloon_boost_cooldown_s <= 0.0;
+
+    let opp = &state.players[1 - player_idx];
+    if !in_pregame && opp.incoming_sends.len() < btdb_sim::state::MAX_SEND_QUEUE {
+        let mut avail = static_cache.sends_for_round(state.round);
+        let costs = &static_cache.send_costs;
+        if !p.has_active_send_cooldown() {
+            while avail != 0 {
+                let i = avail.trailing_zeros() as usize;
+                avail &= avail - 1;
+                if cash_eps >= unsafe { *costs.get_unchecked(i) } {
+                    unsafe { *mask.get_unchecked_mut(18 + i) = true; }
+                }
+            }
+        } else {
+            while avail != 0 {
+                let i = avail.trailing_zeros() as usize;
+                avail &= avail - 1;
+                if p.send_cooldowns[i] <= 0.0 && cash_eps >= unsafe { *costs.get_unchecked(i) } {
+                    unsafe { *mask.get_unchecked_mut(18 + i) = true; }
+                }
+            }
+        }
+    }
+
+    let can_spikes = !in_pregame && p.spikes_left > 0 && p.spikes_cooldown_s <= 0.0;
+    mask[41] = can_spikes;
+    mask[42] = can_spikes;
+}
+
+#[inline]
+fn write_spatial_player_masks(
+    slot: &mut EnvSlot,
+    player_idx: usize,
+    cache: &StaticPlacementCache,
+    type_mask_out: &mut [bool],
+    coarse_bits_out: &mut [u64],
+) {
+    slot.ensure_spatial_fresh(player_idx);
+    let live = slot.live_spatial[player_idx].as_ref().unwrap();
+    compute_spatial_type_mask_into(
+        &slot.state,
+        player_idx,
+        cache,
+        &mut slot.mask_cache[player_idx],
+        live,
+        type_mask_out,
+    );
+    for k in 0..3 {
+        coarse_bits_out[k * SPATIAL_WORDS..(k + 1) * SPATIAL_WORDS]
+            .copy_from_slice(&live.coarse[k]);
+    }
+}
+
+#[inline]
+fn extract_v4_pair_bf16(
+    slot: &mut EnvSlot,
+    cache: &StaticPlacementCache,
+    o0_row: &mut [u16],
+    o1_row: Option<&mut [u16]>,
+) {
+    extract_p0_obs_bf16_skip_towers(slot, &mut o0_row[..OBS_DIM]);
+    o0_row[OBS_DIM..V4_OBS_DIM].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
+
+    if let Some(o1) = o1_row {
+        extract_global_scalars_p1_from_p0_bf16(
+            &slot.state,
+            &o0_row[..GLOBAL_FEAT_DIM],
+            &mut o1[..GLOBAL_FEAT_DIM],
+        );
+        let b0 = GLOBAL_FEAT_DIM;
+        let b1 = b0 + btdb_sim::obs::BLOON_HIST_DIM;
+        let t0 = b1 + btdb_sim::obs::BLOON_HIST_DIM;
+        let t1 = t0 + btdb_sim::obs::PLAYER_TOWERS_DIM;
+        o1[b0..b1].copy_from_slice(&o0_row[b1..t0]);
+        o1[b1..t0].copy_from_slice(&o0_row[b0..b1]);
+        o1[t0..t1].copy_from_slice(&o0_row[t1..OBS_DIM]);
+        o1[t1..OBS_DIM].copy_from_slice(&o0_row[t0..t1]);
+        o1[OBS_DIM..V4_OBS_DIM].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
+    }
+}
+
+fn map_bot_actions_to_spatial(
+    state: &MatchState,
+    player_idx: usize,
+    raw_acts: &[Action],
+    tmask: &[bool; SPATIAL_NUM_TYPES],
+    live: &LiveSpatialMasks,
+) -> (i64, i64, i64, u64) {
+    let p = &state.players[player_idx];
+    let sg = &state.map.spatial_grid;
+    for &act in raw_acts {
+        match act {
+            Action::Noop => {}
+            Action::Place { kind, x, y } => {
+                let (atype, slot) = match kind {
+                    TowerKind::DartMonkey => (1usize, 0usize),
+                    TowerKind::BananaFarm => (2usize, 1usize),
+                    TowerKind::MonkeyAce => (3usize, 2usize),
+                    _ => continue,
+                };
+                if tmask[atype] {
+                    if let Some((c, f)) = sg.nearest_legal_cell_sub(slot, x, y, live) {
+                        let fm = live.fine[slot][c];
+                        if (fm & (1u64 << f)) != 0 {
+                            return (atype as i64, c as i64, f as i64, fm);
+                        }
+                    }
+                }
+            }
+            Action::Upgrade { tower_id, path } => {
+                if let Some(t) = p.towers.iter().find(|t| t.id == tower_id) {
+                    let id = match (t.kind, path) {
+                        (TowerKind::DartMonkey, 0) => 4,
+                        (TowerKind::DartMonkey, _) => 5,
+                        (TowerKind::BananaFarm, 0) => 6,
+                        (TowerKind::BananaFarm, _) => 7,
+                        (TowerKind::MonkeyAce, 0) => 8,
+                        (TowerKind::MonkeyAce, _) => 9,
+                        _ => continue,
+                    };
+                    if tmask[id] { return (id as i64, 0, 0, 0); }
+                }
+            }
+            Action::Sell { tower_id } => {
+                if let Some(t) = p.towers.iter().find(|t| t.id == tower_id) {
+                    let id = match t.kind {
+                        TowerKind::BananaFarm => 10,
+                        TowerKind::DartMonkey => 11,
+                        TowerKind::MonkeyAce => 43,
+                        _ => continue,
+                    };
+                    if tmask[id] { return (id as i64, 0, 0, 0); }
+                }
+            }
+            Action::CollectBank { .. } if tmask[12] => return (12, 0, 0, 0),
+            Action::SetAcePath { .. } if tmask[13] => return (13, 0, 0, 0),
+            Action::ActivateAbility { tower_id } => {
+                if let Some(t) = p.towers.iter().find(|t| t.id == tower_id) {
+                    let id = if t.kind == TowerKind::DartMonkey { 14 } else { 15 };
+                    if tmask[id] { return (id as i64, 0, 0, 0); }
+                }
+            }
+            Action::TowerBoost if tmask[16] => return (16, 0, 0, 0),
+            Action::BloonBoost if tmask[17] => return (17, 0, 0, 0),
+            Action::SendBloon { send_idx } => {
+                let id = 18 + send_idx;
+                if id <= 40 && tmask[id] { return (id as i64, 0, 0, 0); }
+            }
+            Action::PlaceSpikes { track_frac } => {
+                let id = if track_frac >= 0.80 { 41 } else { 42 };
+                if tmask[id] { return (id as i64, 0, 0, 0); }
+            }
+            Action::SetTarget { tower_id, mode } => {
+                if tmask[44]
+                    && p.towers
+                        .iter()
+                        .filter(|t| t.kind == TowerKind::DartMonkey && t.path1 < 4 && (t.path1 >= 2 || t.path2 >= 2))
+                        .max_by(|a, b| a.total_invested.total_cmp(&b.total_invested))
+                        .map(|t| t.id == tower_id && t.target_mode != mode)
+                        .unwrap_or(false)
+                {
+                    return (44, 0, 0, 0);
+                }
+            }
+            _ => {}
+        }
+    }
+    (0, 0, 0, 0)
 }
 
 fn map_profarm_actions_to_discrete(
@@ -3317,6 +4400,7 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(build_packed_gru_plan_into, m)?)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("V3_OBS_DIM", V3_OBS_DIM)?;
+    m.add("V4_OBS_DIM", V4_OBS_DIM)?;
     m.add("V3_MAP_SCALAR_DIM", V3_MAP_SCALAR_DIM)?;
     m.add("V3_ZONE_COUNT", V3_ZONE_COUNT)?;
     m.add("V3_ZONE_FEAT_DIM", V3_ZONE_FEAT_DIM)?;
@@ -3324,5 +4408,14 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("V3_P1_COMPACT_DIM", V3_P1_COMPACT_DIM)?;
     m.add("GLOBAL_FEAT_DIM", GLOBAL_FEAT_DIM)?;
     m.add("NUM_ACTIONS", NUM_ACTIONS)?;
+    m.add("SPATIAL_NUM_TYPES", SPATIAL_NUM_TYPES)?;
+    m.add("SPATIAL_W", SPATIAL_W)?;
+    m.add("SPATIAL_H", SPATIAL_H)?;
+    m.add("SPATIAL_CELLS", SPATIAL_CELLS)?;
+    m.add("SPATIAL_WORDS", SPATIAL_WORDS)?;
+    m.add("SPATIAL_FINE_W", SPATIAL_FINE_W)?;
+    m.add("SPATIAL_FINE_H", SPATIAL_FINE_H)?;
+    m.add("SPATIAL_FINE_CELLS", SPATIAL_FINE_CELLS)?;
+    m.add("SPATIAL_FEAT_DIM", SPATIAL_FEAT_DIM)?;
     Ok(())
 }

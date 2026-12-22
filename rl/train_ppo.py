@@ -1523,6 +1523,7 @@ class _CUDARolloutGraph:
         bc_anchor_pol: OffsideDFAGruPolicy | None = None,
         hx_bc: torch.Tensor | None = None,
         buf_bc_logp_h: torch.Tensor | None = None,
+        ban_early_ace_thresh: float = 0.0,
     ):
         n_p0 = pack.n_envs
         n_ext = pack.n_ext
@@ -1664,6 +1665,8 @@ class _CUDARolloutGraph:
                     hx1.copy_(next_hx1)
                     self.d_acts.copy_(acts_both)
                 else:
+                    if ban_early_ace_thresh > 0.0:
+                        pack.d_m0[:, 18:22].masked_fill_(obs0_in[:, 0:1] < ban_early_ace_thresh, False)
                     act0, h0, logits0, next_hx0 = pol_inf.act_step_inf(
                         obs0_in, pack.d_m0, hx0, pack.d_done, map_ids=pack.d_map_ids
                     )
@@ -2840,6 +2843,7 @@ def train(args):
                     bc_anchor_pol=bc_anchor_pol,
                     hx_bc=hx_bc_list[h],
                     buf_bc_logp_h=_rollout_buf_view(buf_bc_logp, h),
+                    ban_early_ace_thresh=float(args.ban_early_ace_round) / 40.0 if args.ban_early_ace_round > 0 else 0.0,
                 )
                 if (not dual_sp) and n_ext_h > 0 and not exploiter_mode:
                     g_rollout_same[h] = _CUDARolloutGraph(
@@ -2866,6 +2870,7 @@ def train(args):
                         bc_anchor_pol=bc_anchor_pol,
                         hx_bc=hx_bc_list[h],
                         buf_bc_logp_h=_rollout_buf_view(buf_bc_logp, h),
+                        ban_early_ace_thresh=float(args.ban_early_ace_round) / 40.0 if args.ban_early_ace_round > 0 else 0.0,
                     )
                 else:
                     g_rollout_same[h] = None
@@ -4320,6 +4325,7 @@ def parse_args():
     p.add_argument("--exploiter-stop-wr", type=float, default=0.0, help="Early-stop exploiter once sustained WR >= threshold (0 = off)")
     p.add_argument("--exploiter-stop-streak", type=int, default=2, help="Consecutive 50-update checks >= exploiter-stop-wr before early-stopping")
     p.add_argument("--exploiter-fail-wr", type=float, default=0.0, help="Fast-fail abort exploiter if WR stays below threshold past 40% budget (0 = off)")
+    p.add_argument("--ban-early-ace-round", type=int, default=0, help="If >0, mask PlaceAce (18..21) for learner while round < N (for discovering Juggernaut-mirror exploiters)")
     p.add_argument("--run-name", type=str, default="", help="Optional display name for multi-run training dashboard")
     p.add_argument("--vf-coef", type=float, default=0.5)
     p.add_argument("--ppo-epochs", type=int, default=2)

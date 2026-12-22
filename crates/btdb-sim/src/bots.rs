@@ -1870,6 +1870,366 @@ impl Bot for FarmAllOutBot {
     }
 }
 
+/// Picks the best unrestricted `SpatialGrid` placement cell for `GreedyExploiterBot`:
+///   - `prefer_straight == false`: maximizes close-range track coverage + base range coverage (`cov55 + 0.6*cov132`),
+///     naturally finding tight U-turn pinch spots like Offside `(339, 459)` & `(175, 455)` on ANY map!
+///   - `prefer_straight == true`: maximizes Juggernaut straightaway alignment (`straight + 0.4*cov132`).
+///   - Enforces `min_sep_px` from existing friendly Dart Monkeys so darts cover complementary track legs.
+fn pick_spatial_dart_spot(
+    state: &MatchState,
+    player_idx: usize,
+    prefer_straight: bool,
+    min_sep_px: f32,
+) -> Option<(f32, f32)> {
+    let map = &state.map;
+    let p = &state.players[player_idx];
+    let cfg = &state.config;
+    let sg = &map.spatial_grid;
+    let live = sg.compute_live_masks(&p.towers, &cfg.towers);
+    let dmask = &live.coarse[0];
+    let fmask = &live.fine[0];
+    let sep2 = min_sep_px * min_sep_px;
+
+    let mut best_pos: Option<(f32, f32)> = None;
+    let mut best_score = f32::NEG_INFINITY;
+    for w in 0..crate::map::SPATIAL_WORDS {
+        let mut bits = dmask[w];
+        while bits != 0 {
+            let tz = bits.trailing_zeros() as usize;
+            let idx = (w << 6) + tz;
+            bits &= bits - 1;
+            if idx >= crate::map::SPATIAL_CELLS {
+                break;
+            }
+            let fbits = fmask[idx];
+            if fbits == 0 {
+                continue;
+            }
+            let sub = fbits.trailing_zeros() as usize;
+            let [ax, ay] = sg.cell_sub_to_xy(idx, sub);
+            let f = sg.cell_feats[idx];
+            let mut score = if prefer_straight {
+                f[6] * 1.4 + f[5] * 0.45 + f[4] * 0.15
+            } else {
+                f[4] * 1.35 + f[5] * 0.70 + f[7] * 0.20
+            };
+            if f[8] > 0.12 && f[8] < 0.85 {
+                score += 0.12;
+            }
+            if min_sep_px > 0.0 {
+                let too_close = p.towers.iter().any(|t| {
+                    t.kind == TowerKind::DartMonkey && {
+                        let dx = ax - t.x;
+                        let dy = ay - t.y;
+                        dx * dx + dy * dy < sep2
+                    }
+                });
+                if too_close {
+                    score -= 1.5;
+                }
+            }
+            if score > best_score {
+                best_score = score;
+                best_pos = Some((ax, ay));
+            }
+        }
+    }
+    best_pos
+}
+
+/// Picks the tightest open corner legal `SpatialGrid` Banana Farm pixel (exact 2px packing!).
+fn pick_spatial_farm_spot(state: &MatchState, player_idx: usize) -> Option<(f32, f32)> {
+    let map = &state.map;
+    let p = &state.players[player_idx];
+    let cfg = &state.config;
+    let sg = &map.spatial_grid;
+    let live = sg.compute_live_masks(&p.towers, &cfg.towers);
+    let cmask = &live.coarse[1];
+    let fmask = &live.fine[1];
+
+    let mut best_pos: Option<(f32, f32)> = None;
+    let mut best_score = f32::NEG_INFINITY;
+    for w in 0..crate::map::SPATIAL_WORDS {
+        let mut bits = cmask[w];
+        while bits != 0 {
+            let tz = bits.trailing_zeros() as usize;
+            let idx = (w << 6) + tz;
+            bits &= bits - 1;
+            if idx >= crate::map::SPATIAL_CELLS {
+                break;
+            }
+            let fbits = fmask[idx];
+            if fbits == 0 {
+                continue;
+            }
+            // Pick closest corner sub-pixel for ultra-tight Farm packing!
+            let sub = fbits.trailing_zeros() as usize;
+            let [ax, ay] = sg.cell_sub_to_xy(idx, sub);
+            let f = sg.cell_feats[idx];
+            let edge_bonus = ((ax / map.width - 0.5).abs() + (ay / map.height - 0.5).abs()) * 0.4;
+            let score = f[3] * 1.2 + f[9] * 0.6 + edge_bonus - f[5] * 0.5;
+            if score > best_score {
+                best_score = score;
+                best_pos = Some((ax, ay));
+            }
+        }
+    }
+    best_pos
+}
+
+/// Ultra-Greedy Minimum-Cost Exploiter Bot (Mode 19, calibrated for authentic BTDB1 v6.24 hitboxes):
+///   - R1-R2: 1x Dart (0-1) on tightest U-turn -> IMMEDIATE Banana Farm #1 ($1,100) before 0-3!
+///   - R3-R6: Defends strictly with <= 2x 0-3 Triple Darts (1 First + 1 Strong) while snowballing
+///     2-4x 2-0 Plantations (accepting minor harmless leaks to maximize farm compound growth).
+///   - R7-R10: Transitions cleanly into straightaway 4-0 Juggernaut + Republics WITHOUT selling Farms.
+///   - R11-R20+: Sells ONLY Banana Farms (preserving full defense + SMFC/GZ backup!) to unleash
+///     seed-varied Bloon-Boosted kill waves (R11 Leads/Whites, R13/R15 Regrow Rainbows, R18 MOAB+Ceram, R20 BFB).
+pub struct GreedyExploiterBot {
+    inner: FarmAllOutBot,
+    last_decision_tick: u64,
+}
+
+impl GreedyExploiterBot {
+    pub fn new() -> Self {
+        Self::new_with_seed(0)
+    }
+
+    pub fn new_with_seed(seed: u64) -> Self {
+        Self {
+            inner: FarmAllOutBot::new_with_seed(seed.wrapping_add(0x517C_C1B7)),
+            last_decision_tick: 0,
+        }
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        self.inner.reset();
+        self.last_decision_tick = 0;
+    }
+
+    pub fn decide_into(&mut self, state: &MatchState, player_idx: usize, actions: &mut Vec<Action>) {
+        actions.clear();
+
+        // From R9 onward (or once we already have 3+ Plantations / Juggernaut), hand off to FarmAllOutBot
+        // which builds Juggernauts, Camo, Republics/Factory, defends R13-R25+ with SMFC/GZ, and sells ONLY Farms to rush!
+        if state.round >= 9 {
+            self.inner.decide_into(state, player_idx, actions);
+            return;
+        }
+
+        let cadence = ((crate::TICK_HZ / 10.0).round() as u64).max(1);
+        if state.tick.saturating_sub(self.last_decision_tick) < cadence {
+            return;
+        }
+        self.last_decision_tick = state.tick;
+
+        let p = &state.players[player_idx];
+        let cfg = &state.config;
+        let map = &state.map;
+
+        let mut darts = [0usize; 16];
+        let mut n_darts = 0usize;
+        let mut farms = [0usize; 16];
+        let mut n_farms = 0usize;
+        for (i, t) in p.towers.iter().enumerate() {
+            match t.kind {
+                TowerKind::DartMonkey if n_darts < 16 => {
+                    darts[n_darts] = i;
+                    n_darts += 1;
+                }
+                TowerKind::BananaFarm if n_farms < 16 => {
+                    farms[n_farms] = i;
+                    n_farms += 1;
+                }
+                _ => {}
+            }
+        }
+        let darts = &darts[..n_darts];
+        let farms = &farms[..n_farms];
+
+        // Scan incoming pressure
+        let inv_ai = 1.0 / map.ai_path.total_length.max(1.0);
+        let inv_sent = if map.same_paths { inv_ai } else { 1.0 / map.sent_path.total_length.max(1.0) };
+        let mut max_frac = 0.0_f32;
+        let mut sent_rbe = 0i32;
+        let mut threat_rbe = 0i32;
+        for b in &p.bloons {
+            let inv_l = if map.same_paths || !b.is_sent { inv_ai } else { inv_sent };
+            let fr = b.dist * inv_l;
+            if fr > max_frac { max_frac = fr; }
+            let rbe = cfg.bloons.rbe[b.kind as usize];
+            if b.is_sent { sent_rbe += rbe; }
+            if fr > 0.45 { threat_rbe += rbe; }
+        }
+
+        // Emergency spikes / TB only if genuinely threatened (never waste boosts on harmless leaks!)
+        if state.pregame_remaining_s <= 0.0 {
+            if p.spikes_left > 0 && p.spikes_cooldown_s <= 0.0 && max_frac > 0.84 && threat_rbe >= 20 && p.lives <= 85 {
+                actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+            }
+            if p.tower_boosts_left > 0
+                && p.tower_boost_cooldown_s <= 0.0
+                && p.tower_boost_active_s <= 0.0
+                && ((max_frac > 0.65 && threat_rbe >= 75) || (p.lives <= 55 && max_frac > 0.55 && threat_rbe >= 25))
+            {
+                actions.push(Action::TowerBoost);
+            }
+        }
+
+        let n_trip = darts.iter().filter(|&&di| p.towers[di].path2 >= 3).count();
+        let n_plant = farms.iter().filter(|&&fi| p.towers[fi].path1 >= 2).count();
+        let emergency_low_lives = p.lives < 60 && max_frac > 0.55 && threat_rbe >= 30;
+
+        // 1. Opening Dart #1 on tightest spatial U-turn/coverage spot!
+        if darts.is_empty() {
+            if p.cash >= cfg.towers.dart_monkey.base_cost {
+                if let Some((x, y)) = pick_spatial_dart_spot(state, player_idx, false, 0.0) {
+                    actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                }
+            }
+            return;
+        }
+        // Upgrade Dart #1 -> 0-1 Sharp Shots on R1/R2 (cheap $140, doubles pierce for clean R1-R2!)
+        if p.towers[darts[0]].path2 == 0 && (state.round >= 2 || sent_rbe >= 10) {
+            if let Some(cost) = p.towers[darts[0]].upgrade_cost(1, &cfg.towers) {
+                if p.cash >= cost {
+                    actions.push(Action::Upgrade { tower_id: p.towers[darts[0]].id, path: 1 });
+                }
+            }
+            return;
+        }
+
+        // 2. IMMEDIATE R1/R2 Banana Farm #1 ($1,100) BEFORE finishing 0-3 Triple Darts!
+        // (Unless opponent is already blasting heavy R2-R3 Grouped Reds / R4 Pinks before Farm #1 drops.)
+        if farms.is_empty() && state.round <= 3 && sent_rbe < 35 && p.lives >= 95 {
+            if p.cash >= cfg.towers.banana_farm.base_cost {
+                if let Some((x, y)) = pick_spatial_farm_spot(state, player_idx) {
+                    actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
+                }
+            }
+            return;
+        }
+
+        // 3. Finish Dart #1 -> 0-3 Triple Darts (handles R2-R4 cleanly on calibrated sim!)
+        if n_trip == 0 {
+            let d0 = &p.towers[darts[0]];
+            if let Some(cost) = d0.upgrade_cost(1, &cfg.towers) {
+                if p.cash >= cost {
+                    actions.push(Action::Upgrade { tower_id: d0.id, path: 1 });
+                }
+            }
+            return;
+        }
+
+        // 4. If Farm #1 exists and is 0-0, upgrade to 1-0 ($400) right away for +50% banana output!
+        if let Some(&fi) = farms.iter().find(|&&fi| p.towers[fi].path1 == 0) {
+            if state.round <= 4 && !emergency_low_lives {
+                if let Some(cost) = p.towers[fi].upgrade_cost(0, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[fi].id, path: 0 });
+                        return;
+                    }
+                }
+            }
+        }
+
+        // 5. Minimal-cost Dart #2 (0-3 Triple Dart toggled to Strong!) ONLY when R4+ Pinks / R5 Greens arrive!
+        let need_dart2 = state.round >= 5 || (state.round >= 4 && (sent_rbe >= 15 || p.lives < 125)) || emergency_low_lives;
+        if need_dart2 && n_trip < 2 {
+            if darts.len() < 2 {
+                if p.cash >= cfg.towers.dart_monkey.base_cost {
+                    if let Some((x, y)) = pick_spatial_dart_spot(state, player_idx, false, 100.0) {
+                        actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                    }
+                }
+                return;
+            }
+            let d1 = &p.towers[darts[1]];
+            if d1.path2 < 3 {
+                if let Some(cost) = d1.upgrade_cost(1, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: d1.id, path: 1 });
+                    }
+                }
+                if d1.target_mode != TargetMode::Strong && p.target_toggle_cd_s <= 0.0 {
+                    actions.push(Action::SetTarget { tower_id: d1.id, mode: TargetMode::Strong });
+                }
+                return;
+            }
+        }
+        // Keep Dart #2 on Strong so Dart #1 (First) + Dart #2 (Strong) shred R4-R6 Pinks & Blacks!
+        if darts.len() >= 2 && p.towers[darts[1]].target_mode != TargetMode::Strong && p.target_toggle_cd_s <= 0.0 {
+            actions.push(Action::SetTarget { tower_id: p.towers[darts[1]].id, mode: TargetMode::Strong });
+        }
+
+        // 6. R7-R8 transition: add straightaway Spike-o-pult (3-0 -> R9 4-0 Juggernaut) once we have >= 2 Plantations
+        // OR if R7-R8 Blacks/Yellows push hard!
+        let has_spult = darts.iter().any(|&di| p.towers[di].path1 >= 3);
+        let need_r7_def = (state.round >= 7 && (n_plant >= 2 || sent_rbe >= 50 || p.lives < 95))
+            || (state.round >= 8 && !has_spult)
+            || emergency_low_lives;
+        if need_r7_def && !has_spult {
+            if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 <= 2 && p.towers[di].path1 < 3) {
+                if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                    }
+                }
+                return;
+            } else if p.cash >= cfg.towers.dart_monkey.base_cost {
+                if let Some((x, y)) = pick_spatial_dart_spot(state, player_idx, true, 60.0) {
+                    actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                }
+                return;
+            }
+        }
+
+        // 7. GREED FARM SNOWBALL: Upgrade every Farm -> 1-0 -> 2-0 Plantation BEFORE placing the next Farm!
+        if let Some(&fi) = farms.iter().find(|&&fi| p.towers[fi].path1 < 2) {
+            if let Some(cost) = p.towers[fi].upgrade_cost(0, &cfg.towers) {
+                if p.cash >= cost {
+                    actions.push(Action::Upgrade { tower_id: p.towers[fi].id, path: 0 });
+                }
+            }
+            return;
+        }
+        if farms.len() < 4 {
+            if p.cash >= cfg.towers.banana_farm.base_cost {
+                if let Some((x, y)) = pick_spatial_farm_spot(state, player_idx) {
+                    actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
+                }
+            }
+            return;
+        }
+        // If we already have 4x 2-0 Plantations before R9, upgrade Farm #1 -> 3-0 Republic!
+        if let Some(&fi) = farms.iter().find(|&&fi| p.towers[fi].path1 == 2) {
+            if let Some(cost) = p.towers[fi].upgrade_cost(0, &cfg.towers) {
+                if p.cash >= cost {
+                    actions.push(Action::Upgrade { tower_id: p.towers[fi].id, path: 0 });
+                }
+            }
+        }
+    }
+}
+
+impl Default for GreedyExploiterBot {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Bot for GreedyExploiterBot {
+    fn name(&self) -> &str {
+        "DFA-GreedyExploiterBot"
+    }
+
+    fn decide(&mut self, state: &MatchState, player_idx: usize) -> Vec<Action> {
+        let mut actions = Vec::new();
+        self.decide_into(state, player_idx, &mut actions);
+        actions
+    }
+}
+
 /// Finds the nearest valid Offside placement spot to `(pref_x, pref_y)` for `kind`.
 /// Uses an exact expanding-ring search on the 2D `rl_grid`, preserving identical tie-breaking
 /// to a full row-major scan while checking ~50x fewer points when `(pref_x, pref_y)` is occupied.

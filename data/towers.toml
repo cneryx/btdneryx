@@ -32,9 +32,9 @@ base_range = 132.7                       # Live BTDB1 Sandbox calibrated (100.0 
 base_attack_cooldown_s = 0.94
 base_pierce = 1
 base_damage = 1
-base_projectile_speed = 880.0            # Live Sandbox measured (~880-900 u/s from consecutive 31ms frames)
-base_projectile_radius = 5.5             # Tightened dart hitbox so un-upgraded 0-0 spam doesn't overperform
-base_projectile_lifetime_s = 0.30        # Covers 132.7 base (+25% Long Range, +50% Enhanced Eyesight)
+base_projectile_speed = 940.0            # Live Sandbox measured (900-1015 u/s on 60Hz Offside capture)
+base_projectile_radius = 8.0             # Live Sandbox calibrated vs 10-15 Spaced Pinks/Blacks on Offside
+base_projectile_lifetime_s = 0.35        # Covers 132.7 base (+25% Long Range, +50% Enhanced Eyesight) + pierce through adjacent lanes
 
 # Path 1: Long Range ($90) -> Enhanced Eyesight ($160) -> Spike-o-pult ($500) -> Juggernaut ($1900)
 path1_costs = [90.0, 160.0, 500.0, 1900.0]
@@ -60,12 +60,12 @@ juggernaut_pierce = 100
 juggernaut_damage = 1                    # 1 base + 4 ceramic bonus = 5 dmg to Ceramics (Bloons Wiki)
 juggernaut_ceramic_bonus = 4
 juggernaut_projectile_speed = 360.0
-juggernaut_projectile_radius = 28.0
+juggernaut_projectile_radius = 16.5      # Preserves Sandbox-calibrated eff_r=39.5 with Lead radius=23.0
 juggernaut_lifetime_s = 1.65
 juggernaut_max_bounces = 0               # Real BTDB1/BTD5 Juggernaut does NOT bounce off walls (BTD6-only mechanic!)
 
 # Triple Darts (x-3)
-triple_dart_spread_deg = 14.0
+triple_dart_spread_deg = 12.5            # Live Sandbox 60Hz measured (~25 deg outer-to-outer = 12.5 deg half-spread)
 triple_dart_cooldown_s = 0.94
 
 # Super Monkey Fan Club (x-4) — BTDB1 v4.1 (11s), v6.23 (7 monkeys max, full-map), 0s initial cooldown!
@@ -137,21 +137,21 @@ neva_miss_turn_rate = 10.5
 
 # Exploding Pineapple (x-1) — v6.22: 2.5s interval, 40 pierce
 # Blast radius calibrated in live BTDB1 v6.24 Offside Sandbox vs spaced Lead line:
-# effective hit_r ~= 70.5 u (<=71.5 u); state.rs adds bloon.radius (11.5 for Lead) -> 59.0.
+# effective hit_r ~= 70.5 u (<=71.5 u); state.rs adds bloon.radius (23.0 for Lead) -> 47.5.
 pineapple_interval_s = 2.5
 pineapple_fuse_s = 2.0
-pineapple_blast_radius = 59.0
+pineapple_blast_radius = 47.5
 pineapple_damage = 1
 pineapple_pierce = 40
 
 # Spectre (4-x) — 25 shots/sec (0.04s cd), 50-pierce darts, 2-dmg 100-pierce bombs
-# Live Sandbox calibrated vs Lead line: eff_r ~= 116 u - 11.5 Lead radius -> 105.0
+# Live Sandbox calibrated vs Lead line: eff_r ~= 116.5 u - 23.0 Lead radius -> 93.5
 spectre_attack_cooldown_s = 0.04
 spectre_dart_damage = 1
 spectre_dart_pierce = 50
 spectre_bomb_damage = 2
 spectre_bomb_pierce = 100
-spectre_bomb_radius = 105.0
+spectre_bomb_radius = 93.5
 spectre_projectile_speed = 950.0
 
 # Ground Zero (x-4) — BTDB1 v4.3.1+: 400 damage, 45s cooldown, 0s initial cooldown (enables buy-nuke-sell micro!)

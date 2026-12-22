@@ -52,7 +52,7 @@ whirlwind_cooldown_s = 2.8
 whirlwind_push_px = 115.0
 tempest_push_px = 165.0
 fireball_cooldown_s = 1.85
-fireball_blast_radius = 90.0            # Live Sandbox vs Lead line: eff_r ~= 101 u - 11.5
+fireball_blast_radius = 78.5            # Live Sandbox vs Lead line: eff_r ~= 101.5 u - 23.0
 fireball_pierce = 22
 dbreath_cooldown_s = 0.11
 dbreath_pierce = 4
@@ -151,7 +151,7 @@ base_range = 165.9
 base_attack_cooldown_s = 1.55           # Live BTDB1 v6.24 Sandbox measured (1531-1563ms @ 32Hz)
 base_pierce = 18
 base_damage = 1
-base_blast_radius = 79.0                # Live Sandbox vs Lead line: eff_r ~= 90 u - 11.5
+base_blast_radius = 67.5                # Live Sandbox vs Lead line: eff_r ~= 90.5 u - 23.0
 projectile_speed = 420.0
 projectile_radius = 7.0
 projectile_lifetime_s = 0.95
@@ -161,7 +161,7 @@ path1_costs = [200.0, 300.0, 800.0, 3200.0]
 path2_costs = [400.0, 400.0, 900.0, 3200.0]
 extra_range_bonus = 27.0
 bigger_bombs_pierce = 28
-bigger_bombs_radius = 112.0             # Live Sandbox vs Lead line: eff_r ~= 123 u - 11.5
+bigger_bombs_radius = 100.5             # Live Sandbox vs Lead line: eff_r ~= 123.5 u - 23.0
 missile_rate_mult = 1.30
 missile_range_bonus = 7.0
 mauler_moab_bonus = 10
@@ -176,7 +176,7 @@ footprint_radius = 18.0
 base_attack_cooldown_s = 2.0
 base_pierce = 40
 base_damage = 1
-base_blast_radius = 115.0               # Live Sandbox vs Lead line: eff_r ~= 126 u (apply_instant_aoe adds bloon.radius=11.5)
+base_blast_radius = 103.5               # Live Sandbox vs Lead line: eff_r ~= 126.5 u (apply_instant_aoe adds bloon.radius=23.0)
 base_scatter_radius = 25.0              # Live Sandbox 0-0 Mortar spread around target (~33u span across 3 shots)
 increased_accuracy_scatter_radius = 8.0 # Live Sandbox 2-0 Mortar spread (~3.3u spread, ~68% tighter)
 # Path 1: Bigger Blast, Bloon Buster, The Big One (Note: BTDB1 Mobile P1 starts Bigger Blast -> Bloon Buster -> Big One)
@@ -184,9 +184,9 @@ increased_accuracy_scatter_radius = 8.0 # Live Sandbox 2-0 Mortar spread (~3.3u 
 path1_costs = [200.0, 400.0, 650.0, 7500.0]
 # Path 2: Rapid Reload ($250), Burny Stuff ($750), Signal Flare ($550), Pop and Awe ($7000)
 path2_costs = [250.0, 750.0, 550.0, 7000.0]
-bigger_blast_radius = 150.0             # Live Sandbox vs Lead line: eff_r ~= 162 u - 11.5
+bigger_blast_radius = 138.5             # Live Sandbox vs Lead line: eff_r ~= 161.5 u - 23.0
 bigger_blast_pierce = 55
-big_one_radius = 210.0                  # Live Sandbox vs Lead line: eff_r ~= 221 u - 11.5
+big_one_radius = 198.5                  # Live Sandbox vs Lead line: eff_r ~= 221.5 u - 23.0
 big_one_pierce = 85
 big_one_damage = 5
 rapid_reload_rate_mult = 1.45

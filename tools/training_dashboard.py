@@ -112,6 +112,22 @@ BANNER_RE = re.compile(r"^===\s*(.+?)\s*===$", re.M)
 EXPORT_RE = re.compile(r"Exported GRU-AI eval replay")
 START_MARKER = "Training Recurrent GRU-PPO"
 
+# v4 Spatial DFA trainer (rl/train_spatial.py) log patterns
+SPATIAL_LINE_RE = re.compile(
+    r"^upd=\s*(\d+)\s*\|\s*sps=\s*([\d.]+)k\s*\|\s*ep=\s*(\d+)\s+WR=\s*([\d.]+)%\s+avgR=\s*([\d.]+)\s*\|\s*"
+    r"pg=\s*([+-]?[\d.]+)\s+vf=\s*([\d.]+)\s+kl=\s*([\d.]+)\s*\|\s*"
+    r"entT=\s*([\d.]+)\s+entC=\s*([\d.]+)\s+entF=\s*([\d.]+)",
+    re.M,
+)
+SPATIAL_START_RE = re.compile(r"\[SPATIAL-PPO\]\s+(?:Loaded|Fresh)\b")
+SPATIAL_LOADED_RE = re.compile(r"\[SPATIAL-PPO\]\s+Loaded\s+(\S+)\s+\(start_upd=(\d+),\s*hidden=(\d+)/(\d+),\s*ptr=(\d+)\)")
+SPATIAL_FRESH_RE = re.compile(r"\[SPATIAL-PPO\]\s+Fresh\s+\S+\s+\([^)]*?hidden=(\d+)/(\d+),\s*ptr=(\d+)\)")
+SPATIAL_ENVS_RE = re.compile(r"\[SPATIAL-PPO\]\s+envs=(\d+)\s+\(ext_p1=(\d+)\),\s*mode=(\d+),\s*drills=(\w+),\s*league=(\d+)")
+SPATIAL_EVAL_RE = re.compile(r"^\[EVAL\]", re.M)
+SPATIAL_UPDATES_ARG_RE = re.compile(r"--updates\s+(\d+)")
+SPATIAL_ROLLOUT_ARG_RE = re.compile(r"--rollout-steps\s+(\d+)")
+SPATIAL_SKIP_ARG_RE = re.compile(r"--frame-skip\s+(\d+)")
+
 
 def _find_candidate_logs(limit: int = 40) -> list[Path]:
     cands: list[Path] = []
@@ -254,14 +270,137 @@ def _parse_block(path: Path, block: str, prefix_before: str, block_idx: int, is_
     }
 
 
+def _parse_spatial_block(path: Path, block: str, prefix_before: str, block_idx: int, is_last: bool, mtime: float) -> dict | None:
+    matches = list(SPATIAL_LINE_RE.finditer(block))
+    if not matches:
+        return None
+
+    loaded_m = SPATIAL_LOADED_RE.search(block)
+    fresh_m = SPATIAL_FRESH_RE.search(block)
+    envs_m = SPATIAL_ENVS_RE.search(block)
+    run_names = RUN_NAME_RE.findall(prefix_before)
+
+    resume_from = loaded_m.group(1) if loaded_m else ""
+    start_upd = int(loaded_m.group(2)) if loaded_m else 0
+    if loaded_m:
+        arch = f"{loaded_m.group(3)}/{loaded_m.group(4)}"
+    elif fresh_m:
+        arch = f"{fresh_m.group(1)}/{fresh_m.group(2)}"
+    else:
+        arch = "512/384"
+
+    num_envs = int(envs_m.group(1)) if envs_m else 2048
+    drill_mix = (envs_m.group(4) == "True") if envs_m else False
+
+    upd_arg_m = SPATIAL_UPDATES_ARG_RE.findall(prefix_before)
+    roll_arg_m = SPATIAL_ROLLOUT_ARG_RE.findall(prefix_before)
+    skip_arg_m = SPATIAL_SKIP_ARG_RE.findall(prefix_before)
+    rollout_steps = int(roll_arg_m[-1]) if roll_arg_m else 128
+    frame_skip = int(skip_arg_m[-1]) if skip_arg_m else 6
+    steps_per_upd = num_envs * rollout_steps
+
+    if run_names:
+        run_title = next((g for g in run_names[-1] if g), path.stem)
+    elif resume_from:
+        parent_name = Path(resume_from).parent.name
+        slug = parent_name[12:] if parent_name.startswith("checkpoints_") else parent_name
+        run_title = f"{slug}_{arch.split('/')[0]}" if slug else f"spatial_{arch.split('/')[0]}"
+    else:
+        run_title = f"spatial_{arch.split('/')[0]}" + (f" #{block_idx + 1}" if block_idx > 0 else "")
+
+    first_upd = start_upd + 1
+    cur_upd = int(matches[-1].group(1))
+    if upd_arg_m:
+        tot_upd = start_upd + int(upd_arg_m[-1])
+    else:
+        tot_upd = max(cur_upd, start_upd + 150)
+
+    history = []
+    for m in matches:
+        upd_i = int(m.group(1))
+        sps = float(m.group(2)) * 1000.0
+        steps_i = max(1, upd_i - start_upd) * steps_per_upd
+        history.append({
+            "upd": upd_i,
+            "steps": steps_i,
+            "sps": round(sps, 1),
+            "x_rt": round(sps * frame_skip / 20.0, 1),
+            "win": float(m.group(4)),
+            "avgR": float(m.group(5)),
+            "pg": float(m.group(6)),
+            "vf": float(m.group(7)),
+            "ent": float(m.group(9)),
+            "kl": float(m.group(8)),
+            "entC": float(m.group(10)),
+            "entF": float(m.group(11)),
+            "ep": int(m.group(3)),
+        })
+
+    latest = history[-1]
+    run_upds_done = max(1, cur_upd - first_upd + 1)
+    run_upds_total = max(1, tot_upd - first_upd + 1)
+    target_steps = run_upds_total * steps_per_upd
+    elapsed_s = latest["steps"] / max(1.0, latest["sps"])
+    rem_steps = max(0, target_steps - latest["steps"])
+
+    completed = bool(SPATIAL_EVAL_RE.search(block)) or (cur_upd >= tot_upd and bool(upd_arg_m)) or (not is_last)
+    stale = (not completed) and ((time.time() - mtime) > 180.0)
+    status = "COMPLETED" if completed else ("IDLE" if stale else "RUNNING")
+    eta_s = 0.0 if completed else (rem_steps / max(1.0, latest["sps"]))
+
+    return {
+        "id": f"log:{path.stem}:sp:{block_idx}",
+        "title": run_title,
+        "source": str(path),
+        "status": status,
+        "updated_at": mtime if is_last else (mtime - 1.0 - (10 - min(10, block_idx)) * 0.01),
+        "started_at": mtime - elapsed_s,
+        "elapsed_s": round(elapsed_s, 1),
+        "eta_s": round(eta_s, 1),
+        "phase": "SPATIAL",
+        "data_dir": "data (v4 Spatial)",
+        "resume": resume_from,
+        "exploiter_target": "",
+        "arch": arch,
+        "num_envs": num_envs,
+        "learners": num_envs,
+        "sim2real": False,
+        "drill_mix": drill_mix,
+        "start_update": first_upd,
+        "update": cur_upd,
+        "total_updates": tot_upd,
+        "progress_pct": round(100.0 * min(1.0, run_upds_done / run_upds_total), 2),
+        "steps": latest["steps"],
+        "target_steps": target_steps,
+        "latest": latest,
+        "history": history[-400:],
+    }
+
+
 def _parse_log_blocks(path: Path) -> list[dict]:
     try:
         text = path.read_text(encoding="utf-8", errors="ignore")
         mtime = path.stat().st_mtime
     except Exception:
         return []
-    if not LINE_RE.search(text):
+    has_ppo = bool(LINE_RE.search(text))
+    has_spatial = bool(SPATIAL_LINE_RE.search(text))
+    if not has_ppo and not has_spatial:
         return []
+
+    if has_spatial and not has_ppo:
+        starts = [m.start() for m in SPATIAL_START_RE.finditer(text)]
+        if not starts:
+            single = _parse_spatial_block(path, text, text, 0, True, mtime)
+            return [single] if single else []
+        runs: list[dict] = []
+        for idx, s in enumerate(starts):
+            e = starts[idx + 1] if idx + 1 < len(starts) else len(text)
+            prev_e = starts[idx - 1] if idx > 0 else 0
+            parsed = _parse_spatial_block(path, text[s:e], text[prev_e:s], idx, idx == len(starts) - 1, mtime)
+            if parsed is not None:
+                runs.append(parsed)
+        return runs
 
     starts = [m.start() for m in re.finditer(re.escape(START_MARKER), text)]
     if not starts:
@@ -319,18 +458,25 @@ def load_all_runs(explicit_log: str | None = None, max_json_runs: int = 36) -> d
 
         best_json_ts = max((float(r.get("updated_at", 0)) for r in json_runs), default=0.0)
         best_log_ts = max((float(r.get("updated_at", 0)) for r in log_runs), default=0.0)
-        has_running_json = any(r.get("status") == "RUNNING" for r in json_runs)
-        has_running_log = any(r.get("status") == "RUNNING" for r in log_runs)
-        has_recent_json = any((now - float(r.get("updated_at", 0))) <= 3600.0 for r in json_runs)
-
-        if json_runs and (
-            has_running_json
-            or (has_recent_json and not (has_running_log and best_log_ts > best_json_ts))
-            or not has_running_log
-        ):
+        known_json_titles = {r.get("title") for r in json_runs}
+        # Include any log-only run (e.g., spatial runs started before JSON writer) that is RUNNING
+        # or newer than the latest JSON run, without duplicating runs already tracked in logs/runs/*.json.
+        extra_logs = [
+            r for r in log_runs
+            if r.get("title") not in known_json_titles
+            and (r.get("status") == "RUNNING" or float(r.get("updated_at", 0)) > best_json_ts)
+        ]
+        if json_runs:
+            combined = list(json_runs)
+            if extra_logs and best_log_ts >= best_json_ts - 60.0:
+                combined.extend(extra_logs)
             runs = sorted(
-                json_runs,
-                key=lambda r: (0 if r.get("status") == "RUNNING" else 1, -float(r.get("updated_at", 0))),
+                combined,
+                key=lambda r: (
+                    0 if r.get("status") == "RUNNING" else 1,
+                    float(r.get("started_at") or 0) if r.get("status") == "RUNNING" else -float(r.get("updated_at", 0)),
+                    str(r.get("id", "")),
+                ),
             )
         elif log_runs:
             runs = log_runs
@@ -410,7 +556,12 @@ def _build_stream_payload(full_payload: dict) -> dict:
     }
 
 
+_LAST_TASK_LOG_CHECK = 0.0
+_CACHED_TASK_LOGS: list[Path] = []
+
+
 def _compute_source_signature(explicit_log: str | None) -> tuple:
+    global _LAST_TASK_LOG_CHECK, _CACHED_TASK_LOGS
     entries: list[tuple] = []
     if explicit_log:
         p = Path(explicit_log)
@@ -448,6 +599,25 @@ def _compute_source_signature(explicit_log: str | None) -> tuple:
                 entries.append(("l", f.name, st.st_mtime_ns, st.st_size))
             except OSError:
                 pass
+
+    now_m = time.monotonic()
+    if (now_m - _LAST_TASK_LOG_CHECK) >= 3.0:
+        t3_root = Path(os.environ.get("USERPROFILE", "")) / ".t3" / "userdata" / "providers" / "antigravity"
+        tlogs: list[Path] = []
+        if t3_root.exists():
+            tlogs = sorted(
+                t3_root.glob("*/antigravity-acp/brain/*/.system_generated/tasks/task-*.log"),
+                key=lambda x: x.stat().st_mtime_ns if x.exists() else 0,
+                reverse=True,
+            )[:2]
+        _CACHED_TASK_LOGS = tlogs
+        _LAST_TASK_LOG_CHECK = now_m
+    for f in _CACHED_TASK_LOGS:
+        try:
+            st = f.stat()
+            entries.append(("t", f.name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
     return tuple(entries)
 
 
@@ -662,6 +832,56 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     height: 1.12em;
     line-height: 1.12em;
   }
+
+  /* Compact switcher strip when multiple runs are RUNNING simultaneously */
+  .live-strip {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 0 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .live-strip::-webkit-scrollbar { display: none; }
+  .live-strip.visible { display: flex; }
+  .ls-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+  .ls-tab:hover { color: var(--ink); border-color: var(--line-2); }
+  .ls-tab.active {
+    background: var(--surface);
+    border-color: rgba(16, 185, 129, 0.45);
+    color: var(--ink);
+  }
+  .ls-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--live);
+    flex-shrink: 0;
+  }
+  .ls-wr {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .ls-tab.active .ls-wr { color: var(--live); }
 
   /* Compact run header — open on canvas, zero nested boxes */
   .run-head-section {
@@ -1117,6 +1337,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </header>
 
+  <nav class="live-strip" id="live-strip" aria-label="Active training runs"></nav>
+
   <section class="run-head-section" aria-label="Active run summary">
     <div class="rh-line1">
       <h1 class="rh-title" id="rh-title">Loading…</h1>
@@ -1220,6 +1442,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <button type="button" data-filter="running" onclick="setFilter('running')">Running</button>
           <button type="button" data-filter="league" onclick="setFilter('league')">League</button>
           <button type="button" data-filter="exploit" onclick="setFilter('exploit')">Exploit</button>
+          <button type="button" data-filter="spatial" onclick="setFilter('spatial')">Spatial</button>
         </div>
         <input type="search" class="search-box" id="search-box" placeholder="Search…" oninput="setSearch(this.value)" />
       </div>
@@ -1249,6 +1472,8 @@ let winMode = 'both';
 let streamConnected = false;
 let serverOffsetSec = ((STATE.server_now || (Date.now() / 1000)) - Date.now() / 1000);
 let lastListKey = '';
+let lastStripKey = '';
+let lastRenderedRunId = null;
 const CHART_DATA = {};
 
 (STATE.runs || []).forEach(r => {
@@ -1276,13 +1501,35 @@ function fmtAge(sec) {
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   return `${Math.floor(s / 3600)}h`;
 }
-function prettyTitle(raw) {
+function inferCycle(raw, run) {
+  if (run && Number(run.cycle) > 0) return Number(run.cycle);
+  const s = String(raw || '');
+  const mc = s.match(/(?:^|_)c(\d+)(?:_|$)/i);
+  if (mc) return Number(mc[1]);
+  const res = run && run.resume ? String(run.resume).split(/[\\/]/).pop() : '';
+  const mr = res.match(/_c(\d+)(?:\D|$)/i);
+  if (mr) return Number(mr[1]) + 1;
+  if (/bc_init/i.test(res)) return 1;
+  return 0;
+}
+
+function prettyTitle(raw, run) {
   const s = String(raw || 'Training Run');
+  const sp = s.match(/^(?:checkpoints_)?spatial_(.+?)_(\d+)(?:_c(\d+))?$/i);
+  if (sp) {
+    const cyc = sp[3] ? Number(sp[3]) : inferCycle(s, run);
+    const name = `Spatial ${sp[1].replace(/_/g, ' ')} (${sp[2]})`;
+    return cyc > 0 ? `Cycle ${cyc} · ${name}` : name;
+  }
   const m = s.match(/c(\d+)_(main|exp(?:_(.+))?)$/i);
   if (m) {
     if (m[2].toLowerCase() === 'main') return `Cycle ${m[1]} · Main League`;
     const sub = (m[3] || '').replace(/_/g, ' ').trim();
     return sub ? `Cycle ${m[1]} · ${sub}` : `Cycle ${m[1]} · Exploiter`;
+  }
+  const tail = s.match(/^(.+?)_c(\d+)$/i);
+  if (tail) {
+    return `Cycle ${tail[2]} · ${tail[1].replace(/^checkpoints_/, '').replace(/_/g, ' ')}`;
   }
   return s;
 }
@@ -1374,10 +1621,41 @@ function setSearch(q) {
   lastListKey = '';
   renderLedger();
 }
+function renderLiveStrip() {
+  const strip = document.getElementById('live-strip');
+  if (!strip) return;
+  const liveRuns = (STATE.runs || []).filter(r => r.status === 'RUNNING');
+  if (liveRuns.length <= 1) {
+    strip.classList.remove('visible');
+    if (lastStripKey !== '') {
+      strip.innerHTML = '';
+      lastStripKey = '';
+    }
+    return;
+  }
+  strip.classList.add('visible');
+  const key = liveRuns.map(r => `${r.id}:${r.latest && r.latest.win !== undefined ? r.latest.win.toFixed(1) : ''}:${r.id === selectedId ? 1 : 0}`).join('|');
+  if (key === lastStripKey) return;
+  lastStripKey = key;
+  strip.innerHTML = liveRuns.map(r => {
+    const active = r.id === selectedId ? 'active' : '';
+    const wr = r.latest && r.latest.win !== undefined ? `${r.latest.win.toFixed(1)}%` : '—';
+    const label = prettyTitle(r.title, r);
+    return `<button type="button" class="ls-tab ${active}" data-id="${esc(r.id)}" onclick="selectRun(this.dataset.id)">` +
+      `<span class="ls-dot"></span><span>${esc(label)}</span><span class="ls-wr">${wr}</span></button>`;
+  }).join('');
+}
+
 function selectRun(id) {
+  const prevId = selectedId;
   selectedId = id;
   const r = getRun();
   autoFollow = Boolean(r && r.status === 'RUNNING');
+  if (prevId !== id) {
+    const fWin = document.getElementById('f-win');
+    if (fWin) { fWin._dialText = null; fWin._dialNum = undefined; clearTimeout(fWin._dialTimer); }
+  }
+  renderLiveStrip();
   renderView();
   ensureFullHistory(id);
   document.querySelectorAll('.run-row').forEach(el => el.classList.toggle('selected', el.dataset.id === selectedId));
@@ -1686,7 +1964,7 @@ function renderView() {
   const lat = r.latest || {};
 
   // Header
-  document.getElementById('rh-title').textContent = prettyTitle(r.title);
+  document.getElementById('rh-title').textContent = prettyTitle(r.title, r);
   const stateEl = document.getElementById('rh-state');
   if (stalled) { stateEl.className = 'rh-state stalled'; stateEl.textContent = 'Stalled'; }
   else if (st === 'RUNNING') { stateEl.className = 'rh-state running'; stateEl.textContent = 'Running'; }
@@ -1695,6 +1973,8 @@ function renderView() {
 
   const tgt = r.exploiter_target ? r.exploiter_target.split(/[\\/]/).pop() : '';
   const metaParts = [r.phase, r.arch, `${Number(r.num_envs || 0).toLocaleString()} envs`, r.drill_mix ? 'Drill mix' : 'Pure R1'];
+  if (r.mode !== undefined && r.mode !== null) metaParts.push(`mode ${r.mode}`);
+  if (r.league_snapshots) metaParts.push(`league ${r.league_snapshots}`);
   if (r.sim2real) metaParts.push('Sim2Real');
   if (tgt) metaParts.push(`vs ${tgt}`);
   document.getElementById('rh-meta-btn').textContent = metaParts.filter(Boolean).join(' · ');
@@ -1721,6 +2001,12 @@ function renderView() {
 
   const curWinText = lat.win !== undefined ? `${lat.win.toFixed(1)}%` : '—';
   const fWinEl = document.getElementById('f-win');
+  if (lastRenderedRunId !== r.id) {
+    fWinEl._dialText = null;
+    fWinEl._dialNum = undefined;
+    clearTimeout(fWinEl._dialTimer);
+    lastRenderedRunId = r.id;
+  }
   setDial(fWinEl, curWinText, lat.win);
 
   const deltaEl = document.getElementById('f-delta');
@@ -1787,13 +2073,19 @@ function renderView() {
     hist, ys: vfs, ys2: ents, color: '#a78bfa', color2: '#f43f5e', stroke: 1.75,
     fmtY: v => v >= 1 ? v.toFixed(1) : v.toFixed(2),
     fmtY2: v => v.toFixed(2),
-    tooltip: p => `<div><strong>${fmtSteps(p.steps)}</strong> <span class="tt-dim">upd ${p.upd}</span></div>` +
-      `<div style="color:#a78bfa">vf ${p.vf.toFixed(4)}</div>` +
-      `<div style="color:#f43f5e">ent ${p.ent.toFixed(3)}</div>` +
-      `<div class="tt-dim">pg ${p.pg >= 0 ? '+' : ''}${p.pg.toFixed(5)}</div>`
+    tooltip: p => {
+      const sp = p.entC !== undefined
+        ? `<div class="tt-dim">entC ${p.entC.toFixed(2)} · entF ${p.entF.toFixed(2)} · kl ${p.kl.toFixed(4)}</div>`
+        : '';
+      return `<div><strong>${fmtSteps(p.steps)}</strong> <span class="tt-dim">upd ${p.upd}</span></div>` +
+        `<div style="color:#a78bfa">vf ${p.vf.toFixed(4)}</div>` +
+        `<div style="color:#f43f5e">ent ${p.ent.toFixed(3)}</div>` +
+        sp +
+        `<div class="tt-dim">pg ${p.pg >= 0 ? '+' : ''}${p.pg.toFixed(5)}</div>`;
+    }
   });
 
-  updateConnBadge(false);
+  updateConnBadge();
 }
 
 function filteredRuns() {
@@ -1801,8 +2093,9 @@ function filteredRuns() {
     if (filterMode === 'running' && r.status !== 'RUNNING') return false;
     if (filterMode === 'league' && String(r.phase).toUpperCase() !== 'LEAGUE') return false;
     if (filterMode === 'exploit' && String(r.phase).toUpperCase() !== 'EXPLOIT') return false;
+    if (filterMode === 'spatial' && String(r.phase).toUpperCase() !== 'SPATIAL') return false;
     if (searchQuery) {
-      const hay = `${r.title} ${prettyTitle(r.title)} ${r.phase}`.toLowerCase();
+      const hay = `${r.title} ${prettyTitle(r.title, r)} ${r.phase}`.toLowerCase();
       if (!hay.includes(searchQuery)) return false;
     }
     return true;
@@ -1835,11 +2128,11 @@ function renderLedger() {
     const spd = lat.sps ? `${(lat.sps / 1000).toFixed(0)}k` : '—';
     return `<button type="button" class="run-row ${sel}" data-id="${esc(r.id)}" onclick="selectRun(this.dataset.id)">
       <div style="min-width:0">
-        <div class="rr-name"><span class="rr-dot ${cls}"></span><span class="rr-title">${esc(prettyTitle(r.title))}</span></div>
+        <div class="rr-name"><span class="rr-dot ${cls}"></span><span class="rr-title">${esc(prettyTitle(r.title, r))}</span></div>
         <div class="rr-sub">${esc(r.title)}</div>
         <div class="rr-mob">${esc(ph)} · ${pct.toFixed(0)}% · ${rnd}</div>
       </div>
-      <div class="col-d mono" style="font-size:11px;color:${ph === 'LEAGUE' ? 'var(--info)' : 'var(--warn)'}">${esc(ph)}</div>
+      <div class="col-d mono" style="font-size:11px;color:${ph === 'LEAGUE' ? 'var(--info)' : (ph === 'SPATIAL' ? '#22d3ee' : 'var(--warn)')}">${esc(ph)}</div>
       <div class="col-d">
         <div class="mono" style="font-size:11px;color:var(--ink-2)">${pct.toFixed(0)}%</div>
         <div class="rr-bar ${cls}"><div style="width:${pct}%"></div></div>
@@ -1852,16 +2145,23 @@ function renderLedger() {
   }).join('');
 }
 
-function applySnapshot(next, isLiveUpdate = false) {
+function applySnapshot(next) {
   if (next.server_now) serverOffsetSec = Number(next.server_now) - Date.now() / 1000;
   STATE = next;
   const runs = STATE.runs || [];
-  const running = runs.find(r => r.status === 'RUNNING');
-  if (autoFollow && running && selectedId !== running.id) selectedId = running.id;
-  else if (!runs.some(r => r.id === selectedId)) selectedId = STATE.active_id || (runs[0] && runs[0].id) || null;
+  const cur = runs.find(r => r.id === selectedId);
+  if (!cur) {
+    // Initial load or previously selected run disappeared
+    selectedId = STATE.active_id || (runs[0] && runs[0].id) || null;
+  } else if (autoFollow && cur.status !== 'RUNNING') {
+    // Only follow another running job once the one we were watching stops running
+    const nextRunning = runs.find(r => r.status === 'RUNNING');
+    if (nextRunning) selectedId = nextRunning.id;
+  }
+  renderLiveStrip();
   renderView();
   renderLedger();
-  updateConnBadge(isLiveUpdate);
+  updateConnBadge();
 }
 
 let rzT = null;
