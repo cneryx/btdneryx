@@ -54,6 +54,7 @@ def main() -> None:
     ap.add_argument("--num-envs", type=int, default=3072)
     ap.add_argument("--minibatches", type=int, default=8)
     ap.add_argument("--eval-games", type=int, default=24)
+    ap.add_argument("--drill-mix", action="store_true", default=False, help="Enable R11/R17/R21 drills (default: 100% pure R1)")
     args = ap.parse_args()
 
     SAVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -77,7 +78,6 @@ def main() -> None:
             "--league-dir", str(LEAGUE_DIR),
             "--save-dir", str(SAVE_DIR),
             "--mode", "20",
-            "--drill-mix",
             "--num-envs", str(args.num_envs),
             "--rollout-steps", "128",
             "--updates", str(args.updates_per_cycle),
@@ -93,6 +93,8 @@ def main() -> None:
             "--save-every", "100",
             "--eval-games", str(args.eval_games),
         ]
+        if args.drill_mix:
+            cmd.append("--drill-mix")
         if cyc > 1:
             cmd.append("--resume")
         print(f"\n================ SPATIAL CYCLE {cyc} (ent={ent_hi:.4f}->{ent_lo:.4f}, sp={sp_ent:.4f}, lr={lr_hi:.1e}) ================", flush=True)
