@@ -1,0 +1,171 @@
+"""
+Multi-cycle Offside v4 Unrestricted 2px Spatial RL Lab runner.
+
+Runs consecutive cycles of `rl/train_spatial.py`, archives every cycle checkpoint,
+updates the PFSP league folder (keeping up to 6 diverse snapshots), and appends a
+clean markdown summary row to `logs/spatial_offside_log.md` after every cycle.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SAVE_DIR = ROOT / "checkpoints_spatial_offside"
+LEAGUE_DIR = SAVE_DIR / "league"
+LOG_FILE = ROOT / "logs" / "spatial_offside_log.md"
+PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
+
+
+def _ensure_log_header() -> None:
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not LOG_FILE.exists():
+        LOG_FILE.write_text(
+            "# Offside v4 Unrestricted 2px Spatial (`30×40 × 8×8 = 76,800` spots) Training Log\n\n"
+            "| Cycle | Upds | Time | Train WR | avgR | entT | entC | entF | Greedy | ProFarm | FAO | NFM | HFI | NFI | TFW | CBM | NIV |\n"
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
+            encoding="utf-8",
+        )
+
+
+def _prune_league(max_snaps: int = 6) -> None:
+    snaps = sorted(LEAGUE_DIR.glob("spatial_c*.pt"), key=lambda p: p.stat().st_mtime)
+    while len(snaps) > max_snaps:
+        old = snaps.pop(0)
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--start-cycle", type=int, default=2)
+    ap.add_argument("--end-cycle", type=int, default=5)
+    ap.add_argument("--init-ckpt", default=str(SAVE_DIR / "spatial_offside_c1.pt"))
+    ap.add_argument("--updates-per-cycle", type=int, default=200)
+    ap.add_argument("--num-envs", type=int, default=2048)
+    ap.add_argument("--eval-games", type=int, default=24)
+    args = ap.parse_args()
+
+    SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    LEAGUE_DIR.mkdir(parents=True, exist_ok=True)
+    _ensure_log_header()
+
+    cur_ckpt = args.init_ckpt
+    for cyc in range(args.start_cycle, args.end_cycle + 1):
+        # Smooth entropy & LR schedule across cycles (Decoupled Factored PPO: sp_ent << 0.15*pg_coarse)
+        ent_hi = max(0.0008, 0.0020 * (0.85 ** (cyc - 1)))
+        ent_lo = max(0.0005, 0.0012 * (0.85 ** (cyc - 1)))
+        sp_ent = max(0.015, 0.050 * (0.85 ** (cyc - 1)))
+        lr_hi = max(8e-5, 1.8e-4 * (0.92 ** (cyc - 1)))
+        lr_lo = max(5e-5, 1.0e-4 * (0.92 ** (cyc - 1)))
+
+        cmd = [
+            PY, "-u", str(ROOT / "rl" / "train_spatial.py"),
+            "--map-paths", "data/maps/offside.toml",
+            "--init-ckpt", cur_ckpt,
+            "--cycle", str(cyc),
+            "--league-dir", str(LEAGUE_DIR),
+            "--save-dir", str(SAVE_DIR),
+            "--mode", "20",
+            "--drill-mix",
+            "--num-envs", str(args.num_envs),
+            "--rollout-steps", "128",
+            "--updates", str(args.updates_per_cycle),
+            "--ppo-epochs", "1",
+            "--minibatches", "8",
+            "--lr", f"{lr_hi:.2e}",
+            "--lr-end", f"{lr_lo:.2e}",
+            "--ent-coef", f"{ent_hi:.5f}",
+            "--ent-coef-end", f"{ent_lo:.5f}",
+            "--spatial-ent-mult", f"{sp_ent:.5f}",
+            "--target-kl", "0.020",
+            "--log-every", "20",
+            "--save-every", "100",
+            "--eval-games", str(args.eval_games),
+        ]
+        if cyc > 1:
+            cmd.append("--resume")
+        print(f"\n================ SPATIAL CYCLE {cyc} (ent={ent_hi:.4f}->{ent_lo:.4f}, sp={sp_ent:.4f}, lr={lr_hi:.1e}) ================", flush=True)
+        t0 = time.perf_counter()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=str(ROOT))
+        last_upd_line = ""
+        eval_line = ""
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            if line.startswith("upd="):
+                last_upd_line = line.strip()
+            elif line.startswith("[EVAL]"):
+                eval_line = line.strip()
+        rc = proc.wait()
+        dur_m = (time.perf_counter() - t0) / 60.0
+        if rc != 0:
+            print(f"[RUNNER] Cycle {cyc} failed with exit code {rc}!", flush=True)
+            sys.exit(rc)
+
+        # Archive cycle checkpoint & add to PFSP league
+        arch = SAVE_DIR / f"spatial_offside_c{cyc}.pt"
+        shutil.copy2(SAVE_DIR / "spatial_latest.pt", arch)
+        shutil.copy2(arch, LEAGUE_DIR / f"spatial_c{cyc}.pt")
+        _prune_league(max_snaps=6)
+        cur_ckpt = str(arch)
+
+        # Parse metrics & append to markdown log
+        def _rx(pat: str, txt: str, default: str = "-") -> str:
+            m = re.search(pat, txt)
+            return m.group(1) if m else default
+
+        upd_s = _rx(r"upd=\s*(\d+)", last_upd_line)
+        wr_s = _rx(r"WR=\s*([\d.]+)%", last_upd_line)
+        avgr_s = _rx(r"avgR=\s*([\d.]+)", last_upd_line)
+        entt_s = _rx(r"entT=\s*([\d.]+)", last_upd_line)
+        entc_s = _rx(r"entC=\s*([\d.]+)", last_upd_line)
+        entf_s = _rx(r"entF=\s*([\d.]+)", last_upd_line)
+
+        def _ev(key: str) -> str:
+            m = re.search(rf"{key}=([\d.]+)%\s*\(R([\d.]+)\)", eval_line)
+            return f"{m.group(1)}% (R{m.group(2)})" if m else "-"
+
+        row = (
+            f"| C{cyc} | {upd_s} | {dur_m:.1f}m | {wr_s}% | {avgr_s} | {entt_s} | {entc_s} | {entf_s} | "
+            f"{_ev('GreedyBot')} | {_ev('ProFarm')} | {_ev('FarmAllOut')} | {_ev('NFM')} | {_ev('HFI')} | "
+            f"{_ev('NFI')} | {_ev('TFW')} | {_ev('CBM')} | {_ev('NIV')} |\n"
+        )
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(row)
+        print(f"[RUNNER] Logged Cycle {cyc} -> {LOG_FILE}", flush=True)
+
+        # Render CPU-only exact 2px spatial placement heatmap & update progression strip
+        try:
+            hm_env = os.environ.copy()
+            hm_env["CUDA_VISIBLE_DEVICES"] = ""
+            hm_dir = ROOT / "replays" / "heatmaps"
+            hm_out = hm_dir / f"offside_c{cyc}_heatmap.png"
+            prog_out = hm_dir / "offside_progression.png"
+            hm_cmd = [
+                PY, "-u", str(ROOT / "scripts" / "render_spatial_heatmap.py"),
+                "--ckpt", str(arch),
+                "--out", str(hm_out),
+                "--label", f"Cycle {cyc}",
+                "--progression-dir", str(hm_dir),
+                "--progression-out", str(prog_out),
+                "--device", "cpu",
+            ]
+            subprocess.run(hm_cmd, env=hm_env, cwd=str(ROOT), check=True)
+            print(f"[RUNNER] Rendered heatmap -> {hm_out}", flush=True)
+        except Exception as e:
+            print(f"[RUNNER] Heatmap render failed (non-fatal): {e}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -230,13 +230,17 @@ class SpatialDFAGruPolicy(nn.Module):
         self.actor_type = nn.Linear(gru_dim, num_types)
         self.critic = nn.Linear(gru_dim, 1)
 
-        # Stage 2: Coarse 30x40 (1,200 blocks) tower-conditioned geometric pointer head
-        self.coarse_key = nn.Sequential(
-            nn.Linear(SPATIAL_FEAT_DIM, ptr_dim),
-            nn.LayerNorm(ptr_dim),
-            nn.GELU(),
-            nn.Linear(ptr_dim, ptr_dim),
-        )
+        # Stage 2: Per-tower independent Coarse 30x40 (1,200 blocks) geometric pointer heads
+        # Separate key MLPs for [Dart, Farm, Ace] so high-frequency Dart gradients never hijack Farm/Ace geometry!
+        self.coarse_keys = nn.ModuleList([
+            nn.Sequential(
+                nn.Linear(SPATIAL_FEAT_DIM, ptr_dim),
+                nn.LayerNorm(ptr_dim),
+                nn.GELU(),
+                nn.Linear(ptr_dim, ptr_dim),
+            )
+            for _ in range(3)
+        ])
         self.coarse_query = nn.Linear(gru_dim, 3 * ptr_dim)  # [Dart, Farm, Ace]
         self.coarse_gain = nn.Parameter(torch.tensor(0.5))
 
@@ -266,7 +270,11 @@ class SpatialDFAGruPolicy(nn.Module):
         self.actor_type.bias.data[0] = 2.0  # Healthy initial Noop cadence (~1 act/s)
         nn.init.orthogonal_(self.critic.weight, gain=1.0)
         nn.init.zeros_(self.critic.bias)
-        for m in (self.coarse_key[0], self.coarse_key[3], self.coarse_query, self.fine_head[0], self.fine_head[3]):
+        for ck in self.coarse_keys:
+            for m in (ck[0], ck[3]):
+                nn.init.orthogonal_(m.weight, gain=0.5)
+                nn.init.zeros_(m.bias)
+        for m in (self.coarse_query, self.fine_head[0], self.fine_head[3]):
             nn.init.orthogonal_(m.weight, gain=0.5)
             nn.init.zeros_(m.bias)
 
@@ -274,9 +282,9 @@ class SpatialDFAGruPolicy(nn.Module):
         return torch.zeros(1, batch_size, self.gru_dim, device=device, dtype=dtype)
 
     def encode_coarse_table(self, map_spatial_table: torch.Tensor) -> torch.Tensor:
-        """Encodes `(M_maps, 1200, 10)` -> `(M_maps, 1200, ptr_dim)` normalized keys ONCE per step/update."""
-        k = self.coarse_key(map_spatial_table)
-        return F.layer_norm(k, (self.ptr_dim,), eps=1e-5)
+        """Encodes `(M_maps, 1200, 10)` -> `(M_maps, 3, 1200, ptr_dim)` per-tower normalized keys ONCE per step/update."""
+        ks = [F.layer_norm(ck(map_spatial_table), (self.ptr_dim,), eps=1e-5) for ck in self.coarse_keys]
+        return torch.stack(ks, dim=1)
 
     def forward_trunk_step(self, obs: torch.Tensor, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Single-step rollout forward: `obs (N, 802)`, `h (1, N, gru_dim)` -> `(type_logits, values, h_out, h_new)`."""
@@ -346,17 +354,15 @@ class SpatialDFAGruPolicy(nn.Module):
         h_place: torch.Tensor,         # (K, gru_dim)
         tower_slots: torch.Tensor,     # (K,) int64 in 0..2
         map_ids: torch.Tensor,         # (K,) int64
-        k_table: torch.Tensor,         # (M_maps, 1200, ptr_dim)
+        k_table: torch.Tensor,         # (M_maps, 3, 1200, ptr_dim)
     ) -> torch.Tensor:
-        """Computes `(K, 1200)` coarse logits ONLY for the `K` placement tokens!"""
+        """Computes `(K, 1200)` coarse logits ONLY for the `K` placement tokens using tower-specific keys!"""
         q_all = self.coarse_query(h_place).view(-1, 3, self.ptr_dim)
         idx_t = tower_slots.view(-1, 1, 1).expand(-1, 1, self.ptr_dim)
         q = q_all.gather(1, idx_t).squeeze(1)
         q = F.layer_norm(q, (self.ptr_dim,), eps=1e-5)
         scale = self.ptr_scale * self.coarse_gain.clamp(0.05, 4.0)
-        if k_table.shape[0] == 1:
-            return F.linear(q, k_table[0]) * scale
-        k_sel = k_table.index_select(0, map_ids)
+        k_sel = k_table[map_ids, tower_slots]
         return torch.bmm(k_sel, q.unsqueeze(-1)).squeeze(-1) * scale
 
     def fine_logits_for_placements(
@@ -365,10 +371,10 @@ class SpatialDFAGruPolicy(nn.Module):
         tower_slots: torch.Tensor,     # (K,) int64 in 0..2
         map_ids: torch.Tensor,         # (K,) int64
         coarse_cells: torch.Tensor,    # (K,) int64 in 0..1199
-        k_table: torch.Tensor,         # (M_maps, 1200, ptr_dim)
+        k_table: torch.Tensor,         # (M_maps, 3, 1200, ptr_dim)
     ) -> torch.Tensor:
-        """Computes `(K, 64)` exact 2x2px sub-pixel logits conditioned on `(h, coarse_key, tower_slot)`."""
-        k_chosen = k_table[map_ids, coarse_cells]
+        """Computes `(K, 64)` exact 2x2px sub-pixel logits conditioned on `(h, tower_coarse_key, tower_slot)`."""
+        k_chosen = k_table[map_ids, tower_slots, coarse_cells]
         t_emb = self.tower_emb(tower_slots)
         inp = torch.cat((h_place, k_chosen, t_emb), dim=-1)
         return self.fine_head(inp)
@@ -689,12 +695,15 @@ class _SpatialTrunkRunner:
         buf_ac_h: torch.Tensor,
         buf_af_h: torch.Tensor,
         use_cuda_graph: bool,
+        buf_logp_c_h: Optional[torch.Tensor] = None,
+        buf_logp_f_h: Optional[torch.Tensor] = None,
     ) -> None:
-        """Captures all 9 Stage-1 rollout buffer writes into ONE CUDA Graph (sharing act graph pool)."""
+        """Captures all Stage-1 rollout buffer writes into ONE CUDA Graph (sharing act graph pool)."""
         device = self.pack.d_pack.device
         n_p0 = self.n_p0
         self._step_idx = torch.zeros((1,), dtype=torch.int64, device=device)
         zero_row = torch.zeros((1, n_p0), dtype=torch.int64, device=device)
+        zero_f32_row = torch.zeros((1, n_p0), dtype=torch.float32, device=device)
         step_idx = self._step_idx
         pack = self.pack
 
@@ -708,6 +717,10 @@ class _SpatialTrunkRunner:
             buf_fbits_h.index_copy_(0, step_idx, zero_row)
             buf_ac_h.index_copy_(0, step_idx, zero_row)
             buf_af_h.index_copy_(0, step_idx, zero_row)
+            if buf_logp_c_h is not None:
+                buf_logp_c_h.index_copy_(0, step_idx, zero_f32_row)
+            if buf_logp_f_h is not None:
+                buf_logp_f_h.index_copy_(0, step_idx, zero_f32_row)
             step_idx.add_(1)
 
         self._store_fn = _store_body
@@ -1549,6 +1562,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     buf_ac = torch.empty((T, H_halves, N_h), dtype=torch.int64, device=device)
     buf_af = torch.empty((T, H_halves, N_h), dtype=torch.int64, device=device)
     buf_logp = torch.empty((T, H_halves, N_h), dtype=torch.float32, device=device)
+    buf_logp_c = torch.zeros((T, H_halves, N_h), dtype=torch.float32, device=device)
+    buf_logp_f = torch.zeros((T, H_halves, N_h), dtype=torch.float32, device=device)
     buf_val = torch.empty((T, H_halves, N_h), dtype=torch.float32, device=device)
     buf_rew_cpu = torch.empty((T, H_halves, N_h), dtype=torch.float32, pin_memory=pin)
     buf_done_t_cpu = torch.empty((T, H_halves, N_h), dtype=torch.float32, pin_memory=pin)
@@ -1573,6 +1588,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             buf_at[:, h_i], buf_logp[:, h_i], buf_val[:, h_i],
             buf_fbits[:, h_i], buf_ac[:, h_i], buf_af[:, h_i],
             use_cuda_graph=use_cuda_graph,
+            buf_logp_c_h=buf_logp_c[:, h_i],
+            buf_logp_f_h=buf_logp_f[:, h_i],
         )
         n_l_h = N_h + n_sp_list[h_i]
         cap_l = min(n_l_h, max(256, ((n_l_h // 4 + 63) & ~63)))
@@ -1604,11 +1621,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_ac = torch.empty_like(buf_ac)
         ppo_af = torch.empty_like(buf_af)
         ppo_logp = torch.empty_like(buf_logp)
+        ppo_logp_c = torch.empty_like(buf_logp_c)
+        ppo_logp_f = torch.empty_like(buf_logp_f)
         ppo_val = torch.empty_like(buf_val)
         ppo_rew = torch.empty_like(buf_rew)
         ppo_done_t = torch.empty_like(buf_done_t)
         ppo_next_val = torch.empty((N,), dtype=torch.float32, device=device)
         ppo_ref_logp = torch.empty((T, N), dtype=torch.float32, device=device)
+        ppo_ref_logp_c = torch.zeros((T, N), dtype=torch.float32, device=device)
+        ppo_ref_logp_f = torch.zeros((T, N), dtype=torch.float32, device=device)
         ppo_h0_init = torch.empty_like(buf_h0_init)
         ppo_done_cpu = np.zeros((T, N), dtype=np.bool_)
         ppo_is_place_cpu = np.zeros((T, N), dtype=np.bool_)
@@ -1622,11 +1643,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_ac = buf_ac
         ppo_af = buf_af
         ppo_logp = buf_logp
+        ppo_logp_c = buf_logp_c
+        ppo_logp_f = buf_logp_f
         ppo_val = buf_val
         ppo_rew = buf_rew
         ppo_done_t = buf_done_t
         ppo_next_val = torch.empty((N,), dtype=torch.float32, device=device)
         ppo_ref_logp = None
+        ppo_ref_logp_c = None
+        ppo_ref_logp_f = None
         ppo_h0_init = buf_h0_init
         ppo_done_cpu = buf_done_cpu.reshape(T, N)
         ppo_is_place_cpu = buf_is_place_cpu.reshape(T, N)
@@ -1960,7 +1985,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             if k2 > 0 and sp is not None:
                 sp.h_fact[:k2].copy_(cf.d_fact_pf[:k2], non_blocking=True)
 
-            # Scatter P0 placement labels, masks, and joint logp while D2H is in flight!
+            # Scatter P0 placement labels, masks, and decoupled coarse/fine logps while D2H is in flight!
             if k0 > 0:
                 p0_idx_g = sl.d_idx[:k0]
                 buf_ac[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_cact_live[:k0])
@@ -1968,7 +1993,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 buf_cbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_cbits[:k0])
                 buf_fbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_fbits[:k0])
                 fb_valid = (sl.d_fbits[:k0] != 0).float()
-                buf_logp[step_t, h_i].index_add_(0, p0_idx_g, (cf.d_logp_c_live[:k0] + cf.d_logp_f_live[:k0]) * fb_valid)
+                buf_logp_c[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_logp_c_live[:k0] * fb_valid)
+                buf_logp_f[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_logp_f_live[:k0] * fb_valid)
                 buf_is_place_cpu[step_t, h_i, p0_loc] = (sl.np_fbits[:k0] != 0)
 
             torch.cuda.current_stream().synchronize()
@@ -2035,7 +2061,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     buf_cbits[step_t, h_i].index_copy_(0, p0_idx_g, cbits_l[:k0])
                     buf_fbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_fbits[:k0])
                     fb_valid = (sl.d_fbits[:k0] != 0).float()
-                    buf_logp[step_t, h_i].index_add_(0, p0_idx_g, (logp_c0 + logp_f0) * fb_valid)
+                    buf_logp_c[step_t, h_i].index_copy_(0, p0_idx_g, logp_c0 * fb_valid)
+                    buf_logp_f[step_t, h_i].index_copy_(0, p0_idx_g, logp_f0 * fb_valid)
                     buf_is_place_cpu[step_t, h_i, p0_loc] = (sl.np_fbits[:k0] != 0)
                 else:
                     f_act_l = _masked_sample_only(f_logits_l, f_mask_l, greedy=False)
@@ -2132,14 +2159,20 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_fb_flat = ppo_fbits.view(-1)
         ppo_mi_flat = ppo_mids.view(-1)
         ppo_lp_flat = ppo_logp.view(-1)
+        ppo_lpc_flat = ppo_logp_c.view(-1)
+        ppo_lpf_flat = ppo_logp_f.view(-1)
         ppo_val_flat = ppo_val.view(-1)
         ppo_h0_2d = ppo_h0_init.view(1, N, model.gru_dim)
         is_place_flat = ppo_is_place_cpu.reshape(-1)
 
-        if do_vtrace_ref and ppo_ref_logp is not None:
-            # Re-evaluate exact joint logp & V under current pi_t for 1-step-lag IMPALA V-trace!
+        if do_vtrace_ref and ppo_ref_logp is not None and ppo_ref_logp_c is not None and ppo_ref_logp_f is not None:
+            # Re-evaluate exact per-head logps & V under current pi_t for 1-step-lag IMPALA V-trace!
             model.eval()
             ref_lp_flat = ppo_ref_logp.view(-1)
+            ppo_ref_logp_c.zero_()
+            ppo_ref_logp_f.zero_()
+            ref_lpc_flat = ppo_ref_logp_c.view(-1)
+            ref_lpf_flat = ppo_ref_logp_f.view(-1)
             with torch.no_grad():
                 with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                     k_tab_ref = model.encode_coarse_table(sp_table)
@@ -2158,38 +2191,43 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         t_logits, v_ref, h_out = model.forward_trunk_packed_bf16(obs_p, bs_cpu, h_in)
                     else:
                         t_logits, v_ref, h_out = model.forward_trunk_packed(obs_p.float(), bs_cpu, h_in.float())
-                    lp_ref = _masked_logp_only(t_logits, tm_p, at_p)
+                    lp_ref_t = _masked_logp_only(t_logits, tm_p, at_p)
+                    ref_lp_flat.index_copy_(0, f_idx, lp_ref_t)
                     if n_place > 0:
+                        f_place = f_idx.index_select(0, p_idx)
                         with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                             slots = at_p.index_select(0, p_idx) - 1
-                            mids_s = ppo_mi_flat.index_select(0, f_idx.index_select(0, p_idx))
-                            ac_s = ppo_ac_flat.index_select(0, f_idx.index_select(0, p_idx))
-                            af_s = ppo_af_flat.index_select(0, f_idx.index_select(0, p_idx))
-                            cb_s = ppo_cb_flat.index_select(0, f_idx.index_select(0, p_idx))
-                            fb_s = ppo_fb_flat.index_select(0, f_idx.index_select(0, p_idx))
+                            mids_s = ppo_mi_flat.index_select(0, f_place)
+                            ac_s = ppo_ac_flat.index_select(0, f_place)
+                            af_s = ppo_af_flat.index_select(0, f_place)
+                            cb_s = ppo_cb_flat.index_select(0, f_place)
+                            fb_s = ppo_fb_flat.index_select(0, f_place)
                             h_p = h_out.index_select(0, p_idx)
                             c_logits = model.coarse_logits_for_placements(h_p, slots, mids_s, k_tab_ref)
                             f_logits = model.fine_logits_for_placements(h_p, slots, mids_s, ac_s, k_tab_ref)
                         lp_c = _masked_logp_only(c_logits, unpack_u64_bits_1200(cb_s, bit_masks_64), ac_s)
                         lp_f = _masked_logp_only(f_logits, unpack_u64_bits_64(fb_s, bit_masks_64), af_s)
-                        lp_ref = lp_ref.clone()
-                        lp_ref.index_add_(0, p_idx, lp_c + lp_f)
-                    ref_lp_flat.index_copy_(0, f_idx, lp_ref)
+                        ref_lpc_flat.index_copy_(0, f_place, lp_c)
+                        ref_lpf_flat.index_copy_(0, f_place, lp_f)
                     ppo_val_flat.index_copy_(0, f_idx, v_ref.float())
 
+                mu_joint = ppo_logp.view(T, N) + ppo_logp_c.view(T, N) + ppo_logp_f.view(T, N)
+                pi_joint = ppo_ref_logp + ppo_ref_logp_c + ppo_ref_logp_f
                 ret, adv, _stale_kl, _rho_m = _compute_vtrace_jit(
                     ppo_rew.view(T, N),
                     ppo_done_t.view(T, N),
                     ppo_val.view(T, N),
                     ppo_next_val,
-                    ppo_logp.view(T, N),
-                    ppo_ref_logp,
+                    mu_joint,
+                    pi_joint,
                     args.gamma,
                     args.gae_lambda,
                     args.vtrace_rho_bar,
                     args.vtrace_c_bar,
                 )
                 ppo_logp.view(T, N).copy_(ppo_ref_logp)
+                ppo_logp_c.view(T, N).copy_(ppo_ref_logp_c)
+                ppo_logp_f.view(T, N).copy_(ppo_ref_logp_f)
         else:
             with torch.no_grad():
                 ret, adv = _compute_gae_jit(
@@ -2236,9 +2274,19 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 else:
                     t_logits, new_val, h_out = model.forward_trunk_packed(obs_p.float(), bs_cpu, h_in.float())
 
+                # Decoupled Factored PPO Head 1: Action Type (clean, uncorrupted by 1,200-way spatial variance!)
                 new_lp_t, ent_t = _masked_logp_and_ent(t_logits, tm_p, at_p)
-                new_lp = new_lp_t
+                log_ratio_t = (new_lp_t - old_lp_p).clamp(-20.0, 20.0)
+                ratio_t = log_ratio_t.exp()
+                approx_kl = ((ratio_t - 1.0) - log_ratio_t).mean()
+                pg1_t = -adv_p * ratio_t
+                pg2_t = -adv_p * ratio_t.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef)
+                pg_raw_t = torch.maximum(pg1_t, pg2_t)
+                if dual_clip_coef > 1.0:
+                    pg_raw_t = torch.where(adv_p < 0.0, torch.minimum(pg_raw_t, -adv_p * dual_clip_coef), pg_raw_t)
+                pg_type = pg_raw_t.mean()
 
+                # Decoupled Factored PPO Heads 2 & 3: Coarse 30x40 + Fine 8x8 ONLY on placement tokens!
                 if n_place > 0:
                     f_place = f_idx.index_select(0, p_idx)
                     ac_s = ppo_ac_flat.index_select(0, f_place)
@@ -2246,6 +2294,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     cb_s = ppo_cb_flat.index_select(0, f_place)
                     fb_s = ppo_fb_flat.index_select(0, f_place)
                     mids_s = ppo_mi_flat.index_select(0, f_place)
+                    old_lpc_s = ppo_lpc_flat.index_select(0, f_place)
+                    old_lpf_s = ppo_lpf_flat.index_select(0, f_place)
+                    adv_sp = adv_p.index_select(0, p_idx)
                     slots = at_p.index_select(0, p_idx) - 1
                     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                         k_tab = model.encode_coarse_table(sp_table)
@@ -2254,24 +2305,22 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         f_logits = model.fine_logits_for_placements(h_p, slots, mids_s, ac_s, k_tab)
                     lp_c, ent_c = _masked_logp_and_ent(c_logits, unpack_u64_bits_1200(cb_s, bit_masks_64), ac_s)
                     lp_f, ent_f = _masked_logp_and_ent(f_logits, unpack_u64_bits_64(fb_s, bit_masks_64), af_s)
-                    new_lp = new_lp_t.clone()
-                    new_lp.index_add_(0, p_idx, lp_c + lp_f)
+                    ratio_c = (lp_c - old_lpc_s).clamp(-20.0, 20.0).exp()
+                    pg_raw_c = torch.maximum(-adv_sp * ratio_c, -adv_sp * ratio_c.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef))
+                    if dual_clip_coef > 1.0:
+                        pg_raw_c = torch.where(adv_sp < 0.0, torch.minimum(pg_raw_c, -adv_sp * dual_clip_coef), pg_raw_c)
+                    ratio_f = (lp_f - old_lpf_s).clamp(-20.0, 20.0).exp()
+                    pg_raw_f = torch.maximum(-adv_sp * ratio_f, -adv_sp * ratio_f.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef))
+                    if dual_clip_coef > 1.0:
+                        pg_raw_f = torch.where(adv_sp < 0.0, torch.minimum(pg_raw_f, -adv_sp * dual_clip_coef), pg_raw_f)
+                    pg_loss = pg_type + 0.15 * pg_raw_c.mean() + 0.08 * pg_raw_f.mean()
                     ent_c_mean = ent_c.mean()
                     ent_f_mean = ent_f.mean()
                 else:
+                    pg_loss = pg_type
                     ent_c_mean = torch.zeros((), device=device)
                     ent_f_mean = torch.zeros((), device=device)
 
-                log_ratio = (new_lp - old_lp_p).clamp(-20.0, 20.0)
-                ratio = log_ratio.exp()
-                approx_kl = ((ratio - 1.0) - log_ratio).mean()
-
-                pg1 = -adv_p * ratio
-                pg2 = -adv_p * ratio.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef)
-                pg_raw = torch.maximum(pg1, pg2)
-                if dual_clip_coef > 1.0:
-                    pg_raw = torch.where(adv_p < 0.0, torch.minimum(pg_raw, -adv_p * dual_clip_coef), pg_raw)
-                pg_loss = pg_raw.mean()
                 vf_loss = 0.5 * F.mse_loss(new_val.float(), ret_p)
                 ent_t_mean = ent_t.mean()
                 ent_loss = ent_t_mean + args.spatial_ent_mult * (ent_c_mean + 0.5 * ent_f_mean)
@@ -2465,6 +2514,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ppo_ac.copy_(buf_ac)
                     ppo_af.copy_(buf_af)
                     ppo_logp.copy_(buf_logp)
+                    ppo_logp_c.copy_(buf_logp_c)
+                    ppo_logp_f.copy_(buf_logp_f)
                     ppo_val.copy_(buf_val)
                     ppo_rew.copy_(buf_rew)
                     ppo_done_t.copy_(buf_done_t)

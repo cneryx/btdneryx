@@ -449,44 +449,34 @@ def load_all_runs(explicit_log: str | None = None, max_json_runs: int = 36) -> d
                 except Exception:
                     pass
 
-        log_runs: list[dict] = []
-        for p in _find_candidate_logs(limit=12):
-            parsed = _parse_log_blocks(p)
-            if parsed:
-                log_runs = parsed
-                break
-
-        best_json_ts = max((float(r.get("updated_at", 0)) for r in json_runs), default=0.0)
-        best_log_ts = max((float(r.get("updated_at", 0)) for r in log_runs), default=0.0)
-        known_json_titles = {r.get("title") for r in json_runs}
-        # Include any log-only run (e.g., spatial runs started before JSON writer) that is RUNNING
-        # or newer than the latest JSON run, without duplicating runs already tracked in logs/runs/*.json.
-        extra_logs = [
-            r for r in log_runs
-            if r.get("title") not in known_json_titles
-            and (r.get("status") == "RUNNING" or float(r.get("updated_at", 0)) > best_json_ts)
-        ]
+        # Both rl/train_ppo.py and rl/train_spatial.py write native logs/runs/*.json files.
+        # Use them as the single source of truth whenever present so task-*.log transcripts
+        # never create duplicate or ghost runs on the dashboard.
         if json_runs:
-            combined = list(json_runs)
-            if extra_logs and best_log_ts >= best_json_ts - 60.0:
-                combined.extend(extra_logs)
             runs = sorted(
-                combined,
+                json_runs,
                 key=lambda r: (
                     0 if r.get("status") == "RUNNING" else 1,
                     float(r.get("started_at") or 0) if r.get("status") == "RUNNING" else -float(r.get("updated_at", 0)),
                     str(r.get("id", "")),
                 ),
             )
-        elif log_runs:
-            runs = log_runs
-        elif STATUS_JSON.exists():
-            try:
-                j = _normalize_json_run(json.loads(STATUS_JSON.read_text(encoding="utf-8")), str(STATUS_JSON), "current")
-                if j:
-                    runs = [j]
-            except Exception:
-                pass
+        else:
+            log_runs: list[dict] = []
+            for p in _find_candidate_logs(limit=12):
+                parsed = _parse_log_blocks(p)
+                if parsed:
+                    log_runs = parsed
+                    break
+            if log_runs:
+                runs = log_runs
+            elif STATUS_JSON.exists():
+                try:
+                    j = _normalize_json_run(json.loads(STATUS_JSON.read_text(encoding="utf-8")), str(STATUS_JSON), "current")
+                    if j:
+                        runs = [j]
+                except Exception:
+                    pass
 
     if not runs:
         runs = [
@@ -556,12 +546,7 @@ def _build_stream_payload(full_payload: dict) -> dict:
     }
 
 
-_LAST_TASK_LOG_CHECK = 0.0
-_CACHED_TASK_LOGS: list[Path] = []
-
-
 def _compute_source_signature(explicit_log: str | None) -> tuple:
-    global _LAST_TASK_LOG_CHECK, _CACHED_TASK_LOGS
     entries: list[tuple] = []
     if explicit_log:
         p = Path(explicit_log)
@@ -599,25 +584,6 @@ def _compute_source_signature(explicit_log: str | None) -> tuple:
                 entries.append(("l", f.name, st.st_mtime_ns, st.st_size))
             except OSError:
                 pass
-
-    now_m = time.monotonic()
-    if (now_m - _LAST_TASK_LOG_CHECK) >= 3.0:
-        t3_root = Path(os.environ.get("USERPROFILE", "")) / ".t3" / "userdata" / "providers" / "antigravity"
-        tlogs: list[Path] = []
-        if t3_root.exists():
-            tlogs = sorted(
-                t3_root.glob("*/antigravity-acp/brain/*/.system_generated/tasks/task-*.log"),
-                key=lambda x: x.stat().st_mtime_ns if x.exists() else 0,
-                reverse=True,
-            )[:2]
-        _CACHED_TASK_LOGS = tlogs
-        _LAST_TASK_LOG_CHECK = now_m
-    for f in _CACHED_TASK_LOGS:
-        try:
-            st = f.stat()
-            entries.append(("t", f.name, st.st_mtime_ns, st.st_size))
-        except OSError:
-            pass
     return tuple(entries)
 
 
