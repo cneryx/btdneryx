@@ -62,10 +62,10 @@ def main() -> None:
 
     cur_ckpt = args.init_ckpt
     for cyc in range(args.start_cycle, args.end_cycle + 1):
-        # Smooth entropy & LR schedule across cycles (Decoupled Factored PPO: sp_ent << 0.15*pg_coarse)
+        # Smooth entropy & LR schedule across cycles (2D ConvNet + Decoupled Factored PPO)
         ent_hi = max(0.0008, 0.0020 * (0.85 ** (cyc - 1)))
         ent_lo = max(0.0005, 0.0012 * (0.85 ** (cyc - 1)))
-        sp_ent = max(0.015, 0.050 * (0.85 ** (cyc - 1)))
+        sp_ent = max(0.008, 0.025 * (0.85 ** (cyc - 1)))
         lr_hi = max(8e-5, 1.8e-4 * (0.92 ** (cyc - 1)))
         lr_lo = max(5e-5, 1.0e-4 * (0.92 ** (cyc - 1)))
 

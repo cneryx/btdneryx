@@ -230,14 +230,34 @@ class SpatialDFAGruPolicy(nn.Module):
         self.actor_type = nn.Linear(gru_dim, num_types)
         self.critic = nn.Linear(gru_dim, 1)
 
-        # Stage 2: Per-tower independent Coarse 30x40 (1,200 blocks) geometric pointer heads
-        # Separate key MLPs for [Dart, Farm, Ace] so high-frequency Dart gradients never hijack Farm/Ace geometry!
+        # Stage 2: Per-tower 2D Multi-Frequency Fourier + Residual 2D ConvNet Spatial Encoder (40x30 grid)
+        # Replaces flat MLP over raw linear (x, y) — eliminates monotonic boundary-wall extrapolation
+        # while giving every tower [Dart, Farm, Ace] a localized 2D track-topology receptive field (~112px).
+        self.register_buffer(
+            "fourier_freqs",
+            torch.tensor([1.0, 2.0, 4.0, 8.0], dtype=torch.float32) * math.pi,
+            persistent=False,
+        )
+        # Input channels: 8 local geometric features [valid, dist, cov55, cov132, straight, bend, mean_frac, farm_clear]
+        #               + 16 bounded 2D Fourier features [sin/cos(2^k * pi * x), sin/cos(2^k * pi * y), k=0..3] = 24
+        self.spatial_stem = nn.Sequential(
+            nn.Conv2d(24, 64, kernel_size=3, padding=1),
+            nn.GroupNorm(8, 64),
+            nn.GELU(),
+        )
+        self.spatial_res = nn.Sequential(
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
+            nn.GroupNorm(8, 64),
+            nn.GELU(),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
+            nn.GroupNorm(8, 64),
+        )
         self.coarse_keys = nn.ModuleList([
             nn.Sequential(
-                nn.Linear(SPATIAL_FEAT_DIM, ptr_dim),
-                nn.LayerNorm(ptr_dim),
+                nn.Conv2d(64, 64, kernel_size=3, padding=1),
+                nn.GroupNorm(8, 64),
                 nn.GELU(),
-                nn.Linear(ptr_dim, ptr_dim),
+                nn.Conv2d(64, ptr_dim, kernel_size=1),
             )
             for _ in range(3)
         ])
@@ -270,10 +290,22 @@ class SpatialDFAGruPolicy(nn.Module):
         self.actor_type.bias.data[0] = 2.0  # Healthy initial Noop cadence (~1 act/s)
         nn.init.orthogonal_(self.critic.weight, gain=1.0)
         nn.init.zeros_(self.critic.bias)
-        for ck in self.coarse_keys:
-            for m in (ck[0], ck[3]):
+        for m in self.spatial_stem.modules():
+            if isinstance(m, nn.Conv2d):
+                nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+        for m in self.spatial_res.modules():
+            if isinstance(m, nn.Conv2d):
                 nn.init.orthogonal_(m.weight, gain=0.5)
-                nn.init.zeros_(m.bias)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+        for ck in self.coarse_keys:
+            for m in ck.modules():
+                if isinstance(m, nn.Conv2d):
+                    nn.init.orthogonal_(m.weight, gain=0.5)
+                    if m.bias is not None:
+                        nn.init.zeros_(m.bias)
         for m in (self.coarse_query, self.fine_head[0], self.fine_head[3]):
             nn.init.orthogonal_(m.weight, gain=0.5)
             nn.init.zeros_(m.bias)
@@ -282,8 +314,25 @@ class SpatialDFAGruPolicy(nn.Module):
         return torch.zeros(1, batch_size, self.gru_dim, device=device, dtype=dtype)
 
     def encode_coarse_table(self, map_spatial_table: torch.Tensor) -> torch.Tensor:
-        """Encodes `(M_maps, 1200, 10)` -> `(M_maps, 3, 1200, ptr_dim)` per-tower normalized keys ONCE per step/update."""
-        ks = [F.layer_norm(ck(map_spatial_table), (self.ptr_dim,), eps=1e-5) for ck in self.coarse_keys]
+        """
+        Encodes `(M_maps, 1200, 10)` -> `(M_maps, 3, 1200, ptr_dim)` per-tower normalized 2D ConvNet keys
+        using bounded 2D Fourier coordinates + local track geometry (zero linear ramp extrapolation!).
+        """
+        M = map_spatial_table.shape[0]
+        dt = map_spatial_table.dtype
+        # Extract x_norm (col 1) and y_norm (col 2), build 16 bounded periodic Fourier features
+        x_ang = map_spatial_table[..., 1:2].float() * self.fourier_freqs.float()  # (M, 1200, 4)
+        y_ang = map_spatial_table[..., 2:3].float() * self.fourier_freqs.float()  # (M, 1200, 4)
+        fourier = torch.cat((x_ang.sin(), x_ang.cos(), y_ang.sin(), y_ang.cos()), dim=-1).to(dt)  # (M, 1200, 16)
+        local_geom = torch.cat((map_spatial_table[..., 0:1], map_spatial_table[..., 3:]), dim=-1)  # (M, 1200, 8)
+        feat_2d = torch.cat((local_geom, fourier), dim=-1).view(M, 40, 30, 24).permute(0, 3, 1, 2).contiguous()
+        h = self.spatial_stem(feat_2d)
+        h = F.gelu(h + self.spatial_res(h))
+        ks = []
+        for ck in self.coarse_keys:
+            k_2d = ck(h)  # (M, ptr_dim, 40, 30)
+            k_flat = k_2d.permute(0, 2, 3, 1).reshape(M, SPATIAL_CELLS, self.ptr_dim)
+            ks.append(F.layer_norm(k_flat, (self.ptr_dim,), eps=1e-5))
         return torch.stack(ks, dim=1)
 
     def forward_trunk_step(self, obs: torch.Tensor, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -2365,7 +2414,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     pg_raw_f = torch.maximum(-adv_sp * ratio_f, -adv_sp * ratio_f.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef))
                     if dual_clip_coef > 1.0:
                         pg_raw_f = torch.where(adv_sp < 0.0, torch.minimum(pg_raw_f, -adv_sp * dual_clip_coef), pg_raw_f)
-                    pg_loss = pg_type + 0.15 * pg_raw_c.mean() + 0.08 * pg_raw_f.mean()
+                    pg_loss = pg_type + 0.06 * pg_raw_c.mean() + 0.04 * pg_raw_f.mean()
                     ent_c_mean = ent_c.mean()
                     ent_f_mean = ent_f.mean()
                 else:
