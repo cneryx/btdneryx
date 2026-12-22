@@ -347,7 +347,7 @@ impl DfaStandardBot {
         }
         if let Some(&ai0) = aces.first() {
             let a0 = &p.towers[ai0];
-            if a0.flight_path != AceFlightPath::FigureInfinite && a0.ace_path_cd_s <= 0.0 && p.ace_path_toggle_cd_s <= 0.0 {
+            if a0.flight_path != AceFlightPath::FigureInfinite && a0.ace_path_cd_s <= 0.0 {
                 actions.push(Action::SetAcePath {
                     tower_id: a0.id,
                     path: AceFlightPath::FigureInfinite,
@@ -1352,7 +1352,7 @@ impl ProFarmBot {
                 }
             } else {
                 let a0 = &p.towers[aces[0]];
-                if a0.flight_path != AceFlightPath::FigureInfinite && a0.ace_path_cd_s <= 0.0 && p.ace_path_toggle_cd_s <= 0.0 {
+                if a0.flight_path != AceFlightPath::FigureInfinite && a0.ace_path_cd_s <= 0.0 {
                     actions.push(Action::SetAcePath { tower_id: a0.id, path: AceFlightPath::FigureInfinite });
                 }
                 let path = if a0.path1 < 2 { 0 } else { 1 };

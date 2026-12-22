@@ -562,9 +562,6 @@ impl MatchState {
             }
             Action::SetAcePath { tower_id, path } => {
                 let p = &mut self.players[player_idx];
-                if p.ace_path_toggle_cd_s > 0.0 {
-                    return ActionResult::RejectedCooldownOrUnavailable;
-                }
                 let Some(t) = p.towers.iter_mut().find(|t| t.id == tower_id) else {
                     return ActionResult::RejectedInvalid;
                 };
@@ -574,9 +571,8 @@ impl MatchState {
                 if t.ace_path_cd_s > 0.0 {
                     return ActionResult::RejectedCooldownOrUnavailable;
                 }
-                t.flight_path = path;
-                t.ace_path_cd_s = 4.0;
-                p.ace_path_toggle_cd_s = 4.0;
+                t.set_ace_path(path);
+                t.ace_path_cd_s = self.config.towers.monkey_ace.path_switch_cooldown_s;
                 ActionResult::Applied
             }
             Action::CollectBank { tower_id } => {
@@ -1206,14 +1202,14 @@ impl MatchState {
                             tower.ability_cooldown = (tower.ability_cooldown - DT).max(0.0);
                         }
                         if tower.attack_timer > 0.0 {
-                            tower.attack_timer -= DT * boost_speed_mult;
+                            tower.attack_timer -= DT * boost_speed_mult * tower.village_rate_mult;
                         }
                         if tower.ace_path_cd_s > 0.0 {
                             tower.ace_path_cd_s = (tower.ace_path_cd_s - DT).max(0.0);
                         }
                         tower.step_ace_flight(DT, cfg);
                         if tower.path2 >= 1 {
-                            tower.pineapple_timer -= DT * boost_speed_mult;
+                            tower.pineapple_timer -= DT * boost_speed_mult * tower.village_rate_mult;
                             if tower.pineapple_timer <= 0.0 {
                                 let acfg = &cfg.towers.monkey_ace;
                                 tower.pineapple_timer += acfg.pineapple_interval_s;
@@ -1307,10 +1303,10 @@ impl MatchState {
                     }
                     pr.pierce_left == 0
                         || pr.lifetime_s <= 0.0
-                        || pr.x < -120.0
-                        || pr.x > map.width + 120.0
-                        || pr.y < -120.0
-                        || pr.y > map.height + 120.0
+                        || pr.x < -240.0
+                        || pr.x > map.width + 240.0
+                        || pr.y < -240.0
+                        || pr.y > map.height + 240.0
                 };
                 if remove_proj {
                     projectiles.swap_remove(pr_i);
@@ -2034,10 +2030,10 @@ impl MatchState {
                         remove_proj = true;
                     } else if pr.pierce_left == 0
                         || pr.lifetime_s <= 0.0
-                        || pr.x < -120.0
-                        || pr.x > map.width + 120.0
-                        || pr.y < -120.0
-                        || pr.y > map.height + 120.0
+                        || pr.x < -240.0
+                        || pr.x > map.width + 240.0
+                        || pr.y < -240.0
+                        || pr.y > map.height + 240.0
                     {
                         remove_proj = true;
                     }

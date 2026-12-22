@@ -45,7 +45,7 @@ thread_local! {
 ///   28       : Sell cheapest Banana Farm (emergency micro-sell for GZ / SMFC / counter-rush)
 ///   29       : Sell weakest Dart Monkey
 ///   30       : Collect fullest Monkey Bank / BIA
-///   31       : Cycle Ace flight path (Circle / FigInf / Fig8 / Centered, 1.5s cooldown)
+///   31       : Cycle best microable Ace flight path (Circle -> FigInf -> Fig8, per-tower 0.20s cooldown)
 ///   32       : Activate ready Super Monkey Fan Club
 ///   33       : Activate ready Ground Zero
 ///   34       : Tower Boost
@@ -319,7 +319,22 @@ fn decode_action_cached(
         31 => p
             .towers
             .iter()
-            .find(|t| t.kind == TowerKind::MonkeyAce && t.ace_path_cd_s <= 0.0)
+            .filter(|t| t.kind == TowerKind::MonkeyAce && t.ace_path_cd_s <= 0.0)
+            .max_by_key(|t| {
+                // Prioritize highest-value microable Ace: Spectre > ODS > Neva-Miss > other non-GZ > GZ
+                let prio = if t.path1 >= 4 {
+                    4u8
+                } else if t.path2 == 3 {
+                    3u8
+                } else if t.path1 == 3 {
+                    2u8
+                } else if t.path2 < 4 {
+                    1u8
+                } else {
+                    0u8
+                };
+                (prio, t.path1, t.path2)
+            })
             .map(|t| {
                 // Authentic BTDB1 3 Ace flight paths: Circle, FigureInfinite, FigureEight
                 let next_path = match t.flight_path {
@@ -607,7 +622,7 @@ fn compute_action_mask_cached_into(
                 mask[22 + k] = true;
             }
         }
-        let check_ace_path = (tf & TF_HAS_ACE) != 0 && p.ace_path_toggle_cd_s <= 0.0;
+        let check_ace_path = (tf & TF_HAS_ACE) != 0;
         let check_dyn = (tf & (TF_HAS_SMFC | TF_HAS_GZ | TF_HAS_BANK)) != 0 || check_ace_path;
         if check_dyn {
             for t in &p.towers {

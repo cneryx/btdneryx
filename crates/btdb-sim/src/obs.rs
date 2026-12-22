@@ -207,9 +207,15 @@ fn write_player_towers(state: &MatchState, player_idx: usize, out: &mut [f32]) {
         out[base + 6] = t.path1 as f32 * 0.25;
         out[base + 7] = t.path2 as f32 * 0.25;
         out[base + 8] = ability_ready;
-        out[base + 9] = if t.smfc_remaining_s > 0.0 { 1.0 } else { 0.0 };
-        out[base + 10] = bank_norm;
-        out[base + 11] = t.target_mode as u8 as f32 * (1.0 / 3.0);
+        if t.kind == TowerKind::MonkeyAce {
+            out[base + 9] = (t.plane_x * inv_w).clamp(-0.5, 1.5);
+            out[base + 10] = (t.plane_y * inv_h).clamp(-0.5, 1.5);
+            out[base + 11] = (t.flight_path as u8 as f32) * 0.5;
+        } else {
+            out[base + 9] = if t.smfc_remaining_s > 0.0 { 1.0 } else { 0.0 };
+            out[base + 10] = bank_norm;
+            out[base + 11] = t.target_mode as u8 as f32 * (1.0 / 3.0);
+        }
     }
     if n < MAX_OBS_TOWERS {
         out[n * TOWER_FEAT_DIM..PLAYER_TOWERS_DIM].fill(0.0);
@@ -637,8 +643,11 @@ pub fn extract_observation_into_bf16_cached(
 fn update_player_towers_dynamic_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) -> bool {
     const BF16_ONE: u16 = 0x3F80;
     const BF16_ZERO: u16 = 0x0000;
+    const BF16_ACE_PATH: [u16; 4] = [0x0000, 0x3F00, 0x3F80, 0x3FC0]; // 0.0, 0.5, 1.0, 1.5
     let p = &state.players[player_idx];
     let cfg = &state.config;
+    let inv_w = 1.0 / state.map.width;
+    let inv_h = 1.0 / state.map.height;
     let mut any_dynamic = false;
     let n = p.towers.len().min(MAX_OBS_TOWERS);
     for (slot, t) in p.towers.iter().take(n).enumerate() {
@@ -646,16 +655,23 @@ fn update_player_towers_dynamic_bf16(state: &MatchState, player_idx: usize, out:
         let has_ab = t.has_activated_ability();
         let is_bk = t.is_bank();
         let smfc_on = t.smfc_remaining_s > 0.0;
-        if has_ab || is_bk || smfc_on {
+        let is_ace = t.kind == TowerKind::MonkeyAce;
+        if has_ab || is_bk || smfc_on || is_ace {
             any_dynamic = true;
         }
         out[base + 8] = if has_ab && t.ability_cooldown <= 0.0 { BF16_ONE } else { BF16_ZERO };
-        out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
-        out[base + 10] = if is_bk {
-            f32_to_bf16_rne((t.bank_balance / t.bank_capacity(&cfg.towers).max(1.0)).clamp(0.0, 1.0))
+        if is_ace {
+            out[base + 9] = f32_to_bf16_rne((t.plane_x * inv_w).clamp(-0.5, 1.5));
+            out[base + 10] = f32_to_bf16_rne((t.plane_y * inv_h).clamp(-0.5, 1.5));
+            out[base + 11] = BF16_ACE_PATH[(t.flight_path as usize).min(3)];
         } else {
-            BF16_ZERO
-        };
+            out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
+            out[base + 10] = if is_bk {
+                f32_to_bf16_rne((t.bank_balance / t.bank_capacity(&cfg.towers).max(1.0)).clamp(0.0, 1.0))
+            } else {
+                BF16_ZERO
+            };
+        }
     }
     any_dynamic
 }
@@ -671,6 +687,7 @@ fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u1
     const BF16_ZERO: u16 = 0x0000;
     const BF16_TIER: [u16; 5] = [0x0000, 0x3E80, 0x3F00, 0x3F40, 0x3F80]; // 0.0, 0.25, 0.5, 0.75, 1.0
     const BF16_TARGET: [u16; 4] = [0x0000, 0x3EAB, 0x3F2B, 0x3F80]; // 0.0, 1/3, 2/3, 1.0 (exact RNE)
+    const BF16_ACE_PATH: [u16; 4] = [0x0000, 0x3F00, 0x3F80, 0x3FC0]; // 0.0, 0.5, 1.0, 1.5
 
     let mut any_dynamic = false;
     let n = p.towers.len().min(MAX_OBS_TOWERS);
@@ -685,7 +702,8 @@ fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u1
         let has_ab = t.has_activated_ability();
         let is_bk = t.is_bank();
         let smfc_on = t.smfc_remaining_s > 0.0;
-        if has_ab || is_bk || smfc_on {
+        let is_ace = t.kind == TowerKind::MonkeyAce;
+        if has_ab || is_bk || smfc_on || is_ace {
             any_dynamic = true;
         }
         let ability_ready = if has_ab && t.ability_cooldown <= 0.0 {
@@ -707,9 +725,15 @@ fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u1
         out[base + 6] = BF16_TIER[(t.path1 as usize).min(4)];
         out[base + 7] = BF16_TIER[(t.path2 as usize).min(4)];
         out[base + 8] = ability_ready;
-        out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
-        out[base + 10] = bank_norm;
-        out[base + 11] = BF16_TARGET[(t.target_mode as usize).min(3)];
+        if is_ace {
+            out[base + 9] = f32_to_bf16_rne((t.plane_x * inv_w).clamp(-0.5, 1.5));
+            out[base + 10] = f32_to_bf16_rne((t.plane_y * inv_h).clamp(-0.5, 1.5));
+            out[base + 11] = BF16_ACE_PATH[(t.flight_path as usize).min(3)];
+        } else {
+            out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
+            out[base + 10] = bank_norm;
+            out[base + 11] = BF16_TARGET[(t.target_mode as usize).min(3)];
+        }
     }
     if n < MAX_OBS_TOWERS {
         out[n * TOWER_FEAT_DIM..PLAYER_TOWERS_DIM].fill(0);

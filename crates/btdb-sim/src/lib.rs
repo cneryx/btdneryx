@@ -2445,4 +2445,185 @@ mod tests {
             min_px
         );
     }
+
+    #[test]
+    fn ace_path_switch_is_continuous_without_teleport_or_heading_snap() {
+        let (cfg, _map) = load_test_env();
+        let dt = config::DT;
+        let v = cfg.towers.monkey_ace.flight_speed;
+        let max_step = v * dt + 0.5;
+        let max_turn = (v / cfg.towers.monkey_ace.turn_radius) * dt + 0.02;
+
+        let mut t = tower::Tower::new(1, tower::TowerKind::MonkeyAce, 240.0, 320.0, &cfg.towers);
+        for tick in 0..240 {
+            if tick == 40 {
+                let (px, py, dx, dy) = (t.plane_x, t.plane_y, t.plane_dx, t.plane_dy);
+                t.set_ace_path(tower::AceFlightPath::FigureInfinite);
+                assert_eq!((t.plane_x, t.plane_y, t.plane_dx, t.plane_dy), (px, py, dx, dy));
+            } else if tick == 95 {
+                let (px, py, dx, dy) = (t.plane_x, t.plane_y, t.plane_dx, t.plane_dy);
+                t.set_ace_path(tower::AceFlightPath::FigureEight);
+                assert_eq!((t.plane_x, t.plane_y, t.plane_dx, t.plane_dy), (px, py, dx, dy));
+            } else if tick == 150 {
+                let (px, py, dx, dy) = (t.plane_x, t.plane_y, t.plane_dx, t.plane_dy);
+                t.set_ace_path(tower::AceFlightPath::Circle);
+                assert_eq!((t.plane_x, t.plane_y, t.plane_dx, t.plane_dy), (px, py, dx, dy));
+            }
+            let (px0, py0, dx0, dy0) = (t.plane_x, t.plane_y, t.plane_dx, t.plane_dy);
+            t.step_ace_flight(dt, &cfg);
+            let disp = (t.plane_x - px0).hypot(t.plane_y - py0);
+            assert!(
+                disp <= max_step,
+                "Ace teleported at tick {tick}: disp={disp:.3} > max_step={max_step:.3}"
+            );
+            let dot = (dx0 * t.plane_dx + dy0 * t.plane_dy).clamp(-1.0, 1.0);
+            let angle = dot.acos();
+            assert!(
+                angle <= max_turn,
+                "Ace heading snapped at tick {tick}: dtheta={angle:.4} > max_turn={max_turn:.4}"
+            );
+        }
+    }
+
+    #[test]
+    fn ace_natural_figure_eight_traces_both_lobes() {
+        let (cfg, _map) = load_test_env();
+        let dt = config::DT;
+        let r8 = cfg.towers.monkey_ace.figure_radius;
+        let pad_x = 240.0;
+        let pad_y = 320.0;
+        let mut t = tower::Tower::new(1, tower::TowerKind::MonkeyAce, pad_x, pad_y, &cfg.towers);
+        t.plane_x = pad_x;
+        t.plane_y = pad_y - 2.0 * r8;
+        t.plane_dx = 1.0;
+        t.plane_dy = 0.0;
+        t.set_ace_path(tower::AceFlightPath::FigureEight);
+
+        let mut min_y = t.plane_y;
+        let mut max_y = t.plane_y;
+        for _ in 0..320 {
+            t.step_ace_flight(dt, &cfg);
+            min_y = min_y.min(t.plane_y);
+            max_y = max_y.max(t.plane_y);
+        }
+        assert!(
+            min_y < pad_y - 0.8 * r8 && max_y > pad_y + 0.8 * r8,
+            "FigureEight must trace both top and bottom tangent lobes (pad_y={pad_y}, r8={r8}): min_y={min_y:.1}, max_y={max_y:.1}"
+        );
+    }
+
+    #[test]
+    fn ace_top_lobe_micro_lock_keeps_plane_on_top_circle() {
+        let (cfg, _map) = load_test_env();
+        let dt = config::DT;
+        let r8 = cfg.towers.monkey_ace.figure_radius;
+        let pad_x = 240.0;
+        let pad_y = 320.0;
+        let mut t = tower::Tower::new(1, tower::TowerKind::MonkeyAce, pad_x, pad_y, &cfg.towers);
+        // Start at top of the top lobe moving right (CW)
+        t.plane_x = pad_x;
+        t.plane_y = pad_y - 2.0 * r8;
+        t.plane_dx = 1.0;
+        t.plane_dy = 0.0;
+        t.set_ace_path(tower::AceFlightPath::FigureEight);
+
+        let mut peak_y = f32::NEG_INFINITY;
+        let mut min_y = f32::INFINITY;
+        let cd_ticks = (cfg.towers.monkey_ace.path_switch_cooldown_s / dt).ceil() as usize;
+        let mut cycle_step = 0usize; // 0 = Fig8, 1 = waiting for Circle, 2 = waiting for FigInf, 3 = waiting for Fig8
+        let mut ticks_since_switch = 0usize;
+
+        for _ in 0..360 {
+            let pd = (t.plane_x - pad_x).hypot(t.plane_y - pad_y);
+            if cycle_step == 0 {
+                if ticks_since_switch >= cd_ticks
+                    && t.plane_y <= pad_y
+                    && t.plane_x < pad_x
+                    && pd < 0.70 * r8
+                {
+                    // Classic BTDB1 top-lobe lock: 3-click cycle Fig8 -> Circle -> FigInf -> Fig8
+                    // just as the plane clears the pad crossing heading up-left into the top lobe.
+                    t.set_ace_path(tower::AceFlightPath::Circle);
+                    cycle_step = 1;
+                    ticks_since_switch = 0;
+                }
+            } else if cycle_step == 1 && ticks_since_switch >= cd_ticks {
+                t.set_ace_path(tower::AceFlightPath::FigureInfinite);
+                cycle_step = 2;
+                ticks_since_switch = 0;
+            } else if cycle_step == 2 && ticks_since_switch >= cd_ticks {
+                t.set_ace_path(tower::AceFlightPath::FigureEight);
+                cycle_step = 0;
+                ticks_since_switch = 0;
+            }
+            ticks_since_switch += 1;
+            t.step_ace_flight(dt, &cfg);
+            peak_y = peak_y.max(t.plane_y);
+            min_y = min_y.min(t.plane_y);
+        }
+        assert!(
+            min_y < pad_y - 0.8 * r8,
+            "Ace should repeatedly sweep the top lobe (min_y={min_y:.1}, pad_y={pad_y})"
+        );
+        assert!(
+            peak_y <= pad_y + 15.0,
+            "Top-lobe micro lock failed: plane dipped into bottom lobe (peak_y={peak_y:.1} > {:.1})",
+            pad_y + 15.0
+        );
+    }
+
+    #[test]
+    fn ace_edge_figure_infinite_inward_darts_survive_culling() {
+        let (cfg, map) = load_test_env();
+        let mut st = state::MatchState::new(cfg.clone(), map.clone());
+        let p_idx = 0;
+        st.players[p_idx].cash = 5000.0;
+        // Place Ace right near the right edge and park it on the outer apex of FigureInfinite
+        let pad_x = map.width - 18.0;
+        let pad_y = 260.0;
+        let r8 = cfg.towers.monkey_ace.figure_radius;
+        let id = st.players[p_idx].alloc_id();
+        let mut ace = tower::Tower::new(id, tower::TowerKind::MonkeyAce, pad_x, pad_y, &cfg.towers);
+        ace.set_ace_path(tower::AceFlightPath::FigureInfinite);
+        ace.ace_lobe = 1;
+        ace.plane_x = pad_x + 2.0 * r8; // ~592 (> map.width + 112, near old 120px cull!)
+        ace.plane_y = pad_y;
+        ace.plane_dx = -1.0; // Facing directly left toward the pitch
+        ace.plane_dy = 0.0;
+        ace.attack_timer = 0.0;
+        st.players[p_idx].towers.push(ace);
+        // Spawn a bloon so the active combat loop fires Ace darts
+        let bid = st.players[p_idx].alloc_id();
+        let red = bloon::Bloon::spawn(
+            bid,
+            BloonKind::Red,
+            BloonKind::Red,
+            100.0,
+            false,
+            false,
+            true,
+            1,
+            &cfg.bloons,
+            &map,
+        );
+        st.players[p_idx].bloons.push(red);
+        st.pregame_remaining_s = 0.0;
+        st.step(&[], &[]);
+        assert!(
+            !st.players[p_idx].projectiles.is_empty(),
+            "Inward dart spawned from outer apex of edge FigureInfinite must survive culling"
+        );
+        // Advance enough ticks for inward dart to enter the playable pitch
+        for _ in 0..8 {
+            st.step(&[], &[]);
+        }
+        let entered_pitch = st.players[p_idx]
+            .projectiles
+            .iter()
+            .any(|pr| pr.x <= map.width);
+        assert!(
+            entered_pitch,
+            "At least one inward dart from offscreen edge FigureInfinite must enter the playable pitch"
+        );
+    }
 }

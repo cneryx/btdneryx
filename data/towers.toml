@@ -108,7 +108,9 @@ base_cost = 850.0                        # Verified live v6.24 HUD & wiki v6.12
 footprint_radius = 18.0                  # 50x21 rectangle in BTDB1 Mobile/Steam
 flight_speed = 135.0
 circle_radius = 88.0
-figure_radius = 95.0
+figure_radius = 65.0                     # Radius R_8 of each tangent lobe circle in Fig8 / FigInf (260px full span)
+turn_radius = 52.0                       # Tighter than R_8=65 for crisp continuous steering & lobe convergence
+path_switch_cooldown_s = 0.20            # Per-tower Ace path switch cooldown (allows rapid 3-click lobe-lock micro)
 
 # Exact BTDB1 Mobile/Steam Ace paths:
 # Path 1: Rapid Fire ($500) -> Sharper Darts ($500) -> Neva-Miss ($1800) -> Spectre ($16000)

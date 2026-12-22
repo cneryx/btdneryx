@@ -254,6 +254,14 @@ pub struct BananaFarmConfig {
     pub bia_capacity: f32,
 }
 
+fn default_ace_turn_radius() -> f32 {
+    52.0
+}
+
+fn default_ace_path_switch_cooldown_s() -> f32 {
+    0.20
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MonkeyAceConfig {
     pub base_cost: f32,
@@ -261,6 +269,10 @@ pub struct MonkeyAceConfig {
     pub flight_speed: f32,
     pub circle_radius: f32,
     pub figure_radius: f32,
+    #[serde(default = "default_ace_turn_radius")]
+    pub turn_radius: f32,
+    #[serde(default = "default_ace_path_switch_cooldown_s")]
+    pub path_switch_cooldown_s: f32,
     pub path1_costs: [f32; 4],
     pub path2_costs: [f32; 4],
     pub base_attack_cooldown_s: f32,

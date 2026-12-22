@@ -85,6 +85,10 @@ pub struct Tower {
     pub pineapple_timer: f32,
     pub spectre_next_bomb: bool,
     pub ace_path_cd_s: f32,
+    #[serde(default)]
+    pub ace_lobe: u8,
+    #[serde(default)]
+    pub ace_lobe_armed: bool,
     pub target_cd_s: f32,
 
     // Phase-2 Tier-1 tower timers & state (zero cost in DFA matches!)
@@ -157,6 +161,8 @@ impl Tower {
             pineapple_timer: cfg.monkey_ace.pineapple_interval_s * 0.5,
             spectre_next_bomb: false,
             ace_path_cd_s: 0.0,
+            ace_lobe: 0,
+            ace_lobe_armed: false,
             target_cd_s: 0.0,
             secondary_timer: 0.0,
             tertiary_timer: 0.0,
@@ -588,70 +594,155 @@ impl Tower {
         }
     }
 
-    /// Updates Monkey Ace flight position along its selected flight pattern (trig-free rotation!).
+    /// Switches Monkey Ace flight path continuously without teleporting plane position or heading.
+    /// When entering Figure Eight / Figure Infinite, selects the lobe matching the plane's current
+    /// half-plane and disarms crossing hysteresis so rapid cycles can lock onto a single lobe.
+    #[inline]
+    pub fn set_ace_path(&mut self, path: AceFlightPath) {
+        self.flight_path = path;
+        match path {
+            AceFlightPath::FigureEight => {
+                self.ace_lobe = if self.plane_y <= self.y { 0 } else { 1 };
+                self.ace_lobe_armed = false;
+            }
+            AceFlightPath::FigureInfinite => {
+                self.ace_lobe = if self.plane_x <= self.x { 0 } else { 1 };
+                self.ace_lobe_armed = false;
+            }
+            AceFlightPath::Circle | AceFlightPath::CenteredPath => {
+                self.ace_lobe = 0;
+                self.ace_lobe_armed = false;
+            }
+        }
+    }
+
+    /// Updates Monkey Ace flight using continuous, constant-speed, bounded turn-rate steering
+    /// over authentic BTDB1 tangent-circle geometry (zero trig, zero teleporting on path switches!).
     #[inline]
     pub fn step_ace_flight(&mut self, dt: f32, cfg: &GameConfig) {
         if self.kind != TowerKind::MonkeyAce {
             return;
         }
         let ace = &cfg.towers.monkey_ace;
-        let (ds, dc) = if ace.flight_speed == 135.0
-            && ace.circle_radius == 88.0
-            && (dt - (1.0 / 20.0)).abs() < 1e-6
-        {
-            // Exact (135.0 / 88.0 / 20.0).sin_cos()
-            (0.07662925_f32, 0.99705964_f32)
-        } else if ace.flight_speed == 135.0
-            && ace.circle_radius == 88.0
-            && (dt - (1.0 / 32.0)).abs() < 1e-6
-        {
-            // Exact (135.0 / 88.0 / 32.0).sin_cos()
-            (0.047921985_f32, 0.99885106_f32)
-        } else {
-            #[cold]
-            #[inline(never)]
-            fn step_sc_cold(v: f32) -> (f32, f32) {
-                v.sin_cos()
+        let v = ace.flight_speed;
+        let r_turn = ace.turn_radius.max(1.0);
+        let max_turn = (v / r_turn) * dt;
+
+        // Ensure unit heading vector (plane_dx, plane_dy) stays strictly normalized.
+        let h2 = self.plane_dx * self.plane_dx + self.plane_dy * self.plane_dy;
+        let (mut hx, mut hy) = if h2 > 1e-8 {
+            if (h2 - 1.0).abs() < 1e-3 {
+                let inv_n = 0.5 * (3.0 - h2);
+                (self.plane_dx * inv_n, self.plane_dy * inv_n)
+            } else {
+                let inv_n = 1.0 / h2.sqrt();
+                (self.plane_dx * inv_n, self.plane_dy * inv_n)
             }
-            let omega = ace.flight_speed / ace.circle_radius.max(1.0);
-            step_sc_cold(omega * dt)
-        };
-        let nc = self.phase_cos * dc - self.phase_sin * ds;
-        let ns = self.phase_sin * dc + self.phase_cos * ds;
-        // 1-step Newton-Raphson renormalization keeps c^2 + s^2 == 1.0 with zero trig & zero drift
-        let inv_n = 0.5 * (3.0 - (nc * nc + ns * ns));
-        let c = nc * inv_n;
-        let s = ns * inv_n;
-        self.phase_cos = c;
-        self.phase_sin = s;
-
-        let (cx, cy, r) = match self.flight_path {
-            AceFlightPath::CenteredPath => (cfg.map.width * 0.5, cfg.map.height * 0.5, ace.figure_radius * 1.15),
-            AceFlightPath::Circle => (self.x, self.y, ace.circle_radius),
-            AceFlightPath::FigureInfinite | AceFlightPath::FigureEight => (self.x, self.y, ace.figure_radius),
+        } else {
+            (0.0, 1.0)
         };
 
-        let (nx, ny) = match self.flight_path {
-            AceFlightPath::Circle | AceFlightPath::CenteredPath => (cx + r * c, cy + r * s),
-            AceFlightPath::FigureInfinite => {
-                // Horizontal Lissajous figure-8 (∞): sin(2t) = 2*s*c
-                (cx + r * c, cy + (r * 0.55) * (2.0 * s * c))
+        let (lx, ly, r, dir) = match self.flight_path {
+            AceFlightPath::Circle => (self.x, self.y, ace.circle_radius.max(1.0), 1.0_f32),
+            AceFlightPath::CenteredPath => {
+                (cfg.map.width * 0.5, cfg.map.height * 0.5, ace.circle_radius.max(1.0), 1.0_f32)
             }
             AceFlightPath::FigureEight => {
-                // Vertical figure-8 (8): sin(2t) = 2*s*c
-                (cx + (r * 0.55) * (2.0 * s * c), cy + r * c)
+                let r8 = ace.figure_radius.max(1.0);
+                // Hysteresis crossing switch: arm outside 0.45*R_8, flip once at closest approach inside 0.28*R_8.
+                let pdx = self.plane_x - self.x;
+                let pdy = self.plane_y - self.y;
+                let pad_d2 = pdx * pdx + pdy * pdy;
+                let arm_r = 0.45 * r8;
+                let flip_r = 0.28 * r8;
+                if !self.ace_lobe_armed {
+                    if pad_d2 > arm_r * arm_r {
+                        self.ace_lobe_armed = true;
+                    }
+                } else if pad_d2 < flip_r * flip_r && (pdx * hx + pdy * hy) >= 0.0 {
+                    self.ace_lobe ^= 1;
+                    self.ace_lobe_armed = false;
+                }
+                if self.ace_lobe == 0 {
+                    // Top lobe (screen Y-down): CW tangent at pad (x, y) is (-1, 0)
+                    (self.x, self.y - r8, r8, 1.0_f32)
+                } else {
+                    // Bottom lobe: CCW tangent at pad (x, y) is (-1, 0)
+                    (self.x, self.y + r8, r8, -1.0_f32)
+                }
+            }
+            AceFlightPath::FigureInfinite => {
+                let r8 = ace.figure_radius.max(1.0);
+                let pdx = self.plane_x - self.x;
+                let pdy = self.plane_y - self.y;
+                let pad_d2 = pdx * pdx + pdy * pdy;
+                let arm_r = 0.45 * r8;
+                let flip_r = 0.28 * r8;
+                if !self.ace_lobe_armed {
+                    if pad_d2 > arm_r * arm_r {
+                        self.ace_lobe_armed = true;
+                    }
+                } else if pad_d2 < flip_r * flip_r && (pdx * hx + pdy * hy) >= 0.0 {
+                    self.ace_lobe ^= 1;
+                    self.ace_lobe_armed = false;
+                }
+                if self.ace_lobe == 0 {
+                    // Left lobe: CW tangent at pad (x, y) is (0, +1)
+                    (self.x - r8, self.y, r8, 1.0_f32)
+                } else {
+                    // Right lobe: CCW tangent at pad (x, y) is (0, +1)
+                    (self.x + r8, self.y, r8, -1.0_f32)
+                }
             }
         };
 
-        let dx = nx - self.plane_x;
-        let dy = ny - self.plane_y;
-        if dx * dx + dy * dy > 1e-6 {
-            self.plane_dx = dx;
-            self.plane_dy = dy;
-        }
+        // Midpoint vector-field orbit guidance: unit tangent blended with clamped radial convergence pull.
+        // Evaluating at the half-step kills Euler outward drift so the plane hugs R_c and R_8 to sub-pixel accuracy.
+        let half_step = 0.5 * v * dt;
+        let rx = self.plane_x + hx * half_step - lx;
+        let ry = self.plane_y + hy * half_step - ly;
+        let dist_sq = rx * rx + ry * ry;
+        let (ux, uy, dist) = if dist_sq > 1e-4 {
+            let inv_d = 1.0 / dist_sq.sqrt();
+            (rx * inv_d, ry * inv_d, dist_sq * inv_d)
+        } else {
+            (1.0, 0.0, 0.0)
+        };
+        let tx = -dir * uy;
+        let ty = dir * ux;
+        let k_rad = (((dist - r) / r) * 2.5).clamp(-1.0, 1.0);
+        let dx_des = tx - k_rad * ux;
+        let dy_des = ty - k_rad * uy;
+        let d_len2 = dx_des * dx_des + dy_des * dy_des;
+        let (ndx, ndy) = if d_len2 > 1e-6 {
+            let inv_l = 1.0 / d_len2.sqrt();
+            (dx_des * inv_l, dy_des * inv_l)
+        } else {
+            (tx, ty)
+        };
+
+        // Bounded turn-rate rotation (zero trig: Taylor sin/cos valid for |dtheta| <= ~0.2 rad + NR renorm).
+        let dot = hx * ndx + hy * ndy;
+        let cross = hx * ndy - hy * ndx;
+        let dtheta = if dot < 0.0 {
+            if cross >= 0.0 { max_turn } else { -max_turn }
+        } else {
+            cross.clamp(-max_turn, max_turn)
+        };
+        let dt2 = dtheta * dtheta;
+        let sd = dtheta * (1.0 - dt2 * (1.0 / 6.0));
+        let cd = 1.0 - 0.5 * dt2;
+        let nhx = hx * cd - hy * sd;
+        let nhy = hy * cd + hx * sd;
+        let inv_h = 0.5 * (3.0 - (nhx * nhx + nhy * nhy));
+        hx = nhx * inv_h;
+        hy = nhy * inv_h;
+
+        self.plane_dx = hx;
+        self.plane_dy = hy;
         // Authentic BTDB1 Ace physics: planes follow their true orbit smoothly past map edges
         // (never wall-clamping/hovering along the pitch border!).
-        self.plane_x = nx;
-        self.plane_y = ny;
+        self.plane_x += hx * v * dt;
+        self.plane_y += hy * v * dt;
     }
 }
