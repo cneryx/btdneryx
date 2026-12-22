@@ -698,6 +698,7 @@ class _SpatialTrunkRunner:
         use_cuda_graph: bool,
         inf_dtype: torch.dtype,
         dual_sp: bool = False,
+        type_explore_eps: float = 0.0,
     ):
         self.pol_inf = pol_inf
         self.opp_inf = opp_inf
@@ -708,6 +709,7 @@ class _SpatialTrunkRunner:
         self.swap_cols = swap_cols
         self.n_p0 = pack.n_envs
         self.n_ext = pack.n_ext
+        self.type_explore_eps = float(type_explore_eps)
         self.n_sp = n_sp
         self.n_pfsp = n_pfsp
         self.n_live = self.n_p0 + n_sp
@@ -867,12 +869,16 @@ class _SpatialTrunkRunner:
 
         if self.dual_sp:
             # Dual-learner self-play: single fused log_softmax + sample for ALL (P0 + P1_sp) learners!
-            at_l, lp_l, _ = _masked_log_softmax_and_sample(t_logits_live, tm_in, greedy=False)
+            at_l, lp_l, _ = _masked_log_softmax_and_sample(
+                t_logits_live, tm_in, greedy=False, explore_eps=self.type_explore_eps
+            )
             self.d_at_all[:n_learn].copy_(at_l)
             self.d_logp_t0.copy_(lp_l)
         else:
             # Compute log_softmax ONLY for P0 learners ([:n_p0]), sample-only for P1_sp ([n_p0:])!
-            at0, lp0, _ = _masked_log_softmax_and_sample(t_logits_live[:n_p0], tm_in[:n_p0], greedy=False)
+            at0, lp0, _ = _masked_log_softmax_and_sample(
+                t_logits_live[:n_p0], tm_in[:n_p0], greedy=False, explore_eps=self.type_explore_eps
+            )
             self.d_at_all[:n_p0].copy_(at0)
             self.d_logp_t0.copy_(lp0)
             if n_sp > 0:
@@ -1874,6 +1880,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         for h_i in range(H_halves)
     ]
 
+    type_explore_eps = max(0.0, min(0.2, float(getattr(args, "type_explore_eps", 0.0))))
+
     # CUDA-graphable Stage-1 trunk runners (one per half)
     trunk_runners = [
         _SpatialTrunkRunner(
@@ -1889,6 +1897,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             use_cuda_graph=use_cuda_graph,
             inf_dtype=amp_dtype,
             dual_sp=dual_sp,
+            type_explore_eps=type_explore_eps,
         )
         for h_i in range(H_halves)
     ]
@@ -3034,7 +3043,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 with torch.cuda.stream(ppo_stream):
                     ppo_stream.wait_event(rollout_ready_event)
                     _run_ppo_update_on_current_stream(
-                        cur_lr, cur_ent, do_vtrace_ref=(upd > first_upd) or (coarse_explore_eps > 0.0)
+                        cur_lr, cur_ent, do_vtrace_ref=(upd > first_upd) or (coarse_explore_eps > 0.0) or (type_explore_eps > 0.0)
                     )
                     ppo_done_event.record(ppo_stream)
 
@@ -3155,6 +3164,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--spatial-ent-mult", type=float, default=0.15)
     p.add_argument("--spatial-ent-coef", type=float, default=-1.0, help="Decoupled absolute spatial entropy coef (>=0 overrides ent_coef*spatial_ent_mult)")
     p.add_argument("--coarse-explore-eps", type=float, default=0.0, help="Off-policy uniform legal-cell coarse exploration mix (exact V-trace mu_logp)")
+    p.add_argument("--type-explore-eps", type=float, default=0.0, help="Off-policy uniform legal action-type exploration mix (exact V-trace mu_logp)")
     p.add_argument("--max-grad-norm", type=float, default=0.5)
     p.add_argument("--target-kl", type=float, default=0.025)
     p.add_argument("--log-every", type=int, default=10)
