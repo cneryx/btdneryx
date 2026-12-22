@@ -2841,7 +2841,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ent_f_mean = torch.zeros((), device=device)
 
                 if critic_only:
-                    vf_loss = 0.5 * F.mse_loss(model.critic(h_out.detach()).squeeze(-1).float(), ret_p)
+                    vf_loss = 0.5 * F.mse_loss(model.critic(h_out.detach().float()).squeeze(-1), ret_p)
                     ent_t_mean = ent_t.mean()
                     loss = args.vf_coef * vf_loss
                 else:
