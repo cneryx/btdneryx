@@ -362,6 +362,9 @@ impl SpatialGrid {
     ///     new tower's footprint bbox (exact even for multi-tower partial-cell overlap because
     ///     `fine_mask_for_cell` checks all towers!)
     ///   - Sell/reset/multi-change: clean full bbox pass from `coarse_static`
+    ///
+    /// **Contract**: Callers reusing `live` across `MatchState::reset*` or a map swap MUST call
+    /// `live.invalidate()` first (since entity IDs reset to 1 on match reset).
     pub fn update_coarse_masks_into(
         &self,
         towers: &[crate::tower::Tower],

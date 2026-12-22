@@ -3090,15 +3090,22 @@ impl VecOffsideEnv {
 
         let (p1_layout, p1_compact_global, p1_obs_cols, o1_ptr, tm1_ptr, has_cb1, cb1_ptr) =
             match (obs_p1.as_mut(), type_mask_p1.as_mut()) {
-                (None, None) => (
-                    P1Layout::None,
-                    false,
-                    0usize,
-                    SendMutPtr(std::ptr::null_mut()),
-                    SendMutPtr(std::ptr::null_mut()),
-                    false,
-                    SendMutPtr(std::ptr::null_mut()),
-                ),
+                (None, None) => {
+                    if coarse_bits_p1.is_some() {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "reset_spatial_into_bf16: coarse_bits_p1 provided without obs_p1/type_mask_p1",
+                        ));
+                    }
+                    (
+                        P1Layout::None,
+                        false,
+                        0usize,
+                        SendMutPtr(std::ptr::null_mut()),
+                        SendMutPtr(std::ptr::null_mut()),
+                        false,
+                        SendMutPtr(std::ptr::null_mut()),
+                    )
+                }
                 (Some(o1), Some(tm1)) => {
                     let rows = o1.shape()[0];
                     let cols = o1.shape()[1];
@@ -3117,6 +3124,11 @@ impl VecOffsideEnv {
                         ));
                     }
                     let layout = if rows == 0 {
+                        if n_ext != 0 {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "reset_spatial_into_bf16 p1 rows==0 invalid when num_external_p1 > 0",
+                            ));
+                        }
                         P1Layout::None
                     } else if rows == n_ext {
                         P1Layout::Compact
@@ -3228,6 +3240,9 @@ impl VecOffsideEnv {
                 }
             });
         });
+        for (i, &sr) in self.env_start_rounds.iter().enumerate() {
+            self.last_work[i] = if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 };
+        }
         Ok(())
     }
 
@@ -3251,15 +3266,24 @@ impl VecOffsideEnv {
                 "get_spatial_fine_bits input lengths must match",
             ));
         }
+        let n_envs = self.envs.len();
         let mut out = Vec::with_capacity(k);
         for i in 0..k {
-            let ei = eidx[i] as usize;
-            let ts = (tsl[i] as usize).min(2);
-            let cc = (ccs[i] as usize).min(SPATIAL_CELLS - 1);
-            let slot = &self.envs[ei];
+            let ei_raw = eidx[i];
+            let ts_raw = tsl[i];
+            let cc_raw = ccs[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs
+                || ts_raw < 0 || ts_raw >= 3
+                || cc_raw < 0 || (cc_raw as usize) >= SPATIAL_CELLS
+            {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "get_spatial_fine_bits index out of range",
+                ));
+            }
+            let slot = &self.envs[ei_raw as usize];
             let fbits = slot.state.map.spatial_grid.fine_mask_for_cell(
-                ts,
-                cc,
+                ts_raw as usize,
+                cc_raw as usize,
                 &slot.state.players[pi].towers,
                 &slot.state.config.towers,
             );
@@ -3287,13 +3311,17 @@ impl VecOffsideEnv {
         if out_i64.shape()[0] < k || out_i64.shape()[1] != SPATIAL_WORDS {
             return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_into output buffer shape mismatch"));
         }
+        let n_envs = self.envs.len();
         let out_s = out_i64.as_slice_mut()?;
         for i in 0..k {
-            let ei = eidx[i] as usize;
-            let ts = (tsl[i] as usize).min(2);
-            let slot = &mut self.envs[ei];
+            let ei_raw = eidx[i];
+            let ts_raw = tsl[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs || ts_raw < 0 || ts_raw >= 3 {
+                return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_into index out of range"));
+            }
+            let slot = &mut self.envs[ei_raw as usize];
             slot.ensure_spatial_fresh(pi);
-            let words = &slot.live_coarse[pi].as_ref().unwrap().coarse[ts];
+            let words = &slot.live_coarse[pi].as_ref().unwrap().coarse[ts_raw as usize];
             let dst = &mut out_s[i * SPATIAL_WORDS..(i + 1) * SPATIAL_WORDS];
             for w in 0..SPATIAL_WORDS {
                 dst[w] = words[w] as i64;
@@ -3320,23 +3348,35 @@ impl VecOffsideEnv {
         if s0.len() != k0 || s1.len() != k1 {
             return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_both_into len mismatch"));
         }
-        if out_i64.shape()[0] < k0 + k1 || out_i64.shape()[1] != SPATIAL_WORDS {
+        let k_tot = k0.checked_add(k1).ok_or_else(|| pyo3::exceptions::PyValueError::new_err("k overflow"))?;
+        if out_i64.shape()[0] < k_tot || out_i64.shape()[1] != SPATIAL_WORDS {
             return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_both_into out shape mismatch"));
         }
+        let n_envs = self.envs.len();
         let out_s = out_i64.as_slice_mut()?;
         for i in 0..k0 {
-            let slot = &mut self.envs[e0[i] as usize];
+            let ei_raw = e0[i];
+            let ts_raw = s0[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs || ts_raw < 0 || ts_raw >= 3 {
+                return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_both_into p0 index out of range"));
+            }
+            let slot = &mut self.envs[ei_raw as usize];
             slot.ensure_spatial_fresh(0);
-            let words = &slot.live_coarse[0].as_ref().unwrap().coarse[(s0[i] as usize).min(2)];
+            let words = &slot.live_coarse[0].as_ref().unwrap().coarse[ts_raw as usize];
             let dst = &mut out_s[i * SPATIAL_WORDS..(i + 1) * SPATIAL_WORDS];
             for w in 0..SPATIAL_WORDS {
                 dst[w] = words[w] as i64;
             }
         }
         for i in 0..k1 {
-            let slot = &mut self.envs[e1[i] as usize];
+            let ei_raw = e1[i];
+            let ts_raw = s1[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs || ts_raw < 0 || ts_raw >= 3 {
+                return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_both_into p1 index out of range"));
+            }
+            let slot = &mut self.envs[ei_raw as usize];
             slot.ensure_spatial_fresh(1);
-            let words = &slot.live_coarse[1].as_ref().unwrap().coarse[(s1[i] as usize).min(2)];
+            let words = &slot.live_coarse[1].as_ref().unwrap().coarse[ts_raw as usize];
             let row = k0 + i;
             let dst = &mut out_s[row * SPATIAL_WORDS..(row + 1) * SPATIAL_WORDS];
             for w in 0..SPATIAL_WORDS {
@@ -3367,11 +3407,21 @@ impl VecOffsideEnv {
         if out_s.len() < k {
             return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_into output too small"));
         }
+        let n_envs = self.envs.len();
         for i in 0..k {
-            let slot = &self.envs[eidx[i] as usize];
+            let ei_raw = eidx[i];
+            let ts_raw = tsl[i];
+            let cc_raw = ccs[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs
+                || ts_raw < 0 || ts_raw >= 3
+                || cc_raw < 0 || (cc_raw as usize) >= SPATIAL_CELLS
+            {
+                return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_into index out of range"));
+            }
+            let slot = &self.envs[ei_raw as usize];
             let fbits = slot.state.map.spatial_grid.fine_mask_for_cell(
-                (tsl[i] as usize).min(2),
-                (ccs[i] as usize).min(SPATIAL_CELLS - 1),
+                ts_raw as usize,
+                cc_raw as usize,
                 &slot.state.players[pi].towers,
                 &slot.state.config.towers,
             );
@@ -3402,24 +3452,44 @@ impl VecOffsideEnv {
         if s0.len() != k0 || c0.len() != k0 || s1.len() != k1 || c1.len() != k1 {
             return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_both_into len mismatch"));
         }
+        let k_tot = k0.checked_add(k1).ok_or_else(|| pyo3::exceptions::PyValueError::new_err("k overflow"))?;
         let out_s = out_i64.as_slice_mut()?;
-        if out_s.len() < k0 + k1 {
+        if out_s.len() < k_tot {
             return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_both_into out too small"));
         }
+        let n_envs = self.envs.len();
         for i in 0..k0 {
-            let slot = &self.envs[e0[i] as usize];
+            let ei_raw = e0[i];
+            let ts_raw = s0[i];
+            let cc_raw = c0[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs
+                || ts_raw < 0 || ts_raw >= 3
+                || cc_raw < 0 || (cc_raw as usize) >= SPATIAL_CELLS
+            {
+                return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_both_into p0 index out of range"));
+            }
+            let slot = &self.envs[ei_raw as usize];
             out_s[i] = slot.state.map.spatial_grid.fine_mask_for_cell(
-                (s0[i] as usize).min(2),
-                (c0[i] as usize).min(SPATIAL_CELLS - 1),
+                ts_raw as usize,
+                cc_raw as usize,
                 &slot.state.players[0].towers,
                 &slot.state.config.towers,
             ) as i64;
         }
         for i in 0..k1 {
-            let slot = &self.envs[e1[i] as usize];
+            let ei_raw = e1[i];
+            let ts_raw = s1[i];
+            let cc_raw = c1[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs
+                || ts_raw < 0 || ts_raw >= 3
+                || cc_raw < 0 || (cc_raw as usize) >= SPATIAL_CELLS
+            {
+                return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_both_into p1 index out of range"));
+            }
+            let slot = &self.envs[ei_raw as usize];
             out_s[k0 + i] = slot.state.map.spatial_grid.fine_mask_for_cell(
-                (s1[i] as usize).min(2),
-                (c1[i] as usize).min(SPATIAL_CELLS - 1),
+                ts_raw as usize,
+                cc_raw as usize,
                 &slot.state.players[1].towers,
                 &slot.state.config.towers,
             ) as i64;
@@ -3526,15 +3596,22 @@ impl VecOffsideEnv {
 
         let (p1_out_layout, p1_compact_global, p1_obs_cols, o1_ptr, tm1_ptr, has_cb1, cb1_ptr) =
             match (obs_p1.as_mut(), type_mask_p1.as_mut()) {
-                (None, None) => (
-                    P1Layout::None,
-                    false,
-                    0usize,
-                    SendMutPtr(std::ptr::null_mut()),
-                    SendMutPtr(std::ptr::null_mut()),
-                    false,
-                    SendMutPtr(std::ptr::null_mut()),
-                ),
+                (None, None) => {
+                    if coarse_bits_p1.is_some() {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "step_spatial_into_bf16: coarse_bits_p1 provided without obs_p1/type_mask_p1",
+                        ));
+                    }
+                    (
+                        P1Layout::None,
+                        false,
+                        0usize,
+                        SendMutPtr(std::ptr::null_mut()),
+                        SendMutPtr(std::ptr::null_mut()),
+                        false,
+                        SendMutPtr(std::ptr::null_mut()),
+                    )
+                }
                 (Some(o1), Some(tm1)) => {
                     let rows = o1.shape()[0];
                     let cols = o1.shape()[1];
@@ -3551,6 +3628,11 @@ impl VecOffsideEnv {
                         return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 tm1 mismatch"));
                     }
                     let lay = if rows == 0 {
+                        if n_ext != 0 {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "step_spatial_into_bf16 p1 rows==0 invalid when num_external_p1 > 0",
+                            ));
+                        }
                         P1Layout::None
                     } else if rows == n_ext {
                         P1Layout::Compact

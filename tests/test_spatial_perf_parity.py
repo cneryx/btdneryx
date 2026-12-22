@@ -173,7 +173,69 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
         verify_step(step_i)
 
     assert total_placements > 100, f"Expected heavy placements in test, got {total_placements}"
-    print(f"  PASS (verified 80 steps, {total_placements} placements, 100% bit-exact)", flush=True)
+
+    # Verify Rust FFI bounds & P1 shape checks raise ValueError cleanly (no UB/panics)
+    def _expect_value_error(fn, desc: str):
+        try:
+            fn()
+        except ValueError:
+            return
+        raise AssertionError(f"Expected ValueError for {desc}")
+
+    out_cb_1 = np.empty((1, ts.SPATIAL_WORDS), dtype=np.int64)
+    out_fb_1 = np.empty((1,), dtype=np.int64)
+    _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_bits_into(0, np.array([-1], dtype=np.int64), np.array([0], dtype=np.int64), out_cb_1),
+        "negative env_idx in get_spatial_coarse_bits_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_bits_into(0, np.array([N], dtype=np.int64), np.array([0], dtype=np.int64), out_cb_1),
+        "OOB env_idx in get_spatial_coarse_bits_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_bits_into(0, np.array([0], dtype=np.int64), np.array([3], dtype=np.int64), out_cb_1),
+        "OOB tower_slot in get_spatial_coarse_bits_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_bits_both_into(
+            np.array([0], dtype=np.int64), np.array([0], dtype=np.int64),
+            np.array([-1], dtype=np.int64), np.array([0], dtype=np.int64),
+            np.empty((2, ts.SPATIAL_WORDS), dtype=np.int64),
+        ),
+        "negative p1 env_idx in get_spatial_coarse_bits_both_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_fine_bits(0, np.array([0], dtype=np.int64), np.array([0], dtype=np.int64), np.array([ts.SPATIAL_CELLS], dtype=np.int64)),
+        "OOB coarse_cell in get_spatial_fine_bits",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_fine_bits_into(0, np.array([0], dtype=np.int64), np.array([-1], dtype=np.int64), np.array([0], dtype=np.int64), out_fb_1),
+        "negative tower_slot in get_spatial_fine_bits_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_fine_bits_both_into(
+            np.array([0], dtype=np.int64), np.array([0], dtype=np.int64), np.array([0], dtype=np.int64),
+            np.array([0], dtype=np.int64), np.array([0], dtype=np.int64), np.array([-1], dtype=np.int64),
+            np.empty((2,), dtype=np.int64),
+        ),
+        "negative p1 coarse_cell in get_spatial_fine_bits_both_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.reset_spatial_into_bf16(
+            o0_c, tm0_c, None,
+            obs_p1=np.empty((0, ts.OBS_GLOBAL_DIM), dtype=np.uint16),
+            type_mask_p1=np.empty((0, ts.SPATIAL_NUM_TYPES), dtype=np.bool_),
+        ),
+        "0-row obs_p1 when n_ext > 0",
+    )
+    _expect_value_error(
+        lambda: e_fast.reset_spatial_into_bf16(
+            o0_c, tm0_c, None,
+            obs_p1=None, type_mask_p1=None, coarse_bits_p1=cb1_f,
+        ),
+        "coarse_bits_p1 provided without obs_p1/type_mask_p1",
+    )
+    print(f"  PASS (verified 80 steps, {total_placements} placements, 100% bit-exact + FFI bounds)", flush=True)
 
 
 def test_2_cuda_graph_weight_sync_and_bf16_gru_parity():
@@ -259,18 +321,44 @@ def test_2_cuda_graph_weight_sync_and_bf16_gru_parity():
 
         obs_live_ref = torch.cat((pack.d_o0, o1_full[:n_sp]), dim=0)
         keep_live_ref = torch.cat((keep0, keep0.index_select(1, ext_idx[:n_sp])), dim=1)
-        _, v_ref_all, _, hn_ref_live = pol_inf.forward_trunk_step(obs_live_ref, h_live_before * keep_live_ref)
+        tl_ref_all, v_ref_all, _, hn_ref_live = pol_inf.forward_trunk_step(obs_live_ref, h_live_before * keep_live_ref)
         v_ref0 = v_ref_all[:N]
+        lp_ref0 = ts._masked_logp_only(tl_ref_all[:N], pack.d_tm0, runner.d_at_all[:N])
 
         keep_pf = keep0.index_select(1, ext_idx[n_sp:])
         _, _, hn_ref_pf = opp_inf.forward_trunk_step_actor_only(o1_full[n_sp:], h_pfsp_before * keep_pf)
 
     val_err = (runner.d_val0 - v_ref0.float()).abs().max().item()
+    lp0_err = (runner.d_logp_t0 - lp_ref0).abs().max().item()
     hl_err = (h_live.float() - hn_ref_live.float()).abs().max().item()
     hp_err = (h_pfsp.float() - hn_ref_pf.float()).abs().max().item()
     assert val_err < 1e-4, f"CUDA graph val mismatch after weight update: {val_err}"
+    assert lp0_err < 1e-3, f"CUDA graph logp_t0 mismatch after weight update: {lp0_err}"
     assert hl_err < 1e-4, f"CUDA graph h_live mismatch after weight update/done reset: {hl_err}"
     assert hp_err < 1e-4, f"CUDA graph h_pfsp mismatch after PFSP weight swap: {hp_err}"
+
+    # Verify store_graph writes exact tensors into ring buffer slot (and zeroes fbits/ac/af)!
+    dst_o = torch.zeros((2, N, ts.V4_OBS_DIM), dtype=torch.bfloat16, device=device)
+    dst_tm = torch.zeros((2, N, ts.SPATIAL_NUM_TYPES), dtype=torch.bool, device=device)
+    dst_m = torch.full((2, N), -1, dtype=torch.int64, device=device)
+    dst_at = torch.full((2, N), -1, dtype=torch.int64, device=device)
+    dst_lp = torch.zeros((2, N), dtype=torch.float32, device=device)
+    dst_v = torch.zeros((2, N), dtype=torch.float32, device=device)
+    dst_fb = torch.ones((2, N), dtype=torch.int64, device=device)
+    dst_ac = torch.ones((2, N), dtype=torch.int64, device=device)
+    dst_af = torch.ones((2, N), dtype=torch.int64, device=device)
+    runner.bind_store_buffers(dst_o, dst_tm, dst_m, dst_at, dst_lp, dst_v, dst_fb, dst_ac, dst_af, use_cuda_graph=True)
+    assert runner.store_graph is not None
+    runner.reset_store_step()
+    runner.run_store()
+    torch.cuda.synchronize()
+    assert torch.equal(dst_o[0], pack.d_o0)
+    assert torch.equal(dst_tm[0], pack.d_tm0)
+    assert torch.equal(dst_m[0], pack.d_mids)
+    assert torch.equal(dst_v[0], runner.d_val0)
+    assert torch.equal(dst_at[0], runner.d_at_all[:N])
+    assert torch.equal(dst_lp[0], runner.d_logp_t0)
+    assert (dst_fb[0] == 0).all() and (dst_ac[0] == 0).all() and (dst_af[0] == 0).all()
 
     # 2c. Verify _SpatialCoarseFineGraphs exact logp & legality parity after in-place d_k_tab_live update!
     bit_masks_64 = ts._make_bit_masks_64(device)
@@ -372,121 +460,197 @@ def test_3_gae_and_vtrace_math_parity():
     assert abs(rho_m.item() - 1.0) < 1e-6
     assert (vs_vt - ret_ref).abs().max().item() < 1e-4
     assert (adv_vt - adv_ref).abs().max().item() < 1e-4
-    print("  PASS (GAE & on-policy V-trace match reference < 1e-5)", flush=True)
+
+    # Off-policy V-trace (pi_logp != mu_logp exercising rho_bar=1.0 and c_bar=1.0 clipping!)
+    pi_lp = lp + 0.6 * torch.randn(T, N, device=device)
+    mu_lp = lp
+    vs_off, adv_off, skl_off, rho_off = ts._compute_vtrace_jit(rew, done, val, next_val, mu_lp, pi_lp, gamma, lam, 1.0, 1.0)
+    log_r = torch.clamp(pi_lp - mu_lp, -20.0, 20.0)
+    ratio = torch.exp(log_r)
+    rho = torch.clamp(ratio, max=1.0)
+    c = torch.clamp(ratio, max=1.0) * lam
+    vs_ref = torch.empty((T, N), device=device)
+    adv_off_ref = torch.empty((T, N), device=device)
+    next_diff = torch.zeros(N, device=device)
+    for t in reversed(range(T)):
+        nt = 1.0 - done[t]
+        nv = next_val if t == T - 1 else val[t + 1]
+        td_raw = rew[t] + gamma * nt * nv - val[t]
+        adv_off_ref[t] = rho[t] * (td_raw + (gamma * lam) * nt * next_diff)
+        vs_t = val[t] + rho[t] * td_raw + gamma * c[t] * nt * next_diff
+        vs_ref[t] = vs_t
+        next_diff = vs_t - val[t]
+    adv_off_ref = (adv_off_ref - adv_off_ref.mean()) / (adv_off_ref.std() + 1e-8)
+    skl_ref = ((ratio - 1.0) - log_r).mean()
+    assert (vs_off - vs_ref).abs().max().item() < 1e-5
+    assert (adv_off - adv_off_ref).abs().max().item() < 1e-5
+    assert abs(skl_off.item() - skl_ref.item()) < 1e-5
+    assert abs(rho_off.item() - rho.mean().item()) < 1e-6
+    print("  PASS (GAE + on-policy & off-policy V-trace match reference < 1e-5)", flush=True)
 
 
 def test_4_e2e_training_configs_and_edge_cases():
     print("[TEST 4] End-to-end training matrix (Async+PFSP, Sync, n_ext==0, Multi-Map, BC, Replay)...", flush=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    old_cwd = os.getcwd()
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
-        save_dir = tmp / "ckpts"
-        league_dir = tmp / "league"
-        save_dir.mkdir()
-        league_dir.mkdir()
+        os.chdir(tmp)
+        try:
+            save_dir = tmp / "ckpts"
+            league_dir = tmp / "league"
+            save_dir.mkdir()
+            league_dir.mkdir()
 
-        # Seed 3 distinct league snapshots to verify O(1) PFSP opponent rotation across updates!
-        m_seed = ts.SpatialDFAGruPolicy().to(device)
-        opt_seed = torch.optim.Adam(m_seed.parameters(), lr=1e-4)
-        for i in range(1, 4):
-            with torch.no_grad():
-                for p in m_seed.parameters():
-                    p.add_(0.01 * torch.randn_like(p))
-            ts.save_spatial_checkpoint(str(league_dir / f"spatial_c{i}.pt"), m_seed, opt_seed, i * 10)
+            # Verify natural _c(\d+) checkpoint sorting (e.g. spatial_c10 after spatial_c2!)
+            names_unsorted = [str(league_dir / "spatial_c10.pt"), str(league_dir / "spatial_c2.pt"), str(league_dir / "spatial_c1.pt")]
+            names_sorted = sorted(names_unsorted, key=ts._natural_ckpt_key)
+            assert [Path(p).name for p in names_sorted] == ["spatial_c1.pt", "spatial_c2.pt", "spatial_c10.pt"]
 
-        def make_args(**overrides):
-            argv = [
-                "--data-dir", str(ROOT / "data"),
-                "--map-paths", str(ROOT / "data/maps/offside.toml"),
-                "--save-dir", str(save_dir),
-                "--num-envs", "128",
-                "--rollout-steps", "32",
-                "--updates", "4",
-                "--ppo-epochs", "2",
-                "--minibatches", "4",
-                "--log-every", "2",
-                "--save-every", "2",
-                "--eval-games", "0",
-            ]
-            old_argv = sys.argv
-            sys.argv = ["train_spatial.py"] + argv
-            try:
-                args = ts.parse_args()
-            finally:
-                sys.argv = old_argv
-            for k, v in overrides.items():
-                setattr(args, k, v)
-            return args
+            # Seed 3 distinct league snapshots to verify O(1) PFSP opponent rotation across updates!
+            m_seed = ts.SpatialDFAGruPolicy().to(device)
+            opt_seed = torch.optim.Adam(m_seed.parameters(), lr=1e-4, fused=False)
+            # Run 1 dummy step so unfused Adam has populated exp_avg/exp_avg_sq/step CPU/GPU state!
+            dummy_loss = sum(p.float().sum() * 0.0 for p in m_seed.parameters())
+            dummy_loss.backward()
+            opt_seed.step()
+            opt_seed.zero_grad(set_to_none=True)
+            unfused_ckpt = tmp / "unfused_resume.pt"
+            ts.save_spatial_checkpoint(str(unfused_ckpt), m_seed, opt_seed, 10)
+            for i in range(1, 4):
+                with torch.no_grad():
+                    for p in m_seed.parameters():
+                        p.add_(0.01 * torch.randn_like(p))
+                ts.save_spatial_checkpoint(str(league_dir / f"spatial_c{i}.pt"), m_seed, opt_seed, i * 10)
 
-        # Config A: Async Pipelined V-trace + CUDA Graph + 2-Half + 3-snapshot PFSP league + eval + save/resume
-        print("  4a. Async V-trace + CUDA Graph + 3-snapshot PFSP + eval + resume...", flush=True)
-        args_a = make_args(
-            league_dir=str(league_dir),
-            mode=20,
-            drill_mix=True,
-            updates=4,
-            pfsp_switch_every=1,
-            eval_games=4,
-        )
-        ts.run_ppo_training(args_a)
-        ckpt_latest = save_dir / "spatial_latest.pt"
-        assert ckpt_latest.exists(), "Checkpoint not saved!"
-        m_loaded, ck = ts.load_spatial_model(str(ckpt_latest), device)
-        assert ck["update"] == 4
-        for name, p in m_loaded.named_parameters():
-            assert torch.isfinite(p).all(), f"Non-finite param {name} after Config A!"
+            def make_args(**overrides):
+                argv = [
+                    "--data-dir", str(ROOT / "data"),
+                    "--map-paths", str(ROOT / "data/maps/offside.toml"),
+                    "--save-dir", str(save_dir),
+                    "--num-envs", "128",
+                    "--rollout-steps", "32",
+                    "--updates", "4",
+                    "--ppo-epochs", "2",
+                    "--minibatches", "4",
+                    "--log-every", "2",
+                    "--save-every", "2",
+                    "--eval-games", "0",
+                ]
+                old_argv = sys.argv
+                sys.argv = ["train_spatial.py"] + argv
+                try:
+                    args = ts.parse_args()
+                finally:
+                    sys.argv = old_argv
+                for k, v in overrides.items():
+                    setattr(args, k, v)
+                return args
 
-        # Resume from saved checkpoint!
-        args_res = make_args(
-            init_ckpt=str(ckpt_latest),
-            resume=True,
-            league_dir=str(league_dir),
-            updates=2,
-            ppo_epochs=1,
-        )
-        ts.run_ppo_training(args_res)
-        _, ck2 = ts.load_spatial_model(str(ckpt_latest), device)
-        assert ck2["update"] == 6
+            # Config A: Async Pipelined V-trace + CUDA Graph + 2-Half + 3-snapshot PFSP league + eval + async save/resume
+            print("  4a. Async V-trace + CUDA Graph + 3-snapshot PFSP + eval + async CPU opt save...", flush=True)
+            args_a = make_args(
+                league_dir=str(league_dir),
+                mode=20,
+                drill_mix=True,
+                updates=4,
+                pfsp_switch_every=1,
+                eval_games=4,
+            )
+            ts.run_ppo_training(args_a)
+            ckpt_latest = save_dir / "spatial_latest.pt"
+            assert ckpt_latest.exists(), "Checkpoint not saved!"
+            raw_ck = torch.load(str(ckpt_latest), map_location="cpu", weights_only=False)
+            assert raw_ck["update"] == 4
+            for st in raw_ck["optimizer"]["state"].values():
+                for v in st.values():
+                    if isinstance(v, torch.Tensor):
+                        assert v.device.type == "cpu" and torch.isfinite(v).all(), "Saved optimizer tensor not finite CPU!"
+            m_loaded, ck = ts.load_spatial_model(str(ckpt_latest), device)
+            for name, p in m_loaded.named_parameters():
+                assert torch.isfinite(p).all(), f"Non-finite param {name} after Config A!"
 
-        # Config B: Sync PPO (--no-async-ppo) + --no-cuda-graph + 0 league snapshots
-        print("  4b. Sync PPO (--no-async-ppo --no-cuda-graph) + empty league...", flush=True)
-        args_b = make_args(no_async_ppo=True, no_cuda_graph=True, league_dir="", updates=3, ppo_epochs=1)
-        ts.run_ppo_training(args_b)
-
-        # Config C: Pure scripted bot mode (n_ext == 0, GreedyExploiterBot mode=19)
-        print("  4c. Pure scripted bot mode (mode=19, n_ext==0)...", flush=True)
-        args_c = make_args(mode=19, league_dir="", updates=2, ppo_epochs=1)
-        ts.run_ppo_training(args_c)
-
-        # Config D: Multi-map spatial (k_table.shape[0] == 2)
-        other_maps = sorted(glob_p for glob_p in (ROOT / "data/maps").glob("*.toml") if glob_p.name != "offside.toml")
-        if other_maps:
-            print(f"  4d. Multi-map spatial (offside + {other_maps[0].name})...", flush=True)
-            args_d = make_args(
-                map_paths=[str(ROOT / "data/maps/offside.toml"), str(other_maps[0])],
-                num_envs=64,
+            # Config A2: Resume from saved checkpoint AND from an unfused Adam checkpoint (Cycle 1-5 / bc_init compat!)
+            print("  4a2. Resume from fused & unfused Adam checkpoints...", flush=True)
+            args_res = make_args(
+                init_ckpt=str(ckpt_latest),
+                resume=True,
+                league_dir=str(league_dir),
                 updates=2,
                 ppo_epochs=1,
             )
-            ts.run_ppo_training(args_d)
+            ts.run_ppo_training(args_res)
+            _, ck2 = ts.load_spatial_model(str(ckpt_latest), device)
+            assert ck2["update"] == 6
 
-        # Config E: BC DAgger-KL warmup
-        print("  4e. BC DAgger-KL warmup...", flush=True)
-        bc_out = str(tmp / "bc_init.pt")
-        args_e = make_args(bc_updates=2, bc_envs=64, rollout_steps=32, updates=0, bc_save_path=bc_out, eval_games=4)
-        ts.run_ppo_training(args_e)
-        assert Path(bc_out).exists()
+            args_res_unfused = make_args(
+                init_ckpt=str(unfused_ckpt),
+                resume=True,
+                league_dir=str(league_dir),
+                updates=2,
+                ppo_epochs=1,
+            )
+            ts.run_ppo_training(args_res_unfused)
+            m_unfused, ck_u = ts.load_spatial_model(str(ckpt_latest), device)
+            assert ck_u["update"] == 12
+            for name, p in m_unfused.named_parameters():
+                assert torch.isfinite(p).all(), f"Non-finite param {name} after unfused resume!"
 
-        # Config F: Replay export compatibility
-        print("  4f. export_spatial_eval_replay compatibility...", flush=True)
-        env_rep = btdb_env.VecOffsideEnv(str(ROOT / "data"), 1, 6, 400, 19, 0.0, False, [str(ROOT / "data/maps/offside.toml")], 0, True, False)
-        def dummy_pol(obs, tmask, cbits, fbits):
-            return (0, 0, 0)
-        rep_path = str(tmp / "test_replay.json")
-        r_end, l0, l1, win_str = env_rep.export_spatial_eval_replay(dummy_pol, 19, rep_path, 1, 3.33, 0)
-        assert Path(rep_path).exists() and Path(rep_path).stat().st_size > 100
+            # Config A3: Non-divisible num_envs vs minibatches (N=100, minibatches=8 -> auto n_mbs=4) under Async V-trace!
+            print("  4a3. Async V-trace with non-divisible N=100, minibatches=8...", flush=True)
+            args_nondiv = make_args(
+                num_envs=100,
+                minibatches=8,
+                league_dir=str(league_dir),
+                updates=3,
+                ppo_epochs=1,
+            )
+            ts.run_ppo_training(args_nondiv)
+            m_nd, _ = ts.load_spatial_model(str(ckpt_latest), device)
+            for name, p in m_nd.named_parameters():
+                assert torch.isfinite(p).all(), f"Non-finite param {name} after non-divisible N=100!"
 
-    print("  PASS (all 6 end-to-end pipeline configurations succeeded with zero NaNs!)", flush=True)
+            # Config B: Sync PPO (--no-async-ppo) + --no-cuda-graph + 0 league snapshots
+            print("  4b. Sync PPO (--no-async-ppo --no-cuda-graph) + empty league...", flush=True)
+            args_b = make_args(no_async_ppo=True, no_cuda_graph=True, league_dir="", updates=3, ppo_epochs=1)
+            ts.run_ppo_training(args_b)
+
+            # Config C: Pure scripted bot mode (n_ext == 0, GreedyExploiterBot mode=19)
+            print("  4c. Pure scripted bot mode (mode=19, n_ext==0)...", flush=True)
+            args_c = make_args(mode=19, league_dir="", updates=2, ppo_epochs=1)
+            ts.run_ppo_training(args_c)
+
+            # Config D: Multi-map spatial (k_table.shape[0] == 2)
+            other_maps = sorted(glob_p for glob_p in (ROOT / "data/maps").glob("*.toml") if glob_p.name != "offside.toml")
+            if other_maps:
+                print(f"  4d. Multi-map spatial (offside + {other_maps[0].name})...", flush=True)
+                args_d = make_args(
+                    map_paths=[str(ROOT / "data/maps/offside.toml"), str(other_maps[0])],
+                    num_envs=64,
+                    updates=2,
+                    ppo_epochs=1,
+                )
+                ts.run_ppo_training(args_d)
+
+            # Config E: BC DAgger-KL warmup
+            print("  4e. BC DAgger-KL warmup...", flush=True)
+            bc_out = str(tmp / "bc_init.pt")
+            args_e = make_args(bc_updates=2, bc_envs=64, rollout_steps=32, updates=0, bc_save_path=bc_out, eval_games=4)
+            ts.run_ppo_training(args_e)
+            assert Path(bc_out).exists()
+
+            # Config F: Replay export compatibility
+            print("  4f. export_spatial_eval_replay compatibility...", flush=True)
+            env_rep = btdb_env.VecOffsideEnv(str(ROOT / "data"), 1, 6, 400, 19, 0.0, False, [str(ROOT / "data/maps/offside.toml")], 0, True, False)
+            def dummy_pol(obs, tmask, cbits, fbits):
+                return (0, 0, 0)
+            rep_path = str(tmp / "test_replay.json")
+            r_end, l0, l1, win_str = env_rep.export_spatial_eval_replay(dummy_pol, 19, rep_path, 1, 3.33, 0)
+            assert Path(rep_path).exists() and Path(rep_path).stat().st_size > 100
+        finally:
+            os.chdir(old_cwd)
+
+    print("  PASS (all 8 end-to-end pipeline configurations succeeded with zero NaNs!)", flush=True)
 
 
 if __name__ == "__main__":

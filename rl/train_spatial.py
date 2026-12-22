@@ -996,6 +996,29 @@ class _FastStepWorker:
         self._t.join(timeout=2.0)
 
 
+def _clone_opt_state_to_cpu(opt: torch.optim.Optimizer) -> dict:
+    """Deep-copy optimizer state_dict onto CPU so background checkpoint saves never race with live CUDA Adam."""
+    sd = opt.state_dict()
+    state_cpu = {}
+    for k, v in sd["state"].items():
+        if isinstance(v, dict):
+            state_cpu[k] = {
+                sk: (sv.detach().cpu().clone() if isinstance(sv, torch.Tensor) else sv)
+                for sk, sv in v.items()
+            }
+        elif isinstance(v, torch.Tensor):
+            state_cpu[k] = v.detach().cpu().clone()
+        else:
+            state_cpu[k] = v
+    pg_copy = [dict(pg) for pg in sd["param_groups"]]
+    return {"state": state_cpu, "param_groups": pg_copy}
+
+
+def _natural_ckpt_key(path_str: str) -> Tuple[int, str]:
+    m = re.search(r"_c(\d+)(?:\D|$)", Path(path_str).stem)
+    return (int(m.group(1)) if m else -1, path_str)
+
+
 def save_spatial_checkpoint(path: str, model: SpatialDFAGruPolicy, optimizer: torch.optim.Optimizer, update: int, extra: Optional[dict] = None) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -1216,8 +1239,10 @@ def run_bc_warmup(
                 h[:, torch.from_numpy(prev_done).to(device), :] = 0.0
 
         model.train()
-        mb_size = max(1, N // 4)
-        n_mbs = N // mb_size
+        n_mbs = min(4, N)
+        while n_mbs > 1 and (N % n_mbs) != 0:
+            n_mbs -= 1
+        mb_size = N // n_mbs
         perm = np.random.permutation(N)
         loss_t_acc = 0.0
         loss_c_acc = 0.0
@@ -1301,9 +1326,10 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
 
+    loaded_ckpt: Optional[dict] = None
     if args.init_ckpt and Path(args.init_ckpt).exists():
-        model, ckpt = load_spatial_model(args.init_ckpt, device)
-        start_upd = int(ckpt.get("update", 0)) if args.resume else 0
+        model, loaded_ckpt = load_spatial_model(args.init_ckpt, device)
+        start_upd = int(loaded_ckpt.get("update", 0)) if args.resume else 0
         print(
             f"[SPATIAL-PPO] Loaded {args.init_ckpt} "
             f"(start_upd={start_upd}, hidden={model.hidden}/{model.gru_dim}, ptr={model.ptr_dim})",
@@ -1367,7 +1393,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     league_sds: List[Dict[str, torch.Tensor]] = []
     league_names: List[str] = []
     if args.league_dir and Path(args.league_dir).exists():
-        for p in sorted(glob.glob(str(Path(args.league_dir) / "*.pt"))):
+        for p in sorted(glob.glob(str(Path(args.league_dir) / "*.pt")), key=_natural_ckpt_key):
             try:
                 ckpt_opp = torch.load(p, map_location="cpu", weights_only=False)
                 sd_raw = ckpt_opp["model"]
@@ -1411,15 +1437,20 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     league_games = np.zeros(len(league_sds), dtype=np.float64)
 
     opt = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5, fused=use_cuda)
-    if args.resume and args.init_ckpt and Path(args.init_ckpt).exists():
+    if args.resume and loaded_ckpt is not None and "optimizer" in loaded_ckpt:
         try:
-            ckpt = torch.load(args.init_ckpt, map_location=device, weights_only=False)
-            if "optimizer" in ckpt:
-                opt.load_state_dict(ckpt["optimizer"])
-                for pg in opt.param_groups:
-                    pg["lr"] = args.lr
-        except Exception:
-            pass
+            opt.load_state_dict(loaded_ckpt["optimizer"])
+            for pg in opt.param_groups:
+                pg["lr"] = args.lr
+                pg["fused"] = use_cuda
+            # Ensure all optimizer state tensors (including `step`) live on `device` for fused CUDA Adam!
+            for st in opt.state.values():
+                if isinstance(st, dict):
+                    for sk, sv in list(st.items()):
+                        if isinstance(sv, torch.Tensor) and sv.device != device:
+                            st[sk] = sv.to(device=device)
+        except Exception as e:
+            print(f"[SPATIAL-PPO] Warning: failed to restore optimizer state ({e}); using fresh Adam.", flush=True)
 
     # Async Pipelined V-trace PPO configuration (matches train_ppo.py memory guard)
     use_async_ppo = use_cuda and bool(args.async_ppo) and (not bool(args.no_async_ppo)) and (args.updates >= 2)
@@ -1601,7 +1632,12 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_is_place_cpu = buf_is_place_cpu.reshape(T, N)
 
     # Pinned ring buffer for build_packed_gru_plan_into + CPU-precomputed placement indices (ZERO PPO GPU syncs!)
+    # Guarantee exact divisibility (N % n_mbs == 0) so every env is covered by V-trace ref & PPO epochs!
     n_mbs = max(1, min(int(args.minibatches), N))
+    while n_mbs > 1 and (N % n_mbs) != 0:
+        n_mbs -= 1
+    if n_mbs != int(args.minibatches):
+        print(f"[SPATIAL-PPO] Adjusted minibatches {args.minibatches} -> {n_mbs} to divide num_envs={N} evenly.", flush=True)
     mb_envs = N // n_mbs
     n_tok_mb = T * mb_envs
     pack_slots = max(16, n_mbs * (args.ppo_epochs + 2)) if use_async_ppo else 4
@@ -1931,7 +1967,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 buf_af[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_fact_live[:k0])
                 buf_cbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_cbits[:k0])
                 buf_fbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_fbits[:k0])
-                buf_logp[step_t, h_i].index_add_(0, p0_idx_g, cf.d_logp_c_live[:k0] + cf.d_logp_f_live[:k0])
+                fb_valid = (sl.d_fbits[:k0] != 0).float()
+                buf_logp[step_t, h_i].index_add_(0, p0_idx_g, (cf.d_logp_c_live[:k0] + cf.d_logp_f_live[:k0]) * fb_valid)
                 buf_is_place_cpu[step_t, h_i, p0_loc] = (sl.np_fbits[:k0] != 0)
 
             torch.cuda.current_stream().synchronize()
@@ -1997,7 +2034,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     buf_af[step_t, h_i].index_copy_(0, p0_idx_g, f_act0)
                     buf_cbits[step_t, h_i].index_copy_(0, p0_idx_g, cbits_l[:k0])
                     buf_fbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_fbits[:k0])
-                    buf_logp[step_t, h_i].index_add_(0, p0_idx_g, logp_c0 + logp_f0)
+                    fb_valid = (sl.d_fbits[:k0] != 0).float()
+                    buf_logp[step_t, h_i].index_add_(0, p0_idx_g, (logp_c0 + logp_f0) * fb_valid)
                     buf_is_place_cpu[step_t, h_i, p0_loc] = (sl.np_fbits[:k0] != 0)
                 else:
                     f_act_l = _masked_sample_only(f_logits_l, f_mask_l, greedy=False)
@@ -2103,7 +2141,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             model.eval()
             ref_lp_flat = ppo_ref_logp.view(-1)
             with torch.no_grad():
-                k_tab_ref = model.encode_coarse_table(sp_table)
+                with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                    k_tab_ref = model.encode_coarse_table(sp_table)
                 for mb in range(n_mbs):
                     mb_idx = np.arange(mb * mb_envs, (mb + 1) * mb_envs, dtype=np.int64)
                     n_seg, n_init, f_idx, bs_cpu, isrc_t, idst_t, p_idx, n_place = _prepare_pack_slot(
@@ -2374,17 +2413,6 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             if use_async_ppo and rollout_stream is not None:
                 with torch.cuda.stream(rollout_stream):
                     _run_rollout_body()
-                    # Bootstrap next_val on rollout_stream using pol_inf (masked by final done!)
-                    with torch.no_grad():
-                        nv_parts = []
-                        for h_i in range(H_halves):
-                            pk = packs[h_i]
-                            pk.copy_h2d(non_blocking=True)
-                            keep0 = (1.0 - pk.d_done).to(amp_dtype).view(1, N_h, 1)
-                            h_boot = h_live_list[h_i][:, :N_h, :] * keep0
-                            _, nv_h, _, _ = pol_inf.forward_trunk_step(pk.d_o0, h_boot)
-                            nv_parts.append(nv_h.float())
-                        boot_next_val = torch.cat(nv_parts, dim=0)
             else:
                 _run_rollout_body()
                 with torch.no_grad():
@@ -2411,11 +2439,22 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 if ppo_pending:
                     _collect_pending_metrics_and_log(done_flag=False)
                 with torch.cuda.stream(rollout_stream):
-                    # Sync fresh trained weights into pol_inf + in-place k_tab for CUDA Graphs!
+                    # Sync fresh trained weights (theta_{u-1}) into pol_inf BEFORE computing bootstrap V(s_T)
+                    # so V(s_T) matches the exact theta_{u-1} value head used by do_vtrace_ref!
                     if upd > first_upd:
                         _sync_bf16_copy(model, pol_inf, flatten=False)
                         with torch.no_grad():
                             d_k_tab_live.copy_(pol_inf.encode_coarse_table(sp_table_inf))
+                    with torch.no_grad():
+                        nv_parts = []
+                        for h_i in range(H_halves):
+                            pk = packs[h_i]
+                            pk.copy_h2d(non_blocking=True)
+                            keep0 = (1.0 - pk.d_done).to(amp_dtype).view(1, N_h, 1)
+                            h_boot = h_live_list[h_i][:, :N_h, :] * keep0
+                            _, nv_h, _, _ = pol_inf.forward_trunk_step(pk.d_o0, h_boot)
+                            nv_parts.append(nv_h.float())
+                        ppo_next_val.copy_(torch.cat(nv_parts, dim=0))
                     # Copy rollout -> ppo double buffers
                     ppo_obs.copy_(buf_obs)
                     ppo_tmask.copy_(buf_tmask)
@@ -2429,7 +2468,6 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ppo_val.copy_(buf_val)
                     ppo_rew.copy_(buf_rew)
                     ppo_done_t.copy_(buf_done_t)
-                    ppo_next_val.copy_(boot_next_val)
                     ppo_h0_init.copy_(buf_h0_init)
                     rollout_ready_event.record(rollout_stream)
 
@@ -2456,9 +2494,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         with torch.no_grad():
                             d_k_tab_live.copy_(pol_inf.encode_coarse_table(sp_table_inf))
                     ckpt_path = str(Path(args.save_dir) / "spatial_latest.pt")
-                    # Async CPU checkpoint write so disk I/O doesn't stall GPU!
-                    sd_cpu = {k: v.detach().cpu() for k, v in model.state_dict().items()}
-                    opt_cpu = opt.state_dict()
+                    # Deep-copy BOTH model & optimizer tensors to CPU synchronously before async disk write!
+                    sd_cpu = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+                    opt_cpu = _clone_opt_state_to_cpu(opt)
                     payload = {
                         "arch": "v4_spatial",
                         "obs_dim": model.obs_dim,
