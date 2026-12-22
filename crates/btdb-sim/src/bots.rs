@@ -2707,7 +2707,7 @@ impl GrandmasterDfaBot {
                         }
                     }
                 } else if p.cash >= gz_full_cost {
-                    for &(ax, ay) in &[(240.0, 320.0), (200.0, 240.0), (350.0, 410.0), (135.0, 145.0)] {
+                    for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
                         if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
                             actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                             return;
@@ -2823,7 +2823,7 @@ impl GrandmasterDfaBot {
                             }
                         }
                     } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                        for &(ax, ay) in &[(240.0, 320.0), (200.0, 240.0), (350.0, 410.0), (135.0, 145.0)] {
+                        for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
                             if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
                                 actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                                 return;
@@ -3025,7 +3025,7 @@ impl GrandmasterDfaBot {
                         }
                     }
                 } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                    for &(ax, ay) in &[(240.0, 320.0), (200.0, 240.0), (350.0, 410.0), (135.0, 145.0)] {
+                    for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
                         if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
                             actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                             return;
@@ -3044,7 +3044,7 @@ impl GrandmasterDfaBot {
                         }
                     }
                 } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                    for &(ax, ay) in &[(240.0, 320.0), (200.0, 240.0), (350.0, 410.0), (135.0, 145.0)] {
+                    for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
                         if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
                             actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                             return;
