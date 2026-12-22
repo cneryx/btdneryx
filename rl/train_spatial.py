@@ -2656,6 +2656,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         cur_lr: float,
         cur_ent: float,
         do_vtrace_ref: bool,
+        critic_only: bool = False,
     ) -> Tuple[int, Optional[torch.Tensor]]:
         """Executes GAE/V-trace + packed bf16 GRU PPO with ZERO per-MB GPU syncs!"""
         for pg in opt.param_groups:
@@ -2839,11 +2840,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ent_c_opt = torch.zeros((), device=device)
                     ent_f_mean = torch.zeros((), device=device)
 
-                vf_loss = 0.5 * F.mse_loss(new_val.float(), ret_p)
-                ent_t_mean = ent_t.mean()
-                sp_ent_w = spatial_ent_coef if spatial_ent_coef >= 0.0 else (cur_ent * args.spatial_ent_mult)
-
-                loss = pg_loss + args.vf_coef * vf_loss - cur_ent * ent_t_mean - sp_ent_w * (ent_c_opt + 0.5 * ent_f_mean)
+                if critic_only:
+                    vf_loss = 0.5 * F.mse_loss(model.critic(h_out.detach()).squeeze(-1).float(), ret_p)
+                    ent_t_mean = ent_t.mean()
+                    loss = args.vf_coef * vf_loss
+                else:
+                    vf_loss = 0.5 * F.mse_loss(new_val.float(), ret_p)
+                    ent_t_mean = ent_t.mean()
+                    sp_ent_w = spatial_ent_coef if spatial_ent_coef >= 0.0 else (cur_ent * args.spatial_ent_mult)
+                    loss = pg_loss + args.vf_coef * vf_loss - cur_ent * ent_t_mean - sp_ent_w * (ent_c_opt + 0.5 * ent_f_mean)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
                 opt.step()
@@ -3052,10 +3057,14 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 np.copyto(ppo_is_place_cpu, buf_is_place_cpu.reshape(T, L))
 
                 # 2. Launch PPO asynchronously on ppo_stream (overlaps with upd+1 rollout!)
+                critic_only_now = (upd - first_upd) < int(getattr(args, "critic_warmup_updates", 0))
                 with torch.cuda.stream(ppo_stream):
                     ppo_stream.wait_event(rollout_ready_event)
                     _run_ppo_update_on_current_stream(
-                        cur_lr, cur_ent, do_vtrace_ref=(upd > first_upd) or (coarse_explore_eps > 0.0) or (type_explore_eps > 0.0)
+                        cur_lr,
+                        cur_ent,
+                        do_vtrace_ref=(upd > first_upd) or (coarse_explore_eps > 0.0) or (type_explore_eps > 0.0),
+                        critic_only=critic_only_now,
                     )
                     ppo_done_event.record(ppo_stream)
 
@@ -3095,7 +3104,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     pending_saves.append(save_executor.submit(_save_job))
             else:
                 # Sync PPO path (zero double-buffer overhead, 100% on-policy!)
-                _run_ppo_update_on_current_stream(cur_lr, cur_ent, do_vtrace_ref=False)
+                critic_only_now = (upd - first_upd) < int(getattr(args, "critic_warmup_updates", 0))
+                _run_ppo_update_on_current_stream(cur_lr, cur_ent, do_vtrace_ref=False, critic_only=critic_only_now)
                 _sync_bf16_copy(model, pol_inf, flatten=False)
                 with torch.no_grad():
                     d_k_tab_live.copy_(pol_inf.encode_coarse_table(sp_table_inf))
@@ -3201,6 +3211,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bc-lr", type=float, default=6e-4)
     p.add_argument("--bc-teacher", choices=("legacy", "grandmaster", "mix"), default="legacy")
     p.add_argument("--bc-save-path", default="")
+    p.add_argument("--critic-warmup-updates", type=int, default=0, help="Freeze actor/trunk for first N updates to calibrate critic from BC")
     return p.parse_args()
 
 

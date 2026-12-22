@@ -70,8 +70,10 @@ def main() -> None:
     ap.add_argument("--heatmap-prefix", default="offside_c")
     ap.add_argument("--heatmap-dir", default=str(ROOT / "replays" / "heatmaps"))
     ap.add_argument("--label-prefix", default="")
+    ap.add_argument("--lr-max", type=float, default=1.8e-4)
     ap.add_argument("--lr-floor", type=float, default=8e-5)
     ap.add_argument("--ent-floor", type=float, default=0.0008)
+    ap.add_argument("--critic-warmup-updates", type=int, default=0, help="Critic-only warmup updates on start-cycle (prevents BC actor shock)")
     args = ap.parse_args()
 
     save_dir = Path(args.save_dir)
@@ -94,8 +96,8 @@ def main() -> None:
         ent_hi = max(args.ent_floor, 0.0020 * (0.85 ** (cyc - 1)))
         ent_lo = max(args.ent_floor * 0.625, 0.0012 * (0.85 ** (cyc - 1)))
         sp_ent = max(0.008, 0.025 * (0.85 ** (cyc - 1)))
-        lr_hi = max(args.lr_floor, 1.8e-4 * (0.92 ** (cyc - 1)))
-        lr_lo = max(args.lr_floor * 0.625, 1.0e-4 * (0.92 ** (cyc - 1)))
+        lr_hi = max(args.lr_floor, args.lr_max * (0.92 ** (cyc - 1)))
+        lr_lo = max(args.lr_floor * 0.625, (args.lr_max * (1.0 / 1.8)) * (0.92 ** (cyc - 1)))
 
         cmd = [
             PY, "-u", str(ROOT / "rl" / "train_spatial.py"),
@@ -130,6 +132,8 @@ def main() -> None:
             cmd.append("--drill-mix")
         if not args.dual_selfplay:
             cmd.append("--no-dual-selfplay")
+        if cyc == args.start_cycle and args.critic_warmup_updates > 0:
+            cmd.extend(["--critic-warmup-updates", str(args.critic_warmup_updates)])
         if cyc > 1 and cur_ckpt:
             cmd.append("--resume")
         print(f"\n================ SPATIAL CYCLE {cyc} (ent={ent_hi:.4f}->{ent_lo:.4f}, sp={sp_ent:.4f}, lr={lr_hi:.1e}) ================", flush=True)
