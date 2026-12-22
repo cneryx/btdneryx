@@ -2671,8 +2671,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         critic_only: bool = False,
     ) -> Tuple[int, Optional[torch.Tensor]]:
         """Executes GAE/V-trace + packed bf16 GRU PPO with ZERO per-MB GPU syncs!"""
+        eff_lr = max(cur_lr, 1.0e-3) if critic_only else cur_lr
         for pg in opt.param_groups:
-            pg["lr"] = cur_lr
+            pg["lr"] = eff_lr
 
         ppo_obs_flat = ppo_obs.view(-1, V4_OBS_DIM)
         ppo_tm_flat = ppo_tmask.view(-1, SPATIAL_NUM_TYPES)
@@ -2822,6 +2823,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     old_lpf_s = ppo_lpf_flat.index_select(0, f_place)
                     adv_sp = adv_p.index_select(0, p_idx)
                     slots = at_p.index_select(0, p_idx) - 1
+                    # Per-tower conditional baseline for Heads 2 & 3 (pi(c,f | s, type)):
+                    # removes global action-type bias (e.g. R1 step-0 TD jump) so spatial heads
+                    # strictly compare spots against other spots instead of pushing all spots down!
+                    one_hot_s = F.one_hot(slots.clamp(0, 2), num_classes=3).float()
+                    cnt_s = one_hot_s.sum(dim=0)
+                    adv_sum_s = (adv_sp.unsqueeze(1) * one_hot_s).sum(dim=0)
+                    adv_mean_s = adv_sum_s / cnt_s.clamp_min(1.0)
+                    has_multi_s = (cnt_s >= 2.0).float()
+                    adv_sp_c = adv_sp - (adv_mean_s * has_multi_s)[slots.clamp(0, 2)]
                     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                         k_tab = model.encode_coarse_table(sp_table)
                         h_p = h_out.index_select(0, p_idx)
@@ -2830,18 +2840,16 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     lp_c, ent_c = _masked_logp_and_ent(c_logits, unpack_u64_bits_1200(cb_s, bit_masks_64), ac_s)
                     lp_f, ent_f = _masked_logp_and_ent(f_logits, unpack_u64_bits_64(fb_s, bit_masks_64), af_s)
                     ratio_c = (lp_c - old_lpc_s).clamp(-20.0, 20.0).exp()
-                    pg_raw_c = torch.maximum(-adv_sp * ratio_c, -adv_sp * ratio_c.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef))
+                    pg_raw_c = torch.maximum(-adv_sp_c * ratio_c, -adv_sp_c * ratio_c.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef))
                     if dual_clip_coef > 1.0:
-                        pg_raw_c = torch.where(adv_sp < 0.0, torch.minimum(pg_raw_c, -adv_sp * dual_clip_coef), pg_raw_c)
+                        pg_raw_c = torch.where(adv_sp_c < 0.0, torch.minimum(pg_raw_c, -adv_sp_c * dual_clip_coef), pg_raw_c)
                     ratio_f = (lp_f - old_lpf_s).clamp(-20.0, 20.0).exp()
-                    pg_raw_f = torch.maximum(-adv_sp * ratio_f, -adv_sp * ratio_f.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef))
+                    pg_raw_f = torch.maximum(-adv_sp_c * ratio_f, -adv_sp_c * ratio_f.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef))
                     if dual_clip_coef > 1.0:
-                        pg_raw_f = torch.where(adv_sp < 0.0, torch.minimum(pg_raw_f, -adv_sp * dual_clip_coef), pg_raw_f)
+                        pg_raw_f = torch.where(adv_sp_c < 0.0, torch.minimum(pg_raw_f, -adv_sp_c * dual_clip_coef), pg_raw_f)
                     pg_loss = pg_type + 0.06 * pg_raw_c.mean() + 0.04 * pg_raw_f.mean()
                     ent_c_mean = ent_c.mean()
                     # Sync-free equal per-tower coarse entropy so low-count Dart placements aren't drowned out by Farms/Aces!
-                    one_hot_s = F.one_hot(slots.clamp(0, 2), num_classes=3).float()
-                    cnt_s = one_hot_s.sum(dim=0)
                     ent_sum_s = (ent_c.unsqueeze(1) * one_hot_s).sum(dim=0)
                     present_s = (cnt_s > 0.5).float()
                     ent_c_opt = (ent_sum_s / cnt_s.clamp_min(1.0) * present_s).sum() / present_s.sum().clamp_min(1.0)
