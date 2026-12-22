@@ -1766,8 +1766,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 print(f"[LEAGUE] Skipping {p}: {e}", flush=True)
 
     has_league = (len(league_sds) > 0) and any(nx > 0 for nx in n_ext_list)
-    n_sp_list = [nx if not has_league else (nx // 2) for nx in n_ext_list]
-    n_pfsp_list = [nx - nsp for nx, nsp in zip(n_ext_list, n_sp_list)]
+    lg_frac = min(1.0, max(0.0, float(getattr(args, "league_frac", 0.5))))
+    n_pfsp_list = [0 if not has_league else int(round(nx * lg_frac)) for nx in n_ext_list]
+    n_sp_list = [nx - npf for nx, npf in zip(n_ext_list, n_pfsp_list)]
     n_sp_total = sum(n_sp_list)
     dual_sp = (
         bool(getattr(args, "dual_selfplay", True))
@@ -3141,6 +3142,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--init-ckpt", default="")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--league-dir", default="")
+    p.add_argument("--league-frac", type=float, default=0.5, help="Fraction of external P1 slots assigned to frozen league snapshots (0.5=50/50 SP+PFSP, 1.0=100%% frozen league exploiter)")
     p.add_argument("--hidden", type=int, default=512)
     p.add_argument("--gru-dim", type=int, default=384)
     p.add_argument("--ptr-dim", type=int, default=64)

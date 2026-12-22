@@ -61,28 +61,48 @@ def main() -> None:
     ap.add_argument("--eval-games", type=int, default=24)
     ap.add_argument("--no-drill-mix", action="store_true", default=False, help="Disable 15%% R11/R17/R21 drills (default: 85%% R1 + 15%% drills)")
     ap.add_argument("--dual-selfplay", action="store_true", default=False, help="Enable dual-learner self-play (default: off to preserve 37.5/62.5 bot mix)")
+    ap.add_argument("--league-frac", type=float, default=0.5, help="Fraction of external P1 slots assigned to league snapshots (1.0=100%% frozen exploiter)")
+    ap.add_argument("--save-dir", default=str(SAVE_DIR))
+    ap.add_argument("--league-dir", default=str(LEAGUE_DIR))
+    ap.add_argument("--log-file", default=str(LOG_FILE))
+    ap.add_argument("--no-league-add", action="store_true", default=False, help="Do not copy new cycle checkpoints into league-dir (keeps frozen target intact for exploiter)")
+    ap.add_argument("--ckpt-prefix", default="spatial_offside_c")
+    ap.add_argument("--heatmap-prefix", default="offside_c")
+    ap.add_argument("--lr-floor", type=float, default=8e-5)
+    ap.add_argument("--ent-floor", type=float, default=0.0008)
     args = ap.parse_args()
 
-    SAVE_DIR.mkdir(parents=True, exist_ok=True)
-    LEAGUE_DIR.mkdir(parents=True, exist_ok=True)
-    _ensure_log_header()
+    save_dir = Path(args.save_dir)
+    league_dir = Path(args.league_dir)
+    log_file = Path(args.log_file)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    league_dir.mkdir(parents=True, exist_ok=True)
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    if not log_file.exists():
+        log_file.write_text(
+            "# Offside v4 Unrestricted 2px Spatial (`30×40 × 8×8 = 76,800` spots) Training Log\n\n"
+            "| Cycle | Upds | Time | Train WR | avgR | entT | entC | entF | GM | Greedy | ProFarm | FAO | NFM | HFI | NFI | TFW | CBM | NIV |\n"
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
+            encoding="utf-8",
+        )
 
     cur_ckpt = args.init_ckpt
     for cyc in range(args.start_cycle, args.end_cycle + 1):
         # Smooth entropy & LR schedule across cycles (2D ConvNet + Decoupled Factored PPO)
-        ent_hi = max(0.0008, 0.0020 * (0.85 ** (cyc - 1)))
-        ent_lo = max(0.0005, 0.0012 * (0.85 ** (cyc - 1)))
+        ent_hi = max(args.ent_floor, 0.0020 * (0.85 ** (cyc - 1)))
+        ent_lo = max(args.ent_floor * 0.625, 0.0012 * (0.85 ** (cyc - 1)))
         sp_ent = max(0.008, 0.025 * (0.85 ** (cyc - 1)))
-        lr_hi = max(8e-5, 1.8e-4 * (0.92 ** (cyc - 1)))
-        lr_lo = max(5e-5, 1.0e-4 * (0.92 ** (cyc - 1)))
+        lr_hi = max(args.lr_floor, 1.8e-4 * (0.92 ** (cyc - 1)))
+        lr_lo = max(args.lr_floor * 0.625, 1.0e-4 * (0.92 ** (cyc - 1)))
 
         cmd = [
             PY, "-u", str(ROOT / "rl" / "train_spatial.py"),
             "--map-paths", "data/maps/offside.toml",
             "--init-ckpt", cur_ckpt,
             "--cycle", str(cyc),
-            "--league-dir", str(LEAGUE_DIR),
-            "--save-dir", str(SAVE_DIR),
+            "--league-dir", str(league_dir),
+            "--league-frac", f"{args.league_frac:.4f}",
+            "--save-dir", str(save_dir),
             "--mode", str(args.mode),
             "--num-envs", str(args.num_envs),
             "--rollout-steps", "128",
@@ -128,11 +148,12 @@ def main() -> None:
             print(f"[RUNNER] Cycle {cyc} failed with exit code {rc}!", flush=True)
             sys.exit(rc)
 
-        # Archive cycle checkpoint & add to PFSP league
-        arch = SAVE_DIR / f"spatial_offside_c{cyc}.pt"
-        shutil.copy2(SAVE_DIR / "spatial_latest.pt", arch)
-        shutil.copy2(arch, LEAGUE_DIR / f"spatial_c{cyc}.pt")
-        _prune_league(max_snaps=6)
+        # Archive cycle checkpoint & optionally add to PFSP league
+        arch = save_dir / f"{args.ckpt_prefix}{cyc}.pt"
+        shutil.copy2(save_dir / "spatial_latest.pt", arch)
+        if not args.no_league_add:
+            shutil.copy2(arch, league_dir / f"spatial_c{cyc}.pt")
+            _prune_league(max_snaps=6)
         cur_ckpt = str(arch)
 
         # Parse metrics & append to markdown log
@@ -157,22 +178,22 @@ def main() -> None:
             f"{gm_cell} | {_ev('GreedyBot')} | {_ev('ProFarm')} | {_ev('FarmAllOut')} | {_ev('NFM')} | {_ev('HFI')} | "
             f"{_ev('NFI')} | {_ev('TFW')} | {_ev('CBM')} | {_ev('NIV')} |\n"
         )
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
+        with open(log_file, "a", encoding="utf-8") as f:
             f.write(row)
-        print(f"[RUNNER] Logged Cycle {cyc} -> {LOG_FILE}", flush=True)
+        print(f"[RUNNER] Logged Cycle {cyc} -> {log_file}", flush=True)
 
         # Render CPU-only exact 2px spatial placement heatmap & update progression strip
         try:
             hm_env = os.environ.copy()
             hm_env["CUDA_VISIBLE_DEVICES"] = ""
             hm_dir = ROOT / "replays" / "heatmaps"
-            hm_out = hm_dir / f"offside_c{cyc}_heatmap.png"
-            prog_out = hm_dir / "offside_progression.png"
+            hm_out = hm_dir / f"{args.heatmap_prefix}{cyc}_heatmap.png"
+            prog_out = hm_dir / ("offside_progression.png" if args.heatmap_prefix == "offside_c" else f"{args.heatmap_prefix}progression.png")
             hm_cmd = [
                 PY, "-u", str(ROOT / "scripts" / "render_spatial_heatmap.py"),
                 "--ckpt", str(arch),
                 "--out", str(hm_out),
-                "--label", f"Cycle {cyc}",
+                "--label", f"Cycle {cyc}" if args.heatmap_prefix == "offside_c" else f"Exploiter E{cyc}",
                 "--progression-dir", str(hm_dir),
                 "--progression-out", str(prog_out),
                 "--device", "cpu",
