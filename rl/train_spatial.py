@@ -362,6 +362,12 @@ class SpatialDFAGruPolicy(nn.Module):
         q = q_all.gather(1, idx_t).squeeze(1)
         q = F.layer_norm(q, (self.ptr_dim,), eps=1e-5)
         scale = self.ptr_scale * self.coarse_gain.clamp(0.05, 4.0)
+        if k_table.shape[0] == 1:
+            # Zero-copy TensorCore GEMM against L2-resident (3*1200, ptr_dim) keys, then gather tower_slot!
+            # Avoids materializing a (K, 1200, ptr_dim) ~40-78 MB gathered tensor + memory-bound bmm per step.
+            logits_3 = F.linear(q, k_table[0].reshape(3 * SPATIAL_CELLS, self.ptr_dim)).view(-1, 3, SPATIAL_CELLS)
+            idx_c = tower_slots.view(-1, 1, 1).expand(-1, 1, SPATIAL_CELLS)
+            return logits_3.gather(1, idx_c).squeeze(1) * scale
         k_sel = k_table[map_ids, tower_slots]
         return torch.bmm(k_sel, q.unsqueeze(-1)).squeeze(-1) * scale
 
@@ -859,12 +865,19 @@ class _SpatialCoarseFineGraphs:
         cap_live: int,
         cap_pf: int,
         use_cuda_graph: bool,
+        cap_live_small: int = 0,
+        cap_pf_small: int = 0,
     ):
         self.cap_live = int(cap_live)
         self.cap_pf = int(cap_pf) if (sp is not None and opp_inf is not None and d_k_tab_opp is not None) else 0
+        self.cap_live_small = int(cap_live_small) if (0 < int(cap_live_small) < self.cap_live) else 0
+        self.cap_pf_small = min(int(cap_pf_small), self.cap_pf) if (self.cap_live_small > 0 and self.cap_pf > 0 and int(cap_pf_small) > 0) else 0
         self.enabled = False
+        self.small_enabled = False
         self.coarse_graph: Optional[torch.cuda.CUDAGraph] = None
         self.fine_graph: Optional[torch.cuda.CUDAGraph] = None
+        self.small_coarse_graph: Optional[torch.cuda.CUDAGraph] = None
+        self.small_fine_graph: Optional[torch.cuda.CUDAGraph] = None
         if (not use_cuda_graph) or (tr.graph is None) or (self.cap_live <= 0):
             return
 
@@ -873,7 +886,7 @@ class _SpatialCoarseFineGraphs:
         cl = self.cap_live
         cp = self.cap_pf
 
-        # Static intermediate & output tensors for CUDA Graph capture
+        # Static intermediate & output tensors for CUDA Graph capture (shared by small + large buckets!)
         self.d_h_p_live = torch.empty((cl, pol_inf.gru_dim), dtype=inf_dt, device=device)
         self.d_mids_p_live = torch.empty((cl,), dtype=torch.int64, device=device)
         self.d_cact_live = torch.empty((cl,), dtype=torch.int64, device=device)
@@ -902,67 +915,86 @@ class _SpatialCoarseFineGraphs:
             sp.d_cbits[:cp, 0].fill_(1)
             sp.d_fbits[:cp].fill_(1)
 
-        idx_l_v = sl.d_idx[:cl]
-        slots_l_v = sl.d_slots[:cl]
-        cbits_l_v = sl.d_cbits[:cl]
-        fbits_l_v = sl.d_fbits[:cl]
-        if cp > 0 and sp is not None:
-            idx_p_v = sp.d_idx[:cp]
-            slots_p_v = sp.d_slots[:cp]
-            cbits_p_v = sp.d_cbits[:cp]
-            fbits_p_v = sp.d_fbits[:cp]
-        else:
-            idx_p_v = slots_p_v = cbits_p_v = fbits_p_v = None
-
-        def _coarse_body() -> None:
-            torch.index_select(tr.d_h_out_live, 0, idx_l_v, out=self.d_h_p_live)
-            torch.index_select(tr.d_mids_live, 0, idx_l_v, out=self.d_mids_p_live)
-            c_mask_l = unpack_u64_bits_1200(cbits_l_v, bit_masks_64)
-            c_logits_l = pol_inf.coarse_logits_for_placements(self.d_h_p_live, slots_l_v, self.d_mids_p_live, d_k_tab_live)
-            c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(c_logits_l, c_mask_l, greedy=False)
-            self.d_cact_live.copy_(c_act_l)
-            self.d_logp_c_live.copy_(lp_c_l)
-            if cp > 0 and opp_inf is not None and d_k_tab_opp is not None:
-                torch.index_select(tr.d_h_out_pfsp, 0, idx_p_v, out=self.d_h_p_pf)
-                torch.index_select(tr.d_mids_pfsp, 0, idx_p_v, out=self.d_mids_p_pf)
-                c_mask_p = unpack_u64_bits_1200(cbits_p_v, bit_masks_64)
-                c_logits_p = opp_inf.coarse_logits_for_placements(self.d_h_p_pf, slots_p_v, self.d_mids_p_pf, d_k_tab_opp)
-                c_act_p = _masked_sample_only(c_logits_p, c_mask_p, greedy=False)
-                self.d_cact_pf.copy_(c_act_p)
-
-        def _fine_body() -> None:
-            f_mask_l = unpack_u64_bits_64(fbits_l_v, bit_masks_64)
-            f_logits_l = pol_inf.fine_logits_for_placements(
-                self.d_h_p_live, slots_l_v, self.d_mids_p_live, self.d_cact_live, d_k_tab_live
-            )
-            f_act_l, lp_f_l, _ = _masked_log_softmax_and_sample(f_logits_l, f_mask_l, greedy=False)
-            self.d_fact_live.copy_(f_act_l)
-            self.d_logp_f_live.copy_(lp_f_l)
-            if cp > 0 and opp_inf is not None and d_k_tab_opp is not None:
-                f_mask_p = unpack_u64_bits_64(fbits_p_v, bit_masks_64)
-                f_logits_p = opp_inf.fine_logits_for_placements(
-                    self.d_h_p_pf, slots_p_v, self.d_mids_p_pf, self.d_cact_pf, d_k_tab_opp
-                )
-                f_act_p = _masked_sample_only(f_logits_p, f_mask_p, greedy=False)
-                self.d_fact_pf.copy_(f_act_p)
-
-        s = torch.cuda.Stream()
-        s.wait_stream(torch.cuda.current_stream())
-        with torch.cuda.stream(s), torch.no_grad():
-            for _ in range(3):
-                _coarse_body()
-                _fine_body()
-        torch.cuda.current_stream().wait_stream(s)
-
         pool = tr.graph.pool()
-        self.coarse_graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(self.coarse_graph, pool=pool), torch.no_grad():
-            _coarse_body()
 
-        self.fine_graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(self.fine_graph, pool=pool), torch.no_grad():
-            _fine_body()
+        def _capture_pair(b_l: int, b_p: int) -> Tuple[torch.cuda.CUDAGraph, torch.cuda.CUDAGraph]:
+            idx_l_v = sl.d_idx[:b_l]
+            slots_l_v = sl.d_slots[:b_l]
+            cbits_l_v = sl.d_cbits[:b_l]
+            fbits_l_v = sl.d_fbits[:b_l]
+            h_p_l_v = self.d_h_p_live[:b_l]
+            mids_l_v = self.d_mids_p_live[:b_l]
+            cact_l_v = self.d_cact_live[:b_l]
+            lpc_l_v = self.d_logp_c_live[:b_l]
+            fact_l_v = self.d_fact_live[:b_l]
+            lpf_l_v = self.d_logp_f_live[:b_l]
+
+            if b_p > 0 and sp is not None and self.d_h_p_pf is not None:
+                idx_p_v = sp.d_idx[:b_p]
+                slots_p_v = sp.d_slots[:b_p]
+                cbits_p_v = sp.d_cbits[:b_p]
+                fbits_p_v = sp.d_fbits[:b_p]
+                h_p_p_v = self.d_h_p_pf[:b_p]
+                mids_p_v = self.d_mids_p_pf[:b_p]
+                cact_p_v = self.d_cact_pf[:b_p]
+                fact_p_v = self.d_fact_pf[:b_p]
+            else:
+                idx_p_v = slots_p_v = cbits_p_v = fbits_p_v = None
+                h_p_p_v = mids_p_v = cact_p_v = fact_p_v = None
+
+            def _coarse_body() -> None:
+                torch.index_select(tr.d_h_out_live, 0, idx_l_v, out=h_p_l_v)
+                torch.index_select(tr.d_mids_live, 0, idx_l_v, out=mids_l_v)
+                c_mask_l = unpack_u64_bits_1200(cbits_l_v, bit_masks_64)
+                c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l_v, slots_l_v, mids_l_v, d_k_tab_live)
+                c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(c_logits_l, c_mask_l, greedy=False)
+                cact_l_v.copy_(c_act_l)
+                lpc_l_v.copy_(lp_c_l)
+                if b_p > 0 and opp_inf is not None and d_k_tab_opp is not None:
+                    torch.index_select(tr.d_h_out_pfsp, 0, idx_p_v, out=h_p_p_v)
+                    torch.index_select(tr.d_mids_pfsp, 0, idx_p_v, out=mids_p_v)
+                    c_mask_p = unpack_u64_bits_1200(cbits_p_v, bit_masks_64)
+                    c_logits_p = opp_inf.coarse_logits_for_placements(h_p_p_v, slots_p_v, mids_p_v, d_k_tab_opp)
+                    c_act_p = _masked_sample_only(c_logits_p, c_mask_p, greedy=False)
+                    cact_p_v.copy_(c_act_p)
+
+            def _fine_body() -> None:
+                f_mask_l = unpack_u64_bits_64(fbits_l_v, bit_masks_64)
+                f_logits_l = pol_inf.fine_logits_for_placements(
+                    h_p_l_v, slots_l_v, mids_l_v, cact_l_v, d_k_tab_live
+                )
+                f_act_l, lp_f_l, _ = _masked_log_softmax_and_sample(f_logits_l, f_mask_l, greedy=False)
+                fact_l_v.copy_(f_act_l)
+                lpf_l_v.copy_(lp_f_l)
+                if b_p > 0 and opp_inf is not None and d_k_tab_opp is not None:
+                    f_mask_p = unpack_u64_bits_64(fbits_p_v, bit_masks_64)
+                    f_logits_p = opp_inf.fine_logits_for_placements(
+                        h_p_p_v, slots_p_v, mids_p_v, cact_p_v, d_k_tab_opp
+                    )
+                    f_act_p = _masked_sample_only(f_logits_p, f_mask_p, greedy=False)
+                    fact_p_v.copy_(f_act_p)
+
+            s = torch.cuda.Stream()
+            s.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(s), torch.no_grad():
+                for _ in range(3):
+                    _coarse_body()
+                    _fine_body()
+            torch.cuda.current_stream().wait_stream(s)
+
+            cg = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(cg, pool=pool), torch.no_grad():
+                _coarse_body()
+            fg = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(fg, pool=pool), torch.no_grad():
+                _fine_body()
+            return cg, fg
+
+        self.coarse_graph, self.fine_graph = _capture_pair(cl, cp)
         self.enabled = True
+        if self.cap_live_small > 0:
+            self.small_coarse_graph, self.small_fine_graph = _capture_pair(self.cap_live_small, self.cap_pf_small)
+            self.small_enabled = True
 
 
 class _FastStepWorker:
@@ -1594,6 +1626,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         n_l_h = N_h + n_sp_list[h_i]
         cap_l = min(n_l_h, max(256, ((n_l_h // 4 + 63) & ~63)))
         cap_p = min(n_pfsp_list[h_i], max(128, ((n_pfsp_list[h_i] // 3 + 63) & ~63))) if n_pfsp_list[h_i] > 0 else 0
+        cap_l_small = min(128, cap_l) if cap_l > 128 else 0
+        cap_p_small = min(64, cap_p) if (cap_l_small > 0 and cap_p > 0) else 0
         cf_graphs.append(
             _SpatialCoarseFineGraphs(
                 pol_inf=pol_inf,
@@ -1607,6 +1641,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 cap_live=cap_l,
                 cap_pf=cap_p,
                 use_cuda_graph=use_cuda_graph,
+                cap_live_small=cap_l_small,
+                cap_pf_small=cap_p_small,
             )
         )
 
@@ -1867,6 +1903,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         else:
             prev_done_list[h_i].fill(False)
 
+    ev_at_d2h = torch.cuda.Event() if use_cuda else None
+    ev_fine_d2h = torch.cuda.Event() if use_cuda else None
+
     @torch.no_grad()
     def _act_half_step(h_i: int, step_t: int) -> None:
         pk = packs[h_i]
@@ -1875,16 +1914,19 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         n_sp_h = n_sp_list[h_i]
         n_pf_h = n_pfsp_list[h_i]
 
-        # 1. Single packed H2D + CUDA-graphed Stage-1 trunk + action_type sampling + CUDA-graphed store
+        # 1. Single packed H2D + CUDA-graphed Stage-1 trunk + action_type sampling;
+        #    record event after D2H so tr.run_store() overlaps with CPU coarse-mask lookup!
         pk.copy_h2d(non_blocking=use_cuda)
         tr.run()
         h_at_all_list[h_i].copy_(tr.d_at_all, non_blocking=use_cuda)
+        if ev_at_d2h is not None:
+            ev_at_d2h.record(torch.cuda.current_stream())
         tr.run_store()
         buf_done_cpu[step_t, h_i] = prev_done_list[h_i]
         buf_is_place_cpu[step_t, h_i].fill(False)
 
-        if use_cuda:
-            torch.cuda.current_stream().synchronize()
+        if ev_at_d2h is not None:
+            ev_at_d2h.synchronize()
 
         at_all = np_at_all_list[h_i]
         at0_np = at_all[:N_h]
@@ -1936,10 +1978,14 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             sp.np_idx[:k2] = pf_loc
             sp.np_slots[:k2] = slots2
 
-        # Fast CUDA-Graphed Stage-2 (Coarse) + Stage-3 (Fine) path (covers 99.9%+ of steps!)
+        # Fast 2-bucket CUDA-Graphed Stage-2 (Coarse) + Stage-3 (Fine) path (covers 99.9%+ of steps!)
         if cf.enabled and k_live <= cf.cap_live and k2 <= cf.cap_pf:
-            cl = cf.cap_live
-            cp = cf.cap_pf
+            if cf.small_enabled and k_live <= cf.cap_live_small and k2 <= cf.cap_pf_small:
+                cl, cp = cf.cap_live_small, cf.cap_pf_small
+                cg, fg = cf.small_coarse_graph, cf.small_fine_graph
+            else:
+                cl, cp = cf.cap_live, cf.cap_pf
+                cg, fg = cf.coarse_graph, cf.fine_graph
             if k_live < cl:
                 sl.np_idx[k_live:cl] = 0
                 sl.np_slots[k_live:cl] = 0
@@ -1956,7 +2002,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 sp.d_slots[:cp].copy_(sp.h_slots[:cp], non_blocking=True)
                 sp.d_cbits[:cp].copy_(sp.h_cbits[:cp], non_blocking=True)
 
-            cf.coarse_graph.replay()
+            cg.replay()
             if k_live > 0:
                 sl.h_cact[:k_live].copy_(cf.d_cact_live[:k_live], non_blocking=True)
             if k2 > 0 and sp is not None:
@@ -1979,13 +2025,16 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     sp.np_fbits[k2:cp] = 1
                 sp.d_fbits[:cp].copy_(sp.h_fbits[:cp], non_blocking=True)
 
-            cf.fine_graph.replay()
+            fg.replay()
             if k_live > 0:
                 sl.h_fact[:k_live].copy_(cf.d_fact_live[:k_live], non_blocking=True)
             if k2 > 0 and sp is not None:
                 sp.h_fact[:k2].copy_(cf.d_fact_pf[:k2], non_blocking=True)
+            if ev_fine_d2h is not None:
+                ev_fine_d2h.record(torch.cuda.current_stream())
 
-            # Scatter P0 placement labels, masks, and decoupled coarse/fine logps while D2H is in flight!
+            # Scatter P0 placement labels, masks, and decoupled coarse/fine logps asynchronously!
+            # Stream-ordered ahead of h_i's next step; CPU only waits on ev_fine_d2h for h_fact!
             if k0 > 0:
                 p0_idx_g = sl.d_idx[:k0]
                 buf_ac[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_cact_live[:k0])
@@ -1997,7 +2046,10 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 buf_logp_f[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_logp_f_live[:k0] * fb_valid)
                 buf_is_place_cpu[step_t, h_i, p0_loc] = (sl.np_fbits[:k0] != 0)
 
-            torch.cuda.current_stream().synchronize()
+            if ev_fine_d2h is not None:
+                ev_fine_d2h.synchronize()
+            else:
+                torch.cuda.current_stream().synchronize()
         else:
             # Exact eager fallback for CPU, --no-cuda-graph, or rare burst step where k > cap
             if k_live > 0:

@@ -51,7 +51,8 @@ def main() -> None:
     ap.add_argument("--end-cycle", type=int, default=5)
     ap.add_argument("--init-ckpt", default=str(SAVE_DIR / "spatial_offside_c1.pt"))
     ap.add_argument("--updates-per-cycle", type=int, default=200)
-    ap.add_argument("--num-envs", type=int, default=2048)
+    ap.add_argument("--num-envs", type=int, default=3072)
+    ap.add_argument("--minibatches", type=int, default=8)
     ap.add_argument("--eval-games", type=int, default=24)
     args = ap.parse_args()
 
@@ -81,7 +82,7 @@ def main() -> None:
             "--rollout-steps", "128",
             "--updates", str(args.updates_per_cycle),
             "--ppo-epochs", "1",
-            "--minibatches", "8",
+            "--minibatches", str(args.minibatches),
             "--lr", f"{lr_hi:.2e}",
             "--lr-end", f"{lr_lo:.2e}",
             "--ent-coef", f"{ent_hi:.5f}",

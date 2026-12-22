@@ -371,8 +371,21 @@ def test_2_cuda_graph_weight_sync_and_bf16_gru_parity():
         pol_inf=pol_inf, opp_inf=opp_inf, tr=runner, sl=sl, sp=sp,
         d_k_tab_live=d_k_live, d_k_tab_opp=d_k_opp, bit_masks_64=bit_masks_64,
         cap_live=16, cap_pf=8, use_cuda_graph=True,
+        cap_live_small=8, cap_pf_small=4,
     )
     assert cf.enabled and cf.coarse_graph is not None and cf.fine_graph is not None
+    assert cf.small_enabled and cf.small_coarse_graph is not None and cf.small_fine_graph is not None
+
+    # Verify single-map F.linear fast path in coarse_logits_for_placements matches multi-map bmm path!
+    with torch.no_grad():
+        h_chk = torch.randn((12, pol_inf.gru_dim), dtype=torch.bfloat16, device=device)
+        slots_chk = torch.tensor([0, 1, 2, 2, 1, 0, 0, 2, 1, 0, 1, 2], dtype=torch.int64, device=device)
+        mids_chk = torch.zeros((12,), dtype=torch.int64, device=device)
+        out_fast = pol_inf.coarse_logits_for_placements(h_chk, slots_chk, mids_chk, d_k_live)
+        d_k_2map = torch.cat([d_k_live, d_k_live], dim=0).contiguous()
+        out_bmm = pol_inf.coarse_logits_for_placements(h_chk, slots_chk, mids_chk, d_k_2map)
+        gemm_err = (out_fast.float() - out_bmm.float()).abs().max().item()
+        assert gemm_err < 2e-2, f"Single-map GEMM vs multi-map bmm coarse_logits mismatch: {gemm_err}"
 
     # Mutate coarse/fine head weights & update d_k_live in-place AFTER graph capture!
     with torch.no_grad():
@@ -393,11 +406,24 @@ def test_2_cuda_graph_weight_sync_and_bf16_gru_parity():
     sl.d_idx[:16].copy_(sl.h_idx[:16])
     sl.d_slots[:16].copy_(sl.h_slots[:16])
     sl.d_cbits[:16].copy_(sl.h_cbits[:16])
-    cf.coarse_graph.replay()
-
+    # Exercise small bucket replay first (k_test=6 <= 8), then large bucket replay!
+    cf.small_coarse_graph.replay()
     sl.np_fbits[:k_test] = 0x55AA55AA
     sl.np_fbits[k_test:16] = 1
     sl.d_fbits[:16].copy_(sl.h_fbits[:16])
+    cf.small_fine_graph.replay()
+    torch.cuda.synchronize()
+    with torch.no_grad():
+        h_p_ref_s = runner.d_h_out_live.index_select(0, sl.d_idx[:k_test])
+        m_ref_s = runner.d_mids_live.index_select(0, sl.d_idx[:k_test])
+        c_mask_s = ts.unpack_u64_bits_1200(sl.d_cbits[:k_test], bit_masks_64)
+        f_mask_s = ts.unpack_u64_bits_64(sl.d_fbits[:k_test], bit_masks_64)
+        lpc_s = ts._masked_logp_only(pol_inf.coarse_logits_for_placements(h_p_ref_s, sl.d_slots[:k_test], m_ref_s, d_k_live), c_mask_s, cf.d_cact_live[:k_test])
+        lpf_s = ts._masked_logp_only(pol_inf.fine_logits_for_placements(h_p_ref_s, sl.d_slots[:k_test], m_ref_s, cf.d_cact_live[:k_test], d_k_live), f_mask_s, cf.d_fact_live[:k_test])
+        assert (cf.d_logp_c_live[:k_test] - lpc_s).abs().max().item() < 1e-2
+        assert (cf.d_logp_f_live[:k_test] - lpf_s).abs().max().item() < 1e-2
+
+    cf.coarse_graph.replay()
     cf.fine_graph.replay()
     torch.cuda.synchronize()
 
