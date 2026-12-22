@@ -2293,6 +2293,571 @@ impl Bot for GreedyExploiterBot {
     }
 }
 
+/// Hall-of-Masters BTDB1 v6.24 DFA Boss (`mode = 21`):
+///   - Opens on the true Offside pro middle-arch spot `(252, 332)` + `(268, 338)` (`934px` 2-3 cov!)
+///     with fast R1/R2 Farm #1 -> 2-0 Plantations -> 3-0 Republics -> 4-2 BRF Factories.
+///   - Immune to fake `0-0` Farm tricks: evaluates opponent's REAL upgraded Farm value (`path1 >= 2`)
+///     and actual SMFC / Ground Zero readiness.
+///   - Rotates 4 authentic BTDB1 punish profiles per match seed:
+///       0: R13-R15 Bloon-Boosted Camo/Regrow Rainbow punish
+///       1: R18-R19 Bloon-Boosted MOAB + Fast-Cooldown Ceramic punish
+///       2: R20-R21 Bloon-Boosted BFB / FC-BFB punish (crushes `GZ = 0` & `0-0` Farms!)
+///       3: R22-R25+ BRF-funded ZOMG + FC-ZOMG flood
+///   - Bulletproof R20-R32 defense: 2x Ground Zero Aces + aggressive Ceramic/MOAB GZ sell-and-rebuy!
+pub struct GrandmasterDfaBot {
+    inner: ProFarmBot,
+    seed: u64,
+    match_counter: u64,
+    style: u8, // 0=R13-15, 1=R18-19, 2=R20-21 BFB, 3=R22+ BRF ZOMG flood
+    last_decision_tick: u64,
+}
+
+impl GrandmasterDfaBot {
+    pub fn new() -> Self {
+        Self::new_with_seed(0)
+    }
+
+    pub fn new_with_seed(seed: u64) -> Self {
+        let mut s = Self {
+            inner: ProFarmBot::new(),
+            seed,
+            match_counter: 0,
+            style: 0,
+            last_decision_tick: 0,
+        };
+        s.pick_style();
+        s
+    }
+
+    #[inline]
+    fn pick_style(&mut self) {
+        let h = self
+            .seed
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(self.match_counter.wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        self.style = ((h ^ (h >> 19)) & 3) as u8;
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        self.inner.reset();
+        self.match_counter = self.match_counter.wrapping_add(1);
+        self.last_decision_tick = 0;
+        self.pick_style();
+    }
+
+    pub fn decide_into(&mut self, state: &MatchState, player_idx: usize, actions: &mut Vec<Action>) {
+        actions.clear();
+
+        let cadence = ((crate::TICK_HZ / 10.0).round() as u64).max(1);
+        let p = &state.players[player_idx];
+        let opp = &state.players[1 - player_idx];
+        let cfg = &state.config;
+        let map = &state.map;
+
+        // Collect towers
+        let mut darts = [0usize; 24];
+        let mut n_darts = 0usize;
+        let mut farms = [0usize; 16];
+        let mut n_farms = 0usize;
+        let mut aces = [0usize; 16];
+        let mut n_aces = 0usize;
+        for (i, t) in p.towers.iter().enumerate() {
+            match t.kind {
+                TowerKind::DartMonkey if n_darts < 24 => { darts[n_darts] = i; n_darts += 1; }
+                TowerKind::BananaFarm if n_farms < 16 => { farms[n_farms] = i; n_farms += 1; }
+                TowerKind::MonkeyAce if n_aces < 16 => { aces[n_aces] = i; n_aces += 1; }
+                _ => {}
+            }
+        }
+        let darts = &darts[..n_darts];
+        let farms = &farms[..n_farms];
+        let aces = &aces[..n_aces];
+
+        // Scan threats
+        let inv_ai = 1.0 / map.ai_path.total_length.max(1.0);
+        let inv_sent = if map.same_paths { inv_ai } else { 1.0 / map.sent_path.total_length.max(1.0) };
+        let mut max_frac = 0.0_f32;
+        let mut moab_max_frac = 0.0_f32;
+        let mut sent_rbe = 0i32;
+        let mut threat_rbe = 0i32;
+        let mut n_moabs = 0usize;
+        let mut has_bfb_or_zomg = false;
+        for b in &p.bloons {
+            let inv_l = if map.same_paths || !b.is_sent { inv_ai } else { inv_sent };
+            let fr = b.dist * inv_l;
+            if fr > max_frac { max_frac = fr; }
+            let rbe = cfg.bloons.rbe[b.kind as usize];
+            if b.is_sent { sent_rbe += rbe; }
+            if fr > 0.42 { threat_rbe += rbe; }
+            if cfg.bloons.is_moab[b.kind as usize] {
+                n_moabs += 1;
+                if fr > moab_max_frac { moab_max_frac = fr; }
+                if matches!(b.kind, BloonKind::Bfb | BloonKind::Zomg) {
+                    has_bfb_or_zomg = true;
+                }
+            }
+        }
+        let has_moab = n_moabs > 0;
+        let heavy_moab_wave = n_moabs >= 2 || has_bfb_or_zomg;
+
+        // ==================== PHASE 1: R1-R8 PRO MIDDLE-ARCH OPENING & PLANTATION SNOWBALL ====================
+        if state.round <= 8 {
+            if state.tick.saturating_sub(self.last_decision_tick) < cadence {
+                return;
+            }
+            self.last_decision_tick = state.tick;
+
+            if state.pregame_remaining_s <= 0.0 {
+                if p.spikes_left > 0
+                    && p.spikes_cooldown_s <= 0.0
+                    && max_frac > 0.78
+                    && ((threat_rbe >= 15 && p.lives <= 115) || threat_rbe >= 35)
+                {
+                    actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                }
+                if p.tower_boosts_left > 0
+                    && p.tower_boost_cooldown_s <= 0.0
+                    && p.tower_boost_active_s <= 0.0
+                    && ((max_frac > 0.48 && threat_rbe >= 45)
+                        || (max_frac > 0.42 && sent_rbe >= 55)
+                        || (p.lives <= 85 && max_frac > 0.48 && threat_rbe >= 20))
+                {
+                    actions.push(Action::TowerBoost);
+                }
+            }
+
+            let n_trip = darts.iter().filter(|&&di| p.towers[di].path2 >= 3).count();
+            let n_plant = farms.iter().filter(|&&fi| p.towers[fi].path1 >= 2).count();
+            let under_heavy_rush = (state.round >= 6 && (sent_rbe >= 35 || threat_rbe >= 45 || p.lives < 115))
+                || (state.round >= 4 && (sent_rbe >= 45 || threat_rbe >= 55 || p.lives < 110));
+
+            // 1. Opening Dart #1 on true Offside pro middle-W arch (252, 332) (934px 2-3 cov!)
+            if darts.is_empty() {
+                if p.cash >= cfg.towers.dart_monkey.base_cost {
+                    let spot = if map.slug == "offside" {
+                        find_best_spot(state, player_idx, TowerKind::DartMonkey, 252.0, 332.0)
+                    } else {
+                        pick_spatial_dart_spot(state, player_idx, false, 0.0)
+                    };
+                    if let Some((x, y)) = spot {
+                        actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                    }
+                }
+                return;
+            }
+            if p.towers[darts[0]].path2 == 0 && (state.round >= 2 || sent_rbe >= 10) {
+                if let Some(cost) = p.towers[darts[0]].upgrade_cost(1, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[darts[0]].id, path: 1 });
+                    }
+                }
+                return;
+            }
+            // 2. Immediate R1/R2 Farm #1 ($1,100)
+            if farms.is_empty() && state.round <= 3 && sent_rbe < 35 && p.lives >= 95 {
+                if p.cash >= cfg.towers.banana_farm.base_cost {
+                    if let Some((x, y)) = pick_spatial_farm_spot(state, player_idx) {
+                        actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
+                    }
+                }
+                return;
+            }
+            // 3. Finish Dart #1 -> 0-3 Triple Darts -> immediate 2-3 ($210 unlocks full 934px dual-loop W-arch!)
+            if n_trip == 0 {
+                if let Some(cost) = p.towers[darts[0]].upgrade_cost(1, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[darts[0]].id, path: 1 });
+                    }
+                }
+                return;
+            }
+            if p.towers[darts[0]].path1 < 2 {
+                if let Some(cost) = p.towers[darts[0]].upgrade_cost(0, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[darts[0]].id, path: 0 });
+                    }
+                }
+                return;
+            }
+            // 4. Upgrade Farm #1 -> 1-0 immediately
+            if let Some(&fi) = farms.iter().find(|&&fi| p.towers[fi].path1 == 0) {
+                if state.round <= 4 && !under_heavy_rush {
+                    if let Some(cost) = p.towers[fi].upgrade_cost(0, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[fi].id, path: 0 });
+                            return;
+                        }
+                    }
+                }
+            }
+            // 5. Dart #2 on middle-W arch (268, 338) -> 2-3 (916px dual-loop cov!, Strong)
+            let need_dart2 = state.round >= 4 || sent_rbe >= 12 || p.lives < 135 || under_heavy_rush;
+            if need_dart2 && (n_trip < 2 || (darts.len() >= 2 && p.towers[darts[1]].path1 < 2)) {
+                if darts.len() < 2 {
+                    if p.cash >= cfg.towers.dart_monkey.base_cost {
+                        let spot = if map.slug == "offside" {
+                            find_best_spot(state, player_idx, TowerKind::DartMonkey, 268.0, 338.0)
+                                .or_else(|| pick_spatial_dart_spot(state, player_idx, false, 60.0))
+                        } else {
+                            pick_spatial_dart_spot(state, player_idx, false, 80.0)
+                        };
+                        if let Some((x, y)) = spot {
+                            actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                        }
+                    }
+                    return;
+                }
+                let d1 = &p.towers[darts[1]];
+                if d1.path2 < 3 {
+                    if let Some(cost) = d1.upgrade_cost(1, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: d1.id, path: 1 });
+                        }
+                    }
+                    if d1.target_mode != TargetMode::Strong && p.target_toggle_cd_s <= 0.0 {
+                        actions.push(Action::SetTarget { tower_id: d1.id, mode: TargetMode::Strong });
+                    }
+                    return;
+                }
+                if d1.path1 < 2 {
+                    if let Some(cost) = d1.upgrade_cost(0, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: d1.id, path: 0 });
+                        }
+                    }
+                    return;
+                }
+            }
+            if darts.len() >= 2 && p.towers[darts[1]].target_mode != TargetMode::Strong && p.target_toggle_cd_s <= 0.0 {
+                actions.push(Action::SetTarget { tower_id: p.towers[darts[1]].id, mode: TargetMode::Strong });
+            }
+            // 5b. Dart #3 (Exit Cleanup at (102, 432) -> 2-3): catches fast Spaced Pinks/Yellows/Blacks that slip past the middle arch!
+            let need_dart3 = (state.round >= 5 && (sent_rbe >= 15 || p.lives < 140 || n_plant >= 1)) || state.round >= 6;
+            if need_dart3 && n_trip < 3 {
+                if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path1 <= 2 && p.towers[di].path2 < 3) {
+                    if let Some(cost) = p.towers[di].upgrade_cost(1, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 1 });
+                        }
+                    }
+                    return;
+                } else if p.cash >= cfg.towers.dart_monkey.base_cost {
+                    let spot = if map.slug == "offside" {
+                        find_best_spot(state, player_idx, TowerKind::DartMonkey, 102.0, 432.0)
+                            .or_else(|| pick_spatial_dart_spot(state, player_idx, false, 80.0))
+                    } else {
+                        pick_spatial_dart_spot(state, player_idx, false, 80.0)
+                    };
+                    if let Some((x, y)) = spot {
+                        actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                    }
+                    return;
+                }
+            }
+            // Upgrade Dart #3 to 2-3 when cheap so all 3 Triple Darts have full range & R12 camo!
+            if state.round >= 6 {
+                if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].path1 < 2) {
+                    if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                            return;
+                        }
+                    }
+                }
+            }
+            // 6. R7-R8 straightaway Spike-o-pult at (348, 384) (right straightaway, Last!) -> Juggernaut
+            let has_spult = darts.iter().any(|&di| p.towers[di].path1 >= 3);
+            let has_jugg = darts.iter().any(|&di| p.towers[di].path1 >= 4);
+            let need_spult = (state.round >= 7 && (under_heavy_rush || n_plant >= 1)) || state.round >= 8;
+            if need_spult && !has_spult {
+                if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 <= 2 && p.towers[di].path1 < 3) {
+                    if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                            if p.towers[di].path1 == 2 && p.towers[di].target_mode != TargetMode::Last && p.target_toggle_cd_s <= 0.0 {
+                                actions.push(Action::SetTarget { tower_id: p.towers[di].id, mode: TargetMode::Last });
+                            }
+                        }
+                    }
+                    return;
+                } else if p.cash >= cfg.towers.dart_monkey.base_cost {
+                    let spot = if map.slug == "offside" {
+                        find_best_spot(state, player_idx, TowerKind::DartMonkey, 348.0, 384.0)
+                            .or_else(|| pick_spatial_dart_spot(state, player_idx, true, 60.0))
+                    } else {
+                        pick_spatial_dart_spot(state, player_idx, true, 60.0)
+                    };
+                    if let Some((x, y)) = spot {
+                        actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                    }
+                    return;
+                }
+            }
+            // Always lock Spike-o-pult / Juggernaut onto Last for maximum straightaway pierce
+            if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path1 >= 3 && p.towers[di].target_mode != TargetMode::Last) {
+                if p.target_toggle_cd_s <= 0.0 {
+                    actions.push(Action::SetTarget { tower_id: p.towers[di].id, mode: TargetMode::Last });
+                }
+            }
+            if under_heavy_rush && state.round >= 7 && !has_jugg {
+                if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path1 == 3) {
+                    if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                        } else if p.lives < 45 && threat_rbe >= 60 {
+                            if let Some(&fi) = farms.last() {
+                                actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
+            // 7. Relentless 2-0 Plantation Snowball (up to 4 Plantations before R9!)
+            if let Some(&fi) = farms.iter().find(|&&fi| p.towers[fi].path1 < 2) {
+                if let Some(cost) = p.towers[fi].upgrade_cost(0, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[fi].id, path: 0 });
+                    }
+                }
+                return;
+            }
+            if farms.len() < 4 && (sent_rbe < 45 && threat_rbe < 55) {
+                if p.cash >= cfg.towers.banana_farm.base_cost {
+                    if let Some((x, y)) = pick_spatial_farm_spot(state, player_idx) {
+                        actions.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
+                    }
+                }
+                return;
+            }
+            if let Some(&fi) = farms.iter().find(|&&fi| p.towers[fi].path1 == 2) {
+                if let Some(cost) = p.towers[fi].upgrade_cost(0, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[fi].id, path: 0 });
+                    }
+                }
+            }
+            return;
+        }
+
+        // ==================== PHASE 2: R9-R32+ BULLETPROOF GZ DEFENSE & REAL-FARM-VALUE PUNISHER ====================
+        if state.tick.saturating_sub(self.last_decision_tick) >= cadence {
+            self.last_decision_tick = state.tick;
+
+            // A. Bulletproof R20+ Ground Zero trigger & instant sell-and-rebuy (fixes R25 Ceramic leaks!)
+            let ready_gz = aces
+                .iter()
+                .copied()
+                .find(|&ai| p.towers[ai].path2 == 4 && p.towers[ai].ability_cooldown <= 0.0);
+            let need_gz_nuke = (has_moab && moab_max_frac > 0.40)
+                || (threat_rbe >= 190 && max_frac > 0.50)
+                || (p.lives <= 90 && threat_rbe >= 85 && max_frac > 0.58);
+            if need_gz_nuke {
+                if let Some(ai) = ready_gz {
+                    actions.push(Action::ActivateAbility { tower_id: p.towers[ai].id });
+                    return;
+                }
+                // No GZ ready — ONLY sell an on-cooldown GZ or Farms to instant-rebuy 0-4 GZ if we can
+                // ACTUALLY afford the full GZ upgrade (prevents pointless economy liquidation!)
+                let urgent_gz_rebuy = state.round >= 20
+                    && ((heavy_moab_wave && moab_max_frac > 0.42)
+                        || (has_bfb_or_zomg && moab_max_frac > 0.38)
+                        || (threat_rbe >= 260 && max_frac > 0.62 && p.lives <= 120));
+                if urgent_gz_rebuy {
+                    let gz_full_cost = cfg.towers.monkey_ace.base_cost
+                        + cfg.towers.monkey_ace.path2_costs.iter().sum::<f32>();
+                    let farm_sell_total: f32 = farms
+                        .iter()
+                        .map(|&fi| p.towers[fi].total_invested * cfg.towers.sell_ratio)
+                        .sum();
+                    if let Some(&ai) = aces.iter().find(|&&ai| p.towers[ai].path2 == 4 && p.towers[ai].ability_cooldown > 3.0) {
+                        let gz_sell = p.towers[ai].total_invested * cfg.towers.sell_ratio;
+                        if p.cash + gz_sell >= gz_full_cost {
+                            actions.push(Action::Sell { tower_id: p.towers[ai].id });
+                            return;
+                        } else if !farms.is_empty() && p.cash + gz_sell + farm_sell_total >= gz_full_cost {
+                            if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                                actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                return;
+                            }
+                        }
+                    } else if let Some(&ai) = aces
+                        .iter()
+                        .filter(|&&ai| p.towers[ai].path2 < 4 && p.towers[ai].path1 <= 2)
+                        .max_by_key(|&&ai| p.towers[ai].path2)
+                    {
+                        let rem_cost: f32 = cfg.towers.monkey_ace.path2_costs[p.towers[ai].path2 as usize..].iter().sum();
+                        if let Some(cost) = p.towers[ai].upgrade_cost(1, &cfg.towers) {
+                            if p.cash >= cost {
+                                actions.push(Action::Upgrade { tower_id: p.towers[ai].id, path: 1 });
+                                return;
+                            } else if !farms.is_empty() && p.cash + farm_sell_total >= rem_cost {
+                                if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                                    actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                    return;
+                                }
+                            }
+                        }
+                    } else if p.cash >= cfg.towers.monkey_ace.base_cost && p.cash + farm_sell_total >= gz_full_cost {
+                        let ace_spots = [(200.0, 240.0), (435.0, 465.0), (135.0, 145.0), (430.0, 120.0)];
+                        for &(ax, ay) in &ace_spots {
+                            if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
+                                actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // B. Proactive Ground Zero #1 on R19+ (before R20 BFBs!) and Ground Zero #2 on R21+ when rich
+            let n_gzs = aces.iter().filter(|&&ai| p.towers[ai].path2 == 4).count();
+            let n_smfc = darts.iter().filter(|&&di| p.towers[di].path2 == 4).count();
+            let n_brfs = farms.iter().filter(|&&fi| p.towers[fi].path1 >= 4).count();
+            let want_gz_build = (state.round >= 19 && n_gzs < 1 && (p.cash >= 14500.0 || aces.iter().any(|&ai| p.towers[ai].path2 >= 2)))
+                || (state.round >= 21 && n_gzs < 2 && (p.cash >= 16500.0 || (n_brfs >= 1 && p.cash >= 11000.0)));
+            if want_gz_build {
+                if let Some(&ai) = aces.iter().find(|&&ai| p.towers[ai].path2 < 4 && p.towers[ai].path1 <= 2) {
+                    if let Some(cost) = p.towers[ai].upgrade_cost(1, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[ai].id, path: 1 });
+                            return;
+                        }
+                    }
+                } else if p.cash >= cfg.towers.monkey_ace.base_cost {
+                    let ace_spots = [(435.0, 465.0), (200.0, 240.0), (135.0, 145.0), (430.0, 120.0)];
+                    for &(ax, ay) in &ace_spots {
+                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
+                            actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // C. Real-Farm-Value & No-GZ Punisher (completely immune to fake 0-0 Farm tricks!)
+            // Gate rushes behind our own milestone defense (SMFC on R18-19, GZ on R20+) so we NEVER die to a counter-rush!
+            let upg_farms_cnt = farms.iter().filter(|&&fi| p.towers[fi].path1 >= 2).count();
+            if state.pregame_remaining_s <= 0.0
+                && state.round >= 13
+                && !heavy_moab_wave
+                && threat_rbe < 140
+                && p.lives >= 65
+                && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
+            {
+                let opp_upgraded_farm_val: f32 = opp
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::BananaFarm && (t.path1 >= 2 || t.path2 >= 2))
+                    .map(|t| t.total_invested)
+                    .sum();
+                let opp_has_gz = opp.towers.iter().any(|t| t.kind == TowerKind::MonkeyAce && t.path2 == 4);
+                let opp_has_smfc = opp.towers.iter().any(|t| t.kind == TowerKind::DartMonkey && t.path2 == 4);
+                let opp_camo_cnt = opp.towers.iter().filter(|t| t.kind != TowerKind::BananaFarm && t.detects_camo()).count();
+                let bs = &cfg.bot_sends;
+                let avail = |opt: Option<usize>| -> Option<usize> {
+                    let idx = opt?;
+                    let spec = &cfg.sends[idx];
+                    if spec.is_available(state.round) && p.send_cooldowns[idx] <= 0.0 {
+                        Some(idx)
+                    } else {
+                        None
+                    }
+                };
+
+                // Pick punish send based on round + opponent weakness + match style
+                let mut want_send: Option<usize> = None;
+                let mut allow_sell_farm_for_kill = false;
+                let mut min_keep_farms = 2usize;
+
+                if state.round >= 24 && n_gzs >= 1 {
+                    // Relentless R24+ Fast-Cooldown ZOMG / FC-BFB flood!
+                    want_send = avail(bs.fc_zomg).or_else(|| avail(bs.zomg)).or_else(|| avail(bs.fc_bfb));
+                    if !opp_has_gz || opp_upgraded_farm_val < 12000.0 || n_brfs >= 3 {
+                        allow_sell_farm_for_kill = true;
+                        min_keep_farms = 2;
+                    }
+                } else if state.round >= 22 && n_gzs >= 1 {
+                    // R22-R23 ZOMG + FC-BFB wave!
+                    want_send = avail(bs.zomg).or_else(|| avail(bs.fc_bfb));
+                    if !opp_has_gz || opp_upgraded_farm_val < 12000.0 {
+                        allow_sell_farm_for_kill = true;
+                        min_keep_farms = 2;
+                    }
+                } else if state.round >= 20 && n_gzs >= 1 && (!opp_has_gz || opp_upgraded_farm_val < 9000.0 || self.style == 2) {
+                    // R20-R21 No-GZ / Fake-Farm BFB + FC-BFB killer (only once our own GZ is online!)
+                    want_send = avail(bs.fc_bfb).or_else(|| avail(bs.bfb));
+                    allow_sell_farm_for_kill = !opp_has_gz || opp_upgraded_farm_val < 9000.0;
+                    min_keep_farms = 2;
+                } else if state.round >= 18 && state.round <= 19 && (n_smfc >= 1 || n_gzs >= 1) && (!opp_has_smfc || opp_upgraded_farm_val < 5500.0 || self.style == 1) {
+                    // R18-R19 MOAB + FC-Ceramic punisher (only once our own SMFC is online!)
+                    want_send = avail(bs.fc_moab).or_else(|| avail(bs.moab)).or_else(|| avail(bs.fc_ceramic));
+                    allow_sell_farm_for_kill = (!opp_has_smfc || opp_upgraded_farm_val < 5500.0) && upg_farms_cnt >= 3;
+                    min_keep_farms = 2;
+                } else if state.round >= 13 && state.round <= 16 && upg_farms_cnt >= 2 && (opp_upgraded_farm_val < 3000.0 || self.style == 0) {
+                    // R13-R16 Bloon-Boosted Regrow Rainbow / Camo Regrow Rainbow punish!
+                    if opp_camo_cnt <= 1 {
+                        want_send = avail(bs.camo_regrow_rainbows).or_else(|| avail(bs.regrow_rainbows));
+                    } else {
+                        want_send = avail(bs.regrow_rainbows);
+                    }
+                    allow_sell_farm_for_kill = (opp_upgraded_farm_val < 3000.0 || self.style == 0) && upg_farms_cnt >= 3 && state.round_elapsed_s >= 1.2;
+                    min_keep_farms = 2;
+                }
+
+                if let Some(send_idx) = want_send {
+                    let cost = cfg.sends[send_idx].cost;
+                    let reserve = if allow_sell_farm_for_kill { 0.0 } else { 2200.0 };
+                    if p.cash >= cost + reserve {
+                        if p.bloon_boosts_left > 0
+                            && p.bloon_boost_cooldown_s <= 0.0
+                            && p.bloon_boost_active_s <= 0.0
+                        {
+                            actions.push(Action::BloonBoost);
+                        }
+                        actions.push(Action::SendBloon { send_idx });
+                        return;
+                    } else if allow_sell_farm_for_kill && farms.len() > min_keep_farms {
+                        if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                            actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Delegate remaining R9+ defense (Jugg, Camo, SMFC, ODS, GZ) + Plantation -> Republic -> BRF macro to ProFarmBot,
+        // while protecting Grandmaster's Farms from ProFarmBot's over-aggressive R10 non-emergency farm liquidation!
+        self.inner.decide_into(state, player_idx, actions);
+        if state.round <= 17 && !has_moab && p.lives >= 70 && darts.iter().any(|&di| p.towers[di].path1 >= 4) {
+            actions.retain(|act| match act {
+                Action::Sell { tower_id } => !farms.iter().any(|&fi| p.towers[fi].id == *tower_id),
+                _ => true,
+            });
+        }
+    }
+}
+
+impl Default for GrandmasterDfaBot {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Bot for GrandmasterDfaBot {
+    fn name(&self) -> &str {
+        "DFA-GrandmasterDfaBot"
+    }
+
+    fn decide(&mut self, state: &MatchState, player_idx: usize) -> Vec<Action> {
+        let mut actions = Vec::new();
+        self.decide_into(state, player_idx, &mut actions);
+        actions
+    }
+}
+
 /// Finds the nearest valid Offside placement spot to `(pref_x, pref_y)` for `kind`.
 /// Uses an exact expanding-ring search on the 2D `rl_grid`, preserving identical tie-breaking
 /// to a full row-major scan while checking ~50x fewer points when `(pref_x, pref_y)` is occupied.

@@ -1,6 +1,6 @@
 use btdb_sim::bots::{
-    find_best_spot, Bot, DfaStandardBot, FarmAllOutBot, GreedyExploiterBot, MetaLoadout,
-    MetaLoadoutBot, ProFarmBot,
+    find_best_spot, Bot, DfaStandardBot, FarmAllOutBot, GrandmasterDfaBot, GreedyExploiterBot,
+    MetaLoadout, MetaLoadoutBot, ProFarmBot,
 };
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
@@ -699,6 +699,7 @@ enum OpponentKind {
     ScriptedProFarm(ProFarmBot),
     ScriptedFarmAllOut(FarmAllOutBot),
     ScriptedGreedy(GreedyExploiterBot),
+    ScriptedGrandmaster(GrandmasterDfaBot),
     ScriptedMeta(MetaLoadoutBot),
 }
 
@@ -754,6 +755,7 @@ impl EnvSlot {
             15 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             17 => OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(slot_seed)),
             19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(slot_seed)),
+            21 => OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(slot_seed)),
             _ => OpponentKind::ExternalPolicy,
         };
         let mut z = slot_seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -841,6 +843,7 @@ impl EnvSlot {
             (15, OpponentKind::ScriptedMeta(bot)) if bot.loadout == MetaLoadout::HeliIceVillage => bot.reset(),
             (17, OpponentKind::ScriptedFarmAllOut(bot)) => bot.reset(),
             (19, OpponentKind::ScriptedGreedy(bot)) => bot.reset(),
+            (21, OpponentKind::ScriptedGrandmaster(bot)) => bot.reset(),
             (1, _) => self.opponent = OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
             (2, _) => self.opponent = OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
             (5, _) => self.opponent = OpponentKind::ScriptedProFarm(ProFarmBot::new()),
@@ -855,6 +858,7 @@ impl EnvSlot {
             (15, _) => self.opponent = OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             (17, _) => self.opponent = OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(self.rng_state)),
             (19, _) => self.opponent = OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(self.rng_state)),
+            (21, _) => self.opponent = OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(self.rng_state)),
             (_, OpponentKind::ExternalPolicy) => {}
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
@@ -956,6 +960,9 @@ impl EnvSlot {
                         OpponentKind::ScriptedGreedy(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
+                        OpponentKind::ScriptedGrandmaster(bot) => {
+                            bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                        }
                         OpponentKind::ScriptedMeta(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
@@ -1038,7 +1045,8 @@ impl EnvSlot {
                 OpponentKind::ScriptedMeta(_) => 24,
                 OpponentKind::ScriptedProFarm(_)
                 | OpponentKind::ScriptedFarmAllOut(_)
-                | OpponentKind::ScriptedGreedy(_) => 12,
+                | OpponentKind::ScriptedGreedy(_)
+                | OpponentKind::ScriptedGrandmaster(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -1535,6 +1543,30 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     23 => WEIGHTED_META[(blk * 8 + 5) % WEIGHTED_META.len()],
                     30 => WEIGHTED_META[(blk * 8 + 6) % WEIGHTED_META.len()],
                     _ => WEIGHTED_META[(blk * 8 + 7) % WEIGHTED_META.len()],
+                }
+            }
+            22 => {
+                // v4.5 Grandmaster Spatial Lab Mix (forces real 2-0/3-0/4-2 Farming + GZ + Middle-Arch Defense):
+                //   - 10/32 (31.25%): External neural policies (Live SP + PFSP League)
+                //   - 10/32 (31.25%): GrandmasterDfaBot (21) — middle-arch 2-3 opener, Plantations/Republics/BRFs,
+                //                     2x GZ sell-rebuy, immune to 0-0 Farm tricks, R13/R18/R20/R22+ punisher
+                //   -  3/32 ( 9.38%): Hardened GreedyExploiterBot (19) — minimal 2x 0-3 + Plantations + R7-R8 rush defense
+                //   -  3/32 ( 9.38%): ProFarmBot (5) — baseline DFA farmer
+                //   -  2/32 ( 6.25%): FarmAllOutBot (17) — sells Farms on R13/R15/R18 All-Outs
+                //   -  4/32 (12.50%): Hardest Meta Bots (NIV/NFI/NFM/BFS 2x + HFI/TFW/CBM/BFW/HIV anti-forgetting)
+                const WEIGHTED_META: [u8; 13] = [14, 6, 9, 13, 14, 6, 9, 13, 12, 7, 11, 8, 15];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    0 | 3 | 6 | 10 | 13 | 16 | 19 | 22 | 26 | 29 => 0,  // 10/32 External
+                    1 | 4 | 7 | 11 | 14 | 17 | 20 | 23 | 27 | 30 => 21, // 10/32 GrandmasterDfaBot
+                    2 | 12 | 24 => 19,                                   //  3/32 GreedyExploiterBot
+                    5 | 18 | 28 => 5,                                    //  3/32 ProFarmBot
+                    8 | 21 => 17,                                        //  2/32 FarmAllOutBot
+                    9 => WEIGHTED_META[(blk * 4 + 0) % WEIGHTED_META.len()],
+                    15 => WEIGHTED_META[(blk * 4 + 1) % WEIGHTED_META.len()],
+                    25 => WEIGHTED_META[(blk * 4 + 2) % WEIGHTED_META.len()],
+                    _ => WEIGHTED_META[(blk * 4 + 3) % WEIGHTED_META.len()],
                 }
             }
             other => other,
@@ -4150,6 +4182,7 @@ impl VecOffsideEnv {
             15 => OpponentKind::ScriptedMeta(MetaLoadoutBot::new(MetaLoadout::HeliIceVillage, true)),
             17 => OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new()),
             19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new()),
+            21 => OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new()),
             _ => OpponentKind::ScriptedProFarm(ProFarmBot::new()),
         };
         let opp_name = match &opp {
@@ -4158,6 +4191,7 @@ impl VecOffsideEnv {
             OpponentKind::ScriptedProFarm(_) => "ProFarmBot",
             OpponentKind::ScriptedFarmAllOut(_) => "FarmAllOutBot",
             OpponentKind::ScriptedGreedy(_) => "GreedyExploiterBot",
+            OpponentKind::ScriptedGrandmaster(_) => "GrandmasterDfaBot",
             OpponentKind::ScriptedMeta(b) => b.name(),
             OpponentKind::ExternalPolicy => "External",
         };
@@ -4221,6 +4255,7 @@ impl VecOffsideEnv {
                     OpponentKind::ScriptedProFarm(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ScriptedFarmAllOut(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ScriptedGreedy(b) => b.decide_into(&st, 1, &mut bot_buf),
+                    OpponentKind::ScriptedGrandmaster(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ScriptedMeta(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ExternalPolicy => bot_buf.clear(),
                 }
@@ -4348,6 +4383,7 @@ impl EnvSlot {
                         OpponentKind::ScriptedProFarm(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ScriptedFarmAllOut(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ScriptedGreedy(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
+                        OpponentKind::ScriptedGrandmaster(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ScriptedMeta(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ExternalPolicy => {}
                     }
@@ -4407,7 +4443,8 @@ impl EnvSlot {
                 OpponentKind::ScriptedMeta(_) => 24,
                 OpponentKind::ScriptedProFarm(_)
                 | OpponentKind::ScriptedFarmAllOut(_)
-                | OpponentKind::ScriptedGreedy(_) => 12,
+                | OpponentKind::ScriptedGreedy(_)
+                | OpponentKind::ScriptedGrandmaster(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };

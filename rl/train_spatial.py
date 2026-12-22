@@ -3113,6 +3113,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     # End-of-cycle evaluation suite
     if args.eval_games > 0:
         eval_modes = [
+            ("Grandmaster", 21, 1),
             ("GreedyBot", 19, 1),
             ("ProFarm", 5, 1),
             ("FarmAllOut", 17, 1),

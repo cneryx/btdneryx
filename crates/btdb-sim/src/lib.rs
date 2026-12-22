@@ -2330,4 +2330,95 @@ mod tests {
         sg.update_coarse_masks_into(&st.players[0].towers, &cfg.towers, &mut compact);
         check_parity(&st, &compact, "after_reset");
     }
+
+    #[test]
+    fn grandmaster_dfa_bot_opens_middle_arch_and_snowballs_farms() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut gm = crate::bots::GrandmasterDfaBot::new_with_seed(2);
+        let mut passive = crate::bots::ProFarmBot::new();
+        let mut a0 = Vec::new();
+        let mut a1 = Vec::new();
+
+        let mut saw_middle_arch_opener = false;
+        let mut peak_upgraded_farms = 0usize;
+        let mut r12_checked = false;
+
+        // Simulate 200 seconds (12,000 ticks, ~R21+) at 4Hz decisions
+        for tick in 0..12_000u64 {
+            if st.is_done() {
+                break;
+            }
+            if tick % 15 == 0 {
+                gm.decide_into(&st, 0, &mut a0);
+                passive.decide_into(&st, 1, &mut a1);
+                st.step(&a0, &a1);
+            } else {
+                st.step(&[], &[]);
+            }
+            if !saw_middle_arch_opener && st.round >= 2 {
+                saw_middle_arch_opener = st.players[0].towers.iter().any(|t| {
+                    t.kind == TowerKind::DartMonkey
+                        && (t.x - 252.0).abs() <= 30.0
+                        && (t.y - 332.0).abs() <= 30.0
+                });
+            }
+            let upg_f = st.players[0]
+                .towers
+                .iter()
+                .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
+                .count();
+            if upg_f > peak_upgraded_farms {
+                peak_upgraded_farms = upg_f;
+            }
+            if !r12_checked && st.round >= 12 {
+                r12_checked = true;
+                println!(
+                    "[GM test R12] lives={}/{} cash={:.0} upg_farms={} darts={:?}",
+                    st.players[0].lives,
+                    st.players[1].lives,
+                    st.players[0].cash,
+                    upg_f,
+                    st.players[0]
+                        .towers
+                        .iter()
+                        .filter(|t| t.kind == TowerKind::DartMonkey)
+                        .map(|t| (t.x, t.y, t.path1, t.path2))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+        println!(
+            "[GM test END R{}] winner={:?} lives={}/{} peak_upg_farms={} cur_farms={} aces={}",
+            st.round,
+            st.winner,
+            st.players[0].lives,
+            st.players[1].lives,
+            peak_upgraded_farms,
+            st.players[0]
+                .towers
+                .iter()
+                .filter(|t| t.kind == TowerKind::BananaFarm)
+                .count(),
+            st.players[0]
+                .towers
+                .iter()
+                .filter(|t| t.kind == TowerKind::MonkeyAce)
+                .count(),
+        );
+
+        assert!(
+            st.players[0].lives > 0 || st.round >= 24,
+            "GrandmasterDfaBot died early vs ProFarmBot at R{}",
+            st.round
+        );
+        assert!(
+            saw_middle_arch_opener,
+            "GrandmasterDfaBot should open on the Offside middle W arch near (252, 332)"
+        );
+        assert!(
+            peak_upgraded_farms >= 3,
+            "GrandmasterDfaBot should snowball >= 3 upgraded 2-0+ Plantations/Republics, got peak={peak_upgraded_farms}"
+        );
+    }
 }

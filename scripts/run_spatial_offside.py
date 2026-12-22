@@ -29,8 +29,8 @@ def _ensure_log_header() -> None:
     if not LOG_FILE.exists():
         LOG_FILE.write_text(
             "# Offside v4 Unrestricted 2px Spatial (`30×40 × 8×8 = 76,800` spots) Training Log\n\n"
-            "| Cycle | Upds | Time | Train WR | avgR | entT | entC | entF | Greedy | ProFarm | FAO | NFM | HFI | NFI | TFW | CBM | NIV |\n"
-            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
+            "| Cycle | Upds | Time | Train WR | avgR | entT | entC | entF | GM | Greedy | ProFarm | FAO | NFM | HFI | NFI | TFW | CBM | NIV |\n"
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
             encoding="utf-8",
         )
 
@@ -51,6 +51,7 @@ def main() -> None:
     ap.add_argument("--end-cycle", type=int, default=5)
     ap.add_argument("--init-ckpt", default=str(SAVE_DIR / "spatial_offside_c1.pt"))
     ap.add_argument("--updates-per-cycle", type=int, default=200)
+    ap.add_argument("--mode", type=int, default=22, help="VecOffsideEnv opponent mix mode (22=Grandmaster Lab Mix, 20=legacy spatial mix)")
     ap.add_argument("--num-envs", type=int, default=3072)
     ap.add_argument("--minibatches", type=int, default=8)
     ap.add_argument("--gamma", type=float, default=0.9997)
@@ -82,7 +83,7 @@ def main() -> None:
             "--cycle", str(cyc),
             "--league-dir", str(LEAGUE_DIR),
             "--save-dir", str(SAVE_DIR),
-            "--mode", "20",
+            "--mode", str(args.mode),
             "--num-envs", str(args.num_envs),
             "--rollout-steps", "128",
             "--updates", str(args.updates_per_cycle),
@@ -150,9 +151,10 @@ def main() -> None:
             m = re.search(rf"{key}=([\d.]+)%\s*\(R([\d.]+)\)", eval_line)
             return f"{m.group(1)}% (R{m.group(2)})" if m else "-"
 
+        gm_cell = _ev("Grandmaster")
         row = (
             f"| C{cyc} | {upd_s} | {dur_m:.1f}m | {wr_s}% | {avgr_s} | {entt_s} | {entc_s} | {entf_s} | "
-            f"{_ev('GreedyBot')} | {_ev('ProFarm')} | {_ev('FarmAllOut')} | {_ev('NFM')} | {_ev('HFI')} | "
+            f"{gm_cell} | {_ev('GreedyBot')} | {_ev('ProFarm')} | {_ev('FarmAllOut')} | {_ev('NFM')} | {_ev('HFI')} | "
             f"{_ev('NFI')} | {_ev('TFW')} | {_ev('CBM')} | {_ev('NIV')} |\n"
         )
         with open(LOG_FILE, "a", encoding="utf-8") as f:
