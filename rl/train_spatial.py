@@ -54,9 +54,12 @@ V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                 # 802
 OBS_GLOBAL_DIM = int(getattr(btdb_env, "GLOBAL_FEAT_DIM", 28))
 SPATIAL_NUM_TYPES = int(btdb_env.SPATIAL_NUM_TYPES)   # 45
 SPATIAL_CELLS = int(btdb_env.SPATIAL_CELLS)           # 1200
+SPATIAL_W = 30
+SPATIAL_H = 40
 SPATIAL_WORDS = int(btdb_env.SPATIAL_WORDS)           # 19
 SPATIAL_FINE_CELLS = int(btdb_env.SPATIAL_FINE_CELLS) # 64
 SPATIAL_FEAT_DIM = int(btdb_env.SPATIAL_FEAT_DIM)     # 10
+GPU_MAX_TOWERS = 64                                   # Exact GPU fine-mask cap (>64 falls back to Rust)
 
 _NEG_INF = -1e4
 
@@ -680,6 +683,7 @@ class _SpatialTrunkRunner:
         n_pfsp: int,
         use_cuda_graph: bool,
         inf_dtype: torch.dtype,
+        dual_sp: bool = False,
     ):
         self.pol_inf = pol_inf
         self.opp_inf = opp_inf
@@ -693,6 +697,8 @@ class _SpatialTrunkRunner:
         self.n_sp = n_sp
         self.n_pfsp = n_pfsp
         self.n_live = self.n_p0 + n_sp
+        self.dual_sp = bool(dual_sp) and (n_sp > 0)
+        self.n_learn = self.n_live if self.dual_sp else self.n_p0
         self.inf_dtype = inf_dtype
         device = pack.d_pack.device
 
@@ -708,8 +714,8 @@ class _SpatialTrunkRunner:
 
         # Outputs read by sparse Stage-2/3 and rollout buffer writer
         self.d_at_all = torch.empty((self.n_p0 + self.n_ext,), dtype=torch.int64, device=device)
-        self.d_logp_t0 = torch.empty((self.n_p0,), dtype=torch.float32, device=device)
-        self.d_val0 = torch.empty((self.n_p0,), dtype=torch.float32, device=device)
+        self.d_logp_t0 = torch.empty((self.n_learn,), dtype=torch.float32, device=device)
+        self.d_val0 = torch.empty((self.n_learn,), dtype=torch.float32, device=device)
         self.d_h_out_live = torch.empty((self.n_live, pol_inf.gru_dim), dtype=inf_dtype, device=device)
         self.d_h_out_pfsp = torch.empty((n_pfsp, opp_inf.gru_dim), dtype=inf_dtype, device=device) if (n_pfsp > 0 and opp_inf is not None) else None
         self.d_mids_live = torch.empty((self.n_live,), dtype=torch.int64, device=device)
@@ -755,18 +761,22 @@ class _SpatialTrunkRunner:
     ) -> None:
         """Captures all Stage-1 rollout buffer writes into ONE CUDA Graph (sharing act graph pool)."""
         device = self.pack.d_pack.device
-        n_p0 = self.n_p0
+        n_learn = self.n_learn
         self._step_idx = torch.zeros((1,), dtype=torch.int64, device=device)
-        zero_row = torch.zeros((1, n_p0), dtype=torch.int64, device=device)
-        zero_f32_row = torch.zeros((1, n_p0), dtype=torch.float32, device=device)
+        zero_row = torch.zeros((1, n_learn), dtype=torch.int64, device=device)
+        zero_f32_row = torch.zeros((1, n_learn), dtype=torch.float32, device=device)
         step_idx = self._step_idx
         pack = self.pack
+        src_obs = self.obs_live if (self.dual_sp and self.obs_live is not None) else pack.d_o0
+        src_tm = self.tm_live if (self.dual_sp and self.tm_live is not None) else pack.d_tm0
+        src_mids = self.d_mids_live if self.dual_sp else pack.d_mids
 
         def _store_body() -> None:
-            buf_obs_h.index_copy_(0, step_idx, pack.d_o0.unsqueeze(0))
-            buf_tmask_h.index_copy_(0, step_idx, pack.d_tm0.unsqueeze(0))
-            buf_mids_h.index_copy_(0, step_idx, pack.d_mids.unsqueeze(0))
-            buf_at_h.index_copy_(0, step_idx, self.d_at_all[:n_p0].unsqueeze(0))
+            o_src = src_obs if src_obs.dtype == buf_obs_h.dtype else src_obs.to(buf_obs_h.dtype)
+            buf_obs_h.index_copy_(0, step_idx, o_src.unsqueeze(0))
+            buf_tmask_h.index_copy_(0, step_idx, src_tm.unsqueeze(0))
+            buf_mids_h.index_copy_(0, step_idx, src_mids.unsqueeze(0))
+            buf_at_h.index_copy_(0, step_idx, self.d_at_all[:n_learn].unsqueeze(0))
             buf_logp_h.index_copy_(0, step_idx, self.d_logp_t0.unsqueeze(0))
             buf_val_h.index_copy_(0, step_idx, self.d_val0.unsqueeze(0))
             buf_fbits_h.index_copy_(0, step_idx, zero_row)
@@ -838,15 +848,22 @@ class _SpatialTrunkRunner:
         t_logits_live, val_live, h_out_live, h_new_live = self.pol_inf.forward_trunk_step(obs_in, h_in_live)
         self.h_live.copy_(h_new_live)
         self.d_h_out_live.copy_(h_out_live)
-        self.d_val0.copy_(val_live[:n_p0].float())
+        n_learn = self.n_learn
+        self.d_val0.copy_(val_live[:n_learn].float())
 
-        # Compute log_softmax ONLY for P0 learners ([:n_p0]), sample-only for P1_sp ([n_p0:])!
-        at0, lp0, _ = _masked_log_softmax_and_sample(t_logits_live[:n_p0], tm_in[:n_p0], greedy=False)
-        self.d_at_all[:n_p0].copy_(at0)
-        self.d_logp_t0.copy_(lp0)
-        if n_sp > 0:
-            at_sp = _masked_sample_only(t_logits_live[n_p0:], tm_in[n_p0:], greedy=False)
-            self.d_at_all[n_p0 : n_p0 + n_sp].copy_(at_sp)
+        if self.dual_sp:
+            # Dual-learner self-play: single fused log_softmax + sample for ALL (P0 + P1_sp) learners!
+            at_l, lp_l, _ = _masked_log_softmax_and_sample(t_logits_live, tm_in, greedy=False)
+            self.d_at_all[:n_learn].copy_(at_l)
+            self.d_logp_t0.copy_(lp_l)
+        else:
+            # Compute log_softmax ONLY for P0 learners ([:n_p0]), sample-only for P1_sp ([n_p0:])!
+            at0, lp0, _ = _masked_log_softmax_and_sample(t_logits_live[:n_p0], tm_in[:n_p0], greedy=False)
+            self.d_at_all[:n_p0].copy_(at0)
+            self.d_logp_t0.copy_(lp0)
+            if n_sp > 0:
+                at_sp = _masked_sample_only(t_logits_live[n_p0:], tm_in[n_p0:], greedy=False)
+                self.d_at_all[n_p0 : n_p0 + n_sp].copy_(at_sp)
 
         if n_pfsp > 0 and self.opp_inf is not None:
             self.keep_pfsp.copy_(keep0.index_select(1, self.pf_env_idx_gpu))
@@ -866,6 +883,106 @@ class _SpatialTrunkRunner:
             self.graph.replay()
         else:
             self._body()
+
+
+class _SpatialFineMaskTables:
+    """Static GPU tables for 100% bit-exact GPU `fine_mask_for_cell` computation inside fused CUDA Graphs."""
+
+    def __init__(self, fine_static_i64: np.ndarray, geom_f32: np.ndarray, device: torch.device):
+        self.fine_static = torch.from_numpy(np.ascontiguousarray(fine_static_i64)).to(device=device, dtype=torch.int64)
+        M = int(geom_f32.shape[0])
+        self.num_maps = M
+        gx = (np.arange(SPATIAL_CELLS, dtype=np.int64) % SPATIAL_W).astype(np.float32)
+        gy = (np.arange(SPATIAL_CELLS, dtype=np.int64) // SPATIAL_W).astype(np.float32)
+        sx = ((np.arange(SPATIAL_FINE_CELLS, dtype=np.int64) % 8).astype(np.float32)) + 0.5
+        sy = ((np.arange(SPATIAL_FINE_CELLS, dtype=np.int64) // 8).astype(np.float32)) + 0.5
+        cell_xy0 = np.empty((M, SPATIAL_CELLS, 2), dtype=np.float32)
+        sub_off = np.empty((M, SPATIAL_FINE_CELLS, 2), dtype=np.float32)
+        for m in range(M):
+            cw, ch, sw, sh = float(geom_f32[m, 0]), float(geom_f32[m, 1]), float(geom_f32[m, 2]), float(geom_f32[m, 3])
+            cell_xy0[m, :, 0] = gx * cw
+            cell_xy0[m, :, 1] = gy * ch
+            sub_off[m, :, 0] = sx * sw
+            sub_off[m, :, 1] = sy * sh
+        self.cell_xy0 = torch.from_numpy(cell_xy0).to(device=device)
+        self.sub_off = torch.from_numpy(sub_off).to(device=device)
+
+
+def _compute_fine_mask_gpu(
+    mids: torch.Tensor,            # (K,) int64
+    slots: torch.Tensor,           # (K,) int64 in 0..2
+    cact: torch.Tensor,            # (K,) int64 in 0..1199
+    towers: torch.Tensor,          # (K, MAX_T, 3) float32 [tx, ty, min_d2] (min_d2=-1.0 for empty)
+    tables: _SpatialFineMaskTables,
+    bit_masks_64: torch.Tensor,    # (64,) int64
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Exact vectorized GPU replica of Rust `SpatialGrid::fine_mask_for_cell` (zero CPU round-trip!)."""
+    if tables.num_maps == 1:
+        static_bits = tables.fine_static[0, slots, cact]
+        c0 = tables.cell_xy0[0].index_select(0, cact)
+        soff = tables.sub_off[0].unsqueeze(0)
+    else:
+        static_bits = tables.fine_static[mids, slots, cact]
+        c0 = tables.cell_xy0[mids, cact]
+        soff = tables.sub_off.index_select(0, mids)
+    static_mask = unpack_u64_bits_64(static_bits, bit_masks_64)
+    px = c0[:, 0:1] + soff[:, :, 0]
+    py = c0[:, 1:2] + soff[:, :, 1]
+    dx = px.unsqueeze(2) - towers[:, :, 0].unsqueeze(1)
+    dy = py.unsqueeze(2) - towers[:, :, 1].unsqueeze(1)
+    blocked = ((dx * dx + dy * dy) < towers[:, :, 2].unsqueeze(1)).any(dim=2)
+    f_mask = static_mask & (~blocked)
+    fbits = (f_mask.to(torch.int64) * bit_masks_64).sum(dim=-1)
+    return f_mask, fbits
+
+
+class _PackedStage2Buffer:
+    """Packs `(idx, slots, cbits, towers)` into ONE contiguous pinned+GPU uint8 buffer (1 single H2D memcpy!)."""
+
+    def __init__(self, cap: int, max_t: int, pin: bool, device: torch.device):
+        self.cap = int(cap)
+        self.max_t = int(max_t)
+        b_idx = self.cap * 8
+        b_slots = self.cap * 8
+        b_cbits = self.cap * SPATIAL_WORDS * 8
+        b_towers = self.cap * self.max_t * 3 * 4
+        total_b = b_idx + b_slots + b_cbits + b_towers
+
+        self.h_raw = torch.empty((total_b,), dtype=torch.uint8, pin_memory=pin)
+        self.d_raw = torch.empty((total_b,), dtype=torch.uint8, device=device)
+
+        off0 = 0
+        off1 = off0 + b_idx
+        off2 = off1 + b_slots
+        off3 = off2 + b_cbits
+        off4 = off3 + b_towers
+
+        self.h_idx = self.h_raw[off0:off1].view(torch.int64).view(self.cap)
+        self.h_slots = self.h_raw[off1:off2].view(torch.int64).view(self.cap)
+        self.h_cbits = self.h_raw[off2:off3].view(torch.int64).view(self.cap, SPATIAL_WORDS)
+        self.h_towers = self.h_raw[off3:off4].view(torch.float32).view(self.cap, self.max_t, 3)
+
+        self.d_idx = self.d_raw[off0:off1].view(torch.int64).view(self.cap)
+        self.d_slots = self.d_raw[off1:off2].view(torch.int64).view(self.cap)
+        self.d_cbits = self.d_raw[off2:off3].view(torch.int64).view(self.cap, SPATIAL_WORDS)
+        self.d_towers = self.d_raw[off3:off4].view(torch.float32).view(self.cap, self.max_t, 3)
+
+        self.np_idx = self.h_idx.numpy()
+        self.np_slots = self.h_slots.numpy()
+        self.np_cbits = self.h_cbits.numpy()
+        self.np_towers = self.h_towers.numpy()
+
+        # Seed valid dummy values
+        self.np_idx.fill(0)
+        self.np_slots.fill(0)
+        self.np_cbits.fill(0)
+        self.np_cbits[:, 0] = 1
+        self.np_towers.fill(0.0)
+        self.np_towers[:, :, 2] = -1.0
+        self.copy_h2d(non_blocking=False)
+
+    def copy_h2d(self, non_blocking: bool = True) -> None:
+        self.d_raw.copy_(self.h_raw, non_blocking=non_blocking)
 
 
 class _SparsePlacementScratch:
@@ -896,9 +1013,10 @@ class _SparsePlacementScratch:
 class _SpatialCoarseFineGraphs:
     """
     Captures fixed-capacity padded Stage-2 (Coarse) and Stage-3 (Fine) spatial placement sampling
-    for BOTH `pol_inf` (P0 + P1_sp) and `opp_inf` (P1_pfsp) into TWO CUDA Graphs!
-    Eliminates ~40 eager Windows WDDM kernel launches per half-step (1.69 ms -> ~0.12 ms!).
-    Falls back seamlessly to exact eager execution on any rare burst step where `k > cap`.
+    for BOTH `pol_inf` (P0 + P1_sp) and `opp_inf` (P1_pfsp) into CUDA Graphs!
+    When `fine_tables` is provided, fuses Stage-2 + exact GPU `fine_mask_for_cell` + Stage-3 into
+    ONE SINGLE CUDA Graph per bucket (small + large) with 1 packed H2D and 1 packed D2H, completely
+    eliminating the Stage-3 GPU<->CPU sync round-trip (256 fewer WDDM syncs per update)!
     """
 
     def __init__(
@@ -916,17 +1034,28 @@ class _SpatialCoarseFineGraphs:
         use_cuda_graph: bool,
         cap_live_small: int = 0,
         cap_pf_small: int = 0,
+        fine_tables: Optional[_SpatialFineMaskTables] = None,
+        max_towers: int = GPU_MAX_TOWERS,
     ):
         self.cap_live = int(cap_live)
         self.cap_pf = int(cap_pf) if (sp is not None and opp_inf is not None and d_k_tab_opp is not None) else 0
         self.cap_live_small = int(cap_live_small) if (0 < int(cap_live_small) < self.cap_live) else 0
         self.cap_pf_small = min(int(cap_pf_small), self.cap_pf) if (self.cap_live_small > 0 and self.cap_pf > 0 and int(cap_pf_small) > 0) else 0
+        self.max_towers = int(max_towers)
         self.enabled = False
         self.small_enabled = False
+        self.fused_enabled = False
+        self.small_fused_enabled = False
         self.coarse_graph: Optional[torch.cuda.CUDAGraph] = None
         self.fine_graph: Optional[torch.cuda.CUDAGraph] = None
         self.small_coarse_graph: Optional[torch.cuda.CUDAGraph] = None
         self.small_fine_graph: Optional[torch.cuda.CUDAGraph] = None
+        self.fused_graph: Optional[torch.cuda.CUDAGraph] = None
+        self.small_fused_graph: Optional[torch.cuda.CUDAGraph] = None
+        self.bkt_live_large: Optional[_PackedStage2Buffer] = None
+        self.bkt_pf_large: Optional[_PackedStage2Buffer] = None
+        self.bkt_live_small: Optional[_PackedStage2Buffer] = None
+        self.bkt_pf_small: Optional[_PackedStage2Buffer] = None
         if (not use_cuda_graph) or (tr.graph is None) or (self.cap_live <= 0):
             return
 
@@ -942,16 +1071,123 @@ class _SpatialCoarseFineGraphs:
         self.d_logp_c_live = torch.empty((cl,), dtype=torch.float32, device=device)
         self.d_fact_live = torch.empty((cl,), dtype=torch.int64, device=device)
         self.d_logp_f_live = torch.empty((cl,), dtype=torch.float32, device=device)
+        self.d_fbits_live = torch.empty((cl,), dtype=torch.int64, device=device)
+        # Packed contiguous D2H output: (cl, 3) -> [c_act, f_act, fb_valid] in ONE single memcpy!
+        self.d_out_live = torch.empty((cl, 3), dtype=torch.int64, device=device)
+        self.h_out_live = torch.empty((cl, 3), dtype=torch.int64, pin_memory=True)
+        self.np_out_live = self.h_out_live.numpy()
 
         if cp > 0 and opp_inf is not None:
             self.d_h_p_pf = torch.empty((cp, opp_inf.gru_dim), dtype=inf_dt, device=device)
             self.d_mids_p_pf = torch.empty((cp,), dtype=torch.int64, device=device)
             self.d_cact_pf = torch.empty((cp,), dtype=torch.int64, device=device)
             self.d_fact_pf = torch.empty((cp,), dtype=torch.int64, device=device)
+            self.d_out_pf = torch.empty((cp, 2), dtype=torch.int64, device=device)
+            self.h_out_pf = torch.empty((cp, 2), dtype=torch.int64, pin_memory=True)
+            self.np_out_pf = self.h_out_pf.numpy()
         else:
             self.d_h_p_pf = self.d_mids_p_pf = self.d_cact_pf = self.d_fact_pf = None
+            self.d_out_pf = self.h_out_pf = self.np_out_pf = None
 
-        # Pre-seed valid dummy inputs for warmup & capture (idx=0, slot=0, bit0=1)
+        pool = tr.graph.pool()
+
+        if fine_tables is not None:
+            # Capture ONE fused Coarse + GPU-fine-mask + Fine CUDA Graph per bucket!
+            def _capture_fused(
+                bkt_l: _PackedStage2Buffer,
+                bkt_p: Optional[_PackedStage2Buffer],
+            ) -> torch.cuda.CUDAGraph:
+                b_l = bkt_l.cap
+                b_p = bkt_p.cap if bkt_p is not None else 0
+                idx_l_v = bkt_l.d_idx
+                slots_l_v = bkt_l.d_slots
+                cbits_l_v = bkt_l.d_cbits
+                towers_l_v = bkt_l.d_towers
+                h_p_l_v = self.d_h_p_live[:b_l]
+                mids_l_v = self.d_mids_p_live[:b_l]
+                cact_l_v = self.d_cact_live[:b_l]
+                lpc_l_v = self.d_logp_c_live[:b_l]
+                fact_l_v = self.d_fact_live[:b_l]
+                lpf_l_v = self.d_logp_f_live[:b_l]
+                fbits_l_v = self.d_fbits_live[:b_l]
+                out_l_v = self.d_out_live[:b_l]
+
+                if b_p > 0 and bkt_p is not None and self.d_h_p_pf is not None and self.d_out_pf is not None:
+                    idx_p_v = bkt_p.d_idx
+                    slots_p_v = bkt_p.d_slots
+                    cbits_p_v = bkt_p.d_cbits
+                    towers_p_v = bkt_p.d_towers
+                    h_p_p_v = self.d_h_p_pf[:b_p]
+                    mids_p_v = self.d_mids_p_pf[:b_p]
+                    out_p_v = self.d_out_pf[:b_p]
+                else:
+                    idx_p_v = slots_p_v = cbits_p_v = towers_p_v = None
+                    h_p_p_v = mids_p_v = out_p_v = None
+
+                def _fused_body() -> None:
+                    torch.index_select(tr.d_h_out_live, 0, idx_l_v, out=h_p_l_v)
+                    torch.index_select(tr.d_mids_live, 0, idx_l_v, out=mids_l_v)
+                    c_mask_l = unpack_u64_bits_1200(cbits_l_v, bit_masks_64)
+                    c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l_v, slots_l_v, mids_l_v, d_k_tab_live)
+                    c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(c_logits_l, c_mask_l, greedy=False)
+                    f_mask_l, fbits_l = _compute_fine_mask_gpu(
+                        mids_l_v, slots_l_v, c_act_l, towers_l_v, fine_tables, bit_masks_64
+                    )
+                    f_logits_l = pol_inf.fine_logits_for_placements(
+                        h_p_l_v, slots_l_v, mids_l_v, c_act_l, d_k_tab_live
+                    )
+                    f_act_l, lp_f_l, _ = _masked_log_softmax_and_sample(f_logits_l, f_mask_l, greedy=False)
+                    cact_l_v.copy_(c_act_l)
+                    lpc_l_v.copy_(lp_c_l)
+                    fact_l_v.copy_(f_act_l)
+                    lpf_l_v.copy_(lp_f_l)
+                    fbits_l_v.copy_(fbits_l)
+                    out_l_v[:, 0].copy_(c_act_l)
+                    out_l_v[:, 1].copy_(f_act_l)
+                    out_l_v[:, 2].copy_((fbits_l != 0).to(torch.int64))
+
+                    if b_p > 0 and opp_inf is not None and d_k_tab_opp is not None:
+                        torch.index_select(tr.d_h_out_pfsp, 0, idx_p_v, out=h_p_p_v)
+                        torch.index_select(tr.d_mids_pfsp, 0, idx_p_v, out=mids_p_v)
+                        c_mask_p = unpack_u64_bits_1200(cbits_p_v, bit_masks_64)
+                        c_logits_p = opp_inf.coarse_logits_for_placements(h_p_p_v, slots_p_v, mids_p_v, d_k_tab_opp)
+                        c_act_p = _masked_sample_only(c_logits_p, c_mask_p, greedy=False)
+                        f_mask_p, _ = _compute_fine_mask_gpu(
+                            mids_p_v, slots_p_v, c_act_p, towers_p_v, fine_tables, bit_masks_64
+                        )
+                        f_logits_p = opp_inf.fine_logits_for_placements(
+                            h_p_p_v, slots_p_v, mids_p_v, c_act_p, d_k_tab_opp
+                        )
+                        f_act_p = _masked_sample_only(f_logits_p, f_mask_p, greedy=False)
+                        out_p_v[:, 0].copy_(c_act_p)
+                        out_p_v[:, 1].copy_(f_act_p)
+
+                s = torch.cuda.Stream()
+                s.wait_stream(torch.cuda.current_stream())
+                with torch.cuda.stream(s), torch.no_grad():
+                    for _ in range(3):
+                        _fused_body()
+                torch.cuda.current_stream().wait_stream(s)
+
+                fg = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(fg, pool=pool), torch.no_grad():
+                    _fused_body()
+                return fg
+
+            self.bkt_live_large = _PackedStage2Buffer(cl, self.max_towers, pin=True, device=device)
+            self.bkt_pf_large = _PackedStage2Buffer(cp, self.max_towers, pin=True, device=device) if cp > 0 else None
+            self.fused_graph = _capture_fused(self.bkt_live_large, self.bkt_pf_large)
+            self.fused_enabled = True
+            self.enabled = True
+            if self.cap_live_small > 0:
+                self.bkt_live_small = _PackedStage2Buffer(self.cap_live_small, self.max_towers, pin=True, device=device)
+                self.bkt_pf_small = _PackedStage2Buffer(self.cap_pf_small, self.max_towers, pin=True, device=device) if self.cap_pf_small > 0 else None
+                self.small_fused_graph = _capture_fused(self.bkt_live_small, self.bkt_pf_small)
+                self.small_fused_enabled = True
+                self.small_enabled = True
+            return
+
+        # Legacy 2-graph fallback when `fine_tables` is None (preserves compatibility with older callers/tests)
         sl.d_idx[:cl].zero_()
         sl.d_slots[:cl].zero_()
         sl.d_cbits[:cl].zero_()
@@ -963,8 +1199,6 @@ class _SpatialCoarseFineGraphs:
             sp.d_cbits[:cp].zero_()
             sp.d_cbits[:cp, 0].fill_(1)
             sp.d_fbits[:cp].fill_(1)
-
-        pool = tr.graph.pool()
 
         def _capture_pair(b_l: int, b_p: int) -> Tuple[torch.cuda.CUDAGraph, torch.cuda.CUDAGraph]:
             idx_l_v = sl.d_idx[:b_l]
@@ -1508,6 +1742,16 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     has_league = (len(league_sds) > 0) and any(nx > 0 for nx in n_ext_list)
     n_sp_list = [nx if not has_league else (nx // 2) for nx in n_ext_list]
     n_pfsp_list = [nx - nsp for nx, nsp in zip(n_ext_list, n_sp_list)]
+    n_sp_total = sum(n_sp_list)
+    dual_sp = (
+        bool(getattr(args, "dual_selfplay", True))
+        and (not bool(getattr(args, "no_dual_selfplay", False)))
+        and (float(args.shaping) == 0.0)
+        and all(ns > 0 for ns in n_sp_list)
+        and (len(set(n_sp_list)) == 1)
+    )
+    L_h = (N_h + n_sp_list[0]) if dual_sp else N_h
+    L = L_h * H_halves
 
     # Persistent native bf16 inference mirrors (flatten_parameters ONCE before CUDA Graph capture!)
     pol_inf = SpatialDFAGruPolicy(
@@ -1551,7 +1795,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     if use_async_ppo:
         free_b, _ = torch.cuda.mem_get_info(device)
         # Double-buffered rollout + packed PPO activation headroom
-        est_need_b = int(T * N * (V4_OBS_DIM * 2 + SPATIAL_NUM_TYPES + (SPATIAL_WORDS + 5) * 8 + 16) * 2.1 + 1.2e9)
+        est_need_b = int(T * L * (V4_OBS_DIM * 2 + SPATIAL_NUM_TYPES + (SPATIAL_WORDS + 5) * 8 + 16) * 2.1 + 1.2e9)
         if free_b < est_need_b:
             print(
                 f"[SPATIAL-PPO] Async PPO needs ~{est_need_b/1e9:.2f}GB (free={free_b/1e9:.2f}GB); "
@@ -1561,11 +1805,19 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             use_async_ppo = False
     dual_clip_coef = float(args.dual_clip) if args.dual_clip >= 0.0 else (3.0 if use_async_ppo else 0.0)
     use_cuda_graph = use_cuda and (not bool(args.no_cuda_graph))
+    fine_tables: Optional[_SpatialFineMaskTables] = None
+    if use_cuda_graph and hasattr(envs[0], "map_spatial_fine_static") and hasattr(envs[0], "get_spatial_coarse_and_towers_both_into"):
+        fine_tables = _SpatialFineMaskTables(
+            envs[0].map_spatial_fine_static(),
+            envs[0].map_spatial_geometry(),
+            device,
+        )
 
     print(
-        f"[SPATIAL-PPO] envs={N} (halves={H_halves}x{N_h}, ext_p1={n_ext_total}), mode={args.mode}, "
-        f"drills={args.drill_mix}, league={len(league_sds)} (O(1) PFSP), "
-        f"cuda_graph={use_cuda_graph}, async_vtrace={use_async_ppo}",
+        f"[SPATIAL-PPO] envs={N} (halves={H_halves}x{N_h}, ext_p1={n_ext_total}, learners={L}"
+        f"{' DUAL-SP' if dual_sp else ''}), mode={args.mode}, drills={args.drill_mix}, "
+        f"league={len(league_sds)} (O(1) PFSP), cuda_graph={use_cuda_graph}"
+        f"{'+fused_cf' if fine_tables is not None else ''}, async_vtrace={use_async_ppo}",
         flush=True,
     )
 
@@ -1616,6 +1868,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             n_pfsp=n_pfsp_list[h_i],
             use_cuda_graph=use_cuda_graph,
             inf_dtype=amp_dtype,
+            dual_sp=dual_sp,
         )
         for h_i in range(H_halves)
     ]
@@ -1627,34 +1880,39 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     np_af0_list = [np.zeros((N_h,), dtype=np.int64) for _ in range(H_halves)]
     np_ac1_list = [np.zeros((n_ext_list[h_i],), dtype=np.int64) if n_ext_list[h_i] > 0 else None for h_i in range(H_halves)]
     np_af1_list = [np.zeros((n_ext_list[h_i],), dtype=np.int64) if n_ext_list[h_i] > 0 else None for h_i in range(H_halves)]
+    sp_env_idx_np_list = [
+        ext_idx_list[h_i][: n_sp_list[h_i]].copy() if n_sp_list[h_i] > 0 else np.empty((0,), dtype=np.int64)
+        for h_i in range(H_halves)
+    ]
+    sp_rew_tmp = [np.empty((n_sp_list[h_i],), dtype=np.float32) if dual_sp else None for h_i in range(H_halves)]
     sparse_live = [_SparsePlacementScratch(N_h + n_sp_list[h_i], pin, device) for h_i in range(H_halves)]
     sparse_pfsp = [
         _SparsePlacementScratch(n_pfsp_list[h_i], pin, device) if n_pfsp_list[h_i] > 0 else None
         for h_i in range(H_halves)
     ]
 
-    # GPU rollout storage: (T, H_halves, N_h, ...) is memory-identical to (T, N, ...) for PPO!
-    buf_obs = torch.empty((T, H_halves, N_h, V4_OBS_DIM), dtype=torch.bfloat16, device=device)
-    buf_tmask = torch.empty((T, H_halves, N_h, SPATIAL_NUM_TYPES), dtype=torch.bool, device=device)
-    buf_cbits = torch.empty((T, H_halves, N_h, SPATIAL_WORDS), dtype=torch.int64, device=device)
-    buf_fbits = torch.empty((T, H_halves, N_h), dtype=torch.int64, device=device)
-    buf_mids = torch.empty((T, H_halves, N_h), dtype=torch.int64, device=device)
-    buf_at = torch.empty((T, H_halves, N_h), dtype=torch.int64, device=device)
-    buf_ac = torch.empty((T, H_halves, N_h), dtype=torch.int64, device=device)
-    buf_af = torch.empty((T, H_halves, N_h), dtype=torch.int64, device=device)
-    buf_logp = torch.empty((T, H_halves, N_h), dtype=torch.float32, device=device)
-    buf_logp_c = torch.zeros((T, H_halves, N_h), dtype=torch.float32, device=device)
-    buf_logp_f = torch.zeros((T, H_halves, N_h), dtype=torch.float32, device=device)
-    buf_val = torch.empty((T, H_halves, N_h), dtype=torch.float32, device=device)
-    buf_rew_cpu = torch.empty((T, H_halves, N_h), dtype=torch.float32, pin_memory=pin)
-    buf_done_t_cpu = torch.empty((T, H_halves, N_h), dtype=torch.float32, pin_memory=pin)
+    # GPU rollout storage: (T, H_halves, L_h, ...) is memory-identical to (T, L, ...) for PPO!
+    buf_obs = torch.empty((T, H_halves, L_h, V4_OBS_DIM), dtype=torch.bfloat16, device=device)
+    buf_tmask = torch.empty((T, H_halves, L_h, SPATIAL_NUM_TYPES), dtype=torch.bool, device=device)
+    buf_cbits = torch.empty((T, H_halves, L_h, SPATIAL_WORDS), dtype=torch.int64, device=device)
+    buf_fbits = torch.empty((T, H_halves, L_h), dtype=torch.int64, device=device)
+    buf_mids = torch.empty((T, H_halves, L_h), dtype=torch.int64, device=device)
+    buf_at = torch.empty((T, H_halves, L_h), dtype=torch.int64, device=device)
+    buf_ac = torch.empty((T, H_halves, L_h), dtype=torch.int64, device=device)
+    buf_af = torch.empty((T, H_halves, L_h), dtype=torch.int64, device=device)
+    buf_logp = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device)
+    buf_logp_c = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
+    buf_logp_f = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
+    buf_val = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device)
+    buf_rew_cpu = torch.empty((T, H_halves, L_h), dtype=torch.float32, pin_memory=pin)
+    buf_done_t_cpu = torch.empty((T, H_halves, L_h), dtype=torch.float32, pin_memory=pin)
     np_buf_rew = buf_rew_cpu.numpy()
     np_buf_done_t = buf_done_t_cpu.numpy()
-    buf_rew = torch.empty((T, H_halves, N_h), dtype=torch.float32, device=device)
-    buf_done_t = torch.empty((T, H_halves, N_h), dtype=torch.float32, device=device)
-    buf_done_cpu = np.zeros((T, H_halves, N_h), dtype=np.bool_)
-    buf_is_place_cpu = np.zeros((T, H_halves, N_h), dtype=np.bool_)
-    buf_h0_init = torch.empty((1, H_halves, N_h, model.gru_dim), dtype=amp_dtype, device=device)
+    buf_rew = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device)
+    buf_done_t = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device)
+    buf_done_cpu = np.zeros((T, H_halves, L_h), dtype=np.bool_)
+    buf_is_place_cpu = np.zeros((T, H_halves, L_h), dtype=np.bool_)
+    buf_h0_init = torch.empty((1, H_halves, L_h, model.gru_dim), dtype=amp_dtype, device=device)
 
     # Static GPU k_tables updated in-place so Stage-2/3 CUDA Graphs always see live weights!
     with torch.no_grad():
@@ -1692,6 +1950,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 use_cuda_graph=use_cuda_graph,
                 cap_live_small=cap_l_small,
                 cap_pf_small=cap_p_small,
+                fine_tables=fine_tables,
             )
         )
 
@@ -1711,13 +1970,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_val = torch.empty_like(buf_val)
         ppo_rew = torch.empty_like(buf_rew)
         ppo_done_t = torch.empty_like(buf_done_t)
-        ppo_next_val = torch.empty((N,), dtype=torch.float32, device=device)
-        ppo_ref_logp = torch.empty((T, N), dtype=torch.float32, device=device)
-        ppo_ref_logp_c = torch.zeros((T, N), dtype=torch.float32, device=device)
-        ppo_ref_logp_f = torch.zeros((T, N), dtype=torch.float32, device=device)
+        ppo_next_val = torch.empty((L,), dtype=torch.float32, device=device)
+        ppo_ref_logp = torch.empty((T, L), dtype=torch.float32, device=device)
+        ppo_ref_logp_c = torch.zeros((T, L), dtype=torch.float32, device=device)
+        ppo_ref_logp_f = torch.zeros((T, L), dtype=torch.float32, device=device)
         ppo_h0_init = torch.empty_like(buf_h0_init)
-        ppo_done_cpu = np.zeros((T, N), dtype=np.bool_)
-        ppo_is_place_cpu = np.zeros((T, N), dtype=np.bool_)
+        ppo_done_cpu = np.zeros((T, L), dtype=np.bool_)
+        ppo_is_place_cpu = np.zeros((T, L), dtype=np.bool_)
     else:
         ppo_obs = buf_obs
         ppo_tmask = buf_tmask
@@ -1733,22 +1992,22 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_val = buf_val
         ppo_rew = buf_rew
         ppo_done_t = buf_done_t
-        ppo_next_val = torch.empty((N,), dtype=torch.float32, device=device)
+        ppo_next_val = torch.empty((L,), dtype=torch.float32, device=device)
         ppo_ref_logp = None
         ppo_ref_logp_c = None
         ppo_ref_logp_f = None
         ppo_h0_init = buf_h0_init
-        ppo_done_cpu = buf_done_cpu.reshape(T, N)
-        ppo_is_place_cpu = buf_is_place_cpu.reshape(T, N)
+        ppo_done_cpu = buf_done_cpu.reshape(T, L)
+        ppo_is_place_cpu = buf_is_place_cpu.reshape(T, L)
 
     # Pinned ring buffer for build_packed_gru_plan_into + CPU-precomputed placement indices (ZERO PPO GPU syncs!)
-    # Guarantee exact divisibility (N % n_mbs == 0) so every env is covered by V-trace ref & PPO epochs!
-    n_mbs = max(1, min(int(args.minibatches), N))
-    while n_mbs > 1 and (N % n_mbs) != 0:
+    # Guarantee exact divisibility (L % n_mbs == 0) so every learner is covered by V-trace ref & PPO epochs!
+    n_mbs = max(1, min(int(args.minibatches), L))
+    while n_mbs > 1 and (L % n_mbs) != 0:
         n_mbs -= 1
     if n_mbs != int(args.minibatches):
-        print(f"[SPATIAL-PPO] Adjusted minibatches {args.minibatches} -> {n_mbs} to divide num_envs={N} evenly.", flush=True)
-    mb_envs = N // n_mbs
+        print(f"[SPATIAL-PPO] Adjusted minibatches {args.minibatches} -> {n_mbs} to divide learners={L} evenly.", flush=True)
+    mb_envs = L // n_mbs
     n_tok_mb = T * mb_envs
     pack_slots = max(16, n_mbs * (args.ppo_epochs + 2)) if use_async_ppo else 4
     h_pack_flat = torch.empty((pack_slots, n_tok_mb), dtype=torch.int64, pin_memory=pin)
@@ -1817,7 +2076,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     dash_rnds: deque = deque(maxlen=1000)
     run_history: list[dict] = []
     last_status_t = 0.0
-    steps_per_update = T * N
+    steps_per_update = T * L
     first_upd = start_upd + 1
     end_upd = start_upd + args.updates
     target_steps = args.updates * steps_per_update
@@ -1878,7 +2137,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 "exploiter_out": "",
                 "arch": f"{model.hidden}/{model.gru_dim}",
                 "num_envs": int(N),
-                "learners": int(N),
+                "learners": int(L),
                 "steps_per_update": int(steps_per_update),
                 "sim2real": False,
                 "drill_mix": bool(args.drill_mix),
@@ -1925,8 +2184,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     def _finish_half_step(h_i: int, step_t: int, done_count: int) -> None:
         nonlocal ep_wins, ep_losses, ep_draws, ep_rnd_sum, opp_ep_wins, opp_ep_games
         pk = packs[h_i]
-        np_buf_rew[step_t, h_i] = pk.np_r0
-        np_buf_done_t[step_t, h_i] = pk.np_done
+        np_buf_rew[step_t, h_i, :N_h] = pk.np_r0
+        np_buf_done_t[step_t, h_i, :N_h] = pk.np_done
+        if dual_sp:
+            sp_eidx = sp_env_idx_np_list[h_i]
+            np.take(pk.np_r0, sp_eidx, out=sp_rew_tmp[h_i])
+            np.negative(sp_rew_tmp[h_i], out=np_buf_rew[step_t, h_i, N_h:L_h])
+            np.take(pk.np_done, sp_eidx, out=np_buf_done_t[step_t, h_i, N_h:L_h])
         if done_count:
             np.greater(pk.np_done, 0.5, out=prev_done_list[h_i])
             done_indices = np.flatnonzero(prev_done_list[h_i])
@@ -1971,7 +2235,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         if ev_at_d2h is not None:
             ev_at_d2h.record(torch.cuda.current_stream())
         tr.run_store()
-        buf_done_cpu[step_t, h_i] = prev_done_list[h_i]
+        buf_done_cpu[step_t, h_i, :N_h] = prev_done_list[h_i]
+        if dual_sp:
+            buf_done_cpu[step_t, h_i, N_h:L_h] = prev_done_list[h_i][sp_env_idx_np_list[h_i]]
         buf_is_place_cpu[step_t, h_i].fill(False)
 
         if ev_at_d2h is not None:
@@ -2001,18 +2267,116 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         k_live = k0 + k1
         if k_live == 0 and k2 == 0:
             return
+        k_learn = k_live if dual_sp else k0
 
         env_h = envs[h_i]
         ext_h = ext_idx_list[h_i]
         sl = sparse_live[h_i]
         sp = sparse_pfsp[h_i]
 
-        # Prepare sparse Rust coarse-mask lookup inputs
+        slots0 = (at0_np[p0_loc] - 1).astype(np.int64, copy=False) if k0 > 0 else np.empty((0,), dtype=np.int64)
+        slots1 = (at_all[N_h + sp_loc] - 1).astype(np.int64, copy=False) if k1 > 0 else np.empty((0,), dtype=np.int64)
+        ext_sp_glob = ext_h[sp_loc] if k1 > 0 else np.empty((0,), dtype=np.int64)
+        slots2 = (at_all[N_h + n_sp_h + pf_loc] - 1).astype(np.int64, copy=False) if k2 > 0 else np.empty((0,), dtype=np.int64)
+        ext_pf_glob = ext_h[n_sp_h + pf_loc] if k2 > 0 else np.empty((0,), dtype=np.int64)
+
+        # Ultra-fast Fused GPU Coarse+Fine CUDA Graph path (ONLY 2 syncs/half-step total, 1 packed H2D, 1 packed D2H!)
+        if cf.fused_enabled and k_live <= cf.cap_live and k2 <= cf.cap_pf:
+            if cf.small_fused_enabled and k_live <= cf.cap_live_small and k2 <= cf.cap_pf_small:
+                bkt_l, bkt_p, fg_fused = cf.bkt_live_small, cf.bkt_pf_small, cf.small_fused_graph
+            else:
+                bkt_l, bkt_p, fg_fused = cf.bkt_live_large, cf.bkt_pf_large, cf.fused_graph
+
+            ov_l = False
+            ov_p = False
+            if k_live > 0:
+                ov_l = bool(env_h.get_spatial_coarse_and_towers_both_into(
+                    p0_loc, slots0, ext_sp_glob, slots1,
+                    bkt_l.np_cbits[:k_live], bkt_l.np_towers[:k_live],
+                ))
+            if k2 > 0 and bkt_p is not None:
+                ov_p = bool(env_h.get_spatial_coarse_and_towers_into(
+                    1, ext_pf_glob, slots2,
+                    bkt_p.np_cbits[:k2], bkt_p.np_towers[:k2],
+                ))
+
+            if not (ov_l or ov_p):
+                cl = bkt_l.cap
+                if k0 > 0:
+                    bkt_l.np_idx[:k0] = p0_loc
+                    bkt_l.np_slots[:k0] = slots0
+                if k1 > 0:
+                    bkt_l.np_idx[k0:k_live] = N_h + sp_loc
+                    bkt_l.np_slots[k0:k_live] = slots1
+                if k_live < cl:
+                    bkt_l.np_idx[k_live:cl] = 0
+                    bkt_l.np_slots[k_live:cl] = 0
+                    bkt_l.np_cbits[k_live:cl, 0] = 1
+                    bkt_l.np_towers[k_live:cl, :, 2] = -1.0
+                bkt_l.copy_h2d(non_blocking=True)
+
+                if bkt_p is not None:
+                    cp = bkt_p.cap
+                    if k2 > 0:
+                        bkt_p.np_idx[:k2] = pf_loc
+                        bkt_p.np_slots[:k2] = slots2
+                    if k2 < cp:
+                        bkt_p.np_idx[k2:cp] = 0
+                        bkt_p.np_slots[k2:cp] = 0
+                        bkt_p.np_cbits[k2:cp, 0] = 1
+                        bkt_p.np_towers[k2:cp, :, 2] = -1.0
+                    bkt_p.copy_h2d(non_blocking=True)
+
+                fg_fused.replay()
+                if k_live > 0:
+                    cf.h_out_live[:k_live].copy_(cf.d_out_live[:k_live], non_blocking=True)
+                if k2 > 0 and cf.h_out_pf is not None and cf.d_out_pf is not None:
+                    cf.h_out_pf[:k2].copy_(cf.d_out_pf[:k2], non_blocking=True)
+                if ev_fine_d2h is not None:
+                    ev_fine_d2h.record(torch.cuda.current_stream())
+
+                # Scatter learner (P0 + optional P1_sp) placement labels, masks, and decoupled logps asynchronously!
+                if k_learn > 0:
+                    lrn_idx_g = bkt_l.d_idx[:k_learn]
+                    buf_ac[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_cact_live[:k_learn])
+                    buf_af[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_fact_live[:k_learn])
+                    buf_cbits[step_t, h_i].index_copy_(0, lrn_idx_g, bkt_l.d_cbits[:k_learn])
+                    buf_fbits[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_fbits_live[:k_learn])
+                    fb_valid = (cf.d_fbits_live[:k_learn] != 0).float()
+                    buf_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_c_live[:k_learn] * fb_valid)
+                    buf_logp_f[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_f_live[:k_learn] * fb_valid)
+
+                if ev_fine_d2h is not None:
+                    ev_fine_d2h.synchronize()
+                else:
+                    torch.cuda.current_stream().synchronize()
+
+                if k_learn > 0:
+                    buf_is_place_cpu[step_t, h_i, bkt_l.np_idx[:k_learn]] = (cf.np_out_live[:k_learn, 2] != 0)
+                if k0 > 0:
+                    np_ac0_list[h_i][p0_loc] = cf.np_out_live[:k0, 0]
+                    np_af0_list[h_i][p0_loc] = cf.np_out_live[:k0, 1]
+                if k1 > 0:
+                    np_ac1_list[h_i][sp_loc] = cf.np_out_live[k0:k_live, 0]
+                    np_af1_list[h_i][sp_loc] = cf.np_out_live[k0:k_live, 1]
+                if k2 > 0 and cf.np_out_pf is not None:
+                    np_ac1_list[h_i][n_sp_h + pf_loc] = cf.np_out_pf[:k2, 0]
+                    np_af1_list[h_i][n_sp_h + pf_loc] = cf.np_out_pf[:k2, 1]
+                return
+            else:
+                # Rare >64 towers overflow: reuse already-fetched coarse bitmasks and fall through to exact Rust fine!
+                if k_live > 0:
+                    sl.np_cbits[:k_live] = bkt_l.np_cbits[:k_live]
+                if k2 > 0 and sp is not None and bkt_p is not None:
+                    sp.np_cbits[:k2] = bkt_p.np_cbits[:k2]
+                cbits_prefetched = True
+        else:
+            cbits_prefetched = False
+
+        # Populate sparse scratch inputs (for legacy 2-graph, burst k > cap, >64-tower overflow, or eager CPU/GPU)
         if k_live > 0:
-            slots0 = (at0_np[p0_loc] - 1).astype(np.int64, copy=False)
-            slots1 = (at_all[N_h + sp_loc] - 1).astype(np.int64, copy=False) if k1 > 0 else np.empty((0,), dtype=np.int64)
-            ext_sp_glob = ext_h[sp_loc] if k1 > 0 else np.empty((0,), dtype=np.int64)
-            env_h.get_spatial_coarse_bits_both_into(p0_loc, slots0, ext_sp_glob, slots1, sl.np_cbits[:k_live])
+            if not cbits_prefetched:
+                env_h.get_spatial_coarse_bits_both_into(p0_loc, slots0, ext_sp_glob, slots1, sl.np_cbits[:k_live])
             if k0 > 0:
                 sl.np_idx[:k0] = p0_loc
                 sl.np_slots[:k0] = slots0
@@ -2021,14 +2385,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 sl.np_slots[k0:k_live] = slots1
 
         if k2 > 0 and sp is not None:
-            slots2 = (at_all[N_h + n_sp_h + pf_loc] - 1).astype(np.int64, copy=False)
-            ext_pf_glob = ext_h[n_sp_h + pf_loc]
-            env_h.get_spatial_coarse_bits_into(1, ext_pf_glob, slots2, sp.np_cbits[:k2])
+            if not cbits_prefetched:
+                env_h.get_spatial_coarse_bits_into(1, ext_pf_glob, slots2, sp.np_cbits[:k2])
             sp.np_idx[:k2] = pf_loc
             sp.np_slots[:k2] = slots2
 
-        # Fast 2-bucket CUDA-Graphed Stage-2 (Coarse) + Stage-3 (Fine) path (covers 99.9%+ of steps!)
-        if cf.enabled and k_live <= cf.cap_live and k2 <= cf.cap_pf:
+        # Legacy 2-graph CUDA path (when fine_tables is unavailable) or exact eager fallback
+        if cf.enabled and (not cf.fused_enabled) and k_live <= cf.cap_live and k2 <= cf.cap_pf:
             if cf.small_enabled and k_live <= cf.cap_live_small and k2 <= cf.cap_pf_small:
                 cl, cp = cf.cap_live_small, cf.cap_pf_small
                 cg, fg = cf.small_coarse_graph, cf.small_fine_graph
@@ -2082,25 +2445,23 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             if ev_fine_d2h is not None:
                 ev_fine_d2h.record(torch.cuda.current_stream())
 
-            # Scatter P0 placement labels, masks, and decoupled coarse/fine logps asynchronously!
-            # Stream-ordered ahead of h_i's next step; CPU only waits on ev_fine_d2h for h_fact!
-            if k0 > 0:
-                p0_idx_g = sl.d_idx[:k0]
-                buf_ac[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_cact_live[:k0])
-                buf_af[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_fact_live[:k0])
-                buf_cbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_cbits[:k0])
-                buf_fbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_fbits[:k0])
-                fb_valid = (sl.d_fbits[:k0] != 0).float()
-                buf_logp_c[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_logp_c_live[:k0] * fb_valid)
-                buf_logp_f[step_t, h_i].index_copy_(0, p0_idx_g, cf.d_logp_f_live[:k0] * fb_valid)
-                buf_is_place_cpu[step_t, h_i, p0_loc] = (sl.np_fbits[:k0] != 0)
+            if k_learn > 0:
+                lrn_idx_g = sl.d_idx[:k_learn]
+                buf_ac[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_cact_live[:k_learn])
+                buf_af[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_fact_live[:k_learn])
+                buf_cbits[step_t, h_i].index_copy_(0, lrn_idx_g, sl.d_cbits[:k_learn])
+                buf_fbits[step_t, h_i].index_copy_(0, lrn_idx_g, sl.d_fbits[:k_learn])
+                fb_valid = (sl.d_fbits[:k_learn] != 0).float()
+                buf_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_c_live[:k_learn] * fb_valid)
+                buf_logp_f[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_f_live[:k_learn] * fb_valid)
+                buf_is_place_cpu[step_t, h_i, sl.np_idx[:k_learn]] = (sl.np_fbits[:k_learn] != 0)
 
             if ev_fine_d2h is not None:
                 ev_fine_d2h.synchronize()
             else:
                 torch.cuda.current_stream().synchronize()
         else:
-            # Exact eager fallback for CPU, --no-cuda-graph, or rare burst step where k > cap
+            # Exact eager fallback for CPU, --no-cuda-graph, >64-tower overflow, or burst step where k > cap
             if k_live > 0:
                 sl.d_idx[:k_live].copy_(sl.h_idx[:k_live], non_blocking=use_cuda)
                 sl.d_slots[:k_live].copy_(sl.h_slots[:k_live], non_blocking=use_cuda)
@@ -2112,16 +2473,18 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 mids_l = tr.d_mids_live.index_select(0, idx_l)
                 c_mask_l = unpack_u64_bits_1200(cbits_l, bit_masks_64)
                 c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l, slots_l, mids_l, d_k_tab_live)
-                if k0 > 0:
-                    c_act0, logp_c0, _ = _masked_log_softmax_and_sample(c_logits_l[:k0], c_mask_l[:k0], greedy=False)
-                    if k1 > 0:
-                        c_act1 = _masked_sample_only(c_logits_l[k0:], c_mask_l[k0:], greedy=False)
-                        c_act_l = torch.cat((c_act0, c_act1), dim=0)
+                if k_learn > 0:
+                    c_act_lrn, logp_c_lrn, _ = _masked_log_softmax_and_sample(
+                        c_logits_l[:k_learn], c_mask_l[:k_learn], greedy=False
+                    )
+                    if k_learn < k_live:
+                        c_act_rest = _masked_sample_only(c_logits_l[k_learn:], c_mask_l[k_learn:], greedy=False)
+                        c_act_l = torch.cat((c_act_lrn, c_act_rest), dim=0)
                     else:
-                        c_act_l = c_act0
+                        c_act_l = c_act_lrn
                 else:
                     c_act_l = _masked_sample_only(c_logits_l, c_mask_l, greedy=False)
-                    logp_c0 = None
+                    logp_c_lrn = None
                 sl.h_cact[:k_live].copy_(c_act_l, non_blocking=use_cuda)
 
             if k2 > 0 and sp is not None and opp_inf is not None and d_k_tab_opp is not None:
@@ -2149,22 +2512,24 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 sl.d_fbits[:k_live].copy_(sl.h_fbits[:k_live], non_blocking=use_cuda)
                 f_mask_l = unpack_u64_bits_64(sl.d_fbits[:k_live], bit_masks_64)
                 f_logits_l = pol_inf.fine_logits_for_placements(h_p_l, slots_l, mids_l, c_act_l, d_k_tab_live)
-                if k0 > 0:
-                    f_act0, logp_f0, _ = _masked_log_softmax_and_sample(f_logits_l[:k0], f_mask_l[:k0], greedy=False)
-                    if k1 > 0:
-                        f_act1 = _masked_sample_only(f_logits_l[k0:], f_mask_l[k0:], greedy=False)
-                        f_act_l = torch.cat((f_act0, f_act1), dim=0)
+                if k_learn > 0:
+                    f_act_lrn, logp_f_lrn, _ = _masked_log_softmax_and_sample(
+                        f_logits_l[:k_learn], f_mask_l[:k_learn], greedy=False
+                    )
+                    if k_learn < k_live:
+                        f_act_rest = _masked_sample_only(f_logits_l[k_learn:], f_mask_l[k_learn:], greedy=False)
+                        f_act_l = torch.cat((f_act_lrn, f_act_rest), dim=0)
                     else:
-                        f_act_l = f_act0
-                    p0_idx_g = idx_l[:k0]
-                    buf_ac[step_t, h_i].index_copy_(0, p0_idx_g, c_act0)
-                    buf_af[step_t, h_i].index_copy_(0, p0_idx_g, f_act0)
-                    buf_cbits[step_t, h_i].index_copy_(0, p0_idx_g, cbits_l[:k0])
-                    buf_fbits[step_t, h_i].index_copy_(0, p0_idx_g, sl.d_fbits[:k0])
-                    fb_valid = (sl.d_fbits[:k0] != 0).float()
-                    buf_logp_c[step_t, h_i].index_copy_(0, p0_idx_g, logp_c0 * fb_valid)
-                    buf_logp_f[step_t, h_i].index_copy_(0, p0_idx_g, logp_f0 * fb_valid)
-                    buf_is_place_cpu[step_t, h_i, p0_loc] = (sl.np_fbits[:k0] != 0)
+                        f_act_l = f_act_lrn
+                    lrn_idx_g = idx_l[:k_learn]
+                    buf_ac[step_t, h_i].index_copy_(0, lrn_idx_g, c_act_lrn)
+                    buf_af[step_t, h_i].index_copy_(0, lrn_idx_g, f_act_lrn)
+                    buf_cbits[step_t, h_i].index_copy_(0, lrn_idx_g, cbits_l[:k_learn])
+                    buf_fbits[step_t, h_i].index_copy_(0, lrn_idx_g, sl.d_fbits[:k_learn])
+                    fb_valid = (sl.d_fbits[:k_learn] != 0).float()
+                    buf_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, logp_c_lrn * fb_valid)
+                    buf_logp_f[step_t, h_i].index_copy_(0, lrn_idx_g, logp_f_lrn * fb_valid)
+                    buf_is_place_cpu[step_t, h_i, sl.np_idx[:k_learn]] = (sl.np_fbits[:k_learn] != 0)
                 else:
                     f_act_l = _masked_sample_only(f_logits_l, f_mask_l, greedy=False)
                 sl.h_fact[:k_live].copy_(f_act_l, non_blocking=use_cuda)
@@ -2263,7 +2628,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_lpc_flat = ppo_logp_c.view(-1)
         ppo_lpf_flat = ppo_logp_f.view(-1)
         ppo_val_flat = ppo_val.view(-1)
-        ppo_h0_2d = ppo_h0_init.view(1, N, model.gru_dim)
+        ppo_h0_2d = ppo_h0_init.view(1, L, model.gru_dim)
         is_place_flat = ppo_is_place_cpu.reshape(-1)
 
         if do_vtrace_ref and ppo_ref_logp is not None and ppo_ref_logp_c is not None and ppo_ref_logp_f is not None:
@@ -2312,12 +2677,12 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         ref_lpf_flat.index_copy_(0, f_place, lp_f)
                     ppo_val_flat.index_copy_(0, f_idx, v_ref.float())
 
-                mu_joint = ppo_logp.view(T, N) + ppo_logp_c.view(T, N) + ppo_logp_f.view(T, N)
+                mu_joint = ppo_logp.view(T, L) + ppo_logp_c.view(T, L) + ppo_logp_f.view(T, L)
                 pi_joint = ppo_ref_logp + ppo_ref_logp_c + ppo_ref_logp_f
                 ret, adv, _stale_kl, _rho_m = _compute_vtrace_jit(
-                    ppo_rew.view(T, N),
-                    ppo_done_t.view(T, N),
-                    ppo_val.view(T, N),
+                    ppo_rew.view(T, L),
+                    ppo_done_t.view(T, L),
+                    ppo_val.view(T, L),
                     ppo_next_val,
                     mu_joint,
                     pi_joint,
@@ -2326,15 +2691,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     args.vtrace_rho_bar,
                     args.vtrace_c_bar,
                 )
-                ppo_logp.view(T, N).copy_(ppo_ref_logp)
-                ppo_logp_c.view(T, N).copy_(ppo_ref_logp_c)
-                ppo_logp_f.view(T, N).copy_(ppo_ref_logp_f)
+                ppo_logp.view(T, L).copy_(ppo_ref_logp)
+                ppo_logp_c.view(T, L).copy_(ppo_ref_logp_c)
+                ppo_logp_f.view(T, L).copy_(ppo_ref_logp_f)
         else:
             with torch.no_grad():
                 ret, adv = _compute_gae_jit(
-                    ppo_rew.view(T, N),
-                    ppo_done_t.view(T, N),
-                    ppo_val.view(T, N),
+                    ppo_rew.view(T, L),
+                    ppo_done_t.view(T, L),
+                    ppo_val.view(T, L),
                     ppo_next_val,
                     args.gamma,
                     args.gae_lambda,
@@ -2351,7 +2716,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         for ep in range(args.ppo_epochs):
             if stop_kl:
                 break
-            perm = np.random.permutation(N)
+            perm = np.random.permutation(L)
             ep_kl_acc = torch.zeros((), dtype=torch.float32, device=device)
             for mb in range(n_mbs):
                 mb_idx = perm[mb * mb_envs : (mb + 1) * mb_envs].astype(np.int64)
@@ -2522,10 +2887,10 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         with torch.no_grad():
                             d_k_tab_opp.copy_(opp_inf.encode_coarse_table(sp_table_inf))
 
-            # Snapshot initial P0 hidden states for PackedSequence GRU before rollout starts
+            # Snapshot initial learner hidden states for PackedSequence GRU before rollout starts
             def _run_rollout_body() -> None:
                 for h_i in range(H_halves):
-                    buf_h0_init[:, h_i, :, :].copy_(h_live_list[h_i][:, :N_h, :])
+                    buf_h0_init[:, h_i, :, :].copy_(h_live_list[h_i][:, :L_h, :])
                     trunk_runners[h_i].reset_store_step()
 
                 if H_halves == 2 and step_worker is not None:
@@ -2560,21 +2925,38 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 buf_rew.copy_(buf_rew_cpu, non_blocking=use_cuda)
                 buf_done_t.copy_(buf_done_t_cpu, non_blocking=use_cuda)
 
+            def _compute_bootstrap_next_val(non_blocking: bool) -> None:
+                with torch.no_grad():
+                    nv_parts = []
+                    for h_i in range(H_halves):
+                        pk = packs[h_i]
+                        tr = trunk_runners[h_i]
+                        pk.copy_h2d(non_blocking=non_blocking)
+                        o0 = pk.d_o0 if pk.d_o0.dtype == amp_dtype else pk.d_o0.to(amp_dtype)
+                        keep0 = (1.0 - pk.d_done).to(amp_dtype).view(1, N_h, 1)
+                        if dual_sp and tr.n_sp > 0 and tr.sp_env_idx_gpu is not None:
+                            o1_g = pk.d_o1[:tr.n_sp] if pk.d_o1.dtype == amp_dtype else pk.d_o1[:tr.n_sp].to(amp_dtype)
+                            o1_sp = torch.empty((tr.n_sp, V4_OBS_DIM), dtype=amp_dtype, device=device)
+                            o1_sp[:, :OBS_GLOBAL_DIM].copy_(o1_g)
+                            torch.index_select(
+                                o0.index_select(0, tr.sp_env_idx_gpu), 1, swap_cols_v4, out=o1_sp[:, OBS_GLOBAL_DIM:]
+                            )
+                            obs_boot = torch.cat((o0, o1_sp), dim=0)
+                            keep_boot = torch.cat((keep0, keep0.index_select(1, tr.sp_env_idx_gpu)), dim=1)
+                            h_boot = h_live_list[h_i] * keep_boot
+                        else:
+                            obs_boot = o0
+                            h_boot = h_live_list[h_i][:, :N_h, :] * keep0
+                        _, nv_h, _, _ = pol_inf.forward_trunk_step(obs_boot, h_boot)
+                        nv_parts.append(nv_h.float())
+                    ppo_next_val.copy_(torch.cat(nv_parts, dim=0))
+
             if use_async_ppo and rollout_stream is not None:
                 with torch.cuda.stream(rollout_stream):
                     _run_rollout_body()
             else:
                 _run_rollout_body()
-                with torch.no_grad():
-                    nv_parts = []
-                    for h_i in range(H_halves):
-                        pk = packs[h_i]
-                        pk.copy_h2d(non_blocking=use_cuda)
-                        keep0 = (1.0 - pk.d_done).to(amp_dtype).view(1, N_h, 1)
-                        h_boot = h_live_list[h_i][:, :N_h, :] * keep0
-                        _, nv_h, _, _ = pol_inf.forward_trunk_step(pk.d_o0, h_boot)
-                        nv_parts.append(nv_h.float())
-                    ppo_next_val.copy_(torch.cat(nv_parts, dim=0))
+                _compute_bootstrap_next_val(non_blocking=use_cuda)
 
             total_steps += steps_per_update
             ep_tot_now = ep_wins + ep_losses + ep_draws
@@ -2595,16 +2977,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         _sync_bf16_copy(model, pol_inf, flatten=False)
                         with torch.no_grad():
                             d_k_tab_live.copy_(pol_inf.encode_coarse_table(sp_table_inf))
-                    with torch.no_grad():
-                        nv_parts = []
-                        for h_i in range(H_halves):
-                            pk = packs[h_i]
-                            pk.copy_h2d(non_blocking=True)
-                            keep0 = (1.0 - pk.d_done).to(amp_dtype).view(1, N_h, 1)
-                            h_boot = h_live_list[h_i][:, :N_h, :] * keep0
-                            _, nv_h, _, _ = pol_inf.forward_trunk_step(pk.d_o0, h_boot)
-                            nv_parts.append(nv_h.float())
-                        ppo_next_val.copy_(torch.cat(nv_parts, dim=0))
+                    _compute_bootstrap_next_val(non_blocking=True)
                     # Copy rollout -> ppo double buffers
                     ppo_obs.copy_(buf_obs)
                     ppo_tmask.copy_(buf_tmask)
@@ -2623,8 +2996,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ppo_h0_init.copy_(buf_h0_init)
                     rollout_ready_event.record(rollout_stream)
 
-                np.copyto(ppo_done_cpu, buf_done_cpu.reshape(T, N))
-                np.copyto(ppo_is_place_cpu, buf_is_place_cpu.reshape(T, N))
+                np.copyto(ppo_done_cpu, buf_done_cpu.reshape(T, L))
+                np.copyto(ppo_is_place_cpu, buf_is_place_cpu.reshape(T, L))
 
                 # 2. Launch PPO asynchronously on ppo_stream (overlaps with upd+1 rollout!)
                 with torch.cuda.stream(ppo_stream):
@@ -2755,6 +3128,8 @@ def parse_args() -> argparse.Namespace:
     # High-throughput pipelining & PFSP flags
     p.add_argument("--async-ppo", action="store_true", default=True, help="Enable Async Pipelined V-trace PPO (default on)")
     p.add_argument("--no-async-ppo", action="store_true", help="Disable Async PPO (run strict on-policy sync PPO)")
+    p.add_argument("--dual-selfplay", action="store_true", default=True, help="Train on zero-sum P1 self-play mirrors (+25% free learner SPS, default on)")
+    p.add_argument("--no-dual-selfplay", action="store_true", help="Disable dual-learner self-play (train on P0 only)")
     p.add_argument("--no-cuda-graph", action="store_true", help="Disable CUDA Graph for trunk rollout")
     p.add_argument("--pfsp-switch-every", type=int, default=1, help="Rotate active PFSP opponent snapshot every N updates")
     p.add_argument("--vtrace-rho-bar", type=float, default=1.0)
