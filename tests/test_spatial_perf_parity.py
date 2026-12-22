@@ -60,8 +60,11 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
     e_fast.reset_spatial_into_bf16(o0_c, tm0_c, None, obs_p1=o1_c, type_mask_p1=tm1_c, coarse_bits_p1=None, map_ids=mids_c)
 
     swap_cols = ts._make_v4_swap_cols(device)
+    bit_masks_64 = ts._make_bit_masks_64(device)
+    fine_tables = ts._SpatialFineMaskTables(e_fast.map_spatial_fine_static(), e_fast.map_spatial_geometry(), device)
     ext_t = torch.from_numpy(ext_idx).to(device)
     rng = np.random.default_rng(42)
+    saw_overflow_test = False
 
     def verify_step(step_i: int):
         assert np.array_equal(o0_f, o0_c), f"step {step_i}: obs_p0 mismatch"
@@ -140,6 +143,30 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
 
             out_fb = np.empty((k0 + k1,), dtype=np.int64)
             e_fast.get_spatial_fine_bits_both_into(p0_loc, s0, ac0[p0_loc], e1_glob, s1, ac1[p1_loc], out_fb)
+
+            # Verify GPU _compute_fine_mask_gpu + get_spatial_coarse_and_towers_both_into is 100% BIT-EXACT vs Rust!
+            out_cb_t = np.empty((k0 + k1, ts.SPATIAL_WORDS), dtype=np.int64)
+            out_tw = np.empty((k0 + k1, ts.GPU_MAX_TOWERS, 3), dtype=np.float32)
+            ov = e_fast.get_spatial_coarse_and_towers_both_into(p0_loc, s0, e1_glob, s1, out_cb_t, out_tw)
+            assert not ov, f"Unexpected >64 tower overflow at step {step_i}"
+            assert np.array_equal(out_cb_t, out_cb), f"step {step_i}: coarse_and_towers cbits mismatch!"
+            cact_all = np.concatenate([ac0[p0_loc], ac1[p1_loc]]).astype(np.int64)
+            slots_all = np.concatenate([s0, s1]).astype(np.int64)
+            mids_all = np.concatenate([mids_c[p0_loc], mids_c[e1_glob]]).astype(np.int64)
+            _, fbits_gpu = ts._compute_fine_mask_gpu(
+                torch.from_numpy(mids_all).to(device),
+                torch.from_numpy(slots_all).to(device),
+                torch.from_numpy(cact_all).to(device),
+                torch.from_numpy(out_tw).to(device),
+                fine_tables,
+                bit_masks_64,
+            )
+            assert np.array_equal(fbits_gpu.cpu().numpy(), out_fb), f"step {step_i}: GPU fine_mask != Rust fine_mask!"
+            if (not saw_overflow_test) and step_i > 20:
+                out_tw_tiny = np.empty((k0 + k1, 1, 3), dtype=np.float32)
+                if e_fast.get_spatial_coarse_and_towers_both_into(p0_loc, s0, e1_glob, s1, out_cb_t, out_tw_tiny):
+                    saw_overflow_test = True
+
             if k0 > 0:
                 ref_fb0 = ts.u64_to_i64_view(e_full.get_spatial_fine_bits(0, p0_loc, s0, ac0[p0_loc]))
                 assert np.array_equal(out_fb[:k0], ref_fb0), f"step {step_i}: fine P0 mismatch!"
@@ -173,6 +200,7 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
         verify_step(step_i)
 
     assert total_placements > 100, f"Expected heavy placements in test, got {total_placements}"
+    assert saw_overflow_test, "Expected tower-overflow detection check to trigger with max_t=1!"
 
     # Verify Rust FFI bounds & P1 shape checks raise ValueError cleanly (no UB/panics)
     def _expect_value_error(fn, desc: str):
@@ -221,12 +249,44 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
         "negative p1 coarse_cell in get_spatial_fine_bits_both_into",
     )
     _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_and_towers_into(
+            0, np.array([-1], dtype=np.int64), np.array([0], dtype=np.int64),
+            out_cb_1, np.empty((1, 8, 3), dtype=np.float32),
+        ),
+        "negative env_idx in get_spatial_coarse_and_towers_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_and_towers_both_into(
+            np.array([0], dtype=np.int64), np.array([0], dtype=np.int64),
+            np.array([0], dtype=np.int64), np.array([3], dtype=np.int64),
+            np.empty((2, ts.SPATIAL_WORDS), dtype=np.int64),
+            np.empty((2, 8, 3), dtype=np.float32),
+        ),
+        "OOB p1 slot in get_spatial_coarse_and_towers_both_into",
+    )
+    _expect_value_error(
         lambda: e_fast.reset_spatial_into_bf16(
             o0_c, tm0_c, None,
             obs_p1=np.empty((0, ts.OBS_GLOBAL_DIM), dtype=np.uint16),
             type_mask_p1=np.empty((0, ts.SPATIAL_NUM_TYPES), dtype=np.bool_),
         ),
         "0-row obs_p1 when n_ext > 0",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_and_towers_into(
+            0, np.array([-1], dtype=np.int64), np.array([0], dtype=np.int64),
+            out_cb_1, np.empty((1, 8, 3), dtype=np.float32),
+        ),
+        "negative env_idx in get_spatial_coarse_and_towers_into",
+    )
+    _expect_value_error(
+        lambda: e_fast.get_spatial_coarse_and_towers_both_into(
+            np.array([0], dtype=np.int64), np.array([0], dtype=np.int64),
+            np.array([0], dtype=np.int64), np.array([3], dtype=np.int64),
+            np.empty((2, ts.SPATIAL_WORDS), dtype=np.int64),
+            np.empty((2, 8, 3), dtype=np.float32),
+        ),
+        "OOB p1 slot in get_spatial_coarse_and_towers_both_into",
     )
     _expect_value_error(
         lambda: e_fast.reset_spatial_into_bf16(
@@ -426,6 +486,46 @@ def test_2_cuda_graph_weight_sync_and_bf16_gru_parity():
     cf.coarse_graph.replay()
     cf.fine_graph.replay()
     torch.cuda.synchronize()
+
+    # 2d. Verify FUSED GPU Coarse+Fine CUDA Graph (small + large buckets + packed H2D/D2H) parity!
+    fine_static_mock = np.full((1, 3, ts.SPATIAL_CELLS), np.int64(0x55AA55AA), dtype=np.int64)
+    geom_mock = np.array([[16.0, 16.0, 2.0, 2.0]], dtype=np.float32)
+    ft_mock = ts._SpatialFineMaskTables(fine_static_mock, geom_mock, device)
+    cf_fused = ts._SpatialCoarseFineGraphs(
+        pol_inf=pol_inf, opp_inf=opp_inf, tr=runner, sl=sl, sp=sp,
+        d_k_tab_live=d_k_live, d_k_tab_opp=d_k_opp, bit_masks_64=bit_masks_64,
+        cap_live=16, cap_pf=8, use_cuda_graph=True,
+        cap_live_small=8, cap_pf_small=4, fine_tables=ft_mock, max_towers=16,
+    )
+    assert cf_fused.fused_enabled and cf_fused.small_fused_enabled
+    bkt = cf_fused.bkt_live_small
+    bkt.np_idx[:k_test] = np.arange(k_test, dtype=np.int64)
+    bkt.np_slots[:k_test] = np.array([0, 1, 2, 0, 1, 2], dtype=np.int64)
+    bkt.np_cbits.fill(0)
+    bkt.np_cbits[:k_test, 0] = 0x0F0F
+    bkt.np_cbits[k_test:, 0] = 1
+    bkt.np_towers.fill(0.0)
+    bkt.np_towers[:, :, 2] = -1.0
+    # Place a blocking tower on row 0 near cell 0 to test dynamic tower masking inside fused graph!
+    bkt.np_towers[0, 0] = [1.0, 1.0, 25.0]
+    bkt.copy_h2d(non_blocking=False)
+    cf_fused.small_fused_graph.replay()
+    cf_fused.h_out_live[:k_test].copy_(cf_fused.d_out_live[:k_test], non_blocking=False)
+    torch.cuda.synchronize()
+    with torch.no_grad():
+        c_act_f = cf_fused.d_cact_live[:k_test]
+        f_act_f = cf_fused.d_fact_live[:k_test]
+        h_p_f = runner.d_h_out_live.index_select(0, bkt.d_idx[:k_test])
+        m_f = runner.d_mids_live.index_select(0, bkt.d_idx[:k_test])
+        c_mask_f = ts.unpack_u64_bits_1200(bkt.d_cbits[:k_test], bit_masks_64)
+        f_mask_f, fbits_ref_f = ts._compute_fine_mask_gpu(m_f, bkt.d_slots[:k_test], c_act_f, bkt.d_towers[:k_test], ft_mock, bit_masks_64)
+        assert torch.equal(cf_fused.d_fbits_live[:k_test], fbits_ref_f)
+        assert torch.equal(cf_fused.h_out_live[:k_test, 0], c_act_f.cpu())
+        assert torch.equal(cf_fused.h_out_live[:k_test, 1], f_act_f.cpu())
+        lpc_f = ts._masked_logp_only(pol_inf.coarse_logits_for_placements(h_p_f, bkt.d_slots[:k_test], m_f, d_k_live), c_mask_f, c_act_f)
+        lpf_f = ts._masked_logp_only(pol_inf.fine_logits_for_placements(h_p_f, bkt.d_slots[:k_test], m_f, c_act_f, d_k_live), f_mask_f, f_act_f)
+        assert (cf_fused.d_logp_c_live[:k_test] - lpc_f).abs().max().item() < 1e-2
+        assert (cf_fused.d_logp_f_live[:k_test] - lpf_f).abs().max().item() < 1e-2
 
     # Check sampled coarse/fine logps match eager evaluation under updated pol_inf + d_k_live!
     with torch.no_grad():
@@ -636,10 +736,15 @@ def test_4_e2e_training_configs_and_edge_cases():
             for name, p in m_nd.named_parameters():
                 assert torch.isfinite(p).all(), f"Non-finite param {name} after non-divisible N=100!"
 
-            # Config B: Sync PPO (--no-async-ppo) + --no-cuda-graph + 0 league snapshots
-            print("  4b. Sync PPO (--no-async-ppo --no-cuda-graph) + empty league...", flush=True)
-            args_b = make_args(no_async_ppo=True, no_cuda_graph=True, league_dir="", updates=3, ppo_epochs=1)
+            # Config B: Sync PPO (--no-async-ppo) + --no-cuda-graph + --no-dual-selfplay + 0 league snapshots
+            print("  4b. Sync PPO (--no-async-ppo --no-cuda-graph --no-dual-selfplay) + empty league...", flush=True)
+            args_b = make_args(no_async_ppo=True, no_cuda_graph=True, no_dual_selfplay=True, league_dir="", updates=3, ppo_epochs=1)
             ts.run_ppo_training(args_b)
+
+            # Config B2: Async PPO with --no-dual-selfplay (P0-only learners + fused GPU coarse+fine)
+            print("  4b2. Async PPO with --no-dual-selfplay + fused GPU coarse+fine...", flush=True)
+            args_b2 = make_args(no_dual_selfplay=True, league_dir=str(league_dir), updates=2, ppo_epochs=1)
+            ts.run_ppo_training(args_b2)
 
             # Config C: Pure scripted bot mode (n_ext == 0, GreedyExploiterBot mode=19)
             print("  4c. Pure scripted bot mode (mode=19, n_ext==0)...", flush=True)

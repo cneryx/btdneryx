@@ -3050,6 +3050,38 @@ impl VecOffsideEnv {
             .unwrap()
     }
 
+    /// Returns static `(num_maps, 3, 1200)` int64 view of u64 fine legality bitmasks for GPU fine-mask computation.
+    pub fn map_spatial_fine_static<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray3<i64>> {
+        let nm = self.map_pool.len();
+        let mut flat = Vec::with_capacity(nm * 3 * SPATIAL_CELLS);
+        for entry in &self.map_pool {
+            for slot in 0..3 {
+                for &bits in &entry.map.spatial_grid.fine_static[slot] {
+                    flat.push(bits as i64);
+                }
+            }
+        }
+        PyArray1::from_vec(py, flat)
+            .reshape([nm, 3, SPATIAL_CELLS])
+            .unwrap()
+    }
+
+    /// Returns static `(num_maps, 4)` float32 `[cell_w, cell_h, sub_w, sub_h]` grid geometry per map.
+    pub fn map_spatial_geometry<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f32>> {
+        let nm = self.map_pool.len();
+        let mut flat = Vec::with_capacity(nm * 4);
+        for entry in &self.map_pool {
+            let sg = &entry.map.spatial_grid;
+            flat.push(sg.cell_w);
+            flat.push(sg.cell_h);
+            flat.push(sg.sub_w);
+            flat.push(sg.sub_h);
+        }
+        PyArray1::from_vec(py, flat)
+            .reshape([nm, 4])
+            .unwrap()
+    }
+
     /// Zero-allocation reset writing v4 bf16 obs `(N, 802)`, action-type masks `(N, 45)`,
     /// and optional packed coarse legality bitmasks `(N, 3, 19)` `u64` for `[Dart, Farm, Ace]`.
     /// `obs_p1` accepts either full `(rows, 802)` or compact 28-dim globals `(rows, 28)`!
@@ -3384,6 +3416,201 @@ impl VecOffsideEnv {
             }
         }
         Ok(())
+    }
+
+    /// Zero-allocation on-demand coarse bitmasks + active tower `[tx, ty, min_d2]` packing for GPU fine-mask computation!
+    /// Returns `true` if any queried env had `towers.len() > max_t` (caller falls back to exact Rust fine lookup).
+    pub fn get_spatial_coarse_and_towers_into<'py>(
+        &mut self,
+        player_idx: usize,
+        env_indices: PyReadonlyArray1<'py, i64>,
+        tower_slots: PyReadonlyArray1<'py, i64>,
+        mut out_cbits: PyReadwriteArray2<'py, i64>,
+        mut out_towers: PyReadwriteArray3<'py, f32>,
+    ) -> PyResult<bool> {
+        let pi = player_idx.min(1);
+        let eidx = env_indices.as_slice()?;
+        let tsl = tower_slots.as_slice()?;
+        let k = eidx.len();
+        if tsl.len() != k {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_into input length mismatch"));
+        }
+        if out_cbits.shape()[0] < k || out_cbits.shape()[1] != SPATIAL_WORDS {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_into cbits shape mismatch"));
+        }
+        let t_shape = out_towers.shape();
+        let max_t = t_shape[1];
+        if t_shape[0] < k || t_shape[2] != 3 {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_into towers shape mismatch"));
+        }
+        let n_envs = self.envs.len();
+        let cb_s = out_cbits.as_slice_mut()?;
+        let tw_s = out_towers.as_slice_mut()?;
+        let place_radii = [
+            self.config.towers.dart_monkey.footprint_radius,
+            self.config.towers.banana_farm.footprint_radius,
+            self.config.towers.monkey_ace.footprint_radius,
+        ];
+        let mut overflow = false;
+        let row_stride = max_t * 3;
+        for i in 0..k {
+            let ei_raw = eidx[i];
+            let ts_raw = tsl[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs || ts_raw < 0 || ts_raw >= 3 {
+                return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_into index out of range"));
+            }
+            let ts = ts_raw as usize;
+            let slot = &mut self.envs[ei_raw as usize];
+            slot.ensure_spatial_fresh(pi);
+            let words = &slot.live_coarse[pi].as_ref().unwrap().coarse[ts];
+            let dst_cb = &mut cb_s[i * SPATIAL_WORDS..(i + 1) * SPATIAL_WORDS];
+            for w in 0..SPATIAL_WORDS {
+                dst_cb[w] = words[w] as i64;
+            }
+            let towers = &slot.state.players[pi].towers;
+            let tcfg = &slot.state.config.towers;
+            let pr = place_radii[ts];
+            let dst_tw = &mut tw_s[i * row_stride..(i + 1) * row_stride];
+            let n_t = towers.len();
+            if n_t > max_t {
+                overflow = true;
+            }
+            let take = n_t.min(max_t);
+            for j in 0..take {
+                let t = &towers[j];
+                let md = pr + t.my_footprint(tcfg);
+                let off = j * 3;
+                dst_tw[off] = t.x;
+                dst_tw[off + 1] = t.y;
+                dst_tw[off + 2] = md * md;
+            }
+            for j in take..max_t {
+                let off = j * 3;
+                dst_tw[off] = 0.0;
+                dst_tw[off + 1] = 0.0;
+                dst_tw[off + 2] = -1.0;
+            }
+        }
+        Ok(overflow)
+    }
+
+    /// Zero-allocation fused P0 + P1 coarse bitmasks + active tower `[tx, ty, min_d2]` packing for GPU fine-mask computation!
+    /// Returns `true` if any queried env had `towers.len() > max_t` (caller falls back to exact Rust fine lookup).
+    pub fn get_spatial_coarse_and_towers_both_into<'py>(
+        &mut self,
+        env_idx_p0: PyReadonlyArray1<'py, i64>,
+        slots_p0: PyReadonlyArray1<'py, i64>,
+        env_idx_p1: PyReadonlyArray1<'py, i64>,
+        slots_p1: PyReadonlyArray1<'py, i64>,
+        mut out_cbits: PyReadwriteArray2<'py, i64>,
+        mut out_towers: PyReadwriteArray3<'py, f32>,
+    ) -> PyResult<bool> {
+        let e0 = env_idx_p0.as_slice()?;
+        let s0 = slots_p0.as_slice()?;
+        let e1 = env_idx_p1.as_slice()?;
+        let s1 = slots_p1.as_slice()?;
+        let k0 = e0.len();
+        let k1 = e1.len();
+        if s0.len() != k0 || s1.len() != k1 {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_both_into len mismatch"));
+        }
+        let k_tot = k0.checked_add(k1).ok_or_else(|| pyo3::exceptions::PyValueError::new_err("k overflow"))?;
+        if out_cbits.shape()[0] < k_tot || out_cbits.shape()[1] != SPATIAL_WORDS {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_both_into cbits shape mismatch"));
+        }
+        let t_shape = out_towers.shape();
+        let max_t = t_shape[1];
+        if t_shape[0] < k_tot || t_shape[2] != 3 {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_both_into towers shape mismatch"));
+        }
+        let n_envs = self.envs.len();
+        let cb_s = out_cbits.as_slice_mut()?;
+        let tw_s = out_towers.as_slice_mut()?;
+        let place_radii = [
+            self.config.towers.dart_monkey.footprint_radius,
+            self.config.towers.banana_farm.footprint_radius,
+            self.config.towers.monkey_ace.footprint_radius,
+        ];
+        let mut overflow = false;
+        let row_stride = max_t * 3;
+        for i in 0..k0 {
+            let ei_raw = e0[i];
+            let ts_raw = s0[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs || ts_raw < 0 || ts_raw >= 3 {
+                return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_both_into p0 index out of range"));
+            }
+            let ts = ts_raw as usize;
+            let slot = &mut self.envs[ei_raw as usize];
+            slot.ensure_spatial_fresh(0);
+            let words = &slot.live_coarse[0].as_ref().unwrap().coarse[ts];
+            let dst_cb = &mut cb_s[i * SPATIAL_WORDS..(i + 1) * SPATIAL_WORDS];
+            for w in 0..SPATIAL_WORDS {
+                dst_cb[w] = words[w] as i64;
+            }
+            let towers = &slot.state.players[0].towers;
+            let tcfg = &slot.state.config.towers;
+            let pr = place_radii[ts];
+            let dst_tw = &mut tw_s[i * row_stride..(i + 1) * row_stride];
+            let n_t = towers.len();
+            if n_t > max_t {
+                overflow = true;
+            }
+            let take = n_t.min(max_t);
+            for j in 0..take {
+                let t = &towers[j];
+                let md = pr + t.my_footprint(tcfg);
+                let off = j * 3;
+                dst_tw[off] = t.x;
+                dst_tw[off + 1] = t.y;
+                dst_tw[off + 2] = md * md;
+            }
+            for j in take..max_t {
+                let off = j * 3;
+                dst_tw[off] = 0.0;
+                dst_tw[off + 1] = 0.0;
+                dst_tw[off + 2] = -1.0;
+            }
+        }
+        for i in 0..k1 {
+            let ei_raw = e1[i];
+            let ts_raw = s1[i];
+            if ei_raw < 0 || (ei_raw as usize) >= n_envs || ts_raw < 0 || ts_raw >= 3 {
+                return Err(pyo3::exceptions::PyValueError::new_err("coarse_and_towers_both_into p1 index out of range"));
+            }
+            let ts = ts_raw as usize;
+            let slot = &mut self.envs[ei_raw as usize];
+            slot.ensure_spatial_fresh(1);
+            let words = &slot.live_coarse[1].as_ref().unwrap().coarse[ts];
+            let row = k0 + i;
+            let dst_cb = &mut cb_s[row * SPATIAL_WORDS..(row + 1) * SPATIAL_WORDS];
+            for w in 0..SPATIAL_WORDS {
+                dst_cb[w] = words[w] as i64;
+            }
+            let towers = &slot.state.players[1].towers;
+            let tcfg = &slot.state.config.towers;
+            let pr = place_radii[ts];
+            let dst_tw = &mut tw_s[row * row_stride..(row + 1) * row_stride];
+            let n_t = towers.len();
+            if n_t > max_t {
+                overflow = true;
+            }
+            let take = n_t.min(max_t);
+            for j in 0..take {
+                let t = &towers[j];
+                let md = pr + t.my_footprint(tcfg);
+                let off = j * 3;
+                dst_tw[off] = t.x;
+                dst_tw[off + 1] = t.y;
+                dst_tw[off + 2] = md * md;
+            }
+            for j in take..max_t {
+                let off = j * 3;
+                dst_tw[off] = 0.0;
+                dst_tw[off + 1] = 0.0;
+                dst_tw[off + 2] = -1.0;
+            }
+        }
+        Ok(overflow)
     }
 
     /// Zero-allocation on-demand fine bitmask fetch directly into a pre-allocated pinned `(>=K,)` int64 buffer.
