@@ -1569,6 +1569,27 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     _ => WEIGHTED_META[(blk * 4 + 3) % WEIGHTED_META.len()],
                 }
             }
+            23 => {
+                // v4.6 Self-Play-Heavy Grandmaster League Mix (pushes R18 mirrors -> R22-R30+ macro!):
+                //   - 20/32 (62.50%): External neural policies (Live SP + PFSP League; N=3072 -> L=4032 w/ dual-sp, %8==0)
+                //   -  6/32 (18.75%): Hardened GrandmasterDfaBot v6 (21) — middle-arch 2-3, BRFs/BIA, R20/R22+ punisher
+                //   -  2/32 ( 6.25%): Hardened GreedyExploiterBot (19) — minimal 2x 0-3 + Plantations
+                //   -  1/32 ( 3.125%): ProFarmBot (5) — baseline DFA macro
+                //   -  1/32 ( 3.125%): FarmAllOutBot (17) — R13/R15/R18 Bloon-Boosted sell-all rusher
+                //   -  2/32 ( 6.25%): Hardest Meta Bots anti-forgetting rotation (NIV/NFI/NFM/BFS 2x + all others)
+                const WEIGHTED_META: [u8; 13] = [14, 6, 9, 13, 14, 6, 9, 13, 12, 7, 11, 8, 15];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    1 | 6 | 11 | 17 | 22 | 27 => 21,                              //  6/32 GrandmasterDfaBot
+                    3 | 19 => 19,                                                 //  2/32 GreedyExploiterBot
+                    9 => 5,                                                       //  1/32 ProFarmBot
+                    25 => 17,                                                     //  1/32 FarmAllOutBot
+                    14 => WEIGHTED_META[(blk * 2 + 0) % WEIGHTED_META.len()],     //  1/32 Meta A
+                    30 => WEIGHTED_META[(blk * 2 + 1) % WEIGHTED_META.len()],     //  1/32 Meta B
+                    _ => 0,                                                       // 20/32 External Neural
+                }
+            }
             other => other,
         })
         .collect()

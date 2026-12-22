@@ -1100,13 +1100,13 @@ impl ProFarmBot {
         }
 
         // 5. Juggernaut (4-0) by R9-R10 for Leads + 2nd/3rd Juggernaut on R10-R13 rushes!
-        // v10: When >= 2 Juggernauts exist, keep Jugg #1 on Strong (if Leads) and Jugg #2+ on Last
-        // so one bowls straight down the Offside straightaway through Regrow Rainbow/Zebra packs!
+        // v11: When Leads are on track, put ALL 4-0 Juggernauts (and 3-0 Spults if no 4-0 exists)
+        // on Strong so swap_remove slot order can NEVER leave a 4-0 Juggernaut stuck on Last shooting AI Reds!
         let mut jugg_seen = 0usize;
         for &di in darts {
             let d = &p.towers[di];
             if d.path1 >= 3 {
-                let want_mode = if has_lead && jugg_seen == 0 {
+                let want_mode = if has_lead && (d.path1 >= 4 || n_juggs == 0 || jugg_seen == 0) {
                     TargetMode::Strong
                 } else {
                     TargetMode::Last
@@ -2498,10 +2498,10 @@ impl GrandmasterDfaBot {
                     }
                 }
             }
-            // 5. Dart #2 separated >=100px from Dart #1 at (313, 406) -> 2-3 (Strong) BEFORE R4 Pinks arrive!
-            // (Avoids double-stacking on the same pixel so two separate track sections cover fast Pinks/Blacks!)
+            // 5. Dart #2 separated >=100px from Dart #1 at (313, 406) -> 0-3 (Strong) BEFORE R4 Pinks/Blues arrive!
+            // Keep Dart #2 at 0-3 until R11 camo so we don't burn $210/dart during R4-R8 Farm snowball!
             let need_dart2 = state.round >= 3 || sent_rbe >= 12 || p.lives < 140 || under_heavy_rush;
-            if need_dart2 && (n_trip < 2 || (darts.len() >= 2 && p.towers[darts[1]].path1 < 2)) {
+            if need_dart2 && n_trip < 2 {
                 if darts.len() < 2 {
                     if p.cash >= cfg.towers.dart_monkey.base_cost {
                         let spot = if map.slug == "offside" {
@@ -2528,14 +2528,6 @@ impl GrandmasterDfaBot {
                     }
                     return;
                 }
-                if d1.path1 < 2 {
-                    if let Some(cost) = d1.upgrade_cost(0, &cfg.towers) {
-                        if p.cash >= cost {
-                            actions.push(Action::Upgrade { tower_id: d1.id, path: 0 });
-                        }
-                    }
-                    return;
-                }
             }
             if darts.len() >= 2 && p.towers[darts[1]].target_mode != TargetMode::Strong && p.target_toggle_cd_s <= 0.0 {
                 actions.push(Action::SetTarget { tower_id: p.towers[darts[1]].id, mode: TargetMode::Strong });
@@ -2551,8 +2543,20 @@ impl GrandmasterDfaBot {
                     actions.push(Action::SetTarget { tower_id: p.towers[darts[0]].id, mode: want_mode });
                 }
             }
-            // 5b. Dart #3 (Exit Cleanup at (102, 432) -> 0-3 -> 2-3): ready on R4 so Spaced Pinks NEVER drain 50 lives!
-            let need_dart3 = state.round >= 4;
+            // 5b. Lock in 2-0 Plantation #1 BEFORE Dart #3 unless actively rushed on R4-R5!
+            if n_plant == 0 && !under_heavy_rush && sent_rbe < 20 && p.lives >= 125 {
+                if let Some(&fi) = farms.iter().find(|&&fi| p.towers[fi].path1 < 2) {
+                    if let Some(cost) = p.towers[fi].upgrade_cost(0, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[fi].id, path: 0 });
+                        }
+                        return;
+                    }
+                }
+            }
+            // 5c. Dart #3 (Exit Cleanup at (102, 432) -> 0-3): built when rushed on R4-R5 or automatically on R6!
+            let need_dart3 = (state.round >= 4 && (sent_rbe >= 16 || threat_rbe >= 24 || p.lives < 130))
+                || state.round >= 6;
             if need_dart3 && n_trip < 3 {
                 if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path1 <= 2 && p.towers[di].path2 < 3) {
                     if let Some(cost) = p.towers[di].upgrade_cost(1, &cfg.towers) {
@@ -2574,21 +2578,10 @@ impl GrandmasterDfaBot {
                     return;
                 }
             }
-            // Upgrade Dart #3 to 2-3 when cheap so all 3 Triple Darts have full range & R12 camo!
-            if state.round >= 6 {
-                if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].path1 < 2) {
-                    if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
-                        if p.cash >= cost {
-                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
-                            return;
-                        }
-                    }
-                }
-            }
-            // 6. R7-R8 straightaway Spike-o-pult at (348, 384) (right straightaway, Last!) -> Juggernaut
+            // 6. R8 (or R7 if rushed) straightaway Spike-o-pult at (348, 384) -> Juggernaut
             let has_spult = darts.iter().any(|&di| p.towers[di].path1 >= 3);
             let has_jugg = darts.iter().any(|&di| p.towers[di].path1 >= 4);
-            let need_spult = (state.round >= 7 && (under_heavy_rush || n_plant >= 1)) || state.round >= 8;
+            let need_spult = (state.round >= 7 && under_heavy_rush) || (state.round >= 8 && n_plant >= 1);
             if need_spult && !has_spult {
                 if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 <= 2 && p.towers[di].path1 < 3) {
                     if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
@@ -2748,11 +2741,28 @@ impl GrandmasterDfaBot {
             }
         }
 
+        // Always keep 4-0 Juggernauts (and 3-0 Spults if n_juggs == 0) on Strong whenever Leads are on track,
+        // even during safe_for_macro ticks (prevents Phase-1 Last targeting from ignoring R10-R11 Spaced Leads!).
+        if has_lead && p.target_toggle_cd_s <= 0.0 {
+            if let Some(&di) = darts
+                .iter()
+                .find(|&&di| (p.towers[di].path1 >= 4 || (n_juggs == 0 && p.towers[di].path1 >= 3)) && p.towers[di].target_mode != TargetMode::Strong)
+            {
+                actions.push(Action::SetTarget { tower_id: p.towers[di].id, mode: TargetMode::Strong });
+            }
+        }
+
         // B. Safe-state True BRF / BIA Macro + Milestone Defense + Real-Farm-Value Punisher
-        let defense_ready = n_juggs >= if state.round >= 11 { 2 } else { 1 }
+        // v6: On R9-R11, 1x 4-0 Juggernaut on Strong + 3x Triple Darts cleanly holds Spaced Leads without
+        // selling our early Plantations! Only require 2nd Juggernaut starting R12 (or if rushed hard).
+        let defense_ready = n_juggs >= if state.round >= 12 { 2 } else { 1 }
             && n_trips >= 3
             && (state.round < 18 || n_smfc >= 1 || n_gzs >= 1);
-        let safe_for_macro = !has_moab && (!has_lead || n_juggs >= 2) && threat_rbe < 95 && sent_rbe < 85 && max_frac < 0.62;
+        let safe_for_macro = !has_moab
+            && (!has_lead || n_juggs >= 2 || (n_juggs >= 1 && state.round <= 11 && max_frac < 0.58))
+            && threat_rbe < 95
+            && sent_rbe < 85
+            && max_frac < 0.62;
 
         // Zero-cadence fast path on R18/R20/R22 kill-round opening so our Bloon-Boosted BFB/MOAB hits FIRST!
         let fast_kill_window = state.round >= 18
@@ -2988,15 +2998,19 @@ impl GrandmasterDfaBot {
         }
 
         // E. Battle-tested ProFarmBot R9-R25 defense fallback (anti-Lead, Camo, Jugg, SMFC sell-rebuy, ODS, GZ, TB, Spikes!)
-        //    Block ProFarmBot's 7-10 Dart bloat in calm states so cash compounds into 4x Farms -> 3-0 Republics -> 4-2 BRFs,
-        //    while NEVER blocking emergency R15+ Farm sells when rushed!
+        //    v6: Block ProFarmBot's 7-10 Dart bloat and R10-R11 panic Farm-selling when 1+ Strong Juggernaut is holding,
+        //    while NEVER blocking emergency Farm sells when bloons are actually near exit (max_frac > 0.65) or R15+ rushed!
         self.inner.decide_into(state, player_idx, actions);
-        if !has_moab && threat_rbe < 95 && sent_rbe < 85 && n_juggs >= 1 {
+        if !has_moab && threat_rbe < 95 && sent_rbe < 85 && n_juggs >= 1 && max_frac < 0.65 {
             actions.retain(|act| match act {
                 Action::Sell { tower_id } if state.round <= 14 && p.lives >= 60 => {
                     !farms.iter().any(|&fi| p.towers[fi].id == *tower_id)
                 }
-                Action::Place { kind: TowerKind::DartMonkey, .. } if darts.len() >= 6 => false,
+                Action::Place { kind: TowerKind::DartMonkey, .. }
+                    if darts.len() >= 6 || (state.round <= 11 && n_trips >= 3 && n_juggs >= 1 && farms.len() < 3) =>
+                {
+                    false
+                }
                 _ => true,
             });
         }

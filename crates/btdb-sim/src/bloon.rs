@@ -164,10 +164,12 @@ impl BloonStatusTable {
     }
 
     #[inline]
-    fn update_bucket_ref(&mut self, id: u32, new_entry_idx: usize) {
+    fn update_bucket_ref(&mut self, id: u32, old_entry_idx: usize, new_entry_idx: usize) {
         if self.buckets.is_empty() {
             return;
         }
+        let target_v = (old_entry_idx + 1) as u32;
+        let new_v = (new_entry_idx + 1) as u32;
         let mask = self.buckets.len() - 1;
         let mut slot = Self::hash_id(id) & mask;
         loop {
@@ -175,10 +177,9 @@ impl BloonStatusTable {
             if v == 0 {
                 return;
             }
-            let idx = (v - 1) as usize;
-            if unsafe { self.entries.get_unchecked(idx).0 } == id {
+            if v == target_v {
                 unsafe {
-                    *self.buckets.get_unchecked_mut(slot) = (new_entry_idx + 1) as u32;
+                    *self.buckets.get_unchecked_mut(slot) = new_v;
                 }
                 return;
             }
@@ -256,7 +257,7 @@ impl BloonStatusTable {
         self.entries.swap_remove(idx);
         if idx != last {
             let moved_id = unsafe { self.entries.get_unchecked(idx).0 };
-            self.update_bucket_ref(moved_id, idx);
+            self.update_bucket_ref(moved_id, last, idx);
         }
         if self.entries.is_empty() && !self.buckets.is_empty() {
             self.buckets.clear();
