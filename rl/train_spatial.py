@@ -1754,6 +1754,18 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     bit_masks_64 = _make_bit_masks_64(device)
     swap_cols_v4 = _make_v4_swap_cols(device)
 
+    # Optional frozen AlphaStar BC KL-anchor model (prevents BC->RL collapse while preserving Farms/Aces/spots!)
+    bc_ref_model: Optional[SpatialDFAGruPolicy] = None
+    bc_kl_coef = float(getattr(args, "bc_kl_coef", 0.0))
+    bc_kl_ckpt = str(getattr(args, "bc_kl_ckpt", "") or "")
+    if bc_kl_coef > 0.0 and bc_kl_ckpt:
+        bc_ref_model, _ = load_spatial_model(bc_kl_ckpt, device)
+        bc_ref_model = bc_ref_model.to(device, dtype=amp_dtype).eval()
+        bc_ref_model.gru.flatten_parameters()
+        for p_ref in bc_ref_model.parameters():
+            p_ref.requires_grad_(False)
+        print(f"[SPATIAL-PPO] AlphaStar BC-KL anchor active: coef={bc_kl_coef:.4f} ckpt={bc_kl_ckpt}", flush=True)
+
     # Load PFSP frozen opponent snapshots into CPU bf16 cache (O(1) VRAM & O(1) step cost for ANY number of snapshots!)
     league_sds: List[Dict[str, torch.Tensor]] = []
     league_names: List[str] = []
@@ -2840,15 +2852,32 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ent_c_opt = torch.zeros((), device=device)
                     ent_f_mean = torch.zeros((), device=device)
 
+                vf_detach = bool(getattr(args, "vf_detach_trunk", False))
                 if critic_only:
                     vf_loss = 0.5 * F.mse_loss(model.critic(h_out.detach().float()).squeeze(-1), ret_p)
                     ent_t_mean = ent_t.mean()
                     loss = args.vf_coef * vf_loss
                 else:
-                    vf_loss = 0.5 * F.mse_loss(new_val.float(), ret_p)
+                    if vf_detach:
+                        vf_loss = 0.5 * F.mse_loss(model.critic(h_out.detach().float()).squeeze(-1), ret_p)
+                    else:
+                        vf_loss = 0.5 * F.mse_loss(new_val.float(), ret_p)
                     ent_t_mean = ent_t.mean()
                     sp_ent_w = spatial_ent_coef if spatial_ent_coef >= 0.0 else (cur_ent * args.spatial_ent_mult)
                     loss = pg_loss + args.vf_coef * vf_loss - cur_ent * ent_t_mean - sp_ent_w * (ent_c_opt + 0.5 * ent_f_mean)
+                    if bc_ref_model is not None and bc_kl_coef > 0.0:
+                        with torch.no_grad():
+                            if use_cuda:
+                                bc_tl = bc_ref_model.forward_trunk_packed_bf16(obs_p, bs_cpu, h_in)[0].float()
+                            else:
+                                bc_tl = bc_ref_model.forward_trunk_packed(obs_p.float(), bs_cpu, h_in.float())[0].float()
+                            bc_tl = bc_tl.masked_fill(~tm_p, -1e4)
+                            bc_logp = F.log_softmax(bc_tl, dim=-1)
+                            bc_p = bc_logp.exp()
+                        cur_tl = t_logits.float().masked_fill(~tm_p, -1e4)
+                        cur_logp = F.log_softmax(cur_tl, dim=-1)
+                        bc_kl = (bc_p * (bc_logp - cur_logp)).sum(dim=-1).mean()
+                        loss = loss + bc_kl_coef * bc_kl
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
                 opt.step()
@@ -3212,6 +3241,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bc-teacher", choices=("legacy", "grandmaster", "mix"), default="legacy")
     p.add_argument("--bc-save-path", default="")
     p.add_argument("--critic-warmup-updates", type=int, default=0, help="Freeze actor/trunk for first N updates to calibrate critic from BC")
+    p.add_argument("--vf-detach-trunk", action="store_true", default=False, help="Detach GRU trunk from vf_loss so critic MSE cannot warp BC features")
+    p.add_argument("--bc-kl-ckpt", default="", help="Frozen BC anchor checkpoint path for AlphaStar KL regularization")
+    p.add_argument("--bc-kl-coef", type=float, default=0.0, help="Forward KL(pi_BC || pi) coefficient (0=disabled)")
     return p.parse_args()
 
 

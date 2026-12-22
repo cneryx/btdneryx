@@ -75,6 +75,9 @@ def main() -> None:
     ap.add_argument("--ent-max", type=float, default=0.0020)
     ap.add_argument("--ent-floor", type=float, default=0.0008)
     ap.add_argument("--critic-warmup-updates", type=int, default=0, help="Critic-only warmup updates on start-cycle (prevents BC actor shock)")
+    ap.add_argument("--vf-detach-trunk", action="store_true", default=False, help="Detach trunk from vf_loss")
+    ap.add_argument("--bc-kl-ckpt", default="", help="Frozen BC anchor checkpoint for AlphaStar KL regularization")
+    ap.add_argument("--bc-kl-coef", type=float, default=0.0, help="Forward KL(pi_BC || pi) coefficient")
     args = ap.parse_args()
 
     save_dir = Path(args.save_dir)
@@ -135,6 +138,10 @@ def main() -> None:
             cmd.append("--no-dual-selfplay")
         if cyc == args.start_cycle and args.critic_warmup_updates > 0:
             cmd.extend(["--critic-warmup-updates", str(args.critic_warmup_updates)])
+        if args.vf_detach_trunk:
+            cmd.append("--vf-detach-trunk")
+        if args.bc_kl_ckpt and args.bc_kl_coef > 0.0:
+            cmd.extend(["--bc-kl-ckpt", args.bc_kl_ckpt, "--bc-kl-coef", f"{args.bc_kl_coef:.6f}"])
         if cyc > 1 and cur_ckpt:
             cmd.append("--resume")
         print(f"\n================ SPATIAL CYCLE {cyc} (ent={ent_hi:.4f}->{ent_lo:.4f}, sp={sp_ent:.4f}, lr={lr_hi:.1e}) ================", flush=True)
