@@ -53,6 +53,7 @@ def main() -> None:
     ap.add_argument("--updates-per-cycle", type=int, default=200)
     ap.add_argument("--num-envs", type=int, default=3072)
     ap.add_argument("--minibatches", type=int, default=8)
+    ap.add_argument("--gamma", type=float, default=0.9997)
     ap.add_argument("--eval-games", type=int, default=24)
     ap.add_argument("--drill-mix", action="store_true", default=False, help="Enable R11/R17/R21 drills (default: 100% pure R1)")
     args = ap.parse_args()
@@ -83,6 +84,7 @@ def main() -> None:
             "--updates", str(args.updates_per_cycle),
             "--ppo-epochs", "1",
             "--minibatches", str(args.minibatches),
+            "--gamma", str(args.gamma),
             "--lr", f"{lr_hi:.2e}",
             "--lr-end", f"{lr_lo:.2e}",
             "--ent-coef", f"{ent_hi:.5f}",

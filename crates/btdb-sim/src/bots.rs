@@ -2071,13 +2071,19 @@ impl GreedyExploiterBot {
 
         // Emergency spikes / TB only if genuinely threatened (never waste boosts on harmless leaks!)
         if state.pregame_remaining_s <= 0.0 {
-            if p.spikes_left > 0 && p.spikes_cooldown_s <= 0.0 && max_frac > 0.84 && threat_rbe >= 20 && p.lives <= 85 {
+            if p.spikes_left > 0
+                && p.spikes_cooldown_s <= 0.0
+                && max_frac > 0.82
+                && ((threat_rbe >= 20 && p.lives <= 105) || threat_rbe >= 50)
+            {
                 actions.push(Action::PlaceSpikes { track_frac: 0.94 });
             }
             if p.tower_boosts_left > 0
                 && p.tower_boost_cooldown_s <= 0.0
                 && p.tower_boost_active_s <= 0.0
-                && ((max_frac > 0.65 && threat_rbe >= 75) || (p.lives <= 55 && max_frac > 0.55 && threat_rbe >= 25))
+                && ((max_frac > 0.55 && threat_rbe >= 60)
+                    || (max_frac > 0.48 && sent_rbe >= 85)
+                    || (p.lives <= 65 && max_frac > 0.55 && threat_rbe >= 25))
             {
                 actions.push(Action::TowerBoost);
             }
@@ -2086,6 +2092,8 @@ impl GreedyExploiterBot {
         let n_trip = darts.iter().filter(|&&di| p.towers[di].path2 >= 3).count();
         let n_plant = farms.iter().filter(|&&fi| p.towers[fi].path1 >= 2).count();
         let emergency_low_lives = p.lives < 60 && max_frac > 0.55 && threat_rbe >= 30;
+        let under_heavy_rush = (state.round >= 7 && (sent_rbe >= 55 || threat_rbe >= 65 || p.lives < 95))
+            || (state.round >= 5 && (sent_rbe >= 65 || threat_rbe >= 75 || p.lives < 85));
 
         // 1. Opening Dart #1 on tightest spatial U-turn/coverage spot!
         if darts.is_empty() {
@@ -2169,10 +2177,13 @@ impl GreedyExploiterBot {
             actions.push(Action::SetTarget { tower_id: p.towers[darts[1]].id, mode: TargetMode::Strong });
         }
 
-        // 6. R7-R8 transition: add straightaway Spike-o-pult (3-0 -> R9 4-0 Juggernaut) once we have >= 2 Plantations
-        // OR if R7-R8 Blacks/Yellows push hard!
+        // 6. R6-R8 transition & anti-rush hardening:
+        //    - Normally builds straightaway 3-0 Spike-o-pult once >=2 Plantations or R8.
+        //    - If heavily rushed on R6-R8 (e.g., Yellows/Blacks/Bloon-Boost cheese), pauses Farm greed to
+        //      upgrade existing Triple Darts -> 1-3/2-3, build 3-0 -> 4-0 Juggernaut, and add a 3rd Triple Dart!
         let has_spult = darts.iter().any(|&di| p.towers[di].path1 >= 3);
-        let need_r7_def = (state.round >= 7 && (n_plant >= 2 || sent_rbe >= 50 || p.lives < 95))
+        let has_jugg = darts.iter().any(|&di| p.towers[di].path1 >= 4);
+        let need_r7_def = (state.round >= 7 && (n_plant >= 2 || sent_rbe >= 45 || p.lives < 105))
             || (state.round >= 8 && !has_spult)
             || emergency_low_lives;
         if need_r7_def && !has_spult {
@@ -2188,6 +2199,51 @@ impl GreedyExploiterBot {
                     actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                 }
                 return;
+            }
+        }
+        if under_heavy_rush {
+            // R6-R8 rush response: upgrade Triple Darts -> 1-3/2-3 first (keeps <=2 Darts on R6!)
+            if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].path1 < 2) {
+                if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                    if p.cash >= cost {
+                        actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                    }
+                    return;
+                }
+            }
+            if state.round >= 7 {
+                // Escalate 3-0 Spike-o-pult -> 4-0 Juggernaut under heavy R7-R8 pressure
+                if !has_jugg && (sent_rbe >= 75 || threat_rbe >= 85 || p.lives < 80) {
+                    if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path1 == 3) {
+                        if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                            if p.cash >= cost {
+                                actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                            } else if p.lives < 55 && threat_rbe >= 60 {
+                                // Sell 1 Farm in a genuine R7-R8 kill attempt to afford Juggernaut immediately
+                                if let Some(&fi) = farms.last() {
+                                    actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                }
+                            }
+                            return;
+                        }
+                    }
+                }
+                // Otherwise add a 3rd 0-3 Triple Dart on R7-R8 before resuming Farm greed
+                if n_trip < 3 && !has_jugg {
+                    if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path1 < 3 && p.towers[di].path2 < 3) {
+                        if let Some(cost) = p.towers[di].upgrade_cost(1, &cfg.towers) {
+                            if p.cash >= cost {
+                                actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 1 });
+                            }
+                        }
+                        return;
+                    } else if p.cash >= cfg.towers.dart_monkey.base_cost {
+                        if let Some((x, y)) = pick_spatial_dart_spot(state, player_idx, false, 80.0) {
+                            actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                        }
+                        return;
+                    }
+                }
             }
         }
 

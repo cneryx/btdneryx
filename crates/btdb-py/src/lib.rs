@@ -1513,28 +1513,28 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 }
             }
             20 => {
-                // v4 Unrestricted Spatial League Mix:
-                //   - 16/32 (50.00%): External neural policies (Dual-SP + PFSP)
-                //   -  6/32 (18.75%): GreedyExploiterBot (19) — minimal 2x 0-3 + early Plantations + R9 Jugg + sell-Farms kill
-                //   -  4/32 (12.50%): ProFarmBot (5) & FarmAllOutBot (17) (6.25% each)
-                //   -  6/32 (18.75%): All 9 Meta Bots rotation (anti-forgetting vs non-DFA loadouts!)
-                const ALL_META: [u8; 9] = [6, 7, 8, 9, 11, 12, 13, 14, 15];
+                // v4.4 Rebalanced Unrestricted Spatial League Mix (anti-R8-churn):
+                //   - 12/32 (37.50%): External neural policies (Dual-SP + PFSP; N=3072 -> L=3648 w/ league, 4224 w/o, both %8==0)
+                //   -  4/32 (12.50%): ProFarmBot (5) — tight defense + greedy Farms + R13/R18/R20/R22+ punisher
+                //   -  4/32 (12.50%): FarmAllOutBot (17) — farms hard + sells Farms on R13/R15/R18 All-Outs
+                //   -  4/32 (12.50%): Hardened GreedyExploiterBot (19) — minimal 2x 0-3 + Plantations + R7-R8 rush defense + Jugg
+                //   -  8/32 (25.00%): All 9 Meta Bots weighted 2x toward hard Meta Bots (NFM/NFI/NIV/BFS)
+                const WEIGHTED_META: [u8; 13] = [9, 6, 14, 13, 9, 6, 14, 13, 7, 8, 11, 12, 15];
                 let slot = i % 32;
                 let blk = i / 32;
-                if (slot & 1) == 0 {
-                    0 // 16/32 = 50% External
-                } else {
-                    match slot >> 1 {
-                        0 | 3 | 6 | 9 | 12 | 15 => 19, // 6/32 = 18.75% GreedyExploiterBot
-                        1 | 8 => 5,                    // 2/32 = 6.25% ProFarmBot
-                        4 | 11 => 17,                  // 2/32 = 6.25% FarmAllOutBot
-                        2 => ALL_META[(blk * 6 + 0) % ALL_META.len()],
-                        5 => ALL_META[(blk * 6 + 1) % ALL_META.len()],
-                        7 => ALL_META[(blk * 6 + 2) % ALL_META.len()],
-                        10 => ALL_META[(blk * 6 + 3) % ALL_META.len()],
-                        13 => ALL_META[(blk * 6 + 4) % ALL_META.len()],
-                        _ => ALL_META[(blk * 6 + 5) % ALL_META.len()],
-                    }
+                match slot {
+                    0 | 3 | 5 | 8 | 11 | 13 | 16 | 19 | 21 | 24 | 27 | 29 => 0, // 12/32 External
+                    1 | 9 | 17 | 25 => 5,                                       //  4/32 ProFarmBot
+                    2 | 10 | 18 | 26 => 17,                                     //  4/32 FarmAllOutBot
+                    4 | 12 | 20 | 28 => 19,                                     //  4/32 GreedyExploiterBot
+                    6 => WEIGHTED_META[(blk * 8 + 0) % WEIGHTED_META.len()],
+                    7 => WEIGHTED_META[(blk * 8 + 1) % WEIGHTED_META.len()],
+                    14 => WEIGHTED_META[(blk * 8 + 2) % WEIGHTED_META.len()],
+                    15 => WEIGHTED_META[(blk * 8 + 3) % WEIGHTED_META.len()],
+                    22 => WEIGHTED_META[(blk * 8 + 4) % WEIGHTED_META.len()],
+                    23 => WEIGHTED_META[(blk * 8 + 5) % WEIGHTED_META.len()],
+                    30 => WEIGHTED_META[(blk * 8 + 6) % WEIGHTED_META.len()],
+                    _ => WEIGHTED_META[(blk * 8 + 7) % WEIGHTED_META.len()],
                 }
             }
             other => other,

@@ -3113,7 +3113,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--minibatches", type=int, default=8)
     p.add_argument("--lr", type=float, default=2.5e-4)
     p.add_argument("--lr-end", type=float, default=1.5e-4)
-    p.add_argument("--gamma", type=float, default=0.999)
+    p.add_argument("--gamma", type=float, default=0.9997)
     p.add_argument("--gae-lambda", type=float, default=0.95)
     p.add_argument("--clip-coef", type=float, default=0.15)
     p.add_argument("--vf-coef", type=float, default=0.5)
