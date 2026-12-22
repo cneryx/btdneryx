@@ -13,8 +13,8 @@ pub mod tower;
 pub use action::{Action, ActionResult};
 pub use config::{BloonKind, GameConfig, MapConfig, DT, TICK_HZ};
 pub use map::{
-    BattleMap, LiveSpatialMasks, OffsideMap, SpatialGrid, TacticalZones, NUM_ACE_ZONES,
-    NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES, OFFSIDE_LEGACY_ACE_ZONES,
+    BattleMap, LiveCoarseMasks, LiveSpatialMasks, OffsideMap, SpatialGrid, TacticalZones,
+    NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES, OFFSIDE_LEGACY_ACE_ZONES,
     OFFSIDE_LEGACY_DART_ZONES, OFFSIDE_LEGACY_FARM_SLOTS, SPATIAL_CELLS, SPATIAL_FEAT_DIM,
     SPATIAL_FINE_CELLS, SPATIAL_FINE_H, SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS,
     TERRAIN_BLOCKED, TERRAIN_LAND, TERRAIN_TRACK, TERRAIN_WATER, ZONE_FEAT_DIM,
@@ -2254,5 +2254,80 @@ mod tests {
         assert!(plants_by_r8 >= 2, "GreedyExploiterBot should have >=2 Plantations by R8 (got {plants_by_r8})");
         assert!(saw_jugg_r10 || st.is_done(), "GreedyExploiterBot should transition to Juggernaut by R11");
         assert_ne!(st.winner, Some(Winner::Player1), "GreedyExploiterBot should not lose to DfaStandardBot (round={}, lives={})", st.round, st.players[0].lives);
+    }
+
+    #[test]
+    fn spatial_coarse_incremental_and_ondemand_fine_parity() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data configs"));
+        let dr = cfg.towers.dart_monkey.footprint_radius;
+        let ar = cfg.towers.monkey_ace.footprint_radius;
+        let fr = cfg.towers.banana_farm.footprint_radius;
+        let mcfg = MapConfig::load_from_file(data_dir.join("maps/offside.toml")).expect("load offside");
+        let map = Arc::new(BattleMap::from_config_with_radii(&mcfg, dr, ar, fr));
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.players[0].cash = 100_000.0;
+        let sg = &map.spatial_grid;
+
+        let mut compact = LiveCoarseMasks::from_static(sg.coarse_static);
+        let check_parity = |st: &MatchState, compact: &LiveCoarseMasks, label: &str| {
+            let full = sg.compute_live_masks(&st.players[0].towers, &cfg.towers);
+            for slot in 0..3 {
+                assert_eq!(compact.coarse[slot], full.coarse[slot], "coarse mismatch at {label} slot={slot}");
+                for c in 0..SPATIAL_CELLS {
+                    let f_od = sg.fine_mask_for_cell(slot, c, &st.players[0].towers, &cfg.towers);
+                    assert_eq!(f_od, full.fine[slot][c], "fine mismatch at {label} slot={slot} c={c}");
+                }
+            }
+        };
+
+        // 0. Empty state
+        sg.update_coarse_masks_into(&st.players[0].towers, &cfg.towers, &mut compact);
+        check_parity(&st, &compact, "empty");
+
+        // 1. Place 8 tightly packed towers (Darts, Farms, Aces) incrementally
+        let spots = [
+            (0usize, TowerKind::DartMonkey, 339.0f32, 459.0f32),
+            (0, TowerKind::DartMonkey, 355.0, 465.0),
+            (0, TowerKind::DartMonkey, 323.0, 455.0),
+            (1, TowerKind::BananaFarm, 74.0, 82.0),
+            (1, TowerKind::BananaFarm, 130.0, 82.0),
+            (2, TowerKind::MonkeyAce, 80.0, 220.0),
+            (0, TowerKind::DartMonkey, 175.0, 455.0),
+            (1, TowerKind::BananaFarm, 74.0, 140.0),
+        ];
+        for (i, &(slot, kind, tx, ty)) in spots.iter().enumerate() {
+            let (c, f, fm) = sg
+                .nearest_legal_cell_sub_coarse(slot, tx, ty, &compact.coarse[slot], &st.players[0].towers, &cfg.towers)
+                .expect("legal spot");
+            assert_ne!(fm & (1u64 << f), 0);
+            let [x, y] = sg.cell_sub_to_xy(c, f);
+            assert_eq!(st.apply_action(0, Action::Place { kind, x, y }), ActionResult::Applied);
+            sg.update_coarse_masks_into(&st.players[0].towers, &cfg.towers, &mut compact);
+            check_parity(&st, &compact, &format!("after_place_{i}"));
+        }
+
+        // 2. Sell a middle tower (non-monotonic!) and verify exact recovery
+        let sell_id = st.players[0].towers[2].id;
+        assert_eq!(st.apply_action(0, Action::Sell { tower_id: sell_id }), ActionResult::Applied);
+        sg.update_coarse_masks_into(&st.players[0].towers, &cfg.towers, &mut compact);
+        check_parity(&st, &compact, "after_sell_mid");
+
+        // 3. Sell the last tower, then immediately place a new tower before updating (same length, different tail id!)
+        let last_id = st.players[0].towers.last().unwrap().id;
+        assert_eq!(st.apply_action(0, Action::Sell { tower_id: last_id }), ActionResult::Applied);
+        let (c, f, _) = sg
+            .nearest_legal_cell_sub_coarse(0, 260.0, 300.0, &sg.coarse_static[0], &st.players[0].towers, &cfg.towers)
+            .expect("legal spot");
+        let [x, y] = sg.cell_sub_to_xy(c, f);
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x, y }), ActionResult::Applied);
+        sg.update_coarse_masks_into(&st.players[0].towers, &cfg.towers, &mut compact);
+        check_parity(&st, &compact, "after_sell_and_place_same_len");
+
+        // 4. Full reset back to empty
+        st.reset_at_round(1);
+        compact.invalidate();
+        sg.update_coarse_masks_into(&st.players[0].towers, &cfg.towers, &mut compact);
+        check_parity(&st, &compact, "after_reset");
     }
 }

@@ -1885,9 +1885,8 @@ fn pick_spatial_dart_spot(
     let p = &state.players[player_idx];
     let cfg = &state.config;
     let sg = &map.spatial_grid;
-    let live = sg.compute_live_masks(&p.towers, &cfg.towers);
+    let live = sg.compute_coarse_masks(&p.towers, &cfg.towers);
     let dmask = &live.coarse[0];
-    let fmask = &live.fine[0];
     let sep2 = min_sep_px * min_sep_px;
 
     let mut best_pos: Option<(f32, f32)> = None;
@@ -1901,12 +1900,6 @@ fn pick_spatial_dart_spot(
             if idx >= crate::map::SPATIAL_CELLS {
                 break;
             }
-            let fbits = fmask[idx];
-            if fbits == 0 {
-                continue;
-            }
-            let sub = fbits.trailing_zeros() as usize;
-            let [ax, ay] = sg.cell_sub_to_xy(idx, sub);
             let f = sg.cell_feats[idx];
             let mut score = if prefer_straight {
                 f[6] * 1.4 + f[5] * 0.45 + f[4] * 0.15
@@ -1916,6 +1909,16 @@ fn pick_spatial_dart_spot(
             if f[8] > 0.12 && f[8] < 0.85 {
                 score += 0.12;
             }
+            // Fast upper-bound prune before computing fine mask!
+            if score <= best_score {
+                continue;
+            }
+            let fbits = sg.fine_mask_for_cell(0, idx, &p.towers, &cfg.towers);
+            if fbits == 0 {
+                continue;
+            }
+            let sub = fbits.trailing_zeros() as usize;
+            let [ax, ay] = sg.cell_sub_to_xy(idx, sub);
             if min_sep_px > 0.0 {
                 let too_close = p.towers.iter().any(|t| {
                     t.kind == TowerKind::DartMonkey && {
@@ -1943,9 +1946,8 @@ fn pick_spatial_farm_spot(state: &MatchState, player_idx: usize) -> Option<(f32,
     let p = &state.players[player_idx];
     let cfg = &state.config;
     let sg = &map.spatial_grid;
-    let live = sg.compute_live_masks(&p.towers, &cfg.towers);
+    let live = sg.compute_coarse_masks(&p.towers, &cfg.towers);
     let cmask = &live.coarse[1];
-    let fmask = &live.fine[1];
 
     let mut best_pos: Option<(f32, f32)> = None;
     let mut best_score = f32::NEG_INFINITY;
@@ -1958,16 +1960,21 @@ fn pick_spatial_farm_spot(state: &MatchState, player_idx: usize) -> Option<(f32,
             if idx >= crate::map::SPATIAL_CELLS {
                 break;
             }
-            let fbits = fmask[idx];
+            let f = sg.cell_feats[idx];
+            // Upper-bound prune (edge_bonus <= 0.4) before computing fine mask!
+            let base_score = f[3] * 1.2 + f[9] * 0.6 - f[5] * 0.5;
+            if base_score + 0.41 <= best_score {
+                continue;
+            }
+            let fbits = sg.fine_mask_for_cell(1, idx, &p.towers, &cfg.towers);
             if fbits == 0 {
                 continue;
             }
             // Pick closest corner sub-pixel for ultra-tight Farm packing!
             let sub = fbits.trailing_zeros() as usize;
             let [ax, ay] = sg.cell_sub_to_xy(idx, sub);
-            let f = sg.cell_feats[idx];
             let edge_bonus = ((ax / map.width - 0.5).abs() + (ay / map.height - 0.5).abs()) * 0.4;
-            let score = f[3] * 1.2 + f[9] * 0.6 + edge_bonus - f[5] * 0.5;
+            let score = base_score + edge_bonus;
             if score > best_score {
                 best_score = score;
                 best_pos = Some((ax, ay));

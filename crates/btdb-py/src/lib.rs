@@ -8,7 +8,7 @@ use btdb_sim::{
     extract_observation_into, extract_observation_into_bf16_cached,
     extract_observation_v3_into, extract_observations_both_into,
     extract_observations_both_into_bf16, AceFlightPath, Action, BattleMap, GameConfig,
-    LiveSpatialMasks, MapConfig, MatchState, OffsideMap, ReplayFile, SpatialScratch,
+    LiveCoarseMasks, MapConfig, MatchState, OffsideMap, ReplayFile, SpatialScratch,
     TacticalZones, TargetMode, TowerKind, Winner, GLOBAL_FEAT_DIM, NUM_ACE_ZONES, NUM_DART_ZONES,
     NUM_FARM_SLOTS, NUM_PLACE_ZONES, OBS_DIM, SPATIAL_CELLS, SPATIAL_FEAT_DIM, SPATIAL_FINE_CELLS,
     SPATIAL_FINE_H, SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS, TICK_HZ,
@@ -707,8 +707,8 @@ struct EnvSlot {
     opponent: OpponentKind,
     bot_act_buf: Vec<Action>,
     mask_cache: [PlayerMaskCache; 2],
-    /// Lazily allocated live 2px spatial masks for v4 unrestricted placement (zero cost in v3!).
-    live_spatial: [Option<LiveSpatialMasks>; 2],
+    /// Lazily allocated compact 464-byte live coarse spatial masks for v4 unrestricted placement (zero cost in v3!).
+    live_coarse: [Option<LiveCoarseMasks>; 2],
     spatial_ver: [u32; 2],
     map_idx: usize,
     rng_state: u64,
@@ -767,7 +767,7 @@ impl EnvSlot {
             opponent,
             bot_act_buf: Vec::with_capacity(8),
             mask_cache: [PlayerMaskCache::empty(); 2],
-            live_spatial: [None, None],
+            live_coarse: [None, None],
             spatial_ver: [u32::MAX; 2],
             map_idx: init_map_idx,
             rng_state: z.max(1),
@@ -818,6 +818,12 @@ impl EnvSlot {
         }
         self.mask_cache = [PlayerMaskCache::empty(); 2];
         self.spatial_ver = [u32::MAX; 2];
+        if let Some(lc) = self.live_coarse[0].as_mut() {
+            lc.invalidate();
+        }
+        if let Some(lc) = self.live_coarse[1].as_mut() {
+            lc.invalidate();
+        }
         self.last_obs_bf16_ptr = 0;
         self.last_p1_occ_ptr = 0;
         match (mode, &mut self.opponent) {
@@ -3045,14 +3051,15 @@ impl VecOffsideEnv {
     }
 
     /// Zero-allocation reset writing v4 bf16 obs `(N, 802)`, action-type masks `(N, 45)`,
-    /// and packed coarse legality bitmasks `(N, 3, 19)` `u64` for `[Dart, Farm, Ace]`.
-    #[pyo3(signature = (obs_p0, type_mask_p0, coarse_bits_p0, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None))]
+    /// and optional packed coarse legality bitmasks `(N, 3, 19)` `u64` for `[Dart, Farm, Ace]`.
+    /// `obs_p1` accepts either full `(rows, 802)` or compact 28-dim globals `(rows, 28)`!
+    #[pyo3(signature = (obs_p0, type_mask_p0, coarse_bits_p0=None, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None))]
     pub fn reset_spatial_into_bf16<'py>(
         &mut self,
         py: Python<'py>,
         mut obs_p0: PyReadwriteArray2<'py, u16>,
         mut type_mask_p0: PyReadwriteArray2<'py, bool>,
-        mut coarse_bits_p0: PyReadwriteArray3<'py, u64>,
+        mut coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
         mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
         mut type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
         mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
@@ -3062,7 +3069,6 @@ impl VecOffsideEnv {
         let n_ext = self.external_p1_indices.len();
         if obs_p0.shape() != [n, V4_OBS_DIM]
             || type_mask_p0.shape() != [n, SPATIAL_NUM_TYPES]
-            || coarse_bits_p0.shape() != [n, 3, SPATIAL_WORDS]
         {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "reset_spatial_into_bf16 p0 buffer shape mismatch",
@@ -3070,49 +3076,84 @@ impl VecOffsideEnv {
         }
         let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
         let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
-        let cb0_ptr = SendMutPtr(coarse_bits_p0.as_slice_mut()?.as_mut_ptr());
-
-        let (p1_layout, o1_ptr, tm1_ptr, cb1_ptr) = match (obs_p1.as_mut(), type_mask_p1.as_mut(), coarse_bits_p1.as_mut()) {
-            (None, None, None) => (
-                P1Layout::None,
-                SendMutPtr(std::ptr::null_mut()),
-                SendMutPtr(std::ptr::null_mut()),
-                SendMutPtr(std::ptr::null_mut()),
-            ),
-            (Some(o1), Some(tm1), Some(cb1)) => {
-                let rows = o1.shape()[0];
-                if o1.shape() != [rows, V4_OBS_DIM]
-                    || tm1.shape() != [rows, SPATIAL_NUM_TYPES]
-                    || cb1.shape() != [rows, 3, SPATIAL_WORDS]
-                {
+        let (has_cb0, cb0_ptr) = match coarse_bits_p0.as_mut() {
+            Some(cb0) => {
+                if cb0.shape() != [n, 3, SPATIAL_WORDS] {
                     return Err(pyo3::exceptions::PyValueError::new_err(
-                        "reset_spatial_into_bf16 p1 buffer shape mismatch",
+                        "reset_spatial_into_bf16 coarse_bits_p0 shape mismatch",
                     ));
                 }
-                let layout = if rows == 0 {
-                    P1Layout::None
-                } else if rows == n_ext {
-                    P1Layout::Compact
-                } else if rows == n {
-                    P1Layout::Full
-                } else {
-                    return Err(pyo3::exceptions::PyValueError::new_err(
-                        "reset_spatial_into_bf16 p1 row count mismatch",
-                    ));
-                };
-                (
-                    layout,
-                    SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
-                    SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
-                    SendMutPtr(cb1.as_slice_mut()?.as_mut_ptr()),
-                )
+                (true, SendMutPtr(cb0.as_slice_mut()?.as_mut_ptr()))
             }
-            _ => {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "obs_p1, type_mask_p1, coarse_bits_p1 must all be provided or all None",
-                ));
-            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
         };
+
+        let (p1_layout, p1_compact_global, p1_obs_cols, o1_ptr, tm1_ptr, has_cb1, cb1_ptr) =
+            match (obs_p1.as_mut(), type_mask_p1.as_mut()) {
+                (None, None) => (
+                    P1Layout::None,
+                    false,
+                    0usize,
+                    SendMutPtr(std::ptr::null_mut()),
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                ),
+                (Some(o1), Some(tm1)) => {
+                    let rows = o1.shape()[0];
+                    let cols = o1.shape()[1];
+                    let compact_g = if cols == GLOBAL_FEAT_DIM {
+                        true
+                    } else if cols == V4_OBS_DIM {
+                        false
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "reset_spatial_into_bf16 obs_p1 cols must be 28 (compact) or 802 (full)",
+                        ));
+                    };
+                    if tm1.shape() != [rows, SPATIAL_NUM_TYPES] {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "reset_spatial_into_bf16 type_mask_p1 shape mismatch",
+                        ));
+                    }
+                    let layout = if rows == 0 {
+                        P1Layout::None
+                    } else if rows == n_ext {
+                        P1Layout::Compact
+                    } else if rows == n {
+                        P1Layout::Full
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "reset_spatial_into_bf16 p1 row count mismatch",
+                        ));
+                    };
+                    let (h_cb1, p_cb1) = match coarse_bits_p1.as_mut() {
+                        Some(cb1) => {
+                            if cb1.shape() != [rows, 3, SPATIAL_WORDS] {
+                                return Err(pyo3::exceptions::PyValueError::new_err(
+                                    "reset_spatial_into_bf16 coarse_bits_p1 shape mismatch",
+                                ));
+                            }
+                            (true, SendMutPtr(cb1.as_slice_mut()?.as_mut_ptr()))
+                        }
+                        None => (false, SendMutPtr(std::ptr::null_mut())),
+                    };
+                    (
+                        layout,
+                        compact_g,
+                        cols,
+                        SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                        SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
+                        h_cb1,
+                        p_cb1,
+                    )
+                }
+                _ => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "obs_p1 and type_mask_p1 must both be provided or both None",
+                    ));
+                }
+            };
         let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
             Some(arr) => {
                 if arr.shape() != [n] {
@@ -3137,34 +3178,48 @@ impl VecOffsideEnv {
                 let cache = &map_pool[slot.map_idx].cache;
                 let o0_row = unsafe { o0_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
                 let tm0_row = unsafe { tm0_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
-                let cb0_row = unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
-                write_spatial_player_masks(slot, 0, cache, tm0_row, cb0_row);
+                let cb0_opt = if has_cb0 {
+                    Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                } else {
+                    None
+                };
+                write_spatial_player_masks(slot, 0, cache, tm0_row, cb0_opt);
                 let ext_i = slot_to_ext[idx];
                 match p1_layout {
-                    P1Layout::None => extract_v4_pair_bf16(slot, cache, o0_row, None),
+                    P1Layout::None => extract_v4_pair_bf16(slot, cache, o0_row, None, false),
                     P1Layout::Compact => {
                         if ext_i != usize::MAX {
-                            let o1_row = unsafe { o1_ptr.slice_mut(ext_i * V4_OBS_DIM, V4_OBS_DIM) };
+                            let o1_row = unsafe { o1_ptr.slice_mut(ext_i * p1_obs_cols, p1_obs_cols) };
                             let tm1_row = unsafe { tm1_ptr.slice_mut(ext_i * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
-                            let cb1_row = unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
-                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
-                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                            let cb1_opt = if has_cb1 {
+                                Some(unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_opt);
+                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact_global);
                         } else {
-                            extract_v4_pair_bf16(slot, cache, o0_row, None);
+                            extract_v4_pair_bf16(slot, cache, o0_row, None, false);
                         }
                     }
                     P1Layout::Full => {
                         let tm1_row = unsafe { tm1_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
-                        let cb1_row = unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
                         if ext_i != usize::MAX {
-                            let o1_row = unsafe { o1_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
-                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
-                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                            let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_obs_cols, p1_obs_cols) };
+                            let cb1_opt = if has_cb1 {
+                                Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_opt);
+                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact_global);
                         } else {
-                            extract_v4_pair_bf16(slot, cache, o0_row, None);
+                            extract_v4_pair_bf16(slot, cache, o0_row, None, false);
                             tm1_row.fill(false);
                             tm1_row[0] = true;
-                            cb1_row.fill(0);
+                            if has_cb1 {
+                                unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }.fill(0);
+                            }
                         }
                     }
                 }
@@ -3176,9 +3231,8 @@ impl VecOffsideEnv {
         Ok(())
     }
 
-    /// Ultra-fast lookup of exact 64-bit (`2x2px`) fine legality masks for ONLY the `K` envs
+    /// Ultra-fast on-demand lookup of exact 64-bit (`2x2px`) fine legality masks for ONLY the `K` envs
     /// that selected a placement action (`tower_slot in 0..3`, `coarse_cell in 0..1200`).
-    /// Takes <5 microseconds for ~50 placements out of 3,072 envs!
     pub fn get_spatial_fine_bits<'py>(
         &mut self,
         py: Python<'py>,
@@ -3202,15 +3256,180 @@ impl VecOffsideEnv {
             let ei = eidx[i] as usize;
             let ts = (tsl[i] as usize).min(2);
             let cc = (ccs[i] as usize).min(SPATIAL_CELLS - 1);
-            let slot = &mut self.envs[ei];
-            slot.ensure_spatial_fresh(pi);
-            let fbits = slot.live_spatial[pi].as_ref().unwrap().fine[ts][cc];
+            let slot = &self.envs[ei];
+            let fbits = slot.state.map.spatial_grid.fine_mask_for_cell(
+                ts,
+                cc,
+                &slot.state.players[pi].towers,
+                &slot.state.config.towers,
+            );
             out.push(fbits);
         }
         Ok(PyArray1::from_vec(py, out))
     }
 
+    /// Zero-allocation on-demand coarse bitmask fetch directly into a pre-allocated pinned `(>=K, 19)` int64 buffer.
+    /// Eliminates copying 1.4 MB/step of unused coarse masks out of `step_spatial_into_bf16`!
+    pub fn get_spatial_coarse_bits_into<'py>(
+        &mut self,
+        player_idx: usize,
+        env_indices: PyReadonlyArray1<'py, i64>,
+        tower_slots: PyReadonlyArray1<'py, i64>,
+        mut out_i64: PyReadwriteArray2<'py, i64>,
+    ) -> PyResult<()> {
+        let pi = player_idx.min(1);
+        let eidx = env_indices.as_slice()?;
+        let tsl = tower_slots.as_slice()?;
+        let k = eidx.len();
+        if tsl.len() != k {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_into input length mismatch"));
+        }
+        if out_i64.shape()[0] < k || out_i64.shape()[1] != SPATIAL_WORDS {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_into output buffer shape mismatch"));
+        }
+        let out_s = out_i64.as_slice_mut()?;
+        for i in 0..k {
+            let ei = eidx[i] as usize;
+            let ts = (tsl[i] as usize).min(2);
+            let slot = &mut self.envs[ei];
+            slot.ensure_spatial_fresh(pi);
+            let words = &slot.live_coarse[pi].as_ref().unwrap().coarse[ts];
+            let dst = &mut out_s[i * SPATIAL_WORDS..(i + 1) * SPATIAL_WORDS];
+            for w in 0..SPATIAL_WORDS {
+                dst[w] = words[w] as i64;
+            }
+        }
+        Ok(())
+    }
+
+    /// Zero-allocation fused P0 + P1 coarse bitmask fetch into a single pinned `(>=K0+K1, 19)` int64 buffer.
+    pub fn get_spatial_coarse_bits_both_into<'py>(
+        &mut self,
+        env_idx_p0: PyReadonlyArray1<'py, i64>,
+        slots_p0: PyReadonlyArray1<'py, i64>,
+        env_idx_p1: PyReadonlyArray1<'py, i64>,
+        slots_p1: PyReadonlyArray1<'py, i64>,
+        mut out_i64: PyReadwriteArray2<'py, i64>,
+    ) -> PyResult<()> {
+        let e0 = env_idx_p0.as_slice()?;
+        let s0 = slots_p0.as_slice()?;
+        let e1 = env_idx_p1.as_slice()?;
+        let s1 = slots_p1.as_slice()?;
+        let k0 = e0.len();
+        let k1 = e1.len();
+        if s0.len() != k0 || s1.len() != k1 {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_both_into len mismatch"));
+        }
+        if out_i64.shape()[0] < k0 + k1 || out_i64.shape()[1] != SPATIAL_WORDS {
+            return Err(pyo3::exceptions::PyValueError::new_err("coarse_bits_both_into out shape mismatch"));
+        }
+        let out_s = out_i64.as_slice_mut()?;
+        for i in 0..k0 {
+            let slot = &mut self.envs[e0[i] as usize];
+            slot.ensure_spatial_fresh(0);
+            let words = &slot.live_coarse[0].as_ref().unwrap().coarse[(s0[i] as usize).min(2)];
+            let dst = &mut out_s[i * SPATIAL_WORDS..(i + 1) * SPATIAL_WORDS];
+            for w in 0..SPATIAL_WORDS {
+                dst[w] = words[w] as i64;
+            }
+        }
+        for i in 0..k1 {
+            let slot = &mut self.envs[e1[i] as usize];
+            slot.ensure_spatial_fresh(1);
+            let words = &slot.live_coarse[1].as_ref().unwrap().coarse[(s1[i] as usize).min(2)];
+            let row = k0 + i;
+            let dst = &mut out_s[row * SPATIAL_WORDS..(row + 1) * SPATIAL_WORDS];
+            for w in 0..SPATIAL_WORDS {
+                dst[w] = words[w] as i64;
+            }
+        }
+        Ok(())
+    }
+
+    /// Zero-allocation on-demand fine bitmask fetch directly into a pre-allocated pinned `(>=K,)` int64 buffer.
+    pub fn get_spatial_fine_bits_into<'py>(
+        &mut self,
+        player_idx: usize,
+        env_indices: PyReadonlyArray1<'py, i64>,
+        tower_slots: PyReadonlyArray1<'py, i64>,
+        coarse_cells: PyReadonlyArray1<'py, i64>,
+        mut out_i64: PyReadwriteArray1<'py, i64>,
+    ) -> PyResult<()> {
+        let pi = player_idx.min(1);
+        let eidx = env_indices.as_slice()?;
+        let tsl = tower_slots.as_slice()?;
+        let ccs = coarse_cells.as_slice()?;
+        let k = eidx.len();
+        if tsl.len() != k || ccs.len() != k {
+            return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_into input length mismatch"));
+        }
+        let out_s = out_i64.as_slice_mut()?;
+        if out_s.len() < k {
+            return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_into output too small"));
+        }
+        for i in 0..k {
+            let slot = &self.envs[eidx[i] as usize];
+            let fbits = slot.state.map.spatial_grid.fine_mask_for_cell(
+                (tsl[i] as usize).min(2),
+                (ccs[i] as usize).min(SPATIAL_CELLS - 1),
+                &slot.state.players[pi].towers,
+                &slot.state.config.towers,
+            );
+            out_s[i] = fbits as i64;
+        }
+        Ok(())
+    }
+
+    /// Zero-allocation fused P0 + P1 fine bitmask fetch into a single pinned `(>=K0+K1,)` int64 buffer.
+    pub fn get_spatial_fine_bits_both_into<'py>(
+        &mut self,
+        env_idx_p0: PyReadonlyArray1<'py, i64>,
+        slots_p0: PyReadonlyArray1<'py, i64>,
+        coarse_p0: PyReadonlyArray1<'py, i64>,
+        env_idx_p1: PyReadonlyArray1<'py, i64>,
+        slots_p1: PyReadonlyArray1<'py, i64>,
+        coarse_p1: PyReadonlyArray1<'py, i64>,
+        mut out_i64: PyReadwriteArray1<'py, i64>,
+    ) -> PyResult<()> {
+        let e0 = env_idx_p0.as_slice()?;
+        let s0 = slots_p0.as_slice()?;
+        let c0 = coarse_p0.as_slice()?;
+        let e1 = env_idx_p1.as_slice()?;
+        let s1 = slots_p1.as_slice()?;
+        let c1 = coarse_p1.as_slice()?;
+        let k0 = e0.len();
+        let k1 = e1.len();
+        if s0.len() != k0 || c0.len() != k0 || s1.len() != k1 || c1.len() != k1 {
+            return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_both_into len mismatch"));
+        }
+        let out_s = out_i64.as_slice_mut()?;
+        if out_s.len() < k0 + k1 {
+            return Err(pyo3::exceptions::PyValueError::new_err("fine_bits_both_into out too small"));
+        }
+        for i in 0..k0 {
+            let slot = &self.envs[e0[i] as usize];
+            out_s[i] = slot.state.map.spatial_grid.fine_mask_for_cell(
+                (s0[i] as usize).min(2),
+                (c0[i] as usize).min(SPATIAL_CELLS - 1),
+                &slot.state.players[0].towers,
+                &slot.state.config.towers,
+            ) as i64;
+        }
+        for i in 0..k1 {
+            let slot = &self.envs[e1[i] as usize];
+            out_s[k0 + i] = slot.state.map.spatial_grid.fine_mask_for_cell(
+                (s1[i] as usize).min(2),
+                (c1[i] as usize).min(SPATIAL_CELLS - 1),
+                &slot.state.players[1].towers,
+                &slot.state.config.towers,
+            ) as i64;
+        }
+        Ok(())
+    }
+
     /// Zero-allocation fused parallel step for v4 Unrestricted Spatial `(type, coarse, fine)` actions!
+    /// Pass `coarse_bits_p0=None, coarse_bits_p1=None` + compact 28-dim `obs_p1` for peak SPS
+    /// (fetching coarse & fine masks on-demand ONLY for the ~2-5% of envs that place!).
     #[pyo3(signature = (type_p0, coarse_p0, fine_p0, type_p1, coarse_p1, fine_p1, obs_p0, type_mask_p0, coarse_bits_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None))]
     #[allow(clippy::too_many_arguments)]
     pub fn step_spatial_into_bf16<'py>(
@@ -3224,7 +3443,7 @@ impl VecOffsideEnv {
         fine_p1: Option<PyReadonlyArray1<'py, i64>>,
         mut obs_p0: PyReadwriteArray2<'py, u16>,
         mut type_mask_p0: PyReadwriteArray2<'py, bool>,
-        mut coarse_bits_p0: PyReadwriteArray3<'py, u64>,
+        mut coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
         mut rew_p0: PyReadwriteArray1<'py, f32>,
         mut dones_f32: PyReadwriteArray1<'py, f32>,
         mut rounds: PyReadwriteArray1<'py, i32>,
@@ -3282,7 +3501,6 @@ impl VecOffsideEnv {
 
         if obs_p0.shape() != [n, V4_OBS_DIM]
             || type_mask_p0.shape() != [n, SPATIAL_NUM_TYPES]
-            || coarse_bits_p0.shape() != [n, 3, SPATIAL_WORDS]
             || rew_p0.shape() != [n]
             || dones_f32.shape() != [n]
             || rounds.shape() != [n]
@@ -3292,49 +3510,80 @@ impl VecOffsideEnv {
         }
         let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
         let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
-        let cb0_ptr = SendMutPtr(coarse_bits_p0.as_slice_mut()?.as_mut_ptr());
+        let (has_cb0, cb0_ptr) = match coarse_bits_p0.as_mut() {
+            Some(cb0) => {
+                if cb0.shape() != [n, 3, SPATIAL_WORDS] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 cb0 mismatch"));
+                }
+                (true, SendMutPtr(cb0.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
         let r0_ptr = SendMutPtr(rew_p0.as_slice_mut()?.as_mut_ptr());
         let done_ptr = SendMutPtr(dones_f32.as_slice_mut()?.as_mut_ptr());
         let rnd_ptr = SendMutPtr(rounds.as_slice_mut()?.as_mut_ptr());
         let win_ptr = SendMutPtr(winners.as_slice_mut()?.as_mut_ptr());
 
-        let (p1_out_layout, o1_ptr, tm1_ptr, cb1_ptr) = match (obs_p1.as_mut(), type_mask_p1.as_mut(), coarse_bits_p1.as_mut()) {
-            (None, None, None) => (
-                P1Layout::None,
-                SendMutPtr(std::ptr::null_mut()),
-                SendMutPtr(std::ptr::null_mut()),
-                SendMutPtr(std::ptr::null_mut()),
-            ),
-            (Some(o1), Some(tm1), Some(cb1)) => {
-                let rows = o1.shape()[0];
-                if o1.shape() != [rows, V4_OBS_DIM]
-                    || tm1.shape() != [rows, SPATIAL_NUM_TYPES]
-                    || cb1.shape() != [rows, 3, SPATIAL_WORDS]
-                {
-                    return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 p1 buffer mismatch"));
+        let (p1_out_layout, p1_compact_global, p1_obs_cols, o1_ptr, tm1_ptr, has_cb1, cb1_ptr) =
+            match (obs_p1.as_mut(), type_mask_p1.as_mut()) {
+                (None, None) => (
+                    P1Layout::None,
+                    false,
+                    0usize,
+                    SendMutPtr(std::ptr::null_mut()),
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                ),
+                (Some(o1), Some(tm1)) => {
+                    let rows = o1.shape()[0];
+                    let cols = o1.shape()[1];
+                    let compact_g = if cols == GLOBAL_FEAT_DIM {
+                        true
+                    } else if cols == V4_OBS_DIM {
+                        false
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "step_spatial_into_bf16 obs_p1 cols must be 28 (compact) or 802 (full)",
+                        ));
+                    };
+                    if tm1.shape() != [rows, SPATIAL_NUM_TYPES] {
+                        return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 tm1 mismatch"));
+                    }
+                    let lay = if rows == 0 {
+                        P1Layout::None
+                    } else if rows == n_ext {
+                        P1Layout::Compact
+                    } else if rows == n {
+                        P1Layout::Full
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 p1 rows invalid"));
+                    };
+                    let (h_cb1, p_cb1) = match coarse_bits_p1.as_mut() {
+                        Some(cb1) => {
+                            if cb1.shape() != [rows, 3, SPATIAL_WORDS] {
+                                return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 cb1 mismatch"));
+                            }
+                            (true, SendMutPtr(cb1.as_slice_mut()?.as_mut_ptr()))
+                        }
+                        None => (false, SendMutPtr(std::ptr::null_mut())),
+                    };
+                    (
+                        lay,
+                        compact_g,
+                        cols,
+                        SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                        SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
+                        h_cb1,
+                        p_cb1,
+                    )
                 }
-                let lay = if rows == 0 {
-                    P1Layout::None
-                } else if rows == n_ext {
-                    P1Layout::Compact
-                } else if rows == n {
-                    P1Layout::Full
-                } else {
-                    return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 p1 rows invalid"));
-                };
-                (
-                    lay,
-                    SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
-                    SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
-                    SendMutPtr(cb1.as_slice_mut()?.as_mut_ptr()),
-                )
-            }
-            _ => {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "obs_p1, type_mask_p1, coarse_bits_p1 must all be Some or all None",
-                ));
-            }
-        };
+                _ => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "obs_p1 and type_mask_p1 must both be Some or both None",
+                    ));
+                }
+            };
         let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
             Some(arr) => {
                 if arr.shape() != [n] {
@@ -3438,34 +3687,48 @@ impl VecOffsideEnv {
                             let cache = &map_pool[slot.map_idx].cache;
                             let o0_row = unsafe { o0_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
                             let tm0_row = unsafe { tm0_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
-                            let cb0_row = unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
-                            write_spatial_player_masks(slot, 0, cache, tm0_row, cb0_row);
+                            let cb0_opt = if has_cb0 {
+                                Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_spatial_player_masks(slot, 0, cache, tm0_row, cb0_opt);
 
                             match p1_out_layout {
-                                P1Layout::None => extract_v4_pair_bf16(slot, cache, o0_row, None),
+                                P1Layout::None => extract_v4_pair_bf16(slot, cache, o0_row, None, false),
                                 P1Layout::Compact => {
                                     if ext_i != usize::MAX {
-                                        let o1_row = unsafe { o1_ptr.slice_mut(ext_i * V4_OBS_DIM, V4_OBS_DIM) };
+                                        let o1_row = unsafe { o1_ptr.slice_mut(ext_i * p1_obs_cols, p1_obs_cols) };
                                         let tm1_row = unsafe { tm1_ptr.slice_mut(ext_i * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
-                                        let cb1_row = unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
-                                        write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
-                                        extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                                        let cb1_opt = if has_cb1 {
+                                            Some(unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                                        } else {
+                                            None
+                                        };
+                                        write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_opt);
+                                        extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact_global);
                                     } else {
-                                        extract_v4_pair_bf16(slot, cache, o0_row, None);
+                                        extract_v4_pair_bf16(slot, cache, o0_row, None, false);
                                     }
                                 }
                                 P1Layout::Full => {
                                     let tm1_row = unsafe { tm1_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
-                                    let cb1_row = unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) };
                                     if ext_i != usize::MAX {
-                                        let o1_row = unsafe { o1_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
-                                        write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_row);
-                                        extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row));
+                                        let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_obs_cols, p1_obs_cols) };
+                                        let cb1_opt = if has_cb1 {
+                                            Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                                        } else {
+                                            None
+                                        };
+                                        write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_opt);
+                                        extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact_global);
                                     } else {
-                                        extract_v4_pair_bf16(slot, cache, o0_row, None);
+                                        extract_v4_pair_bf16(slot, cache, o0_row, None, false);
                                         tm1_row.fill(false);
                                         tm1_row[0] = true;
-                                        cb1_row.fill(0);
+                                        if has_cb1 {
+                                            unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }.fill(0);
+                                        }
                                     }
                                 }
                             }
@@ -3516,8 +3779,7 @@ impl VecOffsideEnv {
                 .map(|(idx, slot)| {
                     let cache = &map_pool[slot.map_idx].cache;
                     let mut tmask = [false; SPATIAL_NUM_TYPES];
-                    let mut cbits = [0u64; 3 * SPATIAL_WORDS];
-                    write_spatial_player_masks(slot, 0, cache, &mut tmask, &mut cbits);
+                    write_spatial_player_masks(slot, 0, cache, &mut tmask, None);
                     let mut raw_acts = Vec::with_capacity(4);
                     if use_profarm {
                         let mut bot = ProFarmBot::new();
@@ -3526,8 +3788,8 @@ impl VecOffsideEnv {
                         let mut bot = GreedyExploiterBot::new_with_seed((idx as u64).wrapping_add(slot.rng_state));
                         bot.decide_into(&slot.state, 0, &mut raw_acts);
                     }
-                    let live = slot.live_spatial[0].as_ref().unwrap();
-                    map_bot_actions_to_spatial(&slot.state, 0, &raw_acts, &tmask, live)
+                    let live = slot.live_coarse[0].as_ref().unwrap();
+                    map_bot_actions_to_spatial(&slot.state, 0, &raw_acts, &tmask, &live.coarse)
                 })
                 .collect()
         });
@@ -3612,7 +3874,7 @@ impl VecOffsideEnv {
                 extract_observation_into(&st, 0, &mut obs[..OBS_DIM]);
                 obs[OBS_DIM..V4_OBS_DIM].copy_from_slice(&entry.cache.v3_tail_f32[..V3_MAP_SCALAR_DIM]);
                 let mut tmask = vec![false; SPATIAL_NUM_TYPES];
-                compute_spatial_type_mask_into(&st, 0, &entry.cache, &mut mc, &live, &mut tmask);
+                compute_spatial_type_mask_into(&st, 0, &entry.cache, &mut mc, &live.coarse, &mut tmask);
                 let mut cflat = Vec::with_capacity(3 * SPATIAL_WORDS);
                 for k in 0..3 {
                     cflat.extend_from_slice(&live.coarse[k]);
@@ -3684,17 +3946,17 @@ impl EnvSlot {
     #[inline]
     fn ensure_spatial_fresh(&mut self, player_idx: usize) {
         let ver = self.state.players[player_idx].towers_version;
-        if self.live_spatial[player_idx].is_some() && self.spatial_ver[player_idx] == ver {
+        if self.live_coarse[player_idx].is_some() && self.spatial_ver[player_idx] == ver {
             return;
         }
         self.spatial_ver[player_idx] = ver;
         let sg = &self.state.map.spatial_grid;
         let towers = &self.state.players[player_idx].towers;
         let tcfg = &self.state.config.towers;
-        if let Some(live) = self.live_spatial[player_idx].as_mut() {
-            sg.update_live_masks_into(towers, tcfg, live);
+        if let Some(live) = self.live_coarse[player_idx].as_mut() {
+            sg.update_coarse_masks_into(towers, tcfg, live);
         } else {
-            self.live_spatial[player_idx] = Some(sg.compute_live_masks(towers, tcfg));
+            self.live_coarse[player_idx] = Some(sg.compute_coarse_masks(towers, tcfg));
         }
     }
 
@@ -3810,7 +4072,42 @@ impl EnvSlot {
         } else {
             let p0s = &self.state.players[0];
             let p1s = &self.state.players[1];
-            let w_val = p0s.bloons.len() + p1s.bloons.len() + p0s.projectiles.len() + p1s.projectiles.len() + (p0s.towers.len() + p1s.towers.len()) * 4;
+            let b0 = p0s.bloons.len();
+            let p0 = p0s.projectiles.len();
+            let b1 = p1s.bloons.len();
+            let p1 = p1s.projectiles.len();
+            let t_cnt = p0s.towers.len() + p1s.towers.len();
+            let mut extra_t = 0usize;
+            for t in &p0s.towers {
+                if !matches!(
+                    t.kind,
+                    TowerKind::DartMonkey | TowerKind::BananaFarm | TowerKind::MonkeyAce
+                ) {
+                    extra_t += 1;
+                }
+            }
+            for t in &p1s.towers {
+                if !matches!(
+                    t.kind,
+                    TowerKind::DartMonkey | TowerKind::BananaFarm | TowerKind::MonkeyAce
+                ) {
+                    extra_t += 1;
+                }
+            }
+            let bot_w = match self.opponent {
+                OpponentKind::ScriptedMeta(_) => 24,
+                OpponentKind::ScriptedProFarm(_)
+                | OpponentKind::ScriptedFarmAllOut(_)
+                | OpponentKind::ScriptedGreedy(_) => 12,
+                OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
+                OpponentKind::ExternalPolicy => 0,
+            };
+            let w_val = (b0 + b1)
+                + ((p0 + p1) << 1)
+                + ((b0 * p0 + b1 * p1) >> 4)
+                + (t_cnt << 1)
+                + (extra_t << 2)
+                + bot_w;
             work = w_val.min(u16::MAX as usize) as u16;
         }
         (r0, done, cur_round as i32, win_code, work)
@@ -3851,7 +4148,7 @@ fn compute_spatial_type_mask_into(
     player_idx: usize,
     static_cache: &StaticPlacementCache,
     mc: &mut PlayerMaskCache,
-    live: &LiveSpatialMasks,
+    coarse: &[[u64; SPATIAL_WORDS]; 3],
     mask: &mut [bool],
 ) {
     debug_assert!(mask.len() >= SPATIAL_NUM_TYPES);
@@ -3862,13 +4159,13 @@ fn compute_spatial_type_mask_into(
     let tcfg = &state.config.towers;
     let cash_eps = p.cash + 1e-4;
     if p.towers.len() < 24 {
-        if cash_eps >= tcfg.dart_monkey.base_cost && any_u64_set(&live.coarse[0]) {
+        if cash_eps >= tcfg.dart_monkey.base_cost && any_u64_set(&coarse[0]) {
             mask[1] = true;
         }
-        if cash_eps >= tcfg.banana_farm.base_cost && any_u64_set(&live.coarse[1]) {
+        if cash_eps >= tcfg.banana_farm.base_cost && any_u64_set(&coarse[1]) {
             mask[2] = true;
         }
-        if cash_eps >= tcfg.monkey_ace.base_cost && any_u64_set(&live.coarse[2]) {
+        if cash_eps >= tcfg.monkey_ace.base_cost && any_u64_set(&coarse[2]) {
             mask[3] = true;
         }
     }
@@ -3935,21 +4232,23 @@ fn write_spatial_player_masks(
     player_idx: usize,
     cache: &StaticPlacementCache,
     type_mask_out: &mut [bool],
-    coarse_bits_out: &mut [u64],
+    coarse_bits_out: Option<&mut [u64]>,
 ) {
     slot.ensure_spatial_fresh(player_idx);
-    let live = slot.live_spatial[player_idx].as_ref().unwrap();
+    let live = slot.live_coarse[player_idx].as_ref().unwrap();
     compute_spatial_type_mask_into(
         &slot.state,
         player_idx,
         cache,
         &mut slot.mask_cache[player_idx],
-        live,
+        &live.coarse,
         type_mask_out,
     );
-    for k in 0..3 {
-        coarse_bits_out[k * SPATIAL_WORDS..(k + 1) * SPATIAL_WORDS]
-            .copy_from_slice(&live.coarse[k]);
+    if let Some(cb_out) = coarse_bits_out {
+        for k in 0..3 {
+            cb_out[k * SPATIAL_WORDS..(k + 1) * SPATIAL_WORDS]
+                .copy_from_slice(&live.coarse[k]);
+        }
     }
 }
 
@@ -3959,6 +4258,7 @@ fn extract_v4_pair_bf16(
     cache: &StaticPlacementCache,
     o0_row: &mut [u16],
     o1_row: Option<&mut [u16]>,
+    p1_compact_global: bool,
 ) {
     extract_p0_obs_bf16_skip_towers(slot, &mut o0_row[..OBS_DIM]);
     o0_row[OBS_DIM..V4_OBS_DIM].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
@@ -3969,15 +4269,17 @@ fn extract_v4_pair_bf16(
             &o0_row[..GLOBAL_FEAT_DIM],
             &mut o1[..GLOBAL_FEAT_DIM],
         );
-        let b0 = GLOBAL_FEAT_DIM;
-        let b1 = b0 + btdb_sim::obs::BLOON_HIST_DIM;
-        let t0 = b1 + btdb_sim::obs::BLOON_HIST_DIM;
-        let t1 = t0 + btdb_sim::obs::PLAYER_TOWERS_DIM;
-        o1[b0..b1].copy_from_slice(&o0_row[b1..t0]);
-        o1[b1..t0].copy_from_slice(&o0_row[b0..b1]);
-        o1[t0..t1].copy_from_slice(&o0_row[t1..OBS_DIM]);
-        o1[t1..OBS_DIM].copy_from_slice(&o0_row[t0..t1]);
-        o1[OBS_DIM..V4_OBS_DIM].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
+        if !p1_compact_global {
+            let b0 = GLOBAL_FEAT_DIM;
+            let b1 = b0 + btdb_sim::obs::BLOON_HIST_DIM;
+            let t0 = b1 + btdb_sim::obs::BLOON_HIST_DIM;
+            let t1 = t0 + btdb_sim::obs::PLAYER_TOWERS_DIM;
+            o1[b0..b1].copy_from_slice(&o0_row[b1..t0]);
+            o1[b1..t0].copy_from_slice(&o0_row[b0..b1]);
+            o1[t0..t1].copy_from_slice(&o0_row[t1..OBS_DIM]);
+            o1[t1..OBS_DIM].copy_from_slice(&o0_row[t0..t1]);
+            o1[OBS_DIM..V4_OBS_DIM].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
+        }
     }
 }
 
@@ -3986,7 +4288,7 @@ fn map_bot_actions_to_spatial(
     player_idx: usize,
     raw_acts: &[Action],
     tmask: &[bool; SPATIAL_NUM_TYPES],
-    live: &LiveSpatialMasks,
+    coarse: &[[u64; SPATIAL_WORDS]; 3],
 ) -> (i64, i64, i64, u64) {
     let p = &state.players[player_idx];
     let sg = &state.map.spatial_grid;
@@ -4001,8 +4303,14 @@ fn map_bot_actions_to_spatial(
                     _ => continue,
                 };
                 if tmask[atype] {
-                    if let Some((c, f)) = sg.nearest_legal_cell_sub(slot, x, y, live) {
-                        let fm = live.fine[slot][c];
+                    if let Some((c, f, fm)) = sg.nearest_legal_cell_sub_coarse(
+                        slot,
+                        x,
+                        y,
+                        &coarse[slot],
+                        &p.towers,
+                        &state.config.towers,
+                    ) {
                         if (fm & (1u64 << f)) != 0 {
                             return (atype as i64, c as i64, f as i64, fm);
                         }
