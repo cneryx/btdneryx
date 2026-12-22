@@ -2732,12 +2732,129 @@ impl GrandmasterDfaBot {
         }
 
         let n_ods = aces.iter().filter(|&&ai| p.towers[ai].path2 >= 3).count();
+        let n_ods_23 = aces.iter().filter(|&&ai| p.towers[ai].path2 >= 3 && p.towers[ai].path1 >= 2).count();
 
-        // Ready SMFC zero-cadence activation vs R18-R20 MOABs/BFBs (shreds C27's R20 counter-BFB!)
+        // Ready SMFC zero-cadence activation vs R18-R20 MOABs/BFBs (shreds counter-BFBs!)
         if has_moab && moab_max_frac > 0.12 {
             if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 == 4 && p.towers[di].ability_cooldown <= 0.0) {
                 actions.push(Action::ActivateAbility { tower_id: p.towers[di].id });
                 return;
+            }
+        }
+
+        // Authentic Pro R18-R19 Single-MOAB Defense (zero-cadence):
+        //   - If Tower Boost is ready/active: 2-3 ODS Ace + Tower-Boosted Strong Trip Darts + Road Spikes!
+        //     (Cheaper than $8k SMFC, keeping Plantations/Republics alive into R20+!)
+        //   - If NO Tower Boost is available (on cooldown or 0 left): immediately buy & activate 1x single SMFC + Spikes!
+        let can_tb_defend = p.tower_boost_active_s > 0.0
+            || (p.tower_boosts_left > 0 && p.tower_boost_cooldown_s <= 0.0);
+        if has_moab && !heavy_moab_wave && n_smfc == 0 && n_gzs == 0 {
+            if !can_tb_defend {
+                // No Tower Boost available -> 1x single SMFC (0s cd) + Road Spikes shreds the MOAB cleanly!
+                if p.spikes_left > 0 && p.spikes_cooldown_s <= 0.0 && (moab_max_frac > 0.25 || max_frac > 0.48) {
+                    actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                    return;
+                }
+                if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 == 3) {
+                    if let Some(cost) = p.towers[di].upgrade_cost(1, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 1 });
+                            return;
+                        } else if !farms.is_empty() {
+                            if let Some(&fi) = farms.iter().min_by(|&&x, &&y| p.towers[x].total_invested.total_cmp(&p.towers[y].total_invested)) {
+                                actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                return;
+                            }
+                        } else if let Some(&ai) = aces.iter().find(|&&ai| p.towers[ai].path2 < 3) {
+                            actions.push(Action::Sell { tower_id: p.towers[ai].id });
+                            return;
+                        }
+                    }
+                }
+            } else {
+                // Tower Boost ready/active -> Boosted Trip Darts + 2-3 ODS + Road Spikes!
+                if p.tower_boosts_left > 0
+                    && p.tower_boost_cooldown_s <= 0.0
+                    && p.tower_boost_active_s <= 0.0
+                    && moab_max_frac > 0.04
+                    && (n_ods >= 1 || n_trips >= 3)
+                {
+                    actions.push(Action::TowerBoost);
+                    return;
+                }
+                // Switch Trip Darts to Strong so Darts focus-fire the MOAB instead of AI bloons!
+                if p.target_toggle_cd_s <= 0.0 {
+                    if let Some(&di) = darts
+                        .iter()
+                        .find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].target_mode != TargetMode::Strong)
+                    {
+                        actions.push(Action::SetTarget { tower_id: p.towers[di].id, mode: TargetMode::Strong });
+                        return;
+                    }
+                }
+                // Drop Road Spikes near exit to catch MOAB Ceramic/Rainbow children cleanly!
+                if p.spikes_left > 0
+                    && p.spikes_cooldown_s <= 0.0
+                    && (moab_max_frac > 0.25 || max_frac > 0.48)
+                {
+                    actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                    return;
+                }
+                // Finish 2-3 ODS Ace (path2 -> 3 ODS, then path1 -> 2 Rapid Fire + Sharper Darts)
+                if n_ods_23 == 0 {
+                    if let Some(&ai) = aces
+                        .iter()
+                        .filter(|&&ai| p.towers[ai].path1 <= 2 && (p.towers[ai].path2 < 3 || p.towers[ai].path1 < 2))
+                        .max_by_key(|&&ai| (p.towers[ai].path2, p.towers[ai].path1))
+                    {
+                        let a = &p.towers[ai];
+                        let next_path = if a.path2 < 3 { 1u8 } else { 0u8 };
+                        if let Some(cost) = a.upgrade_cost(next_path, &cfg.towers) {
+                            if p.cash >= cost {
+                                actions.push(Action::Upgrade { tower_id: a.id, path: next_path });
+                                return;
+                            } else if !farms.is_empty() {
+                                if let Some(&fi) = farms.iter().min_by(|&&x, &&y| p.towers[x].total_invested.total_cmp(&p.towers[y].total_invested)) {
+                                    actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                    return;
+                                }
+                            }
+                        }
+                    } else if p.cash >= cfg.towers.monkey_ace.base_cost {
+                        for &(ax, ay) in &[(240.0, 320.0), (200.0, 240.0), (350.0, 410.0), (135.0, 145.0)] {
+                            if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
+                                actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                                return;
+                            }
+                        }
+                    } else if !farms.is_empty() {
+                        if let Some(&fi) = farms.iter().min_by(|&&x, &&y| p.towers[x].total_invested.total_cmp(&p.towers[y].total_invested)) {
+                            actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                            return;
+                        }
+                    }
+                } else if n_trips < 6 {
+                    // Add 4th-6th 0-3/2-3 Trip Dart under Tower Boost to guarantee MOAB + Ceramic wipe!
+                    if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path1 <= 2 && p.towers[di].path2 < 3) {
+                        if let Some(cost) = p.towers[di].upgrade_cost(1, &cfg.towers) {
+                            if p.cash >= cost {
+                                actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 1 });
+                                return;
+                            }
+                        }
+                    } else if p.cash >= cfg.towers.dart_monkey.base_cost {
+                        for &(dx, dy) in &[(294.0, 256.0), (238.0, 316.0), (268.0, 474.0), (170.0, 454.0), (354.0, 520.0)] {
+                            if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, dx, dy) {
+                                actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                                return;
+                            }
+                        }
+                    }
+                }
+                // Bypass ProFarmBot's $8,000 SMFC all-farm sell panic unless MOAB is actually past 52% track!
+                if moab_max_frac < 0.52 && p.lives >= 50 {
+                    return;
+                }
             }
         }
 
@@ -2753,11 +2870,10 @@ impl GrandmasterDfaBot {
         }
 
         // B. Safe-state True BRF / BIA Macro + Milestone Defense + Real-Farm-Value Punisher
-        // v6: On R9-R11, 1x 4-0 Juggernaut on Strong + 3x Triple Darts cleanly holds Spaced Leads without
-        // selling our early Plantations! Only require 2nd Juggernaut starting R12 (or if rushed hard).
+        // v7: 2-3 ODS + Boosted Trip Darts + Spikes covers R18-R19 MOABs cleanly without forcing early SMFC/GZ!
         let defense_ready = n_juggs >= if state.round >= 12 { 2 } else { 1 }
             && n_trips >= 3
-            && (state.round < 18 || n_smfc >= 1 || n_gzs >= 1);
+            && (state.round < 18 || n_ods_23 >= 1 || n_smfc >= 1 || n_gzs >= 1);
         let safe_for_macro = !has_moab
             && (!has_lead || n_juggs >= 2 || (n_juggs >= 1 && state.round <= 11 && max_frac < 0.58))
             && threat_rbe < 95
@@ -2785,12 +2901,18 @@ impl GrandmasterDfaBot {
                 }
             }
 
-            // Proactive R19 GZ #1 & R21 GZ #2 when rich (build 2-3 ODS on R16+ only once we already have >=3 Farms!)
-            if state.round >= 16 && n_ods == 0 && n_gzs == 0 && farms.len() >= 3 && !has_moab && safe_for_macro {
-                if let Some(&ai) = aces.iter().find(|&&ai| p.towers[ai].path2 < 3 && p.towers[ai].path1 <= 2) {
-                    if let Some(cost) = p.towers[ai].upgrade_cost(1, &cfg.towers) {
+            // Proactive R16-R17 2-3 ODS Ace (Rapid Fire + Sharper Darts + ODS) BEFORE R18 Bloon-Boosted MOABs arrive!
+            if state.round >= 16 && n_ods_23 == 0 && n_gzs == 0 && (farms.len() >= 2 || state.round >= 17) && !has_moab {
+                if let Some(&ai) = aces
+                    .iter()
+                    .filter(|&&ai| p.towers[ai].path1 <= 2 && (p.towers[ai].path2 < 3 || p.towers[ai].path1 < 2))
+                    .max_by_key(|&&ai| (p.towers[ai].path2, p.towers[ai].path1))
+                {
+                    let a = &p.towers[ai];
+                    let next_path = if a.path2 < 3 { 1u8 } else { 0u8 };
+                    if let Some(cost) = a.upgrade_cost(next_path, &cfg.towers) {
                         if p.cash >= cost {
-                            actions.push(Action::Upgrade { tower_id: p.towers[ai].id, path: 1 });
+                            actions.push(Action::Upgrade { tower_id: a.id, path: next_path });
                             return;
                         }
                     }
@@ -2998,18 +3120,20 @@ impl GrandmasterDfaBot {
         }
 
         // E. Battle-tested ProFarmBot R9-R25 defense fallback (anti-Lead, Camo, Jugg, SMFC sell-rebuy, ODS, GZ, TB, Spikes!)
-        //    v6: Block ProFarmBot's 7-10 Dart bloat and R10-R11 panic Farm-selling when 1+ Strong Juggernaut is holding,
-        //    while NEVER blocking emergency Farm sells when bloons are actually near exit (max_frac > 0.65) or R15+ rushed!
+        //    v7: Protect Plantations/Republics from panic-selling on R10-R17 Grouped Zebra eco-pressure,
+        //    ALWAYS reserve at least 1 Tower Boost for R18 MOAB defense (unless lives < 45!),
+        //    and cap pre-R18 Dart bloat at 6 Darts so cash builds 2-3 ODS + Republics/BRFs!
         self.inner.decide_into(state, player_idx, actions);
-        if !has_moab && threat_rbe < 95 && sent_rbe < 85 && n_juggs >= 1 && max_frac < 0.65 {
+        if state.round <= 17 {
             actions.retain(|act| match act {
-                Action::Sell { tower_id } if state.round <= 14 && p.lives >= 60 => {
-                    !farms.iter().any(|&fi| p.towers[fi].id == *tower_id)
-                }
+                Action::TowerBoost if p.tower_boosts_left <= 1 && p.lives >= 90 && max_frac < 0.62 => false,
                 Action::Place { kind: TowerKind::DartMonkey, .. }
                     if darts.len() >= 6 || (state.round <= 11 && n_trips >= 3 && n_juggs >= 1 && farms.len() < 3) =>
                 {
                     false
+                }
+                Action::Sell { tower_id } if !has_moab && n_juggs >= 2 && n_trips >= 3 && p.lives >= 85 && max_frac < 0.62 => {
+                    !farms.iter().any(|&fi| p.towers[fi].id == *tower_id)
                 }
                 _ => true,
             });
