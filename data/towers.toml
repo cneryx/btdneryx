@@ -28,22 +28,22 @@ spikes_max_rounds = 2
 [dart_monkey]
 base_cost = 200.0
 footprint_radius = 8.0                   # 16x16 circle in BTDB1 Mobile/Steam
-base_range = 132.7                       # Live BTDB1 Sandbox calibrated (100.0 BTD5 * 1.327)
+base_range = 129.0                       # Live BTDB1 v6.24 Sandbox measured (129 / 161 / 194 / 194 / 226 px)
 base_attack_cooldown_s = 0.94
 base_pierce = 1
 base_damage = 1
 base_projectile_speed = 940.0            # Live Sandbox measured (900-1015 u/s on 60Hz Offside capture)
 base_projectile_radius = 8.0             # Live Sandbox calibrated vs 10-15 Spaced Pinks/Blacks on Offside
-base_projectile_lifetime_s = 0.35        # Covers 132.7 base (+25% Long Range, +50% Enhanced Eyesight) + pierce through adjacent lanes
+base_projectile_lifetime_s = 0.20        # Live Sandbox measured (2-1 dart vanishes at 282px -> 188px base @ 940px/s)
 
 # Path 1: Long Range ($90) -> Enhanced Eyesight ($160) -> Spike-o-pult ($500) -> Juggernaut ($1900)
 path1_costs = [90.0, 160.0, 500.0, 1900.0]
 # Path 2: Sharp Shots ($140) -> Razor Sharp ($170) -> Triple Darts ($475) -> Super Monkey Fan Club ($8000)
 path2_costs = [140.0, 170.0, 475.0, 8000.0]
 
-long_range_bonus = 33.2                  # 165.9 range (25 * 1.327)
-enhanced_eyesight_bonus = 33.2           # 199.1 range (25 * 1.327)
-juggernaut_range_bonus = 33.2            # 232.3 range (25 * 1.327)
+long_range_bonus = 32.25                 # 161.25 range (live Sandbox measured: 161 px)
+enhanced_eyesight_bonus = 32.25          # 193.50 range (live Sandbox measured: 194 px)
+juggernaut_range_bonus = 32.25           # 225.75 range (live Sandbox measured: 226 px)
 sharp_shots_pierce = 2
 razor_sharp_pierce = 5                   # BTDB1 v6.22: +3 pierce over Sharp Shots => 5 total
 
