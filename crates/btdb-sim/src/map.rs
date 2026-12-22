@@ -1094,8 +1094,25 @@ impl BattleMap {
         let is_water: Vec<bool> = terrain_lut.iter().map(|&v| v == TERRAIN_WATER).collect();
         let water_cnt = is_water.iter().filter(|&&w| w).count();
         let water_frac = water_cnt as f32 / (lut_w * lut_h).max(1) as f32;
-        let land_clear_lut = euclidean_clearance_px(&is_land, lut_w, lut_h, lut_cell);
-        let water_clear_lut = euclidean_clearance_px(&is_water, lut_w, lut_h, lut_cell);
+        let mut land_clear_lut = euclidean_clearance_px(&is_land, lut_w, lut_h, lut_cell);
+        let mut water_clear_lut = euclidean_clearance_px(&is_water, lut_w, lut_h, lut_cell);
+        // Treat the 4 outer pitch boundaries (x=0, x=width, y=0, y=height) as hard obstacles so
+        // larger towers (Banana Farm r=28, Monkey Ace r=24) cannot park half off-screen on empirical borders!
+        for gy in 0..lut_h {
+            let py = (gy as f32 + 0.5) * lut_cell;
+            let dy_edge = py.min(cfg.height - py).max(0.0);
+            for gx in 0..lut_w {
+                let px = (gx as f32 + 0.5) * lut_cell;
+                let edge_clear = px.min(cfg.width - px).max(0.0).min(dy_edge);
+                let idx = gy * lut_w + gx;
+                if land_clear_lut[idx] > edge_clear {
+                    land_clear_lut[idx] = edge_clear;
+                }
+                if water_clear_lut[idx] > edge_clear {
+                    water_clear_lut[idx] = edge_clear;
+                }
+            }
+        }
 
         let step = cfg.rl_grid_step.max(2.0);
         let mut rl_grid_points = Vec::new();

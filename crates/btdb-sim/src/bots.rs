@@ -2387,6 +2387,7 @@ impl GrandmasterDfaBot {
         let mut n_moabs = 0usize;
         let mut has_bfb_or_zomg = false;
         let mut has_lead = false;
+        let mut has_camo = false;
         for b in &p.bloons {
             let inv_l = if map.same_paths || !b.is_sent { inv_ai } else { inv_sent };
             let fr = b.dist * inv_l;
@@ -2394,6 +2395,7 @@ impl GrandmasterDfaBot {
             let rbe = cfg.bloons.rbe[b.kind as usize];
             if b.is_sent { sent_rbe += rbe; }
             if fr > 0.42 { threat_rbe += rbe; }
+            if b.camo { has_camo = true; }
             if matches!(b.kind, BloonKind::Lead) {
                 has_lead = true;
             }
@@ -2855,6 +2857,112 @@ impl GrandmasterDfaBot {
                 if moab_max_frac < 0.52 && p.lives >= 50 {
                     return;
                 }
+            }
+        }
+
+        // Zero-cadence R11-R17 Anti-All-Out Defense (beats anti-stalled R13 Bloon-Boosted Regrow Rainbows!):
+        //   - Instant Tower Boost + Road Spikes + immediate 2nd 4-0 Juggernaut / camo 2-3 Trip Darts,
+        //     selling Farms as needed so an early R13 rush cannot kill our greedy Mid-W Plantation opening!
+        if state.round >= 11 && state.round <= 17 && !has_moab && (sent_rbe >= 95 || threat_rbe >= 95) {
+            // 1. Instant Tower Boost when a real R12-R17 rush hits the track
+            if state.pregame_remaining_s <= 0.0
+                && p.tower_boosts_left > 0
+                && p.tower_boost_cooldown_s <= 0.0
+                && p.tower_boost_active_s <= 0.0
+                && ((sent_rbe >= 110 && max_frac > 0.22)
+                    || (threat_rbe >= 110 && max_frac > 0.42)
+                    || (p.lives <= 95 && sent_rbe >= 60 && max_frac > 0.40))
+            {
+                actions.push(Action::TowerBoost);
+                return;
+            }
+            // 2. Road Spikes catch any leaks near exit
+            if state.pregame_remaining_s <= 0.0
+                && p.spikes_left > 0
+                && p.spikes_cooldown_s <= 0.0
+                && max_frac > 0.64
+                && (threat_rbe >= 45 || p.lives <= 105)
+            {
+                actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                return;
+            }
+            // 3. Guarantee camo detection on Trip Darts when Camo bloons arrive (e.g., R12-R13 Camo Regrow Rainbows!)
+            if has_camo {
+                let n_camo_dps = darts.iter().filter(|&&di| p.towers[di].path1 >= 2 && (p.towers[di].path2 >= 3 || p.towers[di].path1 >= 3)).count();
+                if n_camo_dps < 2 {
+                    if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].path1 < 2) {
+                        if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                            if p.cash >= cost {
+                                actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                                return;
+                            } else if !farms.is_empty() && sent_rbe >= 110 {
+                                if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                                    actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // 4. Immediately finish up to 2x 4-0 Juggernauts (selling cheapest Farm on massive R13+ All-Out!)
+            let want_juggs = if sent_rbe >= 200 || state.round >= 13 { 2 } else { 1 };
+            if n_juggs < want_juggs {
+                if let Some(&di) = darts
+                    .iter()
+                    .filter(|&&di| p.towers[di].path2 <= 2 && p.towers[di].path1 < 4)
+                    .max_by_key(|&&di| p.towers[di].path1)
+                {
+                    if let Some(cost) = p.towers[di].upgrade_cost(0, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 0 });
+                            return;
+                        } else if !farms.is_empty() && (sent_rbe >= 130 || threat_rbe >= 115 || p.lives <= 105) {
+                            if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                                actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                return;
+                            }
+                        }
+                    }
+                } else if p.cash >= cfg.towers.dart_monkey.base_cost {
+                    let spot = if map.slug == "offside" {
+                        find_best_spot(state, player_idx, TowerKind::DartMonkey, 348.0, 384.0)
+                            .or_else(|| find_best_spot(state, player_idx, TowerKind::DartMonkey, 294.0, 256.0))
+                            .or_else(|| pick_spatial_dart_spot(state, player_idx, true, 50.0))
+                    } else {
+                        pick_spatial_dart_spot(state, player_idx, true, 50.0)
+                    };
+                    if let Some((x, y)) = spot {
+                        actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                        return;
+                    }
+                } else if !farms.is_empty() && (sent_rbe >= 150 || threat_rbe >= 130) {
+                    if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                        actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                        return;
+                    }
+                }
+            }
+            // 5. Emergency SMFC (0s cooldown!) if facing a massive Bloon-Boosted R13+ All-Out Rainbow flood!
+            if state.round >= 13 && n_smfc == 0 && (sent_rbe >= 260 || (threat_rbe >= 180 && max_frac > 0.45)) {
+                if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 == 3) {
+                    if let Some(cost) = p.towers[di].upgrade_cost(1, &cfg.towers) {
+                        if p.cash >= cost {
+                            actions.push(Action::Upgrade { tower_id: p.towers[di].id, path: 1 });
+                            return;
+                        } else if !farms.is_empty() {
+                            if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
+                                actions.push(Action::Sell { tower_id: p.towers[fi].id });
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            // 6. Activate ready SMFC immediately against heavy R13-R17 rushes too!
+            if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 == 4 && p.towers[di].ability_cooldown <= 0.0) {
+                actions.push(Action::ActivateAbility { tower_id: p.towers[di].id });
+                return;
             }
         }
 
