@@ -1558,8 +1558,19 @@ def run_bc_warmup(
             tm_g = torch.from_numpy(tmask_np).to(device, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
-            use_pf = (upd % 4 == 0)
-            et_np, ec_np, ef_np, fm_u64 = env.expert_greedy_spatial_actions(use_profarm=use_pf)
+            bc_teacher = getattr(args, "bc_teacher", "legacy")
+            if bc_teacher == "grandmaster":
+                use_gm = True
+                use_pf = False
+            elif bc_teacher == "mix":
+                use_gm = (upd % 4 != 0)
+                use_pf = False
+            else:
+                use_gm = False
+                use_pf = (upd % 4 == 0)
+            et_np, ec_np, ef_np, fm_u64 = env.expert_greedy_spatial_actions(
+                use_profarm=use_pf, use_grandmaster=use_gm
+            )
 
             at_s_np, ac_s_np, af_s_np, _, _, _, _, _, h, _, _ = act_spatial_batch(
                 pol_inf, env, 0, None, obs_g, tm_g, cbits_np, mi_g, k_table, h, bit_masks_64,
@@ -3188,6 +3199,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bc-envs", type=int, default=512)
     p.add_argument("--bc-env-mode", type=int, default=19)
     p.add_argument("--bc-lr", type=float, default=6e-4)
+    p.add_argument("--bc-teacher", choices=("legacy", "grandmaster", "mix"), default="legacy")
     p.add_argument("--bc-save-path", default="")
     return p.parse_args()
 

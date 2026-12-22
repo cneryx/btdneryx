@@ -4170,14 +4170,15 @@ impl VecOffsideEnv {
         Ok(done_count)
     }
 
-    /// Queries `GreedyExploiterBot` (or `ProFarmBot` when `use_profarm=true`) on P0 of every env
+    /// Queries `GreedyExploiterBot` (or `ProFarmBot` / `GrandmasterDfaBot` when requested) on P0 of every env
     /// and maps its chosen action into exact legal `(action_type, coarse_cell, fine_sub, fine_mask_u64)`
     /// tuples for 60-second v4 Spatial DAgger-KL warmup!
-    #[pyo3(signature = (use_profarm=false))]
+    #[pyo3(signature = (use_profarm=false, use_grandmaster=false))]
     pub fn expert_greedy_spatial_actions<'py>(
         &mut self,
         py: Python<'py>,
         use_profarm: bool,
+        use_grandmaster: bool,
     ) -> (
         Bound<'py, PyArray1<i64>>,
         Bound<'py, PyArray1<i64>>,
@@ -4194,7 +4195,10 @@ impl VecOffsideEnv {
                     let mut tmask = [false; SPATIAL_NUM_TYPES];
                     write_spatial_player_masks(slot, 0, cache, &mut tmask, None);
                     let mut raw_acts = Vec::with_capacity(4);
-                    if use_profarm {
+                    if use_grandmaster {
+                        let mut bot = GrandmasterDfaBot::new_with_seed((idx as u64).wrapping_add(slot.rng_state));
+                        bot.decide_into(&slot.state, 0, &mut raw_acts);
+                    } else if use_profarm {
                         let mut bot = ProFarmBot::new();
                         bot.decide_into(&slot.state, 0, &mut raw_acts);
                     } else {
