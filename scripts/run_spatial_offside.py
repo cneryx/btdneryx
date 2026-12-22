@@ -35,8 +35,8 @@ def _ensure_log_header() -> None:
         )
 
 
-def _prune_league(max_snaps: int = 6) -> None:
-    snaps = sorted(LEAGUE_DIR.glob("spatial_c*.pt"), key=lambda p: p.stat().st_mtime)
+def _prune_league(league_dir: Path = LEAGUE_DIR, max_snaps: int = 6) -> None:
+    snaps = sorted(league_dir.glob("spatial_c*.pt"), key=lambda p: p.stat().st_mtime)
     while len(snaps) > max_snaps:
         old = snaps.pop(0)
         try:
@@ -68,6 +68,8 @@ def main() -> None:
     ap.add_argument("--no-league-add", action="store_true", default=False, help="Do not copy new cycle checkpoints into league-dir (keeps frozen target intact for exploiter)")
     ap.add_argument("--ckpt-prefix", default="spatial_offside_c")
     ap.add_argument("--heatmap-prefix", default="offside_c")
+    ap.add_argument("--heatmap-dir", default=str(ROOT / "replays" / "heatmaps"))
+    ap.add_argument("--label-prefix", default="")
     ap.add_argument("--lr-floor", type=float, default=8e-5)
     ap.add_argument("--ent-floor", type=float, default=0.0008)
     args = ap.parse_args()
@@ -98,7 +100,6 @@ def main() -> None:
         cmd = [
             PY, "-u", str(ROOT / "rl" / "train_spatial.py"),
             "--map-paths", "data/maps/offside.toml",
-            "--init-ckpt", cur_ckpt,
             "--cycle", str(cyc),
             "--league-dir", str(league_dir),
             "--league-frac", f"{args.league_frac:.4f}",
@@ -123,11 +124,13 @@ def main() -> None:
             "--save-every", "100",
             "--eval-games", str(args.eval_games),
         ]
+        if cur_ckpt:
+            cmd.extend(["--init-ckpt", cur_ckpt])
         if not args.no_drill_mix:
             cmd.append("--drill-mix")
         if not args.dual_selfplay:
             cmd.append("--no-dual-selfplay")
-        if cyc > 1:
+        if cyc > 1 and cur_ckpt:
             cmd.append("--resume")
         print(f"\n================ SPATIAL CYCLE {cyc} (ent={ent_hi:.4f}->{ent_lo:.4f}, sp={sp_ent:.4f}, lr={lr_hi:.1e}) ================", flush=True)
         t0 = time.perf_counter()
@@ -153,7 +156,7 @@ def main() -> None:
         shutil.copy2(save_dir / "spatial_latest.pt", arch)
         if not args.no_league_add:
             shutil.copy2(arch, league_dir / f"spatial_c{cyc}.pt")
-            _prune_league(max_snaps=6)
+            _prune_league(league_dir, max_snaps=6)
         cur_ckpt = str(arch)
 
         # Parse metrics & append to markdown log
@@ -186,14 +189,21 @@ def main() -> None:
         try:
             hm_env = os.environ.copy()
             hm_env["CUDA_VISIBLE_DEVICES"] = ""
-            hm_dir = ROOT / "replays" / "heatmaps"
+            hm_dir = Path(args.heatmap_dir)
+            hm_dir.mkdir(parents=True, exist_ok=True)
             hm_out = hm_dir / f"{args.heatmap_prefix}{cyc}_heatmap.png"
             prog_out = hm_dir / ("offside_progression.png" if args.heatmap_prefix == "offside_c" else f"{args.heatmap_prefix}progression.png")
+            if args.label_prefix:
+                hm_label = f"{args.label_prefix}{cyc}"
+            elif args.heatmap_prefix == "offside_c":
+                hm_label = f"Cycle {cyc}"
+            else:
+                hm_label = f"Exploiter E{cyc}"
             hm_cmd = [
                 PY, "-u", str(ROOT / "scripts" / "render_spatial_heatmap.py"),
                 "--ckpt", str(arch),
                 "--out", str(hm_out),
-                "--label", f"Cycle {cyc}" if args.heatmap_prefix == "offside_c" else f"Exploiter E{cyc}",
+                "--label", hm_label,
                 "--progression-dir", str(hm_dir),
                 "--progression-out", str(prog_out),
                 "--device", "cpu",
