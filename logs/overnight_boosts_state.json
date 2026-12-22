@@ -1,0 +1,113 @@
+{
+  "current_cycle": 25,
+  "champ": "B25_u70200",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c25.pt",
+  "lr": 5e-05,
+  "history": [
+    {
+      "cycle": 11,
+      "champ": "B11_u37800",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c11.pt",
+      "mean_wr": 85.16,
+      "time": "2026-12-15T01:25:41.233858"
+    },
+    {
+      "cycle": 12,
+      "champ": "B12_u40800",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c12.pt",
+      "mean_wr": 64.3,
+      "time": "2026-12-15T02:01:58.614307"
+    },
+    {
+      "cycle": 13,
+      "champ": "Exp13_W1__b6_e2_768",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c13.pt",
+      "mean_wr": 80.31,
+      "time": "2026-12-15T02:31:08.475195"
+    },
+    {
+      "cycle": 14,
+      "champ": "B14_u16200",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c14.pt",
+      "mean_wr": 68.75,
+      "time": "2026-12-15T02:59:15.602896"
+    },
+    {
+      "cycle": 15,
+      "champ": "B15_u21510",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c15.pt",
+      "mean_wr": 57.5,
+      "time": "2026-12-15T03:28:20.723567"
+    },
+    {
+      "cycle": 16,
+      "champ": "Exp16_W1_exp12_self",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c16.pt",
+      "mean_wr": 71.25,
+      "time": "2026-12-15T03:54:25.772561"
+    },
+    {
+      "cycle": 17,
+      "champ": "B17_u44400",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c17.pt",
+      "mean_wr": 86.8,
+      "time": "2026-12-15T04:26:34.772506"
+    },
+    {
+      "cycle": 18,
+      "champ": "B18_u49200",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c18.pt",
+      "mean_wr": 81.25,
+      "time": "2026-12-15T05:03:11.202831"
+    },
+    {
+      "cycle": 19,
+      "champ": "Exp19_Self",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c19.pt",
+      "mean_wr": 72.89,
+      "time": "2026-12-15T05:36:54.322468"
+    },
+    {
+      "cycle": 20,
+      "champ": "B20_u54000",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c20.pt",
+      "mean_wr": 78.2,
+      "time": "2026-12-15T06:06:14.962419"
+    },
+    {
+      "cycle": 21,
+      "champ": "Exp21_Self",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c21.pt",
+      "mean_wr": 70.31,
+      "time": "2026-12-15T06:41:02.964671"
+    },
+    {
+      "cycle": 22,
+      "champ": "B22_u59400",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c22.pt",
+      "mean_wr": 78.05,
+      "time": "2026-12-15T07:06:54.959926"
+    },
+    {
+      "cycle": 23,
+      "champ": "B23_u64710",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c23.pt",
+      "mean_wr": 80.0,
+      "time": "2026-12-15T07:41:42.299289"
+    },
+    {
+      "cycle": 24,
+      "champ": "B24_u66600",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c24.pt",
+      "mean_wr": 77.34,
+      "time": "2026-12-15T08:15:37.013117"
+    },
+    {
+      "cycle": 25,
+      "champ": "B25_u70200",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_archive\\v2_boosts_768_c25.pt",
+      "mean_wr": 84.84,
+      "time": "2026-12-15T08:50:36.014455"
+    }
+  ]
+}

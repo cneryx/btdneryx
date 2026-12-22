@@ -1,0 +1,66 @@
+=== Offside DFA Round-Robin Elo Tournament (11 agents, 24 R1 games/pair) ===
+  MacroBot                 vs cycle16_1b_u30800(u30800) |  33.3% | avgR=14.9
+  MacroBot                 vs cycle17_1b_u38400(u38400) |   0.0% | avgR=18.0
+  MacroBot                 vs cycle18_1b_u46000(u46000) |   0.0% | avgR=16.2
+  MacroBot                 vs cycle19_1b_u53600(u53600) |   0.0% | avgR=15.5
+  MacroBot                 vs league_exploiter_c19_farm_gz(u1400) |  33.3% | avgR=18.1
+  MacroBot                 vs league_gru_u58000(u58000) |   0.0% | avgR=18.1
+  MacroBot                 vs league_gru_u60000(u60000) |   0.0% | avgR=17.8
+  MacroBot                 vs cycle20_1b_u61200(u61200) |   0.0% | avgR=18.0
+  AgroBot                  vs cycle16_1b_u30800(u30800) |  12.5% | avgR=17.4
+  AgroBot                  vs cycle17_1b_u38400(u38400) |   0.0% | avgR=18.3
+  AgroBot                  vs cycle18_1b_u46000(u46000) |   4.2% | avgR=16.5
+  AgroBot                  vs cycle19_1b_u53600(u53600) |   0.0% | avgR=16.5
+  AgroBot                  vs league_exploiter_c19_farm_gz(u1400) |   4.2% | avgR=18.6
+  AgroBot                  vs league_gru_u58000(u58000) |  33.3% | avgR=15.7
+  AgroBot                  vs league_gru_u60000(u60000) |  20.8% | avgR=16.6
+  AgroBot                  vs cycle20_1b_u61200(u61200) |  12.5% | avgR=17.3
+  ProFarmBot_v6            vs cycle16_1b_u30800(u30800) |  95.8% | avgR=26.0
+  ProFarmBot_v6            vs cycle17_1b_u38400(u38400) |  91.7% | avgR=25.0
+  ProFarmBot_v6            vs cycle18_1b_u46000(u46000) |  68.8% | avgR=25.9
+  ProFarmBot_v6            vs cycle19_1b_u53600(u53600) |  54.2% | avgR=23.2
+  ProFarmBot_v6            vs league_exploiter_c19_farm_gz(u1400) | 100.0% | avgR=17.2
+  ProFarmBot_v6            vs league_gru_u58000(u58000) |  66.7% | avgR=25.1
+  ProFarmBot_v6            vs league_gru_u60000(u60000) |  83.3% | avgR=25.8
+  ProFarmBot_v6            vs cycle20_1b_u61200(u61200) |  70.8% | avgR=25.8
+  cycle16_1b_u30800(u30800) vs cycle17_1b_u38400(u38400) |   8.3% | avgR=19.2
+  cycle16_1b_u30800(u30800) vs cycle18_1b_u46000(u46000) |  50.0% | avgR=20.0
+  cycle16_1b_u30800(u30800) vs cycle19_1b_u53600(u53600) |  37.5% | avgR=20.0
+  cycle16_1b_u30800(u30800) vs league_exploiter_c19_farm_gz(u1400) |  75.0% | avgR=18.2
+  cycle16_1b_u30800(u30800) vs league_gru_u58000(u58000) |   8.3% | avgR=19.8
+  cycle16_1b_u30800(u30800) vs league_gru_u60000(u60000) |  12.5% | avgR=19.2
+  cycle16_1b_u30800(u30800) vs cycle20_1b_u61200(u61200) |   8.3% | avgR=19.7
+  cycle17_1b_u38400(u38400) vs cycle18_1b_u46000(u46000) |  50.0% | avgR=19.9
+  cycle17_1b_u38400(u38400) vs cycle19_1b_u53600(u53600) |  56.2% | avgR=20.0
+  cycle17_1b_u38400(u38400) vs league_exploiter_c19_farm_gz(u1400) |  66.7% | avgR=17.9
+  cycle17_1b_u38400(u38400) vs league_gru_u58000(u58000) |  39.6% | avgR=20.0
+  cycle17_1b_u38400(u38400) vs league_gru_u60000(u60000) |  35.4% | avgR=20.0
+  cycle17_1b_u38400(u38400) vs cycle20_1b_u61200(u61200) |  27.1% | avgR=19.4
+  cycle18_1b_u46000(u46000) vs cycle19_1b_u53600(u53600) |  62.5% | avgR=19.9
+  cycle18_1b_u46000(u46000) vs league_exploiter_c19_farm_gz(u1400) |  25.0% | avgR=15.3
+  cycle18_1b_u46000(u46000) vs league_gru_u58000(u58000) |  16.7% | avgR=20.0
+  cycle18_1b_u46000(u46000) vs league_gru_u60000(u60000) |  31.2% | avgR=20.0
+  cycle18_1b_u46000(u46000) vs cycle20_1b_u61200(u61200) |  37.5% | avgR=20.0
+  cycle19_1b_u53600(u53600) vs league_exploiter_c19_farm_gz(u1400) |   0.0% | avgR=17.5
+  cycle19_1b_u53600(u53600) vs league_gru_u58000(u58000) |  14.6% | avgR=20.0
+  cycle19_1b_u53600(u53600) vs league_gru_u60000(u60000) |  20.8% | avgR=20.0
+  cycle19_1b_u53600(u53600) vs cycle20_1b_u61200(u61200) |  25.0% | avgR=19.9
+  league_exploiter_c19_farm_gz(u1400) vs league_gru_u58000(u58000) |  62.5% | avgR=16.9
+  league_exploiter_c19_farm_gz(u1400) vs league_gru_u60000(u60000) |  58.3% | avgR=17.3
+  league_exploiter_c19_farm_gz(u1400) vs cycle20_1b_u61200(u61200) |  45.8% | avgR=17.9
+  league_gru_u58000(u58000) vs league_gru_u60000(u60000) |  33.3% | avgR=20.0
+  league_gru_u58000(u58000) vs cycle20_1b_u61200(u61200) |  37.5% | avgR=20.0
+  league_gru_u60000(u60000) vs cycle20_1b_u61200(u61200) |  47.9% | avgR=20.0
+
+--- Elo Leaderboard (MacroBot = 1000) ---
+  # 1  ProFarmBot_v6              | Elo= 1610.1 | Overall WR= 78.9% (151.5/192)
+  # 2  cycle20_1b_u61200(u61200)  | Elo= 1500.2 | Overall WR= 68.8% (165.0/240)
+  # 3  league_gru_u60000(u60000)  | Elo= 1473.9 | Overall WR= 65.2% (156.5/240)
+  # 4  league_gru_u58000(u58000)  | Elo= 1457.1 | Overall WR= 62.9% (151.0/240)
+  # 5  cycle17_1b_u38400(u38400)  | Elo= 1417.9 | Overall WR= 57.5% (138.0/240)
+  # 6  league_exploiter_c19_farm_gz(u1400) | Elo= 1408.9 | Overall WR= 56.2% (135.0/240)
+  # 7  cycle18_1b_u46000(u46000)  | Elo= 1363.4 | Overall WR= 50.0% (120.0/240)
+  # 8  cycle19_1b_u53600(u53600)  | Elo= 1326.4 | Overall WR= 45.0% (108.0/240)
+  # 9  cycle16_1b_u30800(u30800)  | Elo= 1254.8 | Overall WR= 35.8% (86.0/240)
+  #10  AgroBot                    | Elo= 1044.8 | Overall WR= 10.9% (21.0/192)
+  #11  MacroBot                   | Elo= 1000.0 | Overall WR=  8.3% (16.0/192)

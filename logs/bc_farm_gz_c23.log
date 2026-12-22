@@ -1,0 +1,23 @@
+=== Stage 1A: Collecting Expert ProFarmBot v5 Demonstrations ===
+  [Collect ProFarmBot v5   ] steps= 86016 | eps= 32 wr=  0.0% avgR=25.0 | non-noop= 6.8%
+  [Collect cycle23_peak_u79] steps= 86016 | eps= 32 wr= 15.6% avgR=25.3 | non-noop= 4.8%
+  [Collect cycle25_ecounifi] steps= 86016 | eps= 96 wr=  0.0% avgR=11.0 | non-noop= 5.1%
+
+=== Stage 1B: Supervised BC (4032 chunks x 64 steps) ===
+  [BC ep=01/14] ce=0.7435 vf=10.863 acc= 94.8% non_noop_acc= 10.2%
+  [BC ep=04/14] ce=0.2597 vf=8.229 acc= 96.7% non_noop_acc= 55.7%
+  [BC ep=08/14] ce=0.1234 vf=6.577 acc= 98.2% non_noop_acc= 81.1%
+  [BC ep=12/14] ce=0.0861 vf=5.743 acc= 98.6% non_noop_acc= 86.3%
+  [BC ep=14/14] ce=0.0739 vf=5.585 acc= 98.7% non_noop_acc= 88.8%
+
+=== Stage 1C: DAgger Rollout Collection (50% Student / 50% Expert Execution) ===
+  [Collect ProFarmBot v5   ] steps= 43008 | eps= 16 wr= 37.5% avgR=25.8 | non-noop= 7.9%
+  [Collect cycle23_peak_u79] steps= 43008 | eps= 16 wr= 43.8% avgR=24.6 | non-noop= 6.5%
+  [Collect cycle25_ecounifi] steps= 43008 | eps= 47 wr=  0.0% avgR=11.3 | non-noop= 5.3%
+
+=== Stage 1D: DAgger Fine-Tuning (6048 chunks) ===
+  [BC ep=01/8] ce=0.2197 vf=11.109 acc= 97.2% non_noop_acc= 75.2%
+  [BC ep=04/8] ce=0.1463 vf=8.059 acc= 97.8% non_noop_acc= 80.1%
+  [BC ep=08/8] ce=0.1177 vf=7.431 acc= 98.2% non_noop_acc= 83.9%
+
+Saved BC+DAgger Farm-Main checkpoint -> checkpoints_archive\bc_farm_gz_c23.pt in 32.6s

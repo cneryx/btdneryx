@@ -1,0 +1,649 @@
+[btdb_live] Loading policy: checkpoints_archive\v3_multimap_c8.pt on cuda
+[btdb_live] Arch=v3-Universal | Mode=private | Map=auto | Side=auto | HoverVerify=True | Control=LIVE | Rate=4.0Hz | Kill-switch: F9 or mouse top-left corner
+[btdb_live] Make sure Dart=Slot 1, Farm=Slot 2, Ace=Slot 3!
+[btdb_live] Waiting for BTDB1 match (Pregame / Round HUD in foreground) to appear...
+[btdb_live] Match detected! (pregame=True, R=1, cash=650.0)
+[btdb_live] Auto-detected map='Offside' (corr=0.972, side=left, empirical_lut=True)
+[btdb_live] Saved debug overlay -> logs\v3_c8_private_overlay.png
+[step 0000 | FG] R01 T=  0.1s $   450 E= 250 L=150v150 Tow= 1 OT= 0 Bln= 0 | Act=PlaceDart_Z11(238,316) V=+0.422 (87+12+744.7ms) [EXEC]
+[step 0001 | FG] R01 T=  1.1s $   250 E= 250 L=150v150 Tow= 2 OT= 0 Bln= 0 | Act=PlaceDart_Z2(340,112)  V=+2.038 (53+11+1.9ms) [EXEC]
+[step 0002 | FG] R01 T=  2.0s $    50 E= 250 L=150v150 Tow= 3 OT= 0 Bln= 0 | Act=PlaceDart_Z3(344,190)  V=+2.446 (53+12+1.8ms) [EXEC]
+[step 0004 | FG] R01 T=  3.3s $    50 E= 250 L=150v150 Tow= 3 OT= 0 Bln= 0 | Act=Noop                   V=+3.152 (50+8+1.7ms)
+[step 0008 | FG] R01 T=  4.3s $    50 E= 250 L=150v150 Tow= 3 OT= 0 Bln= 0 | Act=Noop                   V=+3.055 (51+8+1.6ms)
+[step 0012 | FG] R01 T=  5.4s $    50 E= 250 L=150v150 Tow= 3 OT= 0 Bln= 0 | Act=Noop                   V=+3.131 (51+9+1.6ms)
+[step 0015 | FG] R01 T=  6.2s $   100 E= 250 L=150v150 Tow= 4 OT= 0 Bln= 0 | Act=PlaceDart_Z1(418,290)  V=+3.190 (60+11+2.4ms) [EXEC]
+[step 0016 | FG] R01 T=  6.7s $   100 E= 250 L=150v150 Tow= 4 OT= 1 Bln= 3 | Act=Noop                   V=+2.962 (58+13+2.5ms)
+[step 0020 | FG] R01 T=  7.8s $   100 E= 250 L=150v150 Tow= 4 OT= 1 Bln= 2 | Act=Noop                   V=+2.953 (58+12+1.8ms)
+[step 0024 | FG] R01 T=  8.8s $   100 E= 250 L=150v150 Tow= 4 OT= 0 Bln= 1 | Act=Noop                   V=+3.821 (59+10+2.2ms)
+[step 0028 | FG] R01 T=  9.9s $   100 E= 250 L=150v150 Tow= 4 OT= 0 Bln= 2 | Act=Noop                   V=+3.846 (60+12+1.5ms)
+[step 0032 | FG] R01 T= 10.9s $   100 E= 250 L=150v150 Tow= 4 OT= 0 Bln= 2 | Act=Noop                   V=+3.897 (60+12+1.8ms)
+[step 0036 | FG] R01 T= 12.0s $   100 E= 250 L=150v150 Tow= 4 OT= 0 Bln= 2 | Act=Noop                   V=+3.934 (61+11+1.8ms)
+[step 0037 | FG] R01 T= 12.3s $   150 E= 250 L=150v150 Tow= 5 OT= 0 Bln= 2 | Act=PlaceDart_Z0(444,168)  V=+3.829 (60+12+1.7ms) [EXEC]
+[step 0040 | FG] R01 T= 13.3s $   150 E= 250 L=150v150 Tow= 5 OT= 0 Bln= 2 | Act=Noop                   V=+4.000 (60+12+1.7ms)
+[step 0044 | FG] R01 T= 14.4s $   150 E= 250 L=150v150 Tow= 5 OT= 1 Bln= 2 | Act=Noop                   V=+3.778 (62+13+1.8ms)
+[step 0048 | FG] R01 T= 15.4s $   150 E= 250 L=150v150 Tow= 5 OT= 1 Bln= 2 | Act=Noop                   V=+3.549 (58+12+2.0ms)
+[step 0052 | FG] R01 T= 16.5s $   150 E= 250 L=150v150 Tow= 5 OT= 1 Bln= 2 | Act=Noop                   V=+3.330 (62+14+1.8ms)
+[step 0056 | FG] R01 T= 17.6s $   150 E= 250 L=150v150 Tow= 5 OT= 1 Bln= 2 | Act=Noop                   V=+3.003 (60+15+1.8ms)
+[step 0058 | FG] R01 T= 18.1s $   200 E= 250 L=150v150 Tow= 6 OT= 1 Bln= 2 | Act=PlaceDart_Z5(294,256)  V=+2.761 (60+14+1.7ms) [EXEC]
+[step 0059 | FG] R01 T= 18.7s $     0 E= 250 L=150v150 Tow= 7 OT= 1 Bln= 0 | Act=PlaceDart_Z7(348,384)  V=+3.033 (61+14+1.7ms) [EXEC]
+[step 0060 | FG] R01 T= 19.2s $     0 E= 250 L=150v150 Tow= 7 OT= 2 Bln= 7 | Act=Noop                   V=+2.703 (60+14+2.0ms)
+[step 0064 | FG] R01 T= 20.3s $     0 E= 250 L=150v150 Tow= 7 OT= 2 Bln= 3 | Act=Noop                   V=+2.367 (67+15+1.8ms)
+[step 0066 | FG] R01 T= 20.8s $     0 E= 250 L=150v150 Tow= 7 OT= 2 Bln= 3 | Act=TowerBoost             V=+2.210 (61+14+1.8ms) [EXEC]
+[step 0068 | FG] R01 T= 21.3s $     0 E= 250 L=150v150 Tow= 7 OT= 2 Bln= 8 | Act=Noop                   V=+1.886 (61+15+1.8ms)
+[step 0072 | FG] R01 T= 22.4s $     0 E= 250 L=150v150 Tow= 7 OT= 3 Bln= 5 | Act=Noop                   V=+1.818 (61+15+1.8ms)
+[step 0076 | FG] R01 T= 23.4s $     0 E= 250 L=150v150 Tow= 7 OT= 5 Bln= 8 | Act=Noop                   V=+1.624 (59+14+1.8ms)
+[step 0079 | FG] R03 T= 24.2s $    50 E= 250 L=150v149 Tow= 8 OT= 5 Bln= 6 | Act=PlaceDart_Z4(244,154)  V=+2.040 (60+14+1.8ms) [EXEC]
+[step 0080 | FG] R03 T= 24.8s $    50 E= 250 L=150v149 Tow= 8 OT= 5 Bln= 1 | Act=Noop                   V=+2.164 (63+14+2.4ms)
+[step 0084 | FG] R03 T= 25.8s $    50 E= 250 L=150v147 Tow= 8 OT= 4 Bln=10 | Act=Noop                   V=+1.599 (60+14+1.8ms)
+[step 0088 | FG] R03 T= 26.9s $    50 E= 250 L=150v145 Tow= 8 OT= 4 Bln= 3 | Act=Noop                   V=+1.678 (61+12+1.8ms)
+[step 0092 | FG] R03 T= 27.9s $    50 E= 250 L=150v144 Tow= 8 OT= 3 Bln=11 | Act=Noop                   V=+2.034 (62+16+1.8ms)
+[step 0096 | FG] R03 T= 29.0s $    50 E= 250 L=150v143 Tow= 8 OT= 3 Bln= 3 | Act=Noop                   V=+2.010 (60+11+1.7ms)
+[step 0100 | FG] R03 T= 30.0s $   100 E= 250 L=150v143 Tow= 9 OT= 3 Bln=12 | Act=PlaceDart_Z6(372,272)  V=+1.770 (59+14+1.6ms) [EXEC]
+[step 0104 | FG] R03 T= 31.4s $   100 E= 250 L=150v143 Tow= 9 OT= 3 Bln= 8 | Act=Noop                   V=+1.799 (60+13+1.7ms)
+[step 0108 | FG] R03 T= 32.4s $   100 E= 250 L=150v142 Tow= 9 OT= 3 Bln= 5 | Act=Noop                   V=+1.807 (63+13+1.8ms)
+[step 0112 | FG] R03 T= 33.5s $   100 E= 250 L=150v142 Tow= 9 OT= 3 Bln= 3 | Act=Noop                   V=+2.653 (61+13+1.9ms)
+[step 0116 | FG] R03 T= 34.6s $   100 E= 250 L=150v142 Tow= 9 OT= 5 Bln= 3 | Act=Noop                   V=+2.151 (60+11+1.9ms)
+[step 0120 | FG] R03 T= 35.6s $   100 E= 250 L=150v142 Tow= 9 OT= 2 Bln= 3 | Act=Noop                   V=+2.632 (61+13+1.7ms)
+[step 0122 | FG] R03 T= 36.2s $   150 E= 250 L=150v142 Tow=10 OT= 2 Bln= 3 | Act=PlaceDart_Z8(426,394)  V=+2.711 (59+13+1.8ms) [EXEC]
+[step 0124 | FG] R03 T= 37.0s $   150 E= 250 L=150v142 Tow=10 OT= 2 Bln= 3 | Act=Noop                   V=+2.823 (61+13+1.7ms)
+[step 0125 | FG] R03 T= 37.3s $    10 E= 250 L=150v142 Tow=10 OT= 2 Bln= 3 | Act=UpgDart_P2             V=+2.653 (59+13+1.9ms) [EXEC]
+[step 0128 | FG] R03 T= 38.2s $    10 E= 250 L=150v142 Tow=10 OT= 2 Bln= 3 | Act=Noop                   V=+2.657 (59+11+2.1ms)
+[step 0132 | FG] R03 T= 39.2s $    10 E= 250 L=150v142 Tow=10 OT= 2 Bln= 3 | Act=Noop                   V=+2.709 (59+13+1.9ms)
+[step 0136 | FG] R03 T= 40.3s $    10 E= 250 L=150v142 Tow=10 OT= 3 Bln= 4 | Act=Noop                   V=+2.180 (59+13+1.9ms)
+[step 0140 | FG] R03 T= 41.3s $    10 E= 250 L=150v142 Tow=10 OT= 2 Bln= 3 | Act=Noop                   V=+2.564 (61+13+2.0ms)
+[step 0143 | FG] R03 T= 42.1s $    60 E= 250 L=150v140 Tow=11 OT= 2 Bln= 4 | Act=PlaceDart_Z12(242,434) V=+2.752 (59+12+1.8ms) [EXEC]
+[step 0144 | FG] R03 T= 42.7s $    60 E= 250 L=150v140 Tow=11 OT= 2 Bln= 8 | Act=Noop                   V=+2.928 (60+13+1.9ms)
+[step 0148 | FG] R03 T= 43.7s $    60 E= 250 L=150v140 Tow=11 OT= 2 Bln= 3 | Act=Noop                   V=+3.153 (59+13+1.8ms)
+[step 0152 | FG] R03 T= 44.8s $    60 E= 250 L=150v140 Tow=11 OT= 3 Bln= 1 | Act=Noop                   V=+2.775 (59+12+2.0ms)
+[step 0156 | FG] R03 T= 45.8s $    60 E= 250 L=150v140 Tow=11 OT= 3 Bln= 2 | Act=Noop                   V=+2.883 (61+14+1.9ms)
+[step 0160 | FG] R03 T= 46.9s $    60 E= 250 L=150v140 Tow=11 OT= 3 Bln= 4 | Act=Noop                   V=+2.414 (59+11+1.8ms)
+[step 0164 | FG] R03 T= 47.9s $    60 E= 250 L=150v140 Tow=11 OT= 2 Bln= 4 | Act=Noop                   V=+3.092 (61+14+2.0ms)
+[step 0165 | FG] R03 T= 48.2s $   110 E= 250 L=150v140 Tow=12 OT= 2 Bln= 6 | Act=PlaceDart_Z9(268,474)  V=+2.876 (60+12+1.8ms) [EXEC]
+[step 0168 | FG] R03 T= 49.3s $   110 E= 250 L=150v140 Tow=12 OT= 3 Bln= 3 | Act=Noop                   V=+2.454 (60+14+1.9ms)
+[step 0172 | FG] R03 T= 50.3s $   110 E= 250 L=150v140 Tow=12 OT= 3 Bln= 2 | Act=Noop                   V=+2.452 (60+14+1.8ms)
+[step 0176 | FG] R03 T= 51.4s $   110 E= 250 L=150v140 Tow=12 OT= 2 Bln= 4 | Act=Noop                   V=+2.807 (61+14+1.9ms)
+[step 0180 | FG] R03 T= 52.5s $   110 E= 250 L=150v140 Tow=12 OT= 2 Bln= 4 | Act=Noop                   V=+3.164 (61+11+1.8ms)
+[step 0184 | FG] R03 T= 53.5s $   110 E= 250 L=150v140 Tow=12 OT= 2 Bln= 2 | Act=Noop                   V=+3.382 (62+15+1.7ms)
+[step 0186 | FG] R03 T= 54.1s $   160 E= 250 L=150v140 Tow=13 OT= 2 Bln= 2 | Act=PlaceDart_Z10(354,578) V=+3.295 (58+12+1.7ms) [EXEC]
+[step 0187 | FG] R03 T= 54.6s $    20 E= 250 L=150v140 Tow=13 OT= 2 Bln= 2 | Act=UpgDart_P2             V=+3.415 (61+13+1.8ms) [EXEC]
+[step 0188 | FG] R03 T= 55.0s $    20 E= 250 L=150v140 Tow=13 OT= 2 Bln= 1 | Act=Noop                   V=+3.401 (60+13+1.8ms)
+[step 0192 | FG] R03 T= 56.0s $    20 E= 250 L=150v140 Tow=13 OT= 2 Bln= 1 | Act=Noop                   V=+3.449 (61+12+1.8ms)
+[step 0196 | FG] R03 T= 57.1s $    20 E= 250 L=150v140 Tow=13 OT= 2 Bln= 1 | Act=Noop                   V=+3.566 (60+12+1.8ms)
+[step 0200 | FG] R04 T= 58.1s $    20 E= 250 L=150v140 Tow=13 OT= 3 Bln= 1 | Act=Noop                   V=+3.142 (60+12+1.7ms)
+[step 0204 | FG] R04 T= 59.2s $    20 E= 250 L=150v140 Tow=13 OT= 3 Bln= 1 | Act=Noop                   V=+2.689 (59+12+1.8ms)
+[step 0208 | FG] R04 T= 60.3s $   228 E= 250 L=150v140 Tow=13 OT= 2 Bln= 4 | Act=Send_SpacedPinks       V=+2.998 (59+12+1.7ms) [EXEC]
+[step 0209 | FG] R04 T= 60.5s $    28 E= 251 L=150v140 Tow=14 OT= 2 Bln= 3 | Act=PlaceDart_Z15(136,286) V=+3.030 (59+12+1.7ms) [EXEC]
+[step 0212 | FG] R04 T= 61.7s $    28 E= 251 L=150v140 Tow=14 OT= 2 Bln= 4 | Act=Noop                   V=+2.964 (60+13+1.8ms)
+[step 0216 | FG] R04 T= 62.7s $    28 E= 251 L=150v140 Tow=14 OT= 3 Bln= 4 | Act=Noop                   V=+3.036 (61+14+1.7ms)
+[step 0220 | FG] R04 T= 63.7s $    28 E= 251 L=150v140 Tow=14 OT= 2 Bln= 2 | Act=Noop                   V=+3.698 (60+13+2.0ms)
+[step 0224 | FG] R04 T= 64.8s $    28 E= 251 L=150v140 Tow=14 OT= 3 Bln= 4 | Act=Noop                   V=+3.426 (59+13+1.8ms)
+[step 0228 | FG] R04 T= 65.9s $    28 E= 251 L=150v140 Tow=14 OT= 3 Bln= 2 | Act=Noop                   V=+3.159 (59+13+1.8ms)
+[step 0229 | FG] R04 T= 66.1s $   237 E= 251 L=150v140 Tow=14 OT= 3 Bln= 3 | Act=Send_SpacedPinks       V=+3.223 (61+14+2.0ms) [EXEC]
+[step 0230 | FG] R04 T= 66.4s $    37 E= 253 L=150v140 Tow=15 OT= 2 Bln= 3 | Act=PlaceDart_Z14(102,432) V=+3.352 (60+14+2.1ms) [EXEC]
+[step 0232 | FG] R04 T= 67.2s $    37 E= 253 L=150v140 Tow=15 OT= 2 Bln= 3 | Act=Noop                   V=+3.286 (61+13+2.0ms)
+[step 0236 | FG] R04 T= 68.3s $    37 E= 253 L=150v136 Tow=15 OT= 3 Bln= 3 | Act=Noop                   V=+2.967 (61+13+1.9ms)
+[step 0240 | FG] R04 T= 69.3s $    37 E= 253 L=150v134 Tow=15 OT= 3 Bln= 3 | Act=Noop                   V=+3.550 (60+13+1.8ms)
+[step 0244 | FG] R04 T= 70.4s $    37 E= 253 L=150v134 Tow=15 OT= 3 Bln= 3 | Act=Noop                   V=+3.098 (59+12+2.0ms)
+[step 0248 | FG] R04 T= 71.4s $    37 E= 253 L=150v132 Tow=15 OT= 3 Bln= 3 | Act=Noop                   V=+3.218 (60+13+1.8ms)
+[step 0251 | FG] R04 T= 72.2s $   249 E= 253 L=150v132 Tow=15 OT= 3 Bln= 3 | Act=Send_SpacedPinks       V=+2.728 (60+13+1.8ms) [EXEC]
+[step 0252 | FG] R04 T= 72.5s $    49 E= 255 L=150v132 Tow=16 OT= 3 Bln= 3 | Act=PlaceDart_Z13(124,525) V=+2.990 (66+13+1.7ms) [EXEC]
+[step 0256 | FG] R04 T= 73.8s $    49 E= 255 L=150v124 Tow=16 OT= 4 Bln= 3 | Act=Noop                   V=+3.057 (59+12+1.9ms)
+[step 0259 | FG] R04 T= 74.6s $     7 E= 255 L=150v117 Tow=16 OT= 3 Bln= 3 | Act=Send_SpacedPinks       V=+3.464 (61+12+1.9ms) [EXEC]
+[step 0260 | FG] R04 T= 74.9s $     7 E= 256 L=150v116 Tow=16 OT= 3 Bln= 4 | Act=Noop                   V=+3.471 (59+12+2.0ms)
+[step 0264 | FG] R04 T= 76.0s $     7 E= 256 L=150v116 Tow=16 OT= 3 Bln= 1 | Act=Noop                   V=+3.656 (60+13+1.7ms)
+[step 0268 | FG] R04 T= 77.0s $     7 E= 256 L=150v115 Tow=16 OT= 3 Bln= 1 | Act=Noop                   V=+3.813 (61+13+1.8ms)
+[step 0272 | FG] R04 T= 78.1s $   221 E= 256 L=150v115 Tow=16 OT= 3 Bln= 2 | Act=Send_SpacedPinks       V=+3.547 (61+12+1.6ms) [EXEC]
+[step 0273 | FG] R04 T= 78.3s $    51 E= 258 L=150v115 Tow=16 OT= 3 Bln= 1 | Act=UpgDart_P2             V=+3.542 (61+13+1.8ms) [EXEC]
+[step 0274 | FG] R04 T= 78.7s $   221 E= 258 L=150v115 Tow=16 OT= 3 Bln= 2 | Act=ToggleDartTarget       V=+3.746 (60+13+1.5ms) [EXEC]
+  [reconcile] Rollback phantom upgrade id=1 (cash=221 vs before=221)
+[step 0275 | FG] R04 T= 79.2s $    51 E= 258 L=150v115 Tow=16 OT= 3 Bln= 4 | Act=UpgDart_P2             V=+3.556 (60+13+1.9ms) [EXEC]
+[step 0276 | FG] R04 T= 79.6s $    51 E= 258 L=150v115 Tow=16 OT= 3 Bln= 4 | Act=Noop                   V=+3.489 (58+12+1.9ms)
+[step 0279 | FG] R04 T= 80.4s $     9 E= 258 L=150v115 Tow=16 OT= 3 Bln= 1 | Act=Send_SpacedPinks       V=+3.757 (59+13+1.8ms) [EXEC]
+[step 0280 | FG] R04 T= 80.7s $     9 E= 260 L=150v115 Tow=16 OT= 3 Bln= 1 | Act=ToggleDartTarget       V=+3.687 (60+13+1.9ms) [EXEC]
+[step 0284 | FG] R04 T= 81.8s $     9 E= 260 L=150v115 Tow=16 OT= 2 Bln= 1 | Act=Noop                   V=+3.689 (61+13+1.8ms)
+[step 0286 | FG] R04 T= 82.3s $     9 E= 260 L=150v110 Tow=16 OT= 2 Bln= 1 | Act=ToggleDartTarget       V=+3.934 (59+12+1.6ms) [EXEC]
+[step 0288 | FG] R04 T= 83.2s $     9 E= 260 L=150v110 Tow=16 OT= 2 Bln= 1 | Act=Noop                   V=+3.776 (60+12+1.9ms)
+[step 0291 | FG] R05 T= 83.9s $     9 E= 260 L=150v110 Tow=16 OT= 3 Bln= 1 | Act=ToggleDartTarget       V=+4.262 (61+12+1.9ms) [EXEC]
+[step 0292 | FG] R05 T= 84.3s $   228 E= 260 L=150v110 Tow=16 OT= 3 Bln= 5 | Act=Send_SpacedPinks       V=+4.204 (61+14+1.7ms) [EXEC]
+[step 0293 | FG] R05 T= 84.6s $    58 E= 261 L=150v110 Tow=16 OT= 3 Bln= 2 | Act=UpgDart_P2             V=+4.188 (61+13+1.8ms) [EXEC]
+[step 0296 | FG] R05 T= 85.5s $    58 E= 261 L=150v105 Tow=16 OT= 4 Bln= 2 | Act=ToggleDartTarget       V=+3.647 (59+11+3.2ms) [EXEC]
+[step 0299 | FG] R05 T= 86.5s $    16 E= 261 L=150v105 Tow=16 OT= 3 Bln= 3 | Act=Send_SpacedPinks       V=+3.937 (60+13+1.7ms) [EXEC]
+[step 0300 | FG] R05 T= 86.8s $    16 E= 263 L=150v105 Tow=16 OT= 4 Bln= 4 | Act=Noop                   V=+4.175 (60+13+1.8ms)
+[step 0301 | FG] R05 T= 87.1s $    16 E= 263 L=150v105 Tow=16 OT= 5 Bln= 5 | Act=ToggleDartTarget       V=+3.814 (61+14+2.0ms) [EXEC]
+[step 0304 | FG] R05 T= 88.0s $    16 E= 263 L=150v100 Tow=16 OT= 4 Bln= 3 | Act=Noop                   V=+4.280 (61+12+1.8ms)
+[step 0307 | FG] R05 T= 88.8s $    16 E= 263 L=150v100 Tow=16 OT= 3 Bln= 3 | Act=ToggleDartTarget       V=+4.351 (59+13+2.4ms) [EXEC]
+[step 0308 | FG] R05 T= 89.3s $    16 E= 263 L=150v100 Tow=16 OT= 3 Bln= 7 | Act=Noop                   V=+4.433 (61+14+1.8ms)
+[step 0311 | FG] R05 T= 90.1s $   237 E= 263 L=150v 99 Tow=16 OT= 3 Bln= 4 | Act=Send_SpacedPinks       V=+4.346 (61+13+1.9ms) [EXEC]
+[step 0312 | FG] R05 T= 90.3s $    97 E= 265 L=150v 99 Tow=16 OT= 4 Bln= 3 | Act=UpgDart_P2             V=+4.543 (59+13+1.7ms) [EXEC]
+[step 0313 | FG] R05 T= 90.7s $    97 E= 265 L=150v 99 Tow=16 OT= 3 Bln= 3 | Act=ToggleDartTarget       V=+4.756 (59+15+2.0ms) [EXEC]
+[step 0316 | FG] R05 T= 91.6s $    97 E= 265 L=150v 98 Tow=16 OT= 5 Bln= 4 | Act=Noop                   V=+4.721 (61+14+1.9ms)
+[step 0319 | FG] R05 T= 92.4s $    55 E= 265 L=150v 98 Tow=16 OT= 4 Bln= 3 | Act=Send_SpacedPinks       V=+4.611 (60+13+2.0ms) [EXEC]
+[step 0320 | FG] R05 T= 92.7s $    55 E= 267 L=150v 98 Tow=16 OT= 4 Bln= 5 | Act=ToggleDartTarget       V=+5.201 (60+15+1.6ms) [EXEC]
+[step 0324 | FG] R05 T= 94.0s $    55 E= 267 L=150v 98 Tow=16 OT= 4 Bln= 5 | Act=Noop                   V=+5.277 (60+14+2.0ms)
+[step 0325 | FG] R05 T= 94.3s $    55 E= 267 L=150v 98 Tow=16 OT= 5 Bln= 5 | Act=ToggleDartTarget       V=+5.502 (60+14+1.9ms) [EXEC]
+[step 0326 | FG] R05 T= 94.7s $    13 E= 267 L=150v 98 Tow=16 OT= 4 Bln= 8 | Act=Send_SpacedPinks       V=+5.070 (60+13+2.4ms) [EXEC]
+[step 0328 | FG] R05 T= 95.2s $    13 E= 268 L=150v 98 Tow=16 OT= 4 Bln= 6 | Act=Noop                   V=+5.242 (61+14+1.8ms)
+[step 0331 | FG] R05 T= 96.0s $    13 E= 268 L=150v 98 Tow=16 OT= 4 Bln= 6 | Act=ToggleDartTarget       V=+5.284 (60+14+1.7ms) [EXEC]
+[step 0332 | FG] R05 T= 96.5s $   112 E= 268 L=150v 97 Tow=16 OT= 4 Bln= 8 | Act=UpgDart_P2             V=+5.324 (60+15+1.8ms) [EXEC]
+[step 0333 | FG] R05 T= 96.9s $    70 E= 268 L=150v 97 Tow=16 OT= 4 Bln= 6 | Act=Send_SpacedPinks       V=+5.285 (66+16+1.8ms) [EXEC]
+[step 0336 | FG] R05 T= 97.7s $    70 E= 270 L=150v 87 Tow=16 OT= 8 Bln= 5 | Act=ToggleDartTarget       V=+5.186 (60+14+1.8ms) [EXEC]
+[step 0340 | FG] R05 T= 98.8s $    70 E= 270 L=150v 84 Tow=16 OT= 5 Bln= 3 | Act=Noop                   V=+6.096 (60+14+1.8ms)
+[step 0341 | FG] R05 T= 99.1s $    28 E= 270 L=150v 84 Tow=16 OT= 5 Bln= 2 | Act=Send_SpacedPinks       V=+6.241 (60+12+1.8ms) [EXEC]
+[step 0342 | FG] R05 T= 99.4s $    28 E= 272 L=150v 84 Tow=16 OT= 6 Bln= 2 | Act=ToggleDartTarget       V=+5.601 (60+14+1.6ms) [EXEC]
+[step 0344 | FG] R05 T=100.2s $    28 E= 272 L=150v 84 Tow=16 OT= 4 Bln= 1 | Act=Noop                   V=+5.918 (61+13+1.7ms)
+[step 0347 | FG] R05 T=101.0s $    28 E= 272 L=150v 73 Tow=16 OT= 5 Bln= 1 | Act=ToggleDartTarget       V=+5.498 (60+14+1.7ms) [EXEC]
+[step 0348 | FG] R05 T=101.3s $    28 E= 272 L=150v 73 Tow=16 OT= 4 Bln= 3 | Act=Noop                   V=+5.519 (61+14+1.7ms)
+[step 0351 | FG] R05 T=102.2s $   258 E= 272 L=150v 73 Tow=16 OT= 6 Bln= 1 | Act=Send_SpacedPinks       V=+4.944 (58+12+2.0ms) [EXEC]
+[step 0352 | FG] R05 T=102.4s $   118 E= 273 L=150v 73 Tow=16 OT= 5 Bln= 1 | Act=UpgDart_P2             V=+5.110 (60+13+1.6ms) [EXEC]
+[step 0353 | FG] R05 T=102.8s $   118 E= 273 L=150v 73 Tow=16 OT= 4 Bln= 1 | Act=ToggleDartTarget       V=+5.190 (59+14+1.9ms) [EXEC]
+[step 0355 | FG] R06 T=103.6s $    58 E= 273 L=150v 73 Tow=16 OT= 5 Bln= 2 | Act=Send_SpacedBlacks      V=+5.340 (61+14+2.3ms) [EXEC]
+[step 0356 | FG] R06 T=103.8s $    58 E= 276 L=150v 71 Tow=16 OT= 5 Bln= 3 | Act=Noop                   V=+5.486 (61+14+1.7ms)
+[step 0358 | FG] R06 T=104.4s $    16 E= 276 L=150v 71 Tow=16 OT= 7 Bln= 2 | Act=Send_SpacedPinks       V=+5.207 (64+13+2.6ms) [EXEC]
+[step 0359 | FG] R06 T=104.6s $    16 E= 277 L=150v 71 Tow=16 OT= 6 Bln= 2 | Act=ToggleDartTarget       V=+4.977 (60+14+1.6ms) [EXEC]
+[step 0360 | FG] R06 T=105.0s $    16 E= 277 L=150v 71 Tow=16 OT= 4 Bln= 4 | Act=Noop                   V=+5.075 (60+13+2.0ms)
+[step 0364 | FG] R06 T=106.1s $    16 E= 277 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Noop                   V=+5.519 (61+13+1.7ms)
+[step 0365 | FG] R06 T=106.3s $    16 E= 277 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=ToggleDartTarget       V=+5.768 (61+13+1.8ms) [EXEC]
+[step 0368 | FG] R06 T=107.4s $    16 E= 277 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Noop                   V=+5.768 (62+12+1.8ms)
+[step 0370 | FG] R06 T=107.9s $    16 E= 277 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=ToggleDartTarget       V=+5.493 (60+12+2.0ms) [EXEC]
+[step 0371 | FG] R06 T=108.3s $   234 E= 277 L=150v 70 Tow=16 OT= 4 Bln= 6 | Act=Send_SpacedBlacks      V=+5.521 (62+15+1.8ms) [EXEC]
+[step 0372 | FG] R06 T=108.6s $   192 E= 280 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=Send_SpacedPinks       V=+5.567 (61+13+1.7ms) [EXEC]
+[step 0373 | FG] R06 T=108.8s $    22 E= 282 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=UpgDart_P2             V=+5.751 (61+15+2.6ms) [EXEC]
+[step 0375 | FG] R06 T=109.5s $    22 E= 282 L=150v 70 Tow=16 OT= 6 Bln= 4 | Act=ToggleDartTarget       V=+5.754 (59+14+2.1ms) [EXEC]
+[step 0376 | FG] R06 T=110.0s $    22 E= 282 L=150v 70 Tow=16 OT= 6 Bln= 7 | Act=Noop                   V=+5.715 (61+15+2.8ms)
+[step 0380 | FG] R06 T=111.1s $    22 E= 282 L=150v 70 Tow=16 OT= 7 Bln= 3 | Act=ToggleDartTarget       V=+5.404 (60+14+2.0ms) [EXEC]
+[step 0384 | FG] R06 T=112.2s $    22 E= 282 L=150v 70 Tow=16 OT= 5 Bln= 4 | Act=Noop                   V=+5.795 (60+13+1.8ms)
+[step 0386 | FG] R06 T=112.7s $    22 E= 282 L=150v 70 Tow=16 OT= 7 Bln= 3 | Act=ToggleDartTarget       V=+5.426 (59+12+1.9ms) [EXEC]
+[step 0388 | FG] R06 T=113.5s $    22 E= 282 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Noop                   V=+5.576 (60+14+1.8ms)
+[step 0390 | FG] R06 T=114.1s $   244 E= 282 L=150v 70 Tow=16 OT= 6 Bln= 3 | Act=Send_SpacedBlacks      V=+5.423 (59+12+1.7ms) [EXEC]
+[step 0391 | FG] R06 T=114.3s $   202 E= 284 L=150v 70 Tow=16 OT= 6 Bln= 3 | Act=Send_SpacedPinks       V=+5.116 (59+13+1.7ms) [EXEC]
+[step 0392 | FG] R06 T=114.6s $   184 E= 286 L=150v 70 Tow=16 OT= 5 Bln= 3 | Act=ToggleDartTarget       V=+5.134 (60+14+1.8ms) [EXEC]
+[step 0393 | FG] R06 T=115.0s $    44 E= 286 L=150v 70 Tow=16 OT= 6 Bln= 6 | Act=UpgDart_P2             V=+5.336 (61+14+2.8ms) [EXEC]
+  [reconcile] Rollback phantom upgrade id=5 (cash=184 vs before=184)
+[step 0396 | FG] R06 T=115.9s $    44 E= 286 L=150v 70 Tow=16 OT= 5 Bln= 4 | Act=UpgDart_P2             V=+5.524 (61+15+1.7ms) [EXEC]
+[step 0397 | FG] R06 T=116.3s $   124 E= 286 L=150v 70 Tow=16 OT= 6 Bln= 1 | Act=Send_SpacedBlacks      V=+5.683 (61+16+2.3ms) [EXEC]
+[step 0398 | FG] R06 T=116.5s $    82 E= 289 L=150v 70 Tow=16 OT= 6 Bln= 3 | Act=Send_SpacedPinks       V=+5.452 (62+13+2.0ms) [EXEC]
+[step 0399 | FG] R06 T=116.8s $    82 E= 290 L=150v 70 Tow=16 OT= 5 Bln= 3 | Act=ToggleDartTarget       V=+5.388 (60+14+2.1ms) [EXEC]
+[step 0400 | FG] R06 T=117.3s $    82 E= 290 L=150v 70 Tow=16 OT= 5 Bln= 5 | Act=Noop                   V=+5.443 (60+14+1.8ms)
+[step 0404 | FG] R06 T=118.4s $    22 E= 290 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Send_SpacedBlacks      V=+5.222 (59+13+1.7ms) [EXEC]
+[step 0405 | FG] R06 T=118.6s $    22 E= 293 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=ToggleDartTarget       V=+5.427 (61+13+1.8ms) [EXEC]
+[step 0408 | FG] R06 T=119.5s $    22 E= 293 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Noop                   V=+5.548 (61+13+1.6ms)
+[step 0410 | FG] R06 T=120.0s $   273 E= 293 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Send_SpacedPinks       V=+6.135 (60+13+1.7ms) [EXEC]
+[step 0411 | FG] R06 T=120.3s $   273 E= 295 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=ToggleDartTarget       V=+6.155 (61+14+2.7ms) [EXEC]
+[step 0412 | FG] R06 T=120.8s $   213 E= 295 L=150v 70 Tow=16 OT= 6 Bln= 5 | Act=Send_SpacedBlacks      V=+5.988 (60+15+2.0ms) [EXEC]
+[step 0413 | FG] R06 T=121.1s $    43 E= 297 L=150v 70 Tow=16 OT= 6 Bln= 4 | Act=UpgDart_P2             V=+5.412 (60+13+1.7ms) [EXEC]
+[step 0416 | FG] R06 T=122.0s $    73 E= 297 L=150v 70 Tow=16 OT= 5 Bln= 5 | Act=ToggleDartTarget       V=+5.701 (61+13+1.8ms) [EXEC]
+[step 0417 | FG] R06 T=122.4s $    31 E= 297 L=150v 70 Tow=16 OT= 5 Bln= 7 | Act=Send_SpacedPinks       V=+5.543 (59+13+1.5ms) [EXEC]
+[step 0420 | FG] R06 T=123.2s $    31 E= 299 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=Noop                   V=+5.757 (61+13+1.7ms)
+[step 0422 | FG] R06 T=123.7s $    31 E= 299 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=ToggleDartTarget       V=+5.923 (60+14+2.0ms) [EXEC]
+[step 0424 | FG] R06 T=124.5s $    31 E= 299 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=Noop                   V=+6.043 (60+13+1.8ms)
+[step 0427 | FG] R06 T=125.3s $    31 E= 299 L=150v 70 Tow=16 OT= 5 Bln= 4 | Act=ToggleDartTarget       V=+5.824 (61+15+1.7ms) [EXEC]
+[step 0428 | FG] R06 T=125.7s $    31 E= 299 L=150v 70 Tow=16 OT= 4 Bln= 6 | Act=Noop                   V=+5.725 (60+13+1.8ms)
+[step 0430 | FG] R06 T=126.2s $   270 E= 299 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=Send_SpacedBlacks      V=+6.221 (59+13+1.7ms) [EXEC]
+[step 0431 | FG] R06 T=126.5s $   228 E= 301 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Send_SpacedPinks       V=+5.989 (60+13+1.8ms) [EXEC]
+[step 0432 | FG] R06 T=126.8s $    88 E= 303 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=UpgDart_P2             V=+6.056 (60+13+1.9ms) [EXEC]
+[step 0433 | FG] R06 T=127.1s $    88 E= 303 L=150v 70 Tow=16 OT= 4 Bln= 1 | Act=ToggleDartTarget       V=+5.771 (60+15+1.7ms) [EXEC]
+[step 0436 | FG] R06 T=128.2s $    88 E= 303 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=Noop                   V=+5.721 (59+12+1.6ms)
+[step 0437 | FG] R06 T=128.5s $    28 E= 303 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=Send_SpacedBlacks      V=+5.643 (60+13+2.3ms) [EXEC]
+[step 0438 | FG] R06 T=128.7s $    28 E= 305 L=150v 70 Tow=16 OT= 4 Bln= 4 | Act=ToggleDartTarget       V=+5.648 (60+12+1.8ms) [EXEC]
+[step 0440 | FG] R06 T=129.3s $    28 E= 305 L=150v 70 Tow=16 OT= 6 Bln= 3 | Act=Noop                   V=+5.726 (59+12+1.8ms)
+[step 0444 | FG] R06 T=130.4s $    28 E= 305 L=150v 70 Tow=16 OT= 6 Bln= 4 | Act=ToggleDartTarget       V=+5.829 (60+14+2.2ms) [EXEC]
+[step 0448 | FG] R06 T=131.7s $    28 E= 305 L=150v 70 Tow=16 OT= 7 Bln= 1 | Act=Noop                   V=+5.347 (59+11+1.8ms)
+[step 0449 | FG] R06 T=132.0s $   274 E= 305 L=150v 70 Tow=16 OT= 6 Bln= 1 | Act=Send_SpacedBlacks      V=+5.720 (62+13+1.6ms) [EXEC]
+[step 0450 | FG] R06 T=132.3s $   232 E= 308 L=150v 70 Tow=16 OT= 5 Bln= 1 | Act=Send_SpacedPinks       V=+5.748 (61+14+1.8ms) [EXEC]
+[step 0451 | FG] R06 T=132.5s $   232 E= 309 L=150v 70 Tow=16 OT= 5 Bln= 3 | Act=ToggleDartTarget       V=+5.712 (60+14+2.1ms) [EXEC]
+[step 0452 | FG] R06 T=132.9s $    62 E= 309 L=150v 70 Tow=16 OT= 4 Bln= 5 | Act=UpgDart_P2             V=+5.804 (61+14+1.6ms) [EXEC]
+  [reconcile] Rollback phantom upgrade id=6 (cash=232 vs before=232)
+[step 0455 | FG] R06 T=133.8s $    62 E= 309 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=UpgDart_P2             V=+5.904 (59+13+1.8ms) [EXEC]
+[step 0456 | FG] R06 T=134.2s $   172 E= 309 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=Send_SpacedBlacks      V=+5.961 (59+13+1.8ms) [EXEC]
+[step 0457 | FG] R06 T=134.5s $   232 E= 309 L=150v 70 Tow=16 OT= 4 Bln= 3 | Act=ToggleDartTarget       V=+5.839 (60+13+1.7ms) [EXEC]
+  [reconcile] Rollback phantom upgrade id=6 (cash=232 vs before=232)
+[step 0458 | FG] R06 T=135.0s $    62 E= 309 L=150v 70 Tow=16 OT= 5 Bln= 6 | Act=UpgDart_P2             V=+5.840 (62+13+2.0ms) [EXEC]
+[step 0459 | FG] R06 T=135.4s $    20 E= 309 L=150v 70 Tow=16 OT= 5 Bln= 3 | Act=Send_SpacedPinks       V=+5.827 (61+14+1.9ms) [EXEC]
+[step 0460 | FG] R06 T=135.6s $    20 E= 311 L=150v 70 Tow=16 OT= 5 Bln= 4 | Act=Noop                   V=+5.670 (61+12+1.7ms)
+[step 0462 | FG] R06 T=136.2s $    20 E= 311 L=150v 69 Tow=16 OT= 5 Bln= 4 | Act=ToggleDartTarget       V=+5.622 (60+14+1.8ms) [EXEC]
+[step 0464 | FG] R06 T=136.8s $    20 E= 311 L=150v 69 Tow=16 OT= 6 Bln= 3 | Act=Noop                   V=+5.636 (59+13+1.8ms)
+[step 0468 | FG] R06 T=137.8s $    20 E= 311 L=150v 69 Tow=16 OT= 6 Bln= 3 | Act=ToggleDartTarget       V=+5.634 (60+13+2.2ms) [EXEC]
+[step 0469 | FG] R06 T=138.4s $   271 E= 311 L=150v 69 Tow=16 OT= 7 Bln= 5 | Act=Send_SpacedBlacks      V=+6.060 (62+15+1.9ms) [EXEC]
+[step 0470 | FG] R06 T=138.7s $   131 E= 313 L=150v 69 Tow=16 OT= 5 Bln= 4 | Act=UpgDart_P2             V=+5.508 (60+12+1.8ms) [EXEC]
+[step 0472 | FG] R06 T=139.3s $   131 E= 313 L=150v 69 Tow=16 OT= 5 Bln= 3 | Act=Noop                   V=+5.930 (61+13+1.7ms)
+[step 0473 | FG] R06 T=139.6s $   131 E= 313 L=150v 69 Tow=16 OT= 4 Bln= 3 | Act=ToggleDartTarget       V=+5.893 (62+14+1.7ms) [EXEC]
+[step 0476 | FG] R06 T=140.5s $   131 E= 313 L=150v 69 Tow=16 OT= 4 Bln= 4 | Act=Noop                   V=+6.041 (61+14+1.8ms)
+[step 0477 | FG] R06 T=140.7s $    71 E= 313 L=150v 69 Tow=16 OT= 5 Bln= 4 | Act=Send_SpacedBlacks      V=+5.938 (62+14+1.6ms) [EXEC]
+[step 0479 | FG] R06 T=141.3s $    71 E= 316 L=150v 69 Tow=16 OT= 8 Bln= 4 | Act=ToggleDartTarget       V=+5.934 (60+13+1.6ms) [EXEC]
+[step 0480 | FG] R06 T=141.8s $    71 E= 316 L=150v 69 Tow=16 OT= 7 Bln= 6 | Act=Noop                   V=+6.255 (59+16+1.7ms)
+[step 0483 | FG] R06 T=142.6s $    29 E= 316 L=150v 69 Tow=16 OT= 5 Bln= 4 | Act=Send_SpacedPinks       V=+6.113 (62+14+2.0ms) [EXEC]
+[step 0484 | FG] R06 T=142.8s $    29 E= 317 L=150v 69 Tow=16 OT= 7 Bln= 4 | Act=ToggleDartTarget       V=+6.222 (61+14+1.8ms) [EXEC]
+[step 0488 | FG] R06 T=144.0s $   287 E= 317 L=150v 69 Tow=16 OT= 9 Bln= 1 | Act=Send_SpacedBlacks      V=+5.652 (60+13+1.7ms) [EXEC]
+[step 0489 | FG] R06 T=144.3s $   117 E= 320 L=150v 69 Tow=16 OT= 7 Bln= 1 | Act=UpgDart_P2             V=+5.965 (60+12+1.7ms) [EXEC]
+[step 0490 | FG] R06 T=144.7s $   117 E= 320 L=150v 69 Tow=16 OT= 7 Bln= 0 | Act=ToggleDartTarget       V=+6.180 (60+14+1.7ms) [EXEC]
+[step 0492 | FG] R06 T=145.5s $   117 E= 320 L=150v 69 Tow=16 OT=10 Bln= 1 | Act=Noop                   V=+6.282 (60+12+1.8ms)
+[step 0495 | FG] R06 T=146.2s $    57 E= 320 L=150v 69 Tow=16 OT= 7 Bln= 1 | Act=Send_SpacedBlacks      V=+6.326 (62+14+2.0ms) [EXEC]
+[step 0496 | FG] R06 T=146.5s $    57 E= 322 L=150v 69 Tow=16 OT= 5 Bln= 1 | Act=ToggleDartTarget       V=+6.633 (60+12+1.7ms) [EXEC]
+[step 0500 | FG] R08 T=147.7s $    57 E= 322 L=150v 69 Tow=16 OT= 8 Bln= 1 | Act=Noop                   V=+6.385 (60+14+1.7ms)
+[step 0502 | FG] R08 T=148.2s $    57 E= 322 L=150v 69 Tow=16 OT= 7 Bln= 2 | Act=ToggleDartTarget       V=+6.247 (60+12+1.8ms) [EXEC]
+[step 0504 | FG] R08 T=149.0s $    15 E= 322 L=150v 69 Tow=16 OT= 5 Bln= 2 | Act=Send_SpacedPinks       V=+7.009 (61+12+2.2ms) [EXEC]
+[step 0507 | FG] R08 T=149.8s $    15 E= 324 L=150v 69 Tow=16 OT= 8 Bln= 2 | Act=ToggleDartTarget       V=+6.655 (59+12+1.9ms) [EXEC]
+[step 0508 | FG] R08 T=150.2s $   280 E= 324 L=150v 69 Tow=16 OT= 5 Bln= 5 | Act=Send_SpacedBlacks      V=+6.644 (60+13+1.7ms) [EXEC]
+[step 0509 | FG] R08 T=150.4s $   190 E= 326 L=150v 69 Tow=16 OT= 6 Bln= 3 | Act=Send_SpacedWhites      V=+6.861 (60+13+1.8ms) [EXEC]
+[step 0510 | FG] R08 T=150.7s $   205 E= 326 L=150v 69 Tow=16 OT= 6 Bln= 3 | Act=Send_GroupedYellows    V=+6.619 (61+12+1.6ms) [EXEC]
+[step 0512 | FG] R08 T=151.2s $   280 E= 326 L=150v 69 Tow=16 OT= 8 Bln= 3 | Act=Noop                   V=+6.787 (59+14+1.7ms)
+[step 0513 | FG] R08 T=151.5s $   280 E= 326 L=150v 69 Tow=16 OT= 9 Bln= 3 | Act=ToggleDartTarget       V=+6.582 (61+13+2.3ms) [EXEC]
+[step 0514 | FG] R08 T=152.0s $   205 E= 326 L=150v 69 Tow=16 OT= 9 Bln= 5 | Act=Send_GroupedYellows    V=+6.427 (58+13+2.1ms) [EXEC]
+[step 0515 | FG] R08 T=152.3s $   220 E= 326 L=150v 69 Tow=16 OT= 7 Bln= 3 | Act=Send_SpacedBlacks      V=+6.659 (61+13+1.8ms) [EXEC]
+[step 0516 | FG] R08 T=152.5s $    80 E= 329 L=150v 69 Tow=16 OT= 7 Bln= 3 | Act=UpgDart_P2             V=+6.740 (60+14+1.7ms) [EXEC]
+[step 0517 | FG] R08 T=152.9s $     5 E= 329 L=150v 69 Tow=16 OT= 7 Bln= 0 | Act=Send_GroupedYellows    V=+6.815 (59+13+3.2ms) [EXEC]
+[step 0518 | FG] R08 T=153.2s $    80 E= 329 L=150v 69 Tow=16 OT= 7 Bln= 3 | Act=ToggleDartTarget       V=+7.137 (60+13+1.7ms) [EXEC]
+[step 0519 | FG] R08 T=153.5s $     5 E= 329 L=150v 69 Tow=16 OT= 7 Bln= 5 | Act=Send_GroupedYellows    V=+7.003 (61+14+1.7ms) [EXEC]
+[step 0520 | FG] R08 T=153.8s $    38 E= 329 L=150v 69 Tow=16 OT= 5 Bln= 2 | Act=Send_SpacedPinks       V=+7.651 (61+13+1.7ms) [EXEC]
+[step 0521 | FG] R08 T=154.1s $   240 E= 329 L=150v 69 Tow=15 OT= 6 Bln= 3 | Act=SellDart               V=+7.346 (59+13+1.7ms) [EXEC]
+[step 0522 | FG] R08 T=154.4s $    20 E= 329 L=150v 69 Tow=15 OT= 7 Bln= 3 | Act=Send_SpacedBlacks      V=+6.818 (59+14+1.9ms) [EXEC]
+[step 0523 | FG] R08 T=154.7s $     5 E= 329 L=150v 69 Tow=15 OT= 5 Bln= 3 | Act=Send_GroupedYellows    V=+7.226 (60+13+1.7ms) [EXEC]
+[step 0524 | FG] R08 T=155.0s $     5 E= 332 L=150v 69 Tow=15 OT= 5 Bln= 3 | Act=ToggleDartTarget       V=+7.708 (58+13+1.7ms) [EXEC]
+[step 0526 | FG] R08 T=155.7s $   165 E= 332 L=150v 69 Tow=14 OT= 6 Bln= 2 | Act=SellDart               V=+7.136 (61+13+1.7ms) [EXEC]
+[step 0527 | FG] R08 T=156.1s $   247 E= 332 L=150v 69 Tow=14 OT= 6 Bln= 5 | Act=Send_SpacedWhites      V=+7.120 (60+13+1.8ms) [EXEC]
+[step 0528 | FG] R08 T=156.4s $   262 E= 332 L=150v 69 Tow=14 OT= 7 Bln= 5 | Act=Send_GroupedYellows    V=+6.915 (60+15+1.9ms) [EXEC]
+[step 0529 | FG] R08 T=156.7s $   277 E= 332 L=150v 69 Tow=14 OT= 6 Bln= 6 | Act=Send_SpacedBlacks      V=+7.188 (60+14+1.8ms) [EXEC]
+[step 0530 | FG] R08 T=156.9s $   337 E= 332 L=150v 69 Tow=14 OT= 8 Bln= 6 | Act=ToggleDartTarget       V=+6.426 (61+13+2.9ms) [EXEC]
+[step 0531 | FG] R08 T=157.3s $   262 E= 332 L=150v 69 Tow=14 OT= 8 Bln= 5 | Act=Send_GroupedYellows    V=+6.257 (61+14+1.6ms) [EXEC]
+[step 0532 | FG] R08 T=157.6s $   220 E= 335 L=150v 69 Tow=14 OT= 6 Bln= 3 | Act=Send_SpacedPinks       V=+6.845 (60+14+1.8ms) [EXEC]
+[step 0533 | FG] R08 T=157.8s $    62 E= 335 L=150v 69 Tow=15 OT= 5 Bln= 3 | Act=PlaceDart_Z6(372,272)  V=+7.181 (59+12+1.8ms)
+  [reconcile] Rollback phantom placement id=17 (cash=262 vs before=262)
+[step 0534 | FG] R08 T=160.0s $   202 E= 335 L=150v 69 Tow=14 OT= 9 Bln= 1 | Act=Send_SpacedBlacks      V=+6.476 (59+14+1.8ms) [EXEC]
+[step 0535 | FG] R08 T=160.2s $   112 E= 337 L=150v 69 Tow=14 OT= 6 Bln= 5 | Act=Send_SpacedWhites      V=+7.019 (57+14+1.7ms) [EXEC]
+[step 0536 | FG] R08 T=160.5s $   127 E= 337 L=150v 69 Tow=14 OT= 6 Bln= 4 | Act=Send_GroupedYellows    V=+6.824 (60+13+1.8ms) [EXEC]
+[step 0537 | FG] R08 T=161.0s $   202 E= 337 L=150v 69 Tow=14 OT= 6 Bln= 4 | Act=ToggleDartTarget       V=+6.716 (61+14+1.5ms) [EXEC]
+[step 0538 | FG] R08 T=161.5s $   127 E= 337 L=150v 69 Tow=14 OT= 6 Bln= 7 | Act=Send_GroupedYellows    V=+6.794 (60+15+1.9ms) [EXEC]
+[step 0539 | FG] R08 T=162.0s $   425 E= 340 L=150v 69 Tow=14 OT= 6 Bln= 4 | Act=Send_SpacedPinks       V=+6.841 (60+13+1.9ms) [EXEC]
+[step 0540 | FG] R08 T=162.2s $   297 E= 340 L=150v 69 Tow=14 OT= 7 Bln= 5 | Act=UpgDart_P2             V=+6.723 (59+14+1.6ms) [EXEC]
+[step 0541 | FG] R08 T=162.6s $   237 E= 340 L=150v 69 Tow=14 OT= 7 Bln= 5 | Act=Send_SpacedBlacks      V=+6.401 (59+12+1.7ms) [EXEC]
+[step 0542 | FG] R08 T=162.9s $   222 E= 340 L=150v 69 Tow=14 OT= 6 Bln= 3 | Act=Send_GroupedYellows    V=+6.687 (63+13+1.5ms) [EXEC]
+[step 0543 | FG] R08 T=163.2s $   207 E= 340 L=150v 69 Tow=14 OT= 6 Bln= 4 | Act=Send_SpacedWhites      V=+6.939 (61+14+1.7ms) [EXEC]
+[step 0544 | FG] R08 T=163.4s $   297 E= 340 L=150v 69 Tow=14 OT= 7 Bln= 4 | Act=ToggleDartTarget       V=+6.717 (59+13+2.1ms) [EXEC]
+[step 0545 | FG] R08 T=163.8s $   222 E= 340 L=150v 69 Tow=14 OT= 7 Bln= 7 | Act=Send_GroupedYellows    V=+6.407 (60+13+1.7ms) [EXEC]
+[step 0546 | FG] R08 T=164.1s $    22 E= 343 L=150v 69 Tow=15 OT= 7 Bln= 4 | Act=PlaceDart_Z6(372,272)  V=+6.831 (59+13+1.6ms)
+  [reconcile] Rollback phantom placement id=18 (cash=222 vs before=222) -> blacklisted action 7
+[step 0547 | FG] R08 T=166.0s $   162 E= 343 L=150v 69 Tow=14 OT= 6 Bln= 3 | Act=Send_SpacedBlacks      V=+6.824 (60+14+1.7ms) [EXEC]
+[step 0548 | FG] R08 T=166.2s $    87 E= 346 L=150v 69 Tow=14 OT= 5 Bln= 2 | Act=Send_GroupedYellows    V=+7.238 (59+12+1.8ms) [EXEC]
+[step 0549 | FG] R08 T=167.0s $    87 E= 349 L=150v 69 Tow=14 OT= 5 Bln= 2 | Act=ToggleDartTarget       V=+7.109 (61+13+1.8ms) [EXEC]
+[step 0550 | FG] R08 T=167.5s $    12 E= 349 L=150v 69 Tow=14 OT= 6 Bln= 4 | Act=Send_GroupedYellows    V=+6.930 (58+13+1.8ms) [EXEC]
+[step 0552 | FG] R08 T=168.1s $   274 E= 352 L=150v 69 Tow=14 OT= 5 Bln= 2 | Act=Send_SpacedWhites      V=+7.369 (60+14+1.5ms) [EXEC]
+[step 0553 | FG] R08 T=168.3s $   199 E= 355 L=150v 69 Tow=14 OT= 6 Bln= 2 | Act=Send_GroupedYellows    V=+6.921 (60+14+1.6ms) [EXEC]
+[step 0554 | FG] R08 T=168.6s $   139 E= 358 L=150v 69 Tow=14 OT= 4 Bln= 2 | Act=Send_SpacedBlacks      V=+7.129 (61+12+1.7ms) [EXEC]
+[step 0555 | FG] R08 T=169.0s $   157 E= 358 L=150v 69 Tow=14 OT= 5 Bln= 2 | Act=Send_SpacedPinks       V=+7.228 (59+13+1.7ms) [EXEC]
+[step 0556 | FG] R08 T=169.3s $   124 E= 358 L=150v 69 Tow=14 OT= 4 Bln= 2 | Act=Send_GroupedYellows    V=+7.269 (59+11+2.0ms) [EXEC]
+[step 0557 | FG] R08 T=169.5s $   199 E= 358 L=150v 69 Tow=14 OT= 4 Bln= 3 | Act=ToggleDartTarget       V=+7.393 (60+13+1.9ms) [EXEC]
+[step 0558 | FG] R08 T=169.9s $   124 E= 358 L=150v 69 Tow=14 OT= 5 Bln= 6 | Act=Send_GroupedYellows    V=+7.606 (60+15+2.8ms) [EXEC]
+[step 0560 | FG] R08 T=170.4s $    59 E= 358 L=150v 69 Tow=14 OT= 7 Bln= 6 | Act=UpgDart_P2             V=+6.764 (60+14+1.7ms) [EXEC]
+[step 0562 | FG] R08 T=171.1s $    59 E= 358 L=150v 69 Tow=14 OT= 6 Bln= 5 | Act=ToggleDartTarget       V=+6.653 (60+14+1.8ms) [EXEC]
+[step 0563 | FG] R08 T=171.6s $    17 E= 358 L=150v 69 Tow=14 OT= 4 Bln= 6 | Act=Send_SpacedPinks       V=+6.943 (59+15+2.1ms) [EXEC]
+[step 0564 | FG] R08 T=171.8s $    17 E= 359 L=150v 69 Tow=14 OT= 6 Bln= 4 | Act=Noop                   V=+6.809 (61+14+2.1ms)
+[step 0565 | FG] R08 T=172.1s $   177 E= 359 L=150v 69 Tow=13 OT= 4 Bln= 4 | Act=SellDart               V=+7.000 (61+14+1.7ms) [EXEC]
+[step 0566 | FG] R08 T=172.5s $   117 E= 359 L=150v 69 Tow=13 OT= 5 Bln= 3 | Act=Send_SpacedBlacks      V=+7.309 (61+14+2.1ms) [EXEC]
+[step 0567 | FG] R08 T=172.8s $    27 E= 362 L=150v 69 Tow=13 OT= 5 Bln= 5 | Act=Send_SpacedWhites      V=+6.889 (61+14+2.1ms) [EXEC]
+[step 0568 | FG] R08 T=173.0s $    27 E= 365 L=150v 69 Tow=13 OT= 5 Bln= 5 | Act=ToggleDartTarget       V=+7.590 (60+14+1.8ms) [EXEC]
+[step 0572 | FG] R08 T=174.2s $   351 E= 365 L=150v 69 Tow=13 OT= 7 Bln= 7 | Act=Send_SpacedPinks       V=+6.597 (60+15+1.8ms) [EXEC]
+[step 0573 | FG] R08 T=174.5s $   276 E= 366 L=150v 69 Tow=13 OT= 7 Bln= 5 | Act=Send_GroupedYellows    V=+6.464 (61+14+1.7ms) [EXEC]
+[step 0574 | FG] R08 T=174.7s $   216 E= 369 L=150v 69 Tow=13 OT= 7 Bln= 5 | Act=Send_SpacedBlacks      V=+6.750 (61+14+1.8ms) [EXEC]
+[step 0575 | FG] R08 T=175.0s $   276 E= 369 L=150v 69 Tow=13 OT= 9 Bln= 6 | Act=ToggleDartTarget       V=+5.912 (61+16+2.0ms) [EXEC]
+[step 0576 | FG] R08 T=175.5s $   186 E= 369 L=150v 69 Tow=13 OT= 6 Bln= 6 | Act=Send_SpacedWhites      V=+7.605 (61+15+1.8ms) [EXEC]
+[step 0577 | FG] R08 T=175.8s $   201 E= 369 L=150v 69 Tow=13 OT= 5 Bln= 5 | Act=Send_GroupedYellows    V=+7.786 (60+14+1.8ms) [EXEC]
+[step 0578 | FG] R08 T=176.1s $     1 E= 372 L=150v 69 Tow=14 OT= 6 Bln= 4 | Act=PlaceDart_Z8(426,394)  V=+7.712 (62+14+1.7ms)
+  [reconcile] Rollback phantom placement id=19 (cash=201 vs before=201)
+[step 0579 | FG] R08 T=178.0s $   141 E= 372 L=150v 69 Tow=13 OT= 6 Bln= 3 | Act=Send_SpacedBlacks      V=+7.442 (62+17+1.8ms) [EXEC]
+[step 0580 | FG] R08 T=178.2s $    66 E= 375 L=150v 69 Tow=13 OT= 6 Bln= 5 | Act=Send_GroupedYellows    V=+7.761 (61+15+1.9ms) [EXEC]
+[step 0581 | FG] R08 T=179.0s $   141 E= 375 L=150v 69 Tow=13 OT= 6 Bln= 4 | Act=ToggleDartTarget       V=+7.813 (60+15+2.0ms) [EXEC]
+[step 0582 | FG] R08 T=179.4s $    51 E= 375 L=150v 69 Tow=13 OT= 8 Bln= 5 | Act=Send_SpacedWhites      V=+7.482 (61+14+1.7ms) [EXEC]
+[step 0583 | FG] R08 T=179.7s $    66 E= 375 L=150v 69 Tow=13 OT= 4 Bln= 4 | Act=Send_GroupedYellows    V=+7.556 (60+14+2.3ms) [EXEC]
+[step 0584 | FG] R08 T=180.0s $   474 E= 375 L=150v 69 Tow=13 OT= 5 Bln= 3 | Act=Send_SpacedPinks       V=+7.699 (60+13+1.8ms) [EXEC]
+[step 0585 | FG] R08 T=180.3s $   316 E= 375 L=150v 69 Tow=14 OT= 7 Bln= 2 | Act=PlaceDart_Z8(426,394)  V=+7.057 (59+14+1.7ms)
+  [reconcile] Rollback phantom placement id=20 (cash=516 vs before=516) -> blacklisted action 9
+[step 0586 | FG] R08 T=182.0s $   456 E= 375 L=150v 69 Tow=13 OT= 4 Bln= 2 | Act=Send_SpacedBlacks      V=+7.465 (60+12+1.8ms) [EXEC]
+[step 0587 | FG] R08 T=183.0s $   381 E= 377 L=150v 69 Tow=13 OT= 6 Bln= 2 | Act=Send_GroupedYellows    V=+7.717 (60+14+1.9ms) [EXEC]
+[step 0588 | FG] R08 T=183.3s $   291 E= 380 L=150v 69 Tow=13 OT= 6 Bln= 2 | Act=Send_SpacedWhites      V=+7.627 (60+14+2.0ms) [EXEC]
+[step 0589 | FG] R08 T=183.5s $   291 E= 383 L=150v 37 Tow=13 OT= 5 Bln= 2 | Act=ToggleDartTarget       V=+8.326 (59+15+2.2ms) [EXEC]
+[step 0590 | FG] R08 T=184.1s $   216 E= 383 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_GroupedYellows    V=+8.038 (59+13+1.7ms) [EXEC]
+[step 0591 | FG] R10 T=184.3s $   126 E= 386 L=150v 37 Tow=13 OT= 6 Bln= 3 | Act=Send_SpacedLeads       V=+8.359 (61+14+1.7ms) [EXEC]
+[step 0592 | FG] R10 T=184.8s $   141 E= 386 L=150v 37 Tow=13 OT= 6 Bln= 3 | Act=Send_GroupedYellows    V=+8.288 (60+14+1.7ms) [EXEC]
+[step 0593 | FG] R10 T=185.2s $   156 E= 386 L=150v 37 Tow=13 OT= 6 Bln= 4 | Act=Send_SpacedBlacks      V=+8.343 (62+14+1.7ms) [EXEC]
+[step 0594 | FG] R10 T=185.5s $   141 E= 386 L=150v 37 Tow=13 OT= 5 Bln= 3 | Act=Send_GroupedYellows    V=+8.649 (60+13+2.0ms) [EXEC]
+[step 0595 | FG] R10 T=185.7s $    51 E= 389 L=150v 37 Tow=13 OT= 5 Bln= 3 | Act=Send_SpacedWhites      V=+8.387 (61+14+1.6ms) [EXEC]
+[step 0596 | FG] R10 T=186.0s $   488 E= 389 L=150v 37 Tow=13 OT= 5 Bln= 4 | Act=Send_SpacedPinks       V=+8.370 (61+14+1.7ms) [EXEC]
+[step 0597 | FG] R10 T=186.3s $   455 E= 389 L=150v 37 Tow=13 OT= 5 Bln= 3 | Act=Send_GroupedYellows    V=+8.607 (60+14+1.8ms) [EXEC]
+[step 0598 | FG] R10 T=186.5s $   440 E= 389 L=150v 37 Tow=13 OT= 4 Bln= 4 | Act=Send_SpacedLeads       V=+8.234 (60+14+2.2ms) [EXEC]
+[step 0599 | FG] R10 T=187.0s $   455 E= 389 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_GroupedYellows    V=+8.190 (60+14+2.0ms) [EXEC]
+[step 0600 | FG] R10 T=187.4s $   470 E= 389 L=150v 37 Tow=13 OT= 5 Bln= 4 | Act=Send_SpacedBlacks      V=+8.547 (58+13+1.8ms) [EXEC]
+[step 0601 | FG] R10 T=187.7s $   455 E= 389 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_GroupedYellows    V=+7.969 (62+15+2.1ms) [EXEC]
+[step 0602 | FG] R10 T=188.0s $   530 E= 389 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=ToggleDartTarget       V=+8.271 (61+14+1.9ms) [EXEC]
+[step 0603 | FG] R10 T=188.4s $   455 E= 389 L=150v 37 Tow=13 OT= 6 Bln= 6 | Act=Send_GroupedYellows    V=+8.308 (61+15+1.7ms) [EXEC]
+[step 0604 | FG] R10 T=188.7s $   365 E= 392 L=150v 37 Tow=13 OT= 5 Bln= 5 | Act=Send_SpacedWhites      V=+8.670 (60+14+1.8ms) [EXEC]
+[step 0605 | FG] R10 T=189.0s $   323 E= 395 L=150v 37 Tow=13 OT= 5 Bln= 5 | Act=Send_SpacedPinks       V=+8.684 (61+13+2.2ms) [EXEC]
+[step 0606 | FG] R10 T=189.3s $   290 E= 395 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_GroupedYellows    V=+8.445 (61+13+1.6ms) [EXEC]
+[step 0607 | FG] R10 T=189.5s $   365 E= 395 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=BloonBoost             V=+8.471 (59+14+1.7ms) [EXEC]
+[step 0608 | FG] R10 T=189.8s $   305 E= 395 L=150v 37 Tow=13 OT= 9 Bln= 4 | Act=Send_SpacedBlacks      V=+7.927 (62+16+1.7ms) [EXEC]
+[step 0609 | FG] R10 T=190.1s $   290 E= 395 L=150v 37 Tow=13 OT= 4 Bln= 5 | Act=Send_GroupedYellows    V=+7.989 (59+14+1.9ms) [EXEC]
+[step 0610 | FG] R10 T=190.3s $   275 E= 395 L=150v 37 Tow=13 OT= 9 Bln= 6 | Act=Send_SpacedLeads       V=+7.749 (61+14+1.7ms) [EXEC]
+[step 0611 | FG] R10 T=190.8s $   290 E= 395 L=150v 37 Tow=13 OT= 8 Bln= 5 | Act=Send_GroupedYellows    V=+7.974 (60+15+1.7ms) [EXEC]
+[step 0612 | FG] R10 T=191.2s $   200 E= 398 L=150v 37 Tow=13 OT= 7 Bln= 4 | Act=Send_SpacedWhites      V=+8.429 (60+15+1.7ms) [EXEC]
+[step 0613 | FG] R10 T=191.4s $   215 E= 398 L=150v 37 Tow=13 OT=10 Bln= 4 | Act=Send_GroupedYellows    V=+8.074 (58+14+1.6ms) [EXEC]
+[step 0614 | FG] R10 T=191.7s $   173 E= 401 L=150v 37 Tow=13 OT= 7 Bln= 4 | Act=Send_SpacedPinks       V=+8.263 (62+14+2.1ms) [EXEC]
+[step 0615 | FG] R10 T=192.0s $   113 E= 403 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_SpacedBlacks      V=+8.175 (61+14+1.8ms) [EXEC]
+[step 0616 | FG] R10 T=192.2s $   442 E= 405 L=150v 37 Tow=13 OT= 5 Bln= 6 | Act=Send_GroupedYellows    V=+8.437 (61+13+1.5ms) [EXEC]
+[step 0617 | FG] R10 T=192.5s $   427 E= 405 L=150v 37 Tow=13 OT= 7 Bln= 5 | Act=Send_SpacedLeads       V=+8.087 (61+13+1.7ms) [EXEC]
+[step 0618 | FG] R10 T=192.9s $   442 E= 405 L=150v 37 Tow=13 OT= 8 Bln= 5 | Act=Send_GroupedYellows    V=+7.764 (61+14+1.8ms) [EXEC]
+[step 0619 | FG] R10 T=193.4s $   517 E= 405 L=150v 37 Tow=13 OT= 8 Bln= 4 | Act=ToggleDartTarget       V=+8.286 (61+14+2.0ms) [EXEC]
+[step 0620 | FG] R10 T=193.9s $   442 E= 405 L=150v 37 Tow=13 OT=10 Bln= 7 | Act=Send_GroupedYellows    V=+8.061 (61+15+2.1ms) [EXEC]
+[step 0621 | FG] R10 T=194.2s $   457 E= 405 L=150v 37 Tow=13 OT=10 Bln= 5 | Act=Send_SpacedBlacks      V=+8.013 (61+15+2.0ms) [EXEC]
+[step 0622 | FG] R10 T=194.4s $   427 E= 405 L=150v 37 Tow=13 OT=11 Bln= 4 | Act=Send_SpacedWhites      V=+7.825 (61+14+2.0ms) [EXEC]
+[step 0623 | FG] R10 T=194.7s $   352 E= 408 L=150v 37 Tow=13 OT= 8 Bln= 5 | Act=Send_GroupedYellows    V=+8.162 (60+14+1.8ms) [EXEC]
+[step 0624 | FG] R10 T=195.0s $   427 E= 408 L=150v 37 Tow=13 OT= 9 Bln= 7 | Act=ToggleDartTarget       V=+8.427 (60+14+1.7ms) [EXEC]
+[step 0625 | FG] R10 T=195.3s $   352 E= 408 L=150v 37 Tow=13 OT= 6 Bln= 8 | Act=Send_GroupedYellows    V=+8.596 (60+14+1.7ms) [EXEC]
+[step 0626 | FG] R10 T=195.6s $   310 E= 411 L=150v 37 Tow=13 OT= 4 Bln= 6 | Act=Send_SpacedPinks       V=+8.714 (61+14+2.1ms) [EXEC]
+[step 0627 | FG] R10 T=195.9s $   220 E= 413 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_SpacedLeads       V=+8.624 (61+13+1.9ms) [EXEC]
+[step 0628 | FG] R10 T=196.3s $   235 E= 413 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_GroupedYellows    V=+8.782 (63+16+1.9ms) [EXEC]
+[step 0629 | FG] R10 T=196.7s $   250 E= 413 L=150v 37 Tow=13 OT= 7 Bln= 5 | Act=Send_SpacedBlacks      V=+8.111 (60+14+1.9ms) [EXEC]
+[step 0630 | FG] R10 T=197.0s $   235 E= 413 L=150v 37 Tow=13 OT= 9 Bln= 4 | Act=Send_GroupedYellows    V=+7.250 (61+14+3.0ms) [EXEC]
+[step 0631 | FG] R10 T=197.3s $   220 E= 413 L=150v 37 Tow=13 OT= 6 Bln= 4 | Act=Send_SpacedWhites      V=+8.034 (61+14+1.8ms) [EXEC]
+[step 0632 | FG] R10 T=197.5s $   220 E= 416 L=150v 37 Tow=13 OT= 6 Bln= 4 | Act=ToggleDartTarget       V=+8.198 (59+13+1.7ms) [EXEC]
+[step 0633 | FG] R10 T=198.0s $   561 E= 416 L=150v 37 Tow=13 OT= 5 Bln= 5 | Act=Send_GroupedYellows    V=+8.400 (61+15+2.1ms) [EXEC]
+[step 0634 | FG] R10 T=198.3s $   594 E= 416 L=150v 37 Tow=13 OT= 7 Bln= 4 | Act=Send_SpacedPinks       V=+8.278 (58+13+1.8ms) [EXEC]
+[step 0635 | FG] R10 T=198.6s $   546 E= 416 L=150v 37 Tow=13 OT=10 Bln= 4 | Act=Send_SpacedLeads       V=+7.257 (61+12+1.9ms) [EXEC]
+[step 0636 | FG] R10 T=199.0s $   576 E= 416 L=150v 37 Tow=13 OT= 9 Bln= 5 | Act=Send_SpacedBlacks      V=+7.534 (61+13+1.8ms) [EXEC]
+[step 0637 | FG] R10 T=199.4s $   561 E= 416 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_GroupedYellows    V=+8.235 (59+13+1.7ms) [EXEC]
+[step 0638 | FG] R10 T=199.7s $   546 E= 416 L=150v 37 Tow=13 OT= 6 Bln= 5 | Act=Send_SpacedWhites      V=+8.252 (61+14+1.8ms) [EXEC]
+[step 0639 | FG] R10 T=199.9s $   546 E= 419 L=150v 37 Tow=13 OT= 6 Bln= 6 | Act=ToggleDartTarget       V=+8.430 (61+14+1.9ms) [EXEC]
+[step 0640 | FG] R10 T=200.3s $   471 E= 419 L=150v 37 Tow=13 OT= 7 Bln= 9 | Act=Send_GroupedYellows    V=+8.323 (61+16+1.9ms) [EXEC]
+[step 0641 | FG] R10 T=200.6s $   504 E= 419 L=150v 37 Tow=13 OT= 9 Bln= 7 | Act=Send_SpacedPinks       V=+7.871 (59+15+1.8ms) [EXEC]
+[step 0642 | FG] R10 T=200.8s $   456 E= 419 L=150v 37 Tow=13 OT= 7 Bln= 7 | Act=Send_SpacedLeads       V=+8.204 (61+14+1.7ms) [EXEC]
+[step 0643 | FG] R11 T=201.3s $   421 E= 419 L=150v 37 Tow=13 OT= 6 Bln= 6 | Act=Send_GroupedWhites     V=+8.957 (60+15+2.0ms) [EXEC]
+[step 0644 | FG] R11 T=201.5s $   486 E= 419 L=150v 37 Tow=13 OT= 8 Bln= 7 | Act=Send_SpacedBlacks      V=+8.248 (60+15+1.8ms) [EXEC]
+[step 0645 | FG] R11 T=202.0s $   421 E= 419 L=150v 37 Tow=13 OT= 8 Bln= 9 | Act=Send_GroupedWhites     V=+8.081 (62+16+1.8ms) [EXEC]
+[step 0646 | FG] R11 T=202.4s $   346 E= 424 L=150v 37 Tow=13 OT= 8 Bln= 8 | Act=Send_GroupedYellows    V=+8.248 (63+16+2.0ms) [EXEC]
+[step 0647 | FG] R11 T=202.8s $   221 E= 427 L=150v 37 Tow=13 OT= 9 Bln= 8 | Act=Send_GroupedWhites     V=+7.845 (62+15+1.6ms) [EXEC]
+[step 0648 | FG] R11 T=203.3s $   271 E= 427 L=150v 37 Tow=13 OT= 7 Bln= 9 | Act=Send_GroupedYellows    V=+8.137 (61+16+1.8ms) [EXEC]
+[step 0649 | FG] R11 T=203.7s $   221 E= 427 L=150v 37 Tow=13 OT= 6 Bln=11 | Act=Send_GroupedWhites     V=+8.425 (61+15+1.8ms) [EXEC]
+[step 0650 | FG] R11 T=204.2s $   713 E= 427 L=150v 37 Tow=13 OT=11 Bln=11 | Act=Send_SpacedBlacks      V=+7.817 (60+14+1.8ms) [EXEC]
+[step 0651 | FG] R11 T=204.6s $   648 E= 427 L=150v 37 Tow=13 OT= 7 Bln=10 | Act=Send_GroupedWhites     V=+8.786 (59+14+1.8ms) [EXEC]
+[step 0652 | FG] R11 T=205.0s $   573 E= 432 L=150v 37 Tow=13 OT=11 Bln=11 | Act=Send_GroupedYellows    V=+7.519 (61+16+2.0ms) [EXEC]
+[step 0653 | FG] R11 T=205.4s $   523 E= 432 L=150v 37 Tow=13 OT= 6 Bln=11 | Act=Send_GroupedWhites     V=+7.968 (62+14+2.1ms) [EXEC]
+[step 0654 | FG] R11 T=205.9s $   573 E= 432 L=150v 37 Tow=13 OT= 6 Bln=11 | Act=Send_GroupedYellows    V=+8.601 (61+15+1.8ms) [EXEC]
+[step 0655 | FG] R11 T=206.3s $   523 E= 432 L=150v 37 Tow=13 OT= 5 Bln=11 | Act=Send_GroupedWhites     V=+8.869 (61+13+1.6ms) [EXEC]
+[step 0656 | FG] R11 T=206.7s $   573 E= 432 L=150v 37 Tow=13 OT= 5 Bln=11 | Act=Send_GroupedYellows    V=+8.630 (60+13+1.6ms) [EXEC]
+[step 0657 | FG] R11 T=207.1s $   523 E= 432 L=150v 37 Tow=13 OT= 6 Bln=10 | Act=Send_GroupedWhites     V=+8.764 (60+15+1.8ms) [EXEC]
+[step 0658 | FG] R11 T=207.6s $   463 E= 437 L=150v 37 Tow=13 OT= 6 Bln= 8 | Act=Send_SpacedBlacks      V=+8.704 (59+15+1.7ms) [EXEC]
+[step 0659 | FG] R11 T=208.0s $   398 E= 437 L=127v 37 Tow=13 OT= 7 Bln=10 | Act=Send_GroupedWhites     V=+8.478 (61+15+1.8ms) [EXEC]
+[step 0660 | FG] R11 T=208.4s $   448 E= 437 L=127v 37 Tow=13 OT= 7 Bln=10 | Act=Send_GroupedYellows    V=+8.448 (59+14+1.7ms) [EXEC]
+[step 0661 | FG] R11 T=208.8s $   398 E= 437 L=127v 37 Tow=13 OT= 7 Bln=10 | Act=Send_GroupedWhites     V=+8.114 (61+14+1.9ms) [EXEC]
+[step 0662 | FG] R11 T=209.3s $   448 E= 437 L=104v 37 Tow=13 OT= 6 Bln=11 | Act=Send_GroupedYellows    V=+8.187 (62+17+2.0ms) [EXEC]
+[step 0663 | FG] R11 T=209.7s $   398 E= 437 L=104v 37 Tow=13 OT= 7 Bln=13 | Act=Send_GroupedWhites     V=+8.438 (62+14+2.0ms) [EXEC]
+[step 0664 | FG] R11 T=210.1s $   704 E= 445 L=104v 37 Tow=13 OT= 6 Bln=11 | Act=Send_SpacedBlacks      V=+8.854 (61+14+1.8ms) [EXEC]
+[step 0665 | FG] R11 T=210.6s $   579 E= 447 L=104v 37 Tow=13 OT= 6 Bln= 8 | Act=Send_GroupedWhites     V=+8.400 (64+16+1.8ms) [EXEC]
+[step 0666 | FG] R11 T=211.0s $   504 E= 452 L=104v 37 Tow=13 OT= 6 Bln= 7 | Act=Send_GroupedYellows    V=+9.116 (61+15+1.8ms) [EXEC]
+[step 0667 | FG] R11 T=211.4s $   379 E= 455 L=104v 37 Tow=13 OT= 6 Bln= 9 | Act=Send_GroupedWhites     V=+9.227 (62+14+1.5ms) [EXEC]
+[step 0668 | FG] R11 T=211.9s $   304 E= 460 L= 81v 37 Tow=13 OT= 9 Bln= 6 | Act=Send_GroupedYellows    V=+8.836 (60+15+2.0ms) [EXEC]
+[step 0669 | FG] R11 T=212.3s $   179 E= 463 L= 81v 37 Tow=13 OT= 5 Bln= 6 | Act=Send_GroupedWhites     V=+8.861 (61+15+1.7ms) [EXEC]
+[step 0670 | FG] R11 T=212.8s $   229 E= 463 L= 81v 37 Tow=13 OT= 5 Bln= 5 | Act=Send_GroupedYellows    V=+8.808 (59+13+2.0ms) [EXEC]
+[step 0671 | FG] R11 T=213.2s $   179 E= 463 L= 58v 37 Tow=13 OT= 6 Bln= 6 | Act=Send_GroupedWhites     V=+8.169 (61+14+2.2ms) [EXEC]
+[step 0672 | FG] R12 T=213.6s $   304 E= 463 L= 58v 37 Tow=13 OT= 8 Bln= 6 | Act=Spikes_Mid             V=+6.955 (59+14+2.1ms) [EXEC]
+[step 0673 | FG] R12 T=213.8s $   179 E= 463 L= 58v 37 Tow=13 OT= 6 Bln= 6 | Act=Send_GroupedWhites     V=+8.324 (60+16+2.1ms) [EXEC]
+[step 0674 | FG] R12 T=214.1s $   229 E= 463 L= 58v 37 Tow=13 OT= 7 Bln= 6 | Act=Send_GroupedYellows    V=+8.390 (58+14+1.8ms) [EXEC]
+[step 0675 | FG] R12 T=214.6s $   104 E= 466 L= 58v 37 Tow=13 OT= 7 Bln= 8 | Act=Send_GroupedWhites     V=+8.319 (60+15+2.0ms) [EXEC]
+[step 0676 | FG] R12 T=215.0s $   154 E= 466 L= 58v 37 Tow=13 OT= 8 Bln= 6 | Act=Send_GroupedYellows    V=+8.686 (61+15+1.8ms) [EXEC]
+[step 0677 | FG] R12 T=215.4s $   189 E= 474 L= 58v 37 Tow=12 OT= 5 Bln= 8 | Act=SellDart               V=+8.082 (62+13+1.7ms) [EXEC]
+[step 0678 | FG] R12 T=215.8s $    64 E= 474 L= 58v 37 Tow=12 OT= 5 Bln= 9 | Act=Send_GroupedWhites     V=+6.539 (59+14+1.8ms) [EXEC]
+[step 0679 | FG] R12 T=216.2s $   604 E= 474 L= 58v 37 Tow=12 OT=10 Bln= 7 | Act=Send_SpacedBlacks      V=+7.093 (63+13+1.7ms) [EXEC]
+[step 0680 | FG] R12 T=216.6s $   414 E= 479 L= 58v 37 Tow=12 OT= 8 Bln= 7 | Act=Send_GroupedWhites     V=+7.660 (61+14+1.8ms) [EXEC]
+[step 0681 | FG] R12 T=217.0s $   339 E= 484 L= 58v 37 Tow=12 OT= 8 Bln= 7 | Act=Send_GroupedYellows    V=+8.718 (59+14+1.7ms) [EXEC]
+[step 0682 | FG] R12 T=217.4s $   214 E= 487 L= 58v 37 Tow=12 OT= 8 Bln= 8 | Act=Send_GroupedWhites     V=+8.214 (62+16+1.9ms) [EXEC]
+[step 0683 | FG] R12 T=217.9s $   139 E= 492 L= 58v 37 Tow=12 OT= 6 Bln= 7 | Act=Send_GroupedYellows    V=+8.808 (61+16+2.1ms) [EXEC]
+[step 0684 | FG] R12 T=218.3s $    14 E= 495 L= 58v 37 Tow=12 OT= 7 Bln= 7 | Act=Send_GroupedWhites     V=+8.551 (62+16+1.5ms) [EXEC]
+[step 0685 | FG] R12 T=218.8s $    14 E= 500 L= 58v 37 Tow=12 OT= 4 Bln= 7 | Act=Spikes_Mid             V=+9.345 (61+14+1.7ms) [EXEC]
+[step 0686 | FG] R12 T=219.0s $    14 E= 500 L= 35v 37 Tow=12 OT=13 Bln= 8 | Act=Spikes_Mid             V=+2.781 (62+16+1.7ms) [EXEC]
+[step 0687 | FG] R12 T=219.2s $    14 E= 500 L= 35v 36 Tow=12 OT= 6 Bln= 4 | Act=TowerBoost             V=+5.580 (61+14+1.5ms) [EXEC]
+[step 0688 | FG] R12 T=219.5s $    14 E= 500 L= 35v 36 Tow=12 OT= 8 Bln= 7 | Act=ToggleDartTarget       V=+6.485 (60+14+1.6ms) [EXEC]
+[step 0692 | FG] R12 T=220.8s $    14 E= 500 L= 35v 31 Tow=12 OT= 6 Bln= 6 | Act=Noop                   V=+8.035 (61+14+1.5ms)
+[step 0693 | FG] R12 T=221.1s $   174 E= 500 L= 35v 31 Tow=11 OT= 8 Bln= 8 | Act=SellDart               V=+8.884 (60+15+1.7ms) [EXEC]
+[step 0694 | FG] R12 T=221.5s $    99 E= 500 L= 35v 31 Tow=11 OT= 8 Bln= 8 | Act=Send_GroupedYellows    V=+7.327 (62+15+2.1ms) [EXEC]
+[step 0695 | FG] R12 T=221.9s $    49 E= 500 L= 35v 31 Tow=11 OT= 8 Bln= 6 | Act=Send_GroupedWhites     V=+9.329 (61+15+1.7ms) [EXEC]
+[step 0696 | FG] R12 T=222.4s $   402 E= 508 L= 35v 31 Tow=11 OT= 8 Bln= 5 | Act=Send_GroupedYellows    V=+8.913 (60+15+1.8ms) [EXEC]
+[step 0697 | FG] R12 T=222.8s $   312 E= 511 L= 35v 26 Tow=11 OT= 8 Bln= 8 | Act=Send_SpacedWhites      V=+6.750 (61+16+1.8ms) [EXEC]
+[step 0698 | FG] R12 T=223.1s $   237 E= 514 L= 12v 26 Tow=11 OT= 8 Bln= 5 | Act=Send_GroupedYellows    V=+9.249 (61+15+1.7ms) [EXEC]
+[step 0699 | FG] R12 T=223.3s $   147 E= 517 L= 12v 26 Tow=11 OT=10 Bln= 7 | Act=UpgDart_P1             V=+1.002 (60+13+2.0ms) [EXEC]
+[step 0700 | FG] R12 T=223.7s $    72 E= 517 L= 12v 26 Tow=11 OT= 7 Bln= 3 | Act=Send_GroupedYellows    V=+8.109 (58+16+1.7ms) [EXEC]
+[step 0701 | FG] R12 T=224.0s $    12 E= 520 L= 12v 26 Tow=11 OT= 7 Bln= 6 | Act=Send_SpacedBlacks      V=+9.260 (62+15+2.4ms) [EXEC]
+[step 0704 | FG] R12 T=224.8s $    12 E= 523 L=  9v 14 Tow=11 OT= 8 Bln= 7 | Act=Noop                   V=+0.739 (60+14+1.8ms)
+[step 0708 | FG] R12 T=225.8s $    12 E= 523 L=  9v  2 Tow=11 OT= 7 Bln= 5 | Act=ToggleDartTarget       V=+3.297 (63+14+1.9ms) [EXEC]
+[step 0710 | FG] R13 T=226.5s $   172 E= 523 L=  9v  2 Tow=10 OT= 1 Bln= 2 | Act=SellDart               V=+1.379 (65+15+2.2ms) [EXEC]
+[step 0712 | FG] R13 T=227.2s $    12 E= 523 L=  9v  2 Tow=10 OT= 0 Bln= 2 | Act=Noop                   V=+8.647 (60+15+1.6ms)
+[step 0716 | FG] R13 T=228.2s $   172 E= 523 L=  9v  2 Tow= 9 OT= 0 Bln= 2 | Act=SellDart               V=+9.232 (60+14+1.6ms) [EXEC]
+[step 0720 | FG] R13 T=229.3s $     1 E= 523 L=  9v  2 Tow= 9 OT= 0 Bln= 2 | Act=Noop                   V=+9.209 (62+14+1.7ms)
+[step 0721 | FG] R13 T=229.6s $     1 E= 523 L=  9v  2 Tow= 9 OT= 0 Bln= 2 | Act=BloonBoost             V=+9.246 (60+14+1.7ms) [EXEC]
+[step 0722 | FG] R13 T=229.9s $   273 E= 523 L=  9v  2 Tow= 8 OT= 0 Bln= 2 | Act=SellDart               V=+9.457 (61+14+1.8ms) [EXEC]
+[step 0724 | FG] R13 T=230.5s $    10 E= 523 L=  9v  2 Tow= 8 OT= 0 Bln= 2 | Act=Noop                   V=+9.377 (60+13+1.8ms)
+[step 0728 | FG] R13 T=231.6s $   418 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=SellDart               V=+9.525 (60+14+2.8ms) [EXEC]
+[step 0732 | FG] R13 T=232.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.490 (60+15+2.1ms)
+[step 0736 | FG] R13 T=233.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.529 (59+15+1.8ms)
+[step 0740 | FG] R13 T=234.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.507 (63+17+1.9ms)
+[step 0744 | FG] R13 T=235.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.525 (62+16+1.8ms)
+[step 0748 | FG] R13 T=237.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.537 (59+13+2.2ms)
+[step 0752 | FG] R13 T=238.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.543 (59+13+2.1ms)
+[step 0756 | FG] R13 T=239.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.548 (59+14+1.6ms)
+[step 0760 | FG] R13 T=240.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.534 (60+15+1.7ms)
+[step 0764 | FG] R13 T=241.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.551 (67+18+2.1ms)
+[step 0768 | FG] R13 T=242.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.376 (60+16+2.0ms)
+[step 0772 | FG] R13 T=243.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.383 (58+15+1.8ms)
+[step 0776 | FG] R13 T=244.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.395 (60+15+1.7ms)
+[step 0780 | FG] R13 T=245.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.403 (61+15+1.7ms)
+[step 0784 | FG] R13 T=246.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.422 (59+15+1.8ms)
+[step 0788 | FG] R13 T=247.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.427 (57+15+1.7ms)
+[step 0792 | FG] R13 T=248.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.428 (59+13+1.8ms)
+[step 0796 | FG] R13 T=249.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.428 (59+13+1.7ms)
+[step 0800 | FG] R13 T=250.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.427 (58+14+1.7ms)
+[step 0804 | FG] R13 T=251.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.424 (60+14+1.7ms)
+[step 0808 | FG] R13 T=252.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.454 (60+14+2.0ms)
+[step 0812 | FG] R13 T=253.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.449 (60+14+2.0ms)
+[step 0816 | FG] R13 T=254.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.444 (60+14+1.7ms)
+[step 0820 | FG] R13 T=256.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.439 (60+14+1.8ms)
+[step 0824 | FG] R13 T=257.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.434 (60+15+1.7ms)
+[step 0828 | FG] R13 T=258.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.454 (60+14+1.7ms)
+[step 0832 | FG] R13 T=259.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.461 (60+14+1.5ms)
+[step 0836 | FG] R13 T=260.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.454 (60+14+1.9ms)
+[step 0840 | FG] R13 T=261.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.448 (59+14+1.5ms)
+[step 0844 | FG] R13 T=262.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.442 (59+13+2.4ms)
+[step 0848 | FG] R13 T=263.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.436 (61+15+1.7ms)
+[step 0852 | FG] R13 T=264.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.474 (60+13+3.1ms)
+[step 0856 | FG] R13 T=265.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.467 (59+14+1.8ms)
+[step 0860 | FG] R13 T=266.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.459 (60+14+1.8ms)
+[step 0864 | FG] R13 T=267.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.452 (57+14+1.7ms)
+[step 0868 | FG] R13 T=268.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.445 (59+14+1.6ms)
+[step 0872 | FG] R13 T=269.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=BloonBoost             V=+9.436 (60+13+2.0ms) [EXEC]
+[step 0876 | FG] R13 T=270.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.563 (59+15+1.7ms)
+[step 0880 | FG] R13 T=271.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.544 (59+14+1.8ms)
+[step 0884 | FG] R13 T=272.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.529 (59+15+1.7ms)
+[step 0888 | FG] R13 T=273.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.516 (61+14+1.6ms)
+[step 0892 | FG] R13 T=274.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.504 (61+14+1.6ms)
+[step 0896 | FG] R13 T=276.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.493 (58+15+1.8ms)
+[step 0900 | FG] R13 T=277.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.536 (59+15+1.9ms)
+[step 0904 | FG] R13 T=278.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.522 (59+14+1.6ms)
+[step 0908 | FG] R13 T=279.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.510 (59+15+1.8ms)
+[step 0912 | FG] R13 T=280.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.499 (59+15+1.8ms)
+[step 0916 | FG] R13 T=281.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.489 (60+15+1.7ms)
+[step 0920 | FG] R13 T=282.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.434 (60+15+1.8ms)
+[step 0924 | FG] R13 T=283.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.422 (60+14+1.7ms)
+[step 0928 | FG] R13 T=284.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.407 (68+16+1.9ms)
+[step 0932 | FG] R13 T=285.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.391 (58+13+1.5ms)
+[step 0936 | FG] R13 T=286.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.375 (59+13+1.7ms)
+[step 0940 | FG] R13 T=287.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.361 (60+15+1.5ms)
+[step 0944 | FG] R13 T=288.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.404 (59+14+1.5ms)
+[step 0948 | FG] R13 T=289.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.392 (59+14+1.8ms)
+[step 0952 | FG] R13 T=290.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.381 (81+18+2.1ms)
+[step 0956 | FG] R13 T=291.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.371 (63+16+2.0ms)
+[step 0960 | FG] R13 T=292.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.361 (63+15+1.7ms)
+[step 0964 | FG] R13 T=293.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.350 (59+13+1.7ms)
+[step 0968 | FG] R13 T=294.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.394 (59+15+1.9ms)
+[step 0972 | FG] R13 T=296.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.383 (59+15+1.8ms)
+[step 0976 | FG] R13 T=297.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.373 (59+14+1.6ms)
+[step 0980 | FG] R13 T=298.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.362 (59+14+1.6ms)
+[step 0984 | FG] R13 T=299.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.352 (61+13+1.6ms)
+[step 0988 | FG] R13 T=300.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.383 (59+15+1.8ms)
+[step 0992 | FG] R13 T=301.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.384 (59+14+1.7ms)
+[step 0996 | FG] R13 T=302.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.374 (59+15+1.7ms)
+[step 1000 | FG] R13 T=303.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.363 (60+14+1.5ms)
+[step 1004 | FG] R13 T=304.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.353 (60+15+1.9ms)
+[step 1008 | FG] R13 T=305.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.342 (59+14+1.7ms)
+[step 1012 | FG] R13 T=306.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.385 (61+15+1.8ms)
+[step 1016 | FG] R13 T=307.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.374 (60+15+1.7ms)
+[step 1020 | FG] R13 T=308.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.363 (61+16+1.7ms)
+[step 1024 | FG] R13 T=309.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.353 (63+15+2.4ms)
+[step 1028 | FG] R13 T=310.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.343 (60+13+1.6ms)
+[step 1032 | FG] R13 T=311.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.333 (60+13+1.9ms)
+[step 1036 | FG] R13 T=312.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.376 (58+15+1.8ms)
+[step 1040 | FG] R13 T=313.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.366 (58+14+1.5ms)
+[step 1044 | FG] R13 T=315.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.356 (61+15+1.8ms)
+[step 1048 | FG] R13 T=316.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.345 (61+15+1.8ms)
+[step 1052 | FG] R13 T=317.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.335 (59+15+3.1ms)
+[step 1056 | FG] R13 T=318.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.366 (60+15+1.8ms)
+[step 1060 | FG] R13 T=319.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.368 (60+14+1.6ms)
+[step 1064 | FG] R13 T=320.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.357 (62+15+1.7ms)
+[step 1068 | FG] R13 T=321.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.347 (59+13+1.7ms)
+[step 1072 | FG] R13 T=322.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.336 (60+15+1.9ms)
+[step 1076 | FG] R13 T=323.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.326 (60+15+1.5ms)
+[step 1080 | FG] R13 T=324.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.368 (61+15+1.8ms)
+[step 1084 | FG] R13 T=325.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.358 (60+14+1.8ms)
+[step 1088 | FG] R13 T=326.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.348 (59+15+1.8ms)
+[step 1092 | FG] R13 T=327.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.337 (58+15+1.8ms)
+[step 1096 | FG] R13 T=328.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.327 (60+15+1.7ms)
+[step 1100 | FG] R13 T=329.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.316 (59+15+1.7ms)
+[step 1104 | FG] R13 T=330.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.359 (61+15+1.7ms)
+[step 1108 | FG] R13 T=331.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.349 (61+15+1.8ms)
+[step 1112 | FG] R13 T=332.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.338 (60+16+2.0ms)
+[step 1116 | FG] R13 T=334.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.328 (59+14+1.8ms)
+[step 1120 | FG] R13 T=335.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.317 (62+15+1.8ms)
+[step 1124 | FG] R13 T=336.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.347 (60+15+1.8ms)
+[step 1128 | FG] R13 T=337.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.350 (59+15+1.9ms)
+[step 1132 | FG] R13 T=338.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.339 (60+15+1.7ms)
+[step 1136 | FG] R13 T=339.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.329 (59+15+1.8ms)
+[step 1140 | FG] R13 T=340.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.319 (60+14+1.7ms)
+[step 1144 | FG] R13 T=341.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.308 (61+13+1.6ms)
+[step 1148 | FG] R13 T=342.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.350 (59+13+2.0ms)
+[step 1152 | FG] R13 T=343.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.341 (60+15+1.7ms)
+[step 1156 | FG] R13 T=344.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.330 (59+14+1.6ms)
+[step 1160 | FG] R13 T=345.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.320 (59+14+1.7ms)
+[step 1164 | FG] R13 T=346.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.310 (57+14+1.6ms)
+[step 1168 | FG] R13 T=347.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.299 (59+15+1.8ms)
+[step 1172 | FG] R13 T=348.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.342 (59+15+2.2ms)
+[step 1176 | FG] R13 T=349.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.332 (61+16+1.8ms)
+[step 1180 | FG] R13 T=350.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.322 (60+16+2.1ms)
+[step 1184 | FG] R13 T=351.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.311 (62+15+1.8ms)
+[step 1188 | FG] R13 T=353.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.301 (66+15+1.9ms)
+[step 1192 | FG] R13 T=354.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.330 (62+16+1.7ms)
+[step 1196 | FG] R13 T=355.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.333 (59+13+1.7ms)
+[step 1200 | FG] R13 T=356.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.323 (60+14+1.8ms)
+[step 1204 | FG] R13 T=357.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.312 (61+13+1.6ms)
+[step 1208 | FG] R13 T=358.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.302 (60+15+1.8ms)
+[step 1212 | FG] R13 T=359.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.292 (60+15+1.5ms)
+[step 1216 | FG] R13 T=360.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.333 (58+15+1.5ms)
+[step 1220 | FG] R13 T=361.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.324 (59+15+1.7ms)
+[step 1224 | FG] R13 T=362.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.314 (58+14+1.7ms)
+[step 1228 | FG] R13 T=363.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.304 (59+13+1.7ms)
+[step 1232 | FG] R13 T=364.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.293 (59+14+1.9ms)
+[step 1236 | FG] R13 T=365.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.283 (60+14+1.8ms)
+[step 1240 | FG] R13 T=366.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.326 (60+14+1.8ms)
+[step 1244 | FG] R13 T=367.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.315 (56+14+1.5ms)
+[step 1248 | FG] R13 T=368.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.305 (57+15+1.7ms)
+[step 1252 | FG] R13 T=369.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.295 (59+15+1.9ms)
+[step 1256 | FG] R13 T=370.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.284 (62+15+1.7ms)
+[step 1260 | FG] R13 T=371.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.274 (61+16+1.8ms)
+[step 1264 | FG] R13 T=373.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.316 (59+14+1.9ms)
+[step 1268 | FG] R13 T=374.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.306 (59+15+1.6ms)
+[step 1272 | FG] R13 T=375.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.296 (59+14+1.8ms)
+[step 1276 | FG] R13 T=376.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.286 (60+14+3.0ms)
+[step 1280 | FG] R13 T=377.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.276 (58+16+1.8ms)
+[step 1284 | FG] R13 T=378.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.316 (60+15+1.9ms)
+[step 1288 | FG] R13 T=379.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.307 (60+13+1.7ms)
+[step 1292 | FG] R13 T=380.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.297 (59+15+1.6ms)
+[step 1296 | FG] R13 T=381.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.287 (58+14+1.5ms)
+[step 1300 | FG] R13 T=382.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.277 (58+15+1.8ms)
+[step 1304 | FG] R13 T=383.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.267 (59+14+1.8ms)
+[step 1308 | FG] R13 T=384.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.309 (60+15+1.8ms)
+[step 1312 | FG] R13 T=385.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.299 (59+14+1.6ms)
+[step 1316 | FG] R13 T=386.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.288 (60+15+1.8ms)
+[step 1320 | FG] R13 T=387.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.278 (59+14+1.6ms)
+[step 1324 | FG] R13 T=388.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.268 (58+15+1.8ms)
+[step 1328 | FG] R13 T=389.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.258 (59+14+2.0ms)
+[step 1332 | FG] R13 T=390.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.299 (61+15+1.7ms)
+[step 1336 | FG] R13 T=392.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.290 (60+15+1.9ms)
+[step 1340 | FG] R13 T=393.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.279 (60+15+1.8ms)
+[step 1344 | FG] R13 T=394.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.269 (61+14+1.7ms)
+[step 1348 | FG] R13 T=395.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.259 (60+14+1.8ms)
+[step 1352 | FG] R13 T=396.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.288 (60+15+1.8ms)
+[step 1356 | FG] R13 T=397.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.291 (60+15+1.7ms)
+[step 1360 | FG] R13 T=398.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.281 (60+15+1.8ms)
+[step 1364 | FG] R13 T=399.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.271 (60+12+1.8ms)
+[step 1368 | FG] R13 T=400.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.260 (60+13+1.5ms)
+[step 1372 | FG] R13 T=401.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.251 (60+15+1.8ms)
+[step 1376 | FG] R13 T=402.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.292 (60+15+1.7ms)
+[step 1380 | FG] R13 T=403.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.282 (61+15+1.8ms)
+[step 1384 | FG] R13 T=404.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.272 (59+15+1.7ms)
+[step 1388 | FG] R13 T=405.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.262 (60+15+1.7ms)
+[step 1392 | FG] R13 T=406.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.252 (58+15+1.7ms)
+[step 1396 | FG] R13 T=407.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.242 (59+15+1.6ms)
+[step 1400 | FG] R13 T=408.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.282 (60+16+1.7ms)
+[step 1404 | FG] R13 T=409.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.273 (60+14+1.7ms)
+[step 1408 | FG] R13 T=411.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.263 (58+12+1.7ms)
+[step 1412 | FG] R13 T=412.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.253 (60+13+1.7ms)
+[step 1416 | FG] R13 T=413.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.243 (60+15+2.1ms)
+[step 1420 | FG] R13 T=414.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.271 (58+15+1.7ms)
+[step 1424 | FG] R13 T=415.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.274 (63+14+1.6ms)
+[step 1428 | FG] R13 T=416.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.264 (83+23+1.9ms)
+[step 1432 | FG] R13 T=417.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.254 (60+14+2.3ms)
+[step 1436 | FG] R13 T=418.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.244 (60+14+1.5ms)
+[step 1440 | FG] R13 T=419.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.234 (59+15+1.7ms)
+[step 1444 | FG] R13 T=420.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.274 (59+14+1.9ms)
+[step 1448 | FG] R13 T=421.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.265 (60+13+1.7ms)
+[step 1452 | FG] R13 T=422.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.256 (59+15+1.8ms)
+[step 1456 | FG] R13 T=423.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.245 (61+15+1.6ms)
+[step 1460 | FG] R13 T=424.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.235 (60+15+2.1ms)
+[step 1464 | FG] R13 T=425.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.225 (59+14+1.5ms)
+[step 1468 | FG] R13 T=426.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.265 (61+14+1.7ms)
+[step 1472 | FG] R13 T=427.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.256 (60+13+1.5ms)
+[step 1476 | FG] R13 T=428.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.246 (60+15+1.8ms)
+[step 1480 | FG] R13 T=430.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.236 (59+14+1.9ms)
+[step 1484 | FG] R13 T=431.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.227 (60+16+1.9ms)
+[step 1488 | FG] R13 T=432.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.254 (60+16+1.8ms)
+[step 1492 | FG] R13 T=433.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.257 (58+14+1.6ms)
+[step 1496 | FG] R13 T=434.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.247 (60+14+1.7ms)
+[step 1500 | FG] R13 T=435.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.238 (59+14+1.7ms)
+[step 1504 | FG] R13 T=436.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.228 (60+15+1.6ms)
+[step 1508 | FG] R13 T=437.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.218 (62+13+1.6ms)
+[step 1512 | FG] R13 T=438.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.257 (60+14+1.7ms)
+[step 1516 | FG] R13 T=439.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.248 (60+16+1.9ms)
+[step 1520 | FG] R13 T=440.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.239 (60+15+1.7ms)
+[step 1524 | FG] R13 T=441.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.229 (59+14+1.7ms)
+[step 1528 | FG] R13 T=442.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.219 (60+12+1.8ms)
+[step 1532 | FG] R13 T=443.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.210 (59+15+1.8ms)
+[step 1536 | FG] R13 T=444.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.249 (60+15+1.8ms)
+[step 1540 | FG] R13 T=445.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.240 (59+15+1.7ms)
+[step 1544 | FG] R13 T=446.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.230 (59+13+1.6ms)
+[step 1548 | FG] R13 T=447.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.220 (62+16+1.8ms)
+[step 1552 | FG] R13 T=449.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.211 (75+15+2.1ms)
+[step 1556 | FG] R13 T=450.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.237 (58+12+1.5ms)
+[step 1560 | FG] R13 T=451.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.240 (58+16+1.8ms)
+[step 1564 | FG] R13 T=452.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.231 (59+14+1.9ms)
+[step 1568 | FG] R13 T=453.2s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.221 (59+14+1.8ms)
+[step 1572 | FG] R13 T=454.3s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.212 (60+15+1.7ms)
+[step 1576 | FG] R13 T=455.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.202 (60+13+1.6ms)
+[step 1580 | FG] R13 T=456.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.240 (59+14+1.7ms)
+[step 1584 | FG] R13 T=457.4s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.232 (59+15+1.6ms)
+[step 1588 | FG] R13 T=458.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.223 (59+14+1.8ms)
+[step 1592 | FG] R13 T=459.5s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.213 (60+15+1.7ms)
+[step 1596 | FG] R13 T=460.6s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.203 (58+13+1.6ms)
+[step 1600 | FG] R13 T=461.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.194 (60+14+1.6ms)
+[step 1604 | FG] R13 T=462.7s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.233 (61+14+1.8ms)
+[step 1608 | FG] R13 T=463.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.223 (60+15+1.7ms)
+[step 1612 | FG] R13 T=464.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.214 (69+15+1.8ms)
+[step 1616 | FG] R13 T=465.8s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.205 (68+15+1.9ms)
+[step 1620 | FG] R13 T=466.9s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.195 (59+14+1.5ms)
+[step 1624 | FG] R13 T=468.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.186 (60+15+1.7ms)
+[step 1628 | FG] R13 T=469.0s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.224 (60+14+1.5ms)
+[step 1632 | FG] R13 T=470.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.215 (60+14+1.9ms)
+[step 1636 | FG] R13 T=471.1s $    10 E= 523 L=  9v  2 Tow= 7 OT= 0 Bln= 2 | Act=Noop                   V=+9.206 (60+13+2.0ms)

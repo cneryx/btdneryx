@@ -21,9 +21,7 @@ checkpoints_v2_oldschool/
 *.npz
 replays/
 
-# Ephemeral training & live-run logs (keep curated overnight_log.md)
-logs/*
-!logs/overnight_log.md
+# Training & live-run logs are tracked in git
 
 # Large raw capture videos & debug screenshots in calibration/
 calibration/*.mp4

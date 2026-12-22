@@ -1,0 +1,44 @@
+Training Recurrent GRU-PPO Offside DFA on cuda (NVIDIA GeForce RTX 5070, bf16=True)
+VecOffsideEnv ready: num_envs=1024 (halves=2x512), obs_dim=796, num_actions=63, frame_skip=15, drill_mix=True, bptt_chunk=32, bf16_env=True
+Resumed from checkpoints_archive/cycle20_1b_u61200.pt at update 61201 (fresh_schedule=True)
+Async Pipelined PPO active: rollout_stream(hi) || ppo_stream(lo), k_reset=64, league_mode=4 (MIXED)
+[LEAGUE] upd=61400/68800 | steps=26214400 | SPS=422798 (105699x RT) | win= 68.2% | avgR=20.5 | pg=+0.0015 vf=1.433 ent=0.13 | shape=0.00
+[LEAGUE] upd=61600/68800 | steps=52428800 | SPS=421114 (105279x RT) | win= 89.2% | avgR=20.3 | pg=+0.0027 vf=0.812 ent=0.12 | shape=0.00
+[LEAGUE] upd=61800/68800 | steps=78643200 | SPS=422338 (105585x RT) | win= 62.3% | avgR=20.4 | pg=-0.0002 vf=0.761 ent=0.12 | shape=0.00
+[LEAGUE] upd=62000/68800 | steps=104857600 | SPS=422919 (105730x RT) | win= 85.5% | avgR=20.0 | pg=+0.0025 vf=0.337 ent=0.11 | shape=0.00
+[LEAGUE] upd=62200/68800 | steps=131072000 | SPS=422584 (105646x RT) | win= 96.0% | avgR=18.3 | pg=-0.0003 vf=0.108 ent=0.14 | shape=0.00
+[LEAGUE] upd=62400/68800 | steps=157286400 | SPS=422947 (105737x RT) | win= 98.0% | avgR=17.9 | pg=+0.0000 vf=0.130 ent=0.11 | shape=0.00
+[LEAGUE] upd=62600/68800 | steps=183500800 | SPS=416971 (104243x RT) | win=100.0% | avgR=17.7 | pg=+0.0009 vf=0.118 ent=0.19 | shape=0.00
+[LEAGUE] upd=62800/68800 | steps=209715200 | SPS=410621 (102655x RT) | win= 99.0% | avgR=18.1 | pg=+0.0001 vf=0.073 ent=0.14 | shape=0.00
+[LEAGUE] upd=63000/68800 | steps=235929600 | SPS=412159 (103040x RT) | win= 84.2% | avgR=19.6 | pg=+0.0012 vf=0.490 ent=0.11 | shape=0.00
+[LEAGUE] upd=63200/68800 | steps=262144000 | SPS=412398 (103099x RT) | win= 93.5% | avgR=19.6 | pg=+0.0017 vf=0.794 ent=0.13 | shape=0.00
+[LEAGUE] upd=63400/68800 | steps=288358400 | SPS=413917 (103479x RT) | win= 94.0% | avgR=19.7 | pg=+0.0026 vf=0.861 ent=0.13 | shape=0.00
+[LEAGUE] upd=63600/68800 | steps=314572800 | SPS=415350 (103838x RT) | win= 81.5% | avgR=19.3 | pg=+0.0019 vf=0.651 ent=0.12 | shape=0.00
+[LEAGUE] upd=63800/68800 | steps=340787200 | SPS=415981 (103995x RT) | win= 87.2% | avgR=20.2 | pg=+0.0048 vf=0.623 ent=0.14 | shape=0.00
+[LEAGUE] upd=64000/68800 | steps=367001600 | SPS=417671 (104418x RT) | win= 83.5% | avgR=19.4 | pg=+0.0020 vf=1.135 ent=0.18 | shape=0.00
+[LEAGUE] upd=64200/68800 | steps=393216000 | SPS=418835 (104709x RT) | win= 81.0% | avgR=19.3 | pg=+0.0001 vf=0.431 ent=0.14 | shape=0.00
+[LEAGUE] upd=64400/68800 | steps=419430400 | SPS=419372 (104843x RT) | win= 84.5% | avgR=19.5 | pg=+0.0027 vf=0.799 ent=0.13 | shape=0.00
+[LEAGUE] upd=64600/68800 | steps=445644800 | SPS=420345 (105086x RT) | win= 76.8% | avgR=19.6 | pg=+0.0012 vf=0.617 ent=0.14 | shape=0.00
+[LEAGUE] upd=64800/68800 | steps=471859200 | SPS=420628 (105157x RT) | win= 81.0% | avgR=19.6 | pg=-0.0001 vf=0.541 ent=0.13 | shape=0.00
+[LEAGUE] upd=65000/68800 | steps=498073600 | SPS=420650 (105162x RT) | win= 83.2% | avgR=19.7 | pg=-0.0003 vf=0.701 ent=0.15 | shape=0.00
+[LEAGUE] upd=65200/68800 | steps=524288000 | SPS=420885 (105221x RT) | win= 81.5% | avgR=19.3 | pg=+0.0013 vf=0.794 ent=0.16 | shape=0.00
+[LEAGUE] upd=65400/68800 | steps=550502400 | SPS=421230 (105308x RT) | win= 86.5% | avgR=19.1 | pg=-0.0003 vf=0.425 ent=0.15 | shape=0.00
+[LEAGUE] upd=65600/68800 | steps=576716800 | SPS=421978 (105495x RT) | win= 66.2% | avgR=19.3 | pg=+0.0001 vf=0.696 ent=0.14 | shape=0.00
+[LEAGUE] upd=65800/68800 | steps=602931200 | SPS=422211 (105553x RT) | win= 74.2% | avgR=18.8 | pg=+0.0002 vf=0.682 ent=0.11 | shape=0.00
+[LEAGUE] upd=66000/68800 | steps=629145600 | SPS=422883 (105721x RT) | win= 79.0% | avgR=17.5 | pg=+0.0008 vf=0.444 ent=0.11 | shape=0.00
+[LEAGUE] upd=66200/68800 | steps=655360000 | SPS=423234 (105808x RT) | win= 88.5% | avgR=18.0 | pg=+0.0001 vf=0.486 ent=0.11 | shape=0.00
+[LEAGUE] upd=66400/68800 | steps=681574400 | SPS=423497 (105874x RT) | win= 94.5% | avgR=17.1 | pg=+0.0005 vf=0.260 ent=0.11 | shape=0.00
+[LEAGUE] upd=66600/68800 | steps=707788800 | SPS=423876 (105969x RT) | win= 94.5% | avgR=18.9 | pg=-0.0000 vf=0.238 ent=0.09 | shape=0.00
+[LEAGUE] upd=66800/68800 | steps=734003200 | SPS=423983 (105996x RT) | win= 87.8% | avgR=18.3 | pg=-0.0005 vf=0.361 ent=0.12 | shape=0.00
+[LEAGUE] upd=67000/68800 | steps=760217600 | SPS=424272 (106068x RT) | win= 85.5% | avgR=18.1 | pg=-0.0000 vf=0.502 ent=0.11 | shape=0.00
+[LEAGUE] upd=67200/68800 | steps=786432000 | SPS=424371 (106093x RT) | win= 91.0% | avgR=17.6 | pg=+0.0001 vf=0.598 ent=0.12 | shape=0.00
+[LEAGUE] upd=67400/68800 | steps=812646400 | SPS=424297 (106074x RT) | win= 73.2% | avgR=17.5 | pg=+0.0000 vf=0.714 ent=0.11 | shape=0.00
+[LEAGUE] upd=67600/68800 | steps=838860800 | SPS=424365 (106091x RT) | win= 93.0% | avgR=16.7 | pg=-0.0003 vf=0.283 ent=0.09 | shape=0.00
+[LEAGUE] upd=67800/68800 | steps=865075200 | SPS=424245 (106061x RT) | win= 99.0% | avgR=16.9 | pg=-0.0002 vf=0.177 ent=0.12 | shape=0.00
+[LEAGUE] upd=68000/68800 | steps=891289600 | SPS=424348 (106087x RT) | win= 94.5% | avgR=17.6 | pg=+0.0000 vf=0.267 ent=0.12 | shape=0.00
+[LEAGUE] upd=68200/68800 | steps=917504000 | SPS=424283 (106071x RT) | win= 91.0% | avgR=17.4 | pg=+0.0004 vf=0.367 ent=0.09 | shape=0.00
+[LEAGUE] upd=68400/68800 | steps=943718400 | SPS=424497 (106124x RT) | win= 88.8% | avgR=17.6 | pg=+0.0001 vf=0.599 ent=0.13 | shape=0.00
+[LEAGUE] upd=68600/68800 | steps=969932800 | SPS=424547 (106137x RT) | win= 83.8% | avgR=17.9 | pg=-0.0004 vf=0.295 ent=0.11 | shape=0.00
+[LEAGUE] upd=68800/68800 | steps=996147200 | SPS=424408 (106102x RT) | win= 94.5% | avgR=18.1 | pg=-0.0002 vf=0.657 ent=0.12 | shape=0.00
+
+Exported GRU-AI eval replay vs AgroBot -> replays/ai_eval_offside.json (Round 8, AI lives=0, winner=Some(Player1))

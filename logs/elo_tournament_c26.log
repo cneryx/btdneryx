@@ -1,0 +1,105 @@
+=== Offside DFA Round-Robin Elo Tournament (14 agents, 48 R1 games/pair) ===
+  MacroBot                 vs cycle26_peak_u84000(u84000) |   0.0% | avgR=10.4
+  MacroBot                 vs cycle26_1b_u86577(u86577) |   0.0% | avgR=10.9
+  MacroBot                 vs cycle23_peak_u79500_2003elo(u79500) |   0.0% | avgR=10.3
+  MacroBot                 vs cycle23_unifier_u80200(u80200) |   0.0% | avgR=10.8
+  MacroBot                 vs cycle25_ecounifier_u68800(u68800) |   0.0% | avgR=10.4
+  MacroBot                 vs cycle22b_puresp_u76400(u76400) |   0.0% | avgR=18.0
+  MacroBot                 vs cycle20_1b_u61200(u61200) |   2.1% | avgR=18.0
+  MacroBot                 vs cycle17_1b_u38400(u38400) |   0.0% | avgR=18.0
+  MacroBot                 vs exp13a_c23_farm_gz(u1800) |   6.2% | avgR=18.3
+  MacroBot                 vs exp13b_c23_self(u80950)  |   0.0% | avgR=18.8
+  MacroBot                 vs exp12b_c20_farm_gz(u1200) |   0.0% | avgR=18.0
+  AgroBot                  vs cycle26_peak_u84000(u84000) |   0.0% | avgR=11.0
+  AgroBot                  vs cycle26_1b_u86577(u86577) |   0.0% | avgR=10.1
+  AgroBot                  vs cycle23_peak_u79500_2003elo(u79500) |   0.0% | avgR=11.8
+  AgroBot                  vs cycle23_unifier_u80200(u80200) |   0.0% | avgR=10.6
+  AgroBot                  vs cycle25_ecounifier_u68800(u68800) |   0.0% | avgR=10.5
+  AgroBot                  vs cycle22b_puresp_u76400(u76400) |  35.4% | avgR=16.5
+  AgroBot                  vs cycle20_1b_u61200(u61200) |   6.2% | avgR=17.6
+  AgroBot                  vs cycle17_1b_u38400(u38400) |   0.0% | avgR=18.0
+  AgroBot                  vs exp13a_c23_farm_gz(u1800) |  83.3% | avgR=14.5
+  AgroBot                  vs exp13b_c23_self(u80950)  |   4.2% | avgR=20.4
+  AgroBot                  vs exp12b_c20_farm_gz(u1200) |   2.1% | avgR=18.7
+  ProFarmBot_v6            vs cycle26_peak_u84000(u84000) |   0.0% | avgR=11.3
+  ProFarmBot_v6            vs cycle26_1b_u86577(u86577) |   0.0% | avgR=11.6
+  ProFarmBot_v6            vs cycle23_peak_u79500_2003elo(u79500) |   4.2% | avgR=25.4
+  ProFarmBot_v6            vs cycle23_unifier_u80200(u80200) |   4.2% | avgR=25.2
+  ProFarmBot_v6            vs cycle25_ecounifier_u68800(u68800) |   0.0% | avgR=11.0
+  ProFarmBot_v6            vs cycle22b_puresp_u76400(u76400) |  34.4% | avgR=25.8
+  ProFarmBot_v6            vs cycle20_1b_u61200(u61200) |  81.2% | avgR=27.5
+  ProFarmBot_v6            vs cycle17_1b_u38400(u38400) |  85.4% | avgR=24.6
+  ProFarmBot_v6            vs exp13a_c23_farm_gz(u1800) |  93.8% | avgR=19.0
+  ProFarmBot_v6            vs exp13b_c23_self(u80950)  | 100.0% | avgR=21.6
+  ProFarmBot_v6            vs exp12b_c20_farm_gz(u1200) | 100.0% | avgR=20.1
+  cycle26_peak_u84000(u84000) vs cycle26_1b_u86577(u86577) |  19.8% | avgR=21.1
+  cycle26_peak_u84000(u84000) vs cycle23_peak_u79500_2003elo(u79500) |  93.8% | avgR=21.8
+  cycle26_peak_u84000(u84000) vs cycle23_unifier_u80200(u80200) |  94.8% | avgR=22.7
+  cycle26_peak_u84000(u84000) vs cycle25_ecounifier_u68800(u68800) |  91.7% | avgR=18.9
+  cycle26_peak_u84000(u84000) vs cycle22b_puresp_u76400(u76400) |  83.3% | avgR=19.1
+  cycle26_peak_u84000(u84000) vs cycle20_1b_u61200(u61200) |  56.2% | avgR=18.8
+  cycle26_peak_u84000(u84000) vs cycle17_1b_u38400(u38400) |  81.2% | avgR=21.1
+  cycle26_peak_u84000(u84000) vs exp13a_c23_farm_gz(u1800) |  95.8% | avgR=15.9
+  cycle26_peak_u84000(u84000) vs exp13b_c23_self(u80950)  |  89.6% | avgR=21.9
+  cycle26_peak_u84000(u84000) vs exp12b_c20_farm_gz(u1200) |  95.8% | avgR=18.8
+  cycle26_1b_u86577(u86577) vs cycle23_peak_u79500_2003elo(u79500) |  94.8% | avgR=21.2
+  cycle26_1b_u86577(u86577) vs cycle23_unifier_u80200(u80200) |  96.9% | avgR=19.7
+  cycle26_1b_u86577(u86577) vs cycle25_ecounifier_u68800(u68800) |  94.8% | avgR=18.0
+  cycle26_1b_u86577(u86577) vs cycle22b_puresp_u76400(u76400) |  89.6% | avgR=19.9
+  cycle26_1b_u86577(u86577) vs cycle20_1b_u61200(u61200) |  79.2% | avgR=21.1
+  cycle26_1b_u86577(u86577) vs cycle17_1b_u38400(u38400) |  87.5% | avgR=21.3
+  cycle26_1b_u86577(u86577) vs exp13a_c23_farm_gz(u1800) |  97.9% | avgR=16.1
+  cycle26_1b_u86577(u86577) vs exp13b_c23_self(u80950)  |  70.8% | avgR=22.8
+  cycle26_1b_u86577(u86577) vs exp12b_c20_farm_gz(u1200) |  93.8% | avgR=18.6
+  cycle23_peak_u79500_2003elo(u79500) vs cycle23_unifier_u80200(u80200) |  46.9% | avgR=30.7
+  cycle23_peak_u79500_2003elo(u79500) vs cycle25_ecounifier_u68800(u68800) |  39.6% | avgR=23.0
+  cycle23_peak_u79500_2003elo(u79500) vs cycle22b_puresp_u76400(u76400) |  33.3% | avgR=21.8
+  cycle23_peak_u79500_2003elo(u79500) vs cycle20_1b_u61200(u61200) |  43.8% | avgR=20.1
+  cycle23_peak_u79500_2003elo(u79500) vs cycle17_1b_u38400(u38400) |  83.3% | avgR=20.2
+  cycle23_peak_u79500_2003elo(u79500) vs exp13a_c23_farm_gz(u1800) |   0.0% | avgR=18.8
+  cycle23_peak_u79500_2003elo(u79500) vs exp13b_c23_self(u80950)  |   2.1% | avgR=23.0
+  cycle23_peak_u79500_2003elo(u79500) vs exp12b_c20_farm_gz(u1200) |  97.9% | avgR=18.6
+  cycle23_unifier_u80200(u80200) vs cycle25_ecounifier_u68800(u68800) |  36.5% | avgR=21.7
+  cycle23_unifier_u80200(u80200) vs cycle22b_puresp_u76400(u76400) |  22.9% | avgR=20.7
+  cycle23_unifier_u80200(u80200) vs cycle20_1b_u61200(u61200) |  58.3% | avgR=20.0
+  cycle23_unifier_u80200(u80200) vs cycle17_1b_u38400(u38400) |  70.8% | avgR=20.0
+  cycle23_unifier_u80200(u80200) vs exp13a_c23_farm_gz(u1800) |   0.0% | avgR=19.1
+  cycle23_unifier_u80200(u80200) vs exp13b_c23_self(u80950)  |   0.0% | avgR=23.0
+  cycle23_unifier_u80200(u80200) vs exp12b_c20_farm_gz(u1200) |  97.9% | avgR=18.8
+  cycle25_ecounifier_u68800(u68800) vs cycle22b_puresp_u76400(u76400) |  56.2% | avgR=20.0
+  cycle25_ecounifier_u68800(u68800) vs cycle20_1b_u61200(u61200) |  37.5% | avgR=20.0
+  cycle25_ecounifier_u68800(u68800) vs cycle17_1b_u38400(u38400) |  41.7% | avgR=19.9
+  cycle25_ecounifier_u68800(u68800) vs exp13a_c23_farm_gz(u1800) | 100.0% | avgR=10.6
+  cycle25_ecounifier_u68800(u68800) vs exp13b_c23_self(u80950)  |  97.9% | avgR=19.3
+  cycle25_ecounifier_u68800(u68800) vs exp12b_c20_farm_gz(u1200) |  35.4% | avgR=19.2
+  cycle22b_puresp_u76400(u76400) vs cycle20_1b_u61200(u61200) |  14.6% | avgR=19.4
+  cycle22b_puresp_u76400(u76400) vs cycle17_1b_u38400(u38400) |   2.1% | avgR=19.5
+  cycle22b_puresp_u76400(u76400) vs exp13a_c23_farm_gz(u1800) |  27.1% | avgR=19.6
+  cycle22b_puresp_u76400(u76400) vs exp13b_c23_self(u80950)  |  89.6% | avgR=20.4
+  cycle22b_puresp_u76400(u76400) vs exp12b_c20_farm_gz(u1200) |  35.4% | avgR=19.3
+  cycle20_1b_u61200(u61200) vs cycle17_1b_u38400(u38400) |  59.4% | avgR=20.0
+  cycle20_1b_u61200(u61200) vs exp13a_c23_farm_gz(u1800) | 100.0% | avgR= 8.4
+  cycle20_1b_u61200(u61200) vs exp13b_c23_self(u80950)  |  85.4% | avgR=20.1
+  cycle20_1b_u61200(u61200) vs exp12b_c20_farm_gz(u1200) |   0.0% | avgR=18.1
+  cycle17_1b_u38400(u38400) vs exp13a_c23_farm_gz(u1800) | 100.0% | avgR= 9.9
+  cycle17_1b_u38400(u38400) vs exp13b_c23_self(u80950)  |  97.9% | avgR=19.9
+  cycle17_1b_u38400(u38400) vs exp12b_c20_farm_gz(u1200) |  58.3% | avgR=18.8
+  exp13a_c23_farm_gz(u1800) vs exp13b_c23_self(u80950)  |  70.8% | avgR=17.2
+  exp13a_c23_farm_gz(u1800) vs exp12b_c20_farm_gz(u1200) |  60.4% | avgR=18.2
+  exp13b_c23_self(u80950)  vs exp12b_c20_farm_gz(u1200) |  41.7% | avgR=20.5
+
+--- Elo Leaderboard (MacroBot = 1000) ---
+  # 1  cycle26_1b_u86577(u86577)  | Elo= 2174.8 | Overall WR= 91.2% (569.0/624)
+  # 2  cycle26_peak_u84000(u84000) | Elo= 2092.6 | Overall WR= 84.8% (529.0/624)
+  # 3  cycle25_ecounifier_u68800(u68800) | Elo= 1880.6 | Overall WR= 62.0% (387.0/624)
+  # 4  cycle20_1b_u61200(u61200)  | Elo= 1855.5 | Overall WR= 58.9% (367.5/624)
+  # 5  cycle17_1b_u38400(u38400)  | Elo= 1842.8 | Overall WR= 57.3% (357.5/624)
+  # 6  ProFarmBot_v6              | Elo= 1808.5 | Overall WR= 45.7% (241.5/528)
+  # 7  cycle23_peak_u79500_2003elo(u79500) | Elo= 1787.4 | Overall WR= 50.3% (314.0/624)
+  # 8  cycle23_unifier_u80200(u80200) | Elo= 1781.0 | Overall WR= 49.5% (309.0/624)
+  # 9  cycle22b_puresp_u76400(u76400) | Elo= 1762.3 | Overall WR= 47.2% (294.5/624)
+  #10  exp12b_c20_farm_gz(u1200)  | Elo= 1742.1 | Overall WR= 44.7% (279.0/624)
+  #11  exp13b_c23_self(u80950)    | Elo= 1711.3 | Overall WR= 41.0% (256.0/624)
+  #12  exp13a_c23_farm_gz(u1800)  | Elo= 1707.2 | Overall WR= 40.5% (253.0/624)
+  #13  AgroBot                    | Elo= 1462.5 | Overall WR= 11.9% (63.0/528)
+  #14  MacroBot                   | Elo= 1000.0 | Overall WR=  0.8% (4.0/528)

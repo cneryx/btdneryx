@@ -1,0 +1,64 @@
+{
+  "leaderboard": [
+    {
+      "rank": 1,
+      "name": "cycle16_1b_u30800(u30800)",
+      "elo": 1557.9,
+      "win_rate": 80.6
+    },
+    {
+      "rank": 2,
+      "name": "cycle15_fixed_1b_u23200(u23200)",
+      "elo": 1460.9,
+      "win_rate": 67.8
+    },
+    {
+      "rank": 3,
+      "name": "league_gru_u28000(u28000)",
+      "elo": 1436.2,
+      "win_rate": 64.4
+    },
+    {
+      "rank": 4,
+      "name": "league_exploiter_c15_farm(u5600)",
+      "elo": 1395.8,
+      "win_rate": 58.6
+    },
+    {
+      "rank": 5,
+      "name": "cycle12_farm_main_u4000(u4000)",
+      "elo": 1349.1,
+      "win_rate": 51.9
+    },
+    {
+      "rank": 6,
+      "name": "league_gru_u26000(u26000)",
+      "elo": 1342.6,
+      "win_rate": 50.9
+    },
+    {
+      "rank": 7,
+      "name": "cycle14_puresp_1b_u15600(u15600)",
+      "elo": 1332.9,
+      "win_rate": 49.5
+    },
+    {
+      "rank": 8,
+      "name": "ProFarmBot_v5",
+      "elo": 1309.8,
+      "win_rate": 36.3
+    },
+    {
+      "rank": 9,
+      "name": "AgroBot",
+      "elo": 1060.7,
+      "win_rate": 11.3
+    },
+    {
+      "rank": 10,
+      "name": "MacroBot",
+      "elo": 1000.0,
+      "win_rate": 7.7
+    }
+  ]
+}

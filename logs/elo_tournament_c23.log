@@ -1,0 +1,78 @@
+=== Offside DFA Round-Robin Elo Tournament (12 agents, 24 R1 games/pair) ===
+  MacroBot                 vs cycle17_1b_u38400(u38400) |   0.0% | avgR=17.7
+  MacroBot                 vs cycle20_1b_u61200(u61200) |   0.0% | avgR=18.1
+  MacroBot                 vs cycle21_peak_u68000(u68000) |   0.0% | avgR=13.7
+  MacroBot                 vs exp12b_c20_farm_gz(u1200) |   0.0% | avgR=18.1
+  MacroBot                 vs cycle22a_mixed_u72600(u72600) |   0.0% | avgR=12.2
+  MacroBot                 vs cycle22b_puresp_u76400(u76400) |   0.0% | avgR=18.0
+  MacroBot                 vs league_gru_u78000(u78000) |   0.0% | avgR=10.9
+  MacroBot                 vs league_gru_u79500(u79500) |   0.0% | avgR=10.1
+  MacroBot                 vs cycle23_unifier_u80200(u80200) |   0.0% | avgR=10.7
+  AgroBot                  vs cycle17_1b_u38400(u38400) |   0.0% | avgR=18.5
+  AgroBot                  vs cycle20_1b_u61200(u61200) |   8.3% | avgR=17.5
+  AgroBot                  vs cycle21_peak_u68000(u68000) |   0.0% | avgR=14.1
+  AgroBot                  vs exp12b_c20_farm_gz(u1200) |  12.5% | avgR=18.4
+  AgroBot                  vs cycle22a_mixed_u72600(u72600) |   0.0% | avgR=12.4
+  AgroBot                  vs cycle22b_puresp_u76400(u76400) |  29.2% | avgR=16.6
+  AgroBot                  vs league_gru_u78000(u78000) |   0.0% | avgR=11.8
+  AgroBot                  vs league_gru_u79500(u79500) |   0.0% | avgR=10.9
+  AgroBot                  vs cycle23_unifier_u80200(u80200) |   0.0% | avgR=10.3
+  ProFarmBot_v6            vs cycle17_1b_u38400(u38400) |  79.2% | avgR=24.4
+  ProFarmBot_v6            vs cycle20_1b_u61200(u61200) |  75.0% | avgR=27.4
+  ProFarmBot_v6            vs cycle21_peak_u68000(u68000) |  87.5% | avgR=21.4
+  ProFarmBot_v6            vs exp12b_c20_farm_gz(u1200) | 100.0% | avgR=20.1
+  ProFarmBot_v6            vs cycle22a_mixed_u72600(u72600) |  16.7% | avgR=24.9
+  ProFarmBot_v6            vs cycle22b_puresp_u76400(u76400) |  50.0% | avgR=25.1
+  ProFarmBot_v6            vs league_gru_u78000(u78000) |   4.2% | avgR=25.2
+  ProFarmBot_v6            vs league_gru_u79500(u79500) |   0.0% | avgR=25.2
+  ProFarmBot_v6            vs cycle23_unifier_u80200(u80200) |   8.3% | avgR=25.5
+  cycle17_1b_u38400(u38400) vs cycle20_1b_u61200(u61200) |  25.0% | avgR=20.0
+  cycle17_1b_u38400(u38400) vs cycle21_peak_u68000(u68000) |  45.8% | avgR=19.9
+  cycle17_1b_u38400(u38400) vs exp12b_c20_farm_gz(u1200) |  58.3% | avgR=18.6
+  cycle17_1b_u38400(u38400) vs cycle22a_mixed_u72600(u72600) |  79.2% | avgR=19.8
+  cycle17_1b_u38400(u38400) vs cycle22b_puresp_u76400(u76400) |  95.8% | avgR=19.5
+  cycle17_1b_u38400(u38400) vs league_gru_u78000(u78000) |  29.2% | avgR=19.7
+  cycle17_1b_u38400(u38400) vs league_gru_u79500(u79500) |  37.5% | avgR=20.5
+  cycle17_1b_u38400(u38400) vs cycle23_unifier_u80200(u80200) |  37.5% | avgR=20.2
+  cycle20_1b_u61200(u61200) vs cycle21_peak_u68000(u68000) |  58.3% | avgR=20.0
+  cycle20_1b_u61200(u61200) vs exp12b_c20_farm_gz(u1200) |   4.2% | avgR=18.3
+  cycle20_1b_u61200(u61200) vs cycle22a_mixed_u72600(u72600) |  77.1% | avgR=19.9
+  cycle20_1b_u61200(u61200) vs cycle22b_puresp_u76400(u76400) |  85.4% | avgR=19.4
+  cycle20_1b_u61200(u61200) vs league_gru_u78000(u78000) |  83.3% | avgR=20.0
+  cycle20_1b_u61200(u61200) vs league_gru_u79500(u79500) |  58.3% | avgR=20.2
+  cycle20_1b_u61200(u61200) vs cycle23_unifier_u80200(u80200) |  58.3% | avgR=20.0
+  cycle21_peak_u68000(u68000) vs exp12b_c20_farm_gz(u1200) |  62.5% | avgR=17.0
+  cycle21_peak_u68000(u68000) vs cycle22a_mixed_u72600(u72600) |  37.5% | avgR=20.0
+  cycle21_peak_u68000(u68000) vs cycle22b_puresp_u76400(u76400) |  45.8% | avgR=20.0
+  cycle21_peak_u68000(u68000) vs league_gru_u78000(u78000) |  25.0% | avgR=20.0
+  cycle21_peak_u68000(u68000) vs league_gru_u79500(u79500) |   4.2% | avgR=21.0
+  cycle21_peak_u68000(u68000) vs cycle23_unifier_u80200(u80200) |  25.0% | avgR=20.2
+  exp12b_c20_farm_gz(u1200) vs cycle22a_mixed_u72600(u72600) |  16.7% | avgR=17.5
+  exp12b_c20_farm_gz(u1200) vs cycle22b_puresp_u76400(u76400) |  58.3% | avgR=19.2
+  exp12b_c20_farm_gz(u1200) vs league_gru_u78000(u78000) |  14.6% | avgR=18.5
+  exp12b_c20_farm_gz(u1200) vs league_gru_u79500(u79500) |   0.0% | avgR=18.9
+  exp12b_c20_farm_gz(u1200) vs cycle23_unifier_u80200(u80200) |   0.0% | avgR=18.8
+  cycle22a_mixed_u72600(u72600) vs cycle22b_puresp_u76400(u76400) |  45.8% | avgR=20.2
+  cycle22a_mixed_u72600(u72600) vs league_gru_u78000(u78000) |   4.2% | avgR=22.7
+  cycle22a_mixed_u72600(u72600) vs league_gru_u79500(u79500) |   4.2% | avgR=23.0
+  cycle22a_mixed_u72600(u72600) vs cycle23_unifier_u80200(u80200) |   0.0% | avgR=22.9
+  cycle22b_puresp_u76400(u76400) vs league_gru_u78000(u78000) |  75.0% | avgR=20.3
+  cycle22b_puresp_u76400(u76400) vs league_gru_u79500(u79500) |  66.7% | avgR=22.8
+  cycle22b_puresp_u76400(u76400) vs cycle23_unifier_u80200(u80200) |  75.0% | avgR=20.5
+  league_gru_u78000(u78000) vs league_gru_u79500(u79500) |  16.7% | avgR=28.8
+  league_gru_u78000(u78000) vs cycle23_unifier_u80200(u80200) |  20.8% | avgR=29.0
+  league_gru_u79500(u79500) vs cycle23_unifier_u80200(u80200) |  43.8% | avgR=30.7
+
+--- Elo Leaderboard (MacroBot = 1000) ---
+  # 1  league_gru_u79500(u79500)  | Elo= 2003.5 | Overall WR= 77.8% (205.5/264)
+  # 2  cycle23_unifier_u80200(u80200) | Elo= 1985.4 | Overall WR= 75.6% (199.5/264)
+  # 3  cycle20_1b_u61200(u61200)  | Elo= 1906.2 | Overall WR= 65.2% (172.0/264)
+  # 4  league_gru_u78000(u78000)  | Elo= 1896.3 | Overall WR= 63.8% (168.5/264)
+  # 5  cycle17_1b_u38400(u38400)  | Elo= 1846.6 | Overall WR= 57.2% (151.0/264)
+  # 6  ProFarmBot_v6              | Elo= 1836.0 | Overall WR= 46.8% (101.0/216)
+  # 7  cycle22b_puresp_u76400(u76400) | Elo= 1830.8 | Overall WR= 55.1% (145.5/264)
+  # 8  cycle22a_mixed_u72600(u72600) | Elo= 1774.1 | Overall WR= 47.9% (126.5/264)
+  # 9  cycle21_peak_u68000(u68000) | Elo= 1760.0 | Overall WR= 46.2% (122.0/264)
+  #10  exp12b_c20_farm_gz(u1200)  | Elo= 1715.8 | Overall WR= 41.1% (108.5/264)
+  #11  AgroBot                    | Elo= 1313.5 | Overall WR=  5.6% (12.0/216)
+  #12  MacroBot                   | Elo= 1000.0 | Overall WR=  0.0% (0.0/216)

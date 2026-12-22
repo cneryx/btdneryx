@@ -1,0 +1,6 @@
+[btdb_live] Loading policy: C:\Users\Chris\.t3\projects\btdneryx\checkpoints_archive\cycle36_oldschool_nobounce.pt on cuda
+[btdb_live] Mode=private (OLD SCHOOL - 0 boosts/spikes) | Control=LIVE | Rate=4.0Hz | Kill-switch: F9 or mouse top-left corner
+[btdb_live] Make sure Dart=Slot 1, Farm=Slot 2, Ace=Slot 3 on Offside!
+[step 0000 | FG] R01 T= 36.0s $  1950 E= 250 L=150v150 Tow= 1 OT= 9 Bln= 2 | Act=PlaceDart_Z2(340,112)  V=+6.736 (98+15+615.0ms) [EXEC]
+[step 0001 | FG] R02 T= 37.0s $  1860 E= 250 L=130v150 Tow= 1 OT= 9 Bln= 3 | Act=UpgDart_P1             V=+4.541 (59+14+1.2ms) [EXEC]
+[step 0002 | FG] R02 T= 37.3s $  1700 E= 250 L=130v150 Tow= 1 OT=10 Bln= 3 | Act=UpgDart_P1             V=+4.833 (59+20+1.7ms) [EXEC]

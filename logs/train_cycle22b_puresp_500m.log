@@ -1,0 +1,25 @@
+Training Recurrent GRU-PPO Offside DFA on cuda (NVIDIA GeForce RTX 5070, bf16=True)
+VecOffsideEnv ready: num_envs=640 (halves=2x320), obs_dim=796, num_actions=63, frame_skip=15, drill_mix=True, bptt_chunk=32, bf16_env=True
+Resumed from checkpoints/latest_gru.pt at update 72601 (fresh_schedule=True)
+Async Pipelined PPO active: rollout_stream(hi) || ppo_stream(lo), k_reset=64, league_mode=0 (DUAL-SP 1024 learners/640 envs)
+[LEAGUE] upd=72800/76400 | steps=26214400 | SPS=453202 (113300x RT) | win= 86.8% | avgR=22.6 | pg=-0.0010 vf=0.345 ent=0.09 | shape=0.00
+[LEAGUE] upd=73000/76400 | steps=52428800 | SPS=457933 (114483x RT) | win= 52.8% | avgR=23.3 | pg=+0.0078 vf=1.181 ent=0.10 | shape=0.00
+[LEAGUE] upd=73200/76400 | steps=78643200 | SPS=458694 (114673x RT) | win= 42.2% | avgR=22.3 | pg=+0.0010 vf=0.619 ent=0.09 | shape=0.00
+[LEAGUE] upd=73400/76400 | steps=104857600 | SPS=461571 (115393x RT) | win= 58.8% | avgR=21.6 | pg=+0.0034 vf=0.655 ent=0.07 | shape=0.00
+[LEAGUE] upd=73600/76400 | steps=131072000 | SPS=463296 (115824x RT) | win= 57.0% | avgR=22.2 | pg=+0.0021 vf=0.499 ent=0.07 | shape=0.00
+[LEAGUE] upd=73800/76400 | steps=157286400 | SPS=465135 (116284x RT) | win= 58.5% | avgR=22.1 | pg=+0.0017 vf=0.483 ent=0.07 | shape=0.00
+[LEAGUE] upd=74000/76400 | steps=183500800 | SPS=465843 (116461x RT) | win= 70.2% | avgR=22.2 | pg=+0.0004 vf=0.428 ent=0.06 | shape=0.00
+[LEAGUE] upd=74200/76400 | steps=209715200 | SPS=467910 (116977x RT) | win= 49.2% | avgR=21.3 | pg=-0.0001 vf=0.793 ent=0.07 | shape=0.00
+[LEAGUE] upd=74400/76400 | steps=235929600 | SPS=467885 (116971x RT) | win= 61.5% | avgR=21.6 | pg=+0.0003 vf=0.660 ent=0.07 | shape=0.00
+[LEAGUE] upd=74600/76400 | steps=262144000 | SPS=468556 (117139x RT) | win= 73.0% | avgR=20.9 | pg=+0.0004 vf=0.653 ent=0.07 | shape=0.00
+[LEAGUE] upd=74800/76400 | steps=288358400 | SPS=469452 (117363x RT) | win= 68.5% | avgR=21.8 | pg=-0.0003 vf=0.520 ent=0.06 | shape=0.00
+[LEAGUE] upd=75000/76400 | steps=314572800 | SPS=469824 (117456x RT) | win= 82.2% | avgR=19.7 | pg=+0.0002 vf=0.444 ent=0.06 | shape=0.00
+[LEAGUE] upd=75200/76400 | steps=340787200 | SPS=469528 (117382x RT) | win= 63.7% | avgR=22.1 | pg=-0.0004 vf=0.508 ent=0.06 | shape=0.00
+[LEAGUE] upd=75400/76400 | steps=367001600 | SPS=469411 (117353x RT) | win= 54.5% | avgR=22.3 | pg=-0.0000 vf=0.724 ent=0.08 | shape=0.00
+[LEAGUE] upd=75600/76400 | steps=393216000 | SPS=469047 (117262x RT) | win= 71.5% | avgR=21.1 | pg=+0.0000 vf=0.730 ent=0.07 | shape=0.00
+[LEAGUE] upd=75800/76400 | steps=419430400 | SPS=468646 (117161x RT) | win= 79.0% | avgR=21.5 | pg=+0.0001 vf=0.659 ent=0.07 | shape=0.00
+[LEAGUE] upd=76000/76400 | steps=445644800 | SPS=468696 (117174x RT) | win= 53.2% | avgR=21.9 | pg=+0.0001 vf=0.922 ent=0.07 | shape=0.00
+[LEAGUE] upd=76200/76400 | steps=471859200 | SPS=468487 (117122x RT) | win= 55.5% | avgR=22.1 | pg=+0.0000 vf=0.933 ent=0.08 | shape=0.00
+[LEAGUE] upd=76400/76400 | steps=498073600 | SPS=468449 (117112x RT) | win= 57.8% | avgR=21.8 | pg=-0.0002 vf=0.849 ent=0.07 | shape=0.00
+
+Exported GRU-AI eval replay vs AgroBot -> replays/ai_eval_offside.json (Round 18, AI lives=93, winner=Some(Player0))

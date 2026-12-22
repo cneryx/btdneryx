@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BTDB1 RL Training Dashboard</title>
+<style>
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+  }
+  .tabbar {
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .tabbar.visible { display: flex; }
+  .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: calc(var(--radius) - 3px);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .tab-btn:hover {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  }
+  .tab-btn.active {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  }
+  .tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .tab-dot.running { background: var(--success); }
+  .tab-dot.completed { background: var(--primary); }
+  .tab-dot.idle { background: var(--muted-foreground); }
+  .tab-wr {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .tab-btn.active .tab-wr { color: var(--foreground); }
+
+  /* Multi-run overview grid ("All Runs") */
+  .overview-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 700px) {
+    .overview-grid { grid-template-columns: 1fr; }
+  }
+  .run-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  .run-card:hover {
+    border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  .run-card.running {
+    border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  }
+  .rc-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .rc-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rc-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .rc-m {
+    background: color-mix(in srgb, var(--foreground) 4%, transparent);
+    border-radius: 7px;
+    padding: 6px 8px;
+  }
+  .rc-ml {
+    font-size: 10px;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    letter-spacing: 0.04em;
+  }
+  .rc-mv {
+    font-size: 14px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+  }
+  .rc-ms {
+    font-size: 10px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+  }
+  .spark-box {
+    width: 100%;
+    height: 82px;
+  }
+  .spark-box svg {
+    width: 100%;
+    height: 82px;
+    display: block;
+    overflow: visible;
+  }
+
+  /* Single-run detail view */
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 100%;
+    min-width: 0;
+  }
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .run-title {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--font-mono);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .badge.running { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+  .badge.completed { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
+  .badge.idle { color: var(--muted-foreground); }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .submeta {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+  }
+  .prog-wrap {
+    width: 100%;
+    margin-top: 6px;
+  }
+  .prog-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+    color: var(--muted-foreground);
+    margin-bottom: 4px;
+  }
+  .prog-labels strong { color: var(--foreground); }
+  .prog-track {
+    width: 100%;
+    height: 8px;
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .prog-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--chart-1), var(--chart-2));
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 560px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .kpi-val {
+    font-size: 19px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    letter-spacing: -0.02em;
+  }
+  .kpi-sub {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+  }
+  .charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 560px) {
+    .charts { grid-template-columns: 1fr; }
+  }
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .chart-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .chart-title { font-size: 12px; font-weight: 600; }
+  .chart-stat { font-size: 11.5px; font-family: var(--font-mono); color: var(--muted-foreground); }
+  .chart-box { width: 100%; height: 128px; }
+  .chart-box svg { width: 100%; height: 128px; display: block; overflow: visible; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="tabbar" id="tabbar"></div>
+
+  <div class="overview-grid hidden" id="overview-view"></div>
+
+  <div class="wrap hidden" id="detail-view">
+    <div class="header">
+      <div class="title-block">
+        <div class="title-row" style="justify-content:space-between;">
+          <div class="title-row">
+            <span class="run-title" id="run-title">Training Run</span>
+            <span class="badge running" id="status-badge"><span class="dot"></span><span id="status-text">RUNNING</span></span>
+          </div>
+          <span class="submeta" id="eta-text">ETA --</span>
+        </div>
+        <div class="submeta" id="run-meta"></div>
+        <div class="prog-wrap">
+          <div class="prog-labels">
+            <span id="prog-left">upd 0 / 0</span>
+            <span id="prog-right"><strong>0.0%</strong></span>
+          </div>
+          <div class="prog-track"><div class="prog-fill" id="prog-fill" style="width:0%;"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Throughput</div>
+        <div class="kpi-val" id="kpi-sps" style="color:var(--chart-1)">--</div>
+        <div class="kpi-sub" id="kpi-xrt">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Win Rate</div>
+        <div class="kpi-val" id="kpi-win" style="color:var(--chart-2)">--</div>
+        <div class="kpi-sub" id="kpi-win-sub">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Avg Round</div>
+        <div class="kpi-val" id="kpi-avgr" style="color:var(--chart-3)">--</div>
+        <div class="kpi-sub" id="kpi-avgr-sub">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Value / Entropy</div>
+        <div class="kpi-val" id="kpi-vf" style="color:var(--chart-4)">--</div>
+        <div class="kpi-sub" id="kpi-ent">--</div>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Win Rate (%)</span>
+          <span class="chart-stat" id="st-win">--</span>
+        </div>
+        <div class="chart-box" id="ch-win"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Avg Match Depth (Round)</span>
+          <span class="chart-stat" id="st-avgr">--</span>
+        </div>
+        <div class="chart-box" id="ch-avgr"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Throughput (k SPS)</span>
+          <span class="chart-stat" id="st-sps">--</span>
+        </div>
+        <div class="chart-box" id="ch-sps"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">Value Loss (vf) &amp; Entropy (ent)</span>
+          <span class="chart-stat" id="st-vf">--</span>
+        </div>
+        <div class="chart-box" id="ch-vf"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let STATE = {"runs": [{"id": "log:task-4521:0", "title": "[1/3] Exp6_Self (from B6_u25110, 262M steps)", "source": "C:\\Users\\Chris\\.t3\\userdata\\providers\\antigravity\\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\\antigravity-acp\\brain\\990d7d91-d6b1-4f7e-91a4-0210fd77e051\\.system_generated\\tasks\\task-4521.log", "status": "COMPLETED", "updated_at": 1797313594.0356328, "elapsed_s": 303.7, "eta_s": 0.0, "phase": "EXPLOIT", "data_dir": "data (Boosts-Only)", "resume": "checkpoints_archive\\v2_boosts_768_c6.pt", "arch": "768/512", "num_envs": 2048, "learners": 2048, "sim2real": true, "drill_mix": false, "start_update": 25111, "update": 27110, "total_updates": 27110, "progress_pct": 100.0, "steps": 262144000, "target_steps": 262144000, "latest": {"upd": 27110, "steps": 262144000, "sps": 863036.0, "x_rt": 215759.0, "win": 100.0, "avgR": 12.0, "pg": 0.0, "vf": 0.027, "ent": 0.18}, "history": [{"upd": 25200, "steps": 11796480, "sps": 861086.0, "x_rt": 215271.0, "win": 52.8, "avgR": 12.2, "pg": -0.0, "vf": 0.809, "ent": 0.16}, {"upd": 25400, "steps": 38010880, "sps": 861363.0, "x_rt": 215341.0, "win": 92.0, "avgR": 12.4, "pg": 0.0, "vf": 0.146, "ent": 0.21}, {"upd": 25600, "steps": 64225280, "sps": 864088.0, "x_rt": 216022.0, "win": 54.2, "avgR": 12.4, "pg": -0.0, "vf": 0.378, "ent": 0.2}, {"upd": 25800, "steps": 90439680, "sps": 862745.0, "x_rt": 215686.0, "win": 83.5, "avgR": 12.4, "pg": -0.0, "vf": 0.276, "ent": 0.19}, {"upd": 26000, "steps": 116654080, "sps": 863227.0, "x_rt": 215807.0, "win": 85.8, "avgR": 12.4, "pg": 0.0, "vf": 0.192, "ent": 0.18}, {"upd": 26200, "steps": 142868480, "sps": 860623.0, "x_rt": 215156.0, "win": 95.5, "avgR": 12.4, "pg": 0.0, "vf": 0.086, "ent": 0.16}, {"upd": 26400, "steps": 169082880, "sps": 861280.0, "x_rt": 215320.0, "win": 99.0, "avgR": 12.0, "pg": 0.0, "vf": 0.03, "ent": 0.18}, {"upd": 26600, "steps": 195297280, "sps": 862469.0, "x_rt": 215617.0, "win": 100.0, "avgR": 12.0, "pg": 0.0, "vf": 0.017, "ent": 0.17}, {"upd": 26800, "steps": 221511680, "sps": 865040.0, "x_rt": 216260.0, "win": 97.5, "avgR": 12.0, "pg": -0.0001, "vf": 0.035, "ent": 0.18}, {"upd": 27000, "steps": 247726080, "sps": 865566.0, "x_rt": 216391.0, "win": 98.0, "avgR": 12.0, "pg": 0.0, "vf": 0.031, "ent": 0.18}, {"upd": 27110, "steps": 262144000, "sps": 863036.0, "x_rt": 215759.0, "win": 100.0, "avgR": 12.0, "pg": 0.0, "vf": 0.027, "ent": 0.18}]}, {"id": "exp6_from_e2_1797313509_39468", "title": "[2/3] Exp6_E2 (from B_Exp2 #1 worst 50.0%, 262M steps)", "pid": 39468, "status": "RUNNING", "updated_at": 1797313617.2720222, "started_at": 1797313509.8865583, "elapsed_s": 107.4, "eta_s": 198.9, "phase": "EXPLOIT", "data_dir": "data", "ckpt_dir": "checkpoints_v2_boosts", "resume": "checkpoints_v2_boosts\\league_exploiter_b2_768.pt", "exploiter_target": "checkpoints_archive\\v2_boosts_768_c6.pt", "exploiter_out": "checkpoints_v2_boosts\\exp6_candidates\\exp6_from_e2.pt", "arch": "768/512", "num_envs": 2048, "learners": 2048, "steps_per_update": 131072, "sim2real": true, "bloon_noise": 0.15, "drill_mix": false, "start_update": 9851, "update": 10551, "total_updates": 11850, "progress_pct": 35.05, "steps": 91881472, "target_steps": 262144000, "latest": {"upd": 10551, "steps": 91881472, "sps": 856186.3, "x_rt": 214046.6, "win": 72.5, "avgR": 11.07, "pg": 6e-05, "vf": 0.301, "ent": 0.361}, "history": [{"upd": 9851, "steps": 131072, "sps": 1661322.1, "x_rt": 415330.5, "win": 0.0, "avgR": 0.0, "pg": -1e-05, "vf": 0.0439, "ent": 0.087}, {"upd": 9864, "steps": 1835008, "sps": 823843.9, "x_rt": 205961.0, "win": 2.75, "avgR": 11.0, "pg": 0.00205, "vf": 14.1582, "ent": 0.435}, {"upd": 9877, "steps": 3538944, "sps": 825406.1, "x_rt": 206351.5, "win": 58.25, "avgR": 11.21, "pg": 0.00026, "vf": 0.5669, "ent": 0.179}, {"upd": 9890, "steps": 5242880, "sps": 832516.2, "x_rt": 208129.1, "win": 51.25, "avgR": 11.81, "pg": 9e-05, "vf": 0.0273, "ent": 0.147}, {"upd": 9903, "steps": 6946816, "sps": 831719.6, "x_rt": 207929.9, "win": 64.0, "avgR": 12.74, "pg": -0.0, "vf": 0.003, "ent": 0.163}, {"upd": 9917, "steps": 8781824, "sps": 838251.2, "x_rt": 209562.8, "win": 65.5, "avgR": 12.32, "pg": -0.0, "vf": 0.0035, "ent": 0.145}, {"upd": 9931, "steps": 10616832, "sps": 842743.0, "x_rt": 210685.7, "win": 69.0, "avgR": 12.29, "pg": -3e-05, "vf": 0.0022, "ent": 0.174}, {"upd": 9945, "steps": 12451840, "sps": 846096.6, "x_rt": 211524.1, "win": 72.5, "avgR": 12.33, "pg": -0.00011, "vf": 0.0136, "ent": 0.181}, {"upd": 9959, "steps": 14286848, "sps": 848070.0, "x_rt": 212017.5, "win": 66.0, "avgR": 12.19, "pg": -0.00022, "vf": 0.0443, "ent": 0.202}, {"upd": 9973, "steps": 16121856, "sps": 850864.0, "x_rt": 212716.0, "win": 71.0, "avgR": 12.11, "pg": 5e-05, "vf": 0.0838, "ent": 0.201}, {"upd": 9987, "steps": 17956864, "sps": 852611.6, "x_rt": 213152.9, "win": 76.0, "avgR": 11.86, "pg": -0.0, "vf": 0.1788, "ent": 0.19}, {"upd": 10000, "steps": 19660800, "sps": 854430.9, "x_rt": 213607.7, "win": 79.0, "avgR": 11.53, "pg": -0.0, "vf": 0.3789, "ent": 0.204}, {"upd": 10014, "steps": 21495808, "sps": 856896.8, "x_rt": 214224.2, "win": 75.0, "avgR": 11.53, "pg": -0.00011, "vf": 0.4978, "ent": 0.227}, {"upd": 10028, "steps": 23330816, "sps": 857688.9, "x_rt": 214422.2, "win": 79.0, "avgR": 11.43, "pg": 2e-05, "vf": 0.4999, "ent": 0.254}, {"upd": 10041, "steps": 25034752, "sps": 855767.3, "x_rt": 213941.8, "win": 82.5, "avgR": 11.19, "pg": -0.0, "vf": 0.529, "ent": 0.277}, {"upd": 10055, "steps": 26869760, "sps": 855929.8, "x_rt": 213982.5, "win": 82.5, "avgR": 11.33, "pg": -4e-05, "vf": 0.5274, "ent": 0.271}, {"upd": 10069, "steps": 28704768, "sps": 857315.8, "x_rt": 214328.9, "win": 87.0, "avgR": 11.25, "pg": -4e-05, "vf": 0.4119, "ent": 0.283}, {"upd": 10083, "steps": 30539776, "sps": 857710.4, "x_rt": 214427.6, "win": 85.5, "avgR": 11.21, "pg": 6e-05, "vf": 0.3939, "ent": 0.317}, {"upd": 10097, "steps": 32374784, "sps": 858613.1, "x_rt": 214653.3, "win": 83.5, "avgR": 11.24, "pg": -8e-05, "vf": 0.3759, "ent": 0.295}, {"upd": 10111, "steps": 34209792, "sps": 858665.7, "x_rt": 214666.4, "win": 83.5, "avgR": 11.2, "pg": -0.00011, "vf": 0.2946, "ent": 0.295}, {"upd": 10124, "steps": 35913728, "sps": 856596.2, "x_rt": 214149.0, "win": 92.5, "avgR": 11.36, "pg": 3e-05, "vf": 0.2039, "ent": 0.338}, {"upd": 10138, "steps": 37748736, "sps": 856539.2, "x_rt": 214134.8, "win": 85.0, "avgR": 11.42, "pg": -5e-05, "vf": 0.2471, "ent": 0.307}, {"upd": 10151, "steps": 39452672, "sps": 856190.7, "x_rt": 214047.7, "win": 82.5, "avgR": 11.41, "pg": -9e-05, "vf": 0.2276, "ent": 0.273}, {"upd": 10164, "steps": 41156608, "sps": 855779.9, "x_rt": 213945.0, "win": 79.0, "avgR": 11.4, "pg": 8e-05, "vf": 0.2202, "ent": 0.23}, {"upd": 10177, "steps": 42860544, "sps": 855508.8, "x_rt": 213877.2, "win": 84.5, "avgR": 11.34, "pg": -4e-05, "vf": 0.2698, "ent": 0.235}, {"upd": 10191, "steps": 44695552, "sps": 855643.2, "x_rt": 213910.8, "win": 83.5, "avgR": 11.34, "pg": -1e-05, "vf": 0.3428, "ent": 0.235}, {"upd": 10200, "steps": 45875200, "sps": 855349.1, "x_rt": 213837.3, "win": 87.0, "avgR": 11.21, "pg": 4e-05, "vf": 0.5246, "ent": 0.298}, {"upd": 10214, "steps": 47710208, "sps": 855231.0, "x_rt": 213807.7, "win": 83.25, "avgR": 11.18, "pg": -3e-05, "vf": 0.3915, "ent": 0.307}, {"upd": 10228, "steps": 49545216, "sps": 855149.4, "x_rt": 213787.3, "win": 82.5, "avgR": 11.21, "pg": 2e-05, "vf": 0.417, "ent": 0.31}, {"upd": 10242, "steps": 51380224, "sps": 855229.7, "x_rt": 213807.4, "win": 78.5, "avgR": 11.18, "pg": 3e-05, "vf": 0.4189, "ent": 0.313}, {"upd": 10256, "steps": 53215232, "sps": 855354.9, "x_rt": 213838.7, "win": 75.5, "avgR": 11.35, "pg": 7e-05, "vf": 0.3785, "ent": 0.326}, {"upd": 10269, "steps": 54919168, "sps": 855145.8, "x_rt": 213786.5, "win": 67.0, "avgR": 11.32, "pg": 0.00014, "vf": 0.3362, "ent": 0.323}, {"upd": 10283, "steps": 56754176, "sps": 855110.9, "x_rt": 213777.7, "win": 74.0, "avgR": 11.35, "pg": -0.0001, "vf": 0.3536, "ent": 0.307}, {"upd": 10296, "steps": 58458112, "sps": 854758.0, "x_rt": 213689.5, "win": 72.5, "avgR": 11.4, "pg": -3e-05, "vf": 0.3243, "ent": 0.292}, {"upd": 10309, "steps": 60162048, "sps": 854355.3, "x_rt": 213588.8, "win": 70.0, "avgR": 11.39, "pg": -0.0, "vf": 0.3081, "ent": 0.28}, {"upd": 10323, "steps": 61997056, "sps": 854513.9, "x_rt": 213628.5, "win": 70.5, "avgR": 11.32, "pg": 2e-05, "vf": 0.3981, "ent": 0.287}, {"upd": 10336, "steps": 63700992, "sps": 854442.5, "x_rt": 213610.6, "win": 71.0, "avgR": 11.3, "pg": 4e-05, "vf": 0.4128, "ent": 0.27}, {"upd": 10349, "steps": 65404928, "sps": 854176.3, "x_rt": 213544.1, "win": 73.5, "avgR": 11.29, "pg": -1e-05, "vf": 0.4097, "ent": 0.307}, {"upd": 10362, "steps": 67108864, "sps": 853945.6, "x_rt": 213486.4, "win": 61.0, "avgR": 11.31, "pg": 1e-05, "vf": 0.4269, "ent": 0.327}, {"upd": 10375, "steps": 68812800, "sps": 853883.7, "x_rt": 213470.9, "win": 55.5, "avgR": 11.12, "pg": -7e-05, "vf": 0.4829, "ent": 0.313}, {"upd": 10389, "steps": 70647808, "sps": 853877.3, "x_rt": 213469.3, "win": 69.5, "avgR": 11.19, "pg": -5e-05, "vf": 0.4521, "ent": 0.347}, {"upd": 10400, "steps": 72089600, "sps": 854161.2, "x_rt": 213540.3, "win": 73.5, "avgR": 11.27, "pg": -2e-05, "vf": 0.3136, "ent": 0.352}, {"upd": 10414, "steps": 73924608, "sps": 854780.7, "x_rt": 213695.2, "win": 55.75, "avgR": 11.16, "pg": -0.00011, "vf": 0.3615, "ent": 0.327}, {"upd": 10428, "steps": 75759616, "sps": 855611.7, "x_rt": 213902.9, "win": 68.5, "avgR": 11.23, "pg": -1e-05, "vf": 0.3536, "ent": 0.288}, {"upd": 10442, "steps": 77594624, "sps": 855831.5, "x_rt": 213957.9, "win": 79.75, "avgR": 11.24, "pg": -0.00012, "vf": 0.2956, "ent": 0.336}, {"upd": 10456, "steps": 79429632, "sps": 856335.3, "x_rt": 214083.8, "win": 77.5, "avgR": 11.12, "pg": 5e-05, "vf": 0.2953, "ent": 0.358}, {"upd": 10470, "steps": 81264640, "sps": 856793.3, "x_rt": 214198.3, "win": 73.0, "avgR": 11.13, "pg": 2e-05, "vf": 0.3022, "ent": 0.317}, {"upd": 10484, "steps": 83099648, "sps": 857402.4, "x_rt": 214350.6, "win": 76.5, "avgR": 11.05, "pg": -2e-05, "vf": 0.354, "ent": 0.329}, {"upd": 10498, "steps": 84934656, "sps": 858043.2, "x_rt": 214510.8, "win": 87.0, "avgR": 11.12, "pg": -3e-05, "vf": 0.2632, "ent": 0.336}, {"upd": 10512, "steps": 86769664, "sps": 858606.0, "x_rt": 214651.5, "win": 85.0, "avgR": 11.1, "pg": -2e-05, "vf": 0.2024, "ent": 0.353}, {"upd": 10524, "steps": 88342528, "sps": 855991.6, "x_rt": 213997.9, "win": 71.5, "avgR": 11.04, "pg": -5e-05, "vf": 0.2326, "ent": 0.346}, {"upd": 10537, "steps": 90046464, "sps": 855476.6, "x_rt": 213869.1, "win": 67.0, "avgR": 11.01, "pg": 5e-05, "vf": 0.4186, "ent": 0.357}, {"upd": 10551, "steps": 91881472, "sps": 856186.3, "x_rt": 214046.6, "win": 72.5, "avgR": 11.07, "pg": 6e-05, "vf": 0.301, "ent": 0.361}], "source": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\runs\\exp6_from_e2_1797313509_39468.json"}], "active_id": "exp6_from_e2_1797313509_39468", "updated_at": 1797313618.065229};
+let selectedTab = (STATE.runs && STATE.runs.length > 1) ? '__all__' : (STATE.active_id || null);
+
+function fmtDur(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0 ? `${h}h ${String(m).padStart(2,'0')}m` : `${m}m ${String(r).padStart(2,'0')}s`;
+}
+function fmtSteps(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(n);
+}
+function statusCls(st) {
+  const u = (st || 'IDLE').toUpperCase();
+  return u === 'RUNNING' ? 'running' : (u === 'COMPLETED' ? 'completed' : 'idle');
+}
+
+function buildSvgLine(gradId, xs, ys, color, opts = {}) {
+  const W = opts.W || 320, H = opts.H || 128;
+  if (!xs.length) {
+    return `<svg viewBox="0 0 ${W} ${H}"><text x="${W/2}" y="${H/2 + 4}" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">Waiting for log points...</text></svg>`;
+  }
+  const padL = opts.padL ?? 34, padR = 8, padT = 8, padB = opts.padB ?? 20;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const ys2 = opts.ys2 || null;
+  let yMin = opts.yMin !== undefined ? opts.yMin : Math.min(...ys);
+  let yMax = opts.yMax !== undefined ? opts.yMax : Math.max(...ys);
+  if (ys2 && ys2.length) {
+    yMin = Math.min(yMin, ...ys2);
+    yMax = Math.max(yMax, ...ys2);
+  }
+  if (Math.abs(yMax - yMin) < 1e-6) { yMin -= 1; yMax += 1; }
+  const yPad = (yMax - yMin) * 0.12;
+  const lo = opts.yMin !== undefined ? opts.yMin : Math.max(0, yMin - yPad);
+  const hi = opts.yMax !== undefined ? opts.yMax : (yMax + yPad);
+  const xLo = xs[0], xHi = xs[xs.length - 1] === xs[0] ? xs[0] + 1 : xs[xs.length - 1];
+
+  const sx = x => padL + ((x - xLo) / (xHi - xLo)) * pw;
+  const sy = y => padT + (1 - (y - lo) / (hi - lo)) * ph;
+
+  const pts = xs.map((x, i) => `${sx(x).toFixed(1)},${sy(ys[i]).toFixed(1)}`).join(' ');
+  const area = `${sx(xs[0]).toFixed(1)},${(padT + ph).toFixed(1)} ${pts} ${sx(xs[xs.length-1]).toFixed(1)},${(padT + ph).toFixed(1)}`;
+
+  const nGrid = opts.nGrid || 3;
+  let grid = '';
+  for (let i = 0; i <= nGrid; i++) {
+    const frac = i / nGrid;
+    const yv = lo + (hi - lo) * (1 - frac);
+    const yp = padT + ph * frac;
+    const lbl = opts.fmtY ? opts.fmtY(yv) : yv.toFixed(1);
+    grid += `<line x1="${padL}" y1="${yp.toFixed(1)}" x2="${W - padR}" y2="${yp.toFixed(1)}" stroke="var(--border)" stroke-dasharray="2,3" />`;
+    grid += `<text x="${padL - 5}" y="${(yp + 3.5).toFixed(1)}" text-anchor="end" fill="var(--muted-foreground)" font-size="9.5" font-family="var(--font-mono)">${lbl}</text>`;
+  }
+  const xTicks = [xs[0], xs[Math.floor(xs.length / 2)], xs[xs.length - 1]];
+  let xAxis = '';
+  xTicks.forEach((xv, idx) => {
+    const anchor = idx === 0 ? 'start' : (idx === 2 ? 'end' : 'middle');
+    xAxis += `<text x="${sx(xv).toFixed(1)}" y="${H - 4}" text-anchor="${anchor}" fill="var(--muted-foreground)" font-size="9.5" font-family="var(--font-mono)">${fmtSteps(xv)}</text>`;
+  });
+
+  let secondLine = '';
+  if (ys2 && ys2.length) {
+    const pts2 = xs.map((x, i) => `${sx(x).toFixed(1)},${sy(ys2[i]).toFixed(1)}`).join(' ');
+    secondLine = `<polyline fill="none" stroke="${opts.color2}" stroke-width="1.8" stroke-dasharray="4,2" points="${pts2}" />`;
+  }
+
+  const lastX = sx(xs[xs.length - 1]).toFixed(1);
+  const lastY = sy(ys[ys.length - 1]).toFixed(1);
+  return `<svg viewBox="0 0 ${W} ${H}">
+    <defs>
+      <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.26" />
+        <stop offset="100%" stop-color="${color}" stop-opacity="0.01" />
+      </linearGradient>
+    </defs>
+    ${grid}
+    <polygon fill="url(#${gradId})" points="${area}" />
+    <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+    ${secondLine}
+    <circle cx="${lastX}" cy="${lastY}" r="3.2" fill="${color}" />
+    ${xAxis}
+  </svg>`;
+}
+
+function drawChart(containerId, xs, ys, color, opts = {}) {
+  document.getElementById(containerId).innerHTML = buildSvgLine('g-' + containerId, xs, ys, color, opts);
+}
+
+function selectTab(id) {
+  selectedTab = id;
+  renderAll();
+}
+
+function renderTabs(runs) {
+  const bar = document.getElementById('tabbar');
+  if (runs.length <= 1) {
+    bar.classList.remove('visible');
+    return;
+  }
+  bar.classList.add('visible');
+  const runningCnt = runs.filter(r => r.status === 'RUNNING').length;
+  let html = `<button class="tab-btn ${selectedTab === '__all__' ? 'active' : ''}" onclick="selectTab('__all__')">` +
+    `<span class="tab-dot ${runningCnt > 0 ? 'running' : 'completed'}"></span>` +
+    `<span>All Runs (${runs.length})</span></button>`;
+
+  runs.forEach((r, idx) => {
+    const active = selectedTab === r.id ? 'active' : '';
+    const wr = r.latest && r.latest.win !== undefined ? `${r.latest.win.toFixed(0)}%` : '--';
+    const shortTitle = (r.title || `Run ${idx+1}`).replace(/\s*\([^)]*steps\)/i, '');
+    html += `<button class="tab-btn ${active}" onclick="selectTab('${r.id.replace(/'/g, "\\'")}')">` +
+      `<span class="tab-dot ${statusCls(r.status)}"></span>` +
+      `<span>${shortTitle}</span>` +
+      `<span class="tab-wr">${wr}</span></button>`;
+  });
+  bar.innerHTML = html;
+}
+
+function renderOverview(runs) {
+  const grid = document.getElementById('overview-view');
+  grid.innerHTML = runs.map((d, idx) => {
+    const st = (d.status || 'IDLE').toUpperCase();
+    const cls = statusCls(st);
+    const lat = d.latest || {};
+    const hist = d.history || [];
+    const xs = hist.map(p => p.steps);
+    const wins = hist.map(p => p.win);
+    const peakWin = wins.length ? Math.max(...wins) : 0;
+    const spark = buildSvgLine(`sp-${idx}`, xs, wins, 'var(--chart-2)', {
+      W: 360, H: 82, nGrid: 2, yMin: 0, yMax: 100, padL: 32, padB: 16,
+      fmtY: v => v.toFixed(0) + '%'
+    });
+    const timeStr = st === 'COMPLETED' ? `Done ${fmtDur(d.elapsed_s)}` : `ETA ${fmtDur(d.eta_s)}`;
+    return `
+      <div class="run-card ${cls}" onclick="selectTab('${d.id.replace(/'/g, "\\'")}')">
+        <div class="rc-top">
+          <span class="rc-title" title="${d.title}">${d.title}</span>
+          <span class="badge ${cls}"><span class="dot"></span>${st}</span>
+        </div>
+        <div class="prog-wrap" style="margin-top:0;">
+          <div class="prog-labels">
+            <span>upd ${d.update.toLocaleString()}/${d.total_updates.toLocaleString()} (${fmtSteps(d.steps)}/${fmtSteps(d.target_steps)})</span>
+            <span><strong>${d.progress_pct.toFixed(0)}%</strong> · ${timeStr}</span>
+          </div>
+          <div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, d.progress_pct)}%;"></div></div>
+        </div>
+        <div class="rc-metrics">
+          <div class="rc-m">
+            <div class="rc-ml">Win Rate</div>
+            <div class="rc-mv" style="color:var(--chart-2)">${lat.win !== undefined ? lat.win.toFixed(1) + '%' : '--'}</div>
+            <div class="rc-ms">peak ${peakWin.toFixed(1)}%</div>
+          </div>
+          <div class="rc-m">
+            <div class="rc-ml">Speed</div>
+            <div class="rc-mv" style="color:var(--chart-1)">${lat.sps ? (lat.sps/1000).toFixed(0) + 'k' : '--'}</div>
+            <div class="rc-ms">${lat.x_rt ? (lat.x_rt/1000).toFixed(0) + 'k× RT' : '--'}</div>
+          </div>
+          <div class="rc-m">
+            <div class="rc-ml">Avg Rnd</div>
+            <div class="rc-mv" style="color:var(--chart-3)">${lat.avgR ? 'R' + lat.avgR.toFixed(1) : '--'}</div>
+            <div class="rc-ms">${d.phase}</div>
+          </div>
+          <div class="rc-m">
+            <div class="rc-ml">vf / ent</div>
+            <div class="rc-mv" style="color:var(--chart-4)">${lat.vf !== undefined ? lat.vf.toFixed(2) : '--'}</div>
+            <div class="rc-ms">ent ${lat.ent !== undefined ? lat.ent.toFixed(2) : '--'}</div>
+          </div>
+        </div>
+        <div class="spark-box">${spark}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderDetail(d) {
+  document.getElementById('run-title').textContent = d.title || 'BTDB1 RL Training';
+  const st = (d.status || 'IDLE').toUpperCase();
+  const badge = document.getElementById('status-badge');
+  badge.className = 'badge ' + statusCls(st);
+  document.getElementById('status-text').textContent = st;
+  document.getElementById('eta-text').textContent = st === 'COMPLETED'
+    ? `Done in ${fmtDur(d.elapsed_s)}`
+    : `Elapsed ${fmtDur(d.elapsed_s)} · ETA ${fmtDur(d.eta_s)}`;
+
+  document.getElementById('run-meta').textContent =
+    `${d.arch} · ${d.data_dir} · ${d.num_envs} envs (${d.learners} learners) · ` +
+    `${d.sim2real ? 'Sim2Real ±15%' : 'FullObs'} · ${d.drill_mix ? 'DrillMix ON' : 'Pure R1'}`;
+
+  document.getElementById('prog-left').textContent =
+    `upd ${d.update.toLocaleString()} / ${d.total_updates.toLocaleString()}  (${fmtSteps(d.steps)} / ${fmtSteps(d.target_steps)} steps)`;
+  document.getElementById('prog-right').innerHTML = `<strong>${d.progress_pct.toFixed(1)}%</strong>`;
+  document.getElementById('prog-fill').style.width = `${Math.min(100, d.progress_pct)}%`;
+
+  const lat = d.latest || {};
+  const hist = d.history || [];
+  const xs = hist.map(p => p.steps);
+  const wins = hist.map(p => p.win);
+  const avgRs = hist.map(p => p.avgR);
+  const spsK = hist.map(p => p.sps / 1000);
+  const vfs = hist.map(p => p.vf);
+  const ents = hist.map(p => p.ent);
+
+  document.getElementById('kpi-sps').textContent = lat.sps ? `${(lat.sps / 1000).toFixed(0)}k` : '--';
+  document.getElementById('kpi-xrt').textContent = lat.x_rt ? `${(lat.x_rt / 1000).toFixed(0)}k× RT · peak ${Math.max(...spsK, 0).toFixed(0)}k` : '--';
+  document.getElementById('kpi-win').textContent = lat.win !== undefined ? `${lat.win.toFixed(1)}%` : '--';
+  document.getElementById('kpi-win-sub').textContent = wins.length ? `peak ${Math.max(...wins).toFixed(1)}% · min ${Math.min(...wins).toFixed(1)}%` : '--';
+  document.getElementById('kpi-avgr').textContent = lat.avgR ? `R${lat.avgR.toFixed(1)}` : '--';
+  document.getElementById('kpi-avgr-sub').textContent = avgRs.length ? `range R${Math.min(...avgRs).toFixed(1)}–R${Math.max(...avgRs).toFixed(1)}` : '--';
+  document.getElementById('kpi-vf').textContent = lat.vf !== undefined ? lat.vf.toFixed(3) : '--';
+  document.getElementById('kpi-ent').textContent = lat.ent !== undefined ? `ent ${lat.ent.toFixed(2)} · pg ${lat.pg >= 0 ? '+' : ''}${lat.pg.toFixed(4)}` : '--';
+
+  document.getElementById('st-win').textContent = wins.length ? `now ${lat.win.toFixed(1)}% · peak ${Math.max(...wins).toFixed(1)}%` : '--';
+  document.getElementById('st-avgr').textContent = avgRs.length ? `now R${lat.avgR.toFixed(1)}` : '--';
+  document.getElementById('st-sps').textContent = spsK.length ? `now ${(lat.sps/1000).toFixed(0)}k · peak ${Math.max(...spsK).toFixed(0)}k` : '--';
+  document.getElementById('st-vf').textContent = vfs.length ? `vf ${lat.vf.toFixed(2)} (solid) · ent ${lat.ent.toFixed(2)} (dashed)` : '--';
+
+  drawChart('ch-win', xs, wins, 'var(--chart-2)', { fmtY: v => v.toFixed(0) + '%' });
+  drawChart('ch-avgr', xs, avgRs, 'var(--chart-3)', { fmtY: v => 'R' + v.toFixed(0) });
+  drawChart('ch-sps', xs, spsK, 'var(--chart-1)', { fmtY: v => v.toFixed(0) + 'k' });
+  drawChart('ch-vf', xs, vfs, 'var(--chart-4)', { ys2: ents, color2: 'var(--chart-5)', yMin: 0, fmtY: v => v.toFixed(1) });
+}
+
+function renderAll() {
+  const runs = STATE.runs || [];
+  const prevMulti = runs.length > 1;
+  if (!prevMulti) {
+    selectedTab = runs[0] ? runs[0].id : null;
+  } else if (selectedTab !== '__all__' && !runs.some(r => r.id === selectedTab)) {
+    selectedTab = '__all__';
+  }
+
+  renderTabs(runs);
+  const ov = document.getElementById('overview-view');
+  const dv = document.getElementById('detail-view');
+  if (runs.length > 1 && selectedTab === '__all__') {
+    ov.classList.remove('hidden');
+    dv.classList.add('hidden');
+    renderOverview(runs);
+  } else {
+    ov.classList.add('hidden');
+    dv.classList.remove('hidden');
+    const target = runs.find(r => r.id === selectedTab) || runs[0];
+    if (target) renderDetail(target);
+  }
+}
+
+function updateState(next) {
+  const prevLen = (STATE.runs || []).length;
+  const nextLen = (next.runs || []).length;
+  STATE = next;
+  // Auto-switch to "All Runs" when a second run dynamically appears
+  if (prevLen <= 1 && nextLen > 1) {
+    selectedTab = '__all__';
+  }
+  renderAll();
+}
+
+renderAll();
+
+</script>
+</body>
+</html>
