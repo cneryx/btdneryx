@@ -348,6 +348,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--champ-v2", required=True)
     p.add_argument("--champ-r1", required=True)
     p.add_argument("--g3b-s303", default="checkpoints_gate3b/v4_s303/spatial_latest.pt")
+    p.add_argument("--label-a", default="v4_champ_v2")
+    p.add_argument("--label-b", default="v4_champ_r1")
+    p.add_argument("--label-c", default="g3b_v4_s303")
     p.add_argument("--data-dir", default="data")
     p.add_argument("--map-path", default="data/maps/offside.toml")
     p.add_argument("--frame-skip", type=int, default=6)
@@ -386,15 +389,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     pairs_res = [
         eval_pair_mirror(
-            "v4_champ_v2", m_v2, s_v2, "v4_champ_r1", m_r1, s_r1,
+            args.label_a, m_v2, s_v2, args.label_b, m_r1, s_r1,
             snaps, args.data_dir, map_paths, args.frame_skip, args.max_ticks, device, amp_dtype, args.seed + 101,
         ),
         eval_pair_mirror(
-            "v4_champ_v2", m_v2, s_v2, "g3b_v4_s303", m_s303, s_s303,
+            args.label_a, m_v2, s_v2, args.label_c, m_s303, s_s303,
             snaps, args.data_dir, map_paths, args.frame_skip, args.max_ticks, device, amp_dtype, args.seed + 202,
         ),
         eval_pair_mirror(
-            "v4_champ_r1", m_r1, s_r1, "g3b_v4_s303", m_s303, s_s303,
+            args.label_b, m_r1, s_r1, args.label_c, m_s303, s_s303,
             snaps, args.data_dir, map_paths, args.frame_skip, args.max_ticks, device, amp_dtype, args.seed + 303,
         ),
     ]

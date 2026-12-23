@@ -1,0 +1,1034 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTDB1 Offside — Gate 0 to Gate 4B Overnight Campaign Dashboard</title>
+<style>
+  :root {
+    --bg-card: var(--card, #14171f);
+    --card-subtle: rgba(148, 163, 184, 0.06);
+    --fg: var(--foreground, #e8edf5);
+    --muted: var(--muted-foreground, #94a3b8);
+    --bd: var(--border, rgba(148, 163, 184, 0.18));
+    --c-primary: var(--primary, #38bdf8);
+    --c-success: var(--success, #22c55e);
+    --c-warning: var(--warning, #f59e0b);
+    --c-destructive: var(--destructive, #ef4444);
+    --c1: var(--chart-1, #38bdf8);
+    --c2: var(--chart-2, #22c55e);
+    --c3: var(--chart-3, #f59e0b);
+    --c4: var(--chart-4, #a78bfa);
+    --c5: var(--chart-5, #fb7185);
+    --c6: var(--chart-6, #2dd4bf);
+    --r: var(--radius, 10px);
+    --sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    width: 100%;
+    max-width: 728px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* Header */
+  .hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 2px 2px 6px 2px;
+    border-bottom: 1px solid var(--bd);
+  }
+  .hdr-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+  }
+  .hdr-sub {
+    margin: 2px 0 0 0;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .hdr-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+    background: rgba(34, 197, 94, 0.12);
+    color: var(--c-success);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Gate 0 Physics Strip */
+  .g0-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .g0-pill {
+    background: var(--bg-card);
+    border: 1px solid var(--bd);
+    border-radius: 8px;
+    padding: 6px 8px;
+  }
+  .g0-pill-k {
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--c1);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .g0-ok {
+    color: var(--c-success);
+    font-family: var(--mono);
+    font-size: 9px;
+  }
+  .g0-pill-v {
+    margin-top: 2px;
+    font-size: 10px;
+    color: var(--fg);
+    line-height: 1.25;
+  }
+  .g0-pill-v span { color: var(--muted); }
+
+  /* Card */
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    padding: 11px 12px;
+  }
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .sec-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--c1);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+  }
+  .sec-meta {
+    font-size: 10px;
+    color: var(--muted);
+    font-family: var(--mono);
+    white-space: nowrap;
+  }
+
+  /* 1. KPI Strip */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+  }
+  .kpi {
+    background: var(--bg-card);
+    border: 1px solid var(--bd);
+    border-radius: var(--r);
+    padding: 9px 10px 8px 10px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent, var(--c1));
+  }
+  .kpi-label {
+    font-size: 9.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .kpi-val {
+    margin-top: 3px;
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--fg);
+    line-height: 1.1;
+  }
+  .kpi-val.sm { font-size: 13.5px; padding-top: 3px; }
+  .kpi-sub {
+    margin-top: 3px;
+    font-size: 9.5px;
+    color: var(--muted);
+    line-height: 1.25;
+  }
+  .kpi-sub strong { color: var(--fg); font-weight: 600; }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .leg-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+  .leg-line {
+    width: 14px;
+    height: 2.5px;
+    border-radius: 2px;
+  }
+  .leg-dash {
+    width: 14px;
+    height: 0;
+    border-top: 2px dashed var(--c5);
+  }
+
+  /* Gate mini timeline */
+  .gate-notes {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .gn {
+    border: 1px solid var(--bd);
+    background: var(--card-subtle);
+    border-radius: 7px;
+    padding: 6px 7px;
+  }
+  .gn-t {
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--fg);
+    margin-bottom: 2px;
+  }
+  .gn-b {
+    font-size: 9.5px;
+    color: var(--muted);
+    line-height: 1.28;
+  }
+  .gn-b b { color: var(--fg); font-weight: 600; }
+
+  /* Section 3: H2H & 10-Bot */
+  .split-h2h {
+    display: grid;
+    grid-template-columns: 1.38fr 1fr;
+    gap: 10px;
+    align-items: start;
+  }
+  .hm-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 2px;
+    table-layout: fixed;
+    font-family: var(--mono);
+    font-size: 9px;
+  }
+  .hm-table th {
+    font-weight: 600;
+    color: var(--muted);
+    font-size: 8.5px;
+    padding: 3px 1px;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hm-table th.rlbl {
+    width: 58px;
+    text-align: right;
+    padding-right: 4px;
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .hm-table th.rlbl.champ { color: var(--c2); font-weight: 700; }
+  .hm-table td {
+    text-align: center;
+    padding: 5px 1px;
+    border-radius: 3px;
+    font-weight: 600;
+    color: var(--fg);
+    font-size: 8.75px;
+    line-height: 1;
+  }
+  .hm-diag {
+    background: rgba(148, 163, 184, 0.08);
+    color: var(--muted) !important;
+    font-weight: 400 !important;
+  }
+  .w-95 { background: rgba(34, 197, 94, 0.42); color: #f0fdf4 !important; }
+  .w-80 { background: rgba(34, 197, 94, 0.28); color: #dcfce7 !important; }
+  .w-60 { background: rgba(56, 189, 248, 0.24); color: #e0f2fe !important; }
+  .w-30 { background: rgba(245, 158, 11, 0.22); color: #fef3c7 !important; }
+  .w-10 { background: rgba(239, 68, 68, 0.20); color: #fee2e2 !important; }
+  .w-0  { background: rgba(239, 68, 68, 0.34); color: #fef2f2 !important; }
+
+  .hm-champ-row td {
+    outline: 1px solid rgba(34, 197, 94, 0.45);
+    outline-offset: -1px;
+  }
+
+  /* 10-bot mini pills for v4_champ_v3 */
+  .bot10-strip {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--bd);
+  }
+  .bot10-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9.5px;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+  .bot10-head b { color: var(--fg); }
+  .bot10-grid {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 4px;
+  }
+  .bcell {
+    background: var(--card-subtle);
+    border: 1px solid var(--bd);
+    border-radius: 5px;
+    padding: 4px 2px;
+    text-align: center;
+  }
+  .bcell-n {
+    font-size: 8px;
+    color: var(--muted);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .bcell-v {
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--c2);
+  }
+  .bcell-v.mid { color: var(--c1); }
+
+  /* Section 4: Critic + Gaps */
+  .split-bot {
+    display: grid;
+    grid-template-columns: 1.28fr 1fr;
+    gap: 10px;
+    align-items: start;
+  }
+  .mini-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    margin-top: 7px;
+  }
+  .mm {
+    background: var(--card-subtle);
+    border: 1px solid var(--bd);
+    border-radius: 6px;
+    padding: 5px 6px;
+    text-align: center;
+  }
+  .mm-k { font-size: 8.5px; color: var(--muted); }
+  .mm-v { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--fg); margin-top: 1px; }
+
+  .gap-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .gap {
+    border: 1px solid var(--bd);
+    border-left: 3px solid var(--gcol, var(--c3));
+    background: var(--card-subtle);
+    border-radius: 6px;
+    padding: 7px 8px;
+  }
+  .gap-t {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--fg);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .gap-tag {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(245, 158, 11, 0.14);
+    color: var(--c3);
+    white-space: nowrap;
+  }
+  .gap-tag.info {
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--c1);
+  }
+  .gap-tag.warn {
+    background: rgba(251, 113, 133, 0.14);
+    color: var(--c5);
+  }
+  .gap-b {
+    margin-top: 3px;
+    font-size: 9.75px;
+    color: var(--muted);
+    line-height: 1.32;
+  }
+  .gap-b b { color: var(--fg); font-weight: 600; }
+
+  .ftr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 2px 2px 0 2px;
+    font-size: 9.5px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  svg { display: block; width: 100%; overflow: visible; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header class="hdr">
+    <div>
+      <h1 class="hdr-title">BTDB1 Offside — Gate 0 → Gate 4B Overnight Campaign</h1>
+      <p class="hdr-sub">100% pure RL on frozen v6.24-verified physics &bull; <span class="mono">btdb-sim-v2026.3-gate0-frozen</span> &bull; <span class="mono">sim_hash c582b611…</span></p>
+    </div>
+    <div class="hdr-badge">&#9679; CHAMPION: v4_champ_v3 (100% NASH)</div>
+  </header>
+
+  <!-- Gate 0 Physics Verification Strip -->
+  <section class="g0-strip" aria-label="Gate 0 Sandbox Physics Checks">
+    <div class="g0-pill">
+      <div class="g0-pill-k"><span>G0.1 Jugg 4-2</span><span class="g0-ok">FIXED</span></div>
+      <div class="g0-pill-v"><strong>700 px/s</strong> (1.94&times; sim), 2&times; HUD bug, 5 dmg Ceramic <span>(no cascade)</span></div>
+    </div>
+    <div class="g0-pill">
+      <div class="g0-pill-k"><span>G0.2 ODS Ace 1-3</span><span class="g0-ok">VERIFIED</span></div>
+      <div class="g0-pill-v">Fires full <strong>16-dart</strong> volleys off-pitch <span>(y&gt;640)</span>, hits Ceramics</div>
+    </div>
+    <div class="g0-pill">
+      <div class="g0-pill-k"><span>G0.3 GZ 0-4</span><span class="g0-ok">VERIFIED</span></div>
+      <div class="g0-pill-v"><strong>Full wipe</strong> of MOAB + 4 Ceramics <span>(+5 HUD pops, 0 left)</span></div>
+    </div>
+    <div class="g0-pill">
+      <div class="g0-pill-k"><span>G0.4 MOAB Range</span><span class="g0-ok">VERIFIED</span></div>
+      <div class="g0-pill-v"><strong>1.0&times; hull edge</strong> +51 px broad, +68 px tail <span>(sim r=57 px)</span></div>
+    </div>
+  </section>
+
+  <!-- 1. KPI Strip -->
+  <section class="kpi-grid" aria-label="Key Performance Indicators">
+    <div class="kpi" style="--accent: var(--c2);">
+      <div class="kpi-label">Pure Nash Share</div>
+      <div class="kpi-val">100.0%</div>
+      <div class="kpi-sub">CI <strong>[100–100%]</strong> &bull; 8 agents, 0.0 expl</div>
+    </div>
+    <div class="kpi" style="--accent: var(--c1);">
+      <div class="kpi-label">v3 vs v2 H2H</div>
+      <div class="kpi-val">81.5%</div>
+      <div class="kpi-sub">CI <strong>[77.4–85.0%]</strong> &bull; N=400 mirror</div>
+    </div>
+    <div class="kpi" style="--accent: var(--c6);">
+      <div class="kpi-label">10-Bot / Farms</div>
+      <div class="kpi-val">97.6%</div>
+      <div class="kpi-sub">DFA-4 <strong>96.5%</strong> &bull; <strong>100%</strong> Farms &bull; <strong>9.66</strong> Aces</div>
+    </div>
+    <div class="kpi" style="--accent: var(--c5);">
+      <div class="kpi-label">Exploiter Drop</div>
+      <div class="kpi-val sm">94.2&rarr;3.0&rarr;0.0%</div>
+      <div class="kpi-sub">E1 <strong>0.5%</strong> sb &bull; E2 <strong>0.0%</strong> diag / 0.2% sb</div>
+    </div>
+    <div class="kpi" style="--accent: var(--c4);">
+      <div class="kpi-label">Critic &Delta;V&#8321; r&#770;</div>
+      <div class="kpi-val">+0.807</div>
+      <div class="kpi-sub">15,360 forks &bull; &Delta;V&#8325; acc <strong>78.6%</strong></div>
+    </div>
+  </section>
+
+  <!-- 2. Gate-by-Gate Progression Chart (SVG) -->
+  <section class="card">
+    <div class="sec-head">
+      <h2 class="sec-title"><span class="sec-num">2</span> Gate-by-Gate Progression (DFA-4 WR, 10-Bot WR &amp; Exploitability)</h2>
+      <div class="sec-meta">N=400 / matchup &bull; sim2real=True (post-G1)</div>
+    </div>
+    <div class="legend">
+      <span class="leg-item"><span class="leg-line" style="background:var(--c1);"></span>DFA-4 Pooled WR%</span>
+      <span class="leg-item"><span class="leg-line" style="background:var(--c2);"></span>10-Bot Pooled WR%</span>
+      <span class="leg-item"><span class="leg-dash"></span>League Exploiter WR% vs Target</span>
+    </div>
+    <!-- Fixed pixel height SVG: 702 x 216 -->
+    <svg viewBox="0 0 702 216" height="216" role="img" aria-label="Gate-by-gate progression chart">
+      <defs>
+        <linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.20"/>
+          <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.01"/>
+        </linearGradient>
+      </defs>
+
+      <!-- Horizontal gridlines: plot y from 18 (100%) to 168 (0%), height = 150 -->
+      <g stroke="rgba(148,163,184,0.16)" stroke-width="1">
+        <line x1="40" y1="18" x2="684" y2="18"/>
+        <line x1="40" y1="55.5" x2="684" y2="55.5" stroke-dasharray="3,3"/>
+        <line x1="40" y1="93" x2="684" y2="93" stroke-dasharray="3,3"/>
+        <line x1="40" y1="130.5" x2="684" y2="130.5" stroke-dasharray="3,3"/>
+        <line x1="40" y1="168" x2="684" y2="168"/>
+      </g>
+
+      <!-- Y-axis labels -->
+      <g fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="9.5" text-anchor="end">
+        <text x="34" y="21">100%</text>
+        <text x="34" y="58.5">75%</text>
+        <text x="34" y="96">50%</text>
+        <text x="34" y="133.5">25%</text>
+        <text x="34" y="171">0%</text>
+      </g>
+
+      <!-- Stage vertical divider bands -->
+      <g stroke="rgba(148,163,184,0.10)" stroke-width="1" stroke-dasharray="2,4">
+        <line x1="158" y1="12" x2="158" y2="168"/>
+        <line x1="330" y1="12" x2="330" y2="168"/>
+        <line x1="492" y1="12" x2="492" y2="168"/>
+      </g>
+
+      <!-- Stage x-positions (8 points from x=72 to x=654, step ~83.14)
+           0: bc_s2rT       x=72
+           1: G1 detlin/bce x=155  (wait keep step=83 -> 72, 155, 238, 321, 404, 487, 570, 653)
+           Let's place stage ticks cleanly:
+           x0=66  (bc_s2rT)      DFA4=22.0% (y=135.0)
+           x1=150 (G1 det/bce)   DFA4= 0.4% (y=167.4)
+           x2=234 (G1 sep/bce)   DFA4=45.6% (y=99.6)
+           x3=318 (G2 m22)       DFA4=95.3% (y=25.05)  10Bot=81.8% (y=45.3)
+           x4=402 (G3B V5-min)   DFA4=94.6% (y=26.1)   10Bot=92.6% (y=29.1)
+           x5=486 (G3B v4)       DFA4=96.0% (y=24.0)   10Bot=95.7% (y=24.45)
+           x6=570 (G4A r1->v2)   use 562 for r1? Better: 9 points!
+           step=74:
+           x0=64  bc_s2rT       DFA4=22.0% (135.0)  10B=9.8% (153.3)
+           x1=138 G1 det/bce    DFA4= 0.4% (167.4)
+           x2=212 G1 sep/bce    DFA4=45.6% (99.6)
+           x3=286 G2 m22 (3s)   DFA4=95.3% (25.1)   10B=81.8% (45.3)
+           x4=360 G3B V5-min    DFA4=94.6% (26.1)   10B=92.6% (29.1)
+           x5=434 G3B v4        DFA4=96.0% (24.0)   10B=95.7% (24.5)
+           x6=508 G4A champ_r1  DFA4=99.7% (18.5)   10B=99.2% (19.2)   Expl=94.2% (26.7)
+           x7=582 G4A champ_v2  DFA4=96.8% (22.8)   10B=98.5% (20.3)   Expl= 3.0% (163.5) [E1=0.5%, E2=3.0%]
+           x8=656 G4B champ_v3  DFA4=96.5% (23.3)   10B=97.6% (21.6)   Expl= 0.0% (168.0)
+      -->
+
+      <!-- Area under DFA-4 -->
+      <polygon points="64,168 64,135.0 138,167.4 212,99.6 286,25.1 360,26.1 434,24.0 508,18.5 582,22.8 656,23.3 656,168" fill="url(#gArea)"/>
+
+      <!-- Exploiter dashed curve (r1 -> v2 -> v3) -->
+      <polyline points="508,26.7 582,163.5 656,168.0" fill="none" stroke="#fb7185" stroke-width="2.2" stroke-dasharray="5,3"/>
+
+      <!-- 10-Bot WR line (G2..G4B + bc_s2rT standalone dot) -->
+      <polyline points="286,45.3 360,29.1 434,24.5 508,19.2 582,20.3 656,21.6" fill="none" stroke="#22c55e" stroke-width="2.4" stroke-linejoin="round"/>
+
+      <!-- DFA-4 WR line -->
+      <polyline points="64,135.0 138,167.4 212,99.6 286,25.1 360,26.1 434,24.0 508,18.5 582,22.8 656,23.3" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>
+
+      <!-- Points: DFA-4 -->
+      <g fill="#14171f" stroke="#38bdf8" stroke-width="2.2">
+        <circle cx="64" cy="135.0" r="3.6"/>
+        <circle cx="138" cy="167.4" r="3.6"/>
+        <circle cx="212" cy="99.6" r="3.6"/>
+        <circle cx="286" cy="25.1" r="3.6"/>
+        <circle cx="360" cy="26.1" r="3.6"/>
+        <circle cx="434" cy="24.0" r="3.6"/>
+        <circle cx="508" cy="18.5" r="3.6"/>
+        <circle cx="582" cy="22.8" r="3.6"/>
+        <circle cx="656" cy="23.3" r="4.2" fill="#38bdf8"/>
+      </g>
+
+      <!-- Points: 10-Bot -->
+      <g fill="#14171f" stroke="#22c55e" stroke-width="2">
+        <circle cx="64" cy="153.3" r="3"/>
+        <circle cx="286" cy="45.3" r="3.3"/>
+        <circle cx="360" cy="29.1" r="3.3"/>
+        <circle cx="434" cy="24.5" r="3.3"/>
+        <circle cx="508" cy="19.2" r="3.3"/>
+        <circle cx="582" cy="20.3" r="3.3"/>
+        <circle cx="656" cy="21.6" r="3.8" fill="#22c55e"/>
+      </g>
+
+      <!-- Points: Exploiter -->
+      <g fill="#fb7185" stroke="#14171f" stroke-width="1.5">
+        <rect x="504" y="22.7" width="8" height="8" rx="1.5"/>
+        <rect x="578" y="159.5" width="8" height="8" rx="1.5"/>
+        <rect x="652" y="164" width="8" height="8" rx="1.5"/>
+      </g>
+
+      <!-- Data labels (carefully spaced so zero overlap) -->
+      <g font-family="ui-monospace, Menlo, monospace" font-size="8.8" font-weight="700" text-anchor="middle">
+        <text x="64" y="126" fill="#38bdf8">22.0%</text>
+        <text x="64" y="164" fill="#22c55e" font-size="7.8">9.8%</text>
+        <text x="138" y="159" fill="#38bdf8">0.4%</text>
+        <text x="212" y="90" fill="#38bdf8">45.6%</text>
+        <text x="286" y="15.5" fill="#38bdf8">95.3%</text>
+        <text x="286" y="58" fill="#22c55e">81.8%</text>
+        <text x="360" y="15.5" fill="#38bdf8">94.6%</text>
+        <text x="360" y="42" fill="#22c55e">92.6%</text>
+        <text x="434" y="15.5" fill="#38bdf8">96.0%</text>
+        <text x="434" y="38" fill="#22c55e">95.7%</text>
+        <text x="508" y="11" fill="#38bdf8">99.7%</text>
+        <text x="508" y="42" fill="#fb7185">E1 94.2%</text>
+        <text x="582" y="13" fill="#22c55e">98.5%</text>
+        <text x="582" y="155" fill="#fb7185">E2 3.0%</text>
+        <text x="656" y="13" fill="#22c55e">97.6%</text>
+        <text x="656" y="159" fill="#fb7185">0.0%*</text>
+      </g>
+
+      <!-- X-axis labels -->
+      <g fill="#94a3b8" font-family="-apple-system, Segoe UI, sans-serif" font-size="9" text-anchor="middle">
+        <text x="64" y="185" fill="#e8edf5" font-weight="600">bc_s2rT</text>
+        <text x="64" y="196" font-size="8">Baseline</text>
+
+        <text x="138" y="185" fill="#e8edf5" font-weight="600">G1 detlin</text>
+        <text x="138" y="196" font-size="8">bce / mse 0.2%</text>
+
+        <text x="212" y="185" fill="#e8edf5" font-weight="600">G1 sepgru</text>
+        <text x="212" y="196" font-size="8">bce (PF 94.7%)</text>
+
+        <text x="286" y="185" fill="#e8edf5" font-weight="600">G2 m22</text>
+        <text x="286" y="196" font-size="8">3-seed PASS</text>
+
+        <text x="360" y="185" fill="#e8edf5" font-weight="600">G3B V5</text>
+        <text x="360" y="196" font-size="8">293 upd (565s)</text>
+
+        <text x="434" y="185" fill="#e8edf5" font-weight="600">G3B v4</text>
+        <text x="434" y="196" font-size="8">800 upd (530s)</text>
+
+        <text x="508" y="185" fill="#e8edf5" font-weight="600">G4A r1</text>
+        <text x="508" y="196" font-size="8">1800 upd</text>
+
+        <text x="582" y="185" fill="#e8edf5" font-weight="600">G4A v2</text>
+        <text x="582" y="196" font-size="8">E1 crushed</text>
+
+        <text x="656" y="185" fill="#22c55e" font-weight="700">G4B v3</text>
+        <text x="656" y="196" font-size="8">100% Nash</text>
+      </g>
+    </svg>
+
+    <div class="gate-notes">
+      <div class="gn">
+        <div class="gn-t">Gate 1: Unbundling (24 runs)</div>
+        <div class="gn-b"><b>detlin/mse 0.7%</b>, <b>detlin/bce 0.9%</b> vs <b>sepgru/mse 92.5%</b> &amp; <b>sepgru/bce 94.7%</b> ProFarm (3/3 &ge;90%).</div>
+      </div>
+      <div class="gn">
+        <div class="gn-t">Gate 2: mode=22 League</div>
+        <div class="gn-b">Fixed m23 collapse (0% DFA-4). <b>99.3%</b> vs v2_c16, <b>98.7%</b> vs v3_latest, <b>100%</b> DFA Farms.</div>
+      </div>
+      <div class="gn">
+        <div class="gn-t">Gate 3A/B: v4 vs V5-min</div>
+        <div class="gn-b">3A clone <b>97.0%</b> PF / 60.2% vs s303. 3B equal-clock: v4 sweeps <b>71.4%</b> paired / <b>88.5%</b> best, solves s101 (<b>92.1%</b> vs 21.8%).</div>
+      </div>
+      <div class="gn">
+        <div class="gn-t">Gate 4A/B: Red-Team Loop</div>
+        <div class="gn-b">E1 hit r1 at <b>94.2%</b> &rarr; v2 <b>0.5%</b> sb. E2 hit v2 at <b>3.0%</b> &rarr; v3 <b>0.0%</b> diag / <b>0.2%</b> sb. *Max 0.0% diag.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Final 8-Agent H2H & 10-Bot Comparison -->
+  <section class="card">
+    <div class="sec-head">
+      <h2 class="sec-title"><span class="sec-num">3</span> Final 8-Agent Mirror-Balanced H2H &amp; 10-Bot Breakdown</h2>
+      <div class="sec-meta">N=400/pair (11,200 games) &bull; skew &minus;0.55pp (z=&minus;0.58)</div>
+    </div>
+
+    <div class="split-h2h">
+      <!-- Left: Compact 8x8 H2H Matrix -->
+      <div>
+        <table class="hm-table" aria-label="8-agent H2H win rate matrix">
+          <thead>
+            <tr>
+              <th class="rlbl">Row \ Col</th>
+              <th>v3</th>
+              <th>v2</th>
+              <th>E2</th>
+              <th>E1</th>
+              <th>r1</th>
+              <th>s303</th>
+              <th>v2c16</th>
+              <th>v3lat</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hm-champ-row">
+              <th class="rlbl champ">v4_v3 &#9733;</th>
+              <td class="hm-diag">&mdash;</td>
+              <td class="w-80">81.5</td>
+              <td class="w-95">99.8</td>
+              <td class="w-95">98.8</td>
+              <td class="w-80">93.5</td>
+              <td class="w-80">85.6</td>
+              <td class="w-95">99.5</td>
+              <td class="w-95">98.8</td>
+            </tr>
+            <tr>
+              <th class="rlbl">v4_v2</th>
+              <td class="w-10">18.5</td>
+              <td class="hm-diag">&mdash;</td>
+              <td class="w-95">96.8</td>
+              <td class="w-95">99.4</td>
+              <td class="w-80">82.8</td>
+              <td class="w-95">99.0</td>
+              <td class="w-95">99.8</td>
+              <td class="w-95">100</td>
+            </tr>
+            <tr>
+              <th class="rlbl">expl_v2</th>
+              <td class="w-0">0.2</td>
+              <td class="w-0">3.2</td>
+              <td class="hm-diag">&mdash;</td>
+              <td class="w-0">0.0</td>
+              <td class="w-0">0.2</td>
+              <td class="w-0">0.0</td>
+              <td class="w-0">0.0</td>
+              <td class="w-0">0.0</td>
+            </tr>
+            <tr>
+              <th class="rlbl">expl_r1</th>
+              <td class="w-0">1.2</td>
+              <td class="w-0">0.6</td>
+              <td class="w-95">100</td>
+              <td class="hm-diag">&mdash;</td>
+              <td class="w-80">94.2</td>
+              <td class="w-30">38.1</td>
+              <td class="w-95">99.8</td>
+              <td class="w-0">4.9</td>
+            </tr>
+            <tr>
+              <th class="rlbl">v4_r1</th>
+              <td class="w-0">6.5</td>
+              <td class="w-10">17.2</td>
+              <td class="w-95">99.8</td>
+              <td class="w-0">5.8</td>
+              <td class="hm-diag">&mdash;</td>
+              <td class="w-95">96.8</td>
+              <td class="w-95">100</td>
+              <td class="w-95">99.8</td>
+            </tr>
+            <tr>
+              <th class="rlbl">g3b_s303</th>
+              <td class="w-10">14.4</td>
+              <td class="w-0">1.0</td>
+              <td class="w-95">100</td>
+              <td class="w-60">61.9</td>
+              <td class="w-0">3.2</td>
+              <td class="hm-diag">&mdash;</td>
+              <td class="w-95">100</td>
+              <td class="w-95">100</td>
+            </tr>
+            <tr>
+              <th class="rlbl">v2_c16</th>
+              <td class="w-0">0.5</td>
+              <td class="w-0">0.2</td>
+              <td class="w-95">100</td>
+              <td class="w-0">0.2</td>
+              <td class="w-0">0.0</td>
+              <td class="w-0">0.0</td>
+              <td class="hm-diag">&mdash;</td>
+              <td class="w-30">33.9</td>
+            </tr>
+            <tr>
+              <th class="rlbl">v3_lat</th>
+              <td class="w-0">1.2</td>
+              <td class="w-0">0.0</td>
+              <td class="w-95">100</td>
+              <td class="w-95">95.1</td>
+              <td class="w-0">0.2</td>
+              <td class="w-0">0.0</td>
+              <td class="w-60">66.1</td>
+              <td class="hm-diag">&mdash;</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Right: Horizontal SVG Bars (10-Bot WR + WR vs Nash) -->
+      <div>
+        <div class="legend" style="margin-bottom:4px; gap:10px; font-size:9px;">
+          <span class="leg-item"><span class="leg-dot" style="background:var(--c2);"></span>10-Bot WR%</span>
+          <span class="leg-item"><span class="leg-dot" style="background:var(--c1);"></span>WR% vs Nash (v3)</span>
+        </div>
+        <!-- Fixed pixel height SVG: 290 x 168 -->
+        <svg viewBox="0 0 290 168" height="168" role="img" aria-label="10-bot win rate and expected win rate vs Nash">
+          <!-- 8 rows, y step = 20, bar height = 6.5 each -->
+          <g font-family="ui-monospace, Menlo, monospace" font-size="8.5">
+            <!-- Row 0: v4_v3 -->
+            <text x="54" y="13" fill="#22c55e" font-weight="700" text-anchor="end">v4_v3</text>
+            <rect x="59" y="4" width="181.5" height="6" rx="2" fill="#22c55e"/>
+            <text x="244" y="9.5" fill="#e8edf5" font-size="7.8">97.6%</text>
+            <rect x="59" y="11" width="93.0" height="5.5" rx="2" fill="#38bdf8"/>
+            <text x="155" y="16" fill="#94a3b8" font-size="7.2">50.0% (Nash 100%)</text>
+
+            <!-- Row 1: v4_v2 -->
+            <text x="54" y="33.5" fill="#e8edf5" text-anchor="end">v4_v2</text>
+            <rect x="59" y="24.5" width="183.2" height="6" rx="2" fill="#22c55e" fill-opacity="0.82"/>
+            <text x="246" y="30" fill="#e8edf5" font-size="7.8">98.5%</text>
+            <rect x="59" y="31.5" width="34.4" height="5.5" rx="2" fill="#38bdf8" fill-opacity="0.82"/>
+            <text x="97" y="36.5" fill="#94a3b8" font-size="7.2">18.5%</text>
+
+            <!-- Row 2: v4_r1 -->
+            <text x="54" y="54" fill="#e8edf5" text-anchor="end">v4_r1</text>
+            <rect x="59" y="45" width="184.5" height="6" rx="2" fill="#22c55e" fill-opacity="0.72"/>
+            <text x="247" y="50.5" fill="#e8edf5" font-size="7.8">99.2%</text>
+            <rect x="59" y="52" width="12.1" height="5.5" rx="2" fill="#38bdf8" fill-opacity="0.72"/>
+            <text x="74.5" y="57" fill="#94a3b8" font-size="7.2">6.5%</text>
+
+            <!-- Row 3: g3b_s303 -->
+            <text x="54" y="74.5" fill="#e8edf5" text-anchor="end">g3b_s303</text>
+            <rect x="59" y="65.5" width="173.5" height="6" rx="2" fill="#22c55e" fill-opacity="0.65"/>
+            <text x="236" y="71" fill="#e8edf5" font-size="7.8">93.3%</text>
+            <rect x="59" y="72.5" width="26.8" height="5.5" rx="2" fill="#38bdf8" fill-opacity="0.65"/>
+            <text x="89" y="77.5" fill="#94a3b8" font-size="7.2">14.4%</text>
+
+            <!-- Row 4: v2_c16 -->
+            <text x="54" y="95" fill="#94a3b8" text-anchor="end">v2_c16</text>
+            <rect x="59" y="86" width="100.0" height="6" rx="2" fill="#f59e0b" fill-opacity="0.78"/>
+            <text x="162.5" y="91.5" fill="#e8edf5" font-size="7.8">53.8%</text>
+            <rect x="59" y="93" width="2.0" height="5.5" rx="1" fill="#38bdf8" fill-opacity="0.55"/>
+            <text x="64" y="98" fill="#94a3b8" font-size="7.2">0.5%</text>
+
+            <!-- Row 5: v3_lat -->
+            <text x="54" y="115.5" fill="#94a3b8" text-anchor="end">v3_lat</text>
+            <rect x="59" y="106.5" width="3.5" height="6" rx="1" fill="#ef4444"/>
+            <text x="66" y="112" fill="#94a3b8" font-size="7.8">1.9%</text>
+            <rect x="59" y="113.5" width="2.3" height="5.5" rx="1" fill="#38bdf8" fill-opacity="0.55"/>
+            <text x="65" y="118.5" fill="#94a3b8" font-size="7.2">1.2%</text>
+
+            <!-- Row 6: expl_r1 -->
+            <text x="54" y="136" fill="#94a3b8" text-anchor="end">expl_r1</text>
+            <rect x="59" y="127" width="1.5" height="6" rx="1" fill="#ef4444"/>
+            <text x="64" y="132.5" fill="#94a3b8" font-size="7.8">0.0% (0F)</text>
+            <rect x="59" y="134" width="2.3" height="5.5" rx="1" fill="#fb7185"/>
+            <text x="65" y="139" fill="#94a3b8" font-size="7.2">1.2%</text>
+
+            <!-- Row 7: expl_v2 -->
+            <text x="54" y="156.5" fill="#94a3b8" text-anchor="end">expl_v2</text>
+            <rect x="59" y="147.5" width="1.5" height="6" rx="1" fill="#ef4444"/>
+            <text x="64" y="153" fill="#94a3b8" font-size="7.8">0.0% (1.4%F)</text>
+            <rect x="59" y="154.5" width="1.5" height="5.5" rx="1" fill="#fb7185"/>
+            <text x="64" y="159.5" fill="#94a3b8" font-size="7.2">0.2%</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Compact 10-Bot Breakdown for Champion v4_champ_v3 -->
+    <div class="bot10-strip">
+      <div class="bot10-head">
+        <span><b>v4_champ_v3</b> per-bot WR% (N=400 each)</span>
+        <span class="mono">AvgR <b>17.6</b> &bull; R18+ <b>89.2%</b> &bull; Farms <b>100%</b> (MaxF <b>7.24</b>) &bull; Aces <b>9.66</b>/g (vs v2 4.20)</span>
+      </div>
+      <div class="bot10-grid">
+        <div class="bcell"><div class="bcell-n">GM</div><div class="bcell-v mid">95.5</div></div>
+        <div class="bcell"><div class="bcell-n">Greedy</div><div class="bcell-v">98.5</div></div>
+        <div class="bcell"><div class="bcell-n">ProFrm</div><div class="bcell-v mid">94.2</div></div>
+        <div class="bcell"><div class="bcell-n">FAO</div><div class="bcell-v">97.8</div></div>
+        <div class="bcell"><div class="bcell-n">NFM</div><div class="bcell-v">99.8</div></div>
+        <div class="bcell"><div class="bcell-n">HFI</div><div class="bcell-v">99.0</div></div>
+        <div class="bcell"><div class="bcell-n">NFI</div><div class="bcell-v">99.8</div></div>
+        <div class="bcell"><div class="bcell-n">TFW</div><div class="bcell-v mid">93.0</div></div>
+        <div class="bcell"><div class="bcell-n">CBM</div><div class="bcell-v">99.0</div></div>
+        <div class="bcell"><div class="bcell-n">NIV</div><div class="bcell-v">99.5</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Valid Split-Half Critic Audit & Honest Remaining Gaps -->
+  <section class="card">
+    <div class="sec-head">
+      <h2 class="sec-title"><span class="sec-num">4</span> Split-Half Critic Audit (15,360 Forks) &amp; Honest Remaining Gaps</h2>
+      <div class="sec-meta">v4_champ_v2 &bull; 120 states &times; 64/arm &bull; R1–R12</div>
+    </div>
+
+    <div class="split-bot">
+      <!-- Left: Critic Disattenuated r & Sign Acc SVG -->
+      <div>
+        <div class="legend" style="margin-bottom:4px; gap:10px; font-size:9px;">
+          <span class="leg-item"><span class="leg-dot" style="background:var(--c4);"></span>Disattenuated r (r&#770;)</span>
+          <span class="leg-item"><span class="leg-dot" style="background:var(--c6);"></span>Sign Acc (&ge;2&middot;SE, n=14)</span>
+        </div>
+        <!-- Fixed pixel height SVG: 382 x 146 -->
+        <svg viewBox="0 0 382 146" height="146" role="img" aria-label="Critic audit disattenuated correlation and sign accuracy">
+          <!-- Reference noise ceiling line at raw scale? Here bars are 0..1.0 mapped to x=62..332 (width=270) -->
+          <g stroke="rgba(148,163,184,0.14)" stroke-width="1">
+            <line x1="62" y1="6" x2="62" y2="112"/>
+            <line x1="129.5" y1="6" x2="129.5" y2="112" stroke-dasharray="2,3"/>
+            <line x1="197" y1="6" x2="197" y2="112" stroke-dasharray="2,3"/>
+            <line x1="264.5" y1="6" x2="264.5" y2="112" stroke-dasharray="2,3"/>
+            <line x1="332" y1="6" x2="332" y2="112" stroke-dasharray="2,3"/>
+          </g>
+          <g fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="8" text-anchor="middle">
+            <text x="62" y="122">0.0</text>
+            <text x="129.5" y="122">0.25</text>
+            <text x="197" y="122">0.50</text>
+            <text x="264.5" y="122">0.75</text>
+            <text x="332" y="122">1.0</text>
+          </g>
+
+          <!-- 5 signals, row height 21 -->
+          <g font-family="ui-monospace, Menlo, monospace" font-size="8.5">
+            <!-- ΔV1: r^=0.807 (217.9), acc=71.4% (192.8) -->
+            <text x="56" y="18" fill="#e8edf5" font-weight="700" text-anchor="end">&Delta;V&#8321;</text>
+            <rect x="62" y="8" width="217.9" height="6.5" rx="2" fill="#a78bfa"/>
+            <text x="284" y="14" fill="#e8edf5" font-weight="700">+0.807</text>
+            <rect x="62" y="15.5" width="192.8" height="5.5" rx="2" fill="#2dd4bf" fill-opacity="0.88"/>
+            <text x="259" y="21" fill="#94a3b8" font-size="7.5">71.4%</text>
+
+            <!-- ΔV5: r^=0.762 (205.7), acc=78.6% (212.2) -->
+            <text x="56" y="39" fill="#e8edf5" font-weight="700" text-anchor="end">&Delta;V&#8325;</text>
+            <rect x="62" y="29" width="205.7" height="6.5" rx="2" fill="#a78bfa" fill-opacity="0.9"/>
+            <text x="272" y="35" fill="#e8edf5">+0.762</text>
+            <rect x="62" y="36.5" width="212.2" height="5.5" rx="2" fill="#2dd4bf"/>
+            <text x="278" y="42" fill="#2dd4bf" font-weight="700" font-size="7.5">78.6%</text>
+
+            <!-- ΔA_GAE: r^=0.629 (169.8), acc=71.4% (192.8) -->
+            <text x="56" y="60" fill="#e8edf5" text-anchor="end">&Delta;A_GAE</text>
+            <rect x="62" y="50" width="169.8" height="6.5" rx="2" fill="#a78bfa" fill-opacity="0.72"/>
+            <text x="236" y="56" fill="#e8edf5">+0.629</text>
+            <rect x="62" y="57.5" width="192.8" height="5.5" rx="2" fill="#2dd4bf" fill-opacity="0.75"/>
+            <text x="259" y="63" fill="#94a3b8" font-size="7.5">71.4%</text>
+
+            <!-- ΔV20: r^=0.461 (124.5), acc=67.9% (183.3) -->
+            <text x="56" y="81" fill="#e8edf5" text-anchor="end">&Delta;V&#8322;&#8320;</text>
+            <rect x="62" y="71" width="124.5" height="6.5" rx="2" fill="#a78bfa" fill-opacity="0.58"/>
+            <text x="190" y="77" fill="#94a3b8">+0.461</text>
+            <rect x="62" y="78.5" width="183.3" height="5.5" rx="2" fill="#2dd4bf" fill-opacity="0.62"/>
+            <text x="249" y="84" fill="#94a3b8" font-size="7.5">67.9%</text>
+
+            <!-- Δlogπ: r^=0.259 (69.9), acc=28.6% (77.2) -->
+            <text x="56" y="102" fill="#94a3b8" text-anchor="end">&Delta;log&pi;</text>
+            <rect x="62" y="92" width="69.9" height="6.5" rx="2" fill="#64748b"/>
+            <text x="136" y="98" fill="#94a3b8">+0.259</text>
+            <rect x="62" y="99.5" width="77.2" height="5.5" rx="2" fill="#fb7185" fill-opacity="0.75"/>
+            <text x="143" y="105" fill="#fb7185" font-size="7.5">28.6% (prior)</text>
+          </g>
+
+          <!-- Round bucket pill strip inside SVG footer -->
+          <text x="62" y="139" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="8">
+            r(&Delta;V&#8321;) by round:
+          </text>
+          <text x="148" y="139" fill="#22c55e" font-family="ui-monospace, Menlo, monospace" font-size="8" font-weight="700">R1–R4 +0.656</text>
+          <text x="218" y="139" fill="#f59e0b" font-family="ui-monospace, Menlo, monospace" font-size="8" font-weight="700">R5–R8 +0.132</text>
+          <text x="292" y="139" fill="#fb7185" font-family="ui-monospace, Menlo, monospace" font-size="8" font-weight="700">R9–R12 &minus;0.152</text>
+        </svg>
+
+        <div class="mini-metrics">
+          <div class="mm">
+            <div class="mm-k">r(V, P<sub>emp</sub>)</div>
+            <div class="mm-v">+0.656</div>
+          </div>
+          <div class="mm">
+            <div class="mm-k">Brier (Step-1)</div>
+            <div class="mm-v">0.052 (0.041)</div>
+          </div>
+          <div class="mm">
+            <div class="mm-k">Noise Ceil r<sub>max</sub></div>
+            <div class="mm-v">0.712</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: 3 Honest Remaining Gaps -->
+      <div class="gap-list">
+        <div class="gap" style="--gcol: var(--c3);">
+          <div class="gap-t">
+            <span>1. R20+ T4 BRF / GZ Depth</span>
+            <span class="gap-tag">R25+ = 0.0%</span>
+          </div>
+          <div class="gap-b">R20–R30 probe (200 states, start <b>R24.89</b>): v3 vs v2 = <b>48.2%</b> (max <b>R45</b>, R30+ 23.0%), v3 vs s303 = <b>72.5%</b>. Yet <b>BRF = 0.0%</b>, GZ act <b>4.8%</b>, SMFC act <b>21.8%</b> — needs mid-game forked curricula.</div>
+        </div>
+        <div class="gap" style="--gcol: var(--c5);">
+          <div class="gap-t">
+            <span>2. R5–R12 Critic SNR &amp; Bias</span>
+            <span class="gap-tag warn">bias +0.160</span>
+          </div>
+          <div class="gap-b">Strong early placement signal (<b>R1–R4 r=+0.656</b>), but correlation collapses mid-game (<b>R5–R8 +0.132</b>, <b>R9–R12 &minus;0.152</b>). Calibration ECE is <b>0.161</b> (<b>0.108</b> post-step-1).</div>
+        </div>
+        <div class="gap" style="--gcol: var(--c1);">
+          <div class="gap-t">
+            <span>3. Live btdb_live Deployment</span>
+            <span class="gap-tag info">NEXT GATE</span>
+          </div>
+          <div class="gap-b">Validated on Offside sandbox physics (<b>sim2real=True</b>), not yet closed-loop on live matchmaking with real vision/OCR latency, unseen maps, and human ZOMG/GZ micro.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="ftr">
+    <span>Gate 0 &rarr; 4B &bull; Offside (480&times;640) &bull; Zero shaping / zero BC-KL (G2–G4B)</span>
+    <span>final_championship_v3.json &bull; critic_audit_champ_v2.json</span>
+  </footer>
+
+</div>
+</body>
+</html>

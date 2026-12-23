@@ -1,0 +1,57 @@
+[CLI] rl/train_spatial.py --init-ckpt checkpoints_gate4/v4_champ_v2/spatial_latest.pt --save-dir checkpoints_gate4/v4_champ_v3 --run-name gate4_v4_champ_v3 --league-dir checkpoints_gate4/champ_r1_league --league-allow-hash-mismatch --critic-arch separate_gru --vf-loss bce --sim2real --gamma 1.0 --gae-lambda 0.95 --shaping 0.0 --no-async-ppo --ppo-epochs 2 --target-kl 0.02 --bc-kl-coef 0.0 --type-explore-eps 0.0 --coarse-explore-eps 0.0 --mode 22 --league-frac 0.60 --fork-archive data/fork_archives/offside_dfa_r15_35_v3.btdbarch --fork-prob 0.25 --fork-burnin 12 --num-envs 1024 --rollout-steps 128 --updates 800 --lr 8e-5 --lr-end 1e-5 --lr-schedule cosine --ent-coef 0.0018 --ent-coef-end 0.0003 --spatial-ent-coef 0.00006 --spatial-ent-coef-end 0.00001 --critic-warmup-updates 10 --cycle-updates 200 --seed 2026 --eval-games 0 --save-every 100 --log-every 20 --log-file logs/gate4_champion/champ_v3.log
+[PROVENANCE] sim_hash=c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228 SIM_PHYSICS_VERSION=btdb-sim-v2026.3-gate0-frozen
+[SPATIAL-PPO] Loaded checkpoints_gate4/v4_champ_v2/spatial_latest.pt (start_upd=0, hidden=512/384, ptr=64, critic=separate_gru, vf=bce)
+[FORK-ARCHIVE] Loaded 2750 snaps from data/fork_archives/offside_dfa_r15_35_v3.btdbarch (prob=0.25, burnin=12, strata={'R14-17': 550, 'R18-20': 600, 'R21-24': 600, 'R25-28': 550, 'R29-35': 450})
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_gate4\champ_r1_league\hof_v3_latest.pt: ckpt='<missing>' != env='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_gate4\champ_r1_league\hof_v2_c16.pt: ckpt='<missing>' != env='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' (--league-allow-hash-mismatch enabled)
+[LEAGUE] Loaded 20 snapshots: hof_exploiter_vs_r1(s2r=1), hof_exploiter_vs_v2(s2r=1), hof_g2_s101(s2r=1), hof_g2_s303(s2r=1), hof_g3b_v4_s101(s2r=1), hof_g3b_v4_s202(s2r=1), hof_g3b_v4_s303(s2r=1), hof_v3_latest(s2r=0), hof_v4_champ_v2(s2r=1), hof_v2_c16(s2r=0), spatial_c17(s2r=1), spatial_c18(s2r=1), spatial_c19(s2r=1), spatial_c20(s2r=1), spatial_c21(s2r=1), spatial_c22(s2r=1), spatial_c23(s2r=1), spatial_c24(s2r=1), spatial_c25(s2r=1), spatial_c26(s2r=1)
+[SPATIAL-PPO] envs=1024 (halves=2x512, ext_p1=320, learners=1152 DUAL-SP), mode=22, drills=False, critic=separate_gru/bce, sim2real=True, seed=2026, league=20 (2-slot drain PFSP), cuda_graph=True+fused_cf, async_vtrace=False
+upd=    1 | sps= 175.0k | ep=   0 WR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.358 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   20 | sps= 213.6k | ep=3036 WR= 81.7% avgR=17.4 | pg=-0.0012 vf=0.230 kl=0.0003 | entT=0.209 entC=2.55 entF=1.29
+upd=   40 | sps= 194.4k | ep=3282 WR= 84.6% avgR=17.7 | pg=-0.0004 vf=0.185 kl=0.0005 | entT=0.261 entC=2.43 entF=1.46
+upd=   60 | sps= 191.6k | ep=3490 WR= 87.2% avgR=17.1 | pg=-0.0004 vf=0.196 kl=0.0005 | entT=0.247 entC=2.80 entF=1.67
+upd=   80 | sps= 190.2k | ep=3483 WR= 86.9% avgR=17.6 | pg=-0.0006 vf=0.327 kl=0.0006 | entT=0.259 entC=2.99 entF=1.71
+upd=  100 | sps= 189.5k | ep=3528 WR= 85.9% avgR=17.6 | pg=-0.0005 vf=0.263 kl=0.0006 | entT=0.235 entC=2.98 entF=1.64
+upd=  120 | sps= 189.0k | ep=3403 WR= 84.1% avgR=17.8 | pg=-0.0008 vf=0.328 kl=0.0005 | entT=0.254 entC=2.80 entF=1.65
+upd=  140 | sps= 188.7k | ep=3527 WR= 84.9% avgR=17.3 | pg=-0.0008 vf=0.234 kl=0.0004 | entT=0.261 entC=2.83 entF=1.70
+upd=  160 | sps= 188.7k | ep=3592 WR= 87.2% avgR=17.2 | pg=-0.0007 vf=0.240 kl=0.0004 | entT=0.249 entC=2.73 entF=1.79
+upd=  180 | sps= 188.6k | ep=3612 WR= 88.1% avgR=16.9 | pg=-0.0008 vf=0.292 kl=0.0006 | entT=0.242 entC=2.84 entF=1.72
+upd=  200 | sps= 188.6k | ep=3471 WR= 86.6% avgR=17.5 | pg=-0.0006 vf=0.205 kl=0.0004 | entT=0.238 entC=3.17 entF=1.88
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_gate4\champ_r1_league\spatial_c27.pt
+[PFSP-STATS@upd=200] hof_exploiter_vs_r1(s2r=1):95.0%(310) | hof_exploiter_vs_v2(s2r=1):96.2%(625) | hof_g2_s101(s2r=1):84.6%(279) | hof_g2_s303(s2r=1):93.1%(349) | hof_g3b_v4_s101(s2r=1):88.4%(306) | hof_g3b_v4_s202(s2r=1):86.6%(347) | hof_g3b_v4_s303(s2r=1):91.2%(552) | hof_v3_latest(s2r=0):98.6%(714) | hof_v4_champ_v2(s2r=1):50.4%(234) | hof_v2_c16(s2r=0):94.3%(690) | spatial_c17(s2r=1):78.0%(656) | spatial_c18(s2r=1):93.4%(295) | spatial_c19(s2r=1):90.6%(261) | spatial_c20(s2r=1):84.5%(329) | spatial_c21(s2r=1):80.0%(550) | spatial_c22(s2r=1):75.9%(380) | spatial_c23(s2r=1):77.7%(603) | spatial_c24(s2r=1):80.3%(269) | spatial_c25(s2r=1):76.9%(270) | spatial_c26(s2r=1):68.8%(192) | spatial_c27(s2r=1):0.0%(0)
+upd=  220 | sps= 188.3k | ep=3498 WR= 86.1% avgR=17.6 | pg=-0.0008 vf=0.214 kl=0.0005 | entT=0.260 entC=3.10 entF=1.81
+upd=  240 | sps= 188.3k | ep=3502 WR= 85.1% avgR=17.4 | pg=-0.0009 vf=0.325 kl=0.0004 | entT=0.272 entC=3.05 entF=1.89
+upd=  260 | sps= 188.2k | ep=3539 WR= 85.0% avgR=17.5 | pg=-0.0010 vf=0.303 kl=0.0005 | entT=0.278 entC=2.90 entF=1.87
+upd=  280 | sps= 188.2k | ep=3557 WR= 85.2% avgR=17.3 | pg=-0.0006 vf=0.298 kl=0.0004 | entT=0.274 entC=3.03 entF=1.97
+upd=  300 | sps= 188.1k | ep=3409 WR= 85.4% avgR=17.6 | pg=-0.0009 vf=0.352 kl=0.0005 | entT=0.271 entC=3.13 entF=2.08
+upd=  320 | sps= 188.0k | ep=3325 WR= 84.6% avgR=17.7 | pg=-0.0008 vf=0.316 kl=0.0005 | entT=0.275 entC=3.01 entF=2.10
+upd=  340 | sps= 188.0k | ep=3452 WR= 87.1% avgR=17.4 | pg=-0.0008 vf=0.272 kl=0.0005 | entT=0.291 entC=2.98 entF=2.08
+upd=  360 | sps= 188.0k | ep=3472 WR= 87.3% avgR=17.4 | pg=-0.0007 vf=0.241 kl=0.0003 | entT=0.288 entC=3.00 entF=2.08
+upd=  380 | sps= 188.0k | ep=3273 WR= 84.1% avgR=17.9 | pg=-0.0007 vf=0.216 kl=0.0003 | entT=0.286 entC=2.95 entF=2.17
+upd=  400 | sps= 188.0k | ep=3359 WR= 84.4% avgR=18.0 | pg=-0.0010 vf=0.239 kl=0.0003 | entT=0.275 entC=2.83 entF=2.10
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_gate4\champ_r1_league\spatial_c28.pt
+[PFSP-STATS@upd=400] hof_exploiter_vs_r1(s2r=1):95.2%(1161) | hof_exploiter_vs_v2(s2r=1):97.2%(893) | hof_g2_s101(s2r=1):84.6%(279) | hof_g2_s303(s2r=1):92.5%(752) | hof_g3b_v4_s101(s2r=1):88.4%(306) | hof_g3b_v4_s202(s2r=1):87.4%(656) | hof_g3b_v4_s303(s2r=1):90.5%(1245) | hof_v3_latest(s2r=0):98.2%(1120) | hof_v4_champ_v2(s2r=1):71.3%(1543) | hof_v2_c16(s2r=0):93.3%(1089) | spatial_c17(s2r=1):75.7%(1049) | spatial_c18(s2r=1):93.4%(295) | spatial_c19(s2r=1):90.6%(261) | spatial_c20(s2r=1):85.8%(671) | spatial_c21(s2r=1):79.0%(944) | spatial_c22(s2r=1):80.1%(1199) | spatial_c23(s2r=1):77.6%(605) | spatial_c24(s2r=1):80.3%(269) | spatial_c25(s2r=1):79.9%(828) | spatial_c26(s2r=1):77.0%(549) | spatial_c27(s2r=1):70.9%(551) | spatial_c28(s2r=1):0.0%(0)
+upd=  420 | sps= 187.8k | ep=3257 WR= 83.8% avgR=17.9 | pg=-0.0005 vf=0.270 kl=0.0003 | entT=0.266 entC=2.82 entF=2.14
+upd=  440 | sps= 187.8k | ep=3249 WR= 83.5% avgR=18.2 | pg=-0.0007 vf=0.295 kl=0.0002 | entT=0.262 entC=2.85 entF=2.16
+upd=  460 | sps= 187.7k | ep=3231 WR= 83.6% avgR=18.1 | pg=-0.0007 vf=0.267 kl=0.0003 | entT=0.253 entC=2.81 entF=2.19
+upd=  480 | sps= 187.7k | ep=3291 WR= 85.4% avgR=18.2 | pg=-0.0007 vf=0.270 kl=0.0003 | entT=0.251 entC=2.85 entF=2.21
+upd=  500 | sps= 187.7k | ep=3237 WR= 86.4% avgR=18.2 | pg=-0.0006 vf=0.247 kl=0.0001 | entT=0.239 entC=2.92 entF=2.29
+upd=  520 | sps= 187.6k | ep=3341 WR= 88.2% avgR=17.7 | pg=-0.0006 vf=0.305 kl=0.0002 | entT=0.259 entC=3.07 entF=2.25
+upd=  540 | sps= 187.6k | ep=3346 WR= 85.3% avgR=18.1 | pg=-0.0004 vf=0.320 kl=0.0002 | entT=0.251 entC=3.35 entF=2.25
+upd=  560 | sps= 187.5k | ep=3206 WR= 85.3% avgR=18.4 | pg=-0.0007 vf=0.261 kl=0.0002 | entT=0.261 entC=3.56 entF=2.23
+upd=  580 | sps= 187.4k | ep=3253 WR= 85.8% avgR=18.2 | pg=-0.0005 vf=0.256 kl=0.0002 | entT=0.260 entC=3.46 entF=2.22
+upd=  600 | sps= 187.4k | ep=3339 WR= 86.2% avgR=18.2 | pg=-0.0003 vf=0.329 kl=0.0002 | entT=0.252 entC=3.65 entF=2.22
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_gate4\champ_r1_league\spatial_c29.pt
+[PFSP-STATS@upd=600] hof_exploiter_vs_r1(s2r=1):95.2%(1161) | hof_exploiter_vs_v2(s2r=1):97.0%(1554) | hof_g2_s101(s2r=1):79.7%(557) | hof_g2_s303(s2r=1):86.8%(1302) | hof_g3b_v4_s101(s2r=1):88.4%(306) | hof_g3b_v4_s202(s2r=1):83.5%(927) | hof_g3b_v4_s303(s2r=1):88.2%(1837) | hof_v3_latest(s2r=0):97.4%(1474) | hof_v4_champ_v2(s2r=1):74.2%(1846) | hof_v2_c16(s2r=0):93.3%(1089) | spatial_c17(s2r=1):74.4%(1333) | spatial_c18(s2r=1):92.7%(597) | spatial_c19(s2r=1):90.6%(261) | spatial_c20(s2r=1):85.8%(671) | spatial_c21(s2r=1):80.1%(1257) | spatial_c22(s2r=1):81.0%(1512) | spatial_c23(s2r=1):80.6%(1237) | spatial_c24(s2r=1):80.3%(269) | spatial_c25(s2r=1):80.3%(866) | spatial_c26(s2r=1):80.9%(1455) | spatial_c27(s2r=1):75.5%(865) | spatial_c28(s2r=1):58.9%(987) | spatial_c29(s2r=1):0.0%(0)
+upd=  620 | sps= 187.3k | ep=3165 WR= 83.9% avgR=18.4 | pg=-0.0005 vf=0.316 kl=0.0002 | entT=0.254 entC=3.66 entF=2.24
+upd=  640 | sps= 187.2k | ep=3341 WR= 84.1% avgR=18.2 | pg=-0.0004 vf=0.355 kl=0.0001 | entT=0.264 entC=3.46 entF=2.18
+upd=  660 | sps= 187.2k | ep=3193 WR= 84.4% avgR=18.5 | pg=-0.0005 vf=0.290 kl=0.0001 | entT=0.254 entC=3.34 entF=2.23
+upd=  680 | sps= 187.2k | ep=3155 WR= 83.1% avgR=18.5 | pg=-0.0003 vf=0.349 kl=0.0001 | entT=0.256 entC=3.52 entF=2.25
+upd=  700 | sps= 187.2k | ep=3172 WR= 84.7% avgR=18.6 | pg=-0.0003 vf=0.335 kl=0.0001 | entT=0.250 entC=3.58 entF=2.22
+upd=  720 | sps= 187.2k | ep=3114 WR= 82.6% avgR=18.7 | pg=-0.0003 vf=0.317 kl=0.0002 | entT=0.265 entC=3.52 entF=2.18
+upd=  740 | sps= 187.1k | ep=3213 WR= 84.3% avgR=18.5 | pg=-0.0002 vf=0.319 kl=0.0001 | entT=0.248 entC=3.56 entF=2.20
+upd=  760 | sps= 187.1k | ep=3177 WR= 83.1% avgR=18.6 | pg=-0.0005 vf=0.262 kl=0.0000 | entT=0.224 entC=3.29 entF=2.12
+upd=  780 | sps= 187.2k | ep=3251 WR= 87.1% avgR=18.2 | pg=-0.0003 vf=0.272 kl=0.0000 | entT=0.222 entC=3.29 entF=2.14
+upd=  800 | sps= 187.2k | ep=3276 WR= 86.5% avgR=18.2 | pg=-0.0002 vf=0.256 kl=0.0001 | entT=0.240 entC=3.33 entF=2.07
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_gate4\champ_r1_league\spatial_c30.pt
+[PFSP-STATS@upd=800] hof_exploiter_vs_r1(s2r=1):95.2%(1161) | hof_exploiter_vs_v2(s2r=1):96.9%(1894) | hof_g2_s101(s2r=1):79.7%(557) | hof_g2_s303(s2r=1):87.2%(1671) | hof_g3b_v4_s101(s2r=1):88.4%(306) | hof_g3b_v4_s202(s2r=1):84.3%(1224) | hof_g3b_v4_s303(s2r=1):88.2%(1837) | hof_v3_latest(s2r=0):97.2%(1593) | hof_v4_champ_v2(s2r=1):74.2%(1846) | hof_v2_c16(s2r=0):93.3%(1428) | spatial_c17(s2r=1):74.4%(1333) | spatial_c18(s2r=1):92.7%(597) | spatial_c19(s2r=1):90.6%(261) | spatial_c20(s2r=1):85.8%(671) | spatial_c21(s2r=1):80.5%(1568) | spatial_c22(s2r=1):83.3%(2823) | spatial_c23(s2r=1):80.6%(1237) | spatial_c24(s2r=1):81.4%(609) | spatial_c25(s2r=1):81.5%(1166) | spatial_c26(s2r=1):81.5%(1710) | spatial_c27(s2r=1):76.0%(1160) | spatial_c28(s2r=1):62.4%(2344) | spatial_c29(s2r=1):54.2%(1306) | spatial_c30(s2r=1):0.0%(0)
