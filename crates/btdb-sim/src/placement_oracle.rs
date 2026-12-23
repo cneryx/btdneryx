@@ -13,17 +13,21 @@ use crate::map::BattleMap;
 use crate::state::{MatchState, SpatialScratch};
 use crate::tower::{AceFlightPath, TargetMode, TowerKind};
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f32::consts::TAU;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
 /// Default number of V5 Option A placement candidates per tower kind (`Dart`, `Farm`, `Ace`).
 pub const V5_ORACLE_K_DEFAULT: usize = 128;
-/// Static feature dimension per V5 Option A placement candidate:
-/// `[valid, x_norm, y_norm, score_ai, score_sent, score_total, pct,
+/// Static feature dimension per V5 Option A placement candidate (v2):
+/// `[valid, x_norm, y_norm, role_0, role_1, role_2, score_ai, score_sent, pct,
 ///   dist_track, cov55, cov132, straight, bend, ai_frac, sent_frac, clearance]`
-pub const V5_ORACLE_FEAT_DIM: usize = 15;
+pub const V5_ORACLE_FEAT_DIM: usize = 17;
+/// Disk cache schema version for `V5OracleCandidates`.
+pub const V5_ORACLE_SCHEMA_VER: u32 = 2;
 
 /// Scored placement candidate for a single tower role.
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +55,7 @@ pub struct PlacementOracleConfig {
     pub grid_step: f32,
     pub top_k: usize,
     pub min_dist_px: f32,
+    pub ace_num_phases: usize,
 }
 
 impl Default for PlacementOracleConfig {
@@ -59,6 +64,7 @@ impl Default for PlacementOracleConfig {
             grid_step: 8.0,
             top_k: 64,
             min_dist_px: 24.0,
+            ace_num_phases: 12,
         }
     }
 }
@@ -79,12 +85,16 @@ pub struct PlacementOracleReport {
 }
 
 /// Broad map-agnostic Option A V5 placement candidate pool across `[Dart, Farm, Ace]`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct V5OracleCandidates {
+    pub schema_ver: u32,
+    pub feat_dim: usize,
+    pub sim_hash_12: String,
     pub map_slug: String,
     pub k_per_kind: usize,
-    /// `[3][K][15]` normalized candidate descriptors (`valid, x_norm, y_norm, score_ai, score_sent,
-    /// score_total, pct, dist_track, cov55, cov132, straight, bend, ai_frac, sent_frac, clearance`).
+    /// `[3][K][17]` normalized candidate descriptors (`valid, x_norm, y_norm, role_0, role_1,
+    /// role_2, score_ai, score_sent, pct, dist_track, cov55, cov132, straight, bend, ai_frac,
+    /// sent_frac, clearance`).
     pub cand_feats: [Vec<[f32; V5_ORACLE_FEAT_DIM]>; 3],
     /// `[3][K][2]` raw `(x, y)` map pixel coordinates (`[0.0, 0.0]` for padded invalid slots).
     pub cand_xy: [Vec<[f32; 2]>; 3],
@@ -542,6 +552,8 @@ fn simulate_single_trial(
     target_mode: TargetMode,
     ace_path: AceFlightPath,
     enable_micro: bool,
+    ace_phase_idx: usize,
+    ace_num_phases: usize,
     events: &[SpawnEvent],
     spawn_round: u32,
     is_sent: bool,
@@ -579,6 +591,32 @@ fn simulate_single_trial(
         let _ = st.apply_action(0, Action::SetAcePath { tower_id: tid, path: ace_path });
         // Clear initial path switch cooldown so micro can respond cleanly on wave arrival
         st.players[0].towers[0].ace_path_cd_s = 0.0;
+
+        // Phase-average Ace orbit position & volley timer across `ace_num_phases` uniform phases
+        // to eliminate single-phase resonance cliffs between adjacent 8px grid spots.
+        let n_ph = ace_num_phases.max(1);
+        if n_ph > 1 && ace_phase_idx > 0 {
+            let acfg = &st.config.towers.monkey_ace;
+            let spd = acfg.flight_speed.max(1.0);
+            let orbit_s = match ace_path {
+                AceFlightPath::FigureEight | AceFlightPath::FigureInfinite => {
+                    (2.0 * TAU * acfg.figure_radius.max(1.0)) / spd
+                }
+                AceFlightPath::Circle | AceFlightPath::CenteredPath => {
+                    (TAU * acfg.circle_radius.max(1.0)) / spd
+                }
+            };
+            let orbit_ticks = (orbit_s * TICK_HZ).round().max(1.0);
+            let pre_ticks =
+                ((orbit_ticks * (ace_phase_idx as f32)) / (n_ph as f32)).round() as u32;
+            let cfg_ref = st.config.clone();
+            let t = &mut st.players[0].towers[0];
+            for _ in 0..pre_ticks {
+                t.step_ace_flight(crate::config::DT, &cfg_ref);
+            }
+            let attack_cd = acfg.ods_cooldown_s * acfg.ods_rapid_fire_mult;
+            t.attack_timer = ((ace_phase_idx as f32) / (n_ph as f32)) * attack_cd;
+        }
     } else if target_mode != TargetMode::First {
         let _ = st.apply_action(0, Action::SetTarget { tower_id: tid, mode: target_mode });
         // Setting initial targeting before wave arrives does not consume mid-wave micro cooldown
@@ -672,6 +710,7 @@ fn eval_role_at_spot(
     x: f32,
     y: f32,
     role: CombatRole,
+    ace_num_phases: usize,
     events: &[SpawnEvent],
     spawn_round: u32,
     is_sent: bool,
@@ -680,32 +719,32 @@ fn eval_role_at_spot(
     match role {
         CombatRole::DartTrip => {
             let s_first = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false,
+                st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             let s_close = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::Close, AceFlightPath::Circle, false,
+                st, scratch, x, y, role, TargetMode::Close, AceFlightPath::Circle, false, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             let s_passive = s_first.max(s_close);
             let init_mode = if s_close > s_first { TargetMode::Close } else { TargetMode::First };
             let s_micro = simulate_single_trial(
-                st, scratch, x, y, role, init_mode, AceFlightPath::Circle, true,
+                st, scratch, x, y, role, init_mode, AceFlightPath::Circle, true, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             (s_passive.max(s_micro), s_passive)
         }
         CombatRole::DartJugg => {
             let s_last = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::Last, AceFlightPath::Circle, false,
+                st, scratch, x, y, role, TargetMode::Last, AceFlightPath::Circle, false, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             let s_first = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false,
+                st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             let s_close = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::Close, AceFlightPath::Circle, false,
+                st, scratch, x, y, role, TargetMode::Close, AceFlightPath::Circle, false, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             let (s_passive, init_mode) = if s_last >= s_first && s_last >= s_close {
@@ -716,37 +755,48 @@ fn eval_role_at_spot(
                 (s_close, TargetMode::Close)
             };
             let s_micro = simulate_single_trial(
-                st, scratch, x, y, role, init_mode, AceFlightPath::Circle, true,
+                st, scratch, x, y, role, init_mode, AceFlightPath::Circle, true, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             (s_passive.max(s_micro), s_passive)
         }
         CombatRole::DartSmfc => {
             let s_passive = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false,
+                st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             let s_micro = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::Strong, AceFlightPath::Circle, true,
+                st, scratch, x, y, role, TargetMode::Strong, AceFlightPath::Circle, true, 0, 1,
                 events, spawn_round, is_sent, max_ticks,
             );
             (s_passive.max(s_micro), s_passive)
         }
         CombatRole::AceOds => {
             // Evaluate all 3 static BTDB1 flight paths (Circle, FigureEight, FigureInfinite)
-            // PLUS continuous lobe-switching micro (`SetAcePath`)!
-            let s_circ = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false,
-                events, spawn_round, is_sent, max_ticks,
-            );
-            let s_fig8 = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::First, AceFlightPath::FigureEight, false,
-                events, spawn_round, is_sent, max_ticks,
-            );
-            let s_figinf = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::First, AceFlightPath::FigureInfinite, false,
-                events, spawn_round, is_sent, max_ticks,
-            );
+            // averaged uniformly across `ace_num_phases` orbit phases + attack timer staggers,
+            // PLUS continuous lobe-switching micro (`SetAcePath`) initialized on the best phase-averaged path!
+            let n_ph = ace_num_phases.max(1);
+            let inv_ph = 1.0 / (n_ph as f32);
+            let mut sum_circ = 0.0_f32;
+            let mut sum_fig8 = 0.0_f32;
+            let mut sum_figinf = 0.0_f32;
+            for ph in 0..n_ph {
+                sum_circ += simulate_single_trial(
+                    st, scratch, x, y, role, TargetMode::First, AceFlightPath::Circle, false, ph, n_ph,
+                    events, spawn_round, is_sent, max_ticks,
+                );
+                sum_fig8 += simulate_single_trial(
+                    st, scratch, x, y, role, TargetMode::First, AceFlightPath::FigureEight, false, ph, n_ph,
+                    events, spawn_round, is_sent, max_ticks,
+                );
+                sum_figinf += simulate_single_trial(
+                    st, scratch, x, y, role, TargetMode::First, AceFlightPath::FigureInfinite, false, ph, n_ph,
+                    events, spawn_round, is_sent, max_ticks,
+                );
+            }
+            let s_circ = sum_circ * inv_ph;
+            let s_fig8 = sum_fig8 * inv_ph;
+            let s_figinf = sum_figinf * inv_ph;
             let (s_passive, init_path) = if s_fig8 >= s_figinf && s_fig8 >= s_circ {
                 (s_fig8, AceFlightPath::FigureEight)
             } else if s_figinf >= s_circ {
@@ -754,10 +804,14 @@ fn eval_role_at_spot(
             } else {
                 (s_circ, AceFlightPath::Circle)
             };
-            let s_micro = simulate_single_trial(
-                st, scratch, x, y, role, TargetMode::First, init_path, true,
-                events, spawn_round, is_sent, max_ticks,
-            );
+            let mut sum_micro = 0.0_f32;
+            for ph in 0..n_ph {
+                sum_micro += simulate_single_trial(
+                    st, scratch, x, y, role, TargetMode::First, init_path, true, ph, n_ph,
+                    events, spawn_round, is_sent, max_ticks,
+                );
+            }
+            let s_micro = sum_micro * inv_ph;
             (s_passive.max(s_micro), s_passive)
         }
     }
@@ -865,6 +919,7 @@ fn evaluate_combat_role_detailed(
     let max_ticks = (((spawn_span_s + max_rbs / min_speed_mult + 1.5) * TICK_HZ).ceil() as u32).clamp(160, 1200);
     let same_paths = map.same_paths;
 
+    let ace_num_phases = ocfg.ace_num_phases.max(1);
     let pairs: Vec<SpotEvalPair> = coords
         .par_iter()
         .map_init(
@@ -883,13 +938,13 @@ fn evaluate_combat_role_detailed(
                     }
                 }
                 let (score_ai, passive_ai) = eval_role_at_spot(
-                    st, scratch, x, y, role, &events, spawn_round, false, max_ticks,
+                    st, scratch, x, y, role, ace_num_phases, &events, spawn_round, false, max_ticks,
                 );
                 let (score_sent, passive_sent) = if same_paths {
                     (score_ai, passive_ai)
                 } else {
                     eval_role_at_spot(
-                        st, scratch, x, y, role, &events, spawn_round, true, max_ticks,
+                        st, scratch, x, y, role, ace_num_phases, &events, spawn_round, true, max_ticks,
                     )
                 };
                 SpotEvalPair {
@@ -932,8 +987,9 @@ fn evaluate_combat_role_detailed(
 }
 
 /// Pure geometry packing & non-interference oracle for `2-0` Banana Farm.
+/// Returns `(RoleOracleResult, detail_map)` where `detail_map[(qx, qy)] = (ni_avg, pack_term)`.
 /// Works seamlessly on both land-rich maps (Offside) and tight 1%-land maps (Shipwreck).
-fn evaluate_farm_pack(
+fn evaluate_farm_pack_detailed(
     cfg: &Arc<GameConfig>,
     map: &Arc<BattleMap>,
     dart_trip: &RoleOracleResult,
@@ -941,7 +997,7 @@ fn evaluate_farm_pack(
     dart_smfc: &RoleOracleResult,
     ace_ods: &RoleOracleResult,
     ocfg: &PlacementOracleConfig,
-) -> RoleOracleResult {
+) -> (RoleOracleResult, HashMap<(i32, i32), (f32, f32)>) {
     let t0 = Instant::now();
     let farm_r = cfg.towers.banana_farm.footprint_radius;
     let dart_r = cfg.towers.dart_monkey.footprint_radius;
@@ -1025,7 +1081,7 @@ fn evaluate_farm_pack(
         (1.0 - (0.75 * dart_pen + 0.25 * ace_pen)).clamp(0.0, 1.0)
     };
 
-    let spots: Vec<PlacementSpot> = coords
+    let evaluated: Vec<(PlacementSpot, f32, f32)> = coords
         .par_iter()
         .map(|&[fx, fy]| {
             let ni_ai = non_interference(fx, fy, &top_dart_ai, &top_ace_ai);
@@ -1053,23 +1109,49 @@ fn evaluate_farm_pack(
                 _ => 0.45,
             };
 
-            let pack_term = 0.65 * neighbor_density + 0.35 * wall_hug;
+            let pack_term = (0.65 * neighbor_density + 0.35 * wall_hug).clamp(0.0, 1.0);
             let score_ai = 100.0 * (0.60 * ni_ai + 0.40 * pack_term);
             let score_sent = 100.0 * (0.60 * ni_sent + 0.40 * pack_term);
             let score_total = 0.5 * (score_ai + score_sent);
 
-            PlacementSpot {
-                x: fx,
-                y: fy,
-                score_ai,
-                score_sent,
-                score_total,
-                percentile: 0.0,
-            }
+            (
+                PlacementSpot {
+                    x: fx,
+                    y: fy,
+                    score_ai,
+                    score_sent,
+                    score_total,
+                    percentile: 0.0,
+                },
+                (0.5 * (ni_ai + ni_sent)).clamp(0.0, 1.0),
+                pack_term,
+            )
         })
         .collect();
 
-    finalize_role_spots("farm_pack", spots, ocfg.top_k, ocfg.min_dist_px, t0.elapsed().as_secs_f64())
+    let mut spots = Vec::with_capacity(evaluated.len());
+    let mut details = HashMap::with_capacity(evaluated.len());
+    for (sp, ni_avg, pack_term) in evaluated {
+        details.insert(xy_key(sp.x, sp.y), (ni_avg, pack_term));
+        spots.push(sp);
+    }
+
+    (
+        finalize_role_spots("farm_pack", spots, ocfg.top_k, ocfg.min_dist_px, t0.elapsed().as_secs_f64()),
+        details,
+    )
+}
+
+fn evaluate_farm_pack(
+    cfg: &Arc<GameConfig>,
+    map: &Arc<BattleMap>,
+    dart_trip: &RoleOracleResult,
+    dart_jugg: &RoleOracleResult,
+    dart_smfc: &RoleOracleResult,
+    ace_ods: &RoleOracleResult,
+    ocfg: &PlacementOracleConfig,
+) -> RoleOracleResult {
+    evaluate_farm_pack_detailed(cfg, map, dart_trip, dart_jugg, dart_smfc, ace_ods, ocfg).0
 }
 
 /// Computes the complete map-agnostic micro-aware offline placement oracle across all 5 DFA roles.
@@ -1105,16 +1187,8 @@ fn xy_key(x: f32, y: f32) -> (i32, i32) {
     ((x * 4.0).round() as i32, (y * 4.0).round() as i32)
 }
 
-/// Greedily adds up to `quota` spots from `ranked` respecting `min_dist_px` against `selected`.
-fn add_nms_spots(
-    selected: &mut Vec<[f32; 2]>,
-    ranked: &[PlacementSpot],
-    quota: usize,
-    total_cap: usize,
-    min_dist_px: f32,
-) {
-    let min_d2 = min_dist_px * min_dist_px;
-    let mut added = 0usize;
+/// Sorts indices of `ranked` descending by `(score_total, score_ai)` with deterministic `(x, y)` tie-break.
+fn sorted_spot_indices(ranked: &[PlacementSpot]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..ranked.len()).collect();
     order.sort_by(|&a, &b| {
         ranked[b]
@@ -1124,29 +1198,66 @@ fn add_nms_spots(
             .then_with(|| ranked[a].x.total_cmp(&ranked[b].x))
             .then_with(|| ranked[a].y.total_cmp(&ranked[b].y))
     });
-    for idx in order {
-        if added >= quota || selected.len() >= total_cap {
+    order
+}
+
+/// Interleaved round-robin NMS across multiple role lists with strict Euclidean `min_dist_px` separation.
+fn add_interleaved_nms_spots(
+    selected: &mut Vec<[f32; 2]>,
+    roles: &[(&[PlacementSpot], usize)],
+    total_cap: usize,
+    min_dist_px: f32,
+) {
+    let min_d2 = min_dist_px * min_dist_px;
+    let n_roles = roles.len();
+    let orders: Vec<Vec<usize>> = roles.iter().map(|(sp, _)| sorted_spot_indices(sp)).collect();
+    let mut cursors = vec![0usize; n_roles];
+    let mut added = vec![0usize; n_roles];
+
+    loop {
+        if selected.len() >= total_cap {
             break;
         }
-        let s = ranked[idx];
-        let ok = selected.iter().all(|p| {
-            let dx = s.x - p[0];
-            let dy = s.y - p[1];
-            dx * dx + dy * dy >= min_d2
-        });
-        if ok {
-            selected.push([s.x, s.y]);
-            added += 1;
+        let mut progressed = false;
+        for r in 0..n_roles {
+            if selected.len() >= total_cap {
+                break;
+            }
+            let (spots, quota) = roles[r];
+            if added[r] >= quota {
+                continue;
+            }
+            let ord = &orders[r];
+            while cursors[r] < ord.len() {
+                let s = spots[ord[cursors[r]]];
+                cursors[r] += 1;
+                let ok = selected.iter().all(|p| {
+                    let dx = s.x - p[0];
+                    let dy = s.y - p[1];
+                    dx * dx + dy * dy >= min_d2
+                });
+                if ok {
+                    selected.push([s.x, s.y]);
+                    added[r] += 1;
+                    progressed = true;
+                    break;
+                }
+            }
+        }
+        if !progressed {
+            break;
         }
     }
 }
 
 /// Fills remaining slots up to `total_cap` via spatial farthest-point sampling (FPS) across all
-/// statically legal spots on the map, guaranteeing broad coverage (including offset Ace micro pads!).
+/// statically legal spots on the map, stopping strictly at `min_dist_px` (relaxing to `0.5 * min_dist_px`
+/// only on tiny maps with scarce land).
 fn fill_farthest_point_coverage(
     selected: &mut Vec<[f32; 2]>,
     all_legal: &[[f32; 2]],
     total_cap: usize,
+    min_dist_px: f32,
 ) {
     if all_legal.is_empty() || selected.len() >= total_cap {
         return;
@@ -1166,28 +1277,40 @@ fn fill_farthest_point_coverage(
             }
         }
     }
-    while selected.len() < total_cap {
-        let mut best_i = None;
-        let mut best_d2 = 1e-3_f32; // Must not duplicate an already-selected point
-        for (i, &d2) in min_d2.iter().enumerate() {
-            if d2 > best_d2 {
-                best_d2 = d2;
-                best_i = Some(i);
+
+    let strict_d2 = (min_dist_px * min_dist_px).max(1e-3);
+    let run_pass = |thresh_d2: f32, selected: &mut Vec<[f32; 2]>, min_d2: &mut [f32]| {
+        while selected.len() < total_cap {
+            let mut best_i = None;
+            let mut best_d2 = thresh_d2;
+            for (i, &d2) in min_d2.iter().enumerate() {
+                if d2 >= best_d2 && (best_i.is_none() || d2 > best_d2) {
+                    best_d2 = d2;
+                    best_i = Some(i);
+                }
+            }
+            let Some(bi) = best_i else {
+                break;
+            };
+            let pt = all_legal[bi];
+            selected.push(pt);
+            for (i, &[ax, ay]) in all_legal.iter().enumerate() {
+                let dx = ax - pt[0];
+                let dy = ay - pt[1];
+                let d2 = dx * dx + dy * dy;
+                if d2 < min_d2[i] {
+                    min_d2[i] = d2;
+                }
             }
         }
-        let Some(bi) = best_i else {
-            break;
-        };
-        let pt = all_legal[bi];
-        selected.push(pt);
-        for (i, &[ax, ay]) in all_legal.iter().enumerate() {
-            let dx = ax - pt[0];
-            let dy = ay - pt[1];
-            let d2 = dx * dx + dy * dy;
-            if d2 < min_d2[i] {
-                min_d2[i] = d2;
-            }
-        }
+    };
+
+    run_pass(strict_d2, selected, &mut min_d2);
+    // Relax to 0.5 * min_dist_px ONLY on tiny-land maps where strict NMS left < 25% of target pool
+    let is_tiny_map = all_legal.len() < total_cap || selected.len() < (total_cap / 4).max(16);
+    if is_tiny_map && selected.len() < total_cap {
+        let relax_d2 = ((0.5 * min_dist_px) * (0.5 * min_dist_px)).max(1e-3);
+        run_pass(relax_d2, selected, &mut min_d2);
     }
 }
 
@@ -1213,8 +1336,8 @@ fn geom_feats_at_xy(map: &BattleMap, x: f32, y: f32) -> [f32; 8] {
     ]
 }
 
-/// Builds the broad map-agnostic Option A V5 placement candidate pool `(3, K, 15)` + `(3, K, 2)`
-/// with default `PlacementOracleConfig` (`grid_step=8.0, min_dist_px=20.0`).
+/// Builds the broad map-agnostic Option A V5 placement candidate pool `(3, K, 17)` + `(3, K, 2)`
+/// with default v2 `PlacementOracleConfig` (`grid_step=8.0, min_dist_px=20.0, ace_num_phases=12`).
 pub fn build_v5_oracle_candidates(
     map: &Arc<BattleMap>,
     cfg: &Arc<GameConfig>,
@@ -1224,8 +1347,70 @@ pub fn build_v5_oracle_candidates(
         grid_step: 8.0,
         top_k: k_per_kind.max(64),
         min_dist_px: 20.0,
+        ace_num_phases: 12,
     };
     build_v5_oracle_candidates_with_config(map, cfg, &ocfg, k_per_kind)
+}
+
+/// Disk-cached builder for `V5OracleCandidates` (v2, 17-dim features, 12-phase Ace averaging).
+/// Reads/writes atomically to `<cache_dir>/<slug>_<sim_hash_12>_k<K>_f17_v2.json` and validates
+/// `(map_slug, k_per_kind, feat_dim==17, schema_ver==2, sim_hash_12)` on load.
+pub fn build_v5_oracle_candidates_cached(
+    map: &Arc<BattleMap>,
+    cfg: &Arc<GameConfig>,
+    k_per_kind: usize,
+    cache_dir: &Path,
+) -> V5OracleCandidates {
+    let k = k_per_kind.max(1);
+    let full_hash = cfg.sim_hash(&[map.as_ref()]);
+    let sim_hash_12 = full_hash[..12.min(full_hash.len())].to_string();
+    let filename = format!(
+        "{}_{}_k{}_f{}_v{}.json",
+        map.slug, sim_hash_12, k, V5_ORACLE_FEAT_DIM, V5_ORACLE_SCHEMA_VER
+    );
+    let cache_path = cache_dir.join(filename);
+
+    if let Ok(raw) = std::fs::read_to_string(&cache_path) {
+        if let Ok(parsed) = serde_json::from_str::<V5OracleCandidates>(&raw) {
+            let valid = parsed.schema_ver == V5_ORACLE_SCHEMA_VER
+                && parsed.feat_dim == V5_ORACLE_FEAT_DIM
+                && parsed.map_slug == map.slug
+                && parsed.k_per_kind == k
+                && parsed.sim_hash_12 == sim_hash_12
+                && parsed.cand_feats.iter().all(|v| v.len() == k)
+                && parsed.cand_xy.iter().all(|v| v.len() == k);
+            if valid {
+                return parsed;
+            }
+        }
+    }
+
+    let built = build_v5_oracle_candidates(map, cfg, k);
+
+    if std::fs::create_dir_all(cache_dir).is_ok() {
+        if let Ok(json_str) = serde_json::to_string(&built) {
+            let pid = std::process::id();
+            let tid_hash = format!("{:?}", std::thread::current().id())
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect::<String>();
+            let tmp_path = cache_dir.join(format!(
+                ".{}_{}_k{}.tmp.{}.{}",
+                map.slug, sim_hash_12, k, pid, tid_hash
+            ));
+            if std::fs::write(&tmp_path, json_str.as_bytes()).is_ok() {
+                if std::fs::rename(&tmp_path, &cache_path).is_err() {
+                    // On Windows rename fails if target already exists (e.g. concurrent writer)
+                    if !cache_path.exists() {
+                        let _ = std::fs::copy(&tmp_path, &cache_path);
+                    }
+                    let _ = std::fs::remove_file(&tmp_path);
+                }
+            }
+        }
+    }
+
+    built
 }
 
 /// Builds the broad map-agnostic Option A V5 placement candidate pool with custom oracle config.
@@ -1238,12 +1423,14 @@ pub fn build_v5_oracle_candidates_with_config(
 ) -> V5OracleCandidates {
     let t0 = Instant::now();
     let k = k_per_kind.max(1);
+    let full_hash = cfg.sim_hash(&[map.as_ref()]);
+    let sim_hash_12 = full_hash[..12.min(full_hash.len())].to_string();
 
     let (dart_trip, _) = evaluate_combat_role_detailed(cfg, map, CombatRole::DartTrip, "dart_trip", ocfg);
     let (dart_jugg, _) = evaluate_combat_role_detailed(cfg, map, CombatRole::DartJugg, "dart_jugg", ocfg);
     let (dart_smfc, _) = evaluate_combat_role_detailed(cfg, map, CombatRole::DartSmfc, "dart_smfc", ocfg);
     let (ace_ods, ace_passive_raw) = evaluate_combat_role_detailed(cfg, map, CombatRole::AceOds, "ace_ods", ocfg);
-    let farm_pack = evaluate_farm_pack(cfg, map, &dart_trip, &dart_jugg, &dart_smfc, &ace_ods, ocfg);
+    let (farm_pack, farm_details) = evaluate_farm_pack_detailed(cfg, map, &dart_trip, &dart_jugg, &dart_smfc, &ace_ods, ocfg);
 
     let ace_passive = finalize_role_spots("ace_ods_passive", ace_passive_raw, k, ocfg.min_dist_px, 0.0);
 
@@ -1260,29 +1447,46 @@ pub fn build_v5_oracle_candidates_with_config(
     let all_farm_legal = get_legal_pool(cfg.towers.banana_farm.footprint_radius);
     let all_ace_legal = get_legal_pool(cfg.towers.monkey_ace.footprint_radius);
 
-    // 1. Dart (kind = 0): diverse NMS union of micro-scored dart_trip + dart_jugg + dart_smfc + FPS coverage
+    let min_dist_combat = ocfg.min_dist_px.max(20.0);
+    let min_dist_farm = ocfg.min_dist_px.max(24.0);
+
+    // 1. Dart (kind = 0): strict interleaved round-robin NMS across (trip 30%, jugg 30%, smfc 20%) + ~20% FPS
     let mut dart_pts: Vec<[f32; 2]> = Vec::with_capacity(k);
-    let q_trip = (k * 28 / 100).max(1);
-    let q_jugg = (k * 28 / 100).max(1);
+    let q_trip = (k * 30 / 100).max(1);
+    let q_jugg = (k * 30 / 100).max(1);
     let q_smfc = (k * 20 / 100).max(1);
-    add_nms_spots(&mut dart_pts, &dart_trip.all_spots, q_trip, k, 18.0);
-    add_nms_spots(&mut dart_pts, &dart_jugg.all_spots, q_jugg, k, 16.0);
-    add_nms_spots(&mut dart_pts, &dart_smfc.all_spots, q_smfc, k, 16.0);
-    fill_farthest_point_coverage(&mut dart_pts, &all_dart_legal, k);
+    add_interleaved_nms_spots(
+        &mut dart_pts,
+        &[
+            (&dart_trip.all_spots, q_trip),
+            (&dart_jugg.all_spots, q_jugg),
+            (&dart_smfc.all_spots, q_smfc),
+        ],
+        k,
+        min_dist_combat,
+    );
+    fill_farthest_point_coverage(&mut dart_pts, &all_dart_legal, k, min_dist_combat);
 
-    // 2. Farm (kind = 1): diverse NMS farm_pack + FPS coverage
+    // 2. Farm (kind = 1): strict 24px NMS farm_pack (~80%) + ~20% FPS coverage
     let mut farm_pts: Vec<[f32; 2]> = Vec::with_capacity(k);
-    let q_farm = (k * 65 / 100).max(1);
-    add_nms_spots(&mut farm_pts, &farm_pack.all_spots, q_farm, k, 20.0);
-    fill_farthest_point_coverage(&mut farm_pts, &all_farm_legal, k);
+    let q_farm = (k * 80 / 100).max(1);
+    add_interleaved_nms_spots(&mut farm_pts, &[(&farm_pack.all_spots, q_farm)], k, min_dist_farm);
+    fill_farthest_point_coverage(&mut farm_pts, &all_farm_legal, k, min_dist_farm);
 
-    // 3. Ace (kind = 2): diverse NMS union of micro-scored ace_ods + passive ace_ods + FPS coverage
+    // 3. Ace (kind = 2): strict interleaved round-robin NMS across (ace_micro 55%, ace_passive 25%) + ~20% FPS
     let mut ace_pts: Vec<[f32; 2]> = Vec::with_capacity(k);
-    let q_ace_micro = (k * 45 / 100).max(1);
-    let q_ace_pass = (k * 20 / 100).max(1);
-    add_nms_spots(&mut ace_pts, &ace_ods.all_spots, q_ace_micro, k, 18.0);
-    add_nms_spots(&mut ace_pts, &ace_passive.all_spots, q_ace_pass, k, 16.0);
-    fill_farthest_point_coverage(&mut ace_pts, &all_ace_legal, k);
+    let q_ace_micro = (k * 55 / 100).max(1);
+    let q_ace_pass = (k * 25 / 100).max(1);
+    add_interleaved_nms_spots(
+        &mut ace_pts,
+        &[
+            (&ace_ods.all_spots, q_ace_micro),
+            (&ace_passive.all_spots, q_ace_pass),
+        ],
+        k,
+        min_dist_combat,
+    );
+    fill_farthest_point_coverage(&mut ace_pts, &all_ace_legal, k, min_dist_combat);
 
     // Build lookup maps for fast normalized score & percentile enrichment
     let index_role = |res: &RoleOracleResult| -> (HashMap<(i32, i32), PlacementSpot>, f32) {
@@ -1301,6 +1505,7 @@ pub fn build_v5_oracle_candidates_with_config(
     let (hm_smfc, max_smfc) = index_role(&dart_smfc);
     let (hm_farm, max_farm) = index_role(&farm_pack);
     let (hm_ace, max_ace) = index_role(&ace_ods);
+    let (hm_ace_pass, _) = index_role(&ace_passive);
 
     let inv_w = 1.0 / map.width.max(1.0);
     let inv_h = 1.0 / map.height.max(1.0);
@@ -1330,22 +1535,29 @@ pub fn build_v5_oracle_candidates_with_config(
             .copied()
     };
 
-    // Populate Dart (0), Farm (1), Ace (2)
+    // Layout (17 dims):
+    // [0: valid, 1: x_norm, 2: y_norm, 3: role_0, 4: role_1, 5: role_2,
+    //  6: score_ai, 7: score_sent, 8: pct, 9..17: 8 geom feats]
+
+    // Dart (0): role = [trip_norm, jugg_norm, smfc_norm]
     for (i, &[x, y]) in dart_pts.iter().enumerate().take(k) {
         let mut s_ai = 0.0_f32;
         let mut s_sent = 0.0_f32;
-        let mut s_tot = 0.0_f32;
         let mut pct = 0.0_f32;
-        for (hm, all, norm) in [
+        let mut role_scores = [0.0_f32; 3];
+        for (ri, (hm, all, norm)) in [
             (&hm_trip, &dart_trip.all_spots, max_trip),
             (&hm_jugg, &dart_jugg.all_spots, max_jugg),
             (&hm_smfc, &dart_smfc.all_spots, max_smfc),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if let Some(sp) = lookup_nearest(hm, all, x, y) {
                 let inv = 1.0 / norm;
+                role_scores[ri] = (sp.score_total * inv).clamp(0.0, 2.0);
                 s_ai = s_ai.max(sp.score_ai * inv);
                 s_sent = s_sent.max(sp.score_sent * inv);
-                s_tot = s_tot.max(sp.score_total * inv);
                 pct = pct.max(sp.percentile);
             }
         }
@@ -1355,9 +1567,11 @@ pub fn build_v5_oracle_candidates_with_config(
             1.0,
             (x * inv_w).clamp(0.0, 1.0),
             (y * inv_h).clamp(0.0, 1.0),
+            role_scores[0],
+            role_scores[1],
+            role_scores[2],
             s_ai.clamp(0.0, 2.0),
             s_sent.clamp(0.0, 2.0),
-            s_tot.clamp(0.0, 2.0),
             pct.clamp(0.0, 1.0),
             g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7],
         ];
@@ -1366,22 +1580,27 @@ pub fn build_v5_oracle_candidates_with_config(
         }
     }
 
+    // Farm (1): role = [farm_total_norm, non_interference_norm, pack_density_norm]
     for (i, &[x, y]) in farm_pts.iter().enumerate().take(k) {
-        let (s_ai, s_sent, s_tot, pct) = if let Some(sp) = lookup_nearest(&hm_farm, &farm_pack.all_spots, x, y) {
-            let inv = 1.0 / max_farm;
-            (sp.score_ai * inv, sp.score_sent * inv, sp.score_total * inv, sp.percentile)
-        } else {
-            (0.0, 0.0, 0.0, 0.0)
-        };
+        let (s_ai, s_sent, f_tot, pct, ni_norm, pack_norm) =
+            if let Some(sp) = lookup_nearest(&hm_farm, &farm_pack.all_spots, x, y) {
+                let inv = 1.0 / max_farm;
+                let (ni, pk) = farm_details.get(&xy_key(sp.x, sp.y)).copied().unwrap_or((0.0, 0.0));
+                (sp.score_ai * inv, sp.score_sent * inv, sp.score_total * inv, sp.percentile, ni, pk)
+            } else {
+                (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            };
         let g = geom_feats_at_xy(map, x, y);
         cand_xy[1][i] = [x, y];
         cand_feats[1][i] = [
             1.0,
             (x * inv_w).clamp(0.0, 1.0),
             (y * inv_h).clamp(0.0, 1.0),
+            f_tot.clamp(0.0, 2.0),
+            ni_norm.clamp(0.0, 1.0),
+            pack_norm.clamp(0.0, 1.0),
             s_ai.clamp(0.0, 2.0),
             s_sent.clamp(0.0, 2.0),
-            s_tot.clamp(0.0, 2.0),
             pct.clamp(0.0, 1.0),
             g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7],
         ];
@@ -1390,22 +1609,32 @@ pub fn build_v5_oracle_candidates_with_config(
         }
     }
 
+    // Ace (2): role = [ace_micro_norm, ace_passive_norm, (ace_micro - ace_passive).max(0) / max_ace]
     for (i, &[x, y]) in ace_pts.iter().enumerate().take(k) {
-        let (s_ai, s_sent, s_tot, pct) = if let Some(sp) = lookup_nearest(&hm_ace, &ace_ods.all_spots, x, y) {
-            let inv = 1.0 / max_ace;
-            (sp.score_ai * inv, sp.score_sent * inv, sp.score_total * inv, sp.percentile)
-        } else {
-            (0.0, 0.0, 0.0, 0.0)
-        };
+        let inv = 1.0 / max_ace;
+        let (s_ai, s_sent, ace_micro_raw, pct) =
+            if let Some(sp) = lookup_nearest(&hm_ace, &ace_ods.all_spots, x, y) {
+                (sp.score_ai * inv, sp.score_sent * inv, sp.score_total, sp.percentile)
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            };
+        let ace_pass_raw = lookup_nearest(&hm_ace_pass, &ace_passive.all_spots, x, y)
+            .map(|sp| sp.score_total)
+            .unwrap_or(0.0);
+        let ace_micro_norm = (ace_micro_raw * inv).clamp(0.0, 2.0);
+        let ace_pass_norm = (ace_pass_raw * inv).clamp(0.0, 2.0);
+        let ace_gain_norm = ((ace_micro_raw - ace_pass_raw).max(0.0) * inv).clamp(0.0, 2.0);
         let g = geom_feats_at_xy(map, x, y);
         cand_xy[2][i] = [x, y];
         cand_feats[2][i] = [
             1.0,
             (x * inv_w).clamp(0.0, 1.0),
             (y * inv_h).clamp(0.0, 1.0),
+            ace_micro_norm,
+            ace_pass_norm,
+            ace_gain_norm,
             s_ai.clamp(0.0, 2.0),
             s_sent.clamp(0.0, 2.0),
-            s_tot.clamp(0.0, 2.0),
             pct.clamp(0.0, 1.0),
             g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7],
         ];
@@ -1415,11 +1644,120 @@ pub fn build_v5_oracle_candidates_with_config(
     }
 
     V5OracleCandidates {
+        schema_ver: V5_ORACLE_SCHEMA_VER,
+        feat_dim: V5_ORACLE_FEAT_DIM,
+        sim_hash_12,
         map_slug: map.slug.clone(),
         k_per_kind: k,
         cand_feats,
         cand_xy,
         static_valid_bits,
         elapsed_s: t0.elapsed().as_secs_f64(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::OffsideMap;
+    use std::path::PathBuf;
+
+    fn load_offside() -> (Arc<GameConfig>, Arc<BattleMap>) {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(data_dir).expect("load cfg"));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        (cfg, map)
+    }
+
+    #[test]
+    fn ace_12_phase_averaging_smooths_adjacent_8px_cliffs() {
+        let (cfg, map) = load_offside();
+        let (events, spawn_round) = wave_for_role(CombatRole::AceOds);
+        let max_ticks = 600;
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut scratch = SpatialScratch::new();
+
+        // Sweep a horizontal 8px row of legal Ace spots across central Offside (y = 260)
+        let mut xs = Vec::new();
+        let mut x = 140.0_f32;
+        while x <= 340.0 {
+            if map.can_place_static(x, 260.0, cfg.towers.monkey_ace.footprint_radius) {
+                xs.push(x);
+            }
+            x += 8.0;
+        }
+        assert!(xs.len() >= 8, "Need enough legal Ace spots on row y=260");
+
+        let mut scores_1ph = Vec::with_capacity(xs.len());
+        let mut scores_12ph = Vec::with_capacity(xs.len());
+        for &px in &xs {
+            let (s1, _) = eval_role_at_spot(
+                &mut st, &mut scratch, px, 260.0, CombatRole::AceOds, 1, &events, spawn_round, false, max_ticks,
+            );
+            let (s12, _) = eval_role_at_spot(
+                &mut st, &mut scratch, px, 260.0, CombatRole::AceOds, 12, &events, spawn_round, false, max_ticks,
+            );
+            scores_1ph.push(s1);
+            scores_12ph.push(s12);
+        }
+
+        let max_jump = |vals: &[f32]| -> f32 {
+            vals.windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0_f32, f32::max)
+        };
+        let jump_1 = max_jump(&scores_1ph);
+        let jump_12 = max_jump(&scores_12ph);
+        assert!(
+            jump_12 < jump_1,
+            "12-phase Ace averaging must reduce max adjacent 8px cliff: jump_12={jump_12:.1} vs jump_1={jump_1:.1}"
+        );
+    }
+
+    #[test]
+    fn v5_oracle_f17_disk_cache_roundtrip_and_validation() {
+        let (cfg, map) = load_offside();
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "btdb_oracle_cache_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        // Build a fast K=32 table directly and test serialization + cache hit via cached loader
+        let ocfg = PlacementOracleConfig {
+            grid_step: 24.0,
+            top_k: 32,
+            min_dist_px: 20.0,
+            ace_num_phases: 2,
+        };
+        let built = build_v5_oracle_candidates_with_config(&map, &cfg, &ocfg, 32);
+        assert_eq!(built.feat_dim, 17);
+        assert_eq!(built.schema_ver, 2);
+
+        let cache_file = tmp_dir.join(format!(
+            "{}_{}_k32_f17_v2.json",
+            map.slug, built.sim_hash_12
+        ));
+        let json = serde_json::to_string(&built).unwrap();
+        std::fs::write(&cache_file, json).unwrap();
+
+        // Cached load must hit immediately and return exact identical values
+        let t0 = Instant::now();
+        let loaded = build_v5_oracle_candidates_cached(&map, &cfg, 32, &tmp_dir);
+        let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(loaded.schema_ver, 2);
+        assert_eq!(loaded.feat_dim, 17);
+        assert_eq!(loaded.sim_hash_12, built.sim_hash_12);
+        assert_eq!(loaded.cand_xy, built.cand_xy);
+        assert_eq!(loaded.cand_feats, built.cand_feats);
+        assert!(load_ms < 500.0, "Cache hit should be instant, took {load_ms:.1}ms");
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

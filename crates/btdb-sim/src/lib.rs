@@ -38,9 +38,10 @@ pub use obs::{
     V5_COMBAT_TAIL_OFFSET, V5_OBS_DIM, V5_P1_COMPACT_DIM, V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET,
 };
 pub use placement_oracle::{
-    build_v5_oracle_candidates, build_v5_oracle_candidates_with_config, compute_placement_oracle,
-    PlacementOracleConfig, PlacementOracleReport, PlacementSpot, RoleOracleResult,
-    V5OracleCandidates, V5_ORACLE_FEAT_DIM, V5_ORACLE_K_DEFAULT,
+    build_v5_oracle_candidates, build_v5_oracle_candidates_cached,
+    build_v5_oracle_candidates_with_config, compute_placement_oracle, PlacementOracleConfig,
+    PlacementOracleReport, PlacementSpot, RoleOracleResult, V5OracleCandidates, V5_ORACLE_FEAT_DIM,
+    V5_ORACLE_K_DEFAULT, V5_ORACLE_SCHEMA_VER,
 };
 pub use replay::ReplayFile;
 pub use state::{MatchState, MatchStateSnapshot, SpatialScratch, Winner};
@@ -3136,6 +3137,7 @@ mod tests {
             grid_step: 16.0, // Coarse 16px step for instant unit test (<0.5s even in debug!)
             top_k: 32,
             min_dist_px: 24.0,
+            ace_num_phases: 2,
         };
         let report = compute_placement_oracle(&cfg, &map, &ocfg);
         for role_res in [
@@ -3243,9 +3245,13 @@ mod tests {
             grid_step: 16.0, // Fast debug test
             top_k: 64,
             min_dist_px: 20.0,
+            ace_num_phases: 2,
         };
         let cands = build_v5_oracle_candidates_with_config(&map, &cfg, &ocfg, V5_ORACLE_K_DEFAULT);
         assert_eq!(cands.k_per_kind, 128);
+        assert_eq!(cands.feat_dim, 17);
+        assert_eq!(cands.schema_ver, 2);
+        assert_eq!(cands.sim_hash_12.len(), 12);
         for k in 0..3 {
             assert_eq!(cands.cand_feats[k].len(), 128);
             assert_eq!(cands.cand_xy[k].len(), 128);
@@ -3256,7 +3262,25 @@ mod tests {
             for f in &cands.cand_feats[k] {
                 assert!(f.iter().all(|v| v.is_finite()), "Non-finite candidate feature on Offside");
             }
+            // Verify strict pairwise min_dist_px on Offside (20px combat, 24px farm)
+            let req_d = if k == 1 { 24.0_f32 } else { 20.0_f32 };
+            for i in 0..valid_cnt {
+                for j in (i + 1)..valid_cnt {
+                    let dx = cands.cand_xy[k][i][0] - cands.cand_xy[k][j][0];
+                    let dy = cands.cand_xy[k][i][1] - cands.cand_xy[k][j][1];
+                    let d = (dx * dx + dy * dy).sqrt();
+                    assert!(
+                        d + 1e-3 >= req_d,
+                        "Offside kind {k} violated strict min_dist_px: {d:.2} < {req_d:.1}"
+                    );
+                }
+            }
         }
+        // Verify all 3 explicit Dart role channels [3, 4, 5] are populated and distinct
+        let max_trip_ch = cands.cand_feats[0].iter().map(|f| f[3]).fold(0.0_f32, f32::max);
+        let max_jugg_ch = cands.cand_feats[0].iter().map(|f| f[4]).fold(0.0_f32, f32::max);
+        let max_smfc_ch = cands.cand_feats[0].iter().map(|f| f[5]).fold(0.0_f32, f32::max);
+        assert!(max_trip_ch > 0.8 && max_jugg_ch > 0.8 && max_smfc_ch > 0.8);
 
         // Tiny-land map (shipwreck) must never panic and must cleanly zero-pad unused slots
         let ship_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/maps/shipwreck.toml");

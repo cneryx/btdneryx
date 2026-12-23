@@ -372,6 +372,7 @@ def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "")
         "strategy_z": eff_z,
         "forbid_farm": bool(ckpt.get("forbid_farm", False)),
         "disable_reserve": bool(ckpt.get("disable_reserve", False)),
+        "wait1_only": bool(ckpt.get("wait1_only", False)),
         "update": int(ckpt.get("update", -1)),
         "tag": str(tag),
         "arch": str(ckpt.get("arch", "v5_dfa_gru")),
@@ -590,6 +591,7 @@ def evaluate_v5_vs_bot(
     strategy_z: str = "",
     forbid_farm: bool = False,
     disable_reserve: bool = False,
+    wait1_only: bool = False,
     seed: int = 0,
 ) -> Dict[str, Any]:
     import torch
@@ -610,6 +612,8 @@ def evaluate_v5_vs_bot(
     )
     if disable_reserve:
         env.set_disable_reserve(True)
+    if wait1_only:
+        env.set_wait1_only(True)
 
     bit_masks_64 = _make_bit_masks_64(device)
     bit_masks_24 = _make_bit_masks_24(device)
@@ -796,6 +800,8 @@ def evaluate_v5_h2h_half(
     forbid_farm_p1: bool = False,
     disable_reserve_p0: bool = False,
     disable_reserve_p1: bool = False,
+    wait1_only_p0: bool = False,
+    wait1_only_p1: bool = False,
     seed: int = 0,
 ) -> Dict[str, Any]:
     """
@@ -827,6 +833,8 @@ def evaluate_v5_h2h_half(
     )
     if disable_reserve_p0 and disable_reserve_p1:
         env.set_disable_reserve(True)
+    if wait1_only_p0 and wait1_only_p1:
+        env.set_wait1_only(True)
 
     bit_masks_64 = _make_bit_masks_64(device)
     bit_masks_24 = _make_bit_masks_24(device)
@@ -919,6 +927,10 @@ def evaluate_v5_h2h_half(
                     tm0_g[:, 18:24] = False
                 if disable_reserve_p1:
                     tm1_g[:, 18:24] = False
+                if wait1_only_p0:
+                    tm0_g[:, 1:3] = False
+                if wait1_only_p1:
+                    tm1_g[:, 1:3] = False
                 pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)
                 pm1_g = torch.from_numpy(pm1_np.view(np.int32)).to(device, non_blocking=True)
                 mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
@@ -1046,6 +1058,8 @@ def evaluate_v5_h2h_pair(
     forbid_farm_b: bool = False,
     disable_reserve_a: bool = False,
     disable_reserve_b: bool = False,
+    wait1_only_a: bool = False,
+    wait1_only_b: bool = False,
     seed: int = 0,
 ) -> Dict[str, Any]:
     n_ab = n_games // 2
@@ -1057,6 +1071,7 @@ def evaluate_v5_h2h_pair(
         greedy, sim2real_mask, device, amp_dtype, z_p0=z_a, z_p1=z_b,
         forbid_farm_p0=forbid_farm_a, forbid_farm_p1=forbid_farm_b,
         disable_reserve_p0=disable_reserve_a, disable_reserve_p1=disable_reserve_b,
+        wait1_only_p0=wait1_only_a, wait1_only_p1=wait1_only_b,
         seed=seed_ab,
     )
     ba = evaluate_v5_h2h_half(
@@ -1064,6 +1079,7 @@ def evaluate_v5_h2h_pair(
         greedy, sim2real_mask, device, amp_dtype, z_p0=z_b, z_p1=z_a,
         forbid_farm_p0=forbid_farm_b, forbid_farm_p1=forbid_farm_a,
         disable_reserve_p0=disable_reserve_b, disable_reserve_p1=disable_reserve_a,
+        wait1_only_p0=wait1_only_b, wait1_only_p1=wait1_only_a,
         seed=seed_ba,
     )
     a_wins = ab["p0_wins"] + ba["p1_wins"]
@@ -1383,6 +1399,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     strategy_z=meta.get("strategy_z", ""),
                     forbid_farm=bool(meta.get("forbid_farm", False)),
                     disable_reserve=bool(meta.get("disable_reserve", False)),
+                    wait1_only=bool(meta.get("wait1_only", False)),
                     seed=int(args.seed) + idx * 1009,
                 )
                 per_bot[bname] = res
@@ -1425,6 +1442,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     forbid_farm_b=bool(metas[j].get("forbid_farm", False)),
                     disable_reserve_a=bool(metas[i].get("disable_reserve", False)),
                     disable_reserve_b=bool(metas[j].get("disable_reserve", False)),
+                    wait1_only_a=bool(metas[i].get("wait1_only", False)),
+                    wait1_only_b=bool(metas[j].get("wait1_only", False)),
                     seed=int(args.seed) + i * 1009 + j * 37,
                 )
                 wr_ji, lo_ji, hi_ji = wilson_ci(res_ij["b_wins"] + 0.5 * res_ij["draws"], res_ij["completed"])

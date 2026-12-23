@@ -4,7 +4,7 @@ use btdb_sim::bots::{
 };
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
-    build_v5_oracle_candidates, compute_placement_oracle, compute_sim_hash_for_dir,
+    build_v5_oracle_candidates_cached, compute_placement_oracle, compute_sim_hash_for_dir,
     compute_v5_masks_into_ext, decode_v5_action, extract_global_scalars_into,
     extract_global_scalars_p1_from_p0_bf16, extract_observation_into,
     extract_observation_into_bf16_cached, extract_observation_v3_into,
@@ -1693,6 +1693,7 @@ impl EnvSnapshot {
 /// Vectorized multi-threaded BTDB1 DFA RL environment (supports both v2 Offside and v3 Multi-Map!).
 #[pyclass]
 pub struct VecOffsideEnv {
+    data_dir: PathBuf,
     config: Arc<GameConfig>,
     map_pool: Vec<MapEntry>,
     use_v3_obs: bool,
@@ -1715,6 +1716,8 @@ pub struct VecOffsideEnv {
     fork_prob: f32,
     /// When true, V5 Purchase Intent Reserve actions (18..=23, ptr_masks[12..=13]) are masked out.
     disable_reserve: bool,
+    /// When true, V5 multi-step Wait4/Wait12 (types 1..=2) are masked out (V5-min Wait1-only mode).
+    wait1_only: bool,
     external_p1_mask: Vec<bool>,
     external_p1_indices: Vec<i64>,
     slot_to_ext_idx: Vec<usize>,
@@ -2061,8 +2064,9 @@ impl VecOffsideEnv {
         use_legacy_offside_zones: bool,
         seed: u64,
     ) -> PyResult<Self> {
+        let data_dir_pb = PathBuf::from(&data_dir);
         let cfg = Arc::new(
-            GameConfig::load_from_dir(PathBuf::from(data_dir))
+            GameConfig::load_from_dir(data_dir_pb.clone())
                 .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))?,
         );
         let dart_r = cfg.towers.dart_monkey.footprint_radius;
@@ -2134,6 +2138,7 @@ impl VecOffsideEnv {
         }
 
         Ok(Self {
+            data_dir: data_dir_pb,
             config: cfg,
             map_pool,
             use_v3_obs,
@@ -2150,6 +2155,7 @@ impl VecOffsideEnv {
             fork_archive_maps: Vec::new(),
             fork_prob: 0.0,
             disable_reserve: false,
+            wait1_only: false,
             external_p1_mask,
             external_p1_indices,
             slot_to_ext_idx,
@@ -2231,6 +2237,22 @@ impl VecOffsideEnv {
     #[getter]
     pub fn disable_reserve(&self) -> bool {
         self.disable_reserve
+    }
+
+    /// Enables or disables V5 Wait1-only mode (masks out Wait4/Wait12 types 1..=2).
+    pub fn set_wait1_only(&mut self, wait1_only: bool) {
+        self.wait1_only = wait1_only;
+        if wait1_only {
+            for slot in &mut self.envs {
+                slot.v5_mdp[0].wait_rem = 0;
+                slot.v5_mdp[1].wait_rem = 0;
+            }
+        }
+    }
+
+    #[getter]
+    pub fn wait1_only(&self) -> bool {
+        self.wait1_only
     }
 
     /// Captures an exact in-memory `EnvSnapshot` of environment slot `env_idx`.
@@ -5277,6 +5299,7 @@ impl VecOffsideEnv {
             ));
         }
         let cfg = self.config.clone();
+        let cache_dir = self.data_dir.join("oracle_cache");
         let maps: Vec<Arc<BattleMap>> = self.map_pool.iter().map(|e| e.map.clone()).collect();
         if self.v5_oracles.len() != maps.len() {
             self.v5_oracles.resize(maps.len(), None);
@@ -5288,7 +5311,7 @@ impl VecOffsideEnv {
             let built: Vec<(usize, V5OracleCandidates)> = py.allow_threads(|| {
                 missing
                     .iter()
-                    .map(|&i| (i, build_v5_oracle_candidates(&maps[i], &cfg, k)))
+                    .map(|&i| (i, build_v5_oracle_candidates_cached(&maps[i], &cfg, k, &cache_dir)))
                     .collect()
             });
             for (i, cand) in built {
@@ -5885,6 +5908,7 @@ impl VecOffsideEnv {
         let fork_archive_maps = &self.fork_archive_maps;
         let fork_prob = self.fork_prob;
         let disable_reserve = self.disable_reserve;
+        let wait1_only = self.wait1_only;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -6010,7 +6034,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 0, pmode, cache, oracle_opt, disable_reserve, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                                slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm0_row, pm0_row, cand0_opt, cb0_opt,
                             );
 
                             match p1_out_layout {
@@ -6033,7 +6057,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -6056,7 +6080,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -6129,6 +6153,599 @@ impl VecOffsideEnv {
         }
         Ok(done_count)
     }
+
+    /// Writes exact 45-dim v4 Spatial action type masks for `player_idx` (`0` or `1`) on the live
+    /// pre-step `MatchState` into `out_bool_2d` (shape `(N, 45)` or `(n_ext, 45)` for `player_idx==1`).
+    pub fn get_spatial_type_masks_into<'py>(
+        &mut self,
+        py: Python<'py>,
+        player_idx: usize,
+        mut out_bool_2d: PyReadwriteArray2<'py, bool>,
+    ) -> PyResult<()> {
+        let pi = player_idx.min(1);
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        let shape = out_bool_2d.shape();
+        if shape.len() != 2 || shape[1] != SPATIAL_NUM_TYPES {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "get_spatial_type_masks_into expects shape (rows, {SPATIAL_NUM_TYPES}), got {:?}",
+                shape
+            )));
+        }
+        let rows = shape[0];
+        let compact_p1 = if pi == 1 && rows == n_ext && rows != n {
+            true
+        } else if rows == n {
+            false
+        } else {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "get_spatial_type_masks_into rows ({rows}) must match num_envs ({n}) or num_external_p1 ({n_ext})"
+            )));
+        };
+
+        let out_ptr = SendMutPtr(out_bool_2d.as_slice_mut()?.as_mut_ptr());
+        let map_pool = &self.map_pool;
+        let ext_indices = &self.external_p1_indices;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+
+        py.allow_threads(|| {
+            (0..rows).into_par_iter().for_each(|r| {
+                let idx = if compact_p1 { ext_indices[r] as usize } else { r };
+                let slot = unsafe { envs_ptr.get_mut(idx) };
+                let cache = &map_pool[slot.map_idx].cache;
+                let row = unsafe { out_ptr.slice_mut(r * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                write_spatial_player_masks(slot, pi, cache, row, None);
+            });
+        });
+        Ok(())
+    }
+
+    /// Bit-exact pre-step mapper from v4 Spatial teacher actions `(at_v4, ac_v4, af_v4)` to strictly
+    /// legal V5 `oracle_ptr` labels `(out_at_v5, out_arg1_v5)` on the live `MatchState`.
+    /// Every emitted `(at, arg1)` is strictly validated against V5 `(tmask_v5, pmask_v5, cand_masks)`
+    /// with safe fallback `(0, 0)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn v4_actions_to_v5_labels_into<'py>(
+        &mut self,
+        py: Python<'py>,
+        player_idx: usize,
+        at_v4: PyReadonlyArray1<'py, i64>,
+        ac_v4: PyReadonlyArray1<'py, i64>,
+        af_v4: PyReadonlyArray1<'py, i64>,
+        mut out_at_v5: PyReadwriteArray1<'py, i64>,
+        mut out_arg1_v5: PyReadwriteArray1<'py, i64>,
+    ) -> PyResult<()> {
+        let pi = player_idx.min(1);
+        self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
+
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        let at_s = at_v4.as_slice()?;
+        let ac_s = ac_v4.as_slice()?;
+        let af_s = af_v4.as_slice()?;
+        let rows = at_s.len();
+        if ac_s.len() != rows || af_s.len() != rows {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "v4_actions_to_v5_labels_into input length mismatch",
+            ));
+        }
+        let compact_p1 = if pi == 1 && rows == n_ext && rows != n {
+            true
+        } else if rows == n {
+            false
+        } else {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "v4_actions_to_v5_labels_into rows ({rows}) must match num_envs ({n}) or num_external_p1 ({n_ext})"
+            )));
+        };
+        let out_at = out_at_v5.as_slice_mut()?;
+        let out_a1 = out_arg1_v5.as_slice_mut()?;
+        if out_at.len() < rows || out_a1.len() < rows {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "v4_actions_to_v5_labels_into output buffer too small",
+            ));
+        }
+
+        let at_ptr = SendConstPtr(at_s.as_ptr());
+        let ac_ptr = SendConstPtr(ac_s.as_ptr());
+        let af_ptr = SendConstPtr(af_s.as_ptr());
+        let o_at_ptr = SendMutPtr(out_at.as_mut_ptr());
+        let o_a1_ptr = SendMutPtr(out_a1.as_mut_ptr());
+
+        let map_pool = &self.map_pool;
+        let v5_oracles = &self.v5_oracles;
+        let ext_indices = &self.external_p1_indices;
+        let disable_reserve = self.disable_reserve;
+        let wait1_only = self.wait1_only;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+
+        py.allow_threads(|| {
+            (0..rows).into_par_iter().for_each(|r| {
+                let idx = if compact_p1 { ext_indices[r] as usize } else { r };
+                let slot = unsafe { envs_ptr.get_mut(idx) };
+                let cache = &map_pool[slot.map_idx].cache;
+                let oracle_opt = v5_oracles.get(slot.map_idx).and_then(|o| o.as_ref());
+                let sends_avail = cache.sends_for_round(slot.state.round);
+
+                let mut tmask_v5 = [false; V5_NUM_TYPES];
+                let mut pmask_v5 = [0u32; V5_NUM_PTR_TYPES];
+                compute_v5_masks_into_ext(
+                    &slot.state,
+                    pi,
+                    &mut slot.v5_mdp[pi],
+                    V5PlaceMode::OraclePtr,
+                    slot.map_idx,
+                    oracle_opt,
+                    None,
+                    sends_avail,
+                    &cache.send_costs,
+                    disable_reserve,
+                    wait1_only,
+                    &mut tmask_v5,
+                    &mut pmask_v5,
+                );
+
+                let at4 = unsafe { at_ptr.read_at(r) }.max(0) as usize;
+                let ac4 = unsafe { ac_ptr.read_at(r) }.max(0) as usize;
+                let af4 = unsafe { af_ptr.read_at(r) }.max(0) as usize;
+
+                let (mut v5_t, mut v5_a1): (usize, usize) = match at4 {
+                    0 => (0, 0),
+                    1..=3 => {
+                        let k_slot = at4 - 1;
+                        let v5_type = 3 + k_slot;
+                        if tmask_v5[v5_type] {
+                            if let Some(oc) = oracle_opt {
+                                let c = ac4.min(SPATIAL_CELLS - 1);
+                                let f = af4.min(SPATIAL_FINE_CELLS - 1);
+                                let [tx, ty] = slot.state.map.spatial_grid.cell_sub_to_xy(c, f);
+                                let bits = slot.v5_mdp[pi].cand_masks[k_slot];
+                                let mut best_idx = usize::MAX;
+                                let mut best_d2 = f32::INFINITY;
+                                for w in 0..2 {
+                                    let mut rem = bits[w];
+                                    while rem != 0 {
+                                        let b = rem.trailing_zeros() as usize;
+                                        rem &= rem - 1;
+                                        let ci = (w << 6) | b;
+                                        if ci < oc.cand_xy[k_slot].len() {
+                                            let [cx, cy] = oc.cand_xy[k_slot][ci];
+                                            let dx = cx - tx;
+                                            let dy = cy - ty;
+                                            let d2 = dx * dx + dy * dy;
+                                            if d2 < best_d2 {
+                                                best_d2 = d2;
+                                                best_idx = ci;
+                                            }
+                                        }
+                                    }
+                                }
+                                if best_idx != usize::MAX {
+                                    (v5_type, best_idx)
+                                } else {
+                                    (0, 0)
+                                }
+                            } else {
+                                (0, 0)
+                            }
+                        } else {
+                            (0, 0)
+                        }
+                    }
+                    4..=44 => {
+                        let raw_act = decode_spatial_action(
+                            &slot.state,
+                            pi,
+                            at4,
+                            ac4,
+                            af4,
+                            cache,
+                            Some(&mut slot.mask_cache[pi]),
+                        );
+                        let p = &slot.state.players[pi];
+                        let slot_of = |tid: u32| -> Option<usize> {
+                            p.towers
+                                .iter()
+                                .find(|t| t.id == tid)
+                                .map(|t| t.obs_slot as usize)
+                                .filter(|&s| s < 24)
+                        };
+                        match raw_act {
+                            Action::Noop => (0, 0),
+                            Action::Upgrade { tower_id, path } => slot_of(tower_id)
+                                .map(|s| (if path == 0 { 6 } else { 7 }, s))
+                                .unwrap_or((0, 0)),
+                            Action::Sell { tower_id } => {
+                                slot_of(tower_id).map(|s| (8, s)).unwrap_or((0, 0))
+                            }
+                            Action::SetTarget { tower_id, mode } => slot_of(tower_id)
+                                .map(|s| {
+                                    let t = match mode {
+                                        TargetMode::First => 9,
+                                        TargetMode::Last => 10,
+                                        TargetMode::Strong => 11,
+                                        TargetMode::Close => 12,
+                                    };
+                                    (t, s)
+                                })
+                                .unwrap_or((0, 0)),
+                            Action::SetAcePath { tower_id, path } => slot_of(tower_id)
+                                .map(|s| {
+                                    let t = match path {
+                                        AceFlightPath::Circle | AceFlightPath::CenteredPath => 13,
+                                        AceFlightPath::FigureInfinite => 14,
+                                        AceFlightPath::FigureEight => 15,
+                                    };
+                                    (t, s)
+                                })
+                                .unwrap_or((0, 0)),
+                            Action::ActivateAbility { tower_id } => {
+                                slot_of(tower_id).map(|s| (16, s)).unwrap_or((0, 0))
+                            }
+                            Action::CollectBank { tower_id } => {
+                                slot_of(tower_id).map(|s| (17, s)).unwrap_or((0, 0))
+                            }
+                            Action::TowerBoost => (24, 0),
+                            Action::BloonBoost => (25, 0),
+                            Action::PlaceSpikes { track_frac } => {
+                                if track_frac >= 0.80 { (26, 0) } else { (27, 0) }
+                            }
+                            Action::PlaceSpikesAi { .. } => (27, 0),
+                            Action::SendBloon { send_idx } => {
+                                if send_idx < btdb_sim::V5_NUM_SENDS {
+                                    (btdb_sim::V5_SEND_TYPE_START + send_idx, 0)
+                                } else {
+                                    (0, 0)
+                                }
+                            }
+                            Action::Place { .. } => (0, 0),
+                        }
+                    }
+                    _ => (0, 0),
+                };
+
+                // Strict V5 legality verification against (tmask_v5, pmask_v5, cand_masks)
+                let legal = if v5_t >= V5_NUM_TYPES || !tmask_v5[v5_t] {
+                    false
+                } else if (3..=5).contains(&v5_t) {
+                    let k_slot = v5_t - 3;
+                    v5_a1 < 128
+                        && (slot.v5_mdp[pi].cand_masks[k_slot][v5_a1 >> 6] & (1u64 << (v5_a1 & 63))) != 0
+                } else if (V5_PTR_TYPE_START..V5_PTR_TYPE_START + V5_NUM_PTR_TYPES).contains(&v5_t) {
+                    v5_a1 < 24 && (pmask_v5[v5_t - V5_PTR_TYPE_START] & (1u32 << v5_a1)) != 0
+                } else {
+                    v5_a1 = 0;
+                    true
+                };
+
+                if !legal {
+                    v5_t = 0;
+                    v5_a1 = 0;
+                }
+                unsafe {
+                    o_at_ptr.write_at(r, v5_t as i64);
+                    o_a1_ptr.write_at(r, v5_a1 as i64);
+                }
+            });
+        });
+
+        Ok(())
+    }
+
+    /// Exact mixed-architecture single-macro-frame step pitting a native v4 Spatial policy against a
+    /// native V5 policy (`p0_is_v5`, `p1_is_v5`) with ZERO placement snap loss on either side!
+    /// Outputs V5 bf16 obs `(N, 1030)` (whose `[:994]` prefix is exact v4 obs) and V5 masks for both.
+    #[pyo3(signature = (
+        p0_is_v5, p1_is_v5,
+        act_type_p0, arg1_p0, arg2_p0,
+        act_type_p1, arg1_p1, arg2_p1,
+        obs_p0, type_mask_p0, ptr_mask_p0,
+        obs_p1, type_mask_p1, ptr_mask_p1,
+        rew_p0, done_out, round_out, winner_out,
+        awake_p0, awake_p1,
+        place_mode="oracle_ptr",
+        cand_bits_p0=None, cand_bits_p1=None,
+        coarse_bits_p0=None, coarse_bits_p1=None,
+        map_ids=None
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_mixed_v4_v5_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        p0_is_v5: bool,
+        p1_is_v5: bool,
+        act_type_p0: PyReadonlyArray1<'py, i64>,
+        arg1_p0: PyReadonlyArray1<'py, i64>,
+        arg2_p0: PyReadonlyArray1<'py, i64>,
+        act_type_p1: PyReadonlyArray1<'py, i64>,
+        arg1_p1: PyReadonlyArray1<'py, i64>,
+        arg2_p1: PyReadonlyArray1<'py, i64>,
+        mut obs_p0: PyReadwriteArray2<'py, u16>,
+        mut type_mask_p0: PyReadwriteArray2<'py, bool>,
+        mut ptr_mask_p0: PyReadwriteArray2<'py, u32>,
+        mut obs_p1: PyReadwriteArray2<'py, u16>,
+        mut type_mask_p1: PyReadwriteArray2<'py, bool>,
+        mut ptr_mask_p1: PyReadwriteArray2<'py, u32>,
+        mut rew_p0: PyReadwriteArray1<'py, f32>,
+        mut done_out: PyReadwriteArray1<'py, f32>,
+        mut round_out: PyReadwriteArray1<'py, i32>,
+        mut winner_out: PyReadwriteArray1<'py, i32>,
+        mut awake_p0: PyReadwriteArray1<'py, u8>,
+        mut awake_p1: PyReadwriteArray1<'py, u8>,
+        place_mode: &str,
+        mut cand_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        mut cand_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<usize> {
+        let pmode = V5PlaceMode::from_str_mode(place_mode)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        if pmode == V5PlaceMode::OraclePtr {
+            self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
+        }
+        let n = self.envs.len();
+        let t0 = act_type_p0.as_slice()?;
+        let a10 = arg1_p0.as_slice()?;
+        let a20 = arg2_p0.as_slice()?;
+        let t1 = act_type_p1.as_slice()?;
+        let a11 = arg1_p1.as_slice()?;
+        let a21 = arg2_p1.as_slice()?;
+        if t0.len() != n || a10.len() != n || a20.len() != n || t1.len() != n || a11.len() != n || a21.len() != n {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "step_mixed_v4_v5_into_bf16 action length mismatch",
+            ));
+        }
+        if obs_p0.shape() != [n, V5_OBS_DIM]
+            || obs_p1.shape() != [n, V5_OBS_DIM]
+            || type_mask_p0.shape() != [n, V5_NUM_TYPES]
+            || type_mask_p1.shape() != [n, V5_NUM_TYPES]
+            || ptr_mask_p0.shape() != [n, V5_NUM_PTR_TYPES]
+            || ptr_mask_p1.shape() != [n, V5_NUM_PTR_TYPES]
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "step_mixed_v4_v5_into_bf16 buffer shape mismatch",
+            ));
+        }
+
+        let t0_ptr = SendConstPtr(t0.as_ptr());
+        let a10_ptr = SendConstPtr(a10.as_ptr());
+        let a20_ptr = SendConstPtr(a20.as_ptr());
+        let t1_ptr = SendConstPtr(t1.as_ptr());
+        let a11_ptr = SendConstPtr(a11.as_ptr());
+        let a21_ptr = SendConstPtr(a21.as_ptr());
+
+        let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
+        let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let pm0_ptr = SendMutPtr(ptr_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let o1_ptr = SendMutPtr(obs_p1.as_slice_mut()?.as_mut_ptr());
+        let tm1_ptr = SendMutPtr(type_mask_p1.as_slice_mut()?.as_mut_ptr());
+        let pm1_ptr = SendMutPtr(ptr_mask_p1.as_slice_mut()?.as_mut_ptr());
+        let r0_ptr = SendMutPtr(rew_p0.as_slice_mut()?.as_mut_ptr());
+        let d_ptr = SendMutPtr(done_out.as_slice_mut()?.as_mut_ptr());
+        let rnd_ptr = SendMutPtr(round_out.as_slice_mut()?.as_mut_ptr());
+        let win_ptr = SendMutPtr(winner_out.as_slice_mut()?.as_mut_ptr());
+        let aw0_ptr = SendMutPtr(awake_p0.as_slice_mut()?.as_mut_ptr());
+        let aw1_ptr = SendMutPtr(awake_p1.as_slice_mut()?.as_mut_ptr());
+
+        let (has_cand0, cand0_ptr) = match cand_bits_p0.as_mut() {
+            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let (has_cand1, cand1_ptr) = match cand_bits_p1.as_mut() {
+            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let (has_cb0, cb0_ptr) = match coarse_bits_p0.as_mut() {
+            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let (has_cb1, cb1_ptr) = match coarse_bits_p1.as_mut() {
+            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let (has_mids, mids_ptr) = match map_ids.as_mut() {
+            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let frame_skip = self.frame_skip;
+        let max_ticks = self.max_ticks;
+        let cfg = &self.config;
+        let map_pool = &self.map_pool;
+        let v5_oracles = &self.v5_oracles;
+        let modes = &self.env_modes;
+        let disable_reserve = self.disable_reserve;
+        let wait1_only = self.wait1_only;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        let done_counter = AtomicUsize::new(0);
+
+        py.allow_threads(|| {
+            (0..n).into_par_iter().for_each(|idx| {
+                WORKER_SCRATCH.with(|cell| {
+                    let mut scratch_guard = cell.borrow_mut();
+                    let scratch = &mut *scratch_guard;
+                    let slot = unsafe { envs_ptr.get_mut(idx) };
+                    let cache = &map_pool[slot.map_idx].cache;
+                    let oracle_opt = v5_oracles.get(slot.map_idx).and_then(|o| o.as_ref());
+
+                    let decode_side = |slot: &mut EnvSlot,
+                                       pi: usize,
+                                       is_v5: bool,
+                                       at_i: i64,
+                                       a1_i: i64,
+                                       a2_i: i64|
+                     -> ([Action; 2], usize) {
+                        let mut buf = [Action::Noop; 2];
+                        let mut len = 0usize;
+                        if is_v5 {
+                            if slot.v5_mdp[pi].wait_rem == 0 {
+                                let act = decode_v5_action(
+                                    &slot.state,
+                                    pi,
+                                    V5Action {
+                                        action_type: at_i.max(0) as usize,
+                                        arg1: a1_i.max(0) as usize,
+                                        arg2: a2_i.max(0) as usize,
+                                    },
+                                    &mut slot.v5_mdp[pi],
+                                    pmode,
+                                    oracle_opt,
+                                );
+                                if !matches!(act, Action::Noop) {
+                                    buf[0] = act;
+                                    len = 1;
+                                }
+                            }
+                        } else {
+                            slot.v5_mdp[pi].wait_rem = 1;
+                            let act = decode_spatial_action(
+                                &slot.state,
+                                pi,
+                                at_i.max(0) as usize,
+                                a1_i.max(0) as usize,
+                                a2_i.max(0) as usize,
+                                cache,
+                                Some(&mut slot.mask_cache[pi]),
+                            );
+                            if !matches!(act, Action::Noop) {
+                                buf[0] = act;
+                                len = 1;
+                            }
+                            // Preserve exact v4 auto-Juggernaut-Last targeting behavior!
+                            if let Action::Upgrade { tower_id, path: 0 } = act {
+                                if let Some(t) =
+                                    slot.state.players[pi].towers.iter().find(|t| t.id == tower_id)
+                                {
+                                    if t.kind == TowerKind::DartMonkey && t.path1 == 3 {
+                                        buf[len] = Action::SetTarget {
+                                            tower_id,
+                                            mode: TargetMode::Last,
+                                        };
+                                        len += 1;
+                                    }
+                                }
+                            }
+                        }
+                        (buf, len)
+                    };
+
+                    let (p0_buf, p0_len) = decode_side(
+                        slot,
+                        0,
+                        p0_is_v5,
+                        unsafe { t0_ptr.read_at(idx) },
+                        unsafe { a10_ptr.read_at(idx) },
+                        unsafe { a20_ptr.read_at(idx) },
+                    );
+                    let (p1_buf, p1_len) = decode_side(
+                        slot,
+                        1,
+                        p1_is_v5,
+                        unsafe { t1_ptr.read_at(idx) },
+                        unsafe { a11_ptr.read_at(idx) },
+                        unsafe { a21_ptr.read_at(idx) },
+                    );
+
+                    // Step 1 macro frame cleanly (applying p0_buf and p1_buf on tick 0 + V5 intent ticks!)
+                    let round_before = slot.state.round;
+                    let lives_before = [slot.state.players[0].lives, slot.state.players[1].lives];
+                    let opp_bb_before = [
+                        slot.state.players[1].bloon_boost_active_s > 0.0,
+                        slot.state.players[0].bloon_boost_active_s > 0.0,
+                    ];
+                    let sent_before = [
+                        slot.state.players[0].sent_groups_spawned,
+                        slot.state.players[1].sent_groups_spawned,
+                    ];
+                    for t_sub in 0..frame_skip {
+                        if slot.state.is_done() || slot.state.tick >= max_ticks {
+                            break;
+                        }
+                        if t_sub == 0 {
+                            slot.state.step_with_scratch(&p0_buf[..p0_len], &p1_buf[..p1_len], scratch);
+                        } else {
+                            slot.state.step_with_scratch(&[], &[], scratch);
+                        }
+                    }
+
+                    let timed_out = slot.state.tick >= max_ticks && !slot.state.is_done();
+                    let done = slot.state.is_done() || timed_out;
+                    let cur_round = slot.state.round;
+                    let round_changed = cur_round != round_before;
+                    let mut aw = [1u8; 2];
+                    for pi in 0..2 {
+                        let is_v5 = if pi == 0 { p0_is_v5 } else { p1_is_v5 };
+                        if is_v5 {
+                            slot.v5_mdp[pi].wait_rem = slot.v5_mdp[pi].wait_rem.saturating_sub(1);
+                            let woke = done
+                                || round_changed
+                                || slot.state.players[pi].lives < lives_before[pi]
+                                || (!opp_bb_before[pi] && slot.state.players[1 - pi].bloon_boost_active_s > 0.0)
+                                || slot.state.players[pi].sent_groups_spawned != sent_before[pi];
+                            if woke {
+                                slot.v5_mdp[pi].wait_rem = 0;
+                            }
+                            aw[pi] = if slot.v5_mdp[pi].wait_rem == 0 { 1 } else { 0 };
+                        } else {
+                            slot.v5_mdp[pi].wait_rem = 0;
+                            aw[pi] = 1;
+                        }
+                    }
+
+                    let mut r0 = 0.0_f32;
+                    let mut win_code = 0i32;
+                    if done {
+                        match slot.state.winner.unwrap_or(Winner::Draw) {
+                            Winner::Player0 => {
+                                r0 = 10.0;
+                                win_code = 1;
+                            }
+                            Winner::Player1 => {
+                                r0 = -10.0;
+                                win_code = -1;
+                            }
+                            Winner::Draw => {}
+                        }
+                        aw = [1, 1];
+                        slot.reset_in_place(cfg, map_pool, modes[idx], slot.start_round, true);
+                        done_counter.fetch_add(1, Ordering::Relaxed);
+                    }
+
+                    let cache_post = &map_pool[slot.map_idx].cache;
+                    let oracle_post = v5_oracles.get(slot.map_idx).and_then(|o| o.as_ref());
+                    let o0_row = unsafe { o0_ptr.slice_mut(idx * V5_OBS_DIM, V5_OBS_DIM) };
+                    let o1_row = unsafe { o1_ptr.slice_mut(idx * V5_OBS_DIM, V5_OBS_DIM) };
+                    let tm0_row = unsafe { tm0_ptr.slice_mut(idx * V5_NUM_TYPES, V5_NUM_TYPES) };
+                    let pm0_row = unsafe { pm0_ptr.slice_mut(idx * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                    let tm1_row = unsafe { tm1_ptr.slice_mut(idx * V5_NUM_TYPES, V5_NUM_TYPES) };
+                    let pm1_row = unsafe { pm1_ptr.slice_mut(idx * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                    let c0 = if has_cand0 { Some(unsafe { cand0_ptr.slice_mut(idx * 6, 6) }) } else { None };
+                    let c1 = if has_cand1 { Some(unsafe { cand1_ptr.slice_mut(idx * 6, 6) }) } else { None };
+                    let cb0 = if has_cb0 { Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }) } else { None };
+                    let cb1 = if has_cb1 { Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }) } else { None };
+
+                    write_v5_player_masks(slot, 0, pmode, cache_post, oracle_post, disable_reserve, wait1_only, tm0_row, pm0_row, c0, cb0);
+                    write_v5_player_masks(slot, 1, pmode, cache_post, oracle_post, disable_reserve, wait1_only, tm1_row, pm1_row, c1, cb1);
+                    extract_v5_slot_pair_bf16(slot, cache_post, o0_row, Some(o1_row), false);
+
+                    unsafe {
+                        r0_ptr.write_at(idx, r0);
+                        d_ptr.write_at(idx, if done { 1.0 } else { 0.0 });
+                        rnd_ptr.write_at(idx, cur_round as i32);
+                        win_ptr.write_at(idx, win_code);
+                        aw0_ptr.write_at(idx, aw[0]);
+                        aw1_ptr.write_at(idx, aw[1]);
+                        if has_mids {
+                            mids_ptr.write_at(idx, slot.map_idx as i64);
+                        }
+                    }
+                });
+            });
+        });
+
+        Ok(done_counter.load(Ordering::Relaxed))
+    }
 }
 
 impl VecOffsideEnv {
@@ -6145,11 +6762,12 @@ impl VecOffsideEnv {
             return;
         }
         let cfg = self.config.clone();
+        let cache_dir = self.data_dir.join("oracle_cache");
         let maps: Vec<Arc<BattleMap>> = self.map_pool.iter().map(|e| e.map.clone()).collect();
         let built: Vec<(usize, V5OracleCandidates)> = py.allow_threads(|| {
             missing
                 .iter()
-                .map(|&i| (i, build_v5_oracle_candidates(&maps[i], &cfg, k)))
+                .map(|&i| (i, build_v5_oracle_candidates_cached(&maps[i], &cfg, k, &cache_dir)))
                 .collect()
         });
         for (i, cand) in built {
@@ -6340,6 +6958,7 @@ impl VecOffsideEnv {
         let start_rounds = &self.env_start_rounds;
         let slot_to_ext = &self.slot_to_ext_idx;
         let disable_reserve = self.disable_reserve;
+        let wait1_only = self.wait1_only;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
 
         py.allow_threads(|| {
@@ -6364,7 +6983,7 @@ impl VecOffsideEnv {
                     None
                 };
                 write_v5_player_masks(
-                    slot, 0, pmode, cache, oracle_opt, disable_reserve, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                    slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm0_row, pm0_row, cand0_opt, cb0_opt,
                 );
 
                 let ext_i = slot_to_ext[idx];
@@ -6386,7 +7005,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -6409,7 +7028,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -6871,6 +7490,7 @@ fn write_v5_player_masks(
     cache: &StaticPlacementCache,
     oracle_opt: Option<&V5OracleCandidates>,
     disable_reserve: bool,
+    wait1_only: bool,
     type_mask_out: &mut [bool],
     ptr_mask_out: &mut [u32],
     cand_bits_out: Option<&mut [u64]>,
@@ -6892,6 +7512,7 @@ fn write_v5_player_masks(
         sends_avail,
         &cache.send_costs,
         disable_reserve,
+        wait1_only,
         type_mask_out,
         ptr_mask_out,
     );
@@ -7562,6 +8183,157 @@ fn build_packed_gru_plan_into<'py>(
     })
 }
 
+/// Zero-allocation O(T*B) Semi-MDP counting-sort PackedSequence GRU plan builder in Rust.
+/// Builds exact PackedSequence plan over ONLY `awake_in_cpu == true` tokens in `mb_idx`, breaking
+/// segments whenever an episode ended (`done_cpu[t] == true` means episode ended AFTER step `t`).
+/// Returns `(num_segs, n_init, max_len, total_tok)`.
+#[pyfunction]
+fn build_awake_packed_gru_plan_into<'py>(
+    done_cpu: PyReadonlyArray2<'py, bool>,
+    awake_in_cpu: PyReadonlyArray2<'py, bool>,
+    mb_idx: PyReadonlyArray1<'py, i64>,
+    mut flat_src_out: PyReadwriteArray1<'py, i64>,
+    mut batch_sizes_out: PyReadwriteArray1<'py, i64>,
+    mut init_src_out: PyReadwriteArray1<'py, i64>,
+    mut init_dst_out: PyReadwriteArray1<'py, i64>,
+) -> PyResult<(usize, usize, usize, usize)> {
+    let d_shape = done_cpu.shape();
+    let a_shape = awake_in_cpu.shape();
+    if d_shape != a_shape {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "build_awake_packed_gru_plan_into: done_cpu and awake_in_cpu shape mismatch",
+        ));
+    }
+    let t_c = d_shape[0];
+    let m_total = d_shape[1];
+    let mb_slice = mb_idx.as_slice()?;
+    let b_len = mb_slice.len();
+    if t_c == 0 || b_len == 0 {
+        return Ok((0, 0, 0, 0));
+    }
+    let done_slice = done_cpu.as_slice()?;
+    let aw_slice = awake_in_cpu.as_slice()?;
+    let flat_out = flat_src_out.as_slice_mut()?;
+    let bs_out = batch_sizes_out.as_slice_mut()?;
+    let isrc_out = init_src_out.as_slice_mut()?;
+    let idst_out = init_dst_out.as_slice_mut()?;
+    if flat_out.len() < t_c * b_len
+        || bs_out.len() < t_c
+        || isrc_out.len() < b_len
+        || idst_out.len() < b_len
+    {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "build_awake_packed_gru_plan_into output buffer too small",
+        ));
+    }
+
+    thread_local! {
+        static AW_SEGS: RefCell<Vec<(u16, u32, u32, bool)>> = RefCell::new(Vec::with_capacity(8192));
+        static AW_TOKS: RefCell<Vec<u16>> = RefCell::new(Vec::with_capacity(65536));
+    }
+
+    AW_SEGS.with(|segs_cell| {
+        AW_TOKS.with(|toks_cell| {
+            let mut segs = segs_cell.borrow_mut();
+            let mut toks = toks_cell.borrow_mut();
+            segs.clear();
+            toks.clear();
+
+            let mut len_counts = vec![0usize; t_c + 1];
+            let mut total_tok = 0usize;
+
+            for &m_i64 in mb_slice {
+                let m = m_i64 as usize;
+                let mut ep_id = 0u32;
+                let mut seg_ep = 0u32;
+                let mut seg_off = 0u32;
+                let mut seg_len = 0u16;
+                for t in 0..t_c {
+                    let pos = t * m_total + m;
+                    if unsafe { *aw_slice.get_unchecked(pos) } {
+                        if seg_len == 0 {
+                            seg_off = toks.len() as u32;
+                            seg_ep = ep_id;
+                        } else if ep_id != seg_ep {
+                            segs.push((seg_len, m as u32, seg_off, seg_ep == 0));
+                            len_counts[seg_len as usize] += 1;
+                            seg_off = toks.len() as u32;
+                            seg_ep = ep_id;
+                            seg_len = 0;
+                        }
+                        toks.push(t as u16);
+                        seg_len += 1;
+                        total_tok += 1;
+                    }
+                    if unsafe { *done_slice.get_unchecked(pos) } {
+                        ep_id = ep_id.wrapping_add(1);
+                    }
+                }
+                if seg_len > 0 {
+                    segs.push((seg_len, m as u32, seg_off, seg_ep == 0));
+                    len_counts[seg_len as usize] += 1;
+                }
+            }
+
+            if segs.is_empty() {
+                return Ok((0, 0, 0, 0));
+            }
+
+            let mut bucket_off = vec![0usize; t_c + 1];
+            let mut max_len = 0usize;
+            let mut running = 0usize;
+            for len in (1..=t_c).rev() {
+                let c = len_counts[len];
+                if c > 0 && max_len == 0 {
+                    max_len = len;
+                }
+                bucket_off[len] = running;
+                running += c;
+                if len <= max_len {
+                    bs_out[len - 1] = running as i64;
+                }
+            }
+            let num_segs = running;
+
+            let mut step_off = vec![0usize; max_len];
+            let mut acc = 0usize;
+            for l in 0..max_len {
+                step_off[l] = acc;
+                acc += bs_out[l] as usize;
+            }
+
+            let mut n_init = 0usize;
+            for &(len_u16, m_u32, off_u32, use_init) in segs.iter() {
+                let len = len_u16 as usize;
+                let m = m_u32 as usize;
+                let off = off_u32 as usize;
+                let s = unsafe {
+                    let bo = bucket_off.get_unchecked_mut(len);
+                    let cur = *bo;
+                    *bo = cur + 1;
+                    cur
+                };
+                if use_init {
+                    unsafe {
+                        *idst_out.get_unchecked_mut(n_init) = s as i64;
+                        *isrc_out.get_unchecked_mut(n_init) = m as i64;
+                    }
+                    n_init += 1;
+                }
+                for l in 0..len {
+                    let t_val = unsafe { *toks.get_unchecked(off + l) } as usize;
+                    let dst = unsafe { *step_off.get_unchecked(l) } + s;
+                    unsafe {
+                        *flat_out.get_unchecked_mut(dst) = (t_val * m_total + m) as i64;
+                    }
+                }
+            }
+
+            Ok((num_segs, n_init, max_len, total_tok))
+        })
+    })
+}
+
 /// Computes deterministic SHA-256 hex digest over `SIM_PHYSICS_VERSION`, canonical `data_dir`
 /// configs (bloons, towers, sends, rounds), and active maps (defaulting to canonical `data/maps/offside.toml`).
 #[pyfunction]
@@ -7596,7 +8368,7 @@ fn role_oracle_to_pydict<'py>(py: Python<'py>, res: &RoleOracleResult) -> PyResu
 /// using authentic `btdb-sim` physics for all 5 DFA roles (`dart_trip`, `dart_jugg`, `dart_smfc`,
 /// `ace_ods`, `farm_pack`).
 #[pyfunction]
-#[pyo3(name = "compute_placement_oracle", signature = (map_path="data/maps/offside.toml", data_dir="data", grid_step=8.0, top_k=64, min_dist_px=24.0))]
+#[pyo3(name = "compute_placement_oracle", signature = (map_path="data/maps/offside.toml", data_dir="data", grid_step=8.0, top_k=64, min_dist_px=24.0, ace_num_phases=12))]
 fn compute_placement_oracle_py<'py>(
     py: Python<'py>,
     map_path: &str,
@@ -7604,6 +8376,7 @@ fn compute_placement_oracle_py<'py>(
     grid_step: f32,
     top_k: usize,
     min_dist_px: f32,
+    ace_num_phases: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let map_path_owned = map_path.to_string();
     let data_dir_owned = data_dir.to_string();
@@ -7620,6 +8393,7 @@ fn compute_placement_oracle_py<'py>(
             grid_step: grid_step.max(2.0),
             top_k,
             min_dist_px: min_dist_px.max(0.0),
+            ace_num_phases: ace_num_phases.max(1),
         };
         Ok(compute_placement_oracle(&cfg, &map, &ocfg))
     }).map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
@@ -7646,6 +8420,7 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sim_hash, m)?)?;
     m.add_function(wrap_pyfunction!(get_map_zones, m)?)?;
     m.add_function(wrap_pyfunction!(build_packed_gru_plan_into, m)?)?;
+    m.add_function(wrap_pyfunction!(build_awake_packed_gru_plan_into, m)?)?;
     m.add_function(wrap_pyfunction!(compute_placement_oracle_py, m)?)?;
     m.add("SIM_PHYSICS_VERSION", SIM_PHYSICS_VERSION)?;
     m.add("OBS_DIM", OBS_DIM)?;

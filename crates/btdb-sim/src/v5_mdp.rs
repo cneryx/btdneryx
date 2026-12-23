@@ -505,12 +505,14 @@ pub fn compute_v5_masks_into(
         sends_avail_mask,
         send_costs,
         false,
+        false,
         type_mask,
         ptr_masks,
     );
 }
 
-/// Extended V5 mask builder supporting `disable_reserve` (masks out Reserve types 18..=23 and ptr_masks[12..=13]).
+/// Extended V5 mask builder supporting `disable_reserve` (masks out Reserve types 18..=23 and
+/// ptr_masks[12..=13]) and `wait1_only` (masks out Wait4/Wait12 types 1..=2).
 #[allow(clippy::too_many_arguments)]
 pub fn compute_v5_masks_into_ext(
     state: &MatchState,
@@ -523,6 +525,7 @@ pub fn compute_v5_masks_into_ext(
     sends_avail_mask: u32,
     send_costs: &[f32; V5_NUM_SENDS],
     disable_reserve: bool,
+    wait1_only: bool,
     type_mask: &mut [bool],
     ptr_masks: &mut [u32],
 ) {
@@ -536,10 +539,10 @@ pub fn compute_v5_masks_into_ext(
         mdp.reserved_intent = None;
     }
 
-    // 0..=2: Interruptible Wait(1), Wait(4), Wait(12) always legal
+    // 0..=2: Interruptible Wait(1), Wait(4), Wait(12)
     type_mask[0] = true;
-    type_mask[1] = true;
-    type_mask[2] = true;
+    type_mask[1] = !wait1_only;
+    type_mask[2] = !wait1_only;
 
     // Validate Purchase Intent and check if currently saving (`cash < cost`)
     let intent_info = validate_intent_and_cost(state, player_idx, &mut mdp.reserved_intent);
@@ -1268,7 +1271,7 @@ mod tests {
     #[test]
     fn v5_dual_placement_decoding_oracle_ptr_and_resunet_micro() {
         let (cfg, map) = load_env();
-        let ocfg = PlacementOracleConfig { grid_step: 16.0, top_k: 32, min_dist_px: 20.0 };
+        let ocfg = PlacementOracleConfig { grid_step: 16.0, top_k: 32, min_dist_px: 20.0, ace_num_phases: 2 };
         let oracle = build_v5_oracle_candidates_with_config(&map, &cfg, &ocfg, 128);
         let mut st = MatchState::new(cfg.clone(), map.clone());
         st.players[0].cash = 10_000.0;

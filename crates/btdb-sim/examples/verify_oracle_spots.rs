@@ -1863,6 +1863,7 @@ fn main() {
         grid_step: 8.0,
         top_k: 64,
         min_dist_px: 24.0,
+        ace_num_phases: 12,
     };
     println!("Running compute_placement_oracle(grid_step=8.0, top_k=64, min_dist_px=24.0)...");
     let oracle = compute_placement_oracle(&cfg, &map, &ocfg);

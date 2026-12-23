@@ -344,9 +344,112 @@ def test_end_to_end_train_ckpt_and_mixed_arch_h2h() -> None:
     print("[PASS] test_end_to_end_train_ckpt_and_mixed_arch_h2h")
 
 
+def test_gate3a_wait1_only_oracle_v2_and_v4_to_v5_labels() -> None:
+    assert int(btdb_env.V5_ORACLE_FEAT_DIM) == 17
+    N = 16
+    env = btdb_env.VecOffsideEnv("data", N, 6, 4000, 5, 0.0, True, ["data/maps/offside.toml"], 0, True, False, 42)
+    env.set_disable_reserve(True)
+    env.set_wait1_only(True)
+    assert env.wait1_only is True
+
+    cf, cxy = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+    assert cf.shape == (1, 3, 128, 17)
+    assert cxy.shape == (1, 3, 128, 2)
+
+    obs0 = np.empty((N, V5_OBS_DIM), dtype=np.uint16)
+    tm0 = np.empty((N, V5_NUM_TYPES), dtype=np.bool_)
+    pm0 = np.empty((N, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    cand0 = np.empty((N, 3, 2), dtype=np.uint64)
+    rew = np.empty((N,), dtype=np.float32)
+    done = np.empty((N,), dtype=np.float32)
+    rnd = np.empty((N,), dtype=np.int32)
+    win = np.empty((N,), dtype=np.int32)
+    aw0 = np.ones((N,), dtype=np.uint8)
+    dt0 = np.ones((N,), dtype=np.uint8)
+
+    env.reset_v5_into_bf16(obs0, tm0, pm0, place_mode="oracle_ptr", cand_bits_p0=cand0)
+    assert not tm0[:, 1:3].any(), "set_wait1_only(True) must mask Wait4 and Wait12!"
+    assert not tm0[:, 18:24].any(), "set_disable_reserve(True) must mask Reserve actions!"
+
+    # Test get_spatial_type_masks_into + v4_actions_to_v5_labels_into 100% V5 legality over 40 random steps!
+    v4_tm = np.empty((N, int(btdb_env.SPATIAL_NUM_TYPES)), dtype=np.bool_)
+    at_v4 = np.zeros((N,), dtype=np.int64)
+    ac_v4 = np.zeros((N,), dtype=np.int64)
+    af_v4 = np.zeros((N,), dtype=np.int64)
+    at_v5 = np.zeros((N,), dtype=np.int64)
+    a1_v5 = np.zeros((N,), dtype=np.int64)
+    a2_v5 = np.zeros((N,), dtype=np.int64)
+    rng = np.random.default_rng(77)
+
+    total_non_wait = 0
+    for _ in range(40):
+        env.get_spatial_type_masks_into(0, v4_tm)
+        for i in range(N):
+            legal = np.flatnonzero(v4_tm[i])
+            non_zero = legal[legal > 0]
+            a = int(rng.choice(non_zero)) if non_zero.size > 0 else 0
+            at_v4[i] = a
+            if 1 <= a <= 3:
+                cb = np.empty((1, int(btdb_env.SPATIAL_WORDS)), dtype=np.int64)
+                env.get_spatial_coarse_bits_into(0, np.array([i], dtype=np.int64), np.array([a - 1], dtype=np.int64), cb)
+                words = cb[0].view(np.uint64)
+                nz = np.flatnonzero(words)
+                w = int(nz[rng.integers(len(nz))])
+                b = (int(words[w]) & -int(words[w])).bit_length() - 1
+                c_cell = w * 64 + b
+                fb = env.get_spatial_fine_bits(0, np.array([i], dtype=np.int64), np.array([a - 1], dtype=np.int64), np.array([c_cell], dtype=np.int64))
+                f_val = int(fb[0])
+                f_sub = (f_val & -f_val).bit_length() - 1
+                ac_v4[i] = c_cell
+                af_v4[i] = f_sub
+            else:
+                ac_v4[i] = 0
+                af_v4[i] = 0
+
+        env.v4_actions_to_v5_labels_into(0, at_v4, ac_v4, af_v4, at_v5, a1_v5)
+        for i in range(N):
+            t5 = int(at_v5[i])
+            a1 = int(a1_v5[i])
+            assert 0 <= t5 < V5_NUM_TYPES and tm0[i, t5], f"Illegal V5 type {t5} emitted!"
+            if 3 <= t5 <= 5:
+                k = t5 - 3
+                assert 0 <= a1 < 128
+                assert ((int(cand0[i, k, a1 >> 6]) >> (a1 & 63)) & 1) == 1, f"Illegal cand_idx {a1} for kind {k}!"
+            elif 6 <= t5 < 20:
+                assert 0 <= a1 < 24
+                assert ((int(pm0[i, t5 - 6]) >> a1) & 1) == 1, f"Illegal ptr slot {a1} for type {t5}!"
+            if t5 > 0:
+                total_non_wait += 1
+
+        env.step_v5_into_bf16(
+            at_v5, a1_v5, a2_v5, None, None, None,
+            obs0, tm0, pm0, rew, done, rnd, win, aw0, dt0,
+            place_mode="oracle_ptr", cand_bits_p0=cand0,
+        )
+        assert not tm0[:, 1:3].any()
+
+    assert total_non_wait > 50, f"Expected substantial mapped non-wait actions, got {total_non_wait}"
+
+    # Verify Rust build_awake_packed_gru_plan_into matches build_packed_gru_plan_into when all awake!
+    T_t, L_t = 16, 8
+    done_t = rng.random((T_t, L_t)) < 0.12
+    prev_done_t = np.zeros_like(done_t)
+    prev_done_t[1:] = done_t[:-1]
+    aw_all = np.ones_like(done_t)
+    mb = np.array([5, 1, 7, 2], dtype=np.int64)
+    f1 = np.empty(T_t * 4, dtype=np.int64); bs1 = np.empty(T_t, dtype=np.int64); is1 = np.empty(4, dtype=np.int64); id1 = np.empty(4, dtype=np.int64)
+    f2 = np.empty(T_t * 4, dtype=np.int64); bs2 = np.empty(T_t, dtype=np.int64); is2 = np.empty(4, dtype=np.int64); id2 = np.empty(4, dtype=np.int64)
+    ns1, ni1, ml1 = btdb_env.build_packed_gru_plan_into(prev_done_t, mb, f1, bs1, is1, id1)
+    ns2, ni2, ml2, nt2 = btdb_env.build_awake_packed_gru_plan_into(done_t, aw_all, mb, f2, bs2, is2, id2)
+    assert (ns1, ni1, ml1, T_t * 4) == (ns2, ni2, ml2, nt2)
+    assert np.array_equal(bs1[:ml1], bs2[:ml2])
+    print(f"[PASS] test_gate3a_wait1_only_oracle_v2_and_v4_to_v5_labels (mapped {total_non_wait} non-wait actions 100% legal)")
+
+
 if __name__ == "__main__":
     test_forward_backward_both_arches_and_z_code()
     test_semimdp_awake_dt_gae_and_gru_freeze()
     test_sim2real_mask_and_p0_p1_swap_symmetry()
     test_end_to_end_train_ckpt_and_mixed_arch_h2h()
+    test_gate3a_wait1_only_oracle_v2_and_v4_to_v5_labels()
     print("\nALL V5 UNIT & SMOKE TESTS PASSED!")

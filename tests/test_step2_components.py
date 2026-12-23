@@ -245,11 +245,17 @@ def test_2_restore_groups_and_counterfactual_search() -> None:
             assert np.array_equal(obs0[slot], obs0[base]), f"Group {b} slot {g} obs diverged from slot 0"
             assert np.array_equal(tm0[slot], tm0[base])
 
-    # 2. End-to-end Gumbel Counterfactual Search + Distill on Arm A oracle_ptr checkpoint (or fresh if missing)
+    # 2. End-to-end Gumbel Counterfactual Search + Distill on Arm A oracle_ptr checkpoint (or fresh if missing / old feat dim)
+    model = None
     if ARM_A_CKPT.exists():
-        model, _ = load_v5_model(str(ARM_A_CKPT), dev)
-    else:
+        cand_m, _ = load_v5_model(str(ARM_A_CKPT), dev)
+        if cand_m.oracle_feat_dim == int(btdb_env.V5_ORACLE_FEAT_DIM):
+            model = cand_m
+    if model is None:
+        torch.manual_seed(17)
         model = V5DFAGruPolicy(spatial_arch="oracle_ptr", z_dim=4).to(dev)
+        with torch.no_grad():
+            model.critic_head[2].weight.mul_(50.0)
     model.eval()
 
     roots = harvest_roots_from_policy(
