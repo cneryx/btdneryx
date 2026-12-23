@@ -989,6 +989,9 @@ class _SpatialTrunkRunner:
         opp_inf_alt: Optional[SpatialDFAGruPolicy] = None,
         d_pfsp_slot_is_alt: Optional[torch.Tensor] = None,
         safe_type_explore_mask: Optional[torch.Tensor] = None,
+        pfsp_sim2real_mask: Optional[torch.Tensor] = None,
+        d_opp_use_s2r: Optional[torch.Tensor] = None,
+        d_opp_alt_use_s2r: Optional[torch.Tensor] = None,
     ):
         self.pol_inf = pol_inf
         self.opp_inf = opp_inf
@@ -1001,6 +1004,9 @@ class _SpatialTrunkRunner:
         self.bc_ref_model = bc_ref_model
         self.h_bc = h_bc
         self.sim2real_mask = sim2real_mask
+        self.pfsp_sim2real_mask = pfsp_sim2real_mask if pfsp_sim2real_mask is not None else sim2real_mask
+        self.d_opp_use_s2r = d_opp_use_s2r
+        self.d_opp_alt_use_s2r = d_opp_alt_use_s2r
         self.safe_type_explore_mask = safe_type_explore_mask
         self.ext_idx_gpu = ext_idx_gpu
         self.swap_cols = swap_cols
@@ -1022,7 +1028,7 @@ class _SpatialTrunkRunner:
         self.obs1_full = torch.empty((self.n_ext, V4_OBS_DIM), dtype=inf_dtype, device=device) if self.n_ext > 0 else None
         self.obs_live = torch.empty((self.n_live, V4_OBS_DIM), dtype=inf_dtype, device=device) if n_sp > 0 else None
         self.obs_actor_live = torch.empty((self.n_live, V4_OBS_DIM), dtype=inf_dtype, device=device) if sim2real_mask is not None else None
-        self.obs_actor_pfsp = torch.empty((n_pfsp, V4_OBS_DIM), dtype=inf_dtype, device=device) if (sim2real_mask is not None and n_pfsp > 0) else None
+        self.obs_actor_pfsp = torch.empty((n_pfsp, V4_OBS_DIM), dtype=inf_dtype, device=device) if (self.pfsp_sim2real_mask is not None and n_pfsp > 0) else None
         self.tm_live = torch.empty((self.n_live, SPATIAL_NUM_TYPES), dtype=torch.bool, device=device) if n_sp > 0 else None
         self.keep_live = torch.empty((1, self.n_live, 1), dtype=inf_dtype, device=device)
         self.keep_pfsp = torch.empty((1, n_pfsp, 1), dtype=inf_dtype, device=device) if n_pfsp > 0 else None
@@ -1230,19 +1236,31 @@ class _SpatialTrunkRunner:
             self.keep_pfsp.copy_(keep0.index_select(1, self.pf_env_idx_gpu))
             self.d_mids_pfsp.copy_(pack.d_mids.index_select(0, self.pf_env_idx_gpu))
             h_in_pf = self.h_pfsp * self.keep_pfsp
-            obs_pf_in = self.obs1_full[n_sp:]
-            if self.sim2real_mask is not None and self.obs_actor_pfsp is not None:
-                apply_sim2real_obs_mask(obs_pf_in, self.sim2real_mask, out=self.obs_actor_pfsp)
-                obs_pf_in = self.obs_actor_pfsp
+            obs_pf_raw = self.obs1_full[n_sp:]
+            if self.pfsp_sim2real_mask is not None and self.obs_actor_pfsp is not None:
+                apply_sim2real_obs_mask(obs_pf_raw, self.pfsp_sim2real_mask, out=self.obs_actor_pfsp)
+                obs_pf_0 = (
+                    torch.where(self.d_opp_use_s2r, self.obs_actor_pfsp, obs_pf_raw)
+                    if self.d_opp_use_s2r is not None
+                    else self.obs_actor_pfsp
+                )
+                obs_pf_1 = (
+                    torch.where(self.d_opp_alt_use_s2r, self.obs_actor_pfsp, obs_pf_raw)
+                    if self.d_opp_alt_use_s2r is not None
+                    else obs_pf_0
+                )
+            else:
+                obs_pf_0 = obs_pf_raw
+                obs_pf_1 = obs_pf_raw
             if self.opp_inf_alt is not None and self.d_pfsp_slot_is_alt is not None:
-                tl_0, ho_0, hn_0 = self.opp_inf.forward_trunk_step_actor_only(obs_pf_in, h_in_pf)
-                tl_1, ho_1, hn_1 = self.opp_inf_alt.forward_trunk_step_actor_only(obs_pf_in, h_in_pf)
+                tl_0, ho_0, hn_0 = self.opp_inf.forward_trunk_step_actor_only(obs_pf_0, h_in_pf)
+                tl_1, ho_1, hn_1 = self.opp_inf_alt.forward_trunk_step_actor_only(obs_pf_1, h_in_pf)
                 m2 = self.d_pfsp_slot_is_alt.unsqueeze(-1)
                 t_logits_pf = torch.where(m2, tl_1, tl_0)
                 h_out_pf = torch.where(m2, ho_1, ho_0)
                 h_new_pf = torch.where(m2.unsqueeze(0), hn_1, hn_0)
             else:
-                t_logits_pf, h_out_pf, h_new_pf = self.opp_inf.forward_trunk_step_actor_only(obs_pf_in, h_in_pf)
+                t_logits_pf, h_out_pf, h_new_pf = self.opp_inf.forward_trunk_step_actor_only(obs_pf_0, h_in_pf)
             self.h_pfsp.copy_(h_new_pf)
             self.d_h_out_pfsp.copy_(h_out_pf)
             at_pf = _masked_sample_only(t_logits_pf, pack.d_tm1[n_sp:], greedy=False)
@@ -2340,12 +2358,29 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     safe_type_explore_mask = _make_safe_type_explore_mask(device)
 
     # Load PFSP frozen opponent snapshots into CPU bf16 cache (O(1) VRAM & O(1) step cost for ANY number of snapshots!)
+    allow_league_hash_mismatch = bool(getattr(args, "league_allow_hash_mismatch", False)) or allow_hash_mismatch
     league_sds: List[Dict[str, torch.Tensor]] = []
     league_names: List[str] = []
+    league_sim2real: List[bool] = []
     if args.league_dir and Path(args.league_dir).exists():
         for p in sorted(glob.glob(str(Path(args.league_dir) / "*.pt")), key=_natural_ckpt_key):
             try:
                 ckpt_opp = torch.load(p, map_location="cpu", weights_only=False)
+            except Exception as e:
+                print(f"[LEAGUE] Skipping {p}: {e}", flush=True)
+                continue
+            if sim_hash_val:
+                opp_hash = str(ckpt_opp.get("sim_hash", ""))
+                if opp_hash != sim_hash_val:
+                    msg = (
+                        f"sim_hash mismatch for league ckpt {p}: "
+                        f"ckpt='{opp_hash or '<missing>'}' != env='{sim_hash_val}'"
+                    )
+                    if allow_league_hash_mismatch:
+                        print(f"[LEAGUE][WARN] {msg} (--league-allow-hash-mismatch enabled)", flush=True)
+                    else:
+                        raise ValueError(f"{msg} (pass --league-allow-hash-mismatch to override)")
+            try:
                 sd_raw = ckpt_opp["model"]
                 ckpt_obs = int(ckpt_opp.get("obs_dim", V4_OBS_DIM))
                 if (
@@ -2366,10 +2401,14 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     }
                     league_sds.append(sd_bf)
                     league_names.append(Path(p).stem)
+                    league_sim2real.append(bool(ckpt_opp.get("sim2real", False)))
                 else:
                     print(f"[LEAGUE] Skipping arch-mismatched {p}", flush=True)
             except Exception as e:
                 print(f"[LEAGUE] Skipping {p}: {e}", flush=True)
+        if league_names:
+            desc = ", ".join(f"{n}(s2r={int(s)})" for n, s in zip(league_names, league_sim2real))
+            print(f"[LEAGUE] Loaded {len(league_sds)} snapshots: {desc}", flush=True)
 
     cycle_updates = int(getattr(args, "cycle_updates", 0))
     has_league = ((len(league_sds) > 0) or (cycle_updates > 0)) and any(nx > 0 for nx in n_ext_list)
@@ -2431,6 +2470,23 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 prm.requires_grad_(False)
             _load_state_dict_inplace(opp_inf_alt, init_opp_sd)
     opp_inf_slots = [opp_inf, opp_inf_alt]
+    pfsp_sim2real_mask_inf = (
+        sim2real_mask_inf
+        if sim2real_mask_inf is not None
+        else (build_sim2real_obs_mask(model.obs_dim, device, amp_dtype) if has_league else None)
+    )
+    init_opp_s2r = bool(league_sim2real[active_opp_idx]) if (has_league and active_opp_idx >= 0) else bool(use_sim2real)
+    d_opp_use_s2r = (
+        torch.full((1, 1), init_opp_s2r, dtype=torch.bool, device=device)
+        if has_league
+        else None
+    )
+    d_opp_alt_use_s2r = (
+        torch.full((1, 1), init_opp_s2r, dtype=torch.bool, device=device)
+        if (has_league and opp_inf_alt is not None)
+        else None
+    )
+    d_opp_use_s2r_slots = [d_opp_use_s2r, d_opp_alt_use_s2r]
 
     league_wins = np.zeros(len(league_sds), dtype=np.float64)
     league_games = np.zeros(len(league_sds), dtype=np.float64)
@@ -2585,6 +2641,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             opp_inf_alt=opp_inf_alt,
             d_pfsp_slot_is_alt=d_pfsp_slot_is_alt_list[h_i],
             safe_type_explore_mask=safe_type_explore_mask,
+            pfsp_sim2real_mask=pfsp_sim2real_mask_inf,
+            d_opp_use_s2r=d_opp_use_s2r,
+            d_opp_alt_use_s2r=d_opp_alt_use_s2r,
         )
         for h_i in range(H_halves)
     ]
@@ -3356,6 +3415,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 if target_k is not None:
                     with torch.no_grad():
                         target_k.copy_(target_opp.encode_coarse_table(sp_table_inf))
+                if d_opp_use_s2r_slots[inactive_slot] is not None:
+                    d_opp_use_s2r_slots[inactive_slot].fill_(bool(league_sim2real[nxt]))
                 slot_opp_idx[inactive_slot] = nxt
                 active_pfsp_slot = inactive_slot
                 active_opp_idx = nxt
@@ -4058,6 +4119,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     }
                     league_sds.append(sd_new)
                     league_names.append(f"spatial_c{cycle_num}")
+                    league_sim2real.append(bool(use_sim2real))
                     league_wins = np.append(league_wins, 0.0)
                     league_games = np.append(league_games, 0.0)
                     if len(league_sds) == 1 and opp_inf is not None:
@@ -4068,9 +4130,17 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                             for k_opp in d_k_tab_opp_slots:
                                 if k_opp is not None:
                                     k_opp.copy_(opp_inf.encode_coarse_table(sp_table_inf))
+                        for d_flag in d_opp_use_s2r_slots:
+                            if d_flag is not None:
+                                d_flag.fill_(bool(use_sim2real))
                         slot_opp_idx[0] = 0
                         slot_opp_idx[1] = 0
                         active_opp_idx = 0
+                    pfsp_summary = " | ".join(
+                        f"{nm}(s2r={int(s2r)}):{100.0*w/max(g,1.0):.1f}%({int(g)})"
+                        for nm, s2r, w, g in zip(league_names, league_sim2real, league_wins, league_games)
+                    )
+                    print(f"[PFSP-STATS@upd={upd}] {pfsp_summary}", flush=True)
                 cycle_num += 1
 
             # Optional periodic quick evaluation
@@ -4199,6 +4269,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--bc-kl-reverse", action="store_true", default=True, help="Use reverse KL(pi || pi_BC) (default on when --bc-kl-coef > 0)")
     p.add_argument("--no-bc-kl-reverse", action="store_true", help="Use forward KL(pi_BC || pi) instead of reverse KL")
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
+    p.add_argument("--league-allow-hash-mismatch", action="store_true", help="Allow sim_hash mismatch ONLY for historical --league-dir snapshots while still strictly enforcing sim_hash on --init-ckpt")
     p.add_argument("--seed", type=int, default=0, help="Random seed for Python/NumPy/PyTorch/VecOffsideEnv (0=default)")
     p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and all training/eval output")
     return p.parse_args(argv)

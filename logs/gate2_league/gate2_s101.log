@@ -1,0 +1,140 @@
+[CLI] rl/train_spatial.py --init-ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate1\bc_s2rT.pt --save-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101 --run-name gate2_s101 --critic-arch separate_gru --vf-loss bce --sim2real --mode 23 --league-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league --league-allow-hash-mismatch --league-frac 0.65 --cycle-updates 200 --gamma 1.0 --gae-lambda 0.95 --shaping 0.0 --no-async-ppo --ppo-epochs 2 --target-kl 0.02 --critic-warmup-updates 25 --updates 1200 --lr 0.00025 --lr-end 4e-05 --lr-schedule cosine --ent-coef 0.005 --ent-coef-end 0.0008 --spatial-ent-coef 0.00015 --spatial-ent-coef-end 2e-05 --bc-kl-coef 0.0 --bc-kl-coef-end 0.0 --type-explore-eps 0.0 --coarse-explore-eps 0.0 --eval-games 0 --eval-every 0 --eval-every-games 64 --seed 101 --log-file C:\Users\Chris\.t3\projects\btdneryx\logs\gate2_league\gate2_s101.log
+[PROVENANCE] sim_hash=c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228 SIM_PHYSICS_VERSION=btdb-sim-v2026.3-gate0-frozen
+[SPATIAL-PPO] Loaded C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate1\bc_s2rT.pt (start_upd=0, hidden=512/384, ptr=64, critic=separate_gru, vf=bce)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\frozen_v3_latest.pt: ckpt='<missing>' != env='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\frozen_v2_c16.pt: ckpt='<missing>' != env='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' (--league-allow-hash-mismatch enabled)
+[LEAGUE] Loaded 2 snapshots: frozen_v3_latest(s2r=0), frozen_v2_c16(s2r=0)
+[SPATIAL-PPO] envs=2048 (halves=2x1024, ext_p1=1280, learners=2496 DUAL-SP), mode=23, drills=False, critic=separate_gru/bce, sim2real=True, seed=101, league=2 (2-slot drain PFSP), cuda_graph=True+fused_cf, async_vtrace=False
+upd=    1 | sps= 348.4k | ep=   0 WR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.693 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   10 | sps= 476.3k | ep=1680 WR=  6.1% avgR=11.9 | pg=+0.0000 vf=0.677 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   20 | sps= 488.8k | ep=3000 WR= 11.0% avgR=14.6 | pg=+0.0000 vf=0.613 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   30 | sps= 437.6k | ep=2792 WR= 12.2% avgR=14.1 | pg=-0.0005 vf=0.586 kl=0.0011 | entT=0.376 entC=0.56 entF=0.12
+upd=   40 | sps= 396.6k | ep=2495 WR= 19.6% avgR=16.7 | pg=-0.0006 vf=0.570 kl=0.0007 | entT=0.283 entC=0.64 entF=0.16
+upd=   50 | sps= 376.8k | ep=2522 WR= 20.3% avgR=16.4 | pg=-0.0006 vf=0.552 kl=0.0008 | entT=0.293 entC=0.81 entF=0.19
+upd=   60 | sps= 364.1k | ep=2470 WR= 26.0% avgR=16.8 | pg=-0.0006 vf=0.544 kl=0.0008 | entT=0.333 entC=0.95 entF=0.26
+upd=   70 | sps= 354.9k | ep=2731 WR= 25.4% avgR=15.5 | pg=-0.0006 vf=0.550 kl=0.0008 | entT=0.369 entC=1.31 entF=0.38
+upd=   80 | sps= 349.0k | ep=3085 WR= 53.5% avgR=14.0 | pg=-0.0007 vf=0.507 kl=0.0008 | entT=0.403 entC=1.26 entF=0.43
+upd=   90 | sps= 344.7k | ep=3644 WR= 51.4% avgR=11.9 | pg=-0.0006 vf=0.533 kl=0.0009 | entT=0.445 entC=1.74 entF=0.64
+upd=  100 | sps= 341.2k | ep=3878 WR= 51.1% avgR=11.1 | pg=-0.0005 vf=0.489 kl=0.0010 | entT=0.485 entC=2.17 entF=0.79
+upd=  110 | sps= 338.5k | ep=3990 WR= 52.3% avgR=10.8 | pg=-0.0005 vf=0.443 kl=0.0008 | entT=0.459 entC=2.27 entF=0.87
+upd=  120 | sps= 336.2k | ep=3957 WR= 53.4% avgR=10.9 | pg=-0.0002 vf=0.370 kl=0.0006 | entT=0.398 entC=2.74 entF=0.86
+upd=  130 | sps= 334.3k | ep=4006 WR= 53.3% avgR=10.9 | pg=-0.0003 vf=0.338 kl=0.0009 | entT=0.430 entC=2.85 entF=0.88
+upd=  140 | sps= 332.6k | ep=3951 WR= 53.0% avgR=10.9 | pg=-0.0001 vf=0.286 kl=0.0011 | entT=0.477 entC=2.85 entF=0.93
+upd=  150 | sps= 331.3k | ep=3941 WR= 54.2% avgR=11.0 | pg=-0.0001 vf=0.272 kl=0.0008 | entT=0.484 entC=3.16 entF=1.05
+upd=  160 | sps= 330.0k | ep=3974 WR= 53.1% avgR=10.9 | pg=-0.0004 vf=0.262 kl=0.0008 | entT=0.502 entC=3.21 entF=1.15
+upd=  170 | sps= 328.8k | ep=3993 WR= 53.3% avgR=10.9 | pg=-0.0011 vf=0.260 kl=0.0007 | entT=0.478 entC=3.54 entF=1.34
+upd=  180 | sps= 328.0k | ep=3937 WR= 53.3% avgR=10.9 | pg=-0.0005 vf=0.262 kl=0.0009 | entT=0.553 entC=3.61 entF=1.30
+upd=  190 | sps= 327.2k | ep=3922 WR= 52.3% avgR=10.9 | pg=-0.0004 vf=0.278 kl=0.0010 | entT=0.577 entC=4.19 entF=1.57
+upd=  200 | sps= 326.3k | ep=3978 WR= 52.7% avgR=10.8 | pg=-0.0009 vf=0.281 kl=0.0008 | entT=0.509 entC=4.54 entF=1.95
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\spatial_c17.pt
+[PFSP-STATS@upd=200] frozen_v3_latest(s2r=0):76.4%(13395) | frozen_v2_c16(s2r=0):73.4%(15453) | spatial_c17(s2r=1):0.0%(0)
+upd=  210 | sps= 325.6k | ep=3927 WR= 50.9% avgR=11.0 | pg=-0.0007 vf=0.463 kl=0.0011 | entT=0.520 entC=4.17 entF=2.01
+upd=  220 | sps= 325.0k | ep=3946 WR= 43.7% avgR=10.8 | pg=-0.0007 vf=0.338 kl=0.0011 | entT=0.489 entC=4.90 entF=2.18
+upd=  230 | sps= 324.5k | ep=4109 WR= 45.2% avgR=10.5 | pg=-0.0001 vf=0.422 kl=0.0015 | entT=0.533 entC=5.17 entF=2.27
+upd=  240 | sps= 323.9k | ep=4175 WR= 49.0% avgR=10.0 | pg=-0.0005 vf=0.295 kl=0.0010 | entT=0.483 entC=5.25 entF=2.30
+upd=  250 | sps= 323.5k | ep=4351 WR= 46.5% avgR= 9.8 | pg=-0.0003 vf=0.434 kl=0.0010 | entT=0.450 entC=5.30 entF=2.30
+upd=  260 | sps= 323.0k | ep=4435 WR= 46.5% avgR= 9.6 | pg=-0.0004 vf=0.427 kl=0.0010 | entT=0.487 entC=5.41 entF=2.34
+upd=  270 | sps= 322.6k | ep=4547 WR= 42.8% avgR= 9.4 | pg=-0.0003 vf=0.335 kl=0.0009 | entT=0.505 entC=5.54 entF=2.50
+upd=  280 | sps= 322.2k | ep=4681 WR= 44.5% avgR= 9.2 | pg=-0.0003 vf=0.325 kl=0.0009 | entT=0.505 entC=5.54 entF=2.58
+upd=  290 | sps= 321.9k | ep=4755 WR= 45.3% avgR= 9.2 | pg=-0.0004 vf=0.339 kl=0.0010 | entT=0.515 entC=5.40 entF=2.58
+upd=  300 | sps= 321.5k | ep=4702 WR= 44.5% avgR= 9.3 | pg=-0.0003 vf=0.354 kl=0.0014 | entT=0.551 entC=5.61 entF=2.58
+upd=  310 | sps= 321.1k | ep=4748 WR= 41.0% avgR= 9.1 | pg=-0.0002 vf=0.359 kl=0.0008 | entT=0.549 entC=5.74 entF=2.70
+upd=  320 | sps= 320.8k | ep=4825 WR= 42.3% avgR= 9.1 | pg=-0.0004 vf=0.295 kl=0.0006 | entT=0.507 entC=5.64 entF=2.70
+upd=  330 | sps= 320.5k | ep=4857 WR= 44.3% avgR= 9.0 | pg=-0.0002 vf=0.372 kl=0.0010 | entT=0.565 entC=5.77 entF=2.76
+upd=  340 | sps= 320.2k | ep=4883 WR= 41.8% avgR= 8.9 | pg=-0.0004 vf=0.276 kl=0.0007 | entT=0.545 entC=5.77 entF=2.83
+upd=  350 | sps= 319.9k | ep=4971 WR= 44.0% avgR= 8.8 | pg=-0.0003 vf=0.292 kl=0.0008 | entT=0.574 entC=5.75 entF=2.88
+upd=  360 | sps= 319.6k | ep=4881 WR= 44.2% avgR= 8.8 | pg=-0.0003 vf=0.405 kl=0.0008 | entT=0.550 entC=5.70 entF=2.94
+upd=  370 | sps= 319.4k | ep=4977 WR= 42.3% avgR= 8.8 | pg=-0.0004 vf=0.367 kl=0.0010 | entT=0.566 entC=5.80 entF=2.98
+upd=  380 | sps= 319.2k | ep=5048 WR= 40.6% avgR= 8.6 | pg=-0.0002 vf=0.309 kl=0.0009 | entT=0.601 entC=5.77 entF=2.99
+upd=  390 | sps= 318.9k | ep=5049 WR= 41.4% avgR= 8.6 | pg=-0.0002 vf=0.324 kl=0.0009 | entT=0.599 entC=5.77 entF=3.01
+upd=  400 | sps= 318.7k | ep=5028 WR= 44.6% avgR= 8.6 | pg=-0.0002 vf=0.287 kl=0.0007 | entT=0.576 entC=5.84 entF=3.01
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\spatial_c18.pt
+[PFSP-STATS@upd=400] frozen_v3_latest(s2r=0):84.1%(22597) | frozen_v2_c16(s2r=0):83.5%(25134) | spatial_c17(s2r=1):84.8%(14147) | spatial_c18(s2r=1):0.0%(0)
+upd=  410 | sps= 318.6k | ep=5040 WR= 41.2% avgR= 8.6 | pg=-0.0003 vf=0.460 kl=0.0007 | entT=0.519 entC=5.56 entF=2.90
+upd=  420 | sps= 318.5k | ep=4845 WR= 32.1% avgR= 9.0 | pg=-0.0002 vf=0.380 kl=0.0016 | entT=0.561 entC=5.68 entF=3.01
+upd=  430 | sps= 318.3k | ep=4951 WR= 43.9% avgR= 8.9 | pg=-0.0001 vf=0.384 kl=0.0010 | entT=0.577 entC=5.59 entF=3.01
+upd=  440 | sps= 318.2k | ep=5199 WR= 42.2% avgR= 8.0 | pg=-0.0002 vf=0.338 kl=0.0009 | entT=0.575 entC=5.64 entF=3.04
+upd=  450 | sps= 318.0k | ep=4974 WR= 40.7% avgR= 8.6 | pg=-0.0002 vf=0.391 kl=0.0010 | entT=0.546 entC=5.53 entF=2.93
+upd=  460 | sps= 317.9k | ep=5097 WR= 46.0% avgR= 8.7 | pg=-0.0003 vf=0.318 kl=0.0008 | entT=0.552 entC=5.60 entF=2.97
+upd=  470 | sps= 317.7k | ep=5330 WR= 45.0% avgR= 8.0 | pg=-0.0003 vf=0.319 kl=0.0010 | entT=0.543 entC=5.51 entF=3.00
+upd=  480 | sps= 317.6k | ep=5132 WR= 42.8% avgR= 8.5 | pg=-0.0002 vf=0.300 kl=0.0010 | entT=0.549 entC=5.63 entF=3.02
+upd=  490 | sps= 317.4k | ep=5319 WR= 44.1% avgR= 7.9 | pg=-0.0002 vf=0.343 kl=0.0008 | entT=0.511 entC=5.42 entF=2.95
+upd=  500 | sps= 317.4k | ep=4776 WR= 44.8% avgR= 9.0 | pg=-0.0000 vf=0.308 kl=0.0006 | entT=0.516 entC=5.49 entF=2.99
+upd=  510 | sps= 317.2k | ep=4988 WR= 43.4% avgR= 8.7 | pg=-0.0001 vf=0.321 kl=0.0008 | entT=0.477 entC=5.53 entF=2.87
+upd=  520 | sps= 317.1k | ep=5195 WR= 47.4% avgR= 8.2 | pg=-0.0003 vf=0.347 kl=0.0005 | entT=0.469 entC=5.37 entF=2.82
+upd=  530 | sps= 316.9k | ep=4934 WR= 43.3% avgR= 8.8 | pg=-0.0003 vf=0.303 kl=0.0007 | entT=0.493 entC=5.48 entF=2.78
+upd=  540 | sps= 316.8k | ep=4979 WR= 45.7% avgR= 8.8 | pg=-0.0002 vf=0.338 kl=0.0010 | entT=0.490 entC=5.29 entF=2.85
+upd=  550 | sps= 316.7k | ep=5235 WR= 47.6% avgR= 8.2 | pg=+0.0000 vf=0.293 kl=0.0007 | entT=0.495 entC=5.57 entF=2.92
+upd=  560 | sps= 316.6k | ep=5188 WR= 47.3% avgR= 8.0 | pg=-0.0002 vf=0.286 kl=0.0007 | entT=0.554 entC=5.43 entF=2.90
+upd=  570 | sps= 316.5k | ep=5260 WR= 45.9% avgR= 7.9 | pg=-0.0006 vf=0.234 kl=0.0015 | entT=0.588 entC=6.11 entF=3.11
+upd=  580 | sps= 316.4k | ep=4603 WR= 47.8% avgR= 9.1 | pg=-0.0005 vf=0.303 kl=0.0013 | entT=0.555 entC=5.49 entF=2.94
+upd=  590 | sps= 316.2k | ep=4875 WR= 54.1% avgR= 8.5 | pg=-0.0005 vf=0.235 kl=0.0008 | entT=0.456 entC=4.72 entF=2.65
+upd=  600 | sps= 316.2k | ep=4715 WR= 61.1% avgR= 9.3 | pg=-0.0004 vf=0.317 kl=0.0007 | entT=0.325 entC=3.49 entF=2.28
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\spatial_c19.pt
+[PFSP-STATS@upd=600] frozen_v3_latest(s2r=0):86.9%(28146) | frozen_v2_c16(s2r=0):87.9%(34438) | spatial_c17(s2r=1):86.4%(21816) | spatial_c18(s2r=1):91.9%(14601) | spatial_c19(s2r=1):0.0%(0)
+upd=  610 | sps= 316.1k | ep=3966 WR= 51.6% avgR=10.9 | pg=-0.0003 vf=0.317 kl=0.0005 | entT=0.321 entC=3.85 entF=2.33
+upd=  620 | sps= 316.0k | ep=3808 WR= 42.9% avgR=11.0 | pg=-0.0002 vf=0.442 kl=0.0004 | entT=0.279 entC=3.61 entF=2.14
+upd=  630 | sps= 316.0k | ep=4167 WR= 50.6% avgR=10.7 | pg=-0.0002 vf=0.296 kl=0.0004 | entT=0.283 entC=3.63 entF=2.14
+upd=  640 | sps= 315.9k | ep=4140 WR= 48.2% avgR= 9.8 | pg=-0.0002 vf=0.472 kl=0.0004 | entT=0.294 entC=3.78 entF=2.21
+upd=  650 | sps= 315.9k | ep=4056 WR= 46.3% avgR=10.7 | pg=-0.0002 vf=0.296 kl=0.0005 | entT=0.329 entC=4.30 entF=2.41
+upd=  660 | sps= 315.8k | ep=3979 WR= 45.9% avgR=10.6 | pg=-0.0002 vf=0.319 kl=0.0004 | entT=0.298 entC=4.26 entF=2.34
+upd=  670 | sps= 315.7k | ep=4057 WR= 52.7% avgR=10.7 | pg=-0.0001 vf=0.349 kl=0.0004 | entT=0.338 entC=4.56 entF=2.54
+upd=  680 | sps= 315.7k | ep=4002 WR= 43.7% avgR=10.3 | pg=-0.0000 vf=0.337 kl=0.0004 | entT=0.377 entC=4.92 entF=2.66
+upd=  690 | sps= 315.6k | ep=4175 WR= 46.6% avgR= 9.9 | pg=-0.0002 vf=0.380 kl=0.0006 | entT=0.376 entC=4.78 entF=2.60
+upd=  700 | sps= 315.6k | ep=4868 WR= 53.3% avgR= 8.3 | pg=-0.0004 vf=0.382 kl=0.0007 | entT=0.446 entC=4.98 entF=2.67
+upd=  710 | sps= 315.5k | ep=5037 WR= 55.2% avgR= 8.3 | pg=-0.0004 vf=0.404 kl=0.0007 | entT=0.405 entC=5.00 entF=2.73
+upd=  720 | sps= 315.4k | ep=4990 WR= 54.2% avgR= 8.7 | pg=-0.0001 vf=0.293 kl=0.0007 | entT=0.457 entC=5.22 entF=2.75
+upd=  730 | sps= 315.3k | ep=4376 WR= 44.8% avgR= 9.1 | pg=-0.0001 vf=0.374 kl=0.0007 | entT=0.449 entC=5.12 entF=2.68
+upd=  740 | sps= 315.3k | ep=4992 WR= 49.7% avgR= 7.8 | pg=-0.0002 vf=0.263 kl=0.0005 | entT=0.482 entC=5.45 entF=2.87
+upd=  750 | sps= 315.2k | ep=4488 WR= 46.8% avgR= 9.3 | pg=-0.0003 vf=0.361 kl=0.0005 | entT=0.425 entC=5.24 entF=2.83
+upd=  760 | sps= 315.1k | ep=5391 WR= 50.5% avgR= 7.8 | pg=-0.0002 vf=0.292 kl=0.0004 | entT=0.429 entC=5.39 entF=2.91
+upd=  770 | sps= 315.1k | ep=4576 WR= 46.4% avgR= 9.0 | pg=-0.0002 vf=0.268 kl=0.0004 | entT=0.428 entC=5.39 entF=2.90
+upd=  780 | sps= 315.0k | ep=4982 WR= 50.2% avgR= 8.7 | pg=-0.0001 vf=0.245 kl=0.0003 | entT=0.445 entC=5.39 entF=2.94
+upd=  790 | sps= 315.0k | ep=4513 WR= 46.4% avgR= 8.7 | pg=-0.0003 vf=0.381 kl=0.0003 | entT=0.257 entC=3.83 entF=2.46
+upd=  800 | sps= 314.9k | ep=3830 WR= 52.7% avgR=11.1 | pg=-0.0001 vf=0.322 kl=0.0003 | entT=0.270 entC=3.48 entF=2.29
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\spatial_c20.pt
+[PFSP-STATS@upd=800] frozen_v3_latest(s2r=0):88.8%(32937) | frozen_v2_c16(s2r=0):89.8%(40899) | spatial_c17(s2r=1):87.3%(25516) | spatial_c18(s2r=1):94.8%(25012) | spatial_c19(s2r=1):79.9%(10920) | spatial_c20(s2r=1):0.0%(0)
+upd=  810 | sps= 314.9k | ep=3740 WR= 53.2% avgR=11.3 | pg=-0.0002 vf=0.475 kl=0.0002 | entT=0.219 entC=3.01 entF=2.14
+upd=  820 | sps= 314.9k | ep=3889 WR= 46.7% avgR=11.5 | pg=-0.0002 vf=0.397 kl=0.0003 | entT=0.239 entC=3.00 entF=2.26
+upd=  830 | sps= 314.8k | ep=3815 WR= 48.2% avgR=11.4 | pg=-0.0002 vf=0.413 kl=0.0003 | entT=0.235 entC=2.88 entF=2.21
+upd=  840 | sps= 314.8k | ep=4198 WR= 53.8% avgR= 9.9 | pg=-0.0002 vf=0.403 kl=0.0003 | entT=0.239 entC=2.83 entF=2.10
+upd=  850 | sps= 314.8k | ep=3865 WR= 49.2% avgR=11.2 | pg=-0.0004 vf=0.468 kl=0.0002 | entT=0.230 entC=2.90 entF=2.13
+upd=  860 | sps= 314.7k | ep=3929 WR= 49.4% avgR=11.2 | pg=-0.0003 vf=0.499 kl=0.0003 | entT=0.234 entC=2.96 entF=2.08
+upd=  870 | sps= 314.7k | ep=4448 WR= 52.0% avgR= 9.8 | pg=-0.0003 vf=0.388 kl=0.0005 | entT=0.251 entC=3.00 entF=1.98
+upd=  880 | sps= 314.7k | ep=3681 WR= 46.1% avgR=11.2 | pg=-0.0004 vf=0.292 kl=0.0004 | entT=0.292 entC=3.33 entF=1.78
+upd=  890 | sps= 314.7k | ep=4410 WR= 59.8% avgR= 9.9 | pg=-0.0004 vf=0.475 kl=0.0003 | entT=0.229 entC=2.59 entF=1.98
+upd=  900 | sps= 314.6k | ep=3900 WR= 46.2% avgR=11.3 | pg=-0.0002 vf=0.319 kl=0.0004 | entT=0.253 entC=2.82 entF=1.87
+upd=  910 | sps= 314.6k | ep=3886 WR= 52.2% avgR=11.3 | pg=-0.0002 vf=0.466 kl=0.0003 | entT=0.220 entC=2.02 entF=1.60
+upd=  920 | sps= 314.6k | ep=3861 WR= 47.4% avgR=11.4 | pg=-0.0002 vf=0.443 kl=0.0003 | entT=0.230 entC=2.10 entF=1.55
+upd=  930 | sps= 314.6k | ep=3829 WR= 46.2% avgR=11.4 | pg=-0.0003 vf=0.264 kl=0.0003 | entT=0.286 entC=3.00 entF=1.74
+upd=  940 | sps= 314.6k | ep=3920 WR= 55.1% avgR=11.1 | pg=-0.0001 vf=0.429 kl=0.0002 | entT=0.244 entC=2.33 entF=1.77
+upd=  950 | sps= 314.5k | ep=4296 WR= 53.4% avgR=10.3 | pg=-0.0002 vf=0.395 kl=0.0002 | entT=0.268 entC=2.65 entF=1.92
+upd=  960 | sps= 314.5k | ep=3868 WR= 45.0% avgR=11.3 | pg=-0.0003 vf=0.394 kl=0.0003 | entT=0.254 entC=2.73 entF=1.84
+upd=  970 | sps= 314.5k | ep=3833 WR= 46.4% avgR=11.1 | pg=-0.0002 vf=0.352 kl=0.0003 | entT=0.258 entC=2.86 entF=1.91
+upd=  980 | sps= 314.5k | ep=4333 WR= 55.2% avgR=10.1 | pg=-0.0001 vf=0.284 kl=0.0002 | entT=0.297 entC=3.47 entF=2.13
+upd=  990 | sps= 314.4k | ep=3932 WR= 50.1% avgR=10.9 | pg=-0.0001 vf=0.410 kl=0.0002 | entT=0.296 entC=3.33 entF=2.22
+upd= 1000 | sps= 314.4k | ep=3950 WR= 44.8% avgR=10.9 | pg=-0.0001 vf=0.323 kl=0.0002 | entT=0.363 entC=4.18 entF=2.48
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\spatial_c21.pt
+[PFSP-STATS@upd=1000] frozen_v3_latest(s2r=0):90.3%(37893) | frozen_v2_c16(s2r=0):90.5%(43811) | spatial_c17(s2r=1):88.2%(27953) | spatial_c18(s2r=1):95.8%(31806) | spatial_c19(s2r=1):84.2%(16365) | spatial_c20(s2r=1):66.4%(11522) | spatial_c21(s2r=1):0.0%(0)
+upd= 1010 | sps= 314.4k | ep=3960 WR= 42.0% avgR=10.8 | pg=-0.0001 vf=0.437 kl=0.0002 | entT=0.317 entC=3.70 entF=2.43
+upd= 1020 | sps= 314.3k | ep=4121 WR= 42.5% avgR=10.7 | pg=-0.0002 vf=0.443 kl=0.0003 | entT=0.313 entC=3.63 entF=2.40
+upd= 1030 | sps= 314.3k | ep=3998 WR= 42.8% avgR=10.9 | pg=-0.0001 vf=0.345 kl=0.0002 | entT=0.370 entC=4.16 entF=2.38
+upd= 1040 | sps= 314.3k | ep=4078 WR= 40.9% avgR=10.7 | pg=-0.0001 vf=0.289 kl=0.0002 | entT=0.358 entC=3.94 entF=2.44
+upd= 1050 | sps= 314.3k | ep=4032 WR= 40.7% avgR=10.6 | pg=-0.0002 vf=0.396 kl=0.0004 | entT=0.344 entC=3.78 entF=2.46
+upd= 1060 | sps= 314.2k | ep=4141 WR= 50.0% avgR=10.6 | pg=-0.0002 vf=0.291 kl=0.0002 | entT=0.373 entC=4.46 entF=2.56
+upd= 1070 | sps= 314.2k | ep=4092 WR= 49.4% avgR=10.5 | pg=-0.0001 vf=0.418 kl=0.0003 | entT=0.367 entC=4.04 entF=2.57
+upd= 1080 | sps= 314.2k | ep=4410 WR= 49.2% avgR= 9.8 | pg=-0.0002 vf=0.253 kl=0.0001 | entT=0.392 entC=4.47 entF=2.44
+upd= 1090 | sps= 314.2k | ep=4087 WR= 44.3% avgR=10.5 | pg=-0.0001 vf=0.437 kl=0.0002 | entT=0.373 entC=4.23 entF=2.53
+upd= 1100 | sps= 314.2k | ep=4044 WR= 36.8% avgR=10.6 | pg=-0.0001 vf=0.433 kl=0.0002 | entT=0.372 entC=4.22 entF=2.52
+upd= 1110 | sps= 314.1k | ep=4191 WR= 46.2% avgR=10.4 | pg=-0.0002 vf=0.436 kl=0.0002 | entT=0.381 entC=4.35 entF=2.60
+upd= 1120 | sps= 314.1k | ep=4142 WR= 40.8% avgR=10.4 | pg=-0.0001 vf=0.346 kl=0.0002 | entT=0.378 entC=4.36 entF=2.55
+upd= 1130 | sps= 314.1k | ep=3978 WR= 40.3% avgR=10.3 | pg=-0.0001 vf=0.409 kl=0.0002 | entT=0.359 entC=4.17 entF=2.48
+upd= 1140 | sps= 314.1k | ep=4160 WR= 47.0% avgR=10.2 | pg=-0.0001 vf=0.274 kl=0.0002 | entT=0.371 entC=4.10 entF=2.44
+upd= 1150 | sps= 314.1k | ep=4186 WR= 51.6% avgR=10.3 | pg=-0.0001 vf=0.272 kl=0.0003 | entT=0.382 entC=4.28 entF=2.52
+upd= 1160 | sps= 314.0k | ep=4159 WR= 42.9% avgR=10.2 | pg=-0.0001 vf=0.439 kl=0.0002 | entT=0.380 entC=4.40 entF=2.65
+upd= 1170 | sps= 314.0k | ep=4321 WR= 41.0% avgR=10.0 | pg=-0.0002 vf=0.250 kl=0.0002 | entT=0.367 entC=4.82 entF=2.66
+upd= 1180 | sps= 314.0k | ep=4610 WR= 53.7% avgR= 9.0 | pg=-0.0001 vf=0.274 kl=0.0005 | entT=0.398 entC=4.74 entF=2.70
+upd= 1190 | sps= 313.9k | ep=4003 WR= 43.7% avgR=10.6 | pg=-0.0002 vf=0.301 kl=0.0002 | entT=0.323 entC=3.89 entF=2.14
+upd= 1200 | sps= 313.9k | ep=3898 WR= 48.5% avgR=11.2 | pg=-0.0002 vf=0.460 kl=0.0003 | entT=0.281 entC=2.74 entF=2.05
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate2\s101_league\spatial_c22.pt
+[PFSP-STATS@upd=1200] frozen_v3_latest(s2r=0):91.3%(42469) | frozen_v2_c16(s2r=0):91.1%(46702) | spatial_c17(s2r=1):89.4%(33623) | spatial_c18(s2r=1):96.1%(34231) | spatial_c19(s2r=1):85.3%(19397) | spatial_c20(s2r=1):66.9%(16614) | spatial_c21(s2r=1):59.1%(9139) | spatial_c22(s2r=1):0.0%(0)
