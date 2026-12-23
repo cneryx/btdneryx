@@ -1830,6 +1830,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
         print(f"[V5-PFSP] Initial league probs ({pfsp_mode}): {lg_str}", flush=True)
 
     t_train_start = time.perf_counter()
+    wall_start = time.time()
+    dash_runs_dir = Path("logs") / "runs"
+    dash_runs_dir.mkdir(parents=True, exist_ok=True)
+    dash_status_path = Path("logs") / "current_run.json"
+    v5_title = args.run_name.strip() if args.run_name else f"v5_{place_mode}_{save_dir.name}"
+    v5_slug = "".join(c if (c.isalnum() or c in "-_") else "_" for c in v5_title).strip("_") or "v5"
+    v5_run_id = f"{v5_slug}_{int(wall_start)}_{os.getpid()}"
+    v5_status_path = dash_runs_dir / f"{v5_run_id}.json"
+    v5_history: List[dict] = []
+    tick_hz_v5 = float(getattr(btdb_env, "TICK_HZ", 20.0))
     ep_wins_w: deque = deque(maxlen=500)
     ep_rnds_w: deque = deque(maxlen=500)
     total_ep_wins = 0
@@ -2762,6 +2772,80 @@ def run_v5_training(args: argparse.Namespace) -> None:
             }
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
+            try:
+                done_flag = (u_idx == n_updates)
+                sps_now = total_steps / max(elapsed, 1e-6)
+                target_steps_v5 = max(1, n_updates * T * N)
+                eta_v5 = 0.0 if done_flag else max(0.0, target_steps_v5 - total_steps) / max(1.0, sps_now)
+                v5_pt = {
+                    "upd": int(upd),
+                    "steps": int(total_steps),
+                    "sps": round(float(sps_now), 1),
+                    "x_rt": round(float(sps_now * float(args.frame_skip) / tick_hz_v5), 1),
+                    "win": round(float(wr_w), 2),
+                    "avgR": round(float(avgr_w), 2),
+                    "pg": round(float(m_pg * inv_mb), 5),
+                    "vf": round(float(m_vf * inv_mb), 4),
+                    "ent": round(float(m_ent_t * inv_mb), 3),
+                    "kl": round(float(m_kl * inv_mb), 4),
+                    "entPtr": round(float(m_ent_ptr * inv_mb), 3),
+                    "entC": round(float(m_ent_p1 * inv_mb), 2),
+                    "entF": round(float(m_ent_p2 * inv_mb), 2),
+                    "wait1": round(float(w1_pct), 1),
+                    "wait4": round(float(w4_pct), 1),
+                    "wait12": round(float(w12_pct), 1),
+                    "farm": int(farm_cnt),
+                    "reserve": int(res_cnt),
+                    "micro": int(micro_cnt),
+                    "ep": int(len(ep_wins_w)),
+                }
+                if v5_history and v5_history[-1]["upd"] == v5_pt["upd"]:
+                    v5_history[-1] = v5_pt
+                else:
+                    v5_history.append(v5_pt)
+                v5_payload = {
+                    "id": v5_run_id,
+                    "title": v5_title,
+                    "pid": os.getpid(),
+                    "status": "COMPLETED" if done_flag else "RUNNING",
+                    "updated_at": time.time(),
+                    "started_at": wall_start,
+                    "elapsed_s": round(elapsed, 1),
+                    "eta_s": round(eta_v5, 1),
+                    "phase": "V5",
+                    "spatial_arch": place_mode,
+                    "strategy_z": strat_z_mode,
+                    "mode": int(args.mode),
+                    "league_snapshots": int(len(league_sds)),
+                    "data_dir": args.data_dir,
+                    "ckpt_dir": str(save_dir),
+                    "resume": args.init_ckpt,
+                    "exploiter_target": "",
+                    "exploiter_out": "",
+                    "arch": f"{model.hidden}/{model.gru_dim}",
+                    "num_envs": int(N),
+                    "learners": int(N),
+                    "steps_per_update": int(T * N),
+                    "sim2real": bool(args.sim2real),
+                    "drill_mix": False,
+                    "start_update": int(start_upd + 1),
+                    "update": int(upd),
+                    "total_updates": int(start_upd + n_updates),
+                    "progress_pct": round(100.0 * min(1.0, u_idx / max(1, n_updates)), 2),
+                    "steps": int(total_steps),
+                    "target_steps": int(target_steps_v5),
+                    "latest": v5_pt,
+                    "history": v5_history[-800:],
+                }
+                encoded_v5 = json.dumps(v5_payload)
+                tmp_v5 = v5_status_path.with_suffix(f".{os.getpid()}.tmp")
+                tmp_v5.write_text(encoded_v5, encoding="utf-8")
+                os.replace(tmp_v5, v5_status_path)
+                tmp_cur = dash_status_path.with_suffix(f".{os.getpid()}.tmp")
+                tmp_cur.write_text(encoded_v5, encoding="utf-8")
+                os.replace(tmp_cur, dash_status_path)
+            except Exception:
+                pass
 
         # Periodic & final checkpoint save
         if (args.save_every > 0 and upd % int(args.save_every) == 0) or (u_idx == n_updates):

@@ -1,0 +1,974 @@
+{
+  "timestamp_utc": "2026-12-23T20:31:32Z",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "map_path": "data/maps/offside.toml",
+  "frame_skip": 6,
+  "max_ticks": 20000,
+  "elapsed_s": 129.51,
+  "matches": {
+    "v4_macro_v1": {
+      "completed": 200,
+      "wins": 0,
+      "draws": 0,
+      "losses": 200,
+      "wr_pct": 0.0,
+      "ci_lo_pct": 0.0,
+      "ci_hi_pct": 1.88,
+      "avg_round": 14.53,
+      "median_round": 14.0,
+      "max_round": 18,
+      "r18_pct": 20.0,
+      "r25_pct": 0.0,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 5.5,
+      "max_plantation": 2.46,
+      "max_republic": 0.0,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 0.0,
+      "smfc_acts": 0.0,
+      "tb_uses": 2.9,
+      "spikes_uses": 3.0,
+      "net_worth": {
+        "R12": {
+          "n": 188,
+          "dfa_nw_mean": 11016.0,
+          "opp_nw_mean": 8114.0,
+          "diff_mean": 2902.0
+        },
+        "R15": {
+          "n": 54,
+          "dfa_nw_mean": 15597.0,
+          "opp_nw_mean": 10478.0,
+          "diff_mean": 5119.0
+        },
+        "R18": {
+          "n": 40,
+          "dfa_nw_mean": 21420.0,
+          "opp_nw_mean": 15142.0,
+          "diff_mean": 6278.0
+        },
+        "R22": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 200,
+        "death_round_hist": {
+          "10": 1,
+          "11": 11,
+          "12": 7,
+          "13": 25,
+          "14": 102,
+          "15": 8,
+          "16": 4,
+          "17": 2,
+          "18": 40
+        },
+        "sent_max_layer_hist": {
+          "Lead": 141,
+          "MOAB": 32,
+          "Black": 14,
+          "Ceramic": 5,
+          "Pink": 2,
+          "White": 2,
+          "Yellow": 1,
+          "Rainbow": 1,
+          "Blue": 1,
+          "Zebra": 1
+        },
+        "ai_max_layer_hist": {
+          "Yellow": 105,
+          "Pink": 27,
+          "Green": 27,
+          "White": 17,
+          "Blue": 11,
+          "None": 7,
+          "Red": 4,
+          "Zebra": 2
+        },
+        "sent_camo_pct": 0.5,
+        "sent_regrow_pct": 0.0,
+        "mean_cash_at_death": 863.0,
+        "mean_nw_at_death": 16178.0,
+        "sample_losses": [
+          {
+            "round": 11,
+            "cash": 853.1,
+            "sellable": 9172.0,
+            "net_worth": 10025.1,
+            "sent_rbe": 118.6,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 10.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1130.4,
+            "sellable": 9172.0,
+            "net_worth": 10302.4,
+            "sent_rbe": 146.5,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 20.9,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1893.8,
+            "sellable": 9172.0,
+            "net_worth": 11065.8,
+            "sent_rbe": 109.5,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 25.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 56.7,
+            "sellable": 10692.0,
+            "net_worth": 10748.7,
+            "sent_rbe": 139.6,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 10.0,
+            "ai_max_layer": "Green",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 12,
+            "cash": 115.5,
+            "sellable": 10804.0,
+            "net_worth": 10919.5,
+            "sent_rbe": 89.1,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 0.0,
+            "ai_max_layer": "None",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          }
+        ]
+      },
+      "p0_wr_pct": 0.0,
+      "p1_wr_pct": 0.0,
+      "opponent_update": 2200
+    },
+    "exploiter_vs_macro_v1": {
+      "completed": 200,
+      "wins": 0,
+      "draws": 0,
+      "losses": 200,
+      "wr_pct": 0.0,
+      "ci_lo_pct": 0.0,
+      "ci_hi_pct": 1.88,
+      "avg_round": 13.77,
+      "median_round": 14.0,
+      "max_round": 16,
+      "r18_pct": 0.0,
+      "r25_pct": 0.0,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 5.05,
+      "max_plantation": 2.27,
+      "max_republic": 0.0,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 0.0,
+      "smfc_acts": 0.0,
+      "tb_uses": 2.91,
+      "spikes_uses": 3.0,
+      "net_worth": {
+        "R12": {
+          "n": 187,
+          "dfa_nw_mean": 11000.0,
+          "opp_nw_mean": 7755.0,
+          "diff_mean": 3246.0
+        },
+        "R15": {
+          "n": 22,
+          "dfa_nw_mean": 15421.0,
+          "opp_nw_mean": 10413.0,
+          "diff_mean": 5008.0
+        },
+        "R18": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        },
+        "R22": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 200,
+        "death_round_hist": {
+          "10": 1,
+          "11": 12,
+          "12": 5,
+          "13": 29,
+          "14": 131,
+          "15": 11,
+          "16": 11
+        },
+        "sent_max_layer_hist": {
+          "Lead": 179,
+          "Black": 15,
+          "Zebra": 4,
+          "Yellow": 1,
+          "White": 1
+        },
+        "ai_max_layer_hist": {
+          "Yellow": 132,
+          "Green": 28,
+          "Blue": 12,
+          "Pink": 12,
+          "Zebra": 9,
+          "Red": 5,
+          "None": 1,
+          "White": 1
+        },
+        "sent_camo_pct": 0.0,
+        "sent_regrow_pct": 11.5,
+        "mean_cash_at_death": 718.0,
+        "mean_nw_at_death": 14633.0,
+        "sample_losses": [
+          {
+            "round": 10,
+            "cash": 674.6,
+            "sellable": 9172.0,
+            "net_worth": 9846.6,
+            "sent_rbe": 147.1,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 2.0,
+            "ai_max_layer": "Blue",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1078.6,
+            "sellable": 9172.0,
+            "net_worth": 10250.6,
+            "sent_rbe": 129.5,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 11.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1241.6,
+            "sellable": 9172.0,
+            "net_worth": 10413.6,
+            "sent_rbe": 124.7,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 11.0,
+            "ai_max_layer": "Yellow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1724.2,
+            "sellable": 9172.0,
+            "net_worth": 10896.2,
+            "sent_rbe": 114.5,
+            "sent_max_layer": "Black",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 17.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1724.2,
+            "sellable": 9172.0,
+            "net_worth": 10896.2,
+            "sent_rbe": 87.2,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 24.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          }
+        ]
+      },
+      "p0_wr_pct": 0.0,
+      "p1_wr_pct": 0.0,
+      "opponent_update": 650
+    },
+    "v4_champ_v3": {
+      "completed": 200,
+      "wins": 0,
+      "draws": 0,
+      "losses": 200,
+      "wr_pct": 0.0,
+      "ci_lo_pct": 0.0,
+      "ci_hi_pct": 1.88,
+      "avg_round": 13.78,
+      "median_round": 13.0,
+      "max_round": 18,
+      "r18_pct": 15.0,
+      "r25_pct": 0.0,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 5.08,
+      "max_plantation": 2.32,
+      "max_republic": 0.01,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 0.0,
+      "smfc_acts": 0.0,
+      "tb_uses": 2.88,
+      "spikes_uses": 3.0,
+      "net_worth": {
+        "R12": {
+          "n": 172,
+          "dfa_nw_mean": 11511.0,
+          "opp_nw_mean": 7674.0,
+          "diff_mean": 3838.0
+        },
+        "R15": {
+          "n": 31,
+          "dfa_nw_mean": 16114.0,
+          "opp_nw_mean": 10418.0,
+          "diff_mean": 5696.0
+        },
+        "R18": {
+          "n": 30,
+          "dfa_nw_mean": 22035.0,
+          "opp_nw_mean": 16040.0,
+          "diff_mean": 5994.0
+        },
+        "R22": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 200,
+        "death_round_hist": {
+          "10": 4,
+          "11": 23,
+          "12": 7,
+          "13": 68,
+          "14": 67,
+          "16": 1,
+          "18": 30
+        },
+        "sent_max_layer_hist": {
+          "Lead": 121,
+          "Zebra": 42,
+          "MOAB": 28,
+          "Black": 5,
+          "Ceramic": 2,
+          "White": 1,
+          "Pink": 1
+        },
+        "ai_max_layer_hist": {
+          "Yellow": 84,
+          "Pink": 36,
+          "Green": 30,
+          "Blue": 22,
+          "Red": 12,
+          "White": 11,
+          "None": 4,
+          "Zebra": 1
+        },
+        "sent_camo_pct": 0.0,
+        "sent_regrow_pct": 0.0,
+        "mean_cash_at_death": 748.0,
+        "mean_nw_at_death": 15256.0,
+        "sample_losses": [
+          {
+            "round": 10,
+            "cash": 937.0,
+            "sellable": 9172.0,
+            "net_worth": 10109.0,
+            "sent_rbe": 134.5,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 9.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1078.6,
+            "sellable": 9172.0,
+            "net_worth": 10250.6,
+            "sent_rbe": 103.3,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 16.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1497.9,
+            "sellable": 9172.0,
+            "net_worth": 10669.9,
+            "sent_rbe": 127.5,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 27.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1184.7,
+            "sellable": 9172.0,
+            "net_worth": 10356.7,
+            "sent_rbe": 111.8,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 4.0,
+            "ai_max_layer": "Yellow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1645.2,
+            "sellable": 9172.0,
+            "net_worth": 10817.2,
+            "sent_rbe": 131.4,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 24.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          }
+        ]
+      },
+      "p0_wr_pct": 0.0,
+      "p1_wr_pct": 0.0,
+      "opponent_update": 800
+    },
+    "Grandmaster": {
+      "completed": 200,
+      "wins": 153,
+      "draws": 0,
+      "losses": 47,
+      "wr_pct": 76.5,
+      "ci_lo_pct": 70.16,
+      "ci_hi_pct": 81.84,
+      "avg_round": 24.07,
+      "median_round": 25.0,
+      "max_round": 28,
+      "r18_pct": 100.0,
+      "r25_pct": 76.5,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 16.57,
+      "max_plantation": 4.0,
+      "max_republic": 3.53,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 4.22,
+      "smfc_acts": 1.0,
+      "tb_uses": 1.37,
+      "spikes_uses": 2.52,
+      "net_worth": {
+        "R12": {
+          "n": 200,
+          "dfa_nw_mean": 13201.0,
+          "opp_nw_mean": 11528.0,
+          "diff_mean": 1673.0
+        },
+        "R15": {
+          "n": 200,
+          "dfa_nw_mean": 20044.0,
+          "opp_nw_mean": 16237.0,
+          "diff_mean": 3807.0
+        },
+        "R18": {
+          "n": 200,
+          "dfa_nw_mean": 28317.0,
+          "opp_nw_mean": 22628.0,
+          "diff_mean": 5689.0
+        },
+        "R22": {
+          "n": 153,
+          "dfa_nw_mean": 29915.0,
+          "opp_nw_mean": 16865.0,
+          "diff_mean": 13050.0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 47,
+        "death_round_hist": {
+          "18": 47
+        },
+        "sent_max_layer_hist": {
+          "Zebra": 47
+        },
+        "ai_max_layer_hist": {
+          "White": 47
+        },
+        "sent_camo_pct": 0.0,
+        "sent_regrow_pct": 0.0,
+        "mean_cash_at_death": 2394.0,
+        "mean_nw_at_death": 29962.0,
+        "sample_losses": [
+          {
+            "round": 18,
+            "cash": 2394.3,
+            "sellable": 27568.0,
+            "net_worth": 29962.3,
+            "sent_rbe": 158.3,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 25.9,
+            "ai_max_layer": "White",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 1,
+              "gz": 0,
+              "farm": 4
+            }
+          },
+          {
+            "round": 18,
+            "cash": 2394.3,
+            "sellable": 27568.0,
+            "net_worth": 29962.3,
+            "sent_rbe": 158.3,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 25.9,
+            "ai_max_layer": "White",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 1,
+              "gz": 0,
+              "farm": 4
+            }
+          },
+          {
+            "round": 18,
+            "cash": 2394.3,
+            "sellable": 27568.0,
+            "net_worth": 29962.3,
+            "sent_rbe": 158.3,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 25.9,
+            "ai_max_layer": "White",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 1,
+              "gz": 0,
+              "farm": 4
+            }
+          },
+          {
+            "round": 18,
+            "cash": 2394.3,
+            "sellable": 27568.0,
+            "net_worth": 29962.3,
+            "sent_rbe": 158.3,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 25.9,
+            "ai_max_layer": "White",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 1,
+              "gz": 0,
+              "farm": 4
+            }
+          },
+          {
+            "round": 18,
+            "cash": 2394.3,
+            "sellable": 27568.0,
+            "net_worth": 29962.3,
+            "sent_rbe": 158.3,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 25.9,
+            "ai_max_layer": "White",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 1,
+              "gz": 0,
+              "farm": 4
+            }
+          }
+        ]
+      }
+    },
+    "Self-Mirror": {
+      "completed": 100,
+      "wins": 0,
+      "draws": 0,
+      "losses": 100,
+      "wr_pct": 0.0,
+      "ci_lo_pct": 0.0,
+      "ci_hi_pct": 3.7,
+      "avg_round": 45.0,
+      "median_round": 45.0,
+      "max_round": 45,
+      "r18_pct": 100.0,
+      "r25_pct": 100.0,
+      "r30_pct": 100.0,
+      "r35_pct": 100.0,
+      "upg_farm_p1": 27.0,
+      "max_plantation": 4.0,
+      "max_republic": 4.0,
+      "max_brf": 4.0,
+      "max_42_brf": 4.0,
+      "gz_acts": 59.0,
+      "smfc_acts": 12.0,
+      "tb_uses": 1.0,
+      "spikes_uses": 3.0,
+      "net_worth": {
+        "R12": {
+          "n": 100,
+          "dfa_nw_mean": 13482.0,
+          "opp_nw_mean": 13482.0,
+          "diff_mean": 0.0
+        },
+        "R15": {
+          "n": 100,
+          "dfa_nw_mean": 20952.0,
+          "opp_nw_mean": 20952.0,
+          "diff_mean": 0.0
+        },
+        "R18": {
+          "n": 100,
+          "dfa_nw_mean": 28827.0,
+          "opp_nw_mean": 28827.0,
+          "diff_mean": 0.0
+        },
+        "R22": {
+          "n": 100,
+          "dfa_nw_mean": 45538.0,
+          "opp_nw_mean": 48841.0,
+          "diff_mean": -3303.0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 100,
+        "death_round_hist": {
+          "45": 100
+        },
+        "sent_max_layer_hist": {
+          "None": 100
+        },
+        "ai_max_layer_hist": {
+          "ZOMG": 100
+        },
+        "sent_camo_pct": 0.0,
+        "sent_regrow_pct": 0.0,
+        "mean_cash_at_death": 50418.0,
+        "mean_nw_at_death": 247454.0,
+        "sample_losses": [
+          {
+            "round": 45,
+            "cash": 50418.1,
+            "sellable": 197036.0,
+            "net_worth": 247454.1,
+            "sent_rbe": 0.0,
+            "sent_max_layer": "None",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 954145.9,
+            "ai_max_layer": "ZOMG",
+            "ai_moab_hp": 128327.6,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 1,
+              "gz": 6,
+              "farm": 4
+            }
+          },
+          {
+            "round": 45,
+            "cash": 50418.1,
+            "sellable": 197036.0,
+            "net_worth": 247454.1,
+            "sent_rbe": 0.0,
+            "sent_max_layer": "None",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 954145.9,
+            "ai_max_layer": "ZOMG",
+            "ai_moab_hp": 128327.6,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 1,
+              "gz": 6,
+              "farm": 4
+            }
+          },
+          {
+            "round": 45,
+            "cash": 50418.1,
+            "sellable": 197036.0,
+            "net_worth": 247454.1,
+            "sent_rbe": 0.0,
+            "sent_max_layer": "None",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 954145.9,
+            "ai_max_layer": "ZOMG",
+            "ai_moab_hp": 128327.6,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 1,
+              "gz": 6,
+              "farm": 4
+            }
+          },
+          {
+            "round": 45,
+            "cash": 50418.1,
+            "sellable": 197036.0,
+            "net_worth": 247454.1,
+            "sent_rbe": 0.0,
+            "sent_max_layer": "None",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 954145.9,
+            "ai_max_layer": "ZOMG",
+            "ai_moab_hp": 128327.6,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 1,
+              "gz": 6,
+              "farm": 4
+            }
+          },
+          {
+            "round": 45,
+            "cash": 50418.1,
+            "sellable": 197036.0,
+            "net_worth": 247454.1,
+            "sent_rbe": 0.0,
+            "sent_max_layer": "None",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 954145.9,
+            "ai_max_layer": "ZOMG",
+            "ai_moab_hp": 128327.6,
+            "towers": {
+              "trip": 4,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 1,
+              "gz": 6,
+              "farm": 4
+            }
+          }
+        ]
+      }
+    }
+  }
+}
