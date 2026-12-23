@@ -1,0 +1,66 @@
+{
+  "v4": {
+    "101": {
+      "seed": 101,
+      "updates": 800,
+      "wall_s": 530.034,
+      "sec_per_upd": 0.6625,
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s101\\spatial_latest.pt",
+      "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v4_s101.log"
+    },
+    "202": {
+      "seed": 202,
+      "updates": 800,
+      "wall_s": 530.398,
+      "sec_per_upd": 0.663,
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s202\\spatial_latest.pt",
+      "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v4_s202.log"
+    },
+    "303": {
+      "seed": 303,
+      "updates": 800,
+      "wall_s": 530.795,
+      "sec_per_upd": 0.6635,
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s303\\spatial_latest.pt",
+      "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v4_s303.log"
+    }
+  },
+  "v5": {
+    "101": {
+      "seed": 101,
+      "updates": 293,
+      "cycle_updates": 59,
+      "wall_s": 567.787,
+      "sec_per_upd": 1.9378,
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v5_s101\\latest.pt",
+      "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v5_s101.log"
+    },
+    "202": {
+      "seed": 202,
+      "updates": 293,
+      "cycle_updates": 59,
+      "wall_s": 561.994,
+      "sec_per_upd": 1.9181,
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v5_s202\\latest.pt",
+      "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v5_s202.log"
+    },
+    "303": {
+      "seed": 303,
+      "updates": 293,
+      "cycle_updates": 59,
+      "wall_s": 566.128,
+      "sec_per_upd": 1.9322,
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v5_s303\\latest.pt",
+      "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v5_s303.log"
+    }
+  },
+  "calibration": {
+    "target_wall_s": 530.409,
+    "probe_wall_s": 28.889,
+    "t_startup_s": 3.935,
+    "dt_warmup_s": 1.742,
+    "dt_full_s": 1.799,
+    "matched_v5_updates": 293,
+    "v5_cycle_updates": 59
+  }
+}

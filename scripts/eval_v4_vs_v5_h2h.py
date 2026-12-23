@@ -366,6 +366,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--data-dir", default="data")
     p.add_argument("--map-path", default="data/maps/offside.toml")
     p.add_argument("--sim2real", action="store_true")
+    p.add_argument("--per-ckpt-v4-sim2real", action="store_true", help="Apply sim2real obs mask to each v4 checkpoint based on its saved `sim2real` metadata")
     p.add_argument("--greedy", action="store_true")
     p.add_argument("--allow-hash-mismatch", action="store_true")
     p.add_argument("--seed", type=int, default=0)
@@ -413,10 +414,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if device.type == "cuda":
             v4_model.gru.flatten_parameters()
         v4_label = f"{v4_p.parent.name}/{v4_p.stem}"
+        v4_mask_i = (
+            build_v4_sim2real_mask(V4_OBS_DIM, device, amp_dtype)
+            if (args.per_ckpt_v4_sim2real and bool(v4_ckpt.get("sim2real", False)))
+            else (None if args.per_ckpt_v4_sim2real else v4_s2r)
+        )
         res = evaluate_v5_vs_v4_pair(
             v5_model, v5_meta, v4_model, args.data_dir, map_paths,
             int(args.games), int(args.batch_size), int(args.frame_skip), int(args.max_ticks),
-            bool(args.greedy), v5_s2r, v4_s2r, device, amp_dtype, seed=int(args.seed) + idx * 101,
+            bool(args.greedy), v5_s2r, v4_mask_i, device, amp_dtype, seed=int(args.seed) + idx * 101,
         )
         rec = {"v4_label": v4_label, "v4_path": str(v4_p), "v4_update": int(v4_ckpt.get("update", -1)), **res}
         results.append(rec)

@@ -1,0 +1,41 @@
+{
+  "timestamp_utc": "2026-12-23T14:09:13Z",
+  "elapsed_s": 14.25,
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "v5": {
+    "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v5_s101\\latest.pt",
+    "label": "latest",
+    "spatial_arch": "oracle_ptr",
+    "update": 293,
+    "strategy_z": "zero",
+    "forbid_farm": false,
+    "disable_reserve": true,
+    "wait1_only": true
+  },
+  "games_per_pair": 400,
+  "sim2real": true,
+  "greedy": false,
+  "matches": [
+    {
+      "v4_label": "v4_s101/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s101\\spatial_latest.pt",
+      "v4_update": 800,
+      "completed": 400,
+      "v5_wins": 63,
+      "draws": 1,
+      "v4_wins": 336,
+      "v5_wr_pct": 15.875,
+      "ci_lo_pct": 12.621,
+      "ci_hi_pct": 19.779,
+      "v5_as_p0_wr_pct": 18.75,
+      "v5_as_p1_wr_pct": 13.0,
+      "seat_skew_pp": 5.75,
+      "seat_skew_z": 1.573,
+      "avg_round": 17.41,
+      "r18_pct": 80.25,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 100.0
+    }
+  ]
+}

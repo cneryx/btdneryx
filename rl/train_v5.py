@@ -2703,6 +2703,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 _load_pfsp_into_slot(1, 0)
             elif n_pfsp > 0 and len(league_sds) == 2 and slot_opp_idx[1] == 0:
                 _load_pfsp_into_slot(1, 1)
+            pfsp_summary = " | ".join(
+                f"{nm}:{100.0*w/max(g,1.0):.1f}%({int(g)})"
+                for nm, w, g in zip(league_names, league_wins, league_games)
+            )
+            print(f"[CYCLE] Saved persistent cycle snapshot -> {cyc_path}", flush=True)
+            print(f"[PFSP-STATS@upd={upd}] {pfsp_summary}", flush=True)
 
         # Logging
         dt_upd = time.perf_counter() - t_u0
@@ -2856,8 +2862,50 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--search-h", type=int, default=48)
     p.add_argument("--search-distill-steps", type=int, default=2)
     p.add_argument("--force-macro-probe", action="store_true", default=True)
+    p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and stdout/stderr")
     return p.parse_args(argv)
 
 
+class _TeeStream:
+    def __init__(self, orig, fh):
+        self._orig = orig
+        self._fh = fh
+
+    def write(self, data: str) -> int:
+        self._orig.write(data)
+        self._fh.write(data)
+        self._fh.flush()
+        return len(data)
+
+    def flush(self) -> None:
+        self._orig.flush()
+        self._fh.flush()
+
+    def isatty(self) -> bool:
+        return bool(getattr(self._orig, "isatty", lambda: False)())
+
+
+def _main() -> None:
+    args = parse_args()
+    log_path = str(getattr(args, "log_file", "") or "").strip()
+    if not log_path:
+        run_v5_training(args)
+        return
+    lp = Path(log_path)
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    orig_out, orig_err = sys.stdout, sys.stderr
+    with open(lp, "a", encoding="utf-8") as fh:
+        sys.stdout = _TeeStream(orig_out, fh)
+        sys.stderr = _TeeStream(orig_err, fh)
+        try:
+            sim_h = str(btdb_env.sim_hash(args.data_dir, args.map_paths)) if hasattr(btdb_env, "sim_hash") else ""
+            print(f"[CLI] {' '.join(sys.argv)}", flush=True)
+            print(f"[PROVENANCE] sim_hash={sim_h} SIM_PHYSICS_VERSION={getattr(btdb_env, 'SIM_PHYSICS_VERSION', 'unknown')}", flush=True)
+            run_v5_training(args)
+        finally:
+            sys.stdout = orig_out
+            sys.stderr = orig_err
+
+
 if __name__ == "__main__":
-    run_v5_training(parse_args())
+    _main()

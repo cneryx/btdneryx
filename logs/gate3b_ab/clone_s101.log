@@ -1,0 +1,25 @@
+[CLI] rl\clone_v4_to_v5.py --teacher-ckpt checkpoints_gate2_m22/s101/spatial_latest.pt --out checkpoints_gate3b/v5min_clone_s101.pt --tag v5min_clone_s101 --updates 200 --num-envs 512 --rollout-steps 128 --mode 22 --sim2real --log-file logs/gate3b_ab/clone_s101.log
+[PROVENANCE] sim_hash=c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228 SIM_PHYSICS_VERSION=btdb-sim-v2026.3-gate0-frozen
+[V4->V5 DAGGER] teacher=checkpoints_gate2_m22/s101/spatial_latest.pt (upd=1200, critic=separate_gru/bce) | N=512 (ext=160) T=128 updates=200 epochs=2 mbs=8x64 | mode=22 beta=1.00->0.15 lr=1.0e-03->1.0e-04 | sim2real=True wait1_only=True disable_reserve=True | sim_hash=c582b611306c | device=cuda
+[DAGGER   1/200] beta=1.00 lr=1.0e-03 | CE(t/ptr/cand)=0.6518/0.0431/2.0705 VF_BCE=0.5019 | Acc(all/nw/ptr/cand)= 82.7/ 10.0/ 98.1/ 55.3% | RollWR=  0.0% (n=0) R= 0.0 | dt=2.81s tot=2.8s
+[DAGGER  10/200] beta=0.96 lr=1.0e-03 | CE(t/ptr/cand)=0.3296/0.1039/1.6244 VF_BCE=0.3664 | Acc(all/nw/ptr/cand)= 90.3/ 30.3/ 95.4/ 56.9% | RollWR= 76.5% (n=400) R=18.0 | dt=1.73s tot=17.6s
+[DAGGER  20/200] beta=0.92 lr=9.8e-04 | CE(t/ptr/cand)=0.2526/0.1056/1.4806 VF_BCE=0.3534 | Acc(all/nw/ptr/cand)= 92.7/ 32.2/ 96.0/ 57.1% | RollWR= 74.2% (n=400) R=17.9 | dt=1.56s tot=34.2s
+[DAGGER  30/200] beta=0.88 lr=9.5e-04 | CE(t/ptr/cand)=0.2790/0.0791/1.9186 VF_BCE=0.3674 | Acc(all/nw/ptr/cand)= 91.4/ 30.9/ 96.6/ 47.9% | RollWR= 74.5% (n=400) R=17.4 | dt=1.60s tot=51.4s
+[DAGGER  40/200] beta=0.83 lr=9.2e-04 | CE(t/ptr/cand)=0.2769/0.0705/1.9159 VF_BCE=0.3759 | Acc(all/nw/ptr/cand)= 90.8/ 42.6/ 96.4/ 46.8% | RollWR= 75.5% (n=400) R=17.2 | dt=1.86s tot=68.6s
+[DAGGER  50/200] beta=0.79 lr=8.7e-04 | CE(t/ptr/cand)=0.3069/0.1336/1.6461 VF_BCE=0.3765 | Acc(all/nw/ptr/cand)= 89.8/ 46.6/ 92.2/ 48.3% | RollWR= 75.5% (n=400) R=17.1 | dt=1.97s tot=86.1s
+[DAGGER  60/200] beta=0.75 lr=8.2e-04 | CE(t/ptr/cand)=0.2232/0.1803/1.9834 VF_BCE=0.3648 | Acc(all/nw/ptr/cand)= 92.6/ 48.2/ 90.9/ 41.2% | RollWR= 80.8% (n=400) R=16.8 | dt=1.70s tot=103.7s
+[DAGGER  70/200] beta=0.71 lr=7.6e-04 | CE(t/ptr/cand)=0.2028/0.2317/2.0825 VF_BCE=0.3668 | Acc(all/nw/ptr/cand)= 93.2/ 49.7/ 88.9/ 38.2% | RollWR= 85.9% (n=400) R=16.6 | dt=1.73s tot=121.2s
+[DAGGER  80/200] beta=0.66 lr=6.9e-04 | CE(t/ptr/cand)=0.2299/0.2285/1.9474 VF_BCE=0.3608 | Acc(all/nw/ptr/cand)= 92.5/ 57.9/ 88.8/ 39.9% | RollWR= 75.8% (n=400) R=16.9 | dt=1.81s tot=138.5s
+[DAGGER  90/200] beta=0.62 lr=6.2e-04 | CE(t/ptr/cand)=0.2020/0.0976/1.9271 VF_BCE=0.3545 | Acc(all/nw/ptr/cand)= 93.3/ 56.5/ 95.4/ 41.3% | RollWR= 72.0% (n=400) R=17.1 | dt=1.66s tot=155.7s
+[DAGGER 100/200] beta=0.58 lr=5.5e-04 | CE(t/ptr/cand)=0.1874/0.1253/1.8670 VF_BCE=0.3467 | Acc(all/nw/ptr/cand)= 93.7/ 52.7/ 94.5/ 43.4% | RollWR= 77.6% (n=400) R=17.1 | dt=1.64s tot=173.2s
+[DAGGER 110/200] beta=0.53 lr=4.8e-04 | CE(t/ptr/cand)=0.1891/0.0924/1.9382 VF_BCE=0.3520 | Acc(all/nw/ptr/cand)= 93.6/ 51.2/ 95.6/ 42.7% | RollWR= 78.5% (n=400) R=17.1 | dt=1.74s tot=190.6s
+[DAGGER 120/200] beta=0.49 lr=4.1e-04 | CE(t/ptr/cand)=0.2283/0.1094/1.8378 VF_BCE=0.3628 | Acc(all/nw/ptr/cand)= 91.9/ 56.4/ 94.6/ 47.1% | RollWR= 77.2% (n=400) R=17.1 | dt=1.76s tot=208.1s
+[DAGGER 130/200] beta=0.45 lr=3.5e-04 | CE(t/ptr/cand)=0.2298/0.1556/1.8600 VF_BCE=0.3646 | Acc(all/nw/ptr/cand)= 92.0/ 50.4/ 92.6/ 45.6% | RollWR= 75.5% (n=400) R=17.0 | dt=1.70s tot=225.7s
+[DAGGER 140/200] beta=0.41 lr=2.9e-04 | CE(t/ptr/cand)=0.2070/0.1489/2.0250 VF_BCE=0.3568 | Acc(all/nw/ptr/cand)= 93.1/ 54.4/ 92.0/ 39.9% | RollWR= 81.1% (n=400) R=16.7 | dt=1.73s tot=243.3s
+[DAGGER 150/200] beta=0.36 lr=2.3e-04 | CE(t/ptr/cand)=0.1990/0.1981/2.0208 VF_BCE=0.3593 | Acc(all/nw/ptr/cand)= 93.1/ 56.3/ 90.6/ 42.5% | RollWR= 86.1% (n=400) R=16.7 | dt=1.83s tot=260.8s
+[DAGGER 160/200] beta=0.32 lr=1.9e-04 | CE(t/ptr/cand)=0.2075/0.1301/1.8659 VF_BCE=0.3566 | Acc(all/nw/ptr/cand)= 92.9/ 61.4/ 94.1/ 44.0% | RollWR= 76.0% (n=400) R=16.9 | dt=1.73s tot=278.4s
+[DAGGER 170/200] beta=0.28 lr=1.5e-04 | CE(t/ptr/cand)=0.1847/0.1098/1.8788 VF_BCE=0.3468 | Acc(all/nw/ptr/cand)= 93.6/ 59.1/ 94.7/ 45.4% | RollWR= 76.4% (n=400) R=17.0 | dt=1.74s tot=296.1s
+[DAGGER 180/200] beta=0.24 lr=1.2e-04 | CE(t/ptr/cand)=0.1745/0.0930/1.9205 VF_BCE=0.3525 | Acc(all/nw/ptr/cand)= 93.9/ 55.5/ 96.1/ 45.0% | RollWR= 77.9% (n=400) R=17.1 | dt=1.89s tot=313.4s
+[DAGGER 190/200] beta=0.19 lr=1.1e-04 | CE(t/ptr/cand)=0.1965/0.0841/1.8786 VF_BCE=0.3558 | Acc(all/nw/ptr/cand)= 93.1/ 56.7/ 95.9/ 48.1% | RollWR= 78.6% (n=400) R=17.1 | dt=1.70s tot=330.9s
+[DAGGER 200/200] beta=0.15 lr=1.0e-04 | CE(t/ptr/cand)=0.2320/0.0989/1.6667 VF_BCE=0.3566 | Acc(all/nw/ptr/cand)= 91.7/ 55.6/ 95.5/ 48.3% | RollWR= 78.5% (n=400) R=17.0 | dt=1.72s tot=348.6s
+[V4->V5 DAGGER DONE] updates=200 | wall=348.7s | saved=checkpoints_gate3b\v5min_clone_s101.pt

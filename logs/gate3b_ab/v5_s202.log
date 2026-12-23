@@ -1,0 +1,44 @@
+[CLI] rl/train_v5.py --init-ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3\v5min_clone_s303.pt --save-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3b\v5_s202 --run-name gate3b_v5_s202 --spatial-arch oracle_ptr --sim2real --wait1-only --disable-reserve --strategy-z zero --fork-prob 0.0 --search-every 0 --num-envs 512 --rollout-steps 128 --mode 22 --league-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3b\v5_s202_league --league-frac 0.55 --cycle-updates 59 --gamma 1.0 --gae-lambda 0.95 --shaping 0.0 --ppo-epochs 2 --target-kl 0.02 --minibatches 8 --critic-warmup-updates 15 --updates 293 --lr 1.2e-4 --lr-end 2e-5 --ent-coef 0.0025 --ent-coef-end 0.0005 --seed 202 --log-file C:\Users\Chris\.t3\projects\btdneryx\logs\gate3b_ab\v5_s202.log
+[PROVENANCE] sim_hash=c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228 SIM_PHYSICS_VERSION=btdb-sim-v2026.3-gate0-frozen
+[V5-PPO] arch=oracle_ptr | N=512 (ext=160, sp=72, pfsp=88, L=584) | T=128 | mbs=8x73 | mode=22 | sim2real=True | z=zero forbid_farm=False disable_reserve=True wait1_only=True | pfsp=hard (seeded=2) | gamma=1.0 lam=0.95 | epochs=2 target_kl=0.02 | sim_hash=c582b611306c | device=cuda
+[V5-PFSP] Initial league probs (hard): seeded_v5min_clone_s101(z=zero):50.0%, seeded_v5min_clone_s303(z=zero):50.0%
+[U    1/293] WR=  0.0% (n=0) R= 0.0 | pg=+0.0000 vf=0.3337 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=93/0/0% F=0 Res=0 Mic=736 | mb=16 dt=2.27s tot=2.3s
+[U   10/293] WR= 79.0% (n=500) R=16.8 | pg=+0.0000 vf=0.3532 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=92/0/0% F=227 Res=0 Mic=246 | mb=16 dt=1.64s tot=15.1s
+[U   20/293] WR= 86.4% (n=500) R=16.4 | pg=+0.0018 vf=0.3762 kl=0.0006 | H(t/ptr/p1/p2)=0.24/0.13/1.71/0.00 | W(1/4/12)=86/0/0% F=593 Res=0 Mic=364 | mb=16 dt=1.93s tot=33.0s
+[U   30/293] WR= 85.2% (n=500) R=16.5 | pg=+0.0037 vf=0.3931 kl=0.0008 | H(t/ptr/p1/p2)=0.26/0.13/1.82/0.00 | W(1/4/12)=82/0/0% F=499 Res=0 Mic=446 | mb=16 dt=1.74s tot=51.5s
+[U   40/293] WR= 87.5% (n=500) R=16.5 | pg=+0.0009 vf=0.3368 kl=0.0009 | H(t/ptr/p1/p2)=0.29/0.16/1.73/0.00 | W(1/4/12)=80/0/0% F=416 Res=0 Mic=1938 | mb=16 dt=1.88s tot=70.5s
+[U   50/293] WR= 81.3% (n=500) R=16.1 | pg=-0.0035 vf=0.3638 kl=0.0006 | H(t/ptr/p1/p2)=0.30/0.33/2.30/0.00 | W(1/4/12)=81/0/0% F=751 Res=0 Mic=3801 | mb=16 dt=1.85s tot=89.5s
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3b\v5_s202_league\oracle_ptr_c1_u59.pt
+[PFSP-STATS@upd=59] seeded_v5min_clone_s101:74.3%(259) | seeded_v5min_clone_s303:58.2%(458) | oracle_ptr_c1_u59:0.0%(0)
+[U   60/293] WR= 84.0% (n=500) R=16.8 | pg=+0.0033 vf=0.3423 kl=0.0011 | H(t/ptr/p1/p2)=0.22/0.33/2.50/0.00 | W(1/4/12)=83/0/0% F=1003 Res=0 Mic=2559 | mb=16 dt=2.00s tot=108.4s
+[U   70/293] WR= 85.7% (n=500) R=16.4 | pg=+0.0022 vf=0.3456 kl=0.0005 | H(t/ptr/p1/p2)=0.19/0.26/2.01/0.00 | W(1/4/12)=85/0/0% F=652 Res=0 Mic=1459 | mb=16 dt=1.93s tot=127.7s
+[U   80/293] WR= 81.2% (n=500) R=16.8 | pg=-0.0018 vf=0.3698 kl=0.0003 | H(t/ptr/p1/p2)=0.18/0.12/1.66/0.00 | W(1/4/12)=83/0/0% F=422 Res=0 Mic=801 | mb=16 dt=1.94s tot=146.7s
+[U   90/293] WR= 77.0% (n=500) R=17.0 | pg=-0.0011 vf=0.4061 kl=0.0007 | H(t/ptr/p1/p2)=0.21/0.11/1.64/0.00 | W(1/4/12)=81/0/0% F=440 Res=0 Mic=1256 | mb=16 dt=1.98s tot=166.0s
+[U  100/293] WR= 83.9% (n=500) R=16.7 | pg=-0.0006 vf=0.4013 kl=0.0008 | H(t/ptr/p1/p2)=0.25/0.19/1.69/0.00 | W(1/4/12)=81/0/0% F=516 Res=0 Mic=1761 | mb=16 dt=1.94s tot=184.5s
+[U  110/293] WR= 81.0% (n=500) R=16.8 | pg=+0.0020 vf=0.3744 kl=0.0008 | H(t/ptr/p1/p2)=0.27/0.27/1.74/0.00 | W(1/4/12)=81/0/0% F=549 Res=0 Mic=2720 | mb=16 dt=1.96s tot=203.9s
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3b\v5_s202_league\oracle_ptr_c2_u118.pt
+[PFSP-STATS@upd=118] seeded_v5min_clone_s101:76.3%(390) | seeded_v5min_clone_s303:66.2%(798) | oracle_ptr_c1_u59:53.9%(217) | oracle_ptr_c2_u118:0.0%(0)
+[U  120/293] WR= 80.6% (n=500) R=16.9 | pg=+0.0010 vf=0.3606 kl=0.0010 | H(t/ptr/p1/p2)=0.25/0.31/1.78/0.00 | W(1/4/12)=82/0/0% F=599 Res=0 Mic=2587 | mb=16 dt=1.77s tot=223.2s
+[U  130/293] WR= 85.8% (n=500) R=17.1 | pg=+0.0065 vf=0.2968 kl=0.0021 | H(t/ptr/p1/p2)=0.23/0.31/1.93/0.00 | W(1/4/12)=82/0/0% F=746 Res=0 Mic=2240 | mb=16 dt=1.79s tot=242.6s
+[U  140/293] WR= 85.6% (n=500) R=17.4 | pg=+0.0031 vf=0.2657 kl=0.0004 | H(t/ptr/p1/p2)=0.22/0.25/1.74/0.00 | W(1/4/12)=82/0/0% F=668 Res=0 Mic=1776 | mb=16 dt=1.82s tot=262.0s
+[U  150/293] WR= 87.1% (n=500) R=17.7 | pg=+0.0029 vf=0.2589 kl=0.0004 | H(t/ptr/p1/p2)=0.21/0.21/1.56/0.00 | W(1/4/12)=82/0/0% F=597 Res=0 Mic=1464 | mb=16 dt=1.88s tot=281.5s
+[U  160/293] WR= 89.2% (n=500) R=17.5 | pg=-0.0046 vf=0.2993 kl=0.0002 | H(t/ptr/p1/p2)=0.23/0.21/1.53/0.00 | W(1/4/12)=82/0/0% F=619 Res=0 Mic=1305 | mb=16 dt=1.96s tot=301.0s
+[U  170/293] WR= 88.2% (n=500) R=17.8 | pg=-0.0009 vf=0.3238 kl=0.0002 | H(t/ptr/p1/p2)=0.23/0.21/1.58/0.00 | W(1/4/12)=83/0/0% F=603 Res=0 Mic=1412 | mb=16 dt=1.97s tot=320.5s
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3b\v5_s202_league\oracle_ptr_c3_u177.pt
+[PFSP-STATS@upd=177] seeded_v5min_clone_s101:76.3%(390) | seeded_v5min_clone_s303:72.4%(1107) | oracle_ptr_c1_u59:68.5%(419) | oracle_ptr_c2_u118:66.3%(98) | oracle_ptr_c3_u177:0.0%(0)
+[U  180/293] WR= 90.4% (n=500) R=17.5 | pg=-0.0021 vf=0.3416 kl=0.0001 | H(t/ptr/p1/p2)=0.22/0.27/1.60/0.00 | W(1/4/12)=83/0/0% F=650 Res=0 Mic=1618 | mb=16 dt=2.06s tot=340.4s
+[U  190/293] WR= 85.3% (n=500) R=17.0 | pg=-0.0015 vf=0.3730 kl=0.0006 | H(t/ptr/p1/p2)=0.22/0.27/1.54/0.00 | W(1/4/12)=83/0/0% F=664 Res=0 Mic=1360 | mb=16 dt=2.03s tot=359.7s
+[U  200/293] WR= 80.6% (n=500) R=17.7 | pg=-0.0051 vf=0.3707 kl=0.0003 | H(t/ptr/p1/p2)=0.21/0.29/1.54/0.00 | W(1/4/12)=83/0/0% F=619 Res=0 Mic=1341 | mb=16 dt=1.95s tot=379.0s
+[U  210/293] WR= 87.7% (n=500) R=17.5 | pg=+0.0005 vf=0.3675 kl=0.0002 | H(t/ptr/p1/p2)=0.18/0.24/1.42/0.00 | W(1/4/12)=85/0/0% F=508 Res=0 Mic=994 | mb=16 dt=2.02s tot=398.4s
+[U  220/293] WR= 86.2% (n=500) R=17.7 | pg=+0.0015 vf=0.3767 kl=0.0001 | H(t/ptr/p1/p2)=0.19/0.24/1.44/0.00 | W(1/4/12)=85/0/0% F=567 Res=0 Mic=875 | mb=16 dt=1.96s tot=417.8s
+[U  230/293] WR= 88.8% (n=500) R=17.7 | pg=-0.0026 vf=0.3458 kl=0.0001 | H(t/ptr/p1/p2)=0.20/0.23/1.29/0.00 | W(1/4/12)=83/0/0% F=596 Res=0 Mic=844 | mb=16 dt=1.98s tot=437.2s
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3b\v5_s202_league\oracle_ptr_c4_u236.pt
+[PFSP-STATS@upd=236] seeded_v5min_clone_s101:74.5%(597) | seeded_v5min_clone_s303:74.7%(1246) | oracle_ptr_c1_u59:68.5%(419) | oracle_ptr_c2_u118:75.4%(191) | oracle_ptr_c3_u177:57.5%(186) | oracle_ptr_c4_u236:0.0%(0)
+[U  240/293] WR= 86.9% (n=500) R=17.0 | pg=-0.0049 vf=0.3447 kl=0.0002 | H(t/ptr/p1/p2)=0.21/0.25/1.27/0.00 | W(1/4/12)=84/0/0% F=514 Res=0 Mic=1153 | mb=16 dt=1.90s tot=456.2s
+[U  250/293] WR= 83.1% (n=500) R=17.5 | pg=-0.0039 vf=0.3531 kl=0.0001 | H(t/ptr/p1/p2)=0.21/0.25/1.33/0.00 | W(1/4/12)=84/0/0% F=553 Res=0 Mic=1036 | mb=16 dt=1.92s tot=475.4s
+[U  260/293] WR= 83.7% (n=500) R=17.5 | pg=+0.0010 vf=0.3337 kl=0.0000 | H(t/ptr/p1/p2)=0.20/0.26/1.30/0.00 | W(1/4/12)=85/0/0% F=574 Res=0 Mic=995 | mb=16 dt=1.92s tot=494.5s
+[U  270/293] WR= 88.6% (n=500) R=17.7 | pg=-0.0005 vf=0.3278 kl=0.0001 | H(t/ptr/p1/p2)=0.17/0.25/1.26/0.00 | W(1/4/12)=85/0/0% F=517 Res=0 Mic=834 | mb=16 dt=1.89s tot=513.6s
+[U  280/293] WR= 88.2% (n=500) R=17.6 | pg=-0.0028 vf=0.3189 kl=0.0000 | H(t/ptr/p1/p2)=0.18/0.26/1.35/0.00 | W(1/4/12)=84/0/0% F=593 Res=0 Mic=828 | mb=16 dt=1.94s tot=532.7s
+[U  290/293] WR= 90.6% (n=500) R=17.5 | pg=+0.0004 vf=0.2990 kl=0.0001 | H(t/ptr/p1/p2)=0.20/0.24/1.30/0.00 | W(1/4/12)=83/0/0% F=498 Res=0 Mic=949 | mb=16 dt=1.93s tot=552.2s
+[U  293/293] WR= 90.2% (n=500) R=17.5 | pg=-0.0001 vf=0.3059 kl=0.0001 | H(t/ptr/p1/p2)=0.22/0.30/1.45/0.00 | W(1/4/12)=84/0/0% F=649 Res=0 Mic=1406 | mb=16 dt=2.00s tot=558.1s
+[V5-PPO DONE] arch=oracle_ptr | updates=293 | W/D/L=15504/65/2764 | wall=558.1s | saved=C:\Users\Chris\.t3\projects\btdneryx\checkpoints_gate3b\v5_s202\latest.pt

@@ -676,8 +676,50 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     p.add_argument("--log-every", type=int, default=10)
     p.add_argument("--save-every", type=int, default=60)
+    p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and stdout/stderr")
     return p.parse_args(argv)
 
 
+class _TeeStream:
+    def __init__(self, orig, fh):
+        self._orig = orig
+        self._fh = fh
+
+    def write(self, data: str) -> int:
+        self._orig.write(data)
+        self._fh.write(data)
+        self._fh.flush()
+        return len(data)
+
+    def flush(self) -> None:
+        self._orig.flush()
+        self._fh.flush()
+
+    def isatty(self) -> bool:
+        return bool(getattr(self._orig, "isatty", lambda: False)())
+
+
+def _main() -> None:
+    args = parse_args()
+    log_path = str(getattr(args, "log_file", "") or "").strip()
+    if not log_path:
+        run_dagger_clone(args)
+        return
+    lp = Path(log_path)
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    orig_out, orig_err = sys.stdout, sys.stderr
+    with open(lp, "a", encoding="utf-8") as fh:
+        sys.stdout = _TeeStream(orig_out, fh)
+        sys.stderr = _TeeStream(orig_err, fh)
+        try:
+            sim_h = str(btdb_env.sim_hash(args.data_dir, args.map_paths)) if hasattr(btdb_env, "sim_hash") else ""
+            print(f"[CLI] {' '.join(sys.argv)}", flush=True)
+            print(f"[PROVENANCE] sim_hash={sim_h} SIM_PHYSICS_VERSION={getattr(btdb_env, 'SIM_PHYSICS_VERSION', 'unknown')}", flush=True)
+            run_dagger_clone(args)
+        finally:
+            sys.stdout = orig_out
+            sys.stderr = orig_err
+
+
 if __name__ == "__main__":
-    run_dagger_clone(parse_args())
+    _main()

@@ -1,0 +1,632 @@
+{
+  "timestamp_utc": "2026-12-23T14:12:05Z",
+  "sim_physics_version": "btdb-sim-v2026.3-gate0-frozen",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "seeds": [
+    101,
+    202,
+    303
+  ],
+  "timings": {
+    "v4": {
+      "101": {
+        "seed": 101,
+        "updates": 800,
+        "wall_s": 530.034,
+        "sec_per_upd": 0.6625,
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s101\\spatial_latest.pt",
+        "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v4_s101.log"
+      },
+      "202": {
+        "seed": 202,
+        "updates": 800,
+        "wall_s": 530.398,
+        "sec_per_upd": 0.663,
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s202\\spatial_latest.pt",
+        "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v4_s202.log"
+      },
+      "303": {
+        "seed": 303,
+        "updates": 800,
+        "wall_s": 530.795,
+        "sec_per_upd": 0.6635,
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s303\\spatial_latest.pt",
+        "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v4_s303.log"
+      }
+    },
+    "v5": {
+      "101": {
+        "seed": 101,
+        "updates": 293,
+        "cycle_updates": 59,
+        "wall_s": 567.787,
+        "sec_per_upd": 1.9378,
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v5_s101\\latest.pt",
+        "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v5_s101.log"
+      },
+      "202": {
+        "seed": 202,
+        "updates": 293,
+        "cycle_updates": 59,
+        "wall_s": 561.994,
+        "sec_per_upd": 1.9181,
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v5_s202\\latest.pt",
+        "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v5_s202.log"
+      },
+      "303": {
+        "seed": 303,
+        "updates": 293,
+        "cycle_updates": 59,
+        "wall_s": 566.128,
+        "sec_per_upd": 1.9322,
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v5_s303\\latest.pt",
+        "log": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate3b_ab\\v5_s303.log"
+      }
+    },
+    "calibration": {
+      "target_wall_s": 530.409,
+      "probe_wall_s": 28.889,
+      "t_startup_s": 3.935,
+      "dt_warmup_s": 1.742,
+      "dt_full_s": 1.799,
+      "matched_v5_updates": 293,
+      "v5_cycle_updates": 59
+    }
+  },
+  "wall_clock_delta_pct": 6.58,
+  "best_v4_seed": 303,
+  "best_v5_seed": 202,
+  "v4_seeds": [
+    {
+      "seed": 101,
+      "updates": 800,
+      "wall_s": 530.034,
+      "dfa4_wr": 97.375,
+      "dfa4_farm": 100.0,
+      "dfa4_maxf": 6.0017499999999995,
+      "dfa4_r": 18.150750000000002,
+      "dfa4_r18": 99.875,
+      "dfa4_r25": 0.0,
+      "pool10_wr": 97.213,
+      "pool10_ci": [
+        96.655,
+        97.679
+      ],
+      "pool10_farm": 100.0,
+      "pool10_maxf": 7.302,
+      "pool10_r": 17.642,
+      "pool10_r18": 86.53,
+      "pool10_r25": 0.0,
+      "bots": {
+        "ProFarm": 99.5,
+        "Grandmaster": 96.5,
+        "GreedyBot": 99.75,
+        "FarmAllOut": 93.75
+      }
+    },
+    {
+      "seed": 202,
+      "updates": 800,
+      "wall_s": 530.398,
+      "dfa4_wr": 93.875,
+      "dfa4_farm": 100.0,
+      "dfa4_maxf": 5.128,
+      "dfa4_r": 18.125500000000002,
+      "dfa4_r18": 98.4375,
+      "dfa4_r25": 0.0,
+      "pool10_wr": 96.775,
+      "pool10_ci": [
+        96.181,
+        97.279
+      ],
+      "pool10_farm": 100.0,
+      "pool10_maxf": 3.712,
+      "pool10_r": 16.45,
+      "pool10_r18": 69.65,
+      "pool10_r25": 0.0,
+      "bots": {
+        "ProFarm": 95.5,
+        "Grandmaster": 95.25,
+        "GreedyBot": 92.25,
+        "FarmAllOut": 92.5
+      }
+    },
+    {
+      "seed": 303,
+      "updates": 800,
+      "wall_s": 530.795,
+      "dfa4_wr": 96.625,
+      "dfa4_farm": 100.0,
+      "dfa4_maxf": 5.926,
+      "dfa4_r": 18.1845,
+      "dfa4_r18": 99.75,
+      "dfa4_r25": 0.0,
+      "pool10_wr": 93.15,
+      "pool10_ci": [
+        92.325,
+        93.892
+      ],
+      "pool10_farm": 100.0,
+      "pool10_maxf": 5.623,
+      "pool10_r": 17.823,
+      "pool10_r18": 88.4,
+      "pool10_r25": 0.0,
+      "bots": {
+        "ProFarm": 98.75,
+        "Grandmaster": 92.5,
+        "GreedyBot": 97.625,
+        "FarmAllOut": 97.625
+      }
+    }
+  ],
+  "v5_seeds": [
+    {
+      "seed": 101,
+      "updates": 293,
+      "wall_s": 567.787,
+      "dfa4_wr": 94.0625,
+      "dfa4_farm": 100.0,
+      "dfa4_maxf": 4.4935,
+      "dfa4_r": 18.15,
+      "dfa4_r18": 99.4375,
+      "dfa4_r25": 0.0,
+      "pool10_wr": 91.625,
+      "pool10_ci": [
+        90.726,
+        92.444
+      ],
+      "pool10_farm": 100.0,
+      "pool10_maxf": 5.218,
+      "pool10_r": 16.747,
+      "pool10_r18": 73.17,
+      "pool10_r25": 0.0,
+      "avg_set_target": 22.54,
+      "avg_set_ace": 0.0,
+      "avg_dart_places": 6.24,
+      "avg_ace_places": 0.36,
+      "bots": {
+        "ProFarm": 99.0,
+        "Grandmaster": 92.25,
+        "GreedyBot": 97.75,
+        "FarmAllOut": 87.25
+      }
+    },
+    {
+      "seed": 202,
+      "updates": 293,
+      "wall_s": 561.994,
+      "dfa4_wr": 95.625,
+      "dfa4_farm": 100.0,
+      "dfa4_maxf": 4.1185,
+      "dfa4_r": 18.07575,
+      "dfa4_r18": 99.0625,
+      "dfa4_r25": 0.0,
+      "pool10_wr": 95.862,
+      "pool10_ci": [
+        95.2,
+        96.437
+      ],
+      "pool10_farm": 100.0,
+      "pool10_maxf": 5.664,
+      "pool10_r": 17.434,
+      "pool10_r18": 82.7,
+      "pool10_r25": 0.0,
+      "avg_set_target": 19.77,
+      "avg_set_ace": 0.0,
+      "avg_dart_places": 6.89,
+      "avg_ace_places": 0.05,
+      "bots": {
+        "ProFarm": 99.75,
+        "Grandmaster": 96.75,
+        "GreedyBot": 96.5,
+        "FarmAllOut": 89.5
+      }
+    },
+    {
+      "seed": 303,
+      "updates": 293,
+      "wall_s": 566.128,
+      "dfa4_wr": 94.125,
+      "dfa4_farm": 100.0,
+      "dfa4_maxf": 3.999,
+      "dfa4_r": 18.03525,
+      "dfa4_r18": 95.3125,
+      "dfa4_r25": 0.0,
+      "pool10_wr": 90.375,
+      "pool10_ci": [
+        89.422,
+        91.251
+      ],
+      "pool10_farm": 100.0,
+      "pool10_maxf": 4.835,
+      "pool10_r": 16.399,
+      "pool10_r18": 68.53,
+      "pool10_r25": 0.0,
+      "avg_set_target": 11.66,
+      "avg_set_ace": 0.01,
+      "avg_dart_places": 6.48,
+      "avg_ace_places": 0.17,
+      "bots": {
+        "ProFarm": 99.5,
+        "Grandmaster": 95.0,
+        "GreedyBot": 90.875,
+        "FarmAllOut": 91.125
+      }
+    }
+  ],
+  "v4_agg": {
+    "wall_s": {
+      "mean": 530.41,
+      "std": 0.38
+    },
+    "dfa4_wr": {
+      "mean": 95.96,
+      "std": 1.84
+    },
+    "dfa4_farm": {
+      "mean": 100.0,
+      "std": 0.0
+    },
+    "dfa4_maxf": {
+      "mean": 5.69,
+      "std": 0.48
+    },
+    "dfa4_r": {
+      "mean": 18.15,
+      "std": 0.03
+    },
+    "dfa4_r18": {
+      "mean": 99.35,
+      "std": 0.8
+    },
+    "dfa4_r25": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "pool10_wr": {
+      "mean": 95.71,
+      "std": 2.23
+    },
+    "pool10_farm": {
+      "mean": 100.0,
+      "std": 0.0
+    },
+    "pool10_maxf": {
+      "mean": 5.55,
+      "std": 1.8
+    },
+    "pool10_r": {
+      "mean": 17.3,
+      "std": 0.75
+    },
+    "pool10_r18": {
+      "mean": 81.53,
+      "std": 10.33
+    },
+    "pool10_r25": {
+      "mean": 0.0,
+      "std": 0.0
+    }
+  },
+  "v5_agg": {
+    "wall_s": {
+      "mean": 565.3,
+      "std": 2.98
+    },
+    "dfa4_wr": {
+      "mean": 94.6,
+      "std": 0.88
+    },
+    "dfa4_farm": {
+      "mean": 100.0,
+      "std": 0.0
+    },
+    "dfa4_maxf": {
+      "mean": 4.2,
+      "std": 0.26
+    },
+    "dfa4_r": {
+      "mean": 18.09,
+      "std": 0.06
+    },
+    "dfa4_r18": {
+      "mean": 97.94,
+      "std": 2.28
+    },
+    "dfa4_r25": {
+      "mean": 0.0,
+      "std": 0.0
+    },
+    "pool10_wr": {
+      "mean": 92.62,
+      "std": 2.88
+    },
+    "pool10_farm": {
+      "mean": 100.0,
+      "std": 0.0
+    },
+    "pool10_maxf": {
+      "mean": 5.24,
+      "std": 0.41
+    },
+    "pool10_r": {
+      "mean": 16.86,
+      "std": 0.53
+    },
+    "pool10_r18": {
+      "mean": 74.8,
+      "std": 7.22
+    },
+    "pool10_r25": {
+      "mean": 0.0,
+      "std": 0.0
+    }
+  },
+  "paired_h2h_v5_vs_v4": [
+    {
+      "seed": 101,
+      "v4_label": "v4_s101/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s101\\spatial_latest.pt",
+      "v4_update": 800,
+      "completed": 400,
+      "v5_wins": 63,
+      "draws": 1,
+      "v4_wins": 336,
+      "v5_wr_pct": 15.875,
+      "ci_lo_pct": 12.621,
+      "ci_hi_pct": 19.779,
+      "v5_as_p0_wr_pct": 18.75,
+      "v5_as_p1_wr_pct": 13.0,
+      "seat_skew_pp": 5.75,
+      "seat_skew_z": 1.573,
+      "avg_round": 17.41,
+      "r18_pct": 80.25,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 100.0
+    },
+    {
+      "seed": 202,
+      "v4_label": "v4_s202/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s202\\spatial_latest.pt",
+      "v4_update": 800,
+      "completed": 400,
+      "v5_wins": 106,
+      "draws": 40,
+      "v4_wins": 254,
+      "v5_wr_pct": 31.5,
+      "ci_lo_pct": 27.142,
+      "ci_hi_pct": 36.21,
+      "v5_as_p0_wr_pct": 33.0,
+      "v5_as_p1_wr_pct": 30.0,
+      "seat_skew_pp": 3.0,
+      "seat_skew_z": 0.646,
+      "avg_round": 17.83,
+      "r18_pct": 96.5,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 100.0
+    },
+    {
+      "seed": 303,
+      "v4_label": "v4_s303/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s303\\spatial_latest.pt",
+      "v4_update": 800,
+      "completed": 400,
+      "v5_wins": 148,
+      "draws": 12,
+      "v4_wins": 240,
+      "v5_wr_pct": 38.5,
+      "ci_lo_pct": 33.862,
+      "ci_hi_pct": 43.356,
+      "v5_as_p0_wr_pct": 37.25,
+      "v5_as_p1_wr_pct": 39.75,
+      "seat_skew_pp": -2.5,
+      "seat_skew_z": -0.514,
+      "avg_round": 17.87,
+      "r18_pct": 91.5,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 100.0
+    }
+  ],
+  "paired_h2h_v5_wr_mean_pct": 28.62,
+  "paired_h2h_v5_wr_std_pct": 11.58,
+  "best_v5_vs_all": [
+    {
+      "v4_label": "v4_s303/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate3b\\v4_s303\\spatial_latest.pt",
+      "v4_update": 800,
+      "completed": 400,
+      "v5_wins": 44,
+      "draws": 4,
+      "v4_wins": 352,
+      "v5_wr_pct": 11.5,
+      "ci_lo_pct": 8.733,
+      "ci_hi_pct": 14.999,
+      "v5_as_p0_wr_pct": 9.5,
+      "v5_as_p1_wr_pct": 13.5,
+      "seat_skew_pp": -4.0,
+      "seat_skew_z": -1.254,
+      "avg_round": 13.59,
+      "r18_pct": 34.25,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 100.0
+    },
+    {
+      "v4_label": "s101/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate2_m22\\s101\\spatial_latest.pt",
+      "v4_update": 1200,
+      "completed": 400,
+      "v5_wins": 77,
+      "draws": 20,
+      "v4_wins": 303,
+      "v5_wr_pct": 21.75,
+      "ci_lo_pct": 17.986,
+      "ci_hi_pct": 26.051,
+      "v5_as_p0_wr_pct": 21.0,
+      "v5_as_p1_wr_pct": 22.5,
+      "seat_skew_pp": -1.5,
+      "seat_skew_z": -0.364,
+      "avg_round": 13.93,
+      "r18_pct": 37.0,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 42.5
+    },
+    {
+      "v4_label": "s303/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate2_m22\\s303\\spatial_latest.pt",
+      "v4_update": 1200,
+      "completed": 400,
+      "v5_wins": 366,
+      "draws": 0,
+      "v4_wins": 34,
+      "v5_wr_pct": 91.5,
+      "ci_lo_pct": 88.357,
+      "ci_hi_pct": 93.854,
+      "v5_as_p0_wr_pct": 92.0,
+      "v5_as_p1_wr_pct": 91.0,
+      "seat_skew_pp": 1.0,
+      "seat_skew_z": 0.359,
+      "avg_round": 17.81,
+      "r18_pct": 83.75,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 100.0
+    },
+    {
+      "v4_label": "checkpoints_spatial_offside_v2/spatial_offside_v2_c16",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_spatial_offside_v2\\spatial_offside_v2_c16.pt",
+      "v4_update": 3200,
+      "completed": 400,
+      "v5_wins": 400,
+      "draws": 0,
+      "v4_wins": 0,
+      "v5_wr_pct": 100.0,
+      "ci_lo_pct": 99.049,
+      "ci_hi_pct": 100.0,
+      "v5_as_p0_wr_pct": 100.0,
+      "v5_as_p1_wr_pct": 100.0,
+      "seat_skew_pp": 0.0,
+      "seat_skew_z": 0.0,
+      "avg_round": 10.68,
+      "r18_pct": 0.0,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 92.2,
+      "v4_farm_pct": 0.0
+    },
+    {
+      "v4_label": "checkpoints_spatial_offside_v3/spatial_latest",
+      "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_spatial_offside_v3\\spatial_latest.pt",
+      "v4_update": 6200,
+      "completed": 400,
+      "v5_wins": 399,
+      "draws": 0,
+      "v4_wins": 1,
+      "v5_wr_pct": 99.75,
+      "ci_lo_pct": 98.598,
+      "ci_hi_pct": 99.956,
+      "v5_as_p0_wr_pct": 100.0,
+      "v5_as_p1_wr_pct": 99.5,
+      "seat_skew_pp": 0.5,
+      "seat_skew_z": 1.001,
+      "avg_round": 11.08,
+      "r18_pct": 0.0,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 100.0,
+      "v4_farm_pct": 0.0
+    }
+  ],
+  "best_v4_vs_baselines": [
+    {
+      "opp_label": "s101/spatial_latest",
+      "opp_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate2_m22\\s101\\spatial_latest.pt",
+      "completed": 400,
+      "a_wins": 361,
+      "draws": 15,
+      "b_wins": 24,
+      "wr_pct": 92.125,
+      "ci_lo_pct": 89.067,
+      "ci_hi_pct": 94.382,
+      "a_as_p0_wr_pct": 92.25,
+      "a_as_p1_wr_pct": 92.0,
+      "seat_skew_pp": 0.25,
+      "seat_skew_z": 0.093,
+      "ab_completed": 200,
+      "ab_p0_eff_wins": 184.5,
+      "ba_completed": 200,
+      "ba_p0_eff_wins": 16.0,
+      "avg_round": 12.22,
+      "r18_pct": 14.0,
+      "r25_pct": 0.0
+    },
+    {
+      "opp_label": "s303/spatial_latest",
+      "opp_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_gate2_m22\\s303\\spatial_latest.pt",
+      "completed": 400,
+      "a_wins": 291,
+      "draws": 24,
+      "b_wins": 85,
+      "wr_pct": 75.75,
+      "ci_lo_pct": 71.318,
+      "ci_hi_pct": 79.692,
+      "a_as_p0_wr_pct": 73.5,
+      "a_as_p1_wr_pct": 78.0,
+      "seat_skew_pp": -4.5,
+      "seat_skew_z": -1.05,
+      "ab_completed": 200,
+      "ab_p0_eff_wins": 147.0,
+      "ba_completed": 200,
+      "ba_p0_eff_wins": 44.0,
+      "avg_round": 17.21,
+      "r18_pct": 85.0,
+      "r25_pct": 0.0
+    },
+    {
+      "opp_label": "spatial_offside_v2_c16",
+      "opp_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_spatial_offside_v2\\spatial_offside_v2_c16.pt",
+      "completed": 400,
+      "a_wins": 395,
+      "draws": 0,
+      "b_wins": 5,
+      "wr_pct": 98.75,
+      "ci_lo_pct": 97.108,
+      "ci_hi_pct": 99.465,
+      "a_as_p0_wr_pct": 99.5,
+      "a_as_p1_wr_pct": 98.0,
+      "seat_skew_pp": 1.5,
+      "seat_skew_z": 1.35,
+      "ab_completed": 200,
+      "ab_p0_eff_wins": 199.0,
+      "ba_completed": 200,
+      "ba_p0_eff_wins": 4.0,
+      "avg_round": 10.79,
+      "r18_pct": 0.25,
+      "r25_pct": 0.0
+    },
+    {
+      "opp_label": "checkpoints_spatial_offside_v3/spatial_latest",
+      "opp_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_spatial_offside_v3\\spatial_latest.pt",
+      "completed": 400,
+      "a_wins": 400,
+      "draws": 0,
+      "b_wins": 0,
+      "wr_pct": 100.0,
+      "ci_lo_pct": 99.049,
+      "ci_hi_pct": 100.0,
+      "a_as_p0_wr_pct": 100.0,
+      "a_as_p1_wr_pct": 100.0,
+      "seat_skew_pp": 0.0,
+      "seat_skew_z": 0.0,
+      "ab_completed": 200,
+      "ab_p0_eff_wins": 200.0,
+      "ba_completed": 200,
+      "ba_p0_eff_wins": 0.0,
+      "avg_round": 10.82,
+      "r18_pct": 0.0,
+      "r25_pct": 0.0
+    }
+  ]
+}
