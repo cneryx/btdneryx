@@ -8,6 +8,31 @@ pub trait Bot {
     fn decide(&mut self, state: &MatchState, player_idx: usize) -> Vec<Action>;
 }
 
+/// Chooses `PlaceSpikes` (sent_path) vs `PlaceSpikesAi` (ai_path) based on whether the furthest
+/// threat on `player_idx`'s side is opponent-sent (`is_sent`) or natural AI (`!is_sent`).
+#[inline]
+fn place_spikes_for_furthest_threat(state: &MatchState, player_idx: usize, track_frac: f32) -> Action {
+    if state.map.same_paths {
+        return Action::PlaceSpikes { track_frac };
+    }
+    let p = &state.players[player_idx];
+    let mut best_frac = -1.0_f32;
+    let mut best_is_sent = true;
+    for b in &p.bloons {
+        let len = state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0);
+        let frac = b.dist / len;
+        if frac > best_frac {
+            best_frac = frac;
+            best_is_sent = b.is_sent;
+        }
+    }
+    if best_is_sent {
+        Action::PlaceSpikes { track_frac }
+    } else {
+        Action::PlaceSpikesAi { track_frac }
+    }
+}
+
 /// Scripted Offside DFA macro + defense baseline (good curriculum opponent & replay demo).
 pub struct DfaStandardBot {
     pub aggressive_sends: bool,
@@ -130,7 +155,7 @@ impl DfaStandardBot {
             && p.spikes_left > 0
             && p.spikes_cooldown_s <= 0.0
         {
-            actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+            actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
         }
 
         // Tower boost early enough to actually save lives under real pressure
@@ -809,7 +834,7 @@ impl ProFarmBot {
             && p.spikes_left > 0
             && p.spikes_cooldown_s <= 0.0
         {
-            actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+            actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
         }
 
         // v9: Preserve TowerBoosts on R1-R9 against light SpacedPinks/Blacks at high HP so we ALWAYS bring 2-3 TBs to R10-R13,
@@ -1772,7 +1797,7 @@ impl FarmAllOutBot {
             actions.push(Action::TowerBoost);
         }
         if p.spikes_left > 0 && p.spikes_cooldown_s <= 0.0 && max_frac > 0.80 && threat_rbe >= 15 {
-            actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+            actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
         }
 
         // Only launch the all-out if we actually have Farms to sell (or substantial cash in drills)
@@ -2081,7 +2106,7 @@ impl GreedyExploiterBot {
                 && max_frac > 0.82
                 && ((threat_rbe >= 20 && p.lives <= 105) || threat_rbe >= 50)
             {
-                actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
             }
             if p.tower_boosts_left > 0
                 && p.tower_boost_cooldown_s <= 0.0
@@ -2428,7 +2453,7 @@ impl GrandmasterDfaBot {
                     && max_frac > 0.78
                     && ((threat_rbe >= 15 && p.lives <= 115) || threat_rbe >= 35)
                 {
-                    actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                    actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
                 }
                 if p.tower_boosts_left > 0
                     && p.tower_boost_cooldown_s <= 0.0
@@ -2759,7 +2784,7 @@ impl GrandmasterDfaBot {
             if !can_tb_defend {
                 // No Tower Boost available -> 1x single SMFC (0s cd) + Road Spikes shreds the MOAB cleanly!
                 if p.spikes_left > 0 && p.spikes_cooldown_s <= 0.0 && (moab_max_frac > 0.25 || max_frac > 0.48) {
-                    actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                    actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
                     return;
                 }
                 if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 == 3) {
@@ -2804,7 +2829,7 @@ impl GrandmasterDfaBot {
                     && p.spikes_cooldown_s <= 0.0
                     && (moab_max_frac > 0.25 || max_frac > 0.48)
                 {
-                    actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                    actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
                     return;
                 }
                 // Finish 2-3 ODS Ace (path2 -> 3 ODS, then path1 -> 2 Rapid Fire + Sharper Darts)
@@ -2888,7 +2913,7 @@ impl GrandmasterDfaBot {
                 && max_frac > 0.64
                 && (threat_rbe >= 45 || p.lives <= 105)
             {
-                actions.push(Action::PlaceSpikes { track_frac: 0.94 });
+                actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.94));
                 return;
             }
             // 3. Guarantee camo detection on Trip Darts when Camo bloons arrive (e.g., R12-R13 Camo Regrow Rainbows!)
@@ -2979,6 +3004,7 @@ impl GrandmasterDfaBot {
                 .find(|&&di| (p.towers[di].path1 >= 4 || (n_juggs == 0 && p.towers[di].path1 >= 3)) && p.towers[di].target_mode != TargetMode::Strong)
             {
                 actions.push(Action::SetTarget { tower_id: p.towers[di].id, mode: TargetMode::Strong });
+                return;
             }
         }
 
@@ -3766,7 +3792,7 @@ impl MetaLoadoutBot {
             && max_frac > 0.78
             && (has_lead || threat_rbe >= 15 || (early_rush && p.lives < 115))
         {
-            actions.push(Action::PlaceSpikes { track_frac: 0.92 });
+            actions.push(place_spikes_for_furthest_threat(state, player_idx, 0.92));
         }
 
         // Helper closures for placing & upgrading

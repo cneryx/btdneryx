@@ -133,6 +133,86 @@ def wilson_ci(successes: float, n: int, z: float = 1.959963984540054) -> Tuple[f
     return p, max(0.0, center - margin), min(1.0, center + margin)
 
 
+def two_proportion_z(k1: float, n1: int, k2: float, n2: int) -> float:
+    """Two-proportion z-statistic comparing k1/n1 vs k2/n2."""
+    if n1 <= 0 or n2 <= 0:
+        return 0.0
+    p1 = float(k1) / float(n1)
+    p2 = float(k2) / float(n2)
+    p_pool = (float(k1) + float(k2)) / float(n1 + n2)
+    se = math.sqrt(max(p_pool * (1.0 - p_pool) * (1.0 / float(n1) + 1.0 / float(n2)), 0.0))
+    return (p1 - p2) / se if se > 1e-12 else 0.0
+
+
+def bootstrap_nash_ci(
+    matrix: Dict[str, Dict[str, Any]],
+    labels: Sequence[str],
+    n_boot: int = 1000,
+    seed: int = 0,
+) -> Dict[str, Any]:
+    """
+    Parametric multinomial bootstrap 95% confidence intervals over Nash equilibrium weights
+    and game value from a pairwise H2H matrix with `(a_wins, draws, b_wins, completed)`.
+    """
+    from scripts.eval_v5_scoreboard import solve_zero_sum_nash
+
+    M = len(labels)
+    if M == 0:
+        return {"n_boot": int(n_boot), "seed": int(seed), "weights_ci95": {}, "game_value_ci95": [0.0, 0.0]}
+    if M == 1:
+        return {
+            "n_boot": int(n_boot),
+            "seed": int(seed),
+            "weights_ci95": {labels[0]: [1.0, 1.0]},
+            "game_value_ci95": [0.0, 0.0],
+        }
+
+    rng = np.random.default_rng(int(seed))
+    pair_samples: Dict[Tuple[int, int], np.ndarray] = {}
+    for i in range(M):
+        for j in range(i + 1, M):
+            cell = matrix.get(labels[i], {}).get(labels[j], {})
+            comp = int(cell.get("completed", 0))
+            if comp > 0 and "a_wins" in cell and "b_wins" in cell:
+                aw = max(0, int(cell.get("a_wins", 0)))
+                dr = max(0, int(cell.get("draws", 0)))
+                bw = max(0, int(cell.get("b_wins", 0)))
+                tot = max(aw + dr + bw, 1)
+                probs = np.array([aw / tot, dr / tot, bw / tot], dtype=np.float64)
+                probs /= probs.sum()
+                draws_m = rng.multinomial(comp, probs, size=int(n_boot))
+                wr_b = (draws_m[:, 0] + 0.5 * draws_m[:, 1]) / float(comp)
+                pair_samples[(i, j)] = 2.0 * wr_b - 1.0
+            else:
+                wr = float(cell.get("wr_pct", 50.0)) / 100.0
+                pair_samples[(i, j)] = np.full((int(n_boot),), 2.0 * wr - 1.0, dtype=np.float64)
+
+    w_boot = np.zeros((int(n_boot), M), dtype=np.float64)
+    gv_boot = np.zeros((int(n_boot),), dtype=np.float64)
+    A_b = np.zeros((M, M), dtype=np.float64)
+    for b in range(int(n_boot)):
+        A_b.fill(0.0)
+        for (i, j), arr in pair_samples.items():
+            v = float(arr[b])
+            A_b[i, j] = v
+            A_b[j, i] = -v
+        w_sol, gv_sol, _, _ = solve_zero_sum_nash(A_b)
+        w_boot[b] = w_sol
+        gv_boot[b] = gv_sol
+
+    weights_ci95: Dict[str, List[float]] = {}
+    for i, lb in enumerate(labels):
+        lo, hi = np.percentile(w_boot[:, i], [2.5, 97.5])
+        weights_ci95[lb] = [round(float(lo), 6), round(float(hi), 6)]
+    gv_lo, gv_hi = np.percentile(gv_boot, [2.5, 97.5])
+    return {
+        "n_boot": int(n_boot),
+        "seed": int(seed),
+        "weights_ci95": weights_ci95,
+        "game_value_ci95": [round(float(gv_lo), 6), round(float(gv_hi), 6)],
+    }
+
+
 def resolve_bots(bots_arg: str) -> List[Tuple[str, int]]:
     """Parses comma-separated bot names into canonical `(label, env_mode)` pairs."""
     out: List[Tuple[str, int]] = []
@@ -219,10 +299,17 @@ def _load_model_for_eval(
     device: Any,
     amp_dtype: Any,
     expected_obs_dim: int,
+    expected_sim_hash: str = "",
+    allow_hash_mismatch: bool = False,
 ) -> Tuple[Any, Dict[str, Any]]:
     from rl.train_spatial import load_spatial_model
 
-    model, ckpt = load_spatial_model(str(path), device)
+    model, ckpt = load_spatial_model(
+        str(path),
+        device,
+        expected_sim_hash=expected_sim_hash,
+        allow_hash_mismatch=allow_hash_mismatch,
+    )
     model_obs_dim = int(getattr(model, "obs_dim", ckpt.get("obs_dim", expected_obs_dim)))
     if model_obs_dim != expected_obs_dim:
         raise RuntimeError(
@@ -314,6 +401,7 @@ def evaluate_vs_bot(
     sim2real_mask: Optional[Any],
     device: Any,
     amp_dtype: Any,
+    seed: int = 0,
 ) -> Dict[str, Any]:
     """
     Runs `n_games` unbiased synchronous-wave games against scripted bot `bot_mode`
@@ -321,14 +409,15 @@ def evaluate_vs_bot(
     """
     import torch
     import btdb_env
-    from rl.train_spatial import _make_bit_masks_64, act_spatial_batch
+    from rl.train_spatial import _make_bit_masks_64, act_spatial_batch, apply_sim2real_obs_mask
 
     v4_obs_dim = int(btdb_env.V4_OBS_DIM)
     num_types = int(btdb_env.SPATIAL_NUM_TYPES)
     eff_batch = max(1, min(int(batch_size), int(n_games)))
 
+    env_seed = (int(seed) * 1000003 + int(bot_mode) * 97 + 1) & 0xFFFFFFFFFFFFFFFF
     env = btdb_env.VecOffsideEnv(
-        data_dir, eff_batch, frame_skip, max_ticks, bot_mode, 0.0, False, map_paths, 0, True, False
+        data_dir, eff_batch, frame_skip, max_ticks, bot_mode, 0.0, False, map_paths, 0, True, False, env_seed
     )
     bit_masks_64 = _make_bit_masks_64(device)
     with torch.no_grad():
@@ -399,7 +488,7 @@ def evaluate_vs_bot(
             for _ in range(max_steps):
                 obs_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
                 if sim2real_mask is not None:
-                    obs_g = obs_g * sim2real_mask
+                    obs_g = apply_sim2real_obs_mask(obs_g, sim2real_mask)
                 tm_g = torch.from_numpy(tmask_np).to(device, non_blocking=True)
                 mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
@@ -522,11 +611,12 @@ def evaluate_h2h_half(
     sim2real_mask: Optional[Any],
     device: Any,
     amp_dtype: Any,
+    seed: int = 0,
 ) -> Dict[str, Any]:
     """Runs `n_games` batched GPU matches with `model_p0` as P0 vs `model_p1` as P1."""
     import torch
     import btdb_env
-    from rl.train_spatial import _make_bit_masks_64, act_spatial_batch
+    from rl.train_spatial import _make_bit_masks_64, act_spatial_batch, apply_sim2real_obs_mask
 
     if n_games <= 0:
         return {"completed": 0, "p0_wins": 0, "draws": 0, "p1_wins": 0, "rounds": []}
@@ -536,7 +626,7 @@ def evaluate_h2h_half(
     eff_batch = max(1, min(int(batch_size), int(n_games)))
 
     env = btdb_env.VecOffsideEnv(
-        data_dir, eff_batch, frame_skip, max_ticks, 0, 0.0, False, map_paths, 0, True, False
+        data_dir, eff_batch, frame_skip, max_ticks, 0, 0.0, False, map_paths, 0, True, False, int(seed) & 0xFFFFFFFFFFFFFFFF
     )
     bit_masks_64 = _make_bit_masks_64(device)
     with torch.no_grad():
@@ -578,8 +668,8 @@ def evaluate_h2h_half(
                 o0_g = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
                 o1_g = torch.from_numpy(obs1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
                 if sim2real_mask is not None:
-                    o0_g = o0_g * sim2real_mask
-                    o1_g = o1_g * sim2real_mask
+                    o0_g = apply_sim2real_obs_mask(o0_g, sim2real_mask)
+                    o1_g = apply_sim2real_obs_mask(o1_g, sim2real_mask)
                 tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
                 tm1_g = torch.from_numpy(tm1_np).to(device, non_blocking=True)
                 mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
@@ -645,25 +735,32 @@ def evaluate_h2h_pair(
     sim2real_mask: Optional[Any],
     device: Any,
     amp_dtype: Any,
+    seed: int = 0,
 ) -> Dict[str, Any]:
     """Mirror-balanced H2H: `n_games // 2` as (A=P0, B=P1) + `n_games - n_games // 2` swapped."""
     n_ab = n_games // 2
     n_ba = n_games - n_ab
+    seed_ab = (int(seed) * 1000003 + 17) & 0xFFFFFFFFFFFFFFFF
+    seed_ba = (int(seed) * 1000003 + 31) & 0xFFFFFFFFFFFFFFFF
     ab = evaluate_h2h_half(
         model_a, model_b, data_dir, map_paths, n_ab, batch_size, frame_skip, max_ticks,
-        greedy, sim2real_mask, device, amp_dtype,
+        greedy, sim2real_mask, device, amp_dtype, seed=seed_ab,
     )
     ba = evaluate_h2h_half(
         model_b, model_a, data_dir, map_paths, n_ba, batch_size, frame_skip, max_ticks,
-        greedy, sim2real_mask, device, amp_dtype,
+        greedy, sim2real_mask, device, amp_dtype, seed=seed_ba,
     )
     a_wins = ab["p0_wins"] + ba["p1_wins"]
     b_wins = ab["p1_wins"] + ba["p0_wins"]
     draws = ab["draws"] + ba["draws"]
     completed = a_wins + b_wins + draws
     wr_a, lo_a, hi_a = wilson_ci(a_wins + 0.5 * draws, completed)
-    wr_p0, _, _ = wilson_ci(ab["p0_wins"] + 0.5 * ab["draws"], ab["completed"])
-    wr_p1, _, _ = wilson_ci(ba["p1_wins"] + 0.5 * ba["draws"], ba["completed"])
+    a_p0_eff = ab["p0_wins"] + 0.5 * ab["draws"]
+    a_p1_eff = ba["p1_wins"] + 0.5 * ba["draws"]
+    wr_p0, _, _ = wilson_ci(a_p0_eff, ab["completed"])
+    wr_p1, _, _ = wilson_ci(a_p1_eff, ba["completed"])
+    seat_skew_pp = round(100.0 * (wr_p0 - wr_p1), 2)
+    seat_skew_z = round(two_proportion_z(a_p0_eff, ab["completed"], a_p1_eff, ba["completed"]), 3)
     all_r = ab["rounds"] + ba["rounds"]
     r_arr = np.asarray(all_r, dtype=np.float64) if all_r else np.zeros(1, dtype=np.float64)
     return {
@@ -676,6 +773,12 @@ def evaluate_h2h_pair(
         "ci_hi_pct": round(100.0 * hi_a, 3),
         "a_as_p0_wr_pct": round(100.0 * wr_p0, 2),
         "a_as_p1_wr_pct": round(100.0 * wr_p1, 2),
+        "seat_skew_pp": seat_skew_pp,
+        "seat_skew_z": seat_skew_z,
+        "ab_completed": int(ab["completed"]),
+        "ab_p0_eff_wins": float(a_p0_eff),
+        "ba_completed": int(ba["completed"]),
+        "ba_p0_eff_wins": float(ba["p0_wins"] + 0.5 * ba["draws"]),
         "avg_round": round(float(np.mean(r_arr)) if completed > 0 else 0.0, 2),
         "r18_pct": round(100.0 * float(np.sum(r_arr >= 18.0)) / max(completed, 1), 2) if completed > 0 else 0.0,
         "r25_pct": round(100.0 * float(np.sum(r_arr >= 25.0)) / max(completed, 1), 2) if completed > 0 else 0.0,
@@ -814,6 +917,32 @@ def render_markdown(report: Dict[str, Any]) -> str:
                     cells.append(f"**{c['wr_pct']:.1f}%** [{c['ci_lo_pct']:.1f}-{c['ci_hi_pct']:.1f}]")
             lines.append(f"| `{row_lb}` | " + " | ".join(cells) + " |")
         lines.append("")
+        sk = h2h.get("seat_skew")
+        if sk:
+            lines.append(
+                f"- **Aggregate Seat Skew (P0 vs P1):** P0 WR=`{sk['p0_wr_pct']:.2f}%`, "
+                f"P1 WR=`{sk['p1_wr_pct']:.2f}%`, skew=`{sk['skew_pp']:+.2f}pp` (`z={sk['z']:+.2f}`, N=`{sk['total_games']}`)"
+            )
+            lines.append("")
+        nash = h2h.get("nash")
+        if nash and nash.get("weights"):
+            gv_ci = nash.get("bootstrap_ci", {}).get("game_value_ci95", [0.0, 0.0])
+            lines.append(
+                f"### Exact Zero-Sum Maximin Nash Equilibrium (`solver={nash['solver']}`, "
+                f"`game_val={nash['game_value']:+.4f}` [{gv_ci[0]:+.4f}, {gv_ci[1]:+.4f}], `max_expl={nash['max_exploitability']:.6f}`)"
+            )
+            lines.append("")
+            lines.append("| Strategy | Nash Weight% [95% Boot CI] | Expected WR% vs Nash |")
+            lines.append("| :--- | :---: | ---: |")
+            w_map = nash["weights"]
+            ci_map = nash.get("bootstrap_ci", {}).get("weights_ci95", {})
+            ev_map = nash.get("expected_wr_vs_nash_pct", {})
+            for lb in labels:
+                wp = 100.0 * float(w_map.get(lb, 0.0))
+                wlo, whi = ci_map.get(lb, [0.0, 0.0])
+                ev = float(ev_map.get(lb, 50.0))
+                lines.append(f"| `{lb}` | **{wp:5.1f}%** [{100.0*wlo:4.1f}%, {100.0*whi:4.1f}%] | {ev:5.1f}% |")
+            lines.append("")
 
     return "\n".join(lines)
 
@@ -841,6 +970,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--data-dir", type=str, default="data", help="Path to game config data directory (default: data)")
     p.add_argument("--map-path", type=str, default="data/maps/offside.toml", help="Map TOML path (comma-separated for multi-map)")
     p.add_argument("--sim2real", action="store_true", help="Apply real-BTDB1 partial-observability mask")
+    p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--seed", type=int, default=0, help="Random seed for stochastic evaluation (default: 0)")
     p.add_argument("--device", type=str, default="auto", choices=("auto", "cuda", "cpu"), help="Compute device")
     p.add_argument("--out-json", type=str, default="", help="Optional path to save full JSON report")
@@ -888,7 +1018,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     models: List[Any] = []
     metas: List[Dict[str, Any]] = []
     for p in ckpt_paths:
-        m, meta = _load_model_for_eval(p, device, amp_dtype, v4_obs_dim)
+        m, meta = _load_model_for_eval(
+            p, device, amp_dtype, v4_obs_dim,
+            expected_sim_hash=sim_hash_val,
+            allow_hash_mismatch=bool(args.allow_hash_mismatch),
+        )
         models.append(m)
         metas.append(meta)
     _dedupe_labels(metas)
@@ -917,6 +1051,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     sim2real_mask=sim2real_mask,
                     device=device,
                     amp_dtype=amp_dtype,
+                    seed=int(args.seed) + idx * 1009,
                 )
                 per_bot[bname] = res
                 print(
@@ -962,9 +1097,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         sim2real_mask,
                         device,
                         amp_dtype,
+                        seed=int(args.seed) + i * 1009 + j * 37,
                     )
                     # Exact mirror entry for (j vs i)
                     wr_ji, lo_ji, hi_ji = wilson_ci(res_ij["b_wins"] + 0.5 * res_ij["draws"], res_ij["completed"])
+                    j_p0_wr = round(100.0 - res_ij["a_as_p1_wr_pct"], 2)
+                    j_p1_wr = round(100.0 - res_ij["a_as_p0_wr_pct"], 2)
                     res_ji = {
                         "completed": res_ij["completed"],
                         "a_wins": res_ij["b_wins"],
@@ -973,8 +1111,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         "wr_pct": round(100.0 * wr_ji, 3),
                         "ci_lo_pct": round(100.0 * lo_ji, 3),
                         "ci_hi_pct": round(100.0 * hi_ji, 3),
-                        "a_as_p0_wr_pct": round(100.0 - res_ij["a_as_p1_wr_pct"], 2),
-                        "a_as_p1_wr_pct": round(100.0 - res_ij["a_as_p0_wr_pct"], 2),
+                        "a_as_p0_wr_pct": j_p0_wr,
+                        "a_as_p1_wr_pct": j_p1_wr,
+                        "seat_skew_pp": round(j_p0_wr - j_p1_wr, 2),
+                        "seat_skew_z": res_ij["seat_skew_z"],
                         "avg_round": res_ij["avg_round"],
                         "r18_pct": res_ij["r18_pct"],
                         "r25_pct": res_ij["r25_pct"],
@@ -985,14 +1125,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     print(
                         f"  -> {labels[i]} vs {labels[j]}: {res_ij['wr_pct']:5.1f}% "
                         f"[{res_ij['ci_lo_pct']:4.1f}%, {res_ij['ci_hi_pct']:4.1f}%] "
-                        f"(P0={res_ij['a_as_p0_wr_pct']:.1f}%, P1={res_ij['a_as_p1_wr_pct']:.1f}%)",
+                        f"(P0={res_ij['a_as_p0_wr_pct']:.1f}%, P1={res_ij['a_as_p1_wr_pct']:.1f}%, "
+                        f"skew={res_ij['seat_skew_pp']:+.1f}pp z={res_ij['seat_skew_z']:+.2f})",
                         file=sys.stderr,
                         flush=True,
                     )
+            from scripts.eval_v5_scoreboard import solve_zero_sum_nash
+
+            tot_games = sum(int(p["ab_completed"]) + int(p["ba_completed"]) for p in pairs_summary)
+            tot_p0_eff = sum(float(p["ab_p0_eff_wins"]) + float(p["ba_p0_eff_wins"]) for p in pairs_summary)
+            p0_agg_wr = 100.0 * tot_p0_eff / max(tot_games, 1)
+            agg_z = (tot_p0_eff - 0.5 * tot_games) / (0.5 * math.sqrt(tot_games)) if tot_games > 0 else 0.0
+            seat_skew_agg = {
+                "total_games": int(tot_games),
+                "p0_wr_pct": round(p0_agg_wr, 3),
+                "p1_wr_pct": round(100.0 - p0_agg_wr, 3),
+                "skew_pp": round(2.0 * (p0_agg_wr - 50.0), 3),
+                "z": round(float(agg_z), 3),
+            }
+            M = len(models)
+            A_mat = np.zeros((M, M), dtype=np.float64)
+            for i in range(M):
+                for j in range(M):
+                    if i != j:
+                        A_mat[i, j] = (float(matrix[labels[i]][labels[j]]["wr_pct"]) - 50.0) / 50.0
+            nash_w, nash_val, nash_expl, nash_solver = solve_zero_sum_nash(A_mat)
+            exp_payoff_vs_nash = A_mat @ nash_w
+            boot_ci = bootstrap_nash_ci(matrix, labels, n_boot=1000, seed=int(args.seed))
+            nash_summary = {
+                "solver": nash_solver,
+                "game_value": round(float(nash_val), 6),
+                "max_exploitability": round(float(nash_expl), 6),
+                "weights": {lb: round(float(w), 6) for lb, w in zip(labels, nash_w.tolist())},
+                "expected_wr_vs_nash_pct": {
+                    lb: round(50.0 + 50.0 * float(ev), 3) for lb, ev in zip(labels, exp_payoff_vs_nash.tolist())
+                },
+                "bootstrap_ci": boot_ci,
+            }
             h2h_section = {
                 "games_per_pair": int(h2h_games),
                 "matrix": matrix,
                 "pairs": pairs_summary,
+                "seat_skew": seat_skew_agg,
+                "nash": nash_summary,
             }
 
     elapsed = time.perf_counter() - t0

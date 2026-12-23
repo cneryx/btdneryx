@@ -170,9 +170,10 @@ fn golden_bit_exact_simulation_parity() {
         h_meta = fnv_u64(h_meta, state_checksum(&st));
     }
 
-    // Golden checksums locked for btdb-sim-v2026.2-sandbox-calibrated (Dart 0.45x target hitbox +
-    // live-measured Ace flight_speed=185, circle_r=196, figure_r=128, dart_speed=364, life=0.95, pitch-edge despawn).
-    assert_eq!(h_profarm, 0x84a4f62425dc343d, "ProFarm mirror parity diverged!");
-    assert_eq!(h_heavy, 0xee2b146af1c131e1, "Heavy RL combat parity diverged!");
-    assert_eq!(h_meta, 0x234c344da8eaba3b, "MetaLoadouts parity diverged!");
+    // Golden checksums locked for btdb-sim-v2026.3-gate0-frozen (Jugg 700px/s & 0.85s + Ceramic clamp,
+    // GZ MOAB carry-through, off-pitch Ace inward firing, MOAB 1.0x vs non-MOAB 0.45x target radius,
+    // PlaceSpikesAi, x-3->x-4 BIA guard, GM v8 Lead SetTarget return).
+    assert_eq!(h_profarm, 0xad60ff107cab7c70, "ProFarm mirror parity diverged!");
+    assert_eq!(h_heavy, 0x9aa577aa7f07cd64, "Heavy RL combat parity diverged!");
+    assert_eq!(h_meta, 0x6d964a3f01cabc64, "MetaLoadouts parity diverged!");
 }

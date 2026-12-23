@@ -154,6 +154,29 @@ def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dty
     return m
 
 
+def apply_sim2real_obs_mask(
+    obs: torch.Tensor,
+    mask: Optional[torch.Tensor],
+    out: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """
+    CUDA-graph-safe partial-observability mask: multiplies `obs` by `mask` while preserving
+    opponent Monkey Ace `plane_y` (`508 + s*12 + 10`) whenever `obs[..., 508 + s*12 + 3] > 0.5`.
+    """
+    if mask is None:
+        if out is not None:
+            out.copy_(obs)
+            return out
+        return obs
+    res = torch.mul(obs, mask, out=out) if out is not None else (obs * mask)
+    if obs.shape[-1] >= 796:
+        opp_tw = obs[..., 508:796].view(*obs.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+        res_tw = res[..., 508:796].view(*res.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+        is_ace = opp_tw[..., 3] > 0.5
+        res_tw[..., 10] = torch.where(is_ace, opp_tw[..., 10], res_tw[..., 10])
+    return res
+
+
 def _make_bit_masks_64(device: torch.device) -> torch.Tensor:
     vals = [(1 << i) for i in range(63)] + [-(1 << 63)]
     return torch.tensor(vals, dtype=torch.int64, device=device)
@@ -1271,8 +1294,24 @@ def save_v5_checkpoint(
     os.replace(tmp, str(p))
 
 
-def load_v5_model(path: str, device: torch.device) -> Tuple[V5DFAGruPolicy, dict]:
+def load_v5_model(
+    path: str,
+    device: torch.device,
+    expected_sim_hash: str = "",
+    allow_hash_mismatch: bool = False,
+) -> Tuple[V5DFAGruPolicy, dict]:
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    if expected_sim_hash:
+        ckpt_hash = str(ckpt.get("sim_hash", ""))
+        if ckpt_hash != expected_sim_hash:
+            msg = (
+                f"sim_hash mismatch for {path}: ckpt='{ckpt_hash or '<missing>'}' != "
+                f"env='{expected_sim_hash}'"
+            )
+            if allow_hash_mismatch:
+                print(f"[WARN] {msg} (--allow-hash-mismatch enabled)", file=sys.stderr, flush=True)
+            else:
+                raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
     model = V5DFAGruPolicy(
         obs_dim=int(ckpt.get("obs_dim", V5_OBS_DIM)),
         num_types=int(ckpt.get("num_types", V5_NUM_TYPES)),
@@ -1326,8 +1365,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
         0,
         True,
         False,
+        int(args.seed),
     )
+    disable_reserve = bool(getattr(args, "disable_reserve", True)) and (not bool(getattr(args, "enable_reserve", False)))
+    env.set_disable_reserve(disable_reserve)
     sim_hash_val = str(env.sim_hash())
+    allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
     ext_p1_idx = np.asarray(env.external_p1_indices(), dtype=np.int64)
     n_ext = int(ext_p1_idx.size)
 
@@ -1371,7 +1414,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
     total_steps = 0
     init_ckpt_dict = None
     if args.init_ckpt:
-        loaded, init_ckpt_dict = load_v5_model(args.init_ckpt, device)
+        loaded, init_ckpt_dict = load_v5_model(
+            args.init_ckpt,
+            device,
+            expected_sim_hash=sim_hash_val,
+            allow_hash_mismatch=allow_hash_mismatch,
+        )
         if loaded.spatial_arch != place_mode:
             raise ValueError(f"init_ckpt spatial_arch={loaded.spatial_arch} != {place_mode}")
         model.load_state_dict(loaded.state_dict(), strict=True)
@@ -1413,6 +1461,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_sds: List[Dict[str, torch.Tensor]] = []
     league_names: List[str] = []
     league_z_roles: List[str] = []
+    league_forbid_farm: List[bool] = []
+    league_disable_reserve: List[bool] = []
     league_wins: List[float] = []
     league_games: List[float] = []
     league_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
@@ -1421,6 +1471,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
             try:
                 ck = torch.load(fp, map_location="cpu", weights_only=False)
                 if ck.get("arch") == "v5_dfa_gru" and ck.get("spatial_arch") == place_mode:
+                    ck_h = str(ck.get("sim_hash", ""))
+                    if ck_h and ck_h != sim_hash_val and (not allow_hash_mismatch):
+                        print(f"[V5-PFSP] Skipping sim_hash-mismatched {fp} ({ck_h[:12]} != {sim_hash_val[:12]})", flush=True)
+                        continue
                     league_sds.append({k: v.to(dtype=amp_dtype) for k, v in ck["model"].items()})
                     league_names.append(Path(fp).stem)
                     ck_z = str(ck.get("strategy_z", "")).strip().lower()
@@ -1429,6 +1483,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     elif ck_z not in STRATEGY_Z_MAP:
                         ck_z = ""
                     league_z_roles.append(ck_z)
+                    league_forbid_farm.append(bool(ck.get("forbid_farm", False)))
+                    league_disable_reserve.append(bool(ck.get("disable_reserve", False)))
                     league_wins.append(0.0)
                     league_games.append(0.0)
             except Exception:
@@ -1566,10 +1622,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
             return weights / weights.sum()
         weights = np.empty((M,), dtype=np.float64)
         for i, name in enumerate(league_names):
-            if name in payoff_wr_by_name:
-                wr = payoff_wr_by_name[name]
-            elif league_games[i] >= 10.0:
-                wr = league_wins[i] / league_games[i]
+            n_live = float(league_games[i])
+            if n_live >= 10.0:
+                wr = float(league_wins[i]) / n_live
+            elif name in payoff_wr_by_name:
+                prior_w = 10.0 - n_live
+                wr = (prior_w * payoff_wr_by_name[name] + float(league_wins[i])) / 10.0
+            elif n_live > 0.0:
+                wr = (5.0 + float(league_wins[i])) / (10.0 + n_live)
             else:
                 wr = 0.5
             if pfsp_mode == "var":
@@ -1648,9 +1708,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         aw1_np.fill(1)
         dt1_pin, dt1_np = _pin_np((n_ext,), torch.uint8)
         dt1_np.fill(1)
+        rew1_pin, rew1_np = _pin_np((n_ext,), torch.float32)
+        rew1_np.fill(0.0)
     else:
-        obs1_pin = tm1_pin = pm1_pin = pb1_pin = aw1_pin = dt1_pin = None
-        obs1_np = tm1_np = pm1_np = cand1_np = cb1_np = aw1_np = dt1_np = None
+        obs1_pin = tm1_pin = pm1_pin = pb1_pin = aw1_pin = dt1_pin = rew1_pin = None
+        obs1_np = tm1_np = pm1_np = cand1_np = cb1_np = aw1_np = dt1_np = rew1_np = None
 
     # Reset env
     env.reset_v5_into_bf16(
@@ -1736,7 +1798,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     print(
         f"[V5-PPO] arch={place_mode} | N={N} (ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}, L={L}) "
         f"| T={T} | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
-        f"| z={strat_z_mode} forbid_farm={forbid_farm} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
+        f"| z={strat_z_mode} forbid_farm={forbid_farm} disable_reserve={disable_reserve} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
         f"| sim_hash={sim_hash_val[:12]} | device={device}",
         flush=True,
@@ -1803,7 +1865,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 aw0_in_bool = aw0_np > 0
                 aw0_in_gpu = aw0_pin.to(device, non_blocking=use_cuda) > 0
                 obs0_priv_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                obs0_act_g = (obs0_priv_g * sim2real_mask) if sim2real_mask is not None else obs0_priv_g
+                obs0_act_g = apply_sim2real_obs_mask(obs0_priv_g, sim2real_mask)
                 tm0_g = tm0_pin.to(device, non_blocking=use_cuda)
                 if forbid_farm:
                     tm0_g[:, 4] = False
@@ -1914,7 +1976,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     arg21_np = np.zeros((n_ext,), dtype=np.int64)
 
                     obs1_priv_all = obs1_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                    obs1_act_all = (obs1_priv_all * sim2real_mask) if sim2real_mask is not None else obs1_priv_all
+                    obs1_act_all = apply_sim2real_obs_mask(obs1_priv_all, sim2real_mask)
                     tm1_all = tm1_pin.to(device, non_blocking=use_cuda)
                     pm1_all = pm1_pin.to(device, non_blocking=use_cuda)
                     pb1_all = pb1_pin.to(device, non_blocking=use_cuda)
@@ -1929,9 +1991,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if forbid_farm:
                             tm1_sp[:, 4] = False
                             tm1_sp[:, 21] = False
-                        z_p1_sp = z_learner[N:L] if (dual_sp and z_learner is not None) else (
-                            z_learner[:n_sp] if z_learner is not None else None
-                        )
+                        if dual_sp and z_learner is not None:
+                            z_p1_sp = z_learner[N:L]
+                        elif z_learner is not None:
+                            sp_env_t = torch.from_numpy(ext_p1_idx[:n_sp]).to(device, non_blocking=use_cuda)
+                            z_p1_sp = z_learner.index_select(0, sp_env_t)
+                        else:
+                            z_p1_sp = None
                         out1_sp = act_v5_batch(
                             model=pol_inf,
                             env=env,
@@ -1995,6 +2061,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if len(league_sds) == 0:
                             g_idx_np = np.arange(n_sp, n_ext, dtype=np.int64)
                             g_idx_t = torch.from_numpy(g_idx_np).to(device, non_blocking=use_cuda)
+                            tm_pf_fb = tm1_all.index_select(0, g_idx_t)
+                            if forbid_farm:
+                                tm_pf_fb[:, 4] = False
+                                tm_pf_fb[:, 21] = False
                             out_opp = act_v5_batch(
                                 model=pol_inf,
                                 env=env,
@@ -2002,7 +2072,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 env_indices_np=ext_p1_idx[g_idx_np],
                                 obs_actor_gpu=obs1_act_all.index_select(0, g_idx_t),
                                 obs_priv_gpu=None,
-                                tmask_gpu=tm1_all.index_select(0, g_idx_t),
+                                tmask_gpu=tm_pf_fb,
                                 pmask_gpu=pm1_all.index_select(0, g_idx_t),
                                 place_bits_gpu=pb1_all.index_select(0, g_idx_t),
                                 map_ids_gpu=mi1_all.index_select(0, g_idx_t),
@@ -2015,6 +2085,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 oracle_static_keys=pol_oracle_keys,
                                 oracle_cand_xy=cand_xy_gpu,
                                 static_map_grid=static_map_grid_inf,
+                                z_gpu=(make_strategy_z_tensor(strat_z_mode, int(g_idx_np.size), pol_inf.z_dim, device, amp_dtype) if (strat_z_mode and strat_z_mode != "mix" and pol_inf.z_dim > 0) else None),
                                 greedy=False,
                                 compute_logp=False,
                                 amp_dtype=amp_dtype,
@@ -2035,6 +2106,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 g_idx_t = torch.from_numpy(g_idx_np).to(device, non_blocking=use_cuda)
                                 opp_li = slot_opp_idx[s_i]
                                 opp_z_role = league_z_roles[opp_li] if (0 <= opp_li < len(league_z_roles)) else ""
+                                opp_ff = league_forbid_farm[opp_li] if (0 <= opp_li < len(league_forbid_farm)) else False
+                                opp_dr = league_disable_reserve[opp_li] if (0 <= opp_li < len(league_disable_reserve)) else False
+                                tm_opp_sel = tm1_all.index_select(0, g_idx_t)
+                                if opp_ff:
+                                    tm_opp_sel[:, 4] = False
+                                    tm_opp_sel[:, 21] = False
+                                if opp_dr:
+                                    tm_opp_sel[:, 18:24] = False
                                 opp_z_g = (
                                     make_strategy_z_tensor(opp_z_role, int(loc.size), opp_m.z_dim, device, amp_dtype)
                                     if (opp_z_role and opp_m.z_dim > 0)
@@ -2047,7 +2126,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     env_indices_np=ext_p1_idx[g_idx_np],
                                     obs_actor_gpu=obs1_act_all.index_select(0, g_idx_t),
                                     obs_priv_gpu=None,
-                                    tmask_gpu=tm1_all.index_select(0, g_idx_t),
+                                    tmask_gpu=tm_opp_sel,
                                     pmask_gpu=pm1_all.index_select(0, g_idx_t),
                                     place_bits_gpu=pb1_all.index_select(0, g_idx_t),
                                     map_ids_gpu=mi1_all.index_select(0, g_idx_t),
@@ -2070,7 +2149,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 arg11_np[g_idx_np] = out_opp["arg1_np"]
                                 arg21_np[g_idx_np] = out_opp["arg2_np"]
 
-                # Step V5 environment
+                # Step V5 environment (force_wake on final rollout step flushes any cross-boundary sleep!)
                 env.step_v5_into_bf16(
                     out0["at_np"], out0["arg1_np"], out0["arg2_np"],
                     at1_np, arg11_np, arg21_np,
@@ -2088,6 +2167,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     dt_p1=dt1_np,
                     map_ids=mids_np,
                     is_forked_out=is_forked_np if fork_enabled else None,
+                    rew_p1=rew1_np,
+                    force_wake=(t == T - 1),
                 )
 
                 # Store outcomes
@@ -2100,8 +2181,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if dual_sp and n_sp > 0:
                     sp_e = ext_p1_idx[:n_sp]
                     d_sp = done_np[sp_e]
-                    r_p1 = (-rew_np[sp_e]) * d_sp
-                    buf_rew[t, N:L].copy_(torch.from_numpy(r_p1.astype(np.float32)).to(device, non_blocking=use_cuda))
+                    buf_rew[t, N:L].copy_(rew1_pin[:n_sp].to(device, non_blocking=use_cuda))
                     buf_done[t, N:L].copy_(torch.from_numpy(d_sp.astype(np.float32)).to(device, non_blocking=use_cuda))
                     buf_dt[t, N:L].copy_(torch.from_numpy(dt1_np[:n_sp].astype(np.float32)).to(device, non_blocking=use_cuda))
                     buf_done_cpu[t, N:L] = d_sp > 0.5
@@ -2285,10 +2365,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     h_in[0].index_copy_(0, idst_t, h0_init[0].index_select(0, isrc_t))
 
                 if use_cuda:
-                    obs_p_act = (obs_p_priv * sim2real_mask) if sim2real_mask is not None else obs_p_priv
+                    obs_p_act = apply_sim2real_obs_mask(obs_p_priv, sim2real_mask)
                 else:
                     obs_f = obs_p_priv.float()
-                    obs_p_act = (obs_f * sim2real_mask_f32) if sim2real_mask_f32 is not None else obs_f
+                    obs_p_act = apply_sim2real_obs_mask(obs_f, sim2real_mask_f32)
 
                 tm_p = tm_flat.index_select(0, f_idx)
                 at_p = at_flat.index_select(0, f_idx)
@@ -2464,8 +2544,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if search_env is None or search_env.num_envs != s_slots:
                 search_env = btdb_env.VecOffsideEnv(
                     args.data_dir, s_slots, int(args.frame_skip), int(args.max_ticks),
-                    0, 0.0, False, map_paths, 0, True, False,
+                    0, 0.0, False, map_paths, 0, True, False, int(args.seed) + upd,
                 )
+            search_env.set_disable_reserve(disable_reserve)
             _sync_bf16_copy(model, pol_inf)
             ds_search = run_counterfactual_search(
                 roots_batch, pol_inf,
@@ -2475,6 +2556,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 gamma=float(args.gamma), force_macro_probe=bool(args.force_macro_probe),
                 sim2real=bool(args.sim2real), device=device, amp_dtype=amp_dtype,
                 seed=int(args.seed) + upd, search_env=search_env,
+                forbid_farm=forbid_farm, disable_reserve=disable_reserve,
             )
             d_res = distill_search_targets(
                 model, opt_actor, opt_critic, ds_search,
@@ -2504,11 +2586,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
             cyc_path = league_dir / f"{place_mode}_c{cyc_idx}_u{upd}.pt"
             save_v5_checkpoint(
                 str(cyc_path), model, None, None, upd, total_steps, sim_hash_val,
-                extra={"tag": f"cycle_{cyc_idx}", "strategy_z": strat_z_mode},
+                extra={
+                    "tag": f"cycle_{cyc_idx}",
+                    "strategy_z": strat_z_mode,
+                    "forbid_farm": forbid_farm,
+                    "disable_reserve": disable_reserve,
+                },
             )
             league_sds.append({k: v.detach().cpu().to(dtype=amp_dtype) for k, v in model.state_dict().items()})
             league_names.append(cyc_path.stem)
             league_z_roles.append("uncond" if strat_z_mode == "mix" else strat_z_mode)
+            league_forbid_farm.append(forbid_farm)
+            league_disable_reserve.append(disable_reserve)
             league_wins.append(0.0)
             league_games.append(0.0)
             if n_pfsp > 0 and len(league_sds) == 1:
@@ -2572,6 +2661,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             ckpt_meta = {
                 "tag": args.run_name or place_mode,
                 "strategy_z": strat_z_mode,
+                "forbid_farm": forbid_farm,
+                "disable_reserve": disable_reserve,
                 "sim2real": bool(args.sim2real),
                 "mode": int(args.mode),
                 "seed": int(args.seed),
@@ -2648,10 +2739,13 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--save-every", type=int, default=50)
     # Step 2 hooks: Fork Archive + Burn-in, Strategy-Z + Forbid-Farm, Payoff-Matrix PFSP, Periodic Search
     p.add_argument("--fork-archive", default="", help="Path to stratified .btdbarch replay-fork archive")
-    p.add_argument("--fork-prob", type=float, default=0.30, help="Probability of forking from archive on episode end")
+    p.add_argument("--fork-prob", type=float, default=0.0, help="Probability of forking from archive on episode end (default: 0.0)")
     p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in awake steps with zero loss/grad after fork")
-    p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="uncond")
+    p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
+    p.add_argument("--disable-reserve", action="store_true", default=True, help="Mask out V5 Reserve actions 18..=23 (default: True)")
+    p.add_argument("--enable-reserve", action="store_true", help="Re-enable V5 Reserve actions 18..=23")
+    p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
     p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash"), default="hard")
     p.add_argument("--search-every", type=int, default=0, help="Run Gumbel counterfactual search + distill every N updates (0=off)")

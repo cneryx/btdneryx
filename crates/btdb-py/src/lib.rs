@@ -5,7 +5,7 @@ use btdb_sim::bots::{
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
     build_v5_oracle_candidates, compute_placement_oracle, compute_sim_hash_for_dir,
-    compute_v5_masks_into, decode_v5_action, extract_global_scalars_into,
+    compute_v5_masks_into_ext, decode_v5_action, extract_global_scalars_into,
     extract_global_scalars_p1_from_p0_bf16, extract_observation_into,
     extract_observation_into_bf16_cached, extract_observation_v3_into,
     extract_observation_v4_base_into_bf16_cached, extract_observation_v4_into,
@@ -379,7 +379,13 @@ fn decode_action_cached(
             send_idx: action_id - 36,
         },
         59 => Action::PlaceSpikes { track_frac: 0.94 },
-        60 => Action::PlaceSpikes { track_frac: 0.65 },
+        60 => {
+            if !state.map.same_paths {
+                Action::PlaceSpikesAi { track_frac: 0.94 }
+            } else {
+                Action::PlaceSpikes { track_frac: 0.65 }
+            }
+        }
         61 => p
             .towers
             .iter()
@@ -403,7 +409,13 @@ fn decode_action_cached(
             })
             .max_by(|a, b| a.total_invested.total_cmp(&b.total_invested))
             .map(|t| {
-                let next_mode = if t.target_mode == TargetMode::Strong {
+                let next_mode = if t.path1 >= 3 {
+                    match t.target_mode {
+                        TargetMode::First => TargetMode::Strong,
+                        TargetMode::Strong => TargetMode::Last,
+                        _ => TargetMode::First,
+                    }
+                } else if t.target_mode == TargetMode::Strong {
                     TargetMode::First
                 } else {
                     TargetMode::Strong
@@ -816,7 +828,12 @@ impl EnvSlot {
         }
     }
 
-    fn restore_from_snapshot(&mut self, snap: &EnvSnapshot, map_pool: &[MapEntry]) -> Result<(), String> {
+    fn restore_from_snapshot(
+        &mut self,
+        snap: &EnvSnapshot,
+        map_pool: &[MapEntry],
+        mode: u8,
+    ) -> Result<(), String> {
         let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
             idx
         } else if snap.map_idx < map_pool.len() {
@@ -838,6 +855,7 @@ impl EnvSlot {
         self.prev_round = snap.prev_round;
         self.rng_state = snap.rng_state;
         self.invalidate_caches_and_v5();
+        self.reset_opponent(mode);
         Ok(())
     }
 
@@ -913,6 +931,30 @@ impl EnvSlot {
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
         self.bot_act_buf.clear();
+    }
+
+    #[inline]
+    fn reseed_opponent(&mut self, mode: u8, seed: u64) {
+        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        self.rng_state = z.max(1);
+        match mode {
+            17 => {
+                self.opponent = OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(seed));
+                self.bot_act_buf.clear();
+            }
+            19 => {
+                self.opponent = OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(seed));
+                self.bot_act_buf.clear();
+            }
+            21 => {
+                self.opponent = OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(seed));
+                self.bot_act_buf.clear();
+            }
+            _ => self.reset_opponent(mode),
+        }
     }
 
     #[inline]
@@ -1537,6 +1579,7 @@ struct V5ScalarOut {
     ext_i: usize,
     map_idx: i64,
     r0: f32,
+    r1: f32,
     cur_round: i32,
     win_code: i32,
     awake0: u8,
@@ -1670,6 +1713,8 @@ pub struct VecOffsideEnv {
     fork_archive: Vec<MatchStateSnapshot>,
     fork_archive_maps: Vec<usize>,
     fork_prob: f32,
+    /// When true, V5 Purchase Intent Reserve actions (18..=23, ptr_masks[12..=13]) are masked out.
+    disable_reserve: bool,
     external_p1_mask: Vec<bool>,
     external_p1_indices: Vec<i64>,
     slot_to_ext_idx: Vec<usize>,
@@ -2000,7 +2045,7 @@ fn validate_p1_obs_mask<'py, T: numpy::Element>(
 #[pymethods]
 impl VecOffsideEnv {
     #[new]
-    #[pyo3(signature = (data_dir, num_envs=64, frame_skip=5, max_ticks=20000, mode=0, shaping_weight=0.0, drill_mix=true, map_paths=None, num_synthetic_maps=0, use_v3_obs=false, use_legacy_offside_zones=true))]
+    #[pyo3(signature = (data_dir, num_envs=64, frame_skip=5, max_ticks=20000, mode=0, shaping_weight=0.0, drill_mix=true, map_paths=None, num_synthetic_maps=0, use_v3_obs=false, use_legacy_offside_zones=true, seed=0))]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         data_dir: String,
@@ -2014,6 +2059,7 @@ impl VecOffsideEnv {
         num_synthetic_maps: usize,
         use_v3_obs: bool,
         use_legacy_offside_zones: bool,
+        seed: u64,
     ) -> PyResult<Self> {
         let cfg = Arc::new(
             GameConfig::load_from_dir(PathBuf::from(data_dir))
@@ -2067,11 +2113,21 @@ impl VecOffsideEnv {
         for i in 0..num_envs {
             let sr = env_start_rounds[i];
             last_work.push(if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 });
+            let slot_seed = if seed == 0 {
+                (i as u64).wrapping_add(1)
+            } else {
+                let mut z = seed
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add((i as u64).wrapping_add(1));
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^ (z >> 31)
+            };
             envs.push(EnvSlot::new(
                 cfg.clone(),
                 &map_pool,
                 i % pool_len,
-                (i as u64).wrapping_add(1),
+                slot_seed,
                 env_modes[i],
                 sr,
             ));
@@ -2093,6 +2149,7 @@ impl VecOffsideEnv {
             fork_archive: Vec::new(),
             fork_archive_maps: Vec::new(),
             fork_prob: 0.0,
+            disable_reserve: false,
             external_p1_mask,
             external_p1_indices,
             slot_to_ext_idx,
@@ -2126,6 +2183,54 @@ impl VecOffsideEnv {
     pub fn sim_hash(&self) -> String {
         let refs: Vec<&BattleMap> = self.map_pool.iter().map(|e| e.map.as_ref()).collect();
         self.config.sim_hash(&refs)
+    }
+
+    /// Deterministically reseeds all environment slots and scripted opponent bots from `seed`.
+    pub fn set_seed(&mut self, seed: u64) {
+        for (i, slot) in self.envs.iter_mut().enumerate() {
+            let slot_seed = if seed == 0 {
+                (i as u64).wrapping_add(1)
+            } else {
+                let mut z = seed
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add((i as u64).wrapping_add(1));
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^ (z >> 31)
+            };
+            slot.reseed_opponent(self.env_modes[i], slot_seed);
+        }
+    }
+
+    /// Reseeds each environment slot's RNG and scripted opponent bot individually (for paired critic audits).
+    pub fn reseed_env_opponents(&mut self, seeds: Vec<u64>) -> PyResult<()> {
+        if seeds.len() != self.envs.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "reseed_env_opponents: seeds len ({}) != num_envs ({})",
+                seeds.len(),
+                self.envs.len()
+            )));
+        }
+        for (i, (&s, slot)) in seeds.iter().zip(self.envs.iter_mut()).enumerate() {
+            slot.reseed_opponent(self.env_modes[i], s);
+        }
+        Ok(())
+    }
+
+    /// Enables or disables V5 Purchase Intent Reserve actions (types 18..=23, ptr_masks[12..=13]).
+    pub fn set_disable_reserve(&mut self, disable: bool) {
+        self.disable_reserve = disable;
+        if disable {
+            for slot in &mut self.envs {
+                slot.v5_mdp[0].reserved_intent = None;
+                slot.v5_mdp[1].reserved_intent = None;
+            }
+        }
+    }
+
+    #[getter]
+    pub fn disable_reserve(&self) -> bool {
+        self.disable_reserve
     }
 
     /// Captures an exact in-memory `EnvSnapshot` of environment slot `env_idx`.
@@ -2258,8 +2363,7 @@ impl VecOffsideEnv {
                 let b = slot_idx / group_size;
                 let (ref snap_b, _) = resolved[b];
                 let slot = unsafe { envs_ptr.get_mut(slot_idx) };
-                let _ = slot.restore_from_snapshot(snap_b, map_pool);
-                slot.reset_opponent(modes[slot_idx]);
+                let _ = slot.restore_from_snapshot(snap_b, map_pool, modes[slot_idx]);
             });
         });
         for b in 0..b_cnt {
@@ -2273,12 +2377,17 @@ impl VecOffsideEnv {
     /// Restores environment slot `env_idx` bit-for-bit from `snap`.
     pub fn restore_env(&mut self, env_idx: usize, snap: &EnvSnapshot) -> PyResult<()> {
         let n = self.envs.len();
+        let mode = *self.env_modes.get(env_idx).ok_or_else(|| {
+            pyo3::exceptions::PyIndexError::new_err(format!(
+                "env_idx {env_idx} out of range (num_envs={n})"
+            ))
+        })?;
         let slot = self.envs.get_mut(env_idx).ok_or_else(|| {
             pyo3::exceptions::PyIndexError::new_err(format!(
                 "env_idx {env_idx} out of range (num_envs={n})"
             ))
         })?;
-        slot.restore_from_snapshot(snap, &self.map_pool)
+        slot.restore_from_snapshot(snap, &self.map_pool, mode)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         self.last_work[env_idx] = (slot.state.players[0].bloons.len()
             + slot.state.players[1].bloons.len())
@@ -2290,6 +2399,7 @@ impl VecOffsideEnv {
     pub fn restore_all_from_snapshot(&mut self, py: Python<'_>, snap: &EnvSnapshot) -> PyResult<()> {
         let n = self.envs.len();
         let map_pool = &self.map_pool;
+        let modes = &self.env_modes;
         let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
             idx
         } else if snap.map_idx < map_pool.len() {
@@ -2308,7 +2418,7 @@ impl VecOffsideEnv {
         py.allow_threads(|| {
             (0..n).into_par_iter().for_each(|idx| {
                 let slot = unsafe { envs_ptr.get_mut(idx) };
-                let _ = slot.restore_from_snapshot(&snap_resolved, map_pool);
+                let _ = slot.restore_from_snapshot(&snap_resolved, map_pool, modes[idx]);
             });
         });
         let w = (snap.state.players[0].bloons.len() + snap.state.players[1].bloons.len())
@@ -5430,7 +5540,9 @@ impl VecOffsideEnv {
         awake_p1=None,
         dt_p1=None,
         map_ids=None,
-        is_forked_out=None
+        is_forked_out=None,
+        rew_p1=None,
+        force_wake=false
     ))]
     #[allow(clippy::too_many_arguments)]
     pub fn step_v5_into_bf16<'py>(
@@ -5463,6 +5575,8 @@ impl VecOffsideEnv {
         mut dt_p1: Option<PyReadwriteArray1<'py, u8>>,
         mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
         mut is_forked_out: Option<PyReadwriteArray1<'py, u8>>,
+        mut rew_p1: Option<PyReadwriteArray1<'py, f32>>,
+        force_wake: bool,
     ) -> PyResult<usize> {
         let pmode = V5PlaceMode::from_str_mode(place_mode)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -5743,6 +5857,23 @@ impl VecOffsideEnv {
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
 
+        let (has_r1, r1_ptr) = match rew_p1.as_mut() {
+            Some(arr) => {
+                let expected = match p1_out_layout {
+                    P1Layout::Compact => n_ext,
+                    P1Layout::Full => n,
+                    P1Layout::None => arr.shape()[0],
+                };
+                if arr.shape() != [expected] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_v5_into_bf16 rew_p1 length mismatch",
+                    ));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
         let n_heavy = self.partition_exec_order();
         let frame_skip = self.frame_skip;
         let max_ticks = self.max_ticks;
@@ -5753,6 +5884,7 @@ impl VecOffsideEnv {
         let fork_archive = &self.fork_archive;
         let fork_archive_maps = &self.fork_archive_maps;
         let fork_prob = self.fork_prob;
+        let disable_reserve = self.disable_reserve;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -5826,7 +5958,7 @@ impl VecOffsideEnv {
                                 },
                             };
 
-                            let (r0, done, cur_round, win_code, awake0, dt0, awake1, dt1, work, is_forked) =
+                            let (r0, r1, done, cur_round, win_code, awake0, dt0, awake1, dt1, work, is_forked) =
                                 slot.step_slot_v5(
                                     a0,
                                     a1,
@@ -5841,6 +5973,7 @@ impl VecOffsideEnv {
                                     fork_archive,
                                     fork_archive_maps,
                                     fork_prob,
+                                    force_wake,
                                     scratch,
                                 );
 
@@ -5849,6 +5982,7 @@ impl VecOffsideEnv {
                                 ext_i,
                                 map_idx: slot.map_idx as i64,
                                 r0,
+                                r1,
                                 cur_round,
                                 win_code,
                                 awake0,
@@ -5876,7 +6010,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 0, pmode, cache, oracle_opt, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                                slot, 0, pmode, cache, oracle_opt, disable_reserve, tm0_row, pm0_row, cand0_opt, cb0_opt,
                             );
 
                             match p1_out_layout {
@@ -5899,7 +6033,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -5922,7 +6056,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -5972,6 +6106,9 @@ impl VecOffsideEnv {
                                 if has_dt1 {
                                     dt1_ptr.write_at(s.ext_i, s.dt1);
                                 }
+                                if has_r1 {
+                                    r1_ptr.write_at(s.ext_i, s.r1);
+                                }
                             }
                         }
                         P1Layout::Full => {
@@ -5980,6 +6117,9 @@ impl VecOffsideEnv {
                             }
                             if has_dt1 {
                                 dt1_ptr.write_at(s.idx, s.dt1);
+                            }
+                            if has_r1 {
+                                r1_ptr.write_at(s.idx, s.r1);
                             }
                         }
                     }
@@ -6199,6 +6339,7 @@ impl VecOffsideEnv {
         let modes = &self.env_modes;
         let start_rounds = &self.env_start_rounds;
         let slot_to_ext = &self.slot_to_ext_idx;
+        let disable_reserve = self.disable_reserve;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
 
         py.allow_threads(|| {
@@ -6223,7 +6364,7 @@ impl VecOffsideEnv {
                     None
                 };
                 write_v5_player_masks(
-                    slot, 0, pmode, cache, oracle_opt, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                    slot, 0, pmode, cache, oracle_opt, disable_reserve, tm0_row, pm0_row, cand0_opt, cb0_opt,
                 );
 
                 let ext_i = slot_to_ext[idx];
@@ -6245,7 +6386,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -6268,7 +6409,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -6483,7 +6624,7 @@ impl EnvSlot {
     }
 
     /// Advances a V5 Semi-MDP slot with interruptible `Wait(1, 4, 12)` and tick-exact Purchase Intents.
-    /// Returns `(r0, done, cur_round, win_code, awake0, dt0, awake1, dt1, work, is_forked)`.
+    /// Returns `(r0, r1, done, cur_round, win_code, awake0, dt0, awake1, dt1, work, is_forked)`.
     #[inline]
     #[allow(clippy::too_many_arguments)]
     fn step_slot_v5(
@@ -6501,12 +6642,14 @@ impl EnvSlot {
         fork_archive: &[MatchStateSnapshot],
         fork_archive_maps: &[usize],
         fork_prob: f32,
+        force_wake: bool,
         scratch: &mut SpatialScratch,
-    ) -> (f32, bool, i32, i32, u8, u8, u8, u8, u16, u8) {
+    ) -> (f32, f32, bool, i32, i32, u8, u8, u8, u8, u16, u8) {
         let oracle_opt = v5_oracles.get(self.map_idx).and_then(|o| o.as_ref());
         let is_external = matches!(self.opponent, OpponentKind::ExternalPolicy);
 
         let mut r0_out = 0.0_f32;
+        let mut r1_out = 0.0_f32;
         let mut awake0: u8;
         let mut dt0: u8;
         let mut awake1: u8;
@@ -6648,14 +6791,17 @@ impl EnvSlot {
                 }
                 Winner::Draw => 0.0_f32,
             };
+            let term1 = -term0;
             if is_external {
                 r0_out = self.v5_mdp[0].pending_rew + term0;
+                r1_out = self.v5_mdp[1].pending_rew + term1;
                 dt0 = self.v5_mdp[0].pending_dt.max(1);
                 dt1 = self.v5_mdp[1].pending_dt.max(1);
                 awake0 = 1;
                 awake1 = 1;
             } else {
                 r0_out += term0;
+                r1_out = term1;
                 awake0 = 1;
             }
             if !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
@@ -6670,6 +6816,12 @@ impl EnvSlot {
             }
         } else {
             if is_external {
+                if force_wake {
+                    self.v5_mdp[0].wait_rem = 0;
+                    self.v5_mdp[1].wait_rem = 0;
+                    awake0 = 1;
+                    awake1 = 1;
+                }
                 if awake0 == 1 {
                     r0_out = self.v5_mdp[0].pending_rew;
                     dt0 = self.v5_mdp[0].pending_dt.max(1);
@@ -6677,6 +6829,7 @@ impl EnvSlot {
                     self.v5_mdp[0].pending_dt = 0;
                 }
                 if awake1 == 1 {
+                    r1_out = self.v5_mdp[1].pending_rew;
                     dt1 = self.v5_mdp[1].pending_dt.max(1);
                     self.v5_mdp[1].pending_rew = 0.0;
                     self.v5_mdp[1].pending_dt = 0;
@@ -6705,7 +6858,7 @@ impl EnvSlot {
                 + bot_w;
             work = w_val.min(u16::MAX as usize) as u16;
         }
-        (r0_out, done, cur_round as i32, win_code, awake0, dt0, awake1, dt1, work, is_forked)
+        (r0_out, r1_out, done, cur_round as i32, win_code, awake0, dt0, awake1, dt1, work, is_forked)
     }
 }
 
@@ -6717,6 +6870,7 @@ fn write_v5_player_masks(
     place_mode: V5PlaceMode,
     cache: &StaticPlacementCache,
     oracle_opt: Option<&V5OracleCandidates>,
+    disable_reserve: bool,
     type_mask_out: &mut [bool],
     ptr_mask_out: &mut [u32],
     cand_bits_out: Option<&mut [u64]>,
@@ -6727,7 +6881,7 @@ fn write_v5_player_masks(
     }
     let live_opt = slot.live_coarse[player_idx].as_ref();
     let sends_avail = cache.sends_for_round(slot.state.round);
-    compute_v5_masks_into(
+    compute_v5_masks_into_ext(
         &slot.state,
         player_idx,
         &mut slot.v5_mdp[player_idx],
@@ -6737,6 +6891,7 @@ fn write_v5_player_masks(
         live_opt,
         sends_avail,
         &cache.send_costs,
+        disable_reserve,
         type_mask_out,
         ptr_mask_out,
     );
@@ -7060,6 +7215,9 @@ fn map_bot_actions_to_spatial(
                 let id = if track_frac >= 0.80 { 41 } else { 42 };
                 if tmask[id] { return (id as i64, 0, 0, 0); }
             }
+            Action::PlaceSpikesAi { .. } => {
+                if tmask[42] { return (42, 0, 0, 0); }
+            }
             Action::SetTarget { tower_id, mode } => {
                 if tmask[44]
                     && p.towers
@@ -7157,6 +7315,9 @@ fn map_profarm_actions_to_discrete(
             Action::PlaceSpikes { track_frac } => {
                 let id = if track_frac >= 0.80 { 59 } else { 60 };
                 if mask[id] { Some(id) } else { None }
+            }
+            Action::PlaceSpikesAi { .. } => {
+                if mask[60] { Some(60) } else { None }
             }
             Action::SetTarget { tower_id, mode } => {
                 // Only emit ToggleTarget (action 62) if the primary Juggernaut/Spike-o-pult needs a different target mode

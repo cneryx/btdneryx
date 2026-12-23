@@ -510,10 +510,15 @@ impl Bloon {
         }
 
         // Bloon layer popped! (In BTDB1 Assault Mode, only natural AI bloons give pop cash; opponent-sent bloons give $0!)
-        // Authentic BTDB1: MOAB-class shells (MOAB/BFB/ZOMG) absorb excess damage of the killing hit;
-        // leftover damage does NOT cascade into spawned child layers.
+        // Live BTDB1 v6.24 verified:
+        //  - Ceramic bonus (e.g. Juggernaut +4 vs Ceramic) applies ONLY to the Ceramic shell and does NOT cascade.
+        //  - MOAB-class shells DO carry leftover base damage through into child layers (1x GZ wipes MOAB + 4 Ceramics).
         let stats = bloons_cfg.get(self.kind);
-        let leftover = if stats.is_moab { 0 } else { effective - self.hp };
+        let leftover = if self.kind == BloonKind::Ceramic {
+            (damage - self.hp).max(0)
+        } else {
+            effective - self.hp
+        };
         let mut total_pops = self.hp as u32;
         let mut total_cash = if self.is_sent { 0 } else { stats.cash_per_pop };
 
@@ -649,7 +654,11 @@ impl Bloon {
                     if !self.is_sent {
                         total_cash += cstats.cash_per_pop;
                     }
-                    let next_rem = if cstats.is_moab { 0 } else { eff - chp };
+                    let next_rem = if ckind == BloonKind::Ceramic {
+                        (rem_dmg - chp).max(0)
+                    } else {
+                        eff - chp
+                    };
                     for (j, &grandchild) in cstats.children_slice().iter().enumerate() {
                         debug_assert!(stack_len < stack.len());
                         stack[stack_len] =
@@ -737,8 +746,12 @@ impl Bloon {
             return (effective as u32, 0, true);
         }
 
-        // Authentic BTDB1: MOAB-class shells absorb excess damage; leftover does NOT cascade to children.
-        let leftover = if stats_pre.is_moab { 0 } else { effective - self.hp };
+        // Live BTDB1 v6.24 verified: Ceramic bonus does NOT cascade; MOAB damage DOES carry through.
+        let leftover = if self.kind == BloonKind::Ceramic {
+            (damage - self.hp).max(0)
+        } else {
+            effective - self.hp
+        };
         if leftover != 0 {
             return self.apply_damage_ext(
                 damage,

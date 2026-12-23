@@ -50,7 +50,7 @@ from scripts.eval_v5_scoreboard import (
     solve_zero_sum_nash,
 )
 
-EXPECTED_SIM_HASH = "1937a91b22b8c5398ddff89d8c2951f2f912016368a75a1ea062b68a06462220"
+EXPECTED_SIM_HASH = "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228"
 ARM_A_CKPT = REPO_ROOT / "checkpoints_step1_ab" / "arm_a_oracle_ptr" / "latest.pt"
 
 
@@ -383,11 +383,9 @@ def test_4_nash_solver_and_path_z_scoreboard_h2h() -> None:
     dev = _device()
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
-        ckpt_p = ARM_A_CKPT
-        if not ckpt_p.exists():
-            ckpt_p = tmp / "main.pt"
-            m = V5DFAGruPolicy(spatial_arch="oracle_ptr", z_dim=4).to(dev)
-            save_v5_checkpoint(str(ckpt_p), m, None, None, 1, 0, EXPECTED_SIM_HASH)
+        ckpt_p = tmp / "main.pt"
+        m = V5DFAGruPolicy(spatial_arch="oracle_ptr", z_dim=4).to(dev)
+        save_v5_checkpoint(str(ckpt_p), m, None, None, 1, 0, EXPECTED_SIM_HASH)
 
         out_md = tmp / "z_ablation.md"
         out_json = tmp / "z_ablation.json"
@@ -410,7 +408,144 @@ def test_4_nash_solver_and_path_z_scoreboard_h2h() -> None:
         nash = rep["h2h"]["nash"]
         assert abs(sum(nash["weights"].values()) - 1.0) < 1e-4
         assert nash["max_exploitability"] < 1e-4
+        assert "bootstrap_ci" in nash and "weights_ci95" in nash["bootstrap_ci"]
+        assert "seat_skew" in rep["h2h"]
     print(f"[PASS] test_4_nash_solver_and_path_z_scoreboard_h2h (solver={s4}, 4p_expl={e4:.2e})")
+
+
+def test_5_gate0_contracts() -> None:
+    from rl.train_spatial import (
+        SpatialDFAGruPolicy,
+        apply_sim2real_obs_mask,
+        build_sim2real_obs_mask,
+        load_spatial_model,
+        parse_args as spatial_parse_args,
+        run_ppo_training,
+        save_spatial_checkpoint,
+    )
+    from scripts.eval_spatial_scoreboard import (
+        bootstrap_nash_ci,
+        main as spatial_eval_main,
+    )
+    from scripts.run_critic_audit import run_paired_forks
+    from btdb_live.bloon_tracker import _DEFAULT_RED_SPEED_PX_S, _DEFAULT_SPEED_MULTS
+    from btdb_live.config import BLOON_IS_MOAB, BLOON_MOAB_HP, BLOON_NAMES, BLOON_RBE
+
+    dev = _device()
+
+    # 1. btdb_live 14-bloon parity & 85.99 px/s red speed
+    assert abs(_DEFAULT_RED_SPEED_PX_S - 85.99) < 1e-6
+    assert len(_DEFAULT_SPEED_MULTS) == 14
+    assert len(BLOON_NAMES) == 14 and "Ddt" not in BLOON_NAMES
+    assert len(BLOON_RBE) == 14 and len(BLOON_IS_MOAB) == 14 and len(BLOON_MOAB_HP) == 14
+
+    # 2. apply_sim2real_obs_mask preserves opponent Ace plane_y (+10) while masking Farm bank_norm (+10)
+    mask = build_sim2real_obs_mask(V5_OBS_DIM, dev, torch.float32)
+    obs = torch.zeros((2, V5_OBS_DIM), dtype=torch.float32, device=dev)
+    # Slot 0: opponent Monkey Ace (is_ace at +3 = 1.0, plane_x=+9, plane_y=+10)
+    obs[:, 508 + 0] = 1.0
+    obs[:, 508 + 3] = 1.0
+    obs[:, 508 + 8] = 1.0
+    obs[:, 508 + 9] = 0.42
+    obs[:, 508 + 10] = 0.77
+    obs[:, 508 + 11] = 0.5
+    # Slot 1: opponent Banana Farm (is_farm at +2 = 1.0, is_ace at +3 = 0.0, bank_norm=+10)
+    obs[:, 508 + 12 + 0] = 1.0
+    obs[:, 508 + 12 + 2] = 1.0
+    obs[:, 508 + 12 + 10] = 0.88
+    out_buf = torch.empty_like(obs)
+    masked = apply_sim2real_obs_mask(obs, mask, out=out_buf)
+    assert masked is out_buf
+    assert torch.allclose(masked[:, 508 + 9], torch.full((2,), 0.42, device=dev))
+    assert torch.allclose(masked[:, 508 + 10], torch.full((2,), 0.77, device=dev)), "opp Ace plane_y must be preserved!"
+    assert torch.all(masked[:, 508 + 8] == 0.0) and torch.all(masked[:, 508 + 11] == 0.0)
+    assert torch.all(masked[:, 508 + 12 + 10] == 0.0), "opp Farm bank_norm must stay zeroed!"
+
+    # 3. sim_hash mismatch hard rejection & --allow-hash-mismatch override (both spatial and V5)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        sp_m = SpatialDFAGruPolicy().to(dev)
+        sp_p = tmp / "sp_bad.pt"
+        save_spatial_checkpoint(str(sp_p), sp_m, torch.optim.SGD(sp_m.parameters(), lr=1e-3), 1, sim_hash="0" * 64)
+        rejected = False
+        try:
+            load_spatial_model(str(sp_p), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+        except ValueError:
+            rejected = True
+        assert rejected, "load_spatial_model must reject mismatched sim_hash"
+        load_spatial_model(str(sp_p), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True)
+
+        v5_m = V5DFAGruPolicy(spatial_arch="oracle_ptr", z_dim=4).to(dev)
+        v5_p = tmp / "v5_bad.pt"
+        save_v5_checkpoint(str(v5_p), v5_m, None, None, 1, 0, "0" * 64)
+        rejected_v5 = False
+        try:
+            load_v5_model(str(v5_p), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+        except ValueError:
+            rejected_v5 = True
+        assert rejected_v5, "load_v5_model must reject mismatched sim_hash"
+        load_v5_model(str(v5_p), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True)
+
+        # 4. eval_spatial_scoreboard.py Nash bootstrap CI + seat skew
+        sp_a = tmp / "sp_a.pt"
+        sp_b = tmp / "sp_b.pt"
+        save_spatial_checkpoint(str(sp_a), sp_m, torch.optim.SGD(sp_m.parameters(), lr=1e-3), 1, sim_hash=EXPECTED_SIM_HASH)
+        save_spatial_checkpoint(str(sp_b), sp_m, torch.optim.SGD(sp_m.parameters(), lr=1e-3), 2, sim_hash=EXPECTED_SIM_HASH)
+        sp_json = tmp / "sp_sb.json"
+        sp_md = tmp / "sp_sb.md"
+        rc_sp = spatial_eval_main([
+            "--ckpts", str(sp_a), str(sp_b),
+            "--skip-bots", "--h2h", "--h2h-games", "4", "--batch-size", "4",
+            "--max-ticks", "800", "--sim2real", "--seed", "7",
+            "--out-json", str(sp_json), "--out-md", str(sp_md),
+        ])
+        assert rc_sp == 0
+        sp_rep = json.loads(sp_json.read_text(encoding="utf-8"))
+        assert "seat_skew" in sp_rep["h2h"] and "seat_skew_pp" in sp_rep["h2h"]["pairs"][0]
+        assert "bootstrap_ci" in sp_rep["h2h"]["nash"]
+        bci = bootstrap_nash_ci(sp_rep["h2h"]["matrix"], [c["meta"]["label"] for c in sp_rep["checkpoints"]], n_boot=100, seed=0)
+        assert len(bci["weights_ci95"]) == 2 and len(bci["game_value_ci95"]) == 2
+
+        # 5. train_spatial.py has_league with empty league_dir & cycle_updates > 0
+        s_args = spatial_parse_args([
+            "--save-dir", str(tmp / "sp_cyc"),
+            "--league-dir", str(tmp / "sp_cyc_league"),
+            "--cycle-updates", "1",
+            "--updates", "2",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--max-ticks", "400",
+            "--minibatches", "2",
+            "--ppo-epochs", "1",
+            "--mode", "22",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+            "--sim2real",
+        ])
+        run_ppo_training(s_args)
+        assert (tmp / "sp_cyc_league" / "spatial_c1.pt").exists()
+        assert (tmp / "sp_cyc_league" / "spatial_c2.pt").exists()
+
+    # 6. run_critic_audit.py rejects odd R for split-half separation
+    odd_rejected = False
+    try:
+        run_paired_forks([], None, "data", ["data/maps/offside.toml"], 5, 3, 1, [1], 0.9997, 0.95, 6, 400, False, None, dev, torch.float32, 0)
+    except ValueError:
+        odd_rejected = True
+    assert odd_rejected, "run_paired_forks must reject odd R for split-half separation"
+
+    # 7. VecOffsideEnv set_disable_reserve masks V5 types 18..=23 and ptr_masks[12..=13]
+    env_r = btdb_env.VecOffsideEnv("data", 4, 6, 400, 5, 0.0, False, ["data/maps/offside.toml"], 0, True, False, 123)
+    env_r.set_disable_reserve(True)
+    obs_r = np.empty((4, V5_OBS_DIM), dtype=np.uint16)
+    tm_r = np.empty((4, V5_NUM_TYPES), dtype=np.bool_)
+    pm_r = np.empty((4, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    cb_r = np.empty((4, 3, 2), dtype=np.uint64)
+    env_r.reset_v5_into_bf16(obs_r, tm_r, pm_r, place_mode="oracle_ptr", cand_bits_p0=cb_r)
+    assert not tm_r[:, 18:24].any(), "set_disable_reserve(True) must mask out types 18..=23"
+    assert (pm_r[:, 12:14] == 0).all(), "set_disable_reserve(True) must zero ptr_masks[12..=13]"
+
+    print("[PASS] test_5_gate0_contracts")
 
 
 if __name__ == "__main__":
@@ -418,4 +553,5 @@ if __name__ == "__main__":
     test_2_restore_groups_and_counterfactual_search()
     test_3_distill_v5_multi_teacher_merge()
     test_4_nash_solver_and_path_z_scoreboard_h2h()
-    print("\nALL STEP 2A COMPONENT TESTS PASSED!")
+    test_5_gate0_contracts()
+    print("\nALL STEP 2A + GATE 0 COMPONENT TESTS PASSED!")

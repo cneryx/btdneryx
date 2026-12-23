@@ -51,11 +51,11 @@ from .vision import DetectedBloon
 _NAME_TO_KIND: Dict[str, int] = {name.lower(): idx for idx, name in enumerate(BLOON_NAMES)}
 
 # Fallback speeds if data/bloons.toml cannot be read (kept in sync with data/bloons.toml)
-_DEFAULT_RED_SPEED_PX_S = 94.77
+_DEFAULT_RED_SPEED_PX_S = 85.99
 _DEFAULT_SPEED_MULTS = [
     1.0, 1.4, 1.8, 3.2, 3.5,   # Red, Blue, Green, Yellow, Pink
     1.8, 2.0, 1.2, 1.8, 2.2,   # Black, White, Lead, Zebra, Rainbow
-    2.5, 1.0, 0.25, 0.18, 2.75 # Ceramic, Moab, Bfb, Zomg, Ddt
+    2.5, 1.0, 0.25, 0.18,      # Ceramic, Moab, Bfb, Zomg
 ]
 _DEFAULT_BLOON_BOOST_MULT = 1.20
 

@@ -220,6 +220,22 @@ class CandidatePair:
     n_legal_coarse: int
 
 
+def _apply_sim2real(obs: Any, mask: Optional[Any]) -> Any:
+    if mask is None:
+        return obs
+    from rl.train_spatial import apply_sim2real_obs_mask
+
+    return apply_sim2real_obs_mask(obs, mask)
+
+
+def _bucket_for_round(r: int) -> str:
+    if r <= 4:
+        return "R1-R4"
+    if r <= 8:
+        return "R5-R8"
+    return "R9-R12"
+
+
 def collect_decision_states(
     model: Any,
     data_dir: str,
@@ -277,15 +293,27 @@ def collect_decision_states(
     hc0 = model.init_critic_hidden(n_envs, device, dtype=amp_dtype) if hasattr(model, "init_critic_hidden") else None
     h1 = model.init_hidden(n_envs, device, dtype=amp_dtype) if is_sp else None
 
-    # Stratify across round buckets so early & midgame R1-R12 are evenly represented
+    # Hard per-bucket round stratification quotas (R1-R4, R5-R8, R9-R12; guaranteeing >=25% R10-R12 when spanning R1..R12)
+    span_standard = (round_min <= 4) and (round_max >= 10)
     num_rounds = max(1, round_max - round_min + 1)
     per_round_cap = max(1, int(math.ceil(target_states * 1.4 / num_rounds)))
+    if span_standard:
+        q_r1_4 = int(math.floor(0.35 * target_states))
+        q_r5_8 = int(math.floor(0.35 * target_states))
+        q_r9_12 = max(1, target_states - q_r1_4 - q_r5_8)
+        bucket_caps = {"R1-R4": q_r1_4, "R5-R8": q_r5_8, "R9-R12": q_r9_12}
+        r10_12_min = int(math.ceil(0.25 * target_states))
+    else:
+        bucket_caps = None
+        r10_12_min = 0
+    bucket_counts: Dict[str, int] = {"R1-R4": 0, "R5-R8": 0, "R9-R12": 0}
+    r10_12_count = 0
     round_counts: Dict[int, int] = {}
     last_capture_step = np.full(n_envs, -min_gap_steps - 1, dtype=np.int64)
     cur_rounds = np.ones(n_envs, dtype=np.int32)
 
     captured: List[CapturedState] = []
-    max_collect_steps = max(4000, target_states * 40)
+    max_collect_steps = max(8000, target_states * 80)
 
     with torch.no_grad():
         for step in range(max_collect_steps):
@@ -298,7 +326,7 @@ def collect_decision_states(
             h1_before = h1
 
             o0_priv_g = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            o0_g = (o0_priv_g * sim2real_mask) if sim2real_mask is not None else o0_priv_g
+            o0_g = _apply_sim2real(o0_priv_g, sim2real_mask)
             tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
@@ -324,22 +352,34 @@ def collect_decision_states(
             elig_indices = np.flatnonzero(elig_mask)
             if elig_indices.size > 0:
                 rng_np.shuffle(elig_indices)
-                # Relax per-round cap if we are past half the step budget
-                use_cap = step < (max_collect_steps // 2)
+                use_per_round_cap = step < (max_collect_steps // 2)
                 for idx in elig_indices:
                     if len(captured) >= target_states:
                         break
                     r_est = int(cur_rounds[idx])
-                    if use_cap and round_counts.get(r_est, 0) >= per_round_cap:
+                    b_est = _bucket_for_round(r_est)
+                    if bucket_caps is not None and bucket_counts[b_est] >= bucket_caps[b_est]:
+                        continue
+                    if use_per_round_cap and round_counts.get(r_est, 0) >= per_round_cap:
                         continue
                     # Subsample slightly when not restricted to policy-dart steps to avoid clumping at R1 start
-                    if (not only_policy_dart) and (rng_np.random() > 0.25):
+                    if (not only_policy_dart) and r_est < 9 and (rng_np.random() > 0.25):
                         continue
                     summ = env.get_env_summary(int(idx))
                     r_exact = int(summ["round"])
                     if r_exact < round_min or r_exact > round_max:
                         continue
-                    if use_cap and round_counts.get(r_exact, 0) >= per_round_cap:
+                    b_exact = _bucket_for_round(r_exact)
+                    if bucket_caps is not None:
+                        if bucket_counts[b_exact] >= bucket_caps[b_exact]:
+                            continue
+                        # Reserve enough slots inside R9-R12 so R10-R12 strictly meets >=25% quota
+                        if b_exact == "R9-R12" and r_exact == 9:
+                            r9_12_rem = bucket_caps["R9-R12"] - bucket_counts["R9-R12"]
+                            r10_12_need = max(0, r10_12_min - r10_12_count)
+                            if r9_12_rem <= r10_12_need:
+                                continue
+                    if use_per_round_cap and round_counts.get(r_exact, 0) >= per_round_cap:
                         continue
                     snap_b = bytes(env.snapshot_env_bytes(int(idx)))
                     captured.append(
@@ -367,6 +407,9 @@ def collect_decision_states(
                         )
                     )
                     round_counts[r_exact] = round_counts.get(r_exact, 0) + 1
+                    bucket_counts[b_exact] += 1
+                    if r_exact >= 10:
+                        r10_12_count += 1
                     last_capture_step[idx] = step
 
             if len(captured) >= target_states:
@@ -374,8 +417,7 @@ def collect_decision_states(
 
             if is_sp:
                 o1_g = torch.from_numpy(obs1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                if sim2real_mask is not None:
-                    o1_g = o1_g * sim2real_mask
+                o1_g = _apply_sim2real(o1_g, sim2real_mask)
                 tm1_g = torch.from_numpy(tm1_np).to(device, non_blocking=True)
                 at1, ac1, af1, _, _, _, _, _, h1_next, _, _ = act_spatial_batch(
                     model, env, 1, None, o1_g, tm1_g, None, mi_g, k_table, h1_before, bit_masks_64,
@@ -476,7 +518,7 @@ def select_candidate_pairs(
                 continue
 
             obs_priv_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype)
-            obs_g = (obs_priv_g * sim2real_mask) if sim2real_mask is not None else obs_priv_g
+            obs_g = _apply_sim2real(obs_priv_g, sim2real_mask)
             tm_g = torch.from_numpy(tm_np).to(device)
             mid_g = torch.from_numpy(mid_np).to(device)
             h_in = st.h_in_p0.to(device=device, dtype=amp_dtype)
@@ -731,6 +773,11 @@ def run_paired_forks(
     is_bce = (getattr(model, "vf_loss", "mse") == "bce")
     has_sep_critic = bool(getattr(model, "has_separate_critic", False))
     R = int(rollouts_per_action)
+    if R < 2 or (R % 2) != 0:
+        raise ValueError(
+            f"rollouts_per_action (-R) must be an even integer >= 2 for split-half leak-free audit, got {R}"
+        )
+    R_half = R // 2
     B_max = max(1, min(int(batch_states), len(pairs)))
     num_envs = B_max * 2 * R
 
@@ -791,6 +838,17 @@ def run_paired_forks(
                     for idx in range(active_envs, num_envs):
                         env.restore_env(idx, pad_snap)
 
+            # Reseed scripted opponent RNGs with IDENTICAL per-pair seeds for Arm 1 & Arm 2!
+            opp_seeds = [1] * num_envs
+            for b in range(cur_B):
+                base = b * 2 * R
+                st_global = chunk_start + b
+                for r in range(R):
+                    p_seed = ((int(seed) + 1) * 1000003 + st_global * 10007 + r * 97 + 1) & 0xFFFFFFFFFFFFFFFF
+                    opp_seeds[base + r] = p_seed
+                    opp_seeds[base + R + r] = p_seed
+            env.reseed_env_opponents(opp_seeds)
+
             if is_sp:
                 env.extract_obs_spatial_into_bf16(
                     obs0_np, tm0_np, None, obs_p1=obs1_np, type_mask_p1=tm1_np, map_ids=mids_np
@@ -812,7 +870,7 @@ def run_paired_forks(
 
             # Step 0: evaluate V(s_0), advance GRU, force paired Dart actions (a_1 vs a_2)
             o0_priv_g = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            o0_g = (o0_priv_g * sim2real_mask) if sim2real_mask is not None else o0_priv_g
+            o0_g = _apply_sim2real(o0_priv_g, sim2real_mask)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
             if has_sep_critic and hc0 is not None:
                 _, _, h0 = model.forward_trunk_step_actor_only(o0_g, h0)
@@ -836,8 +894,7 @@ def run_paired_forks(
 
             if is_sp and h1 is not None:
                 o1_g = torch.from_numpy(obs1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                if sim2real_mask is not None:
-                    o1_g = o1_g * sim2real_mask
+                o1_g = _apply_sim2real(o1_g, sim2real_mask)
                 tm1_g = torch.from_numpy(tm1_np).to(device, non_blocking=True)
                 t1_logits, _, h1_out, h1 = model.forward_trunk_step(o1_g, h1)
                 at1, ac1, af1 = _sample_actions_crn(
@@ -905,7 +962,7 @@ def run_paired_forks(
             # Steps 1..max_steps under policy with paired CRN Gumbel noise
             for step in range(1, max_steps + 1):
                 o0_priv_g = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                o0_g = (o0_priv_g * sim2real_mask) if sim2real_mask is not None else o0_priv_g
+                o0_g = _apply_sim2real(o0_priv_g, sim2real_mask)
                 tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
                 mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
@@ -928,16 +985,18 @@ def run_paired_forks(
                     gae_w[alive] *= gamma * gae_lambda
 
                 if step in horizon_set:
-                    v_at_h[step] = np.where(alive, v_cur, 0.0)
+                    term_v = final_outcome if is_bce else (2.0 * final_outcome - 1.0) * 10.0
+                    v_at_h[step] = np.where(alive, v_cur, term_v)
                     if is_bce:
                         q_at_h[step] = np.where(alive, 0.5 + disc_w * (v_cur - 0.5), disc_ret)
                     else:
                         q_at_h[step] = disc_ret + np.where(alive, disc_w * v_cur, 0.0)
 
                 if finished.all():
+                    term_v = final_outcome if is_bce else (2.0 * final_outcome - 1.0) * 10.0
                     for k in horizons:
                         if k > step:
-                            v_at_h[k] = np.zeros(num_envs, dtype=np.float64)
+                            v_at_h[k] = term_v.copy()
                             q_at_h[k] = disc_ret.copy()
                     break
 
@@ -948,8 +1007,7 @@ def run_paired_forks(
 
                 if is_sp and h1 is not None:
                     o1_g = torch.from_numpy(obs1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                    if sim2real_mask is not None:
-                        o1_g = o1_g * sim2real_mask
+                    o1_g = _apply_sim2real(o1_g, sim2real_mask)
                     tm1_g = torch.from_numpy(tm1_np).to(device, non_blocking=True)
                     t1_logits, h1_out, h1 = model.forward_trunk_step_actor_only(o1_g, h1)
                     at1, ac1, af1 = _sample_actions_crn(
@@ -1002,31 +1060,36 @@ def run_paired_forks(
                 r_prev = r_new
 
                 if finished.all():
-                    # Fill any remaining unreached horizons with final discounted return
+                    # Fill any remaining unreached horizons with exact terminal value (never 0.0!)
+                    term_v = final_outcome if is_bce else (2.0 * final_outcome - 1.0) * 10.0
                     for k in horizons:
                         if k > step:
-                            v_at_h[k] = np.zeros(num_envs, dtype=np.float64)
+                            v_at_h[k] = term_v.copy()
                             q_at_h[k] = disc_ret.copy()
                     break
 
-            # Aggregate paired stats for each state in this chunk
+            # Aggregate paired stats with strict split-half separation (zero outcome leakage!):
+            #   - First half [0 : R//2] computes critic signals (ΔA_GAE, ΔQ, ΔV)
+            #   - Independent second half [R//2 : R] computes empirical target ΔP(win) & SE
             for b, pair in enumerate(chunk):
                 base = b * 2 * R
-                s1 = slice(base, base + R)
-                s2 = slice(base + R, base + 2 * R)
+                s1_sig = slice(base, base + R_half)
+                s2_sig = slice(base + R, base + R + R_half)
+                s1_out = slice(base + R_half, base + R)
+                s2_out = slice(base + R + R_half, base + 2 * R)
 
-                y1 = final_outcome[s1]
-                y2 = final_outcome[s2]
+                y1 = final_outcome[s1_out]
+                y2 = final_outcome[s2_out]
                 diff_y = y1 - y2
                 p1 = float(np.mean(y1))
                 p2 = float(np.mean(y2))
                 delta_p = float(np.mean(diff_y))
-                se_delta_p = float(np.std(diff_y, ddof=1) / math.sqrt(R)) if R > 1 else 0.0
+                se_delta_p = float(np.std(diff_y, ddof=1) / math.sqrt(R_half)) if R_half > 1 else 0.0
 
-                g1 = float(np.mean(disc_ret[s1]))
-                g2 = float(np.mean(disc_ret[s2]))
-                a_gae1 = float(np.mean(gae_acc[s1]))
-                a_gae2 = float(np.mean(gae_acc[s2]))
+                g1 = float(np.mean(disc_ret[s1_out]))
+                g2 = float(np.mean(disc_ret[s2_out]))
+                a_gae1 = float(np.mean(gae_acc[s1_sig]))
+                a_gae2 = float(np.mean(gae_acc[s2_sig]))
                 delta_gae = a_gae1 - a_gae2
 
                 delta_v_map: Dict[str, float] = {}
@@ -1034,10 +1097,10 @@ def run_paired_forks(
                 v_arm1_map: Dict[str, float] = {}
                 v_arm2_map: Dict[str, float] = {}
                 for k in horizons:
-                    vk1 = float(np.mean(v_at_h[k][s1]))
-                    vk2 = float(np.mean(v_at_h[k][s2]))
-                    qk1 = float(np.mean(q_at_h[k][s1]))
-                    qk2 = float(np.mean(q_at_h[k][s2]))
+                    vk1 = float(np.mean(v_at_h[k][s1_sig]))
+                    vk2 = float(np.mean(v_at_h[k][s2_sig]))
+                    qk1 = float(np.mean(q_at_h[k][s1_sig]))
+                    qk2 = float(np.mean(q_at_h[k][s2_sig]))
                     v_arm1_map[str(k)] = round(vk1, 5)
                     v_arm2_map[str(k)] = round(vk2, 5)
                     delta_v_map[str(k)] = round(vk1 - vk2, 5)
@@ -1394,6 +1457,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--data-dir", type=str, default="data", help="Path to game config data directory (default: data)")
     p.add_argument("--map-path", type=str, default="data/maps/offside.toml", help="Map TOML path")
     p.add_argument("--sim2real", action="store_true", help="Apply real-BTDB1 partial-observability mask")
+    p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring on sim_hash mismatch")
     p.add_argument("--greedy-rollout", action="store_true", help="Use deterministic argmax policy after step 0 (default: stochastic CRN)")
     p.add_argument("--seed", type=int, default=0, help="Random seed (default: 0)")
     p.add_argument("--device", type=str, default="auto", choices=("auto", "cuda", "cpu"), help="Compute device")
@@ -1441,7 +1505,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sim2real_mask = _build_sim2real_mask(v4_obs_dim, device, amp_dtype) if args.sim2real else None
 
     t0 = time.perf_counter()
-    model, ckpt = load_spatial_model(str(ckpt_path), device)
+    model, ckpt = load_spatial_model(
+        str(ckpt_path),
+        device,
+        expected_sim_hash=sim_hash_val,
+        allow_hash_mismatch=bool(args.allow_hash_mismatch),
+    )
     model_obs_dim = int(getattr(model, "obs_dim", ckpt.get("obs_dim", v4_obs_dim)))
     if model_obs_dim != v4_obs_dim:
         raise SystemExit(

@@ -291,24 +291,13 @@ fn write_player_towers(state: &MatchState, player_idx: usize, out: &mut [f32]) {
         out[..PLAYER_TOWERS_DIM].fill(0.0);
         return;
     }
-    let has_slot_table = p.slot_to_vec_idx.iter().any(|&v| v != u8::MAX);
-    if has_slot_table {
-        for slot in 0..MAX_OBS_TOWERS {
-            let base = slot * TOWER_FEAT_DIM;
-            let v_idx = p.slot_to_vec_idx[slot] as usize;
-            if v_idx < p.towers.len() {
-                write_single_tower_f32(&p.towers[v_idx], cfg, inv_w, inv_h, out, base);
-            } else {
-                out[base..base + TOWER_FEAT_DIM].fill(0.0);
-            }
-        }
-    } else {
-        let n = p.towers.len().min(MAX_OBS_TOWERS);
-        for (slot, t) in p.towers.iter().take(n).enumerate() {
-            write_single_tower_f32(t, cfg, inv_w, inv_h, out, slot * TOWER_FEAT_DIM);
-        }
-        if n < MAX_OBS_TOWERS {
-            out[n * TOWER_FEAT_DIM..PLAYER_TOWERS_DIM].fill(0.0);
+    for slot in 0..MAX_OBS_TOWERS {
+        let base = slot * TOWER_FEAT_DIM;
+        let raw = p.slot_to_vec_idx[slot];
+        if raw != u8::MAX && (raw as usize) < p.towers.len() {
+            write_single_tower_f32(&p.towers[raw as usize], cfg, inv_w, inv_h, out, base);
+        } else {
+            out[base..base + TOWER_FEAT_DIM].fill(0.0);
         }
     }
 }
@@ -786,59 +775,32 @@ fn update_player_towers_dynamic_bf16(state: &MatchState, player_idx: usize, out:
     let inv_w = 1.0 / state.map.width;
     let inv_h = 1.0 / state.map.height;
     let mut any_dynamic = false;
-    let has_slot_table = p.slot_to_vec_idx.iter().any(|&v| v != u8::MAX);
-    if has_slot_table {
-        for t in &p.towers {
-            let slot = t.obs_slot as usize;
-            if slot >= MAX_OBS_TOWERS {
-                continue;
-            }
-            let base = slot * TOWER_FEAT_DIM;
-            let has_ab = t.has_activated_ability();
-            let is_bk = t.is_bank();
-            let smfc_on = t.smfc_remaining_s > 0.0;
-            let is_ace = t.kind == TowerKind::MonkeyAce;
-            if has_ab || is_bk || smfc_on || is_ace {
-                any_dynamic = true;
-            }
-            out[base + 8] = if has_ab && t.ability_cooldown <= 0.0 { BF16_ONE } else { BF16_ZERO };
-            if is_ace {
-                out[base + 9] = f32_to_bf16_rne((t.plane_x * inv_w).clamp(-0.5, 1.5));
-                out[base + 10] = f32_to_bf16_rne((t.plane_y * inv_h).clamp(-0.5, 1.5));
-                out[base + 11] = BF16_ACE_PATH[(t.flight_path as usize).min(3)];
-            } else {
-                out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
-                out[base + 10] = if is_bk {
-                    f32_to_bf16_rne((t.bank_balance / t.bank_capacity(&cfg.towers).max(1.0)).clamp(0.0, 1.0))
-                } else {
-                    BF16_ZERO
-                };
-            }
+    for slot in 0..MAX_OBS_TOWERS {
+        let raw = p.slot_to_vec_idx[slot];
+        if raw == u8::MAX || (raw as usize) >= p.towers.len() {
+            continue;
         }
-    } else {
-        let n = p.towers.len().min(MAX_OBS_TOWERS);
-        for (slot, t) in p.towers.iter().take(n).enumerate() {
-            let base = slot * TOWER_FEAT_DIM;
-            let has_ab = t.has_activated_ability();
-            let is_bk = t.is_bank();
-            let smfc_on = t.smfc_remaining_s > 0.0;
-            let is_ace = t.kind == TowerKind::MonkeyAce;
-            if has_ab || is_bk || smfc_on || is_ace {
-                any_dynamic = true;
-            }
-            out[base + 8] = if has_ab && t.ability_cooldown <= 0.0 { BF16_ONE } else { BF16_ZERO };
-            if is_ace {
-                out[base + 9] = f32_to_bf16_rne((t.plane_x * inv_w).clamp(-0.5, 1.5));
-                out[base + 10] = f32_to_bf16_rne((t.plane_y * inv_h).clamp(-0.5, 1.5));
-                out[base + 11] = BF16_ACE_PATH[(t.flight_path as usize).min(3)];
+        let t = &p.towers[raw as usize];
+        let base = slot * TOWER_FEAT_DIM;
+        let has_ab = t.has_activated_ability();
+        let is_bk = t.is_bank();
+        let smfc_on = t.smfc_remaining_s > 0.0;
+        let is_ace = t.kind == TowerKind::MonkeyAce;
+        if has_ab || is_bk || smfc_on || is_ace {
+            any_dynamic = true;
+        }
+        out[base + 8] = if has_ab && t.ability_cooldown <= 0.0 { BF16_ONE } else { BF16_ZERO };
+        if is_ace {
+            out[base + 9] = f32_to_bf16_rne((t.plane_x * inv_w).clamp(-0.5, 1.5));
+            out[base + 10] = f32_to_bf16_rne((t.plane_y * inv_h).clamp(-0.5, 1.5));
+            out[base + 11] = BF16_ACE_PATH[(t.flight_path as usize).min(3)];
+        } else {
+            out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
+            out[base + 10] = if is_bk {
+                f32_to_bf16_rne((t.bank_balance / t.bank_capacity(&cfg.towers).max(1.0)).clamp(0.0, 1.0))
             } else {
-                out[base + 9] = if smfc_on { BF16_ONE } else { BF16_ZERO };
-                out[base + 10] = if is_bk {
-                    f32_to_bf16_rne((t.bank_balance / t.bank_capacity(&cfg.towers).max(1.0)).clamp(0.0, 1.0))
-                } else {
-                    BF16_ZERO
-                };
-            }
+                BF16_ZERO
+            };
         }
     }
     any_dynamic
@@ -913,24 +875,13 @@ fn write_player_towers_bf16(state: &MatchState, player_idx: usize, out: &mut [u1
     let inv_h = 1.0 / state.map.height;
 
     let mut any_dynamic = false;
-    let has_slot_table = p.slot_to_vec_idx.iter().any(|&v| v != u8::MAX);
-    if has_slot_table {
-        for slot in 0..MAX_OBS_TOWERS {
-            let base = slot * TOWER_FEAT_DIM;
-            let v_idx = p.slot_to_vec_idx[slot] as usize;
-            if v_idx < p.towers.len() {
-                any_dynamic |= write_single_tower_bf16(&p.towers[v_idx], cfg, inv_w, inv_h, out, base);
-            } else {
-                out[base..base + TOWER_FEAT_DIM].fill(0);
-            }
-        }
-    } else {
-        let n = p.towers.len().min(MAX_OBS_TOWERS);
-        for (slot, t) in p.towers.iter().take(n).enumerate() {
-            any_dynamic |= write_single_tower_bf16(t, cfg, inv_w, inv_h, out, slot * TOWER_FEAT_DIM);
-        }
-        if n < MAX_OBS_TOWERS {
-            out[n * TOWER_FEAT_DIM..PLAYER_TOWERS_DIM].fill(0);
+    for slot in 0..MAX_OBS_TOWERS {
+        let base = slot * TOWER_FEAT_DIM;
+        let raw = p.slot_to_vec_idx[slot];
+        if raw != u8::MAX && (raw as usize) < p.towers.len() {
+            any_dynamic |= write_single_tower_bf16(&p.towers[raw as usize], cfg, inv_w, inv_h, out, base);
+        } else {
+            out[base..base + TOWER_FEAT_DIM].fill(0);
         }
     }
     any_dynamic

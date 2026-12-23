@@ -1,0 +1,1007 @@
+{
+  "check1": {
+    "tower": {
+      "xy": [
+        336.0,
+        454.0
+      ],
+      "sell": 2528,
+      "pips": [
+        4,
+        2
+      ],
+      "target": "Target:Eirst",
+      "panel_crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1_jugg_panel.png"
+    },
+    "check1a": {
+      "red": [
+        {
+          "repeat": 0,
+          "pops_before": 0,
+          "pops_after": 4,
+          "delta_pops": 4,
+          "raw_ocr_after": "Pops: 4",
+          "conf_after": 0.977,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_red_r0.png"
+        },
+        {
+          "repeat": 1,
+          "pops_before": 4,
+          "pops_after": 8,
+          "delta_pops": 4,
+          "raw_ocr_after": "Pops: 8",
+          "conf_after": 0.92,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_red_r1.png"
+        },
+        {
+          "repeat": 2,
+          "pops_before": 8,
+          "pops_after": 10,
+          "delta_pops": 2,
+          "raw_ocr_after": "Pops: 10",
+          "conf_after": 0.946,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_red_r2.png"
+        }
+      ],
+      "lead": [
+        {
+          "repeat": 0,
+          "pops_before": 10,
+          "pops_after": 32,
+          "delta_pops": 22,
+          "raw_ocr_after": "Pops: 32",
+          "conf_after": 0.963,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_lead_r0.png"
+        },
+        {
+          "repeat": 1,
+          "pops_before": 32,
+          "pops_after": 34,
+          "delta_pops": 2,
+          "raw_ocr_after": "Pops: 34",
+          "conf_after": 0.964,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_lead_r1.png"
+        },
+        {
+          "repeat": 2,
+          "pops_before": 34,
+          "pops_after": 36,
+          "delta_pops": 2,
+          "raw_ocr_after": "Pops: 36",
+          "conf_after": 0.95,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_lead_r2.png"
+        }
+      ],
+      "ceramic": [
+        {
+          "repeat": 0,
+          "pops_before": 36,
+          "pops_after": 65,
+          "delta_pops": 29,
+          "raw_ocr_after": "Pops: 65",
+          "conf_after": 0.961,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_ceramic_r0.png"
+        },
+        {
+          "repeat": 1,
+          "pops_before": 65,
+          "pops_after": 121,
+          "delta_pops": 56,
+          "raw_ocr_after": "Pops: 121",
+          "conf_after": 0.981,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_ceramic_r1.png"
+        },
+        {
+          "repeat": 2,
+          "pops_before": 121,
+          "pops_after": 150,
+          "delta_pops": 29,
+          "raw_ocr_after": "Pops: 150",
+          "conf_after": 0.978,
+          "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_ceramic_r2.png"
+        }
+      ]
+    },
+    "check1b_fps": 29.2
+  },
+  "check2": {
+    "tower": {
+      "xy": [
+        254.0,
+        520.0
+      ],
+      "sell": 4160,
+      "pips": [
+        1,
+        3
+      ],
+      "path": "circle (ar=0.96)",
+      "panel_crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check2_ace_panel.png"
+    },
+    "n_frames": 250,
+    "duration_s": 7.8,
+    "fps": 32.1
+  },
+  "check3_locate": {
+    "sell": 17360,
+    "pips": [
+      0,
+      4
+    ],
+    "ui_selected": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_ui_selected.png",
+    "ui_deselected": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_ui_deselected.png",
+    "ui_grid": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_ui_grid.png"
+  },
+  "check4": {
+    "trials": [
+      {
+        "tag": "red_125",
+        "bloon": "red",
+        "dart_xy": [
+          201.0,
+          100.0
+        ],
+        "sell": 160,
+        "toml_min_dist_px": 125.28,
+        "toml_closest_pt": [
+          305.3,
+          169.4
+        ],
+        "emp_moab_min_dist_px": null,
+        "emp_moab_closest_xy": null,
+        "pops": 1,
+        "raw_ocr": "Pops: 1",
+        "conf": 0.931,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_red_125_red_pops.png"
+      },
+      {
+        "tag": "red_135",
+        "bloon": "red",
+        "dart_xy": [
+          190.0,
+          100.0
+        ],
+        "sell": 160,
+        "toml_min_dist_px": 134.58,
+        "toml_closest_pt": [
+          305.3,
+          169.4
+        ],
+        "emp_moab_min_dist_px": null,
+        "emp_moab_closest_xy": null,
+        "pops": 1,
+        "raw_ocr": "Pops: 1",
+        "conf": 0.931,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_red_135_red_pops.png"
+      },
+      {
+        "tag": "moab_135",
+        "bloon": "moab",
+        "dart_xy": [
+          190.0,
+          100.0
+        ],
+        "sell": 160,
+        "toml_min_dist_px": 134.58,
+        "toml_closest_pt": [
+          305.3,
+          169.4
+        ],
+        "emp_moab_min_dist_px": 130.51,
+        "emp_moab_closest_xy": [
+          299.9,
+          170.4
+        ],
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "conf": 0.883,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_moab_135_moab_pops.png"
+      },
+      {
+        "tag": "moab_150",
+        "bloon": "moab",
+        "dart_xy": [
+          172.0,
+          100.0
+        ],
+        "sell": 160,
+        "toml_min_dist_px": 150.28,
+        "toml_closest_pt": [
+          305.3,
+          169.4
+        ],
+        "emp_moab_min_dist_px": 147.05,
+        "emp_moab_closest_xy": [
+          301.4,
+          169.8
+        ],
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "conf": 0.883,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_moab_150_moab_pops.png"
+      },
+      {
+        "tag": "moab_165",
+        "bloon": "moab",
+        "dart_xy": [
+          156.0,
+          100.0
+        ],
+        "sell": 160,
+        "toml_min_dist_px": 164.64,
+        "toml_closest_pt": [
+          305.3,
+          169.4
+        ],
+        "emp_moab_min_dist_px": 162.42,
+        "emp_moab_closest_xy": [
+          303.0,
+          169.1
+        ],
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "conf": 0.883,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_moab_165_moab_pops.png"
+      },
+      {
+        "tag": "moab_180",
+        "bloon": "moab",
+        "dart_xy": [
+          140.0,
+          100.0
+        ],
+        "sell": 160,
+        "toml_min_dist_px": 179.28,
+        "toml_closest_pt": [
+          305.3,
+          169.4
+        ],
+        "emp_moab_min_dist_px": 174.71,
+        "emp_moab_closest_xy": [
+          299.9,
+          170.4
+        ],
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "conf": 0.883,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_moab_180_moab_pops.png"
+      },
+      {
+        "tag": "moab_125",
+        "bloon": "moab",
+        "dart_xy": [
+          201.0,
+          100.0
+        ],
+        "sell": 160,
+        "toml_min_dist_px": 125.28,
+        "toml_closest_pt": [
+          305.3,
+          169.4
+        ],
+        "emp_moab_min_dist_px": 53.87,
+        "emp_moab_closest_xy": [
+          243.0,
+          66.3
+        ],
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "conf": 0.883,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_moab_125_moab_pops.png"
+      }
+    ],
+    "toml_bracket_px": [
+      null,
+      125.28
+    ],
+    "emp_moab_bracket_px": [
+      null,
+      53.87
+    ]
+  },
+  "check1a_audit": {
+    "sell": 2528,
+    "pips": [
+      4,
+      2
+    ],
+    "records": [
+      {
+        "tag": "red_r0",
+        "bloon": "red",
+        "before": 0,
+        "after": 2,
+        "delta": 2,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_red_r0.png"
+      },
+      {
+        "tag": "red_r1",
+        "bloon": "red",
+        "before": 2,
+        "after": 4,
+        "delta": 2,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_red_r1.png"
+      },
+      {
+        "tag": "red_r2",
+        "bloon": "red",
+        "before": 4,
+        "after": 6,
+        "delta": 2,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_red_r2.png"
+      },
+      {
+        "tag": "blue_r0",
+        "bloon": "blue",
+        "before": 6,
+        "after": 8,
+        "delta": 2,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_blue_r0.png"
+      },
+      {
+        "tag": "blue_r1",
+        "bloon": "blue",
+        "before": 8,
+        "after": 10,
+        "delta": 2,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_blue_r1.png"
+      },
+      {
+        "tag": "lead_hit1_r0",
+        "bloon": "lead",
+        "before": 10,
+        "after": 12,
+        "delta": 2,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_lead_hit1_r0.png"
+      },
+      {
+        "tag": "lead_hit1_r1",
+        "bloon": "lead",
+        "before": 12,
+        "after": 14,
+        "delta": 2,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_lead_hit1_r1.png"
+      },
+      {
+        "tag": "ceram_r0",
+        "bloon": "ceramic",
+        "before": 14,
+        "after": 15,
+        "delta": 1,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_ceram_r0.png"
+      },
+      {
+        "tag": "ceram_r1",
+        "bloon": "ceramic",
+        "before": 15,
+        "after": 16,
+        "delta": 1,
+        "timeline": [
+          {
+            "t": 0.0,
+            "pops": null,
+            "raw": ""
+          }
+        ],
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check1a_audit_ceram_r1.png"
+      }
+    ]
+  },
+  "check3_filter": {
+    "sell": 17360,
+    "pips": [
+      0,
+      4
+    ],
+    "filter_shots": [
+      "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_filter_click1.png",
+      "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_filter_click2.png",
+      "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_filter_click3.png"
+    ]
+  },
+  "check4_v2": {
+    "trials": [
+      {
+        "tag": "d060",
+        "dart_xy": [
+          255.0,
+          136.0
+        ],
+        "toml_min_dist_px": 60.38,
+        "emp_min_dist_px": 21.05,
+        "emp_closest_xy": [
+          270.6,
+          121.9
+        ],
+        "emp_closest_t_s": 5.39,
+        "first_pop_t_s": null,
+        "first_pop_dist_px": null,
+        "first_pop_xy": null,
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d060_pops.png",
+        "closest_frame": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d060_closest.png"
+      },
+      {
+        "tag": "d100",
+        "dart_xy": [
+          221.0,
+          115.0
+        ],
+        "toml_min_dist_px": 100.33,
+        "emp_min_dist_px": 32.84,
+        "emp_closest_xy": [
+          253.6,
+          119.0
+        ],
+        "emp_closest_t_s": 5.23,
+        "first_pop_t_s": null,
+        "first_pop_dist_px": null,
+        "first_pop_xy": null,
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d100_pops.png",
+        "closest_frame": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d100_closest.png"
+      },
+      {
+        "tag": "d125",
+        "dart_xy": [
+          201.0,
+          100.0
+        ],
+        "toml_min_dist_px": 125.28,
+        "emp_min_dist_px": 52.83,
+        "emp_closest_xy": [
+          251.7,
+          115.0
+        ],
+        "emp_closest_t_s": 5.15,
+        "first_pop_t_s": null,
+        "first_pop_dist_px": null,
+        "first_pop_xy": null,
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d125_pops.png",
+        "closest_frame": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d125_closest.png"
+      },
+      {
+        "tag": "d135",
+        "dart_xy": [
+          190.0,
+          100.0
+        ],
+        "toml_min_dist_px": 134.58,
+        "emp_min_dist_px": 66.38,
+        "emp_closest_xy": [
+          253.6,
+          119.0
+        ],
+        "emp_closest_t_s": 5.23,
+        "first_pop_t_s": null,
+        "first_pop_dist_px": null,
+        "first_pop_xy": null,
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d135_pops.png",
+        "closest_frame": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d135_closest.png"
+      },
+      {
+        "tag": "d150",
+        "dart_xy": [
+          172.0,
+          100.0
+        ],
+        "toml_min_dist_px": 150.28,
+        "emp_min_dist_px": 80.2,
+        "emp_closest_xy": [
+          251.2,
+          112.9
+        ],
+        "emp_closest_t_s": 5.11,
+        "first_pop_t_s": null,
+        "first_pop_dist_px": null,
+        "first_pop_xy": null,
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d150_pops.png",
+        "closest_frame": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d150_closest.png"
+      },
+      {
+        "tag": "d165",
+        "dart_xy": [
+          156.0,
+          100.0
+        ],
+        "toml_min_dist_px": 164.64,
+        "emp_min_dist_px": 96.83,
+        "emp_closest_xy": [
+          251.7,
+          115.0
+        ],
+        "emp_closest_t_s": 5.15,
+        "first_pop_t_s": null,
+        "first_pop_dist_px": null,
+        "first_pop_xy": null,
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d165_pops.png",
+        "closest_frame": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d165_closest.png"
+      },
+      {
+        "tag": "d180",
+        "dart_xy": [
+          140.0,
+          100.0
+        ],
+        "toml_min_dist_px": 179.28,
+        "emp_min_dist_px": 119.15,
+        "emp_closest_xy": [
+          258.8,
+          108.6
+        ],
+        "emp_closest_t_s": 4.82,
+        "first_pop_t_s": null,
+        "first_pop_dist_px": null,
+        "first_pop_xy": null,
+        "pops": 0,
+        "raw_ocr": "Pops: Q",
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d180_pops.png",
+        "closest_frame": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4v2_d180_closest.png"
+      }
+    ]
+  },
+  "check3_active": {
+    "sell": 17360,
+    "pips": [
+      0,
+      4
+    ],
+    "towers_desel": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_towers_desel.png",
+    "active_moab": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_active_moab.png",
+    "active_towers": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_active_towers.png",
+    "active_selected": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_active_selected.png"
+  },
+  "check4_multi": {
+    "pass_a_corner": {
+      "pass": "A",
+      "darts": [
+        {
+          "id": "A0",
+          "xy": [
+            160.0,
+            115.0
+          ],
+          "toml_d": 155.15,
+          "closest_pt": [
+            305.3,
+            169.4
+          ],
+          "frac": 0.21,
+          "patch_mean_diff": 28.8,
+          "patch_changed_frac": 0.643,
+          "targeted_moab": true
+        },
+        {
+          "id": "A1",
+          "xy": [
+            156.0,
+            80.0
+          ],
+          "toml_d": 174.02,
+          "closest_pt": [
+            305.3,
+            169.4
+          ],
+          "frac": 0.21,
+          "patch_mean_diff": 28.72,
+          "patch_changed_frac": 0.637,
+          "targeted_moab": true
+        },
+        {
+          "id": "A2",
+          "xy": [
+            135.0,
+            115.0
+          ],
+          "toml_d": 178.78,
+          "closest_pt": [
+            305.3,
+            169.4
+          ],
+          "frac": 0.21,
+          "patch_mean_diff": 9.56,
+          "patch_changed_frac": 0.224,
+          "targeted_moab": true
+        },
+        {
+          "id": "A3",
+          "xy": [
+            134.0,
+            80.0
+          ],
+          "toml_d": 193.23,
+          "closest_pt": [
+            305.3,
+            169.4
+          ],
+          "frac": 0.21,
+          "patch_mean_diff": 18.63,
+          "patch_changed_frac": 0.438,
+          "targeted_moab": true
+        },
+        {
+          "id": "A4",
+          "xy": [
+            112.0,
+            115.0
+          ],
+          "toml_d": 200.81,
+          "closest_pt": [
+            305.3,
+            169.4
+          ],
+          "frac": 0.21,
+          "patch_mean_diff": 0.0,
+          "patch_changed_frac": 0.0,
+          "targeted_moab": false
+        },
+        {
+          "id": "A5",
+          "xy": [
+            112.0,
+            80.0
+          ],
+          "toml_d": 212.97,
+          "closest_pt": [
+            305.3,
+            169.4
+          ],
+          "frac": 0.21,
+          "patch_mean_diff": 3.71,
+          "patch_changed_frac": 0.077,
+          "targeted_moab": false
+        },
+        {
+          "id": "A6",
+          "xy": [
+            90.0,
+            80.0
+          ],
+          "toml_d": 233.12,
+          "closest_pt": [
+            305.3,
+            169.4
+          ],
+          "frac": 0.21,
+          "patch_mean_diff": 0.0,
+          "patch_changed_frac": 0.0,
+          "targeted_moab": false
+        }
+      ],
+      "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_multi_A_proof.png"
+    },
+    "pass_b_straight": {
+      "pass": "B",
+      "darts": [
+        {
+          "id": "B0",
+          "xy": [
+            52.0,
+            185.0
+          ],
+          "toml_d": 135.08,
+          "closest_pt": [
+            75.6,
+            318.0
+          ],
+          "frac": 0.937,
+          "patch_mean_diff": 30.49,
+          "patch_changed_frac": 0.672,
+          "targeted_moab": true
+        },
+        {
+          "id": "B1",
+          "xy": [
+            28.0,
+            175.0
+          ],
+          "toml_d": 149.8,
+          "closest_pt": [
+            59.4,
+            321.5
+          ],
+          "frac": 0.951,
+          "patch_mean_diff": 32.71,
+          "patch_changed_frac": 0.631,
+          "targeted_moab": true
+        },
+        {
+          "id": "B2",
+          "xy": [
+            52.0,
+            158.0
+          ],
+          "toml_d": 161.73,
+          "closest_pt": [
+            75.6,
+            318.0
+          ],
+          "frac": 0.937,
+          "patch_mean_diff": 31.4,
+          "patch_changed_frac": 0.666,
+          "targeted_moab": true
+        },
+        {
+          "id": "B3",
+          "xy": [
+            28.0,
+            148.0
+          ],
+          "toml_d": 176.2,
+          "closest_pt": [
+            64.9,
+            320.3
+          ],
+          "frac": 0.946,
+          "patch_mean_diff": 29.5,
+          "patch_changed_frac": 0.681,
+          "targeted_moab": true
+        },
+        {
+          "id": "B4",
+          "xy": [
+            52.0,
+            132.0
+          ],
+          "toml_d": 187.49,
+          "closest_pt": [
+            75.6,
+            318.0
+          ],
+          "frac": 0.937,
+          "patch_mean_diff": 11.13,
+          "patch_changed_frac": 0.271,
+          "targeted_moab": true
+        },
+        {
+          "id": "B5",
+          "xy": [
+            28.0,
+            120.0
+          ],
+          "toml_d": 203.58,
+          "closest_pt": [
+            70.7,
+            319.1
+          ],
+          "frac": 0.941,
+          "patch_mean_diff": 20.39,
+          "patch_changed_frac": 0.37,
+          "targeted_moab": true
+        },
+        {
+          "id": "B6",
+          "xy": [
+            52.0,
+            102.0
+          ],
+          "toml_d": 217.29,
+          "closest_pt": [
+            75.6,
+            318.0
+          ],
+          "frac": 0.937,
+          "patch_mean_diff": 0.0,
+          "patch_changed_frac": 0.0,
+          "targeted_moab": false
+        }
+      ],
+      "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_multi_B_proof.png"
+    }
+  },
+  "check3": {
+    "tower": {
+      "xy": [
+        60.0,
+        100.0
+      ],
+      "sell": 17360,
+      "pips": [
+        0,
+        4
+      ],
+      "path": "fig8 (ar=0.60)",
+      "panel_crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_panel.png"
+    },
+    "gz_uv": [
+      0.2085,
+      0.4599
+    ],
+    "trials": [
+      {
+        "repeat": 0,
+        "pops_before": 0,
+        "pops_pre_gz": 0,
+        "pops_after": 5,
+        "delta_from_pre_gz": 5,
+        "delta_from_start": 5,
+        "raw_ocr_after": "Pops: 5",
+        "conf_after": 0.97,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_moab_r0_pops.png"
+      },
+      {
+        "repeat": 1,
+        "pops_before": 5,
+        "pops_pre_gz": 5,
+        "pops_after": 10,
+        "delta_from_pre_gz": 5,
+        "delta_from_start": 5,
+        "raw_ocr_after": "Pops: 10",
+        "conf_after": 0.946,
+        "crop": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check3_gz_moab_r1_pops.png"
+      }
+    ]
+  },
+  "check4_pin": {
+    "trials": [
+      {
+        "tag": "c_185",
+        "dart_xy": [
+          134.0,
+          100.0
+        ],
+        "toml_min_dist_px": 184.82,
+        "closest_pt": [
+          305.3,
+          169.4
+        ],
+        "targeted_moab": true,
+        "patch_mean_diff": 49.8,
+        "patch_chg_frac": 0.608,
+        "first_turn_t_s": 4.65,
+        "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_pin_c_185.png"
+      },
+      {
+        "tag": "c_190",
+        "dart_xy": [
+          128.0,
+          100.0
+        ],
+        "toml_min_dist_px": 190.4,
+        "closest_pt": [
+          305.3,
+          169.4
+        ],
+        "targeted_moab": true,
+        "patch_mean_diff": 45.59,
+        "patch_chg_frac": 0.581,
+        "first_turn_t_s": 4.69,
+        "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_pin_c_190.png"
+      },
+      {
+        "tag": "c_195",
+        "dart_xy": [
+          123.0,
+          100.0
+        ],
+        "toml_min_dist_px": 195.06,
+        "closest_pt": [
+          305.3,
+          169.4
+        ],
+        "targeted_moab": true,
+        "patch_mean_diff": 42.18,
+        "patch_chg_frac": 0.52,
+        "first_turn_t_s": 4.78,
+        "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_pin_c_195.png"
+      },
+      {
+        "tag": "c_200",
+        "dart_xy": [
+          118.0,
+          100.0
+        ],
+        "toml_min_dist_px": 199.74,
+        "closest_pt": [
+          305.3,
+          169.4
+        ],
+        "targeted_moab": false,
+        "patch_mean_diff": 0.0,
+        "patch_chg_frac": 0.0,
+        "first_turn_t_s": null,
+        "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_pin_c_200.png"
+      },
+      {
+        "tag": "s_185",
+        "dart_xy": [
+          35.0,
+          138.0
+        ],
+        "toml_min_dist_px": 184.51,
+        "closest_pt": [
+          73.7,
+          318.4
+        ],
+        "targeted_moab": false,
+        "patch_mean_diff": 0.0,
+        "patch_chg_frac": 0.0,
+        "first_turn_t_s": null,
+        "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_pin_s_185.png"
+      },
+      {
+        "tag": "s_194",
+        "dart_xy": [
+          35.0,
+          128.0
+        ],
+        "toml_min_dist_px": 194.29,
+        "closest_pt": [
+          75.6,
+          318.0
+        ],
+        "targeted_moab": false,
+        "patch_mean_diff": 0.0,
+        "patch_chg_frac": 0.0,
+        "first_turn_t_s": null,
+        "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\gate0_sandbox\\check4_pin_s_194.png"
+      }
+    ]
+  }
+}

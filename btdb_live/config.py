@@ -151,26 +151,26 @@ FARM_SLOTS: List[Tuple[float, float]] = [
     (246.0, 482.0),
 ]
 
-# BloonKind enum order matching crates/btdb-sim/src/config.rs (15 kinds total)
+# BloonKind enum order matching crates/btdb-sim/src/config.rs (14 kinds total)
 BLOON_NAMES: List[str] = [
     "Red", "Blue", "Green", "Yellow", "Pink",
     "Black", "White", "Lead", "Zebra", "Rainbow",
-    "Ceramic", "Moab", "Bfb", "Zomg", "Ddt",
+    "Ceramic", "Moab", "Bfb", "Zomg",
 ]
 BLOON_RBE: List[float] = [
     1.0, 2.0, 3.0, 4.0, 5.0,
     11.0, 11.0, 23.0, 23.0, 47.0,
-    104.0, 616.0, 3164.0, 16656.0, 1000.0,
+    104.0, 616.0, 3164.0, 16656.0,
 ]
 BLOON_IS_MOAB: List[bool] = [
     False, False, False, False, False,
     False, False, False, False, False,
-    False, True, True, True, True,
+    False, True, True, True,
 ]
 BLOON_MOAB_HP: List[float] = [
     0.0, 0.0, 0.0, 0.0, 0.0,
     0.0, 0.0, 0.0, 0.0, 0.0,
-    0.0, 200.0, 700.0, 4000.0, 400.0,
+    0.0, 200.0, 700.0, 4000.0,
 ]
 
 

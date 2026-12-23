@@ -35,8 +35,12 @@ pub enum Action {
     },
     TowerBoost,
     BloonBoost,
-    /// Places a bundle of 20 Red Hot Spikes along the track at `track_frac` in [0.0..1.0].
+    /// Places a bundle of 20 Red Hot Spikes along the opponent-sent track (`sent_path`) at `track_frac` in [0.0..1.0].
     PlaceSpikes {
+        track_frac: f32,
+    },
+    /// Places a bundle of 20 Red Hot Spikes along the natural AI track (`ai_path`) at `track_frac` in [0.0..1.0].
+    PlaceSpikesAi {
         track_frac: f32,
     },
 }

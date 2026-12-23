@@ -46,8 +46,9 @@ pub use replay::ReplayFile;
 pub use state::{MatchState, MatchStateSnapshot, SpatialScratch, Winner};
 pub use tower::{AceFlightPath, TargetMode, TowerKind};
 pub use v5_mdp::{
-    compute_v5_masks_into, decode_v5_action, extract_observation_v5_into, extract_v5_pair_bf16,
-    fine64_to_micro16, round_send_mask_and_costs, step_v5_one_macro_frame,
+    compute_v5_masks_into, compute_v5_masks_into_ext, decode_v5_action,
+    extract_observation_v5_into, extract_v5_pair_bf16, fine64_to_micro16,
+    round_send_mask_and_costs, step_v5_one_macro_frame,
     validate_intent_and_cost, write_v5_private_intent_bf16, write_v5_private_intent_f32,
     ReserveTarget, V5Action, V5PlaceMode, V5PlayerMdpState, V5_ACTION_NAMES, V5_MICRO_CELLS,
     V5_NUM_PTR_TYPES, V5_NUM_SENDS, V5_NUM_TYPES, V5_PLACE_TYPES, V5_PTR_TYPE_START,
@@ -2613,7 +2614,8 @@ mod tests {
         let mut st = state::MatchState::new(cfg.clone(), map.clone());
         let p_idx = 0;
         st.players[p_idx].cash = 5000.0;
-        // 1. Off-pitch Ace on outer apex of FigureInfinite must NOT fire darts across the pitch wall.
+        // 1. Live Gate 0 Check 2 verified: off-pitch Ace STILL fires radial darts; outward darts
+        // are culled immediately while inward-traveling darts survive and fly onto the pitch!
         let pad_x = map.width - 18.0;
         let pad_y = 260.0;
         let r8 = cfg.towers.monkey_ace.figure_radius;
@@ -2621,7 +2623,7 @@ mod tests {
         let mut ace = tower::Tower::new(id, tower::TowerKind::MonkeyAce, pad_x, pad_y, &cfg.towers);
         ace.set_ace_path(tower::AceFlightPath::FigureInfinite);
         ace.ace_lobe = 1;
-        ace.plane_x = pad_x + 1.5 * r8;
+        ace.plane_x = pad_x + 0.5 * r8; // off-pitch right (x > map.width)
         ace.plane_y = pad_y;
         ace.plane_dx = -1.0;
         ace.plane_dy = 0.0;
@@ -2644,21 +2646,39 @@ mod tests {
         st.pregame_remaining_s = 0.0;
         st.step(&[], &[]);
         assert!(
-            st.players[p_idx].projectiles.is_empty(),
-            "Off-pitch Ace darts must not cross the pitch boundary (live BTDB1 v6.24: 0 crossings)"
+            !st.players[p_idx].projectiles.is_empty(),
+            "Off-pitch Ace must fire inward-traveling darts onto the pitch (Gate 0 Check 2)"
         );
+        for pr in &st.players[p_idx].projectiles {
+            assert!(
+                pr.vx < 0.0 || pr.x <= map.width,
+                "Outward-moving darts past right wall must be culled immediately (got x={:.1}, vx={:.1})",
+                pr.x,
+                pr.vx
+            );
+        }
 
-        // 2. On-pitch Ace darts must despawn cleanly once crossing [0, map.width] x [0, map.height].
+        // 2. Outward-moving darts leaving [0, map.width] x [0, map.height] are culled cleanly.
+        st.players[p_idx].projectiles.clear();
+        st.players[p_idx].proj_hits.clear();
         st.players[p_idx].towers[0].plane_x = map.width - 12.0;
         st.players[p_idx].towers[0].plane_y = pad_y;
         st.players[p_idx].towers[0].attack_timer = 0.0;
         st.step(&[], &[]);
         assert!(!st.players[p_idx].projectiles.is_empty());
         for pr in &st.players[p_idx].projectiles {
-            assert!(
-                pr.x >= 0.0 && pr.x <= map.width && pr.y >= 0.0 && pr.y <= map.height,
-                "All surviving projectiles must stay strictly inside [0, width] x [0, height]"
-            );
+            if pr.x > map.width {
+                assert!(pr.vx < 0.0, "Outward-moving dart past right wall must be culled");
+            }
+            if pr.x < 0.0 {
+                assert!(pr.vx > 0.0, "Outward-moving dart past left wall must be culled");
+            }
+            if pr.y > map.height {
+                assert!(pr.vy < 0.0, "Outward-moving dart past bottom wall must be culled");
+            }
+            if pr.y < 0.0 {
+                assert!(pr.vy > 0.0, "Outward-moving dart past top wall must be culled");
+            }
         }
     }
 
@@ -2836,29 +2856,31 @@ mod tests {
     }
 
     #[test]
-    fn truth_gate_moab_absorbs_excess_damage_no_cascade_to_children() {
+    fn truth_gate_gz_wipes_moab_and_all_children_no_soak() {
         let (cfg, map) = load_test_env();
-        // 1. GZ (400 Normal dmg) vs 200-HP MOAB -> pops MOAB shell, leaves 4 intact 10-HP Ceramics!
+        // 1. Live Gate 0 Check 3 verified: 1x GZ (400 Normal dmg) vs 200-HP MOAB carries leftover
+        // 200 dmg through into all 4 child Ceramics and their descendants -> 0 bloons remaining!
         let mut st = MatchState::new(cfg.clone(), map.clone());
         st.pregame_remaining_s = 100.0;
         let spot = bots::find_best_spot(&st, 0, TowerKind::MonkeyAce, 150.0, 200.0).expect("ace spot");
         let gz_id = place_and_upgrade(&mut st, TowerKind::MonkeyAce, spot.0, spot.1, 0, 4);
         spawn_bloon_at(&mut st, BloonKind::Moab, 300.0, false, 18);
         assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: gz_id }), ActionResult::Applied);
-        assert_eq!(st.players[0].bloons.len(), 4, "Popped MOAB must spawn exactly 4 Ceramics");
-        for b in &st.players[0].bloons {
-            assert_eq!(b.kind, BloonKind::Ceramic);
-            assert_eq!(b.hp, 10, "Child Ceramic must have full 10 HP (MOAB absorbs excess GZ damage)");
-        }
+        assert!(
+            st.players[0].bloons.is_empty(),
+            "1x GZ (400 dmg) must wipe MOAB + all 4 child Ceramics (got {} bloons left)",
+            st.players[0].bloons.len()
+        );
+        assert_eq!(st.players[0].total_pops, 616, "Full MOAB wipe must award 616 RBE pops");
 
-        // 2. Direct apply_damage_ext_inplace on 700-HP BFB with 1000 dmg -> 4 intact 200-HP MOABs!
+        // 2. Direct apply_damage_ext_inplace on 700-HP BFB with 1000 dmg -> 300 leftover cascades into all 4 MOABs!
         let mut bfb = bloon::Bloon::spawn(
             99, BloonKind::Bfb, BloonKind::Bfb, 300.0, false, false, false, 20, &cfg.bloons, &map,
         );
         let mut next_id = 100u32;
         let mut children = Vec::new();
         let mut statuses = bloon::BloonStatusTable::new();
-        let (pops, _, alive) = bfb.apply_damage_ext_inplace(
+        let (_pops, _, alive) = bfb.apply_damage_ext_inplace(
             1000,
             bloon::DamageType::Normal,
             0,
@@ -2869,15 +2891,8 @@ mod tests {
             &mut children,
             &mut statuses,
         );
-        assert!(alive, "In-place BFB pop must mutate self into child 0 MOAB");
-        assert_eq!(pops, 700, "Pops must equal BFB shell HP (700), not include excess");
-        assert_eq!(bfb.kind, BloonKind::Moab);
-        assert_eq!(bfb.hp, 200, "Child 0 MOAB must have full 200 HP");
-        assert_eq!(children.len(), 3, "Remaining 3 sibling MOABs spawned");
-        for ch in &children {
-            assert_eq!(ch.kind, BloonKind::Moab);
-            assert_eq!(ch.hp, 200, "Sibling MOAB must have full 200 HP");
-        }
+        assert!(!alive, "1000 dmg on 700-HP BFB cascades 300 dmg through MOABs + Ceramics -> wiped");
+        assert!(children.is_empty(), "300 leftover dmg wipes 200-HP MOABs + 10-HP Ceramics + descendants");
     }
 
     #[test]
@@ -3268,5 +3283,158 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn gate0_juggernaut_speed_700_and_ceramic_bonus_no_cascade() {
+        let (cfg, map) = load_test_env();
+        assert!((cfg.towers.dart_monkey.juggernaut_projectile_speed - 700.0).abs() < 1e-3);
+        assert!((cfg.towers.dart_monkey.juggernaut_lifetime_s - 0.85).abs() < 1e-3);
+
+        // Ceramic (10 HP) hit by Juggernaut (1 base + 4 ceramic_bonus = 5 dmg):
+        // Hit 1 -> 5 HP Ceramic; Hit 2 -> 2 intact Rainbows with ZERO ceramic-bonus cascade!
+        let mut ceram = bloon::Bloon::spawn(
+            10, BloonKind::Ceramic, BloonKind::Ceramic, 200.0, false, false, false, 12, &cfg.bloons, &map,
+        );
+        let mut next_id = 11u32;
+        let mut children = Vec::new();
+        let mut statuses = bloon::BloonStatusTable::new();
+        let (p1, _, alive1) = ceram.apply_damage_ext(
+            1, bloon::DamageType::Shatter, 4, 0, &cfg.bloons, &map, &mut next_id, &mut children, &mut statuses,
+        );
+        assert!(alive1 && p1 == 5 && ceram.hp == 5 && children.is_empty());
+
+        let (p2, _, alive2) = ceram.apply_damage_ext(
+            1, bloon::DamageType::Shatter, 4, 0, &cfg.bloons, &map, &mut next_id, &mut children, &mut statuses,
+        );
+        assert!(!alive2 && p2 == 5);
+        assert_eq!(children.len(), 2, "Ceramic Hit #2 must spawn exactly 2 intact Rainbows");
+        assert!(children.iter().all(|c| c.kind == BloonKind::Rainbow && c.hp == 1));
+    }
+
+    #[test]
+    fn gate0_moab_1x_vs_non_moab_045x_targeting_radius() {
+        let (cfg, map) = load_test_env();
+        let base_r = cfg.towers.dart_monkey.base_range; // 129.0
+        let moab_r = cfg.bloons.radius[BloonKind::Moab as usize]; // 57.0
+        assert!((cfg.bloons.target_radius[BloonKind::Moab as usize] - moab_r).abs() < 1e-3);
+        assert!((cfg.bloons.target_radius[BloonKind::Red as usize] - 0.45 * cfg.bloons.radius[BloonKind::Red as usize]).abs() < 1e-3);
+
+        // 0-0 Dart at (200, 300) vs MOAB at dist 180px (<= 129 + 57 = 186): MUST FIRE!
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        let tid = st.players[0].alloc_id();
+        st.players[0].push_tower(tower::Tower::new(tid, TowerKind::DartMonkey, 200.0, 300.0, &cfg.towers));
+        let bid = st.players[0].alloc_id();
+        let mut moab = bloon::Bloon::spawn(bid, BloonKind::Moab, BloonKind::Moab, 100.0, false, false, false, 18, &cfg.bloons, &map);
+        moab.x = 200.0 + base_r + 50.0; // 179.0px away (< 186px, > 129 + 0.45*57 = 154.65px)
+        moab.y = 300.0;
+        st.players[0].bloons.push(moab);
+        st.step(&[], &[]);
+        assert!(!st.players[0].projectiles.is_empty(), "0-0 Dart must target MOAB at 179px (1.0x hull radius)");
+
+        // Same 0-0 Dart vs Ceramic at dist 145px (> 129 + 0.45*25 = 140.25px): MUST NOT FIRE!
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 100.0;
+        let tid2 = st2.players[0].alloc_id();
+        st2.players[0].push_tower(tower::Tower::new(tid2, TowerKind::DartMonkey, 200.0, 300.0, &cfg.towers));
+        let bid2 = st2.players[0].alloc_id();
+        let mut cer = bloon::Bloon::spawn(bid2, BloonKind::Ceramic, BloonKind::Ceramic, 100.0, false, false, false, 12, &cfg.bloons, &map);
+        cer.x = 200.0 + base_r + 16.0; // 145px away
+        cer.y = 300.0;
+        st2.players[0].bloons.push(cer);
+        st2.step(&[], &[]);
+        assert!(st2.players[0].projectiles.is_empty(), "0-0 Dart must NOT target Ceramic at 145px (0.45x non-MOAB radius)");
+    }
+
+    #[test]
+    fn gate0_place_spikes_ai_and_bia_mid_round_guard_and_sent_groups() {
+        let (cfg, map) = load_test_env();
+        // 1. PlaceSpikesAi places spikes on ai_path (not sent_path)
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 0.0;
+        assert_eq!(st.apply_action(0, Action::PlaceSpikesAi { track_frac: 0.94 }), ActionResult::Applied);
+        let sp = &st.players[0].spike_piles[0];
+        let (ax, ay) = map.ai_path.sample_pos(0.94 * map.ai_path.total_length);
+        assert!((sp.x - ax).abs() < 1e-3 && (sp.y - ay).abs() < 1e-3);
+
+        // 2. x-3 -> x-4 BIA mid-round upgrade sets bunches_emitted_this_round = 255 (no same-round payout)
+        let mut st_bia = MatchState::new(cfg.clone(), map.clone());
+        st_bia.pregame_remaining_s = 0.0;
+        st_bia.round = 10;
+        st_bia.round_elapsed_s = 3.0;
+        st_bia.players[0].cash = 50_000.0;
+        st_bia.players[0].eco = 300.0;
+        let fspot = bots::find_best_spot(&st_bia, 0, TowerKind::BananaFarm, 80.0, 90.0).expect("farm spot");
+        let fid = place_and_upgrade(&mut st_bia, TowerKind::BananaFarm, fspot.0, fspot.1, 2, 3);
+        st_bia.players[0].towers.iter_mut().find(|t| t.id == fid).unwrap().bunches_emitted_this_round = 0;
+        assert_eq!(st_bia.apply_action(0, Action::Upgrade { tower_id: fid, path: 1 }), ActionResult::Applied);
+        assert_eq!(
+            st_bia.players[0].towers.iter().find(|t| t.id == fid).unwrap().bunches_emitted_this_round,
+            255,
+            "Mid-round x-3 -> x-4 BIA upgrade must guard against same-round payout"
+        );
+        st_bia.round_all_spawned = true;
+        st_bia.players[0].bloons.clear();
+        st_bia.players[1].bloons.clear();
+        st_bia.stall_timer_s = cfg.rounds.max_stall_after_spawn_s;
+        st_bia.step(&[], &[]);
+        assert!((st_bia.players[0].eco - 300.0).abs() < 1e-3, "No same-round BIA eco bonus on mid-round upgrade");
+        assert!(st_bia.players[0].towers.iter().find(|t| t.id == fid).unwrap().bank_balance < 1e-3);
+
+        // 3. sent_groups_spawned increments once per opponent-sent group when its first bloon spawns
+        let mut st_s = MatchState::new(cfg.clone(), map.clone());
+        st_s.pregame_remaining_s = 0.0;
+        st_s.round = 2;
+        st_s.players[1].cash = 5000.0;
+        let send_idx = cfg.bot_sends.grouped_reds.unwrap();
+        assert_eq!(st_s.players[0].sent_groups_spawned, 0);
+        assert_eq!(st_s.apply_action(1, Action::SendBloon { send_idx }), ActionResult::Applied);
+        assert_eq!(st_s.players[0].sent_groups_spawned, 0, "Queued send not yet spawned");
+        st_s.step(&[], &[]);
+        assert_eq!(st_s.players[0].sent_groups_spawned, 1, "First bloon of sent group increments counter");
+        for _ in 0..10 {
+            st_s.step(&[], &[]);
+        }
+        assert_eq!(st_s.players[0].sent_groups_spawned, 1, "Subsequent bloons in same group do not re-increment");
+    }
+
+    #[test]
+    fn gate0_stable_24_slot_overflow_and_promotion() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.players[0].cash = 100_000.0;
+        for i in 0..26 {
+            let id = st.players[0].alloc_id();
+            let t = tower::Tower::new(id, TowerKind::DartMonkey, 40.0 + (i % 10) as f32 * 25.0, 40.0 + (i / 10) as f32 * 25.0, &cfg.towers);
+            st.players[0].push_tower(t);
+        }
+        assert_eq!(st.players[0].towers.len(), 26);
+        assert_eq!(st.players[0].towers[24].obs_slot, u8::MAX);
+        assert_eq!(st.players[0].towers[25].obs_slot, u8::MAX);
+        let ov0_id = st.players[0].towers[24].id;
+        let ov1_id = st.players[0].towers[25].id;
+
+        // Removing tower at vec_idx 3 (obs_slot 3) swap-removes tail (ov1_id) into vec_idx 3,
+        // and promotes the first overflow tower (now at vec_idx 3 -> ov1_id) into slot 3!
+        let _removed = st.players[0].swap_remove_tower(3);
+        let promoted = st.players[0].tower_by_slot(3).expect("promoted into slot 3");
+        assert!(promoted.id == ov0_id || promoted.id == ov1_id);
+        assert_eq!(promoted.obs_slot, 3);
+        assert!(st.players[0].tower_by_slot(24).is_none());
+        assert_eq!(
+            st.players[0].towers.iter().filter(|t| t.obs_slot == u8::MAX).count(),
+            1,
+            "Exactly 1 overflow tower should remain after promoting 1 of 2"
+        );
+
+        // Legacy snapshot with all u8::MAX slot_to_vec_idx rebuilds cleanly on MatchState::restore
+        let mut snap = st.snapshot();
+        snap.players[0].slot_to_vec_idx = [u8::MAX; 24];
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.restore(&snap);
+        assert_eq!(st2.players[0].tower_by_slot(0).unwrap().id, st2.players[0].towers[0].id);
+        assert_eq!(st2.players[0].tower_by_slot(23).unwrap().id, st2.players[0].towers[23].id);
+        assert_eq!(st2.players[0].towers[24].obs_slot, u8::MAX);
     }
 }

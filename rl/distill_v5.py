@@ -41,6 +41,7 @@ from rl.train_v5 import (
     _make_bit_masks_24,
     _make_bit_masks_64,
     _sync_bf16_copy,
+    apply_sim2real_obs_mask,
     build_awake_packed_plan,
     build_sim2real_obs_mask,
     load_v5_model,
@@ -226,12 +227,21 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
     map_paths = list(args.map_paths)
 
     teacher_specs = _resolve_teacher_specs(args)
+    expected_sim_hash = str(btdb_env.sim_hash(args.data_dir, map_paths))
+    allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
+    disable_reserve = bool(getattr(args, "disable_reserve", True)) and (not bool(getattr(args, "enable_reserve", False)))
+    forbid_farm = bool(getattr(args, "forbid_farm", False))
 
     # Load teachers (all must be V5 oracle_ptr)
     teachers: List[Tuple[str, V5DFAGruPolicy, dict, str]] = []
     max_upd = 0
     for role, path in teacher_specs:
-        tm, ck = load_v5_model(str(path), device)
+        tm, ck = load_v5_model(
+            str(path),
+            device,
+            expected_sim_hash=expected_sim_hash,
+            allow_hash_mismatch=allow_hash_mismatch,
+        )
         if tm.spatial_arch != "oracle_ptr":
             raise ValueError(f"distill_v5 targets oracle_ptr; teacher {path} has {tm.spatial_arch}")
         tm = tm.to(device=device, dtype=amp_dtype).eval()
@@ -245,7 +255,12 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
 
     # Build FP32 student + BF16 rollout mirror
     init_path = Path(args.init_from) if args.init_from else teacher_specs[0][1]
-    student, init_ck = load_v5_model(str(init_path), device)
+    student, init_ck = load_v5_model(
+        str(init_path),
+        device,
+        expected_sim_hash=expected_sim_hash,
+        allow_hash_mismatch=allow_hash_mismatch,
+    )
     if student.spatial_arch != "oracle_ptr":
         raise ValueError(f"Student init {init_path} must be oracle_ptr, got {student.spatial_arch}")
     student = student.to(device=device, dtype=torch.float32)
@@ -280,13 +295,15 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
     N_tot = n_slots * ne
     T = int(args.rollout_steps)
 
-    envs = [
-        btdb_env.VecOffsideEnv(
+    envs = []
+    for s_idx, (t_i, _, om) in enumerate(slot_specs):
+        e = btdb_env.VecOffsideEnv(
             args.data_dir, ne, int(args.frame_skip), int(args.max_ticks), om,
-            0.0, False, map_paths, 0, True, False,
+            0.0, False, map_paths, 0, True, False, int(args.seed) + s_idx * 1009,
         )
-        for (_, _, om) in slot_specs
-    ]
+        t_dr = bool(teachers[t_i][2].get("disable_reserve", disable_reserve))
+        e.set_disable_reserve(disable_reserve or t_dr)
+        envs.append(e)
     sim_hash_val = str(envs[0].sim_hash())
 
     bit_masks_64 = _make_bit_masks_64(device)
@@ -399,8 +416,11 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     sl = slice(s_i * ne, (s_i + 1) * ne)
                     tm_pol = teachers[t_i][1]
                     o_priv = torch.from_numpy(obs_list[s_i]).view(torch.bfloat16).to(device, dtype=amp_dtype)
-                    o_act = (o_priv * s2r_inf) if s2r_inf is not None else o_priv
+                    o_act = apply_sim2real_obs_mask(o_priv, s2r_inf)
                     tmask_g = torch.from_numpy(tm_list[s_i]).to(device)
+                    if forbid_farm or bool(teachers[t_i][2].get("forbid_farm", False)):
+                        tmask_g[:, 4] = False
+                        tmask_g[:, 21] = False
                     pmask_g = torch.from_numpy(pm_list[s_i].view(np.int32)).to(device)
                     cb_g = torch.from_numpy(cb_list[s_i].view(np.int64)).to(device)
                     mi_g = torch.from_numpy(mid_list[s_i]).to(device)
@@ -502,11 +522,11 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                 obs_p_priv = obs_flat.index_select(0, f_idx)
                 z_p = z_flat.index_select(0, f_idx) if z_flat is not None else None
                 if use_cuda:
-                    obs_p_act = (obs_p_priv * s2r_inf) if s2r_inf is not None else obs_p_priv
+                    obs_p_act = apply_sim2real_obs_mask(obs_p_priv, s2r_inf)
                     z_p_in = z_p
                 else:
                     obs_f = obs_p_priv.float()
-                    obs_p_act = (obs_f * s2r_f32) if s2r_f32 is not None else obs_f
+                    obs_p_act = apply_sim2real_obs_mask(obs_f, s2r_f32)
                     z_p_in = z_p.float() if z_p is not None else None
 
                 h_in = torch.zeros((1, n_seg, student.gru_dim), dtype=amp_dtype, device=device)
@@ -632,6 +652,9 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
         extra={
             "tag": args.tag or "v5_distilled_main",
             "sim2real": bool(args.sim2real),
+            "forbid_farm": forbid_farm,
+            "disable_reserve": disable_reserve,
+            "strategy_z": "mix" if len(teacher_specs) > 1 else teacher_specs[0][0],
             "distill_teachers": {role: str(p) for (role, p) in teacher_specs},
             "distill_iters": int(args.iters),
         },
@@ -670,6 +693,10 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--temp", type=float, default=1.0)
     p.add_argument("--teacher-z-mode", choices=("role", "zero"), default="role")
     p.add_argument("--sim2real", action="store_true", default=True)
+    p.add_argument("--forbid-farm", action="store_true")
+    p.add_argument("--disable-reserve", action="store_true", default=True)
+    p.add_argument("--enable-reserve", action="store_true")
+    p.add_argument("--allow-hash-mismatch", action="store_true")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     p.add_argument("--log-every", type=int, default=5)

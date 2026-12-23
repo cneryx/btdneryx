@@ -91,6 +91,30 @@ def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dty
     return m
 
 
+def apply_sim2real_obs_mask(
+    obs: torch.Tensor,
+    mask: Optional[torch.Tensor],
+    out: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """
+    CUDA-graph-safe partial-observability mask: multiplies `obs` by `mask` while preserving
+    opponent Monkey Ace `plane_y` (`508 + s*12 + 10`) whenever `obs[..., 508 + s*12 + 3] > 0.5`
+    (Ace plane coordinates are visually observable; only Farm `bank_norm` at `+10` is private).
+    """
+    if mask is None:
+        if out is not None:
+            out.copy_(obs)
+            return out
+        return obs
+    res = torch.mul(obs, mask, out=out) if out is not None else (obs * mask)
+    if obs.shape[-1] >= 796:
+        opp_tw = obs[..., 508:796].view(*obs.shape[:-1], 24, 12)
+        res_tw = res[..., 508:796].view(*res.shape[:-1], 24, 12)
+        is_ace = opp_tw[..., 3] > 0.5
+        res_tw[..., 10] = torch.where(is_ace, opp_tw[..., 10], res_tw[..., 10])
+    return res
+
+
 def _make_safe_type_explore_mask(device: torch.device) -> torch.Tensor:
     """Boolean mask excluding destructive/boost/spike actions from uniform type exploration."""
     m = torch.ones((SPATIAL_NUM_TYPES,), dtype=torch.bool, device=device)
@@ -1148,7 +1172,7 @@ class _SpatialTrunkRunner:
             tm_in = pack.d_tm0
 
         if self.sim2real_mask is not None and self.obs_actor_live is not None:
-            torch.mul(obs_in_priv, self.sim2real_mask, out=self.obs_actor_live)
+            apply_sim2real_obs_mask(obs_in_priv, self.sim2real_mask, out=self.obs_actor_live)
             obs_in_actor = self.obs_actor_live
         else:
             obs_in_actor = obs_in_priv
@@ -1207,7 +1231,7 @@ class _SpatialTrunkRunner:
             h_in_pf = self.h_pfsp * self.keep_pfsp
             obs_pf_in = self.obs1_full[n_sp:]
             if self.sim2real_mask is not None and self.obs_actor_pfsp is not None:
-                torch.mul(obs_pf_in, self.sim2real_mask, out=self.obs_actor_pfsp)
+                apply_sim2real_obs_mask(obs_pf_in, self.sim2real_mask, out=self.obs_actor_pfsp)
                 obs_pf_in = self.obs_actor_pfsp
             if self.opp_inf_alt is not None and self.d_pfsp_slot_is_alt is not None:
                 tl_0, ho_0, hn_0 = self.opp_inf.forward_trunk_step_actor_only(obs_pf_in, h_in_pf)
@@ -1835,8 +1859,21 @@ def load_spatial_model(
     target_spatial_feat_dim: int = SPATIAL_FEAT_DIM,
     critic_arch: Optional[str] = None,
     vf_loss: Optional[str] = None,
+    expected_sim_hash: str = "",
+    allow_hash_mismatch: bool = False,
 ) -> Tuple[SpatialDFAGruPolicy, dict]:
     ckpt = torch.load(path, map_location=device, weights_only=False)
+    if expected_sim_hash:
+        ckpt_hash = str(ckpt.get("sim_hash", ""))
+        if ckpt_hash != expected_sim_hash:
+            msg = (
+                f"sim_hash mismatch for {path}: ckpt='{ckpt_hash or '<missing>'}' != "
+                f"env='{expected_sim_hash}'"
+            )
+            if allow_hash_mismatch:
+                print(f"[WARN] {msg} (--allow-hash-mismatch enabled)", file=sys.stderr, flush=True)
+            else:
+                raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
     ckpt_obs_dim = int(ckpt.get("obs_dim", target_obs_dim))
     sd_raw = ckpt["model"]
     ckpt_sp_dim = int(ckpt.get("spatial_feat_dim", 0))
@@ -1932,7 +1969,7 @@ def evaluate_spatial(
         for _ in range(max_steps):
             obs_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
             if sim2real_mask is not None:
-                obs_g = obs_g * sim2real_mask
+                obs_g = apply_sim2real_obs_mask(obs_g, sim2real_mask)
             tm_g = torch.from_numpy(tmask_np).to(device, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
@@ -2039,7 +2076,7 @@ def run_bc_warmup(
         for t in range(T):
             obs_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
             if sim2real_mask_bc is not None:
-                obs_g = obs_g * sim2real_mask_bc
+                obs_g = apply_sim2real_obs_mask(obs_g, sim2real_mask_bc)
             tm_g = torch.from_numpy(tmask_np).to(device, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
@@ -2181,10 +2218,16 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     use_sim2real = bool(getattr(args, "sim2real", False))
     sim_hash_val = str(btdb_env.sim_hash(args.data_dir, args.map_paths)) if hasattr(btdb_env, "sim_hash") else ""
 
+    allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
     loaded_ckpt: Optional[dict] = None
     if args.init_ckpt and Path(args.init_ckpt).exists():
         model, loaded_ckpt = load_spatial_model(
-            args.init_ckpt, device, critic_arch=critic_arch, vf_loss=vf_loss_mode
+            args.init_ckpt,
+            device,
+            critic_arch=critic_arch,
+            vf_loss=vf_loss_mode,
+            expected_sim_hash=sim_hash_val,
+            allow_hash_mismatch=allow_hash_mismatch,
         )
         start_upd = int(loaded_ckpt.get("update", 0)) if args.resume else 0
         print(
@@ -2261,7 +2304,12 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     bc_kl_reverse = bool(getattr(args, "bc_kl_reverse", True)) and (not bool(getattr(args, "no_bc_kl_reverse", False)))
     bc_kl_ckpt = str(getattr(args, "bc_kl_ckpt", "") or "")
     if bc_kl_coef > 0.0 and bc_kl_ckpt:
-        bc_ref_model, _ = load_spatial_model(bc_kl_ckpt, device)
+        bc_ref_model, _ = load_spatial_model(
+            bc_kl_ckpt,
+            device,
+            expected_sim_hash=sim_hash_val,
+            allow_hash_mismatch=allow_hash_mismatch,
+        )
         bc_ref_model = bc_ref_model.to(device, dtype=amp_dtype).eval()
         bc_ref_model.gru.flatten_parameters()
         for p_ref in bc_ref_model.parameters():
@@ -2309,7 +2357,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 print(f"[LEAGUE] Skipping {p}: {e}", flush=True)
 
     cycle_updates = int(getattr(args, "cycle_updates", 0))
-    has_league = (len(league_sds) > 0) and any(nx > 0 for nx in n_ext_list)
+    has_league = ((len(league_sds) > 0) or (cycle_updates > 0)) and any(nx > 0 for nx in n_ext_list)
     lg_frac = min(1.0, max(0.0, float(getattr(args, "league_frac", 0.5))))
     n_pfsp_list = [0 if not has_league else int(round(nx * lg_frac)) for nx in n_ext_list]
     n_sp_list = [nx - npf for nx, npf in zip(n_ext_list, n_pfsp_list)]
@@ -2345,10 +2393,19 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         opp_inf.gru.flatten_parameters()
         for prm in opp_inf.parameters():
             prm.requires_grad_(False)
-        active_opp_idx = len(league_sds) - 1
-        slot_opp_idx[0] = active_opp_idx
-        slot_opp_idx[1] = active_opp_idx
-        _load_state_dict_inplace(opp_inf, league_sds[active_opp_idx])
+        if len(league_sds) > 0:
+            active_opp_idx = len(league_sds) - 1
+            slot_opp_idx[0] = active_opp_idx
+            slot_opp_idx[1] = active_opp_idx
+            init_opp_sd = league_sds[active_opp_idx]
+        else:
+            # Cold-start cycle_updates > 0 before cycle 1 populates league_sds: mirror live actor weights!
+            init_opp_sd = {
+                k: v.detach().to(dtype=amp_dtype).contiguous()
+                for k, v in model.state_dict().items()
+                if not _is_critic_param(k)
+            }
+        _load_state_dict_inplace(opp_inf, init_opp_sd)
         if len(league_sds) > 1 or cycle_updates > 0:
             opp_inf_alt = SpatialDFAGruPolicy(
                 model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim, model.spatial_feat_dim,
@@ -2357,7 +2414,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             opp_inf_alt.gru.flatten_parameters()
             for prm in opp_inf_alt.parameters():
                 prm.requires_grad_(False)
-            _load_state_dict_inplace(opp_inf_alt, league_sds[active_opp_idx])
+            _load_state_dict_inplace(opp_inf_alt, init_opp_sd)
     opp_inf_slots = [opp_inf, opp_inf_alt]
 
     league_wins = np.zeros(len(league_sds), dtype=np.float64)
@@ -3352,9 +3409,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
         def _mask_obs_for_actor(obs_priv_t: torch.Tensor) -> torch.Tensor:
             if use_cuda:
-                return (obs_priv_t * sim2real_mask_inf) if sim2real_mask_inf is not None else obs_priv_t
+                return apply_sim2real_obs_mask(obs_priv_t, sim2real_mask_inf)
             obs_f = obs_priv_t.float()
-            return (obs_f * sim2real_mask_f32) if sim2real_mask_f32 is not None else obs_f
+            return apply_sim2real_obs_mask(obs_f, sim2real_mask_f32)
 
         if do_vtrace_ref and ppo_ref_logp is not None and ppo_ref_logp_c is not None and ppo_ref_logp_f is not None:
             # Re-evaluate exact per-head logps & V under current pi_t for 1-step-lag IMPALA V-trace!
@@ -3846,7 +3903,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                             hc_boot = hc_live_list[h_i] * keep_boot
                             nv_raw, _ = pol_inf.forward_critic_step(obs_boot, hc_boot)
                         else:
-                            obs_boot_a = (obs_boot * sim2real_mask_inf) if sim2real_mask_inf is not None else obs_boot
+                            obs_boot_a = apply_sim2real_obs_mask(obs_boot, sim2real_mask_inf)
                             _, nv_raw, _, _ = pol_inf.forward_trunk_step(obs_boot_a, h_boot)
                         nv_parts.append(pol_inf.value_from_raw(nv_raw).float())
                     ppo_next_val.copy_(torch.cat(nv_parts, dim=0))
@@ -3985,6 +4042,17 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     league_names.append(f"spatial_c{cycle_num}")
                     league_wins = np.append(league_wins, 0.0)
                     league_games = np.append(league_games, 0.0)
+                    if len(league_sds) == 1 and opp_inf is not None:
+                        _load_state_dict_inplace(opp_inf, sd_new)
+                        if opp_inf_alt is not None:
+                            _load_state_dict_inplace(opp_inf_alt, sd_new)
+                        with torch.no_grad():
+                            for k_opp in d_k_tab_opp_slots:
+                                if k_opp is not None:
+                                    k_opp.copy_(opp_inf.encode_coarse_table(sp_table_inf))
+                        slot_opp_idx[0] = 0
+                        slot_opp_idx[1] = 0
+                        active_opp_idx = 0
                 cycle_num += 1
 
             # Optional periodic quick evaluation
@@ -4037,7 +4105,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         print("[EVAL]", " | ".join(f"{k}={v[0]:.1f}% (R{v[1]:.1f})" for k, v in res.items()), flush=True)
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="v4 Unrestricted Coarse-to-Fine Spatial DFA Trainer")
     p.add_argument("--data-dir", default="data")
     p.add_argument("--map-paths", nargs="+", default=["data/maps/offside.toml"])
@@ -4112,8 +4180,51 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bc-kl-coef-end", type=float, default=0.0, help="Final annealed BC KL anchor coefficient (default 0.0)")
     p.add_argument("--bc-kl-reverse", action="store_true", default=True, help="Use reverse KL(pi || pi_BC) (default on when --bc-kl-coef > 0)")
     p.add_argument("--no-bc-kl-reverse", action="store_true", help="Use forward KL(pi_BC || pi) instead of reverse KL")
-    return p.parse_args()
+    p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
+    p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and all training/eval output")
+    return p.parse_args(argv)
+
+
+class _TeeStream:
+    def __init__(self, orig, fh):
+        self._orig = orig
+        self._fh = fh
+
+    def write(self, data: str) -> int:
+        self._orig.write(data)
+        self._fh.write(data)
+        self._fh.flush()
+        return len(data)
+
+    def flush(self) -> None:
+        self._orig.flush()
+        self._fh.flush()
+
+    def isatty(self) -> bool:
+        return bool(getattr(self._orig, "isatty", lambda: False)())
+
+
+def _main() -> None:
+    args = parse_args()
+    log_path = str(getattr(args, "log_file", "") or "").strip()
+    if not log_path:
+        run_ppo_training(args)
+        return
+    lp = Path(log_path)
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    orig_out, orig_err = sys.stdout, sys.stderr
+    with open(lp, "a", encoding="utf-8") as fh:
+        sys.stdout = _TeeStream(orig_out, fh)
+        sys.stderr = _TeeStream(orig_err, fh)
+        try:
+            sim_h = str(btdb_env.sim_hash(args.data_dir, args.map_paths)) if hasattr(btdb_env, "sim_hash") else ""
+            print(f"[CLI] {' '.join(sys.argv)}", flush=True)
+            print(f"[PROVENANCE] sim_hash={sim_h} SIM_PHYSICS_VERSION={getattr(btdb_env, 'SIM_PHYSICS_VERSION', 'unknown')}", flush=True)
+            run_ppo_training(args)
+        finally:
+            sys.stdout = orig_out
+            sys.stderr = orig_err
 
 
 if __name__ == "__main__":
-    run_ppo_training(parse_args())
+    _main()

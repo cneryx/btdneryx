@@ -1,0 +1,195 @@
+{
+  "metadata": {
+    "game": "Bloons TD Battles (Steam/PC v6.24)",
+    "mode": "Sandbox Mode (Offside, mirrored right pitch -> canonical 480x640)",
+    "script": "scripts/sandbox_gate0_physics.py",
+    "window_size": [2498, 1405],
+    "visual_verification": "All proof images, trajectory plots, frame strips, and HUD pop crops visually inspected."
+  },
+  "check1_juggernaut_4_2": {
+    "tower": {
+      "upgrade": "4-2",
+      "canonical_xy": [336.0, 454.0],
+      "target": "First",
+      "verified_sell_usd": 2528,
+      "verified_pips": [4, 2],
+      "panel_crop": "logs/gate0_sandbox/check1_jugg_panel.png"
+    },
+    "check1a_damage_and_hud_pop_bug": {
+      "single_red_n3": {
+        "deltas_hud": [2, 2, 2],
+        "pops_sequence": [0, 2, 4, 6],
+        "real_rbe": 1,
+        "verdict": "CONFIRMED 2x HUD pop-count bug on 1-HP bloons (1 Red = 1 RBE consistently registers +2 HUD pops, 3/3 repeats).",
+        "crops": [
+          "logs/gate0_sandbox/check1a_audit_red_r0.png",
+          "logs/gate0_sandbox/check1a_audit_red_r1.png",
+          "logs/gate0_sandbox/check1a_audit_red_r2.png"
+        ]
+      },
+      "single_blue_n2": {
+        "deltas_hud": [2, 2],
+        "pops_sequence": [6, 8, 10],
+        "visual_post_hit1": "1 intact Red bloon survives on track after Hit #1",
+        "verdict": "PROVEN 1 real damage per Juggernaut ball vs normal bloons (pops Blue -> leaves 1 Red alive), while HUD counts +2 due to 2x pop bug.",
+        "strip": "logs/gate0_sandbox/check1a_audit_blue_r0_strip.png"
+      },
+      "single_lead_hit1_n2": {
+        "deltas_hud": [2, 2],
+        "pops_sequence": [10, 12, 14],
+        "visual_post_hit1": "Lead pops cleanly into 2 intact Blacks (1 real damage, +2 HUD pops).",
+        "crops": [
+          "logs/gate0_sandbox/check1a_audit_lead_hit1_r0.png",
+          "logs/gate0_sandbox/check1a_lead_r1.png",
+          "logs/gate0_sandbox/check1a_lead_r2.png"
+        ]
+      },
+      "single_ceramic_n2_audit_plus_n3_full": {
+        "hit1_visual": "Cracks intact Ceramic (~50% damage -> 5 HP left, 0 HUD pops for unpopped HP damage).",
+        "hit2_visual": "Pops remaining 5 HP of Ceramic shell cleanly into 2 intact Rainbows (ZERO leftover cascade damage into Rainbows).",
+        "hud_delta_ceramic_shell_only_n2": [1, 1],
+        "hud_delta_full_cascade_n3": [29, 56, 29],
+        "exact_29_decomposition": "1 (Ceramic shell) + 2*2 (2 Rainbows) + 4*2 (4 Zebras) + 8*2 (8 Black/White) = 29 exact!",
+        "verdict": "CONFIRMED 1 base + 4 ceramic bonus = 5 damage to Ceramics (2 hits exact -> 2 intact Rainbows, no cascade). HUD counter adds +0 on unpopped HP damage, +1 when Ceramic shell breaks, and +2 per 1-HP child layer popped.",
+        "proofs": [
+          "logs/gate0_sandbox/check1a_ceramic_hit1.png",
+          "logs/gate0_sandbox/check1a_ceramic_hit2.png",
+          "logs/gate0_sandbox/check1a_audit_ceram_r0_strip.png",
+          "logs/gate0_sandbox/check1a_audit_ceram_r0.png"
+        ]
+      }
+    },
+    "check1b_kinematics": {
+      "reload_cooldown_s": {
+        "measured_intervals_s": [1.3932, 1.4085, 1.4219, 1.4310, 1.4335],
+        "median_s": 1.4219,
+        "mean_s": 1.4176,
+        "towers_toml_current_s": 1.40,
+        "delta_vs_sim": "+0.022 s (+1.6%, essentially matches 1.40 s)"
+      },
+      "ball_speed_px_s": {
+        "check1b_jugg_4balls_px_s": [645.90, 689.00, 725.57, 710.62],
+        "check1b_long_2balls_px_s": [694.70, 706.16],
+        "check1a_ceramic_long_ball_px_s": 699.02,
+        "overall_median_px_s": 699.02,
+        "long_run_median_px_s": 700.43,
+        "towers_toml_current_px_s": 360.0,
+        "delta_vs_sim": "+340 px/s (~1.94x FASTER than towers.toml 360.0 px/s — MAJOR DISCREPANCY!)"
+      },
+      "max_travel_distance_and_lifespan": {
+        "observed_unexpired_flight_px": [547.4, 550.8],
+        "observed_unexpired_time_s": [0.790, 0.793],
+        "wall_bounces": 0,
+        "towers_toml_current": {
+          "lifetime_s": 1.65,
+          "distance_px": 594.0,
+          "max_bounces": 0
+        },
+        "verdict": "Juggernaut balls cross the entire Offside pitch (>= 551 px to walls/banner in ~0.79s at ~700 px/s) without expiring in open air and with 0 wall bounces. To preserve >= 594 px cross-pitch reach at real 700 px/s speed, juggernaut_lifetime_s should be ~0.85–0.90 s (or keep >= 0.85 s), NOT 360 px/s * 1.65 s.",
+        "proofs": [
+          "logs/gate0_sandbox/check1b_jugg_trajectories.png",
+          "logs/gate0_sandbox/check1b_long_trajectories.png"
+        ]
+      }
+    }
+  },
+  "check2_offpitch_monkey_ace": {
+    "tower": {
+      "upgrade": "1-3",
+      "canonical_xy": [254.0, 520.0],
+      "flight_path": "O Path (circle)",
+      "verified_sell_usd": 4160,
+      "verified_pips": [1, 3],
+      "panel_crop": "logs/gate0_sandbox/check2_ace_panel.png"
+    },
+    "capture": {
+      "n_frames": 250,
+      "duration_s": 7.80,
+      "fps": 32.1
+    },
+    "finding": "STILL FIRES INWARD WHILE OFF-PITCH (NOT MUTED)",
+    "details": "At (254, 520) on O Path (R=196 px), the 1-3 ODS stealth bomber flies completely outside the bottom pitch border (y_canon > 640, down to ~716 px behind the brick wall). Across frames f36..f66 (t=1.14..2.08s), two consecutive 16-dart radial volleys visually erupt straight upward across y=640 from the off-pitch plane, travel inward across the green pitch, and actively crack Ceramics on the lower W track (f66).",
+    "proof_image": "logs/gate0_sandbox/check2_offpitch_ace_proof.png"
+  },
+  "check3_ground_zero_moab_soak": {
+    "tower": {
+      "upgrade": "0-4",
+      "canonical_xy": [60.0, 100.0],
+      "flight_path": "8 Path",
+      "verified_sell_usd": 17360,
+      "verified_pips": [0, 4],
+      "gz_ability_dock_uv_on_towers_tab": [0.2085, 0.4599],
+      "panel_crop": "logs/gate0_sandbox/check3_gz_panel.png"
+    },
+    "trials_n2": [
+      {
+        "repeat": 0,
+        "pops_pre_gz": 0,
+        "pops_after_gz": 5,
+        "delta_gz": 5,
+        "crop": "logs/gate0_sandbox/check3_gz_moab_r0_pops.png"
+      },
+      {
+        "repeat": 1,
+        "pops_pre_gz": 5,
+        "pops_after_gz": 10,
+        "delta_gz": 5,
+        "crop": "logs/gate0_sandbox/check3_gz_moab_r1_pops.png"
+      }
+    ],
+    "finding": "FULL WIPE — NO MOAB SOAK STOP (1 GZ ONE-SHOTS MOAB + ALL 4 CHILD CERAMICS!)",
+    "details": "1 single Ground Zero nuke (400 dmg) against 1 intact MOAB (200 HP, pre_gz pops=0) completely obliterates BOTH the MOAB shell AND all 4 child Ceramics (and all their children), leaving the entire 480x640 pitch 100% empty on f44..f77 (+1.34..+2.37s). HUD pops incremented by +5 identically on both repeats (0->5, 5->10: 1 MOAB shell + 4 destroyed Ceramic shells).",
+    "proof_images": [
+      "logs/gate0_sandbox/check3_gz_moab_proof.png",
+      "logs/gate0_sandbox/check3_gz_moab_fullpitch_verify.png",
+      "logs/gate0_sandbox/check3_gz_moab_r0_pops.png",
+      "logs/gate0_sandbox/check3_gz_moab_r1_pops.png"
+    ]
+  },
+  "check4_moab_targeting_range_0_0_dart": {
+    "tower": {
+      "upgrade": "0-0 Dart Monkey",
+      "verified_sell_usd": 160,
+      "base_range_px": 129.0,
+      "bloons_toml_moab_radius_px": 57.0
+    },
+    "hud_pop_quirk_discovered": "In BTDB1 v6.24, damaging an unpopped MOAB shell adds +0 to the tower's HUD Pops counter (even at dist=60px with darts visibly hitting the MOAB). Therefore targeting acquisition was verified directly via isolated single-Dart pre/post rotation diff + visible in-flight dart frames.",
+    "red_baseline_control": [
+      {"xy": [201.0, 100.0], "toml_dist_px": 125.28, "pops": 1, "targeted": true},
+      {"xy": [190.0, 100.0], "toml_dist_px": 134.58, "pops": 1, "targeted": true}
+    ],
+    "moab_corner_tail_facing_y100": {
+      "closest_track_pt": [305.3, 169.4],
+      "trials": [
+        {"tag": "d180", "xy": [140.0, 100.0], "toml_dist_px": 179.28, "targeted": true, "note": "Visible dart impacting MOAB hull in check4v2_d180_closest.png"},
+        {"tag": "c_185", "xy": [134.0, 100.0], "toml_dist_px": 184.82, "targeted": true, "patch_diff": 49.80, "turn_t_s": 4.65},
+        {"tag": "c_190", "xy": [128.0, 100.0], "toml_dist_px": 190.40, "targeted": true, "patch_diff": 45.59, "turn_t_s": 4.69},
+        {"tag": "c_195", "xy": [123.0, 100.0], "toml_dist_px": 195.06, "targeted": true, "patch_diff": 42.18, "turn_t_s": 4.78},
+        {"tag": "c_200", "xy": [118.0, 100.0], "toml_dist_px": 199.74, "targeted": false, "patch_diff": 0.00}
+      ],
+      "threshold_R_moab_px": [195.06, 199.74],
+      "effective_offset_above_129_px": [66.1, 70.7]
+    },
+    "moab_straight_broadside_seg18": {
+      "segment": "seg 18 (75.6, 318.0) -> (0.0, 334.2)",
+      "trials": [
+        {"tag": "B0", "xy": [52.0, 185.0], "toml_dist_px": 135.08, "targeted": true, "patch_diff": 30.49},
+        {"tag": "B3", "xy": [28.0, 148.0], "toml_dist_px": 176.20, "targeted": true, "patch_diff": 29.50},
+        {"tag": "s_185", "xy": [35.0, 138.0], "toml_dist_px": 184.51, "targeted": false, "patch_diff": 0.00},
+        {"tag": "s_194", "xy": [35.0, 128.0], "toml_dist_px": 194.29, "targeted": false, "patch_diff": 0.00},
+        {"tag": "B6", "xy": [52.0, 102.0], "toml_dist_px": 217.29, "targeted": false, "patch_diff": 0.00}
+      ],
+      "threshold_R_moab_px": [176.20, 184.51],
+      "effective_offset_above_129_px": [47.2, 55.5]
+    },
+    "verdict": "BTDB1 targets MOABs using their full extended blimp hull hitbox (NOT center-point!). Broadside perpendicular threshold is 176.2–184.5 px (offset +47.2..+55.5 px, midpoint ~+51 px vs bloons.toml radius=57 px), while nose/tail-facing corner threshold reaches 195.1–199.7 px (offset +66..+71 px) because the elongated MOAB tail fin enters the 129 px circle.",
+    "proof_images": [
+      "logs/gate0_sandbox/check4v2_d180_closest.png",
+      "logs/gate0_sandbox/check4_pin_c_190.png",
+      "logs/gate0_sandbox/check4_pin_c_195.png",
+      "logs/gate0_sandbox/check4_pin_c_200.png",
+      "logs/gate0_sandbox/check4_pin_s_185.png",
+      "logs/gate0_sandbox/check4_multi_B_proof.png"
+    ]
+  }
+}

@@ -43,6 +43,7 @@ from rl.train_v5 import (
     _make_bit_masks_16,
     _make_bit_masks_24,
     _make_bit_masks_64,
+    apply_sim2real_obs_mask,
     build_sim2real_obs_mask,
     load_v5_model,
     unpack_u32_bits_24,
@@ -380,6 +381,8 @@ def run_counterfactual_search(
     amp_dtype: Optional[torch.dtype] = None,
     seed: int = 0,
     search_env: Optional[btdb_env.VecOffsideEnv] = None,
+    forbid_farm: bool = False,
+    disable_reserve: bool = True,
 ) -> Dict[str, Any]:
     """
     Batched Common-Seed Gumbel Counterfactual Search over `B = len(roots)` roots.
@@ -408,8 +411,9 @@ def run_counterfactual_search(
     else:
         env = btdb_env.VecOffsideEnv(
             data_dir, S, int(frame_skip), int(max_ticks), int(opp_mode),
-            0.0, False, list(map_paths), 0, True, False,
+            0.0, False, list(map_paths), 0, True, False, int(seed),
         )
+    env.set_disable_reserve(bool(disable_reserve))
 
     bit_masks_64 = _make_bit_masks_64(dev)
     bit_masks_24 = _make_bit_masks_24(dev)
@@ -466,8 +470,11 @@ def run_counterfactual_search(
     # Assemble root tensors (shape B)
     root_slots = np.arange(0, S, G, dtype=np.int64)
     obs_priv_root = torch.from_numpy(obs0_np[root_slots]).view(torch.bfloat16).to(dev, dtype=dt_amp)
-    obs_act_root = (obs_priv_root * s2r_mask) if s2r_mask is not None else obs_priv_root
+    obs_act_root = apply_sim2real_obs_mask(obs_priv_root, s2r_mask)
     tm_root = torch.from_numpy(tm0_np[root_slots]).to(dev)
+    if forbid_farm:
+        tm_root[:, 4] = False
+        tm_root[:, 21] = False
     pm_root = torch.from_numpy(pm0_np[root_slots].view(np.int32)).to(dev)
     cb_root = torch.from_numpy(cand0_np[root_slots].view(np.int64)).to(dev)  # (B, 3, 2)
     mids_root = torch.from_numpy(mids_np[root_slots]).to(dev)
@@ -555,8 +562,11 @@ def run_counterfactual_search(
             break
 
         obs0_priv_g = torch.from_numpy(obs0_np).view(torch.bfloat16).to(dev, dtype=dt_amp)
-        obs0_act_g = (obs0_priv_g * s2r_mask) if s2r_mask is not None else obs0_priv_g
+        obs0_act_g = apply_sim2real_obs_mask(obs0_priv_g, s2r_mask)
         tm0_g = torch.from_numpy(tm0_np).to(dev)
+        if forbid_farm:
+            tm0_g[:, 4] = False
+            tm0_g[:, 21] = False
         pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(dev)
         cb0_g = torch.from_numpy(cand0_np.view(np.int64)).to(dev)
         mi_g = torch.from_numpy(mids_np).to(dev)
@@ -594,8 +604,11 @@ def run_counterfactual_search(
         at1_np = a11_np = a21_np = None
         if is_ext_p1:
             obs1_priv_g = torch.from_numpy(obs1_np).view(torch.bfloat16).to(dev, dtype=dt_amp)
-            obs1_act_g = (obs1_priv_g * s2r_mask) if s2r_mask is not None else obs1_priv_g
+            obs1_act_g = apply_sim2real_obs_mask(obs1_priv_g, s2r_mask)
             tm1_g = torch.from_numpy(tm1_np).to(dev)
+            if forbid_farm:
+                tm1_g[:, 4] = False
+                tm1_g[:, 21] = False
             pm1_g = torch.from_numpy(pm1_np.view(np.int32)).to(dev)
             cb1_g = torch.from_numpy(cand1_np.view(np.int64)).to(dev)
             aw1_g = torch.from_numpy(aw1_np > 0).to(dev)

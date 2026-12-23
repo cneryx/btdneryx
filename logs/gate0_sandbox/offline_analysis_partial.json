@@ -1,0 +1,41 @@
+{
+  "check1b_kinematics": {
+    "n_balls": 0,
+    "launch_intervals_s": [],
+    "cooldown_median_s": null,
+    "cooldown_mean_s": null,
+    "speed_median_px_s": null,
+    "speed_mean_px_s": null,
+    "balls": []
+  },
+  "check1b_long": {
+    "n_balls": 0,
+    "launch_intervals_s": [],
+    "cooldown_median_s": null,
+    "cooldown_mean_s": null,
+    "speed_median_px_s": null,
+    "speed_mean_px_s": null,
+    "balls": []
+  },
+  "check2_offpitch": {
+    "n_tracked": 169,
+    "n_offpitch": 12,
+    "max_y_canon": 645.0,
+    "offpitch_first": {
+      "frame": 2,
+      "t": 0.077,
+      "wx": 157.57471264367817,
+      "wy": 653.6206896551724,
+      "x_canon": 97.6,
+      "y_canon": 641.6
+    },
+    "offpitch_last": {
+      "frame": 218,
+      "t": 6.829,
+      "wx": 185.73214285714286,
+      "wy": 655.3928571428571,
+      "x_canon": 125.7,
+      "y_canon": 643.4
+    }
+  }
+}

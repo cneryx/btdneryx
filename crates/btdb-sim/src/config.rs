@@ -768,8 +768,11 @@ pub struct BloonsConfig {
     pub regrow_interval_s: f32,
     pub child_spacing_px: f32,
     pub min_radius: f32,
+    pub min_target_radius: f32,
     pub speed_dt: [f32; BloonKind::COUNT],
     pub radius: [f32; BloonKind::COUNT],
+    /// Targeting hitbox radius: 1.00x hull radius for MOAB-class blimps, 0.45x visual radius for non-MOAB bloons.
+    pub target_radius: [f32; BloonKind::COUNT],
     pub rbe: [i32; BloonKind::COUNT],
     pub is_moab: [bool; BloonKind::COUNT],
     pub stats: [BloonStats; BloonKind::COUNT],
@@ -1061,16 +1064,27 @@ impl GameConfig {
 
         let mut speed_dt = [0.0_f32; BloonKind::COUNT];
         let mut radius = [0.0_f32; BloonKind::COUNT];
+        let mut target_radius = [0.0_f32; BloonKind::COUNT];
         let mut rbe = [0_i32; BloonKind::COUNT];
         let mut is_moab = [false; BloonKind::COUNT];
         let mut min_radius = f32::INFINITY;
+        let mut min_target_radius = f32::INFINITY;
         for i in 0..BloonKind::COUNT {
             speed_dt[i] = stats[i].speed_px_per_s * DT;
             radius[i] = stats[i].radius;
+            let tr = if stats[i].is_moab {
+                stats[i].radius
+            } else {
+                stats[i].radius * 0.45
+            };
+            target_radius[i] = tr;
             rbe[i] = stats[i].rbe;
             is_moab[i] = stats[i].is_moab;
             if stats[i].radius < min_radius {
                 min_radius = stats[i].radius;
+            }
+            if tr < min_target_radius {
+                min_target_radius = tr;
             }
         }
 
@@ -1079,8 +1093,10 @@ impl GameConfig {
             regrow_interval_s: raw_bloons.regrow_interval_s,
             child_spacing_px: raw_bloons.child_spacing_px,
             min_radius,
+            min_target_radius,
             speed_dt,
             radius,
+            target_radius,
             rbe,
             is_moab,
             stats,
@@ -1324,6 +1340,9 @@ impl GameConfig {
         h.update_f32(a.gz_initial_cooldown_s);
         h.update_i32(a.gz_damage);
 
+        // Extra towers config (deterministic full field hash)
+        hash_extra_towers(&mut h, &t.extra);
+
         // Sends config
         h.update_u32(self.sends.len() as u32);
         for s in &self.sends {
@@ -1406,7 +1425,182 @@ impl GameConfig {
 
 /// Explicit physics & mechanics version stamped into `sim_hash()`.
 /// Bump this whenever simulation physics, collision rules, or map mechanics change.
-pub const SIM_PHYSICS_VERSION: &str = "btdb-sim-v2026.2-sandbox-calibrated";
+pub const SIM_PHYSICS_VERSION: &str = "btdb-sim-v2026.3-gate0-frozen";
+
+fn hash_extra_towers(h: &mut Sha256, ex: &ExtraTowersConfig) {
+    let n = &ex.ninja_monkey;
+    h.update_f32(n.base_cost); h.update_f32(n.footprint_radius); h.update_f32(n.base_range);
+    h.update_f32(n.base_attack_cooldown_s); h.update_u16(n.base_pierce); h.update_i32(n.base_damage);
+    h.update_f32(n.projectile_speed); h.update_f32(n.projectile_radius); h.update_f32(n.projectile_lifetime_s);
+    for &c in &n.path1_costs { h.update_f32(c); }
+    for &c in &n.path2_costs { h.update_f32(c); }
+    h.update_f32(n.discipline_range_bonus); h.update_f32(n.discipline_rate_mult);
+    h.update_u16(n.sharp_shurikens_pierce); h.update_f32(n.seeking_turn_rate);
+    h.update_f32(n.distraction_chance); h.update_f32(n.distraction_push_px);
+    h.update_u32(n.flash_bomb_every); h.update_f32(n.flash_bomb_radius);
+    h.update_u16(n.flash_bomb_pierce); h.update_f32(n.flash_bomb_stun_s);
+    h.update_f32(n.sabo_cooldown_s); h.update_f32(n.sabo_duration_s); h.update_f32(n.sabo_speed_mult);
+
+    let w = &ex.wizard_monkey;
+    h.update_f32(w.base_cost); h.update_f32(w.footprint_radius); h.update_f32(w.base_range);
+    h.update_f32(w.base_attack_cooldown_s); h.update_u16(w.base_pierce); h.update_i32(w.base_damage);
+    h.update_f32(w.projectile_speed); h.update_f32(w.projectile_radius); h.update_f32(w.projectile_lifetime_s);
+    for &c in &w.path1_costs { h.update_f32(c); }
+    for &c in &w.path2_costs { h.update_f32(c); }
+    h.update_u16(w.intense_pierce); h.update_f32(w.lightning_cooldown_s);
+    h.update_f32(w.lightning_chain_radius); h.update_u32(w.lightning_max_hits as u32);
+    h.update_f32(w.whirlwind_cooldown_s); h.update_f32(w.whirlwind_push_px); h.update_f32(w.tempest_push_px);
+    h.update_f32(w.fireball_cooldown_s); h.update_f32(w.fireball_blast_radius); h.update_u16(w.fireball_pierce);
+    h.update_f32(w.dbreath_cooldown_s); h.update_u16(w.dbreath_pierce);
+    h.update_f32(w.phoenix_cooldown_s); h.update_f32(w.phoenix_duration_s);
+    h.update_f32(w.phoenix_attack_cooldown_s); h.update_u16(w.phoenix_pierce);
+
+    let tk = &ex.tack_shooter;
+    h.update_f32(tk.base_cost); h.update_f32(tk.footprint_radius); h.update_f32(tk.base_range);
+    h.update_f32(tk.base_attack_cooldown_s); h.update_u16(tk.base_pierce); h.update_i32(tk.base_damage);
+    h.update_f32(tk.projectile_speed); h.update_f32(tk.projectile_radius); h.update_f32(tk.projectile_lifetime_s);
+    for &c in &tk.path1_costs { h.update_f32(c); }
+    for &c in &tk.path2_costs { h.update_f32(c); }
+    h.update_f32(tk.faster_cooldown_s); h.update_f32(tk.even_faster_cooldown_s);
+    h.update_f32(tk.extra_range_bonus); h.update_f32(tk.super_range_bonus);
+    h.update_u16(tk.blade_pierce); h.update_f32(tk.rof_cooldown_s);
+    h.update_u16(tk.rof_pierce); h.update_f32(tk.rof_radius);
+    h.update_f32(tk.maelstrom_cooldown_s); h.update_f32(tk.maelstrom_duration_s);
+    h.update_u16(tk.maelstrom_blade_pierce);
+
+    let b = &ex.monkey_buccaneer;
+    h.update_f32(b.base_cost); h.update_f32(b.footprint_radius); h.update_f32(b.base_range);
+    h.update_f32(b.base_attack_cooldown_s); h.update_u16(b.base_pierce); h.update_i32(b.base_damage);
+    h.update_f32(b.projectile_speed); h.update_f32(b.projectile_radius); h.update_f32(b.projectile_lifetime_s);
+    for &c in &b.path1_costs { h.update_f32(c); }
+    for &c in &b.path2_costs { h.update_f32(c); }
+    h.update_f32(b.longer_range_bonus); h.update_f32(b.faster_rate_mult); h.update_f32(b.destroyer_rate_mult);
+    h.update_u8(b.grape_count); h.update_u16(b.grape_pierce);
+    h.update_f32(b.cannon_cooldown_s); h.update_f32(b.cannon_blast_radius); h.update_u16(b.cannon_pierce);
+    h.update_f32(b.carrier_plane_cooldown_s); h.update_u16(b.carrier_plane_pierce);
+    h.update_f32(b.pirates_cooldown_s);
+
+    let s = &ex.monkey_sub;
+    h.update_f32(s.base_cost); h.update_f32(s.footprint_radius); h.update_f32(s.base_range);
+    h.update_f32(s.base_attack_cooldown_s); h.update_u16(s.base_pierce); h.update_i32(s.base_damage);
+    h.update_f32(s.projectile_speed); h.update_f32(s.projectile_radius); h.update_f32(s.projectile_lifetime_s);
+    for &c in &s.path1_costs { h.update_f32(c); }
+    for &c in &s.path2_costs { h.update_f32(c); }
+    h.update_f32(s.longer_range_bonus); h.update_f32(s.twin_guns_rate_mult);
+    h.update_u8(s.airburst_split_count); h.update_u16(s.airburst_split_pierce);
+    h.update_f32(s.submerge_pulse_s); h.update_f32(s.reactor_pulse_s);
+    h.update_u16(s.reactor_pierce); h.update_f32(s.reactor_cd_mult);
+    h.update_f32(s.ballistic_cooldown_s); h.update_f32(s.ballistic_blast_radius);
+    h.update_u16(s.ballistic_pierce); h.update_i32(s.ballistic_moab_bonus);
+    h.update_f32(s.first_strike_cooldown_s); h.update_i32(s.first_strike_damage);
+    h.update_i32(s.first_strike_splash_damage); h.update_f32(s.first_strike_splash_radius);
+
+    let bm = &ex.bomb_tower;
+    h.update_f32(bm.base_cost); h.update_f32(bm.footprint_radius); h.update_f32(bm.base_range);
+    h.update_f32(bm.base_attack_cooldown_s); h.update_u16(bm.base_pierce); h.update_i32(bm.base_damage);
+    h.update_f32(bm.base_blast_radius); h.update_f32(bm.projectile_speed);
+    h.update_f32(bm.projectile_radius); h.update_f32(bm.projectile_lifetime_s);
+    for &c in &bm.path1_costs { h.update_f32(c); }
+    for &c in &bm.path2_costs { h.update_f32(c); }
+    h.update_f32(bm.extra_range_bonus); h.update_u16(bm.bigger_bombs_pierce);
+    h.update_f32(bm.bigger_bombs_radius); h.update_f32(bm.missile_rate_mult);
+    h.update_f32(bm.missile_range_bonus); h.update_i32(bm.mauler_moab_bonus);
+    h.update_f32(bm.impact_stun_s); h.update_u16(bm.impact_pierce);
+    h.update_f32(bm.assassin_cooldown_s); h.update_i32(bm.assassin_damage);
+
+    let m = &ex.mortar_tower;
+    h.update_f32(m.base_cost); h.update_f32(m.footprint_radius); h.update_f32(m.base_attack_cooldown_s);
+    h.update_u16(m.base_pierce); h.update_i32(m.base_damage); h.update_f32(m.base_blast_radius);
+    h.update_f32(m.base_scatter_radius); h.update_f32(m.increased_accuracy_scatter_radius);
+    for &c in &m.path1_costs { h.update_f32(c); }
+    for &c in &m.path2_costs { h.update_f32(c); }
+    h.update_f32(m.bigger_blast_radius); h.update_u16(m.bigger_blast_pierce);
+    h.update_f32(m.big_one_radius); h.update_u16(m.big_one_pierce); h.update_i32(m.big_one_damage);
+    h.update_f32(m.rapid_reload_rate_mult); h.update_f32(m.burny_duration_s); h.update_f32(m.burny_tick_s);
+    h.update_f32(m.pop_awe_cooldown_s); h.update_f32(m.pop_awe_duration_s); h.update_f32(m.pop_awe_rate_mult);
+
+    let ic = &ex.ice_tower;
+    h.update_f32(ic.base_cost); h.update_f32(ic.footprint_radius); h.update_f32(ic.base_range);
+    h.update_f32(ic.base_attack_cooldown_s); h.update_u16(ic.base_pierce); h.update_f32(ic.base_freeze_s);
+    for &c in &ic.path1_costs { h.update_f32(c); }
+    for &c in &ic.path2_costs { h.update_f32(c); }
+    h.update_f32(ic.enhanced_range_bonus); h.update_f32(ic.enhanced_cooldown_s);
+    h.update_f32(ic.enhanced_freeze_s); h.update_f32(ic.arctic_wind_radius);
+    h.update_f32(ic.arctic_wind_slow_mult); h.update_f32(ic.viral_frost_freeze_s);
+    h.update_f32(ic.permafrost_slow_mult); h.update_u32(ic.shards_burst_hits as u32);
+    h.update_f32(ic.shards_burst_radius); h.update_f32(ic.az_cooldown_s);
+    h.update_f32(ic.az_freeze_s); h.update_f32(ic.az_slow_s); h.update_f32(ic.az_moab_slow_mult);
+
+    let v = &ex.monkey_village;
+    h.update_f32(v.base_cost); h.update_f32(v.footprint_radius); h.update_f32(v.base_range);
+    for &c in &v.path1_costs { h.update_f32(c); }
+    for &c in &v.path2_costs { h.update_f32(c); }
+    h.update_f32(v.bigger_beacon_range); h.update_f32(v.base_range_mult);
+    h.update_f32(v.bigger_range_mult); h.update_f32(v.jungle_drums_rate_mult);
+    h.update_f32(v.monkey_town_cash_mult); h.update_f32(v.heb_cd_mult);
+    h.update_f32(v.cta_cooldown_s); h.update_f32(v.cta_duration_s);
+    h.update_f32(v.cta_rate_mult); h.update_f32(v.cta_pierce_mult);
+
+    let cb = &ex.cobra;
+    h.update_f32(cb.base_cost); h.update_f32(cb.footprint_radius); h.update_f32(cb.base_range);
+    for &c in &cb.path1_costs { h.update_f32(c); }
+    for &c in &cb.path2_costs { h.update_f32(c); }
+    h.update_f32(cb.base_attack_cooldown_s); h.update_f32(cb.double_tap_rate_mult);
+    h.update_f32(cb.projectile_speed); h.update_f32(cb.projectile_radius); h.update_f32(cb.projectile_lifetime_s);
+    h.update_f32(cb.wired_funds_base_cash); h.update_f32(cb.attrition_interval_s);
+    h.update_f32(cb.monkey_stim_cd_reduce_s); h.update_f32(cb.finish_him_cd_reduce_s);
+    h.update_f32(cb.misdirection_cooldown_s);
+
+    let hp = &ex.heli_pilot;
+    h.update_f32(hp.base_cost); h.update_f32(hp.footprint_radius); h.update_f32(hp.base_range);
+    for &c in &hp.path1_costs { h.update_f32(c); }
+    for &c in &hp.path2_costs { h.update_f32(c); }
+    h.update_f32(hp.base_attack_cooldown_s); h.update_u16(hp.base_pierce); h.update_i32(hp.base_damage);
+    h.update_f32(hp.flight_speed); h.update_f32(hp.bigger_jets_speed_mult);
+    h.update_f32(hp.projectile_speed); h.update_f32(hp.projectile_radius); h.update_f32(hp.projectile_lifetime_s);
+    h.update_f32(hp.razor_rotors_cooldown_s); h.update_f32(hp.razor_rotors_radius); h.update_u16(hp.razor_rotors_pierce);
+    h.update_f32(hp.apache_mg_cooldown_s); h.update_u16(hp.apache_mg_pierce);
+    h.update_f32(hp.apache_missile_cooldown_s); h.update_f32(hp.apache_missile_blast_radius);
+    h.update_u16(hp.apache_missile_pierce); h.update_i32(hp.apache_missile_damage); h.update_i32(hp.apache_missile_moab_bonus);
+    h.update_f32(hp.downdraft_cooldown_s); h.update_f32(hp.downdraft_radius); h.update_f32(hp.downdraft_push_px);
+    h.update_f32(hp.chinook_cooldown_s); h.update_f32(hp.chinook_cash); h.update_i32(hp.chinook_lives);
+
+    let bo = &ex.boomerang_thrower;
+    h.update_f32(bo.base_cost); h.update_f32(bo.footprint_radius); h.update_f32(bo.base_range);
+    for &c in &bo.path1_costs { h.update_f32(c); }
+    for &c in &bo.path2_costs { h.update_f32(c); }
+    h.update_f32(bo.base_attack_cooldown_s); h.update_f32(bo.bionic_cooldown_s); h.update_f32(bo.turbo_cooldown_s);
+    h.update_u16(bo.base_pierce); h.update_u16(bo.multi_target_pierce);
+    h.update_u16(bo.glaive_pierce); h.update_u16(bo.ricochet_pierce);
+    h.update_i32(bo.base_damage); h.update_i32(bo.turbo_damage);
+    h.update_f32(bo.projectile_speed); h.update_f32(bo.projectile_radius); h.update_f32(bo.projectile_lifetime_s);
+    h.update_f32(bo.ricochet_turn_rate); h.update_f32(bo.orbital_radius); h.update_f32(bo.orbital_tick_s);
+    h.update_u16(bo.orbital_pierce); h.update_f32(bo.turbo_ability_cooldown_s); h.update_f32(bo.turbo_ability_duration_s);
+
+    let sm = &ex.super_monkey;
+    h.update_f32(sm.base_cost); h.update_f32(sm.footprint_radius); h.update_f32(sm.base_range);
+    for &c in &sm.path1_costs { h.update_f32(c); }
+    for &c in &sm.path2_costs { h.update_f32(c); }
+    h.update_f32(sm.super_range_bonus); h.update_f32(sm.epic_range_bonus);
+    h.update_f32(sm.base_attack_cooldown_s); h.update_f32(sm.plasma_attack_cooldown_s);
+    h.update_u16(sm.base_pierce); h.update_u16(sm.laser_pierce); h.update_u16(sm.plasma_pierce);
+    h.update_u16(sm.sun_god_pierce); h.update_u16(sm.temple_pierce); h.update_i32(sm.temple_damage);
+    h.update_i32(sm.tt_damage); h.update_u16(sm.tt_pierce);
+    h.update_f32(sm.projectile_speed); h.update_f32(sm.projectile_radius); h.update_f32(sm.projectile_lifetime_s);
+    h.update_f32(sm.tt_ability_cooldown_s); h.update_f32(sm.tt_ability_radius); h.update_i32(sm.tt_ability_damage);
+
+    let sf = &ex.spike_factory;
+    h.update_f32(sf.base_cost); h.update_f32(sf.footprint_radius); h.update_f32(sf.base_range);
+    for &c in &sf.path1_costs { h.update_f32(c); }
+    for &c in &sf.path2_costs { h.update_f32(c); }
+    h.update_f32(sf.base_cooldown_s); h.update_f32(sf.faster_rate_mult); h.update_f32(sf.even_faster_rate_mult);
+    h.update_u16(sf.base_pierce); h.update_u16(sf.bigger_stacks_pierce); h.update_u16(sf.spiked_balls_pierce);
+    h.update_i32(sf.spiked_balls_ceram_bonus); h.update_i32(sf.spiked_mines_ceram_bonus);
+    h.update_f32(sf.spiked_mines_blast_radius); h.update_i32(sf.spiked_mines_blast_damage);
+    h.update_u16(sf.spiked_mines_blast_pierce); h.update_i32(sf.shredr_moab_bonus);
+    h.update_f32(sf.pile_radius); h.update_f32(sf.storm_cooldown_s);
+    h.update_u32(sf.storm_pile_count as u32); h.update_u16(sf.storm_pile_pierce);
+}
 
 /// Computes the deterministic SHA-256 `sim_hash()` for a `data_dir` and optional map path list
 /// (defaults to the canonical map loaded from `data_dir`, i.e. `data/maps/offside.toml`).

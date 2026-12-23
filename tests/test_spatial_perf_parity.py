@@ -644,13 +644,14 @@ def test_4_e2e_training_configs_and_edge_cases():
             dummy_loss.backward()
             opt_seed.step()
             opt_seed.zero_grad(set_to_none=True)
+            cur_sim_hash = btdb_env.sim_hash(str(ROOT / "data"), [str(ROOT / "data/maps/offside.toml")])
             unfused_ckpt = tmp / "unfused_resume.pt"
-            ts.save_spatial_checkpoint(str(unfused_ckpt), m_seed, opt_seed, 10)
+            ts.save_spatial_checkpoint(str(unfused_ckpt), m_seed, opt_seed, 10, sim_hash=cur_sim_hash)
             for i in range(1, 4):
                 with torch.no_grad():
                     for p in m_seed.parameters():
                         p.add_(0.01 * torch.randn_like(p))
-                ts.save_spatial_checkpoint(str(league_dir / f"spatial_c{i}.pt"), m_seed, opt_seed, i * 10)
+                ts.save_spatial_checkpoint(str(league_dir / f"spatial_c{i}.pt"), m_seed, opt_seed, i * 10, sim_hash=cur_sim_hash)
 
             def make_args(**overrides):
                 argv = [

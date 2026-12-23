@@ -62,7 +62,7 @@ pub const V5_ACTION_NAMES: [&str; V5_NUM_TYPES] = [
     "TowerBoost",
     "BloonBoost",
     "PlaceSpikesSentExit",
-    "PlaceSpikesMid",
+    "PlaceSpikesAiExit",
     "SendGroupedReds",
     "SendSpacedBlues",
     "SendGroupedBlues",
@@ -494,11 +494,47 @@ pub fn compute_v5_masks_into(
     type_mask: &mut [bool],
     ptr_masks: &mut [u32],
 ) {
+    compute_v5_masks_into_ext(
+        state,
+        player_idx,
+        mdp,
+        place_mode,
+        map_idx,
+        oracle,
+        live_coarse,
+        sends_avail_mask,
+        send_costs,
+        false,
+        type_mask,
+        ptr_masks,
+    );
+}
+
+/// Extended V5 mask builder supporting `disable_reserve` (masks out Reserve types 18..=23 and ptr_masks[12..=13]).
+#[allow(clippy::too_many_arguments)]
+pub fn compute_v5_masks_into_ext(
+    state: &MatchState,
+    player_idx: usize,
+    mdp: &mut V5PlayerMdpState,
+    place_mode: V5PlaceMode,
+    map_idx: usize,
+    oracle: Option<&V5OracleCandidates>,
+    live_coarse: Option<&LiveCoarseMasks>,
+    sends_avail_mask: u32,
+    send_costs: &[f32; V5_NUM_SENDS],
+    disable_reserve: bool,
+    type_mask: &mut [bool],
+    ptr_masks: &mut [u32],
+) {
     debug_assert!(type_mask.len() >= V5_NUM_TYPES);
     debug_assert!(ptr_masks.len() >= V5_NUM_PTR_TYPES);
 
     type_mask[..V5_NUM_TYPES].fill(false);
     ptr_masks[..V5_NUM_PTR_TYPES].fill(0u32);
+
+    if disable_reserve {
+        mdp.reserved_intent = None;
+    }
 
     // 0..=2: Interruptible Wait(1), Wait(4), Wait(12) always legal
     type_mask[0] = true;
@@ -572,7 +608,7 @@ pub fn compute_v5_masks_into(
                 if !blocked_farm {
                     ptr_masks[0] |= bit;
                 }
-            } else if no_intent {
+            } else if no_intent && !disable_reserve {
                 ptr_masks[12] |= bit;
             }
         }
@@ -589,7 +625,7 @@ pub fn compute_v5_masks_into(
                 if !blocked_farm {
                     ptr_masks[1] |= bit;
                 }
-            } else if no_intent {
+            } else if no_intent && !disable_reserve {
                 ptr_masks[13] |= bit;
             }
         }
@@ -646,13 +682,13 @@ pub fn compute_v5_masks_into(
     }
 
     // 20..=22: ReservePlaceDart / ReservePlaceFarm / ReservePlaceAce
-    if no_intent && p.towers.len() < 24 {
+    if !disable_reserve && no_intent && p.towers.len() < 24 {
         type_mask[20] = cash_eps < dart_cost && has_spot[0];
         type_mask[21] = cash_eps < farm_cost && has_spot[1];
         type_mask[22] = cash_eps < ace_cost && has_spot[2];
     }
     // 23: CancelReserve
-    type_mask[23] = !no_intent;
+    type_mask[23] = !disable_reserve && !no_intent;
 
     // 24..=27: Boosts & Spikes
     let in_pregame = state.pregame_remaining_s > 0.0;
@@ -885,7 +921,11 @@ pub fn decode_v5_action(
         }
         27 => {
             mdp.wait_rem = 1;
-            Action::PlaceSpikes { track_frac: 0.65 }
+            if !state.map.same_paths {
+                Action::PlaceSpikesAi { track_frac: 0.94 }
+            } else {
+                Action::PlaceSpikes { track_frac: 0.65 }
+            }
         }
         28..=50 => {
             mdp.wait_rem = 1;
@@ -950,24 +990,14 @@ pub fn step_v5_one_macro_frame(
 ) -> [bool; 2] {
     let round_before = state.round;
     let lives_before = [state.players[0].lives, state.players[1].lives];
-    let inc_len_before = [
-        state.players[0].incoming_sends.len(),
-        state.players[1].incoming_sends.len(),
-    ];
     let opp_bb_before = [
         state.players[1].bloon_boost_active_s > 0.0,
         state.players[0].bloon_boost_active_s > 0.0,
     ];
-    let max_sent_id = |st: &MatchState, pi: usize| -> u32 {
-        st.players[pi]
-            .bloons
-            .iter()
-            .filter(|b| b.is_sent)
-            .map(|b| b.id)
-            .max()
-            .unwrap_or(0)
-    };
-    let max_sent_before = [max_sent_id(state, 0), max_sent_id(state, 1)];
+    let sent_groups_before = [
+        state.players[0].sent_groups_spawned,
+        state.players[1].sent_groups_spawned,
+    ];
     let mut place_ready = [
         matches!(
             mdp[0].reserved_intent,
@@ -1025,14 +1055,12 @@ pub fn step_v5_one_macro_frame(
     let mut woke = [false; 2];
     for pi in 0..2 {
         let life_lost = state.players[pi].lives < lives_before[pi];
-        let inc_grew = state.players[pi].incoming_sends.len() > inc_len_before[pi];
         let opp_bb_now = state.players[1 - pi].bloon_boost_active_s > 0.0;
         let opp_bb_activated = !opp_bb_before[pi] && opp_bb_now;
-        let new_sent_spawned = max_sent_id(state, pi) > max_sent_before[pi];
+        let new_sent_spawned = state.players[pi].sent_groups_spawned != sent_groups_before[pi];
         woke[pi] = done
             || round_changed
             || life_lost
-            || inc_grew
             || opp_bb_activated
             || new_sent_spawned
             || intent_wake[pi];

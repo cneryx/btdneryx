@@ -1,0 +1,170 @@
+{
+  "check1a_ceramic_balls": {
+    "n_balls": 3,
+    "launch_intervals_s": [
+      2.08,
+      1.3932
+    ],
+    "cooldown_median_s": 1.7366,
+    "speed_median_px_s": 606.32,
+    "balls": [
+      {
+        "n_pts": 7,
+        "first_frame": 14,
+        "last_frame": 20,
+        "t_launch_s": 0.379,
+        "speed_px_s": 592.65,
+        "linear_rms_px": 3.37,
+        "max_dist_px": 142.8,
+        "est_lifetime_s": 0.242,
+        "end_canon_xy": [
+          461.6,
+          386.0
+        ],
+        "hit_pitch_edge": true
+      },
+      {
+        "n_pts": 18,
+        "first_frame": 80,
+        "last_frame": 98,
+        "t_launch_s": 2.459,
+        "speed_px_s": 699.02,
+        "linear_rms_px": 5.61,
+        "max_dist_px": 408.7,
+        "est_lifetime_s": 0.6,
+        "end_canon_xy": [
+          367.1,
+          46.5
+        ],
+        "hit_pitch_edge": false
+      },
+      {
+        "n_pts": 7,
+        "first_frame": 125,
+        "last_frame": 133,
+        "t_launch_s": 3.8522,
+        "speed_px_s": 606.32,
+        "linear_rms_px": 4.71,
+        "max_dist_px": 180.2,
+        "est_lifetime_s": 0.302,
+        "end_canon_xy": [
+          317.4,
+          633.2
+        ],
+        "hit_pitch_edge": true
+      }
+    ]
+  },
+  "check1b_jugg": {
+    "n_balls": 4,
+    "launch_intervals_s": [
+      1.4219,
+      1.431,
+      1.4085
+    ],
+    "cooldown_median_s": 1.4219,
+    "speed_median_px_s": 699.81,
+    "balls": [
+      {
+        "n_pts": 8,
+        "first_frame": 4,
+        "last_frame": 11,
+        "t_launch_s": 0.1514,
+        "speed_px_s": 645.9,
+        "linear_rms_px": 4.31,
+        "max_dist_px": 170.8,
+        "est_lifetime_s": 0.266,
+        "end_canon_xy": [
+          469.9,
+          348.0
+        ],
+        "hit_pitch_edge": true
+      },
+      {
+        "n_pts": 12,
+        "first_frame": 43,
+        "last_frame": 59,
+        "t_launch_s": 1.5733,
+        "speed_px_s": 689.0,
+        "linear_rms_px": 5.28,
+        "max_dist_px": 408.1,
+        "est_lifetime_s": 0.594,
+        "end_canon_xy": [
+          330.0,
+          46.0
+        ],
+        "hit_pitch_edge": false
+      },
+      {
+        "n_pts": 12,
+        "first_frame": 84,
+        "last_frame": 96,
+        "t_launch_s": 3.0043,
+        "speed_px_s": 725.57,
+        "linear_rms_px": 4.25,
+        "max_dist_px": 360.6,
+        "est_lifetime_s": 0.507,
+        "end_canon_xy": [
+          17.8,
+          284.4
+        ],
+        "hit_pitch_edge": true
+      },
+      {
+        "n_pts": 13,
+        "first_frame": 126,
+        "last_frame": 140,
+        "t_launch_s": 4.4128,
+        "speed_px_s": 710.62,
+        "linear_rms_px": 5.49,
+        "max_dist_px": 334.0,
+        "est_lifetime_s": 0.475,
+        "end_canon_xy": [
+          15.0,
+          362.0
+        ],
+        "hit_pitch_edge": true
+      }
+    ]
+  },
+  "check1b_long": {
+    "n_balls": 2,
+    "launch_intervals_s": [
+      1.4335
+    ],
+    "cooldown_median_s": 1.4335,
+    "speed_median_px_s": 700.43,
+    "balls": [
+      {
+        "n_pts": 25,
+        "first_frame": 32,
+        "last_frame": 58,
+        "t_launch_s": 1.0197,
+        "speed_px_s": 694.7,
+        "linear_rms_px": 12.62,
+        "max_dist_px": 547.4,
+        "est_lifetime_s": 0.79,
+        "end_canon_xy": [
+          469.1,
+          194.9
+        ],
+        "hit_pitch_edge": true
+      },
+      {
+        "n_pts": 24,
+        "first_frame": 80,
+        "last_frame": 104,
+        "t_launch_s": 2.4532,
+        "speed_px_s": 706.16,
+        "linear_rms_px": 4.44,
+        "max_dist_px": 550.8,
+        "est_lifetime_s": 0.793,
+        "end_canon_xy": [
+          214.2,
+          45.8
+        ],
+        "hit_pitch_edge": false
+      }
+    ]
+  }
+}

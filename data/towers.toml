@@ -59,9 +59,9 @@ juggernaut_cooldown_s = 1.40             # Exact BTDB1 Mobile Juggernaut reload 
 juggernaut_pierce = 100
 juggernaut_damage = 1                    # 1 base + 4 ceramic bonus = 5 dmg to Ceramics (Bloons Wiki)
 juggernaut_ceramic_bonus = 4
-juggernaut_projectile_speed = 360.0
+juggernaut_projectile_speed = 700.0      # Live BTDB1 v6.24 Sandbox measured (694.7-706.2 px/s)
 juggernaut_projectile_radius = 16.5      # Preserves Sandbox-calibrated eff_r=39.5 with Lead radius=23.0
-juggernaut_lifetime_s = 1.65
+juggernaut_lifetime_s = 0.85             # 595 px reach @ 700 px/s (live >= 551 px across full pitch)
 juggernaut_max_bounces = 0               # Real BTDB1/BTD5 Juggernaut does NOT bounce off walls (BTD6-only mechanic!)
 
 # Triple Darts (x-3)
