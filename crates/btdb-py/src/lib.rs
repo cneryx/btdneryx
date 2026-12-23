@@ -754,6 +754,7 @@ struct EnvSlot {
     rng_state: u64,
     start_round: u32,
     prev_round: u32,
+    episode_ticks: u64,
     /// Safe write-skip cache for static v3 tail in pinned obs_p0 (keyed by output row ptr + map + occ bits).
     last_v3_bf16_ptr: usize,
     last_v3_bf16_map: usize,
@@ -806,6 +807,7 @@ impl EnvSlot {
         Self {
             start_round,
             prev_round: state.round,
+            episode_ticks: 0,
             state,
             opponent,
             bot_act_buf: Vec::with_capacity(8),
@@ -854,6 +856,7 @@ impl EnvSlot {
         self.start_round = snap.start_round;
         self.prev_round = snap.prev_round;
         self.rng_state = snap.rng_state;
+        self.episode_ticks = 0;
         self.invalidate_caches_and_v5();
         self.reset_opponent(mode);
         Ok(())
@@ -970,6 +973,7 @@ impl EnvSlot {
             self.state.map = map_pool[target_map_idx].map.clone();
         }
         self.state.restore(snap_state);
+        self.episode_ticks = 0;
         self.invalidate_caches_and_v5();
         self.reset_opponent(mode);
         self.prev_round = self.state.round;
@@ -1002,6 +1006,7 @@ impl EnvSlot {
         } else {
             self.state.reset_at_round(start_round);
         }
+        self.episode_ticks = 0;
         self.invalidate_caches_and_v5();
         self.reset_opponent(mode);
         self.prev_round = self.state.round;
@@ -1571,6 +1576,7 @@ struct ScalarOut {
     win_code: i32,
     work: u16,
     done: bool,
+    is_forked: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -3331,6 +3337,7 @@ impl VecOffsideEnv {
                             win_code,
                             work,
                             done,
+                            is_forked: 0,
                         });
 
                         let cache = &map_pool[slot.map_idx].cache;
@@ -3616,6 +3623,7 @@ impl VecOffsideEnv {
                             win_code,
                             work,
                             done,
+                            is_forked: 0,
                         });
 
                         let cache = &map_pool[slot.map_idx].cache;
@@ -4762,7 +4770,7 @@ impl VecOffsideEnv {
     /// Zero-allocation fused parallel step for v4 Unrestricted Spatial `(type, coarse, fine)` actions!
     /// Pass `coarse_bits_p0=None, coarse_bits_p1=None` + compact 28-dim `obs_p1` for peak SPS
     /// (fetching coarse & fine masks on-demand ONLY for the ~2-5% of envs that place!).
-    #[pyo3(signature = (type_p0, coarse_p0, fine_p0, type_p1, coarse_p1, fine_p1, obs_p0, type_mask_p0, coarse_bits_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None))]
+    #[pyo3(signature = (type_p0, coarse_p0, fine_p0, type_p1, coarse_p1, fine_p1, obs_p0, type_mask_p0, coarse_bits_p0, rew_p0, dones_f32, rounds, winners, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None, is_forked_out=None))]
     #[allow(clippy::too_many_arguments)]
     pub fn step_spatial_into_bf16<'py>(
         &mut self,
@@ -4784,6 +4792,7 @@ impl VecOffsideEnv {
         mut type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
         mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
         mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+        mut is_forked_out: Option<PyReadwriteArray1<'py, u8>>,
     ) -> PyResult<usize> {
         let n = self.envs.len();
         let n_ext = self.external_p1_indices.len();
@@ -4937,6 +4946,15 @@ impl VecOffsideEnv {
             }
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
+        let (has_is_forked, is_forked_ptr) = match is_forked_out.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("is_forked_out length mismatch"));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
 
         let n_heavy = self.partition_exec_order();
         let frame_skip = self.frame_skip;
@@ -4944,6 +4962,9 @@ impl VecOffsideEnv {
         let shaping = self.shaping_weight;
         let cfg = &self.config;
         let map_pool = &self.map_pool;
+        let fork_archive = &self.fork_archive;
+        let fork_archive_maps = &self.fork_archive_maps;
+        let fork_prob = self.fork_prob;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -5006,7 +5027,7 @@ impl VecOffsideEnv {
                                 P1Layout::Full => unsafe { (t1_ptr.read_at(idx), c1_ptr.read_at(idx), f1_ptr.read_at(idx)) },
                             };
 
-                            let (r0, done, cur_round, win_code, work) = slot.step_slot_spatial(
+                            let (r0, done, cur_round, win_code, work, is_forked) = slot.step_slot_spatial(
                                 (t0, c0, f0),
                                 (t1, c1, f1),
                                 modes[idx],
@@ -5015,6 +5036,9 @@ impl VecOffsideEnv {
                                 shaping,
                                 cfg,
                                 map_pool,
+                                fork_archive,
+                                fork_archive_maps,
+                                fork_prob,
                                 scratch,
                             );
 
@@ -5026,6 +5050,7 @@ impl VecOffsideEnv {
                                 win_code,
                                 work,
                                 done,
+                                is_forked,
                             });
 
                             let cache = &map_pool[slot.map_idx].cache;
@@ -5093,6 +5118,9 @@ impl VecOffsideEnv {
                     win_ptr.write_at(s.idx, s.win_code);
                     if has_map_ids {
                         map_id_ptr.write_at(s.idx, s.map_idx);
+                    }
+                    if has_is_forked {
+                        is_forked_ptr.write_at(s.idx, s.is_forked);
                     }
                 }
                 done_count += usize::from(s.done);
@@ -7099,8 +7127,11 @@ impl EnvSlot {
         shaping: f32,
         cfg: &GameConfig,
         map_pool: &[MapEntry],
+        fork_archive: &[MatchStateSnapshot],
+        fork_archive_maps: &[usize],
+        fork_prob: f32,
         scratch: &mut SpatialScratch,
-    ) -> (f32, bool, i32, i32, u16) {
+    ) -> (f32, bool, i32, i32, u16, u8) {
         let cache = &map_pool[self.map_idx].cache;
         let act0 = decode_spatial_action(
             &self.state,
@@ -7154,7 +7185,7 @@ impl EnvSlot {
         }
 
         for t in 0..frame_skip {
-            if self.state.is_done() || self.state.tick >= max_ticks {
+            if self.state.is_done() || self.episode_ticks >= max_ticks {
                 break;
             }
             if t == 0 {
@@ -7175,9 +7206,10 @@ impl EnvSlot {
             } else {
                 self.state.step_with_scratch(&[], &[], scratch);
             }
+            self.episode_ticks += 1;
         }
 
-        let timed_out = self.state.tick >= max_ticks && !self.state.is_done();
+        let timed_out = self.episode_ticks >= max_ticks && !self.state.is_done();
         let done = self.state.is_done() || timed_out;
         let cur_round = self.state.round;
         let mut r0 = 0.0_f32;
@@ -7188,6 +7220,7 @@ impl EnvSlot {
         self.prev_round = cur_round;
 
         let mut win_code = 0i32;
+        let mut is_forked: u8 = 0;
         let work: u16;
         if done {
             match self.state.winner.unwrap_or(Winner::Draw) {
@@ -7195,8 +7228,16 @@ impl EnvSlot {
                 Winner::Player1 => { r0 -= 10.0; win_code = -1; }
                 Winner::Draw => {}
             }
-            self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
-            work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
+            if !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+                let fi = (self.next_rand_u64() as usize) % fork_archive.len();
+                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode);
+                is_forked = 1;
+                work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
+                    .min(u16::MAX as usize) as u16;
+            } else {
+                self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
+                work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
+            }
         } else {
             let p0s = &self.state.players[0];
             let p1s = &self.state.players[1];
@@ -7239,7 +7280,7 @@ impl EnvSlot {
                 + bot_w;
             work = w_val.min(u16::MAX as usize) as u16;
         }
-        (r0, done, cur_round as i32, win_code, work)
+        (r0, done, cur_round as i32, win_code, work, is_forked)
     }
 
     /// Advances a V5 Semi-MDP slot with interruptible `Wait(1, 4, 12)` and tick-exact Purchase Intents.

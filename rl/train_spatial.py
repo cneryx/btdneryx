@@ -203,6 +203,74 @@ def _compute_gae_jit(
 
 
 @torch.jit.script
+def _compute_gae_masked_jit(
+    rew: torch.Tensor,         # (T, N) f32
+    done: torch.Tensor,        # (T, N) f32
+    val: torch.Tensor,         # (T, N) f32
+    next_val: torch.Tensor,    # (N,) f32
+    valid_grad: torch.Tensor,  # (T, N) f32 (0.0 on GRU burn-in steps, 1.0 otherwise)
+    gamma: float,
+    gae_lambda: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    T = rew.shape[0]
+    adv = torch.empty_like(rew)
+    last_gae = torch.zeros_like(next_val)
+    nv = next_val
+    for t in range(T - 1, -1, -1):
+        nonterm = 1.0 - done[t]
+        delta = rew[t] + gamma * nv * nonterm - val[t]
+        last_gae = delta + gamma * gae_lambda * nonterm * last_gae
+        adv[t] = last_gae
+        nv = val[t]
+    ret = adv + val
+    vg_b = valid_grad > 0.5
+    vg_sum = valid_grad.sum()
+    if vg_sum > 1.5:
+        mean = (adv * valid_grad).sum() / vg_sum
+        var = (((adv - mean) * valid_grad).pow(2)).sum() / vg_sum
+        adv = torch.where(vg_b, (adv - mean) / (var.sqrt() + 1e-8), torch.zeros_like(adv))
+    else:
+        adv = torch.zeros_like(adv)
+    return ret, adv
+
+
+@torch.jit.script
+def _compute_gae_bce_masked_jit(
+    rew: torch.Tensor,         # (T, N) f32
+    done: torch.Tensor,        # (T, N) f32
+    val: torch.Tensor,         # (T, N) f32
+    next_val: torch.Tensor,    # (N,) f32
+    valid_grad: torch.Tensor,  # (T, N) f32 (0.0 on GRU burn-in steps, 1.0 otherwise)
+    gamma: float,
+    gae_lambda: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Burn-in-aware probability-space GAE(lambda) for BCE critic: zeroes adv & excludes burn-in from normalization."""
+    T = rew.shape[0]
+    y_term = ((rew * 0.1) + 1.0).mul_(0.5).clamp(0.0, 1.0)
+    adv = torch.empty_like(rew)
+    last_gae = torch.zeros_like(next_val)
+    nv = next_val
+    for t in range(T - 1, -1, -1):
+        d_t = done[t]
+        nonterm = 1.0 - d_t
+        nv_eff = 0.5 + gamma * (nv - 0.5)
+        delta = d_t * y_term[t] + nonterm * nv_eff - val[t]
+        last_gae = delta + gamma * gae_lambda * nonterm * last_gae
+        adv[t] = last_gae
+        nv = val[t]
+    ret = (adv + val).clamp(0.0, 1.0)
+    vg_b = valid_grad > 0.5
+    vg_sum = valid_grad.sum()
+    if vg_sum > 1.5:
+        mean = (adv * valid_grad).sum() / vg_sum
+        var = (((adv - mean) * valid_grad).pow(2)).sum() / vg_sum
+        adv = torch.where(vg_b, (adv - mean) / (var.sqrt() + 1e-8), torch.zeros_like(adv))
+    else:
+        adv = torch.zeros_like(adv)
+    return ret, adv
+
+
+@torch.jit.script
 def _compute_vtrace_jit(
     rew: torch.Tensor,       # (T, N) f32
     done: torch.Tensor,      # (T, N) f32
@@ -2321,6 +2389,29 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         )
         for h_i in range(H_halves)
     ]
+    fork_archive_path = str(getattr(args, "fork_archive", "") or "").strip()
+    fork_prob = max(0.0, min(1.0, float(getattr(args, "fork_prob", 0.0))))
+    fork_enabled = bool(fork_archive_path) and fork_prob > 0.0
+    fork_burnin = max(0, int(getattr(args, "fork_burnin", 12))) if fork_enabled else 0
+    if fork_enabled:
+        _repo_root = str(Path(__file__).resolve().parent.parent)
+        if _repo_root not in sys.path:
+            sys.path.insert(0, _repo_root)
+        from scripts.build_fork_archive import load_fork_archive
+
+        fork_snaps, fork_hdr = load_fork_archive(
+            fork_archive_path,
+            expected_sim_hash=(None if allow_hash_mismatch else sim_hash_val),
+        )
+        if not fork_snaps:
+            raise ValueError(f"Fork archive {fork_archive_path} is empty!")
+        for e in envs:
+            e.set_fork_archive(fork_snaps, fork_prob)
+        print(
+            f"[FORK-ARCHIVE] Loaded {len(fork_snaps)} snaps from {fork_archive_path} "
+            f"(prob={fork_prob:.2f}, burnin={fork_burnin}, strata={fork_hdr.get('strata', fork_hdr.get('buckets', {}))})",
+            flush=True,
+        )
     ext_idx_list = [np.asarray(e.external_p1_indices(), dtype=np.int64) for e in envs]
     n_ext_list = [int(len(x)) for x in ext_idx_list]
     n_ext_total = sum(n_ext_list)
@@ -2690,6 +2781,12 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     buf_done_t = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device)
     buf_done_cpu = np.zeros((T, H_halves, L_h), dtype=np.bool_)
     buf_is_place_cpu = np.zeros((T, H_halves, L_h), dtype=np.bool_)
+    is_forked_np_list = [np.zeros((N_h,), dtype=np.uint8) for _ in range(H_halves)]
+    burnin_rem_list = [np.zeros((L_h,), dtype=np.int32) for _ in range(H_halves)]
+    buf_vg_cpu = np.ones((T, H_halves, L_h), dtype=np.bool_)
+    buf_vg_pin = torch.ones((T, H_halves, L_h), dtype=torch.float32, pin_memory=pin) if fork_burnin > 0 else None
+    np_buf_vg = buf_vg_pin.numpy() if buf_vg_pin is not None else None
+    buf_vg = torch.ones((T, H_halves, L_h), dtype=torch.float32, device=device) if fork_burnin > 0 else None
     buf_h0_init = torch.empty((1, H_halves, L_h, model.gru_dim), dtype=amp_dtype, device=device)
     buf_hc0_init = (
         torch.empty((1, H_halves, L_h, model.gru_dim), dtype=amp_dtype, device=device)
@@ -2778,6 +2875,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_h_bc0_init = torch.empty_like(buf_h_bc0_init) if buf_h_bc0_init is not None else None
         ppo_done_cpu = np.zeros((T, L), dtype=np.bool_)
         ppo_is_place_cpu = np.zeros((T, L), dtype=np.bool_)
+        ppo_vg = torch.empty_like(buf_vg) if buf_vg is not None else None
+        ppo_vg_cpu = np.ones((T, L), dtype=np.bool_)
     else:
         ppo_obs = buf_obs
         ppo_tmask = buf_tmask
@@ -2802,6 +2901,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_h_bc0_init = buf_h_bc0_init
         ppo_done_cpu = buf_done_cpu.reshape(T, L)
         ppo_is_place_cpu = buf_is_place_cpu.reshape(T, L)
+        ppo_vg = buf_vg
+        ppo_vg_cpu = buf_vg_cpu.reshape(T, L)
 
     # Pinned ring buffer for build_packed_gru_plan_into + CPU-precomputed placement indices (ZERO PPO GPU syncs!)
     # Guarantee exact divisibility (L % n_mbs == 0) so every learner is covered by V-trace ref & PPO epochs!
@@ -2982,6 +3083,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             pk.np_r0, pk.np_done, pk.np_rounds, pk.np_winners,
             obs_p1=pk.np_o1, type_mask_p1=pk.np_tm1, coarse_bits_p1=None,
             map_ids=pk.np_mids,
+            is_forked_out=(is_forked_np_list[h_i] if fork_enabled else None),
         )
 
     def _finish_half_step(h_i: int, step_t: int, done_count: int) -> None:
@@ -3026,6 +3128,18 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         slots_arr[j_pf] = active_pfsp_slot
                         opps_arr[j_pf] = slot_opp_idx[active_pfsp_slot]
                         pfsp_slot_dirty[h_i] = True
+            if fork_burnin > 0:
+                fk = is_forked_np_list[h_i] > 0
+                d_b = prev_done_list[h_i]
+                brem = burnin_rem_list[h_i]
+                brem[:N_h][d_b & fk] = fork_burnin
+                brem[:N_h][d_b & (~fk)] = 0
+                if dual_sp:
+                    sp_eidx = sp_env_idx_np_list[h_i]
+                    d_sp = d_b[sp_eidx]
+                    fk_sp = fk[sp_eidx]
+                    brem[N_h:L_h][d_sp & fk_sp] = fork_burnin
+                    brem[N_h:L_h][d_sp & (~fk_sp)] = 0
         else:
             prev_done_list[h_i].fill(False)
 
@@ -3057,6 +3171,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         buf_done_cpu[step_t, h_i, :N_h] = prev_done_list[h_i]
         if dual_sp:
             buf_done_cpu[step_t, h_i, N_h:L_h] = prev_done_list[h_i][sp_env_idx_np_list[h_i]]
+        if fork_burnin > 0:
+            brem = burnin_rem_list[h_i]
+            vg_now = brem <= 0
+            buf_vg_cpu[step_t, h_i] = vg_now
+            if np_buf_vg is not None:
+                np_buf_vg[step_t, h_i] = vg_now
+            brem[brem > 0] -= 1
         buf_is_place_cpu[step_t, h_i].fill(False)
 
         if ev_at_d2h is not None:
@@ -3445,10 +3566,18 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             pack_used[ps] = True
         return n_seg, n_init, f_idx, bs_cpu, isrc_t, idst_t, p_idx_t, n_place
 
-    def _compute_vf_loss(raw_val: torch.Tensor, ret_p: torch.Tensor) -> torch.Tensor:
+    def _compute_vf_loss(
+        raw_val: torch.Tensor,
+        ret_p: torch.Tensor,
+        vg_p: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
         if model.vf_loss == "bce":
-            return F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0))
-        return 0.5 * F.mse_loss(raw_val.float(), ret_p)
+            per = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0), reduction="none")
+        else:
+            per = 0.5 * (raw_val.float() - ret_p).pow(2)
+        if vg_p is not None:
+            return (per * vg_p).sum() / vg_p.sum().clamp_min(1.0)
+        return per.mean()
 
     def _run_ppo_update_on_current_stream(
         cur_lr: float,
@@ -3480,7 +3609,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_h0_2d = ppo_h0_init.view(1, L, model.gru_dim)
         ppo_hc0_2d = ppo_hc0_init.view(1, L, model.gru_dim) if ppo_hc0_init is not None else None
         ppo_h_bc0_2d = ppo_h_bc0_init.view(1, L, bc_ref_model.gru_dim) if (ppo_h_bc0_init is not None and bc_ref_model is not None) else None
-        is_place_flat = ppo_is_place_cpu.reshape(-1)
+        is_place_flat = (ppo_is_place_cpu & ppo_vg_cpu).reshape(-1) if fork_burnin > 0 else ppo_is_place_cpu.reshape(-1)
+        ppo_vg_flat = ppo_vg.view(-1) if (fork_burnin > 0 and ppo_vg is not None) else None
         is_bce = (model.vf_loss == "bce")
 
         def _mask_obs_for_actor(obs_priv_t: torch.Tensor) -> torch.Tensor:
@@ -3585,15 +3715,38 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 ppo_logp_c.copy_(buf_pi_logp_c)
         else:
             with torch.no_grad():
-                gae_fn = _compute_gae_bce_jit if is_bce else _compute_gae_jit
-                ret, adv = gae_fn(
-                    ppo_rew.view(T, L),
-                    ppo_done_t.view(T, L),
-                    ppo_val.view(T, L),
-                    ppo_next_val,
-                    args.gamma,
-                    args.gae_lambda,
-                )
+                if fork_burnin > 0 and ppo_vg is not None:
+                    gae_m_fn = _compute_gae_bce_masked_jit if is_bce else _compute_gae_masked_jit
+                    ret, adv = gae_m_fn(
+                        ppo_rew.view(T, L),
+                        ppo_done_t.view(T, L),
+                        ppo_val.view(T, L),
+                        ppo_next_val,
+                        ppo_vg.view(T, L),
+                        args.gamma,
+                        args.gae_lambda,
+                    )
+                else:
+                    gae_fn = _compute_gae_bce_jit if is_bce else _compute_gae_jit
+                    ret, adv = gae_fn(
+                        ppo_rew.view(T, L),
+                        ppo_done_t.view(T, L),
+                        ppo_val.view(T, L),
+                        ppo_next_val,
+                        args.gamma,
+                        args.gae_lambda,
+                    )
+        if fork_burnin > 0 and ppo_vg is not None and (do_vtrace_ref or has_explore_eps):
+            with torch.no_grad():
+                vg_2d = ppo_vg.view(T, L)
+                vg_b = vg_2d > 0.5
+                vg_sum = vg_2d.sum()
+                if vg_sum > 1.5:
+                    mean_a = (adv * vg_2d).sum() / vg_sum
+                    var_a = (((adv - mean_a) * vg_2d).pow(2)).sum() / vg_sum
+                    adv = torch.where(vg_b, (adv - mean_a) / (var_a.sqrt() + 1e-8), torch.zeros_like(adv))
+                else:
+                    adv = torch.zeros_like(adv)
 
         adv_flat = adv.view(-1)
         ret_flat = ret.view(-1)
@@ -3615,6 +3768,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 )
                 obs_p_priv = ppo_obs_flat.index_select(0, f_idx)
                 ret_p = ret_flat.index_select(0, f_idx)
+                vg_p = ppo_vg_flat.index_select(0, f_idx) if ppo_vg_flat is not None else None
 
                 if critic_only:
                     # Critic warmup: NEVER step opt_actor (zero actor weight movement guaranteed!).
@@ -3641,7 +3795,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         assert model.critic is not None
                         raw_val = model.critic(h_out.detach().float()).squeeze(-1)
 
-                    vf_loss = _compute_vf_loss(raw_val, ret_p)
+                    vf_loss = _compute_vf_loss(raw_val, ret_p, vg_p)
                     (args.vf_coef * vf_loss).backward()
                     torch.nn.utils.clip_grad_norm_(critic_params, args.max_grad_norm)
                     opt_critic.step()
@@ -3672,13 +3826,18 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 new_lp_t, ent_t = _masked_logp_and_ent(t_logits, tm_p, at_p)
                 log_ratio_t = (new_lp_t - old_lp_p).clamp(-20.0, 20.0)
                 ratio_t = log_ratio_t.exp()
-                approx_kl = ((ratio_t - 1.0) - log_ratio_t).mean()
                 pg1_t = -adv_p * ratio_t
                 pg2_t = -adv_p * ratio_t.clamp(1.0 - args.clip_coef, 1.0 + args.clip_coef)
                 pg_raw_t = torch.maximum(pg1_t, pg2_t)
                 if dual_clip_coef > 1.0:
                     pg_raw_t = torch.where(adv_p < 0.0, torch.minimum(pg_raw_t, -adv_p * dual_clip_coef), pg_raw_t)
-                pg_type = pg_raw_t.mean()
+                if vg_p is not None:
+                    vg_denom = vg_p.sum().clamp_min(1.0)
+                    approx_kl = (((ratio_t - 1.0) - log_ratio_t) * vg_p).sum() / vg_denom
+                    pg_type = (pg_raw_t * vg_p).sum() / vg_denom
+                else:
+                    approx_kl = ((ratio_t - 1.0) - log_ratio_t).mean()
+                    pg_type = pg_raw_t.mean()
 
                 # Decoupled Factored PPO Heads 2 & 3: Coarse 30x40 + Fine 8x8 ONLY on placement tokens!
                 if n_place > 0:
@@ -3740,8 +3899,11 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     assert model.critic is not None
                     raw_val = model.critic(h_out.detach().float()).squeeze(-1)
 
-                vf_loss = _compute_vf_loss(raw_val, ret_p)
-                ent_t_mean = ent_t.mean()
+                vf_loss = _compute_vf_loss(raw_val, ret_p, vg_p)
+                if vg_p is not None:
+                    ent_t_mean = (ent_t * vg_p).sum() / vg_p.sum().clamp_min(1.0)
+                else:
+                    ent_t_mean = ent_t.mean()
                 actor_loss = pg_loss - cur_ent * ent_t_mean - cur_sp_ent * (ent_c_opt + 0.5 * ent_f_mean)
 
                 if bc_ref_model is not None and cur_bc_kl > 0.0 and ppo_h_bc0_2d is not None:
@@ -3760,10 +3922,14 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     tm_f = tm_p.float()
                     if bc_kl_reverse:
                         cur_p = cur_logp.exp() * tm_f
-                        bc_kl = (cur_p * (cur_logp - bc_logp)).sum(dim=-1).mean()
+                        bc_kl_per = (cur_p * (cur_logp - bc_logp)).sum(dim=-1)
                     else:
                         bc_p = bc_logp.exp() * tm_f
-                        bc_kl = (bc_p * (bc_logp - cur_logp)).sum(dim=-1).mean()
+                        bc_kl_per = (bc_p * (bc_logp - cur_logp)).sum(dim=-1)
+                    if vg_p is not None:
+                        bc_kl = (bc_kl_per * vg_p).sum() / vg_p.sum().clamp_min(1.0)
+                    else:
+                        bc_kl = bc_kl_per.mean()
                     actor_loss = actor_loss + cur_bc_kl * bc_kl
 
                 (actor_loss + args.vf_coef * vf_loss).backward()
@@ -3953,6 +4119,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 # Copy rew/done to GPU once per rollout (2 MB async memcpy) + compute bootstrap next_val
                 buf_rew.copy_(buf_rew_cpu, non_blocking=use_cuda)
                 buf_done_t.copy_(buf_done_t_cpu, non_blocking=use_cuda)
+                if fork_burnin > 0 and buf_vg is not None and buf_vg_pin is not None:
+                    buf_vg.copy_(buf_vg_pin, non_blocking=use_cuda)
 
             def _compute_bootstrap_next_val(non_blocking: bool) -> None:
                 with torch.no_grad():
@@ -4028,6 +4196,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ppo_val.copy_(buf_val)
                     ppo_rew.copy_(buf_rew)
                     ppo_done_t.copy_(buf_done_t)
+                    if ppo_vg is not None and buf_vg is not None:
+                        ppo_vg.copy_(buf_vg)
                     ppo_h0_init.copy_(buf_h0_init)
                     if ppo_hc0_init is not None and buf_hc0_init is not None:
                         ppo_hc0_init.copy_(buf_hc0_init)
@@ -4037,6 +4207,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
                 np.copyto(ppo_done_cpu, buf_done_cpu.reshape(T, L))
                 np.copyto(ppo_is_place_cpu, buf_is_place_cpu.reshape(T, L))
+                if fork_burnin > 0:
+                    np.copyto(ppo_vg_cpu, buf_vg_cpu.reshape(T, L))
 
                 # 2. Launch PPO asynchronously on ppo_stream (overlaps with upd+1 rollout!)
                 with torch.cuda.stream(ppo_stream):
@@ -4271,6 +4443,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--league-allow-hash-mismatch", action="store_true", help="Allow sim_hash mismatch ONLY for historical --league-dir snapshots while still strictly enforcing sim_hash on --init-ckpt")
     p.add_argument("--seed", type=int, default=0, help="Random seed for Python/NumPy/PyTorch/VecOffsideEnv (0=default)")
+    p.add_argument("--fork-archive", default="", help="Optional .btdbarch replay-fork state archive path")
+    p.add_argument("--fork-prob", type=float, default=0.0, help="Probability of restoring from --fork-archive on episode reset")
+    p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in steps after fork restore with zero loss/grad/adv")
     p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and all training/eval output")
     return p.parse_args(argv)
 
