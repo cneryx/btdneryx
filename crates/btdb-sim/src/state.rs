@@ -24,7 +24,7 @@ pub enum Winner {
 /// Authentic BTDB1 Assault Mode single shared bloon-send queue limit (max 5 sends queued).
 pub const MAX_SEND_QUEUE: usize = 5;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PendingSend {
     pub bloon: BloonKind,
     pub camo: bool,
@@ -49,12 +49,19 @@ pub struct RoadSpikePile {
     pub is_mine: bool,
 }
 
-#[derive(Debug, Clone)]
+fn default_slot_table() -> [u8; 24] {
+    [u8::MAX; 24]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerState {
     pub cash: f32,
     pub eco: f32,
     pub lives: i32,
     pub towers: Vec<Tower>,
+    /// Stable 24-slot observation table mapping `obs_slot -> index in self.towers` (`u8::MAX` = empty).
+    #[serde(default = "default_slot_table")]
+    pub slot_to_vec_idx: [u8; 24],
     pub bloons: Vec<Bloon>,
     /// Sparse cold Phase-2 status floats keyed by `bloon_id` (empty / 0B in pure DFA).
     pub bloon_statuses: BloonStatusTable,
@@ -98,6 +105,7 @@ impl PlayerState {
             eco: cfg.rounds.starting_eco,
             lives: cfg.rounds.starting_lives,
             towers: Vec::with_capacity(8),
+            slot_to_vec_idx: [u8::MAX; 24],
             bloons: Vec::with_capacity(16),
             bloon_statuses: BloonStatusTable::new(),
             projectiles: Vec::with_capacity(8),
@@ -136,6 +144,7 @@ impl PlayerState {
         self.eco = cfg.rounds.starting_eco;
         self.lives = cfg.rounds.starting_lives;
         self.towers.clear();
+        self.slot_to_vec_idx = [u8::MAX; 24];
         self.bloons.clear();
         self.bloon_statuses.clear();
         self.projectiles.clear();
@@ -192,6 +201,60 @@ impl PlayerState {
         id
     }
 
+    /// Inserts a tower into contiguous `self.towers` and assigns the lowest free `obs_slot` in `0..24`
+    /// (or `u8::MAX` if all 24 obs slots are occupied). Maintains `slot_to_vec_idx` in O(1).
+    #[inline]
+    pub fn push_tower(&mut self, mut tower: Tower) -> usize {
+        let vec_idx = self.towers.len();
+        if let Some(slot) = self.slot_to_vec_idx.iter().position(|&idx| idx == u8::MAX) {
+            tower.obs_slot = slot as u8;
+            if vec_idx < 255 {
+                self.slot_to_vec_idx[slot] = vec_idx as u8;
+            }
+        } else {
+            tower.obs_slot = u8::MAX;
+        }
+        self.towers.push(tower);
+        vec_idx
+    }
+
+    /// Removes the tower at `vec_idx` via `swap_remove`, freeing its `obs_slot` and updating the
+    /// moved tail tower's `slot_to_vec_idx` entry in O(1) so NO surviving tower ever teleports slots!
+    #[inline]
+    pub fn swap_remove_tower(&mut self, vec_idx: usize) -> Tower {
+        let removed = self.towers.swap_remove(vec_idx);
+        if (removed.obs_slot as usize) < 24 {
+            self.slot_to_vec_idx[removed.obs_slot as usize] = u8::MAX;
+        }
+        if vec_idx < self.towers.len() {
+            let moved_slot = self.towers[vec_idx].obs_slot;
+            if (moved_slot as usize) < 24 && vec_idx < 255 {
+                self.slot_to_vec_idx[moved_slot as usize] = vec_idx as u8;
+            }
+        }
+        removed
+    }
+
+    /// Looks up a tower by its stable `obs_slot` in `0..24` in O(1).
+    #[inline]
+    pub fn tower_by_slot(&self, slot: usize) -> Option<&Tower> {
+        if slot >= 24 {
+            return None;
+        }
+        let idx = self.slot_to_vec_idx[slot] as usize;
+        self.towers.get(idx)
+    }
+
+    /// Mutable lookup of a tower by its stable `obs_slot` in `0..24` in O(1).
+    #[inline]
+    pub fn tower_by_slot_mut(&mut self, slot: usize) -> Option<&mut Tower> {
+        if slot >= 24 {
+            return None;
+        }
+        let idx = self.slot_to_vec_idx[slot] as usize;
+        self.towers.get_mut(idx)
+    }
+
     pub fn can_place_tower(&self, kind: TowerKind, x: f32, y: f32, map: &OffsideMap, cfg: &GameConfig) -> bool {
         let r = Tower::footprint_radius(kind, &cfg.towers);
         let static_ok = if kind.is_water_tower() {
@@ -241,7 +304,72 @@ pub struct MatchState {
     pub winner: Option<Winner>,
 }
 
+/// Complete serializable snapshot of `MatchState` (excluding shared immutable `config` and `map`)
+/// for exact fork/restore rollouts (e.g., 10k-fork critic audit & MCTS).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchStateSnapshot {
+    pub players: [PlayerState; 2],
+    pub tick: u64,
+    pub time_s: f32,
+    pub pregame_remaining_s: f32,
+    pub round: u32,
+    pub round_spec_idx: Option<usize>,
+    pub freeplay_round_spec: Option<RoundSpec>,
+    pub round_elapsed_s: f32,
+    pub round_all_spawned: bool,
+    pub stall_timer_s: f32,
+    pub eco_timer_s: f32,
+    pub wave_cursors: [u16; MAX_INLINE_WAVES],
+    pub winner: Option<Winner>,
+}
+
+impl MatchStateSnapshot {
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(self).map_err(|e| format!("serialize MatchStateSnapshot: {e}"))
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        serde_json::from_slice(bytes).map_err(|e| format!("deserialize MatchStateSnapshot: {e}"))
+    }
+}
+
 impl MatchState {
+    /// Captures an exact, deterministic snapshot of all mutable match state.
+    pub fn snapshot(&self) -> MatchStateSnapshot {
+        MatchStateSnapshot {
+            players: self.players.clone(),
+            tick: self.tick,
+            time_s: self.time_s,
+            pregame_remaining_s: self.pregame_remaining_s,
+            round: self.round,
+            round_spec_idx: self.round_spec_idx,
+            freeplay_round_spec: self.freeplay_round_spec.clone(),
+            round_elapsed_s: self.round_elapsed_s,
+            round_all_spawned: self.round_all_spawned,
+            stall_timer_s: self.stall_timer_s,
+            eco_timer_s: self.eco_timer_s,
+            wave_cursors: self.wave_cursors,
+            winner: self.winner,
+        }
+    }
+
+    /// Restores all mutable match state bit-for-bit from `snap`.
+    pub fn restore(&mut self, snap: &MatchStateSnapshot) {
+        self.players = snap.players.clone();
+        self.tick = snap.tick;
+        self.time_s = snap.time_s;
+        self.pregame_remaining_s = snap.pregame_remaining_s;
+        self.round = snap.round;
+        self.round_spec_idx = snap.round_spec_idx;
+        self.freeplay_round_spec = snap.freeplay_round_spec.clone();
+        self.round_elapsed_s = snap.round_elapsed_s;
+        self.round_all_spawned = snap.round_all_spawned;
+        self.stall_timer_s = snap.stall_timer_s;
+        self.eco_timer_s = snap.eco_timer_s;
+        self.wave_cursors = snap.wave_cursors;
+        self.winner = snap.winner;
+    }
+
     #[inline(always)]
     fn current_round_spec_ref(&self) -> &RoundSpec {
         if let Some(idx) = self.round_spec_idx {
@@ -374,7 +502,7 @@ impl MatchState {
                 d0.path1 = 2;
                 d0.path2 = 3;
                 d0.total_invested = 1050.0;
-                p.towers.push(d0);
+                p.push_tower(d0);
 
                 // Banana Plantations (2-0 / 3-0) in legal map farm slots
                 for &[fx, fy] in valid_farms[..n_plantations].iter() {
@@ -382,7 +510,7 @@ impl MatchState {
                     let mut f = Tower::new(fid, TowerKind::BananaFarm, fx, fy, &config.towers);
                     f.path1 = if round >= 20 { 3 } else { 2 };
                     f.total_invested = if round >= 20 { 6100.0 } else { 2900.0 };
-                    p.towers.push(f);
+                    p.push_tower(f);
                 }
 
                 if add_jugg && n_valid_darts >= 2 {
@@ -392,7 +520,7 @@ impl MatchState {
                     j.path2 = 2;
                     j.target_mode = TargetMode::Last;
                     j.total_invested = 2720.0;
-                    p.towers.push(j);
+                    p.push_tower(j);
                 }
 
                 if add_ods {
@@ -402,7 +530,7 @@ impl MatchState {
                         a.path1 = 2;
                         a.path2 = 3;
                         a.total_invested = 5700.0;
-                        p.towers.push(a);
+                        p.push_tower(a);
                     }
                 }
             }
@@ -453,8 +581,8 @@ impl MatchState {
                     tower.phase_sin = ps;
                     tower.plane_x = x + r * pc;
                     tower.plane_y = y + r * ps;
-                    tower.plane_dx = -ps;
-                    tower.plane_dy = pc;
+                    tower.plane_dx = ps;
+                    tower.plane_dy = -pc;
                     tower.pineapple_timer = u1 * self.config.towers.monkey_ace.pineapple_interval_s;
                 }
                 if kind == TowerKind::BananaFarm
@@ -470,7 +598,7 @@ impl MatchState {
                     tower.bunches_emitted_this_round =
                         ((round_frac * total_bunches as f32).ceil() as u8).min(total_bunches);
                 }
-                self.players[player_idx].towers.push(tower);
+                self.players[player_idx].push_tower(tower);
                 if kind == TowerKind::Cobra {
                     self.players[player_idx].cobra_count = self.players[player_idx].cobra_count.saturating_add(1);
                 }
@@ -537,7 +665,7 @@ impl MatchState {
                 };
                 let sold_kind = p.towers[t_idx].kind;
                 let val = p.towers[t_idx].sell_value(&self.config.towers);
-                p.towers.swap_remove(t_idx);
+                p.swap_remove_tower(t_idx);
                 if sold_kind == TowerKind::Cobra {
                     p.cobra_count = p.cobra_count.saturating_sub(1);
                 }
@@ -554,6 +682,9 @@ impl MatchState {
                 let Some(t) = p.towers.iter_mut().find(|t| t.id == tower_id) else {
                     return ActionResult::RejectedInvalid;
                 };
+                if t.target_cd_s > 0.0 {
+                    return ActionResult::RejectedCooldownOrUnavailable;
+                }
                 t.target_mode = mode;
                 t.target_cd_s = 4.0;
                 p.target_toggle_cd_s = 4.0;
@@ -628,7 +759,7 @@ impl MatchState {
                     return ActionResult::RejectedInsufficientCash;
                 }
                 sender.cash -= spec.cost;
-                sender.eco = (sender.eco + spec.eco_delta).max(250.0);
+                sender.eco = (sender.eco + spec.eco_delta).max(0.0);
                 // Long-cooldown single blimps (MOAB/BFB/ZOMG, cd >= 5s) keep a dedicated per-send cooldown;
                 // all eco/rush sends (including Spaced Pinks/Blacks/Whites/Leads) queue up to 5 slots sequentially in the FIFO queue!
                 if spec.cooldown_s >= 5.0 {
@@ -710,8 +841,8 @@ impl MatchState {
                     return ActionResult::RejectedCooldownOrUnavailable;
                 }
                 let frac = track_frac.clamp(0.05, 0.98);
-                let dist = frac * self.map.ai_path.total_length;
-                let (x, y) = self.map.ai_path.sample_pos(dist);
+                let dist = frac * self.map.sent_path.total_length;
+                let (x, y) = self.map.sent_path.sample_pos(dist);
                 p.spikes_left -= 1;
                 p.spikes_cooldown_s = bcfg.spikes_cooldown_s;
                 p.spike_piles.push(RoadSpikePile {
@@ -1303,10 +1434,10 @@ impl MatchState {
                     }
                     pr.pierce_left == 0
                         || pr.lifetime_s <= 0.0
-                        || pr.x < -240.0
-                        || pr.x > map.width + 240.0
-                        || pr.y < -240.0
-                        || pr.y > map.height + 240.0
+                        || pr.x < 0.0
+                        || pr.x > map.width
+                        || pr.y < 0.0
+                        || pr.y > map.height
                 };
                 if remove_proj {
                     projectiles.swap_remove(pr_i);
@@ -1426,9 +1557,11 @@ impl MatchState {
                         let mut ace_shots = 0u32;
                         while tower.attack_timer <= 0.0 && ace_shots < 4 {
                             let before = projectiles.len();
-                            fire_monkey_ace(tower, bloons, cfg, projectiles);
+                            fire_monkey_ace(tower, bloons, cfg, map, projectiles);
                             if projectiles.len() == before {
-                                tower.attack_timer = 0.0;
+                                if tower.attack_timer <= 0.0 {
+                                    tower.attack_timer = 0.0;
+                                }
                                 break;
                             }
                             ace_shots += 1;
@@ -1617,7 +1750,10 @@ impl MatchState {
                                             let was_shard_frozen = extra_towers::has_ice_shards_trigger(b);
                                             let (bx_hit, by_hit) = (b.x, b.y);
                                             let prev_children = scratch_children.len();
-                                            if pr.push_back_px > 0.0 && !cfg.bloons.get(b.kind).is_moab {
+                                            if pr.push_back_px > 0.0
+                                                && !cfg.bloons.get(b.kind).is_moab
+                                                && !b.is_immune(pr.dmg_type, &cfg.bloons)
+                                            {
                                                 b.dist = (b.dist - pr.push_back_px).max(0.0);
                                                 let (nx, ny) = map.path_for_lane(b.is_sent, b.lane_idx).sample_pos(b.dist);
                                                 b.x = nx;
@@ -1635,19 +1771,24 @@ impl MatchState {
                                                 scratch_children,
                                                 bloon_statuses,
                                             );
-                                            if pr.split_count > 0 && pr.blast_radius == 0.0 {
-                                                airburst_hit = Some((bx_hit, by_hit, pr.split_count, pr.source_tower_id, pr.sees_camo, pr.dmg_type));
-                                                pr.split_count = 0;
-                                            }
-                                            if pr.pierce_left > 1 && pr.lifetime_s > 0.0 {
-                                                if alive {
-                                                    hits.push(parent_id, hit_id_arena);
+                                            if pops == 0 && pr.dmg_type == DamageType::Sharp {
+                                                // Authentic BTDB1: Sharp projectiles clink off Lead/Frozen and break immediately.
+                                                pr.pierce_left = 0;
+                                            } else {
+                                                if pr.split_count > 0 && pr.blast_radius == 0.0 {
+                                                    airburst_hit = Some((bx_hit, by_hit, pr.split_count, pr.source_tower_id, pr.sees_camo, pr.dmg_type));
+                                                    pr.split_count = 0;
                                                 }
-                                                for ch in &scratch_children[prev_children..] {
-                                                    hits.push(ch.id, hit_id_arena);
+                                                if pr.pierce_left > 1 && pr.lifetime_s > 0.0 {
+                                                    if alive {
+                                                        hits.push(parent_id, hit_id_arena);
+                                                    }
+                                                    for ch in &scratch_children[prev_children..] {
+                                                        hits.push(ch.id, hit_id_arena);
+                                                    }
                                                 }
+                                                pr.pierce_left -= 1;
                                             }
-                                            pr.pierce_left -= 1;
                                             if pops > 0 {
                                                 cash_from_pops += cash;
                                                 proj_pops += pops as u64;
@@ -1752,7 +1893,10 @@ impl MatchState {
                                                         let was_shard_frozen = extra_towers::has_ice_shards_trigger(b);
                                                         let (bx_hit, by_hit) = (b.x, b.y);
                                                         let prev_children = scratch_children.len();
-                                                        if pr.push_back_px > 0.0 && !cfg.bloons.get(b.kind).is_moab {
+                                                        if pr.push_back_px > 0.0
+                                                            && !cfg.bloons.get(b.kind).is_moab
+                                                            && !b.is_immune(pr.dmg_type, &cfg.bloons)
+                                                        {
                                                             b.dist = (b.dist - pr.push_back_px).max(0.0);
                                                             let (nx, ny) = map.path_for_lane(b.is_sent, b.lane_idx).sample_pos(b.dist);
                                                             b.x = nx;
@@ -1770,19 +1914,24 @@ impl MatchState {
                                                             scratch_children,
                                                             bloon_statuses,
                                                         );
-                                                        if pr.split_count > 0 && pr.blast_radius == 0.0 {
-                                                            airburst_hit = Some((bx_hit, by_hit, pr.split_count, pr.source_tower_id, pr.sees_camo, pr.dmg_type));
-                                                            pr.split_count = 0;
-                                                        }
-                                                        if pr.pierce_left > 1 && pr.lifetime_s > 0.0 {
-                                                            if alive {
-                                                                hits.push(parent_id, hit_id_arena);
+                                                        if pops == 0 && pr.dmg_type == DamageType::Sharp {
+                                                            // Authentic BTDB1: Sharp projectiles clink off Lead/Frozen and break immediately.
+                                                            pr.pierce_left = 0;
+                                                        } else {
+                                                            if pr.split_count > 0 && pr.blast_radius == 0.0 {
+                                                                airburst_hit = Some((bx_hit, by_hit, pr.split_count, pr.source_tower_id, pr.sees_camo, pr.dmg_type));
+                                                                pr.split_count = 0;
                                                             }
-                                                            for ch in &scratch_children[prev_children..] {
-                                                                hits.push(ch.id, hit_id_arena);
+                                                            if pr.pierce_left > 1 && pr.lifetime_s > 0.0 {
+                                                                if alive {
+                                                                    hits.push(parent_id, hit_id_arena);
+                                                                }
+                                                                for ch in &scratch_children[prev_children..] {
+                                                                    hits.push(ch.id, hit_id_arena);
+                                                                }
                                                             }
+                                                            pr.pierce_left -= 1;
                                                         }
-                                                        pr.pierce_left -= 1;
                                                         if pops > 0 {
                                                             cash_from_pops += cash;
                                                             proj_pops += pops as u64;
@@ -1880,14 +2029,18 @@ impl MatchState {
                                                     scratch_children,
                                                     bloon_statuses,
                                                 );
-                                                if pr.pierce_left > 1 {
-                                                    for ch in &scratch_children[prev_children..] {
-                                                        if ch.id != parent_id {
-                                                            hits.push(ch.id, hit_id_arena);
+                                                if pops == 0 && pr.dmg_type == DamageType::Sharp {
+                                                    pr.pierce_left = 0;
+                                                } else {
+                                                    if pr.pierce_left > 1 {
+                                                        for ch in &scratch_children[prev_children..] {
+                                                            if ch.id != parent_id {
+                                                                hits.push(ch.id, hit_id_arena);
+                                                            }
                                                         }
                                                     }
+                                                    pr.pierce_left -= 1;
                                                 }
-                                                pr.pierce_left -= 1;
                                                 if pops > 0 {
                                                     cash_from_pops += cash;
                                                     proj_pops += pops as u64;
@@ -2030,10 +2183,10 @@ impl MatchState {
                         remove_proj = true;
                     } else if pr.pierce_left == 0
                         || pr.lifetime_s <= 0.0
-                        || pr.x < -240.0
-                        || pr.x > map.width + 240.0
-                        || pr.y < -240.0
-                        || pr.y > map.height + 240.0
+                        || pr.x < 0.0
+                        || pr.x > map.width
+                        || pr.y < 0.0
+                        || pr.y > map.height
                     {
                         remove_proj = true;
                     }
@@ -2083,7 +2236,9 @@ impl MatchState {
         }
 
         // Move bloons, check Red Hot Spikes collisions, tick regrow, and apply leaks
-        let round_speed_scale = crate::config::RoundsConfig::speed_scale(round);
+        let map_speed_scale = map.effective_red_speed(cfg.bloons.red_speed_px_per_s)
+            / cfg.bloons.red_speed_px_per_s.max(1e-6);
+        let round_speed_scale = crate::config::RoundsConfig::speed_scale(round) * map_speed_scale;
         let bloon_boost_mult = cfg.towers.boosts.bloon_boost_speed_mult;
         let speed_dt = &cfg.bloons.speed_dt;
         let rbe_lut = &cfg.bloons.rbe;
@@ -2593,10 +2748,11 @@ impl MatchState {
     }
 
     fn advance_round(&mut self) {
-        // Settle end-of-round Banana Farm payouts & Monkey Bank / BIA compound interest
+        // Settle end-of-round Banana Farm payouts & Monkey Bank / BIA compound interest + BIA eco bonus
         let fcfg = &self.config.towers.banana_farm;
         for p in &mut self.players {
             let mut end_cash = 0.0_f32;
+            let mut end_eco = 0.0_f32;
             for t in &mut p.towers {
                 if t.kind == TowerKind::BananaFarm {
                     if t.is_bank() {
@@ -2607,6 +2763,7 @@ impl MatchState {
                         }
                         let p1_idx = (t.path1 as usize).min(2);
                         let (deposit, rate, cap) = if t.path2 >= 4 {
+                            end_eco += fcfg.bia_eco_per_round;
                             (
                                 fcfg.bia_income_by_p1[p1_idx],
                                 fcfg.bia_interest_rate,
@@ -2640,6 +2797,7 @@ impl MatchState {
                 }
             }
             p.cash += end_cash;
+            p.eco += end_eco;
             p.round_clear_timer_s = 0.0;
             // Red Hot Spikes disappear after 2 rounds!
             p.spike_piles.retain_mut(|sp| {
@@ -4537,6 +4695,14 @@ fn find_homing_target(
     }
 }
 
+/// Authentic BTDB1 targeting hitbox scale relative to `bloons.toml` visual sprite radii.
+/// In `bloons.toml`, radii (`Red=18..Ceramic=25`, `MOAB=57`) reflect full visual sprite extents,
+/// whereas BTDB1 towers detect a bloon when its tighter inner collision circle (~0.45x visual radius:
+/// Yellow ~9.5px, Rainbow ~10.8px, Ceramic ~11.25px, MOAB ~25.7px) enters the tower's range ring.
+/// Empirically bracketed on live BTDB1 v6.24 Offside Sandbox: 0-3 Dart (`base_range=129`) reaches
+/// `(252.3,388.3)` at 137.2px from `(224,254)` but NOT `(92.6,321.4)` at 141.0px from `(200,230)`.
+const TARGET_BLOON_RADIUS_SCALE: f32 = 0.45;
+
 fn select_target(
     tower: &Tower,
     bloons: &[Bloon],
@@ -4544,7 +4710,7 @@ fn select_target(
     cfg: &GameConfig,
 ) -> Option<usize> {
     let range = tower.range(&cfg.towers);
-    let max_eff_r = range + grid.max_bloon_r;
+    let max_eff_r = range + grid.max_bloon_r * TARGET_BLOON_RADIUS_SCALE;
     let tx = tower.x;
     let ty = tower.y;
     if tx + max_eff_r < grid.min_x
@@ -4556,7 +4722,7 @@ fn select_target(
     }
 
     let max_eff_r_sq = max_eff_r * max_eff_r;
-    let min_eff_r = range + cfg.bloons.min_radius;
+    let min_eff_r = range + cfg.bloons.min_radius * TARGET_BLOON_RADIUS_SCALE;
     let min_eff_r_sq = min_eff_r * min_eff_r;
     let sees_camo = tower.detects_camo();
     let radii = &cfg.bloons.radius;
@@ -4571,6 +4737,7 @@ fn select_target(
                     let vtx = _mm512_set1_ps(tx);
                     let vty = _mm512_set1_ps(ty);
                     let vrange = _mm512_set1_ps(range);
+                    let vscale = _mm512_set1_ps(TARGET_BLOON_RADIUS_SCALE);
                     let bx_ptr = grid.bx.0.as_ptr();
                     let by_ptr = grid.by.0.as_ptr();
                     let br_ptr = grid.br.0.as_ptr();
@@ -4585,7 +4752,7 @@ fn select_target(
                         let dx = _mm512_sub_ps(_mm512_load_ps(bx_ptr.add(off)), vtx);
                         let dy = _mm512_sub_ps(_mm512_load_ps(by_ptr.add(off)), vty);
                         let d2 = _mm512_fmadd_ps(dx, dx, _mm512_mul_ps(dy, dy));
-                        let eff_r = _mm512_add_ps(vrange, _mm512_load_ps(br_ptr.add(off)));
+                        let eff_r = _mm512_fmadd_ps(_mm512_load_ps(br_ptr.add(off)), vscale, vrange);
                         let eff_r2 = _mm512_mul_ps(eff_r, eff_r);
                         let mut k = _mm512_cmp_ps_mask::<_CMP_LE_OQ>(d2, eff_r2);
                         if !sees_camo {
@@ -4612,6 +4779,7 @@ fn select_target(
                     let vtx = _mm512_set1_ps(tx);
                     let vty = _mm512_set1_ps(ty);
                     let vrange = _mm512_set1_ps(range);
+                    let vscale = _mm512_set1_ps(TARGET_BLOON_RADIUS_SCALE);
                     let bx_ptr = grid.bx.0.as_ptr();
                     let by_ptr = grid.by.0.as_ptr();
                     let br_ptr = grid.br.0.as_ptr();
@@ -4626,7 +4794,7 @@ fn select_target(
                         let dx = _mm512_sub_ps(_mm512_load_ps(bx_ptr.add(off)), vtx);
                         let dy = _mm512_sub_ps(_mm512_load_ps(by_ptr.add(off)), vty);
                         let d2 = _mm512_fmadd_ps(dx, dx, _mm512_mul_ps(dy, dy));
-                        let eff_r = _mm512_add_ps(vrange, _mm512_load_ps(br_ptr.add(off)));
+                        let eff_r = _mm512_fmadd_ps(_mm512_load_ps(br_ptr.add(off)), vscale, vrange);
                         let eff_r2 = _mm512_mul_ps(eff_r, eff_r);
                         let mut k = _mm512_cmp_ps_mask::<_CMP_LE_OQ>(d2, eff_r2);
                         if !sees_camo {
@@ -4653,6 +4821,7 @@ fn select_target(
                     let vtx = _mm512_set1_ps(tx);
                     let vty = _mm512_set1_ps(ty);
                     let vrange = _mm512_set1_ps(range);
+                    let vscale = _mm512_set1_ps(TARGET_BLOON_RADIUS_SCALE);
                     let bx_ptr = grid.bx.0.as_ptr();
                     let by_ptr = grid.by.0.as_ptr();
                     let br_ptr = grid.br.0.as_ptr();
@@ -4666,7 +4835,7 @@ fn select_target(
                         let dx = _mm512_sub_ps(_mm512_load_ps(bx_ptr.add(off)), vtx);
                         let dy = _mm512_sub_ps(_mm512_load_ps(by_ptr.add(off)), vty);
                         let d2 = _mm512_fmadd_ps(dx, dx, _mm512_mul_ps(dy, dy));
-                        let eff_r = _mm512_add_ps(vrange, _mm512_load_ps(br_ptr.add(off)));
+                        let eff_r = _mm512_fmadd_ps(_mm512_load_ps(br_ptr.add(off)), vscale, vrange);
                         let eff_r2 = _mm512_mul_ps(eff_r, eff_r);
                         let mut k = _mm512_cmp_ps_mask::<_CMP_LE_OQ>(d2, eff_r2);
                         if !sees_camo {
@@ -4709,7 +4878,7 @@ fn select_target(
                             let dy = unsafe { *grid.by.0.get_unchecked(i) } - ty;
                             let d2 = dx * dx + dy * dy;
                             if d2 > min_eff_r_sq {
-                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                                 if d2 > eff_r * eff_r {
                                     continue;
                                 }
@@ -4744,7 +4913,7 @@ fn select_target(
                             let dy = unsafe { *grid.by.0.get_unchecked(i) } - ty;
                             let d2 = dx * dx + dy * dy;
                             if d2 > min_eff_r_sq {
-                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                                 if d2 > eff_r * eff_r {
                                     continue;
                                 }
@@ -4770,7 +4939,7 @@ fn select_target(
                             let dy = unsafe { *grid.by.0.get_unchecked(i) } - ty;
                             let d2 = dx * dx + dy * dy;
                             if d2 > min_eff_r_sq {
-                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                                 if d2 > eff_r * eff_r {
                                     continue;
                                 }
@@ -4796,7 +4965,7 @@ fn select_target(
                                 continue;
                             }
                             if d2 > min_eff_r_sq {
-                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                                let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                                 if d2 > eff_r * eff_r {
                                     continue;
                                 }
@@ -4823,7 +4992,7 @@ fn select_target(
                             let dy = b.y - ty;
                             let d2 = dx * dx + dy * dy;
                             if d2 > min_eff_r_sq {
-                                let eff_r = range + radii[b.kind as usize];
+                                let eff_r = range + radii[b.kind as usize] * TARGET_BLOON_RADIUS_SCALE;
                                 if d2 > eff_r * eff_r {
                                     continue;
                                 }
@@ -4878,7 +5047,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -4899,7 +5068,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + radii[b.kind as usize];
+                        let eff_r = range + radii[b.kind as usize] * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -4930,7 +5099,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -4952,7 +5121,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + radii[b.kind as usize];
+                        let eff_r = range + radii[b.kind as usize] * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -4980,7 +5149,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -5002,7 +5171,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + radii[b.kind as usize];
+                        let eff_r = range + radii[b.kind as usize] * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -5035,7 +5204,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) };
+                        let eff_r = range + unsafe { *grid.br.0.get_unchecked(i) } * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -5057,7 +5226,7 @@ fn select_target(
                         continue;
                     }
                     if d2 > min_eff_r_sq {
-                        let eff_r = range + radii[b.kind as usize];
+                        let eff_r = range + radii[b.kind as usize] * TARGET_BLOON_RADIUS_SCALE;
                         if d2 > eff_r * eff_r {
                             continue;
                         }
@@ -5285,6 +5454,7 @@ fn fire_monkey_ace(
     tower: &mut Tower,
     bloons: &[Bloon],
     cfg: &GameConfig,
+    map: &OffsideMap,
     out: &mut Vec<Projectile>,
 ) {
     let acfg = &cfg.towers.monkey_ace;
@@ -5405,6 +5575,16 @@ fn fire_monkey_ace(
         };
     }
     tower.attack_timer = (tower.attack_timer + cd).max(0.0);
+
+    // Authentic BTDB1 v6.24 pitch-boundary culling: radial Ace darts strictly despawn at
+    // [0, map.width] x [0, map.height] (0 crossings past the center brick wall / pitch edges).
+    if tower.plane_x < 0.0
+        || tower.plane_x > map.width
+        || tower.plane_y < 0.0
+        || tower.plane_y > map.height
+    {
+        return;
+    }
 
     let mut pierce = if is_ods {
         acfg.ods_dart_pierce

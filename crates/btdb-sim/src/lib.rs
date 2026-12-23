@@ -5,13 +5,17 @@ pub mod config;
 pub mod extra_towers;
 pub mod map;
 pub mod obs;
+pub mod placement_oracle;
 pub mod projectile;
 pub mod replay;
 pub mod state;
 pub mod tower;
+pub mod v5_mdp;
 
 pub use action::{Action, ActionResult};
-pub use config::{BloonKind, GameConfig, MapConfig, DT, TICK_HZ};
+pub use config::{
+    compute_sim_hash_for_dir, BloonKind, GameConfig, MapConfig, DT, SIM_PHYSICS_VERSION, TICK_HZ,
+};
 pub use map::{
     BattleMap, LiveCoarseMasks, LiveSpatialMasks, OffsideMap, SpatialGrid, TacticalZones,
     NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES, OFFSIDE_LEGACY_ACE_ZONES,
@@ -23,14 +27,32 @@ pub use obs::{
     extract_global_scalars_into, extract_global_scalars_into_bf16,
     extract_global_scalars_p1_from_p0_bf16, extract_observation, extract_observation_into,
     extract_observation_into_bf16, extract_observation_into_bf16_cached, extract_observation_v3,
-    extract_observation_v3_into, extract_observation_v3_into_bf16, extract_observations_both_into,
-    extract_observations_both_into_bf16, extract_observations_v3_both_into_bf16, GLOBAL_FEAT_DIM,
-    OBS_DIM, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM,
-    V4_OBS_DIM,
+    extract_observation_v3_into, extract_observation_v3_into_bf16, extract_observation_v4,
+    extract_observation_v4_base_into_bf16_cached, extract_observation_v4_into,
+    extract_observation_v4_into_bf16, extract_observations_both_into,
+    extract_observations_both_into_bf16, extract_observations_v3_both_into_bf16,
+    write_player_bloon_hist_bf16_with_filter, write_player_bloon_hist_with_filter,
+    write_v5_player_combat_tail, write_v5_player_combat_tail_bf16, BloonHistFilter, BLOON_HIST_DIM,
+    GLOBAL_FEAT_DIM, OBS_DIM, PLAYER_TOWERS_DIM, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM,
+    V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_OBS_DIM, V4_SENT_HIST_OFFSET, V5_COMBAT_PLAYER_DIM,
+    V5_COMBAT_TAIL_OFFSET, V5_OBS_DIM, V5_P1_COMPACT_DIM, V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET,
+};
+pub use placement_oracle::{
+    build_v5_oracle_candidates, build_v5_oracle_candidates_with_config, compute_placement_oracle,
+    PlacementOracleConfig, PlacementOracleReport, PlacementSpot, RoleOracleResult,
+    V5OracleCandidates, V5_ORACLE_FEAT_DIM, V5_ORACLE_K_DEFAULT,
 };
 pub use replay::ReplayFile;
-pub use state::{MatchState, SpatialScratch, Winner};
+pub use state::{MatchState, MatchStateSnapshot, SpatialScratch, Winner};
 pub use tower::{AceFlightPath, TargetMode, TowerKind};
+pub use v5_mdp::{
+    compute_v5_masks_into, decode_v5_action, extract_observation_v5_into, extract_v5_pair_bf16,
+    fine64_to_micro16, round_send_mask_and_costs, step_v5_one_macro_frame,
+    validate_intent_and_cost, write_v5_private_intent_bf16, write_v5_private_intent_f32,
+    ReserveTarget, V5Action, V5PlaceMode, V5PlayerMdpState, V5_ACTION_NAMES, V5_MICRO_CELLS,
+    V5_NUM_PTR_TYPES, V5_NUM_SENDS, V5_NUM_TYPES, V5_PLACE_TYPES, V5_PTR_TYPE_START,
+    V5_SEND_TYPE_START, V5_SIM2REAL_PRIVILEGED_TAIL_INDICES,
+};
 
 #[cfg(test)]
 mod tests {
@@ -42,7 +64,12 @@ mod tests {
     fn load_test_env() -> (Arc<GameConfig>, Arc<OffsideMap>) {
         let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
         let cfg = Arc::new(GameConfig::load_from_dir(data_dir).expect("load data configs"));
-        let map = Arc::new(OffsideMap::from_config(&cfg.map));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
         (cfg, map)
     }
 
@@ -51,10 +78,13 @@ mod tests {
         let (cfg, map) = load_test_env();
         assert_eq!(map.width, 480.0);
         assert_eq!(map.height, 640.0);
-        let rbs = map.ai_rbs(cfg.bloons.red_speed_px_per_s);
+        assert!(!map.same_paths, "Canonical Offside has reversed sent_path");
+        assert!(map.has_empirical_terrain, "Canonical Offside uses empirical offside_terrain.png");
+        let eff_spd = map.effective_red_speed(cfg.bloons.red_speed_px_per_s);
+        let rbs = map.ai_rbs(eff_spd);
         assert!(
-            (14.0..=15.5).contains(&rbs),
-            "Offside AI track RBS should match empirical 14.64s calibration, got {rbs:.2}"
+            (rbs - 14.32).abs() < 0.02,
+            "Offside AI track RBS should match canonical 14.32s target_rbs, got {rbs:.4}"
         );
     }
 
@@ -1049,22 +1079,25 @@ mod tests {
         // Give P0 a realistic R20 ProFarmBot board: 2x Juggernaut, 3x Trip Dart, 1x 2-3 ODS Ace, 4x 3-0 Republics, $5k cash
         state.players[0].towers.clear();
         state.players[0].cash = 100000.0;
-        for &(x, y) in &[(242.0, 422.0), (354.0, 520.0)] {
-            state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x, y });
+        for &(tx, ty) in &[(242.0, 422.0), (354.0, 520.0)] {
+            let (x, y) = bots::find_best_spot(&state, 0, TowerKind::DartMonkey, tx, ty).expect("jugg spot");
+            assert_eq!(state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x, y }), ActionResult::Applied);
             let id = state.players[0].towers.last().unwrap().id;
             for _ in 0..4 {
                 state.apply_action(0, Action::Upgrade { tower_id: id, path: 0 });
             }
             state.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Last });
         }
-        for &(x, y) in &[(294.0, 256.0), (238.0, 316.0), (348.0, 384.0)] {
-            state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x, y });
+        for &(tx, ty) in &[(294.0, 256.0), (238.0, 316.0), (348.0, 384.0)] {
+            let (x, y) = bots::find_best_spot(&state, 0, TowerKind::DartMonkey, tx, ty).expect("dart spot");
+            assert_eq!(state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x, y }), ActionResult::Applied);
             let id = state.players[0].towers.last().unwrap().id;
             for _ in 0..3 {
                 state.apply_action(0, Action::Upgrade { tower_id: id, path: 1 });
             }
         }
-        state.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: 200.0, y: 240.0 });
+        let (ax, ay) = bots::find_best_spot(&state, 0, TowerKind::MonkeyAce, 200.0, 240.0).expect("ace spot");
+        assert_eq!(state.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ax, y: ay }), ActionResult::Applied);
         let ace_id = state.players[0].towers.last().unwrap().id;
         for _ in 0..2 {
             state.apply_action(0, Action::Upgrade { tower_id: ace_id, path: 0 });
@@ -1072,8 +1105,9 @@ mod tests {
         for _ in 0..3 {
             state.apply_action(0, Action::Upgrade { tower_id: ace_id, path: 1 });
         }
-        for &(x, y) in &[(72.0, 82.0), (130.0, 82.0), (188.0, 82.0), (72.0, 142.0)] {
-            state.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x, y });
+        for &(tx, ty) in &[(72.0, 82.0), (130.0, 82.0), (188.0, 82.0), (72.0, 142.0)] {
+            let (x, y) = bots::find_best_spot(&state, 0, TowerKind::BananaFarm, tx, ty).expect("farm spot");
+            assert_eq!(state.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x, y }), ActionResult::Applied);
             let id = state.players[0].towers.last().unwrap().id;
             for _ in 0..3 {
                 state.apply_action(0, Action::Upgrade { tower_id: id, path: 0 });
@@ -1084,32 +1118,34 @@ mod tests {
         // P1 sells defense and floods 6x Bloon-Boosted Fast-Cooldown MOABs (exact Cycle 19 R20 all-in!)
         let fc_moab_idx = cfg.bot_sends.fc_moab.expect("FastCooldownMoab send");
         state.players[1].cash = 30000.0;
-        let mut saw_gz_activation = false;
+        let mut gz_activations = 0usize;
 
-        for step in 0..140 {
-            if step == 4 {
+        // 4Hz decision cadence (frame_skip=5, 0.25s/action — matches RL training & authentic BTDB1 GZ sell-rebuy micro,
+        // since MOAB shells now absorb excess damage and 24 Bloon-Boosted child Ceramics cross Offside in ~4.8s!).
+        for step in 0..420 {
+            if step == 12 {
                 state.apply_action(1, Action::BloonBoost);
             }
-            if (4..16).contains(&step) && step % 2 == 0 {
+            if (12..48).contains(&step) && step % 6 == 0 {
                 state.apply_action(1, Action::SendBloon { send_idx: fc_moab_idx });
             }
             let p0_acts = bot.decide(&state, 0);
             for &a in &p0_acts {
                 if let Action::ActivateAbility { tower_id } = a {
                     if state.players[0].towers.iter().any(|t| t.id == tower_id && t.kind == TowerKind::MonkeyAce && t.path2 == 4) {
-                        saw_gz_activation = true;
+                        gz_activations += 1;
                     }
                 }
             }
             state.step(&p0_acts, &[]);
-            for _ in 0..14 {
+            for _ in 0..4 {
                 state.step(&[], &[]);
             }
             if state.winner.is_some() {
                 break;
             }
         }
-        assert!(saw_gz_activation, "ProFarmBot v6 should upgrade to 2-4 Ground Zero and nuke the R20 FC-MOAB flood");
+        assert!(gz_activations >= 1, "ProFarmBot v6 should upgrade to 2-4 Ground Zero and nuke the R20 FC-MOAB flood");
         assert!(
             state.players[0].lives > 0,
             "ProFarmBot v6 must survive 6x Bloon-Boosted R20 FC-MOABs via Ground Zero (lives={})",
@@ -1323,12 +1359,13 @@ mod tests {
     ) {
         let id = st.players[0].next_entity_id;
         st.players[0].next_entity_id += 1;
+        // Spawn on `ai_path` (`is_sent = false`) to match tests that place towers along `map.ai_path`.
         let b = crate::bloon::Bloon::spawn(
             id,
             kind,
             kind,
             dist,
-            true,
+            false,
             camo,
             false,
             spawn_round,
@@ -2001,7 +2038,8 @@ mod tests {
             st.step(&[], &[]);
         }
         assert!(!st.players[0].spike_piles.is_empty(), "Spike Factory must drop piles between waves");
-        spawn_bloon_at(&mut st, BloonKind::Lead, 260.0, true, 12);
+        let pile_dist = st.players[0].spike_piles[0].dist;
+        spawn_bloon_at(&mut st, BloonKind::Lead, (pile_dist - 25.0).max(0.0), true, 12);
         for _ in 0..80 {
             st.step(&[], &[]);
         }
@@ -2530,28 +2568,25 @@ mod tests {
         let mut peak_y = f32::NEG_INFINITY;
         let mut min_y = f32::INFINITY;
         let cd_ticks = (cfg.towers.monkey_ace.path_switch_cooldown_s / dt).ceil() as usize;
-        let mut cycle_step = 0usize; // 0 = Fig8, 1 = waiting for Circle, 2 = waiting for FigInf, 3 = waiting for Fig8
+        let mut cycle_step = 0usize; // 0 = Fig8, 1 = waiting to return to Fig8 from Circle
         let mut ticks_since_switch = 0usize;
 
-        for _ in 0..360 {
+        for _ in 0..480 {
             let pd = (t.plane_x - pad_x).hypot(t.plane_y - pad_y);
             if cycle_step == 0 {
                 if ticks_since_switch >= cd_ticks
                     && t.plane_y <= pad_y
-                    && t.plane_x < pad_x
-                    && pd < 0.70 * r8
+                    && t.plane_x > pad_x
+                    && pd < 0.45 * r8
                 {
-                    // Classic BTDB1 top-lobe lock: 3-click cycle Fig8 -> Circle -> FigInf -> Fig8
-                    // just as the plane clears the pad crossing heading up-left into the top lobe.
+                    // Classic BTDB1 top-lobe lock: quick toggle Fig8 -> Circle -> Fig8 (`<` then `>`)
+                    // as the plane approaches the pad from the right: CCW Circle pulls up-left, and
+                    // returning to Fig8 disarms the crossing flip so it stays locked on the top circle!
                     t.set_ace_path(tower::AceFlightPath::Circle);
                     cycle_step = 1;
                     ticks_since_switch = 0;
                 }
             } else if cycle_step == 1 && ticks_since_switch >= cd_ticks {
-                t.set_ace_path(tower::AceFlightPath::FigureInfinite);
-                cycle_step = 2;
-                ticks_since_switch = 0;
-            } else if cycle_step == 2 && ticks_since_switch >= cd_ticks {
                 t.set_ace_path(tower::AceFlightPath::FigureEight);
                 cycle_step = 0;
                 ticks_since_switch = 0;
@@ -2573,12 +2608,12 @@ mod tests {
     }
 
     #[test]
-    fn ace_edge_figure_infinite_inward_darts_survive_culling() {
+    fn ace_darts_despawn_at_pitch_boundary() {
         let (cfg, map) = load_test_env();
         let mut st = state::MatchState::new(cfg.clone(), map.clone());
         let p_idx = 0;
         st.players[p_idx].cash = 5000.0;
-        // Place Ace right near the right edge and park it on the outer apex of FigureInfinite
+        // 1. Off-pitch Ace on outer apex of FigureInfinite must NOT fire darts across the pitch wall.
         let pad_x = map.width - 18.0;
         let pad_y = 260.0;
         let r8 = cfg.towers.monkey_ace.figure_radius;
@@ -2586,13 +2621,12 @@ mod tests {
         let mut ace = tower::Tower::new(id, tower::TowerKind::MonkeyAce, pad_x, pad_y, &cfg.towers);
         ace.set_ace_path(tower::AceFlightPath::FigureInfinite);
         ace.ace_lobe = 1;
-        ace.plane_x = pad_x + 2.0 * r8; // ~592 (> map.width + 112, near old 120px cull!)
+        ace.plane_x = pad_x + 1.5 * r8;
         ace.plane_y = pad_y;
-        ace.plane_dx = -1.0; // Facing directly left toward the pitch
+        ace.plane_dx = -1.0;
         ace.plane_dy = 0.0;
         ace.attack_timer = 0.0;
-        st.players[p_idx].towers.push(ace);
-        // Spawn a bloon so the active combat loop fires Ace darts
+        st.players[p_idx].push_tower(ace);
         let bid = st.players[p_idx].alloc_id();
         let red = bloon::Bloon::spawn(
             bid,
@@ -2610,20 +2644,629 @@ mod tests {
         st.pregame_remaining_s = 0.0;
         st.step(&[], &[]);
         assert!(
-            !st.players[p_idx].projectiles.is_empty(),
-            "Inward dart spawned from outer apex of edge FigureInfinite must survive culling"
+            st.players[p_idx].projectiles.is_empty(),
+            "Off-pitch Ace darts must not cross the pitch boundary (live BTDB1 v6.24: 0 crossings)"
         );
-        // Advance enough ticks for inward dart to enter the playable pitch
-        for _ in 0..8 {
+
+        // 2. On-pitch Ace darts must despawn cleanly once crossing [0, map.width] x [0, map.height].
+        st.players[p_idx].towers[0].plane_x = map.width - 12.0;
+        st.players[p_idx].towers[0].plane_y = pad_y;
+        st.players[p_idx].towers[0].attack_timer = 0.0;
+        st.step(&[], &[]);
+        assert!(!st.players[p_idx].projectiles.is_empty());
+        for pr in &st.players[p_idx].projectiles {
+            assert!(
+                pr.x >= 0.0 && pr.x <= map.width && pr.y >= 0.0 && pr.y <= map.height,
+                "All surviving projectiles must stay strictly inside [0, width] x [0, height]"
+            );
+        }
+    }
+
+    #[test]
+    fn truth_gate_bloon_speed_matches_target_rbs_across_maps() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data configs"));
+        let dr = cfg.towers.dart_monkey.footprint_radius;
+        let ar = cfg.towers.monkey_ace.footprint_radius;
+        let fr = cfg.towers.banana_farm.footprint_radius;
+
+        for slug in ["offside", "battle_river", "interchange", "zen_garden"] {
+            let mcfg = MapConfig::load_from_file(data_dir.join(format!("maps/{slug}.toml")))
+                .expect("load map");
+            let map = Arc::new(BattleMap::from_config_with_radii(&mcfg, dr, ar, fr));
+            let mut st = MatchState::new(cfg.clone(), map.clone());
+            st.pregame_remaining_s = 1000.0; // isolate single natural Red bloon
+            let bid = st.players[0].alloc_id();
+            let red = bloon::Bloon::spawn(
+                bid,
+                BloonKind::Red,
+                BloonKind::Red,
+                0.0,
+                false,
+                false,
+                false,
+                1,
+                &cfg.bloons,
+                &map,
+            );
+            st.players[0].bloons.push(red);
+            let mut ticks = 0u32;
+            while !st.players[0].bloons.is_empty() && ticks < 2000 {
+                st.step(&[], &[]);
+                ticks += 1;
+            }
+            let elapsed_s = ticks as f32 * DT;
+            assert!(
+                (elapsed_s - map.target_rbs).abs() <= DT * 2.0,
+                "{slug}: simulated Red travel time {elapsed_s:.3}s must match target_rbs {:.3}s",
+                map.target_rbs
+            );
+        }
+    }
+
+    #[test]
+    fn truth_gate_place_spikes_uses_sent_path_on_reversed_offside() {
+        let (cfg, map) = load_test_env();
+        assert!(!map.same_paths, "Offside must have reversed sent_path");
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 0.0;
+
+        assert_eq!(
+            st.apply_action(0, Action::PlaceSpikes { track_frac: 0.94 }),
+            ActionResult::Applied
+        );
+        let sp = &st.players[0].spike_piles[0];
+        let (expected_x, expected_y) = map.sent_path.sample_pos(0.94 * map.sent_path.total_length);
+        assert!(
+            (sp.x - expected_x).abs() < 1e-3 && (sp.y - expected_y).abs() < 1e-3,
+            "PlaceSpikes(0.94) must sample sent_path exit ({expected_x:.1},{expected_y:.1}), got ({:.1},{:.1})",
+            sp.x,
+            sp.y
+        );
+        assert!(
+            sp.x > 400.0,
+            "On Offside, sent_path exit (0.94) is on the right edge (x>400), got x={:.1}",
+            sp.x
+        );
+    }
+
+    #[test]
+    fn truth_gate_eco_floor_zero_and_bia_end_of_round_eco() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 22);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].cash = 100_000.0;
+        st.players[0].eco = 250.0;
+
+        // Sending a ZOMG (-550 eco) must drop eco all the way down to 0.0 (not clamped at 250.0!)
+        let zomg_idx = cfg.bot_sends.zomg.expect("Zomg send");
+        assert_eq!(
+            st.apply_action(0, Action::SendBloon { send_idx: zomg_idx }),
+            ActionResult::Applied
+        );
+        assert!(
+            st.players[0].eco < 1.0 && st.players[0].eco >= 0.0,
+            "Negative-eco ZOMG send must drop eco to 0.0, got {:.1}",
+            st.players[0].eco
+        );
+
+        // Place & upgrade a 2-4 BIA at start of round, then trigger round end -> +80 eco/round!
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.pregame_remaining_s = 0.0;
+        st2.players[0].cash = 50_000.0;
+        st2.players[0].eco = 300.0;
+        let spot = bots::find_best_spot(&st2, 0, TowerKind::BananaFarm, 80.0, 90.0).expect("farm spot");
+        let fid = place_and_upgrade(&mut st2, TowerKind::BananaFarm, spot.0, spot.1, 2, 4);
+        // Ensure not marked as mid-round partial bank skip
+        st2.players[0].towers.iter_mut().find(|t| t.id == fid).unwrap().bunches_emitted_this_round = 0;
+        // Force round advancement cleanly
+        st2.round_all_spawned = true;
+        st2.players[0].bloons.clear();
+        st2.players[1].bloons.clear();
+        st2.stall_timer_s = cfg.rounds.max_stall_after_spawn_s;
+        st2.step(&[], &[]);
+        assert!(
+            (st2.players[0].eco - (300.0 + cfg.towers.banana_farm.bia_eco_per_round)).abs() < 1e-3,
+            "BIA must grant +{:.0} eco at end of round (got {:.1})",
+            cfg.towers.banana_farm.bia_eco_per_round,
+            st2.players[0].eco
+        );
+    }
+
+    #[test]
+    fn truth_gate_sharp_dart_breaks_on_lead_without_piercing_behind() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+
+        // Place a Lead at (200, 300) and a Red directly behind it at (240, 300).
+        let id_lead = st.players[0].alloc_id();
+        let mut lead = bloon::Bloon::spawn(
+            id_lead, BloonKind::Lead, BloonKind::Lead, 200.0, false, false, false, 10, &cfg.bloons, &map,
+        );
+        lead.x = 200.0;
+        lead.y = 300.0;
+        let id_red = st.players[0].alloc_id();
+        let mut red = bloon::Bloon::spawn(
+            id_red, BloonKind::Red, BloonKind::Red, 150.0, false, false, false, 10, &cfg.bloons, &map,
+        );
+        red.x = 240.0;
+        red.y = 300.0;
+        st.players[0].bloons.push(lead);
+        st.players[0].bloons.push(red);
+
+        // Fire a 5-pierce Sharp dart horizontally from (185, 300) through the Lead toward the Red.
+        st.players[0].projectiles.push(projectile::Projectile {
+            kind: projectile::ProjectileKind::Dart,
+            source_tower_id: 1,
+            x: 185.0,
+            y: 300.0,
+            vx: 1400.0,
+            vy: 0.0,
+            radius: 8.0,
+            pierce_left: 5,
+            damage: 1,
+            ceramic_bonus: 0,
+            moab_bonus: 0,
+            dmg_type: bloon::DamageType::Sharp,
+            sees_camo: true,
+            lifetime_s: 0.5,
+            bounces_left: 0,
+            homing_turn_rate: 0.0,
+            blast_radius: 0.0,
+            stun_s: 0.0,
+            push_back_px: 0.0,
+            split_count: 0,
+            split_is_cluster: false,
+        });
+        st.step(&[], &[]);
+        // Sharp dart must break on the Lead (0 projectiles remaining) and NEVER pop the Red behind it!
+        assert!(
+            st.players[0].projectiles.is_empty(),
+            "Sharp dart must break immediately on hitting a Lead bloon"
+        );
+        assert!(
+            st.players[0].bloons.iter().any(|b| b.id == id_lead && b.kind == BloonKind::Lead),
+            "Lead must remain unpopped by Sharp dart"
+        );
+        assert!(
+            st.players[0].bloons.iter().any(|b| b.id == id_red && b.kind == BloonKind::Red),
+            "Red behind Lead must NOT be hit by a Sharp dart that broke on Lead!"
+        );
+    }
+
+    #[test]
+    fn truth_gate_moab_absorbs_excess_damage_no_cascade_to_children() {
+        let (cfg, map) = load_test_env();
+        // 1. GZ (400 Normal dmg) vs 200-HP MOAB -> pops MOAB shell, leaves 4 intact 10-HP Ceramics!
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.pregame_remaining_s = 100.0;
+        let spot = bots::find_best_spot(&st, 0, TowerKind::MonkeyAce, 150.0, 200.0).expect("ace spot");
+        let gz_id = place_and_upgrade(&mut st, TowerKind::MonkeyAce, spot.0, spot.1, 0, 4);
+        spawn_bloon_at(&mut st, BloonKind::Moab, 300.0, false, 18);
+        assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: gz_id }), ActionResult::Applied);
+        assert_eq!(st.players[0].bloons.len(), 4, "Popped MOAB must spawn exactly 4 Ceramics");
+        for b in &st.players[0].bloons {
+            assert_eq!(b.kind, BloonKind::Ceramic);
+            assert_eq!(b.hp, 10, "Child Ceramic must have full 10 HP (MOAB absorbs excess GZ damage)");
+        }
+
+        // 2. Direct apply_damage_ext_inplace on 700-HP BFB with 1000 dmg -> 4 intact 200-HP MOABs!
+        let mut bfb = bloon::Bloon::spawn(
+            99, BloonKind::Bfb, BloonKind::Bfb, 300.0, false, false, false, 20, &cfg.bloons, &map,
+        );
+        let mut next_id = 100u32;
+        let mut children = Vec::new();
+        let mut statuses = bloon::BloonStatusTable::new();
+        let (pops, _, alive) = bfb.apply_damage_ext_inplace(
+            1000,
+            bloon::DamageType::Normal,
+            0,
+            0,
+            &cfg.bloons,
+            &map,
+            &mut next_id,
+            &mut children,
+            &mut statuses,
+        );
+        assert!(alive, "In-place BFB pop must mutate self into child 0 MOAB");
+        assert_eq!(pops, 700, "Pops must equal BFB shell HP (700), not include excess");
+        assert_eq!(bfb.kind, BloonKind::Moab);
+        assert_eq!(bfb.hp, 200, "Child 0 MOAB must have full 200 HP");
+        assert_eq!(children.len(), 3, "Remaining 3 sibling MOABs spawned");
+        for ch in &children {
+            assert_eq!(ch.kind, BloonKind::Moab);
+            assert_eq!(ch.hp, 200, "Sibling MOAB must have full 200 HP");
+        }
+    }
+
+    #[test]
+    fn truth_gate_empirical_terrain_enforces_bounds_and_8px_clearance() {
+        let (cfg, map) = load_test_env();
+        assert!(map.has_empirical_terrain);
+        let dart_r = cfg.towers.dart_monkey.footprint_radius;
+        let farm_r = cfg.towers.banana_farm.footprint_radius;
+        assert_eq!(dart_r, 8.0);
+
+        // Points outside [min_x, max_x] x [min_y, max_y] must be rejected even if PNG pixel is LAND
+        assert!(!map.can_place_static(476.0, 200.0, dart_r), "x > max_x must be rejected");
+        assert!(!map.can_place_static(4.0, 200.0, dart_r), "x < min_x must be rejected");
+        assert!(!map.can_place_static(200.0, 10.0, dart_r), "y < min_y must be rejected");
+        assert!(!map.can_place_static(200.0, 636.0, dart_r), "y > max_y must be rejected");
+
+        // Farms must still have plenty of valid packing spots on Offside with 8px Dart reference
+        let mut farm_spots = 0usize;
+        for gy in 0..80 {
+            for gx in 0..60 {
+                let x = gx as f32 * 8.0 + 4.0;
+                let y = gy as f32 * 8.0 + 4.0;
+                if map.can_place_static(x, y, farm_r) {
+                    farm_spots += 1;
+                }
+            }
+        }
+        assert!(farm_spots > 100, "Offside must retain rich Farm placement area (got {farm_spots} 8px spots)");
+    }
+
+    #[test]
+    fn truth_gate_sim_hash_determinism_and_sensitivity() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let h1 = compute_sim_hash_for_dir(&data_dir, None).expect("sim_hash 1");
+        let h2 = compute_sim_hash_for_dir(&data_dir, None).expect("sim_hash 2");
+        assert_eq!(h1.len(), 64, "SHA-256 hex digest must be 64 chars");
+        assert_eq!(h1, h2, "sim_hash must be deterministic");
+
+        // Mutating BIA eco or map target_rbs must change the hash
+        let (cfg, map) = load_test_env();
+        let mut cfg_mod = (*cfg).clone();
+        cfg_mod.towers.banana_farm.bia_eco_per_round += 1.0;
+        let h_mod = cfg_mod.sim_hash(&[map.as_ref()]);
+        assert_ne!(h1, h_mod, "sim_hash must change when config changes");
+    }
+
+    #[test]
+    fn truth_gate_snapshot_restore_bit_exact_determinism() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 13);
+        let mut b0 = bots::ProFarmBot::new();
+        let mut b1 = bots::GrandmasterDfaBot::new_with_seed(7);
+        let mut a0 = Vec::new();
+        let mut a1 = Vec::new();
+        for _ in 0..200 {
+            b0.decide_into(&st, 0, &mut a0);
+            b1.decide_into(&st, 1, &mut a1);
+            st.step(&a0, &a1);
+        }
+        let snap = st.snapshot();
+        let snap_bytes = snap.to_bytes().expect("serialize snapshot");
+        let snap_rt = MatchStateSnapshot::from_bytes(&snap_bytes).expect("deserialize snapshot");
+
+        // Advance original 150 ticks
+        for _ in 0..150 {
             st.step(&[], &[]);
         }
-        let entered_pitch = st.players[p_idx]
-            .projectiles
-            .iter()
-            .any(|pr| pr.x <= map.width);
-        assert!(
-            entered_pitch,
-            "At least one inward dart from offscreen edge FigureInfinite must enter the playable pitch"
+        let obs_orig = extract_observation(&st, 0);
+
+        // Restore into a fresh MatchState and advance identically 150 ticks
+        let mut st_fork = MatchState::new(cfg.clone(), map.clone());
+        st_fork.restore(&snap_rt);
+        for _ in 0..150 {
+            st_fork.step(&[], &[]);
+        }
+        let obs_fork = extract_observation(&st_fork, 0);
+
+        assert_eq!(st.tick, st_fork.tick);
+        assert_eq!(st.round, st_fork.round);
+        assert_eq!(st.players[0].lives, st_fork.players[0].lives);
+        assert_eq!(st.players[0].cash.to_bits(), st_fork.players[0].cash.to_bits());
+        assert_eq!(st.players[0].eco.to_bits(), st_fork.players[0].eco.to_bits());
+        assert_eq!(st.players[0].total_pops, st_fork.players[0].total_pops);
+        assert_eq!(obs_orig.len(), obs_fork.len());
+        for (i, (&x, &y)) in obs_orig.iter().zip(obs_fork.iter()).enumerate() {
+            assert_eq!(x.to_bits(), y.to_bits(), "obs mismatch at index {i}");
+        }
+    }
+
+    #[test]
+    fn v4_ai_sent_bloon_hist_split_and_bf16_parity() {
+        assert_eq!(OBS_DIM, 796, "Legacy OBS_DIM must stay 796");
+        assert_eq!(V3_OBS_DIM, 1002, "Legacy V3_OBS_DIM must stay 1002");
+        assert_eq!(V4_SENT_HIST_OFFSET, 802);
+        assert_eq!(V4_OBS_DIM, 994);
+
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 12);
+        st.pregame_remaining_s = 100.0;
+        st.players[0].bloons.clear();
+        st.players[1].bloons.clear();
+
+        // Spawn AI-only bloon at ~15% on P0 (bucket 2) and Sent-only bloon at ~75% on P0 (bucket 12)
+        let ai_dist = map.ai_path.total_length * 0.15;
+        let sent_dist = map.sent_path.total_length * 0.75;
+        let b_ai = bloon::Bloon::spawn(
+            1,
+            BloonKind::Rainbow,
+            BloonKind::Rainbow,
+            ai_dist,
+            false,
+            true,
+            false,
+            12,
+            &cfg.bloons,
+            &map,
         );
+        let b_sent = bloon::Bloon::spawn(
+            2,
+            BloonKind::Ceramic,
+            BloonKind::Ceramic,
+            sent_dist,
+            true,
+            false,
+            true,
+            12,
+            &cfg.bloons,
+            &map,
+        );
+        st.players[0].bloons.push(b_ai);
+        st.players[0].bloons.push(b_sent);
+
+        // Spawn Sent-only bloon on P1 at ~40% (bucket 6)
+        let b_opp_sent = bloon::Bloon::spawn(
+            3,
+            BloonKind::Lead,
+            BloonKind::Lead,
+            map.sent_path.total_length * 0.40,
+            true,
+            false,
+            false,
+            12,
+            &cfg.bloons,
+            &map,
+        );
+        st.players[1].bloons.push(b_opp_sent);
+
+        let v4_f32 = extract_observation_v4(&st, 0);
+        let mut v4_bf16 = vec![0u16; V4_OBS_DIM];
+        extract_observation_v4_into_bf16(&st, 0, &map.tactical_zones, &mut v4_bf16);
+
+        // Own AI hist [28..124): ONLY bucket 2 non-zero (bucket 12 must be 0!)
+        let own_ai = &v4_f32[GLOBAL_FEAT_DIM..GLOBAL_FEAT_DIM + BLOON_HIST_DIM];
+        assert!(own_ai[2 * 6] > 0.0, "AI bloon must appear in own AI hist bucket 2");
+        assert_eq!(own_ai[12 * 6], 0.0, "Sent bloon must NOT alias into own AI hist!");
+
+        // Opp AI hist [124..220): all zero (P1 has only a Sent bloon)
+        let opp_ai = &v4_f32[GLOBAL_FEAT_DIM + BLOON_HIST_DIM..GLOBAL_FEAT_DIM + 2 * BLOON_HIST_DIM];
+        assert!(opp_ai.iter().all(|&v| v == 0.0), "Opp AI hist must be all zero");
+
+        // Own Sent hist [802..898): ONLY bucket 12 non-zero (bucket 2 must be 0!)
+        let own_sent = &v4_f32[V4_SENT_HIST_OFFSET..V4_SENT_HIST_OFFSET + BLOON_HIST_DIM];
+        assert!(own_sent[12 * 6] > 0.0, "Sent bloon must appear in own Sent hist bucket 12");
+        assert_eq!(own_sent[2 * 6], 0.0, "AI bloon must NOT alias into own Sent hist!");
+
+        // Opp Sent hist [898..994): ONLY bucket 6 non-zero
+        let opp_sent = &v4_f32[V4_SENT_HIST_OFFSET + BLOON_HIST_DIM..V4_OBS_DIM];
+        assert!(opp_sent[6 * 6] > 0.0, "P1 sent bloon must appear in opp Sent hist bucket 6");
+
+        // Verify bit-exact parity between f32->bf16 and direct bf16 V4 writer!
+        let mut ref_bf16 = vec![0u16; V4_OBS_DIM];
+        obs::f32_slice_to_bf16(&v4_f32, &mut ref_bf16);
+        assert_eq!(ref_bf16, v4_bf16, "V4 f32->bf16 and direct bf16 paths must match bit-exact");
+
+        // Verify cached P0 V4 writer matches direct bf16 writer bit-exact!
+        let mut cached_bf16 = vec![0u16; V4_OBS_DIM];
+        extract_observation_v4_base_into_bf16_cached(&st, &mut cached_bf16, 0, 0);
+        cached_bf16[OBS_DIM..V4_SENT_HIST_OFFSET].copy_from_slice(&v4_bf16[OBS_DIM..V4_SENT_HIST_OFFSET]);
+        assert_eq!(cached_bf16, v4_bf16);
+    }
+
+    #[test]
+    fn spatial_grid_sent_mean_frac_and_split_lane_coverage() {
+        assert_eq!(SPATIAL_FEAT_DIM, 11);
+        let (_cfg, map) = load_test_env();
+        let sg = &map.spatial_grid;
+
+        // On reversed-path Offside, sent_mean_frac (col 10) ~= 1.0 - ai_mean_frac (col 8) on valid cells
+        let mut checked = 0usize;
+        let mut max_err = 0.0_f32;
+        for cf in &sg.cell_feats {
+            if cf[0] > 0.5 && cf[5] > 0.05 {
+                let err = (cf[8] + cf[10] - 1.0).abs();
+                if err > max_err {
+                    max_err = err;
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 100, "Expected >100 valid track-adjacent cells on Offside");
+        assert!(
+            max_err < 0.05,
+            "On reversed-path Offside, ai_mean_frac + sent_mean_frac must ~= 1.0 (max_err={max_err:.4})"
+        );
+
+        // On a split-lane map where sent_path is geometrically distinct from ai_path,
+        // cells near the sent lane MUST get non-zero coverage AND distinct sent_mean_frac!
+        let split_cfg = MapConfig {
+            name: "SplitLaneTest".to_string(),
+            slug: Some("split_lane_test".to_string()),
+            width: 480.0,
+            height: 640.0,
+            target_rbs: 15.0,
+            min_x: 24.0,
+            max_x: 456.0,
+            min_y: 32.0,
+            max_y: 608.0,
+            track_collision_half_width: 16.0,
+            lut_cell_size: 2.0,
+            rl_grid_step: 8.0,
+            terrain_lut: None,
+            ai_path: vec![[480.0, 120.0], [0.0, 120.0]],
+            sent_path: vec![[0.0, 520.0], [480.0, 520.0]],
+            ai_paths: vec![],
+            sent_paths: vec![],
+            priority_spots: vec![],
+            base_dir: None,
+        };
+        let split_map = BattleMap::from_config_with_radii(&split_cfg, 8.0, 18.0, 28.0);
+        // Cell near sent lane at (x=100, y=490): gx=6, gy=30 -> cidx = 30*30 + 6
+        let c_sent_near = split_map.spatial_grid.cell_feats[30 * SPATIAL_W + 6];
+        assert!(c_sent_near[4] > 0.1 || c_sent_near[5] > 0.1, "Split sent lane must have non-zero coverage!");
+        assert!(c_sent_near[10] < 0.35, "sent_mean_frac near sent start (x=100) should be low, got {}", c_sent_near[10]);
+        assert!(c_sent_near[8] > 0.65, "ai_mean_frac near x=100 (AI moves right->left) should be high, got {}", c_sent_near[8]);
+    }
+
+    #[test]
+    fn placement_oracle_offside_non_trivial_and_fast() {
+        let (cfg, map) = load_test_env();
+        let ocfg = PlacementOracleConfig {
+            grid_step: 16.0, // Coarse 16px step for instant unit test (<0.5s even in debug!)
+            top_k: 32,
+            min_dist_px: 24.0,
+        };
+        let report = compute_placement_oracle(&cfg, &map, &ocfg);
+        for role_res in [
+            &report.dart_trip,
+            &report.dart_jugg,
+            &report.dart_smfc,
+            &report.ace_ods,
+            &report.farm_pack,
+        ] {
+            assert!(!role_res.all_spots.is_empty(), "Role {} returned no spots", role_res.role);
+            assert!(!role_res.top_k.is_empty(), "Role {} returned no top_k spots", role_res.role);
+            let best = role_res.top_k[0];
+            assert!(
+                best.score_total > 10.0,
+                "Role {} best score unexpectedly tiny: {}",
+                role_res.role,
+                best.score_total
+            );
+            assert!((best.percentile - 1.0).abs() < 1e-4, "Top spot percentile must be 1.0");
+            // Verify NMS separation across top_k
+            for i in 0..role_res.top_k.len() {
+                for j in (i + 1)..role_res.top_k.len() {
+                    let dx = role_res.top_k[i].x - role_res.top_k[j].x;
+                    let dy = role_res.top_k[i].y - role_res.top_k[j].y;
+                    let d = (dx * dx + dy * dy).sqrt();
+                    assert!(
+                        d + 1e-3 >= ocfg.min_dist_px,
+                        "Role {} violated NMS min_dist_px: {:.2} < {:.2}",
+                        role_res.role,
+                        d,
+                        ocfg.min_dist_px
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stable_24_slot_tower_table_never_teleports_on_sell_and_survives_snapshot() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        st.players[0].cash = 100_000.0;
+
+        // Place 3 distinct towers: Dart (slot 0), Farm (slot 1), Ace (slot 2)
+        let s0 = map.tactical_zones.dart_zones[0];
+        let s1 = map.tactical_zones.farm_slots[0];
+        let s2 = map.tactical_zones.ace_zones[0];
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: s0[0], y: s0[1] }), ActionResult::Applied);
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: s1[0], y: s1[1] }), ActionResult::Applied);
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: s2[0], y: s2[1] }), ActionResult::Applied);
+
+        assert_eq!(st.players[0].towers.len(), 3);
+        let id0 = st.players[0].tower_by_slot(0).unwrap().id;
+        let id1 = st.players[0].tower_by_slot(1).unwrap().id;
+        let id2 = st.players[0].tower_by_slot(2).unwrap().id;
+        assert_eq!(st.players[0].tower_by_slot(0).unwrap().obs_slot, 0);
+        assert_eq!(st.players[0].tower_by_slot(1).unwrap().obs_slot, 1);
+        assert_eq!(st.players[0].tower_by_slot(2).unwrap().obs_slot, 2);
+
+        // Sell slot 0 (Dart): p.towers uses swap_remove so Ace moves to vec_idx 0,
+        // BUT Ace MUST stay at obs_slot 2 and Farm MUST stay at obs_slot 1 (slot 0 empty)!
+        assert_eq!(st.apply_action(0, Action::Sell { tower_id: id0 }), ActionResult::Applied);
+        assert_eq!(st.players[0].towers.len(), 2);
+        assert!(st.players[0].tower_by_slot(0).is_none(), "Sold slot 0 must be empty");
+        assert_eq!(st.players[0].tower_by_slot(1).unwrap().id, id1, "Farm must stay at slot 1");
+        assert_eq!(st.players[0].tower_by_slot(2).unwrap().id, id2, "Ace must stay at slot 2");
+
+        // Verify obs f32 and bf16 both encode slot 0 as 0, slot 1 as Farm, slot 2 as Ace
+        let obs_f32 = extract_observation_v4(&st, 0);
+        let mut obs_bf16 = vec![0u16; V4_OBS_DIM];
+        extract_observation_v4_into_bf16(&st, 0, &map.tactical_zones, &mut obs_bf16);
+        let mut ref_bf16 = vec![0u16; V4_OBS_DIM];
+        obs::f32_slice_to_bf16(&obs_f32, &mut ref_bf16);
+        assert_eq!(obs_bf16, ref_bf16);
+
+        let t0_off = GLOBAL_FEAT_DIM + 2 * BLOON_HIST_DIM;
+        assert_eq!(obs_f32[t0_off], 0.0, "Empty slot 0 present bit must be 0");
+        assert_eq!(obs_f32[t0_off + 12], 1.0, "Slot 1 present bit must be 1");
+        assert_eq!(obs_f32[t0_off + 12 + 2], 1.0, "Slot 1 must still be Farm");
+        assert_eq!(obs_f32[t0_off + 24], 1.0, "Slot 2 present bit must be 1");
+        assert_eq!(obs_f32[t0_off + 24 + 3], 1.0, "Slot 2 must still be Ace");
+
+        // Snapshot & restore preserves exact slot_to_vec_idx table
+        let snap = st.snapshot();
+        let bytes = snap.to_bytes().unwrap();
+        let snap2 = MatchStateSnapshot::from_bytes(&bytes).unwrap();
+        let mut st2 = MatchState::new(cfg.clone(), map.clone());
+        st2.restore(&snap2);
+        assert_eq!(st2.players[0].slot_to_vec_idx, st.players[0].slot_to_vec_idx);
+        assert!(st2.players[0].tower_by_slot(0).is_none());
+        assert_eq!(st2.players[0].tower_by_slot(2).unwrap().id, id2);
+
+        // Next placement reuses lowest free slot 0 without moving slot 1 or slot 2
+        let s3 = map.tactical_zones.dart_zones[1];
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: s3[0], y: s3[1] }), ActionResult::Applied);
+        assert_eq!(st.players[0].tower_by_slot(0).unwrap().kind, TowerKind::DartMonkey);
+        assert_eq!(st.players[0].tower_by_slot(1).unwrap().id, id1);
+        assert_eq!(st.players[0].tower_by_slot(2).unwrap().id, id2);
+    }
+
+    #[test]
+    fn v5_oracle_candidates_offside_and_shipwreck_zero_pad() {
+        let (cfg, map) = load_test_env();
+        let ocfg = PlacementOracleConfig {
+            grid_step: 16.0, // Fast debug test
+            top_k: 64,
+            min_dist_px: 20.0,
+        };
+        let cands = build_v5_oracle_candidates_with_config(&map, &cfg, &ocfg, V5_ORACLE_K_DEFAULT);
+        assert_eq!(cands.k_per_kind, 128);
+        for k in 0..3 {
+            assert_eq!(cands.cand_feats[k].len(), 128);
+            assert_eq!(cands.cand_xy[k].len(), 128);
+            let valid_cnt = cands.cand_feats[k].iter().filter(|f| f[0] > 0.5).count();
+            assert!(valid_cnt >= 64, "Offside kind {k} should have rich candidate pool, got {valid_cnt}");
+            let bit_cnt = (cands.static_valid_bits[k][0].count_ones() + cands.static_valid_bits[k][1].count_ones()) as usize;
+            assert_eq!(valid_cnt, bit_cnt);
+            for f in &cands.cand_feats[k] {
+                assert!(f.iter().all(|v| v.is_finite()), "Non-finite candidate feature on Offside");
+            }
+        }
+
+        // Tiny-land map (shipwreck) must never panic and must cleanly zero-pad unused slots
+        let ship_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/maps/shipwreck.toml");
+        if ship_path.exists() {
+            let mcfg = MapConfig::load_from_file(&ship_path).expect("load shipwreck");
+            let ship_map = Arc::new(BattleMap::from_config_with_radii(
+                &mcfg,
+                cfg.towers.dart_monkey.footprint_radius,
+                cfg.towers.monkey_ace.footprint_radius,
+                cfg.towers.banana_farm.footprint_radius,
+            ));
+            let scands = build_v5_oracle_candidates_with_config(&ship_map, &cfg, &ocfg, V5_ORACLE_K_DEFAULT);
+            for k in 0..3 {
+                assert_eq!(scands.cand_feats[k].len(), 128);
+                for (i, f) in scands.cand_feats[k].iter().enumerate() {
+                    assert!(f.iter().all(|v| v.is_finite()));
+                    let bit = (scands.static_valid_bits[k][i >> 6] >> (i & 63)) & 1;
+                    if bit == 0 {
+                        assert_eq!(f[0], 0.0, "Zero-padded slot must have valid=0");
+                        assert_eq!(scands.cand_xy[k][i], [0.0, 0.0]);
+                    } else {
+                        assert_eq!(f[0], 1.0);
+                    }
+                }
+            }
+        }
     }
 }

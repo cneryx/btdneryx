@@ -39,7 +39,7 @@ impl Default for BloonStatus {
 /// Linear scan for `<= 8` active entries (1 cache line, zero hash table allocation);
 /// automatically promotes to a power-of-two open-addressing index above 8 entries so
 /// global abilities (Absolute Zero, Sabotage, Pop and Awe) stay O(1)!
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BloonStatusTable {
     entries: Vec<(u32, BloonStatus)>,
     buckets: Vec<u32>,
@@ -510,8 +510,10 @@ impl Bloon {
         }
 
         // Bloon layer popped! (In BTDB1 Assault Mode, only natural AI bloons give pop cash; opponent-sent bloons give $0!)
-        let leftover = effective - self.hp;
+        // Authentic BTDB1: MOAB-class shells (MOAB/BFB/ZOMG) absorb excess damage of the killing hit;
+        // leftover damage does NOT cascade into spawned child layers.
         let stats = bloons_cfg.get(self.kind);
+        let leftover = if stats.is_moab { 0 } else { effective - self.hp };
         let mut total_pops = self.hp as u32;
         let mut total_cash = if self.is_sent { 0 } else { stats.cash_per_pop };
 
@@ -647,7 +649,7 @@ impl Bloon {
                     if !self.is_sent {
                         total_cash += cstats.cash_per_pop;
                     }
-                    let next_rem = eff - chp;
+                    let next_rem = if cstats.is_moab { 0 } else { eff - chp };
                     for (j, &grandchild) in cstats.children_slice().iter().enumerate() {
                         debug_assert!(stack_len < stack.len());
                         stack[stack_len] =
@@ -735,7 +737,8 @@ impl Bloon {
             return (effective as u32, 0, true);
         }
 
-        let leftover = effective - self.hp;
+        // Authentic BTDB1: MOAB-class shells absorb excess damage; leftover does NOT cascade to children.
+        let leftover = if stats_pre.is_moab { 0 } else { effective - self.hp };
         if leftover != 0 {
             return self.apply_damage_ext(
                 damage,

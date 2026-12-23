@@ -237,6 +237,10 @@ pub struct DartMonkeyConfig {
     pub smfc_damage: i32,
 }
 
+fn default_bia_eco_per_round() -> f32 {
+    80.0
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct BananaFarmConfig {
     pub base_cost: f32,
@@ -252,6 +256,8 @@ pub struct BananaFarmConfig {
     pub bia_income_by_p1: [f32; 3],
     pub bia_interest_rate: f32,
     pub bia_capacity: f32,
+    #[serde(default = "default_bia_eco_per_round")]
+    pub bia_eco_per_round: f32,
 }
 
 fn default_ace_turn_radius() -> f32 {
@@ -852,7 +858,7 @@ fn default_pregame_s() -> f32 {
     8.0
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct WaveSpec {
     pub start_s: f32,
     pub bloon: BloonKind,
@@ -862,7 +868,7 @@ pub struct WaveSpec {
     pub regrow: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoundSpec {
     pub round: u32,
     pub waves: Vec<WaveSpec>,
@@ -997,7 +1003,13 @@ impl GameConfig {
             fs::read_to_string(&p).map_err(|e| format!("Failed reading {}: {e}", p.display()))
         };
 
-        let map: MapConfig = MapConfig::load_from_file(dir.join("offside.toml"))?;
+        let canonical_offside = dir.join("maps").join("offside.toml");
+        let map_path = if canonical_offside.exists() {
+            canonical_offside
+        } else {
+            dir.join("offside.toml")
+        };
+        let map: MapConfig = MapConfig::load_from_file(map_path)?;
         let mut towers: TowersConfig =
             toml::from_str(&read_str("towers.toml")?).map_err(|e| format!("towers.toml: {e}"))?;
         let extra_path = dir.join("towers_extra.toml");
@@ -1162,5 +1174,398 @@ impl GameConfig {
 
     pub fn send_index_by_name(&self, name: &str) -> Option<usize> {
         self.sends.iter().position(|s| s.name == name)
+    }
+
+    /// Computes a deterministic 64-char SHA-256 hex digest over `SIM_PHYSICS_VERSION`,
+    /// all canonical bloon/tower/send/round configs, and the active `BattleMap` list
+    /// (including waypoints, `target_rbs`, bounds, and empirical `terrain_lut` bytes).
+    pub fn sim_hash(&self, maps: &[&crate::map::BattleMap]) -> String {
+        let mut h = Sha256::new();
+        h.update_str(SIM_PHYSICS_VERSION);
+        h.update_f32(TICK_HZ);
+        h.update_f32(DT);
+
+        // Bloons config
+        h.update_f32(self.bloons.red_speed_px_per_s);
+        h.update_f32(self.bloons.regrow_interval_s);
+        h.update_f32(self.bloons.child_spacing_px);
+        for st in &self.bloons.stats {
+            h.update_u8(st.kind as u8);
+            h.update_i32(st.hp);
+            h.update_f32(st.speed_px_per_s);
+            h.update_f32(st.radius);
+            h.update_i32(st.rbe);
+            h.update_i32(st.cash_per_pop);
+            h.update_u8(st.children_len);
+            for &ch in st.children_slice() {
+                h.update_u8(ch as u8);
+            }
+            h.update_u8(st.is_moab as u8);
+            h.update_u8(st.immune_sharp as u8);
+            h.update_u8(st.immune_explosion as u8);
+        }
+
+        // Towers config (canonical core + boosts + extra via Debug/fields)
+        let t = &self.towers;
+        h.update_f32(t.sell_ratio);
+        h.update_u8(t.boosts.starting_tower_boosts);
+        h.update_u8(t.boosts.starting_bloon_boosts);
+        h.update_u8(t.boosts.starting_spikes);
+        h.update_f32(t.boosts.tower_boost_duration_s);
+        h.update_f32(t.boosts.tower_boost_initial_cooldown_s);
+        h.update_f32(t.boosts.tower_boost_cooldown_s);
+        h.update_f32(t.boosts.tower_boost_attack_speed_mult);
+        h.update_f32(t.boosts.bloon_boost_duration_s);
+        h.update_f32(t.boosts.bloon_boost_cooldown_s);
+        h.update_f32(t.boosts.bloon_boost_speed_mult);
+        h.update_u16(t.boosts.spikes_pierce);
+        h.update_f32(t.boosts.spikes_radius);
+        h.update_f32(t.boosts.spikes_cooldown_s);
+        h.update_u8(t.boosts.spikes_max_rounds);
+
+        let d = &t.dart_monkey;
+        h.update_f32(d.base_cost);
+        h.update_f32(d.footprint_radius);
+        h.update_f32(d.base_range);
+        h.update_f32(d.base_attack_cooldown_s);
+        h.update_u16(d.base_pierce);
+        h.update_i32(d.base_damage);
+        h.update_f32(d.base_projectile_speed);
+        h.update_f32(d.base_projectile_radius);
+        h.update_f32(d.base_projectile_lifetime_s);
+        for &c in &d.path1_costs { h.update_f32(c); }
+        for &c in &d.path2_costs { h.update_f32(c); }
+        h.update_f32(d.long_range_bonus);
+        h.update_f32(d.enhanced_eyesight_bonus);
+        h.update_f32(d.juggernaut_range_bonus);
+        h.update_u16(d.sharp_shots_pierce);
+        h.update_u16(d.razor_sharp_pierce);
+        h.update_f32(d.spikeopult_cooldown_s);
+        h.update_u16(d.spikeopult_pierce);
+        h.update_i32(d.spikeopult_damage);
+        h.update_f32(d.spikeopult_projectile_speed);
+        h.update_f32(d.spikeopult_projectile_radius);
+        h.update_f32(d.spikeopult_lifetime_s);
+        h.update_f32(d.juggernaut_cooldown_s);
+        h.update_u16(d.juggernaut_pierce);
+        h.update_i32(d.juggernaut_damage);
+        h.update_i32(d.juggernaut_ceramic_bonus);
+        h.update_f32(d.juggernaut_projectile_speed);
+        h.update_f32(d.juggernaut_projectile_radius);
+        h.update_f32(d.juggernaut_lifetime_s);
+        h.update_u8(d.juggernaut_max_bounces);
+        h.update_f32(d.triple_dart_spread_deg);
+        h.update_f32(d.triple_dart_cooldown_s);
+        h.update_f32(d.smfc_ability_cooldown_s);
+        h.update_f32(d.smfc_initial_cooldown_s);
+        h.update_f32(d.smfc_duration_s);
+        h.update_u32(d.smfc_max_targets as u32);
+        h.update_f32(d.smfc_radius);
+        h.update_f32(d.smfc_attack_cooldown_s);
+        h.update_f32(d.smfc_range);
+        h.update_u16(d.smfc_pierce);
+        h.update_i32(d.smfc_damage);
+
+        let f = &t.banana_farm;
+        h.update_f32(f.base_cost);
+        h.update_f32(f.footprint_radius);
+        for &c in &f.path1_costs { h.update_f32(c); }
+        for &c in &f.path2_costs { h.update_f32(c); }
+        for &b in &f.bunches_per_round { h.update_u8(b); }
+        for &v in &f.value_per_bunch { h.update_f32(v); }
+        h.update_f32(f.valuable_bananas_mult);
+        for &v in &f.bank_income_by_p1 { h.update_f32(v); }
+        h.update_f32(f.bank_interest_rate);
+        h.update_f32(f.bank_capacity);
+        for &v in &f.bia_income_by_p1 { h.update_f32(v); }
+        h.update_f32(f.bia_interest_rate);
+        h.update_f32(f.bia_capacity);
+        h.update_f32(f.bia_eco_per_round);
+
+        let a = &t.monkey_ace;
+        h.update_f32(a.base_cost);
+        h.update_f32(a.footprint_radius);
+        h.update_f32(a.flight_speed);
+        h.update_f32(a.circle_radius);
+        h.update_f32(a.figure_radius);
+        h.update_f32(a.turn_radius);
+        h.update_f32(a.path_switch_cooldown_s);
+        for &c in &a.path1_costs { h.update_f32(c); }
+        for &c in &a.path2_costs { h.update_f32(c); }
+        h.update_f32(a.base_attack_cooldown_s);
+        h.update_f32(a.rapid_fire_mult);
+        h.update_f32(a.ods_rapid_fire_mult);
+        h.update_u8(a.base_dart_count);
+        h.update_u8(a.neva_miss_dart_count);
+        h.update_f32(a.neva_miss_cooldown_s);
+        h.update_u8(a.ods_dart_count);
+        h.update_f32(a.ods_cooldown_s);
+        h.update_u16(a.ods_dart_pierce);
+        h.update_u16(a.base_dart_pierce);
+        h.update_u16(a.sharper_darts_pierce_bonus);
+        h.update_i32(a.dart_damage);
+        h.update_f32(a.dart_speed);
+        h.update_f32(a.dart_radius);
+        h.update_f32(a.dart_lifetime_s);
+        h.update_f32(a.neva_miss_turn_rate);
+        h.update_f32(a.pineapple_interval_s);
+        h.update_f32(a.pineapple_fuse_s);
+        h.update_f32(a.pineapple_blast_radius);
+        h.update_i32(a.pineapple_damage);
+        h.update_u16(a.pineapple_pierce);
+        h.update_f32(a.spectre_attack_cooldown_s);
+        h.update_i32(a.spectre_dart_damage);
+        h.update_u16(a.spectre_dart_pierce);
+        h.update_i32(a.spectre_bomb_damage);
+        h.update_u16(a.spectre_bomb_pierce);
+        h.update_f32(a.spectre_bomb_radius);
+        h.update_f32(a.spectre_projectile_speed);
+        h.update_f32(a.gz_ability_cooldown_s);
+        h.update_f32(a.gz_initial_cooldown_s);
+        h.update_i32(a.gz_damage);
+
+        // Sends config
+        h.update_u32(self.sends.len() as u32);
+        for s in &self.sends {
+            h.update_str(&s.name);
+            h.update_u8(s.bloon as u8);
+            h.update_u8(s.camo as u8);
+            h.update_u8(s.regrow as u8);
+            h.update_u32(s.unlock_round);
+            h.update_u32(s.lock_round);
+            h.update_f32(s.cost);
+            h.update_f32(s.eco_delta);
+            h.update_u16(s.count);
+            h.update_f32(s.spacing_s);
+            h.update_f32(s.cooldown_s);
+        }
+
+        // Rounds config
+        let r = &self.rounds;
+        h.update_f32(r.starting_cash);
+        h.update_f32(r.starting_eco);
+        h.update_i32(r.starting_lives);
+        h.update_f32(r.pregame_duration_s);
+        h.update_f32(r.eco_interval_s);
+        h.update_f32(r.post_clear_delay_s);
+        h.update_f32(r.max_stall_after_spawn_s);
+        h.update_u32(r.max_round);
+        h.update_u32(r.rounds.len() as u32);
+        for rd in &r.rounds {
+            h.update_u32(rd.round);
+            h.update_u32(rd.waves.len() as u32);
+            for w in &rd.waves {
+                h.update_f32(w.start_s);
+                h.update_u8(w.bloon as u8);
+                h.update_u16(w.count);
+                h.update_f32(w.spacing_s);
+                h.update_u8(w.camo as u8);
+                h.update_u8(w.regrow as u8);
+            }
+        }
+
+        // Active maps
+        h.update_u32(maps.len() as u32);
+        for m in maps {
+            h.update_str(&m.slug);
+            h.update_f32(m.width);
+            h.update_f32(m.height);
+            h.update_f32(m.min_x);
+            h.update_f32(m.max_x);
+            h.update_f32(m.min_y);
+            h.update_f32(m.max_y);
+            h.update_f32(m.track_collision_half_width);
+            h.update_f32(m.target_rbs);
+            h.update_f32(m.effective_red_speed(self.bloons.red_speed_px_per_s));
+            h.update_u8(m.same_paths as u8);
+            h.update_u8(m.has_empirical_terrain as u8);
+            h.update_u32(m.ai_paths.len() as u32);
+            for p in &m.ai_paths {
+                h.update_u32(p.waypoints.len() as u32);
+                for &[x, y] in &p.waypoints {
+                    h.update_f32(x);
+                    h.update_f32(y);
+                }
+            }
+            h.update_u32(m.sent_paths.len() as u32);
+            for p in &m.sent_paths {
+                h.update_u32(p.waypoints.len() as u32);
+                for &[x, y] in &p.waypoints {
+                    h.update_f32(x);
+                    h.update_f32(y);
+                }
+            }
+            let tbytes = m.terrain_lut_bytes();
+            h.update_u32(tbytes.len() as u32);
+            h.update(tbytes);
+        }
+
+        h.finalize_hex()
+    }
+}
+
+/// Explicit physics & mechanics version stamped into `sim_hash()`.
+/// Bump this whenever simulation physics, collision rules, or map mechanics change.
+pub const SIM_PHYSICS_VERSION: &str = "btdb-sim-v2026.2-sandbox-calibrated";
+
+/// Computes the deterministic SHA-256 `sim_hash()` for a `data_dir` and optional map path list
+/// (defaults to the canonical map loaded from `data_dir`, i.e. `data/maps/offside.toml`).
+pub fn compute_sim_hash_for_dir<P: AsRef<Path>>(
+    data_dir: P,
+    map_paths: Option<&[String]>,
+) -> Result<String, String> {
+    let cfg = GameConfig::load_from_dir(data_dir)?;
+    let dr = cfg.towers.dart_monkey.footprint_radius;
+    let ar = cfg.towers.monkey_ace.footprint_radius;
+    let fr = cfg.towers.banana_farm.footprint_radius;
+    let mut maps = Vec::new();
+    if let Some(paths) = map_paths {
+        for p in paths {
+            let mcfg = MapConfig::load_from_file(p)?;
+            maps.push(crate::map::BattleMap::from_config_with_radii(&mcfg, dr, ar, fr));
+        }
+    }
+    if maps.is_empty() {
+        maps.push(crate::map::BattleMap::from_config_with_radii(&cfg.map, dr, ar, fr));
+    }
+    let refs: Vec<&crate::map::BattleMap> = maps.iter().collect();
+    Ok(cfg.sim_hash(&refs))
+}
+
+/// Minimal zero-dependency FIPS 180-4 SHA-256 hasher for deterministic `sim_hash()`.
+struct Sha256 {
+    state: [u32; 8],
+    buf: [u8; 64],
+    buf_len: usize,
+    total_bits: u64,
+}
+
+impl Sha256 {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+
+    fn new() -> Self {
+        Self {
+            state: [
+                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+            ],
+            buf: [0u8; 64],
+            buf_len: 0,
+            total_bits: 0,
+        }
+    }
+
+    fn compress(&mut self, block: &[u8; 64]) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                block[i * 4],
+                block[i * 4 + 1],
+                block[i * 4 + 2],
+                block[i * 4 + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(Self::K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        self.state[0] = self.state[0].wrapping_add(a);
+        self.state[1] = self.state[1].wrapping_add(b);
+        self.state[2] = self.state[2].wrapping_add(c);
+        self.state[3] = self.state[3].wrapping_add(d);
+        self.state[4] = self.state[4].wrapping_add(e);
+        self.state[5] = self.state[5].wrapping_add(f);
+        self.state[6] = self.state[6].wrapping_add(g);
+        self.state[7] = self.state[7].wrapping_add(h);
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        self.total_bits = self.total_bits.wrapping_add((data.len() as u64) * 8);
+        let mut offset = 0usize;
+        if self.buf_len > 0 {
+            let take = (64 - self.buf_len).min(data.len());
+            self.buf[self.buf_len..self.buf_len + take].copy_from_slice(&data[..take]);
+            self.buf_len += take;
+            offset += take;
+            if self.buf_len == 64 {
+                let blk = self.buf;
+                self.compress(&blk);
+                self.buf_len = 0;
+            }
+        }
+        while offset + 64 <= data.len() {
+            let blk: [u8; 64] = data[offset..offset + 64].try_into().unwrap();
+            self.compress(&blk);
+            offset += 64;
+        }
+        if offset < data.len() {
+            let rem = data.len() - offset;
+            self.buf[..rem].copy_from_slice(&data[offset..]);
+            self.buf_len = rem;
+        }
+    }
+
+    fn update_u8(&mut self, v: u8) { self.update(&[v]); }
+    fn update_u16(&mut self, v: u16) { self.update(&v.to_le_bytes()); }
+    fn update_u32(&mut self, v: u32) { self.update(&v.to_le_bytes()); }
+    fn update_i32(&mut self, v: i32) { self.update(&v.to_le_bytes()); }
+    fn update_f32(&mut self, v: f32) {
+        let norm = if v == 0.0 { 0.0_f32 } else { v };
+        self.update(&norm.to_bits().to_le_bytes());
+    }
+    fn update_str(&mut self, s: &str) {
+        self.update_u32(s.len() as u32);
+        self.update(s.as_bytes());
+    }
+
+    fn finalize_hex(mut self) -> String {
+        let bits = self.total_bits;
+        self.update(&[0x80]);
+        if self.buf_len > 56 {
+            let mut pad = [0u8; 64];
+            pad[..self.buf_len].copy_from_slice(&self.buf[..self.buf_len]);
+            self.compress(&pad);
+            self.buf_len = 0;
+        }
+        let mut final_blk = [0u8; 64];
+        final_blk[..self.buf_len].copy_from_slice(&self.buf[..self.buf_len]);
+        final_blk[56..64].copy_from_slice(&bits.to_be_bytes());
+        self.compress(&final_blk);
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(64);
+        for word in self.state {
+            for b in word.to_be_bytes() {
+                out.push(HEX[(b >> 4) as usize] as char);
+                out.push(HEX[(b & 0x0f) as usize] as char);
+            }
+        }
+        out
     }
 }

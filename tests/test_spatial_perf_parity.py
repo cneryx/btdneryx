@@ -23,6 +23,9 @@ import train_spatial as ts
 
 def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
     print("[TEST 1] Rust compact 28-dim P1 obs + on-demand coarse/fine bit-exact parity...", flush=True)
+    assert ts.V4_OBS_DIM == 994 and int(btdb_env.V4_SENT_HIST_OFFSET) == 802
+    assert ts.SPATIAL_FEAT_DIM == 11
+    assert int(btdb_env.OBS_DIM) == 796 and int(btdb_env.V3_OBS_DIM) == 1002
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     N = 64
     maps = [str(ROOT / "data/maps/offside.toml")]

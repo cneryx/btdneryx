@@ -280,7 +280,10 @@ def load_specs() -> LiveGameSpecs:
         t = tomllib.load(f)
     with open(DATA_DIR / "sends.toml", "rb") as f:
         s = tomllib.load(f)
-    with open(DATA_DIR / "offside.toml", "rb") as f:
+    offside_path = DATA_DIR / "maps" / "offside.toml"
+    if not offside_path.exists():
+        offside_path = DATA_DIR / "offside.toml"
+    with open(offside_path, "rb") as f:
         m = tomllib.load(f)
 
     dart = TowerSpec(

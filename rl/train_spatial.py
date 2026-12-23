@@ -50,18 +50,54 @@ from torch.nn.utils.rnn import PackedSequence
 
 import btdb_env
 
-V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                 # 802
+V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                 # 994
 OBS_GLOBAL_DIM = int(getattr(btdb_env, "GLOBAL_FEAT_DIM", 28))
+BLOON_HIST_DIM = int(getattr(btdb_env, "BLOON_HIST_DIM", 96))
+PLAYER_TOWERS_DIM = int(getattr(btdb_env, "PLAYER_TOWERS_DIM", 288))
+V4_SENT_HIST_OFFSET = int(getattr(btdb_env, "V4_SENT_HIST_OFFSET", 802))
 SPATIAL_NUM_TYPES = int(btdb_env.SPATIAL_NUM_TYPES)   # 45
 SPATIAL_CELLS = int(btdb_env.SPATIAL_CELLS)           # 1200
 SPATIAL_W = 30
 SPATIAL_H = 40
 SPATIAL_WORDS = int(btdb_env.SPATIAL_WORDS)           # 19
 SPATIAL_FINE_CELLS = int(btdb_env.SPATIAL_FINE_CELLS) # 64
-SPATIAL_FEAT_DIM = int(btdb_env.SPATIAL_FEAT_DIM)     # 10
+SPATIAL_FEAT_DIM = int(btdb_env.SPATIAL_FEAT_DIM)     # 11
 GPU_MAX_TOWERS = 64                                   # Exact GPU fine-mask cap (>64 falls back to Rust)
 
 _NEG_INF = -1e4
+SAFE_TYPE_EXPLORE_EXCLUDED = (10, 11, 16, 17, 41, 42, 43)
+
+
+def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+    """
+    Exact real-BTDB1 partial-observability mask (zeros every feature NOT visible on screen):
+      - round_all_spawned (3), stall_timer_s (4)
+      - opp.cash (16), opp.eco (17), opp.spikes_left (27)
+      - opp_towers[0..23] private slots: ability_ready (+8), bank_norm (+10), target_mode (+11)
+    """
+    m = torch.ones((obs_dim,), dtype=dtype, device=device)
+    for idx in (3, 4, 16, 17, 27):
+        if idx < obs_dim:
+            m[idx] = 0.0
+    for s in range(24):
+        base = 508 + s * 12
+        for off in (8, 10, 11):
+            if base + off < obs_dim:
+                m[base + off] = 0.0
+    if obs_dim >= 1030:
+        for idx in getattr(btdb_env, "V5_SIM2REAL_PRIVILEGED_TAIL_INDICES", (1004, 1005, 1006, 1007, 1008, 1025)):
+            if idx < obs_dim:
+                m[idx] = 0.0
+    return m
+
+
+def _make_safe_type_explore_mask(device: torch.device) -> torch.Tensor:
+    """Boolean mask excluding destructive/boost/spike actions from uniform type exploration."""
+    m = torch.ones((SPATIAL_NUM_TYPES,), dtype=torch.bool, device=device)
+    for idx in SAFE_TYPE_EXPLORE_EXCLUDED:
+        if idx < SPATIAL_NUM_TYPES:
+            m[idx] = False
+    return m
 
 
 def _make_bit_masks_64(device: torch.device) -> torch.Tensor:
@@ -72,18 +108,30 @@ def _make_bit_masks_64(device: torch.device) -> torch.Tensor:
 
 def _make_v4_swap_cols(device: torch.device) -> torch.Tensor:
     """
-    Column permutation `[28..802)` swapping P0/P1 bloon hists (96x2) & towers (288x2)
-    while keeping 6 identical map scalars `[796..802)`:
-      - [28..124): P0 bloons (96)  <->  [124..220): P1 bloons (96)
-      - [220..508): P0 towers (288) <-> [508..796): P1 towers (288)
-      - [796..802): 6 map geometry scalars
+    Column permutation `[OBS_GLOBAL_DIM..V4_OBS_DIM)` swapping BOTH P0/P1 AI bloon hists,
+    P0/P1 towers, and P0/P1 Sent bloon hists while keeping the 6 identical map scalars:
+      - [28..124):  P0 AI bloons (96)   <->  [124..220): P1 AI bloons (96)
+      - [220..508): P0 towers (288)     <->  [508..796): P1 towers (288)
+      - [796..802): 6 map geometry scalars (identical)
+      - [802..898): P0 Sent bloons (96) <->  [898..994): P1 Sent bloons (96)
     """
+    b0 = OBS_GLOBAL_DIM
+    b1 = b0 + BLOON_HIST_DIM
+    t0 = b1 + BLOON_HIST_DIM
+    t1 = t0 + PLAYER_TOWERS_DIM
+    m0 = t1 + PLAYER_TOWERS_DIM
+    s0 = V4_SENT_HIST_OFFSET
+    s1 = s0 + BLOON_HIST_DIM
+    s2 = s1 + BLOON_HIST_DIM
+    assert s2 == V4_OBS_DIM, f"Expected V4_OBS_DIM={s2}, got {V4_OBS_DIM}"
     cols = (
-        list(range(124, 220))   # P1 bloons -> self bloons (96)
-        + list(range(28, 124))  # P0 bloons -> opp bloons (96)
-        + list(range(508, 796)) # P1 towers -> self towers (288)
-        + list(range(220, 508)) # P0 towers -> opp towers (288)
-        + list(range(796, V4_OBS_DIM))  # 6 map scalars (identical)
+        list(range(b1, t0))   # P1 AI bloons -> self AI bloons (96)
+        + list(range(b0, b1)) # P0 AI bloons -> opp AI bloons (96)
+        + list(range(t1, m0)) # P1 towers -> self towers (288)
+        + list(range(t0, t1)) # P0 towers -> opp towers (288)
+        + list(range(m0, s0)) # 6 map scalars (identical)
+        + list(range(s1, s2)) # P1 Sent bloons -> self Sent bloons (96)
+        + list(range(s0, s1)) # P0 Sent bloons -> opp Sent bloons (96)
     )
     assert len(cols) == V4_OBS_DIM - OBS_GLOBAL_DIM
     return torch.tensor(cols, dtype=torch.int64, device=device)
@@ -173,6 +221,80 @@ def _compute_vtrace_jit(
     return vs, adv, stale_kl, rho.mean()
 
 
+@torch.jit.script
+def _compute_gae_bce_jit(
+    rew: torch.Tensor,       # (T, N) f32  (terminal +10 / 0 / -10, non-terminal 0)
+    done: torch.Tensor,      # (T, N) f32
+    val: torch.Tensor,       # (T, N) f32  V_t = sigmoid(z_t) in (0, 1)
+    next_val: torch.Tensor,  # (N,) f32    V_T = sigmoid(z_T) in (0, 1)
+    gamma: float,
+    gae_lambda: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Exact probability-space GAE(lambda) for BCE critic with neutral-baseline discounting (0.5)."""
+    T = rew.shape[0]
+    y_term = ((rew * 0.1) + 1.0).mul_(0.5).clamp(0.0, 1.0)
+    adv = torch.empty_like(rew)
+    last_gae = torch.zeros_like(next_val)
+    nv = next_val
+    for t in range(T - 1, -1, -1):
+        d_t = done[t]
+        nonterm = 1.0 - d_t
+        nv_eff = 0.5 + gamma * (nv - 0.5)
+        delta = d_t * y_term[t] + nonterm * nv_eff - val[t]
+        last_gae = delta + gamma * gae_lambda * nonterm * last_gae
+        adv[t] = last_gae
+        nv = val[t]
+    ret = (adv + val).clamp(0.0, 1.0)
+    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+    return ret, adv
+
+
+@torch.jit.script
+def _compute_vtrace_bce_jit(
+    rew: torch.Tensor,       # (T, N) f32
+    done: torch.Tensor,      # (T, N) f32
+    val: torch.Tensor,       # (T, N) f32  V_t = sigmoid(z_t) in (0, 1)
+    next_val: torch.Tensor,  # (N,) f32
+    mu_logp: torch.Tensor,   # (T, N) f32
+    pi_logp: torch.Tensor,   # (T, N) f32
+    gamma: float,
+    gae_lambda: float,
+    rho_bar: float,
+    c_bar: float,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Exact probability-space IMPALA V-trace for BCE critic with neutral-baseline discounting (0.5)."""
+    T = rew.shape[0]
+    y_term = ((rew * 0.1) + 1.0).mul_(0.5).clamp(0.0, 1.0)
+    log_r = (pi_logp - mu_logp).clamp(-20.0, 20.0)
+    ratio = log_r.exp()
+    stale_kl = ((ratio - 1.0) - log_r).mean()
+    rho = ratio.clamp(max=rho_bar)
+    c = ratio.clamp(max=c_bar) * gae_lambda
+
+    non_term = 1.0 - done
+    next_vals = torch.empty_like(val)
+    if T > 1:
+        next_vals[:-1].copy_(val[1:])
+    next_vals[-1].copy_(next_val)
+
+    nv_eff = 0.5 + gamma * (next_vals - 0.5)
+    td_raw = done * y_term + non_term * nv_eff - val
+    deltas = rho * td_raw
+    v_minus_V = torch.empty_like(val)
+    acc = torch.zeros_like(next_val)
+    for t in range(T - 1, -1, -1):
+        acc = deltas[t] + (gamma * non_term[t] * c[t]) * acc
+        v_minus_V[t] = acc
+    vs = (val + v_minus_V).clamp(0.0, 1.0)
+
+    next_v_minus_V = torch.zeros_like(val)
+    if T > 1:
+        next_v_minus_V[:-1].copy_(v_minus_V[1:])
+    adv = rho * (td_raw + (gamma * gae_lambda) * non_term * next_v_minus_V)
+    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+    return vs, adv, stale_kl, rho.mean()
+
+
 _FUSED_GRU_CELL = getattr(torch.ops.aten, "_thnn_fused_gru_cell", None)
 
 
@@ -211,13 +333,24 @@ class SpatialDFAGruPolicy(nn.Module):
         hidden: int = 512,
         gru_dim: int = 384,
         ptr_dim: int = 64,
+        spatial_feat_dim: int = SPATIAL_FEAT_DIM,
+        critic_arch: str = "detached_linear",
+        vf_loss: str = "mse",
     ):
         super().__init__()
+        if critic_arch not in ("detached_linear", "separate_gru"):
+            raise ValueError(f"Unknown critic_arch: {critic_arch}")
+        if vf_loss not in ("mse", "bce"):
+            raise ValueError(f"Unknown vf_loss: {vf_loss}")
         self.obs_dim = obs_dim
         self.num_types = num_types
         self.hidden = hidden
         self.gru_dim = gru_dim
         self.ptr_dim = ptr_dim
+        self.spatial_feat_dim = spatial_feat_dim
+        self.critic_arch = critic_arch
+        self.vf_loss = vf_loss
+        self.spatial_in_ch = (spatial_feat_dim - 2) + 16
         self.ptr_scale = ptr_dim ** -0.5
 
         # Trunk (encoder + recurrent GRU + action_type + critic)
@@ -231,7 +364,24 @@ class SpatialDFAGruPolicy(nn.Module):
         )
         self.gru = nn.GRU(hidden, gru_dim, batch_first=False)
         self.actor_type = nn.Linear(gru_dim, num_types)
-        self.critic = nn.Linear(gru_dim, 1)
+        if critic_arch == "separate_gru":
+            self.critic = None
+            self.critic_enc = nn.Sequential(
+                nn.Linear(obs_dim, hidden),
+                nn.LayerNorm(hidden),
+                nn.SiLU(),
+            )
+            self.critic_gru = nn.GRU(hidden, gru_dim, batch_first=False)
+            self.critic_head = nn.Sequential(
+                nn.Linear(gru_dim, 256),
+                nn.SiLU(),
+                nn.Linear(256, 1),
+            )
+        else:
+            self.critic = nn.Linear(gru_dim, 1)
+            self.critic_enc = None
+            self.critic_gru = None
+            self.critic_head = None
 
         # Stage 2: Per-tower 2D Multi-Frequency Fourier + Residual 2D ConvNet Spatial Encoder (40x30 grid)
         # Replaces flat MLP over raw linear (x, y) — eliminates monotonic boundary-wall extrapolation
@@ -241,10 +391,11 @@ class SpatialDFAGruPolicy(nn.Module):
             torch.tensor([1.0, 2.0, 4.0, 8.0], dtype=torch.float32) * math.pi,
             persistent=False,
         )
-        # Input channels: 8 local geometric features [valid, dist, cov55, cov132, straight, bend, mean_frac, farm_clear]
-        #               + 16 bounded 2D Fourier features [sin/cos(2^k * pi * x), sin/cos(2^k * pi * y), k=0..3] = 24
+        # Input channels: (spatial_feat_dim - 2) local geometric features
+        #                 [valid, dist, cov55, cov132, straight, bend, ai_mean_frac, farm_clear, sent_mean_frac]
+        #               + 16 bounded 2D Fourier features [sin/cos(2^k * pi * x), sin/cos(2^k * pi * y), k=0..3]
         self.spatial_stem = nn.Sequential(
-            nn.Conv2d(24, 64, kernel_size=3, padding=1),
+            nn.Conv2d(self.spatial_in_ch, 64, kernel_size=3, padding=1),
             nn.GroupNorm(8, 64),
             nn.GELU(),
         )
@@ -291,8 +442,7 @@ class SpatialDFAGruPolicy(nn.Module):
         nn.init.orthogonal_(self.actor_type.weight, gain=0.05)
         nn.init.zeros_(self.actor_type.bias)
         self.actor_type.bias.data[0] = 2.0  # Healthy initial Noop cadence (~1 act/s)
-        nn.init.orthogonal_(self.critic.weight, gain=1.0)
-        nn.init.zeros_(self.critic.bias)
+        self._init_critic_weights()
         for m in self.spatial_stem.modules():
             if isinstance(m, nn.Conv2d):
                 nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
@@ -313,8 +463,46 @@ class SpatialDFAGruPolicy(nn.Module):
             nn.init.orthogonal_(m.weight, gain=0.5)
             nn.init.zeros_(m.bias)
 
+    def _init_critic_weights(self) -> None:
+        if self.critic_arch == "separate_gru":
+            assert self.critic_enc is not None and self.critic_gru is not None and self.critic_head is not None
+            for m in self.critic_enc:
+                if isinstance(m, nn.Linear):
+                    nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                    nn.init.zeros_(m.bias)
+            for name, param in self.critic_gru.named_parameters():
+                if "weight" in name:
+                    nn.init.orthogonal_(param)
+                elif "bias" in name:
+                    nn.init.zeros_(param)
+            nn.init.orthogonal_(self.critic_head[0].weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.critic_head[0].bias)
+            out_gain = 0.01 if self.vf_loss == "bce" else 1.0
+            nn.init.orthogonal_(self.critic_head[2].weight, gain=out_gain)
+            nn.init.zeros_(self.critic_head[2].bias)
+        elif self.critic is not None:
+            out_gain = 0.01 if self.vf_loss == "bce" else 1.0
+            nn.init.orthogonal_(self.critic.weight, gain=out_gain)
+            nn.init.zeros_(self.critic.bias)
+
+    @property
+    def has_separate_critic(self) -> bool:
+        return self.critic_arch == "separate_gru"
+
     def init_hidden(self, batch_size: int, device: torch.device, dtype: torch.dtype = torch.float32) -> torch.Tensor:
         return torch.zeros(1, batch_size, self.gru_dim, device=device, dtype=dtype)
+
+    def init_critic_hidden(
+        self, batch_size: int, device: torch.device, dtype: torch.dtype = torch.float32
+    ) -> Optional[torch.Tensor]:
+        if self.critic_arch != "separate_gru":
+            return None
+        return torch.zeros(1, batch_size, self.gru_dim, device=device, dtype=dtype)
+
+    def value_from_raw(self, raw_val: torch.Tensor) -> torch.Tensor:
+        if self.vf_loss == "bce":
+            return torch.sigmoid(raw_val.float())
+        return raw_val.float()
 
     def encode_coarse_table(self, map_spatial_table: torch.Tensor) -> torch.Tensor:
         """
@@ -327,8 +515,8 @@ class SpatialDFAGruPolicy(nn.Module):
         x_ang = map_spatial_table[..., 1:2].float() * self.fourier_freqs.float()  # (M, 1200, 4)
         y_ang = map_spatial_table[..., 2:3].float() * self.fourier_freqs.float()  # (M, 1200, 4)
         fourier = torch.cat((x_ang.sin(), x_ang.cos(), y_ang.sin(), y_ang.cos()), dim=-1).to(dt)  # (M, 1200, 16)
-        local_geom = torch.cat((map_spatial_table[..., 0:1], map_spatial_table[..., 3:]), dim=-1)  # (M, 1200, 8)
-        feat_2d = torch.cat((local_geom, fourier), dim=-1).view(M, 40, 30, 24).permute(0, 3, 1, 2).contiguous()
+        local_geom = torch.cat((map_spatial_table[..., 0:1], map_spatial_table[..., 3:]), dim=-1)  # (M, 1200, F-2)
+        feat_2d = torch.cat((local_geom, fourier), dim=-1).view(M, 40, 30, self.spatial_in_ch).permute(0, 3, 1, 2).contiguous()
         h = self.spatial_stem(feat_2d)
         h = F.gelu(h + self.spatial_res(h))
         ks = []
@@ -339,21 +527,32 @@ class SpatialDFAGruPolicy(nn.Module):
         return torch.stack(ks, dim=1)
 
     def forward_trunk_step(self, obs: torch.Tensor, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Single-step rollout forward: `obs (N, 802)`, `h (1, N, gru_dim)` -> `(type_logits, values, h_out, h_new)`."""
+        """Single-step rollout forward: `obs (N, obs_dim)`, `h (1, N, gru_dim)` -> `(type_logits, raw_values, h_out, h_new)`."""
         x = self.enc(obs)
         h_out = _gru_step_fast(self.gru, x, h.squeeze(0))
         h_new = h_out.unsqueeze(0)
         type_logits = self.actor_type(h_out)
-        val = self.critic(h_out).squeeze(-1)
+        if self.critic is not None:
+            val = self.critic(h_out).squeeze(-1)
+        else:
+            val = torch.zeros(obs.shape[0], dtype=h_out.dtype, device=obs.device)
         return type_logits, val, h_out, h_new
 
     def forward_trunk_step_actor_only(self, obs: torch.Tensor, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Single-step opponent rollout forward skipping critic head."""
+        """Single-step actor-only rollout forward skipping critic head."""
         x = self.enc(obs)
         h_out = _gru_step_fast(self.gru, x, h.squeeze(0))
         h_new = h_out.unsqueeze(0)
         type_logits = self.actor_type(h_out)
         return type_logits, h_out, h_new
+
+    def forward_critic_step(self, obs_priv: torch.Tensor, hc: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Single-step dedicated `separate_gru` critic forward -> `(raw_val, hc_new)`."""
+        assert self.critic_enc is not None and self.critic_gru is not None and self.critic_head is not None
+        xc = self.critic_enc(obs_priv)
+        hc_out = _gru_step_fast(self.critic_gru, xc, hc.squeeze(0))
+        raw_val = self.critic_head(hc_out).squeeze(-1)
+        return raw_val, hc_out.unsqueeze(0)
 
     def forward_trunk_packed(
         self,
@@ -361,13 +560,16 @@ class SpatialDFAGruPolicy(nn.Module):
         batch_sizes_cpu: torch.Tensor,
         h_init: torch.Tensor,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """PackedSequence PPO forward: `obs_packed (N_tok, 802)` -> `(type_logits, values, h_out)`."""
+        """PackedSequence PPO forward: `obs_packed (N_tok, obs_dim)` -> `(type_logits, raw_values, h_out)`."""
         x = self.enc(obs_packed)
         packed_in = PackedSequence(x, batch_sizes_cpu, None, None)
         packed_out, _ = self.gru(packed_in, h_init)
         h_out = packed_out.data
         type_logits = self.actor_type(h_out)
-        val = self.critic(h_out).squeeze(-1)
+        if self.critic is not None:
+            val = self.critic(h_out).squeeze(-1)
+        else:
+            val = torch.zeros(h_out.shape[0], dtype=h_out.dtype, device=h_out.device)
         return type_logits, val, h_out
 
     def forward_trunk_packed_bf16(
@@ -398,8 +600,51 @@ class SpatialDFAGruPolicy(nn.Module):
         )
         with torch.amp.autocast("cuda", dtype=torch.bfloat16):
             type_logits = self.actor_type(h_out)
-            val = self.critic(h_out).squeeze(-1)
+            if self.critic is not None:
+                val = self.critic(h_out).squeeze(-1)
+            else:
+                val = torch.zeros(h_out.shape[0], dtype=h_out.dtype, device=h_out.device)
         return type_logits, val, h_out
+
+    def forward_critic_packed(
+        self,
+        obs_priv_packed: torch.Tensor,
+        batch_sizes_cpu: torch.Tensor,
+        hc_init: torch.Tensor,
+    ) -> torch.Tensor:
+        """PackedSequence dedicated `separate_gru` critic forward -> `raw_val (N_tok,)`."""
+        assert self.critic_enc is not None and self.critic_gru is not None and self.critic_head is not None
+        xc = self.critic_enc(obs_priv_packed)
+        packed_in = PackedSequence(xc, batch_sizes_cpu, None, None)
+        packed_out, _ = self.critic_gru(packed_in, hc_init)
+        return self.critic_head(packed_out.data).squeeze(-1)
+
+    def forward_critic_packed_bf16(
+        self,
+        obs_priv_packed: torch.Tensor,
+        batch_sizes_cpu: torch.Tensor,
+        hc_init_bf16: torch.Tensor,
+    ) -> torch.Tensor:
+        """Fast native bf16 PackedSequence dedicated `separate_gru` critic forward -> `raw_val (N_tok,)`."""
+        assert self.critic_enc is not None and self.critic_gru is not None and self.critic_head is not None
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            xc = self.critic_enc(obs_priv_packed)
+        if xc.dtype != torch.bfloat16:
+            xc = xc.to(torch.bfloat16)
+        wc_bf = _gru_cast_weights(self.critic_gru, torch.bfloat16)
+        hc_out, _ = torch._VF.gru(
+            xc,
+            batch_sizes_cpu,
+            hc_init_bf16,
+            wc_bf,
+            self.critic_gru.bias,
+            self.critic_gru.num_layers,
+            self.critic_gru.dropout,
+            self.training,
+            self.critic_gru.bidirectional,
+        )
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            return self.critic_head(hc_out).squeeze(-1)
 
     def coarse_logits_for_placements(
         self,
@@ -456,10 +701,12 @@ def _masked_log_softmax_and_sample(
     mask: torch.Tensor,
     greedy: bool = False,
     explore_eps: float = 0.0,
+    explore_allow_mask: Optional[torch.Tensor] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Fast sync-free masked categorical sampling (Gumbel-max via exponential_) -> `(action, logp, logp)`.
+    """Fast sync-free masked categorical sampling (Gumbel-max via exponential_) -> `(action, log_mu, log_pi)`.
     When `explore_eps > 0` (and not greedy), samples from the exact off-policy uniform legal-action
-    mixture `mu = (1 - eps) * pi + eps / |legal|` and returns exact `log mu(a)` for IMPALA V-trace.
+    mixture `mu = (1 - eps) * pi + eps / |safe_legal|` and returns BOTH exact `log_mu(a)` (for
+    IMPALA V-trace behavior policy) AND exact `log_pi(a)` (for PPO `old_lp` and V-trace target policy).
     """
     l = logits.float().masked_fill(~mask, -1e9)
     log_probs = F.log_softmax(l, dim=-1)
@@ -468,14 +715,21 @@ def _masked_log_softmax_and_sample(
         logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
         return act, logp, logp
     if explore_eps > 0.0:
-        m_f = mask.float()
+        if explore_allow_mask is not None:
+            safe_mask = mask & explore_allow_mask
+            has_safe = safe_mask.any(dim=-1, keepdim=True)
+            e_mask = torch.where(has_safe, safe_mask, mask)
+        else:
+            e_mask = mask
+        m_f = e_mask.float()
         n_legal = m_f.sum(dim=-1, keepdim=True).clamp_min_(1.0)
         probs_mu = (1.0 - explore_eps) * log_probs.exp() + (explore_eps / n_legal) * m_f
-        log_mu = probs_mu.clamp_min_(1e-12).log().masked_fill(~mask, -1e9)
-        noise = torch.empty_like(log_mu).exponential_(1.0).clamp_min_(1e-9)
-        act = (log_mu - noise.log()).argmax(dim=-1)
-        logp = log_mu.gather(-1, act.unsqueeze(-1)).squeeze(-1)
-        return act, logp, logp
+        log_mu_all = probs_mu.clamp_min_(1e-12).log().masked_fill(~mask, -1e9)
+        noise = torch.empty_like(log_mu_all).exponential_(1.0).clamp_min_(1e-9)
+        act = (log_mu_all - noise.log()).argmax(dim=-1)
+        log_mu = log_mu_all.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+        log_pi = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+        return act, log_mu, log_pi
     noise = torch.empty_like(l).exponential_(1.0).clamp_min_(1e-9)
     act = (l - noise.log()).argmax(dim=-1)
     logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
@@ -486,20 +740,24 @@ def _sync_bf16_copy(src: SpatialDFAGruPolicy, dst: SpatialDFAGruPolicy, flatten:
     """
     Fast in-place fp32 -> native bf16 inference weight sync (~0.05 ms).
     NOTE: `flatten=False` by default so CUDA Graph captured pointers into `dst.gru._flat_weights`
-    remain 100% valid across updates! Call `dst.gru.flatten_parameters()` ONCE before graph capture.
+    (and `dst.critic_gru._flat_weights`) remain 100% valid across updates! Call with `flatten=True`
+    ONCE before graph capture.
     """
     with torch.no_grad():
         for ps, pd in zip(src.parameters(), dst.parameters()):
             pd.data.copy_(ps.data)
         if flatten:
             dst.gru.flatten_parameters()
+            if dst.critic_gru is not None:
+                dst.critic_gru.flatten_parameters()
 
 
 def _load_state_dict_inplace(dst: SpatialDFAGruPolicy, state_dict_bf16: Dict[str, torch.Tensor]) -> None:
     """In-place weight copy for PFSP opponent swaps without invalidating CUDA Graph parameter addresses."""
     with torch.no_grad():
         for name, p in dst.named_parameters():
-            p.data.copy_(state_dict_bf16[name], non_blocking=True)
+            if name in state_dict_bf16:
+                p.data.copy_(state_dict_bf16[name], non_blocking=True)
 
 
 def _masked_logp_and_ent(
@@ -699,12 +957,26 @@ class _SpatialTrunkRunner:
         inf_dtype: torch.dtype,
         dual_sp: bool = False,
         type_explore_eps: float = 0.0,
+        hc_live: Optional[torch.Tensor] = None,
+        sim2real_mask: Optional[torch.Tensor] = None,
+        bc_ref_model: Optional[SpatialDFAGruPolicy] = None,
+        h_bc: Optional[torch.Tensor] = None,
+        opp_inf_alt: Optional[SpatialDFAGruPolicy] = None,
+        d_pfsp_slot_is_alt: Optional[torch.Tensor] = None,
+        safe_type_explore_mask: Optional[torch.Tensor] = None,
     ):
         self.pol_inf = pol_inf
         self.opp_inf = opp_inf
+        self.opp_inf_alt = opp_inf_alt
+        self.d_pfsp_slot_is_alt = d_pfsp_slot_is_alt
         self.pack = pack
         self.h_live = h_live
+        self.hc_live = hc_live
         self.h_pfsp = h_pfsp
+        self.bc_ref_model = bc_ref_model
+        self.h_bc = h_bc
+        self.sim2real_mask = sim2real_mask
+        self.safe_type_explore_mask = safe_type_explore_mask
         self.ext_idx_gpu = ext_idx_gpu
         self.swap_cols = swap_cols
         self.n_p0 = pack.n_envs
@@ -724,6 +996,8 @@ class _SpatialTrunkRunner:
         # Static workspace tensors (CUDA-graph-safe)
         self.obs1_full = torch.empty((self.n_ext, V4_OBS_DIM), dtype=inf_dtype, device=device) if self.n_ext > 0 else None
         self.obs_live = torch.empty((self.n_live, V4_OBS_DIM), dtype=inf_dtype, device=device) if n_sp > 0 else None
+        self.obs_actor_live = torch.empty((self.n_live, V4_OBS_DIM), dtype=inf_dtype, device=device) if sim2real_mask is not None else None
+        self.obs_actor_pfsp = torch.empty((n_pfsp, V4_OBS_DIM), dtype=inf_dtype, device=device) if (sim2real_mask is not None and n_pfsp > 0) else None
         self.tm_live = torch.empty((self.n_live, SPATIAL_NUM_TYPES), dtype=torch.bool, device=device) if n_sp > 0 else None
         self.keep_live = torch.empty((1, self.n_live, 1), dtype=inf_dtype, device=device)
         self.keep_pfsp = torch.empty((1, n_pfsp, 1), dtype=inf_dtype, device=device) if n_pfsp > 0 else None
@@ -731,6 +1005,7 @@ class _SpatialTrunkRunner:
         # Outputs read by sparse Stage-2/3 and rollout buffer writer
         self.d_at_all = torch.empty((self.n_p0 + self.n_ext,), dtype=torch.int64, device=device)
         self.d_logp_t0 = torch.empty((self.n_learn,), dtype=torch.float32, device=device)
+        self.d_logp_pi_t0 = torch.empty((self.n_learn,), dtype=torch.float32, device=device)
         self.d_val0 = torch.empty((self.n_learn,), dtype=torch.float32, device=device)
         self.d_h_out_live = torch.empty((self.n_live, pol_inf.gru_dim), dtype=inf_dtype, device=device)
         self.d_h_out_pfsp = torch.empty((n_pfsp, opp_inf.gru_dim), dtype=inf_dtype, device=device) if (n_pfsp > 0 and opp_inf is not None) else None
@@ -743,7 +1018,9 @@ class _SpatialTrunkRunner:
         self._store_fn = None
         if use_cuda_graph and device.type == "cuda":
             saved_hl = h_live.clone()
+            saved_hc = hc_live.clone() if hc_live is not None else None
             saved_hp = h_pfsp.clone() if h_pfsp is not None else None
+            saved_hbc = h_bc.clone() if h_bc is not None else None
             s = torch.cuda.Stream()
             s.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(s), torch.no_grad():
@@ -757,8 +1034,12 @@ class _SpatialTrunkRunner:
                 self._body()
 
             h_live.copy_(saved_hl)
+            if hc_live is not None and saved_hc is not None:
+                hc_live.copy_(saved_hc)
             if h_pfsp is not None and saved_hp is not None:
                 h_pfsp.copy_(saved_hp)
+            if h_bc is not None and saved_hbc is not None:
+                h_bc.copy_(saved_hbc)
 
     def bind_store_buffers(
         self,
@@ -774,6 +1055,8 @@ class _SpatialTrunkRunner:
         use_cuda_graph: bool,
         buf_logp_c_h: Optional[torch.Tensor] = None,
         buf_logp_f_h: Optional[torch.Tensor] = None,
+        buf_pi_logp_h: Optional[torch.Tensor] = None,
+        buf_pi_logp_c_h: Optional[torch.Tensor] = None,
     ) -> None:
         """Captures all Stage-1 rollout buffer writes into ONE CUDA Graph (sharing act graph pool)."""
         device = self.pack.d_pack.device
@@ -802,6 +1085,10 @@ class _SpatialTrunkRunner:
                 buf_logp_c_h.index_copy_(0, step_idx, zero_f32_row)
             if buf_logp_f_h is not None:
                 buf_logp_f_h.index_copy_(0, step_idx, zero_f32_row)
+            if buf_pi_logp_h is not None:
+                buf_pi_logp_h.index_copy_(0, step_idx, self.d_logp_pi_t0.unsqueeze(0))
+            if buf_pi_logp_c_h is not None:
+                buf_pi_logp_c_h.index_copy_(0, step_idx, zero_f32_row)
             step_idx.add_(1)
 
         self._store_fn = _store_body
@@ -854,33 +1141,62 @@ class _SpatialTrunkRunner:
             self.tm_live[n_p0:].copy_(pack.d_tm1[:n_sp])
             self.keep_live[:, n_p0:, :].copy_(keep0.index_select(1, self.sp_env_idx_gpu))
             self.d_mids_live[n_p0:].copy_(pack.d_mids.index_select(0, self.sp_env_idx_gpu))
-            obs_in = self.obs_live
+            obs_in_priv = self.obs_live
             tm_in = self.tm_live
         else:
-            obs_in = o0
+            obs_in_priv = o0
             tm_in = pack.d_tm0
 
+        if self.sim2real_mask is not None and self.obs_actor_live is not None:
+            torch.mul(obs_in_priv, self.sim2real_mask, out=self.obs_actor_live)
+            obs_in_actor = self.obs_actor_live
+        else:
+            obs_in_actor = obs_in_priv
+
+        n_learn = self.n_learn
         h_in_live = self.h_live * self.keep_live
-        t_logits_live, val_live, h_out_live, h_new_live = self.pol_inf.forward_trunk_step(obs_in, h_in_live)
+        if self.pol_inf.has_separate_critic and self.hc_live is not None:
+            t_logits_live, h_out_live, h_new_live = self.pol_inf.forward_trunk_step_actor_only(obs_in_actor, h_in_live)
+            hc_in_live = self.hc_live * self.keep_live[:, :n_learn, :]
+            raw_val_learn, hc_new_live = self.pol_inf.forward_critic_step(obs_in_priv[:n_learn], hc_in_live)
+            self.hc_live.copy_(hc_new_live)
+            val_learn = self.pol_inf.value_from_raw(raw_val_learn)
+        else:
+            t_logits_live, raw_val_live, h_out_live, h_new_live = self.pol_inf.forward_trunk_step(obs_in_actor, h_in_live)
+            val_learn = self.pol_inf.value_from_raw(raw_val_live[:n_learn])
         self.h_live.copy_(h_new_live)
         self.d_h_out_live.copy_(h_out_live)
-        n_learn = self.n_learn
-        self.d_val0.copy_(val_live[:n_learn].float())
+        self.d_val0.copy_(val_learn.float())
+
+        if self.bc_ref_model is not None and self.h_bc is not None:
+            h_bc_in = self.h_bc * self.keep_live[:, :n_learn, :]
+            _, _, h_bc_new = self.bc_ref_model.forward_trunk_step_actor_only(obs_in_actor[:n_learn], h_bc_in)
+            self.h_bc.copy_(h_bc_new)
 
         if self.dual_sp:
             # Dual-learner self-play: single fused log_softmax + sample for ALL (P0 + P1_sp) learners!
-            at_l, lp_l, _ = _masked_log_softmax_and_sample(
-                t_logits_live, tm_in, greedy=False, explore_eps=self.type_explore_eps
+            at_l, lp_mu_l, lp_pi_l = _masked_log_softmax_and_sample(
+                t_logits_live,
+                tm_in,
+                greedy=False,
+                explore_eps=self.type_explore_eps,
+                explore_allow_mask=self.safe_type_explore_mask,
             )
             self.d_at_all[:n_learn].copy_(at_l)
-            self.d_logp_t0.copy_(lp_l)
+            self.d_logp_t0.copy_(lp_mu_l)
+            self.d_logp_pi_t0.copy_(lp_pi_l)
         else:
             # Compute log_softmax ONLY for P0 learners ([:n_p0]), sample-only for P1_sp ([n_p0:])!
-            at0, lp0, _ = _masked_log_softmax_and_sample(
-                t_logits_live[:n_p0], tm_in[:n_p0], greedy=False, explore_eps=self.type_explore_eps
+            at0, lp_mu0, lp_pi0 = _masked_log_softmax_and_sample(
+                t_logits_live[:n_p0],
+                tm_in[:n_p0],
+                greedy=False,
+                explore_eps=self.type_explore_eps,
+                explore_allow_mask=self.safe_type_explore_mask,
             )
             self.d_at_all[:n_p0].copy_(at0)
-            self.d_logp_t0.copy_(lp0)
+            self.d_logp_t0.copy_(lp_mu0)
+            self.d_logp_pi_t0.copy_(lp_pi0)
             if n_sp > 0:
                 at_sp = _masked_sample_only(t_logits_live[n_p0:], tm_in[n_p0:], greedy=False)
                 self.d_at_all[n_p0 : n_p0 + n_sp].copy_(at_sp)
@@ -889,9 +1205,19 @@ class _SpatialTrunkRunner:
             self.keep_pfsp.copy_(keep0.index_select(1, self.pf_env_idx_gpu))
             self.d_mids_pfsp.copy_(pack.d_mids.index_select(0, self.pf_env_idx_gpu))
             h_in_pf = self.h_pfsp * self.keep_pfsp
-            t_logits_pf, h_out_pf, h_new_pf = self.opp_inf.forward_trunk_step_actor_only(
-                self.obs1_full[n_sp:], h_in_pf
-            )
+            obs_pf_in = self.obs1_full[n_sp:]
+            if self.sim2real_mask is not None and self.obs_actor_pfsp is not None:
+                torch.mul(obs_pf_in, self.sim2real_mask, out=self.obs_actor_pfsp)
+                obs_pf_in = self.obs_actor_pfsp
+            if self.opp_inf_alt is not None and self.d_pfsp_slot_is_alt is not None:
+                tl_0, ho_0, hn_0 = self.opp_inf.forward_trunk_step_actor_only(obs_pf_in, h_in_pf)
+                tl_1, ho_1, hn_1 = self.opp_inf_alt.forward_trunk_step_actor_only(obs_pf_in, h_in_pf)
+                m2 = self.d_pfsp_slot_is_alt.unsqueeze(-1)
+                t_logits_pf = torch.where(m2, tl_1, tl_0)
+                h_out_pf = torch.where(m2, ho_1, ho_0)
+                h_new_pf = torch.where(m2.unsqueeze(0), hn_1, hn_0)
+            else:
+                t_logits_pf, h_out_pf, h_new_pf = self.opp_inf.forward_trunk_step_actor_only(obs_pf_in, h_in_pf)
             self.h_pfsp.copy_(h_new_pf)
             self.d_h_out_pfsp.copy_(h_out_pf)
             at_pf = _masked_sample_only(t_logits_pf, pack.d_tm1[n_sp:], greedy=False)
@@ -1057,6 +1383,9 @@ class _SpatialCoarseFineGraphs:
         fine_tables: Optional[_SpatialFineMaskTables] = None,
         max_towers: int = GPU_MAX_TOWERS,
         coarse_explore_eps: float = 0.0,
+        opp_inf_alt: Optional[SpatialDFAGruPolicy] = None,
+        d_k_tab_opp_alt: Optional[torch.Tensor] = None,
+        d_pfsp_slot_is_alt: Optional[torch.Tensor] = None,
     ):
         self.cap_live = int(cap_live)
         self.cap_pf = int(cap_pf) if (sp is not None and opp_inf is not None and d_k_tab_opp is not None) else 0
@@ -1091,6 +1420,7 @@ class _SpatialCoarseFineGraphs:
         self.d_mids_p_live = torch.empty((cl,), dtype=torch.int64, device=device)
         self.d_cact_live = torch.empty((cl,), dtype=torch.int64, device=device)
         self.d_logp_c_live = torch.empty((cl,), dtype=torch.float32, device=device)
+        self.d_logp_pi_c_live = torch.empty((cl,), dtype=torch.float32, device=device)
         self.d_fact_live = torch.empty((cl,), dtype=torch.int64, device=device)
         self.d_logp_f_live = torch.empty((cl,), dtype=torch.float32, device=device)
         self.d_fbits_live = torch.empty((cl,), dtype=torch.int64, device=device)
@@ -1129,6 +1459,7 @@ class _SpatialCoarseFineGraphs:
                 mids_l_v = self.d_mids_p_live[:b_l]
                 cact_l_v = self.d_cact_live[:b_l]
                 lpc_l_v = self.d_logp_c_live[:b_l]
+                lpc_pi_l_v = self.d_logp_pi_c_live[:b_l]
                 fact_l_v = self.d_fact_live[:b_l]
                 lpf_l_v = self.d_logp_f_live[:b_l]
                 fbits_l_v = self.d_fbits_live[:b_l]
@@ -1151,7 +1482,7 @@ class _SpatialCoarseFineGraphs:
                     torch.index_select(tr.d_mids_live, 0, idx_l_v, out=mids_l_v)
                     c_mask_l = unpack_u64_bits_1200(cbits_l_v, bit_masks_64)
                     c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l_v, slots_l_v, mids_l_v, d_k_tab_live)
-                    c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(
+                    c_act_l, lp_c_l, lp_pi_c_l = _masked_log_softmax_and_sample(
                         c_logits_l, c_mask_l, greedy=False, explore_eps=self.coarse_explore_eps
                     )
                     f_mask_l, fbits_l = _compute_fine_mask_gpu(
@@ -1163,6 +1494,7 @@ class _SpatialCoarseFineGraphs:
                     f_act_l, lp_f_l, _ = _masked_log_softmax_and_sample(f_logits_l, f_mask_l, greedy=False)
                     cact_l_v.copy_(c_act_l)
                     lpc_l_v.copy_(lp_c_l)
+                    lpc_pi_l_v.copy_(lp_pi_c_l)
                     fact_l_v.copy_(f_act_l)
                     lpf_l_v.copy_(lp_f_l)
                     fbits_l_v.copy_(fbits_l)
@@ -1175,6 +1507,10 @@ class _SpatialCoarseFineGraphs:
                         torch.index_select(tr.d_mids_pfsp, 0, idx_p_v, out=mids_p_v)
                         c_mask_p = unpack_u64_bits_1200(cbits_p_v, bit_masks_64)
                         c_logits_p = opp_inf.coarse_logits_for_placements(h_p_p_v, slots_p_v, mids_p_v, d_k_tab_opp)
+                        if opp_inf_alt is not None and d_k_tab_opp_alt is not None and d_pfsp_slot_is_alt is not None:
+                            is_alt_p = d_pfsp_slot_is_alt.index_select(0, idx_p_v).unsqueeze(-1)
+                            c_logits_p_alt = opp_inf_alt.coarse_logits_for_placements(h_p_p_v, slots_p_v, mids_p_v, d_k_tab_opp_alt)
+                            c_logits_p = torch.where(is_alt_p, c_logits_p_alt, c_logits_p)
                         c_act_p = _masked_sample_only(c_logits_p, c_mask_p, greedy=False)
                         f_mask_p, _ = _compute_fine_mask_gpu(
                             mids_p_v, slots_p_v, c_act_p, towers_p_v, fine_tables, bit_masks_64
@@ -1182,6 +1518,11 @@ class _SpatialCoarseFineGraphs:
                         f_logits_p = opp_inf.fine_logits_for_placements(
                             h_p_p_v, slots_p_v, mids_p_v, c_act_p, d_k_tab_opp
                         )
+                        if opp_inf_alt is not None and d_k_tab_opp_alt is not None and d_pfsp_slot_is_alt is not None:
+                            f_logits_p_alt = opp_inf_alt.fine_logits_for_placements(
+                                h_p_p_v, slots_p_v, mids_p_v, c_act_p, d_k_tab_opp_alt
+                            )
+                            f_logits_p = torch.where(is_alt_p, f_logits_p_alt, f_logits_p)
                         f_act_p = _masked_sample_only(f_logits_p, f_mask_p, greedy=False)
                         out_p_v[:, 0].copy_(c_act_p)
                         out_p_v[:, 1].copy_(f_act_p)
@@ -1233,6 +1574,7 @@ class _SpatialCoarseFineGraphs:
             mids_l_v = self.d_mids_p_live[:b_l]
             cact_l_v = self.d_cact_live[:b_l]
             lpc_l_v = self.d_logp_c_live[:b_l]
+            lpc_pi_l_v = self.d_logp_pi_c_live[:b_l]
             fact_l_v = self.d_fact_live[:b_l]
             lpf_l_v = self.d_logp_f_live[:b_l]
 
@@ -1254,16 +1596,21 @@ class _SpatialCoarseFineGraphs:
                 torch.index_select(tr.d_mids_live, 0, idx_l_v, out=mids_l_v)
                 c_mask_l = unpack_u64_bits_1200(cbits_l_v, bit_masks_64)
                 c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l_v, slots_l_v, mids_l_v, d_k_tab_live)
-                c_act_l, lp_c_l, _ = _masked_log_softmax_and_sample(
+                c_act_l, lp_c_l, lp_pi_c_l = _masked_log_softmax_and_sample(
                     c_logits_l, c_mask_l, greedy=False, explore_eps=self.coarse_explore_eps
                 )
                 cact_l_v.copy_(c_act_l)
                 lpc_l_v.copy_(lp_c_l)
+                lpc_pi_l_v.copy_(lp_pi_c_l)
                 if b_p > 0 and opp_inf is not None and d_k_tab_opp is not None:
                     torch.index_select(tr.d_h_out_pfsp, 0, idx_p_v, out=h_p_p_v)
                     torch.index_select(tr.d_mids_pfsp, 0, idx_p_v, out=mids_p_v)
                     c_mask_p = unpack_u64_bits_1200(cbits_p_v, bit_masks_64)
                     c_logits_p = opp_inf.coarse_logits_for_placements(h_p_p_v, slots_p_v, mids_p_v, d_k_tab_opp)
+                    if opp_inf_alt is not None and d_k_tab_opp_alt is not None and d_pfsp_slot_is_alt is not None:
+                        is_alt_p = d_pfsp_slot_is_alt.index_select(0, idx_p_v).unsqueeze(-1)
+                        c_logits_p_alt = opp_inf_alt.coarse_logits_for_placements(h_p_p_v, slots_p_v, mids_p_v, d_k_tab_opp_alt)
+                        c_logits_p = torch.where(is_alt_p, c_logits_p_alt, c_logits_p)
                     c_act_p = _masked_sample_only(c_logits_p, c_mask_p, greedy=False)
                     cact_p_v.copy_(c_act_p)
 
@@ -1280,6 +1627,12 @@ class _SpatialCoarseFineGraphs:
                     f_logits_p = opp_inf.fine_logits_for_placements(
                         h_p_p_v, slots_p_v, mids_p_v, cact_p_v, d_k_tab_opp
                     )
+                    if opp_inf_alt is not None and d_k_tab_opp_alt is not None and d_pfsp_slot_is_alt is not None:
+                        is_alt_p = d_pfsp_slot_is_alt.index_select(0, idx_p_v).unsqueeze(-1)
+                        f_logits_p_alt = opp_inf_alt.fine_logits_for_placements(
+                            h_p_p_v, slots_p_v, mids_p_v, cact_p_v, d_k_tab_opp_alt
+                        )
+                        f_logits_p = torch.where(is_alt_p, f_logits_p_alt, f_logits_p)
                     f_act_p = _masked_sample_only(f_logits_p, f_mask_p, greedy=False)
                     fact_p_v.copy_(f_act_p)
 
@@ -1373,19 +1726,60 @@ def _natural_ckpt_key(path_str: str) -> Tuple[int, str]:
     return (int(m.group(1)) if m else -1, path_str)
 
 
-def save_spatial_checkpoint(path: str, model: SpatialDFAGruPolicy, optimizer: torch.optim.Optimizer, update: int, extra: Optional[dict] = None) -> None:
+def _is_critic_param(name: str) -> bool:
+    return name.startswith(("critic.", "critic_enc.", "critic_gru.", "critic_head."))
+
+
+def _make_adamw_param_groups(
+    named_params: List[Tuple[str, nn.Parameter]],
+    lr: float,
+    weight_decay: float,
+) -> List[dict]:
+    """2-group AdamW parameter split excluding 1D tensors, biases, LayerNorm/GroupNorm, and coarse_gain from weight decay."""
+    decay: List[nn.Parameter] = []
+    no_decay: List[nn.Parameter] = []
+    for name, p in named_params:
+        if not p.requires_grad:
+            continue
+        if p.ndim <= 1 or name.endswith(".bias") or ("norm" in name.lower()) or (name == "coarse_gain"):
+            no_decay.append(p)
+        else:
+            decay.append(p)
+    groups: List[dict] = []
+    if decay:
+        groups.append({"params": decay, "lr": lr, "weight_decay": weight_decay})
+    if no_decay:
+        groups.append({"params": no_decay, "lr": lr, "weight_decay": 0.0})
+    return groups
+
+
+def save_spatial_checkpoint(
+    path: str,
+    model: SpatialDFAGruPolicy,
+    optimizer: torch.optim.Optimizer,
+    update: int,
+    extra: Optional[dict] = None,
+    optimizer_critic: Optional[torch.optim.Optimizer] = None,
+    sim_hash: str = "",
+) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "arch": "v4_spatial",
         "obs_dim": model.obs_dim,
+        "spatial_feat_dim": model.spatial_feat_dim,
         "num_types": model.num_types,
         "hidden": model.hidden,
         "gru_dim": model.gru_dim,
         "ptr_dim": model.ptr_dim,
+        "critic_arch": model.critic_arch,
+        "vf_loss": model.vf_loss,
+        "sim_hash": sim_hash,
         "update": update,
         "model": model.state_dict(),
         "optimizer": optimizer.state_dict(),
     }
+    if optimizer_critic is not None:
+        payload["optimizer_critic"] = optimizer_critic.state_dict()
     if extra:
         payload.update(extra)
     tmp = path + ".tmp"
@@ -1393,16 +1787,96 @@ def save_spatial_checkpoint(path: str, model: SpatialDFAGruPolicy, optimizer: to
     os.replace(tmp, path)
 
 
-def load_spatial_model(path: str, device: torch.device) -> Tuple[SpatialDFAGruPolicy, dict]:
+def _adapt_spatial_state_dict(
+    sd: Dict[str, torch.Tensor],
+    target_obs_dim: int = V4_OBS_DIM,
+    target_spatial_feat_dim: int = SPATIAL_FEAT_DIM,
+) -> Dict[str, torch.Tensor]:
+    """
+    Zero-padded compatibility adapter for legacy `obs_dim=802` / `spatial_feat_dim=10` checkpoints:
+      - Pads `enc.0.weight` (and `critic_enc.0.weight` if present) columns `[old_obs..target_obs_dim)` with zeros.
+      - Inserts zero channel(s) into `spatial_stem.0.weight` between old local_geom channels and the 16 Fourier
+        channels so new spatial channels (e.g. col 10 `sent_mean_frac`) start with exact zero weight.
+    """
+    out = dict(sd)
+    for key in ("enc.0.weight", "critic_enc.0.weight"):
+        w_enc = out.get(key)
+        if w_enc is not None and w_enc.shape[1] < target_obs_dim:
+            pad = torch.zeros(
+                (w_enc.shape[0], target_obs_dim - w_enc.shape[1]),
+                dtype=w_enc.dtype,
+                device=w_enc.device,
+            )
+            out[key] = torch.cat((w_enc, pad), dim=1).contiguous()
+
+    target_in_ch = (target_spatial_feat_dim - 2) + 16
+    w_stem = out.get("spatial_stem.0.weight")
+    if w_stem is not None and w_stem.shape[1] < target_in_ch:
+        old_in_ch = w_stem.shape[1]
+        n_fourier = 16
+        old_local = old_in_ch - n_fourier
+        new_local = target_in_ch - n_fourier
+        if old_local >= 0 and new_local > old_local:
+            pad_ch = torch.zeros(
+                (w_stem.shape[0], new_local - old_local, w_stem.shape[2], w_stem.shape[3]),
+                dtype=w_stem.dtype,
+                device=w_stem.device,
+            )
+            out["spatial_stem.0.weight"] = torch.cat(
+                (w_stem[:, :old_local], pad_ch, w_stem[:, old_local:]), dim=1
+            ).contiguous()
+    return out
+
+
+def load_spatial_model(
+    path: str,
+    device: torch.device,
+    target_obs_dim: int = V4_OBS_DIM,
+    target_spatial_feat_dim: int = SPATIAL_FEAT_DIM,
+    critic_arch: Optional[str] = None,
+    vf_loss: Optional[str] = None,
+) -> Tuple[SpatialDFAGruPolicy, dict]:
     ckpt = torch.load(path, map_location=device, weights_only=False)
+    ckpt_obs_dim = int(ckpt.get("obs_dim", target_obs_dim))
+    sd_raw = ckpt["model"]
+    ckpt_sp_dim = int(ckpt.get("spatial_feat_dim", 0))
+    if ckpt_sp_dim <= 0 and "spatial_stem.0.weight" in sd_raw:
+        ckpt_sp_dim = int(sd_raw["spatial_stem.0.weight"].shape[1]) - 16 + 2
+    obs_dim = max(ckpt_obs_dim, target_obs_dim)
+    sp_dim = max(ckpt_sp_dim, target_spatial_feat_dim)
+
+    ckpt_critic_arch = str(
+        ckpt.get("critic_arch")
+        or ("separate_gru" if any(k.startswith("critic_gru.") for k in sd_raw) else "detached_linear")
+    )
+    ckpt_vf_loss = str(ckpt.get("vf_loss", "mse"))
+    use_critic_arch = critic_arch if critic_arch is not None else ckpt_critic_arch
+    use_vf_loss = vf_loss if vf_loss is not None else ckpt_vf_loss
+
     model = SpatialDFAGruPolicy(
-        obs_dim=int(ckpt.get("obs_dim", V4_OBS_DIM)),
+        obs_dim=obs_dim,
         num_types=int(ckpt.get("num_types", SPATIAL_NUM_TYPES)),
         hidden=int(ckpt.get("hidden", 512)),
         gru_dim=int(ckpt.get("gru_dim", 384)),
         ptr_dim=int(ckpt.get("ptr_dim", 64)),
+        spatial_feat_dim=sp_dim,
+        critic_arch=use_critic_arch,
+        vf_loss=use_vf_loss,
     ).to(device)
-    model.load_state_dict(ckpt["model"])
+    sd_adapted = _adapt_spatial_state_dict(sd_raw, target_obs_dim=obs_dim, target_spatial_feat_dim=sp_dim)
+    if use_critic_arch != ckpt_critic_arch:
+        sd_actor_only = {k: v for k, v in sd_adapted.items() if not _is_critic_param(k)}
+        incompatible = model.load_state_dict(sd_actor_only, strict=False)
+        non_critic_missing = [k for k in incompatible.missing_keys if not _is_critic_param(k)]
+        if non_critic_missing or incompatible.unexpected_keys:
+            raise RuntimeError(
+                f"Actor weight mismatch when loading {path} into critic_arch={use_critic_arch}: "
+                f"missing={non_critic_missing}, unexpected={incompatible.unexpected_keys}"
+            )
+    else:
+        model.load_state_dict(sd_adapted)
+        if use_vf_loss != ckpt_vf_loss:
+            model._init_critic_weights()
     return model, ckpt
 
 
@@ -1417,14 +1891,17 @@ def evaluate_spatial(
     frame_skip: int = 6,
     max_ticks: int = 20000,
     greedy: bool = False,
+    sim2real: bool = False,
 ) -> Dict[str, Tuple[float, float, int]]:
     """Fast batched GPU evaluation across scripted bots + drills -> `{label: (wr%, avg_round, completed)}`."""
     model.eval()
     bit_masks_64 = _make_bit_masks_64(device)
     results: Dict[str, Tuple[float, float, int]] = {}
     amp_dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
+    sim2real_mask = build_sim2real_obs_mask(model.obs_dim, device, amp_dtype) if sim2real else None
     eval_inf = SpatialDFAGruPolicy(
-        model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim
+        model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim, model.spatial_feat_dim,
+        critic_arch=model.critic_arch, vf_loss=model.vf_loss,
     ).to(device, dtype=amp_dtype).eval()
     _sync_bf16_copy(model, eval_inf, flatten=True)
 
@@ -1454,6 +1931,8 @@ def evaluate_spatial(
 
         for _ in range(max_steps):
             obs_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+            if sim2real_mask is not None:
+                obs_g = obs_g * sim2real_mask
             tm_g = torch.from_numpy(tmask_np).to(device, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
@@ -1512,9 +1991,13 @@ def run_bc_warmup(
     amp_dtype = torch.bfloat16 if use_cuda else torch.float32
     sp_table_inf = sp_table.to(amp_dtype)
     pol_inf = SpatialDFAGruPolicy(
-        model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim
+        model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim, model.spatial_feat_dim,
+        critic_arch=model.critic_arch, vf_loss=model.vf_loss,
     ).to(device, dtype=amp_dtype).eval()
     pol_inf.gru.flatten_parameters()
+    if pol_inf.critic_gru is not None:
+        pol_inf.critic_gru.flatten_parameters()
+    sim2real_mask_bc = build_sim2real_obs_mask(model.obs_dim, device, amp_dtype) if bool(getattr(args, "sim2real", False)) else None
     opt = torch.optim.AdamW(model.parameters(), lr=args.bc_lr, weight_decay=1e-4, fused=use_cuda)
 
     obs_np = np.empty((N, V4_OBS_DIM), dtype=np.uint16)
@@ -1555,6 +2038,8 @@ def run_bc_warmup(
 
         for t in range(T):
             obs_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+            if sim2real_mask_bc is not None:
+                obs_g = obs_g * sim2real_mask_bc
             tm_g = torch.from_numpy(tmask_np).to(device, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
 
@@ -1691,13 +2176,21 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
 
+    critic_arch = str(getattr(args, "critic_arch", "detached_linear"))
+    vf_loss_mode = str(getattr(args, "vf_loss", "mse"))
+    use_sim2real = bool(getattr(args, "sim2real", False))
+    sim_hash_val = str(btdb_env.sim_hash(args.data_dir, args.map_paths)) if hasattr(btdb_env, "sim_hash") else ""
+
     loaded_ckpt: Optional[dict] = None
     if args.init_ckpt and Path(args.init_ckpt).exists():
-        model, loaded_ckpt = load_spatial_model(args.init_ckpt, device)
+        model, loaded_ckpt = load_spatial_model(
+            args.init_ckpt, device, critic_arch=critic_arch, vf_loss=vf_loss_mode
+        )
         start_upd = int(loaded_ckpt.get("update", 0)) if args.resume else 0
         print(
             f"[SPATIAL-PPO] Loaded {args.init_ckpt} "
-            f"(start_upd={start_upd}, hidden={model.hidden}/{model.gru_dim}, ptr={model.ptr_dim})",
+            f"(start_upd={start_upd}, hidden={model.hidden}/{model.gru_dim}, ptr={model.ptr_dim}, "
+            f"critic={model.critic_arch}, vf={model.vf_loss})",
             flush=True,
         )
     else:
@@ -1707,11 +2200,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             hidden=args.hidden,
             gru_dim=args.gru_dim,
             ptr_dim=args.ptr_dim,
+            spatial_feat_dim=SPATIAL_FEAT_DIM,
+            critic_arch=critic_arch,
+            vf_loss=vf_loss_mode,
         ).to(device)
         start_upd = 0
         print(
             f"[SPATIAL-PPO] Fresh SpatialDFAGruPolicy (obs={V4_OBS_DIM}, types={SPATIAL_NUM_TYPES}, "
-            f"30x40x8x8=76,800 2px spots, hidden={args.hidden}/{args.gru_dim}, ptr={args.ptr_dim})",
+            f"30x40x8x8=76,800 2px spots, hidden={args.hidden}/{args.gru_dim}, ptr={args.ptr_dim}, "
+            f"critic={model.critic_arch}, vf={model.vf_loss})",
             flush=True,
         )
 
@@ -1719,14 +2216,17 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     if args.bc_updates > 0:
         run_bc_warmup(model, args, device)
         if args.bc_save_path:
-            tmp_opt = torch.optim.Adam(model.parameters(), lr=args.lr)
-            save_spatial_checkpoint(args.bc_save_path, model, tmp_opt, 0, {"tag": "bc_warmup"})
+            tmp_opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+            save_spatial_checkpoint(
+                args.bc_save_path, model, tmp_opt, 0, {"tag": "bc_warmup"}, sim_hash=sim_hash_val
+            )
             print(f"[BC-SPATIAL] Saved warmup checkpoint -> {args.bc_save_path}", flush=True)
         if args.updates <= 0:
             res = evaluate_spatial(
                 model, args.data_dir, args.map_paths, device,
-                [("GreedyBot", 19, 1), ("ProFarm", 5, 1), ("FarmAllOut", 17, 1), ("NFM", 9, 1), ("HFI", 12, 1)],
+                [("Grandmaster", 21, 1), ("GreedyBot", 19, 1), ("ProFarm", 5, 1), ("FarmAllOut", 17, 1), ("NFM", 9, 1), ("HFI", 12, 1)],
                 n_games=args.eval_games, frame_skip=args.frame_skip, max_ticks=args.max_ticks,
+                sim2real=use_sim2real,
             )
             print("[BC-EVAL]", " | ".join(f"{k}={v[0]:.1f}% (R{v[1]:.1f})" for k, v in res.items()), flush=True)
             return
@@ -1757,6 +2257,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     # Optional frozen AlphaStar BC KL-anchor model (prevents BC->RL collapse while preserving Farms/Aces/spots!)
     bc_ref_model: Optional[SpatialDFAGruPolicy] = None
     bc_kl_coef = float(getattr(args, "bc_kl_coef", 0.0))
+    bc_kl_coef_end = float(getattr(args, "bc_kl_coef_end", 0.0))
+    bc_kl_reverse = bool(getattr(args, "bc_kl_reverse", True)) and (not bool(getattr(args, "no_bc_kl_reverse", False)))
     bc_kl_ckpt = str(getattr(args, "bc_kl_ckpt", "") or "")
     if bc_kl_coef > 0.0 and bc_kl_ckpt:
         bc_ref_model, _ = load_spatial_model(bc_kl_ckpt, device)
@@ -1764,7 +2266,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         bc_ref_model.gru.flatten_parameters()
         for p_ref in bc_ref_model.parameters():
             p_ref.requires_grad_(False)
-        print(f"[SPATIAL-PPO] AlphaStar BC-KL anchor active: coef={bc_kl_coef:.4f} ckpt={bc_kl_ckpt}", flush=True)
+        print(
+            f"[SPATIAL-PPO] AlphaStar BC-KL anchor active: coef={bc_kl_coef:.4f}->{bc_kl_coef_end:.4f} "
+            f"reverse={bc_kl_reverse} ckpt={bc_kl_ckpt}",
+            flush=True,
+        )
+
+    sim2real_mask_inf = build_sim2real_obs_mask(model.obs_dim, device, amp_dtype) if use_sim2real else None
+    sim2real_mask_f32 = build_sim2real_obs_mask(model.obs_dim, device, torch.float32) if use_sim2real else None
+    safe_type_explore_mask = _make_safe_type_explore_mask(device)
 
     # Load PFSP frozen opponent snapshots into CPU bf16 cache (O(1) VRAM & O(1) step cost for ANY number of snapshots!)
     league_sds: List[Dict[str, torch.Tensor]] = []
@@ -1774,13 +2284,23 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             try:
                 ckpt_opp = torch.load(p, map_location="cpu", weights_only=False)
                 sd_raw = ckpt_opp["model"]
+                ckpt_obs = int(ckpt_opp.get("obs_dim", V4_OBS_DIM))
                 if (
-                    int(ckpt_opp.get("obs_dim", V4_OBS_DIM)) == model.obs_dim
+                    ckpt_obs <= model.obs_dim
                     and int(ckpt_opp.get("hidden", 512)) == model.hidden
                     and int(ckpt_opp.get("gru_dim", 384)) == model.gru_dim
                     and int(ckpt_opp.get("ptr_dim", 64)) == model.ptr_dim
                 ):
-                    sd_bf = {k: v.to(dtype=amp_dtype).contiguous() for k, v in sd_raw.items()}
+                    sd_adapted = _adapt_spatial_state_dict(
+                        sd_raw,
+                        target_obs_dim=model.obs_dim,
+                        target_spatial_feat_dim=model.spatial_feat_dim,
+                    )
+                    sd_bf = {
+                        k: v.to(dtype=amp_dtype).contiguous()
+                        for k, v in sd_adapted.items()
+                        if not _is_critic_param(k)
+                    }
                     league_sds.append(sd_bf)
                     league_names.append(Path(p).stem)
                 else:
@@ -1788,6 +2308,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             except Exception as e:
                 print(f"[LEAGUE] Skipping {p}: {e}", flush=True)
 
+    cycle_updates = int(getattr(args, "cycle_updates", 0))
     has_league = (len(league_sds) > 0) and any(nx > 0 for nx in n_ext_list)
     lg_frac = min(1.0, max(0.0, float(getattr(args, "league_frac", 0.5))))
     n_pfsp_list = [0 if not has_league else int(round(nx * lg_frac)) for nx in n_ext_list]
@@ -1805,40 +2326,81 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
     # Persistent native bf16 inference mirrors (flatten_parameters ONCE before CUDA Graph capture!)
     pol_inf = SpatialDFAGruPolicy(
-        model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim
+        model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim, model.spatial_feat_dim,
+        critic_arch=model.critic_arch, vf_loss=model.vf_loss,
     ).to(device, dtype=amp_dtype).eval()
     _sync_bf16_copy(model, pol_inf, flatten=True)
 
+    # Whole-episode 2-slot drain PFSP opponents (never hot-swap weights or zero hidden states mid-episode!)
     opp_inf: Optional[SpatialDFAGruPolicy] = None
+    opp_inf_alt: Optional[SpatialDFAGruPolicy] = None
     active_opp_idx = -1
+    active_pfsp_slot = 0
+    slot_opp_idx = [-1, -1]
     if has_league:
         opp_inf = SpatialDFAGruPolicy(
-            model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim
+            model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim, model.spatial_feat_dim,
+            critic_arch="detached_linear", vf_loss="mse",
         ).to(device, dtype=amp_dtype).eval()
         opp_inf.gru.flatten_parameters()
         for prm in opp_inf.parameters():
             prm.requires_grad_(False)
         active_opp_idx = len(league_sds) - 1
+        slot_opp_idx[0] = active_opp_idx
+        slot_opp_idx[1] = active_opp_idx
         _load_state_dict_inplace(opp_inf, league_sds[active_opp_idx])
+        if len(league_sds) > 1 or cycle_updates > 0:
+            opp_inf_alt = SpatialDFAGruPolicy(
+                model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim, model.spatial_feat_dim,
+                critic_arch="detached_linear", vf_loss="mse",
+            ).to(device, dtype=amp_dtype).eval()
+            opp_inf_alt.gru.flatten_parameters()
+            for prm in opp_inf_alt.parameters():
+                prm.requires_grad_(False)
+            _load_state_dict_inplace(opp_inf_alt, league_sds[active_opp_idx])
+    opp_inf_slots = [opp_inf, opp_inf_alt]
 
     league_wins = np.zeros(len(league_sds), dtype=np.float64)
     league_games = np.zeros(len(league_sds), dtype=np.float64)
 
-    opt = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5, fused=use_cuda)
+    # Separate Actor & Critic AdamW optimizers with 2-group weight decay (excluding 1D/LN/biases)
+    actor_named = [(n, p) for n, p in model.named_parameters() if not _is_critic_param(n)]
+    critic_named = [(n, p) for n, p in model.named_parameters() if _is_critic_param(n)]
+    actor_params = [p for _, p in actor_named if p.requires_grad]
+    critic_params = [p for _, p in critic_named if p.requires_grad]
+    weight_decay = float(getattr(args, "weight_decay", 1e-4))
+    critic_lr_arg = float(getattr(args, "critic_lr", -1.0))
+    critic_lr_start = critic_lr_arg if critic_lr_arg > 0.0 else max(float(args.lr), 5e-4)
+    lr_end_ratio = float(args.lr_end) / max(float(args.lr), 1e-12)
+    critic_lr_end = critic_lr_start * lr_end_ratio
+
+    opt_actor = torch.optim.AdamW(
+        _make_adamw_param_groups(actor_named, args.lr, weight_decay),
+        lr=args.lr, eps=1e-5, fused=use_cuda,
+    )
+    opt_critic = torch.optim.AdamW(
+        _make_adamw_param_groups(critic_named, critic_lr_start, weight_decay),
+        lr=critic_lr_start, eps=1e-5, fused=use_cuda,
+    )
+
+    def _restore_opt_state(opt_obj: torch.optim.Optimizer, state_dict: dict, lr_val: float) -> None:
+        opt_obj.load_state_dict(state_dict)
+        for pg in opt_obj.param_groups:
+            pg["lr"] = lr_val
+            pg["fused"] = use_cuda
+        for st in opt_obj.state.values():
+            if isinstance(st, dict):
+                for sk, sv in list(st.items()):
+                    if isinstance(sv, torch.Tensor) and sv.device != device:
+                        st[sk] = sv.to(device=device)
+
     if args.resume and loaded_ckpt is not None and "optimizer" in loaded_ckpt:
         try:
-            opt.load_state_dict(loaded_ckpt["optimizer"])
-            for pg in opt.param_groups:
-                pg["lr"] = args.lr
-                pg["fused"] = use_cuda
-            # Ensure all optimizer state tensors (including `step`) live on `device` for fused CUDA Adam!
-            for st in opt.state.values():
-                if isinstance(st, dict):
-                    for sk, sv in list(st.items()):
-                        if isinstance(sv, torch.Tensor) and sv.device != device:
-                            st[sk] = sv.to(device=device)
+            _restore_opt_state(opt_actor, loaded_ckpt["optimizer"], args.lr)
+            if "optimizer_critic" in loaded_ckpt:
+                _restore_opt_state(opt_critic, loaded_ckpt["optimizer_critic"], critic_lr_start)
         except Exception as e:
-            print(f"[SPATIAL-PPO] Warning: failed to restore optimizer state ({e}); using fresh Adam.", flush=True)
+            print(f"[SPATIAL-PPO] Warning: failed to restore optimizer state ({e}); using fresh AdamW.", flush=True)
 
     # Async Pipelined V-trace PPO configuration (matches train_ppo.py memory guard)
     use_async_ppo = use_cuda and bool(args.async_ppo) and (not bool(args.no_async_ppo)) and (args.updates >= 2)
@@ -1866,7 +2428,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     print(
         f"[SPATIAL-PPO] envs={N} (halves={H_halves}x{N_h}, ext_p1={n_ext_total}, learners={L}"
         f"{' DUAL-SP' if dual_sp else ''}), mode={args.mode}, drills={args.drill_mix}, "
-        f"league={len(league_sds)} (O(1) PFSP), cuda_graph={use_cuda_graph}"
+        f"critic={model.critic_arch}/{model.vf_loss}, sim2real={use_sim2real}, "
+        f"league={len(league_sds)} (2-slot drain PFSP), cuda_graph={use_cuda_graph}"
         f"{'+fused_cf' if fine_tables is not None else ''}, async_vtrace={use_async_ppo}",
         flush=True,
     )
@@ -1877,13 +2440,24 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         torch.from_numpy(ext_idx_list[h_i]).to(device) if n_ext_list[h_i] > 0 else None
         for h_i in range(H_halves)
     ]
-    # Per-half mask marking which P0 envs are playing the active PFSP snapshot (for PFSP WR tracking!)
-    pfsp_env_mask_list = []
+    # Per-half PFSP 2-slot episode ownership & exact snapshot win attribution
+    env_to_pfsp_local = []
+    pfsp_env_slot_cpu = []
+    pfsp_env_opp_idx = []
+    d_pfsp_slot_is_alt_list: List[Optional[torch.Tensor]] = []
+    pfsp_slot_dirty = [False] * H_halves
     for h_i in range(H_halves):
-        m = np.zeros(N_h, dtype=np.bool_)
-        if n_pfsp_list[h_i] > 0:
-            m[ext_idx_list[h_i][n_sp_list[h_i] :]] = True
-        pfsp_env_mask_list.append(m)
+        e2p = np.full(N_h, -1, dtype=np.int64)
+        npf_h = n_pfsp_list[h_i]
+        if npf_h > 0:
+            pf_globals = ext_idx_list[h_i][n_sp_list[h_i] :]
+            e2p[pf_globals] = np.arange(npf_h, dtype=np.int64)
+        env_to_pfsp_local.append(e2p)
+        pfsp_env_slot_cpu.append(np.zeros(npf_h, dtype=np.int64))
+        pfsp_env_opp_idx.append(np.full(npf_h, active_opp_idx, dtype=np.int64))
+        d_pfsp_slot_is_alt_list.append(
+            torch.zeros(npf_h, dtype=torch.bool, device=device) if (npf_h > 0 and opp_inf_alt is not None) else None
+        )
 
     # Reset envs into packed pinned buffers (on-demand coarse masks -> pass None!)
     for h_i in range(H_halves):
@@ -1899,12 +2473,22 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         pol_inf.init_hidden(N_h + n_sp_list[h_i], device, dtype=amp_dtype)
         for h_i in range(H_halves)
     ]
+    hc_live_list = [
+        pol_inf.init_critic_hidden(L_h, device, dtype=amp_dtype)
+        for _ in range(H_halves)
+    ]
+    h_bc_list = [
+        bc_ref_model.init_hidden(L_h, device, dtype=amp_dtype) if bc_ref_model is not None else None
+        for _ in range(H_halves)
+    ]
     h_pfsp_list = [
         opp_inf.init_hidden(n_pfsp_list[h_i], device, dtype=amp_dtype) if (opp_inf is not None and n_pfsp_list[h_i] > 0) else None
         for h_i in range(H_halves)
     ]
 
     type_explore_eps = max(0.0, min(0.2, float(getattr(args, "type_explore_eps", 0.0))))
+    coarse_explore_eps = max(0.0, min(0.5, float(getattr(args, "coarse_explore_eps", 0.0))))
+    has_explore_eps = (type_explore_eps > 0.0) or (coarse_explore_eps > 0.0)
 
     # CUDA-graphable Stage-1 trunk runners (one per half)
     trunk_runners = [
@@ -1922,6 +2506,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             inf_dtype=amp_dtype,
             dual_sp=dual_sp,
             type_explore_eps=type_explore_eps,
+            hc_live=hc_live_list[h_i],
+            sim2real_mask=sim2real_mask_inf,
+            bc_ref_model=bc_ref_model,
+            h_bc=h_bc_list[h_i],
+            opp_inf_alt=opp_inf_alt,
+            d_pfsp_slot_is_alt=d_pfsp_slot_is_alt_list[h_i],
+            safe_type_explore_mask=safe_type_explore_mask,
         )
         for h_i in range(H_halves)
     ]
@@ -1945,6 +2536,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     ]
 
     # GPU rollout storage: (T, H_halves, L_h, ...) is memory-identical to (T, L, ...) for PPO!
+    # NOTE: `buf_obs` always stores UNMASKED `obs_priv` (sim2real masking is applied at actor/bc_ref inputs only!).
     buf_obs = torch.empty((T, H_halves, L_h, V4_OBS_DIM), dtype=torch.bfloat16, device=device)
     buf_tmask = torch.empty((T, H_halves, L_h, SPATIAL_NUM_TYPES), dtype=torch.bool, device=device)
     buf_cbits = torch.empty((T, H_halves, L_h, SPATIAL_WORDS), dtype=torch.int64, device=device)
@@ -1956,6 +2548,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     buf_logp = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device)
     buf_logp_c = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
     buf_logp_f = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device)
+    buf_pi_logp = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device) if has_explore_eps else None
+    buf_pi_logp_c = torch.zeros((T, H_halves, L_h), dtype=torch.float32, device=device) if has_explore_eps else None
     buf_val = torch.empty((T, H_halves, L_h), dtype=torch.float32, device=device)
     buf_rew_cpu = torch.empty((T, H_halves, L_h), dtype=torch.float32, pin_memory=pin)
     buf_done_t_cpu = torch.empty((T, H_halves, L_h), dtype=torch.float32, pin_memory=pin)
@@ -1966,14 +2560,26 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     buf_done_cpu = np.zeros((T, H_halves, L_h), dtype=np.bool_)
     buf_is_place_cpu = np.zeros((T, H_halves, L_h), dtype=np.bool_)
     buf_h0_init = torch.empty((1, H_halves, L_h, model.gru_dim), dtype=amp_dtype, device=device)
+    buf_hc0_init = (
+        torch.empty((1, H_halves, L_h, model.gru_dim), dtype=amp_dtype, device=device)
+        if model.has_separate_critic
+        else None
+    )
+    buf_h_bc0_init = (
+        torch.empty((1, H_halves, L_h, bc_ref_model.gru_dim), dtype=amp_dtype, device=device)
+        if bc_ref_model is not None
+        else None
+    )
 
     # Static GPU k_tables updated in-place so Stage-2/3 CUDA Graphs always see live weights!
     with torch.no_grad():
         d_k_tab_live = pol_inf.encode_coarse_table(sp_table_inf).contiguous()
         d_k_tab_opp = opp_inf.encode_coarse_table(sp_table_inf).contiguous() if opp_inf is not None else None
+        d_k_tab_opp_alt = opp_inf_alt.encode_coarse_table(sp_table_inf).contiguous() if opp_inf_alt is not None else None
+    d_k_tab_opp_slots = [d_k_tab_opp, d_k_tab_opp_alt]
 
-    coarse_explore_eps = max(0.0, min(0.5, float(getattr(args, "coarse_explore_eps", 0.0))))
     spatial_ent_coef = float(getattr(args, "spatial_ent_coef", -1.0))
+    spatial_ent_coef_end = float(getattr(args, "spatial_ent_coef_end", -1.0))
 
     # Bind Stage-1 store CUDA Graphs + Stage-2/3 padded Coarse/Fine CUDA Graphs per half!
     cf_graphs: List[_SpatialCoarseFineGraphs] = []
@@ -1985,6 +2591,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             use_cuda_graph=use_cuda_graph,
             buf_logp_c_h=buf_logp_c[:, h_i],
             buf_logp_f_h=buf_logp_f[:, h_i],
+            buf_pi_logp_h=(buf_pi_logp[:, h_i] if buf_pi_logp is not None else None),
+            buf_pi_logp_c_h=(buf_pi_logp_c[:, h_i] if buf_pi_logp_c is not None else None),
         )
         n_l_h = N_h + n_sp_list[h_i]
         cap_l = min(n_l_h, max(256, ((n_l_h // 4 + 63) & ~63)))
@@ -2008,6 +2616,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 cap_pf_small=cap_p_small,
                 fine_tables=fine_tables,
                 coarse_explore_eps=coarse_explore_eps,
+                opp_inf_alt=opp_inf_alt,
+                d_k_tab_opp_alt=d_k_tab_opp_alt,
+                d_pfsp_slot_is_alt=d_pfsp_slot_is_alt_list[h_i],
             )
         )
 
@@ -2032,6 +2643,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_ref_logp_c = torch.zeros((T, L), dtype=torch.float32, device=device)
         ppo_ref_logp_f = torch.zeros((T, L), dtype=torch.float32, device=device)
         ppo_h0_init = torch.empty_like(buf_h0_init)
+        ppo_hc0_init = torch.empty_like(buf_hc0_init) if buf_hc0_init is not None else None
+        ppo_h_bc0_init = torch.empty_like(buf_h_bc0_init) if buf_h_bc0_init is not None else None
         ppo_done_cpu = np.zeros((T, L), dtype=np.bool_)
         ppo_is_place_cpu = np.zeros((T, L), dtype=np.bool_)
     else:
@@ -2054,6 +2667,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_ref_logp_c = None
         ppo_ref_logp_f = None
         ppo_h0_init = buf_h0_init
+        ppo_hc0_init = buf_hc0_init
+        ppo_h_bc0_init = buf_h_bc0_init
         ppo_done_cpu = buf_done_cpu.reshape(T, L)
         ppo_is_place_cpu = buf_is_place_cpu.reshape(T, L)
 
@@ -2196,7 +2811,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 "num_envs": int(N),
                 "learners": int(L),
                 "steps_per_update": int(steps_per_update),
-                "sim2real": False,
+                "sim2real": bool(use_sim2real),
                 "drill_mix": bool(args.drill_mix),
                 "start_update": int(first_upd),
                 "update": int(upd_i),
@@ -2239,7 +2854,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         )
 
     def _finish_half_step(h_i: int, step_t: int, done_count: int) -> None:
-        nonlocal ep_wins, ep_losses, ep_draws, ep_rnd_sum, opp_ep_wins, opp_ep_games
+        nonlocal ep_wins, ep_losses, ep_draws, ep_rnd_sum
         pk = packs[h_i]
         np_buf_rew[step_t, h_i, :N_h] = pk.np_r0
         np_buf_done_t[step_t, h_i, :N_h] = pk.np_done
@@ -2251,7 +2866,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         if done_count:
             np.greater(pk.np_done, 0.5, out=prev_done_list[h_i])
             done_indices = np.flatnonzero(prev_done_list[h_i])
-            pf_mask = pfsp_env_mask_list[h_i]
+            e2p = env_to_pfsp_local[h_i]
+            slots_arr = pfsp_env_slot_cpu[h_i]
+            opps_arr = pfsp_env_opp_idx[h_i]
             for di in done_indices:
                 rnd_f = float(pk.np_rounds[di])
                 ep_rnd_sum += rnd_f
@@ -2267,9 +2884,17 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ep_draws += 1
                     score = 0.5
                 dash_wins.append(score)
-                if active_opp_idx >= 0 and pf_mask[di]:
-                    opp_ep_wins += score
-                    opp_ep_games += 1.0
+                j_pf = int(e2p[di])
+                if j_pf >= 0 and has_league:
+                    played_opp = int(opps_arr[j_pf])
+                    if 0 <= played_opp < len(league_wins):
+                        league_wins[played_opp] += score
+                        league_games[played_opp] += 1.0
+                    # Whole-episode drain PFSP: flip env to active_pfsp_slot ONLY on done == 1!
+                    if slots_arr[j_pf] != active_pfsp_slot or opps_arr[j_pf] != slot_opp_idx[active_pfsp_slot]:
+                        slots_arr[j_pf] = active_pfsp_slot
+                        opps_arr[j_pf] = slot_opp_idx[active_pfsp_slot]
+                        pfsp_slot_dirty[h_i] = True
         else:
             prev_done_list[h_i].fill(False)
 
@@ -2286,6 +2911,12 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
         # 1. Single packed H2D + CUDA-graphed Stage-1 trunk + action_type sampling;
         #    record event after D2H so tr.run_store() overlaps with CPU coarse-mask lookup!
+        if pfsp_slot_dirty[h_i] and d_pfsp_slot_is_alt_list[h_i] is not None:
+            d_pfsp_slot_is_alt_list[h_i].copy_(
+                torch.from_numpy(pfsp_env_slot_cpu[h_i] == 1).to(device, non_blocking=use_cuda),
+                non_blocking=use_cuda,
+            )
+            pfsp_slot_dirty[h_i] = False
         pk.copy_h2d(non_blocking=use_cuda)
         tr.run()
         h_at_all_list[h_i].copy_(tr.d_at_all, non_blocking=use_cuda)
@@ -2402,6 +3033,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     fb_valid = (cf.d_fbits_live[:k_learn] != 0).float()
                     buf_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_c_live[:k_learn] * fb_valid)
                     buf_logp_f[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_f_live[:k_learn] * fb_valid)
+                    if buf_pi_logp_c is not None:
+                        buf_pi_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_pi_c_live[:k_learn] * fb_valid)
 
                 if ev_fine_d2h is not None:
                     ev_fine_d2h.synchronize()
@@ -2511,6 +3144,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 fb_valid = (sl.d_fbits[:k_learn] != 0).float()
                 buf_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_c_live[:k_learn] * fb_valid)
                 buf_logp_f[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_f_live[:k_learn] * fb_valid)
+                if buf_pi_logp_c is not None:
+                    buf_pi_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, cf.d_logp_pi_c_live[:k_learn] * fb_valid)
                 buf_is_place_cpu[step_t, h_i, sl.np_idx[:k_learn]] = (sl.np_fbits[:k_learn] != 0)
 
             if ev_fine_d2h is not None:
@@ -2531,7 +3166,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 c_mask_l = unpack_u64_bits_1200(cbits_l, bit_masks_64)
                 c_logits_l = pol_inf.coarse_logits_for_placements(h_p_l, slots_l, mids_l, d_k_tab_live)
                 if k_learn > 0:
-                    c_act_lrn, logp_c_lrn, _ = _masked_log_softmax_and_sample(
+                    c_act_lrn, logp_c_lrn, logp_pi_c_lrn = _masked_log_softmax_and_sample(
                         c_logits_l[:k_learn], c_mask_l[:k_learn], greedy=False, explore_eps=coarse_explore_eps
                     )
                     if k_learn < k_live:
@@ -2542,6 +3177,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 else:
                     c_act_l = _masked_sample_only(c_logits_l, c_mask_l, greedy=False)
                     logp_c_lrn = None
+                    logp_pi_c_lrn = None
                 sl.h_cact[:k_live].copy_(c_act_l, non_blocking=use_cuda)
 
             if k2 > 0 and sp is not None and opp_inf is not None and d_k_tab_opp is not None:
@@ -2554,6 +3190,10 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 mids_pf = tr.d_mids_pfsp.index_select(0, idx_p)
                 c_mask_pf = unpack_u64_bits_1200(sp.d_cbits[:k2], bit_masks_64)
                 c_logits_pf = opp_inf.coarse_logits_for_placements(h_p_pf, slots_p, mids_pf, d_k_tab_opp)
+                if opp_inf_alt is not None and d_k_tab_opp_alt is not None and d_pfsp_slot_is_alt_list[h_i] is not None:
+                    is_alt_p = d_pfsp_slot_is_alt_list[h_i].index_select(0, idx_p).unsqueeze(-1)
+                    c_logits_pf_alt = opp_inf_alt.coarse_logits_for_placements(h_p_pf, slots_p, mids_pf, d_k_tab_opp_alt)
+                    c_logits_pf = torch.where(is_alt_p, c_logits_pf_alt, c_logits_pf)
                 c_act_pf = _masked_sample_only(c_logits_pf, c_mask_pf, greedy=False)
                 sp.h_cact[:k2].copy_(c_act_pf, non_blocking=use_cuda)
 
@@ -2586,6 +3226,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     fb_valid = (sl.d_fbits[:k_learn] != 0).float()
                     buf_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, logp_c_lrn * fb_valid)
                     buf_logp_f[step_t, h_i].index_copy_(0, lrn_idx_g, logp_f_lrn * fb_valid)
+                    if buf_pi_logp_c is not None and logp_pi_c_lrn is not None:
+                        buf_pi_logp_c[step_t, h_i].index_copy_(0, lrn_idx_g, logp_pi_c_lrn * fb_valid)
                     buf_is_place_cpu[step_t, h_i, sl.np_idx[:k_learn]] = (sl.np_fbits[:k_learn] != 0)
                 else:
                     f_act_l = _masked_sample_only(f_logits_l, f_mask_l, greedy=False)
@@ -2596,6 +3238,10 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 sp.d_fbits[:k2].copy_(sp.h_fbits[:k2], non_blocking=use_cuda)
                 f_mask_pf = unpack_u64_bits_64(sp.d_fbits[:k2], bit_masks_64)
                 f_logits_pf = opp_inf.fine_logits_for_placements(h_p_pf, slots_p, mids_pf, c_act_pf, d_k_tab_opp)
+                if opp_inf_alt is not None and d_k_tab_opp_alt is not None and d_pfsp_slot_is_alt_list[h_i] is not None:
+                    is_alt_p = d_pfsp_slot_is_alt_list[h_i].index_select(0, idx_p).unsqueeze(-1)
+                    f_logits_pf_alt = opp_inf_alt.fine_logits_for_placements(h_p_pf, slots_p, mids_pf, c_act_pf, d_k_tab_opp_alt)
+                    f_logits_pf = torch.where(is_alt_p, f_logits_pf_alt, f_logits_pf)
                 f_act_pf = _masked_sample_only(f_logits_pf, f_mask_pf, greedy=False)
                 sp.h_fact[:k2].copy_(f_act_pf, non_blocking=use_cuda)
 
@@ -2613,15 +3259,12 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             np_af1_list[h_i][n_sp_h + pf_loc] = sp.np_fact[:k2]
 
     def _select_next_pfsp_opp() -> None:
-        nonlocal active_opp_idx, opp_ep_wins, opp_ep_games
-        if not has_league or opp_inf is None:
+        nonlocal active_opp_idx, active_pfsp_slot
+        if not has_league or opp_inf_alt is None or len(league_sds) <= 1:
             return
-        if opp_ep_games > 0 and active_opp_idx >= 0:
-            league_wins[active_opp_idx] += opp_ep_wins
-            league_games[active_opp_idx] += opp_ep_games
-            opp_ep_wins = 0.0
-            opp_ep_games = 0.0
-        if len(league_sds) <= 1:
+        # Whole-episode 2-slot drain PFSP: only load next opponent into inactive slot once 100% drained!
+        inactive_slot = 1 - active_pfsp_slot
+        if any(np.any(pfsp_env_slot_cpu[h_i] == inactive_slot) for h_i in range(H_halves)):
             return
         # Hardest-opponent PFSP sampling: weight ~ (1 - wr)^2 with uniform floor for under-tested snapshots
         weights = np.empty(len(league_sds), dtype=np.float64)
@@ -2633,12 +3276,17 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 weights[i] = max(0.05, (1.0 - wr) ** 2)
         probs = weights / weights.sum()
         nxt = int(np.random.choice(len(league_sds), p=probs))
-        if nxt != active_opp_idx:
-            active_opp_idx = nxt
-            _load_state_dict_inplace(opp_inf, league_sds[active_opp_idx])
-            for hp in h_pfsp_list:
-                if hp is not None:
-                    hp.zero_()
+        if nxt != slot_opp_idx[active_pfsp_slot]:
+            target_opp = opp_inf_slots[inactive_slot]
+            target_k = d_k_tab_opp_slots[inactive_slot]
+            if target_opp is not None:
+                _load_state_dict_inplace(target_opp, league_sds[nxt])
+                if target_k is not None:
+                    with torch.no_grad():
+                        target_k.copy_(target_opp.encode_coarse_table(sp_table_inf))
+                slot_opp_idx[inactive_slot] = nxt
+                active_pfsp_slot = inactive_slot
+                active_opp_idx = nxt
 
     def _prepare_pack_slot(done_2d: np.ndarray, is_place_flat: np.ndarray, mb_idx: np.ndarray):
         nonlocal pack_ring_idx
@@ -2664,16 +3312,25 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             pack_used[ps] = True
         return n_seg, n_init, f_idx, bs_cpu, isrc_t, idst_t, p_idx_t, n_place
 
+    def _compute_vf_loss(raw_val: torch.Tensor, ret_p: torch.Tensor) -> torch.Tensor:
+        if model.vf_loss == "bce":
+            return F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0))
+        return 0.5 * F.mse_loss(raw_val.float(), ret_p)
+
     def _run_ppo_update_on_current_stream(
         cur_lr: float,
+        cur_critic_lr: float,
         cur_ent: float,
+        cur_sp_ent: float,
+        cur_bc_kl: float,
         do_vtrace_ref: bool,
         critic_only: bool = False,
     ) -> Tuple[int, Optional[torch.Tensor]]:
-        """Executes GAE/V-trace + packed bf16 GRU PPO with ZERO per-MB GPU syncs!"""
-        eff_lr = max(cur_lr, 1.0e-3) if critic_only else cur_lr
-        for pg in opt.param_groups:
-            pg["lr"] = eff_lr
+        """Executes GAE/V-trace + packed bf16 GRU PPO with separate actor/critic AdamW and ZERO per-MB syncs in async mode!"""
+        for pg in opt_actor.param_groups:
+            pg["lr"] = cur_lr
+        for pg in opt_critic.param_groups:
+            pg["lr"] = cur_critic_lr
 
         ppo_obs_flat = ppo_obs.view(-1, V4_OBS_DIM)
         ppo_tm_flat = ppo_tmask.view(-1, SPATIAL_NUM_TYPES)
@@ -2688,7 +3345,16 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         ppo_lpf_flat = ppo_logp_f.view(-1)
         ppo_val_flat = ppo_val.view(-1)
         ppo_h0_2d = ppo_h0_init.view(1, L, model.gru_dim)
+        ppo_hc0_2d = ppo_hc0_init.view(1, L, model.gru_dim) if ppo_hc0_init is not None else None
+        ppo_h_bc0_2d = ppo_h_bc0_init.view(1, L, bc_ref_model.gru_dim) if (ppo_h_bc0_init is not None and bc_ref_model is not None) else None
         is_place_flat = ppo_is_place_cpu.reshape(-1)
+        is_bce = (model.vf_loss == "bce")
+
+        def _mask_obs_for_actor(obs_priv_t: torch.Tensor) -> torch.Tensor:
+            if use_cuda:
+                return (obs_priv_t * sim2real_mask_inf) if sim2real_mask_inf is not None else obs_priv_t
+            obs_f = obs_priv_t.float()
+            return (obs_f * sim2real_mask_f32) if sim2real_mask_f32 is not None else obs_f
 
         if do_vtrace_ref and ppo_ref_logp is not None and ppo_ref_logp_c is not None and ppo_ref_logp_f is not None:
             # Re-evaluate exact per-head logps & V under current pi_t for 1-step-lag IMPALA V-trace!
@@ -2709,13 +3375,23 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     h_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
                     if n_init > 0:
                         h_in[0].index_copy_(0, idst_t, ppo_h0_2d[0].index_select(0, isrc_t))
-                    obs_p = ppo_obs_flat.index_select(0, f_idx)
+                    obs_p_priv = ppo_obs_flat.index_select(0, f_idx)
+                    obs_p_act = _mask_obs_for_actor(obs_p_priv)
                     tm_p = ppo_tm_flat.index_select(0, f_idx)
                     at_p = ppo_at_flat.index_select(0, f_idx)
                     if use_cuda:
-                        t_logits, v_ref, h_out = model.forward_trunk_packed_bf16(obs_p, bs_cpu, h_in)
+                        t_logits, v_ref_raw, h_out = model.forward_trunk_packed_bf16(obs_p_act, bs_cpu, h_in)
                     else:
-                        t_logits, v_ref, h_out = model.forward_trunk_packed(obs_p.float(), bs_cpu, h_in.float())
+                        t_logits, v_ref_raw, h_out = model.forward_trunk_packed(obs_p_act, bs_cpu, h_in.float())
+                    if model.has_separate_critic and ppo_hc0_2d is not None:
+                        hc_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
+                        if n_init > 0:
+                            hc_in[0].index_copy_(0, idst_t, ppo_hc0_2d[0].index_select(0, isrc_t))
+                        if use_cuda:
+                            v_ref_raw = model.forward_critic_packed_bf16(obs_p_priv, bs_cpu, hc_in)
+                        else:
+                            v_ref_raw = model.forward_critic_packed(obs_p_priv.float(), bs_cpu, hc_in.float())
+                    v_ref = model.value_from_raw(v_ref_raw)
                     lp_ref_t = _masked_logp_only(t_logits, tm_p, at_p)
                     ref_lp_flat.index_copy_(0, f_idx, lp_ref_t)
                     if n_place > 0:
@@ -2738,7 +3414,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
                 mu_joint = ppo_logp.view(T, L) + ppo_logp_c.view(T, L) + ppo_logp_f.view(T, L)
                 pi_joint = ppo_ref_logp + ppo_ref_logp_c + ppo_ref_logp_f
-                ret, adv, _stale_kl, _rho_m = _compute_vtrace_jit(
+                vtrace_fn = _compute_vtrace_bce_jit if is_bce else _compute_vtrace_jit
+                ret, adv, _stale_kl, _rho_m = vtrace_fn(
                     ppo_rew.view(T, L),
                     ppo_done_t.view(T, L),
                     ppo_val.view(T, L),
@@ -2753,9 +3430,30 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 ppo_logp.view(T, L).copy_(ppo_ref_logp)
                 ppo_logp_c.view(T, L).copy_(ppo_ref_logp_c)
                 ppo_logp_f.view(T, L).copy_(ppo_ref_logp_f)
+        elif has_explore_eps and buf_pi_logp is not None and buf_pi_logp_c is not None:
+            # Sync PPO with off-policy exploration mixture: exact V-trace IS + exact log_pi for old_lp!
+            with torch.no_grad():
+                mu_joint = ppo_logp.view(T, L) + ppo_logp_c.view(T, L) + ppo_logp_f.view(T, L)
+                pi_joint = buf_pi_logp.view(T, L) + buf_pi_logp_c.view(T, L) + ppo_logp_f.view(T, L)
+                vtrace_fn = _compute_vtrace_bce_jit if is_bce else _compute_vtrace_jit
+                ret, adv, _stale_kl, _rho_m = vtrace_fn(
+                    ppo_rew.view(T, L),
+                    ppo_done_t.view(T, L),
+                    ppo_val.view(T, L),
+                    ppo_next_val,
+                    mu_joint,
+                    pi_joint,
+                    args.gamma,
+                    args.gae_lambda,
+                    args.vtrace_rho_bar,
+                    args.vtrace_c_bar,
+                )
+                ppo_logp.copy_(buf_pi_logp)
+                ppo_logp_c.copy_(buf_pi_logp_c)
         else:
             with torch.no_grad():
-                ret, adv = _compute_gae_jit(
+                gae_fn = _compute_gae_bce_jit if is_bce else _compute_gae_jit
+                ret, adv = gae_fn(
                     ppo_rew.view(T, L),
                     ppo_done_t.view(T, L),
                     ppo_val.view(T, L),
@@ -2782,22 +3480,60 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 n_seg, n_init, f_idx, bs_cpu, isrc_t, idst_t, p_idx, n_place = _prepare_pack_slot(
                     ppo_done_cpu, is_place_flat, mb_idx
                 )
+                obs_p_priv = ppo_obs_flat.index_select(0, f_idx)
+                ret_p = ret_flat.index_select(0, f_idx)
+
+                if critic_only:
+                    # Critic warmup: NEVER step opt_actor (zero actor weight movement guaranteed!).
+                    # For separate_gru, skip actor & spatial forward completely!
+                    opt_critic.zero_grad(set_to_none=True)
+                    if model.has_separate_critic and ppo_hc0_2d is not None:
+                        hc_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
+                        if n_init > 0:
+                            hc_in[0].index_copy_(0, idst_t, ppo_hc0_2d[0].index_select(0, isrc_t))
+                        if use_cuda:
+                            raw_val = model.forward_critic_packed_bf16(obs_p_priv, bs_cpu, hc_in)
+                        else:
+                            raw_val = model.forward_critic_packed(obs_p_priv.float(), bs_cpu, hc_in.float())
+                    else:
+                        h_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
+                        if n_init > 0:
+                            h_in[0].index_copy_(0, idst_t, ppo_h0_2d[0].index_select(0, isrc_t))
+                        obs_p_act = _mask_obs_for_actor(obs_p_priv)
+                        with torch.no_grad():
+                            if use_cuda:
+                                _, _, h_out = model.forward_trunk_packed_bf16(obs_p_act, bs_cpu, h_in)
+                            else:
+                                _, _, h_out = model.forward_trunk_packed(obs_p_act, bs_cpu, h_in.float())
+                        assert model.critic is not None
+                        raw_val = model.critic(h_out.detach().float()).squeeze(-1)
+
+                    vf_loss = _compute_vf_loss(raw_val, ret_p)
+                    (args.vf_coef * vf_loss).backward()
+                    torch.nn.utils.clip_grad_norm_(critic_params, args.max_grad_norm)
+                    opt_critic.step()
+
+                    with torch.no_grad():
+                        d_metrics[1].add_(vf_loss)
+                        d_metrics[6].add_(1.0)
+                    n_mb_ran += 1
+                    continue
+
                 h_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
                 if n_init > 0:
                     h_in[0].index_copy_(0, idst_t, ppo_h0_2d[0].index_select(0, isrc_t))
-
-                obs_p = ppo_obs_flat.index_select(0, f_idx)
+                obs_p_act = _mask_obs_for_actor(obs_p_priv)
                 tm_p = ppo_tm_flat.index_select(0, f_idx)
                 at_p = ppo_at_flat.index_select(0, f_idx)
                 old_lp_p = ppo_lp_flat.index_select(0, f_idx)
                 adv_p = adv_flat.index_select(0, f_idx)
-                ret_p = ret_flat.index_select(0, f_idx)
 
-                opt.zero_grad(set_to_none=True)
+                opt_actor.zero_grad(set_to_none=True)
+                opt_critic.zero_grad(set_to_none=True)
                 if use_cuda:
-                    t_logits, new_val, h_out = model.forward_trunk_packed_bf16(obs_p, bs_cpu, h_in)
+                    t_logits, _, h_out = model.forward_trunk_packed_bf16(obs_p_act, bs_cpu, h_in)
                 else:
-                    t_logits, new_val, h_out = model.forward_trunk_packed(obs_p.float(), bs_cpu, h_in.float())
+                    t_logits, _, h_out = model.forward_trunk_packed(obs_p_act, bs_cpu, h_in.float())
 
                 # Decoupled Factored PPO Head 1: Action Type (clean, uncorrupted by 1,200-way spatial variance!)
                 new_lp_t, ent_t = _masked_logp_and_ent(t_logits, tm_p, at_p)
@@ -2849,10 +3585,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         pg_raw_f = torch.where(adv_sp_c < 0.0, torch.minimum(pg_raw_f, -adv_sp_c * dual_clip_coef), pg_raw_f)
                     pg_loss = pg_type + 0.06 * pg_raw_c.mean() + 0.04 * pg_raw_f.mean()
                     ent_c_mean = ent_c.mean()
-                    # Sync-free equal per-tower coarse entropy so low-count Dart placements aren't drowned out by Farms/Aces!
-                    ent_sum_s = (ent_c.unsqueeze(1) * one_hot_s).sum(dim=0)
-                    present_s = (cnt_s > 0.5).float()
-                    ent_c_opt = (ent_sum_s / cnt_s.clamp_min(1.0) * present_s).sum() / present_s.sum().clamp_min(1.0)
+                    # Token-weighted coarse entropy (replaces equal-tower 1/3 averaging)
+                    ent_c_opt = ent_c_mean
                     ent_f_mean = ent_f.mean()
                 else:
                     pg_loss = pg_type
@@ -2860,35 +3594,50 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ent_c_opt = torch.zeros((), device=device)
                     ent_f_mean = torch.zeros((), device=device)
 
-                vf_detach = bool(getattr(args, "vf_detach_trunk", False))
-                if critic_only:
-                    vf_loss = 0.5 * F.mse_loss(model.critic(h_out.detach().float()).squeeze(-1), ret_p)
-                    ent_t_mean = ent_t.mean()
-                    loss = args.vf_coef * vf_loss
-                else:
-                    if vf_detach:
-                        vf_loss = 0.5 * F.mse_loss(model.critic(h_out.detach().float()).squeeze(-1), ret_p)
+                # Critic forward: completely disjoint for separate_gru (with unmasked obs_priv), detached for detached_linear!
+                if model.has_separate_critic and ppo_hc0_2d is not None:
+                    hc_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
+                    if n_init > 0:
+                        hc_in[0].index_copy_(0, idst_t, ppo_hc0_2d[0].index_select(0, isrc_t))
+                    if use_cuda:
+                        raw_val = model.forward_critic_packed_bf16(obs_p_priv, bs_cpu, hc_in)
                     else:
-                        vf_loss = 0.5 * F.mse_loss(new_val.float(), ret_p)
-                    ent_t_mean = ent_t.mean()
-                    sp_ent_w = spatial_ent_coef if spatial_ent_coef >= 0.0 else (cur_ent * args.spatial_ent_mult)
-                    loss = pg_loss + args.vf_coef * vf_loss - cur_ent * ent_t_mean - sp_ent_w * (ent_c_opt + 0.5 * ent_f_mean)
-                    if bc_ref_model is not None and bc_kl_coef > 0.0:
-                        with torch.no_grad():
-                            if use_cuda:
-                                bc_tl = bc_ref_model.forward_trunk_packed_bf16(obs_p, bs_cpu, h_in)[0].float()
-                            else:
-                                bc_tl = bc_ref_model.forward_trunk_packed(obs_p.float(), bs_cpu, h_in.float())[0].float()
-                            bc_tl = bc_tl.masked_fill(~tm_p, -1e4)
-                            bc_logp = F.log_softmax(bc_tl, dim=-1)
-                            bc_p = bc_logp.exp()
-                        cur_tl = t_logits.float().masked_fill(~tm_p, -1e4)
-                        cur_logp = F.log_softmax(cur_tl, dim=-1)
+                        raw_val = model.forward_critic_packed(obs_p_priv.float(), bs_cpu, hc_in.float())
+                else:
+                    assert model.critic is not None
+                    raw_val = model.critic(h_out.detach().float()).squeeze(-1)
+
+                vf_loss = _compute_vf_loss(raw_val, ret_p)
+                ent_t_mean = ent_t.mean()
+                actor_loss = pg_loss - cur_ent * ent_t_mean - cur_sp_ent * (ent_c_opt + 0.5 * ent_f_mean)
+
+                if bc_ref_model is not None and cur_bc_kl > 0.0 and ppo_h_bc0_2d is not None:
+                    h_bc_in = torch.zeros((1, n_seg, bc_ref_model.gru_dim), dtype=amp_dtype, device=device)
+                    if n_init > 0:
+                        h_bc_in[0].index_copy_(0, idst_t, ppo_h_bc0_2d[0].index_select(0, isrc_t))
+                    with torch.no_grad():
+                        if use_cuda:
+                            bc_tl = bc_ref_model.forward_trunk_packed_bf16(obs_p_act, bs_cpu, h_bc_in)[0].float()
+                        else:
+                            bc_tl = bc_ref_model.forward_trunk_packed(obs_p_act, bs_cpu, h_bc_in.float())[0].float()
+                        bc_tl = bc_tl.masked_fill(~tm_p, -1e9)
+                        bc_logp = F.log_softmax(bc_tl, dim=-1)
+                    cur_tl = t_logits.float().masked_fill(~tm_p, -1e9)
+                    cur_logp = F.log_softmax(cur_tl, dim=-1)
+                    tm_f = tm_p.float()
+                    if bc_kl_reverse:
+                        cur_p = cur_logp.exp() * tm_f
+                        bc_kl = (cur_p * (cur_logp - bc_logp)).sum(dim=-1).mean()
+                    else:
+                        bc_p = bc_logp.exp() * tm_f
                         bc_kl = (bc_p * (bc_logp - cur_logp)).sum(dim=-1).mean()
-                        loss = loss + bc_kl_coef * bc_kl
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
-                opt.step()
+                    actor_loss = actor_loss + cur_bc_kl * bc_kl
+
+                (actor_loss + args.vf_coef * vf_loss).backward()
+                torch.nn.utils.clip_grad_norm_(actor_params, args.max_grad_norm)
+                torch.nn.utils.clip_grad_norm_(critic_params, args.max_grad_norm)
+                opt_actor.step()
+                opt_critic.step()
 
                 with torch.no_grad():
                     d_metrics[0].add_(pg_loss)
@@ -2901,13 +3650,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ep_kl_acc.add_(approx_kl)
                 n_mb_ran += 1
 
-                # Only sync for mid-epoch early-stop in sync mode (or check between epochs when >1 epoch)
-                if (not use_async_ppo) and args.target_kl > 0.0 and args.ppo_epochs > 1:
-                    if float(approx_kl.item()) > args.target_kl:
+                # Per-minibatch KL early stop in sync mode when --ppo-epochs >= 2
+                if (not use_async_ppo) and args.target_kl > 0.0 and args.ppo_epochs >= 2:
+                    if float(approx_kl.item()) > 1.5 * args.target_kl:
                         stop_kl = True
                         break
 
-            if use_async_ppo and args.target_kl > 0.0 and (ep + 1) < args.ppo_epochs:
+            if args.target_kl > 0.0 and (ep + 1) < args.ppo_epochs and (not critic_only):
                 if float((ep_kl_acc / max(n_mbs, 1)).item()) > args.target_kl:
                     stop_kl = True
                     break
@@ -2961,30 +3710,81 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             )
             last_status_t = now_perf
 
+    warmup_updates = max(0, int(getattr(args, "critic_warmup_updates", 0)))
+    lr_schedule = str(getattr(args, "lr_schedule", "cosine"))
+    eval_every = int(getattr(args, "eval_every", 0))
+    eval_every_games = int(getattr(args, "eval_every_games", 64))
+
+    def _sched_factor(prog: float) -> float:
+        p_c = max(0.0, min(1.0, prog))
+        if lr_schedule == "cosine":
+            return 0.5 * (1.0 + math.cos(math.pi * p_c))
+        return 1.0 - p_c
+
+    def _enqueue_async_save(ckpt_path_str: str, upd_i: int, extra_meta: Optional[dict] = None) -> None:
+        sd_cpu = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        opt_a_cpu = _clone_opt_state_to_cpu(opt_actor)
+        opt_c_cpu = _clone_opt_state_to_cpu(opt_critic)
+        payload = {
+            "arch": "v4_spatial",
+            "obs_dim": model.obs_dim,
+            "spatial_feat_dim": model.spatial_feat_dim,
+            "num_types": model.num_types,
+            "hidden": model.hidden,
+            "gru_dim": model.gru_dim,
+            "ptr_dim": model.ptr_dim,
+            "critic_arch": model.critic_arch,
+            "vf_loss": model.vf_loss,
+            "sim_hash": sim_hash_val,
+            "update": upd_i,
+            "model": sd_cpu,
+            "optimizer": opt_a_cpu,
+            "optimizer_critic": opt_c_cpu,
+        }
+        if extra_meta:
+            payload.update(extra_meta)
+
+        def _save_job(p=ckpt_path_str, pl=payload):
+            Path(p).parent.mkdir(parents=True, exist_ok=True)
+            tmp = p + ".tmp"
+            torch.save(pl, tmp)
+            os.replace(tmp, p)
+
+        pending_saves.append(save_executor.submit(_save_job))
+
     try:
         for upd in range(first_upd, end_upd + 1):
-            frac_prog = (upd - first_upd) / max(args.updates - 1, 1)
-            cur_ent = args.ent_coef + (args.ent_coef_end - args.ent_coef) * frac_prog
-            cur_lr = args.lr + (args.lr_end - args.lr) * frac_prog
+            upd_rel = upd - first_upd
+            critic_only_now = upd_rel < warmup_updates
+            actor_total = max(1, args.updates - warmup_updates)
+            actor_prog = 0.0 if critic_only_now else min(1.0, (upd_rel - warmup_updates) / max(actor_total - 1, 1))
+            lr_mult = _sched_factor(actor_prog)
+            cur_lr = args.lr_end + (args.lr - args.lr_end) * lr_mult
+            cur_critic_lr = critic_lr_start if critic_only_now else (critic_lr_end + (critic_lr_start - critic_lr_end) * lr_mult)
+            cur_ent = args.ent_coef + (args.ent_coef_end - args.ent_coef) * actor_prog
+            if spatial_ent_coef >= 0.0:
+                sp_end = spatial_ent_coef_end if spatial_ent_coef_end >= 0.0 else spatial_ent_coef
+                cur_sp_ent = spatial_ent_coef + (sp_end - spatial_ent_coef) * actor_prog
+            else:
+                cur_sp_ent = cur_ent * args.spatial_ent_mult
+            cur_bc_kl = bc_kl_coef + (bc_kl_coef_end - bc_kl_coef) * actor_prog
 
-            # Rotate PFSP opponent on schedule (O(1) single active opponent, stream-ordered + in-place k_tab update!)
-            if has_league and args.pfsp_switch_every > 0 and ((upd - first_upd) % args.pfsp_switch_every == 0) and upd > first_upd:
+            # Rotate PFSP opponent on schedule (2-slot drain: only loads inactive slot when 100% drained!)
+            if has_league and args.pfsp_switch_every > 0 and (upd_rel % args.pfsp_switch_every == 0) and upd > first_upd:
                 if use_async_ppo and rollout_stream is not None:
                     with torch.cuda.stream(rollout_stream):
                         _select_next_pfsp_opp()
-                        if d_k_tab_opp is not None:
-                            with torch.no_grad():
-                                d_k_tab_opp.copy_(opp_inf.encode_coarse_table(sp_table_inf))
                 else:
                     _select_next_pfsp_opp()
-                    if d_k_tab_opp is not None:
-                        with torch.no_grad():
-                            d_k_tab_opp.copy_(opp_inf.encode_coarse_table(sp_table_inf))
 
             # Snapshot initial learner hidden states for PackedSequence GRU before rollout starts
             def _run_rollout_body() -> None:
                 for h_i in range(H_halves):
                     buf_h0_init[:, h_i, :, :].copy_(h_live_list[h_i][:, :L_h, :])
+                    if buf_hc0_init is not None and hc_live_list[h_i] is not None:
+                        buf_hc0_init[:, h_i, :, :].copy_(hc_live_list[h_i])
+                    if buf_h_bc0_init is not None and h_bc_list[h_i] is not None:
+                        buf_h_bc0_init[:, h_i, :, :].copy_(h_bc_list[h_i])
                     trunk_runners[h_i].reset_store_step()
 
                 if H_halves == 2 and step_worker is not None:
@@ -3040,9 +3840,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                             h_boot = h_live_list[h_i] * keep_boot
                         else:
                             obs_boot = o0
-                            h_boot = h_live_list[h_i][:, :N_h, :] * keep0
-                        _, nv_h, _, _ = pol_inf.forward_trunk_step(obs_boot, h_boot)
-                        nv_parts.append(nv_h.float())
+                            keep_boot = keep0
+                            h_boot = h_live_list[h_i][:, :N_h, :] * keep_boot
+                        if pol_inf.has_separate_critic and hc_live_list[h_i] is not None:
+                            hc_boot = hc_live_list[h_i] * keep_boot
+                            nv_raw, _ = pol_inf.forward_critic_step(obs_boot, hc_boot)
+                        else:
+                            obs_boot_a = (obs_boot * sim2real_mask_inf) if sim2real_mask_inf is not None else obs_boot
+                            _, nv_raw, _, _ = pol_inf.forward_trunk_step(obs_boot_a, h_boot)
+                        nv_parts.append(pol_inf.value_from_raw(nv_raw).float())
                     ppo_next_val.copy_(torch.cat(nv_parts, dim=0))
 
             if use_async_ppo and rollout_stream is not None:
@@ -3088,19 +3894,25 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ppo_rew.copy_(buf_rew)
                     ppo_done_t.copy_(buf_done_t)
                     ppo_h0_init.copy_(buf_h0_init)
+                    if ppo_hc0_init is not None and buf_hc0_init is not None:
+                        ppo_hc0_init.copy_(buf_hc0_init)
+                    if ppo_h_bc0_init is not None and buf_h_bc0_init is not None:
+                        ppo_h_bc0_init.copy_(buf_h_bc0_init)
                     rollout_ready_event.record(rollout_stream)
 
                 np.copyto(ppo_done_cpu, buf_done_cpu.reshape(T, L))
                 np.copyto(ppo_is_place_cpu, buf_is_place_cpu.reshape(T, L))
 
                 # 2. Launch PPO asynchronously on ppo_stream (overlaps with upd+1 rollout!)
-                critic_only_now = (upd - first_upd) < int(getattr(args, "critic_warmup_updates", 0))
                 with torch.cuda.stream(ppo_stream):
                     ppo_stream.wait_event(rollout_ready_event)
                     _run_ppo_update_on_current_stream(
                         cur_lr,
+                        cur_critic_lr,
                         cur_ent,
-                        do_vtrace_ref=(upd > first_upd) or (coarse_explore_eps > 0.0) or (type_explore_eps > 0.0),
+                        cur_sp_ent,
+                        cur_bc_kl,
+                        do_vtrace_ref=(upd > first_upd) or has_explore_eps,
                         critic_only=critic_only_now,
                     )
                     ppo_done_event.record(ppo_stream)
@@ -3119,30 +3931,18 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         with torch.no_grad():
                             d_k_tab_live.copy_(pol_inf.encode_coarse_table(sp_table_inf))
                     ckpt_path = str(Path(args.save_dir) / "spatial_latest.pt")
-                    # Deep-copy BOTH model & optimizer tensors to CPU synchronously before async disk write!
-                    sd_cpu = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-                    opt_cpu = _clone_opt_state_to_cpu(opt)
-                    payload = {
-                        "arch": "v4_spatial",
-                        "obs_dim": model.obs_dim,
-                        "num_types": model.num_types,
-                        "hidden": model.hidden,
-                        "gru_dim": model.gru_dim,
-                        "ptr_dim": model.ptr_dim,
-                        "update": upd,
-                        "model": sd_cpu,
-                        "optimizer": opt_cpu,
-                    }
-                    def _save_job(p=ckpt_path, pl=payload):
-                        Path(p).parent.mkdir(parents=True, exist_ok=True)
-                        tmp = p + ".tmp"
-                        torch.save(pl, tmp)
-                        os.replace(tmp, p)
-                    pending_saves.append(save_executor.submit(_save_job))
+                    _enqueue_async_save(ckpt_path, upd)
             else:
                 # Sync PPO path (zero double-buffer overhead, 100% on-policy!)
-                critic_only_now = (upd - first_upd) < int(getattr(args, "critic_warmup_updates", 0))
-                _run_ppo_update_on_current_stream(cur_lr, cur_ent, do_vtrace_ref=False, critic_only=critic_only_now)
+                _run_ppo_update_on_current_stream(
+                    cur_lr,
+                    cur_critic_lr,
+                    cur_ent,
+                    cur_sp_ent,
+                    cur_bc_kl,
+                    do_vtrace_ref=False,
+                    critic_only=critic_only_now,
+                )
                 _sync_bf16_copy(model, pol_inf, flatten=False)
                 with torch.no_grad():
                     d_k_tab_live.copy_(pol_inf.encode_coarse_table(sp_table_inf))
@@ -3157,7 +3957,53 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
                 if args.save_every > 0 and (upd % args.save_every == 0 or upd == end_upd):
                     ckpt_path = str(Path(args.save_dir) / "spatial_latest.pt")
-                    save_spatial_checkpoint(ckpt_path, model, opt, upd)
+                    save_spatial_checkpoint(
+                        ckpt_path, model, opt_actor, upd,
+                        optimizer_critic=opt_critic, sim_hash=sim_hash_val,
+                    )
+
+            # Persistent multi-cycle checkpointing into --league-dir without subprocess restart!
+            if cycle_updates > 0 and ((upd_rel + 1) % cycle_updates == 0):
+                if ppo_pending:
+                    _collect_pending_metrics_and_log(done_flag=False)
+                lg_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
+                lg_dir.mkdir(parents=True, exist_ok=True)
+                cyc_path = str(lg_dir / f"spatial_c{cycle_num}.pt")
+                save_spatial_checkpoint(
+                    cyc_path, model, opt_actor, upd,
+                    extra={"tag": f"cycle_{cycle_num}", "cycle": cycle_num},
+                    optimizer_critic=opt_critic, sim_hash=sim_hash_val,
+                )
+                print(f"[CYCLE] Saved persistent cycle snapshot -> {cyc_path}", flush=True)
+                if has_league:
+                    sd_new = {
+                        k: v.detach().cpu().to(dtype=amp_dtype).contiguous()
+                        for k, v in model.state_dict().items()
+                        if not _is_critic_param(k)
+                    }
+                    league_sds.append(sd_new)
+                    league_names.append(f"spatial_c{cycle_num}")
+                    league_wins = np.append(league_wins, 0.0)
+                    league_games = np.append(league_games, 0.0)
+                cycle_num += 1
+
+            # Optional periodic quick evaluation
+            if eval_every > 0 and ((upd_rel + 1) % eval_every == 0) and upd < end_upd:
+                if ppo_pending:
+                    _collect_pending_metrics_and_log(done_flag=False)
+                if args.mode == 5:
+                    quick_modes = [("ProFarm", 5, 1)]
+                else:
+                    quick_modes = [("ProFarm", 5, 1), ("Grandmaster", 21, 1), ("GreedyBot", 19, 1)]
+                q_res = evaluate_spatial(
+                    model, args.data_dir, args.map_paths, device, quick_modes,
+                    n_games=eval_every_games, frame_skip=args.frame_skip, max_ticks=args.max_ticks,
+                    sim2real=use_sim2real,
+                )
+                print(
+                    f"[EVAL@upd={upd}] " + " | ".join(f"{k}={v[0]:.1f}% (R{v[1]:.1f})" for k, v in q_res.items()),
+                    flush=True,
+                )
 
         # Drain final async PPO update & pending checkpoint saves
         if ppo_pending:
@@ -3186,6 +4032,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         res = evaluate_spatial(
             model, args.data_dir, args.map_paths, device, eval_modes,
             n_games=args.eval_games, frame_skip=args.frame_skip, max_ticks=args.max_ticks,
+            sim2real=use_sim2real,
         )
         print("[EVAL]", " | ".join(f"{k}={v[0]:.1f}% (R{v[1]:.1f})" for k, v in res.items()), flush=True)
 
@@ -3197,6 +4044,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--save-dir", default="checkpoints_spatial_offside")
     p.add_argument("--run-name", default="", help="Optional label for the live dashboard")
     p.add_argument("--cycle", type=int, default=0, help="Optional cycle number label for dashboard")
+    p.add_argument("--cycle-updates", type=int, default=0, help="Save persistent cycle snapshot to --league-dir every N updates (0=disabled)")
     p.add_argument("--init-ckpt", default="")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--league-dir", default="")
@@ -3204,6 +4052,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--hidden", type=int, default=512)
     p.add_argument("--gru-dim", type=int, default=384)
     p.add_argument("--ptr-dim", type=int, default=64)
+    p.add_argument("--critic-arch", choices=("detached_linear", "separate_gru"), default="detached_linear", help="Critic architecture (detached_linear for back-compat, separate_gru for privileged asymmetric critic)")
+    p.add_argument("--vf-loss", choices=("mse", "bce"), default="mse", help="Value function loss (mse or probability-space bce)")
+    p.add_argument("--sim2real", action="store_true", help="Apply partial-observability mask to actor/bc_ref inputs while keeping unmasked obs_priv for separate_gru critic")
     p.add_argument("--num-envs", type=int, default=2048)
     p.add_argument("--rollout-steps", type=int, default=128)
     p.add_argument("--frame-skip", type=int, default=6)
@@ -3216,6 +4067,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--minibatches", type=int, default=8)
     p.add_argument("--lr", type=float, default=2.5e-4)
     p.add_argument("--lr-end", type=float, default=1.5e-4)
+    p.add_argument("--critic-lr", type=float, default=-1.0, help="Separate critic AdamW LR (<=0 defaults to max(lr, 5e-4))")
+    p.add_argument("--weight-decay", type=float, default=1e-4, help="AdamW decoupled weight decay (2D+ weights only)")
+    p.add_argument("--lr-schedule", choices=("cosine", "linear"), default="cosine", help="Actor/critic LR schedule after critic warmup")
     p.add_argument("--gamma", type=float, default=0.9997)
     p.add_argument("--gae-lambda", type=float, default=0.95)
     p.add_argument("--clip-coef", type=float, default=0.15)
@@ -3224,6 +4078,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--ent-coef-end", type=float, default=0.006)
     p.add_argument("--spatial-ent-mult", type=float, default=0.15)
     p.add_argument("--spatial-ent-coef", type=float, default=-1.0, help="Decoupled absolute spatial entropy coef (>=0 overrides ent_coef*spatial_ent_mult)")
+    p.add_argument("--spatial-ent-coef-end", type=float, default=-1.0, help="Final spatial entropy coef when --spatial-ent-coef >= 0 (<0 keeps constant)")
     p.add_argument("--coarse-explore-eps", type=float, default=0.0, help="Off-policy uniform legal-cell coarse exploration mix (exact V-trace mu_logp)")
     p.add_argument("--type-explore-eps", type=float, default=0.0, help="Off-policy uniform legal action-type exploration mix (exact V-trace mu_logp)")
     p.add_argument("--max-grad-norm", type=float, default=0.5)
@@ -3231,6 +4086,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--log-every", type=int, default=10)
     p.add_argument("--save-every", type=int, default=50)
     p.add_argument("--eval-games", type=int, default=24)
+    p.add_argument("--eval-every", type=int, default=0, help="Optional periodic quick evaluation every N updates (0=disabled)")
+    p.add_argument("--eval-every-games", type=int, default=64, help="Games per bot for periodic --eval-every")
     # High-throughput pipelining & PFSP flags
     p.add_argument("--async-ppo", action="store_true", default=True, help="Enable Async Pipelined V-trace PPO (default on)")
     p.add_argument("--no-async-ppo", action="store_true", help="Disable Async PPO (run strict on-policy sync PPO)")
@@ -3249,9 +4106,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--bc-teacher", choices=("legacy", "grandmaster", "mix"), default="legacy")
     p.add_argument("--bc-save-path", default="")
     p.add_argument("--critic-warmup-updates", type=int, default=0, help="Freeze actor/trunk for first N updates to calibrate critic from BC")
-    p.add_argument("--vf-detach-trunk", action="store_true", default=False, help="Detach GRU trunk from vf_loss so critic MSE cannot warp BC features")
+    p.add_argument("--vf-detach-trunk", action="store_true", default=False, help="Detach GRU trunk from vf_loss (always detached in detached_linear)")
     p.add_argument("--bc-kl-ckpt", default="", help="Frozen BC anchor checkpoint path for AlphaStar KL regularization")
-    p.add_argument("--bc-kl-coef", type=float, default=0.0, help="Forward KL(pi_BC || pi) coefficient (0=disabled)")
+    p.add_argument("--bc-kl-coef", type=float, default=0.0, help="BC KL anchor coefficient (0=disabled)")
+    p.add_argument("--bc-kl-coef-end", type=float, default=0.0, help="Final annealed BC KL anchor coefficient (default 0.0)")
+    p.add_argument("--bc-kl-reverse", action="store_true", default=True, help="Use reverse KL(pi || pi_BC) (default on when --bc-kl-coef > 0)")
+    p.add_argument("--no-bc-kl-reverse", action="store_true", help="Use forward KL(pi_BC || pi) instead of reverse KL")
     return p.parse_args()
 
 

@@ -1,0 +1,1361 @@
+"""
+Step 1B — High-Precision V5 Policy Scoreboard & Cross-Architecture H2H Payoff Matrix.
+
+Evaluates V5 checkpoints (`oracle_ptr` and `resunet_micro`) across the canonical 10-bot gauntlet
+with exact Wilson 95% CIs, sim provenance (`sim_hash`, `spatial_arch`), V5 Semi-MDP & micro telemetry
+(`Farm%`, `MaxFarms`, `Avg R`, `R18+%`, `R25+%`, `Wait(1/4/12)%`, `Reserve`, `SetTarget*`, `SetAce*`,
+`Darts`, `Aces`, `Sends`, `Boosts`), and mirror-balanced `--h2h` payoff matrices — including seamless
+head-to-head matches between an `oracle_ptr` checkpoint and a `resunet_micro` checkpoint simultaneously!
+
+Usage:
+  .venv/Scripts/python.exe scripts/eval_v5_scoreboard.py --ckpts a.pt b.pt --games 400 --h2h --sim2real --out-md out.md --out-json out.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import math
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+DEFAULT_BOT_POOL: List[str] = [
+    "Grandmaster",
+    "GreedyBot",
+    "ProFarm",
+    "FarmAllOut",
+    "NFM",
+    "HFI",
+    "NFI",
+    "TFW",
+    "CBM",
+    "NIV",
+]
+
+BOT_MODE_REGISTRY: Dict[str, Tuple[str, int]] = {
+    "grandmaster": ("Grandmaster", 21),
+    "gm": ("Grandmaster", 21),
+    "greedybot": ("GreedyBot", 19),
+    "greedy": ("GreedyBot", 19),
+    "profarm": ("ProFarm", 5),
+    "farmallout": ("FarmAllOut", 17),
+    "fao": ("FarmAllOut", 17),
+    "nfm": ("NFM", 9),
+    "hfi": ("HFI", 12),
+    "nfi": ("NFI", 6),
+    "tfw": ("TFW", 7),
+    "cbm": ("CBM", 11),
+    "niv": ("NIV", 14),
+    "macro": ("Macro", 1),
+    "agro": ("Agro", 2),
+    "bfw": ("BFW", 8),
+    "bfs": ("BFS", 13),
+    "hiv": ("HIV", 15),
+}
+
+# Exact tower footprint radii matching data/towers.toml (Dart, Farm, Ace)
+_TOWER_FOOTPRINT_RADII = (8.0, 28.0, 18.0)
+
+VALID_STRATEGY_Z = ("uncond", "rush", "farm", "macro", "zero")
+
+
+def parse_ckpt_z_spec(raw: str, default_z: str = "") -> Tuple[Path, str]:
+    """
+    Parses checkpoint spec supporting optional `:z` suffix (e.g. `main.pt:farm`,
+    `C:\\dir\\main.pt:rush`) without splitting on Windows drive colons.
+    """
+    s = raw.strip()
+    z_role = default_z.strip().lower()
+    if ":" in s:
+        head, tail = s.rsplit(":", 1)
+        if tail.strip().lower() in VALID_STRATEGY_Z and head:
+            s = head
+            z_role = tail.strip().lower()
+    return Path(s), z_role
+
+
+def _simplex_min_lp(c: np.ndarray, A_eq: np.ndarray, b_eq: np.ndarray, max_pivots: int = 10000) -> Optional[np.ndarray]:
+    """
+    Exact Two-Phase Simplex solver for:
+      min c^T x  subject to  A_eq x = b_eq, x >= 0  (b_eq >= 0)
+    with Bland's anti-cycling rule. Pure NumPy, zero external dependencies.
+    """
+    m, n = A_eq.shape
+    A = A_eq.astype(np.float64, copy=True)
+    b = b_eq.astype(np.float64, copy=True)
+    for i in range(m):
+        if b[i] < 0.0:
+            A[i] = -A[i]
+            b[i] = -b[i]
+
+    def _pivot(tab: np.ndarray, basis: List[int], row: int, col: int) -> None:
+        tab[row] /= tab[row, col]
+        mask = np.arange(tab.shape[0]) != row
+        factors = tab[mask, col : col + 1]
+        tab[mask] -= factors * tab[row : row + 1]
+        basis[row] = col
+
+    def _run_simplex(tab: np.ndarray, basis: List[int], n_vars: int) -> bool:
+        eps = 1e-11
+        for _ in range(max_pivots):
+            rc = tab[-1, :n_vars]
+            # Bland's rule: smallest index with strictly negative reduced cost
+            neg = np.flatnonzero(rc < -eps)
+            if neg.size == 0:
+                return True
+            enter = int(neg[0])
+            col = tab[:-1, enter]
+            pos = np.flatnonzero(col > eps)
+            if pos.size == 0:
+                return False  # unbounded
+            ratios = tab[pos, -1] / col[pos]
+            min_r = float(np.min(ratios))
+            ties = pos[np.abs(ratios - min_r) <= 1e-12]
+            leave = int(min(ties, key=lambda r: basis[r]))
+            _pivot(tab, basis, leave, enter)
+        return False
+
+    # Phase I: artificial variables a_0..a_{m-1}
+    n_tot = n + m
+    tab1 = np.zeros((m + 1, n_tot + 1), dtype=np.float64)
+    tab1[:m, :n] = A
+    tab1[:m, n:n_tot] = np.eye(m, dtype=np.float64)
+    tab1[:m, -1] = b
+    tab1[-1, n:n_tot] = 1.0
+    basis = list(range(n, n_tot))
+    for i in range(m):
+        tab1[-1] -= tab1[i]
+
+    if not _run_simplex(tab1, basis, n_tot):
+        return None
+    if abs(float(tab1[-1, -1])) > 1e-7:
+        return None  # infeasible
+
+    # Drive any remaining degenerate artificial variables out of the basis
+    for i in range(m):
+        if basis[i] >= n:
+            nz = np.flatnonzero(np.abs(tab1[i, :n]) > 1e-10)
+            if nz.size > 0:
+                _pivot(tab1, basis, i, int(nz[0]))
+
+    # Phase II: optimize original objective c^T x
+    tab2 = np.zeros((m + 1, n + 1), dtype=np.float64)
+    tab2[:m, :n] = tab1[:m, :n]
+    tab2[:m, -1] = tab1[:m, -1]
+    tab2[-1, :n] = c.astype(np.float64)
+    for i in range(m):
+        bi = basis[i]
+        if bi < n and abs(tab2[-1, bi]) > 1e-14:
+            tab2[-1] -= tab2[-1, bi] * tab2[i]
+
+    if not _run_simplex(tab2, basis, n):
+        return None
+
+    x = np.zeros((n,), dtype=np.float64)
+    for i, bi in enumerate(basis):
+        if bi < n:
+            x[bi] = max(0.0, float(tab2[i, -1]))
+    return x
+
+
+def solve_zero_sum_nash(payoff_matrix: np.ndarray) -> Tuple[np.ndarray, float, float, str]:
+    """
+    Solves the exact maximin Nash equilibrium for a 2-player zero-sum game with payoff matrix `A`
+    (`A[i, j]` = expected payoff of row player `i` vs col player `j`, e.g. `(WR - 50) / 50`).
+
+    Returns `(weights, game_value, max_exploitability, solver_name)`:
+      - `weights`: `(M,)` probability simplex vector maximizing `min_j (weights^T A)_j`
+      - `game_value`: `min_j (weights^T A)_j`
+      - `max_exploitability`: `max_j (-weights^T A)_j` (for symmetric zero-sum games, 0.0 at exact Nash)
+      - `solver_name`: `"scipy_highs"`, `"simplex_lp"`, or `"regret_matching_plus"`
+    """
+    A = np.asarray(payoff_matrix, dtype=np.float64)
+    M = A.shape[0]
+    if M == 0:
+        return np.empty((0,), dtype=np.float64), 0.0, 0.0, "trivial"
+    if M == 1:
+        return np.ones((1,), dtype=np.float64), float(A[0, 0]), 0.0, "trivial"
+
+    # Shift matrix so every entry is strictly positive (guarantees optimal LP value u* > 0)
+    shift = max(1.0, float(-np.min(A)) + 1.0)
+    B = A + shift  # B > 0
+
+    def _eval_sol(p: np.ndarray) -> Tuple[np.ndarray, float, float]:
+        p = np.clip(p, 0.0, None)
+        s = float(p.sum())
+        p = (p / s) if s > 0.0 else np.full((M,), 1.0 / M, dtype=np.float64)
+        payoffs = p @ A
+        g_val = float(np.min(payoffs))
+        # Exploitability of p against best-response column opponent (for symmetric zero-sum: -g_val)
+        expl = max(0.0, float(np.max(-payoffs)))
+        return p, g_val, expl
+
+    # 1. Try scipy.optimize.linprog (HiGHS) if installed
+    try:
+        from scipy.optimize import linprog  # type: ignore
+
+        res = linprog(
+            c=np.ones((M,), dtype=np.float64),
+            A_ub=-B.T,
+            b_ub=-np.ones((M,), dtype=np.float64),
+            bounds=(0.0, None),
+            method="highs",
+        )
+        if res.success and res.x is not None and float(np.sum(res.x)) > 1e-12:
+            p, gv, expl = _eval_sol(res.x)
+            return p, gv, expl, "scipy_highs"
+    except Exception:
+        pass
+
+    # 2. Exact Two-Phase Simplex LP in pure NumPy:
+    #    min 1^T y  s.t.  B^T y - s = 1,  y >= 0, s >= 0
+    c_lp = np.concatenate((np.ones((M,), dtype=np.float64), np.zeros((M,), dtype=np.float64)))
+    A_eq = np.concatenate((B.T, -np.eye(M, dtype=np.float64)), axis=1)
+    b_eq = np.ones((M,), dtype=np.float64)
+    sol = _simplex_min_lp(c_lp, A_eq, b_eq)
+    if sol is not None:
+        y = sol[:M]
+        if float(y.sum()) > 1e-12:
+            p, gv, expl = _eval_sol(y)
+            # Check exact LP optimality (for antisymmetric A, gv == 0 and expl < 1e-6)
+            if expl < 1e-5 or np.max(np.abs(A + A.T)) > 1e-6:
+                return p, gv, expl, "simplex_lp"
+
+    # 3. Safety net: Regret Matching+ (guaranteed convergence on any degenerate matrix)
+    reg = np.zeros((M,), dtype=np.float64)
+    avg = np.zeros((M,), dtype=np.float64)
+    p_cur = np.full((M,), 1.0 / M, dtype=np.float64)
+    for it in range(1, 20001):
+        u_vec = A @ p_cur
+        u_cur = float(p_cur @ u_vec)
+        reg = np.maximum(0.0, reg + (u_vec - u_cur))
+        rs = float(reg.sum())
+        p_cur = (reg / rs) if rs > 1e-12 else np.full((M,), 1.0 / M, dtype=np.float64)
+        avg += float(it) * p_cur
+    p, gv, expl = _eval_sol(avg)
+    return p, gv, expl, "regret_matching_plus"
+
+
+def wilson_ci(successes: float, n: int, z: float = 1.959963984540054) -> Tuple[float, float, float]:
+    if n <= 0:
+        return 0.0, 0.0, 1.0
+    p = max(0.0, min(1.0, float(successes) / float(n)))
+    z2 = z * z
+    nf = float(n)
+    denom = 1.0 + z2 / nf
+    center = (p + z2 / (2.0 * nf)) / denom
+    margin = (z * math.sqrt((p * (1.0 - p) + z2 / (4.0 * nf)) / nf)) / denom
+    return p, max(0.0, center - margin), min(1.0, center + margin)
+
+
+def resolve_bots(bots_arg: str) -> List[Tuple[str, int]]:
+    out: List[Tuple[str, int]] = []
+    seen = set()
+    for raw in bots_arg.split(","):
+        key = raw.strip().lower()
+        if not key:
+            continue
+        if key not in BOT_MODE_REGISTRY:
+            valid = ", ".join(DEFAULT_BOT_POOL)
+            raise ValueError(f"Unknown bot '{raw.strip()}'. Valid defaults: {valid}")
+        label, mode = BOT_MODE_REGISTRY[key]
+        if label not in seen:
+            seen.add(label)
+            out.append((label, mode))
+    if not out:
+        raise ValueError("Bot list is empty.")
+    return out
+
+
+def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "") -> Dict[str, Any]:
+    tag = ckpt.get("tag") or ckpt.get("run_name") or ckpt.get("spatial_arch", "v5")
+    base_label = path.stem
+    label = f"{base_label}:{strategy_z}" if strategy_z else base_label
+    return {
+        "path": str(path),
+        "label": label,
+        "strategy_z": str(strategy_z),
+        "update": int(ckpt.get("update", -1)),
+        "tag": str(tag),
+        "arch": str(ckpt.get("arch", "v5_dfa_gru")),
+        "spatial_arch": str(getattr(model, "spatial_arch", ckpt.get("spatial_arch", "oracle_ptr"))),
+        "obs_dim": int(getattr(model, "obs_dim", ckpt.get("obs_dim", 1030))),
+        "num_types": int(getattr(model, "num_types", ckpt.get("num_types", 51))),
+        "z_dim": int(getattr(model, "z_dim", ckpt.get("z_dim", 4))),
+        "hidden": int(getattr(model, "hidden", ckpt.get("hidden", 512))),
+        "gru_dim": int(getattr(model, "gru_dim", ckpt.get("gru_dim", 384))),
+        "ptr_dim": int(getattr(model, "ptr_dim", ckpt.get("ptr_dim", 64))),
+        "ckpt_sim_hash": str(ckpt.get("sim_hash", "")),
+    }
+
+
+def _dedupe_labels(metas: List[Dict[str, Any]]) -> None:
+    counts: Dict[str, int] = {}
+    for m in metas:
+        counts[m["label"]] = counts.get(m["label"], 0) + 1
+    for m in metas:
+        if counts[m["label"]] > 1:
+            p = Path(m["path"])
+            z_suf = f":{m['strategy_z']}" if m.get("strategy_z") else ""
+            m["label"] = f"{p.parent.name}/{p.stem}{z_suf}"
+
+
+def _load_v5_for_eval(path: Path, device: Any, amp_dtype: Any, strategy_z: str = "") -> Tuple[Any, Dict[str, Any]]:
+    import btdb_env
+    from rl.train_v5 import load_v5_model
+
+    model, ckpt = load_v5_model(str(path), device)
+    exp_obs = int(btdb_env.V5_OBS_DIM)
+    if model.obs_dim != exp_obs:
+        raise RuntimeError(f"Checkpoint {path} has obs_dim={model.obs_dim}, expected V5_OBS_DIM={exp_obs}.")
+    model = model.to(device=device, dtype=amp_dtype).eval()
+    if device.type == "cuda":
+        model.gru.flatten_parameters()
+        model.critic_gru.flatten_parameters()
+    meta = _extract_ckpt_meta(path, ckpt, model, strategy_z=strategy_z)
+    return model, meta
+
+
+def _compute_live_oracle_bits_from_obs(
+    obs_gpu: Any,                # (B, 1030)
+    map_ids_gpu: Any,            # (B,) int64
+    cand_feats_gpu: Any,         # (M, 3, 128, 15)
+    cand_xy_gpu: Any,            # (M, 3, 128, 2) f32
+    coarse_bits_i64: Any,        # (B, 3, 19) int64
+    bit_masks_64: Any,           # (64,) int64
+) -> Tuple[Any, Any]:
+    """
+    Computes exact live `(B, 3, 2)` int64 oracle candidate bitmasks on GPU for mixed
+    `oracle_ptr` vs `resunet_micro` H2H (where the underlying env runs in `resunet_micro` mode).
+    Intersects static candidate validity, exact live tower-footprint separation, AND coarse cell
+    legality so every legal oracle candidate cleanly maps to a legal `(coarse, micro)` placement!
+    """
+    import torch
+    from rl.train_v5 import (
+        MAP_H_PX, MAP_W_PX, NUM_TOWER_SLOTS, OWN_TOWERS_END, OWN_TOWERS_START,
+        SPATIAL_H, SPATIAL_W, TOWER_FEAT_DIM, unpack_u64_bits_1200,
+    )
+
+    B = obs_gpu.shape[0]
+    dev = obs_gpu.device
+    c_valid = cand_feats_gpu[map_ids_gpu, :, :, 0] > 0.5         # (B, 3, 128)
+    c_xy = cand_xy_gpu[map_ids_gpu].float()                      # (B, 3, 128, 2)
+
+    # Check live tower overlap against exact footprint radii
+    towers = obs_gpu[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(B, NUM_TOWER_SLOTS, TOWER_FEAT_DIM).float()
+    present = towers[..., 0] > 0.5                               # (B, 24)
+    t_kinds = towers[..., 1:4]                                   # (B, 24, 3)
+    radii = torch.tensor(_TOWER_FOOTPRINT_RADII, dtype=torch.float32, device=dev)
+    t_rad = (t_kinds * radii.view(1, 1, 3)).sum(dim=-1)          # (B, 24)
+    t_xy = torch.stack((towers[..., 4] * MAP_W_PX, towers[..., 5] * MAP_H_PX), dim=-1)  # (B, 24, 2)
+
+    # (B, 3, 128, 1, 2) - (B, 1, 1, 24, 2) -> (B, 3, 128, 24)
+    diff = c_xy.unsqueeze(3) - t_xy.view(B, 1, 1, NUM_TOWER_SLOTS, 2)
+    dist2 = (diff * diff).sum(dim=-1)
+    min_d = radii.view(1, 3, 1, 1) + t_rad.view(B, 1, 1, NUM_TOWER_SLOTS)
+    overlap = present.view(B, 1, 1, NUM_TOWER_SLOTS) & (dist2 < min_d * min_d)
+    free_overlap = ~overlap.any(dim=-1)                          # (B, 3, 128)
+
+    # Intersect with live coarse mask so (x, y) -> (coarse, micro) is guaranteed legal
+    cx = (c_xy[..., 0] / 16.0).floor().clamp(0, SPATIAL_W - 1).long()
+    cy = (c_xy[..., 1] / 16.0).floor().clamp(0, SPATIAL_H - 1).long()
+    c_cell = cy * SPATIAL_W + cx                                 # (B, 3, 128)
+    coarse_bool = unpack_u64_bits_1200(coarse_bits_i64, bit_masks_64)  # (B, 3, 1200)
+    cell_legal = coarse_bool.gather(2, c_cell)                   # (B, 3, 128)
+
+    live_mask = c_valid & free_overlap & cell_legal              # (B, 3, 128) bool
+    # Pack (B, 3, 128) bool -> (B, 3, 2) int64
+    lm2 = live_mask.view(B, 3, 2, 64)
+    packed = (lm2.to(torch.int64) * bit_masks_64.view(1, 1, 1, 64)).sum(dim=-1)
+    has_any = live_mask.any(dim=-1)                              # (B, 3) bool
+    return packed, has_any
+
+
+def _oracle_actions_to_resunet_coords(
+    at_np: np.ndarray,
+    arg1_np: np.ndarray,
+    arg2_np: np.ndarray,
+    mids_np: np.ndarray,
+    cand_xy_np: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Converts `oracle_ptr` placement actions `(at in 3..5, arg1=cand_idx)` to `(coarse, micro)`."""
+    a1_out = arg1_np.copy()
+    a2_out = arg2_np.copy()
+    pl = np.flatnonzero((at_np >= 3) & (at_np <= 5))
+    if pl.size > 0:
+        slots = at_np[pl] - 3
+        mids = mids_np[pl]
+        cidx = np.clip(arg1_np[pl], 0, cand_xy_np.shape[2] - 1)
+        xy = cand_xy_np[mids, slots, cidx]                       # (K, 2)
+        cx = np.clip(np.floor(xy[:, 0] / 16.0).astype(np.int64), 0, 29)
+        cy = np.clip(np.floor(xy[:, 1] / 16.0).astype(np.int64), 0, 39)
+        mx = np.clip(np.floor((xy[:, 0] - cx * 16.0) / 4.0).astype(np.int64), 0, 3)
+        my = np.clip(np.floor((xy[:, 1] - cy * 16.0) / 4.0).astype(np.int64), 0, 3)
+        a1_out[pl] = cy * 30 + cx
+        a2_out[pl] = my * 4 + mx
+    return a1_out, a2_out
+
+
+def _summarize_v5_bot_telemetry(
+    wins: int,
+    draws: int,
+    losses: int,
+    rounds_list: List[int],
+    game_stats: Dict[str, List[float]],
+    action_hist: np.ndarray,
+    total_awake_steps: int,
+    action_names: Sequence[str],
+) -> Dict[str, Any]:
+    completed = wins + draws + losses
+    wr, lo, hi = wilson_ci(wins + 0.5 * draws, completed)
+    r_arr = np.asarray(rounds_list, dtype=np.float64) if rounds_list else np.zeros(1, dtype=np.float64)
+
+    def _mean(key: str) -> float:
+        vals = game_stats[key]
+        return float(np.mean(vals)) if vals else 0.0
+
+    farm_games = sum(1 for x in game_stats["max_farms"] if x >= 1.0)
+    pct_games_with_farm = 100.0 * farm_games / max(completed, 1)
+    r18_pct = 100.0 * float(np.sum(r_arr >= 18.0)) / max(completed, 1) if completed > 0 else 0.0
+    r25_pct = 100.0 * float(np.sum(r_arr >= 25.0)) / max(completed, 1) if completed > 0 else 0.0
+
+    denom_steps = max(total_awake_steps, 1)
+    wait1_pct = 100.0 * float(action_hist[0]) / denom_steps
+    wait4_pct = 100.0 * float(action_hist[1]) / denom_steps
+    wait12_pct = 100.0 * float(action_hist[2]) / denom_steps
+
+    act_dict: Dict[str, int] = {}
+    for idx, cnt in enumerate(action_hist.tolist()):
+        if cnt > 0:
+            name = action_names[idx] if idx < len(action_names) else f"Act_{idx}"
+            act_dict[name] = int(cnt)
+
+    return {
+        "completed": int(completed),
+        "wins": int(wins),
+        "draws": int(draws),
+        "losses": int(losses),
+        "wr_pct": round(100.0 * wr, 3),
+        "ci_lo_pct": round(100.0 * lo, 3),
+        "ci_hi_pct": round(100.0 * hi, 3),
+        "avg_round": round(float(np.mean(r_arr)) if completed > 0 else 0.0, 3),
+        "median_round": round(float(np.median(r_arr)) if completed > 0 else 0.0, 2),
+        "max_round": int(np.max(r_arr)) if completed > 0 else 0,
+        "r18_pct": round(r18_pct, 2),
+        "r25_pct": round(r25_pct, 2),
+        "pct_games_with_farm": round(pct_games_with_farm, 2),
+        "avg_max_farms": round(_mean("max_farms"), 3),
+        "avg_farm_places": round(_mean("farm_places"), 3),
+        "avg_dart_places": round(_mean("dart_places"), 3),
+        "avg_ace_places": round(_mean("ace_places"), 3),
+        "avg_sends": round(_mean("sends"), 3),
+        "avg_boosts": round(_mean("boosts"), 3),
+        "avg_reserves": round(_mean("reserves"), 3),
+        "avg_cancel_reserves": round(_mean("cancel_reserves"), 3),
+        "avg_set_target": round(_mean("set_target"), 3),
+        "avg_set_ace": round(_mean("set_ace"), 3),
+        "avg_abilities": round(_mean("abilities"), 3),
+        "avg_spikes": round(_mean("spikes"), 3),
+        "avg_sells": round(_mean("sells"), 3),
+        "wait1_pct": round(wait1_pct, 2),
+        "wait4_pct": round(wait4_pct, 2),
+        "wait12_pct": round(wait12_pct, 2),
+        "total_awake_steps": int(total_awake_steps),
+        "action_counts": act_dict,
+    }
+
+
+def evaluate_v5_vs_bot(
+    model: Any,
+    data_dir: str,
+    map_paths: List[str],
+    bot_mode: int,
+    n_games: int,
+    batch_size: int,
+    frame_skip: int,
+    max_ticks: int,
+    greedy: bool,
+    sim2real_mask: Optional[Any],
+    device: Any,
+    amp_dtype: Any,
+    strategy_z: str = "",
+) -> Dict[str, Any]:
+    import torch
+    import btdb_env
+    from rl.train_v5 import (
+        NUM_TOWER_SLOTS, OWN_TOWERS_END, OWN_TOWERS_START, SPATIAL_WORDS, TOWER_FEAT_DIM,
+        V5_ACTION_NAMES, V5_NUM_PTR_TYPES, V5_NUM_TYPES, V5_OBS_DIM, V5_ORACLE_K_DEFAULT,
+        _make_bit_masks_16, _make_bit_masks_24, _make_bit_masks_64, act_v5_batch,
+        make_strategy_z_tensor,
+    )
+
+    place_mode = model.spatial_arch
+    eff_batch = max(1, min(int(batch_size), int(n_games)))
+    z_gpu = make_strategy_z_tensor(strategy_z, eff_batch, int(getattr(model, "z_dim", 0)), device, amp_dtype) if strategy_z else None
+    env = btdb_env.VecOffsideEnv(
+        data_dir, eff_batch, frame_skip, max_ticks, bot_mode, 0.0, False, map_paths, 0, True, False
+    )
+
+    bit_masks_64 = _make_bit_masks_64(device)
+    bit_masks_24 = _make_bit_masks_24(device)
+    bit_masks_16 = _make_bit_masks_16(device)
+
+    with torch.no_grad():
+        if place_mode == "oracle_ptr":
+            cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+            cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+            oracle_keys = model.encode_oracle_static_keys(cand_feats_g)
+            cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
+            static_grid = None
+        else:
+            oracle_keys = cand_xy_g = None
+            sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype)
+            static_grid = model.build_static_map_grid(sp_tab)
+
+    obs_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
+    tm_np = np.empty((eff_batch, V5_NUM_TYPES), dtype=np.bool_)
+    pm_np = np.empty((eff_batch, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    cand_np = np.empty((eff_batch, 3, 2), dtype=np.uint64) if place_mode == "oracle_ptr" else None
+    cb_np = np.empty((eff_batch, 3, SPATIAL_WORDS), dtype=np.uint64) if place_mode == "resunet_micro" else None
+    rew_np = np.empty((eff_batch,), dtype=np.float32)
+    done_np = np.empty((eff_batch,), dtype=np.float32)
+    rnd_np = np.empty((eff_batch,), dtype=np.int32)
+    win_np = np.empty((eff_batch,), dtype=np.int32)
+    aw_np = np.ones((eff_batch,), dtype=np.uint8)
+    dt_np = np.ones((eff_batch,), dtype=np.uint8)
+    mids_np = np.empty((eff_batch,), dtype=np.int64)
+
+    wins = draws = losses = 0
+    rounds_list: List[int] = []
+    stat_keys = (
+        "max_farms", "farm_places", "dart_places", "ace_places", "sends", "boosts",
+        "reserves", "cancel_reserves", "set_target", "set_ace", "abilities", "spikes", "sells",
+    )
+    game_stats: Dict[str, List[float]] = {k: [] for k in stat_keys}
+    action_hist = np.zeros((V5_NUM_TYPES,), dtype=np.int64)
+    total_awake_steps = 0
+    max_steps = (max_ticks // max(frame_skip, 1)) + 16
+    remaining = int(n_games)
+
+    with torch.no_grad():
+        while remaining > 0:
+            take = min(eff_batch, remaining)
+            env.reset_v5_into_bf16(
+                obs_np, tm_np, pm_np,
+                place_mode=place_mode,
+                cand_bits_p0=cand_np,
+                coarse_bits_p0=cb_np,
+                map_ids=mids_np,
+            )
+            aw_np.fill(1)
+            h = model.init_hidden(eff_batch, device, dtype=amp_dtype)
+
+            finished = np.zeros(eff_batch, dtype=bool)
+            if take < eff_batch:
+                finished[take:] = True
+
+            counters = {k: np.zeros(eff_batch, dtype=np.int32) for k in stat_keys}
+
+            for _ in range(max_steps):
+                obs_priv_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+                obs_act_g = (obs_priv_g * sim2real_mask) if sim2real_mask is not None else obs_priv_g
+                tm_g = torch.from_numpy(tm_np).to(device, non_blocking=True)
+                pm_g = torch.from_numpy(pm_np.view(np.int32)).to(device, non_blocking=True)
+                pb_src = cand_np if place_mode == "oracle_ptr" else cb_np
+                pb_g = torch.from_numpy(pb_src.view(np.int64)).to(device, non_blocking=True)
+                mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
+                aw_bool = aw_np > 0
+                aw_g = torch.from_numpy(aw_bool).to(device, non_blocking=True)
+
+                # Track exact live simultaneous Farms from obs[:, 220:508]
+                tw = obs_priv_g[:, OWN_TOWERS_START:OWN_TOWERS_END].view(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+                cur_farms_live = ((tw[..., 0] > 0.5) & (tw[..., 2] > 0.5)).sum(dim=-1).cpu().numpy().astype(np.int32)
+                active_env = ~finished
+                np.maximum(counters["max_farms"], cur_farms_live * active_env, out=counters["max_farms"])
+
+                out = act_v5_batch(
+                    model=model,
+                    env=env,
+                    player_idx=0,
+                    env_indices_np=None,
+                    obs_actor_gpu=obs_act_g,
+                    obs_priv_gpu=None,
+                    tmask_gpu=tm_g,
+                    pmask_gpu=pm_g,
+                    place_bits_gpu=pb_g,
+                    map_ids_gpu=mi_g,
+                    awake_mask_gpu=aw_g,
+                    h=h,
+                    hc=None,
+                    bit_masks_64=bit_masks_64,
+                    bit_masks_24=bit_masks_24,
+                    bit_masks_16=bit_masks_16,
+                    oracle_static_keys=oracle_keys,
+                    oracle_cand_xy=cand_xy_g,
+                    static_map_grid=static_grid,
+                    z_gpu=z_gpu,
+                    greedy=greedy,
+                    compute_logp=False,
+                    amp_dtype=amp_dtype,
+                )
+                h = out["h"]
+                at_np = out["at_np"]
+
+                active_aw = active_env & aw_bool
+                if active_aw.any():
+                    a_act = at_np[active_aw]
+                    total_awake_steps += int(a_act.size)
+                    action_hist += np.bincount(a_act, minlength=V5_NUM_TYPES)
+
+                    counters["dart_places"] += (active_aw & (at_np == 3))
+                    counters["farm_places"] += (active_aw & (at_np == 4))
+                    counters["ace_places"] += (active_aw & (at_np == 5))
+                    counters["sells"] += (active_aw & (at_np == 8))
+                    counters["set_target"] += (active_aw & (at_np >= 9) & (at_np <= 12))
+                    counters["set_ace"] += (active_aw & (at_np >= 13) & (at_np <= 15))
+                    counters["abilities"] += (active_aw & (at_np == 16))
+                    counters["reserves"] += (active_aw & (at_np >= 18) & (at_np <= 22))
+                    counters["cancel_reserves"] += (active_aw & (at_np == 23))
+                    counters["boosts"] += (active_aw & ((at_np == 24) | (at_np == 25)))
+                    counters["spikes"] += (active_aw & ((at_np == 26) | (at_np == 27)))
+                    counters["sends"] += (active_aw & (at_np >= 28) & (at_np <= 50))
+
+                env.step_v5_into_bf16(
+                    at_np, out["arg1_np"], out["arg2_np"],
+                    None, None, None,
+                    obs_np, tm_np, pm_np,
+                    rew_np, done_np, rnd_np, win_np, aw_np, dt_np,
+                    place_mode=place_mode,
+                    cand_bits_p0=cand_np,
+                    coarse_bits_p0=cb_np,
+                    map_ids=mids_np,
+                )
+
+                done_mask = done_np > 0.5
+                if done_mask.any():
+                    just_done = done_mask & (~finished)
+                    if just_done.any():
+                        for i in np.flatnonzero(just_done):
+                            finished[i] = True
+                            rounds_list.append(int(rnd_np[i]))
+                            wc = int(win_np[i])
+                            if wc > 0:
+                                wins += 1
+                            elif wc < 0:
+                                losses += 1
+                            else:
+                                draws += 1
+                            for k in stat_keys:
+                                game_stats[k].append(float(counters[k][i]))
+                    h[:, torch.from_numpy(done_mask).to(device), :] = 0.0
+
+                if finished.all():
+                    break
+
+            remaining -= take
+
+    return _summarize_v5_bot_telemetry(
+        wins, draws, losses, rounds_list, game_stats, action_hist, total_awake_steps, V5_ACTION_NAMES
+    )
+
+
+def evaluate_v5_h2h_half(
+    model_p0: Any,
+    model_p1: Any,
+    data_dir: str,
+    map_paths: List[str],
+    n_games: int,
+    batch_size: int,
+    frame_skip: int,
+    max_ticks: int,
+    greedy: bool,
+    sim2real_mask: Optional[Any],
+    device: Any,
+    amp_dtype: Any,
+    z_p0: str = "",
+    z_p1: str = "",
+) -> Dict[str, Any]:
+    """
+    Runs `n_games` batched GPU matches with `model_p0` as P0 vs `model_p1` as P1.
+    Supports BOTH same-arch (`oracle_ptr` vs `oracle_ptr`, `resunet_micro` vs `resunet_micro`)
+    AND mixed-arch (`oracle_ptr` vs `resunet_micro` simultaneously), plus per-side `z`!
+    """
+    import torch
+    import btdb_env
+    from rl.train_v5 import (
+        SPATIAL_WORDS, V5_NUM_PTR_TYPES, V5_NUM_TYPES, V5_OBS_DIM, V5_ORACLE_K_DEFAULT,
+        _make_bit_masks_16, _make_bit_masks_24, _make_bit_masks_64, act_v5_batch,
+        make_strategy_z_tensor,
+    )
+
+    if n_games <= 0:
+        return {"completed": 0, "p0_wins": 0, "draws": 0, "p1_wins": 0, "rounds": []}
+
+    arch0 = model_p0.spatial_arch
+    arch1 = model_p1.spatial_arch
+    mixed_arch = (arch0 != arch1)
+    env_place_mode = "resunet_micro" if mixed_arch else arch0
+
+    eff_batch = max(1, min(int(batch_size), int(n_games)))
+    z0_gpu = make_strategy_z_tensor(z_p0, eff_batch, int(getattr(model_p0, "z_dim", 0)), device, amp_dtype) if z_p0 else None
+    z1_gpu = make_strategy_z_tensor(z_p1, eff_batch, int(getattr(model_p1, "z_dim", 0)), device, amp_dtype) if z_p1 else None
+    env = btdb_env.VecOffsideEnv(
+        data_dir, eff_batch, frame_skip, max_ticks, 0, 0.0, False, map_paths, 0, True, False
+    )
+
+    bit_masks_64 = _make_bit_masks_64(device)
+    bit_masks_24 = _make_bit_masks_24(device)
+    bit_masks_16 = _make_bit_masks_16(device)
+
+    need_oracle = (arch0 == "oracle_ptr") or (arch1 == "oracle_ptr")
+    need_resunet = (arch0 == "resunet_micro") or (arch1 == "resunet_micro")
+
+    with torch.no_grad():
+        cand_feats_g = cand_xy_g = cand_xy_np = None
+        if need_oracle:
+            cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+            cand_xy_np = cxy_np
+            cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+            cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
+
+        sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype) if need_resunet else None
+
+        ok0 = model_p0.encode_oracle_static_keys(cand_feats_g) if arch0 == "oracle_ptr" else None
+        ok1 = model_p1.encode_oracle_static_keys(cand_feats_g) if arch1 == "oracle_ptr" else None
+        sg0 = model_p0.build_static_map_grid(sp_tab) if arch0 == "resunet_micro" else None
+        sg1 = model_p1.build_static_map_grid(sp_tab) if arch1 == "resunet_micro" else None
+
+    obs0_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
+    tm0_np = np.empty((eff_batch, V5_NUM_TYPES), dtype=np.bool_)
+    pm0_np = np.empty((eff_batch, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    obs1_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
+    tm1_np = np.empty((eff_batch, V5_NUM_TYPES), dtype=np.bool_)
+    pm1_np = np.empty((eff_batch, V5_NUM_PTR_TYPES), dtype=np.uint32)
+
+    cand0_np = np.empty((eff_batch, 3, 2), dtype=np.uint64) if env_place_mode == "oracle_ptr" else None
+    cand1_np = np.empty((eff_batch, 3, 2), dtype=np.uint64) if env_place_mode == "oracle_ptr" else None
+    cb0_np = np.empty((eff_batch, 3, SPATIAL_WORDS), dtype=np.uint64) if env_place_mode == "resunet_micro" else None
+    cb1_np = np.empty((eff_batch, 3, SPATIAL_WORDS), dtype=np.uint64) if env_place_mode == "resunet_micro" else None
+
+    rew_np = np.empty((eff_batch,), dtype=np.float32)
+    done_np = np.empty((eff_batch,), dtype=np.float32)
+    rnd_np = np.empty((eff_batch,), dtype=np.int32)
+    win_np = np.empty((eff_batch,), dtype=np.int32)
+    aw0_np = np.ones((eff_batch,), dtype=np.uint8)
+    dt0_np = np.ones((eff_batch,), dtype=np.uint8)
+    aw1_np = np.ones((eff_batch,), dtype=np.uint8)
+    dt1_np = np.ones((eff_batch,), dtype=np.uint8)
+    mids_np = np.empty((eff_batch,), dtype=np.int64)
+
+    p0_wins = draws = p1_wins = 0
+    rounds_list: List[int] = []
+    max_steps = (max_ticks // max(frame_skip, 1)) + 16
+    remaining = int(n_games)
+
+    with torch.no_grad():
+        while remaining > 0:
+            take = min(eff_batch, remaining)
+            env.reset_v5_into_bf16(
+                obs0_np, tm0_np, pm0_np,
+                place_mode=env_place_mode,
+                cand_bits_p0=cand0_np,
+                coarse_bits_p0=cb0_np,
+                obs_p1=obs1_np,
+                type_mask_p1=tm1_np,
+                ptr_mask_p1=pm1_np,
+                cand_bits_p1=cand1_np,
+                coarse_bits_p1=cb1_np,
+                map_ids=mids_np,
+            )
+            aw0_np.fill(1)
+            aw1_np.fill(1)
+            h0 = model_p0.init_hidden(eff_batch, device, dtype=amp_dtype)
+            h1 = model_p1.init_hidden(eff_batch, device, dtype=amp_dtype)
+
+            finished = np.zeros(eff_batch, dtype=bool)
+            if take < eff_batch:
+                finished[take:] = True
+
+            for _ in range(max_steps):
+                o0_priv = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+                o1_priv = torch.from_numpy(obs1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+                o0_act = (o0_priv * sim2real_mask) if sim2real_mask is not None else o0_priv
+                o1_act = (o1_priv * sim2real_mask) if sim2real_mask is not None else o1_priv
+
+                tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
+                tm1_g = torch.from_numpy(tm1_np).to(device, non_blocking=True)
+                pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)
+                pm1_g = torch.from_numpy(pm1_np.view(np.int32)).to(device, non_blocking=True)
+                mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
+                aw0_g = torch.from_numpy(aw0_np > 0).to(device, non_blocking=True)
+                aw1_g = torch.from_numpy(aw1_np > 0).to(device, non_blocking=True)
+
+                if env_place_mode == "oracle_ptr":
+                    pb0_g = torch.from_numpy(cand0_np.view(np.int64)).to(device, non_blocking=True)
+                    pb1_g = torch.from_numpy(cand1_np.view(np.int64)).to(device, non_blocking=True)
+                else:
+                    cb0_g = torch.from_numpy(cb0_np.view(np.int64)).to(device, non_blocking=True)
+                    cb1_g = torch.from_numpy(cb1_np.view(np.int64)).to(device, non_blocking=True)
+                    if arch0 == "oracle_ptr":
+                        pb0_g, has0 = _compute_live_oracle_bits_from_obs(
+                            o0_priv, mi_g, cand_feats_g, cand_xy_g, cb0_g, bit_masks_64
+                        )
+                        tm0_g[:, 3:6] = tm0_g[:, 3:6] & has0
+                    else:
+                        pb0_g = cb0_g
+                    if arch1 == "oracle_ptr":
+                        pb1_g, has1 = _compute_live_oracle_bits_from_obs(
+                            o1_priv, mi_g, cand_feats_g, cand_xy_g, cb1_g, bit_masks_64
+                        )
+                        tm1_g[:, 3:6] = tm1_g[:, 3:6] & has1
+                    else:
+                        pb1_g = cb1_g
+
+                out0 = act_v5_batch(
+                    model=model_p0, env=env, player_idx=0, env_indices_np=None,
+                    obs_actor_gpu=o0_act, obs_priv_gpu=None,
+                    tmask_gpu=tm0_g, pmask_gpu=pm0_g, place_bits_gpu=pb0_g, map_ids_gpu=mi_g,
+                    awake_mask_gpu=aw0_g, h=h0, hc=None,
+                    bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
+                    oracle_static_keys=ok0, oracle_cand_xy=cand_xy_g, static_map_grid=sg0,
+                    z_gpu=z0_gpu,
+                    greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
+                )
+                out1 = act_v5_batch(
+                    model=model_p1, env=env, player_idx=1, env_indices_np=None,
+                    obs_actor_gpu=o1_act, obs_priv_gpu=None,
+                    tmask_gpu=tm1_g, pmask_gpu=pm1_g, place_bits_gpu=pb1_g, map_ids_gpu=mi_g,
+                    awake_mask_gpu=aw1_g, h=h1, hc=None,
+                    bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
+                    oracle_static_keys=ok1, oracle_cand_xy=cand_xy_g, static_map_grid=sg1,
+                    z_gpu=z1_gpu,
+                    greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
+                )
+                h0 = out0["h"]
+                h1 = out1["h"]
+
+                at0, a10, a20 = out0["at_np"], out0["arg1_np"], out0["arg2_np"]
+                at1, a11, a21 = out1["at_np"], out1["arg1_np"], out1["arg2_np"]
+                if mixed_arch:
+                    if arch0 == "oracle_ptr":
+                        a10, a20 = _oracle_actions_to_resunet_coords(at0, a10, a20, mids_np, cand_xy_np)
+                    if arch1 == "oracle_ptr":
+                        a11, a21 = _oracle_actions_to_resunet_coords(at1, a11, a21, mids_np, cand_xy_np)
+
+                env.step_v5_into_bf16(
+                    at0, a10, a20,
+                    at1, a11, a21,
+                    obs0_np, tm0_np, pm0_np,
+                    rew_np, done_np, rnd_np, win_np, aw0_np, dt0_np,
+                    place_mode=env_place_mode,
+                    cand_bits_p0=cand0_np,
+                    coarse_bits_p0=cb0_np,
+                    obs_p1=obs1_np,
+                    type_mask_p1=tm1_np,
+                    ptr_mask_p1=pm1_np,
+                    cand_bits_p1=cand1_np,
+                    coarse_bits_p1=cb1_np,
+                    awake_p1=aw1_np,
+                    dt_p1=dt1_np,
+                    map_ids=mids_np,
+                )
+
+                done_mask = done_np > 0.5
+                if done_mask.any():
+                    just_done = done_mask & (~finished)
+                    if just_done.any():
+                        for i in np.flatnonzero(just_done):
+                            finished[i] = True
+                            rounds_list.append(int(rnd_np[i]))
+                            wc = int(win_np[i])
+                            if wc > 0:
+                                p0_wins += 1
+                            elif wc < 0:
+                                p1_wins += 1
+                            else:
+                                draws += 1
+                    d_gpu = torch.from_numpy(done_mask).to(device)
+                    h0[:, d_gpu, :] = 0.0
+                    h1[:, d_gpu, :] = 0.0
+
+                if finished.all():
+                    break
+
+            remaining -= take
+
+    return {
+        "completed": p0_wins + draws + p1_wins,
+        "p0_wins": p0_wins,
+        "draws": draws,
+        "p1_wins": p1_wins,
+        "rounds": rounds_list,
+    }
+
+
+def evaluate_v5_h2h_pair(
+    model_a: Any,
+    model_b: Any,
+    data_dir: str,
+    map_paths: List[str],
+    n_games: int,
+    batch_size: int,
+    frame_skip: int,
+    max_ticks: int,
+    greedy: bool,
+    sim2real_mask: Optional[Any],
+    device: Any,
+    amp_dtype: Any,
+    z_a: str = "",
+    z_b: str = "",
+) -> Dict[str, Any]:
+    n_ab = n_games // 2
+    n_ba = n_games - n_ab
+    ab = evaluate_v5_h2h_half(
+        model_a, model_b, data_dir, map_paths, n_ab, batch_size, frame_skip, max_ticks,
+        greedy, sim2real_mask, device, amp_dtype, z_p0=z_a, z_p1=z_b,
+    )
+    ba = evaluate_v5_h2h_half(
+        model_b, model_a, data_dir, map_paths, n_ba, batch_size, frame_skip, max_ticks,
+        greedy, sim2real_mask, device, amp_dtype, z_p0=z_b, z_p1=z_a,
+    )
+    a_wins = ab["p0_wins"] + ba["p1_wins"]
+    b_wins = ab["p1_wins"] + ba["p0_wins"]
+    draws = ab["draws"] + ba["draws"]
+    completed = a_wins + b_wins + draws
+    wr_a, lo_a, hi_a = wilson_ci(a_wins + 0.5 * draws, completed)
+    wr_p0, _, _ = wilson_ci(ab["p0_wins"] + 0.5 * ab["draws"], ab["completed"])
+    wr_p1, _, _ = wilson_ci(ba["p1_wins"] + 0.5 * ba["draws"], ba["completed"])
+    all_r = ab["rounds"] + ba["rounds"]
+    r_arr = np.asarray(all_r, dtype=np.float64) if all_r else np.zeros(1, dtype=np.float64)
+    return {
+        "completed": int(completed),
+        "a_wins": int(a_wins),
+        "draws": int(draws),
+        "b_wins": int(b_wins),
+        "wr_pct": round(100.0 * wr_a, 3),
+        "ci_lo_pct": round(100.0 * lo_a, 3),
+        "ci_hi_pct": round(100.0 * hi_a, 3),
+        "a_as_p0_wr_pct": round(100.0 * wr_p0, 2),
+        "a_as_p1_wr_pct": round(100.0 * wr_p1, 2),
+        "avg_round": round(float(np.mean(r_arr)) if completed > 0 else 0.0, 2),
+        "r18_pct": round(100.0 * float(np.sum(r_arr >= 18.0)) / max(completed, 1), 2) if completed > 0 else 0.0,
+        "r25_pct": round(100.0 * float(np.sum(r_arr >= 25.0)) / max(completed, 1), 2) if completed > 0 else 0.0,
+    }
+
+
+def _aggregate_v5_bot_results(per_bot: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    if not per_bot:
+        return {}
+    wins = sum(r["wins"] for r in per_bot.values())
+    draws = sum(r["draws"] for r in per_bot.values())
+    losses = sum(r["losses"] for r in per_bot.values())
+    completed = wins + draws + losses
+    pooled_wr, pooled_lo, pooled_hi = wilson_ci(wins + 0.5 * draws, completed)
+
+    def _m(k: str) -> float:
+        return float(np.mean([r[k] for r in per_bot.values()]))
+
+    return {
+        "completed": int(completed),
+        "wins": int(wins),
+        "draws": int(draws),
+        "losses": int(losses),
+        "macro_wr_pct": round(_m("wr_pct"), 3),
+        "pooled_wr_pct": round(100.0 * pooled_wr, 3),
+        "pooled_ci_lo_pct": round(100.0 * pooled_lo, 3),
+        "pooled_ci_hi_pct": round(100.0 * pooled_hi, 3),
+        "macro_avg_round": round(_m("avg_round"), 3),
+        "macro_r18_pct": round(_m("r18_pct"), 2),
+        "macro_r25_pct": round(_m("r25_pct"), 2),
+        "macro_pct_games_with_farm": round(_m("pct_games_with_farm"), 2),
+        "macro_avg_max_farms": round(_m("avg_max_farms"), 3),
+        "macro_avg_dart_places": round(_m("avg_dart_places"), 3),
+        "macro_avg_ace_places": round(_m("avg_ace_places"), 3),
+        "macro_avg_sends": round(_m("avg_sends"), 3),
+        "macro_avg_boosts": round(_m("avg_boosts"), 3),
+        "macro_avg_reserves": round(_m("avg_reserves"), 3),
+        "macro_avg_set_target": round(_m("avg_set_target"), 3),
+        "macro_avg_set_ace": round(_m("avg_set_ace"), 3),
+        "macro_wait1_pct": round(_m("wait1_pct"), 2),
+        "macro_wait4_pct": round(_m("wait4_pct"), 2),
+        "macro_wait12_pct": round(_m("wait12_pct"), 2),
+    }
+
+
+def render_v5_markdown(report: Dict[str, Any]) -> str:
+    env_meta = report["env"]
+    cfg = report["config"]
+    lines: List[str] = []
+    lines.append("# V5 Semi-MDP Policy Evaluation Scoreboard")
+    lines.append("")
+    lines.append(
+        f"- **Timestamp (UTC):** `{report['timestamp_utc']}` | **Elapsed:** `{report['elapsed_s']:.1f}s`"
+    )
+    lines.append(
+        f"- **Sim Provenance:** `sim_hash={env_meta['sim_hash'][:16]}...` | "
+        f"`SIM_PHYSICS_VERSION={env_meta['sim_physics_version']}` | "
+        f"`V5_OBS_DIM={env_meta['v5_obs_dim']}` | `V5_NUM_TYPES={env_meta['v5_num_types']}`"
+    )
+    lines.append(
+        f"- **Eval Config:** `games={cfg['games']}` | `frame_skip={cfg['frame_skip']}` | "
+        f"`max_ticks={cfg['max_ticks']}` | `greedy={cfg['greedy']}` | `sim2real={cfg['sim2real']}` | "
+        f"`maps={','.join(cfg['map_paths'])}`"
+    )
+    lines.append("")
+
+    for entry in report["checkpoints"]:
+        meta = entry["meta"]
+        bots = entry.get("bots", {})
+        agg = entry.get("aggregate", {})
+        lines.append(
+            f"## Checkpoint: `{meta['label']}` (`{meta['spatial_arch']}`, upd={meta['update']}, tag=`{meta['tag']}`, obs={meta['obs_dim']})"
+        )
+        lines.append("")
+        if not bots:
+            lines.append("_Bot suite skipped (`--skip-bots`)._")
+            lines.append("")
+            continue
+        lines.append(
+            "| Opponent | N | WR% [95% Wilson CI] | Avg R | R18+% | R25+% | Farm% | MaxF | W(1/4/12)% | Res | Tgt | AceM | Dart/Ace | Sends | Boosts |"
+        )
+        lines.append(
+            "| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | :---: | ---: | ---: |"
+        )
+        for bname, r in bots.items():
+            ci_str = f"**{r['wr_pct']:5.1f}%** [{r['ci_lo_pct']:4.1f}%, {r['ci_hi_pct']:4.1f}%]"
+            w_str = f"{r['wait1_pct']:.0f}/{r['wait4_pct']:.0f}/{r['wait12_pct']:.0f}"
+            da_str = f"{r['avg_dart_places']:.1f}/{r['avg_ace_places']:.1f}"
+            lines.append(
+                f"| {bname} | {r['completed']} | {ci_str} | {r['avg_round']:.1f} | "
+                f"{r['r18_pct']:.1f}% | {r['r25_pct']:.1f}% | {r['pct_games_with_farm']:.1f}% | "
+                f"{r['avg_max_farms']:.2f} | {w_str} | {r['avg_reserves']:.1f} | "
+                f"{r['avg_set_target']:.1f} | {r['avg_set_ace']:.1f} | {da_str} | "
+                f"{r['avg_sends']:.1f} | {r['avg_boosts']:.2f} |"
+            )
+        if agg:
+            ci_str = f"**{agg['pooled_wr_pct']:5.1f}%** [{agg['pooled_ci_lo_pct']:4.1f}%, {agg['pooled_ci_hi_pct']:4.1f}%]"
+            w_str = f"{agg['macro_wait1_pct']:.0f}/{agg['macro_wait4_pct']:.0f}/{agg['macro_wait12_pct']:.0f}"
+            da_str = f"{agg['macro_avg_dart_places']:.1f}/{agg['macro_avg_ace_places']:.1f}"
+            lines.append(
+                f"| **ALL (Macro {agg['macro_wr_pct']:.1f}%)** | {agg['completed']} | {ci_str} | "
+                f"{agg['macro_avg_round']:.1f} | {agg['macro_r18_pct']:.1f}% | {agg['macro_r25_pct']:.1f}% | "
+                f"{agg['macro_pct_games_with_farm']:.1f}% | {agg['macro_avg_max_farms']:.2f} | {w_str} | "
+                f"{agg['macro_avg_reserves']:.1f} | {agg['macro_avg_set_target']:.1f} | {agg['macro_avg_set_ace']:.1f} | "
+                f"{da_str} | {agg['macro_avg_sends']:.1f} | {agg['macro_avg_boosts']:.2f} |"
+            )
+        lines.append("")
+
+    ckpts = report["checkpoints"]
+    if len(ckpts) >= 2 and all(c.get("bots") for c in ckpts):
+        bot_names = list(ckpts[0]["bots"].keys())
+        lines.append("## Multi-Checkpoint Comparison (WR% [95% Wilson CI])")
+        lines.append("")
+        hdr = "| Checkpoint (`arch`, upd) | Pooled WR% | " + " | ".join(bot_names) + " |"
+        sep = "| :--- | :---: | " + " | ".join([":---:"] * len(bot_names)) + " |"
+        lines.append(hdr)
+        lines.append(sep)
+        for entry in ckpts:
+            m = entry["meta"]
+            agg = entry["aggregate"]
+            row = [
+                f"`{m['label']}` (`{m['spatial_arch']}`, {m['update']})",
+                f"**{agg['pooled_wr_pct']:.1f}%** [{agg['pooled_ci_lo_pct']:.1f}-{agg['pooled_ci_hi_pct']:.1f}]",
+            ]
+            for bn in bot_names:
+                r = entry["bots"][bn]
+                row.append(f"{r['wr_pct']:.1f}% [{r['ci_lo_pct']:.1f}-{r['ci_hi_pct']:.1f}]")
+            lines.append("| " + " | ".join(row) + " |")
+        lines.append("")
+
+    h2h = report.get("h2h")
+    if h2h and h2h.get("matrix"):
+        labels = [c["meta"]["label"] for c in ckpts]
+        mat = h2h["matrix"]
+        lines.append(f"## Mirror-Balanced H2H Payoff Matrix (`N={h2h['games_per_pair']}` games/pair, row vs col)")
+        lines.append("")
+        lines.append("| Row \\ Col | " + " | ".join(f"`{lb}`" for lb in labels) + " |")
+        lines.append("| :--- | " + " | ".join([":---:"] * len(labels)) + " |")
+        for i, row_lb in enumerate(labels):
+            cells = []
+            for j, col_lb in enumerate(labels):
+                if i == j:
+                    cells.append("—")
+                else:
+                    c = mat[row_lb][col_lb]
+                    cells.append(f"**{c['wr_pct']:.1f}%** [{c['ci_lo_pct']:.1f}-{c['ci_hi_pct']:.1f}]")
+            lines.append(f"| `{row_lb}` | " + " | ".join(cells) + " |")
+        lines.append("")
+
+        nash = h2h.get("nash")
+        if nash and nash.get("weights"):
+            lines.append(
+                f"### Exact Zero-Sum Maximin Nash Equilibrium (`solver={nash['solver']}`, "
+                f"`game_val={nash['game_value']:+.4f}`, `max_expl={nash['max_exploitability']:.6f}`)"
+            )
+            lines.append("")
+            lines.append("| Strategy | Nash Weight% | Expected WR% vs Nash |")
+            lines.append("| :--- | ---: | ---: |")
+            w_map = nash["weights"]
+            ev_map = nash.get("expected_wr_vs_nash_pct", {})
+            for lb in labels:
+                wp = 100.0 * float(w_map.get(lb, 0.0))
+                ev = float(ev_map.get(lb, 50.0))
+                lines.append(f"| `{lb}` | **{wp:5.1f}%** | {ev:5.1f}% |")
+            lines.append("")
+
+    return "\n".join(lines)
+
+
+def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        description="High-Precision V5 Policy Scoreboard with Wilson 95% CIs, V5 telemetry, and cross-arch H2H matrix."
+    )
+    p.add_argument("--ckpt", action="append", default=[], help="Checkpoint path (repeatable; supports path:z syntax)")
+    p.add_argument("--ckpts", nargs="+", default=[], help="One or more checkpoint paths (supports path:z syntax, e.g. main.pt:farm main.pt:rush)")
+    p.add_argument("--strategy-z", type=str, default="", choices=("", "uncond", "rush", "farm", "macro", "zero"), help="Default strategy latent z if not specified per-ckpt via path:z")
+    p.add_argument("--games", type=int, default=400, help="Games per bot per checkpoint (default: 400)")
+    p.add_argument("--batch-size", type=int, default=256, help="Concurrent VecOffsideEnv batch size (default: 256)")
+    p.add_argument("--bots", type=str, default=",".join(DEFAULT_BOT_POOL))
+    p.add_argument("--h2h", action="store_true", help="Run mirror-balanced pairwise H2H payoff matrix")
+    p.add_argument("--h2h-games", type=int, default=0, help="Games per H2H pair (default: --games)")
+    p.add_argument("--skip-bots", action="store_true", help="Skip scripted bot suite")
+    p.add_argument("--frame-skip", type=int, default=6)
+    p.add_argument("--max-ticks", type=int, default=20000)
+    p.add_argument("--greedy", action="store_true")
+    p.add_argument("--data-dir", type=str, default="data")
+    p.add_argument("--map-path", type=str, default="data/maps/offside.toml")
+    p.add_argument("--sim2real", action="store_true")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--device", type=str, default="auto", choices=("auto", "cuda", "cpu"))
+    p.add_argument("--out-json", type=str, default="")
+    p.add_argument("--out-md", type=str, default="")
+    return p.parse_args(argv)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = parse_args(argv)
+    ckpt_paths_raw = list(args.ckpt) + list(args.ckpts)
+    if not ckpt_paths_raw:
+        raise SystemExit("Error: provide at least one checkpoint via --ckpt or --ckpts.")
+
+    ckpt_specs: List[Tuple[Path, str]] = []
+    for raw in ckpt_paths_raw:
+        p, z_role = parse_ckpt_z_spec(raw, default_z=args.strategy_z)
+        if not p.exists():
+            raise SystemExit(f"Error: checkpoint not found: {p}")
+        ckpt_specs.append((p, z_role))
+
+    bots = [] if args.skip_bots else resolve_bots(args.bots)
+    map_paths = [m.strip() for m in args.map_path.split(",") if m.strip()]
+
+    import torch
+    import btdb_env
+    from rl.train_v5 import build_sim2real_obs_mask
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    device = torch.device("cuda" if (args.device != "cpu" and torch.cuda.is_available()) else "cpu")
+    amp_dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
+
+    v5_obs_dim = int(btdb_env.V5_OBS_DIM)
+    sim_phys_ver = str(getattr(btdb_env, "SIM_PHYSICS_VERSION", "unknown"))
+    sim_hash_val = str(btdb_env.sim_hash(args.data_dir, map_paths))
+    sim2real_mask = build_sim2real_obs_mask(v5_obs_dim, device, amp_dtype) if args.sim2real else None
+
+    t0 = time.perf_counter()
+    models: List[Any] = []
+    metas: List[Dict[str, Any]] = []
+    loaded_cache: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
+    for p, z_role in ckpt_specs:
+        key = str(p.resolve())
+        if key in loaded_cache:
+            base_m, base_meta = loaded_cache[key]
+            m = base_m
+            meta = dict(base_meta)
+            meta["strategy_z"] = z_role
+            meta["label"] = f"{p.stem}:{z_role}" if z_role else p.stem
+        else:
+            m, meta = _load_v5_for_eval(p, device, amp_dtype, strategy_z=z_role)
+            loaded_cache[key] = (m, meta)
+        models.append(m)
+        metas.append(meta)
+    _dedupe_labels(metas)
+
+    ckpt_reports: List[Dict[str, Any]] = []
+    for idx, (model, meta) in enumerate(zip(models, metas)):
+        per_bot: Dict[str, Dict[str, Any]] = {}
+        if bots:
+            print(
+                f"[V5-EVAL {idx + 1}/{len(models)}] {meta['label']} ({meta['spatial_arch']}, upd={meta['update']}) "
+                f"across {len(bots)} bots x {args.games} games...",
+                file=sys.stderr,
+                flush=True,
+            )
+            for bname, bmode in bots:
+                res = evaluate_v5_vs_bot(
+                    model=model,
+                    data_dir=args.data_dir,
+                    map_paths=map_paths,
+                    bot_mode=bmode,
+                    n_games=args.games,
+                    batch_size=args.batch_size,
+                    frame_skip=args.frame_skip,
+                    max_ticks=args.max_ticks,
+                    greedy=args.greedy,
+                    sim2real_mask=sim2real_mask,
+                    device=device,
+                    amp_dtype=amp_dtype,
+                    strategy_z=meta.get("strategy_z", ""),
+                )
+                per_bot[bname] = res
+                print(
+                    f"  -> {bname:12s}: {res['wr_pct']:5.1f}% [{res['ci_lo_pct']:4.1f}%, {res['ci_hi_pct']:4.1f}%] "
+                    f"| R={res['avg_round']:.1f} | Farm={res['pct_games_with_farm']:.0f}% (max {res['avg_max_farms']:.2f}) "
+                    f"| W={res['wait1_pct']:.0f}/{res['wait4_pct']:.0f}/{res['wait12_pct']:.0f}% "
+                    f"| Res={res['avg_reserves']:.1f} Tgt={res['avg_set_target']:.1f} AceM={res['avg_set_ace']:.1f}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+        ckpt_reports.append(
+            {
+                "meta": meta,
+                "bots": per_bot,
+                "aggregate": _aggregate_v5_bot_results(per_bot),
+            }
+        )
+
+    h2h_section: Optional[Dict[str, Any]] = None
+    if args.h2h and len(models) >= 2:
+        h2h_games = args.h2h_games if args.h2h_games > 0 else args.games
+        labels = [m["label"] for m in metas]
+        matrix: Dict[str, Dict[str, Any]] = {lb: {} for lb in labels}
+        pairs_summary: List[Dict[str, Any]] = []
+        print(
+            f"[V5-H2H] Running mirror-balanced matrix ({len(models)} ckpts, {h2h_games} games/pair)...",
+            file=sys.stderr,
+            flush=True,
+        )
+        for i in range(len(models)):
+            for j in range(i + 1, len(models)):
+                res_ij = evaluate_v5_h2h_pair(
+                    models[i], models[j], args.data_dir, map_paths, h2h_games,
+                    args.batch_size, args.frame_skip, args.max_ticks,
+                    args.greedy, sim2real_mask, device, amp_dtype,
+                    z_a=metas[i].get("strategy_z", ""),
+                    z_b=metas[j].get("strategy_z", ""),
+                )
+                wr_ji, lo_ji, hi_ji = wilson_ci(res_ij["b_wins"] + 0.5 * res_ij["draws"], res_ij["completed"])
+                res_ji = {
+                    "completed": res_ij["completed"],
+                    "a_wins": res_ij["b_wins"],
+                    "draws": res_ij["draws"],
+                    "b_wins": res_ij["a_wins"],
+                    "wr_pct": round(100.0 * wr_ji, 3),
+                    "ci_lo_pct": round(100.0 * lo_ji, 3),
+                    "ci_hi_pct": round(100.0 * hi_ji, 3),
+                    "a_as_p0_wr_pct": round(100.0 - res_ij["a_as_p1_wr_pct"], 2),
+                    "a_as_p1_wr_pct": round(100.0 - res_ij["a_as_p0_wr_pct"], 2),
+                    "avg_round": res_ij["avg_round"],
+                    "r18_pct": res_ij["r18_pct"],
+                    "r25_pct": res_ij["r25_pct"],
+                }
+                matrix[labels[i]][labels[j]] = res_ij
+                matrix[labels[j]][labels[i]] = res_ji
+                pairs_summary.append({"a": labels[i], "b": labels[j], **res_ij})
+                print(
+                    f"  -> {labels[i]} ({metas[i]['spatial_arch']}) vs {labels[j]} ({metas[j]['spatial_arch']}): "
+                    f"{res_ij['wr_pct']:5.1f}% [{res_ij['ci_lo_pct']:4.1f}%, {res_ij['ci_hi_pct']:4.1f}%] "
+                    f"(P0={res_ij['a_as_p0_wr_pct']:.1f}%, P1={res_ij['a_as_p1_wr_pct']:.1f}%)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+        # Compute Exact Zero-Sum Maximin Nash Equilibrium over antisymmetric payoff matrix A
+        M = len(models)
+        A_mat = np.zeros((M, M), dtype=np.float64)
+        for i in range(M):
+            for j in range(M):
+                if i != j:
+                    A_mat[i, j] = (float(matrix[labels[i]][labels[j]]["wr_pct"]) - 50.0) / 50.0
+        nash_w, nash_val, nash_expl, nash_solver = solve_zero_sum_nash(A_mat)
+        exp_payoff_vs_nash = A_mat @ nash_w
+        nash_summary = {
+            "solver": nash_solver,
+            "game_value": round(float(nash_val), 6),
+            "max_exploitability": round(float(nash_expl), 6),
+            "weights": {lb: round(float(w), 6) for lb, w in zip(labels, nash_w.tolist())},
+            "expected_wr_vs_nash_pct": {
+                lb: round(50.0 + 50.0 * float(ev), 3) for lb, ev in zip(labels, exp_payoff_vs_nash.tolist())
+            },
+        }
+        print(
+            f"[V5-NASH] ({nash_solver}, expl={nash_expl:.6f}): "
+            + ", ".join(f"{lb}={100.0*w:.1f}%" for lb, w in zip(labels, nash_w.tolist())),
+            file=sys.stderr,
+            flush=True,
+        )
+        h2h_section = {
+            "games_per_pair": int(h2h_games),
+            "matrix": matrix,
+            "pairs": pairs_summary,
+            "nash": nash_summary,
+        }
+
+    elapsed = time.perf_counter() - t0
+    report: Dict[str, Any] = {
+        "timestamp_utc": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "elapsed_s": round(elapsed, 2),
+        "env": {
+            "sim_hash": sim_hash_val,
+            "sim_physics_version": sim_phys_ver,
+            "v5_obs_dim": v5_obs_dim,
+            "v5_num_types": int(btdb_env.V5_NUM_TYPES),
+            "device": str(device),
+            "dtype": str(amp_dtype),
+        },
+        "config": {
+            "games": int(args.games),
+            "batch_size": int(args.batch_size),
+            "bots": [b[0] for b in bots],
+            "frame_skip": int(args.frame_skip),
+            "max_ticks": int(args.max_ticks),
+            "greedy": bool(args.greedy),
+            "sim2real": bool(args.sim2real),
+            "seed": int(args.seed),
+            "data_dir": args.data_dir,
+            "map_paths": map_paths,
+            "h2h": bool(args.h2h),
+        },
+        "checkpoints": ckpt_reports,
+        "h2h": h2h_section,
+    }
+
+    md = render_v5_markdown(report)
+    print(md)
+
+    if args.out_json:
+        out_p = Path(args.out_json)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"[SAVED] JSON -> {out_p}", file=sys.stderr)
+
+    if args.out_md:
+        out_m = Path(args.out_md)
+        out_m.parent.mkdir(parents=True, exist_ok=True)
+        out_m.write_text(md, encoding="utf-8")
+        print(f"[SAVED] Markdown -> {out_m}", file=sys.stderr)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -102,14 +102,15 @@ bank_capacity = 5000.0
 bia_income_by_p1 = [1500.0, 1560.0, 1770.0]
 bia_interest_rate = 0.20
 bia_capacity = 20000.0
+bia_eco_per_round = 80.0                 # Authentic BTDB1 v6.24 BIA end-of-round eco bonus (+80 eco/round)
 
 [monkey_ace]
 base_cost = 850.0                        # Verified live v6.24 HUD & wiki v6.12
 footprint_radius = 18.0                  # 50x21 rectangle in BTDB1 Mobile/Steam
-flight_speed = 135.0
-circle_radius = 88.0
-figure_radius = 65.0                     # Radius R_8 of each tangent lobe circle in Fig8 / FigInf (260px full span)
-turn_radius = 52.0                       # Tighter than R_8=65 for crisp continuous steering & lobe convergence
+flight_speed = 185.0                     # Live BTDB1 v6.24 Sandbox measured (185.7 / 186.8 / 181.9 px/s)
+circle_radius = 196.0                    # Live BTDB1 v6.24 Sandbox measured (R_O = 196.25 px, RMS 5.85 px)
+figure_radius = 128.0                    # Live BTDB1 v6.24 Sandbox measured (8: R~132-138, dy=+-257; Inf: R~115-128, dx=+-236)
+turn_radius = 105.0                      # Tighter than R_8=128 for crisp continuous steering & lobe convergence
 path_switch_cooldown_s = 0.20            # Per-tower Ace path switch cooldown (allows rapid 3-click lobe-lock micro)
 
 # Exact BTDB1 Mobile/Steam Ace paths:
@@ -120,7 +121,7 @@ path2_costs = [200.0, 350.0, 3300.0, 17000.0]
 
 base_attack_cooldown_s = 2.29            # Exact BTDB1 Mobile 0-0 Ace volley interval
 rapid_fire_mult = 0.625                  # 60% faster on base/Neva-Miss
-ods_rapid_fire_mult = 0.70               # ~43% faster on ODS
+ods_rapid_fire_mult = 0.70               # ~43% faster on ODS (live Sandbox measured: 0.719s)
 base_dart_count = 8
 neva_miss_dart_count = 10                # v6.22 buff: 8 -> 10 seeking darts
 neva_miss_cooldown_s = 1.20              # v6.13 buff: 1.43s -> 1.2s
@@ -130,9 +131,9 @@ ods_dart_pierce = 13                     # v6.17 nerf: 15 -> 13 pierce
 base_dart_pierce = 5
 sharper_darts_pierce_bonus = 4           # v6.18: +4 pierce
 dart_damage = 1
-dart_speed = 620.0
+dart_speed = 364.0                       # Live BTDB1 v6.24 Sandbox measured (363.6 px/s)
 dart_radius = 5.5
-dart_lifetime_s = 1.15
+dart_lifetime_s = 0.95                   # Live BTDB1 v6.24 Sandbox measured (max_observed_lifetime_s=0.95s, 345.4px @ 363.6px/s + pitch-edge despawn)
 
 # Neva-Miss homing turn rate (rad/s)
 neva_miss_turn_rate = 10.5

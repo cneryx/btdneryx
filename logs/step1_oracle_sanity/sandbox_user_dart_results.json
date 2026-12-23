@@ -1,0 +1,181 @@
+{
+  "detected_xy": [
+    238.6,
+    335.0
+  ],
+  "dist_track_px": 55.04,
+  "terrain_lut": "LAND (0)",
+  "oracle_comparison": {
+    "user_dart": {
+      "grid_xy": [
+        240.0,
+        334.0
+      ],
+      "dist_px": 1.72,
+      "score_ai": 124.0,
+      "score_sent": 120.0,
+      "score_total": 122.0,
+      "percentile": 92.47,
+      "rank": 216,
+      "total": 2883
+    },
+    "trip_oracle_1": {
+      "grid_xy": [
+        200.0,
+        230.0
+      ],
+      "dist_px": 0.0,
+      "score_ai": 142.0,
+      "score_sent": 128.0,
+      "score_total": 135.0,
+      "percentile": 99.34,
+      "rank": 20,
+      "total": 2883
+    },
+    "trip_oracle_2": {
+      "grid_xy": [
+        248.0,
+        334.0
+      ],
+      "dist_px": 0.0,
+      "score_ai": 135.0,
+      "score_sent": 134.0,
+      "score_total": 134.5,
+      "percentile": 99.2,
+      "rank": 25,
+      "total": 2883
+    },
+    "trip_oracle_3": {
+      "grid_xy": [
+        224.0,
+        254.0
+      ],
+      "dist_px": 0.0,
+      "score_ai": 152.0,
+      "score_sent": 149.0,
+      "score_total": 150.5,
+      "percentile": 100.0,
+      "rank": 1,
+      "total": 2883
+    },
+    "trip_median": {
+      "grid_xy": [
+        120.0,
+        558.0
+      ],
+      "dist_px": 0.0,
+      "score_ai": 92.0,
+      "score_sent": 101.0,
+      "score_total": 96.5,
+      "percentile": 55.9,
+      "rank": 1276,
+      "total": 2883
+    }
+  },
+  "runs": [
+    {
+      "role": "dart_trip",
+      "spot_id": "user_dart",
+      "label": "User Spot (239,335)",
+      "canonical_xy": [
+        238.6,
+        335.0
+      ],
+      "placed_xy": [
+        238.6,
+        335.0
+      ],
+      "upgrade": "0-3",
+      "mode": "static_first",
+      "stream_name": "dense_rainbow_yellow_36",
+      "repeat_idx": 0,
+      "pops": 115,
+      "pops_raw_ocr": "Pops: 115",
+      "pops_conf": 0.989,
+      "target_start_ocr": "Target:Eirst",
+      "target_end_ocr": "Target:Eirst",
+      "switches_executed": 0,
+      "elapsed_s": 21.72,
+      "crop_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\step1_oracle_sanity\\live_crops\\dart_trip__user_dart__static_first__r0.png",
+      "notes": ""
+    },
+    {
+      "role": "dart_trip",
+      "spot_id": "user_dart",
+      "label": "User Spot (239,335)",
+      "canonical_xy": [
+        238.6,
+        335.0
+      ],
+      "placed_xy": [
+        238.6,
+        335.0
+      ],
+      "upgrade": "0-3",
+      "mode": "static_close",
+      "stream_name": "dense_rainbow_yellow_36",
+      "repeat_idx": 0,
+      "pops": 125,
+      "pops_raw_ocr": "Pops: 125",
+      "pops_conf": 0.968,
+      "target_start_ocr": "Target: Close",
+      "target_end_ocr": "Target: Close",
+      "switches_executed": 0,
+      "elapsed_s": 22.78,
+      "crop_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\step1_oracle_sanity\\live_crops\\dart_trip__user_dart__static_close__r0.png",
+      "notes": ""
+    },
+    {
+      "role": "dart_trip",
+      "spot_id": "user_dart",
+      "label": "User Spot (239,335)",
+      "canonical_xy": [
+        238.6,
+        335.0
+      ],
+      "placed_xy": [
+        238.6,
+        335.0
+      ],
+      "upgrade": "0-3",
+      "mode": "static_last",
+      "stream_name": "dense_rainbow_yellow_36",
+      "repeat_idx": 0,
+      "pops": 119,
+      "pops_raw_ocr": "Pops: 119",
+      "pops_conf": 0.989,
+      "target_start_ocr": "Target:Last",
+      "target_end_ocr": "Target:Last",
+      "switches_executed": 0,
+      "elapsed_s": 23.84,
+      "crop_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\step1_oracle_sanity\\live_crops\\dart_trip__user_dart__static_last__r0.png",
+      "notes": ""
+    },
+    {
+      "role": "dart_trip",
+      "spot_id": "user_dart",
+      "label": "User Spot (239,335)",
+      "canonical_xy": [
+        238.6,
+        335.0
+      ],
+      "placed_xy": [
+        238.6,
+        335.0
+      ],
+      "upgrade": "0-3",
+      "mode": "micro_target",
+      "stream_name": "dense_rainbow_yellow_36",
+      "repeat_idx": 0,
+      "pops": 118,
+      "pops_raw_ocr": "Pops: 118",
+      "pops_conf": 0.989,
+      "target_start_ocr": "Target: Close",
+      "target_end_ocr": "Target: Close",
+      "switches_executed": 5,
+      "elapsed_s": 23.28,
+      "crop_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\step1_oracle_sanity\\live_crops\\dart_trip__user_dart__micro_target__r0.png",
+      "notes": ""
+    }
+  ]
+}

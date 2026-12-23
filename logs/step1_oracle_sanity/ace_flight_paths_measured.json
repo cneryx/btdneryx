@@ -1,0 +1,215 @@
+{
+  "pad_canon": [
+    240.0,
+    320.0
+  ],
+  "upgrade": "1-3",
+  "sell_price_verified": 4160,
+  "paths": {
+    "circle": {
+      "n_points": 288,
+      "duration_s": 8.981,
+      "center_canon": [
+        241.31,
+        321.47
+      ],
+      "center_offset_from_pad": [
+        1.31,
+        1.47
+      ],
+      "radius_px": 196.25,
+      "radial_rms_px": 5.85,
+      "omega_rad_s": 0.9465,
+      "period_s": 6.639,
+      "flight_speed_from_omega_r": 185.74,
+      "flight_speed_finite_diff": {
+        "mean": 187.33,
+        "median": 185.1,
+        "p10": 170.07,
+        "p90": 203.46,
+        "samples": 284
+      },
+      "rotation_dir_canon_ydown": "CCW",
+      "rotation_dir_right_pitch_ydown": "CW",
+      "bounds_canon": {
+        "x_min": 38.4,
+        "x_max": 443.0,
+        "y_min": 127.1,
+        "y_max": 513.3
+      },
+      "out_of_pitch_bounds": false,
+      "verified_icon": "circle (ar=0.96)",
+      "captured_frames": 288
+    },
+    "fig8": {
+      "n_points": 287,
+      "duration_s": 8.983,
+      "pad_canon": [
+        240.0,
+        320.0
+      ],
+      "bounds_canon": {
+        "x_min": 100.8,
+        "x_max": 380.5,
+        "y_min": 61.2,
+        "y_max": 576.0,
+        "dx_min": -139.2,
+        "dx_max": 140.5,
+        "dy_min": -258.8,
+        "dy_max": 256.0
+      },
+      "top_lobe": {
+        "n_points": 125,
+        "circle_center_canon": [
+          235.46,
+          196.96
+        ],
+        "circle_offset_from_pad": [
+          -4.54,
+          -123.04
+        ],
+        "circle_radius_px": 131.72,
+        "circle_rms_px": 7.97,
+        "bbox_half_rx": 139.49,
+        "bbox_half_ry": 123.25,
+        "aspect_rx_over_ry": 1.132,
+        "rotation_dir_canon_ydown": "CW",
+        "rotation_dir_right_pitch_ydown": "CCW"
+      },
+      "bottom_lobe": {
+        "n_points": 113,
+        "circle_center_canon": [
+          240.74,
+          439.41
+        ],
+        "circle_offset_from_pad": [
+          0.74,
+          119.41
+        ],
+        "circle_radius_px": 138.05,
+        "circle_rms_px": 1.38,
+        "bbox_half_rx": 139.86,
+        "bbox_half_ry": 121.88,
+        "aspect_rx_over_ry": 1.148,
+        "rotation_dir_canon_ydown": "CCW",
+        "rotation_dir_right_pitch_ydown": "CW"
+      },
+      "flight_speed_finite_diff": {
+        "mean": 191.98,
+        "median": 186.83,
+        "p10": 176.51,
+        "p90": 209.9,
+        "samples": 283
+      },
+      "out_of_pitch_bounds": false,
+      "verified_icon": "fig8 (ar=0.60)",
+      "captured_frames": 287
+    },
+    "figinf": {
+      "n_points": 275,
+      "duration_s": 8.984,
+      "pad_canon": [
+        240.0,
+        320.0
+      ],
+      "bounds_canon": {
+        "x_min": 4.1,
+        "x_max": 476.0,
+        "y_min": 192.4,
+        "y_max": 453.1,
+        "dx_min": -235.9,
+        "dx_max": 236.0,
+        "dy_min": -127.6,
+        "dy_max": 133.1
+      },
+      "left_lobe": {
+        "n_points": 126,
+        "circle_center_canon": [
+          114.45,
+          312.81
+        ],
+        "circle_offset_from_pad": [
+          -125.55,
+          -7.19
+        ],
+        "circle_radius_px": 114.53,
+        "circle_rms_px": 11.54,
+        "bbox_half_rx": 111.87,
+        "bbox_half_ry": 116.34,
+        "aspect_rx_over_ry": 0.962,
+        "rotation_dir_canon_ydown": "CW",
+        "rotation_dir_right_pitch_ydown": "CCW"
+      },
+      "right_lobe": {
+        "n_points": 106,
+        "circle_center_canon": [
+          354.3,
+          323.84
+        ],
+        "circle_offset_from_pad": [
+          114.3,
+          3.84
+        ],
+        "circle_radius_px": 127.7,
+        "circle_rms_px": 10.25,
+        "bbox_half_rx": 111.27,
+        "bbox_half_ry": 130.37,
+        "aspect_rx_over_ry": 0.853,
+        "rotation_dir_canon_ydown": "CCW",
+        "rotation_dir_right_pitch_ydown": "CW"
+      },
+      "flight_speed_finite_diff": {
+        "mean": 185.68,
+        "median": 181.85,
+        "p10": 157.15,
+        "p90": 216.11,
+        "samples": 265
+      },
+      "out_of_pitch_bounds": false,
+      "verified_icon": "figinf (ar=1.67)",
+      "captured_frames": 288
+    }
+  },
+  "ods_darts": {
+    "ods_cooldown_median_s": 0.7194,
+    "ods_cooldown_samples_s": [
+      0.7229,
+      0.747,
+      0.6554,
+      0.7189,
+      0.7194,
+      0.6879,
+      0.7808,
+      0.6561,
+      0.7503
+    ],
+    "dart_count_per_volley": 16,
+    "tracked_rays_total": 30,
+    "dart_speed_median_px_s": 363.6,
+    "dart_speed_p10_p90_px_s": [
+      349.4,
+      381.1
+    ],
+    "open_max_dist_median_px": 161.4,
+    "open_max_dist_p90_px": 238.5,
+    "max_observed_dist_px": 345.4,
+    "open_lifetime_median_s": 0.455,
+    "open_lifetime_p90_s": 0.656,
+    "max_observed_lifetime_s": 0.95,
+    "despawns_at_pitch_boundary": true,
+    "boundary_extents_right_pitch": {
+      "x_min": 13.0,
+      "x_max": 474.0,
+      "y_min": 40.3,
+      "y_max": 627.9
+    },
+    "boundary_crossings": {
+      "left_wall": 0,
+      "right_goal": 0,
+      "top": 0,
+      "bottom": 0
+    },
+    "proof_image": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\step1_oracle_sanity\\ace_darts_proof_circle.png"
+  },
+  "plot_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\step1_oracle_sanity\\ace_flight_paths_measured.png"
+}

@@ -122,7 +122,7 @@ impl DfaStandardBot {
         }
 
         // Emergency Red Hot Spikes near goal if bloons are about to leak (and no spikes already sitting near goal)
-        let has_goal_spikes = p.spike_piles.iter().any(|s| s.dist > map.ai_path.total_length * 0.75);
+        let has_goal_spikes = p.spike_piles.iter().any(|s| s.dist > map.sent_path.total_length * 0.75);
         if state.pregame_remaining_s <= 0.0
             && max_frac > 0.76
             && threat_rbe >= 12
@@ -752,10 +752,10 @@ impl ProFarmBot {
                 }
             }
         }
-        // Real BTDB1 Ground Zero buy-nuke-sell micro on R20+ if multi-MOAB/BFB/ZOMG wave hits while GZ is on cooldown!
+        // Real BTDB1 Ground Zero buy-nuke-sell micro on R20+ if multi-MOAB/BFB/ZOMG or post-MOAB Ceramic flood hits while GZ is on cooldown!
         if (heavy_moab_wave && moab_max_frac > 0.38)
             || (has_bfb_or_zomg && moab_max_frac > 0.34)
-            || (threat_rbe >= 450 && max_frac > 0.50)
+            || (threat_rbe >= 450 && max_frac > 0.22)
         {
             if let Some(&ai) = aces.iter().find(|&&ai| p.towers[ai].path2 == 4 && p.towers[ai].ability_cooldown > 5.0) {
                 let gz_sell = p.towers[ai].total_invested * cfg.towers.sell_ratio;
@@ -764,7 +764,9 @@ impl ProFarmBot {
                 if p.cash + gz_sell >= gz_rebuy {
                     actions.push(Action::Sell { tower_id: p.towers[ai].id });
                     return;
-                } else if !farms.is_empty() && (moab_max_frac > 0.42 || has_bfb_or_zomg) {
+                } else if !farms.is_empty()
+                    && (moab_max_frac > 0.42 || has_bfb_or_zomg || (threat_rbe >= 450 && max_frac > 0.22))
+                {
                     if let Some(&fi) = farms.iter().min_by(|&&a, &&b| p.towers[a].total_invested.total_cmp(&p.towers[b].total_invested)) {
                         actions.push(Action::Sell { tower_id: p.towers[fi].id });
                         return;
@@ -795,7 +797,7 @@ impl ProFarmBot {
         }
 
         // 2. Reactive Red Hot Spikes & Tower Boost (v8: conserve Spikes R1-R9; NEVER die holding unused TB!)
-        let has_goal_spikes = p.spike_piles.iter().any(|s| s.dist > map.ai_path.total_length * 0.78);
+        let has_goal_spikes = p.spike_piles.iter().any(|s| s.dist > map.sent_path.total_length * 0.78);
         let need_spikes = if state.round <= 9 {
             max_frac > 0.72 && ((p.lives <= 80 && threat_rbe >= 15) || threat_rbe >= 55)
         } else {
@@ -1006,7 +1008,7 @@ impl ProFarmBot {
 
         // 4. Reactive early/mid rush defense (v9: crisp R4-R10 Triple Dart scaling + short/multilane map safety!)
         let is_oldschool = cfg.towers.boosts.starting_tower_boosts == 0;
-        let short_or_split = is_multilane || map.ai_rbs(cfg.bloons.red_speed_px_per_s) < 13.5;
+        let short_or_split = is_multilane || map.ai_rbs(map.effective_red_speed(cfg.bloons.red_speed_px_per_s)) < 13.5;
         let panic_sell = p.lives <= 65 && max_frac > 0.65 && threat_rbe >= 35;
         let desired_trips = if state.round >= 10 && (sent_rbe >= 95 || heavy_rush || p.lives <= 80) {
             // v10: Cap at 4 Trip Darts until 2nd Juggernaut is online so we never dump $2,500 into 6 Trip Darts
@@ -1030,7 +1032,10 @@ impl ProFarmBot {
             1
         };
 
-        if !has_moab && n_trip_darts < desired_trips {
+        let need_emergency_gz = (heavy_moab_wave || (state.round >= 18 && threat_rbe >= 450))
+            && !aces.iter().any(|&ai| p.towers[ai].path2 == 4);
+
+        if !has_moab && !need_emergency_gz && n_trip_darts < desired_trips {
             // Upgrade an existing non-jugg dart to 0-3 first, or place a new one
             if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 < 3 && p.towers[di].path1 <= 2) {
                 let d = &p.towers[di];
@@ -1082,7 +1087,7 @@ impl ProFarmBot {
         } else {
             0
         };
-        if (has_jugg || has_camo) && n_camo_trips < desired_camo {
+        if !need_emergency_gz && (has_jugg || has_camo) && n_camo_trips < desired_camo {
             if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].path1 < 2) {
                 let d = &p.towers[di];
                 if let Some(cost) = d.upgrade_cost(0, &cfg.towers) {
@@ -1133,7 +1138,7 @@ impl ProFarmBot {
         } else {
             0
         };
-        if !has_moab && n_juggs < desired_juggs {
+        if !has_moab && !need_emergency_gz && n_juggs < desired_juggs {
             let jugg_cand = darts.iter().map(|&di| &p.towers[di]).find(|d| d.path2 <= 2 && d.path1 < 4);
             if let Some(d) = jugg_cand {
                 if let Some(cost) = d.upgrade_cost(0, &cfg.towers) {
@@ -1192,7 +1197,7 @@ impl ProFarmBot {
         } else {
             0
         };
-        if n_camo_trips < desired_camo {
+        if !need_emergency_gz && n_camo_trips < desired_camo {
             if let Some(&di) = darts.iter().find(|&&di| p.towers[di].path2 >= 3 && p.towers[di].path1 < 2) {
                 let d = &p.towers[di];
                 if let Some(cost) = d.upgrade_cost(0, &cfg.towers) {
@@ -1218,7 +1223,7 @@ impl ProFarmBot {
             .map(|&fi| p.towers[fi].total_invested * cfg.towers.sell_ratio)
             .sum();
 
-        if heavy_moab_wave && !has_gz {
+        if (heavy_moab_wave || (state.round >= 18 && threat_rbe >= 450)) && !has_gz {
             // Compute exact remaining cost to reach x-4 Ground Zero on our best eligible Ace (or fresh 0-4 Ace)
             let best_ace = aces
                 .iter()

@@ -27,7 +27,7 @@ pub const SPATIAL_WORDS: usize = (SPATIAL_CELLS + 63) / 64; // 19 u64 words
 pub const SPATIAL_FINE_W: usize = 8;
 pub const SPATIAL_FINE_H: usize = 8;
 pub const SPATIAL_FINE_CELLS: usize = SPATIAL_FINE_W * SPATIAL_FINE_H; // 64 exact 2x2px sub-pixels (1 u64!)
-pub const SPATIAL_FEAT_DIM: usize = 10;
+pub const SPATIAL_FEAT_DIM: usize = 11;
 
 /// Legacy Offside fixed anchor zones (preserved bit-for-bit for v2 checkpoint compatibility).
 pub const OFFSIDE_LEGACY_DART_ZONES: [[f32; 2]; NUM_DART_ZONES] = [
@@ -206,7 +206,7 @@ pub struct SpatialGrid {
     /// Exact static 1200-bit coarse block legality mask (`[Dart, Farm, Ace]`, bit c set iff `fine_static[k][c] != 0`).
     pub coarse_static: [[u64; SPATIAL_WORDS]; 3],
     /// Neutral raw geometric descriptors per coarse block (`1200` entries):
-    /// `[valid_dart, x_norm, y_norm, dist_to_track_norm, cov_r55_norm, cov_r132_norm, straight_norm, bend_norm, mean_frac, farm_clear_norm]`
+    /// `[valid_dart, x_norm, y_norm, dist_to_track_norm, cov_r55_norm, cov_r132_norm, straight_norm, bend_norm, ai_mean_frac, farm_clear_norm, sent_mean_frac]`
     pub cell_feats: Vec<[f32; SPATIAL_FEAT_DIM]>,
 }
 
@@ -996,7 +996,7 @@ fn describe_zone_point(
 
 impl BattleMap {
     pub fn from_config(cfg: &MapConfig) -> Self {
-        Self::from_config_with_radii(cfg, 12.0, 24.0, 28.0)
+        Self::from_config_with_radii(cfg, 8.0, 18.0, 28.0)
     }
 
     pub fn from_config_with_radii(
@@ -1802,7 +1802,33 @@ impl BattleMap {
         let ch = grid.cell_h;
         let sw = grid.sub_w;
         let sh = grid.sub_h;
-        let dense = build_dense_track_samples(&self.ai_paths);
+        let dense_ai = build_dense_track_samples(&self.ai_paths);
+        let dense_sent_opt = if self.same_paths {
+            None
+        } else {
+            Some(build_dense_track_samples(&self.sent_paths))
+        };
+        // For cov55/cov132/straight/bend when `!same_paths`, include ONLY geometrically distinct
+        // sent-path segments (> 12px from every AI path segment) so reversed same-curve maps like
+        // Offside keep identical coverage without double-counting, while true split-lane maps cover both lanes!
+        let distinct_sent_indices: Vec<usize> = if let Some(ref ds) = dense_sent_opt {
+            const DISTINCT_THRESH_SQ: f32 = 12.0 * 12.0;
+            (0..ds.pts.len())
+                .filter(|&i| {
+                    let [px, py] = ds.pts[i];
+                    let mut min_d2 = f32::INFINITY;
+                    for ap in &self.ai_paths {
+                        let d2 = ap.min_dist_to_point_sq(px, py);
+                        if d2 < min_d2 {
+                            min_d2 = d2;
+                        }
+                    }
+                    min_d2 > DISTINCT_THRESH_SQ
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let radii = [dart_r, farm_r, ace_r];
 
         let r55_sq = 55.0_f32 * 55.0_f32;
@@ -1858,20 +1884,20 @@ impl BattleMap {
                 let mut cov132 = 0.0_f32;
                 let mut straight = 0.0_f32;
                 let mut bend = 0.0_f32;
-                let mut frac_wsum = 0.0_f32;
-                let mut w_sum = 0.0_f32;
-                let mut nearest_frac = 0.5_f32;
-                let mut nearest_d2 = f32::INFINITY;
+                let mut ai_frac_wsum = 0.0_f32;
+                let mut ai_w_sum = 0.0_f32;
+                let mut ai_nearest_frac = 0.5_f32;
+                let mut ai_nearest_d2 = f32::INFINITY;
 
-                if valid_any && !dense.pts.is_empty() {
-                    for i in 0..dense.pts.len() {
-                        let dx = dense.pts[i][0] - ax;
-                        let dy = dense.pts[i][1] - ay;
+                if valid_any && !dense_ai.pts.is_empty() {
+                    for i in 0..dense_ai.pts.len() {
+                        let dx = dense_ai.pts[i][0] - ax;
+                        let dy = dense_ai.pts[i][1] - ay;
                         let d2 = dx * dx + dy * dy;
-                        let fr = dense.fracs[i];
-                        if d2 < nearest_d2 {
-                            nearest_d2 = d2;
-                            nearest_frac = fr;
+                        let fr = dense_ai.fracs[i];
+                        if d2 < ai_nearest_d2 {
+                            ai_nearest_d2 = d2;
+                            ai_nearest_frac = fr;
                         }
                         if d2 <= r132_sq {
                             cov132 += 6.0;
@@ -1881,14 +1907,14 @@ impl BattleMap {
                             } else {
                                 1.0
                             };
-                            frac_wsum += fr * wt;
-                            w_sum += wt;
-                            bend += dense.curvatures[i];
+                            ai_frac_wsum += fr * wt;
+                            ai_w_sum += wt;
+                            bend += dense_ai.curvatures[i];
                         }
                         if d2 <= jug_sq && d2 > 1.0 {
                             let inv_d = 1.0 / d2.sqrt();
-                            let align = (dx * inv_d * dense.tangents[i][0]
-                                + dy * inv_d * dense.tangents[i][1])
+                            let align = (dx * inv_d * dense_ai.tangents[i][0]
+                                + dy * inv_d * dense_ai.tangents[i][1])
                                 .abs();
                             if align >= 0.90 {
                                 straight += 6.0;
@@ -1897,11 +1923,67 @@ impl BattleMap {
                     }
                 }
 
-                let mean_frac = if w_sum > 0.0 {
-                    frac_wsum / w_sum
+                let ai_mean_frac = if ai_w_sum > 0.0 {
+                    ai_frac_wsum / ai_w_sum
                 } else {
-                    nearest_frac
+                    ai_nearest_frac
                 };
+
+                let sent_mean_frac = if let Some(ref ds) = dense_sent_opt {
+                    let mut sent_frac_wsum = 0.0_f32;
+                    let mut sent_w_sum = 0.0_f32;
+                    let mut sent_nearest_frac = 0.5_f32;
+                    let mut sent_nearest_d2 = f32::INFINITY;
+
+                    if valid_any && !ds.pts.is_empty() {
+                        for i in 0..ds.pts.len() {
+                            let dx = ds.pts[i][0] - ax;
+                            let dy = ds.pts[i][1] - ay;
+                            let d2 = dx * dx + dy * dy;
+                            let fr = ds.fracs[i];
+                            if d2 < sent_nearest_d2 {
+                                sent_nearest_d2 = d2;
+                                sent_nearest_frac = fr;
+                            }
+                            if d2 <= r132_sq {
+                                let wt = if d2 <= r55_sq { 2.0 } else { 1.0 };
+                                sent_frac_wsum += fr * wt;
+                                sent_w_sum += wt;
+                            }
+                        }
+                        // Add geometrically distinct sent-lane segments to coverage/straight/bend union
+                        for &i in &distinct_sent_indices {
+                            let dx = ds.pts[i][0] - ax;
+                            let dy = ds.pts[i][1] - ay;
+                            let d2 = dx * dx + dy * dy;
+                            if d2 <= r132_sq {
+                                cov132 += 6.0;
+                                if d2 <= r55_sq {
+                                    cov55 += 6.0;
+                                }
+                                bend += ds.curvatures[i];
+                            }
+                            if d2 <= jug_sq && d2 > 1.0 {
+                                let inv_d = 1.0 / d2.sqrt();
+                                let align = (dx * inv_d * ds.tangents[i][0]
+                                    + dy * inv_d * ds.tangents[i][1])
+                                    .abs();
+                                if align >= 0.90 {
+                                    straight += 6.0;
+                                }
+                            }
+                        }
+                    }
+
+                    if sent_w_sum > 0.0 {
+                        sent_frac_wsum / sent_w_sum
+                    } else {
+                        sent_nearest_frac
+                    }
+                } else {
+                    ai_mean_frac
+                };
+
                 let lgx = ((ax * self.inv_lut_cell) as isize).clamp(0, self.lut_w as isize - 1) as usize;
                 let lgy = ((ay * self.inv_lut_cell) as isize).clamp(0, self.lut_h as isize - 1) as usize;
                 let lclear = self.land_clear_lut[lgy * self.lut_w + lgx];
@@ -1915,8 +1997,9 @@ impl BattleMap {
                     (cov132 / 500.0).clamp(0.0, 2.0),
                     (straight / 260.0).clamp(0.0, 2.0),
                     (bend / 12.0).clamp(0.0, 2.0),
-                    mean_frac.clamp(0.0, 1.0),
+                    ai_mean_frac.clamp(0.0, 1.0),
                     (lclear / 40.0).clamp(0.0, 1.0),
+                    sent_mean_frac.clamp(0.0, 1.0),
                 ];
             }
         }
@@ -2053,14 +2136,17 @@ impl BattleMap {
             return false;
         }
         if self.has_empirical_terrain {
+            if x < self.min_x || x > self.max_x || y < self.min_y || y > self.max_y {
+                return false;
+            }
             let gx = ((x * self.inv_lut_cell) as isize).clamp(0, self.lut_w as isize - 1) as usize;
             let gy = ((y * self.inv_lut_cell) as isize).clamp(0, self.lut_h as isize - 1) as usize;
             let idx = gy * self.lut_w + gx;
             if self.terrain_lut[idx] != TERRAIN_LAND {
                 return false;
             }
-            // Empirical LAND LUT was measured with Dart Monkey (r=12px); larger towers need extra inward clearance!
-            let extra_r = (footprint_radius - 12.0).max(0.0);
+            // Empirical LAND LUT was measured with Dart Monkey (r=8px); larger towers need extra inward clearance!
+            let extra_r = (footprint_radius - 8.0).max(0.0);
             return self.land_clear_lut[idx] >= extra_r;
         }
 
@@ -2132,6 +2218,25 @@ impl BattleMap {
     #[inline]
     pub fn mirror_x(&self, x: f32) -> f32 {
         self.width - x
+    }
+
+    /// Effective Red bloon speed (px/s) for this map so AI bloons match `target_rbs` when configured.
+    #[inline]
+    pub fn effective_red_speed(&self, default_red_speed: f32) -> f32 {
+        if self.target_rbs > 0.0 {
+            let sum: f32 = self.ai_paths.iter().map(|p| p.total_length).sum();
+            let avg_ai_len = sum / self.ai_paths.len().max(1) as f32;
+            if avg_ai_len > 0.0 {
+                return avg_ai_len / self.target_rbs;
+            }
+        }
+        default_red_speed
+    }
+
+    /// Raw 2px terrain LUT bytes (`0=LAND, 1=TRACK, 2=WATER, 3=BLOCKED`) for deterministic sim hashing.
+    #[inline]
+    pub fn terrain_lut_bytes(&self) -> &[u8] {
+        &self.terrain_lut
     }
 
     /// Average Red Bloon Seconds (RBS) across AI lanes at a given red speed.

@@ -30,7 +30,7 @@ pub const HIT_SLAB_CAP: usize = 256;
 
 /// Flat zero-malloc overflow slab pool for high-pierce projectiles (>7 hits: ODS, Juggernaut, Spike-o-pult).
 /// Each slab is a contiguous `HIT_SLAB_CAP`-u32 slice inside `data`, recycled via `free` across ticks and resets.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HitIdArena {
     pub data: Vec<u32>,
     pub free: Vec<u32>,
@@ -82,7 +82,7 @@ impl HitIdArena {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum HitIds {
     /// Inline storage for up to 7 bloon IDs (32 bytes total).
     /// Covers Dart Monkey (pierce 1..=5), Ninja, Wizard, Tack, Super Monkey with ZERO arena traffic!
@@ -200,7 +200,7 @@ impl HitIds {
 
 /// Hot projectile struct packed to EXACTLY 64 bytes (1 L1 cache line).
 /// Hit tracking lives in parallel `PlayerState::proj_hits` so movement/AABB/swept scans stay dense.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Projectile {
     pub x: f32,

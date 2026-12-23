@@ -138,17 +138,18 @@ fn cmd_calibrate() {
     let (cfg, map) = load_env();
     println!("=== Offside DFA Calibration Report ===");
     println!("Half-field size        : {:.0} x {:.0} px (canonical left side)", map.width, map.height);
+    let red_spd = map.effective_red_speed(cfg.bloons.red_speed_px_per_s);
     println!(
         "AI track length        : {:.1} px ({:.2} RBS @ {:.1} px/s)",
         map.ai_path.total_length,
-        map.ai_rbs(cfg.bloons.red_speed_px_per_s),
-        cfg.bloons.red_speed_px_per_s
+        map.ai_rbs(red_spd),
+        red_spd
     );
     println!(
         "Sent track length      : {:.1} px ({:.2} RBS @ {:.1} px/s)",
         map.sent_path.total_length,
-        map.sent_path.total_length / cfg.bloons.red_speed_px_per_s,
-        cfg.bloons.red_speed_px_per_s
+        map.sent_rbs(red_spd),
+        red_spd
     );
     println!("Track collision half-w : {:.1} px", map.track_collision_half_width);
     println!(

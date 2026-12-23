@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTDB1 RL &amp; Sim2Real Verification Dashboard</title>
+<style>
+  :root {
+    --card-bg: var(--card, #141820);
+    --fg: var(--foreground, #eef2f6);
+    --muted: var(--muted-foreground, #94a3b8);
+    --bdr: var(--border, #262c36);
+    --accent: var(--primary, #38bdf8);
+    --ok: var(--success, #22c55e);
+    --warn: var(--warning, #f59e0b);
+    --bad: var(--destructive, #ef4444);
+    --c1: var(--chart-1, #38bdf8);
+    --c2: var(--chart-2, #22c55e);
+    --c3: var(--chart-3, #f59e0b);
+    --c4: var(--chart-4, #a78bfa);
+    --c5: var(--chart-5, #fb7185);
+    --c6: var(--chart-6, #2dd4bf);
+    --r: var(--radius, 10px);
+    --sans: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .wrap {
+    max-width: 728px;
+    margin: 0 auto;
+    padding: 0;
+    background: transparent;
+  }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
+  .ok { color: var(--ok); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  .accent { color: var(--accent); }
+
+  /* Header */
+  .hdr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--bdr);
+  }
+  .hdr h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--bdr);
+    background: var(--card-bg);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.live { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--bdr)); }
+
+  /* KPI Strip */
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .kpi {
+    background: var(--card-bg);
+    border: 1px solid var(--bdr);
+    border-radius: var(--r);
+    padding: 10px 12px;
+  }
+  .kpi-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  .kpi-val {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  .kpi-sub {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  /* Section card */
+  .section {
+    background: var(--card-bg);
+    border: 1px solid var(--bdr);
+    border-radius: var(--r);
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .sec-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .sec-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent);
+    margin-right: 5px;
+  }
+  .sec-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  /* Role panels */
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .subpanel {
+    border: 1px solid var(--bdr);
+    border-radius: 8px;
+    padding: 8px 9px;
+    background: color-mix(in srgb, var(--fg) 2%, transparent);
+  }
+  .subpanel-title {
+    font-size: 11px;
+    font-weight: 700;
+    margin: 0 0 2px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .subpanel-sub {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  /* Catches */
+  .catches {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .catch {
+    border: 1px solid var(--bdr);
+    border-left: 3px solid var(--warn);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 11px;
+    background: color-mix(in srgb, var(--warn) 6%, transparent);
+  }
+  .catch.bad-left {
+    border-left-color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 6%, transparent);
+  }
+  .catch b { font-size: 11px; }
+
+  /* Images */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .img-box {
+    border: 1px solid var(--bdr);
+    border-radius: 8px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--fg) 3%, transparent);
+  }
+  .img-box img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+  }
+  .img-cap {
+    padding: 5px 7px;
+    font-size: 10px;
+    color: var(--muted);
+    border-top: 1px solid var(--bdr);
+    line-height: 1.3;
+  }
+  .img-cap b { color: var(--fg); font-weight: 600; }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 4px; }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+
+  /* Telemetry pills */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .stat-cell {
+    border: 1px solid var(--bdr);
+    border-radius: 6px;
+    padding: 5px 6px;
+    text-align: center;
+    background: color-mix(in srgb, var(--fg) 2%, transparent);
+  }
+  .stat-lbl {
+    font-size: 9px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .stat-val {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    margin-top: 1px;
+  }
+  .stat-sub {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+  }
+
+  /* Compact table */
+  .tbl-wrap { overflow-x: auto; margin-top: 8px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10.5px;
+    font-family: var(--mono);
+  }
+  th, td {
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--bdr);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 9.5px; }
+  tr:last-child td { border-bottom: none; }
+
+  /* H2H bar */
+  .h2h-bar-wrap {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--bdr);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--fg) 2%, transparent);
+  }
+  .h2h-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 11px;
+    margin-bottom: 5px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .h2h-track {
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    display: flex;
+    background: var(--bdr);
+  }
+  .h2h-a { width: 99.5%; background: var(--c2); }
+  .h2h-b { width: 0.5%; background: var(--c5); }
+
+  svg { display: block; max-width: 100%; }
+  .svg-lbl { font-family: var(--mono); fill: var(--muted); font-size: 9px; }
+  .svg-val { font-family: var(--mono); fill: var(--fg); font-size: 9.5px; font-weight: 700; }
+  .svg-axis { stroke: var(--bdr); stroke-width: 1; }
+
+  @media (max-width: 640px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3, .catches, .grid-2 { grid-template-columns: 1fr; }
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stats-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header class="hdr">
+    <h1>BTDB1 RL &amp; Sim2Real Verification Dashboard</h1>
+    <div class="badges">
+      <span class="badge live">BTDB1 v6.24 LIVE</span>
+      <span class="badge">Offside</span>
+      <span class="badge">btdb-sim-v2026.1-truth-gate</span>
+      <span class="badge">2026-12-23</span>
+    </div>
+  </header>
+
+  <!-- KPI Row -->
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Step 1B H2H (A vs B)</div>
+      <div class="kpi-val ok">99.5%</div>
+      <div class="kpi-sub mono">398W–0D–2L · N=400</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Arm A Speedup</div>
+      <div class="kpi-val accent">3.2×</div>
+      <div class="kpi-sub mono">8.7m vs 27.9m (240u)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Cell D ProFarm WR</div>
+      <div class="kpi-val ok">98.8%</div>
+      <div class="kpi-sub mono">vs 0.0% Cell A (225u)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Critic ΔV₅ Sign Acc</div>
+      <div class="kpi-val warn">65.0%</div>
+      <div class="kpi-sub mono">↑ from 9.1% (≥2·SE)</div>
+    </div>
+  </div>
+
+  <!-- Section 1: Live BTDB1 Sandbox vs btdb-sim -->
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title"><span class="sec-num">01</span>Live BTDB1 v6.24 Sandbox vs <span class="mono">btdb-sim</span> Spot Pops</h2>
+      <span class="sec-meta">Offside · OCR conf 0.94–0.99 · r0 spot tests</span>
+    </div>
+
+    <div class="grid-3">
+      <!-- dart_trip 0-3 -->
+      <div class="subpanel">
+        <div class="subpanel-title">
+          <span>0-3 Triple Darts</span>
+          <span class="badge mono" style="padding:1px 5px;font-size:9px;color:var(--ok);">WIN: #3</span>
+        </div>
+        <div class="subpanel-sub">dense_rainbow_yellow_36 · max 100</div>
+        <svg viewBox="0 0 210 132" width="100%" height="132" aria-label="0-3 Triple Darts Live vs Sim pops">
+          <!-- Oracle #3 (winner) -->
+          <text x="0" y="13" class="svg-lbl">#3 (224,254) ★</text>
+          <rect x="0" y="17" width="160" height="9" rx="2" fill="var(--c2)"/>
+          <text x="164" y="25" class="svg-val">100</text>
+          <rect x="0" y="27" width="154" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="158" y="31" class="svg-lbl" style="font-size:7.5px;">sim 448</text>
+          <!-- Oracle #2 -->
+          <text x="0" y="45" class="svg-lbl">#2 (248,334)</text>
+          <rect x="0" y="49" width="157" height="9" rx="2" fill="var(--c1)"/>
+          <text x="161" y="57" class="svg-val">98</text>
+          <rect x="0" y="59" width="160" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="164" y="63" class="svg-lbl" style="font-size:7.5px;">sim 465</text>
+          <!-- Median p50 -->
+          <text x="0" y="77" class="svg-lbl">Med (120,558)</text>
+          <rect x="0" y="81" width="138" height="9" rx="2" fill="var(--muted)" opacity="0.75"/>
+          <text x="142" y="89" class="svg-val">86</text>
+          <rect x="0" y="91" width="153" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="157" y="95" class="svg-lbl" style="font-size:7.5px;">sim 446</text>
+          <!-- Oracle #1 (DROP!) -->
+          <text x="0" y="109" class="svg-lbl" style="fill:var(--bad);">#1 (200,230) ⚠</text>
+          <rect x="0" y="113" width="94" height="9" rx="2" fill="var(--bad)"/>
+          <text x="98" y="121" class="svg-val" style="fill:var(--bad);">59</text>
+          <rect x="0" y="123" width="155" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="159" y="127" class="svg-lbl" style="font-size:7.5px;">sim 451</text>
+        </svg>
+      </div>
+
+      <!-- dart_jugg 4-2 -->
+      <div class="subpanel">
+        <div class="subpanel-title">
+          <span>4-2 Juggernaut</span>
+          <span class="badge mono" style="padding:1px 5px;font-size:9px;color:var(--ok);">WIN: #1</span>
+        </div>
+        <div class="subpanel-sub">dense_ceramic_lead_30 · max 358</div>
+        <svg viewBox="0 0 210 132" width="100%" height="132" aria-label="4-2 Juggernaut Live vs Sim pops">
+          <!-- Oracle #1 (winner) -->
+          <text x="0" y="18" class="svg-lbl">#1 (336,454) ★</text>
+          <rect x="0" y="23" width="160" height="10" rx="2" fill="var(--c2)"/>
+          <text x="164" y="31" class="svg-val">358</text>
+          <rect x="0" y="35" width="155" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="159" y="39" class="svg-lbl" style="font-size:7.5px;">sim 1077</text>
+          <!-- Old Passive -->
+          <text x="0" y="56" class="svg-lbl">OldP (432,558)</text>
+          <rect x="0" y="61" width="124" height="10" rx="2" fill="var(--muted)" opacity="0.75"/>
+          <text x="128" y="69" class="svg-val">277</text>
+          <rect x="0" y="73" width="160" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="164" y="77" class="svg-lbl" style="font-size:7.5px;">sim 1110</text>
+          <!-- Oracle #2 -->
+          <text x="0" y="94" class="svg-lbl">#2 (456,486)</text>
+          <rect x="0" y="99" width="123" height="10" rx="2" fill="var(--c1)"/>
+          <text x="127" y="107" class="svg-val">275</text>
+          <rect x="0" y="111" width="97" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="101" y="115" class="svg-lbl" style="font-size:7.5px;">sim 674</text>
+        </svg>
+      </div>
+
+      <!-- ace_ods 1-3 -->
+      <div class="subpanel">
+        <div class="subpanel-title">
+          <span>1-3 ODS Ace</span>
+          <span class="badge mono" style="padding:1px 5px;font-size:9px;color:var(--ok);">WIN: OldP</span>
+        </div>
+        <div class="subpanel-sub">dense_moab_rainbow_28 · max 1,013</div>
+        <svg viewBox="0 0 210 132" width="100%" height="132" aria-label="1-3 ODS Ace Live vs Sim pops">
+          <!-- OldP fig8 (live #1) -->
+          <text x="0" y="13" class="svg-lbl">OldP 8 Path (ar 0.60) ★</text>
+          <rect x="0" y="17" width="160" height="9" rx="2" fill="var(--c2)"/>
+          <text x="164" y="25" class="svg-val">1013</text>
+          <rect x="0" y="27" width="159" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="163" y="31" class="svg-lbl" style="font-size:7.5px;">sim 5628</text>
+          <!-- #2 micro -->
+          <text x="0" y="45" class="svg-lbl">#2 micro (224,238)</text>
+          <rect x="0" y="49" width="159" height="9" rx="2" fill="var(--c4)"/>
+          <text x="163" y="57" class="svg-val">1008</text>
+          <rect x="0" y="59" width="160" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="164" y="63" class="svg-lbl" style="font-size:7.5px;">sim 5789</text>
+          <!-- OldP figinf (∞ Path) -->
+          <text x="0" y="77" class="svg-lbl" style="fill:var(--warn);">OldP ∞ Path (ar 1.67)</text>
+          <rect x="0" y="81" width="126" height="9" rx="2" fill="var(--warn)"/>
+          <text x="130" y="89" class="svg-val" style="fill:var(--warn);">797</text>
+          <rect x="0" y="91" width="160" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="164" y="95" class="svg-lbl" style="font-size:7.5px;">sim 5677</text>
+          <!-- #1 fig8 -->
+          <text x="0" y="109" class="svg-lbl">#1 fig8 (240,206)</text>
+          <rect x="0" y="113" width="125" height="9" rx="2" fill="var(--c1)"/>
+          <text x="129" y="121" class="svg-val">791</text>
+          <rect x="0" y="123" width="116" height="4" rx="1" fill="var(--c1)" opacity="0.7"/>
+          <text x="120" y="127" class="svg-lbl" style="font-size:7.5px;">sim 4119</text>
+        </svg>
+      </div>
+    </div>
+
+    <div class="legend" style="margin-top:8px;">
+      <span class="leg-item"><span class="dot" style="background:var(--c2);"></span>Live #1 Winner (top bar)</span>
+      <span class="leg-item"><span class="dot" style="background:var(--c1);"></span>Live runner-up / Sim best static (thin bar, scaled per role)</span>
+      <span class="leg-item"><span class="dot" style="background:var(--c4);"></span>Live micro_path</span>
+      <span class="leg-item"><span class="dot" style="background:var(--bad);"></span>Sim2Real drop catch</span>
+      <span class="leg-item"><span class="dot" style="background:var(--warn);"></span>Orientation swap catch</span>
+    </div>
+
+    <div class="catches">
+      <div class="catch bad-left">
+        <b class="bad">Sim2Real Catch #1 — 0-3 Outer-Range Drop:</b><br>
+        At <span class="mono">(200,230)</span>, <span class="mono">btdb-sim</span> oracle ranked #1 (<span class="mono">451</span> avg pops), but live BTDB1 dropped to <span class="mono">59</span> pops (<b>−41%</b> vs <span class="mono">(224,254)</span>’s <span class="mono">100</span>). Outer-edge range in sim slightly over-credits grazing hits.
+      </div>
+      <div class="catch">
+        <b class="warn">Sim2Real Catch #2 — Ace 8 vs ∞ Path Orientation:</b><br>
+        Live BTDB1 <span class="mono">∞ Path</span> (<span class="mono">ar=1.67</span>, <span class="mono">797</span> pops) vs <span class="mono">8 Path</span> (<span class="mono">ar=0.60</span>, <span class="mono">1,013</span> pops) showed a <b>+216 pop (+27%)</b> orientation gap at W-Center <span class="mono">(288,334)</span>, confirming figure-eight axes must match BTDB1 v6.24.
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 2: Visual Overlays & Live Inspector Crops -->
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title"><span class="sec-num">02</span>Visual Map Overlays &amp; Verified Live Inspector Crops</h2>
+      <span class="sec-meta">Absolute local PNGs · responsive unresized</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="img-box">
+        <img src="C:/Users/Chris/.t3/projects/btdneryx/logs/step1_oracle_sanity/sandbox_ui_overlay.png" alt="Live BTDB1 Sandbox UI and placement overlay on Offside">
+        <div class="img-cap"><b>Live Sandbox UI Overlay</b> — Verified Offside placement coordinates, path waypoints, and inspector OCR bounds in BTDB1 v6.24.</div>
+      </div>
+      <div class="img-box">
+        <img src="C:/Users/Chris/.t3/projects/btdneryx/logs/step1_oracle_sanity/offside_oracle_micro_spots.png" alt="btdb-sim oracle heatmap and micro spots overlay on Offside">
+        <div class="img-cap"><b>Sim Micro-Oracle Spots</b> — Grid-scored heatmap (<span class="mono">8px</span> step) highlighting top candidates for Triple Darts, Juggernaut, SMFC &amp; ODS Ace.</div>
+      </div>
+    </div>
+
+    <div class="grid-4">
+      <div class="img-box">
+        <img src="C:/Users/Chris/.t3/projects/btdneryx/logs/step1_oracle_sanity/live_crops/dart_trip__trip_oracle_3__micro_target__r0.png" alt="0-3 Triple Darts Oracle #3 winner 100 pops">
+        <div class="img-cap"><b>0-3 #1 Live Winner</b><br><span class="mono">Oracle #3 (224,254)</span> · 100 pops</div>
+      </div>
+      <div class="img-box">
+        <img src="C:/Users/Chris/.t3/projects/btdneryx/logs/step1_oracle_sanity/live_crops/dart_trip__trip_oracle_1__static_close__r0.png" alt="0-3 Triple Darts Oracle #1 outer drop 59 pops">
+        <div class="img-cap"><b class="bad">0-3 Catch #1 Drop</b><br><span class="mono">Oracle #1 (200,230)</span> · 59 pops</div>
+      </div>
+      <div class="img-box">
+        <img src="C:/Users/Chris/.t3/projects/btdneryx/logs/step1_oracle_sanity/live_crops/dart_jugg__jugg_oracle_1__static_first__r0.png" alt="4-2 Juggernaut Oracle #1 winner 358 pops">
+        <div class="img-cap"><b>4-2 #1 Live Winner</b><br><span class="mono">Oracle #1 (336,454)</span> · 358 pops</div>
+      </div>
+      <div class="img-box">
+        <img src="C:/Users/Chris/.t3/projects/btdneryx/logs/step1_oracle_sanity/live_crops/ace_ods__ace_old_passive__static_fig8__r0.png" alt="1-3 ODS Ace Old Passive fig8 winner 1013 pops">
+        <div class="img-cap"><b>1-3 #1 Live Winner</b><br><span class="mono">OldP fig8 (288,334)</span> · 1,013 pops</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 3: Step 0 ProFarm 2x2 Gate & Critic Audit -->
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title"><span class="sec-num">03</span>Step 0 ProFarm 2×2 Gate &amp; Forked Critic Audit</h2>
+      <span class="sec-meta">V4 obs=994 · upd=225 · N=400/bot (1,600 pooled)</span>
+    </div>
+
+    <div class="grid-2">
+      <!-- 2x2 Gate SVG -->
+      <div class="subpanel">
+        <div class="subpanel-title"><span>ProFarm 2×2 Gate WR%</span><span class="muted mono" style="font-size:9px;">upd=225</span></div>
+        <svg viewBox="0 0 310 148" width="100%" height="148" aria-label="Step 0 ProFarm 2x2 Gate win rates">
+          <!-- gridlines -->
+          <line x1="34" y1="16" x2="298" y2="16" class="svg-axis" stroke-dasharray="2,3"/>
+          <line x1="34" y1="66" x2="298" y2="66" class="svg-axis" stroke-dasharray="2,3"/>
+          <line x1="34" y1="116" x2="298" y2="116" class="svg-axis"/>
+          <text x="29" y="19" text-anchor="end" class="svg-lbl">100%</text>
+          <text x="29" y="69" text-anchor="end" class="svg-lbl">50%</text>
+          <text x="29" y="119" text-anchor="end" class="svg-lbl">0%</text>
+
+          <!-- Cell A: 0.0 / 0.0 -->
+          <rect x="50" y="114" width="22" height="2" rx="1" fill="var(--bad)"/>
+          <rect x="74" y="114" width="22" height="2" rx="1" fill="var(--c1)"/>
+          <text x="61" y="110" text-anchor="middle" class="svg-val" style="fill:var(--bad);">0%</text>
+          <text x="85" y="110" text-anchor="middle" class="svg-lbl">0%</text>
+          <text x="73" y="131" text-anchor="middle" class="svg-lbl">Cell A</text>
+          <text x="73" y="141" text-anchor="middle" class="svg-lbl" style="font-size:7.5px;">det_lin/λ=.95</text>
+
+          <!-- Cell B: 2.0 / 2.9 -->
+          <rect x="115" y="114" width="22" height="2" rx="1" fill="var(--bad)"/>
+          <rect x="139" y="113" width="22" height="3" rx="1" fill="var(--c1)"/>
+          <text x="126" y="109" text-anchor="middle" class="svg-val" style="fill:var(--bad);">2%</text>
+          <text x="150" y="108" text-anchor="middle" class="svg-lbl">2.9%</text>
+          <text x="138" y="131" text-anchor="middle" class="svg-lbl">Cell B</text>
+          <text x="138" y="141" text-anchor="middle" class="svg-lbl" style="font-size:7.5px;">det_lin/λ=.995</text>
+
+          <!-- Cell C: 98.2 / 58.1 -->
+          <rect x="180" y="18" width="22" height="98" rx="2" fill="var(--c2)"/>
+          <rect x="204" y="58" width="22" height="58" rx="2" fill="var(--c1)"/>
+          <text x="191" y="13" text-anchor="middle" class="svg-val" style="fill:var(--ok);">98.2%</text>
+          <text x="215" y="53" text-anchor="middle" class="svg-lbl">58.1%</text>
+          <text x="203" y="131" text-anchor="middle" class="svg-lbl">Cell C</text>
+          <text x="203" y="141" text-anchor="middle" class="svg-lbl" style="font-size:7.5px;">sep_gru/λ=.95</text>
+
+          <!-- Cell D: 98.8 / 36.8 -->
+          <rect x="245" y="17" width="22" height="99" rx="2" fill="var(--c2)"/>
+          <rect x="269" y="79" width="22" height="37" rx="2" fill="var(--c1)"/>
+          <text x="256" y="13" text-anchor="middle" class="svg-val" style="fill:var(--ok);">98.8%</text>
+          <text x="280" y="74" text-anchor="middle" class="svg-lbl">36.8%</text>
+          <text x="268" y="131" text-anchor="middle" class="svg-lbl">Cell D</text>
+          <text x="268" y="141" text-anchor="middle" class="svg-lbl" style="font-size:7.5px;">sep_gru/λ=.995</text>
+        </svg>
+        <div class="legend">
+          <span class="leg-item"><span class="dot" style="background:var(--c2);"></span>ProFarm WR%</span>
+          <span class="leg-item"><span class="dot" style="background:var(--c1);"></span>Pooled 4-Bot WR%</span>
+        </div>
+      </div>
+
+      <!-- Critic Audit Sign Acc SVG -->
+      <div class="subpanel">
+        <div class="subpanel-title"><span>Critic Sign Acc (≥2·SE)</span><span class="muted mono" style="font-size:9px;">v3 → Cell D</span></div>
+        <svg viewBox="0 0 310 148" width="100%" height="148" aria-label="Critic Audit Sign Accuracy inversion fix">
+          <line x1="34" y1="16" x2="298" y2="16" class="svg-axis" stroke-dasharray="2,3"/>
+          <line x1="34" y1="66" x2="298" y2="66" class="svg-axis" stroke-dasharray="2,3"/>
+          <line x1="34" y1="116" x2="298" y2="116" class="svg-axis"/>
+          <text x="29" y="19" text-anchor="end" class="svg-lbl">100%</text>
+          <text x="29" y="69" text-anchor="end" class="svg-lbl">50%</text>
+          <text x="29" y="119" text-anchor="end" class="svg-lbl">0%</text>
+
+          <!-- dV1: 27.3 -> 65.0 -->
+          <rect x="50" y="89" width="22" height="27" rx="2" fill="var(--bad)" opacity="0.85"/>
+          <rect x="74" y="51" width="22" height="65" rx="2" fill="var(--c2)"/>
+          <text x="61" y="84" text-anchor="middle" class="svg-lbl">27.3%</text>
+          <text x="85" y="46" text-anchor="middle" class="svg-val" style="fill:var(--ok);">65.0%</text>
+          <text x="73" y="131" text-anchor="middle" class="svg-lbl">ΔV₁</text>
+
+          <!-- dV5: 9.1 -> 65.0 -->
+          <rect x="115" y="107" width="22" height="9" rx="2" fill="var(--bad)" opacity="0.85"/>
+          <rect x="139" y="51" width="22" height="65" rx="2" fill="var(--c2)"/>
+          <text x="126" y="102" text-anchor="middle" class="svg-val" style="fill:var(--bad);">9.1%</text>
+          <text x="150" y="46" text-anchor="middle" class="svg-val" style="fill:var(--ok);">65.0%</text>
+          <text x="138" y="131" text-anchor="middle" class="svg-lbl">ΔV₅</text>
+
+          <!-- dV20: 9.1 -> 65.0 -->
+          <rect x="180" y="107" width="22" height="9" rx="2" fill="var(--bad)" opacity="0.85"/>
+          <rect x="204" y="51" width="22" height="65" rx="2" fill="var(--c2)"/>
+          <text x="191" y="102" text-anchor="middle" class="svg-lbl">9.1%</text>
+          <text x="215" y="46" text-anchor="middle" class="svg-val" style="fill:var(--ok);">65.0%</text>
+          <text x="203" y="131" text-anchor="middle" class="svg-lbl">ΔV₂₀</text>
+
+          <!-- dA_GAE: 18.2 -> 95.0 -->
+          <rect x="245" y="98" width="22" height="18" rx="2" fill="var(--bad)" opacity="0.85"/>
+          <rect x="269" y="21" width="22" height="95" rx="2" fill="var(--c2)"/>
+          <text x="256" y="93" text-anchor="middle" class="svg-lbl">18.2%</text>
+          <text x="280" y="16" text-anchor="middle" class="svg-val" style="fill:var(--ok);">95.0%</text>
+          <text x="268" y="131" text-anchor="middle" class="svg-lbl">ΔA_GAE</text>
+
+          <!-- random baseline line at 50% -->
+          <text x="297" y="63" text-anchor="end" class="svg-lbl" style="font-size:7.5px;fill:var(--warn);">coin-flip 50%</text>
+        </svg>
+        <div class="legend">
+          <span class="leg-item"><span class="dot" style="background:var(--bad);"></span>v3 latest (upd=6200, n=11)</span>
+          <span class="leg-item"><span class="dot" style="background:var(--c2);"></span>Cell D sep_gru/bce (upd=225, n=20)</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 4: Step 1B Option A vs Option B -->
+  <section class="section">
+    <div class="sec-head">
+      <h2 class="sec-title"><span class="sec-num">04</span>Step 1B Pure-RL: Option A (<span class="mono">oracle_ptr</span>) vs Option B (<span class="mono">resunet_micro</span>)</h2>
+      <span class="sec-meta">V5 obs=1030 · sim2real=True · upd=240 · N=400/bot</span>
+    </div>
+
+    <div class="h2h-bar-wrap">
+      <div class="h2h-top">
+        <span><b>Head-to-Head (N=400):</b> <span class="ok mono">Arm A 99.5%</span> <span class="muted mono">(398W–0D–2L, CI [98.2%, 99.9%] · P0 99.5% / P1 99.5%)</span></span>
+        <span class="mono muted">Wall-clock: <b class="accent">8.7m</b> vs 27.9m (<b>3.2×</b>)</span>
+      </div>
+      <div class="h2h-track">
+        <div class="h2h-a"></div>
+        <div class="h2h-b"></div>
+      </div>
+    </div>
+
+    <svg viewBox="0 0 696 156" width="100%" height="156" aria-label="10-bot win rate comparison Option A vs Option B">
+      <!-- y grid -->
+      <line x1="36" y1="18" x2="684" y2="18" class="svg-axis" stroke-dasharray="2,3"/>
+      <line x1="36" y1="70" x2="684" y2="70" class="svg-axis" stroke-dasharray="2,3"/>
+      <line x1="36" y1="122" x2="684" y2="122" class="svg-axis"/>
+      <text x="30" y="21" text-anchor="end" class="svg-lbl">100%</text>
+      <text x="30" y="73" text-anchor="end" class="svg-lbl">50%</text>
+      <text x="30" y="125" text-anchor="end" class="svg-lbl">0%</text>
+
+      <!-- 10 bots, slot width 64px starting x=44 -->
+      <!-- TFW: A=87.25, B=5.75 -->
+      <rect x="52" y="31" width="18" height="91" rx="2" fill="var(--c2)"/>
+      <rect x="72" y="116" width="18" height="6" rx="2" fill="var(--c5)"/>
+      <text x="61" y="27" text-anchor="middle" class="svg-val" style="fill:var(--ok);">87.3%</text>
+      <text x="81" y="112" text-anchor="middle" class="svg-lbl" style="font-size:8px;">5.8%</text>
+      <text x="71" y="137" text-anchor="middle" class="svg-lbl">TFW</text>
+
+      <!-- CBM: A=21.50, B=0.00 -->
+      <rect x="116" y="100" width="18" height="22" rx="2" fill="var(--c2)"/>
+      <rect x="136" y="121" width="18" height="1" rx="0.5" fill="var(--c5)"/>
+      <text x="125" y="96" text-anchor="middle" class="svg-val">21.5%</text>
+      <text x="135" y="137" text-anchor="middle" class="svg-lbl">CBM</text>
+
+      <!-- HFI: A=15.63, B=0.75 -->
+      <rect x="180" y="106" width="18" height="16" rx="2" fill="var(--c2)"/>
+      <rect x="200" y="121" width="18" height="1" rx="0.5" fill="var(--c5)"/>
+      <text x="189" y="102" text-anchor="middle" class="svg-val">15.6%</text>
+      <text x="199" y="137" text-anchor="middle" class="svg-lbl">HFI</text>
+
+      <!-- NFM: A=8.50, B=0.75 -->
+      <rect x="244" y="113" width="18" height="9" rx="2" fill="var(--c2)"/>
+      <rect x="264" y="121" width="18" height="1" rx="0.5" fill="var(--c5)"/>
+      <text x="253" y="109" text-anchor="middle" class="svg-val">8.5%</text>
+      <text x="263" y="137" text-anchor="middle" class="svg-lbl">NFM</text>
+
+      <!-- NFI: A=6.25, B=0.25 -->
+      <rect x="308" y="115" width="18" height="7" rx="2" fill="var(--c2)"/>
+      <rect x="328" y="121" width="18" height="1" rx="0.5" fill="var(--c5)"/>
+      <text x="317" y="111" text-anchor="middle" class="svg-val">6.3%</text>
+      <text x="327" y="137" text-anchor="middle" class="svg-lbl">NFI</text>
+
+      <!-- NIV: A=5.75, B=0.00 -->
+      <rect x="372" y="116" width="18" height="6" rx="2" fill="var(--c2)"/>
+      <rect x="392" y="121" width="18" height="1" rx="0.5" fill="var(--c5)"/>
+      <text x="381" y="112" text-anchor="middle" class="svg-val">5.8%</text>
+      <text x="391" y="137" text-anchor="middle" class="svg-lbl">NIV</text>
+
+      <!-- GM: 0 / 0 -->
+      <rect x="436" y="121" width="18" height="1" fill="var(--muted)"/>
+      <rect x="456" y="121" width="18" height="1" fill="var(--c5)"/>
+      <text x="455" y="116" text-anchor="middle" class="svg-lbl">0%</text>
+      <text x="455" y="137" text-anchor="middle" class="svg-lbl">GM</text>
+
+      <!-- Greedy: 0 / 0 -->
+      <rect x="500" y="121" width="18" height="1" fill="var(--muted)"/>
+      <rect x="520" y="121" width="18" height="1" fill="var(--c5)"/>
+      <text x="519" y="116" text-anchor="middle" class="svg-lbl">0%</text>
+      <text x="519" y="137" text-anchor="middle" class="svg-lbl">Greedy</text>
+
+      <!-- ProFarm: 0 / 0 -->
+      <rect x="564" y="121" width="18" height="1" fill="var(--muted)"/>
+      <rect x="584" y="121" width="18" height="1" fill="var(--c5)"/>
+      <text x="583" y="116" text-anchor="middle" class="svg-lbl">0%</text>
+      <text x="583" y="137" text-anchor="middle" class="svg-lbl">ProFarm</text>
+
+      <!-- FarmAllOut: 0 / 0 -->
+      <rect x="628" y="121" width="18" height="1" fill="var(--muted)"/>
+      <rect x="648" y="121" width="18" height="1" fill="var(--c5)"/>
+      <text x="647" y="116" text-anchor="middle" class="svg-lbl">0%</text>
+      <text x="647" y="137" text-anchor="middle" class="svg-lbl">FarmAO</text>
+    </svg>
+
+    <div class="legend" style="margin-top:2px;">
+      <span class="leg-item"><span class="dot" style="background:var(--c2);"></span>Arm A <span class="mono">oracle_ptr</span> (Macro WR 14.49%)</span>
+      <span class="leg-item"><span class="dot" style="background:var(--c5);"></span>Arm B <span class="mono">resunet_micro</span> (Macro WR 0.75%)</span>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-cell">
+        <div class="stat-lbl">Farm %</div>
+        <div class="stat-val ok">26.5%</div>
+        <div class="stat-sub">vs 17.4%</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">Max Farms</div>
+        <div class="stat-val ok">0.47</div>
+        <div class="stat-sub">vs 0.24</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">Darts / g</div>
+        <div class="stat-val">8.41</div>
+        <div class="stat-sub">vs 9.20</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">Aces / g</div>
+        <div class="stat-val accent">5.43</div>
+        <div class="stat-sub">vs 2.72</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">Target / g</div>
+        <div class="stat-val">38.9</div>
+        <div class="stat-sub">vs 95.9</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">AceMicro/g</div>
+        <div class="stat-val accent">80.1</div>
+        <div class="stat-sub">vs 54.3</div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

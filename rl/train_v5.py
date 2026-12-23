@@ -1,0 +1,2668 @@
+"""
+Step 1B — V5 Pure-RL Semi-MDP Trainer (`rl/train_v5.py`).
+
+Targets the btdb_env V5 Semi-MDP API:
+  - 1030-dim V5 observation (`994` V4 + `10` private Purchase Intent + `26` symmetric combat tail)
+  - Optional `z_dim=4` strategy latent code concatenated to actor & critic inputs (zeros in Step 1)
+  - 51 factorized action types:
+      0..=2   : Interruptible Wait(1, 4, 12) (`gamma^{dt}` Semi-MDP)
+      3..=5   : PlaceDart / PlaceFarm / PlaceAce
+      6..=19  : 14 Pointer-Targeted Verbs across stable 24-slot tower table
+      20..=23 : ReservePlace(Dart/Farm/Ace) + CancelReserve
+      24..=27 : TowerBoost, BloonBoost, Spikes(Goal/Mid)
+      28..=50 : 23 Bloon Sends
+  - Separate Privileged GRU Critic (unmasked `obs_priv`, BCE win-prob with neutral-baseline `gamma^{dt}`)
+  - Dual Placement Heads (`--spatial-arch {oracle_ptr, resunet_micro}`):
+      * `oracle_ptr`    (Option A): 128 micro-aware oracle candidates + Fourier + live GPU tower proximity
+      * `resunet_micro` (Option B): 3-scale 40x30 ResUNet (32ch: 11 map + 16 Fourier + 4 live towers + 1 legality)
+                                    with FiLM(h, tower_emb) + 4x4 micro head (`get_v5_micro_bits_into`)
+  - Whole-episode 2-slot PFSP + persistent `--cycle-updates` league support, sync PPO with per-MB KL early stop.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import math
+import os
+import re
+import sys
+import time
+from collections import deque
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+os.environ.setdefault("RAYON_NUM_THREADS", str(max(1, (os.cpu_count() or 12) - 1)))
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.nn.utils.rnn import PackedSequence
+
+import btdb_env
+
+V5_OBS_DIM = int(btdb_env.V5_OBS_DIM)                             # 1030
+V5_NUM_TYPES = int(btdb_env.V5_NUM_TYPES)                         # 51
+V5_PTR_TYPE_START = int(btdb_env.V5_PTR_TYPE_START)               # 6
+V5_NUM_PTR_TYPES = int(btdb_env.V5_NUM_PTR_TYPES)                 # 14
+V5_PLACE_TYPES = tuple(int(x) for x in btdb_env.V5_PLACE_TYPES)   # (3, 4, 5)
+V5_ORACLE_FEAT_DIM = int(btdb_env.V5_ORACLE_FEAT_DIM)             # 15
+V5_ORACLE_K_DEFAULT = int(btdb_env.V5_ORACLE_K_DEFAULT)           # 128
+V5_MICRO_CELLS = int(btdb_env.V5_MICRO_CELLS)                     # 16
+V5_PRIV_INTENT_OFFSET = int(btdb_env.V5_PRIV_INTENT_OFFSET)       # 994
+V5_PRIV_INTENT_DIM = int(btdb_env.V5_PRIV_INTENT_DIM)             # 10
+V5_COMBAT_TAIL_OFFSET = int(btdb_env.V5_COMBAT_TAIL_OFFSET)       # 1004
+V5_COMBAT_PLAYER_DIM = int(btdb_env.V5_COMBAT_PLAYER_DIM)         # 13
+V5_P1_COMPACT_DIM = int(btdb_env.V5_P1_COMPACT_DIM)               # 38
+V5_ACTION_NAMES: Tuple[str, ...] = tuple(str(x) for x in btdb_env.V5_ACTION_NAMES)
+
+OBS_GLOBAL_DIM = int(getattr(btdb_env, "GLOBAL_FEAT_DIM", 28))
+BLOON_HIST_DIM = int(getattr(btdb_env, "BLOON_HIST_DIM", 96))
+PLAYER_TOWERS_DIM = int(getattr(btdb_env, "PLAYER_TOWERS_DIM", 288))
+V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                             # 994
+V4_SENT_HIST_OFFSET = int(getattr(btdb_env, "V4_SENT_HIST_OFFSET", 802))
+
+SPATIAL_CELLS = int(btdb_env.SPATIAL_CELLS)                       # 1200
+SPATIAL_W = int(getattr(btdb_env, "SPATIAL_W", 30))
+SPATIAL_H = int(getattr(btdb_env, "SPATIAL_H", 40))
+SPATIAL_WORDS = int(btdb_env.SPATIAL_WORDS)                       # 19
+SPATIAL_FEAT_DIM = int(btdb_env.SPATIAL_FEAT_DIM)                 # 11
+
+MAP_W_PX = 480.0
+MAP_H_PX = 640.0
+OWN_TOWERS_START = 220
+OWN_TOWERS_END = 508
+NUM_TOWER_SLOTS = 24
+TOWER_FEAT_DIM = 12
+
+# Canonical 4-way one-hot strategy latent codes (`z_dim = 4`)
+STRATEGY_Z_ROLES: Tuple[str, ...] = ("uncond", "rush", "farm", "macro")
+STRATEGY_Z_MAP: Dict[str, Tuple[float, float, float, float]] = {
+    "uncond": (1.0, 0.0, 0.0, 0.0),
+    "rush":   (0.0, 1.0, 0.0, 0.0),
+    "farm":   (0.0, 0.0, 1.0, 0.0),
+    "macro":  (0.0, 0.0, 0.0, 1.0),
+    "zero":   (0.0, 0.0, 0.0, 0.0),
+}
+
+# Exact Banana Farm action indices in V5_ACTION_NAMES for clean --forbid-farm masking
+V5_FARM_ACTION_INDICES: Tuple[int, ...] = (4, 21)
+
+
+def make_strategy_z_tensor(
+    role: str,
+    batch_size: int,
+    z_dim: int,
+    device: torch.device,
+    dtype: torch.dtype = torch.float32,
+) -> Optional[torch.Tensor]:
+    """Builds `(batch_size, z_dim)` exact 4-way one-hot strategy conditioning tensor."""
+    if z_dim <= 0 or not role:
+        return None
+    key = role.strip().lower()
+    if key not in STRATEGY_Z_MAP:
+        raise ValueError(f"Unknown strategy z '{role}'. Expected one of {tuple(STRATEGY_Z_MAP.keys())}")
+    vec = STRATEGY_Z_MAP[key]
+    out = torch.zeros((batch_size, z_dim), dtype=dtype, device=device)
+    for j in range(min(z_dim, len(vec))):
+        if vec[j] != 0.0:
+            out[:, j] = vec[j]
+    return out
+
+
+def sample_strategy_z_mix(
+    batch_size: int,
+    z_dim: int,
+    device: torch.device,
+    dtype: torch.dtype = torch.float32,
+) -> Optional[torch.Tensor]:
+    """Samples per-episode strategy roles uniformly across `(uncond, rush, farm, macro)`."""
+    if z_dim <= 0:
+        return None
+    n_roles = min(len(STRATEGY_Z_ROLES), z_dim)
+    idx = torch.randint(0, n_roles, (batch_size,), device=device)
+    return F.one_hot(idx, num_classes=z_dim).to(dtype=dtype)
+
+
+def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+    """
+    Exact real-BTDB1 partial-observability mask for V5 (1030-dim):
+      - round_all_spawned (3), stall_timer_s (4)
+      - opp.cash (16), opp.eco (17), opp.spikes_left (27)
+      - opp_towers[0..23] private slots: ability_ready (+8), bank_norm (+10), target_mode (+11)
+      - V5 privileged tail indices: own queued unspawned incoming_sends (1004..1008) & opp min_ability_cd (1025)
+    """
+    m = torch.ones((obs_dim,), dtype=dtype, device=device)
+    for idx in (3, 4, 16, 17, 27):
+        if idx < obs_dim:
+            m[idx] = 0.0
+    for s in range(NUM_TOWER_SLOTS):
+        base = OWN_TOWERS_END + s * TOWER_FEAT_DIM
+        for off in (8, 10, 11):
+            if base + off < obs_dim:
+                m[base + off] = 0.0
+    if obs_dim >= V5_OBS_DIM:
+        for idx in getattr(btdb_env, "V5_SIM2REAL_PRIVILEGED_TAIL_INDICES", (1004, 1005, 1006, 1007, 1008, 1025)):
+            if idx < obs_dim:
+                m[idx] = 0.0
+    return m
+
+
+def _make_bit_masks_64(device: torch.device) -> torch.Tensor:
+    vals = [(1 << i) for i in range(63)] + [-(1 << 63)]
+    return torch.tensor(vals, dtype=torch.int64, device=device)
+
+
+def _make_bit_masks_24(device: torch.device) -> torch.Tensor:
+    return torch.tensor([1 << i for i in range(24)], dtype=torch.int32, device=device)
+
+
+def _make_bit_masks_16(device: torch.device) -> torch.Tensor:
+    return torch.tensor([1 << i for i in range(16)], dtype=torch.int32, device=device)
+
+
+def _make_v5_swap_cols(device: torch.device) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Column permutations for GPU reconstruction of full V5 P1 obs from P0 obs + compact P1 (38):
+      - `v4_swap`: permutes `[28..994)` swapping AI bloons, towers, and Sent bloons (keeping 6 map scalars)
+      - `tail_swap`: permutes `[1004..1030)` swapping own/opp 13-dim combat tails
+    """
+    b0 = OBS_GLOBAL_DIM
+    b1 = b0 + BLOON_HIST_DIM
+    t0 = b1 + BLOON_HIST_DIM
+    t1 = t0 + PLAYER_TOWERS_DIM
+    m0 = t1 + PLAYER_TOWERS_DIM
+    s0 = V4_SENT_HIST_OFFSET
+    s1 = s0 + BLOON_HIST_DIM
+    s2 = s1 + BLOON_HIST_DIM
+    v4_cols = (
+        list(range(b1, t0))
+        + list(range(b0, b1))
+        + list(range(t1, m0))
+        + list(range(t0, t1))
+        + list(range(m0, s0))
+        + list(range(s1, s2))
+        + list(range(s0, s1))
+    )
+    c0 = V5_COMBAT_TAIL_OFFSET
+    c1 = c0 + V5_COMBAT_PLAYER_DIM
+    c2 = c1 + V5_COMBAT_PLAYER_DIM
+    tail_cols = list(range(c1, c2)) + list(range(c0, c1))
+    return (
+        torch.tensor(v4_cols, dtype=torch.int64, device=device),
+        torch.tensor(tail_cols, dtype=torch.int64, device=device),
+    )
+
+
+def reconstruct_v5_p1_from_compact(
+    obs_p0: torch.Tensor,
+    obs_p1_compact: torch.Tensor,
+    v4_swap_cols: torch.Tensor,
+    tail_swap_cols: torch.Tensor,
+) -> torch.Tensor:
+    """Reconstructs exact `(B, 1030)` P1 V5 obs from `(B, 1030)` P0 obs and `(B, 38)` compact P1 obs."""
+    out = torch.empty_like(obs_p0)
+    out[:, :OBS_GLOBAL_DIM] = obs_p1_compact[:, :OBS_GLOBAL_DIM]
+    out[:, OBS_GLOBAL_DIM:V4_OBS_DIM] = obs_p0.index_select(1, v4_swap_cols)
+    out[:, V5_PRIV_INTENT_OFFSET:V5_COMBAT_TAIL_OFFSET] = obs_p1_compact[:, OBS_GLOBAL_DIM:V5_P1_COMPACT_DIM]
+    out[:, V5_COMBAT_TAIL_OFFSET:V5_OBS_DIM] = obs_p0.index_select(1, tail_swap_cols)
+    return out
+
+
+def unpack_u64_bits_128(bits_i64: torch.Tensor, bit_masks_64: torch.Tensor) -> torch.Tensor:
+    """Unpacks `(..., 2)` int64 view of u64 oracle candidate bitmasks into `(..., 128)` bool."""
+    return ((bits_i64.unsqueeze(-1) & bit_masks_64) != 0).reshape(*bits_i64.shape[:-1], 128)
+
+
+def unpack_u64_bits_1200(bits_i64: torch.Tensor, bit_masks_64: torch.Tensor) -> torch.Tensor:
+    """Unpacks `(..., 19)` int64 view of u64 coarse bitmasks into `(..., 1200)` bool."""
+    unpacked = (bits_i64.unsqueeze(-1) & bit_masks_64) != 0
+    return unpacked.reshape(*bits_i64.shape[:-1], SPATIAL_WORDS * 64)[..., :SPATIAL_CELLS]
+
+
+def unpack_u32_bits_24(bits_i32: torch.Tensor, bit_masks_24: torch.Tensor) -> torch.Tensor:
+    """Unpacks `(...,)` int32 view of u32 24-slot pointer bitmasks into `(..., 24)` bool."""
+    return (bits_i32.unsqueeze(-1) & bit_masks_24) != 0
+
+
+def unpack_u16_bits_16(bits_i32: torch.Tensor, bit_masks_16: torch.Tensor) -> torch.Tensor:
+    """Unpacks `(...,)` int32 view of u16 4x4 micro bitmasks into `(..., 16)` bool."""
+    return (bits_i32.unsqueeze(-1) & bit_masks_16) != 0
+
+
+@torch.jit.script
+def compute_semimdp_gae_bce_jit(
+    rew: torch.Tensor,       # (T, N) f32  (terminal +10 / 0 / -10, non-terminal 0)
+    done: torch.Tensor,      # (T, N) f32  (1.0 on episode end)
+    awake_in: torch.Tensor,  # (T, N) f32  (1.0 iff player decided at start of step t)
+    dt: torch.Tensor,        # (T, N) f32  (macro frames elapsed on wake/done; 0 while sleeping)
+    val: torch.Tensor,       # (T, N) f32  V_t = sigmoid(z_t) in (0, 1)
+    next_val: torch.Tensor,  # (N,) f32    V_T = sigmoid(z_T) in (0, 1)
+    gamma: float,
+    gae_lambda: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Exact Semi-MDP probability-space GAE(lambda) for BCE critic with neutral-baseline `gamma^{dt}` discounting.
+
+    Handles sleeping steps (`awake_in[t] == 0`) seamlessly:
+      - Accumulates `(rew, done, dt)` emitted at the end of a sleep block backward to the initiating
+        awake decision step `t_0`.
+      - Carries `(nv, last_gae)` backward unchanged across sleeping steps.
+      - Zeroes `adv` on sleeping steps and normalizes `adv` strictly across awake tokens.
+    """
+    T = rew.shape[0]
+    adv = torch.zeros_like(rew)
+    ret = torch.full_like(rew, 0.5)
+    last_gae = torch.zeros_like(next_val)
+    nv = next_val
+    pend_rew = torch.zeros_like(next_val)
+    pend_done = torch.zeros_like(next_val)
+    pend_dt = torch.zeros_like(next_val)
+
+    for t in range(T - 1, -1, -1):
+        pend_rew = pend_rew + rew[t]
+        pend_done = torch.maximum(pend_done, done[t])
+        pend_dt = pend_dt + dt[t]
+
+        aw = awake_in[t]
+        aw_b = aw > 0.5
+        dt_eff = pend_dt.clamp_min(1.0)
+        g_dt = torch.pow(torch.full_like(dt_eff, gamma), dt_eff) if gamma < 1.0 else torch.ones_like(dt_eff)
+        y_term = ((pend_rew * 0.1) + 1.0).mul_(0.5).clamp(0.0, 1.0)
+        d_t = pend_done
+        nonterm = 1.0 - d_t
+        nv_eff = 0.5 + g_dt * (nv - 0.5)
+        delta = d_t * y_term + nonterm * nv_eff - val[t]
+        new_gae = delta + g_dt * gae_lambda * nonterm * last_gae
+        new_ret = (new_gae + val[t]).clamp(0.0, 1.0)
+
+        adv[t] = torch.where(aw_b, new_gae, torch.zeros_like(new_gae))
+        ret[t] = torch.where(aw_b, new_ret, ret[t])
+
+        last_gae = torch.where(aw_b, new_gae, last_gae)
+        nv = torch.where(aw_b, val[t], nv)
+        z = torch.zeros_like(pend_rew)
+        pend_rew = torch.where(aw_b, z, pend_rew)
+        pend_done = torch.where(aw_b, z, pend_done)
+        pend_dt = torch.where(aw_b, z, pend_dt)
+
+    aw_mask = awake_in > 0.5
+    n_aw = aw_mask.float().sum().clamp_min(1.0)
+    mean_adv = (adv * aw_mask.float()).sum() / n_aw
+    var_adv = (((adv - mean_adv) * aw_mask.float()).pow(2).sum() / n_aw).clamp_min(1e-12)
+    adv = torch.where(aw_mask, (adv - mean_adv) / (var_adv.sqrt() + 1e-8), torch.zeros_like(adv))
+    return ret, adv
+
+
+@torch.jit.script
+def compute_semimdp_gae_bce_masked_jit(
+    rew: torch.Tensor,         # (T, N) f32
+    done: torch.Tensor,        # (T, N) f32
+    awake_in: torch.Tensor,    # (T, N) f32
+    dt: torch.Tensor,          # (T, N) f32
+    val: torch.Tensor,         # (T, N) f32
+    next_val: torch.Tensor,    # (N,) f32
+    valid_grad: torch.Tensor,  # (T, N) f32 (0.0 on GRU burn-in steps, 1.0 otherwise)
+    gamma: float,
+    gae_lambda: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Burn-in-aware Semi-MDP GAE(lambda) for BCE critic:
+      - Propagates returns/GAE backward along all awake steps so post-burn-in targets stay exact.
+      - Zeroes `adv` on burn-in (`valid_grad <= 0.5`) AND sleeping steps.
+      - Normalizes `adv` strictly across `(awake_in > 0.5) & (valid_grad > 0.5)` tokens!
+    """
+    T = rew.shape[0]
+    adv = torch.zeros_like(rew)
+    ret = torch.full_like(rew, 0.5)
+    last_gae = torch.zeros_like(next_val)
+    nv = next_val
+    pend_rew = torch.zeros_like(next_val)
+    pend_done = torch.zeros_like(next_val)
+    pend_dt = torch.zeros_like(next_val)
+
+    for t in range(T - 1, -1, -1):
+        pend_rew = pend_rew + rew[t]
+        pend_done = torch.maximum(pend_done, done[t])
+        pend_dt = pend_dt + dt[t]
+
+        aw = awake_in[t]
+        aw_b = aw > 0.5
+        dt_eff = pend_dt.clamp_min(1.0)
+        g_dt = torch.pow(torch.full_like(dt_eff, gamma), dt_eff) if gamma < 1.0 else torch.ones_like(dt_eff)
+        y_term = ((pend_rew * 0.1) + 1.0).mul_(0.5).clamp(0.0, 1.0)
+        d_t = pend_done
+        nonterm = 1.0 - d_t
+        nv_eff = 0.5 + g_dt * (nv - 0.5)
+        delta = d_t * y_term + nonterm * nv_eff - val[t]
+        new_gae = delta + g_dt * gae_lambda * nonterm * last_gae
+        new_ret = (new_gae + val[t]).clamp(0.0, 1.0)
+
+        adv[t] = torch.where(aw_b, new_gae, torch.zeros_like(new_gae))
+        ret[t] = torch.where(aw_b, new_ret, ret[t])
+
+        last_gae = torch.where(aw_b, new_gae, last_gae)
+        nv = torch.where(aw_b, val[t], nv)
+        z = torch.zeros_like(pend_rew)
+        pend_rew = torch.where(aw_b, z, pend_rew)
+        pend_done = torch.where(aw_b, z, pend_done)
+        pend_dt = torch.where(aw_b, z, pend_dt)
+
+    eff_mask = (awake_in > 0.5) & (valid_grad > 0.5)
+    eff_f = eff_mask.float()
+    n_eff = eff_f.sum()
+    if n_eff.item() < 0.5:
+        return ret, torch.zeros_like(adv)
+    mean_adv = (adv * eff_f).sum() / n_eff
+    var_adv = (((adv - mean_adv) * eff_f).pow(2).sum() / n_eff).clamp_min(1e-12)
+    adv = torch.where(eff_mask, (adv - mean_adv) / (var_adv.sqrt() + 1e-8), torch.zeros_like(adv))
+    return ret, adv
+
+
+_FUSED_GRU_CELL = getattr(torch.ops.aten, "_thnn_fused_gru_cell", None)
+
+
+def _gru_step_fast(gru: nn.GRU, feat_2d: torch.Tensor, hx_2d: torch.Tensor) -> torch.Tensor:
+    if _FUSED_GRU_CELL is not None and feat_2d.is_cuda:
+        gi = F.linear(feat_2d, gru.weight_ih_l0, gru.bias_ih_l0)
+        gh = F.linear(hx_2d, gru.weight_hh_l0, gru.bias_hh_l0)
+        return _FUSED_GRU_CELL(gi, gh, hx_2d)[0]
+    out, _ = gru(feat_2d.unsqueeze(0), hx_2d.unsqueeze(0))
+    return out.squeeze(0)
+
+
+def _gru_cast_weights(gru: nn.GRU, dtype: torch.dtype) -> List[torch.Tensor]:
+    params = gru._flat_weights
+    flat = torch.cat([p.reshape(-1) for p in params]).to(dtype)
+    out: List[torch.Tensor] = []
+    off = 0
+    for p in params:
+        n = p.numel()
+        out.append(flat[off : off + n].view(p.shape))
+        off += n
+    return out
+
+
+class _ResBlock2d(nn.Module):
+    def __init__(self, ch: int, groups: int = 8):
+        super().__init__()
+        self.conv1 = nn.Conv2d(ch, ch, kernel_size=3, padding=1)
+        self.gn1 = nn.GroupNorm(groups, ch)
+        self.conv2 = nn.Conv2d(ch, ch, kernel_size=3, padding=1)
+        self.gn2 = nn.GroupNorm(groups, ch)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = F.silu(self.gn1(self.conv1(x)))
+        h = self.gn2(self.conv2(h))
+        return F.silu(x + h)
+
+
+class V5DFAGruPolicy(nn.Module):
+    """
+    V5 Pure-RL Semi-MDP Policy with:
+      - Optional strategy latent code `z` (`z_dim = 4`, default zeros)
+      - Sim2real-masked Actor GRU + 51-way Action Type Head + 24-Slot Tower Pointer Head
+      - Separate Privileged GRU Critic (unmasked `obs_priv`, BCE win-probability)
+      - Dual Placement Head: `oracle_ptr` (Option A) OR `resunet_micro` (Option B)
+    """
+
+    def __init__(
+        self,
+        obs_dim: int = V5_OBS_DIM,
+        num_types: int = V5_NUM_TYPES,
+        spatial_arch: str = "oracle_ptr",
+        z_dim: int = 4,
+        hidden: int = 512,
+        gru_dim: int = 384,
+        ptr_dim: int = 64,
+        oracle_feat_dim: int = V5_ORACLE_FEAT_DIM,
+        spatial_feat_dim: int = SPATIAL_FEAT_DIM,
+    ):
+        super().__init__()
+        if spatial_arch not in ("oracle_ptr", "resunet_micro"):
+            raise ValueError(f"Unknown spatial_arch: {spatial_arch}")
+        self.obs_dim = int(obs_dim)
+        self.num_types = int(num_types)
+        self.spatial_arch = str(spatial_arch)
+        self.z_dim = int(z_dim)
+        self.hidden = int(hidden)
+        self.gru_dim = int(gru_dim)
+        self.ptr_dim = int(ptr_dim)
+        self.oracle_feat_dim = int(oracle_feat_dim)
+        self.spatial_feat_dim = int(spatial_feat_dim)
+        self.vf_loss = "bce"
+        self.ptr_scale = ptr_dim ** -0.5
+
+        in_dim = self.obs_dim + self.z_dim
+
+        # Actor Trunk
+        self.enc = nn.Sequential(
+            nn.Linear(in_dim, hidden),
+            nn.LayerNorm(hidden),
+            nn.SiLU(),
+        )
+        self.gru = nn.GRU(hidden, gru_dim, batch_first=False)
+        self.actor_type = nn.Linear(gru_dim, num_types)
+
+        # 24-Slot Tower Pointer Head (types 6..=19)
+        self.tower_key_mlp = nn.Sequential(
+            nn.Linear(TOWER_FEAT_DIM, ptr_dim),
+            nn.SiLU(),
+            nn.Linear(ptr_dim, ptr_dim),
+        )
+        self.ptr_verb_emb = nn.Embedding(V5_NUM_PTR_TYPES, 32)
+        self.ptr_query = nn.Linear(gru_dim + 32, ptr_dim)
+
+        # Separate Privileged GRU Critic (BCE win-prob)
+        self.critic_enc = nn.Sequential(
+            nn.Linear(in_dim, hidden),
+            nn.LayerNorm(hidden),
+            nn.SiLU(),
+        )
+        self.critic_gru = nn.GRU(hidden, gru_dim, batch_first=False)
+        self.critic_head = nn.Sequential(
+            nn.Linear(gru_dim, 256),
+            nn.SiLU(),
+            nn.Linear(256, 1),
+        )
+
+        # Shared 2D Fourier frequencies for placement heads
+        self.register_buffer(
+            "fourier_freqs",
+            torch.tensor([1.0, 2.0, 4.0, 8.0], dtype=torch.float32) * math.pi,
+            persistent=False,
+        )
+
+        if self.spatial_arch == "oracle_ptr":
+            # Option A: 128-candidate Oracle Pointer + live GPU tower proximity residual
+            self.oracle_static_mlp = nn.Sequential(
+                nn.Linear(oracle_feat_dim + 16, ptr_dim),
+                nn.LayerNorm(ptr_dim),
+                nn.SiLU(),
+                nn.Linear(ptr_dim, ptr_dim),
+                nn.LayerNorm(ptr_dim),
+            )
+            self.oracle_dyn_mlp = nn.Sequential(
+                nn.Linear(3, 32),
+                nn.SiLU(),
+                nn.Linear(32, ptr_dim),
+            )
+            self.place_q = nn.Linear(gru_dim, 3 * ptr_dim)
+        else:
+            # Option B: 3-scale ResUNet (40x30 -> 20x15 -> 10x8 -> 20x15 -> 40x30) + 4x4 Micro Head
+            # Input channels: 11 map_spatial_table + 16 Fourier + 4 live own towers + 1 live coarse legality = 32
+            self.resunet_in_ch = spatial_feat_dim + 16 + 4 + 1
+            self.tower_emb = nn.Embedding(3, 16)
+
+            self.u_stem = nn.Sequential(
+                nn.Conv2d(self.resunet_in_ch, 48, kernel_size=3, padding=1),
+                nn.GroupNorm(8, 48),
+                nn.SiLU(),
+            )
+            self.u_enc0 = _ResBlock2d(48, groups=8)
+
+            self.u_down1 = nn.Sequential(
+                nn.Conv2d(48, 64, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 64),
+                nn.SiLU(),
+            )
+            self.u_enc1 = _ResBlock2d(64, groups=8)
+
+            self.u_down2 = nn.Sequential(
+                nn.Conv2d(64, 96, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 96),
+                nn.SiLU(),
+            )
+            self.u_bot0 = _ResBlock2d(96, groups=8)
+            self.u_film = nn.Linear(gru_dim + 16, 2 * 96)
+            self.u_bot1 = _ResBlock2d(96, groups=8)
+
+            self.u_fuse1 = nn.Sequential(
+                nn.Conv2d(96 + 64, 64, kernel_size=1),
+                nn.GroupNorm(8, 64),
+                nn.SiLU(),
+            )
+            self.u_dec1 = _ResBlock2d(64, groups=8)
+
+            self.u_fuse0 = nn.Sequential(
+                nn.Conv2d(64 + 48, 48, kernel_size=1),
+                nn.GroupNorm(8, 48),
+                nn.SiLU(),
+            )
+            self.u_dec0 = _ResBlock2d(48, groups=8)
+
+            self.u_coarse_head = nn.Conv2d(48, 3, kernel_size=1)
+            self.u_micro_head = nn.Sequential(
+                nn.Linear(48 + gru_dim + 16, 128),
+                nn.LayerNorm(128),
+                nn.SiLU(),
+                nn.Linear(128, V5_MICRO_CELLS),
+            )
+
+        self._init_weights()
+
+    def _init_weights(self) -> None:
+        # Actor trunk
+        for m in self.enc:
+            if isinstance(m, nn.Linear):
+                nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                nn.init.zeros_(m.bias)
+        for name, p in self.gru.named_parameters():
+            if "weight" in name:
+                nn.init.orthogonal_(p)
+            elif "bias" in name:
+                nn.init.zeros_(p)
+        nn.init.orthogonal_(self.actor_type.weight, gain=0.05)
+        nn.init.zeros_(self.actor_type.bias)
+
+        # Tower pointer head
+        for m in self.tower_key_mlp:
+            if isinstance(m, nn.Linear):
+                nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                nn.init.zeros_(m.bias)
+        nn.init.normal_(self.ptr_verb_emb.weight, mean=0.0, std=0.1)
+        nn.init.orthogonal_(self.ptr_query.weight, gain=0.5)
+        nn.init.zeros_(self.ptr_query.bias)
+
+        # Separate privileged critic (BCE)
+        for m in self.critic_enc:
+            if isinstance(m, nn.Linear):
+                nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                nn.init.zeros_(m.bias)
+        for name, p in self.critic_gru.named_parameters():
+            if "weight" in name:
+                nn.init.orthogonal_(p)
+            elif "bias" in name:
+                nn.init.zeros_(p)
+        nn.init.orthogonal_(self.critic_head[0].weight, gain=math.sqrt(2.0))
+        nn.init.zeros_(self.critic_head[0].bias)
+        nn.init.orthogonal_(self.critic_head[2].weight, gain=0.01)
+        nn.init.zeros_(self.critic_head[2].bias)
+
+        # Placement heads
+        if self.spatial_arch == "oracle_ptr":
+            for m in self.oracle_static_mlp:
+                if isinstance(m, nn.Linear):
+                    nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                    nn.init.zeros_(m.bias)
+            for m in self.oracle_dyn_mlp:
+                if isinstance(m, nn.Linear):
+                    nn.init.orthogonal_(m.weight, gain=0.5)
+                    nn.init.zeros_(m.bias)
+            nn.init.orthogonal_(self.place_q.weight, gain=0.5)
+            nn.init.zeros_(self.place_q.bias)
+        else:
+            nn.init.normal_(self.tower_emb.weight, mean=0.0, std=0.1)
+            for mod in (
+                self.u_stem, self.u_enc0, self.u_down1, self.u_enc1,
+                self.u_down2, self.u_bot0, self.u_bot1,
+                self.u_fuse1, self.u_dec1, self.u_fuse0, self.u_dec0,
+            ):
+                for m in mod.modules():
+                    if isinstance(m, nn.Conv2d):
+                        nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                        if m.bias is not None:
+                            nn.init.zeros_(m.bias)
+            nn.init.zeros_(self.u_film.weight)
+            nn.init.zeros_(self.u_film.bias)
+            nn.init.orthogonal_(self.u_coarse_head.weight, gain=0.1)
+            nn.init.zeros_(self.u_coarse_head.bias)
+            nn.init.orthogonal_(self.u_micro_head[0].weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.u_micro_head[0].bias)
+            nn.init.orthogonal_(self.u_micro_head[3].weight, gain=0.1)
+            nn.init.zeros_(self.u_micro_head[3].bias)
+
+    def _concat_z(self, x: torch.Tensor, z: Optional[torch.Tensor]) -> torch.Tensor:
+        if self.z_dim <= 0:
+            return x
+        if z is None:
+            return F.pad(x, (0, self.z_dim))
+        return torch.cat((x, z.to(dtype=x.dtype, device=x.device)), dim=-1)
+
+    def init_hidden(self, batch_size: int, device: torch.device, dtype: torch.dtype = torch.float32) -> torch.Tensor:
+        return torch.zeros(1, batch_size, self.gru_dim, device=device, dtype=dtype)
+
+    def init_critic_hidden(self, batch_size: int, device: torch.device, dtype: torch.dtype = torch.float32) -> torch.Tensor:
+        return torch.zeros(1, batch_size, self.gru_dim, device=device, dtype=dtype)
+
+    def value_from_raw(self, raw_val: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(raw_val.float())
+
+    # ---- Actor & Critic Trunk ----
+
+    def forward_actor_step(
+        self,
+        obs: torch.Tensor,
+        h: torch.Tensor,
+        z: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Single-step actor forward: `(type_logits, h_out, h_new)`."""
+        x = self.enc(self._concat_z(obs, z))
+        h_out = _gru_step_fast(self.gru, x, h.squeeze(0))
+        return self.actor_type(h_out), h_out, h_out.unsqueeze(0)
+
+    def forward_critic_step(
+        self,
+        obs_priv: torch.Tensor,
+        hc: torch.Tensor,
+        z: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Single-step privileged critic forward: `(raw_val, hc_new)`."""
+        xc = self.critic_enc(self._concat_z(obs_priv, z))
+        hc_out = _gru_step_fast(self.critic_gru, xc, hc.squeeze(0))
+        raw_val = self.critic_head(hc_out).squeeze(-1)
+        return raw_val, hc_out.unsqueeze(0)
+
+    def forward_actor_packed(
+        self,
+        obs_packed: torch.Tensor,
+        batch_sizes_cpu: torch.Tensor,
+        h_init: torch.Tensor,
+        z_packed: Optional[torch.Tensor] = None,
+        use_bf16: bool = False,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """PackedSequence actor forward -> `(type_logits, h_out)`."""
+        inp = self._concat_z(obs_packed, z_packed)
+        if use_bf16 and obs_packed.is_cuda:
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                x = self.enc(inp)
+            if x.dtype != torch.bfloat16:
+                x = x.to(torch.bfloat16)
+            w_bf = _gru_cast_weights(self.gru, torch.bfloat16)
+            h_out, _ = torch._VF.gru(
+                x,
+                batch_sizes_cpu,
+                h_init.to(torch.bfloat16),
+                w_bf,
+                self.gru.bias,
+                self.gru.num_layers,
+                self.gru.dropout,
+                self.training,
+                self.gru.bidirectional,
+            )
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                type_logits = self.actor_type(h_out)
+            return type_logits, h_out
+        x = self.enc(inp)
+        packed_out, _ = self.gru(PackedSequence(x, batch_sizes_cpu, None, None), h_init)
+        h_out = packed_out.data
+        return self.actor_type(h_out), h_out
+
+    def forward_critic_packed(
+        self,
+        obs_priv_packed: torch.Tensor,
+        batch_sizes_cpu: torch.Tensor,
+        hc_init: torch.Tensor,
+        z_packed: Optional[torch.Tensor] = None,
+        use_bf16: bool = False,
+    ) -> torch.Tensor:
+        """PackedSequence privileged critic forward -> `raw_val (N_tok,)`."""
+        inp = self._concat_z(obs_priv_packed, z_packed)
+        if use_bf16 and obs_priv_packed.is_cuda:
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                xc = self.critic_enc(inp)
+            if xc.dtype != torch.bfloat16:
+                xc = xc.to(torch.bfloat16)
+            wc_bf = _gru_cast_weights(self.critic_gru, torch.bfloat16)
+            hc_out, _ = torch._VF.gru(
+                xc,
+                batch_sizes_cpu,
+                hc_init.to(torch.bfloat16),
+                wc_bf,
+                self.critic_gru.bias,
+                self.critic_gru.num_layers,
+                self.critic_gru.dropout,
+                self.training,
+                self.critic_gru.bidirectional,
+            )
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                return self.critic_head(hc_out).squeeze(-1)
+        xc = self.critic_enc(inp)
+        packed_out, _ = self.critic_gru(PackedSequence(xc, batch_sizes_cpu, None, None), hc_init)
+        return self.critic_head(packed_out.data).squeeze(-1)
+
+    # ---- 24-Slot Tower Pointer Head ----
+
+    def tower_ptr_logits(
+        self,
+        h_ptr: torch.Tensor,     # (K, gru_dim)
+        obs_ptr: torch.Tensor,   # (K, obs_dim)
+        verb_idx: torch.Tensor,  # (K,) int64 in 0..13
+    ) -> torch.Tensor:
+        """Computes `(K, 24)` tower-slot pointer logits for pointer verbs `a_type in 6..19`."""
+        K = h_ptr.shape[0]
+        towers = obs_ptr[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(K, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+        keys = self.tower_key_mlp(towers)  # (K, 24, 64)
+        v_emb = self.ptr_verb_emb(verb_idx)
+        q = self.ptr_query(torch.cat((h_ptr, v_emb), dim=-1))  # (K, 64)
+        return torch.bmm(keys, q.unsqueeze(-1)).squeeze(-1) * self.ptr_scale
+
+    # ---- Option A: Oracle Pointer Placement Head ----
+
+    def encode_oracle_static_keys(self, cand_feats: torch.Tensor) -> torch.Tensor:
+        """Encodes `(M, 3, 128, 15)` -> `(M, 3, 128, 64)` static oracle candidate keys."""
+        dt = cand_feats.dtype
+        x_ang = cand_feats[..., 1:2].float() * self.fourier_freqs.float()
+        y_ang = cand_feats[..., 2:3].float() * self.fourier_freqs.float()
+        fourier = torch.cat((x_ang.sin(), x_ang.cos(), y_ang.sin(), y_ang.cos()), dim=-1).to(dt)
+        inp = torch.cat((cand_feats, fourier), dim=-1)  # (M, 3, 128, 31)
+        return self.oracle_static_mlp(inp)
+
+    def oracle_place_logits(
+        self,
+        h_place: torch.Tensor,           # (K, gru_dim)
+        obs_place: torch.Tensor,         # (K, obs_dim)
+        tower_slots: torch.Tensor,       # (K,) int64 in 0..2
+        map_ids: torch.Tensor,           # (K,) int64
+        oracle_static_keys: torch.Tensor,# (M, 3, 128, 64)
+        cand_xy: torch.Tensor,           # (M, 3, 128, 2) float32/bf16 pixel coords
+    ) -> torch.Tensor:
+        """Computes `(K, 128)` oracle candidate logits with dynamic GPU live tower proximity features."""
+        K = h_place.shape[0]
+        dt = h_place.dtype
+        static_k = oracle_static_keys[map_ids, tower_slots]        # (K, 128, 64)
+        c_xy = cand_xy[map_ids, tower_slots].float()               # (K, 128, 2)
+
+        # Compute dynamic per-candidate live tower proximity on GPU
+        towers = obs_place[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(K, NUM_TOWER_SLOTS, TOWER_FEAT_DIM).float()
+        present = towers[..., 0] > 0.5                             # (K, 24)
+        t_kinds = towers[..., 1:4]                                 # (K, 24, 3)
+        t_x = towers[..., 4] * MAP_W_PX
+        t_y = towers[..., 5] * MAP_H_PX
+        t_xy = torch.stack((t_x, t_y), dim=-1)                     # (K, 24, 2)
+
+        diff = c_xy.unsqueeze(2) - t_xy.unsqueeze(1)               # (K, 128, 24, 2)
+        dist_px = torch.sqrt((diff * diff).sum(dim=-1) + 1e-6)     # (K, 128, 24)
+
+        min_any = dist_px.masked_fill(~present.unsqueeze(1), 400.0).min(dim=-1).values
+        min_any_norm = (min_any * (1.0 / 200.0)).clamp(0.0, 2.0)
+
+        same_kind = t_kinds.gather(2, tower_slots.view(K, 1, 1).expand(K, NUM_TOWER_SLOTS, 1)).squeeze(2) > 0.5
+        same_mask = present & same_kind
+        min_same = dist_px.masked_fill(~same_mask.unsqueeze(1), 400.0).min(dim=-1).values
+        min_same_norm = (min_same * (1.0 / 200.0)).clamp(0.0, 2.0)
+
+        dart_mask = present & (t_kinds[..., 0] > 0.5)
+        nearby_darts = ((dist_px < 130.0) & dart_mask.unsqueeze(1)).float().sum(dim=-1)
+        nearby_darts_norm = (nearby_darts * (1.0 / 6.0)).clamp(0.0, 1.0)
+
+        dyn_feats = torch.stack((min_any_norm, min_same_norm, nearby_darts_norm), dim=-1).to(dt)
+        keys = static_k + self.oracle_dyn_mlp(dyn_feats)           # (K, 128, 64)
+
+        q_all = self.place_q(h_place).view(K, 3, self.ptr_dim)
+        idx_t = tower_slots.view(K, 1, 1).expand(K, 1, self.ptr_dim)
+        q = q_all.gather(1, idx_t).squeeze(1)                      # (K, 64)
+        return torch.bmm(keys, q.unsqueeze(-1)).squeeze(-1) * self.ptr_scale
+
+    # ---- Option B: 3-Scale ResUNet + 4x4 Micro Placement Head ----
+
+    def build_static_map_grid(self, map_spatial_table: torch.Tensor) -> torch.Tensor:
+        """Precomputes `(M, 27, 40, 30)` static map tensor (11 spatial features + 16 Fourier features)."""
+        M = map_spatial_table.shape[0]
+        dt = map_spatial_table.dtype
+        x_ang = map_spatial_table[..., 1:2].float() * self.fourier_freqs.float()
+        y_ang = map_spatial_table[..., 2:3].float() * self.fourier_freqs.float()
+        fourier = torch.cat((x_ang.sin(), x_ang.cos(), y_ang.sin(), y_ang.cos()), dim=-1).to(dt)
+        grid = torch.cat((map_spatial_table, fourier), dim=-1)     # (M, 1200, 27)
+        return grid.view(M, SPATIAL_H, SPATIAL_W, SPATIAL_FEAT_DIM + 16).permute(0, 3, 1, 2).contiguous()
+
+    def _rasterize_live_towers(self, obs_place: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+        """Rasterizes own live towers from `obs[:, 220:508]` into `(K, 4, 40, 30)` `(dart, farm, ace, tier_heat)`."""
+        K = obs_place.shape[0]
+        dev = obs_place.device
+        towers = obs_place[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(K, NUM_TOWER_SLOTS, TOWER_FEAT_DIM).float()
+        present = (towers[..., 0] > 0.5).float()                   # (K, 24)
+        cx = (towers[..., 4] * SPATIAL_W).floor().clamp(0, SPATIAL_W - 1).long()
+        cy = (towers[..., 5] * SPATIAL_H).floor().clamp(0, SPATIAL_H - 1).long()
+        cell = cy * SPATIAL_W + cx                                 # (K, 24)
+
+        dart_v = towers[..., 1] * present
+        farm_v = towers[..., 2] * present
+        ace_v = towers[..., 3] * present
+        tier_v = (towers[..., 6] + towers[..., 7]) * present       # in [0, 1.5]
+        vals = torch.stack((dart_v, farm_v, ace_v, tier_v), dim=1) # (K, 4, 24)
+
+        canvas = torch.zeros((K, 4, SPATIAL_CELLS), dtype=torch.float32, device=dev)
+        canvas.scatter_add_(2, cell.unsqueeze(1).expand(K, 4, NUM_TOWER_SLOTS), vals)
+        return canvas.view(K, 4, SPATIAL_H, SPATIAL_W).to(dtype)
+
+    def resunet_coarse_forward(
+        self,
+        h_place: torch.Tensor,          # (K, gru_dim)
+        obs_place: torch.Tensor,        # (K, obs_dim)
+        tower_slots: torch.Tensor,      # (K,) int64 in 0..2
+        map_ids: torch.Tensor,          # (K,) int64
+        static_map_grid: torch.Tensor,  # (M, 27, 40, 30)
+        coarse_mask_bool: torch.Tensor, # (K, 1200) bool live coarse legality for chosen tower_slot
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """
+        Runs 3-scale ResUNet ONLY for the `K` placements.
+        Returns `(coarse_logits (K, 1200), u0_feat (K, 48, 40, 30), t_emb (K, 16))`.
+        """
+        K = h_place.shape[0]
+        dt = h_place.dtype
+        static_k = static_map_grid[map_ids].to(dt)                 # (K, 27, 40, 30)
+        live_t = self._rasterize_live_towers(obs_place, dt)        # (K, 4, 40, 30)
+        leg_ch = coarse_mask_bool.view(K, 1, SPATIAL_H, SPATIAL_W).to(dt)
+        x = torch.cat((static_k, live_t, leg_ch), dim=1)           # (K, 32, 40, 30)
+
+        t_emb = self.tower_emb(tower_slots)                        # (K, 16)
+        e0 = self.u_enc0(self.u_stem(x))                           # (K, 48, 40, 30)
+        e1 = self.u_enc1(self.u_down1(e0))                         # (K, 64, 20, 15)
+        b = self.u_bot0(self.u_down2(e1))                          # (K, 96, 10, 8)
+
+        gb = self.u_film(torch.cat((h_place, t_emb), dim=-1))      # (K, 192)
+        gamma, beta = gb.chunk(2, dim=-1)
+        b = b * (1.0 + gamma.view(K, 96, 1, 1)) + beta.view(K, 96, 1, 1)
+        b = self.u_bot1(b)                                         # (K, 96, 10, 8)
+
+        u1 = F.interpolate(b, size=(20, 15), mode="bilinear", align_corners=False)
+        u1 = self.u_dec1(self.u_fuse1(torch.cat((u1, e1), dim=1))) # (K, 64, 20, 15)
+
+        u0 = F.interpolate(u1, size=(SPATIAL_H, SPATIAL_W), mode="bilinear", align_corners=False)
+        u0 = self.u_dec0(self.u_fuse0(torch.cat((u0, e0), dim=1))) # (K, 48, 40, 30)
+
+        c_all = self.u_coarse_head(u0).view(K, 3, SPATIAL_CELLS)
+        idx_t = tower_slots.view(K, 1, 1).expand(K, 1, SPATIAL_CELLS)
+        coarse_logits = c_all.gather(1, idx_t).squeeze(1)          # (K, 1200)
+        return coarse_logits, u0, t_emb
+
+    def resunet_micro_logits(
+        self,
+        u0: torch.Tensor,            # (K, 48, 40, 30)
+        h_place: torch.Tensor,       # (K, gru_dim)
+        t_emb: torch.Tensor,         # (K, 16)
+        coarse_cells: torch.Tensor,  # (K,) int64 in 0..1199
+    ) -> torch.Tensor:
+        """Computes `(K, 16)` 4x4 micro logits conditioned on `(u0[cy, cx], h_place, tower_emb)`."""
+        K = u0.shape[0]
+        u0_flat = u0.view(K, 48, SPATIAL_CELLS)
+        cell_feat = u0_flat.gather(2, coarse_cells.view(K, 1, 1).expand(K, 48, 1)).squeeze(2)
+        return self.u_micro_head(torch.cat((cell_feat, h_place, t_emb), dim=-1))
+
+
+# ---- Masked Categorical Helpers ----
+
+
+def _masked_sample(
+    logits: torch.Tensor,
+    mask: torch.Tensor,
+    greedy: bool = False,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Fast sync-free Gumbel-max masked sampling -> `(action, logp)`."""
+    l = logits.float().masked_fill(~mask, -1e9)
+    log_probs = F.log_softmax(l, dim=-1)
+    if greedy:
+        act = l.argmax(dim=-1)
+    else:
+        noise = torch.empty_like(l).exponential_(1.0).clamp_min_(1e-9)
+        act = (l - noise.log()).argmax(dim=-1)
+    logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+    return act, logp
+
+
+def _masked_sample_only(
+    logits: torch.Tensor,
+    mask: torch.Tensor,
+    greedy: bool = False,
+) -> torch.Tensor:
+    l = logits.float().masked_fill(~mask, -1e9)
+    if greedy:
+        return l.argmax(dim=-1)
+    noise = torch.empty_like(l).exponential_(1.0).clamp_min_(1e-9)
+    return (l - noise.log()).argmax(dim=-1)
+
+
+def _masked_logp_and_ent(
+    logits: torch.Tensor,
+    mask: torch.Tensor,
+    actions: torch.Tensor,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    l = logits.float().masked_fill(~mask, -1e9)
+    log_probs = F.log_softmax(l, dim=-1)
+    probs = log_probs.exp()
+    logp = log_probs.gather(-1, actions.unsqueeze(-1)).squeeze(-1)
+    ent = -(probs * log_probs.clamp_min(-1e6)).sum(dim=-1)
+    return logp, ent
+
+
+# ---- Batched V5 Action Selection (used by trainer & eval scoreboard) ----
+
+
+@torch.no_grad()
+def act_v5_batch(
+    model: V5DFAGruPolicy,
+    env: btdb_env.VecOffsideEnv,
+    player_idx: int,
+    env_indices_np: Optional[np.ndarray],
+    obs_actor_gpu: torch.Tensor,         # (B, 1030) already sim2real-masked if enabled
+    obs_priv_gpu: Optional[torch.Tensor],# (B, 1030) unmasked for critic (None -> skip critic)
+    tmask_gpu: torch.Tensor,             # (B, 51) bool
+    pmask_gpu: torch.Tensor,             # (B, 14) int32
+    place_bits_gpu: torch.Tensor,        # oracle_ptr: (B, 3, 2) int64 | resunet_micro: (B, 3, 19) int64
+    map_ids_gpu: torch.Tensor,           # (B,) int64
+    awake_mask_gpu: Optional[torch.Tensor],  # (B,) bool; None => all awake
+    h: torch.Tensor,                     # (1, B, gru_dim)
+    hc: Optional[torch.Tensor],          # (1, B, gru_dim) or None
+    bit_masks_64: torch.Tensor,
+    bit_masks_24: torch.Tensor,
+    bit_masks_16: torch.Tensor,
+    oracle_static_keys: Optional[torch.Tensor] = None,
+    oracle_cand_xy: Optional[torch.Tensor] = None,
+    static_map_grid: Optional[torch.Tensor] = None,
+    z_gpu: Optional[torch.Tensor] = None,
+    greedy: bool = False,
+    compute_logp: bool = True,
+    amp_dtype: torch.dtype = torch.bfloat16,
+) -> Dict[str, object]:
+    """
+    Batched V5 policy inference supporting BOTH `oracle_ptr` and `resunet_micro`, with exact
+    Semi-MDP GRU freezing (`where(awake, h_new, h_in)`) on sleeping envs.
+    """
+    B = obs_actor_gpu.shape[0]
+    dev = obs_actor_gpu.device
+    use_cuda = dev.type == "cuda"
+
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+        t_logits, h_out, h_cand = model.forward_actor_step(obs_actor_gpu, h, z=z_gpu)
+        if obs_priv_gpu is not None and hc is not None:
+            raw_val, hc_cand = model.forward_critic_step(obs_priv_gpu, hc, z=z_gpu)
+            val = model.value_from_raw(raw_val)
+        else:
+            val = None
+            hc_cand = hc
+
+    if awake_mask_gpu is not None:
+        aw3 = awake_mask_gpu.view(1, B, 1)
+        h_new = torch.where(aw3, h_cand, h)
+        hc_new = torch.where(aw3, hc_cand, hc) if (hc is not None and hc_cand is not None) else hc
+        h_use = h_new.squeeze(0)
+    else:
+        h_new = h_cand
+        hc_new = hc_cand
+        h_use = h_out
+
+    if compute_logp:
+        at_g, lp_t = _masked_sample(t_logits, tmask_gpu, greedy=greedy)
+    else:
+        at_g = _masked_sample_only(t_logits, tmask_gpu, greedy=greedy)
+        lp_t = None
+
+    arg1_g = torch.zeros((B,), dtype=torch.int64, device=dev)
+    arg2_g = torch.zeros((B,), dtype=torch.int64, device=dev)
+    lp_ptr = torch.zeros((B,), dtype=torch.float32, device=dev) if compute_logp else None
+    lp_p1 = torch.zeros((B,), dtype=torch.float32, device=dev) if compute_logp else None
+    lp_p2 = torch.zeros((B,), dtype=torch.float32, device=dev) if compute_logp else None
+    ptr_bits_sel = torch.zeros((B,), dtype=torch.int32, device=dev)
+    place_bits_sel_w = 2 if model.spatial_arch == "oracle_ptr" else SPATIAL_WORDS
+    place_bits_sel = torch.zeros((B, place_bits_sel_w), dtype=torch.int64, device=dev)
+    micro_bits_sel = torch.zeros((B,), dtype=torch.int32, device=dev) if model.spatial_arch == "resunet_micro" else None
+
+    aw_bool = awake_mask_gpu if awake_mask_gpu is not None else torch.ones((B,), dtype=torch.bool, device=dev)
+
+    # 1. Pointer-targeted verbs (6..=19)
+    is_ptr = aw_bool & (at_g >= V5_PTR_TYPE_START) & (at_g < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
+    ptr_idx = torch.nonzero(is_ptr, as_tuple=False).squeeze(-1)
+    if ptr_idx.numel() > 0:
+        verbs = at_g.index_select(0, ptr_idx) - V5_PTR_TYPE_START
+        p_bits = pmask_gpu.index_select(0, ptr_idx).gather(1, verbs.unsqueeze(1)).squeeze(1)
+        p_mask = unpack_u32_bits_24(p_bits, bit_masks_24)
+        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+            p_logits = model.tower_ptr_logits(
+                h_use.index_select(0, ptr_idx),
+                obs_actor_gpu.index_select(0, ptr_idx),
+                verbs,
+            )
+        if compute_logp:
+            slot_act, lp_s = _masked_sample(p_logits, p_mask, greedy=greedy)
+            lp_ptr.index_copy_(0, ptr_idx, lp_s)
+        else:
+            slot_act = _masked_sample_only(p_logits, p_mask, greedy=greedy)
+        arg1_g.index_copy_(0, ptr_idx, slot_act)
+        ptr_bits_sel.index_copy_(0, ptr_idx, p_bits)
+
+    # 2. Placement actions (3..=5)
+    is_place = aw_bool & (at_g >= 3) & (at_g <= 5)
+    pl_idx = torch.nonzero(is_place, as_tuple=False).squeeze(-1)
+    if pl_idx.numel() > 0:
+        slots = at_g.index_select(0, pl_idx) - 3
+        mids_p = map_ids_gpu.index_select(0, pl_idx)
+        h_p = h_use.index_select(0, pl_idx)
+        obs_p = obs_actor_gpu.index_select(0, pl_idx)
+        pb_all = place_bits_gpu.index_select(0, pl_idx)  # (K, 3, W)
+        pb_sel = pb_all.gather(1, slots.view(-1, 1, 1).expand(-1, 1, place_bits_sel_w)).squeeze(1)
+        place_bits_sel.index_copy_(0, pl_idx, pb_sel)
+
+        if model.spatial_arch == "oracle_ptr":
+            assert oracle_static_keys is not None and oracle_cand_xy is not None
+            cmask = unpack_u64_bits_128(pb_sel, bit_masks_64)
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                o_logits = model.oracle_place_logits(h_p, obs_p, slots, mids_p, oracle_static_keys, oracle_cand_xy)
+            if compute_logp:
+                c_act, lp1 = _masked_sample(o_logits, cmask, greedy=greedy)
+                lp_p1.index_copy_(0, pl_idx, lp1)
+            else:
+                c_act = _masked_sample_only(o_logits, cmask, greedy=greedy)
+            arg1_g.index_copy_(0, pl_idx, c_act)
+        else:
+            assert static_map_grid is not None
+            cmask = unpack_u64_bits_1200(pb_sel, bit_masks_64)
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                c_logits, u0, t_emb = model.resunet_coarse_forward(
+                    h_p, obs_p, slots, mids_p, static_map_grid, cmask
+                )
+            if compute_logp:
+                c_act, lp1 = _masked_sample(c_logits, cmask, greedy=greedy)
+                lp_p1.index_copy_(0, pl_idx, lp1)
+            else:
+                c_act = _masked_sample_only(c_logits, cmask, greedy=greedy)
+            arg1_g.index_copy_(0, pl_idx, c_act)
+
+            # Query exact 16-bit 4x4 micro mask on demand from Rust ONLY for the K placements
+            pl_idx_cpu = pl_idx.cpu().numpy()
+            e_idx_cpu = env_indices_np[pl_idx_cpu] if env_indices_np is not None else pl_idx_cpu.astype(np.int64)
+            slots_cpu = slots.cpu().numpy().astype(np.int64)
+            c_act_cpu = c_act.cpu().numpy().astype(np.int64)
+            micro_u16 = np.empty((pl_idx_cpu.shape[0],), dtype=np.uint16)
+            env.get_v5_micro_bits_into(player_idx, e_idx_cpu, slots_cpu, c_act_cpu, micro_u16)
+            micro_i32 = torch.from_numpy(micro_u16.astype(np.int32)).to(dev, non_blocking=use_cuda)
+            micro_mask = unpack_u16_bits_16(micro_i32, bit_masks_16)
+            micro_bits_sel.index_copy_(0, pl_idx, micro_i32)
+
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                m_logits = model.resunet_micro_logits(u0, h_p, t_emb, c_act)
+            if compute_logp:
+                m_act, lp2 = _masked_sample(m_logits, micro_mask, greedy=greedy)
+                lp_p2.index_copy_(0, pl_idx, lp2)
+            else:
+                m_act = _masked_sample_only(m_logits, micro_mask, greedy=greedy)
+            arg2_g.index_copy_(0, pl_idx, m_act)
+
+    act_cpu = torch.stack((at_g, arg1_g, arg2_g), dim=0).cpu().numpy()
+    return {
+        "at": at_g,
+        "arg1": arg1_g,
+        "arg2": arg2_g,
+        "at_np": np.ascontiguousarray(act_cpu[0], dtype=np.int64),
+        "arg1_np": np.ascontiguousarray(act_cpu[1], dtype=np.int64),
+        "arg2_np": np.ascontiguousarray(act_cpu[2], dtype=np.int64),
+        "lp_t": lp_t,
+        "lp_ptr": lp_ptr,
+        "lp_p1": lp_p1,
+        "lp_p2": lp_p2,
+        "val": val,
+        "h": h_new,
+        "hc": hc_new,
+        "ptr_bits_sel": ptr_bits_sel,
+        "place_bits_sel": place_bits_sel,
+        "micro_bits_sel": micro_bits_sel,
+        "t_logits": t_logits,
+    }
+
+
+# ---- Awake-Only Semi-MDP PackedSequence Plan Builder ----
+
+
+def build_awake_packed_plan(
+    done_cpu: np.ndarray,       # (T, L) bool  (episode ended AFTER step t)
+    awake_in_cpu: np.ndarray,   # (T, L) bool  (player was awake AT step t)
+    mb_idx: np.ndarray,         # (B_mb,) int64 env columns
+) -> Tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Builds an exact Semi-MDP PackedSequence plan over ONLY `awake_in == True` tokens in `mb_idx`,
+    breaking segments whenever an episode ended (`done == True`) between consecutive awake steps.
+
+    Returns:
+      - `n_seg`: number of variable-length segments
+      - `flat_src`: `(N_tok,)` int64 indices into flattened `(T * L,)` buffers
+      - `batch_sizes`: `(max_len,)` int64 CPU batch sizes for `PackedSequence`
+      - `init_src`: `(n_init,)` int64 env indices into `h0_init`
+      - `init_dst`: `(n_init,)` int64 segment indices in `0..n_seg-1`
+    """
+    T, L = done_cpu.shape
+    segs: List[Tuple[int, np.ndarray, bool, int]] = []
+    for e in mb_idx.tolist():
+        aw_ts = np.flatnonzero(awake_in_cpu[:, e])
+        if aw_ts.size == 0:
+            continue
+        # Compute episode id at each step t: increments AFTER each done[t] == True
+        d_col = done_cpu[:, e]
+        if not d_col.any():
+            segs.append((int(aw_ts.size), aw_ts * L + e, True, e))
+        else:
+            ep_ids = np.zeros(T, dtype=np.int32)
+            ep_ids[1:] = np.cumsum(d_col[:-1], dtype=np.int32)
+            aw_ep = ep_ids[aw_ts]
+            cuts = np.flatnonzero(aw_ep[1:] != aw_ep[:-1]) + 1
+            start = 0
+            for c in cuts.tolist() + [int(aw_ts.size)]:
+                sub_t = aw_ts[start:c]
+                use_init = bool(aw_ep[start] == 0)
+                segs.append((int(sub_t.size), sub_t * L + e, use_init, e))
+                start = c
+
+    n_seg = len(segs)
+    if n_seg == 0:
+        return (
+            0,
+            np.empty((0,), dtype=np.int64),
+            np.empty((0,), dtype=np.int64),
+            np.empty((0,), dtype=np.int64),
+            np.empty((0,), dtype=np.int64),
+        )
+
+    segs.sort(key=lambda x: x[0], reverse=True)
+    max_len = segs[0][0]
+    lens = np.array([s[0] for s in segs], dtype=np.int64)
+    batch_sizes = np.empty((max_len,), dtype=np.int64)
+    # Count how many segments have len > step (since lens is descending)
+    for step in range(max_len):
+        batch_sizes[step] = int(np.searchsorted(-lens, -(step + 1), side="right"))
+
+    total_tok = int(lens.sum())
+    flat_src = np.empty((total_tok,), dtype=np.int64)
+    off = 0
+    for step in range(max_len):
+        bs = int(batch_sizes[step])
+        for si in range(bs):
+            flat_src[off + si] = segs[si][1][step]
+        off += bs
+
+    init_src_list = [s[3] for s in segs if s[2]]
+    init_dst_list = [si for si, s in enumerate(segs) if s[2]]
+    return (
+        n_seg,
+        flat_src,
+        batch_sizes,
+        np.asarray(init_src_list, dtype=np.int64),
+        np.asarray(init_dst_list, dtype=np.int64),
+    )
+
+
+# ---- Optimizer & Checkpoint Helpers ----
+
+
+def _is_critic_param(name: str) -> bool:
+    return name.startswith("critic_")
+
+
+def _make_adamw_groups(
+    model: nn.Module,
+    select_critic: bool,
+    lr: float,
+    weight_decay: float,
+) -> Tuple[List[dict], List[nn.Parameter]]:
+    decay, no_decay, all_p = [], [], []
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        if _is_critic_param(name) != select_critic:
+            continue
+        all_p.append(p)
+        if p.ndim >= 2 and weight_decay > 0.0:
+            decay.append(p)
+        else:
+            no_decay.append(p)
+    groups = []
+    if decay:
+        groups.append({"params": decay, "lr": lr, "weight_decay": weight_decay})
+    if no_decay:
+        groups.append({"params": no_decay, "lr": lr, "weight_decay": 0.0})
+    return groups, all_p
+
+
+def _sync_bf16_copy(src: V5DFAGruPolicy, dst: V5DFAGruPolicy) -> None:
+    with torch.no_grad():
+        for ps, pd in zip(src.parameters(), dst.parameters()):
+            pd.data.copy_(ps.data)
+
+
+def _load_sd_inplace(dst: V5DFAGruPolicy, sd: Dict[str, torch.Tensor]) -> None:
+    with torch.no_grad():
+        for name, p in dst.named_parameters():
+            if name in sd:
+                p.data.copy_(sd[name], non_blocking=True)
+
+
+def save_v5_checkpoint(
+    path: str,
+    model: V5DFAGruPolicy,
+    opt_actor: Optional[torch.optim.Optimizer],
+    opt_critic: Optional[torch.optim.Optimizer],
+    update: int,
+    total_steps: int,
+    sim_hash: str,
+    extra: Optional[dict] = None,
+) -> None:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "model": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+        "arch": "v5_dfa_gru",
+        "spatial_arch": model.spatial_arch,
+        "obs_dim": model.obs_dim,
+        "num_types": model.num_types,
+        "z_dim": model.z_dim,
+        "hidden": model.hidden,
+        "gru_dim": model.gru_dim,
+        "ptr_dim": model.ptr_dim,
+        "oracle_feat_dim": model.oracle_feat_dim,
+        "spatial_feat_dim": model.spatial_feat_dim,
+        "vf_loss": model.vf_loss,
+        "sim_hash": sim_hash,
+        "sim_physics_version": str(getattr(btdb_env, "SIM_PHYSICS_VERSION", "unknown")),
+        "update": int(update),
+        "total_steps": int(total_steps),
+    }
+    if opt_actor is not None:
+        payload["opt_actor"] = opt_actor.state_dict()
+    if opt_critic is not None:
+        payload["opt_critic"] = opt_critic.state_dict()
+    if extra:
+        payload.update(extra)
+    tmp = str(p) + ".tmp"
+    torch.save(payload, tmp)
+    os.replace(tmp, str(p))
+
+
+def load_v5_model(path: str, device: torch.device) -> Tuple[V5DFAGruPolicy, dict]:
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    model = V5DFAGruPolicy(
+        obs_dim=int(ckpt.get("obs_dim", V5_OBS_DIM)),
+        num_types=int(ckpt.get("num_types", V5_NUM_TYPES)),
+        spatial_arch=str(ckpt.get("spatial_arch", "oracle_ptr")),
+        z_dim=int(ckpt.get("z_dim", 4)),
+        hidden=int(ckpt.get("hidden", 512)),
+        gru_dim=int(ckpt.get("gru_dim", 384)),
+        ptr_dim=int(ckpt.get("ptr_dim", 64)),
+        oracle_feat_dim=int(ckpt.get("oracle_feat_dim", V5_ORACLE_FEAT_DIM)),
+        spatial_feat_dim=int(ckpt.get("spatial_feat_dim", SPATIAL_FEAT_DIM)),
+    ).to(device)
+    model.load_state_dict(ckpt["model"], strict=True)
+    return model, ckpt
+
+
+def _natural_ckpt_key(path_str: str) -> Tuple[int, str]:
+    m = re.search(r"(\d+)(?!.*\d)", Path(path_str).stem)
+    return (int(m.group(1)) if m else -1, path_str)
+
+
+# ---- Main Pure-RL V5 PPO Trainer ----
+
+
+def run_v5_training(args: argparse.Namespace) -> None:
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+
+    device = torch.device("cuda" if (args.device != "cpu" and torch.cuda.is_available()) else "cpu")
+    use_cuda = device.type == "cuda"
+    amp_dtype = torch.bfloat16 if use_cuda else torch.float32
+    place_mode = args.spatial_arch
+    assert place_mode in ("oracle_ptr", "resunet_micro")
+
+    N = int(args.num_envs)
+    T = int(args.rollout_steps)
+    map_paths = list(args.map_paths)
+
+    env = btdb_env.VecOffsideEnv(
+        args.data_dir,
+        N,
+        int(args.frame_skip),
+        int(args.max_ticks),
+        int(args.mode),
+        float(args.shaping),
+        bool(args.drill_mix),
+        map_paths,
+        0,
+        True,
+        False,
+    )
+    sim_hash_val = str(env.sim_hash())
+    ext_p1_idx = np.asarray(env.external_p1_indices(), dtype=np.int64)
+    n_ext = int(ext_p1_idx.size)
+
+    # Optional stratified replay-fork archive (hard sim_hash check on load!)
+    fork_enabled = bool(args.fork_archive) and float(args.fork_prob) > 0.0
+    fork_burnin = int(args.fork_burnin) if fork_enabled else 0
+    if args.fork_archive:
+        from scripts.build_fork_archive import load_fork_archive
+
+        fork_snaps, fork_hdr = load_fork_archive(args.fork_archive, expected_sim_hash=sim_hash_val)
+        env.set_fork_archive(fork_snaps, float(args.fork_prob))
+        print(
+            f"[V5-FORK] Loaded {len(fork_snaps)} snaps from {args.fork_archive} "
+            f"(prob={float(args.fork_prob):.2f}, burnin={fork_burnin}, buckets={fork_hdr.get('buckets', {})})",
+            flush=True,
+        )
+
+    # Precompute map tables on GPU
+    if place_mode == "oracle_ptr":
+        cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+        cand_feats_gpu = torch.from_numpy(cf_np).to(device=device, dtype=amp_dtype)
+        cand_xy_gpu = torch.from_numpy(cxy_np).to(device=device, dtype=torch.float32)
+        sp_table_gpu = None
+    else:
+        cand_feats_gpu = None
+        cand_xy_gpu = None
+        sp_table_gpu = torch.from_numpy(env.map_spatial_table()).to(device=device, dtype=amp_dtype)
+
+    # Build FP32 training model + BF16 inference mirror
+    model = V5DFAGruPolicy(
+        obs_dim=V5_OBS_DIM,
+        num_types=V5_NUM_TYPES,
+        spatial_arch=place_mode,
+        z_dim=int(args.z_dim),
+        hidden=int(args.hidden),
+        gru_dim=int(args.gru_dim),
+        ptr_dim=int(args.ptr_dim),
+    ).to(device)
+
+    start_upd = 0
+    total_steps = 0
+    init_ckpt_dict = None
+    if args.init_ckpt:
+        loaded, init_ckpt_dict = load_v5_model(args.init_ckpt, device)
+        if loaded.spatial_arch != place_mode:
+            raise ValueError(f"init_ckpt spatial_arch={loaded.spatial_arch} != {place_mode}")
+        model.load_state_dict(loaded.state_dict(), strict=True)
+        if args.resume:
+            start_upd = int(init_ckpt_dict.get("update", 0))
+            total_steps = int(init_ckpt_dict.get("total_steps", 0))
+
+    pol_inf = V5DFAGruPolicy(
+        obs_dim=V5_OBS_DIM,
+        num_types=V5_NUM_TYPES,
+        spatial_arch=place_mode,
+        z_dim=int(args.z_dim),
+        hidden=int(args.hidden),
+        gru_dim=int(args.gru_dim),
+        ptr_dim=int(args.ptr_dim),
+    ).to(device=device, dtype=amp_dtype).eval()
+    _sync_bf16_copy(model, pol_inf)
+    if use_cuda:
+        pol_inf.gru.flatten_parameters()
+        pol_inf.critic_gru.flatten_parameters()
+
+    # Separate Actor & Critic AdamW optimizers
+    critic_lr_init = float(args.critic_lr) if args.critic_lr > 0.0 else max(float(args.lr), 5e-4)
+    actor_groups, actor_params = _make_adamw_groups(model, select_critic=False, lr=float(args.lr), weight_decay=float(args.weight_decay))
+    critic_groups, critic_params = _make_adamw_groups(model, select_critic=True, lr=critic_lr_init, weight_decay=float(args.weight_decay))
+    adam_kwargs = {"eps": 1e-5}
+    if use_cuda:
+        adam_kwargs["fused"] = True
+    opt_actor = torch.optim.AdamW(actor_groups, **adam_kwargs)
+    opt_critic = torch.optim.AdamW(critic_groups, **adam_kwargs)
+
+    if args.resume and init_ckpt_dict is not None:
+        if "opt_actor" in init_ckpt_dict:
+            opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
+        if "opt_critic" in init_ckpt_dict:
+            opt_critic.load_state_dict(init_ckpt_dict["opt_critic"])
+
+    # PFSP League & Self-Play partitioning of external P1 slots
+    league_sds: List[Dict[str, torch.Tensor]] = []
+    league_names: List[str] = []
+    league_z_roles: List[str] = []
+    league_wins: List[float] = []
+    league_games: List[float] = []
+    league_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
+    if args.league_dir and league_dir.exists():
+        for fp in sorted(glob.glob(str(league_dir / "*.pt")), key=_natural_ckpt_key):
+            try:
+                ck = torch.load(fp, map_location="cpu", weights_only=False)
+                if ck.get("arch") == "v5_dfa_gru" and ck.get("spatial_arch") == place_mode:
+                    league_sds.append({k: v.to(dtype=amp_dtype) for k, v in ck["model"].items()})
+                    league_names.append(Path(fp).stem)
+                    ck_z = str(ck.get("strategy_z", "")).strip().lower()
+                    if ck_z == "mix":
+                        ck_z = "uncond"
+                    elif ck_z not in STRATEGY_Z_MAP:
+                        ck_z = ""
+                    league_z_roles.append(ck_z)
+                    league_wins.append(0.0)
+                    league_games.append(0.0)
+            except Exception:
+                pass
+
+    has_league_slots = (n_ext > 0) and (args.league_frac > 0.0) and (len(league_sds) > 0 or args.cycle_updates > 0)
+    n_pfsp = int(round(n_ext * float(args.league_frac))) if has_league_slots else 0
+    n_sp = n_ext - n_pfsp
+    dual_sp = bool(args.dual_selfplay) and (not args.no_dual_selfplay) and (args.shaping == 0.0) and (n_sp > 0)
+    L = N + (n_sp if dual_sp else 0)
+
+    # Whole-episode 2-slot PFSP opponent models
+    opp_slots: List[Optional[V5DFAGruPolicy]] = [None, None]
+    opp_static_keys: List[Optional[torch.Tensor]] = [None, None]
+    slot_opp_idx = [-1, -1]
+    active_pfsp_slot = 0
+    pfsp_env_slot = np.zeros((max(1, n_ext),), dtype=np.int64)
+
+    def _ensure_opp_slots_allocated() -> None:
+        for s_i in range(2):
+            if opp_slots[s_i] is None:
+                m_opp = V5DFAGruPolicy(
+                    obs_dim=V5_OBS_DIM,
+                    num_types=V5_NUM_TYPES,
+                    spatial_arch=place_mode,
+                    z_dim=int(args.z_dim),
+                    hidden=int(args.hidden),
+                    gru_dim=int(args.gru_dim),
+                    ptr_dim=int(args.ptr_dim),
+                ).to(device=device, dtype=amp_dtype).eval()
+                if use_cuda:
+                    m_opp.gru.flatten_parameters()
+                    m_opp.critic_gru.flatten_parameters()
+                opp_slots[s_i] = m_opp
+
+    def _load_pfsp_into_slot(slot_i: int, league_idx: int) -> None:
+        _ensure_opp_slots_allocated()
+        m_opp = opp_slots[slot_i]
+        assert m_opp is not None
+        _load_sd_inplace(m_opp, league_sds[league_idx])
+        slot_opp_idx[slot_i] = league_idx
+        if place_mode == "oracle_ptr":
+            with torch.no_grad():
+                opp_static_keys[slot_i] = m_opp.encode_oracle_static_keys(cand_feats_gpu)
+
+    if n_pfsp > 0 and len(league_sds) > 0:
+        _load_pfsp_into_slot(0, len(league_sds) - 1)
+        _load_pfsp_into_slot(1, max(0, len(league_sds) - 2))
+
+    # Optional payoff-matrix JSON (from eval_v5_scoreboard.py --h2h --out-json ...) for PFSP weighting
+    payoff_wr_by_name: Dict[str, float] = {}
+    payoff_nash_by_name: Dict[str, float] = {}
+    if args.payoff_json:
+        p_json = json.loads(Path(args.payoff_json).read_text(encoding="utf-8"))
+        h2h_data = p_json.get("h2h") or {}
+        mat_dict = h2h_data.get("matrix") or {}
+        # Build aliases per label using checkpoint metadata paths (handles .../latest.pt cleanly)
+        label_aliases: Dict[str, List[str]] = {}
+        for ck_ent in p_json.get("checkpoints") or []:
+            meta_c = ck_ent.get("meta") or {}
+            lb_c = str(meta_c.get("label", ""))
+            if not lb_c:
+                continue
+            al = [lb_c]
+            p_str = str(meta_c.get("path", ""))
+            if p_str:
+                pp = Path(p_str)
+                if pp.parent.name and pp.parent.name not in (".", "checkpoints_step2", "checkpoints_step1_ab"):
+                    al.append(pp.parent.name)
+                if pp.stem and pp.stem != "latest":
+                    al.append(pp.stem)
+            base_lb = lb_c.split(":")[0].split("/")[-1]
+            if base_lb and base_lb != "latest":
+                al.append(base_lb)
+            label_aliases[lb_c] = al
+        if mat_dict:
+            labels_m = list(mat_dict.keys())
+            m_sz = len(labels_m)
+            # Identify learner row (matches run_name / init_ckpt parent or stem, or last/first row)
+            self_lbl = None
+            cand_names = [
+                args.run_name,
+                Path(args.init_ckpt).parent.name if args.init_ckpt else "",
+                Path(args.init_ckpt).stem if args.init_ckpt else "",
+                "latest",
+            ]
+            for cn in cand_names:
+                if not cn:
+                    continue
+                for lb_c in labels_m:
+                    if cn == lb_c or cn in label_aliases.get(lb_c, []):
+                        self_lbl = lb_c
+                        break
+                if self_lbl is not None:
+                    break
+            if self_lbl is None and labels_m:
+                self_lbl = labels_m[0]
+            if self_lbl is not None:
+                for col_lb, cell in mat_dict.get(self_lbl, {}).items():
+                    wr_v = float(cell["wr_pct"]) / 100.0
+                    for ak in label_aliases.get(col_lb, [col_lb, col_lb.split(":")[0].split("/")[-1]]):
+                        payoff_wr_by_name[ak] = wr_v
+            # Extract or solve Zero-Sum Maximin Nash weights over the payoff matrix
+            nash_block = h2h_data.get("nash")
+            if nash_block and isinstance(nash_block.get("weights"), dict):
+                for lb, w in nash_block["weights"].items():
+                    for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
+                        payoff_nash_by_name[ak] = float(w)
+            elif m_sz >= 2:
+                from scripts.eval_v5_scoreboard import solve_zero_sum_nash
+
+                A = np.zeros((m_sz, m_sz), dtype=np.float64)
+                for i_m, r_lb in enumerate(labels_m):
+                    for j_m, c_lb in enumerate(labels_m):
+                        if i_m != j_m and c_lb in mat_dict.get(r_lb, {}):
+                            A[i_m, j_m] = (float(mat_dict[r_lb][c_lb]["wr_pct"]) - 50.0) / 50.0
+                nash_w, _, _, _ = solve_zero_sum_nash(A)
+                for lb, w in zip(labels_m, nash_w.tolist()):
+                    for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
+                        payoff_nash_by_name[ak] = float(w)
+
+    pfsp_mode = str(args.pfsp_mode)
+
+    def _compute_pfsp_probs() -> np.ndarray:
+        M = len(league_sds)
+        if M == 0:
+            return np.empty((0,), dtype=np.float64)
+        if pfsp_mode == "uniform":
+            return np.full((M,), 1.0 / M, dtype=np.float64)
+        if pfsp_mode == "nash" and payoff_nash_by_name:
+            weights = np.empty((M,), dtype=np.float64)
+            for i, name in enumerate(league_names):
+                w = payoff_nash_by_name.get(name, -1.0)
+                weights[i] = max(0.02, w) if w >= 0.0 else 0.05
+            return weights / weights.sum()
+        weights = np.empty((M,), dtype=np.float64)
+        for i, name in enumerate(league_names):
+            if name in payoff_wr_by_name:
+                wr = payoff_wr_by_name[name]
+            elif league_games[i] >= 10.0:
+                wr = league_wins[i] / league_games[i]
+            else:
+                wr = 0.5
+            if pfsp_mode == "var":
+                weights[i] = max(0.05, wr * (1.0 - wr))
+            else:
+                # "hard" (and fallback for "nash" without payoff_json)
+                weights[i] = max(0.05, (1.0 - wr) ** 2)
+        return weights / weights.sum()
+
+    def _maybe_rotate_pfsp() -> None:
+        nonlocal active_pfsp_slot
+        if n_pfsp <= 0 or len(league_sds) <= 1:
+            return
+        inactive = 1 - active_pfsp_slot
+        # Whole-episode drain: wait until 0 PFSP envs still reference `inactive`
+        if np.any(pfsp_env_slot[n_sp : n_sp + n_pfsp] == inactive):
+            return
+        probs = _compute_pfsp_probs()
+        nxt = int(np.random.choice(len(league_sds), p=probs))
+        if nxt != slot_opp_idx[active_pfsp_slot]:
+            _load_pfsp_into_slot(inactive, nxt)
+            active_pfsp_slot = inactive
+
+    # Bitmasks & sim2real mask
+    bit_masks_64 = _make_bit_masks_64(device)
+    bit_masks_24 = _make_bit_masks_24(device)
+    bit_masks_16 = _make_bit_masks_16(device)
+    sim2real_mask = build_sim2real_obs_mask(V5_OBS_DIM, device, amp_dtype) if args.sim2real else None
+    sim2real_mask_f32 = build_sim2real_obs_mask(V5_OBS_DIM, device, torch.float32) if args.sim2real else None
+
+    # Static map features for ResUNet
+    static_map_grid_inf = pol_inf.build_static_map_grid(sp_table_gpu) if place_mode == "resunet_micro" else None
+    static_map_grid_tr = model.build_static_map_grid(sp_table_gpu.float()) if place_mode == "resunet_micro" else None
+
+    # Pre-allocated pinned CPU buffers for fast DMA H2D transfers
+    def _pin_np(shape: Tuple[int, ...], torch_dtype: torch.dtype, np_view_dtype=None) -> Tuple[torch.Tensor, np.ndarray]:
+        alloc_dtype = torch.int16 if torch_dtype == torch.bfloat16 else torch_dtype
+        t_raw = torch.empty(shape, dtype=alloc_dtype, pin_memory=use_cuda)
+        arr = t_raw.numpy()
+        if np_view_dtype is not None:
+            arr = arr.view(np_view_dtype)
+        t_out = t_raw.view(torch.bfloat16) if torch_dtype == torch.bfloat16 else t_raw
+        return t_out, arr
+
+    obs0_pin, obs0_np = _pin_np((N, V5_OBS_DIM), torch.bfloat16, np.uint16)
+    tm0_pin, tm0_np = _pin_np((N, V5_NUM_TYPES), torch.bool)
+    pm0_pin, pm0_np = _pin_np((N, V5_NUM_PTR_TYPES), torch.int32, np.uint32)
+    if place_mode == "oracle_ptr":
+        pb0_pin, cand0_np = _pin_np((N, 3, 2), torch.int64, np.uint64)
+        cb0_np = None
+    else:
+        pb0_pin, cb0_np = _pin_np((N, 3, SPATIAL_WORDS), torch.int64, np.uint64)
+        cand0_np = None
+    rew_pin, rew_np = _pin_np((N,), torch.float32)
+    done_pin, done_np = _pin_np((N,), torch.float32)
+    rnd_np = np.empty((N,), dtype=np.int32)
+    win_np = np.empty((N,), dtype=np.int32)
+    aw0_pin, aw0_np = _pin_np((N,), torch.uint8)
+    aw0_np.fill(1)
+    dt0_pin, dt0_np = _pin_np((N,), torch.uint8)
+    dt0_np.fill(1)
+    mids_pin, mids_np = _pin_np((N,), torch.int64)
+    is_forked_np = np.zeros((N,), dtype=np.uint8)
+
+    if n_ext > 0:
+        obs1_pin, obs1_np = _pin_np((n_ext, V5_OBS_DIM), torch.bfloat16, np.uint16)
+        tm1_pin, tm1_np = _pin_np((n_ext, V5_NUM_TYPES), torch.bool)
+        pm1_pin, pm1_np = _pin_np((n_ext, V5_NUM_PTR_TYPES), torch.int32, np.uint32)
+        if place_mode == "oracle_ptr":
+            pb1_pin, cand1_np = _pin_np((n_ext, 3, 2), torch.int64, np.uint64)
+            cb1_np = None
+        else:
+            pb1_pin, cb1_np = _pin_np((n_ext, 3, SPATIAL_WORDS), torch.int64, np.uint64)
+            cand1_np = None
+        aw1_pin, aw1_np = _pin_np((n_ext,), torch.uint8)
+        aw1_np.fill(1)
+        dt1_pin, dt1_np = _pin_np((n_ext,), torch.uint8)
+        dt1_np.fill(1)
+    else:
+        obs1_pin = tm1_pin = pm1_pin = pb1_pin = aw1_pin = dt1_pin = None
+        obs1_np = tm1_np = pm1_np = cand1_np = cb1_np = aw1_np = dt1_np = None
+
+    # Reset env
+    env.reset_v5_into_bf16(
+        obs0_np, tm0_np, pm0_np,
+        place_mode=place_mode,
+        cand_bits_p0=cand0_np,
+        coarse_bits_p0=cb0_np,
+        obs_p1=obs1_np,
+        type_mask_p1=tm1_np,
+        ptr_mask_p1=pm1_np,
+        cand_bits_p1=cand1_np,
+        coarse_bits_p1=cb1_np,
+        map_ids=mids_np,
+    )
+
+    h_p0 = pol_inf.init_hidden(N, device, dtype=amp_dtype)
+    hc_p0 = pol_inf.init_critic_hidden(N, device, dtype=amp_dtype)
+    h_p1 = pol_inf.init_hidden(n_ext, device, dtype=amp_dtype) if n_ext > 0 else None
+    hc_p1_sp = pol_inf.init_critic_hidden(n_sp, device, dtype=amp_dtype) if (dual_sp and n_sp > 0) else None
+
+    # Strategy latent conditioning `z` per learner slot (L = N + n_sp_dual)
+    strat_z_mode = str(args.strategy_z)
+    forbid_farm = bool(args.forbid_farm)
+    if model.z_dim > 0:
+        if strat_z_mode == "mix":
+            z_learner = sample_strategy_z_mix(L, model.z_dim, device, dtype=amp_dtype)
+        else:
+            z_learner = make_strategy_z_tensor(strat_z_mode, L, model.z_dim, device, dtype=amp_dtype)
+    else:
+        z_learner = None
+
+    # Per-learner GRU burn-in counter for forked mid-game episodes
+    burnin_rem = np.zeros((L,), dtype=np.int32)
+
+    # Optional periodic Gumbel Counterfactual Search state
+    search_every = int(args.search_every)
+    search_enabled = (search_every > 0) and (place_mode == "oracle_ptr")
+    search_trigger = None
+    search_root_buf: deque = deque(maxlen=max(1, int(args.search_roots)))
+    search_env = None
+    if search_enabled:
+        from rl.counterfactual_search import ConsequentialTrigger
+
+        search_trigger = ConsequentialTrigger(N, entropy_thresh=0.30, cooldown_steps=15)
+
+    # Rollout storage on GPU (shape (T, L, ...))
+    place_bits_w = 2 if place_mode == "oracle_ptr" else SPATIAL_WORDS
+    buf_obs = torch.empty((T, L, V5_OBS_DIM), dtype=amp_dtype, device=device)
+    buf_z = torch.zeros((T, L, model.z_dim), dtype=amp_dtype, device=device) if model.z_dim > 0 else None
+    buf_tmask = torch.empty((T, L, V5_NUM_TYPES), dtype=torch.bool, device=device)
+    buf_ptr_bits = torch.zeros((T, L), dtype=torch.int32, device=device)
+    buf_place_bits = torch.zeros((T, L, place_bits_w), dtype=torch.int64, device=device)
+    buf_micro_bits = torch.zeros((T, L), dtype=torch.int32, device=device) if place_mode == "resunet_micro" else None
+    buf_mids = torch.empty((T, L), dtype=torch.int64, device=device)
+    buf_at = torch.empty((T, L), dtype=torch.int64, device=device)
+    buf_arg1 = torch.zeros((T, L), dtype=torch.int64, device=device)
+    buf_arg2 = torch.zeros((T, L), dtype=torch.int64, device=device)
+    buf_lp_t = torch.empty((T, L), dtype=torch.float32, device=device)
+    buf_lp_ptr = torch.zeros((T, L), dtype=torch.float32, device=device)
+    buf_lp_p1 = torch.zeros((T, L), dtype=torch.float32, device=device)
+    buf_lp_p2 = torch.zeros((T, L), dtype=torch.float32, device=device)
+    buf_val = torch.empty((T, L), dtype=torch.float32, device=device)
+    buf_rew = torch.empty((T, L), dtype=torch.float32, device=device)
+    buf_done = torch.empty((T, L), dtype=torch.float32, device=device)
+    buf_awake_in = torch.empty((T, L), dtype=torch.float32, device=device)
+    buf_dt = torch.empty((T, L), dtype=torch.float32, device=device)
+    buf_valid_grad = torch.ones((T, L), dtype=torch.float32, device=device)
+
+    buf_done_cpu = np.zeros((T, L), dtype=np.bool_)
+    buf_awake_in_cpu = np.ones((T, L), dtype=np.bool_)
+
+    # Minibatch geometry
+    n_mbs = max(1, min(int(args.minibatches), L))
+    while n_mbs > 1 and (L % n_mbs) != 0:
+        n_mbs -= 1
+    mb_envs = L // n_mbs
+
+    save_dir = Path(args.save_dir)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    log_jsonl = Path(args.log_jsonl) if args.log_jsonl else (save_dir / "train_metrics.jsonl")
+    log_jsonl.parent.mkdir(parents=True, exist_ok=True)
+
+    print(
+        f"[V5-PPO] arch={place_mode} | N={N} (ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}, L={L}) "
+        f"| T={T} | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
+        f"| z={strat_z_mode} forbid_farm={forbid_farm} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
+        f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
+        f"| sim_hash={sim_hash_val[:12]} | device={device}",
+        flush=True,
+    )
+    if len(league_sds) > 0:
+        p_init = _compute_pfsp_probs()
+        lg_str = ", ".join(
+            f"{nm}(z={zr or 'none'}):{100.0*pw:.1f}%"
+            for nm, zr, pw in zip(league_names, league_z_roles, p_init.tolist())
+        )
+        print(f"[V5-PFSP] Initial league probs ({pfsp_mode}): {lg_str}", flush=True)
+
+    t_train_start = time.perf_counter()
+    ep_wins_w: deque = deque(maxlen=500)
+    ep_rnds_w: deque = deque(maxlen=500)
+    total_ep_wins = 0
+    total_ep_losses = 0
+    total_ep_draws = 0
+
+    def _sched_factor(prog: float) -> float:
+        p = max(0.0, min(1.0, prog))
+        if args.lr_schedule == "linear":
+            return 1.0 - p
+        return 0.5 * (1.0 + math.cos(math.pi * p))
+
+    n_updates = int(args.updates)
+    warmup_upds = int(args.critic_warmup_updates)
+    eff_actor_upds = max(1, n_updates - warmup_upds)
+
+    for u_idx in range(1, n_updates + 1):
+        upd = start_upd + u_idx
+        t_u0 = time.perf_counter()
+        critic_only = (u_idx <= warmup_upds)
+
+        # Schedule LRs and entropy
+        if critic_only:
+            cur_lr = float(args.lr)
+            cur_critic_lr = critic_lr_init
+            cur_ent = float(args.ent_coef)
+        else:
+            prog = float(u_idx - warmup_upds - 1) / float(max(1, eff_actor_upds - 1))
+            f_sched = _sched_factor(prog)
+            cur_lr = float(args.lr_end) + (float(args.lr) - float(args.lr_end)) * f_sched
+            critic_lr_end = critic_lr_init * (float(args.lr_end) / max(float(args.lr), 1e-9))
+            cur_critic_lr = critic_lr_end + (critic_lr_init - critic_lr_end) * f_sched
+            cur_ent = float(args.ent_coef_end) + (float(args.ent_coef) - float(args.ent_coef_end)) * (1.0 - prog)
+
+        # Sync FP32 -> BF16 inference mirror & static oracle keys
+        _sync_bf16_copy(model, pol_inf)
+        with torch.no_grad():
+            pol_oracle_keys = pol_inf.encode_oracle_static_keys(cand_feats_gpu) if place_mode == "oracle_ptr" else None
+
+        # Snapshot initial GRU hidden states for this rollout
+        h0_init = torch.cat((h_p0, h_p1[:, :n_sp, :]), dim=1).clone() if (dual_sp and h_p1 is not None) else h_p0.clone()
+        hc0_init = torch.cat((hc_p0, hc_p1_sp), dim=1).clone() if (dual_sp and hc_p1_sp is not None) else hc_p0.clone()
+
+        # Per-update action telemetry
+        upd_act_hist = np.zeros((V5_NUM_TYPES,), dtype=np.int64)
+        upd_aw_tokens = 0
+
+        # ---- Rollout Phase (T steps) ----
+        with torch.no_grad():
+            for t in range(T):
+                aw0_in_bool = aw0_np > 0
+                aw0_in_gpu = aw0_pin.to(device, non_blocking=use_cuda) > 0
+                obs0_priv_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                obs0_act_g = (obs0_priv_g * sim2real_mask) if sim2real_mask is not None else obs0_priv_g
+                tm0_g = tm0_pin.to(device, non_blocking=use_cuda)
+                if forbid_farm:
+                    tm0_g[:, 4] = False
+                    tm0_g[:, 21] = False
+                pm0_g = pm0_pin.to(device, non_blocking=use_cuda)
+                pb0_g = pb0_pin.to(device, non_blocking=use_cuda)
+                mi0_g = mids_pin.to(device, non_blocking=use_cuda)
+                z_p0_g = z_learner[:N] if z_learner is not None else None
+
+                # Snapshot pre-step hidden states if search root capture is enabled
+                h_p0_pre = h_p0
+                hc_p0_pre = hc_p0
+
+                out0 = act_v5_batch(
+                    model=pol_inf,
+                    env=env,
+                    player_idx=0,
+                    env_indices_np=None,
+                    obs_actor_gpu=obs0_act_g,
+                    obs_priv_gpu=obs0_priv_g,
+                    tmask_gpu=tm0_g,
+                    pmask_gpu=pm0_g,
+                    place_bits_gpu=pb0_g,
+                    map_ids_gpu=mi0_g,
+                    awake_mask_gpu=aw0_in_gpu,
+                    h=h_p0,
+                    hc=hc_p0,
+                    bit_masks_64=bit_masks_64,
+                    bit_masks_24=bit_masks_24,
+                    bit_masks_16=bit_masks_16,
+                    oracle_static_keys=pol_oracle_keys,
+                    oracle_cand_xy=cand_xy_gpu,
+                    static_map_grid=static_map_grid_inf,
+                    z_gpu=z_p0_g,
+                    greedy=False,
+                    compute_logp=True,
+                    amp_dtype=amp_dtype,
+                )
+                h_p0 = out0["h"]
+                hc_p0 = out0["hc"]
+
+                # Periodic search root collection on consequential ticks
+                if search_enabled and search_trigger is not None and (upd % search_every == 0) and len(search_root_buf) < int(args.search_roots):
+                    from rl.counterfactual_search import SearchRoot
+
+                    hits = search_trigger.select_indices(
+                        obs0_act_g, out0["t_logits"], tm0_g, rnd_np, aw0_in_bool,
+                        max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
+                    )
+                    for ei, reason in hits:
+                        if burnin_rem[ei] > 0:
+                            continue
+                        ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
+                        has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
+                        search_root_buf.append(
+                            SearchRoot(
+                                snapshot=env.snapshot_env(ei),
+                                h_p0=h_p0_pre[0, ei].detach().float().cpu().clone(),
+                                hc_p0=hc_p0_pre[0, ei].detach().float().cpu().clone(),
+                                h_p1=(h_p1[0, ext_pos_i].detach().float().cpu().clone() if (has_ext_i and h_p1 is not None) else None),
+                                z_p0=(z_p0_g[ei].detach().float().cpu().clone() if z_p0_g is not None else None),
+                                round=int(env.snapshot_env_round(ei)),
+                                map_id=int(mids_np[ei]),
+                                trigger_reason=reason,
+                            )
+                        )
+
+                # Record burn-in validity BEFORE decrementing
+                vg0_np = (burnin_rem[:N] <= 0).astype(np.float32)
+                buf_valid_grad[t, :N].copy_(torch.from_numpy(vg0_np).to(device, non_blocking=use_cuda))
+                if fork_burnin > 0:
+                    dec0 = aw0_in_bool & (burnin_rem[:N] > 0)
+                    if dec0.any():
+                        burnin_rem[:N][dec0] -= 1
+
+                # Store P0 transitions
+                buf_obs[t, :N].copy_(obs0_priv_g)
+                if buf_z is not None and z_p0_g is not None:
+                    buf_z[t, :N].copy_(z_p0_g)
+                buf_tmask[t, :N].copy_(tm0_g)
+                buf_ptr_bits[t, :N].copy_(out0["ptr_bits_sel"])
+                buf_place_bits[t, :N].copy_(out0["place_bits_sel"])
+                if buf_micro_bits is not None:
+                    buf_micro_bits[t, :N].copy_(out0["micro_bits_sel"])
+                buf_mids[t, :N].copy_(mi0_g)
+                buf_at[t, :N].copy_(out0["at"])
+                buf_arg1[t, :N].copy_(out0["arg1"])
+                buf_arg2[t, :N].copy_(out0["arg2"])
+                buf_lp_t[t, :N].copy_(out0["lp_t"])
+                buf_lp_ptr[t, :N].copy_(out0["lp_ptr"])
+                buf_lp_p1[t, :N].copy_(out0["lp_p1"])
+                buf_lp_p2[t, :N].copy_(out0["lp_p2"])
+                buf_val[t, :N].copy_(out0["val"])
+                buf_awake_in[t, :N].copy_(aw0_in_gpu.float())
+                buf_awake_in_cpu[t, :N] = aw0_in_bool
+
+                if aw0_in_bool.any():
+                    a_aw = out0["at_np"][aw0_in_bool]
+                    upd_act_hist += np.bincount(a_aw, minlength=V5_NUM_TYPES)
+                    upd_aw_tokens += int(a_aw.size)
+
+                # External P1 actions (Live Self-Play + 2-slot PFSP)
+                at1_np = arg11_np = arg21_np = None
+                aw1_in_sp_bool = None
+                if n_ext > 0:
+                    at1_np = np.zeros((n_ext,), dtype=np.int64)
+                    arg11_np = np.zeros((n_ext,), dtype=np.int64)
+                    arg21_np = np.zeros((n_ext,), dtype=np.int64)
+
+                    obs1_priv_all = obs1_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    obs1_act_all = (obs1_priv_all * sim2real_mask) if sim2real_mask is not None else obs1_priv_all
+                    tm1_all = tm1_pin.to(device, non_blocking=use_cuda)
+                    pm1_all = pm1_pin.to(device, non_blocking=use_cuda)
+                    pb1_all = pb1_pin.to(device, non_blocking=use_cuda)
+                    mi1_all = mi0_g.index_select(0, torch.from_numpy(ext_p1_idx).to(device, non_blocking=use_cuda))
+                    aw1_in_all_bool = aw1_np > 0
+                    aw1_in_all_gpu = aw1_pin.to(device, non_blocking=use_cuda) > 0
+
+                    # Self-play slice [0..n_sp)
+                    if n_sp > 0:
+                        aw1_in_sp_bool = aw1_in_all_bool[:n_sp]
+                        tm1_sp = tm1_all[:n_sp]
+                        if forbid_farm:
+                            tm1_sp[:, 4] = False
+                            tm1_sp[:, 21] = False
+                        z_p1_sp = z_learner[N:L] if (dual_sp and z_learner is not None) else (
+                            z_learner[:n_sp] if z_learner is not None else None
+                        )
+                        out1_sp = act_v5_batch(
+                            model=pol_inf,
+                            env=env,
+                            player_idx=1,
+                            env_indices_np=ext_p1_idx[:n_sp],
+                            obs_actor_gpu=obs1_act_all[:n_sp],
+                            obs_priv_gpu=obs1_priv_all[:n_sp] if dual_sp else None,
+                            tmask_gpu=tm1_sp,
+                            pmask_gpu=pm1_all[:n_sp],
+                            place_bits_gpu=pb1_all[:n_sp],
+                            map_ids_gpu=mi1_all[:n_sp],
+                            awake_mask_gpu=aw1_in_all_gpu[:n_sp],
+                            h=h_p1[:, :n_sp, :],
+                            hc=hc_p1_sp,
+                            bit_masks_64=bit_masks_64,
+                            bit_masks_24=bit_masks_24,
+                            bit_masks_16=bit_masks_16,
+                            oracle_static_keys=pol_oracle_keys,
+                            oracle_cand_xy=cand_xy_gpu,
+                            static_map_grid=static_map_grid_inf,
+                            z_gpu=z_p1_sp,
+                            greedy=False,
+                            compute_logp=dual_sp,
+                            amp_dtype=amp_dtype,
+                        )
+                        h_p1[:, :n_sp, :].copy_(out1_sp["h"])
+                        if dual_sp:
+                            hc_p1_sp = out1_sp["hc"]
+                            vg1_np = (burnin_rem[N:L] <= 0).astype(np.float32)
+                            buf_valid_grad[t, N:L].copy_(torch.from_numpy(vg1_np).to(device, non_blocking=use_cuda))
+                            if fork_burnin > 0:
+                                dec1 = aw1_in_sp_bool & (burnin_rem[N:L] > 0)
+                                if dec1.any():
+                                    burnin_rem[N:L][dec1] -= 1
+                            buf_obs[t, N:L].copy_(obs1_priv_all[:n_sp])
+                            if buf_z is not None and z_p1_sp is not None:
+                                buf_z[t, N:L].copy_(z_p1_sp)
+                            buf_tmask[t, N:L].copy_(tm1_sp)
+                            buf_ptr_bits[t, N:L].copy_(out1_sp["ptr_bits_sel"])
+                            buf_place_bits[t, N:L].copy_(out1_sp["place_bits_sel"])
+                            if buf_micro_bits is not None:
+                                buf_micro_bits[t, N:L].copy_(out1_sp["micro_bits_sel"])
+                            buf_mids[t, N:L].copy_(mi1_all[:n_sp])
+                            buf_at[t, N:L].copy_(out1_sp["at"])
+                            buf_arg1[t, N:L].copy_(out1_sp["arg1"])
+                            buf_arg2[t, N:L].copy_(out1_sp["arg2"])
+                            buf_lp_t[t, N:L].copy_(out1_sp["lp_t"])
+                            buf_lp_ptr[t, N:L].copy_(out1_sp["lp_ptr"])
+                            buf_lp_p1[t, N:L].copy_(out1_sp["lp_p1"])
+                            buf_lp_p2[t, N:L].copy_(out1_sp["lp_p2"])
+                            buf_val[t, N:L].copy_(out1_sp["val"])
+                            buf_awake_in[t, N:L].copy_(aw1_in_all_gpu[:n_sp].float())
+                            buf_awake_in_cpu[t, N:L] = aw1_in_sp_bool
+
+                        at1_np[:n_sp] = out1_sp["at_np"]
+                        arg11_np[:n_sp] = out1_sp["arg1_np"]
+                        arg21_np[:n_sp] = out1_sp["arg2_np"]
+
+                    # PFSP slice [n_sp..n_ext) — falls back to live pol_inf before first cycle snapshot exists
+                    if n_pfsp > 0:
+                        if len(league_sds) == 0:
+                            g_idx_np = np.arange(n_sp, n_ext, dtype=np.int64)
+                            g_idx_t = torch.from_numpy(g_idx_np).to(device, non_blocking=use_cuda)
+                            out_opp = act_v5_batch(
+                                model=pol_inf,
+                                env=env,
+                                player_idx=1,
+                                env_indices_np=ext_p1_idx[g_idx_np],
+                                obs_actor_gpu=obs1_act_all.index_select(0, g_idx_t),
+                                obs_priv_gpu=None,
+                                tmask_gpu=tm1_all.index_select(0, g_idx_t),
+                                pmask_gpu=pm1_all.index_select(0, g_idx_t),
+                                place_bits_gpu=pb1_all.index_select(0, g_idx_t),
+                                map_ids_gpu=mi1_all.index_select(0, g_idx_t),
+                                awake_mask_gpu=aw1_in_all_gpu.index_select(0, g_idx_t),
+                                h=h_p1.index_select(1, g_idx_t),
+                                hc=None,
+                                bit_masks_64=bit_masks_64,
+                                bit_masks_24=bit_masks_24,
+                                bit_masks_16=bit_masks_16,
+                                oracle_static_keys=pol_oracle_keys,
+                                oracle_cand_xy=cand_xy_gpu,
+                                static_map_grid=static_map_grid_inf,
+                                greedy=False,
+                                compute_logp=False,
+                                amp_dtype=amp_dtype,
+                            )
+                            h_p1.index_copy_(1, g_idx_t, out_opp["h"])
+                            at1_np[g_idx_np] = out_opp["at_np"]
+                            arg11_np[g_idx_np] = out_opp["arg1_np"]
+                            arg21_np[g_idx_np] = out_opp["arg2_np"]
+                        else:
+                            for s_i in range(2):
+                                opp_m = opp_slots[s_i]
+                                if opp_m is None:
+                                    continue
+                                loc = np.flatnonzero(pfsp_env_slot[n_sp : n_sp + n_pfsp] == s_i)
+                                if loc.size == 0:
+                                    continue
+                                g_idx_np = n_sp + loc
+                                g_idx_t = torch.from_numpy(g_idx_np).to(device, non_blocking=use_cuda)
+                                opp_li = slot_opp_idx[s_i]
+                                opp_z_role = league_z_roles[opp_li] if (0 <= opp_li < len(league_z_roles)) else ""
+                                opp_z_g = (
+                                    make_strategy_z_tensor(opp_z_role, int(loc.size), opp_m.z_dim, device, amp_dtype)
+                                    if (opp_z_role and opp_m.z_dim > 0)
+                                    else None
+                                )
+                                out_opp = act_v5_batch(
+                                    model=opp_m,
+                                    env=env,
+                                    player_idx=1,
+                                    env_indices_np=ext_p1_idx[g_idx_np],
+                                    obs_actor_gpu=obs1_act_all.index_select(0, g_idx_t),
+                                    obs_priv_gpu=None,
+                                    tmask_gpu=tm1_all.index_select(0, g_idx_t),
+                                    pmask_gpu=pm1_all.index_select(0, g_idx_t),
+                                    place_bits_gpu=pb1_all.index_select(0, g_idx_t),
+                                    map_ids_gpu=mi1_all.index_select(0, g_idx_t),
+                                    awake_mask_gpu=aw1_in_all_gpu.index_select(0, g_idx_t),
+                                    h=h_p1.index_select(1, g_idx_t),
+                                    hc=None,
+                                    bit_masks_64=bit_masks_64,
+                                    bit_masks_24=bit_masks_24,
+                                    bit_masks_16=bit_masks_16,
+                                    oracle_static_keys=opp_static_keys[s_i],
+                                    oracle_cand_xy=cand_xy_gpu,
+                                    static_map_grid=static_map_grid_inf,
+                                    z_gpu=opp_z_g,
+                                    greedy=False,
+                                    compute_logp=False,
+                                    amp_dtype=amp_dtype,
+                                )
+                                h_p1.index_copy_(1, g_idx_t, out_opp["h"])
+                                at1_np[g_idx_np] = out_opp["at_np"]
+                                arg11_np[g_idx_np] = out_opp["arg1_np"]
+                                arg21_np[g_idx_np] = out_opp["arg2_np"]
+
+                # Step V5 environment
+                env.step_v5_into_bf16(
+                    out0["at_np"], out0["arg1_np"], out0["arg2_np"],
+                    at1_np, arg11_np, arg21_np,
+                    obs0_np, tm0_np, pm0_np,
+                    rew_np, done_np, rnd_np, win_np, aw0_np, dt0_np,
+                    place_mode=place_mode,
+                    cand_bits_p0=cand0_np,
+                    coarse_bits_p0=cb0_np,
+                    obs_p1=obs1_np,
+                    type_mask_p1=tm1_np,
+                    ptr_mask_p1=pm1_np,
+                    cand_bits_p1=cand1_np,
+                    coarse_bits_p1=cb1_np,
+                    awake_p1=aw1_np,
+                    dt_p1=dt1_np,
+                    map_ids=mids_np,
+                    is_forked_out=is_forked_np if fork_enabled else None,
+                )
+
+                # Store outcomes
+                buf_rew[t, :N].copy_(rew_pin.to(device, non_blocking=use_cuda))
+                buf_done[t, :N].copy_(done_pin.to(device, non_blocking=use_cuda))
+                buf_dt[t, :N].copy_(dt0_pin.to(device, dtype=torch.float32, non_blocking=use_cuda))
+                d0_bool = done_np > 0.5
+                buf_done_cpu[t, :N] = d0_bool
+
+                if dual_sp and n_sp > 0:
+                    sp_e = ext_p1_idx[:n_sp]
+                    d_sp = done_np[sp_e]
+                    r_p1 = (-rew_np[sp_e]) * d_sp
+                    buf_rew[t, N:L].copy_(torch.from_numpy(r_p1.astype(np.float32)).to(device, non_blocking=use_cuda))
+                    buf_done[t, N:L].copy_(torch.from_numpy(d_sp.astype(np.float32)).to(device, non_blocking=use_cuda))
+                    buf_dt[t, N:L].copy_(torch.from_numpy(dt1_np[:n_sp].astype(np.float32)).to(device, non_blocking=use_cuda))
+                    buf_done_cpu[t, N:L] = d_sp > 0.5
+
+                # Reset GRU states on done & track episode stats + burn-in + mix-z + PFSP whole-episode drain
+                if d0_bool.any():
+                    if search_trigger is not None:
+                        search_trigger.reset_done(d0_bool)
+                    d0_gpu = torch.from_numpy(d0_bool).to(device, non_blocking=use_cuda)
+                    h_p0[:, d0_gpu, :] = 0.0
+                    hc_p0[:, d0_gpu, :] = 0.0
+
+                    # Set/clear burn-in counter for forked vs standard R1 resets
+                    if fork_burnin > 0:
+                        fk_d = d0_bool & (is_forked_np > 0)
+                        nf_d = d0_bool & (is_forked_np == 0)
+                        burnin_rem[:N][fk_d] = fork_burnin
+                        burnin_rem[:N][nf_d] = 0
+
+                    # Resample strategy z on episode reset when --strategy-z mix
+                    if strat_z_mode == "mix" and z_learner is not None:
+                        d_idx_np = np.flatnonzero(d0_bool)
+                        d_idx_g = torch.from_numpy(d_idx_np).to(device, non_blocking=use_cuda)
+                        z_learner.index_copy_(0, d_idx_g, sample_strategy_z_mix(int(d_idx_np.size), model.z_dim, device, amp_dtype))
+
+                    for ei in np.flatnonzero(d0_bool):
+                        wc = int(win_np[ei])
+                        ep_rnds_w.append(int(rnd_np[ei]))
+                        if wc > 0:
+                            ep_wins_w.append(1.0)
+                            total_ep_wins += 1
+                        elif wc < 0:
+                            ep_wins_w.append(0.0)
+                            total_ep_losses += 1
+                        else:
+                            ep_wins_w.append(0.5)
+                            total_ep_draws += 1
+
+                    if n_ext > 0:
+                        d_ext = d0_bool[ext_p1_idx]
+                        if d_ext.any():
+                            d_ext_g = torch.from_numpy(d_ext).to(device, non_blocking=use_cuda)
+                            h_p1[:, d_ext_g, :] = 0.0
+                            if dual_sp and hc_p1_sp is not None:
+                                d_sp_b = d_ext[:n_sp]
+                                d_sp_g = torch.from_numpy(d_sp_b).to(device, non_blocking=use_cuda)
+                                hc_p1_sp[:, d_sp_g, :] = 0.0
+                                if fork_burnin > 0 and d_sp_b.any():
+                                    sp_fk = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] > 0)
+                                    sp_nf = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] == 0)
+                                    burnin_rem[N:L][sp_fk] = fork_burnin
+                                    burnin_rem[N:L][sp_nf] = 0
+                                if strat_z_mode == "mix" and z_learner is not None and d_sp_b.any():
+                                    dsp_idx = N + np.flatnonzero(d_sp_b)
+                                    dsp_g = torch.from_numpy(dsp_idx).to(device, non_blocking=use_cuda)
+                                    z_learner.index_copy_(0, dsp_g, sample_strategy_z_mix(int(dsp_idx.size), model.z_dim, device, amp_dtype))
+                            if n_pfsp > 0:
+                                for loc_i in np.flatnonzero(d_ext[n_sp : n_sp + n_pfsp]):
+                                    ext_pos = n_sp + int(loc_i)
+                                    ei = int(ext_p1_idx[ext_pos])
+                                    sl = int(pfsp_env_slot[ext_pos])
+                                    l_idx = slot_opp_idx[sl]
+                                    if 0 <= l_idx < len(league_games):
+                                        wc = int(win_np[ei])
+                                        league_games[l_idx] += 1.0
+                                        league_wins[l_idx] += 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
+                                    # Whole-episode switch to active PFSP slot on reset!
+                                    pfsp_env_slot[ext_pos] = active_pfsp_slot
+
+            # Bootstrap next_val at s_T using unmasked privileged critic
+            obs0_T = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=use_cuda)
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                raw_nv0, _ = pol_inf.forward_critic_step(obs0_T, hc_p0, z=(z_learner[:N] if z_learner is not None else None))
+                nv0 = pol_inf.value_from_raw(raw_nv0)
+                if dual_sp and n_sp > 0 and hc_p1_sp is not None:
+                    obs1_T = torch.from_numpy(obs1_np[:n_sp]).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    raw_nv1, _ = pol_inf.forward_critic_step(obs1_T, hc_p1_sp, z=(z_learner[N:L] if z_learner is not None else None))
+                    nv1 = pol_inf.value_from_raw(raw_nv1)
+                    next_val = torch.cat((nv0, nv1), dim=0)
+                else:
+                    next_val = nv0
+
+            if fork_burnin > 0:
+                ret, adv = compute_semimdp_gae_bce_masked_jit(
+                    buf_rew, buf_done, buf_awake_in, buf_dt, buf_val, next_val, buf_valid_grad,
+                    float(args.gamma), float(args.gae_lambda),
+                )
+            else:
+                ret, adv = compute_semimdp_gae_bce_jit(
+                    buf_rew, buf_done, buf_awake_in, buf_dt, buf_val, next_val,
+                    float(args.gamma), float(args.gae_lambda),
+                )
+
+        # ---- Sync PPO Update Phase ----
+        for pg in opt_actor.param_groups:
+            pg["lr"] = cur_lr
+        for pg in opt_critic.param_groups:
+            pg["lr"] = cur_critic_lr
+
+        obs_flat = buf_obs.view(-1, V5_OBS_DIM)
+        z_flat = buf_z.view(-1, model.z_dim) if buf_z is not None else None
+        vg_flat = buf_valid_grad.view(-1)
+        tm_flat = buf_tmask.view(-1, V5_NUM_TYPES)
+        ptrb_flat = buf_ptr_bits.view(-1)
+        plb_flat = buf_place_bits.view(-1, place_bits_w)
+        micb_flat = buf_micro_bits.view(-1) if buf_micro_bits is not None else None
+        mi_flat = buf_mids.view(-1)
+        at_flat = buf_at.view(-1)
+        a1_flat = buf_arg1.view(-1)
+        a2_flat = buf_arg2.view(-1)
+        lpt_flat = buf_lp_t.view(-1)
+        lpptr_flat = buf_lp_ptr.view(-1)
+        lpp1_flat = buf_lp_p1.view(-1)
+        lpp2_flat = buf_lp_p2.view(-1)
+        ret_flat = ret.view(-1)
+        adv_flat = adv.view(-1)
+
+        model.train()
+        m_pg = 0.0
+        m_vf = 0.0
+        m_ent_t = 0.0
+        m_ent_ptr = 0.0
+        m_ent_p1 = 0.0
+        m_ent_p2 = 0.0
+        m_kl = 0.0
+        n_mb_ran = 0
+        stop_kl = False
+
+        for ep in range(int(args.ppo_epochs)):
+            if stop_kl:
+                break
+            perm = np.random.permutation(L)
+            ep_kl_sum = 0.0
+            ep_kl_cnt = 0
+            for mb in range(n_mbs):
+                mb_idx = perm[mb * mb_envs : (mb + 1) * mb_envs].astype(np.int64)
+                n_seg, f_src_np, bs_np, isrc_np, idst_np = build_awake_packed_plan(
+                    buf_done_cpu, buf_awake_in_cpu, mb_idx
+                )
+                if n_seg == 0 or f_src_np.size == 0:
+                    continue
+
+                f_idx = torch.from_numpy(f_src_np).to(device, non_blocking=use_cuda)
+                bs_cpu = torch.from_numpy(bs_np)
+                isrc_t = torch.from_numpy(isrc_np).to(device, non_blocking=use_cuda) if isrc_np.size > 0 else None
+                idst_t = torch.from_numpy(idst_np).to(device, non_blocking=use_cuda) if idst_np.size > 0 else None
+
+                obs_p_priv = obs_flat.index_select(0, f_idx)
+                z_p = z_flat.index_select(0, f_idx) if z_flat is not None else None
+                vg_p = vg_flat.index_select(0, f_idx)
+                n_vg_t = vg_p.sum()
+                if n_vg_t.item() < 0.5:
+                    continue
+                n_vg = float(n_vg_t.item())
+                ret_p = ret_flat.index_select(0, f_idx)
+
+                hc_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
+                if isrc_t is not None and idst_t is not None:
+                    hc_in[0].index_copy_(0, idst_t, hc0_init[0].index_select(0, isrc_t))
+
+                if critic_only:
+                    opt_critic.zero_grad(set_to_none=True)
+                    raw_val = model.forward_critic_packed(
+                        obs_p_priv if use_cuda else obs_p_priv.float(),
+                        bs_cpu,
+                        hc_in if use_cuda else hc_in.float(),
+                        z_packed=(z_p if use_cuda else z_p.float()) if z_p is not None else None,
+                        use_bf16=use_cuda,
+                    )
+                    vf_per = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0), reduction="none")
+                    vf_loss = (vf_per * vg_p).sum() / n_vg
+                    (float(args.vf_coef) * vf_loss).backward()
+                    torch.nn.utils.clip_grad_norm_(critic_params, float(args.max_grad_norm))
+                    opt_critic.step()
+                    m_vf += float(vf_loss.item())
+                    n_mb_ran += 1
+                    continue
+
+                h_in = torch.zeros((1, n_seg, model.gru_dim), dtype=amp_dtype, device=device)
+                if isrc_t is not None and idst_t is not None:
+                    h_in[0].index_copy_(0, idst_t, h0_init[0].index_select(0, isrc_t))
+
+                if use_cuda:
+                    obs_p_act = (obs_p_priv * sim2real_mask) if sim2real_mask is not None else obs_p_priv
+                else:
+                    obs_f = obs_p_priv.float()
+                    obs_p_act = (obs_f * sim2real_mask_f32) if sim2real_mask_f32 is not None else obs_f
+
+                tm_p = tm_flat.index_select(0, f_idx)
+                at_p = at_flat.index_select(0, f_idx)
+                old_lpt_p = lpt_flat.index_select(0, f_idx)
+                adv_p = adv_flat.index_select(0, f_idx)
+
+                opt_actor.zero_grad(set_to_none=True)
+                opt_critic.zero_grad(set_to_none=True)
+
+                z_p_in = (z_p if use_cuda else z_p.float()) if z_p is not None else None
+                t_logits, h_out = model.forward_actor_packed(
+                    obs_p_act, bs_cpu, h_in if use_cuda else h_in.float(), z_packed=z_p_in, use_bf16=use_cuda
+                )
+
+                # Head 1: Action Type (51) — masked strictly by burn-in `vg_p`
+                new_lp_t, ent_t = _masked_logp_and_ent(t_logits, tm_p, at_p)
+                log_r_t = (new_lp_t - old_lpt_p).clamp(-20.0, 20.0)
+                ratio_t = log_r_t.exp()
+                approx_kl = (((ratio_t - 1.0) - log_r_t) * vg_p).sum() / n_vg
+                pg_t_per = torch.maximum(
+                    -adv_p * ratio_t,
+                    -adv_p * ratio_t.clamp(1.0 - float(args.clip_coef), 1.0 + float(args.clip_coef)),
+                )
+                pg_t = (pg_t_per * vg_p).sum() / n_vg
+
+                pg_loss = pg_t
+                ent_t_mean = (ent_t * vg_p).sum() / n_vg
+                ent_bonus = ent_t_mean
+                ent_ptr_log = 0.0
+                ent_p1_log = 0.0
+                ent_p2_log = 0.0
+
+                # Head 2: 24-Slot Tower Pointer (types 6..=19)
+                ptr_loc = torch.nonzero(
+                    (vg_p > 0.5) & (at_p >= V5_PTR_TYPE_START) & (at_p < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES),
+                    as_tuple=False,
+                ).squeeze(-1)
+                if ptr_loc.numel() > 0:
+                    f_ptr = f_idx.index_select(0, ptr_loc)
+                    verbs = at_p.index_select(0, ptr_loc) - V5_PTR_TYPE_START
+                    a1_ptr = a1_flat.index_select(0, f_ptr)
+                    old_lp_ptr = lpptr_flat.index_select(0, f_ptr)
+                    adv_ptr = adv_p.index_select(0, ptr_loc)
+                    p_mask = unpack_u32_bits_24(ptrb_flat.index_select(0, f_ptr), bit_masks_24)
+                    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                        p_logits = model.tower_ptr_logits(
+                            h_out.index_select(0, ptr_loc),
+                            obs_p_act.index_select(0, ptr_loc),
+                            verbs,
+                        )
+                    lp_ptr, ent_ptr = _masked_logp_and_ent(p_logits, p_mask, a1_ptr)
+                    r_ptr = (lp_ptr - old_lp_ptr).clamp(-20.0, 20.0).exp()
+                    pg_ptr = torch.maximum(
+                        -adv_ptr * r_ptr,
+                        -adv_ptr * r_ptr.clamp(1.0 - float(args.clip_coef), 1.0 + float(args.clip_coef)),
+                    ).sum() / n_vg
+                    pg_loss = pg_loss + pg_ptr
+                    ent_bonus = ent_bonus + float(args.sub_ent_mult) * (ent_ptr.sum() / n_vg)
+                    ent_ptr_log = float(ent_ptr.mean().item())
+
+                # Head 3 (+ Head 4): Placement (`oracle_ptr` OR `resunet_micro`)
+                pl_loc = torch.nonzero((vg_p > 0.5) & (at_p >= 3) & (at_p <= 5), as_tuple=False).squeeze(-1)
+                if pl_loc.numel() > 0:
+                    f_pl = f_idx.index_select(0, pl_loc)
+                    slots = at_p.index_select(0, pl_loc) - 3
+                    mids_s = mi_flat.index_select(0, f_pl)
+                    a1_pl = a1_flat.index_select(0, f_pl)
+                    old_lpp1 = lpp1_flat.index_select(0, f_pl)
+                    adv_pl = adv_p.index_select(0, pl_loc)
+                    pb_s = plb_flat.index_select(0, f_pl)
+                    h_pl = h_out.index_select(0, pl_loc)
+                    obs_pl = obs_p_act.index_select(0, pl_loc)
+
+                    # Per-tower conditional advantage baseline (compares spots against spots!)
+                    oh_s = F.one_hot(slots.clamp(0, 2), num_classes=3).float()
+                    cnt_s = oh_s.sum(dim=0)
+                    mean_s = (adv_pl.unsqueeze(1) * oh_s).sum(dim=0) / cnt_s.clamp_min(1.0)
+                    has_m = (cnt_s >= 2.0).float()
+                    adv_pl_c = adv_pl - (mean_s * has_m)[slots.clamp(0, 2)]
+
+                    if place_mode == "oracle_ptr":
+                        cmask = unpack_u64_bits_128(pb_s, bit_masks_64)
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            o_static = model.encode_oracle_static_keys(cand_feats_gpu)
+                            o_logits = model.oracle_place_logits(h_pl, obs_pl, slots, mids_s, o_static, cand_xy_gpu)
+                        lp1, ent1 = _masked_logp_and_ent(o_logits, cmask, a1_pl)
+                        r1 = (lp1 - old_lpp1).clamp(-20.0, 20.0).exp()
+                        pg_p1 = torch.maximum(
+                            -adv_pl_c * r1,
+                            -adv_pl_c * r1.clamp(1.0 - float(args.clip_coef), 1.0 + float(args.clip_coef)),
+                        ).sum() / n_vg
+                        pg_loss = pg_loss + pg_p1
+                        ent_bonus = ent_bonus + float(args.sub_ent_mult) * (ent1.sum() / n_vg)
+                        ent_p1_log = float(ent1.mean().item())
+                    else:
+                        a2_pl = a2_flat.index_select(0, f_pl)
+                        old_lpp2 = lpp2_flat.index_select(0, f_pl)
+                        cmask = unpack_u64_bits_1200(pb_s, bit_masks_64)
+                        mmask = unpack_u16_bits_16(micb_flat.index_select(0, f_pl), bit_masks_16)
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            c_logits, u0, t_emb = model.resunet_coarse_forward(
+                                h_pl, obs_pl, slots, mids_s,
+                                static_map_grid_tr if use_cuda else static_map_grid_tr.float(),
+                                cmask,
+                            )
+                            m_logits = model.resunet_micro_logits(u0, h_pl, t_emb, a1_pl)
+                        lp1, ent1 = _masked_logp_and_ent(c_logits, cmask, a1_pl)
+                        lp2, ent2 = _masked_logp_and_ent(m_logits, mmask, a2_pl)
+                        r1 = (lp1 - old_lpp1).clamp(-20.0, 20.0).exp()
+                        r2 = (lp2 - old_lpp2).clamp(-20.0, 20.0).exp()
+                        pg_p1 = torch.maximum(
+                            -adv_pl_c * r1,
+                            -adv_pl_c * r1.clamp(1.0 - float(args.clip_coef), 1.0 + float(args.clip_coef)),
+                        ).sum() / n_vg
+                        pg_p2 = torch.maximum(
+                            -adv_pl_c * r2,
+                            -adv_pl_c * r2.clamp(1.0 - float(args.clip_coef), 1.0 + float(args.clip_coef)),
+                        ).sum() / n_vg
+                        pg_loss = pg_loss + pg_p1 + pg_p2
+                        ent_bonus = ent_bonus + float(args.sub_ent_mult) * ((ent1.sum() + ent2.sum()) / n_vg)
+                        ent_p1_log = float(ent1.mean().item())
+                        ent_p2_log = float(ent2.mean().item())
+
+                # Separate Privileged Critic Forward (unmasked obs_priv, BCE, burn-in masked)
+                raw_val = model.forward_critic_packed(
+                    obs_p_priv if use_cuda else obs_p_priv.float(),
+                    bs_cpu,
+                    hc_in if use_cuda else hc_in.float(),
+                    z_packed=z_p_in,
+                    use_bf16=use_cuda,
+                )
+                vf_per = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0), reduction="none")
+                vf_loss = (vf_per * vg_p).sum() / n_vg
+
+                actor_loss = pg_loss - cur_ent * ent_bonus
+                (actor_loss + float(args.vf_coef) * vf_loss).backward()
+                torch.nn.utils.clip_grad_norm_(actor_params, float(args.max_grad_norm))
+                torch.nn.utils.clip_grad_norm_(critic_params, float(args.max_grad_norm))
+                opt_actor.step()
+                opt_critic.step()
+
+                kl_val = float(approx_kl.item())
+                m_pg += float(pg_loss.item())
+                m_vf += float(vf_loss.item())
+                m_ent_t += float(ent_t_mean.item())
+                m_ent_ptr += ent_ptr_log
+                m_ent_p1 += ent_p1_log
+                m_ent_p2 += ent_p2_log
+                m_kl += kl_val
+                ep_kl_sum += kl_val
+                ep_kl_cnt += 1
+                n_mb_ran += 1
+
+                # Per-MB KL early stop
+                if float(args.target_kl) > 0.0 and int(args.ppo_epochs) >= 2 and kl_val > 1.5 * float(args.target_kl):
+                    stop_kl = True
+                    break
+
+            if float(args.target_kl) > 0.0 and (ep + 1) < int(args.ppo_epochs) and (not critic_only) and ep_kl_cnt > 0:
+                if (ep_kl_sum / ep_kl_cnt) > float(args.target_kl):
+                    stop_kl = True
+                    break
+
+        total_steps += T * L
+
+        # Optional periodic Gumbel Counterfactual Search + Distill round
+        if search_enabled and (not critic_only) and (upd % search_every == 0) and len(search_root_buf) > 0:
+            from rl.counterfactual_search import distill_search_targets, run_counterfactual_search
+
+            roots_batch = list(search_root_buf)
+            search_root_buf.clear()
+            s_slots = len(roots_batch) * int(args.search_k) * int(args.search_r)
+            if search_env is None or search_env.num_envs != s_slots:
+                search_env = btdb_env.VecOffsideEnv(
+                    args.data_dir, s_slots, int(args.frame_skip), int(args.max_ticks),
+                    0, 0.0, False, map_paths, 0, True, False,
+                )
+            _sync_bf16_copy(model, pol_inf)
+            ds_search = run_counterfactual_search(
+                roots_batch, pol_inf,
+                data_dir=args.data_dir, map_paths=map_paths, opp_mode=0,
+                K=int(args.search_k), R=int(args.search_r), H=int(args.search_h),
+                frame_skip=int(args.frame_skip), max_ticks=int(args.max_ticks),
+                gamma=float(args.gamma), force_macro_probe=bool(args.force_macro_probe),
+                sim2real=bool(args.sim2real), device=device, amp_dtype=amp_dtype,
+                seed=int(args.seed) + upd, search_env=search_env,
+            )
+            d_res = distill_search_targets(
+                model, opt_actor, opt_critic, ds_search,
+                steps=int(args.search_distill_steps),
+                vf_coef=float(args.vf_coef),
+                max_grad_norm=float(args.max_grad_norm),
+                oracle_cand_feats=cand_feats_gpu,
+                oracle_cand_xy=cand_xy_gpu,
+            )
+            st_s = ds_search["stats"]
+            print(
+                f"  [SEARCH U{upd}] B={st_s['B']} K={st_s['K']} R={st_s['R']} H={st_s['H']} "
+                f"| Q_spread={st_s['q_spread_mean']:.4f} (max {st_s['q_spread_max']:.4f}) "
+                f"| KL {d_res['kl_before']:.4f}->{d_res['kl_after']:.4f} "
+                f"| VF {d_res['vf_before']:.4f}->{d_res['vf_after']:.4f} ({st_s['elapsed_s']:.2f}s)",
+                flush=True,
+            )
+
+        # PFSP opponent rotation
+        if n_pfsp > 0 and args.pfsp_switch_every > 0 and (upd % int(args.pfsp_switch_every) == 0):
+            _maybe_rotate_pfsp()
+
+        # Persistent cycle snapshot to league_dir
+        if args.cycle_updates > 0 and (upd % int(args.cycle_updates) == 0):
+            league_dir.mkdir(parents=True, exist_ok=True)
+            cyc_idx = upd // int(args.cycle_updates)
+            cyc_path = league_dir / f"{place_mode}_c{cyc_idx}_u{upd}.pt"
+            save_v5_checkpoint(
+                str(cyc_path), model, None, None, upd, total_steps, sim_hash_val,
+                extra={"tag": f"cycle_{cyc_idx}", "strategy_z": strat_z_mode},
+            )
+            league_sds.append({k: v.detach().cpu().to(dtype=amp_dtype) for k, v in model.state_dict().items()})
+            league_names.append(cyc_path.stem)
+            league_z_roles.append("uncond" if strat_z_mode == "mix" else strat_z_mode)
+            league_wins.append(0.0)
+            league_games.append(0.0)
+            if n_pfsp > 0 and len(league_sds) == 1:
+                _load_pfsp_into_slot(0, 0)
+                _load_pfsp_into_slot(1, 0)
+            elif n_pfsp > 0 and len(league_sds) == 2 and slot_opp_idx[1] == 0:
+                _load_pfsp_into_slot(1, 1)
+
+        # Logging
+        dt_upd = time.perf_counter() - t_u0
+        if (u_idx == 1) or (u_idx % int(args.log_every) == 0) or (u_idx == n_updates):
+            inv_mb = 1.0 / max(n_mb_ran, 1)
+            wr_w = 100.0 * (sum(ep_wins_w) / len(ep_wins_w)) if ep_wins_w else 0.0
+            avgr_w = (sum(ep_rnds_w) / len(ep_rnds_w)) if ep_rnds_w else 0.0
+            tot_aw = max(upd_aw_tokens, 1)
+            w1_pct = 100.0 * float(upd_act_hist[0]) / tot_aw
+            w4_pct = 100.0 * float(upd_act_hist[1]) / tot_aw
+            w12_pct = 100.0 * float(upd_act_hist[2]) / tot_aw
+            farm_cnt = int(upd_act_hist[4])
+            res_cnt = int(upd_act_hist[18:23].sum())
+            micro_cnt = int(upd_act_hist[9:16].sum())
+            elapsed = time.perf_counter() - t_train_start
+            print(
+                f"[U {upd:4d}/{start_upd + n_updates}] "
+                f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
+                f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
+                f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% F={farm_cnt} Res={res_cnt} Mic={micro_cnt} | "
+                f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
+                flush=True,
+            )
+            rec = {
+                "update": upd,
+                "elapsed_s": round(elapsed, 2),
+                "upd_s": round(dt_upd, 3),
+                "wr_pct": round(wr_w, 2),
+                "avg_round": round(avgr_w, 2),
+                "ep_window": len(ep_wins_w),
+                "pg_loss": round(m_pg * inv_mb, 5),
+                "vf_loss": round(m_vf * inv_mb, 5),
+                "kl": round(m_kl * inv_mb, 5),
+                "ent_t": round(m_ent_t * inv_mb, 4),
+                "ent_ptr": round(m_ent_ptr * inv_mb, 4),
+                "ent_p1": round(m_ent_p1 * inv_mb, 4),
+                "ent_p2": round(m_ent_p2 * inv_mb, 4),
+                "wait1_pct": round(w1_pct, 2),
+                "wait4_pct": round(w4_pct, 2),
+                "wait12_pct": round(w12_pct, 2),
+                "farm_places_upd": farm_cnt,
+                "reserve_upd": res_cnt,
+                "micro_upd": micro_cnt,
+                "n_mb_ran": n_mb_ran,
+                "lr": cur_lr,
+                "critic_lr": cur_critic_lr,
+            }
+            with open(log_jsonl, "a", encoding="utf-8") as fj:
+                fj.write(json.dumps(rec) + "\n")
+
+        # Periodic & final checkpoint save
+        if (args.save_every > 0 and upd % int(args.save_every) == 0) or (u_idx == n_updates):
+            ckpt_meta = {
+                "tag": args.run_name or place_mode,
+                "strategy_z": strat_z_mode,
+                "sim2real": bool(args.sim2real),
+                "mode": int(args.mode),
+                "seed": int(args.seed),
+                "gamma": float(args.gamma),
+                "gae_lambda": float(args.gae_lambda),
+                "elapsed_s": round(time.perf_counter() - t_train_start, 2),
+            }
+            save_v5_checkpoint(
+                str(save_dir / f"ckpt_u{upd}.pt"),
+                model, opt_actor, opt_critic, upd, total_steps, sim_hash_val, extra=ckpt_meta,
+            )
+            save_v5_checkpoint(
+                str(save_dir / "latest.pt"),
+                model, opt_actor, opt_critic, upd, total_steps, sim_hash_val, extra=ckpt_meta,
+            )
+
+    total_wall = time.perf_counter() - t_train_start
+    print(
+        f"[V5-PPO DONE] arch={place_mode} | updates={n_updates} | "
+        f"W/D/L={total_ep_wins}/{total_ep_draws}/{total_ep_losses} | wall={total_wall:.1f}s | saved={save_dir / 'latest.pt'}",
+        flush=True,
+    )
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="V5 Pure-RL Semi-MDP DFA Trainer (Option A oracle_ptr vs Option B resunet_micro)")
+    p.add_argument("--data-dir", default="data")
+    p.add_argument("--map-paths", nargs="+", default=["data/maps/offside.toml"])
+    p.add_argument("--save-dir", default="checkpoints_v5")
+    p.add_argument("--log-jsonl", default="")
+    p.add_argument("--run-name", default="")
+    p.add_argument("--spatial-arch", choices=("oracle_ptr", "resunet_micro"), default="oracle_ptr")
+    p.add_argument("--init-ckpt", default="")
+    p.add_argument("--resume", action="store_true")
+    p.add_argument("--league-dir", default="")
+    p.add_argument("--league-frac", type=float, default=0.5)
+    p.add_argument("--cycle-updates", type=int, default=0)
+    p.add_argument("--pfsp-switch-every", type=int, default=2)
+    p.add_argument("--z-dim", type=int, default=4)
+    p.add_argument("--hidden", type=int, default=512)
+    p.add_argument("--gru-dim", type=int, default=384)
+    p.add_argument("--ptr-dim", type=int, default=64)
+    p.add_argument("--sim2real", action="store_true")
+    p.add_argument("--num-envs", type=int, default=512)
+    p.add_argument("--rollout-steps", type=int, default=128)
+    p.add_argument("--frame-skip", type=int, default=6)
+    p.add_argument("--max-ticks", type=int, default=20000)
+    p.add_argument("--mode", type=int, default=22)
+    p.add_argument("--drill-mix", action="store_true")
+    p.add_argument("--shaping", type=float, default=0.0)
+    p.add_argument("--updates", type=int, default=400)
+    p.add_argument("--ppo-epochs", type=int, default=2)
+    p.add_argument("--minibatches", type=int, default=8)
+    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--lr-end", type=float, default=1e-4)
+    p.add_argument("--critic-lr", type=float, default=-1.0)
+    p.add_argument("--weight-decay", type=float, default=1e-4)
+    p.add_argument("--lr-schedule", choices=("cosine", "linear"), default="cosine")
+    p.add_argument("--critic-warmup-updates", type=int, default=0)
+    p.add_argument("--gamma", type=float, default=1.0)
+    p.add_argument("--gae-lambda", type=float, default=0.995)
+    p.add_argument("--clip-coef", type=float, default=0.15)
+    p.add_argument("--vf-coef", type=float, default=0.5)
+    p.add_argument("--ent-coef", type=float, default=0.015)
+    p.add_argument("--ent-coef-end", type=float, default=0.005)
+    p.add_argument("--sub-ent-mult", type=float, default=0.25)
+    p.add_argument("--max-grad-norm", type=float, default=0.5)
+    p.add_argument("--target-kl", type=float, default=0.02)
+    p.add_argument("--dual-selfplay", action="store_true", default=True)
+    p.add_argument("--no-dual-selfplay", action="store_true")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
+    p.add_argument("--log-every", type=int, default=10)
+    p.add_argument("--save-every", type=int, default=50)
+    # Step 2 hooks: Fork Archive + Burn-in, Strategy-Z + Forbid-Farm, Payoff-Matrix PFSP, Periodic Search
+    p.add_argument("--fork-archive", default="", help="Path to stratified .btdbarch replay-fork archive")
+    p.add_argument("--fork-prob", type=float, default=0.30, help="Probability of forking from archive on episode end")
+    p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in awake steps with zero loss/grad after fork")
+    p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="uncond")
+    p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
+    p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
+    p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash"), default="hard")
+    p.add_argument("--search-every", type=int, default=0, help="Run Gumbel counterfactual search + distill every N updates (0=off)")
+    p.add_argument("--search-roots", type=int, default=16)
+    p.add_argument("--search-k", type=int, default=8)
+    p.add_argument("--search-r", type=int, default=2)
+    p.add_argument("--search-h", type=int, default=48)
+    p.add_argument("--search-distill-steps", type=int, default=2)
+    p.add_argument("--force-macro-probe", action="store_true", default=True)
+    return p.parse_args(argv)
+
+
+if __name__ == "__main__":
+    run_v5_training(parse_args())

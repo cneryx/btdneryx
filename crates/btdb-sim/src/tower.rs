@@ -56,6 +56,9 @@ pub enum AceFlightPath {
 pub struct Tower {
     pub id: u32,
     pub kind: TowerKind,
+    /// Stable 0..24 observation slot index (`u8::MAX` if unassigned / >24th tower).
+    #[serde(default = "default_obs_slot")]
+    pub obs_slot: u8,
     pub x: f32,
     pub y: f32,
     pub path1: u8,
@@ -131,6 +134,10 @@ fn default_one() -> f32 {
     1.0
 }
 
+fn default_obs_slot() -> u8 {
+    u8::MAX
+}
+
 impl Tower {
     pub fn new(id: u32, kind: TowerKind, x: f32, y: f32, cfg: &TowersConfig) -> Self {
         let base_cost = Self::base_cost(kind, cfg);
@@ -138,6 +145,7 @@ impl Tower {
         Self {
             id,
             kind,
+            obs_slot: u8::MAX,
             x,
             y,
             path1: 0,
@@ -157,7 +165,7 @@ impl Tower {
             plane_x,
             plane_y: y,
             plane_dx: 0.0,
-            plane_dy: 1.0,
+            plane_dy: -1.0,
             pineapple_timer: cfg.monkey_ace.pineapple_interval_s * 0.5,
             spectre_next_bomb: false,
             ace_path_cd_s: 0.0,
@@ -643,9 +651,10 @@ impl Tower {
         };
 
         let (lx, ly, r, dir) = match self.flight_path {
-            AceFlightPath::Circle => (self.x, self.y, ace.circle_radius.max(1.0), 1.0_f32),
+            // Live BTDB1 v6.24 Sandbox measured: Circle orbits CCW in canonical left-pitch Y-down (CW on right pitch)
+            AceFlightPath::Circle => (self.x, self.y, ace.circle_radius.max(1.0), -1.0_f32),
             AceFlightPath::CenteredPath => {
-                (cfg.map.width * 0.5, cfg.map.height * 0.5, ace.circle_radius.max(1.0), 1.0_f32)
+                (cfg.map.width * 0.5, cfg.map.height * 0.5, ace.circle_radius.max(1.0), -1.0_f32)
             }
             AceFlightPath::FigureEight => {
                 let r8 = ace.figure_radius.max(1.0);

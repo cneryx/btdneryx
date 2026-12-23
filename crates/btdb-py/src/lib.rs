@@ -4,23 +4,31 @@ use btdb_sim::bots::{
 };
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
-    extract_global_scalars_into, extract_global_scalars_p1_from_p0_bf16,
-    extract_observation_into, extract_observation_into_bf16_cached,
-    extract_observation_v3_into, extract_observations_both_into,
-    extract_observations_both_into_bf16, AceFlightPath, Action, BattleMap, GameConfig,
-    LiveCoarseMasks, MapConfig, MatchState, OffsideMap, ReplayFile, SpatialScratch,
-    TacticalZones, TargetMode, TowerKind, Winner, GLOBAL_FEAT_DIM, NUM_ACE_ZONES, NUM_DART_ZONES,
-    NUM_FARM_SLOTS, NUM_PLACE_ZONES, OBS_DIM, SPATIAL_CELLS, SPATIAL_FEAT_DIM, SPATIAL_FINE_CELLS,
-    SPATIAL_FINE_H, SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS, TICK_HZ,
-    V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_OBS_DIM,
-    ZONE_FEAT_DIM,
+    build_v5_oracle_candidates, compute_placement_oracle, compute_sim_hash_for_dir,
+    compute_v5_masks_into, decode_v5_action, extract_global_scalars_into,
+    extract_global_scalars_p1_from_p0_bf16, extract_observation_into,
+    extract_observation_into_bf16_cached, extract_observation_v3_into,
+    extract_observation_v4_base_into_bf16_cached, extract_observation_v4_into,
+    extract_observations_both_into, extract_observations_both_into_bf16, extract_v5_pair_bf16,
+    fine64_to_micro16, step_v5_one_macro_frame, AceFlightPath, Action, BattleMap, GameConfig,
+    LiveCoarseMasks, MapConfig, MatchState, MatchStateSnapshot, OffsideMap, PlacementOracleConfig,
+    ReplayFile, RoleOracleResult, SpatialScratch, TacticalZones, TargetMode, TowerKind, V5Action,
+    V5OracleCandidates, V5PlaceMode, V5PlayerMdpState, Winner, BLOON_HIST_DIM, GLOBAL_FEAT_DIM,
+    NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES, OBS_DIM, PLAYER_TOWERS_DIM,
+    SIM_PHYSICS_VERSION, SPATIAL_CELLS, SPATIAL_FEAT_DIM, SPATIAL_FINE_CELLS, SPATIAL_FINE_H,
+    SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS, TICK_HZ, V3_MAP_SCALAR_DIM, V3_OBS_DIM,
+    V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_OBS_DIM, V4_SENT_HIST_OFFSET,
+    V5_ACTION_NAMES, V5_COMBAT_PLAYER_DIM, V5_COMBAT_TAIL_OFFSET, V5_MICRO_CELLS, V5_NUM_PTR_TYPES,
+    V5_NUM_TYPES, V5_OBS_DIM, V5_ORACLE_FEAT_DIM, V5_ORACLE_K_DEFAULT, V5_P1_COMPACT_DIM,
+    V5_PLACE_TYPES, V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET, V5_PTR_TYPE_START,
+    V5_SIM2REAL_PRIVILEGED_TAIL_INDICES, ZONE_FEAT_DIM,
 };
 use numpy::{
-    PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
+    PyArray1, PyArray2, PyArray3, PyArray4, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
     PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3, PyUntypedArrayMethods,
 };
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBytes, PyDict};
 use rayon::prelude::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -54,7 +62,7 @@ thread_local! {
 ///   59       : Place Red Hot Spikes near goal exit (track_frac = 0.94)
 ///   60       : Place Red Hot Spikes mid-track (track_frac = 0.65)
 ///   61       : Sell Monkey Ace (prefers a Ground Zero on cooldown for real GZ buy-nuke-sell micro!)
-///   62       : Toggle highest-tier non-Juggernaut Dart Monkey targeting (First <-> Strong, 1.5s cooldown)
+///   62       : Toggle highest-tier Dart Monkey targeting (First <-> Strong, 1.5s cooldown; includes 4-x Juggernaut)
 pub const NUM_ACTIONS: usize = 63;
 pub const NUM_SENDS: usize = 23;
 pub const SPATIAL_NUM_TYPES: usize = 45;
@@ -109,7 +117,7 @@ impl StaticPlacementCache {
 
         // Precompute static v3 tail (6 map scalars + 20x10 static zone descriptors with occ=0.0) in both f32 & bf16!
         let mut v3_tail_f32 = [0.0_f32; V3_TAIL_DIM];
-        let red_spd = cfg.bloons.red_speed_px_per_s.max(1.0);
+        let red_spd = map.effective_red_speed(cfg.bloons.red_speed_px_per_s).max(1.0);
         v3_tail_f32[0] = (map.ai_rbs(red_spd) * (1.0 / 25.0)).clamp(0.0, 2.0);
         v3_tail_f32[1] = (map.sent_rbs(red_spd) * (1.0 / 25.0)).clamp(0.0, 2.0);
         v3_tail_f32[2] = (map.num_ai_lanes() as f32 * 0.25).clamp(0.0, 2.0);
@@ -200,8 +208,9 @@ fn pick_upgrade_target(
     let p = &state.players[player_idx];
     let cfg = &state.config.towers;
     let cash_eps = p.cash + 1e-4;
-    // Prefer upgrading the highest-tier AFFORDABLE eligible tower first
-    // (so owning one 0-3 Trip Dart or 2-0 Plantation never locks out upgrading a 2nd Dart/Farm!)
+    // Prefer upgrading the highest-tier AFFORDABLE eligible tower on `path`, breaking ties by
+    // the OTHER path tier (so e.g. 4-0 BRF -> 4-2 and 0-3 ODS -> 1-3 are never locked out by
+    // newer 0-0 towers!), and finally oldest tower first (`Reverse(t.id)`).
     p.towers
         .iter()
         .filter(|t| t.kind == kind)
@@ -210,11 +219,15 @@ fn pick_upgrade_target(
             if cost > cash_eps {
                 return None;
             }
-            let cur_tier = if path == 0 { t.path1 } else { t.path2 };
-            Some((t.id, cost, cur_tier))
+            let (cur_tier, other_tier) = if path == 0 {
+                (t.path1, t.path2)
+            } else {
+                (t.path2, t.path1)
+            };
+            Some((t.id, cost, cur_tier, other_tier))
         })
-        .max_by_key(|&(_, _, tier)| tier)
-        .map(|(id, cost, _)| (id, cost))
+        .max_by_key(|&(id, _, cur_tier, other_tier)| (cur_tier, other_tier, std::cmp::Reverse(id)))
+        .map(|(id, cost, _, _)| (id, cost))
 }
 
 #[inline]
@@ -385,7 +398,6 @@ fn decode_action_cached(
             .iter()
             .filter(|t| {
                 t.kind == TowerKind::DartMonkey
-                    && t.path1 < 4
                     && (t.path1 >= 2 || t.path2 >= 2)
                     && p.target_toggle_cd_s <= 0.0
             })
@@ -473,7 +485,7 @@ impl PlayerMaskCache {
                     if t.path2 == 4 {
                         flags |= TF_HAS_SMFC;
                     }
-                    if t.path1 < 4 && (t.path1 >= 2 || t.path2 >= 2) {
+                    if t.path1 >= 2 || t.path2 >= 2 {
                         flags |= TF_HAS_TARGET_DART;
                     }
                     0usize
@@ -742,6 +754,8 @@ struct EnvSlot {
     last_obs_bf16_ptr: usize,
     last_towers_obs_ver: [u32; 2],
     last_towers_dynamic: [bool; 2],
+    /// V5 Semi-MDP per-player state (interruptible Wait, Purchase Intents, cached OraclePtr masks).
+    v5_mdp: [V5PlayerMdpState; 2],
 }
 
 impl EnvSlot {
@@ -798,41 +812,37 @@ impl EnvSlot {
             last_obs_bf16_ptr: 0,
             last_towers_obs_ver: [u32::MAX; 2],
             last_towers_dynamic: [true; 2],
+            v5_mdp: [V5PlayerMdpState::new(); 2],
         }
     }
 
-    #[inline]
-    fn next_rand_map(&mut self, pool_len: usize) -> usize {
-        if pool_len <= 1 {
-            return 0;
-        }
-        let mut x = self.rng_state;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.rng_state = x;
-        (x as usize) % pool_len
-    }
-
-    /// Zero-allocation in-place reset preserving Vec capacities inside MatchState.
-    /// When `map_pool.len() > 1`, rotates to a fresh map from `map_pool`!
-    #[inline]
-    fn reset_in_place(
-        &mut self,
-        _cfg: &GameConfig,
-        map_pool: &[MapEntry],
-        mode: u8,
-        start_round: u32,
-        rotate_map: bool,
-    ) {
-        self.start_round = start_round;
-        if rotate_map && map_pool.len() > 1 {
-            let next_m = self.next_rand_map(map_pool.len());
-            self.map_idx = next_m;
-            self.state.reset_with_map(map_pool[next_m].map.clone(), start_round);
+    fn restore_from_snapshot(&mut self, snap: &EnvSnapshot, map_pool: &[MapEntry]) -> Result<(), String> {
+        let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
+            idx
+        } else if snap.map_idx < map_pool.len() {
+            snap.map_idx
         } else {
-            self.state.reset_at_round(start_round);
+            return Err(format!(
+                "Snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                snap.map_slug,
+                snap.map_idx,
+                map_pool.len()
+            ));
+        };
+        if self.map_idx != target_map_idx {
+            self.map_idx = target_map_idx;
+            self.state.map = map_pool[target_map_idx].map.clone();
         }
+        self.state.restore(&snap.state);
+        self.start_round = snap.start_round;
+        self.prev_round = snap.prev_round;
+        self.rng_state = snap.rng_state;
+        self.invalidate_caches_and_v5();
+        Ok(())
+    }
+
+    #[inline]
+    fn invalidate_caches_and_v5(&mut self) {
         self.mask_cache = [PlayerMaskCache::empty(); 2];
         self.spatial_ver = [u32::MAX; 2];
         if let Some(lc) = self.live_coarse[0].as_mut() {
@@ -843,6 +853,31 @@ impl EnvSlot {
         }
         self.last_obs_bf16_ptr = 0;
         self.last_p1_occ_ptr = 0;
+        self.last_v3_bf16_ptr = 0;
+        self.last_towers_obs_ver = [u32::MAX; 2];
+        self.last_towers_dynamic = [true; 2];
+        self.v5_mdp[0].reset();
+        self.v5_mdp[1].reset();
+    }
+
+    #[inline]
+    fn next_rand_u64(&mut self) -> u64 {
+        let mut x = self.rng_state.max(1);
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng_state = x.max(1);
+        x
+    }
+
+    #[inline]
+    fn next_rand_f32(&mut self) -> f32 {
+        // Uniform in [0.0, 1.0) using top 24 bits of xorshift64
+        ((self.next_rand_u64() >> 40) as f32) * (1.0 / 16777216.0)
+    }
+
+    #[inline]
+    fn reset_opponent(&mut self, mode: u8) {
         match (mode, &mut self.opponent) {
             (1, OpponentKind::ScriptedMacro(bot)) => bot.reset(),
             (2, OpponentKind::ScriptedAgro(bot)) => bot.reset(),
@@ -878,6 +913,55 @@ impl EnvSlot {
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
         self.bot_act_buf.clear();
+    }
+
+    #[inline]
+    fn restore_from_fork_state(
+        &mut self,
+        snap_state: &MatchStateSnapshot,
+        target_map_idx: usize,
+        map_pool: &[MapEntry],
+        mode: u8,
+    ) {
+        if self.map_idx != target_map_idx {
+            self.map_idx = target_map_idx;
+            self.state.map = map_pool[target_map_idx].map.clone();
+        }
+        self.state.restore(snap_state);
+        self.invalidate_caches_and_v5();
+        self.reset_opponent(mode);
+        self.prev_round = self.state.round;
+    }
+
+    #[inline]
+    fn next_rand_map(&mut self, pool_len: usize) -> usize {
+        if pool_len <= 1 {
+            return 0;
+        }
+        (self.next_rand_u64() as usize) % pool_len
+    }
+
+    /// Zero-allocation in-place reset preserving Vec capacities inside MatchState.
+    /// When `map_pool.len() > 1`, rotates to a fresh map from `map_pool`!
+    #[inline]
+    fn reset_in_place(
+        &mut self,
+        _cfg: &GameConfig,
+        map_pool: &[MapEntry],
+        mode: u8,
+        start_round: u32,
+        rotate_map: bool,
+    ) {
+        self.start_round = start_round;
+        if rotate_map && map_pool.len() > 1 {
+            let next_m = self.next_rand_map(map_pool.len());
+            self.map_idx = next_m;
+            self.state.reset_with_map(map_pool[next_m].map.clone(), start_round);
+        } else {
+            self.state.reset_at_round(start_round);
+        }
+        self.invalidate_caches_and_v5();
+        self.reset_opponent(mode);
         self.prev_round = self.state.round;
     }
 
@@ -1341,6 +1425,34 @@ fn extract_p0_obs_bf16_skip_towers(slot: &mut EnvSlot, out: &mut [u16]) {
     }
 }
 
+#[inline(always)]
+fn extract_p0_v4_obs_bf16_skip_towers(slot: &mut EnvSlot, out: &mut [u16]) {
+    let ptr = out.as_ptr() as usize;
+    let same_buf = slot.last_obs_bf16_ptr == ptr;
+    let v0 = slot.state.players[0].towers_obs_version;
+    let v1 = slot.state.players[1].towers_obs_version;
+    let mode0 = if same_buf && slot.last_towers_obs_ver[0] == v0 {
+        if slot.last_towers_dynamic[0] { 2 } else { 1 }
+    } else {
+        0
+    };
+    let mode1 = if same_buf && slot.last_towers_obs_ver[1] == v1 {
+        if slot.last_towers_dynamic[1] { 2 } else { 1 }
+    } else {
+        0
+    };
+    let (dyn0, dyn1) = extract_observation_v4_base_into_bf16_cached(&slot.state, out, mode0, mode1);
+    slot.last_obs_bf16_ptr = ptr;
+    if mode0 != 1 {
+        slot.last_towers_obs_ver[0] = v0;
+        slot.last_towers_dynamic[0] = dyn0;
+    }
+    if mode1 != 1 {
+        slot.last_towers_obs_ver[1] = v1;
+        slot.last_towers_dynamic[1] = dyn1;
+    }
+}
+
 #[inline]
 fn extract_pair_bf16(
     slot: &mut EnvSlot,
@@ -1419,6 +1531,122 @@ struct ScalarOut {
     done: bool,
 }
 
+#[derive(Clone, Copy)]
+struct V5ScalarOut {
+    idx: usize,
+    ext_i: usize,
+    map_idx: i64,
+    r0: f32,
+    cur_round: i32,
+    win_code: i32,
+    awake0: u8,
+    dt0: u8,
+    awake1: u8,
+    dt1: u8,
+    work: u16,
+    done: bool,
+    is_forked: u8,
+}
+
+const ENV_SNAP_MAGIC: &[u8; 9] = b"BTDBSNAP\x01";
+
+/// Fast in-memory & serializable snapshot of a single environment slot's exact `MatchState`
+/// for deterministic fork/restore rollouts (e.g., 10k-fork Critic Audit).
+#[pyclass]
+#[derive(Clone)]
+pub struct EnvSnapshot {
+    state: MatchStateSnapshot,
+    map_idx: usize,
+    map_slug: String,
+    start_round: u32,
+    prev_round: u32,
+    rng_state: u64,
+}
+
+impl EnvSnapshot {
+    fn encode_bytes(&self) -> Result<Vec<u8>, String> {
+        let state_bytes = self.state.to_bytes()?;
+        let slug_bytes = self.map_slug.as_bytes();
+        let mut out = Vec::with_capacity(
+            ENV_SNAP_MAGIC.len() + 4 + 4 + 4 + 8 + 4 + slug_bytes.len() + state_bytes.len(),
+        );
+        out.extend_from_slice(ENV_SNAP_MAGIC);
+        out.extend_from_slice(&(self.map_idx as u32).to_le_bytes());
+        out.extend_from_slice(&self.start_round.to_le_bytes());
+        out.extend_from_slice(&self.prev_round.to_le_bytes());
+        out.extend_from_slice(&self.rng_state.to_le_bytes());
+        out.extend_from_slice(&(slug_bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(slug_bytes);
+        out.extend_from_slice(&state_bytes);
+        Ok(out)
+    }
+
+    fn decode_bytes(data: &[u8]) -> Result<Self, String> {
+        let hdr_len = ENV_SNAP_MAGIC.len() + 24;
+        if data.len() < hdr_len || &data[..ENV_SNAP_MAGIC.len()] != ENV_SNAP_MAGIC {
+            return Err("Invalid EnvSnapshot header/magic".to_string());
+        }
+        let mut off = ENV_SNAP_MAGIC.len();
+        let read_u32 = |d: &[u8], o: &mut usize| -> u32 {
+            let v = u32::from_le_bytes(d[*o..*o + 4].try_into().unwrap());
+            *o += 4;
+            v
+        };
+        let map_idx = read_u32(data, &mut off) as usize;
+        let start_round = read_u32(data, &mut off);
+        let prev_round = read_u32(data, &mut off);
+        let rng_state = u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
+        off += 8;
+        let slug_len = read_u32(data, &mut off) as usize;
+        if data.len() < off + slug_len {
+            return Err("Truncated EnvSnapshot map slug".to_string());
+        }
+        let map_slug = std::str::from_utf8(&data[off..off + slug_len])
+            .map_err(|e| format!("Invalid EnvSnapshot utf8 slug: {e}"))?
+            .to_string();
+        off += slug_len;
+        let state = MatchStateSnapshot::from_bytes(&data[off..])?;
+        Ok(Self {
+            state,
+            map_idx,
+            map_slug,
+            start_round,
+            prev_round,
+            rng_state,
+        })
+    }
+}
+
+#[pymethods]
+impl EnvSnapshot {
+    #[getter]
+    pub fn round(&self) -> u32 {
+        self.state.round
+    }
+
+    #[getter]
+    pub fn tick(&self) -> u64 {
+        self.state.tick
+    }
+
+    #[getter]
+    pub fn map_slug(&self) -> &str {
+        &self.map_slug
+    }
+
+    pub fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = self
+            .encode_bytes()
+            .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+
+    #[staticmethod]
+    pub fn from_bytes(data: &[u8]) -> PyResult<Self> {
+        Self::decode_bytes(data).map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+}
+
 /// Vectorized multi-threaded BTDB1 DFA RL environment (supports both v2 Offside and v3 Multi-Map!).
 #[pyclass]
 pub struct VecOffsideEnv {
@@ -1435,6 +1663,13 @@ pub struct VecOffsideEnv {
     exec_order: Vec<usize>,
     /// Reusable per-Rayon-thread scalar output buffers to eliminate false sharing on pinned host arrays & `last_work`.
     scalar_bufs: Vec<Vec<ScalarOut>>,
+    v5_scalar_bufs: Vec<Vec<V5ScalarOut>>,
+    /// Lazily computed V5 micro-aware Option A oracle candidate tables (one per map in `map_pool`).
+    v5_oracles: Vec<Option<V5OracleCandidates>>,
+    /// Stratified replay-forked state archive for Step 2 mid/late-game RL training.
+    fork_archive: Vec<MatchStateSnapshot>,
+    fork_archive_maps: Vec<usize>,
+    fork_prob: f32,
     external_p1_mask: Vec<bool>,
     external_p1_indices: Vec<i64>,
     slot_to_ext_idx: Vec<usize>,
@@ -1853,6 +2088,11 @@ impl VecOffsideEnv {
             last_work,
             exec_order,
             scalar_bufs: Vec::new(),
+            v5_scalar_bufs: Vec::new(),
+            v5_oracles: vec![None; pool_len],
+            fork_archive: Vec::new(),
+            fork_archive_maps: Vec::new(),
+            fork_prob: 0.0,
             external_p1_mask,
             external_p1_indices,
             slot_to_ext_idx,
@@ -1879,6 +2119,565 @@ impl VecOffsideEnv {
 
     pub fn map_names(&self) -> Vec<String> {
         self.map_pool.iter().map(|e| e.map.name.clone()).collect()
+    }
+
+    /// Deterministic 64-char SHA-256 hex digest over `SIM_PHYSICS_VERSION`, all canonical configs,
+    /// and every active map in `self.map_pool`.
+    pub fn sim_hash(&self) -> String {
+        let refs: Vec<&BattleMap> = self.map_pool.iter().map(|e| e.map.as_ref()).collect();
+        self.config.sim_hash(&refs)
+    }
+
+    /// Captures an exact in-memory `EnvSnapshot` of environment slot `env_idx`.
+    pub fn snapshot_env(&self, env_idx: usize) -> PyResult<EnvSnapshot> {
+        let slot = self.envs.get(env_idx).ok_or_else(|| {
+            pyo3::exceptions::PyIndexError::new_err(format!(
+                "env_idx {env_idx} out of range (num_envs={})",
+                self.envs.len()
+            ))
+        })?;
+        Ok(EnvSnapshot {
+            state: slot.state.snapshot(),
+            map_idx: slot.map_idx,
+            map_slug: self.map_pool[slot.map_idx].map.slug.clone(),
+            start_round: slot.start_round,
+            prev_round: slot.prev_round,
+            rng_state: slot.rng_state,
+        })
+    }
+
+    /// Zero-copy query of the current round number of environment slot `env_idx`.
+    pub fn snapshot_env_round(&self, env_idx: usize) -> PyResult<u32> {
+        let slot = self.envs.get(env_idx).ok_or_else(|| {
+            pyo3::exceptions::PyIndexError::new_err(format!(
+                "env_idx {env_idx} out of range (num_envs={})",
+                self.envs.len()
+            ))
+        })?;
+        Ok(slot.state.round)
+    }
+
+    /// Configures an in-memory replay-forked snapshot archive on this vectorized env.
+    /// Inside `step_v5_into_bf16`, when an episode terminates (`done == true`), with probability
+    /// `fork_prob` the slot is restored to a uniformly random archive snapshot instead of R1.
+    pub fn set_fork_archive(&mut self, snaps: Vec<PyRef<'_, EnvSnapshot>>, fork_prob: f32) -> PyResult<()> {
+        let mut states = Vec::with_capacity(snaps.len());
+        let mut maps = Vec::with_capacity(snaps.len());
+        for snap in &snaps {
+            let target_map_idx = if let Some(idx) = self.map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
+                idx
+            } else if snap.map_idx < self.map_pool.len() {
+                snap.map_idx
+            } else {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Fork archive snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                    snap.map_slug,
+                    snap.map_idx,
+                    self.map_pool.len()
+                )));
+            };
+            states.push(snap.state.clone());
+            maps.push(target_map_idx);
+        }
+        self.fork_archive = states;
+        self.fork_archive_maps = maps;
+        self.fork_prob = if self.fork_archive.is_empty() {
+            0.0
+        } else {
+            fork_prob.clamp(0.0, 1.0)
+        };
+        Ok(())
+    }
+
+    /// Clears the replay-forked state archive and disables episode-end forking.
+    pub fn clear_fork_archive(&mut self) {
+        self.fork_archive.clear();
+        self.fork_archive_maps.clear();
+        self.fork_prob = 0.0;
+    }
+
+    /// Number of snapshots currently loaded in the fork archive.
+    #[getter]
+    pub fn fork_archive_len(&self) -> usize {
+        self.fork_archive.len()
+    }
+
+    /// Rayon-parallel clone of `B = snaps.len()` root snapshots into `B * group_size` consecutive
+    /// env slots (`slot = b * group_size + g`), clearing V5 MDP state (`reserved_intent`, `wait_rem`)
+    /// and resetting scripted bot state cleanly in one pass with zero JSON/GIL overhead.
+    pub fn restore_groups_from_snapshots(
+        &mut self,
+        py: Python<'_>,
+        snaps: Vec<PyRef<'_, EnvSnapshot>>,
+        group_size: usize,
+    ) -> PyResult<()> {
+        let b_cnt = snaps.len();
+        if group_size == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("group_size must be >= 1"));
+        }
+        let total = b_cnt.checked_mul(group_size).ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err("B * group_size overflow")
+        })?;
+        if total > self.envs.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "B * group_size ({b_cnt} * {group_size} = {total}) exceeds num_envs ({})",
+                self.envs.len()
+            )));
+        }
+        if total == 0 {
+            return Ok(());
+        }
+        let map_pool = &self.map_pool;
+        let mut resolved: Vec<(EnvSnapshot, usize)> = Vec::with_capacity(b_cnt);
+        let mut group_works: Vec<u16> = Vec::with_capacity(b_cnt);
+        for snap in &snaps {
+            let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
+                idx
+            } else if snap.map_idx < map_pool.len() {
+                snap.map_idx
+            } else {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                    snap.map_slug,
+                    snap.map_idx,
+                    map_pool.len()
+                )));
+            };
+            let mut sc = (**snap).clone();
+            sc.map_idx = target_map_idx;
+            let w = (sc.state.players[0].bloons.len() + sc.state.players[1].bloons.len())
+                .min(u16::MAX as usize) as u16;
+            group_works.push(w);
+            resolved.push((sc, target_map_idx));
+        }
+
+        let modes = &self.env_modes;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        py.allow_threads(|| {
+            (0..total).into_par_iter().for_each(|slot_idx| {
+                let b = slot_idx / group_size;
+                let (ref snap_b, _) = resolved[b];
+                let slot = unsafe { envs_ptr.get_mut(slot_idx) };
+                let _ = slot.restore_from_snapshot(snap_b, map_pool);
+                slot.reset_opponent(modes[slot_idx]);
+            });
+        });
+        for b in 0..b_cnt {
+            let w = group_works[b];
+            let base = b * group_size;
+            self.last_work[base..base + group_size].fill(w);
+        }
+        Ok(())
+    }
+
+    /// Restores environment slot `env_idx` bit-for-bit from `snap`.
+    pub fn restore_env(&mut self, env_idx: usize, snap: &EnvSnapshot) -> PyResult<()> {
+        let n = self.envs.len();
+        let slot = self.envs.get_mut(env_idx).ok_or_else(|| {
+            pyo3::exceptions::PyIndexError::new_err(format!(
+                "env_idx {env_idx} out of range (num_envs={n})"
+            ))
+        })?;
+        slot.restore_from_snapshot(snap, &self.map_pool)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        self.last_work[env_idx] = (slot.state.players[0].bloons.len()
+            + slot.state.players[1].bloons.len())
+        .min(u16::MAX as usize) as u16;
+        Ok(())
+    }
+
+    /// Broadcast-restores `snap` into ALL `num_envs` slots in parallel (ideal for 10k-fork Critic Audits!).
+    pub fn restore_all_from_snapshot(&mut self, py: Python<'_>, snap: &EnvSnapshot) -> PyResult<()> {
+        let n = self.envs.len();
+        let map_pool = &self.map_pool;
+        let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
+            idx
+        } else if snap.map_idx < map_pool.len() {
+            snap.map_idx
+        } else {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                snap.map_slug,
+                snap.map_idx,
+                map_pool.len()
+            )));
+        };
+        let mut snap_resolved = snap.clone();
+        snap_resolved.map_idx = target_map_idx;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        py.allow_threads(|| {
+            (0..n).into_par_iter().for_each(|idx| {
+                let slot = unsafe { envs_ptr.get_mut(idx) };
+                let _ = slot.restore_from_snapshot(&snap_resolved, map_pool);
+            });
+        });
+        let w = (snap.state.players[0].bloons.len() + snap.state.players[1].bloons.len())
+            .min(u16::MAX as usize) as u16;
+        self.last_work.fill(w);
+        Ok(())
+    }
+
+    /// Captures a serialized bytes snapshot of environment slot `env_idx`.
+    pub fn snapshot_env_bytes<'py>(&self, py: Python<'py>, env_idx: usize) -> PyResult<Bound<'py, PyBytes>> {
+        let snap = self.snapshot_env(env_idx)?;
+        snap.to_bytes(py)
+    }
+
+    /// Restores environment slot `env_idx` from serialized snapshot bytes.
+    pub fn restore_env_bytes(&mut self, env_idx: usize, data: &[u8]) -> PyResult<()> {
+        let snap = EnvSnapshot::decode_bytes(data).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        self.restore_env(env_idx, &snap)
+    }
+
+    /// Broadcast-restores serialized snapshot bytes into ALL `num_envs` slots in parallel.
+    pub fn restore_all_from_bytes(&mut self, py: Python<'_>, data: &[u8]) -> PyResult<()> {
+        let snap = EnvSnapshot::decode_bytes(data).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        self.restore_all_from_snapshot(py, &snap)
+    }
+
+    /// Lightweight diagnostic summary of environment slot `env_idx` (round, tick, lives, cash, eco, towers, bloons).
+    pub fn get_env_summary<'py>(&self, py: Python<'py>, env_idx: usize) -> PyResult<Bound<'py, PyDict>> {
+        let slot = self.envs.get(env_idx).ok_or_else(|| {
+            pyo3::exceptions::PyIndexError::new_err(format!(
+                "env_idx {env_idx} out of range (num_envs={})",
+                self.envs.len()
+            ))
+        })?;
+        let st = &slot.state;
+        let d = PyDict::new(py);
+        d.set_item("round", st.round)?;
+        d.set_item("tick", st.tick)?;
+        d.set_item("time_s", st.time_s)?;
+        d.set_item("map_slug", &self.map_pool[slot.map_idx].map.slug)?;
+        d.set_item("lives", [st.players[0].lives, st.players[1].lives])?;
+        d.set_item("cash", [st.players[0].cash, st.players[1].cash])?;
+        d.set_item("eco", [st.players[0].eco, st.players[1].eco])?;
+        d.set_item("num_towers", [st.players[0].towers.len(), st.players[1].towers.len()])?;
+        d.set_item("num_bloons", [st.players[0].bloons.len(), st.players[1].bloons.len()])?;
+        d.set_item("winner", st.winner.map(|w| match w {
+            Winner::Player0 => 0i32,
+            Winner::Player1 => 1i32,
+            Winner::Draw => 2i32,
+        }))?;
+        Ok(d)
+    }
+
+    /// Extracts current v4 spatial bf16 observations & legality masks WITHOUT resetting or stepping
+    /// (use immediately after `restore_env` / `restore_all_from_snapshot` before rolling out!).
+    #[pyo3(signature = (obs_p0, type_mask_p0, coarse_bits_p0=None, obs_p1=None, type_mask_p1=None, coarse_bits_p1=None, map_ids=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn extract_obs_spatial_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        mut obs_p0: PyReadwriteArray2<'py, u16>,
+        mut type_mask_p0: PyReadwriteArray2<'py, bool>,
+        mut coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        mut type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<()> {
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        if obs_p0.shape() != [n, V4_OBS_DIM] || type_mask_p0.shape() != [n, SPATIAL_NUM_TYPES] {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "extract_obs_spatial_into_bf16 p0 buffer shape mismatch",
+            ));
+        }
+        let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
+        let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let (has_cb0, cb0_ptr) = match coarse_bits_p0.as_mut() {
+            Some(cb0) => {
+                if cb0.shape() != [n, 3, SPATIAL_WORDS] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "extract_obs_spatial_into_bf16 coarse_bits_p0 shape mismatch",
+                    ));
+                }
+                (true, SendMutPtr(cb0.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let (p1_layout, p1_compact_global, p1_obs_cols, o1_ptr, tm1_ptr, has_cb1, cb1_ptr) =
+            match (obs_p1.as_mut(), type_mask_p1.as_mut()) {
+                (None, None) => {
+                    if coarse_bits_p1.is_some() {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "extract_obs_spatial_into_bf16: coarse_bits_p1 provided without obs_p1/type_mask_p1",
+                        ));
+                    }
+                    (
+                        P1Layout::None,
+                        false,
+                        0usize,
+                        SendMutPtr(std::ptr::null_mut()),
+                        SendMutPtr(std::ptr::null_mut()),
+                        false,
+                        SendMutPtr(std::ptr::null_mut()),
+                    )
+                }
+                (Some(o1), Some(tm1)) => {
+                    let rows = o1.shape()[0];
+                    let cols = o1.shape()[1];
+                    let compact_g = if cols == GLOBAL_FEAT_DIM {
+                        true
+                    } else if cols == V4_OBS_DIM {
+                        false
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "extract_obs_spatial_into_bf16 obs_p1 cols must be 28 (compact) or 802 (full)",
+                        ));
+                    };
+                    if tm1.shape() != [rows, SPATIAL_NUM_TYPES] {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "extract_obs_spatial_into_bf16 type_mask_p1 shape mismatch",
+                        ));
+                    }
+                    let layout = if rows == 0 {
+                        if n_ext != 0 {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "extract_obs_spatial_into_bf16 p1 rows==0 invalid when num_external_p1 > 0",
+                            ));
+                        }
+                        P1Layout::None
+                    } else if rows == n_ext {
+                        P1Layout::Compact
+                    } else if rows == n {
+                        P1Layout::Full
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "extract_obs_spatial_into_bf16 p1 row count mismatch",
+                        ));
+                    };
+                    let (h_cb1, p_cb1) = match coarse_bits_p1.as_mut() {
+                        Some(cb1) => {
+                            if cb1.shape() != [rows, 3, SPATIAL_WORDS] {
+                                return Err(pyo3::exceptions::PyValueError::new_err(
+                                    "extract_obs_spatial_into_bf16 coarse_bits_p1 shape mismatch",
+                                ));
+                            }
+                            (true, SendMutPtr(cb1.as_slice_mut()?.as_mut_ptr()))
+                        }
+                        None => (false, SendMutPtr(std::ptr::null_mut())),
+                    };
+                    (
+                        layout,
+                        compact_g,
+                        cols,
+                        SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                        SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
+                        h_cb1,
+                        p_cb1,
+                    )
+                }
+                _ => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "obs_p1 and type_mask_p1 must both be provided or both None",
+                    ));
+                }
+            };
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("map_ids length mismatch"));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let map_pool = &self.map_pool;
+        let slot_to_ext = &self.slot_to_ext_idx;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        py.allow_threads(|| {
+            (0..n).into_par_iter().for_each(|idx| {
+                let slot = unsafe { envs_ptr.get_mut(idx) };
+                let cache = &map_pool[slot.map_idx].cache;
+                let o0_row = unsafe { o0_ptr.slice_mut(idx * V4_OBS_DIM, V4_OBS_DIM) };
+                let tm0_row = unsafe { tm0_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                let cb0_opt = if has_cb0 {
+                    Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                } else {
+                    None
+                };
+                write_spatial_player_masks(slot, 0, cache, tm0_row, cb0_opt);
+                let ext_i = slot_to_ext[idx];
+                match p1_layout {
+                    P1Layout::None => extract_v4_pair_bf16(slot, cache, o0_row, None, false),
+                    P1Layout::Compact => {
+                        if ext_i != usize::MAX {
+                            let o1_row = unsafe { o1_ptr.slice_mut(ext_i * p1_obs_cols, p1_obs_cols) };
+                            let tm1_row = unsafe { tm1_ptr.slice_mut(ext_i * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                            let cb1_opt = if has_cb1 {
+                                Some(unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_opt);
+                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact_global);
+                        } else {
+                            extract_v4_pair_bf16(slot, cache, o0_row, None, false);
+                        }
+                    }
+                    P1Layout::Full => {
+                        let tm1_row = unsafe { tm1_ptr.slice_mut(idx * SPATIAL_NUM_TYPES, SPATIAL_NUM_TYPES) };
+                        if ext_i != usize::MAX {
+                            let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_obs_cols, p1_obs_cols) };
+                            let cb1_opt = if has_cb1 {
+                                Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_spatial_player_masks(slot, 1, cache, tm1_row, cb1_opt);
+                            extract_v4_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact_global);
+                        } else {
+                            extract_v4_pair_bf16(slot, cache, o0_row, None, false);
+                            tm1_row.fill(false);
+                            tm1_row[0] = true;
+                            if has_cb1 {
+                                unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }.fill(0);
+                            }
+                        }
+                    }
+                }
+                if has_map_ids {
+                    unsafe { map_id_ptr.write_at(idx, slot.map_idx as i64) };
+                }
+            });
+        });
+        Ok(())
+    }
+
+    /// Extracts current discrete v2/v3 bf16 observations & masks WITHOUT resetting or stepping.
+    #[pyo3(signature = (obs_p0, mask_p0, obs_p1=None, mask_p1=None, map_ids=None))]
+    pub fn extract_obs_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        mut obs_p0: PyReadwriteArray2<'py, u16>,
+        mut mask_p0: PyReadwriteArray2<'py, bool>,
+        mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        mut mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<()> {
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        let obs_dim = self.obs_dim_val;
+        if obs_p0.shape() != [n, obs_dim] || mask_p0.shape() != [n, NUM_ACTIONS] {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "extract_obs_into_bf16 p0 buffer shape mismatch",
+            ));
+        }
+        let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
+        let m0_ptr = SendMutPtr(mask_p0.as_slice_mut()?.as_mut_ptr());
+        let (p1_layout, p1_width, p1_cols, o1_ptr, m1_ptr) =
+            match (obs_p1.as_mut(), mask_p1.as_mut()) {
+                (None, None) => (
+                    P1Layout::None,
+                    P1ObsWidth::GlobalOnly,
+                    0usize,
+                    SendMutPtr(std::ptr::null_mut()),
+                    SendMutPtr(std::ptr::null_mut()),
+                ),
+                (Some(o1), Some(m1)) => {
+                    let rows = o1.shape()[0];
+                    let cols = o1.shape()[1];
+                    let width = match cols {
+                        GLOBAL_FEAT_DIM => P1ObsWidth::GlobalOnly,
+                        V3_P1_COMPACT_DIM => P1ObsWidth::V3Compact,
+                        OBS_DIM => P1ObsWidth::V2Full,
+                        V3_OBS_DIM => P1ObsWidth::V3Full,
+                        _ => {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "extract_obs_into_bf16 obs_p1 unsupported column width",
+                            ))
+                        }
+                    };
+                    if m1.shape() != [rows, NUM_ACTIONS] {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "extract_obs_into_bf16 mask_p1 shape mismatch",
+                        ));
+                    }
+                    let layout = if rows == 0 {
+                        if n_ext != 0 {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "extract_obs_into_bf16 p1 rows==0 invalid when num_external_p1 > 0",
+                            ));
+                        }
+                        P1Layout::None
+                    } else if rows == n_ext {
+                        P1Layout::Compact
+                    } else if rows == n {
+                        P1Layout::Full
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "extract_obs_into_bf16 p1 row count mismatch",
+                        ));
+                    };
+                    (
+                        layout,
+                        width,
+                        cols,
+                        SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                        SendMutPtr(m1.as_slice_mut()?.as_mut_ptr()),
+                    )
+                }
+                _ => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "obs_p1 and mask_p1 must both be provided or both None",
+                    ));
+                }
+            };
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("map_ids length mismatch"));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let use_v3 = self.use_v3_obs;
+        let map_pool = &self.map_pool;
+        let slot_to_ext = &self.slot_to_ext_idx;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        py.allow_threads(|| {
+            (0..n).into_par_iter().for_each(|idx| {
+                let slot = unsafe { envs_ptr.get_mut(idx) };
+                let cache = &map_pool[slot.map_idx].cache;
+                let o0_row = unsafe { o0_ptr.slice_mut(idx * obs_dim, obs_dim) };
+                let m0_row = unsafe { m0_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
+                compute_action_mask_cached_into(&slot.state, 0, cache, &mut slot.mask_cache[0], m0_row);
+                if has_map_ids {
+                    unsafe { map_id_ptr.write_at(idx, slot.map_idx as i64) };
+                }
+                match p1_layout {
+                    P1Layout::None => extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, None),
+                    P1Layout::Compact => {
+                        let ext_i = slot_to_ext[idx];
+                        if ext_i != usize::MAX {
+                            let m1_row = unsafe { m1_ptr.slice_mut(ext_i * NUM_ACTIONS, NUM_ACTIONS) };
+                            compute_action_mask_cached_into(&slot.state, 1, cache, &mut slot.mask_cache[1], m1_row);
+                            let o1_row = unsafe { o1_ptr.slice_mut(ext_i * p1_cols, p1_cols) };
+                            extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, Some(o1_row));
+                        } else {
+                            extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, None);
+                        }
+                    }
+                    P1Layout::Full => {
+                        let m1_row = unsafe { m1_ptr.slice_mut(idx * NUM_ACTIONS, NUM_ACTIONS) };
+                        if slot_to_ext[idx] != usize::MAX {
+                            compute_action_mask_cached_into(&slot.state, 1, cache, &mut slot.mask_cache[1], m1_row);
+                            let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_cols, p1_cols) };
+                            extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, Some(o1_row));
+                        } else {
+                            extract_pair_bf16(slot, cache, use_v3, o0_row, p1_width, None);
+                            m1_row.fill(false);
+                            m1_row[0] = true;
+                        }
+                    }
+                }
+            });
+        });
+        Ok(())
     }
 
     /// Returns static `(num_maps, 20, 10)` float32 zone geometric descriptors (with `occ=0.0`)
@@ -4290,8 +5089,7 @@ impl VecOffsideEnv {
                     sp_ver = st.players[0].towers_version;
                 }
                 let mut obs = vec![0.0_f32; V4_OBS_DIM];
-                extract_observation_into(&st, 0, &mut obs[..OBS_DIM]);
-                obs[OBS_DIM..V4_OBS_DIM].copy_from_slice(&entry.cache.v3_tail_f32[..V3_MAP_SCALAR_DIM]);
+                extract_observation_v4_into(&st, 0, &entry.cache.zones, &mut obs);
                 let mut tmask = vec![false; SPATIAL_NUM_TYPES];
                 compute_spatial_type_mask_into(&st, 0, &entry.cache, &mut mc, &live.coarse, &mut tmask);
                 let mut cflat = Vec::with_capacity(3 * SPATIAL_WORDS);
@@ -4350,6 +5148,1155 @@ impl VecOffsideEnv {
             .save_json(&out_path)
             .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e))?;
         Ok((st.round, st.players[0].lives, st.players[1].lives, format!("{:?}", st.winner)))
+    }
+
+    /// Lazily builds & returns the V5 micro-aware Option A candidate tables across all active maps:
+    ///   - `cand_feats`: `(M, 3, K, 15)` float32 (`valid, x_norm, y_norm, score_ai, score_sent,
+    ///     score_total, pct, dist_track, cov55, cov132, straight, bend, ai_frac, sent_frac, clearance`)
+    ///   - `cand_xy`: `(M, 3, K, 2)` float32 raw pixel coordinates
+    #[pyo3(signature = (k_per_kind=128))]
+    pub fn v5_oracle_table<'py>(
+        &mut self,
+        py: Python<'py>,
+        k_per_kind: usize,
+    ) -> PyResult<(Bound<'py, PyArray4<f32>>, Bound<'py, PyArray4<f32>>)> {
+        let k = k_per_kind.max(1);
+        if k > 128 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "v5_oracle_table supports k_per_kind <= 128 (2x u64 bitmask)",
+            ));
+        }
+        let cfg = self.config.clone();
+        let maps: Vec<Arc<BattleMap>> = self.map_pool.iter().map(|e| e.map.clone()).collect();
+        if self.v5_oracles.len() != maps.len() {
+            self.v5_oracles.resize(maps.len(), None);
+        }
+        let missing: Vec<usize> = (0..maps.len())
+            .filter(|&i| self.v5_oracles[i].as_ref().map(|c| c.k_per_kind != k).unwrap_or(true))
+            .collect();
+        if !missing.is_empty() {
+            let built: Vec<(usize, V5OracleCandidates)> = py.allow_threads(|| {
+                missing
+                    .iter()
+                    .map(|&i| (i, build_v5_oracle_candidates(&maps[i], &cfg, k)))
+                    .collect()
+            });
+            for (i, cand) in built {
+                self.v5_oracles[i] = Some(cand);
+            }
+        }
+        let nm = maps.len();
+        let mut feats_flat = Vec::with_capacity(nm * 3 * k * V5_ORACLE_FEAT_DIM);
+        let mut xy_flat = Vec::with_capacity(nm * 3 * k * 2);
+        for opt in &self.v5_oracles {
+            let c = opt.as_ref().unwrap();
+            for kind in 0..3 {
+                for f in &c.cand_feats[kind] {
+                    feats_flat.extend_from_slice(f);
+                }
+                for xy in &c.cand_xy[kind] {
+                    xy_flat.extend_from_slice(xy);
+                }
+            }
+        }
+        Ok((
+            PyArray1::from_vec(py, feats_flat)
+                .reshape([nm, 3, k, V5_ORACLE_FEAT_DIM])
+                .unwrap(),
+            PyArray1::from_vec(py, xy_flat).reshape([nm, 3, k, 2]).unwrap(),
+        ))
+    }
+
+    /// On-demand 16-bit (`4×4`) micro legality masks for V5 `"resunet_micro"` mode.
+    pub fn get_v5_micro_bits_into<'py>(
+        &mut self,
+        player_idx: usize,
+        env_indices: PyReadonlyArray1<'py, i64>,
+        tower_slots: PyReadonlyArray1<'py, i64>,
+        coarse_cells: PyReadonlyArray1<'py, i64>,
+        mut out_u16: PyReadwriteArray1<'py, u16>,
+    ) -> PyResult<()> {
+        let pi = player_idx.min(1);
+        let eidx = env_indices.as_slice()?;
+        let tsl = tower_slots.as_slice()?;
+        let ccs = coarse_cells.as_slice()?;
+        let k = eidx.len();
+        if tsl.len() != k || ccs.len() != k {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "get_v5_micro_bits_into input length mismatch",
+            ));
+        }
+        let out_s = out_u16.as_slice_mut()?;
+        if out_s.len() < k {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "get_v5_micro_bits_into output buffer too small",
+            ));
+        }
+        let n_envs = self.envs.len();
+        for i in 0..k {
+            let ei = eidx[i];
+            let ts = tsl[i];
+            let cc = ccs[i];
+            if ei < 0 || (ei as usize) >= n_envs || ts < 0 || ts >= 3 || cc < 0 || (cc as usize) >= SPATIAL_CELLS {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "get_v5_micro_bits_into index out of range",
+                ));
+            }
+            let slot = &self.envs[ei as usize];
+            let fbits = slot.state.map.spatial_grid.fine_mask_for_cell(
+                ts as usize,
+                cc as usize,
+                &slot.state.players[pi].towers,
+                &slot.state.config.towers,
+            );
+            out_s[i] = fine64_to_micro16(fbits);
+        }
+        Ok(())
+    }
+
+    /// Fused P0 + P1 on-demand 16-bit (`4×4`) micro legality masks for V5 `"resunet_micro"` mode.
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_v5_micro_bits_both_into<'py>(
+        &mut self,
+        env_idx_p0: PyReadonlyArray1<'py, i64>,
+        slots_p0: PyReadonlyArray1<'py, i64>,
+        coarse_p0: PyReadonlyArray1<'py, i64>,
+        env_idx_p1: PyReadonlyArray1<'py, i64>,
+        slots_p1: PyReadonlyArray1<'py, i64>,
+        coarse_p1: PyReadonlyArray1<'py, i64>,
+        mut out_u16: PyReadwriteArray1<'py, u16>,
+    ) -> PyResult<()> {
+        let e0 = env_idx_p0.as_slice()?;
+        let s0 = slots_p0.as_slice()?;
+        let c0 = coarse_p0.as_slice()?;
+        let e1 = env_idx_p1.as_slice()?;
+        let s1 = slots_p1.as_slice()?;
+        let c1 = coarse_p1.as_slice()?;
+        let k0 = e0.len();
+        let k1 = e1.len();
+        if s0.len() != k0 || c0.len() != k0 || s1.len() != k1 || c1.len() != k1 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "get_v5_micro_bits_both_into len mismatch",
+            ));
+        }
+        let k_tot = k0.checked_add(k1).ok_or_else(|| pyo3::exceptions::PyValueError::new_err("k overflow"))?;
+        let out_s = out_u16.as_slice_mut()?;
+        if out_s.len() < k_tot {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "get_v5_micro_bits_both_into out too small",
+            ));
+        }
+        let n_envs = self.envs.len();
+        for i in 0..k0 {
+            let ei = e0[i];
+            let ts = s0[i];
+            let cc = c0[i];
+            if ei < 0 || (ei as usize) >= n_envs || ts < 0 || ts >= 3 || cc < 0 || (cc as usize) >= SPATIAL_CELLS {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "get_v5_micro_bits_both_into p0 index out of range",
+                ));
+            }
+            let slot = &self.envs[ei as usize];
+            out_s[i] = fine64_to_micro16(slot.state.map.spatial_grid.fine_mask_for_cell(
+                ts as usize,
+                cc as usize,
+                &slot.state.players[0].towers,
+                &slot.state.config.towers,
+            ));
+        }
+        for i in 0..k1 {
+            let ei = e1[i];
+            let ts = s1[i];
+            let cc = c1[i];
+            if ei < 0 || (ei as usize) >= n_envs || ts < 0 || ts >= 3 || cc < 0 || (cc as usize) >= SPATIAL_CELLS {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "get_v5_micro_bits_both_into p1 index out of range",
+                ));
+            }
+            let slot = &self.envs[ei as usize];
+            out_s[k0 + i] = fine64_to_micro16(slot.state.map.spatial_grid.fine_mask_for_cell(
+                ts as usize,
+                cc as usize,
+                &slot.state.players[1].towers,
+                &slot.state.config.towers,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Zero-allocation V5 reset into bf16 obs `(N, 1030)`, type masks `(N, 51)`, 24-bit pointer masks
+    /// `(N, 14) u32`, and placement masks (`cand_bits_p0 (N, 3, 2) u64` for `"oracle_ptr"` OR
+    /// `coarse_bits_p0 (N, 3, 19) u64` for `"resunet_micro"`).
+    /// Supports both full `(rows, 1030)` and compact `(rows, 38)` `obs_p1`!
+    #[pyo3(signature = (obs_p0, type_mask_p0, ptr_mask_p0, place_mode="oracle_ptr", cand_bits_p0=None, coarse_bits_p0=None, obs_p1=None, type_mask_p1=None, ptr_mask_p1=None, cand_bits_p1=None, coarse_bits_p1=None, map_ids=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn reset_v5_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        obs_p0: PyReadwriteArray2<'py, u16>,
+        type_mask_p0: PyReadwriteArray2<'py, bool>,
+        ptr_mask_p0: PyReadwriteArray2<'py, u32>,
+        place_mode: &str,
+        cand_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        ptr_mask_p1: Option<PyReadwriteArray2<'py, u32>>,
+        cand_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<()> {
+        self.v5_reset_or_extract_bf16(
+            py,
+            true,
+            obs_p0,
+            type_mask_p0,
+            ptr_mask_p0,
+            place_mode,
+            cand_bits_p0,
+            coarse_bits_p0,
+            obs_p1,
+            type_mask_p1,
+            ptr_mask_p1,
+            cand_bits_p1,
+            coarse_bits_p1,
+            map_ids,
+        )
+    }
+
+    /// Extracts current V5 bf16 obs & masks WITHOUT resetting (e.g. immediately after `restore_env`).
+    #[pyo3(signature = (obs_p0, type_mask_p0, ptr_mask_p0, place_mode="oracle_ptr", cand_bits_p0=None, coarse_bits_p0=None, obs_p1=None, type_mask_p1=None, ptr_mask_p1=None, cand_bits_p1=None, coarse_bits_p1=None, map_ids=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn extract_obs_v5_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        obs_p0: PyReadwriteArray2<'py, u16>,
+        type_mask_p0: PyReadwriteArray2<'py, bool>,
+        ptr_mask_p0: PyReadwriteArray2<'py, u32>,
+        place_mode: &str,
+        cand_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        ptr_mask_p1: Option<PyReadwriteArray2<'py, u32>>,
+        cand_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<()> {
+        self.v5_reset_or_extract_bf16(
+            py,
+            false,
+            obs_p0,
+            type_mask_p0,
+            ptr_mask_p0,
+            place_mode,
+            cand_bits_p0,
+            coarse_bits_p0,
+            obs_p1,
+            type_mask_p1,
+            ptr_mask_p1,
+            cand_bits_p1,
+            coarse_bits_p1,
+            map_ids,
+        )
+    }
+
+    /// Zero-allocation fused parallel V5 Semi-MDP step (`Wait(1,4,12)` + Purchase Intents + 14 Pointer
+    /// Verbs + Dual `oracle_ptr` / `resunet_micro` placement). Returns `done_count`.
+    #[pyo3(signature = (
+        type_p0,
+        arg1_p0,
+        arg2_p0,
+        type_p1,
+        arg1_p1,
+        arg2_p1,
+        obs_p0,
+        type_mask_p0,
+        ptr_mask_p0,
+        rew_p0,
+        dones_f32,
+        rounds,
+        winners,
+        awake_p0,
+        dt_p0,
+        place_mode="oracle_ptr",
+        cand_bits_p0=None,
+        coarse_bits_p0=None,
+        obs_p1=None,
+        type_mask_p1=None,
+        ptr_mask_p1=None,
+        cand_bits_p1=None,
+        coarse_bits_p1=None,
+        awake_p1=None,
+        dt_p1=None,
+        map_ids=None,
+        is_forked_out=None
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_v5_into_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        type_p0: PyReadonlyArray1<'py, i64>,
+        arg1_p0: PyReadonlyArray1<'py, i64>,
+        arg2_p0: PyReadonlyArray1<'py, i64>,
+        type_p1: Option<PyReadonlyArray1<'py, i64>>,
+        arg1_p1: Option<PyReadonlyArray1<'py, i64>>,
+        arg2_p1: Option<PyReadonlyArray1<'py, i64>>,
+        mut obs_p0: PyReadwriteArray2<'py, u16>,
+        mut type_mask_p0: PyReadwriteArray2<'py, bool>,
+        mut ptr_mask_p0: PyReadwriteArray2<'py, u32>,
+        mut rew_p0: PyReadwriteArray1<'py, f32>,
+        mut dones_f32: PyReadwriteArray1<'py, f32>,
+        mut rounds: PyReadwriteArray1<'py, i32>,
+        mut winners: PyReadwriteArray1<'py, i32>,
+        mut awake_p0: PyReadwriteArray1<'py, u8>,
+        mut dt_p0: PyReadwriteArray1<'py, u8>,
+        place_mode: &str,
+        mut cand_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        mut coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        mut type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut ptr_mask_p1: Option<PyReadwriteArray2<'py, u32>>,
+        mut cand_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut awake_p1: Option<PyReadwriteArray1<'py, u8>>,
+        mut dt_p1: Option<PyReadwriteArray1<'py, u8>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+        mut is_forked_out: Option<PyReadwriteArray1<'py, u8>>,
+    ) -> PyResult<usize> {
+        let pmode = V5PlaceMode::from_str_mode(place_mode)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        if pmode == V5PlaceMode::OraclePtr {
+            self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
+        }
+
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        let t0_s = type_p0.as_slice()?;
+        let a10_s = arg1_p0.as_slice()?;
+        let a20_s = arg2_p0.as_slice()?;
+        if t0_s.len() != n || a10_s.len() != n || a20_s.len() != n {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "step_v5_into_bf16 p0 action length mismatch",
+            ));
+        }
+        let t0_ptr = SendConstPtr(t0_s.as_ptr());
+        let a10_ptr = SendConstPtr(a10_s.as_ptr());
+        let a20_ptr = SendConstPtr(a20_s.as_ptr());
+
+        let (a1_layout, t1_ptr, a11_ptr, a21_ptr) =
+            match (type_p1.as_ref(), arg1_p1.as_ref(), arg2_p1.as_ref()) {
+                (None, None, None) => {
+                    if n_ext > 0 {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "step_v5_into_bf16 p1 actions required when num_external_p1 > 0",
+                        ));
+                    }
+                    (
+                        P1Layout::None,
+                        SendConstPtr(std::ptr::null()),
+                        SendConstPtr(std::ptr::null()),
+                        SendConstPtr(std::ptr::null()),
+                    )
+                }
+                (Some(t1), Some(a1), Some(a2)) => {
+                    let ts = t1.as_slice()?;
+                    let a1s = a1.as_slice()?;
+                    let a2s = a2.as_slice()?;
+                    if ts.len() != a1s.len() || ts.len() != a2s.len() {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "step_v5_into_bf16 p1 action lengths mismatch",
+                        ));
+                    }
+                    let lay = if n_ext == 0 {
+                        P1Layout::None
+                    } else if ts.len() == n_ext {
+                        P1Layout::Compact
+                    } else if ts.len() == n {
+                        P1Layout::Full
+                    } else {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "step_v5_into_bf16 p1 action len invalid",
+                        ));
+                    };
+                    (
+                        lay,
+                        SendConstPtr(ts.as_ptr()),
+                        SendConstPtr(a1s.as_ptr()),
+                        SendConstPtr(a2s.as_ptr()),
+                    )
+                }
+                _ => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "type_p1, arg1_p1, arg2_p1 must all be Some or all None",
+                    ));
+                }
+            };
+
+        if obs_p0.shape() != [n, V5_OBS_DIM]
+            || type_mask_p0.shape() != [n, V5_NUM_TYPES]
+            || ptr_mask_p0.shape() != [n, V5_NUM_PTR_TYPES]
+            || rew_p0.shape() != [n]
+            || dones_f32.shape() != [n]
+            || rounds.shape() != [n]
+            || winners.shape() != [n]
+            || awake_p0.shape() != [n]
+            || dt_p0.shape() != [n]
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "step_v5_into_bf16 p0 buffer shape mismatch",
+            ));
+        }
+
+        let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
+        let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let pm0_ptr = SendMutPtr(ptr_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let r0_ptr = SendMutPtr(rew_p0.as_slice_mut()?.as_mut_ptr());
+        let done_ptr = SendMutPtr(dones_f32.as_slice_mut()?.as_mut_ptr());
+        let rnd_ptr = SendMutPtr(rounds.as_slice_mut()?.as_mut_ptr());
+        let win_ptr = SendMutPtr(winners.as_slice_mut()?.as_mut_ptr());
+        let aw0_ptr = SendMutPtr(awake_p0.as_slice_mut()?.as_mut_ptr());
+        let dt0_ptr = SendMutPtr(dt_p0.as_slice_mut()?.as_mut_ptr());
+
+        let (has_cand0, cand0_ptr) = match cand_bits_p0.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n, 3, 2] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_v5_into_bf16 cand_bits_p0 shape must be (N, 3, 2)",
+                    ));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let (has_cb0, cb0_ptr) = match coarse_bits_p0.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n, 3, SPATIAL_WORDS] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_v5_into_bf16 coarse_bits_p0 shape mismatch",
+                    ));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let (
+            p1_out_layout,
+            p1_compact,
+            p1_obs_cols,
+            o1_ptr,
+            tm1_ptr,
+            pm1_ptr,
+            has_cand1,
+            cand1_ptr,
+            has_cb1,
+            cb1_ptr,
+            has_aw1,
+            aw1_ptr,
+            has_dt1,
+            dt1_ptr,
+        ) = match (obs_p1.as_mut(), type_mask_p1.as_mut(), ptr_mask_p1.as_mut()) {
+            (None, None, None) => {
+                if cand_bits_p1.is_some() || coarse_bits_p1.is_some() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_v5_into_bf16: p1 placement bits provided without obs_p1/type_mask_p1/ptr_mask_p1",
+                    ));
+                }
+                (
+                    P1Layout::None,
+                    false,
+                    0usize,
+                    SendMutPtr(std::ptr::null_mut()),
+                    SendMutPtr(std::ptr::null_mut()),
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                )
+            }
+            (Some(o1), Some(tm1), Some(pm1)) => {
+                let rows = o1.shape()[0];
+                let cols = o1.shape()[1];
+                let compact = if cols == V5_P1_COMPACT_DIM {
+                    true
+                } else if cols == V5_OBS_DIM {
+                    false
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "step_v5_into_bf16 obs_p1 cols must be {V5_P1_COMPACT_DIM} or {V5_OBS_DIM}, got {cols}"
+                    )));
+                };
+                if tm1.shape() != [rows, V5_NUM_TYPES] || pm1.shape() != [rows, V5_NUM_PTR_TYPES] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_v5_into_bf16 p1 mask shape mismatch",
+                    ));
+                }
+                let lay = if rows == 0 {
+                    if n_ext != 0 {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "step_v5_into_bf16 p1 rows==0 invalid when num_external_p1 > 0",
+                        ));
+                    }
+                    P1Layout::None
+                } else if rows == n_ext {
+                    P1Layout::Compact
+                } else if rows == n {
+                    P1Layout::Full
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_v5_into_bf16 p1 row count mismatch",
+                    ));
+                };
+                let (hc1, pc1) = match cand_bits_p1.as_mut() {
+                    Some(arr) => {
+                        if arr.shape() != [rows, 3, 2] {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "step_v5_into_bf16 cand_bits_p1 shape mismatch",
+                            ));
+                        }
+                        (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+                    }
+                    None => (false, SendMutPtr(std::ptr::null_mut())),
+                };
+                let (hcb1, pcb1) = match coarse_bits_p1.as_mut() {
+                    Some(arr) => {
+                        if arr.shape() != [rows, 3, SPATIAL_WORDS] {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "step_v5_into_bf16 coarse_bits_p1 shape mismatch",
+                            ));
+                        }
+                        (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+                    }
+                    None => (false, SendMutPtr(std::ptr::null_mut())),
+                };
+                let (haw1, paw1) = match awake_p1.as_mut() {
+                    Some(arr) => {
+                        if arr.shape() != [rows] {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "step_v5_into_bf16 awake_p1 shape mismatch",
+                            ));
+                        }
+                        (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+                    }
+                    None => (false, SendMutPtr(std::ptr::null_mut())),
+                };
+                let (hdt1, pdt1) = match dt_p1.as_mut() {
+                    Some(arr) => {
+                        if arr.shape() != [rows] {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "step_v5_into_bf16 dt_p1 shape mismatch",
+                            ));
+                        }
+                        (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+                    }
+                    None => (false, SendMutPtr(std::ptr::null_mut())),
+                };
+                (
+                    lay,
+                    compact,
+                    cols,
+                    SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(pm1.as_slice_mut()?.as_mut_ptr()),
+                    hc1,
+                    pc1,
+                    hcb1,
+                    pcb1,
+                    haw1,
+                    paw1,
+                    hdt1,
+                    pdt1,
+                )
+            }
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "obs_p1, type_mask_p1, ptr_mask_p1 must all be Some or all None",
+                ));
+            }
+        };
+
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("map_ids length mismatch"));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let (has_is_forked, is_forked_ptr) = match is_forked_out.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "is_forked_out length mismatch",
+                    ));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let n_heavy = self.partition_exec_order();
+        let frame_skip = self.frame_skip;
+        let max_ticks = self.max_ticks;
+        let shaping = self.shaping_weight;
+        let cfg = &self.config;
+        let map_pool = &self.map_pool;
+        let v5_oracles = &self.v5_oracles;
+        let fork_archive = &self.fork_archive;
+        let fork_archive_maps = &self.fork_archive_maps;
+        let fork_prob = self.fork_prob;
+        let modes = &self.env_modes;
+        let slot_to_ext = &self.slot_to_ext_idx;
+        let exec_order = &self.exec_order;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        let n_threads = rayon::current_num_threads().max(1);
+        if self.v5_scalar_bufs.len() < n_threads {
+            let cap = (n / n_threads) + 64;
+            self.v5_scalar_bufs
+                .resize_with(n_threads, || Vec::with_capacity(cap));
+        }
+        for b in &mut self.v5_scalar_bufs {
+            b.clear();
+        }
+        let bufs_ptr = SendMutPtr(self.v5_scalar_bufs.as_mut_ptr());
+
+        py.allow_threads(|| {
+            let cursor = AtomicUsize::new(0);
+            rayon::broadcast(|ctx| {
+                let tid = ctx.index();
+                let local_buf = unsafe { bufs_ptr.get_mut(tid) };
+                WORKER_SCRATCH.with(|cell| {
+                    let mut scratch_guard = cell.borrow_mut();
+                    let scratch = &mut *scratch_guard;
+                    loop {
+                        let cur = cursor.load(Ordering::Relaxed);
+                        if cur >= n {
+                            break;
+                        }
+                        let rem = n - cur;
+                        let chunk = if cur < n_heavy {
+                            1
+                        } else if rem > 256 {
+                            16
+                        } else if rem > 96 {
+                            8
+                        } else if rem > 32 {
+                            4
+                        } else {
+                            1
+                        };
+                        let pos = cursor.fetch_add(chunk, Ordering::Relaxed);
+                        if pos >= n {
+                            break;
+                        }
+                        let end = (pos + chunk).min(n);
+                        for &idx in &exec_order[pos..end] {
+                            let slot = unsafe { envs_ptr.get_mut(idx) };
+                            let a0 = V5Action {
+                                action_type: unsafe { t0_ptr.read_at(idx) }.max(0) as usize,
+                                arg1: unsafe { a10_ptr.read_at(idx) }.max(0) as usize,
+                                arg2: unsafe { a20_ptr.read_at(idx) }.max(0) as usize,
+                            };
+                            let ext_i = slot_to_ext[idx];
+                            let a1 = match a1_layout {
+                                P1Layout::None => V5Action::default(),
+                                P1Layout::Compact => {
+                                    if ext_i != usize::MAX {
+                                        V5Action {
+                                            action_type: unsafe { t1_ptr.read_at(ext_i) }.max(0) as usize,
+                                            arg1: unsafe { a11_ptr.read_at(ext_i) }.max(0) as usize,
+                                            arg2: unsafe { a21_ptr.read_at(ext_i) }.max(0) as usize,
+                                        }
+                                    } else {
+                                        V5Action::default()
+                                    }
+                                }
+                                P1Layout::Full => V5Action {
+                                    action_type: unsafe { t1_ptr.read_at(idx) }.max(0) as usize,
+                                    arg1: unsafe { a11_ptr.read_at(idx) }.max(0) as usize,
+                                    arg2: unsafe { a21_ptr.read_at(idx) }.max(0) as usize,
+                                },
+                            };
+
+                            let (r0, done, cur_round, win_code, awake0, dt0, awake1, dt1, work, is_forked) =
+                                slot.step_slot_v5(
+                                    a0,
+                                    a1,
+                                    pmode,
+                                    modes[idx],
+                                    frame_skip,
+                                    max_ticks,
+                                    shaping,
+                                    cfg,
+                                    map_pool,
+                                    v5_oracles,
+                                    fork_archive,
+                                    fork_archive_maps,
+                                    fork_prob,
+                                    scratch,
+                                );
+
+                            local_buf.push(V5ScalarOut {
+                                idx,
+                                ext_i,
+                                map_idx: slot.map_idx as i64,
+                                r0,
+                                cur_round,
+                                win_code,
+                                awake0,
+                                dt0,
+                                awake1,
+                                dt1,
+                                work,
+                                done,
+                                is_forked,
+                            });
+
+                            let cache = &map_pool[slot.map_idx].cache;
+                            let oracle_opt = v5_oracles.get(slot.map_idx).and_then(|o| o.as_ref());
+                            let o0_row = unsafe { o0_ptr.slice_mut(idx * V5_OBS_DIM, V5_OBS_DIM) };
+                            let tm0_row = unsafe { tm0_ptr.slice_mut(idx * V5_NUM_TYPES, V5_NUM_TYPES) };
+                            let pm0_row = unsafe { pm0_ptr.slice_mut(idx * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                            let cand0_opt = if has_cand0 {
+                                Some(unsafe { cand0_ptr.slice_mut(idx * 6, 6) })
+                            } else {
+                                None
+                            };
+                            let cb0_opt = if has_cb0 {
+                                Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_v5_player_masks(
+                                slot, 0, pmode, cache, oracle_opt, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                            );
+
+                            match p1_out_layout {
+                                P1Layout::None => {
+                                    extract_v5_slot_pair_bf16(slot, cache, o0_row, None, false);
+                                }
+                                P1Layout::Compact => {
+                                    if ext_i != usize::MAX {
+                                        let o1_row = unsafe { o1_ptr.slice_mut(ext_i * p1_obs_cols, p1_obs_cols) };
+                                        let tm1_row = unsafe { tm1_ptr.slice_mut(ext_i * V5_NUM_TYPES, V5_NUM_TYPES) };
+                                        let pm1_row = unsafe { pm1_ptr.slice_mut(ext_i * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                                        let cand1_opt = if has_cand1 {
+                                            Some(unsafe { cand1_ptr.slice_mut(ext_i * 6, 6) })
+                                        } else {
+                                            None
+                                        };
+                                        let cb1_opt = if has_cb1 {
+                                            Some(unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                                        } else {
+                                            None
+                                        };
+                                        write_v5_player_masks(
+                                            slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                        );
+                                        extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
+                                    } else {
+                                        extract_v5_slot_pair_bf16(slot, cache, o0_row, None, false);
+                                    }
+                                }
+                                P1Layout::Full => {
+                                    let tm1_row = unsafe { tm1_ptr.slice_mut(idx * V5_NUM_TYPES, V5_NUM_TYPES) };
+                                    let pm1_row = unsafe { pm1_ptr.slice_mut(idx * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                                    if ext_i != usize::MAX {
+                                        let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_obs_cols, p1_obs_cols) };
+                                        let cand1_opt = if has_cand1 {
+                                            Some(unsafe { cand1_ptr.slice_mut(idx * 6, 6) })
+                                        } else {
+                                            None
+                                        };
+                                        let cb1_opt = if has_cb1 {
+                                            Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                                        } else {
+                                            None
+                                        };
+                                        write_v5_player_masks(
+                                            slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                        );
+                                        extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
+                                    } else {
+                                        extract_v5_slot_pair_bf16(slot, cache, o0_row, None, false);
+                                        tm1_row.fill(false);
+                                        tm1_row[0] = true;
+                                        pm1_row.fill(0);
+                                        if has_cand1 {
+                                            unsafe { cand1_ptr.slice_mut(idx * 6, 6) }.fill(0);
+                                        }
+                                        if has_cb1 {
+                                            unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }.fill(0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        });
+
+        let mut done_count = 0usize;
+        for buf in &mut self.v5_scalar_bufs {
+            for s in buf.drain(..) {
+                unsafe {
+                    *self.last_work.get_unchecked_mut(s.idx) = s.work;
+                    r0_ptr.write_at(s.idx, s.r0);
+                    done_ptr.write_at(s.idx, if s.done { 1.0 } else { 0.0 });
+                    rnd_ptr.write_at(s.idx, s.cur_round);
+                    win_ptr.write_at(s.idx, s.win_code);
+                    aw0_ptr.write_at(s.idx, s.awake0);
+                    dt0_ptr.write_at(s.idx, s.dt0);
+                    if has_map_ids {
+                        map_id_ptr.write_at(s.idx, s.map_idx);
+                    }
+                    if has_is_forked {
+                        is_forked_ptr.write_at(s.idx, s.is_forked);
+                    }
+                    match p1_out_layout {
+                        P1Layout::None => {}
+                        P1Layout::Compact => {
+                            if s.ext_i != usize::MAX {
+                                if has_aw1 {
+                                    aw1_ptr.write_at(s.ext_i, s.awake1);
+                                }
+                                if has_dt1 {
+                                    dt1_ptr.write_at(s.ext_i, s.dt1);
+                                }
+                            }
+                        }
+                        P1Layout::Full => {
+                            if has_aw1 {
+                                aw1_ptr.write_at(s.idx, s.awake1);
+                            }
+                            if has_dt1 {
+                                dt1_ptr.write_at(s.idx, s.dt1);
+                            }
+                        }
+                    }
+                }
+                done_count += usize::from(s.done);
+            }
+        }
+        Ok(done_count)
+    }
+}
+
+impl VecOffsideEnv {
+    fn ensure_v5_oracles_ready_py(&mut self, py: Python<'_>, k_per_kind: usize) {
+        let k = k_per_kind.max(1);
+        let nm = self.map_pool.len();
+        if self.v5_oracles.len() != nm {
+            self.v5_oracles.resize(nm, None);
+        }
+        let missing: Vec<usize> = (0..nm)
+            .filter(|&i| self.v5_oracles[i].as_ref().map(|c| c.k_per_kind != k).unwrap_or(true))
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let cfg = self.config.clone();
+        let maps: Vec<Arc<BattleMap>> = self.map_pool.iter().map(|e| e.map.clone()).collect();
+        let built: Vec<(usize, V5OracleCandidates)> = py.allow_threads(|| {
+            missing
+                .iter()
+                .map(|&i| (i, build_v5_oracle_candidates(&maps[i], &cfg, k)))
+                .collect()
+        });
+        for (i, cand) in built {
+            self.v5_oracles[i] = Some(cand);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn v5_reset_or_extract_bf16<'py>(
+        &mut self,
+        py: Python<'py>,
+        do_reset: bool,
+        mut obs_p0: PyReadwriteArray2<'py, u16>,
+        mut type_mask_p0: PyReadwriteArray2<'py, bool>,
+        mut ptr_mask_p0: PyReadwriteArray2<'py, u32>,
+        place_mode: &str,
+        mut cand_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        mut coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
+        mut obs_p1: Option<PyReadwriteArray2<'py, u16>>,
+        mut type_mask_p1: Option<PyReadwriteArray2<'py, bool>>,
+        mut ptr_mask_p1: Option<PyReadwriteArray2<'py, u32>>,
+        mut cand_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
+        mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+    ) -> PyResult<()> {
+        let pmode = V5PlaceMode::from_str_mode(place_mode)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        if pmode == V5PlaceMode::OraclePtr {
+            self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
+        }
+
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        if obs_p0.shape() != [n, V5_OBS_DIM]
+            || type_mask_p0.shape() != [n, V5_NUM_TYPES]
+            || ptr_mask_p0.shape() != [n, V5_NUM_PTR_TYPES]
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "v5 reset/extract p0 buffer shape mismatch",
+            ));
+        }
+        let o0_ptr = SendMutPtr(obs_p0.as_slice_mut()?.as_mut_ptr());
+        let tm0_ptr = SendMutPtr(type_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let pm0_ptr = SendMutPtr(ptr_mask_p0.as_slice_mut()?.as_mut_ptr());
+        let (has_cand0, cand0_ptr) = match cand_bits_p0.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n, 3, 2] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "v5 cand_bits_p0 shape must be (N, 3, 2)",
+                    ));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+        let (has_cb0, cb0_ptr) = match coarse_bits_p0.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n, 3, SPATIAL_WORDS] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "v5 coarse_bits_p0 shape mismatch",
+                    ));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let (
+            p1_layout,
+            p1_compact,
+            p1_obs_cols,
+            o1_ptr,
+            tm1_ptr,
+            pm1_ptr,
+            has_cand1,
+            cand1_ptr,
+            has_cb1,
+            cb1_ptr,
+        ) = match (obs_p1.as_mut(), type_mask_p1.as_mut(), ptr_mask_p1.as_mut()) {
+            (None, None, None) => {
+                if cand_bits_p1.is_some() || coarse_bits_p1.is_some() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "v5: p1 placement bits provided without obs_p1/type_mask_p1/ptr_mask_p1",
+                    ));
+                }
+                (
+                    P1Layout::None,
+                    false,
+                    0usize,
+                    SendMutPtr(std::ptr::null_mut()),
+                    SendMutPtr(std::ptr::null_mut()),
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                    false,
+                    SendMutPtr(std::ptr::null_mut()),
+                )
+            }
+            (Some(o1), Some(tm1), Some(pm1)) => {
+                let rows = o1.shape()[0];
+                let cols = o1.shape()[1];
+                let compact = if cols == V5_P1_COMPACT_DIM {
+                    true
+                } else if cols == V5_OBS_DIM {
+                    false
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "v5 obs_p1 cols must be {V5_P1_COMPACT_DIM} or {V5_OBS_DIM}, got {cols}"
+                    )));
+                };
+                if tm1.shape() != [rows, V5_NUM_TYPES] || pm1.shape() != [rows, V5_NUM_PTR_TYPES] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "v5 p1 mask shape mismatch",
+                    ));
+                }
+                let lay = if rows == 0 {
+                    if n_ext != 0 {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "v5 p1 rows==0 invalid when num_external_p1 > 0",
+                        ));
+                    }
+                    P1Layout::None
+                } else if rows == n_ext {
+                    P1Layout::Compact
+                } else if rows == n {
+                    P1Layout::Full
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "v5 p1 row count mismatch",
+                    ));
+                };
+                let (hc1, pc1) = match cand_bits_p1.as_mut() {
+                    Some(arr) => {
+                        if arr.shape() != [rows, 3, 2] {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "v5 cand_bits_p1 shape mismatch",
+                            ));
+                        }
+                        (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+                    }
+                    None => (false, SendMutPtr(std::ptr::null_mut())),
+                };
+                let (hcb1, pcb1) = match coarse_bits_p1.as_mut() {
+                    Some(arr) => {
+                        if arr.shape() != [rows, 3, SPATIAL_WORDS] {
+                            return Err(pyo3::exceptions::PyValueError::new_err(
+                                "v5 coarse_bits_p1 shape mismatch",
+                            ));
+                        }
+                        (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+                    }
+                    None => (false, SendMutPtr(std::ptr::null_mut())),
+                };
+                (
+                    lay,
+                    compact,
+                    cols,
+                    SendMutPtr(o1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(tm1.as_slice_mut()?.as_mut_ptr()),
+                    SendMutPtr(pm1.as_slice_mut()?.as_mut_ptr()),
+                    hc1,
+                    pc1,
+                    hcb1,
+                    pcb1,
+                )
+            }
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "obs_p1, type_mask_p1, ptr_mask_p1 must all be Some or all None",
+                ));
+            }
+        };
+
+        let (has_map_ids, map_id_ptr) = match map_ids.as_mut() {
+            Some(arr) => {
+                if arr.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err("map_ids length mismatch"));
+                }
+                (true, SendMutPtr(arr.as_slice_mut()?.as_mut_ptr()))
+            }
+            None => (false, SendMutPtr(std::ptr::null_mut())),
+        };
+
+        let cfg = &self.config;
+        let map_pool = &self.map_pool;
+        let v5_oracles = &self.v5_oracles;
+        let modes = &self.env_modes;
+        let start_rounds = &self.env_start_rounds;
+        let slot_to_ext = &self.slot_to_ext_idx;
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+
+        py.allow_threads(|| {
+            (0..n).into_par_iter().for_each(|idx| {
+                let slot = unsafe { envs_ptr.get_mut(idx) };
+                if do_reset {
+                    slot.reset_in_place(cfg, map_pool, modes[idx], start_rounds[idx], false);
+                }
+                let cache = &map_pool[slot.map_idx].cache;
+                let oracle_opt = v5_oracles.get(slot.map_idx).and_then(|o| o.as_ref());
+                let o0_row = unsafe { o0_ptr.slice_mut(idx * V5_OBS_DIM, V5_OBS_DIM) };
+                let tm0_row = unsafe { tm0_ptr.slice_mut(idx * V5_NUM_TYPES, V5_NUM_TYPES) };
+                let pm0_row = unsafe { pm0_ptr.slice_mut(idx * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                let cand0_opt = if has_cand0 {
+                    Some(unsafe { cand0_ptr.slice_mut(idx * 6, 6) })
+                } else {
+                    None
+                };
+                let cb0_opt = if has_cb0 {
+                    Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                } else {
+                    None
+                };
+                write_v5_player_masks(
+                    slot, 0, pmode, cache, oracle_opt, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                );
+
+                let ext_i = slot_to_ext[idx];
+                match p1_layout {
+                    P1Layout::None => extract_v5_slot_pair_bf16(slot, cache, o0_row, None, false),
+                    P1Layout::Compact => {
+                        if ext_i != usize::MAX {
+                            let o1_row = unsafe { o1_ptr.slice_mut(ext_i * p1_obs_cols, p1_obs_cols) };
+                            let tm1_row = unsafe { tm1_ptr.slice_mut(ext_i * V5_NUM_TYPES, V5_NUM_TYPES) };
+                            let pm1_row = unsafe { pm1_ptr.slice_mut(ext_i * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                            let cand1_opt = if has_cand1 {
+                                Some(unsafe { cand1_ptr.slice_mut(ext_i * 6, 6) })
+                            } else {
+                                None
+                            };
+                            let cb1_opt = if has_cb1 {
+                                Some(unsafe { cb1_ptr.slice_mut(ext_i * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_v5_player_masks(
+                                slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                            );
+                            extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
+                        } else {
+                            extract_v5_slot_pair_bf16(slot, cache, o0_row, None, false);
+                        }
+                    }
+                    P1Layout::Full => {
+                        let tm1_row = unsafe { tm1_ptr.slice_mut(idx * V5_NUM_TYPES, V5_NUM_TYPES) };
+                        let pm1_row = unsafe { pm1_ptr.slice_mut(idx * V5_NUM_PTR_TYPES, V5_NUM_PTR_TYPES) };
+                        if ext_i != usize::MAX {
+                            let o1_row = unsafe { o1_ptr.slice_mut(idx * p1_obs_cols, p1_obs_cols) };
+                            let cand1_opt = if has_cand1 {
+                                Some(unsafe { cand1_ptr.slice_mut(idx * 6, 6) })
+                            } else {
+                                None
+                            };
+                            let cb1_opt = if has_cb1 {
+                                Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) })
+                            } else {
+                                None
+                            };
+                            write_v5_player_masks(
+                                slot, 1, pmode, cache, oracle_opt, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                            );
+                            extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
+                        } else {
+                            extract_v5_slot_pair_bf16(slot, cache, o0_row, None, false);
+                            tm1_row.fill(false);
+                            tm1_row[0] = true;
+                            pm1_row.fill(0);
+                            if has_cand1 {
+                                unsafe { cand1_ptr.slice_mut(idx * 6, 6) }.fill(0);
+                            }
+                            if has_cb1 {
+                                unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }.fill(0);
+                            }
+                        }
+                    }
+                }
+                if has_map_ids {
+                    unsafe { map_id_ptr.write_at(idx, slot.map_idx as i64) };
+                }
+            });
+        });
+
+        if do_reset {
+            for (i, &sr) in self.env_start_rounds.iter().enumerate() {
+                self.last_work[i] = if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 };
+            }
+        }
+        Ok(())
     }
 }
 
@@ -4534,6 +6481,332 @@ impl EnvSlot {
         }
         (r0, done, cur_round as i32, win_code, work)
     }
+
+    /// Advances a V5 Semi-MDP slot with interruptible `Wait(1, 4, 12)` and tick-exact Purchase Intents.
+    /// Returns `(r0, done, cur_round, win_code, awake0, dt0, awake1, dt1, work, is_forked)`.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn step_slot_v5(
+        &mut self,
+        a0: V5Action,
+        a1: V5Action,
+        place_mode: V5PlaceMode,
+        mode: u8,
+        frame_skip: usize,
+        max_ticks: u64,
+        shaping: f32,
+        cfg: &GameConfig,
+        map_pool: &[MapEntry],
+        v5_oracles: &[Option<V5OracleCandidates>],
+        fork_archive: &[MatchStateSnapshot],
+        fork_archive_maps: &[usize],
+        fork_prob: f32,
+        scratch: &mut SpatialScratch,
+    ) -> (f32, bool, i32, i32, u8, u8, u8, u8, u16, u8) {
+        let oracle_opt = v5_oracles.get(self.map_idx).and_then(|o| o.as_ref());
+        let is_external = matches!(self.opponent, OpponentKind::ExternalPolicy);
+
+        let mut r0_out = 0.0_f32;
+        let mut awake0: u8;
+        let mut dt0: u8;
+        let mut awake1: u8;
+        let mut dt1: u8;
+
+        if !is_external {
+            let p0_act = decode_v5_action(&self.state, 0, a0, &mut self.v5_mdp[0], place_mode, oracle_opt);
+            let k_max = self.v5_mdp[0].wait_rem.max(1);
+            let mut dt_acc = 0u8;
+            for m in 0..k_max {
+                if self.state.is_done() || self.state.tick >= max_ticks {
+                    break;
+                }
+                match &mut self.opponent {
+                    OpponentKind::ScriptedMacro(bot) | OpponentKind::ScriptedAgro(bot) => {
+                        bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ScriptedProFarm(bot) => {
+                        bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ScriptedFarmAllOut(bot) => {
+                        bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ScriptedGreedy(bot) => {
+                        bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ScriptedGrandmaster(bot) => {
+                        bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ScriptedMeta(bot) => {
+                        bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ExternalPolicy => {}
+                }
+                let act0 = if m == 0 { p0_act } else { Action::Noop };
+                let woke = step_v5_one_macro_frame(
+                    &mut self.state,
+                    &mut self.v5_mdp,
+                    act0,
+                    &self.bot_act_buf,
+                    frame_skip,
+                    max_ticks,
+                    scratch,
+                );
+                dt_acc = dt_acc.saturating_add(1);
+                self.v5_mdp[0].wait_rem = self.v5_mdp[0].wait_rem.saturating_sub(1);
+                let cur_r = self.state.round;
+                if shaping > 0.0 {
+                    let dr = cur_r.saturating_sub(self.prev_round) as f32;
+                    r0_out += shaping * (dr * 0.05);
+                }
+                self.prev_round = cur_r;
+                if woke[0] || self.state.is_done() || self.state.tick >= max_ticks {
+                    self.v5_mdp[0].wait_rem = 0;
+                    break;
+                }
+            }
+            awake0 = 1;
+            dt0 = dt_acc.max(1);
+            awake1 = 0;
+            dt1 = 0;
+        } else {
+            let p0_act = if self.v5_mdp[0].wait_rem == 0 {
+                decode_v5_action(&self.state, 0, a0, &mut self.v5_mdp[0], place_mode, oracle_opt)
+            } else {
+                Action::Noop
+            };
+            let p1_act = if self.v5_mdp[1].wait_rem == 0 {
+                decode_v5_action(&self.state, 1, a1, &mut self.v5_mdp[1], place_mode, oracle_opt)
+            } else {
+                Action::Noop
+            };
+            let k_steps = self.v5_mdp[0].wait_rem.min(self.v5_mdp[1].wait_rem).max(1);
+            for m in 0..k_steps {
+                if self.state.is_done() || self.state.tick >= max_ticks {
+                    break;
+                }
+                let act0 = if m == 0 { p0_act } else { Action::Noop };
+                let act1 = if m == 0 { p1_act } else { Action::Noop };
+                let p1_slice = if matches!(act1, Action::Noop) {
+                    &[][..]
+                } else {
+                    std::slice::from_ref(&act1)
+                };
+                let woke = step_v5_one_macro_frame(
+                    &mut self.state,
+                    &mut self.v5_mdp,
+                    act0,
+                    p1_slice,
+                    frame_skip,
+                    max_ticks,
+                    scratch,
+                );
+                self.v5_mdp[0].wait_rem = self.v5_mdp[0].wait_rem.saturating_sub(1);
+                self.v5_mdp[1].wait_rem = self.v5_mdp[1].wait_rem.saturating_sub(1);
+                self.v5_mdp[0].pending_dt = self.v5_mdp[0].pending_dt.saturating_add(1);
+                self.v5_mdp[1].pending_dt = self.v5_mdp[1].pending_dt.saturating_add(1);
+                let cur_r = self.state.round;
+                if shaping > 0.0 {
+                    let dr = cur_r.saturating_sub(self.prev_round) as f32;
+                    let sh = shaping * (dr * 0.05);
+                    self.v5_mdp[0].pending_rew += sh;
+                    self.v5_mdp[1].pending_rew += sh;
+                }
+                self.prev_round = cur_r;
+                if woke[0] {
+                    self.v5_mdp[0].wait_rem = 0;
+                }
+                if woke[1] {
+                    self.v5_mdp[1].wait_rem = 0;
+                }
+                if woke[0] || woke[1] || self.state.is_done() || self.state.tick >= max_ticks {
+                    break;
+                }
+            }
+            awake0 = if self.v5_mdp[0].wait_rem == 0 { 1 } else { 0 };
+            awake1 = if self.v5_mdp[1].wait_rem == 0 { 1 } else { 0 };
+            dt0 = 0;
+            dt1 = 0;
+        }
+
+        let timed_out = self.state.tick >= max_ticks && !self.state.is_done();
+        let done = self.state.is_done() || timed_out;
+        let cur_round = self.state.round;
+        let mut win_code = 0i32;
+        let work: u16;
+
+        let mut is_forked: u8 = 0;
+
+        if done {
+            let term0 = match self.state.winner.unwrap_or(Winner::Draw) {
+                Winner::Player0 => {
+                    win_code = 1;
+                    10.0_f32
+                }
+                Winner::Player1 => {
+                    win_code = -1;
+                    -10.0_f32
+                }
+                Winner::Draw => 0.0_f32,
+            };
+            if is_external {
+                r0_out = self.v5_mdp[0].pending_rew + term0;
+                dt0 = self.v5_mdp[0].pending_dt.max(1);
+                dt1 = self.v5_mdp[1].pending_dt.max(1);
+                awake0 = 1;
+                awake1 = 1;
+            } else {
+                r0_out += term0;
+                awake0 = 1;
+            }
+            if !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+                let fi = (self.next_rand_u64() as usize) % fork_archive.len();
+                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode);
+                is_forked = 1;
+                work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
+                    .min(u16::MAX as usize) as u16;
+            } else {
+                self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
+                work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
+            }
+        } else {
+            if is_external {
+                if awake0 == 1 {
+                    r0_out = self.v5_mdp[0].pending_rew;
+                    dt0 = self.v5_mdp[0].pending_dt.max(1);
+                    self.v5_mdp[0].pending_rew = 0.0;
+                    self.v5_mdp[0].pending_dt = 0;
+                }
+                if awake1 == 1 {
+                    dt1 = self.v5_mdp[1].pending_dt.max(1);
+                    self.v5_mdp[1].pending_rew = 0.0;
+                    self.v5_mdp[1].pending_dt = 0;
+                }
+            }
+            let p0s = &self.state.players[0];
+            let p1s = &self.state.players[1];
+            let b0 = p0s.bloons.len();
+            let p0 = p0s.projectiles.len();
+            let b1 = p1s.bloons.len();
+            let p1 = p1s.projectiles.len();
+            let t_cnt = p0s.towers.len() + p1s.towers.len();
+            let bot_w = match self.opponent {
+                OpponentKind::ScriptedMeta(_) => 24,
+                OpponentKind::ScriptedProFarm(_)
+                | OpponentKind::ScriptedFarmAllOut(_)
+                | OpponentKind::ScriptedGreedy(_)
+                | OpponentKind::ScriptedGrandmaster(_) => 12,
+                OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
+                OpponentKind::ExternalPolicy => 0,
+            };
+            let w_val = (b0 + b1)
+                + ((p0 + p1) << 1)
+                + ((b0 * p0 + b1 * p1) >> 4)
+                + (t_cnt << 1)
+                + bot_w;
+            work = w_val.min(u16::MAX as usize) as u16;
+        }
+        (r0_out, done, cur_round as i32, win_code, awake0, dt0, awake1, dt1, work, is_forked)
+    }
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn write_v5_player_masks(
+    slot: &mut EnvSlot,
+    player_idx: usize,
+    place_mode: V5PlaceMode,
+    cache: &StaticPlacementCache,
+    oracle_opt: Option<&V5OracleCandidates>,
+    type_mask_out: &mut [bool],
+    ptr_mask_out: &mut [u32],
+    cand_bits_out: Option<&mut [u64]>,
+    coarse_bits_out: Option<&mut [u64]>,
+) {
+    if place_mode == V5PlaceMode::ResUNetMicro || coarse_bits_out.is_some() {
+        slot.ensure_spatial_fresh(player_idx);
+    }
+    let live_opt = slot.live_coarse[player_idx].as_ref();
+    let sends_avail = cache.sends_for_round(slot.state.round);
+    compute_v5_masks_into(
+        &slot.state,
+        player_idx,
+        &mut slot.v5_mdp[player_idx],
+        place_mode,
+        slot.map_idx,
+        oracle_opt,
+        live_opt,
+        sends_avail,
+        &cache.send_costs,
+        type_mask_out,
+        ptr_mask_out,
+    );
+    if let Some(cb) = cand_bits_out {
+        if place_mode == V5PlaceMode::OraclePtr {
+            let cm = &slot.v5_mdp[player_idx].cand_masks;
+            cb[0] = cm[0][0];
+            cb[1] = cm[0][1];
+            cb[2] = cm[1][0];
+            cb[3] = cm[1][1];
+            cb[4] = cm[2][0];
+            cb[5] = cm[2][1];
+        } else {
+            cb[..6].fill(0);
+        }
+    }
+    if let Some(co) = coarse_bits_out {
+        if let Some(live) = slot.live_coarse[player_idx].as_ref() {
+            for k in 0..3 {
+                co[k * SPATIAL_WORDS..(k + 1) * SPATIAL_WORDS]
+                    .copy_from_slice(&live.coarse[k]);
+            }
+        } else {
+            co[..3 * SPATIAL_WORDS].fill(0);
+        }
+    }
+}
+
+#[inline]
+fn extract_v5_slot_pair_bf16(
+    slot: &mut EnvSlot,
+    cache: &StaticPlacementCache,
+    o0_row: &mut [u16],
+    o1_row: Option<&mut [u16]>,
+    p1_compact: bool,
+) {
+    let ptr = o0_row.as_ptr() as usize;
+    let same_buf = slot.last_obs_bf16_ptr == ptr;
+    let v0 = slot.state.players[0].towers_obs_version;
+    let v1 = slot.state.players[1].towers_obs_version;
+    let mode0 = if same_buf && slot.last_towers_obs_ver[0] == v0 {
+        if slot.last_towers_dynamic[0] { 2 } else { 1 }
+    } else {
+        0
+    };
+    let mode1 = if same_buf && slot.last_towers_obs_ver[1] == v1 {
+        if slot.last_towers_dynamic[1] { 2 } else { 1 }
+    } else {
+        0
+    };
+    let (dyn0, dyn1) = extract_v5_pair_bf16(
+        &slot.state,
+        &cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM],
+        slot.v5_mdp[0].reserved_intent,
+        slot.v5_mdp[1].reserved_intent,
+        mode0,
+        mode1,
+        o0_row,
+        o1_row,
+        p1_compact,
+    );
+    slot.last_obs_bf16_ptr = ptr;
+    if mode0 != 1 {
+        slot.last_towers_obs_ver[0] = v0;
+        slot.last_towers_dynamic[0] = dyn0;
+    }
+    if mode1 != 1 {
+        slot.last_towers_obs_ver[1] = v1;
+        slot.last_towers_dynamic[1] = dyn1;
+    }
 }
 
 #[inline]
@@ -4682,8 +6955,8 @@ fn extract_v4_pair_bf16(
     o1_row: Option<&mut [u16]>,
     p1_compact_global: bool,
 ) {
-    extract_p0_obs_bf16_skip_towers(slot, &mut o0_row[..OBS_DIM]);
-    o0_row[OBS_DIM..V4_OBS_DIM].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
+    extract_p0_v4_obs_bf16_skip_towers(slot, o0_row);
+    o0_row[OBS_DIM..V4_SENT_HIST_OFFSET].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
 
     if let Some(o1) = o1_row {
         extract_global_scalars_p1_from_p0_bf16(
@@ -4693,14 +6966,19 @@ fn extract_v4_pair_bf16(
         );
         if !p1_compact_global {
             let b0 = GLOBAL_FEAT_DIM;
-            let b1 = b0 + btdb_sim::obs::BLOON_HIST_DIM;
-            let t0 = b1 + btdb_sim::obs::BLOON_HIST_DIM;
-            let t1 = t0 + btdb_sim::obs::PLAYER_TOWERS_DIM;
+            let b1 = b0 + BLOON_HIST_DIM;
+            let t0 = b1 + BLOON_HIST_DIM;
+            let t1 = t0 + PLAYER_TOWERS_DIM;
+            let s0 = V4_SENT_HIST_OFFSET;
+            let s1 = s0 + BLOON_HIST_DIM;
             o1[b0..b1].copy_from_slice(&o0_row[b1..t0]);
             o1[b1..t0].copy_from_slice(&o0_row[b0..b1]);
             o1[t0..t1].copy_from_slice(&o0_row[t1..OBS_DIM]);
             o1[t1..OBS_DIM].copy_from_slice(&o0_row[t0..t1]);
-            o1[OBS_DIM..V4_OBS_DIM].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
+            o1[OBS_DIM..V4_SENT_HIST_OFFSET]
+                .copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
+            o1[s0..s1].copy_from_slice(&o0_row[s1..V4_OBS_DIM]);
+            o1[s1..V4_OBS_DIM].copy_from_slice(&o0_row[s0..s1]);
         }
     }
 }
@@ -4786,7 +7064,7 @@ fn map_bot_actions_to_spatial(
                 if tmask[44]
                     && p.towers
                         .iter()
-                        .filter(|t| t.kind == TowerKind::DartMonkey && t.path1 < 4 && (t.path1 >= 2 || t.path2 >= 2))
+                        .filter(|t| t.kind == TowerKind::DartMonkey && (t.path1 >= 2 || t.path2 >= 2))
                         .max_by(|a, b| a.total_invested.total_cmp(&b.total_invested))
                         .map(|t| t.id == tower_id && t.target_mode != mode)
                         .unwrap_or(false)
@@ -4929,7 +7207,7 @@ fn get_map_zones<'py>(
         map.tactical_zones.clone()
     };
 
-    let red_spd = cfg.bloons.red_speed_px_per_s.max(1.0);
+    let red_spd = map.effective_red_speed(cfg.bloons.red_speed_px_per_s).max(1.0);
     let ai_rbs = map.ai_rbs(red_spd);
     let sent_rbs = map.sent_rbs(red_spd);
     let map_scalars: Vec<f32> = vec![
@@ -5123,14 +7401,98 @@ fn build_packed_gru_plan_into<'py>(
     })
 }
 
+/// Computes deterministic SHA-256 hex digest over `SIM_PHYSICS_VERSION`, canonical `data_dir`
+/// configs (bloons, towers, sends, rounds), and active maps (defaulting to canonical `data/maps/offside.toml`).
+#[pyfunction]
+#[pyo3(signature = (data_dir="data", map_paths=None))]
+fn sim_hash(data_dir: &str, map_paths: Option<Vec<String>>) -> PyResult<String> {
+    compute_sim_hash_for_dir(data_dir, map_paths.as_deref())
+        .map_err(pyo3::exceptions::PyRuntimeError::new_err)
+}
+
+fn role_oracle_to_pydict<'py>(py: Python<'py>, res: &RoleOracleResult) -> PyResult<Bound<'py, PyDict>> {
+    let spots_to_arr = |spots: &[btdb_sim::PlacementSpot]| -> Bound<'py, PyArray2<f32>> {
+        let n = spots.len();
+        let mut flat = Vec::with_capacity(n * 6);
+        for s in spots {
+            flat.push(s.x);
+            flat.push(s.y);
+            flat.push(s.score_ai);
+            flat.push(s.score_sent);
+            flat.push(s.score_total);
+            flat.push(s.percentile);
+        }
+        PyArray1::from_vec(py, flat).reshape([n, 6]).unwrap()
+    };
+    let d = PyDict::new(py);
+    d.set_item("all_spots", spots_to_arr(&res.all_spots))?;
+    d.set_item("top_k", spots_to_arr(&res.top_k))?;
+    d.set_item("elapsed_s", res.elapsed_s)?;
+    Ok(d)
+}
+
+/// Runs the map-agnostic Rayon-parallelized Offline Placement Oracle on any BTDB1 map `.toml`
+/// using authentic `btdb-sim` physics for all 5 DFA roles (`dart_trip`, `dart_jugg`, `dart_smfc`,
+/// `ace_ods`, `farm_pack`).
+#[pyfunction]
+#[pyo3(name = "compute_placement_oracle", signature = (map_path="data/maps/offside.toml", data_dir="data", grid_step=8.0, top_k=64, min_dist_px=24.0))]
+fn compute_placement_oracle_py<'py>(
+    py: Python<'py>,
+    map_path: &str,
+    data_dir: &str,
+    grid_step: f32,
+    top_k: usize,
+    min_dist_px: f32,
+) -> PyResult<Bound<'py, PyDict>> {
+    let map_path_owned = map_path.to_string();
+    let data_dir_owned = data_dir.to_string();
+    let report = py.allow_threads(move || -> Result<btdb_sim::PlacementOracleReport, String> {
+        let cfg = Arc::new(GameConfig::load_from_dir(PathBuf::from(&data_dir_owned))?);
+        let mcfg = MapConfig::load_from_file(&map_path_owned)?;
+        let map = Arc::new(BattleMap::from_config_with_radii(
+            &mcfg,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let ocfg = PlacementOracleConfig {
+            grid_step: grid_step.max(2.0),
+            top_k,
+            min_dist_px: min_dist_px.max(0.0),
+        };
+        Ok(compute_placement_oracle(&cfg, &map, &ocfg))
+    }).map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+
+    let out = PyDict::new(py);
+    out.set_item("map_name", &report.map_name)?;
+    out.set_item("map_slug", &report.map_slug)?;
+    out.set_item("grid_step", report.grid_step)?;
+    out.set_item("min_dist_px", report.min_dist_px)?;
+    out.set_item("elapsed_s", report.elapsed_s)?;
+    out.set_item("columns", vec!["x", "y", "score_ai", "score_sent", "score_total", "percentile"])?;
+    out.set_item("dart_trip", role_oracle_to_pydict(py, &report.dart_trip)?)?;
+    out.set_item("dart_jugg", role_oracle_to_pydict(py, &report.dart_jugg)?)?;
+    out.set_item("dart_smfc", role_oracle_to_pydict(py, &report.dart_smfc)?)?;
+    out.set_item("ace_ods", role_oracle_to_pydict(py, &report.ace_ods)?)?;
+    out.set_item("farm_pack", role_oracle_to_pydict(py, &report.farm_pack)?)?;
+    Ok(out)
+}
+
 #[pymodule]
 fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<VecOffsideEnv>()?;
+    m.add_class::<EnvSnapshot>()?;
+    m.add_function(wrap_pyfunction!(sim_hash, m)?)?;
     m.add_function(wrap_pyfunction!(get_map_zones, m)?)?;
     m.add_function(wrap_pyfunction!(build_packed_gru_plan_into, m)?)?;
+    m.add_function(wrap_pyfunction!(compute_placement_oracle_py, m)?)?;
+    m.add("SIM_PHYSICS_VERSION", SIM_PHYSICS_VERSION)?;
     m.add("OBS_DIM", OBS_DIM)?;
     m.add("V3_OBS_DIM", V3_OBS_DIM)?;
     m.add("V4_OBS_DIM", V4_OBS_DIM)?;
+    m.add("V4_SENT_HIST_OFFSET", V4_SENT_HIST_OFFSET)?;
+    m.add("BLOON_HIST_DIM", BLOON_HIST_DIM)?;
+    m.add("PLAYER_TOWERS_DIM", PLAYER_TOWERS_DIM)?;
     m.add("V3_MAP_SCALAR_DIM", V3_MAP_SCALAR_DIM)?;
     m.add("V3_ZONE_COUNT", V3_ZONE_COUNT)?;
     m.add("V3_ZONE_FEAT_DIM", V3_ZONE_FEAT_DIM)?;
@@ -5147,5 +7509,21 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("SPATIAL_FINE_H", SPATIAL_FINE_H)?;
     m.add("SPATIAL_FINE_CELLS", SPATIAL_FINE_CELLS)?;
     m.add("SPATIAL_FEAT_DIM", SPATIAL_FEAT_DIM)?;
+    // V5 Pure-RL Semi-MDP exports
+    m.add("V5_OBS_DIM", V5_OBS_DIM)?;
+    m.add("V5_PRIV_INTENT_OFFSET", V5_PRIV_INTENT_OFFSET)?;
+    m.add("V5_PRIV_INTENT_DIM", V5_PRIV_INTENT_DIM)?;
+    m.add("V5_COMBAT_TAIL_OFFSET", V5_COMBAT_TAIL_OFFSET)?;
+    m.add("V5_COMBAT_PLAYER_DIM", V5_COMBAT_PLAYER_DIM)?;
+    m.add("V5_P1_COMPACT_DIM", V5_P1_COMPACT_DIM)?;
+    m.add("V5_NUM_TYPES", V5_NUM_TYPES)?;
+    m.add("V5_PTR_TYPE_START", V5_PTR_TYPE_START)?;
+    m.add("V5_NUM_PTR_TYPES", V5_NUM_PTR_TYPES)?;
+    m.add("V5_PLACE_TYPES", (V5_PLACE_TYPES[0], V5_PLACE_TYPES[1], V5_PLACE_TYPES[2]))?;
+    m.add("V5_ACTION_NAMES", V5_ACTION_NAMES.to_vec())?;
+    m.add("V5_ORACLE_K_DEFAULT", V5_ORACLE_K_DEFAULT)?;
+    m.add("V5_ORACLE_FEAT_DIM", V5_ORACLE_FEAT_DIM)?;
+    m.add("V5_MICRO_CELLS", V5_MICRO_CELLS)?;
+    m.add("V5_SIM2REAL_PRIVILEGED_TAIL_INDICES", V5_SIM2REAL_PRIVILEGED_TAIL_INDICES.to_vec())?;
     Ok(())
 }
