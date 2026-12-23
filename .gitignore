@@ -33,6 +33,10 @@ calibration/btdb_*.png
 calibration/map_pick.png
 calibration/dart_selected_range.png
 calibration/offside_live_frame.png
+calibration/cache/
+calibration/debug_*.png
+calibration/current_screen.png
+calibration/live_preflight.png
 
 # OS / editor artifacts
 .DS_Store
