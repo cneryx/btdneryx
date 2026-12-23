@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import hashlib
 import json
 import math
 import sys
@@ -313,6 +314,8 @@ def collect_decision_states(
     cur_rounds = np.ones(n_envs, dtype=np.int32)
 
     captured: List[CapturedState] = []
+    seen_state_keys: set = set()
+    tick0_captured = False
     max_collect_steps = max(8000, target_states * 80)
 
     with torch.no_grad():
@@ -381,7 +384,16 @@ def collect_decision_states(
                                 continue
                     if use_per_round_cap and round_counts.get(r_exact, 0) >= per_round_cap:
                         continue
+                    tick_exact = int(summ["tick"])
+                    if tick_exact == 0 and tick0_captured:
+                        continue
                     snap_b = bytes(env.snapshot_env_bytes(int(idx)))
+                    state_key = (r_exact, tick_exact, hashlib.sha256(snap_b).hexdigest())
+                    if state_key in seen_state_keys:
+                        continue
+                    seen_state_keys.add(state_key)
+                    if tick_exact == 0:
+                        tick0_captured = True
                     captured.append(
                         CapturedState(
                             state_id=len(captured),
@@ -393,7 +405,7 @@ def collect_decision_states(
                                 else None
                             ),
                             round_num=r_exact,
-                            tick=int(summ["tick"]),
+                            tick=tick_exact,
                             map_slug=str(summ["map_slug"]),
                             lives_p0=int(summ["lives"][0]),
                             lives_p1=int(summ["lives"][1]),
@@ -1347,7 +1359,9 @@ def render_markdown(report: Dict[str, Any]) -> str:
         f"`V4_OBS_DIM={env_m['v4_obs_dim']}` | `SPATIAL_FEAT_DIM={env_m['spatial_feat_dim']}`"
     )
     lines.append(
-        f"- **Audit Setup:** `states={summ['num_states']}` | `R={cfg['rollouts_per_action']}` | "
+        f"- **Audit Setup:** `states={summ['num_states']}` "
+        f"(`unique_states={cfg.get('unique_states', summ['num_states'])}/{cfg.get('total_states_collected', summ['num_states'])}`) | "
+        f"`R={cfg['rollouts_per_action']}` | "
         f"`total_forks={summ['num_states'] * 2 * cfg['rollouts_per_action']:,}` | "
         f"`opp={cfg['opp']}` | `pair_mode={cfg['pair_mode']}` | `rounds=R{cfg['round_min']}-R{cfg['round_max']}` | "
         f"`gamma={cfg['gamma']}` | `gae_lambda={cfg['gae_lambda']}`"
@@ -1632,6 +1646,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "config": {
             "states_requested": int(args.states),
             "states_audited": len(records),
+            "unique_states": len({(s.round_num, s.tick, hashlib.sha256(s.snap_bytes).hexdigest()) for s in states}),
+            "total_states_collected": len(states),
             "rollouts_per_action": int(args.rollouts_per_action),
             "total_forks": len(records) * 2 * int(args.rollouts_per_action),
             "opp": opp_label,

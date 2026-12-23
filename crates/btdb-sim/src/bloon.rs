@@ -511,10 +511,10 @@ impl Bloon {
 
         // Bloon layer popped! (In BTDB1 Assault Mode, only natural AI bloons give pop cash; opponent-sent bloons give $0!)
         // Live BTDB1 v6.24 verified:
-        //  - Ceramic bonus (e.g. Juggernaut +4 vs Ceramic) applies ONLY to the Ceramic shell and does NOT cascade.
-        //  - MOAB-class shells DO carry leftover base damage through into child layers (1x GZ wipes MOAB + 4 Ceramics).
+        //  - Ceramic bonus (e.g. Juggernaut +4 vs Ceramic) and MOAB bonus (e.g. Mauler/SHREDR) apply ONLY to that shell and do NOT cascade.
+        //  - Base damage on MOAB-class shells DOES carry leftover through into child layers (1x GZ damage=400 wipes MOAB + 4 Ceramics).
         let stats = bloons_cfg.get(self.kind);
-        let leftover = if self.kind == BloonKind::Ceramic {
+        let leftover = if stats.is_moab || self.kind == BloonKind::Ceramic {
             (damage - self.hp).max(0)
         } else {
             effective - self.hp
@@ -654,7 +654,7 @@ impl Bloon {
                     if !self.is_sent {
                         total_cash += cstats.cash_per_pop;
                     }
-                    let next_rem = if ckind == BloonKind::Ceramic {
+                    let next_rem = if cstats.is_moab || ckind == BloonKind::Ceramic {
                         (rem_dmg - chp).max(0)
                     } else {
                         eff - chp
@@ -746,8 +746,8 @@ impl Bloon {
             return (effective as u32, 0, true);
         }
 
-        // Live BTDB1 v6.24 verified: Ceramic bonus does NOT cascade; MOAB damage DOES carry through.
-        let leftover = if self.kind == BloonKind::Ceramic {
+        // Live BTDB1 v6.24 verified: Ceramic & MOAB bonuses do NOT cascade; base MOAB damage DOES carry through.
+        let leftover = if stats_pre.is_moab || self.kind == BloonKind::Ceramic {
             (damage - self.hp).max(0)
         } else {
             effective - self.hp
@@ -855,5 +855,100 @@ impl Bloon {
         self.status_flags = child_status_flags;
 
         (total_pops, total_cash, true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::GameConfig;
+    use crate::map::OffsideMap;
+    use std::path::Path;
+
+    fn load_test_cfg_and_map() -> (GameConfig, OffsideMap) {
+        let data_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = GameConfig::load_from_dir(&data_dir).expect("load data dir");
+        let map = OffsideMap::from_config(&cfg.map);
+        (cfg, map)
+    }
+
+    #[test]
+    fn test_moab_bonus_does_not_cascade_into_child_ceramics() {
+        let (cfg, map) = load_test_cfg_and_map();
+        let mut statuses = BloonStatusTable::new();
+        let mut next_id = 100u32;
+        let mut children = Vec::new();
+
+        // Spawn a MOAB with only 5 HP remaining; hit with damage=2, moab_bonus=18 (e.g. MOAB Mauler).
+        // Effective MOAB damage = 20 >= 5 pops the MOAB, but leftover base damage = (2 - 5).max(0) = 0,
+        // so all 4 child Ceramics must spawn at full Ceramic HP (10) without taking spilled moab_bonus!
+        let mut moab = Bloon::spawn(
+            1, BloonKind::Moab, BloonKind::Moab, 100.0, false, false, false, 18, &cfg.bloons, &map,
+        );
+        moab.hp = 5;
+        let (_pops, _cash, alive) = moab.apply_damage_ext(
+            2,
+            DamageType::Explosion,
+            0,
+            18,
+            &cfg.bloons,
+            &map,
+            &mut next_id,
+            &mut children,
+            &mut statuses,
+        );
+        assert!(!alive, "MOAB shell should be popped");
+        assert_eq!(children.len(), 4, "MOAB should spawn 4 Ceramics");
+        let ceram_hp = cfg.bloons.get(BloonKind::Ceramic).hp;
+        for c in &children {
+            assert_eq!(c.kind, BloonKind::Ceramic);
+            assert_eq!(c.hp, ceram_hp, "moab_bonus must NOT spill into child Ceramics");
+        }
+
+        // Also verify apply_damage_ext_inplace has identical non-cascading behavior.
+        let mut children2 = Vec::new();
+        let mut moab2 = Bloon::spawn(
+            2, BloonKind::Moab, BloonKind::Moab, 100.0, false, false, false, 18, &cfg.bloons, &map,
+        );
+        moab2.hp = 5;
+        let (_p2, _c2, alive2) = moab2.apply_damage_ext_inplace(
+            2,
+            DamageType::Explosion,
+            0,
+            18,
+            &cfg.bloons,
+            &map,
+            &mut next_id,
+            &mut children2,
+            &mut statuses,
+        );
+        assert!(alive2, "inplace mutates self into child 0");
+        assert_eq!(moab2.kind, BloonKind::Ceramic);
+        assert_eq!(moab2.hp, ceram_hp);
+        assert_eq!(children2.len(), 3);
+        for c in &children2 {
+            assert_eq!(c.kind, BloonKind::Ceramic);
+            assert_eq!(c.hp, ceram_hp);
+        }
+
+        // Verify 0-4 Ground Zero (damage=400, moab_bonus=0) STILL cascades leftover=200 and wipes MOAB + all 4 Ceramics!
+        let mut gz_children = Vec::new();
+        let mut moab_gz = Bloon::spawn(
+            3, BloonKind::Moab, BloonKind::Moab, 100.0, false, false, false, 18, &cfg.bloons, &map,
+        );
+        assert_eq!(moab_gz.hp, 200);
+        let (_pgz, _cgz, alive_gz) = moab_gz.apply_damage_ext(
+            400,
+            DamageType::Normal,
+            0,
+            0,
+            &cfg.bloons,
+            &map,
+            &mut next_id,
+            &mut gz_children,
+            &mut statuses,
+        );
+        assert!(!alive_gz, "GZ must pop MOAB");
+        assert!(gz_children.is_empty(), "GZ base damage=400 must cascade and wipe all 4 child Ceramics");
     }
 }

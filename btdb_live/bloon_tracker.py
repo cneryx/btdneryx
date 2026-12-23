@@ -81,7 +81,35 @@ class BloonPhysicsTable:
         return child_kind in self.descendants_map[parent_kind]
 
 
-def load_bloon_physics(data_dir: Path = DATA_DIR) -> BloonPhysicsTable:
+def _effective_map_red_speed(map_path: Path, default_red_speed: float) -> float:
+    """Compute effective Red speed `avg_ai_path_len / target_rbs` matching `BattleMap::effective_red_speed`."""
+    if not map_path.exists():
+        return default_red_speed
+    with open(map_path, "rb") as f:
+        mraw = tomllib.load(f)
+    target_rbs = float(mraw.get("target_rbs", 0.0))
+    if target_rbs <= 0.0:
+        return default_red_speed
+    lanes = mraw.get("ai_paths")
+    if not lanes:
+        single = mraw.get("ai_path")
+        lanes = [single] if single else []
+    if not lanes:
+        return default_red_speed
+    total_len = 0.0
+    for pts in lanes:
+        if len(pts) < 2:
+            continue
+        arr = np.asarray(pts, dtype=np.float64)
+        diffs = arr[1:] - arr[:-1]
+        total_len += float(np.sum(np.hypot(diffs[:, 0], diffs[:, 1])))
+    avg_len = total_len / float(len(lanes))
+    if avg_len > 0.0:
+        return avg_len / target_rbs
+    return default_red_speed
+
+
+def load_bloon_physics(data_dir: Path = DATA_DIR, map_path: Optional[Path] = None) -> BloonPhysicsTable:
     red_speed = _DEFAULT_RED_SPEED_PX_S
     mults = list(_DEFAULT_SPEED_MULTS)
     children: List[Tuple[int, ...]] = [tuple() for _ in BLOON_NAMES]
@@ -103,6 +131,11 @@ def load_bloon_physics(data_dir: Path = DATA_DIR) -> BloonPhysicsTable:
                 if ci is not None:
                     ch.append(ci)
             children[idx] = tuple(ch)
+
+    # Apply map-calibrated effective_red_speed = avg_ai_len / target_rbs (85.99 px/s on canonical Offside)
+    # matching crates/btdb-sim/src/map.rs::BattleMap::effective_red_speed.
+    eff_map_path = Path(map_path) if map_path is not None else (data_dir / "maps" / "offside.toml")
+    red_speed = _effective_map_red_speed(eff_map_path, red_speed)
 
     towers_toml = data_dir / "towers.toml"
     if towers_toml.exists():

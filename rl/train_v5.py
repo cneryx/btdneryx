@@ -2201,6 +2201,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 arg21_np[g_idx_np] = out_opp["arg2_np"]
 
                 # Step V5 environment (force_wake on final rollout step flushes any cross-boundary sleep!)
+                if use_cuda:
+                    # Ensure all async H2D DMAs from pinned P0/P1 obs/mask/rew buffers complete before Rust overwrites them.
+                    torch.cuda.current_stream().synchronize()
                 env.step_v5_into_bf16(
                     out0["at_np"], out0["arg1_np"], out0["arg2_np"],
                     at1_np, arg11_np, arg21_np,
@@ -2394,10 +2397,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     continue
 
                 f_src_np = plan_flat_np[:total_tok]
-                f_idx = plan_flat_pin[:total_tok].to(device, non_blocking=use_cuda)
+                f_idx = plan_flat_pin[:total_tok].to(device)
                 bs_cpu = torch.from_numpy(plan_bs_np[:max_len].copy())
-                isrc_t = plan_isrc_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
-                idst_t = plan_idst_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
+                isrc_t = plan_isrc_pin[:n_init].to(device) if n_init > 0 else None
+                idst_t = plan_idst_pin[:n_init].to(device) if n_init > 0 else None
 
                 # Precompute pointer & placement token indices on CPU (ZERO torch.nonzero GPU syncs!)
                 at_mb_cpu = at_cpu_flat[f_src_np]

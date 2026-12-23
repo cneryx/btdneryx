@@ -398,6 +398,10 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     )
                     env.v4_actions_to_v5_labels_into(1, at4_1, ac4_1, af4_1, p1_at5_np, p1_a15_np)
 
+                if use_cuda:
+                    # Ensure all async H2D DMAs from pinned obs/mask buffers complete before Rust overwrites them.
+                    torch.cuda.current_stream().synchronize()
+
                 env.step_v5_into_bf16(
                     exec_at0, exec_a10, zeros_n,
                     p1_at5_np, p1_a15_np, zeros_ext,
@@ -476,10 +480,10 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 )
                 total_tok = T * mb_envs
                 f_src_np = plan_flat_np[:total_tok]
-                f_idx = plan_flat_pin[:total_tok].to(device, non_blocking=use_cuda)
+                f_idx = plan_flat_pin[:total_tok].to(device)
                 bs_cpu = torch.from_numpy(plan_bs_np[:max_len].copy())
-                isrc_t = plan_isrc_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
-                idst_t = plan_idst_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
+                isrc_t = plan_isrc_pin[:n_init].to(device) if n_init > 0 else None
+                idst_t = plan_idst_pin[:n_init].to(device) if n_init > 0 else None
 
                 at_mb_cpu = tat_cpu_flat[f_src_np]
                 ptr_loc_np = np.flatnonzero(

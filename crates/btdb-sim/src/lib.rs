@@ -3382,7 +3382,8 @@ mod tests {
         let (ax, ay) = map.ai_path.sample_pos(0.94 * map.ai_path.total_length);
         assert!((sp.x - ax).abs() < 1e-3 && (sp.y - ay).abs() < 1e-3);
 
-        // 2. x-3 -> x-4 BIA mid-round upgrade sets bunches_emitted_this_round = 255 (no same-round payout)
+        // 2. Mature x-3 -> x-4 BIA mid-round upgrade sets bunches_emitted_this_round = 254:
+        // keeps the mature x-3 Bank's earned round payout while skipping same-round BIA eco & BIA interest boost.
         let mut st_bia = MatchState::new(cfg.clone(), map.clone());
         st_bia.pregame_remaining_s = 0.0;
         st_bia.round = 10;
@@ -3395,8 +3396,8 @@ mod tests {
         assert_eq!(st_bia.apply_action(0, Action::Upgrade { tower_id: fid, path: 1 }), ActionResult::Applied);
         assert_eq!(
             st_bia.players[0].towers.iter().find(|t| t.id == fid).unwrap().bunches_emitted_this_round,
-            255,
-            "Mid-round x-3 -> x-4 BIA upgrade must guard against same-round payout"
+            254,
+            "Mid-round mature x-3 -> x-4 BIA upgrade must preserve Bank payout while guarding BIA bonus"
         );
         st_bia.round_all_spawned = true;
         st_bia.players[0].bloons.clear();
@@ -3404,7 +3405,15 @@ mod tests {
         st_bia.stall_timer_s = cfg.rounds.max_stall_after_spawn_s;
         st_bia.step(&[], &[]);
         assert!((st_bia.players[0].eco - 300.0).abs() < 1e-3, "No same-round BIA eco bonus on mid-round upgrade");
-        assert!(st_bia.players[0].towers.iter().find(|t| t.id == fid).unwrap().bank_balance < 1e-3);
+        let fcfg = &cfg.towers.banana_farm;
+        let expected_bank_bal = (fcfg.bank_income_by_p1[2] * (1.0 + fcfg.bank_interest_rate)).floor();
+        let actual_bal = st_bia.players[0].towers.iter().find(|t| t.id == fid).unwrap().bank_balance;
+        assert!(
+            (actual_bal - expected_bank_bal).abs() < 1e-3,
+            "Mature x-3 Bank upgraded to BIA mid-round must retain x-3 Bank payout ({} vs {})",
+            actual_bal,
+            expected_bank_bal
+        );
 
         // 3. sent_groups_spawned increments once per opponent-sent group when its first bloon spawns
         let mut st_s = MatchState::new(cfg.clone(), map.clone());

@@ -676,6 +676,7 @@ impl MatchState {
                 }
                 p.cash -= cost;
                 let upgraded_kind = p.towers[t_idx].kind;
+                let was_bank = upgraded_kind == TowerKind::BananaFarm && p.towers[t_idx].path2 == 3;
                 p.towers[t_idx].apply_upgrade(path, cost, &self.config.towers);
                 p.towers_obs_version = p.towers_obs_version.wrapping_add(1);
                 if upgraded_kind == TowerKind::MonkeyVillage || upgraded_kind == TowerKind::MonkeySub {
@@ -693,9 +694,15 @@ impl MatchState {
                                 ((round_frac * new_tot as f32).ceil() as u8).min(new_tot);
                             t.bunches_emitted_this_round =
                                 t.bunches_emitted_this_round.max(elapsed_bunches);
-                        } else if path == 1 && (t.path2 == 3 || t.path2 == 4) && self.round_elapsed_s > 0.5 {
-                            // Bloons Wiki BTDB1 rule: Monkey Bank / BIA gives no income on the partial round it is upgraded.
+                        } else if !was_bank && path == 1 && t.path2 == 3 && self.round_elapsed_s > 0.5 {
+                            // Bloons Wiki BTDB1 rule: x-2 -> x-3 Monkey Bank gives no deposit on the partial round it is upgraded.
                             t.bunches_emitted_this_round = 255;
+                        } else if was_bank && path == 1 && t.path2 == 4 && self.round_elapsed_s > 0.5 {
+                            // Mature x-3 Bank upgraded to x-4 BIA mid-round: keep x-3 Bank payout for this partial round,
+                            // skipping only the extra BIA eco & BIA interest boost (unless already marked 255 from x-2 -> x-3 this round).
+                            if t.bunches_emitted_this_round != 255 {
+                                t.bunches_emitted_this_round = 254;
+                            }
                         }
                     }
                 }
@@ -2837,12 +2844,14 @@ impl MatchState {
                 if t.kind == TowerKind::BananaFarm {
                     if t.is_bank() {
                         if t.bunches_emitted_this_round == 255 {
-                            // Upgraded to Monkey Bank mid-round: skip first partial-round deposit.
+                            // Upgraded x-2 -> x-3 Monkey Bank mid-round: skip first partial-round deposit.
                             t.bunches_emitted_this_round = 0;
                             continue;
                         }
+                        let skip_bia_bonus = t.bunches_emitted_this_round == 254;
+                        t.bunches_emitted_this_round = 0;
                         let p1_idx = (t.path1 as usize).min(2);
-                        let (deposit, rate, cap) = if t.path2 >= 4 {
+                        let (deposit, rate, cap) = if t.path2 >= 4 && !skip_bia_bonus {
                             end_eco += fcfg.bia_eco_per_round;
                             (
                                 fcfg.bia_income_by_p1[p1_idx],
@@ -5767,5 +5776,77 @@ fn fire_monkey_ace(
         let ns = s * c_step + c * s_step;
         c = nc;
         s = ns;
+    }
+}
+
+#[cfg(test)]
+mod bank_bia_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn test_mature_bank_to_bia_mid_round_keeps_bank_payout_without_bia_eco() {
+        let data_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data dir"));
+        let map = Arc::new(OffsideMap::from_config(&cfg.map));
+        let mut st = MatchState::new(cfg.clone(), map);
+        st.pregame_remaining_s = 0.0;
+        st.round = 5;
+        st.round_elapsed_s = 0.0;
+        st.players[0].cash = 50_000.0;
+        let eco_before = st.players[0].eco;
+
+        // Place a Banana Farm and upgrade to 2-3 Bank at round_elapsed_s = 0.0 (start of round)
+        let mut farm = Tower::new(1, TowerKind::BananaFarm, 100.0, 100.0, &cfg.towers);
+        farm.path1 = 2;
+        farm.path2 = 3;
+        farm.bank_balance = 1000.0;
+        farm.bunches_emitted_this_round = 0;
+        st.players[0].push_tower(farm);
+
+        // Advance mid-round (round_elapsed_s > 0.5) and upgrade mature 2-3 Bank -> 2-4 BIA
+        st.round_elapsed_s = 4.0;
+        let res = st.apply_action(0, Action::Upgrade { tower_id: 1, path: 1 });
+        assert_eq!(res, ActionResult::Applied);
+        assert_eq!(st.players[0].towers[0].path2, 4);
+        assert_eq!(st.players[0].towers[0].bunches_emitted_this_round, 254);
+
+        // End of this partial round: must receive x-3 Bank deposit + interest, NOT forfeit payout, and NOT receive +$80 BIA eco!
+        st.advance_round();
+        let fcfg = &cfg.towers.banana_farm;
+        let expected_bank_bal = ((1000.0 + fcfg.bank_income_by_p1[2]) * (1.0 + fcfg.bank_interest_rate))
+            .floor()
+            .min(fcfg.bank_capacity);
+        assert!(
+            (st.players[0].towers[0].bank_balance - expected_bank_bal).abs() < 1e-3,
+            "Expected x-3 Bank payout {}, got {}",
+            expected_bank_bal,
+            st.players[0].towers[0].bank_balance
+        );
+        assert!(
+            (st.players[0].eco - eco_before).abs() < 1e-3,
+            "BIA eco must NOT be awarded on the partial upgrade round (eco {} vs {})",
+            st.players[0].eco,
+            eco_before
+        );
+        assert_eq!(st.players[0].towers[0].bunches_emitted_this_round, 0);
+
+        // Next full round: must receive full BIA deposit + BIA interest + BIA eco!
+        st.advance_round();
+        let expected_bia_bal = ((expected_bank_bal + fcfg.bia_income_by_p1[2]) * (1.0 + fcfg.bia_interest_rate))
+            .floor()
+            .min(fcfg.bia_capacity);
+        assert!(
+            (st.players[0].towers[0].bank_balance - expected_bia_bal).abs() < 1e-3,
+            "Expected full BIA payout {}, got {}",
+            expected_bia_bal,
+            st.players[0].towers[0].bank_balance
+        );
+        assert!(
+            (st.players[0].eco - (eco_before + fcfg.bia_eco_per_round)).abs() < 1e-3,
+            "Expected BIA eco +{}, got delta {}",
+            fcfg.bia_eco_per_round,
+            st.players[0].eco - eco_before
+        );
     }
 }
