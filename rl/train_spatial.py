@@ -33,6 +33,7 @@ import glob
 import json
 import math
 import os
+import random
 import re
 import sys
 import threading
@@ -2011,14 +2012,17 @@ def run_bc_warmup(
     device: torch.device,
 ) -> None:
     """Fast DAgger-KL Behavioral Cloning warmup from GreedyExploiterBot + ProFarmBot (exact 2px spatial!)."""
+    bc_seed = int(getattr(args, "seed", 0))
     print(
         f"[BC-SPATIAL] Starting {args.bc_updates} DAgger updates "
-        f"(envs={args.bc_envs}, T={args.rollout_steps}, lr={args.bc_lr}, mode={args.bc_env_mode})...",
+        f"(envs={args.bc_envs}, T={args.rollout_steps}, lr={args.bc_lr}, mode={args.bc_env_mode}, "
+        f"teacher={getattr(args, 'bc_teacher', 'legacy')}, sim2real={bool(getattr(args, 'sim2real', False))}, seed={bc_seed})...",
         flush=True,
     )
     env = btdb_env.VecOffsideEnv(
         args.data_dir, args.bc_envs, args.frame_skip, args.max_ticks,
         args.bc_env_mode, 0.0, args.drill_mix, args.map_paths, 0, True, False,
+        (bc_seed & 0xFFFFFFFFFFFFFFFF),
     )
     N = args.bc_envs
     T = args.rollout_steps
@@ -2216,6 +2220,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     critic_arch = str(getattr(args, "critic_arch", "detached_linear"))
     vf_loss_mode = str(getattr(args, "vf_loss", "mse"))
     use_sim2real = bool(getattr(args, "sim2real", False))
+    run_seed = int(getattr(args, "seed", 0))
+    if run_seed != 0:
+        random.seed(run_seed)
+        np.random.seed(run_seed)
+        torch.manual_seed(run_seed)
+        if use_cuda:
+            torch.cuda.manual_seed_all(run_seed)
     sim_hash_val = str(btdb_env.sim_hash(args.data_dir, args.map_paths)) if hasattr(btdb_env, "sim_hash") else ""
 
     allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
@@ -2261,17 +2272,20 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         if args.bc_save_path:
             tmp_opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
             save_spatial_checkpoint(
-                args.bc_save_path, model, tmp_opt, 0, {"tag": "bc_warmup"}, sim_hash=sim_hash_val
+                args.bc_save_path, model, tmp_opt, 0,
+                {"tag": "bc_warmup", "sim2real": use_sim2real, "seed": run_seed},
+                sim_hash=sim_hash_val,
             )
             print(f"[BC-SPATIAL] Saved warmup checkpoint -> {args.bc_save_path}", flush=True)
         if args.updates <= 0:
-            res = evaluate_spatial(
-                model, args.data_dir, args.map_paths, device,
-                [("Grandmaster", 21, 1), ("GreedyBot", 19, 1), ("ProFarm", 5, 1), ("FarmAllOut", 17, 1), ("NFM", 9, 1), ("HFI", 12, 1)],
-                n_games=args.eval_games, frame_skip=args.frame_skip, max_ticks=args.max_ticks,
-                sim2real=use_sim2real,
-            )
-            print("[BC-EVAL]", " | ".join(f"{k}={v[0]:.1f}% (R{v[1]:.1f})" for k, v in res.items()), flush=True)
+            if args.eval_games > 0:
+                res = evaluate_spatial(
+                    model, args.data_dir, args.map_paths, device,
+                    [("Grandmaster", 21, 1), ("GreedyBot", 19, 1), ("ProFarm", 5, 1), ("FarmAllOut", 17, 1), ("NFM", 9, 1), ("HFI", 12, 1)],
+                    n_games=args.eval_games, frame_skip=args.frame_skip, max_ticks=args.max_ticks,
+                    sim2real=use_sim2real,
+                )
+                print("[BC-EVAL]", " | ".join(f"{k}={v[0]:.1f}% (R{v[1]:.1f})" for k, v in res.items()), flush=True)
             return
 
     # Main Factored Spatial PPO setup (2-half double-buffered CPU/GPU pipelining!)
@@ -2285,8 +2299,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             args.data_dir, N_h, args.frame_skip, args.max_ticks,
             args.mode, args.shaping, args.drill_mix, args.map_paths,
             0, True, False,
+            (((run_seed * 1000003 + h_i * 97 + 1) & 0xFFFFFFFFFFFFFFFF) if run_seed != 0 else 0),
         )
-        for _ in range(H_halves)
+        for h_i in range(H_halves)
     ]
     ext_idx_list = [np.asarray(e.external_p1_indices(), dtype=np.int64) for e in envs]
     n_ext_list = [int(len(x)) for x in ext_idx_list]
@@ -2485,7 +2500,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     print(
         f"[SPATIAL-PPO] envs={N} (halves={H_halves}x{N_h}, ext_p1={n_ext_total}, learners={L}"
         f"{' DUAL-SP' if dual_sp else ''}), mode={args.mode}, drills={args.drill_mix}, "
-        f"critic={model.critic_arch}/{model.vf_loss}, sim2real={use_sim2real}, "
+        f"critic={model.critic_arch}/{model.vf_loss}, sim2real={use_sim2real}, seed={run_seed}, "
         f"league={len(league_sds)} (2-slot drain PFSP), cuda_graph={use_cuda_graph}"
         f"{'+fused_cf' if fine_tables is not None else ''}, async_vtrace={use_async_ppo}",
         flush=True,
@@ -3792,6 +3807,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             "ptr_dim": model.ptr_dim,
             "critic_arch": model.critic_arch,
             "vf_loss": model.vf_loss,
+            "sim2real": use_sim2real,
+            "seed": run_seed,
             "sim_hash": sim_hash_val,
             "update": upd_i,
             "model": sd_cpu,
@@ -4016,6 +4033,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     ckpt_path = str(Path(args.save_dir) / "spatial_latest.pt")
                     save_spatial_checkpoint(
                         ckpt_path, model, opt_actor, upd,
+                        extra={"sim2real": use_sim2real, "seed": run_seed},
                         optimizer_critic=opt_critic, sim_hash=sim_hash_val,
                     )
 
@@ -4028,7 +4046,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 cyc_path = str(lg_dir / f"spatial_c{cycle_num}.pt")
                 save_spatial_checkpoint(
                     cyc_path, model, opt_actor, upd,
-                    extra={"tag": f"cycle_{cycle_num}", "cycle": cycle_num},
+                    extra={"tag": f"cycle_{cycle_num}", "cycle": cycle_num, "sim2real": use_sim2real, "seed": run_seed},
                     optimizer_critic=opt_critic, sim_hash=sim_hash_val,
                 )
                 print(f"[CYCLE] Saved persistent cycle snapshot -> {cyc_path}", flush=True)
@@ -4181,6 +4199,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--bc-kl-reverse", action="store_true", default=True, help="Use reverse KL(pi || pi_BC) (default on when --bc-kl-coef > 0)")
     p.add_argument("--no-bc-kl-reverse", action="store_true", help="Use forward KL(pi_BC || pi) instead of reverse KL")
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
+    p.add_argument("--seed", type=int, default=0, help="Random seed for Python/NumPy/PyTorch/VecOffsideEnv (0=default)")
     p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and all training/eval output")
     return p.parse_args(argv)
 

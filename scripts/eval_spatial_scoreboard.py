@@ -275,6 +275,8 @@ def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any) -> Dict[str, Any]:
         "arch": str(ckpt.get("arch", "v4_spatial")),
         "critic_arch": str(getattr(model, "critic_arch", ckpt.get("critic_arch", "detached_linear"))),
         "vf_loss": str(getattr(model, "vf_loss", ckpt.get("vf_loss", "mse"))),
+        "sim2real": bool(ckpt.get("sim2real", False)),
+        "seed": int(ckpt.get("seed", 0)),
         "obs_dim": int(getattr(model, "obs_dim", ckpt.get("obs_dim", -1))),
         "num_types": int(getattr(model, "num_types", ckpt.get("num_types", -1))),
         "hidden": int(getattr(model, "hidden", ckpt.get("hidden", -1))),
@@ -612,6 +614,8 @@ def evaluate_h2h_half(
     device: Any,
     amp_dtype: Any,
     seed: int = 0,
+    sim2real_mask_p0: Optional[Any] = None,
+    sim2real_mask_p1: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Runs `n_games` batched GPU matches with `model_p0` as P0 vs `model_p1` as P1."""
     import torch
@@ -664,12 +668,15 @@ def evaluate_h2h_half(
             if take < eff_batch:
                 finished[take:] = True
 
+            mask0 = sim2real_mask_p0 if sim2real_mask_p0 is not None else sim2real_mask
+            mask1 = sim2real_mask_p1 if sim2real_mask_p1 is not None else sim2real_mask
             for _ in range(max_steps):
                 o0_g = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
                 o1_g = torch.from_numpy(obs1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                if sim2real_mask is not None:
-                    o0_g = apply_sim2real_obs_mask(o0_g, sim2real_mask)
-                    o1_g = apply_sim2real_obs_mask(o1_g, sim2real_mask)
+                if mask0 is not None:
+                    o0_g = apply_sim2real_obs_mask(o0_g, mask0)
+                if mask1 is not None:
+                    o1_g = apply_sim2real_obs_mask(o1_g, mask1)
                 tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
                 tm1_g = torch.from_numpy(tm1_np).to(device, non_blocking=True)
                 mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
@@ -736,6 +743,8 @@ def evaluate_h2h_pair(
     device: Any,
     amp_dtype: Any,
     seed: int = 0,
+    sim2real_mask_a: Optional[Any] = None,
+    sim2real_mask_b: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Mirror-balanced H2H: `n_games // 2` as (A=P0, B=P1) + `n_games - n_games // 2` swapped."""
     n_ab = n_games // 2
@@ -745,10 +754,12 @@ def evaluate_h2h_pair(
     ab = evaluate_h2h_half(
         model_a, model_b, data_dir, map_paths, n_ab, batch_size, frame_skip, max_ticks,
         greedy, sim2real_mask, device, amp_dtype, seed=seed_ab,
+        sim2real_mask_p0=sim2real_mask_a, sim2real_mask_p1=sim2real_mask_b,
     )
     ba = evaluate_h2h_half(
         model_b, model_a, data_dir, map_paths, n_ba, batch_size, frame_skip, max_ticks,
         greedy, sim2real_mask, device, amp_dtype, seed=seed_ba,
+        sim2real_mask_p0=sim2real_mask_b, sim2real_mask_p1=sim2real_mask_a,
     )
     a_wins = ab["p0_wins"] + ba["p1_wins"]
     b_wins = ab["p1_wins"] + ba["p0_wins"]
@@ -969,7 +980,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--greedy", action="store_true", help="Use deterministic argmax policy (default: stochastic)")
     p.add_argument("--data-dir", type=str, default="data", help="Path to game config data directory (default: data)")
     p.add_argument("--map-path", type=str, default="data/maps/offside.toml", help="Map TOML path (comma-separated for multi-map)")
-    p.add_argument("--sim2real", action="store_true", help="Apply real-BTDB1 partial-observability mask")
+    p.add_argument("--sim2real", action="store_true", help="Apply real-BTDB1 partial-observability mask to all checkpoints")
+    p.add_argument("--per-ckpt-sim2real", action="store_true", help="Apply sim2real obs mask per checkpoint based on its saved `sim2real` metadata")
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--seed", type=int, default=0, help="Random seed for stochastic evaluation (default: 0)")
     p.add_argument("--device", type=str, default="auto", choices=("auto", "cuda", "cpu"), help="Compute device")
@@ -1012,7 +1024,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     spatial_feat_dim = int(btdb_env.SPATIAL_FEAT_DIM)
     sim_phys_ver = str(getattr(btdb_env, "SIM_PHYSICS_VERSION", "unknown"))
     sim_hash_val = str(btdb_env.sim_hash(args.data_dir, map_paths))
-    sim2real_mask = _build_sim2real_mask(v4_obs_dim, device, amp_dtype) if args.sim2real else None
+    base_sim2real_mask = (
+        _build_sim2real_mask(v4_obs_dim, device, amp_dtype)
+        if (args.sim2real or args.per_ckpt_sim2real)
+        else None
+    )
 
     t0 = time.perf_counter()
     models: List[Any] = []
@@ -1027,13 +1043,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         metas.append(meta)
     _dedupe_labels(metas)
 
+    ckpt_masks: List[Optional[Any]] = [
+        base_sim2real_mask if (args.sim2real or (args.per_ckpt_sim2real and m.get("sim2real", False))) else None
+        for m in metas
+    ]
+
     ckpt_reports: List[Dict[str, Any]] = []
     for idx, (model, meta) in enumerate(zip(models, metas)):
         per_bot: Dict[str, Dict[str, Any]] = {}
         if bots:
             print(
-                f"[EVAL {idx + 1}/{len(models)}] {meta['label']} (upd={meta['update']}, tag={meta['tag']}) "
-                f"across {len(bots)} bots x {args.games} games...",
+                f"[EVAL {idx + 1}/{len(models)}] {meta['label']} (upd={meta['update']}, tag={meta['tag']}, "
+                f"s2r_mask={ckpt_masks[idx] is not None}) across {len(bots)} bots x {args.games} games...",
                 file=sys.stderr,
                 flush=True,
             )
@@ -1048,7 +1069,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     frame_skip=args.frame_skip,
                     max_ticks=args.max_ticks,
                     greedy=args.greedy,
-                    sim2real_mask=sim2real_mask,
+                    sim2real_mask=ckpt_masks[idx],
                     device=device,
                     amp_dtype=amp_dtype,
                     seed=int(args.seed) + idx * 1009,
@@ -1094,10 +1115,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         args.frame_skip,
                         args.max_ticks,
                         args.greedy,
-                        sim2real_mask,
+                        None,
                         device,
                         amp_dtype,
                         seed=int(args.seed) + i * 1009 + j * 37,
+                        sim2real_mask_a=ckpt_masks[i],
+                        sim2real_mask_b=ckpt_masks[j],
                     )
                     # Exact mirror entry for (j vs i)
                     wr_ji, lo_ji, hi_ji = wilson_ci(res_ij["b_wins"] + 0.5 * res_ij["draws"], res_ij["completed"])
@@ -1191,6 +1214,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "max_ticks": int(args.max_ticks),
             "greedy": bool(args.greedy),
             "sim2real": bool(args.sim2real),
+            "per_ckpt_sim2real": bool(args.per_ckpt_sim2real),
             "seed": int(args.seed),
             "data_dir": args.data_dir,
             "map_paths": map_paths,

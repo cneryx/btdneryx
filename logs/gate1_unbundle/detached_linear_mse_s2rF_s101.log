@@ -1,0 +1,28 @@
+[CLI] rl/train_spatial.py --init-ckpt checkpoints_gate1\bc_s2rF.pt --save-dir checkpoints_gate1\detached_linear_mse_s2rF_s101 --run-name gate1_detached_linear_mse_s2rF_s101 --critic-arch detached_linear --vf-loss mse --mode 5 --gamma 1.0 --gae-lambda 0.95 --shaping 0.0 --no-async-ppo --ppo-epochs 2 --target-kl 0.02 --lr 2e-4 --lr-end 5e-5 --lr-schedule cosine --ent-coef 0.008 --ent-coef-end 0.002 --critic-warmup-updates 25 --updates 225 --bc-kl-coef 0.0 --type-explore-eps 0.0 --coarse-explore-eps 0.0 --eval-games 0 --save-every 225 --seed 101 --log-file logs\gate1_unbundle\detached_linear_mse_s2rF_s101.log
+[PROVENANCE] sim_hash=c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228 SIM_PHYSICS_VERSION=btdb-sim-v2026.3-gate0-frozen
+[SPATIAL-PPO] Loaded checkpoints_gate1\bc_s2rF.pt (start_upd=0, hidden=512/384, ptr=64, critic=detached_linear, vf=mse)
+[SPATIAL-PPO] envs=2048 (halves=2x1024, ext_p1=0, learners=2048), mode=5, drills=False, critic=detached_linear/mse, sim2real=False, seed=101, league=0 (2-slot drain PFSP), cuda_graph=True+fused_cf, async_vtrace=False
+upd=    1 | sps= 299.3k | ep=   0 WR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.047 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   10 | sps= 647.1k | ep=  34 WR=  0.0% avgR=11.3 | pg=+0.0000 vf=0.026 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   20 | sps= 658.9k | ep=2075 WR= 82.4% avgR=20.5 | pg=+0.0000 vf=0.026 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   30 | sps= 583.2k | ep=2074 WR= 81.4% avgR=20.6 | pg=-0.0013 vf=0.038 kl=0.0028 | entT=0.292 entC=0.90 entF=0.15
+upd=   40 | sps= 510.9k | ep=2142 WR= 83.4% avgR=19.9 | pg=-0.0007 vf=0.070 kl=0.0019 | entT=0.300 entC=2.23 entF=0.32
+upd=   50 | sps= 474.3k | ep=2142 WR= 68.6% avgR=19.8 | pg=-0.0008 vf=0.081 kl=0.0009 | entT=0.315 entC=2.66 entF=0.43
+upd=   60 | sps= 452.5k | ep=2071 WR= 52.9% avgR=20.2 | pg=-0.0009 vf=0.108 kl=0.0009 | entT=0.298 entC=2.97 entF=0.50
+upd=   70 | sps= 438.6k | ep=2170 WR= 38.5% avgR=19.9 | pg=-0.0009 vf=0.164 kl=0.0010 | entT=0.284 entC=2.96 entF=0.61
+upd=   80 | sps= 429.7k | ep=2188 WR= 25.9% avgR=19.4 | pg=-0.0012 vf=0.234 kl=0.0007 | entT=0.284 entC=3.19 entF=0.77
+upd=   90 | sps= 423.0k | ep=2424 WR= 18.0% avgR=18.1 | pg=-0.0010 vf=0.307 kl=0.0007 | entT=0.267 entC=3.50 entF=1.12
+upd=  100 | sps= 418.1k | ep=2141 WR=  9.2% avgR=17.7 | pg=-0.0008 vf=0.256 kl=0.0004 | entT=0.243 entC=3.63 entF=0.95
+upd=  110 | sps= 409.8k | ep=1659 WR= 18.3% avgR=21.7 | pg=-0.0006 vf=0.270 kl=0.0004 | entT=0.255 entC=3.76 entF=0.99
+upd=  120 | sps= 401.2k | ep=1648 WR= 25.7% avgR=24.3 | pg=-0.0007 vf=0.266 kl=0.0004 | entT=0.253 entC=3.52 entF=1.00
+upd=  130 | sps= 394.8k | ep=1715 WR= 22.0% avgR=23.5 | pg=-0.0007 vf=0.226 kl=0.0005 | entT=0.261 entC=3.41 entF=1.12
+upd=  140 | sps= 389.9k | ep=2117 WR= 13.7% avgR=20.8 | pg=-0.0007 vf=0.218 kl=0.0004 | entT=0.275 entC=3.10 entF=1.08
+upd=  150 | sps= 388.3k | ep=3175 WR=  4.2% avgR=15.3 | pg=-0.0012 vf=0.136 kl=0.0010 | entT=0.336 entC=2.39 entF=0.84
+upd=  160 | sps= 388.1k | ep=4068 WR=  1.1% avgR=11.1 | pg=-0.0009 vf=0.067 kl=0.0008 | entT=0.332 entC=1.83 entF=0.48
+upd=  170 | sps= 388.6k | ep=4208 WR=  0.2% avgR=10.1 | pg=-0.0006 vf=0.050 kl=0.0005 | entT=0.287 entC=1.88 entF=0.36
+upd=  180 | sps= 389.1k | ep=4199 WR=  0.0% avgR=10.0 | pg=-0.0006 vf=0.053 kl=0.0005 | entT=0.278 entC=2.00 entF=0.44
+upd=  190 | sps= 389.5k | ep=4206 WR=  0.0% avgR= 9.9 | pg=-0.0005 vf=0.069 kl=0.0004 | entT=0.301 entC=3.02 entF=0.82
+upd=  200 | sps= 389.7k | ep=4224 WR=  0.0% avgR= 9.9 | pg=-0.0007 vf=0.050 kl=0.0005 | entT=0.312 entC=4.25 entF=1.71
+upd=  210 | sps= 390.0k | ep=4406 WR=  0.0% avgR= 9.5 | pg=-0.0004 vf=0.047 kl=0.0003 | entT=0.338 entC=5.00 entF=2.33
+upd=  220 | sps= 390.1k | ep=4306 WR=  0.0% avgR= 9.6 | pg=-0.0005 vf=0.038 kl=0.0003 | entT=0.377 entC=5.33 entF=2.70
+upd=  225 | sps= 390.3k | ep=2114 WR=  0.0% avgR= 9.8 | pg=-0.0004 vf=0.036 kl=0.0004 | entT=0.377 entC=5.30 entF=2.76
