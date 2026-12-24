@@ -1,0 +1,51 @@
+{
+  "stage": "init_pool",
+  "completed_utc": "2026-12-24T06:18:51Z",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "pool_dir": "checkpoints_step2a\\init_pool",
+  "count": 6,
+  "entries": [
+    {
+      "pool_file": "checkpoints_step2a\\init_pool\\pool_v4_macro_v1.pt",
+      "source": "checkpoints_macro_v1\\v4_macro_v1\\spatial_latest.pt",
+      "sha256": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "sim2real": true
+    },
+    {
+      "pool_file": "checkpoints_step2a\\init_pool\\pool_exp_macro.pt",
+      "source": "checkpoints_macro_v1\\exploiter_vs_macro_v1\\spatial_latest.pt",
+      "sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "sim2real": true
+    },
+    {
+      "pool_file": "checkpoints_step2a\\init_pool\\pool_v4_champ_v3.pt",
+      "source": "checkpoints_gate4\\v4_champ_v3\\spatial_latest.pt",
+      "sha256": "02de88d5e8785e4db870a55b5439d4019b3e9f4e4bdd52ebe77207a7ff480da0",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "sim2real": true
+    },
+    {
+      "pool_file": "checkpoints_step2a\\init_pool\\pool_v4_psro_g3.pt",
+      "source": "checkpoints_psro\\v4_psro_g3\\spatial_latest.pt",
+      "sha256": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "sim2real": true
+    },
+    {
+      "pool_file": "checkpoints_step2a\\init_pool\\pool_exp_g2.pt",
+      "source": "checkpoints_psro\\exp_g2\\spatial_latest.pt",
+      "sha256": "1d9d4508fa3d8803825c7ef10a098d38de0e908adc91af49ce2815b2e710bef2",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "sim2real": true
+    },
+    {
+      "pool_file": "checkpoints_step2a\\init_pool\\pool_exp_g3.pt",
+      "source": "checkpoints_psro\\exp_g3\\spatial_latest.pt",
+      "sha256": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "sim2real": true
+    }
+  ]
+}
