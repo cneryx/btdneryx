@@ -490,7 +490,7 @@ class OpponentPool:
             a, x1, _ = self.teacher.act_single(o0_f32[i], self.tm0_v5[i], pm, self.cand0[i])
             self.v5_at0[i] = a
             self.v5_a10[i] = x1
-        return self.mapper.map_batch(self.env, self.v5_at0, self.v5_a10, o0_f32, self.v4_tm0)
+        return self.mapper.map_batch(self.env, self.v5_at0, self.v5_a10, o0_f32, self.v4_tm0, player_idx=0)
 
     @torch.no_grad()
     def step(
@@ -708,6 +708,23 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--out-ckpt", default="checkpoints_step2_skills/v4_skill_bc.pt")
     p.add_argument("--log-file", default="logs/step2_skills/distill_v4_skill_bc.log")
     p.add_argument("--seed", type=int, default=202601)
+    p.add_argument(
+        "--unweighted-ce",
+        action="store_true",
+        help="Use unweighted cross-entropy (weight=1.0 on Wait/NoOp and all actions) instead of class-balanced 3x/5x weights.",
+    )
+    p.add_argument(
+        "--teacher-mode",
+        choices=["mixed", "outscale", "endurance_gm", "endurance_mirror"],
+        default="mixed",
+        help="Teacher strategy mode across opponent pools ('mixed' preserves legacy per-pool modes; single mode applies uniformly).",
+    )
+    p.add_argument(
+        "--teacher-close-round",
+        type=int,
+        default=20,
+        help="Teacher close_round when --teacher-mode is a single strategy (ignored when --teacher-mode=mixed).",
+    )
     return p.parse_args(argv)
 
 
@@ -750,20 +767,34 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"  device={device} amp_dtype={amp_dtype} sim_hash={sim_hash_val}\n"
             f"  updates={args.updates} N={N} T={args.rollout_steps} lr={args.lr_start}->{args.lr_end} "
             f"beta=1.0->{args.beta_end} (warmup={args.beta_warmup_updates})\n"
+            f"  ce_mode={'unweighted' if args.unweighted_ce else 'weighted_3x_5x'} "
+            f"teacher_mode={args.teacher_mode} teacher_close_round={args.teacher_close_round} seed={args.seed}\n"
             f"  mix: v4_macro_v1={n_mac}, exploiter={n_exp}, v4_champ_v3={n_ch3}, "
             f"Grandmaster={n_gm}, ProFarm={n_pf}, DFA_Mirror={n_mir}",
             flush=True,
         )
 
         # Build opponent pools
-        pool_specs = [
-            ("v4_macro_v1", "v4_neural", n_mac, "outscale", 20, 0, args.macro_v1_ckpt),
-            ("exploiter_v1", "v4_neural", n_exp, "outscale", 20, 0, args.exploiter_ckpt),
-            ("v4_champ_v3", "v4_neural", n_ch3, "outscale", 20, 0, args.champ_v3_ckpt),
-            ("Grandmaster", "bot", n_gm, "endurance_gm", 30, 21, None),
-            ("ProFarm", "bot", n_pf, "endurance_gm", 30, 5, None),
-            ("DFA_Mirror", "dfa_mirror", n_mir, "endurance_mirror", 99, 0, None),
-        ]
+        if args.teacher_mode == "mixed":
+            pool_specs = [
+                ("v4_macro_v1", "v4_neural", n_mac, "outscale", 20, 0, args.macro_v1_ckpt),
+                ("exploiter_v1", "v4_neural", n_exp, "outscale", 20, 0, args.exploiter_ckpt),
+                ("v4_champ_v3", "v4_neural", n_ch3, "outscale", 20, 0, args.champ_v3_ckpt),
+                ("Grandmaster", "bot", n_gm, "endurance_gm", 30, 21, None),
+                ("ProFarm", "bot", n_pf, "endurance_gm", 30, 5, None),
+                ("DFA_Mirror", "dfa_mirror", n_mir, "endurance_mirror", 99, 0, None),
+            ]
+        else:
+            tm_single = str(args.teacher_mode)
+            cr_single = int(args.teacher_close_round)
+            pool_specs = [
+                ("v4_macro_v1", "v4_neural", n_mac, tm_single, cr_single, 0, args.macro_v1_ckpt),
+                ("exploiter_v1", "v4_neural", n_exp, tm_single, cr_single, 0, args.exploiter_ckpt),
+                ("v4_champ_v3", "v4_neural", n_ch3, tm_single, cr_single, 0, args.champ_v3_ckpt),
+                ("Grandmaster", "bot", n_gm, tm_single, cr_single, 21, None),
+                ("ProFarm", "bot", n_pf, tm_single, cr_single, 5, None),
+                ("DFA_Mirror", "dfa_mirror", n_mir, tm_single, cr_single, 0, None),
+            ]
         pools: List[OpponentPool] = []
         pool_slices: List[Tuple[int, int]] = []
         shared_role_prio: Optional[Dict[str, List[int]]] = None
@@ -1003,14 +1034,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         t_logits, _, h_out = model.forward_trunk_packed(obs_p.float(), bs_cpu, h0.float())
 
                     t_logits_m = t_logits.float().masked_fill(~tm_p, -1e9)
-                    # Class-balanced CE_type: upweight non-Noop actions (3x) and clutch micro/ability/send actions (5x)
-                    # so ~92% Noop steps don't drown out SMFC/GZ/Boost/R20-send timings under stochastic sampling!
-                    ce_per_tok = F.cross_entropy(t_logits_m, et_p, reduction="none")
-                    tok_w = torch.ones_like(ce_per_tok)
-                    tok_w = torch.where(et_p > 0, torch.full_like(tok_w, 3.0), tok_w)
-                    is_clutch = ((et_p >= 14) & (et_p <= 42))
-                    tok_w = torch.where(is_clutch, torch.full_like(tok_w, 5.0), tok_w)
-                    loss_type = (ce_per_tok * tok_w).sum() / tok_w.sum().clamp_min(1.0)
+                    if args.unweighted_ce:
+                        # Unweighted CE (weight=1.0 on Wait/NoOp and all actions) — preserves exact teacher Wait-vs-Act timing.
+                        loss_type = F.cross_entropy(t_logits_m, et_p)
+                    else:
+                        # Class-balanced CE_type: upweight non-Noop actions (3x) and clutch micro/ability/send actions (5x)
+                        # so ~92% Noop steps don't drown out SMFC/GZ/Boost/R20-send timings under stochastic sampling!
+                        ce_per_tok = F.cross_entropy(t_logits_m, et_p, reduction="none")
+                        tok_w = torch.ones_like(ce_per_tok)
+                        tok_w = torch.where(et_p > 0, torch.full_like(tok_w, 3.0), tok_w)
+                        is_clutch = ((et_p >= 14) & (et_p <= 42))
+                        tok_w = torch.where(is_clutch, torch.full_like(tok_w, 5.0), tok_w)
+                        loss_type = (ce_per_tok * tok_w).sum() / tok_w.sum().clamp_min(1.0)
 
                     # Top-1 agreement on non-Noop teacher actions (diagnostic)
                     with torch.no_grad():
@@ -1116,6 +1151,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "seed": int(args.seed),
             "dagger_updates": int(args.updates),
             "beta_end": float(args.beta_end),
+            "unweighted_ce": bool(args.unweighted_ce),
+            "teacher_mode": str(args.teacher_mode),
+            "teacher_close_round": int(args.teacher_close_round),
             "completed_episodes": int(critic_buf.total_completed_eps),
         }
         save_spatial_checkpoint(
@@ -1131,6 +1169,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "updates": int(args.updates),
             "envs": int(N),
             "rollout_steps": int(T),
+            "seed": int(args.seed),
+            "unweighted_ce": bool(args.unweighted_ce),
+            "teacher_mode": str(args.teacher_mode),
+            "teacher_close_round": int(args.teacher_close_round),
             "elapsed_s": round(time.perf_counter() - t0, 2),
             "completed_episodes": int(critic_buf.total_completed_eps),
             "mapper_stats": {

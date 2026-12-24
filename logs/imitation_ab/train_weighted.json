@@ -1,0 +1,91 @@
+{
+  "timestamp_utc": "2026-12-24T02:46:37Z",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "out_ckpt": "checkpoints_imitation_ab\\v4_bc_weighted.pt",
+  "updates": 220,
+  "envs": 256,
+  "rollout_steps": 128,
+  "seed": 202601,
+  "unweighted_ce": false,
+  "teacher_mode": "outscale",
+  "teacher_close_round": 20,
+  "elapsed_s": 1338.87,
+  "completed_episodes": 5529,
+  "mapper_stats": {
+    "total_mapped": 7208960,
+    "total_placements": 101340,
+    "exact_cell_hits": 101340,
+    "nearest_cell_snaps": 0,
+    "illegal_fallback_nonplace": 0,
+    "illegal_fallback_place": 0
+  },
+  "pools": {
+    "v4_macro_v1": {
+      "wins": 677,
+      "draws": 2,
+      "losses": 840,
+      "wr_pct": 44.63,
+      "avg_round": 18.53,
+      "r25_pct": 0.0
+    },
+    "exploiter_v1": {
+      "wins": 510,
+      "draws": 1,
+      "losses": 1058,
+      "wr_pct": 32.54,
+      "avg_round": 17.7,
+      "r25_pct": 0.0
+    },
+    "v4_champ_v3": {
+      "wins": 484,
+      "draws": 1,
+      "losses": 425,
+      "wr_pct": 53.24,
+      "avg_round": 18.48,
+      "r25_pct": 0.0
+    },
+    "Grandmaster": {
+      "wins": 296,
+      "draws": 1,
+      "losses": 245,
+      "wr_pct": 54.7,
+      "avg_round": 20.7,
+      "r25_pct": 2.5
+    },
+    "ProFarm": {
+      "wins": 220,
+      "draws": 1,
+      "losses": 208,
+      "wr_pct": 51.4,
+      "avg_round": 25.51,
+      "r25_pct": 62.0
+    },
+    "DFA_Mirror": {
+      "wins": 271,
+      "draws": 0,
+      "losses": 289,
+      "wr_pct": 48.39,
+      "avg_round": 28.64,
+      "r25_pct": 99.0
+    }
+  },
+  "key_teacher_actions": {
+    "PlaceDart": 75883,
+    "PlaceFarm": 18702,
+    "PlaceAce": 6755,
+    "UpgDartP1": 125193,
+    "UpgDartP2": 128112,
+    "UpgFarmP1": 34690,
+    "UpgFarmP2": 0,
+    "UpgAceP1": 3294,
+    "UpgAceP2": 17458,
+    "SellFarm": 16793,
+    "SellDart": 30515,
+    "SellAce": 1037,
+    "ActSMFC": 13936,
+    "ActGZ": 728,
+    "TowerBoost": 11359,
+    "BloonBoost": 2254,
+    "ToggleDartTarget": 0
+  }
+}

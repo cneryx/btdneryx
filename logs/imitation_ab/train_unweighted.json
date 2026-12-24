@@ -1,0 +1,91 @@
+{
+  "timestamp_utc": "2026-12-24T03:08:18Z",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "out_ckpt": "checkpoints_imitation_ab\\v4_bc_unweighted.pt",
+  "updates": 220,
+  "envs": 256,
+  "rollout_steps": 128,
+  "seed": 202601,
+  "unweighted_ce": true,
+  "teacher_mode": "outscale",
+  "teacher_close_round": 20,
+  "elapsed_s": 1289.97,
+  "completed_episodes": 5520,
+  "mapper_stats": {
+    "total_mapped": 7208960,
+    "total_placements": 107039,
+    "exact_cell_hits": 107039,
+    "nearest_cell_snaps": 0,
+    "illegal_fallback_nonplace": 0,
+    "illegal_fallback_place": 0
+  },
+  "pools": {
+    "v4_macro_v1": {
+      "wins": 799,
+      "draws": 4,
+      "losses": 698,
+      "wr_pct": 53.36,
+      "avg_round": 18.52,
+      "r25_pct": 0.0
+    },
+    "exploiter_v1": {
+      "wins": 584,
+      "draws": 1,
+      "losses": 967,
+      "wr_pct": 37.66,
+      "avg_round": 17.88,
+      "r25_pct": 0.0
+    },
+    "v4_champ_v3": {
+      "wins": 521,
+      "draws": 1,
+      "losses": 393,
+      "wr_pct": 56.99,
+      "avg_round": 18.03,
+      "r25_pct": 0.0
+    },
+    "Grandmaster": {
+      "wins": 302,
+      "draws": 0,
+      "losses": 242,
+      "wr_pct": 55.51,
+      "avg_round": 20.54,
+      "r25_pct": 1.5
+    },
+    "ProFarm": {
+      "wins": 288,
+      "draws": 0,
+      "losses": 152,
+      "wr_pct": 65.45,
+      "avg_round": 24.93,
+      "r25_pct": 54.5
+    },
+    "DFA_Mirror": {
+      "wins": 342,
+      "draws": 1,
+      "losses": 225,
+      "wr_pct": 60.3,
+      "avg_round": 27.72,
+      "r25_pct": 95.5
+    }
+  },
+  "key_teacher_actions": {
+    "PlaceDart": 78301,
+    "PlaceFarm": 21779,
+    "PlaceAce": 6959,
+    "UpgDartP1": 130467,
+    "UpgDartP2": 138387,
+    "UpgFarmP1": 37825,
+    "UpgFarmP2": 0,
+    "UpgAceP1": 3953,
+    "UpgAceP2": 18024,
+    "SellFarm": 18839,
+    "SellDart": 29776,
+    "SellAce": 787,
+    "ActSMFC": 16558,
+    "ActGZ": 575,
+    "TowerBoost": 14357,
+    "BloonBoost": 3591,
+    "ToggleDartTarget": 0
+  }
+}
