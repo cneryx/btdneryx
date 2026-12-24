@@ -1,0 +1,20 @@
+{
+  "stage": "train_e2_cross_vs_lam099_s301",
+  "run_name": "e2_cross_vs_lam099_s301",
+  "kind": "E2_cross",
+  "target": "lam099_s301",
+  "init_ckpt": "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+  "init_ckpt_sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+  "seed": 4202,
+  "completed_utc": "2026-12-24T08:36:24Z",
+  "elapsed_s": 498.23,
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "updates": 650,
+  "num_envs": 1024,
+  "rollout_steps": 128,
+  "learners": 1024,
+  "total_learner_transitions": 85196800,
+  "ckpt_path": "checkpoints_phase0/e2_cross_vs_lam099_s301/spatial_latest.pt",
+  "ckpt_sha256": "9b475ef36827635855ea54c249953327f4590c66b37751f9f16941418480a8f9",
+  "log_file": "logs/phase0_probes/e2_cross_vs_lam099_s301.log"
+}

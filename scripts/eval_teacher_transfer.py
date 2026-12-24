@@ -127,6 +127,7 @@ V4_ACTION_NAMES: List[str] = [
     "PlaceSpikesAiExit",
     "SellAce",
     "ToggleDartTarget",
+    "SendGroupedRainbows",
 ]
 assert len(V4_ACTION_NAMES) == SPATIAL_NUM_TYPES
 
@@ -1109,7 +1110,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     models: Dict[str, SpatialDFAGruPolicy] = {}
     for lb, pth in ckpt_paths.items():
         m, ck = load_spatial_model(str(pth), device, expected_sim_hash=sim_hash_val)
-        assert bool(ck.get("sim2real", True)) is True, f"Checkpoint {lb} does not have sim2real=True"
+        assert bool(ck.get("sim2real", False)) is True, f"Checkpoint {lb} does not have sim2real=True"
         m = m.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             m.gru.flatten_parameters()

@@ -22,7 +22,7 @@ bloon_boost_cooldown_s = 40.0
 bloon_boost_speed_mult = 1.20
 spikes_pierce = 20
 spikes_radius = 16.0
-spikes_cooldown_s = 0.0
+spikes_cooldown_s = 4.0
 spikes_max_rounds = 2
 
 [dart_monkey]
@@ -68,10 +68,10 @@ juggernaut_max_bounces = 0               # Real BTDB1/BTD5 Juggernaut does NOT b
 triple_dart_spread_deg = 12.5            # Live Sandbox 60Hz measured (~25 deg outer-to-outer = 12.5 deg half-spread)
 triple_dart_cooldown_s = 0.94
 
-# Super Monkey Fan Club (x-4) — BTDB1 v4.1 (11s), v6.23 (7 monkeys max, full-map), 0s initial cooldown!
+# Super Monkey Fan Club (x-4) — BTDB1 v6.24 (15s duration, 7 monkeys max, full-map), 0s initial cooldown!
 smfc_ability_cooldown_s = 50.0
 smfc_initial_cooldown_s = 0.0
-smfc_duration_s = 11.0
+smfc_duration_s = 15.0
 smfc_max_targets = 7
 smfc_radius = 9999.0
 smfc_attack_cooldown_s = 0.05
@@ -83,10 +83,10 @@ smfc_damage = 1
 base_cost = 1100.0                       # Verified live v6.24 HUD & wiki v6.23
 footprint_radius = 28.0                  # Tight Offside packing (~12-14 max farms, matches real BTDB1)
 
-# Path 1: More Bananas ($400) -> Plantation ($1400) -> Republic ($3200) -> BRF ($12500)
-path1_costs = [400.0, 1400.0, 3200.0, 12500.0]
-# Path 2: Long Life ($500) -> Valuable Bananas ($3500) -> Monkey Bank ($2800) -> BIA ($5700)
-path2_costs = [500.0, 3500.0, 2800.0, 5700.0]
+# Path 1: More Bananas ($400) -> Plantation ($1500) -> Republic ($3200) -> BRF ($12500)
+path1_costs = [400.0, 1500.0, 3200.0, 12500.0]
+# Path 2: Long Life ($250) -> Valuable Bananas ($3500) -> Monkey Bank ($2800) -> BIA ($5700)
+path2_costs = [250.0, 3500.0, 2800.0, 5700.0]
 
 # Exact BTDB1 Mobile/Steam income per round:
 # 0-0: 2x$60=$120 | 1-0: 3x$60=$180 | 2-0: 7x$60=$420 | 3-0: 15x$60=$900 | 4-0: 6x$600=$3600 (BTDB Mobile BRF!)
@@ -98,6 +98,7 @@ valuable_bananas_mult = 1.50             # +50% ($3600 -> $5400 for 4-2 BRF)
 bank_income_by_p1 = [675.0, 735.0, 945.0]
 bank_interest_rate = 0.10
 bank_capacity = 5000.0
+bank_eco_per_round = 30.0                # Authentic BTDB1 v3.6+ Monkey Bank (x-3) end-of-round eco bonus (+30 eco/round)
 
 bia_income_by_p1 = [1500.0, 1560.0, 1770.0]
 bia_interest_rate = 0.20

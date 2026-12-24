@@ -114,6 +114,7 @@ SPATIAL_ACTION_NAMES: List[str] = [
     "SpikesMid",
     "SellAce",
     "ToggleDartTarget",
+    "Send_GrpRainbow",
 ]
 
 
@@ -1288,6 +1289,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "v4_obs_dim": v4_obs_dim,
             "spatial_feat_dim": spatial_feat_dim,
             "spatial_num_types": int(btdb_env.SPATIAL_NUM_TYPES),
+            "v4_mask_version": str(getattr(btdb_env, "V4_MASK_VERSION", "unknown")),
             "device": str(device),
             "dtype": str(amp_dtype),
         },

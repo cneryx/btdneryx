@@ -530,13 +530,13 @@ mod tests {
         let mut st = MatchState::new(cfg.clone(), map.clone());
         st.pregame_remaining_s = 0.0;
 
-        // Place Red Hot Spikes at 50% track (and verify back-to-back placement has 0s cooldown!)
+        // Place Red Hot Spikes at 50% track (SIM-03: enforces 4.0s global power cooldown!)
         assert_eq!(
             st.apply_action(0, Action::PlaceSpikes { track_frac: 0.50 }),
             ActionResult::Applied
         );
         assert_eq!(st.players[0].spikes_left, 2);
-        assert_eq!(st.players[0].spikes_cooldown_s, 0.0);
+        assert!((st.players[0].spikes_cooldown_s - 4.0).abs() < 1e-4);
         assert_eq!(st.players[0].spike_piles.len(), 1);
         assert_eq!(st.players[0].spike_piles[0].pierce_left, 20);
 
@@ -812,7 +812,7 @@ mod tests {
     }
 
     #[test]
-    fn smfc_stacking_range_and_11s_duration() {
+    fn smfc_stacking_range_and_15s_duration() {
         let (cfg, map) = load_test_env();
         let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 18);
         st.players[0].cash = 100_000.0;
@@ -823,7 +823,7 @@ mod tests {
         for _ in 0..4 { st.apply_action(0, Action::Upgrade { tower_id: did, path: 1 }); }
         assert_eq!(st.apply_action(0, Action::ActivateAbility { tower_id: did }), ActionResult::Applied);
         let d = st.players[0].towers.iter().find(|t| t.id == did).unwrap();
-        assert!((d.smfc_remaining_s - 11.0).abs() < 1e-3, "BTDB1 SMFC duration must be 11.0s");
+        assert!((d.smfc_remaining_s - 15.0).abs() < 1e-3, "BTDB1 v6.24 SMFC duration must be 15.0s");
         let expected_smfc = cfg.towers.dart_monkey.smfc_range
             + cfg.towers.dart_monkey.long_range_bonus
             + cfg.towers.dart_monkey.enhanced_eyesight_bonus;
@@ -1117,18 +1117,21 @@ mod tests {
         }
         state.players[0].cash = 5000.0;
 
-        // P1 sells defense and floods 6x Bloon-Boosted Fast-Cooldown MOABs (exact Cycle 19 R20 all-in!)
+        // P1 floods a Bloon-Boosted R20 BFB + 6x Fast-Cooldown MOABs (exact R20 all-in requiring Ground Zero!)
+        let bfb_idx = cfg.bot_sends.bfb.expect("Bfb send");
         let fc_moab_idx = cfg.bot_sends.fc_moab.expect("FastCooldownMoab send");
-        state.players[1].cash = 30000.0;
+        state.players[1].cash = 40000.0;
+        state.players[1].lives = 100_000; // Keep P1 alive so P0's GZ defense vs R20 flood runs to completion
         let mut gz_activations = 0usize;
 
         // 4Hz decision cadence (frame_skip=5, 0.25s/action — matches RL training & authentic BTDB1 GZ sell-rebuy micro,
-        // since MOAB shells now absorb excess damage and 24 Bloon-Boosted child Ceramics cross Offside in ~4.8s!).
+        // since MOAB shells now absorb excess damage and Bloon-Boosted child Ceramics cross Offside in ~4.8s!).
         for step in 0..420 {
             if step == 12 {
                 state.apply_action(1, Action::BloonBoost);
+                state.apply_action(1, Action::SendBloon { send_idx: bfb_idx });
             }
-            if (12..48).contains(&step) && step % 6 == 0 {
+            if (16..52).contains(&step) && step % 6 == 0 {
                 state.apply_action(1, Action::SendBloon { send_idx: fc_moab_idx });
             }
             let p0_acts = bot.decide(&state, 0);
@@ -1147,7 +1150,17 @@ mod tests {
                 break;
             }
         }
-        assert!(gz_activations >= 1, "ProFarmBot v6 should upgrade to 2-4 Ground Zero and nuke the R20 FC-MOAB flood");
+        assert!(
+            gz_activations >= 1,
+            "ProFarmBot v6 should upgrade to 2-4 Ground Zero and nuke the R20 FC-MOAB flood (winner={:?}, lives=({},{}), cash={:.0}, round={}, tick={}, aces={:?})",
+            state.winner,
+            state.players[0].lives,
+            state.players[1].lives,
+            state.players[0].cash,
+            state.round,
+            state.tick,
+            state.players[0].towers.iter().filter(|t| t.kind == TowerKind::MonkeyAce).map(|t| (t.path1, t.path2, t.ability_cooldown)).collect::<Vec<_>>()
+        );
         assert!(
             state.players[0].lives > 0,
             "ProFarmBot v6 must survive 6x Bloon-Boosted R20 FC-MOABs via Ground Zero (lives={})",
@@ -2264,6 +2277,7 @@ mod tests {
         let mut max_darts_r6 = 0usize;
         let mut farms_by_r7 = 0usize;
         let mut plants_by_r8 = 0usize;
+        let mut plants_by_r10 = 0usize;
         let mut saw_jugg_r10 = false;
         let max_ticks = (260.0 * TICK_HZ) as usize;
         for _ in 0..max_ticks {
@@ -2285,13 +2299,23 @@ mod tests {
             if st.round <= 8 {
                 plants_by_r8 = plants_by_r8.max(np);
             }
+            if st.round <= 10 {
+                plants_by_r10 = plants_by_r10.max(np);
+            }
             if st.round <= 11 && st.players[0].towers.iter().any(|t| t.kind == TowerKind::DartMonkey && t.path1 >= 4) {
                 saw_jugg_r10 = true;
             }
         }
         assert!(max_darts_r6 <= 2, "GreedyExploiterBot should defend R1-R6 with <=2 Darts (got {max_darts_r6})");
         assert!(farms_by_r7 >= 2, "GreedyExploiterBot should have >=2 Farms by R7 (got {farms_by_r7})");
-        assert!(plants_by_r8 >= 2, "GreedyExploiterBot should have >=2 Plantations by R8 (got {plants_by_r8})");
+        assert!(
+            plants_by_r8 >= 1,
+            "GreedyExploiterBot should have >=1 Plantation by R8 under $1500 Plantation cost (got r8={plants_by_r8}, r10={plants_by_r10}, end_r={}, winner={:?}, lives=({},{}))",
+            st.round,
+            st.winner,
+            st.players[0].lives,
+            st.players[1].lives,
+        );
         assert!(saw_jugg_r10 || st.is_done(), "GreedyExploiterBot should transition to Juggernaut by R11");
         assert_ne!(st.winner, Some(Winner::Player1), "GreedyExploiterBot should not lose to DfaStandardBot (round={}, lives={})", st.round, st.players[0].lives);
     }
@@ -3404,7 +3428,12 @@ mod tests {
         st_bia.players[1].bloons.clear();
         st_bia.stall_timer_s = cfg.rounds.max_stall_after_spawn_s;
         st_bia.step(&[], &[]);
-        assert!((st_bia.players[0].eco - 300.0).abs() < 1e-3, "No same-round BIA eco bonus on mid-round upgrade");
+        // Mature x-3 Bank upgraded mid-round to x-4 BIA retains its x-3 Bank +$30 eco (NOT x-4 BIA +$80)
+        assert!(
+            (st_bia.players[0].eco - 330.0).abs() < 1e-3,
+            "Mid-round mature x-3 -> x-4 BIA must get x-3 Bank +$30 eco (330), not BIA +$80 (got {})",
+            st_bia.players[0].eco
+        );
         let fcfg = &cfg.towers.banana_farm;
         let expected_bank_bal = (fcfg.bank_income_by_p1[2] * (1.0 + fcfg.bank_interest_rate)).floor();
         let actual_bal = st_bia.players[0].towers.iter().find(|t| t.id == fid).unwrap().bank_balance;
@@ -3469,5 +3498,154 @@ mod tests {
         assert_eq!(st2.players[0].tower_by_slot(0).unwrap().id, st2.players[0].towers[0].id);
         assert_eq!(st2.players[0].tower_by_slot(23).unwrap().id, st2.players[0].towers[23].id);
         assert_eq!(st2.players[0].towers[24].obs_slot, u8::MAX);
+    }
+
+    #[test]
+    fn parity_v2026_4_sim01_through_sim07() {
+        let (cfg, map) = load_test_env();
+        assert_eq!(SIM_PHYSICS_VERSION, "btdb-sim-v2026.4-parity");
+
+        // SIM-01: SMFC 15.0s duration, 7 targets max
+        assert!((cfg.towers.dart_monkey.smfc_duration_s - 15.0).abs() < 1e-4);
+        assert_eq!(cfg.towers.dart_monkey.smfc_max_targets, 7);
+
+        // SIM-02: Plantation $1500, Long Life $250, x-3 Bank +$30/r eco, x-4 BIA +$80/r eco (no double-count)
+        let fcfg = &cfg.towers.banana_farm;
+        assert!((fcfg.path1_costs[1] - 1500.0).abs() < 1e-4);
+        assert!((fcfg.path2_costs[0] - 250.0).abs() < 1e-4);
+        assert!((fcfg.bank_eco_per_round - 30.0).abs() < 1e-4);
+        assert!((fcfg.bia_eco_per_round - 80.0).abs() < 1e-4);
+
+        let mut st_bank = MatchState::new_at_round(cfg.clone(), map.clone(), 10);
+        st_bank.pregame_remaining_s = 0.0;
+        st_bank.players[0].cash = 100_000.0;
+        st_bank.players[0].eco = 300.0;
+        let fspot = bots::find_best_spot(&st_bank, 0, TowerKind::BananaFarm, 80.0, 90.0).expect("farm");
+        let bank_id = place_and_upgrade(&mut st_bank, TowerKind::BananaFarm, fspot.0, fspot.1, 0, 3);
+        st_bank.players[0].towers.iter_mut().find(|t| t.id == bank_id).unwrap().bunches_emitted_this_round = 0;
+        st_bank.round_all_spawned = true;
+        st_bank.players[0].bloons.clear();
+        st_bank.players[1].bloons.clear();
+        st_bank.stall_timer_s = cfg.rounds.max_stall_after_spawn_s;
+        st_bank.step(&[], &[]);
+        assert!((st_bank.players[0].eco - 330.0).abs() < 1e-3, "x-3 Bank must give +30 eco/round");
+
+        // Upgrade to x-4 BIA and verify complete round gives +80 eco (NOT +110)
+        assert_eq!(st_bank.apply_action(0, Action::Upgrade { tower_id: bank_id, path: 1 }), ActionResult::Applied);
+        st_bank.players[0].towers.iter_mut().find(|t| t.id == bank_id).unwrap().bunches_emitted_this_round = 0;
+        st_bank.round_all_spawned = true;
+        st_bank.players[0].bloons.clear();
+        st_bank.players[1].bloons.clear();
+        st_bank.stall_timer_s = cfg.rounds.max_stall_after_spawn_s;
+        st_bank.step(&[], &[]);
+        assert!((st_bank.players[0].eco - 410.0).abs() < 1e-3, "x-4 BIA must give +80 eco/round without double-counting Bank +30");
+
+        // SIM-03: 4.0s global power cooldown floor across TowerBoost / BloonBoost / RoadSpikes
+        let mut st_pwr = MatchState::new_at_round(cfg.clone(), map.clone(), 5);
+        st_pwr.pregame_remaining_s = 0.0;
+        st_pwr.players[0].tower_boost_cooldown_s = 0.0;
+        st_pwr.players[0].bloon_boost_cooldown_s = 0.0;
+        st_pwr.players[0].spikes_cooldown_s = 0.0;
+        assert_eq!(st_pwr.apply_action(0, Action::PlaceSpikes { track_frac: 0.9 }), ActionResult::Applied);
+        assert_eq!(st_pwr.apply_action(0, Action::PlaceSpikes { track_frac: 0.9 }), ActionResult::RejectedCooldownOrUnavailable);
+        assert_eq!(st_pwr.apply_action(0, Action::TowerBoost), ActionResult::RejectedCooldownOrUnavailable);
+        assert_eq!(st_pwr.apply_action(0, Action::BloonBoost), ActionResult::RejectedCooldownOrUnavailable);
+        // After 3.9s still locked; after 4.1s unlocked!
+        for _ in 0..78 { st_pwr.step(&[], &[]); }
+        assert_eq!(st_pwr.apply_action(0, Action::TowerBoost), ActionResult::RejectedCooldownOrUnavailable);
+        for _ in 0..4 { st_pwr.step(&[], &[]); }
+        assert_eq!(st_pwr.apply_action(0, Action::TowerBoost), ActionResult::Applied);
+        // TowerBoost imposes 40s on itself and 4.0s floor on BloonBoost & Spikes
+        assert!((st_pwr.players[0].tower_boost_cooldown_s - 40.0).abs() < 1e-3);
+        assert!((st_pwr.players[0].bloon_boost_cooldown_s - 4.0).abs() < 1e-3);
+        assert!((st_pwr.players[0].spikes_cooldown_s - 4.0).abs() < 1e-3);
+        assert_eq!(st_pwr.apply_action(0, Action::BloonBoost), ActionResult::RejectedCooldownOrUnavailable);
+        assert_eq!(st_pwr.apply_action(0, Action::PlaceSpikes { track_frac: 0.9 }), ActionResult::RejectedCooldownOrUnavailable);
+
+        // SIM-04: GroupedZebras unlocks R11; plain $550 GroupedRainbows unlocks R13 with 0 eco & 4 bloons
+        let zeb_idx = cfg.send_index_by_name("GroupedZebras").expect("GroupedZebras");
+        assert_eq!(cfg.sends[zeb_idx].unlock_round, 11);
+        let rbw_idx = cfg.send_index_by_name("GroupedRainbows").expect("GroupedRainbows");
+        assert_eq!(rbw_idx, 23, "GroupedRainbows must be appended at index 23 to keep 0..=22 invariant");
+        assert_eq!(cfg.sends[rbw_idx].unlock_round, 13);
+        assert!((cfg.sends[rbw_idx].cost - 550.0).abs() < 1e-4);
+        assert!((cfg.sends[rbw_idx].eco_delta - 0.0).abs() < 1e-4);
+        assert_eq!(cfg.sends[rbw_idx].count, 4);
+        assert!(!cfg.sends[rbw_idx].camo && !cfg.sends[rbw_idx].regrow);
+
+        // SIM-05: RoadSpikePile ceramic_bonus / moab_bonus do NOT cascade into child layers
+        let mut st_sp = MatchState::new(cfg.clone(), map.clone());
+        st_sp.pregame_remaining_s = 100.0;
+        let sp_dist = 250.0_f32;
+        let (sx, sy) = map.ai_path.sample_pos(sp_dist);
+        st_sp.players[0].spike_piles.push(state::RoadSpikePile {
+            x: sx,
+            y: sy,
+            dist: sp_dist,
+            pierce_left: 1,
+            rounds_left: 2,
+            dmg_type: bloon::DamageType::Normal,
+            ceramic_bonus: 3,
+            moab_bonus: 3,
+            is_mine: false,
+        });
+        // Ceramic with 1 HP hits 1 spike (base=1, ceram_bonus=3): must pop Ceramic into 2 Rainbows (NOT Zebras/Blacks!)
+        let mut ceram = bloon::Bloon::spawn(
+            st_sp.players[0].alloc_id(),
+            BloonKind::Ceramic,
+            BloonKind::Ceramic,
+            sp_dist - 4.0,
+            false,
+            false,
+            false,
+            16,
+            &cfg.bloons,
+            &map,
+        );
+        ceram.hp = 1;
+        st_sp.players[0].bloons.push(ceram);
+        for _ in 0..5 {
+            st_sp.step(&[], &[]);
+        }
+        let child_kinds: Vec<BloonKind> = st_sp.players[0].bloons.iter().map(|b| b.kind).collect();
+        assert_eq!(
+            child_kinds,
+            vec![BloonKind::Rainbow, BloonKind::Rainbow],
+            "SIM-05: ceramic_bonus on RoadSpikePile must NOT cascade into Rainbow children (got {:?})",
+            child_kinds
+        );
+
+        // SIM-06: Action::SetTarget has 0.0s cooldown in btdb-sim
+        let mut st_tgt = MatchState::new(cfg.clone(), map.clone());
+        let dspot = bots::find_best_spot(&st_tgt, 0, TowerKind::DartMonkey, 294.0, 256.0).expect("dart");
+        let dtid = place_and_upgrade(&mut st_tgt, TowerKind::DartMonkey, dspot.0, dspot.1, 0, 0);
+        assert_eq!(st_tgt.apply_action(0, Action::SetTarget { tower_id: dtid, mode: TargetMode::Strong }), ActionResult::Applied);
+        assert_eq!(st_tgt.players[0].towers[0].target_cd_s, 0.0);
+        assert_eq!(st_tgt.players[0].target_toggle_cd_s, 0.0);
+        assert_eq!(st_tgt.apply_action(0, Action::SetTarget { tower_id: dtid, mode: TargetMode::Last }), ActionResult::Applied);
+        assert_eq!(st_tgt.players[0].towers[0].target_mode, TargetMode::Last);
+
+        // SIM-07: 3-x Spike-o-pult gets +1 (3-1) / +3 (3-2) pierce crosspath matching 4-x Juggernaut
+        for (p2, expected_pierce) in [(0u8, 50u16), (1, 51), (2, 53)] {
+            let mut st_spult = MatchState::new(cfg.clone(), map.clone());
+            st_spult.pregame_remaining_s = 100.0;
+            let spot = bots::find_best_spot(&st_spult, 0, TowerKind::DartMonkey, 294.0, 256.0).expect("dart");
+            place_and_upgrade(&mut st_spult, TowerKind::DartMonkey, spot.0, spot.1, 3, p2);
+            spawn_bloon_at(&mut st_spult, BloonKind::Ceramic, 290.0, false, 16);
+            let mut fired_pierce = None;
+            for _ in 0..10 {
+                st_spult.step(&[], &[]);
+                if let Some(pr) = st_spult.players[0].projectiles.iter().find(|p| p.kind == projectile::ProjectileKind::SpikeBall) {
+                    fired_pierce = Some(pr.pierce_left);
+                    break;
+                }
+            }
+            assert_eq!(
+                fired_pierce,
+                Some(expected_pierce),
+                "SIM-07: 3-{p2} Spike-o-pult must fire with {expected_pierce} pierce (got {:?})",
+                fired_pierce
+            );
+        }
     }
 }

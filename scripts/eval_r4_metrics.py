@@ -856,32 +856,15 @@ def format_comparison_md(report: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-RETIRED_LEAKED_ARCHIVES: Tuple[str, ...] = ("offside_dfa_brf_r14_35_v4.btdbarch",)
+from scripts.build_fork_archive import (
+    RETIRED_LEAKED_ARCHIVES,
+    check_fork_archive_not_retired,
+)
 
 
 def check_lategame_archive_not_retired(archive_path: str, allow_retired: bool = False) -> Optional[str]:
-    """
-    Guards against accidentally running future held-out evaluations against retired leaked
-    archives (notably `offside_dfa_brf_r14_35_v4.btdbarch`, which had twin-shuffle leakage
-    across train/eval). Future Step 2c archives must split by source episode before mirroring
-    and fork neural-only slots.
-    """
-    name = Path(archive_path).name
-    if name in RETIRED_LEAKED_ARCHIVES:
-        msg = (
-            f"RETIRED ARCHIVE: '{archive_path}' had twin-shuffle leakage across train/eval and is "
-            f"retired for future held-out evals. Future Step 2c archives must split by source "
-            f"episode before mirroring and fork neural-only slots."
-        )
-        if not allow_retired:
-            raise ValueError(
-                f"{msg} Supply a clean episode-split archive via --lategame-archive, or pass "
-                f"--allow-retired-archive strictly for historical reproduction."
-            )
-        warnings.warn(msg, UserWarning, stacklevel=2)
-        print(f"[WARN][RETIRED-ARCHIVE] {msg}", file=sys.stderr, flush=True)
-        return msg
-    return None
+    """Delegates to `scripts.build_fork_archive.check_fork_archive_not_retired` (single source of truth)."""
+    return check_fork_archive_not_retired(archive_path, allow_retired=allow_retired)
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
@@ -1053,7 +1036,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "update": int(ck_c.get("update", -1)),
             "critic_arch": str(ck_c.get("critic_arch", "unknown")),
             "vf_loss": str(ck_c.get("vf_loss", "unknown")),
-            "sim2real": bool(ck_c.get("sim2real", True)),
+            "sim2real": bool(ck_c.get("sim2real", False)),
             "placement_oracle_overall": pq,
             "matches": matches,
         }

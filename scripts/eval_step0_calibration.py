@@ -737,7 +737,7 @@ def load_models_ctx(
         assert pth.exists(), f"Missing checkpoint: {pth}"
         prov[lb] = {"path": rel, "sha256": sha256_file(pth)}
         m, ck = load_spatial_model(str(pth), device, expected_sim_hash=sim_hash_val)
-        assert bool(ck.get("sim2real", True)) is True, f"{lb} does not have sim2real=True"
+        assert bool(ck.get("sim2real", False)) is True, f"{lb} does not have sim2real=True"
         m = m.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             m.gru.flatten_parameters()
@@ -868,9 +868,10 @@ def run_calibration(args: argparse.Namespace) -> Dict[str, Any]:
             flush=True,
         )
 
-        # Step 3 V5 Trigger check on validation sweep for PPO baselines
+        # Step 3 V5 Trigger check on validation sweep for PPO baselines (filtered to PPO_NAMES opponents!)
         if m_name in PPO_NAMES:
             base_dk = dec_key(1.0, "stochastic")
+            ppo_opps = [o for o in opps if o in PPO_NAMES] or opps
             best_mean_gain = None
             best_opp_gain = None
             for t in VAL_TEMPS:
@@ -878,14 +879,14 @@ def run_calibration(args: argparse.Namespace) -> Dict[str, Any]:
                     continue
                 dk = dec_key(t, "greedy")
                 mdiff = bootstrap_diff_across_opps(
-                    [recs_by_dec[dk][o] for o in opps],
-                    [recs_by_dec[base_dk][o] for o in opps],
+                    [recs_by_dec[dk][o] for o in ppo_opps],
+                    [recs_by_dec[base_dk][o] for o in ppo_opps],
                     n_resamples=args.bootstrap_resamples,
                 )
                 cand_m = {"dec_key": dk, **mdiff}
                 if best_mean_gain is None or cand_m["mean_diff_pp"] > best_mean_gain["mean_diff_pp"]:
                     best_mean_gain = cand_m
-                for o in opps:
+                for o in ppo_opps:
                     odiff = bootstrap_diff_ci(
                         recs_by_dec[dk][o], recs_by_dec[base_dk][o],
                         n_resamples=args.bootstrap_resamples,

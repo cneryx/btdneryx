@@ -1067,7 +1067,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             m = m.to(device=device, dtype=amp_dtype).eval()
             if use_cuda:
                 m.gru.flatten_parameters()
-            s2r = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype) if bool(ck.get("sim2real", True)) else None
+            s2r = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype) if bool(ck.get("sim2real", False)) else None
             return m, s2r
 
         m_mac, s_mac = _load_opp(args.macro_v1_ckpt)

@@ -1,0 +1,20 @@
+{
+  "stage": "train_e1_self_vs_lam095_s302",
+  "run_name": "e1_self_vs_lam095_s302",
+  "kind": "E1_self",
+  "target": "lam095_s302",
+  "init_ckpt": "checkpoints_step2a/lam095_s302/spatial_latest.pt",
+  "init_ckpt_sha256": "78bd36c13c503f7d49ff4b6b06909a331eee1a41d0628604b991bb740bf98231",
+  "seed": 4101,
+  "completed_utc": "2026-12-24T08:11:26Z",
+  "elapsed_s": 497.93,
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "updates": 650,
+  "num_envs": 1024,
+  "rollout_steps": 128,
+  "learners": 1024,
+  "total_learner_transitions": 85196800,
+  "ckpt_path": "checkpoints_phase0/e1_self_vs_lam095_s302/spatial_latest.pt",
+  "ckpt_sha256": "a8cbf61a77eab2cd150be936e2ff8682a8a0565fd5bd9fd3f324a1e5ea1aab25",
+  "log_file": "logs/phase0_probes/e1_self_vs_lam095_s302.log"
+}

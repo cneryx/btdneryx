@@ -50,7 +50,7 @@ from scripts.eval_v5_scoreboard import (
     solve_zero_sum_nash,
 )
 
-EXPECTED_SIM_HASH = "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228"
+EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
 ARM_A_CKPT = REPO_ROOT / "checkpoints_step1_ab" / "arm_a_oracle_ptr" / "latest.pt"
 
 
@@ -61,7 +61,8 @@ def _device() -> torch.device:
 def test_1_fork_archive_is_forked_and_burnin_zero_grad() -> None:
     dev = _device()
     N = 8
-    env = btdb_env.VecOffsideEnv("data", N, 6, 300, 5, 0.0, False, ["data/maps/offside.toml"], 0, True, False)
+    # Neural-only slots (mode=0) MUST fork cleanly when fork_prob=1.0
+    env = btdb_env.VecOffsideEnv("data", N, 6, 300, 0, 0.0, False, ["data/maps/offside.toml"], 0, True, False)
     sim_hash = env.sim_hash()
     assert sim_hash == EXPECTED_SIM_HASH, f"sim_hash drifted: {sim_hash}"
 
@@ -69,12 +70,18 @@ def test_1_fork_archive_is_forked_and_burnin_zero_grad() -> None:
     tm = np.empty((N, V5_NUM_TYPES), dtype=np.bool_)
     pm = np.empty((N, V5_NUM_PTR_TYPES), dtype=np.uint32)
     cand = np.empty((N, 3, 2), dtype=np.uint64)
+    obs1 = np.empty((N, V5_OBS_DIM), dtype=np.uint16)
+    tm1 = np.empty((N, V5_NUM_TYPES), dtype=np.bool_)
+    pm1 = np.empty((N, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    cand1 = np.empty((N, 3, 2), dtype=np.uint64)
     rew = np.empty((N,), dtype=np.float32)
     done = np.empty((N,), dtype=np.float32)
     rnd = np.empty((N,), dtype=np.int32)
     win = np.empty((N,), dtype=np.int32)
     aw = np.ones((N,), dtype=np.uint8)
     dt = np.ones((N,), dtype=np.uint8)
+    aw1 = np.ones((N,), dtype=np.uint8)
+    dt1 = np.ones((N,), dtype=np.uint8)
     is_forked = np.zeros((N,), dtype=np.uint8)
 
     # Harvest real mid-game snapshots from a drill_mix env (R11, R17, R21)
@@ -99,22 +106,27 @@ def test_1_fork_archive_is_forked_and_burnin_zero_grad() -> None:
             failed_hash = True
         assert failed_hash, "load_fork_archive must reject mismatched sim_hash"
 
-        # Set fork_prob = 1.0 on short max_ticks=300 env so episodes terminate quickly and fork!
+        # Set fork_prob = 1.0 on short max_ticks=300 neural-only env (mode=0) so episodes terminate quickly and fork!
         env.set_fork_archive(loaded_snaps, 1.0)
         assert env.fork_archive_len == 3
-        env.reset_v5_into_bf16(obs, tm, pm, place_mode="oracle_ptr", cand_bits_p0=cand)
+        env.reset_v5_into_bf16(
+            obs, tm, pm, place_mode="oracle_ptr", cand_bits_p0=cand,
+            obs_p1=obs1, type_mask_p1=tm1, ptr_mask_p1=pm1, cand_bits_p1=cand1,
+        )
 
         z = np.zeros((N,), dtype=np.int64)
         forked_hits = 0
         for _ in range(80):
             env.step_v5_into_bf16(
-                z, z, z, None, None, None,
+                z, z, z, z, z, z,
                 obs, tm, pm, rew, done, rnd, win, aw, dt,
-                place_mode="oracle_ptr", cand_bits_p0=cand, is_forked_out=is_forked,
+                place_mode="oracle_ptr", cand_bits_p0=cand,
+                obs_p1=obs1, type_mask_p1=tm1, ptr_mask_p1=pm1, cand_bits_p1=cand1,
+                awake_p1=aw1, dt_p1=dt1, is_forked_out=is_forked,
             )
             if (done > 0.5).any():
                 d_idx = np.flatnonzero(done > 0.5)
-                assert np.all(is_forked[d_idx] == 1), f"fork_prob=1.0 must set is_forked=1 on done, got {is_forked[d_idx]}"
+                assert np.all(is_forked[d_idx] == 1), f"fork_prob=1.0 must set is_forked=1 on done for neural slots, got {is_forked[d_idx]}"
                 # Every forked slot must now be at an archive round >= 11
                 for i in d_idx:
                     assert env.snapshot_env_round(int(i)) >= 11
@@ -124,15 +136,39 @@ def test_1_fork_archive_is_forked_and_burnin_zero_grad() -> None:
                 assert np.all(is_forked == 0), "is_forked must be 0 when done == 0"
         assert forked_hits > 0, "Expected at least one episode termination + fork"
 
-        # Clear fork archive and confirm is_forked == 0 on next done
-        env.clear_fork_archive()
-        assert env.fork_archive_len == 0
-        env.reset_v5_into_bf16(obs, tm, pm, place_mode="oracle_ptr", cand_bits_p0=cand)
+        # Neural-only slot guard: scripted bot env (mode=5) MUST NEVER fork even with fork_prob=1.0!
+        bot_env = btdb_env.VecOffsideEnv("data", N, 6, 300, 5, 0.0, False, ["data/maps/offside.toml"], 0, True, False)
+        bot_env.set_fork_archive(loaded_snaps, 1.0)
+        bot_env.reset_v5_into_bf16(obs, tm, pm, place_mode="oracle_ptr", cand_bits_p0=cand)
+        bot_done_seen = False
         for _ in range(80):
-            env.step_v5_into_bf16(
+            bot_env.step_v5_into_bf16(
                 z, z, z, None, None, None,
                 obs, tm, pm, rew, done, rnd, win, aw, dt,
                 place_mode="oracle_ptr", cand_bits_p0=cand, is_forked_out=is_forked,
+            )
+            assert np.all(is_forked == 0), f"Scripted bot slot must NEVER fork, got {is_forked}"
+            if (done > 0.5).any():
+                bot_done_seen = True
+                for i in np.flatnonzero(done > 0.5):
+                    assert bot_env.snapshot_env_round(int(i)) == 1
+                break
+        assert bot_done_seen, "Expected scripted bot episode to terminate and reset to R1"
+
+        # Clear fork archive and confirm is_forked == 0 on next done
+        env.clear_fork_archive()
+        assert env.fork_archive_len == 0
+        env.reset_v5_into_bf16(
+            obs, tm, pm, place_mode="oracle_ptr", cand_bits_p0=cand,
+            obs_p1=obs1, type_mask_p1=tm1, ptr_mask_p1=pm1, cand_bits_p1=cand1,
+        )
+        for _ in range(80):
+            env.step_v5_into_bf16(
+                z, z, z, z, z, z,
+                obs, tm, pm, rew, done, rnd, win, aw, dt,
+                place_mode="oracle_ptr", cand_bits_p0=cand,
+                obs_p1=obs1, type_mask_p1=tm1, ptr_mask_p1=pm1, cand_bits_p1=cand1,
+                awake_p1=aw1, dt_p1=dt1, is_forked_out=is_forked,
             )
             assert np.all(is_forked == 0)
             if (done > 0.5).any():

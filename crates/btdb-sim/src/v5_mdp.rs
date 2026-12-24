@@ -21,12 +21,12 @@ use crate::placement_oracle::V5OracleCandidates;
 use crate::state::{MatchState, SpatialScratch, MAX_SEND_QUEUE};
 use crate::tower::{AceFlightPath, TargetMode, Tower, TowerKind};
 
-pub const V5_NUM_TYPES: usize = 51;
+pub const V5_NUM_TYPES: usize = 52;
 pub const V5_PTR_TYPE_START: usize = 6;
 pub const V5_NUM_PTR_TYPES: usize = 14;
 pub const V5_PLACE_TYPES: [usize; 3] = [3, 4, 5];
 pub const V5_SEND_TYPE_START: usize = 28;
-pub const V5_NUM_SENDS: usize = 23;
+pub const V5_NUM_SENDS: usize = 24;
 pub const V5_MICRO_CELLS: usize = 16;
 
 /// Privileged indices inside the V5 tail (`[994..1030)`) that must be zeroed under `sim2real` masking:
@@ -86,6 +86,7 @@ pub const V5_ACTION_NAMES: [&str; V5_NUM_TYPES] = [
     "SendFastCooldownBfb",
     "SendZomg",
     "SendFastCooldownZomg",
+    "SendGroupedRainbows",
 ];
 
 /// Dual V5 placement head mode.
@@ -930,7 +931,7 @@ pub fn decode_v5_action(
                 Action::PlaceSpikes { track_frac: 0.65 }
             }
         }
-        28..=50 => {
+        28..=51 => {
             mdp.wait_rem = 1;
             Action::SendBloon {
                 send_idx: act.action_type - V5_SEND_TYPE_START,
@@ -1151,14 +1152,24 @@ mod tests {
         assert_eq!(pmask[8], 1u32 << 2);
         assert_eq!(pmask[9], 1u32 << 2);
 
-        // Apply SetTargetStrong on slot 0 -> triggers target_cd_s = 4.0 -> all SetTarget* masked for slot 0!
+        // Apply SetTargetStrong on slot 0 -> SIM-06 authentic 0.0s cooldown: Strong (ptr 5) is now masked
+        // (already Strong) while First/Last/Close remain legal immediately; explicit target_cd_s > 0 still gates all.
         let act = decode_v5_action(&st, 0, V5Action { action_type: 11, arg1: 0, arg2: 0 }, &mut mdp, V5PlaceMode::ResUNetMicro, None);
         assert_eq!(st.apply_action(0, act), ActionResult::Applied);
         compute_v5_masks_into(
             &st, 0, &mut mdp, V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs,
             &mut tmask, &mut pmask,
         );
-        assert_eq!(pmask[3] | pmask[4] | pmask[5] | pmask[6], 0, "Dart target_cd_s must gate all SetTarget*");
+        assert_eq!(pmask[5], 0, "Already-Strong Dart must mask SetTargetStrong");
+        assert_eq!(pmask[3], 1u32 << 0);
+        assert_eq!(pmask[4], 1u32 << 0);
+        assert_eq!(pmask[6], 1u32 << 0);
+        st.players[0].towers[0].target_cd_s = 1.0;
+        compute_v5_masks_into(
+            &st, 0, &mut mdp, V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs,
+            &mut tmask, &mut pmask,
+        );
+        assert_eq!(pmask[3] | pmask[4] | pmask[5] | pmask[6], 0, "Non-zero Dart target_cd_s must gate all SetTarget*");
     }
 
     #[test]

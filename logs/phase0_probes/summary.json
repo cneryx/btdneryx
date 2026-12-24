@@ -1,0 +1,411 @@
+{
+  "provenance": {
+    "timestamp_utc": "2026-12-24T08:57:24Z",
+    "git_rev": "4454785",
+    "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+    "sim_physics_version": "btdb-sim-v2026.3-gate0-frozen"
+  },
+  "probe_0_1_r18_draws": {
+    "n_draws": 125,
+    "pooled_wdl": "71-125-4",
+    "pooled_score_pct": 66.75,
+    "draw_rate_pct": 62.5,
+    "draw_causes": {
+      "same_tick_double_ko": 125
+    },
+    "fatal_leak_kinds": {
+      "Sent:Moab": 250
+    },
+    "delta_first_moab_steps": {
+      "0": 125
+    },
+    "unspent_tb_any_seat_pct": 72.8,
+    "timing_perturbation": {
+      "exact_replay": {
+        "DRAW": 125
+      },
+      "p0_delayed_1step": {
+        "P1_WIN": 125
+      },
+      "p1_delayed_1step": {
+        "P0_WIN": 125
+      }
+    },
+    "all_same_tick_sent_moab_ko": true,
+    "by_matchup": {
+      "lam095_s301_vs_v4_macro_v1": {
+        "wdl": "47-51-2",
+        "score_pct": 72.5,
+        "n_draws": 51,
+        "draw_rate_pct": 51.0
+      },
+      "lam099_s302_vs_v4_macro_v1": {
+        "wdl": "24-74-2",
+        "score_pct": 61.0,
+        "n_draws": 74,
+        "draw_rate_pct": 74.0
+      }
+    }
+  },
+  "probe_0_2_exploitability": {
+    "target_exploitability_summary": {
+      "lam095_s302": {
+        "e1_name": "e1_self_vs_lam095_s302",
+        "e1_score_pct": 96.88,
+        "e1_med_win_round": 13.0,
+        "e2_name": "e2_cross_vs_lam095_s302",
+        "e2_score_pct": 98.0,
+        "e2_med_win_round": 11.0,
+        "worst_exploiter_name": "e2_cross_vs_lam095_s302",
+        "worst_exploiter_score_pct": 98.0,
+        "worst_exploiter_med_win_round": 11.0,
+        "passes_g1_proxy": false
+      },
+      "lam099_s301": {
+        "e1_name": "e1_self_vs_lam099_s301",
+        "e1_score_pct": 99.75,
+        "e1_med_win_round": 14.0,
+        "e2_name": "e2_cross_vs_lam099_s301",
+        "e2_score_pct": 100.0,
+        "e2_med_win_round": 11.0,
+        "worst_exploiter_name": "e2_cross_vs_lam099_s301",
+        "worst_exploiter_score_pct": 100.0,
+        "worst_exploiter_med_win_round": 11.0,
+        "passes_g1_proxy": false
+      }
+    },
+    "exploiter_cells": {
+      "e1_self_vs_lam095_s302": {
+        "wdl": "387-1-12",
+        "score_pct": 96.88,
+        "ci95_pct": [
+          95.12,
+          98.38
+        ],
+        "avg_win_round": 13.11,
+        "med_win_round": 13.0,
+        "r18_plus_games_pct": 0.0,
+        "top_sends_per_win": [
+          [
+            "SendSpacedWhites",
+            16.12
+          ],
+          [
+            "SendSpacedPinks",
+            13.93
+          ],
+          [
+            "SendSpacedBlacks",
+            11.15
+          ],
+          [
+            "SendSpacedLeads",
+            9.2
+          ]
+        ]
+      },
+      "e2_cross_vs_lam095_s302": {
+        "wdl": "392-0-8",
+        "score_pct": 98.0,
+        "ci95_pct": [
+          96.5,
+          99.25
+        ],
+        "avg_win_round": 10.89,
+        "med_win_round": 11.0,
+        "r18_plus_games_pct": 0.0,
+        "top_sends_per_win": [
+          [
+            "SendSpacedLeads",
+            9.28
+          ],
+          [
+            "SendSpacedWhites",
+            2.37
+          ],
+          [
+            "SendGroupedBlues",
+            1.44
+          ],
+          [
+            "SendSpacedPinks",
+            0.51
+          ]
+        ]
+      },
+      "e1_self_vs_lam099_s301": {
+        "wdl": "399-0-1",
+        "score_pct": 99.75,
+        "ci95_pct": [
+          99.25,
+          100.0
+        ],
+        "avg_win_round": 14.0,
+        "med_win_round": 14.0,
+        "r18_plus_games_pct": 0.0,
+        "top_sends_per_win": [
+          [
+            "SendGroupedZebras",
+            28.3
+          ],
+          [
+            "SendSpacedLeads",
+            1.36
+          ],
+          [
+            "SendGroupedYellows",
+            0.58
+          ],
+          [
+            "SendSpacedBlacks",
+            0.55
+          ]
+        ]
+      },
+      "e2_cross_vs_lam099_s301": {
+        "wdl": "400-0-0",
+        "score_pct": 100.0,
+        "ci95_pct": [
+          100.0,
+          100.0
+        ],
+        "avg_win_round": 10.97,
+        "med_win_round": 11.0,
+        "r18_plus_games_pct": 0.0,
+        "top_sends_per_win": [
+          [
+            "SendSpacedLeads",
+            11.81
+          ],
+          [
+            "SendSpacedWhites",
+            3.85
+          ],
+          [
+            "SendGroupedGreens",
+            0.49
+          ],
+          [
+            "SendGroupedBlues",
+            0.29
+          ]
+        ]
+      }
+    },
+    "v4_macro_v1_baseline": {
+      "v4_macro_v1": {
+        "wdl": "44-312-44",
+        "score_pct": 50.0,
+        "ci95_pct": [
+          50.0,
+          50.0
+        ]
+      },
+      "exp_macro": {
+        "wdl": "5-0-395",
+        "score_pct": 1.25,
+        "ci95_pct": [
+          0.25,
+          2.5
+        ]
+      },
+      "exp_g3": {
+        "wdl": "344-0-56",
+        "score_pct": 86.0,
+        "ci95_pct": [
+          82.5,
+          89.25
+        ]
+      },
+      "v4_psro_g3": {
+        "wdl": "69-249-82",
+        "score_pct": 48.38,
+        "ci95_pct": [
+          45.5,
+          51.25
+        ]
+      },
+      "baked_W": {
+        "wdl": "170-1-229",
+        "score_pct": 42.62,
+        "ci95_pct": [
+          37.75,
+          47.62
+        ]
+      },
+      "pool_exp_g2": {
+        "wdl": "396-0-4",
+        "score_pct": 99.0,
+        "ci95_pct": [
+          98.0,
+          99.75
+        ]
+      },
+      "pool_v4_champ_v3": {
+        "wdl": "309-78-13",
+        "score_pct": 87.0,
+        "ci95_pct": [
+          84.5,
+          89.38
+        ]
+      }
+    },
+    "v4_macro_v1_aggregates": {
+      "mean_vs_3ppo": {
+        "n_seeds": 200,
+        "mean_pct": 45.75,
+        "ci95_lo_pct": 44.58,
+        "ci95_hi_pct": 46.83
+      },
+      "mean_vs_all7": {
+        "n_seeds": 200,
+        "mean_pct": 59.18,
+        "ci95_lo_pct": 58.14,
+        "ci95_hi_pct": 60.18
+      }
+    },
+    "untested_pool_cells": {
+      "lam095_s302": {
+        "pool_exp_g2": {
+          "wdl": "399-0-1",
+          "score_pct": 99.75,
+          "ci95_pct": [
+            99.25,
+            100.0
+          ]
+        },
+        "pool_v4_champ_v3": {
+          "wdl": "326-1-73",
+          "score_pct": 81.62,
+          "ci95_pct": [
+            77.88,
+            85.25
+          ]
+        }
+      },
+      "lam099_s301": {
+        "pool_exp_g2": {
+          "wdl": "399-0-1",
+          "score_pct": 99.75,
+          "ci95_pct": [
+            99.25,
+            100.0
+          ]
+        },
+        "pool_v4_champ_v3": {
+          "wdl": "294-5-101",
+          "score_pct": 74.12,
+          "ci95_pct": [
+            69.88,
+            78.38
+          ]
+        }
+      }
+    }
+  },
+  "probe_0_3_r13_parity": {
+    "frozen_exp_vs_dfa_ref": {
+      "exp_wdl": "101-0-299",
+      "exp_score_pct": 25.25,
+      "exp_ci95_pct": [
+        20.0,
+        31.0
+      ],
+      "dfa_score_pct": 74.75,
+      "dfa_ci95_pct": [
+        69.0,
+        80.25
+      ],
+      "avg_terminal_round": 15.81,
+      "med_terminal_round": 16.0,
+      "rush_lt18_exp_wins": 100,
+      "rush_lt18_exp_pct_of_games": 25.0,
+      "terminal_round_hist": {
+        "11": 2,
+        "13": 38,
+        "14": 55,
+        "15": 8,
+        "16": 182,
+        "17": 70,
+        "18": 38,
+        "19": 7
+      },
+      "top_sends_per_game": [
+        [
+          "Send_GrpZebra",
+          48.07
+        ],
+        [
+          "Send_SpcPink",
+          28.75
+        ],
+        [
+          "Send_SpcBlack",
+          24.03
+        ],
+        [
+          "Send_SpcWhite",
+          22.96
+        ],
+        [
+          "Send_SpcLead",
+          8.05
+        ]
+      ]
+    },
+    "fresh_exp_vs_patched_dfa_ref": {
+      "exp_wdl": "400-0-0",
+      "exp_score_pct": 100.0,
+      "exp_ci95_pct": [
+        100.0,
+        100.0
+      ],
+      "dfa_score_pct": 0.0,
+      "dfa_ci95_pct": [
+        0.0,
+        0.0
+      ],
+      "avg_terminal_round": 14.26,
+      "med_terminal_round": 14.0,
+      "rush_lt18_exp_wins": 349,
+      "rush_lt18_exp_pct_of_games": 87.25,
+      "terminal_round_hist": {
+        "12": 2,
+        "13": 170,
+        "14": 141,
+        "15": 1,
+        "16": 35,
+        "18": 50,
+        "19": 1
+      },
+      "top_sends_per_game": [
+        [
+          "Send_SpcLead",
+          29.35
+        ],
+        [
+          "Send_SpcBlack",
+          28.24
+        ],
+        [
+          "Send_SpcPink",
+          27.27
+        ],
+        [
+          "Send_SpcBlue",
+          14.61
+        ],
+        [
+          "Send_GrpZebra",
+          13.32
+        ]
+      ]
+    }
+  },
+  "phase_0_4_decision": {
+    "recommended_sim_version": "btdb-sim-v2026.3-gate0-frozen",
+    "r13_frozen_flipped": true,
+    "r13_fresh_exploited_script": true,
+    "rationale": "No P0 sim-parity bug across Probes 0.1-0.3: (1) Probe 0.1 proves 125/125 (100%) R18 draws are same-tick Sent:Moab mutual KOs (policy-basin race, 125/125 broken by a +/-1-step shift, not a sim defect); (2) Probe 0.2 proves both Step 2a incumbents are 98-100% exploitable at R10-R14 (SpacedLeads/GroupedZebras), making Phase 1 harness fixes + fresh-exploiter PFSP the immediate bottleneck; (3) Probe 0.3 flips frozen exp_vs_dfa_ref from 400-0-0 (0% DFA) to 101-0-299 (74.75% DFA) with zero state edits, while the fresh adaptive exploiter's 400-0-0 pivots to unboosted R4-R12 SpcPink/SpcBlack/SpcLead chip-drain (BB=0.13) killing DFA at 34-57 HP with $12.4k NW and $3.1k idle cash waiting for $3.3k ODS (scripted-bot fragility, not a physics bug). Keep btdb-sim-v2026.3-gate0-frozen through Phase 1 + Phase 2 1-cycle pilot (preserves exact comparability with all Step 0 / Step 2a / Phase 0.2 checkpoints and saves a full re-baseline); bundle SIM-01..07 into v2026.4 only before multi-cycle scaling or if SMFC 11s vs 15s gates late-game defense."
+  }
+}

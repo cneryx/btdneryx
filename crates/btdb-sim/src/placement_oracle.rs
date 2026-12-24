@@ -923,7 +923,7 @@ fn evaluate_combat_role_detailed(
     let pairs: Vec<SpotEvalPair> = coords
         .par_iter()
         .map_init(
-            || (MatchState::new(cfg.clone(), map.clone()), SpatialScratch::new()),
+            || (Box::new(MatchState::new(cfg.clone(), map.clone())), Box::new(SpatialScratch::new())),
             |(st, scratch), &[x, y]| {
                 if let Some(cutoff) = range_cutoff {
                     if map.dist_to_track_fast(x, y) > cutoff {

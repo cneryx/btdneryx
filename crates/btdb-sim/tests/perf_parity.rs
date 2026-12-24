@@ -170,10 +170,11 @@ fn golden_bit_exact_simulation_parity() {
         h_meta = fnv_u64(h_meta, state_checksum(&st));
     }
 
-    // Golden checksums locked for btdb-sim-v2026.3-gate0-frozen (Jugg 700px/s & 0.85s + Ceramic clamp,
-    // GZ MOAB carry-through, off-pitch Ace inward firing, MOAB 1.0x vs non-MOAB 0.45x target radius,
-    // PlaceSpikesAi, x-3->x-4 BIA guard, GM v8 Lead SetTarget return).
-    assert_eq!(h_profarm, 0xad60ff107cab7c70, "ProFarm mirror parity diverged!");
+    // Golden checksums locked for btdb-sim-v2026.4-parity (SIM-01 SMFC 15s, SIM-02 Plantation $1500 /
+    // Long Life $250 / Bank +$30 eco, SIM-03 4s global power/spikes CD, SIM-04 GroupedZebras R11 +
+    // plain $550 GroupedRainbows, SIM-05 RoadSpikePile bonus non-cascade, SIM-06 SetTarget 0s CD,
+    // SIM-07 3-x Spike-o-pult +1/+3 path-2 pierce crosspath).
+    assert_eq!(h_profarm, 0x034a0e97672c941c, "ProFarm mirror parity diverged!");
     assert_eq!(h_heavy, 0x9aa577aa7f07cd64, "Heavy RL combat parity diverged!");
-    assert_eq!(h_meta, 0x6d964a3f01cabc64, "MetaLoadouts parity diverged!");
+    assert_eq!(h_meta, 0x37d161fede030569, "MetaLoadouts parity diverged!");
 }

@@ -1,0 +1,332 @@
+{
+  "provenance": {
+    "timestamp_utc": "2026-12-24T08:55:04Z",
+    "git_rev": "4454785",
+    "sim_physics_version": "btdb-sim-v2026.3-gate0-frozen",
+    "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+    "map_path": "data/maps/offside.toml",
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "eval_seed_start": 98001,
+    "eval_seed_end": 98200,
+    "eval_n_seeds": 200,
+    "eval_games_per_mode": 400,
+    "exploiter_ckpt": "checkpoints_phase0/exp_vs_patched_dfa_ref/spatial_latest.pt",
+    "exploiter_ckpt_sha256": "0ef7e78ff86f8533be136d3abf24fece007296d08bc121724f56b7ee3fc3b062",
+    "sim2real": true,
+    "opponent": "native V5 DFAReferenceController(mode='outscale', close_round=20, oracle_ptr, wait1_only=True)",
+    "eval_total_elapsed_s": 44.1
+  },
+  "training": {
+    "init_ckpt": "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+    "init_ckpt_sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+    "final_ckpt": "checkpoints_phase0/exp_vs_patched_dfa_ref/spatial_latest.pt",
+    "final_ckpt_sha256": "0ef7e78ff86f8533be136d3abf24fece007296d08bc121724f56b7ee3fc3b062",
+    "num_envs": 512,
+    "rollout_steps": 128,
+    "updates": 650,
+    "total_learner_transitions": 42598400,
+    "seed": 4301,
+    "train_elapsed_s": 728.6,
+    "train_completed_episodes": 44222,
+    "train_ep_wdl": "40521-11-3690"
+  },
+  "evaluation": {
+    "T=1.0/stoch": {
+      "mode_label": "T=1.0/stoch",
+      "type_temp": 1.0,
+      "spatial_mode": "stochastic",
+      "n_games": 400,
+      "wins": 400,
+      "draws": 0,
+      "losses": 0,
+      "wdl": "400-0-0",
+      "decisive_games": 400,
+      "decisive_wr_pct": 100.0,
+      "score_pct": 100.0,
+      "paired_bootstrap_ci95_pct": [
+        100.0,
+        100.0
+      ],
+      "paired_bootstrap": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "score_pct": 100.0,
+        "ci95_lo_pct": 100.0,
+        "ci95_hi_pct": 100.0
+      },
+      "p0": {
+        "n": 200,
+        "wins": 200,
+        "draws": 0,
+        "losses": 0,
+        "wdl": "200-0-0",
+        "score_pct": 100.0,
+        "decisive_wr_pct": 100.0
+      },
+      "p1": {
+        "n": 200,
+        "wins": 200,
+        "draws": 0,
+        "losses": 0,
+        "wdl": "200-0-0",
+        "score_pct": 100.0,
+        "decisive_wr_pct": 100.0
+      },
+      "p0_p1_skew_pp": 0.0,
+      "avg_terminal_round": 14.26,
+      "med_terminal_round": 14.0,
+      "avg_win_round": 14.26,
+      "med_win_round": 14.0,
+      "avg_loss_round": null,
+      "med_loss_round": null,
+      "win_round_hist": {
+        "12": 2,
+        "13": 170,
+        "14": 141,
+        "15": 1,
+        "16": 35,
+        "18": 50,
+        "19": 1
+      },
+      "loss_round_hist": {},
+      "r18_plus_wins": 51,
+      "r18_plus_pct_of_wins": 12.75,
+      "r18_plus_wins_pct_of_games": 12.75,
+      "rush_lt18_wins": 349,
+      "rush_lt18_pct_of_games": 87.25,
+      "bloon_boost_per_win": 0.13,
+      "tower_boost_per_win": 0.01,
+      "top_sends_per_win": [
+        [
+          "Send_SpcLead",
+          29.35
+        ],
+        [
+          "Send_SpcBlack",
+          28.24
+        ],
+        [
+          "Send_SpcPink",
+          27.27
+        ],
+        [
+          "Send_SpcBlue",
+          14.61
+        ],
+        [
+          "Send_GrpZebra",
+          13.32
+        ],
+        [
+          "Send_RegRainbow",
+          3.79
+        ],
+        [
+          "Send_FCCeram",
+          1.09
+        ],
+        [
+          "Send_GrpWhite",
+          0.84
+        ],
+        [
+          "Send_SpcWhite",
+          0.57
+        ],
+        [
+          "Send_GrpYellow",
+          0.27
+        ]
+      ],
+      "actions_per_win": {
+        "PlaceDart": 5.01,
+        "PlaceFarm": 3.01,
+        "PlaceAce": 0.01,
+        "UpgDartP1": 6.2,
+        "UpgDartP2": 9.04,
+        "UpgFarmP1": 0.01,
+        "UpgFarmP2": 0.02,
+        "SellFarm": 0.36,
+        "TowerBoost": 0.01,
+        "BloonBoost": 0.13,
+        "Send_GrpRed": 0.01,
+        "Send_SpcBlue": 14.61,
+        "Send_SpcPink": 27.27,
+        "Send_GrpGreen": 0.01,
+        "Send_SpcBlack": 28.24,
+        "Send_GrpYellow": 0.27,
+        "Send_SpcWhite": 0.57,
+        "Send_GrpPink": 0.05,
+        "Send_SpcLead": 29.35,
+        "Send_GrpWhite": 0.84,
+        "Send_GrpBlack": 0.01,
+        "Send_CamoLead": 0.01,
+        "Send_GrpZebra": 13.32,
+        "Send_RegRainbow": 3.79,
+        "Send_FCCeram": 1.09,
+        "SpikesMid": 0.98,
+        "SellAce": 0.01,
+        "ToggleDartTarget": 0.05
+      },
+      "eval_elapsed_s": 19.2
+    },
+    "T=0.5/greedy": {
+      "mode_label": "T=0.5/greedy",
+      "type_temp": 0.5,
+      "spatial_mode": "greedy",
+      "n_games": 400,
+      "wins": 386,
+      "draws": 0,
+      "losses": 14,
+      "wdl": "386-0-14",
+      "decisive_games": 400,
+      "decisive_wr_pct": 96.5,
+      "score_pct": 96.5,
+      "paired_bootstrap_ci95_pct": [
+        94.25,
+        98.5
+      ],
+      "paired_bootstrap": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "score_pct": 96.5,
+        "ci95_lo_pct": 94.25,
+        "ci95_hi_pct": 98.5
+      },
+      "p0": {
+        "n": 200,
+        "wins": 194,
+        "draws": 0,
+        "losses": 6,
+        "wdl": "194-0-6",
+        "score_pct": 97.0,
+        "decisive_wr_pct": 97.0
+      },
+      "p1": {
+        "n": 200,
+        "wins": 192,
+        "draws": 0,
+        "losses": 8,
+        "wdl": "192-0-8",
+        "score_pct": 96.0,
+        "decisive_wr_pct": 96.0
+      },
+      "p0_p1_skew_pp": 1.0,
+      "avg_terminal_round": 14.64,
+      "med_terminal_round": 14.0,
+      "avg_win_round": 14.55,
+      "med_win_round": 14.0,
+      "avg_loss_round": 17.29,
+      "med_loss_round": 17.0,
+      "win_round_hist": {
+        "11": 2,
+        "13": 161,
+        "14": 109,
+        "15": 3,
+        "16": 34,
+        "18": 77
+      },
+      "loss_round_hist": {
+        "17": 11,
+        "18": 2,
+        "19": 1
+      },
+      "r18_plus_wins": 77,
+      "r18_plus_pct_of_wins": 19.95,
+      "r18_plus_wins_pct_of_games": 19.25,
+      "rush_lt18_wins": 309,
+      "rush_lt18_pct_of_games": 77.25,
+      "bloon_boost_per_win": 0.2,
+      "tower_boost_per_win": 0.12,
+      "top_sends_per_win": [
+        [
+          "Send_SpcLead",
+          30.16
+        ],
+        [
+          "Send_SpcBlack",
+          29.72
+        ],
+        [
+          "Send_SpcPink",
+          25.75
+        ],
+        [
+          "Send_GrpZebra",
+          15.01
+        ],
+        [
+          "Send_SpcBlue",
+          10.11
+        ],
+        [
+          "Send_RegRainbow",
+          4.62
+        ],
+        [
+          "Send_FCCeram",
+          1.76
+        ],
+        [
+          "Send_GrpWhite",
+          0.06
+        ],
+        [
+          "Send_SpcWhite",
+          0.03
+        ],
+        [
+          "Send_GrpYellow",
+          0.01
+        ]
+      ],
+      "actions_per_win": {
+        "PlaceDart": 5.02,
+        "PlaceFarm": 3.0,
+        "UpgDartP1": 3.11,
+        "UpgDartP2": 9.01,
+        "SellFarm": 0.56,
+        "TowerBoost": 0.12,
+        "BloonBoost": 0.2,
+        "Send_SpcBlue": 10.11,
+        "Send_SpcPink": 25.75,
+        "Send_SpcBlack": 29.72,
+        "Send_GrpYellow": 0.01,
+        "Send_SpcWhite": 0.03,
+        "Send_GrpPink": 0.0,
+        "Send_SpcLead": 30.16,
+        "Send_GrpWhite": 0.06,
+        "Send_GrpZebra": 15.01,
+        "Send_RegRainbow": 4.62,
+        "Send_FCCeram": 1.76,
+        "SpikesMid": 1.0,
+        "ToggleDartTarget": 0.03
+      },
+      "eval_elapsed_s": 18.7
+    }
+  },
+  "verdict": {
+    "triggered_sim_parity_audit": true,
+    "status": "FAIL_TRIGGER_SIM_PARITY_AUDIT",
+    "summary": "TRIGGERED (>80% WR by rushing): native V5 DFAReferenceController is rush-exploitable; run sim-parity audit before chasing farm upgrades.",
+    "by_mode": {
+      "T=1.0/stoch": {
+        "score_pct": 100.0,
+        "score_gt_80": true,
+        "rush_lt18_pct_of_games": 87.25,
+        "med_win_round": 14.0,
+        "r18_plus_pct_of_wins": 12.75,
+        "triggered_gt_80_by_rushing": true
+      },
+      "T=0.5/greedy": {
+        "score_pct": 96.5,
+        "score_gt_80": true,
+        "rush_lt18_pct_of_games": 77.25,
+        "med_win_round": 14.0,
+        "r18_plus_pct_of_wins": 19.95,
+        "triggered_gt_80_by_rushing": true
+      }
+    }
+  }
+}

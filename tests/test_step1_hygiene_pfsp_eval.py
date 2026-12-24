@@ -15,10 +15,12 @@ Verifies:
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
 import warnings
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import numpy as np
@@ -30,13 +32,19 @@ if str(REPO_ROOT) not in sys.path:
 
 import btdb_env
 from rl.train_spatial import (
+    SPATIAL_NUM_TYPES,
     SpatialDFAGruPolicy,
+    V4_MASK_VERSION,
+    _adapt_spatial_state_dict,
+    _load_state_dict_inplace,
     compute_pfsp_probs,
     load_league_snapshots,
+    load_spatial_model,
     parse_args as spatial_parse_args,
     run_ppo_training,
     save_spatial_checkpoint,
 )
+from scripts.build_fork_archive import check_fork_archive_not_retired, load_fork_archive
 from scripts.eval_r4_metrics import check_lategame_archive_not_retired
 from scripts.eval_spatial_scoreboard import (
     _aggregate_bot_results,
@@ -46,7 +54,7 @@ from scripts.eval_spatial_scoreboard import (
     render_markdown,
 )
 
-EXPECTED_SIM_HASH = "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228"
+EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
 
 
 def _device() -> torch.device:
@@ -338,12 +346,238 @@ def test_4_retired_archive_guard_and_eval_reporting() -> None:
         h2h_r = rep["h2h"]["pairs"][0]
         assert "wdl" in h2h_r and "decisive_wr_pct" in h2h_r and "wr_pct" in h2h_r
 
-    # 4c. eval_r20_crossover.py ticks_per_s == 20.0 (not 60.0)
+    # 4c. eval_r20_crossover.py ticks_per_s == 20.0 (not 60.0) and no shared gen_opp
     r20_src = (REPO_ROOT / "scripts" / "eval_r20_crossover.py").read_text(encoding="utf-8")
     assert "ticks_per_s = 20.0" in r20_src
     assert "ticks_per_s = 60.0" not in r20_src
+    assert "gen_opp = torch.Generator" not in r20_src
 
     print("[PASS] test_4_retired_archive_guard_and_eval_reporting")
+
+
+def test_5_phase1_parity_and_harness_guards() -> None:
+    dev = _device()
+    amp_dtype = torch.bfloat16 if dev.type == "cuda" else torch.float32
+
+    # 5a. Legacy 45 -> 46 actor_type zero-pad compatibility
+    assert SPATIAL_NUM_TYPES == 46
+    assert int(btdb_env.V4_OBS_DIM) == 994
+    assert V4_MASK_VERSION == "v4-mask-2026.4-ace2s-24sends"
+    legacy_m = SpatialDFAGruPolicy(num_types=45).to(dev)
+    legacy_sd = legacy_m.state_dict()
+    adapted = _adapt_spatial_state_dict(legacy_sd, target_num_types=46)
+    assert adapted["actor_type.weight"].shape == (46, legacy_m.gru_dim)
+    assert adapted["actor_type.bias"].shape == (46,)
+    assert torch.equal(adapted["actor_type.weight"][:45], legacy_sd["actor_type.weight"])
+    assert torch.equal(adapted["actor_type.bias"][:45], legacy_sd["actor_type.bias"])
+    assert torch.all(adapted["actor_type.weight"][45] == 0.0)
+    assert float(adapted["actor_type.bias"][45].item()) == 0.0
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        leg_pt = tmp / "legacy_45.pt"
+        save_spatial_checkpoint(
+            str(leg_pt), legacy_m, torch.optim.SGD(legacy_m.parameters(), lr=1e-3), 1,
+            extra={"sim2real": True}, sim_hash="0" * 64,
+        )
+        loaded_m, loaded_ck = load_spatial_model(
+            str(leg_pt), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True,
+        )
+        assert loaded_m.num_types == 46
+        assert loaded_m.actor_type.weight.shape[0] == 46
+        assert torch.all(loaded_m.actor_type.weight[45] == 0.0)
+        assert loaded_ck["v4_mask_version"] == V4_MASK_VERSION
+
+        # Real legacy checkpoint compatibility check (if present on disk)
+        macro_v1 = REPO_ROOT / "checkpoints_macro_v1" / "v4_macro_v1" / "spatial_latest.pt"
+        if macro_v1.exists():
+            m_real, _ = load_spatial_model(
+                str(macro_v1), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True
+            )
+            assert m_real.num_types == 46
+            assert torch.all(m_real.actor_type.weight[45] == 0.0)
+
+        # 5b. _load_state_dict_inplace fails closed on missing / unexpected / shape-mismatched actor keys
+        dst_m = SpatialDFAGruPolicy().to(dev, dtype=amp_dtype)
+        valid_sd = {k: v.detach().to(dtype=amp_dtype) for k, v in dst_m.state_dict().items() if not k.startswith(("critic.", "critic_enc.", "critic_gru.", "critic_head."))}
+        _load_state_dict_inplace(dst_m, valid_sd)
+
+        missing_sd = dict(valid_sd)
+        missing_sd.pop("actor_type.bias")
+        for bad_sd, label in [
+            (missing_sd, "missing key"),
+            ({**valid_sd, "extra_bogus.weight": torch.zeros(1, dtype=amp_dtype, device=dev)}, "unexpected key"),
+            ({**valid_sd, "actor_type.bias": torch.zeros(45, dtype=amp_dtype, device=dev)}, "shape mismatch"),
+        ]:
+            failed = False
+            try:
+                _load_state_dict_inplace(dst_m, bad_sd)
+            except ValueError:
+                failed = True
+            assert failed, f"_load_state_dict_inplace must fail closed on {label}"
+
+        # 5c. Empty --league-dir with league_frac > 0 & cycle_updates == 0 raises ValueError
+        empty_lg = tmp / "empty_league"
+        empty_lg.mkdir()
+        args_empty = spatial_parse_args([
+            "--league-dir", str(empty_lg),
+            "--league-frac", "0.5",
+            "--save-dir", str(tmp / "save_empty"),
+            "--updates", "1",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--mode", "22",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+        ])
+        raised_empty = False
+        try:
+            run_ppo_training(args_empty)
+        except ValueError as exc:
+            assert "0 .pt snapshots" in str(exc)
+            raised_empty = True
+        assert raised_empty, "Empty --league-dir must raise ValueError when league_frac > 0 and cycle_updates == 0"
+
+        # 5d. Zero matches on --pfsp-newest-prefix when --pfsp-newest-frac > 0 raises ValueError
+        no_match_lg = tmp / "nomatch_league"
+        no_match_lg.mkdir()
+        save_spatial_checkpoint(
+            str(no_match_lg / "hof_only.pt"), dst_m.float(), torch.optim.SGD(dst_m.parameters(), lr=1e-3), 1,
+            extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH,
+        )
+        args_nomatch = spatial_parse_args([
+            "--league-dir", str(no_match_lg),
+            "--league-frac", "0.5",
+            "--pfsp-newest-frac", "0.5",
+            "--pfsp-newest-prefix", "newest_",
+            "--save-dir", str(tmp / "save_nomatch"),
+            "--updates", "1",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--mode", "22",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+        ])
+        raised_nomatch = False
+        try:
+            run_ppo_training(args_nomatch)
+        except ValueError as exc:
+            assert "0 snapshots" in str(exc)
+            raised_nomatch = True
+        assert raised_nomatch, "Zero matches on --pfsp-newest-prefix must raise ValueError"
+
+        # 5e. NaN / Inf guard in compute_pfsp_probs
+        for bad_kwargs, label in [
+            ({"league_wins": np.array([float("nan"), 10.0]), "league_games": np.array([20.0, 20.0])}, "NaN wins"),
+            ({"league_wins": np.array([10.0, 10.0]), "league_games": np.array([float("nan"), 20.0])}, "NaN games"),
+            ({"league_wins": np.array([10.0, 10.0]), "league_games": np.array([20.0, 20.0]), "league_wr_ema": np.array([float("nan"), 0.5]), "pfsp_ema_alpha": 0.01}, "NaN ema"),
+            ({"league_wins": np.array([10.0, 10.0]), "league_games": np.array([20.0, 20.0]), "pfsp_ema_alpha": float("nan")}, "NaN alpha"),
+        ]:
+            raised_nan = False
+            try:
+                compute_pfsp_probs(["a", "b"], **bad_kwargs)
+            except ValueError:
+                raised_nan = True
+            assert raised_nan, f"compute_pfsp_probs must reject {label}"
+
+        # 5f. Unconditional [PFSP-STATS] printed even when cycle_updates == 0 (includes g=, st=, sw=)
+        pfsp_lg = tmp / "pfsp_stats_lg"
+        pfsp_lg.mkdir()
+        save_spatial_checkpoint(
+            str(pfsp_lg / "hof_a.pt"), dst_m.float(), torch.optim.SGD(dst_m.parameters(), lr=1e-3), 1,
+            extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH,
+        )
+        save_spatial_checkpoint(
+            str(pfsp_lg / "newest_b.pt"), dst_m.float(), torch.optim.SGD(dst_m.parameters(), lr=1e-3), 2,
+            extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH,
+        )
+        args_stats = spatial_parse_args([
+            "--league-dir", str(pfsp_lg),
+            "--league-frac", "0.5",
+            "--pfsp-ema-alpha", "0.005",
+            "--pfsp-newest-frac", "0.5",
+            "--cycle-updates", "0",
+            "--save-dir", str(tmp / "save_stats"),
+            "--updates", "2",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--max-ticks", "400",
+            "--minibatches", "2",
+            "--ppo-epochs", "1",
+            "--mode", "22",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+            "--sim2real",
+        ])
+        cap = io.StringIO()
+        with redirect_stdout(cap):
+            run_ppo_training(args_stats)
+        out_txt = cap.getvalue()
+        assert "[PFSP-STATS@upd=2]" in out_txt, f"Expected unconditional [PFSP-STATS@upd=2], got:\n{out_txt}"
+        assert "st=" in out_txt and "sw=" in out_txt and "g=" in out_txt
+
+        # 5g. load_fork_archive enforces retired archive guard (by name AND by SHA-256)
+        leaked_path = REPO_ROOT / "data" / "fork_archives" / "offside_dfa_brf_r14_35_v4.btdbarch"
+        raised_leaked = False
+        try:
+            load_fork_archive(leaked_path)
+        except ValueError as exc:
+            assert "RETIRED ARCHIVE" in str(exc)
+            raised_leaked = True
+        assert raised_leaked, "load_fork_archive must reject retired leaked archive"
+        if leaked_path.exists():
+            # Renamed symlink/copy must ALSO be rejected by content SHA-256!
+            renamed = tmp / "sneaky_copy.btdbarch"
+            renamed.write_bytes(leaked_path.read_bytes())
+            raised_sha = False
+            try:
+                check_fork_archive_not_retired(renamed)
+            except ValueError as exc:
+                assert "sha256=" in str(exc)
+                raised_sha = True
+            assert raised_sha, "check_fork_archive_not_retired must catch renamed retired archive by SHA-256"
+
+        # 5h. V4 CycleAcePath 2.0s RL action mask cooldown via btdb_env
+        ace_env = btdb_env.VecOffsideEnv("data", 2, 6, 4000, 0, 0.0, False, ["data/maps/offside.toml"], 0, True, False)
+        obs0 = np.empty((2, int(btdb_env.V4_OBS_DIM)), dtype=np.uint16)
+        tm0 = np.empty((2, SPATIAL_NUM_TYPES), dtype=np.bool_)
+        cb0 = np.empty((2, 3, int(btdb_env.SPATIAL_WORDS)), dtype=np.uint64)
+        rew = np.empty((2,), dtype=np.float32)
+        done = np.empty((2,), dtype=np.float32)
+        rnd = np.empty((2,), dtype=np.int32)
+        win = np.empty((2,), dtype=np.int32)
+        ace_env.reset_spatial_into_bf16(obs0, tm0, cb0)
+        z = np.zeros(2, dtype=np.int64)
+        # Step until we can place an Ace ($850 -> after first eco tick at 6s = 20 steps of 0.30s)
+        placed_ace = False
+        for _ in range(30):
+            if tm0[0, 3]:
+                words = cb0[0, 2]
+                w = int(np.flatnonzero(words)[0])
+                b = int(int(words[w]) & -int(words[w])).bit_length() - 1
+                c_cell = w * 64 + b
+                fb = int(ace_env.get_spatial_fine_bits(0, np.array([0], dtype=np.int64), np.array([2], dtype=np.int64), np.array([c_cell], dtype=np.int64))[0])
+                f_sub = (fb & -fb).bit_length() - 1
+                ace_env.step_spatial_into_bf16(
+                    np.array([3, 0], dtype=np.int64), np.array([c_cell, 0], dtype=np.int64), np.array([f_sub, 0], dtype=np.int64),
+                    z, z, z, obs0, tm0, cb0, rew, done, rnd, win,
+                )
+                placed_ace = True
+                break
+            ace_env.step_spatial_into_bf16(z, z, z, z, z, z, obs0, tm0, cb0, rew, done, rnd, win)
+        assert placed_ace and tm0[0, 13], "CycleAcePath (13) must become legal once Ace is placed"
+        # Execute CycleAcePath (13): must lock tm0[0, 13] == False for 6 steps (1.80s) and unlock at step 7 (2.10s)
+        ace_env.step_spatial_into_bf16(
+            np.array([13, 0], dtype=np.int64), z, z, z, z, z, obs0, tm0, cb0, rew, done, rnd, win,
+        )
+        assert not tm0[0, 13], "CycleAcePath must be masked immediately after execution (0.30s < 2.0s)"
+        for stp in range(5):
+            ace_env.step_spatial_into_bf16(z, z, z, z, z, z, obs0, tm0, cb0, rew, done, rnd, win)
+            assert not tm0[0, 13], f"CycleAcePath unlocked too early at {(stp + 2) * 0.30:.2f}s"
+        ace_env.step_spatial_into_bf16(z, z, z, z, z, z, obs0, tm0, cb0, rew, done, rnd, win)
+        assert tm0[0, 13], "CycleAcePath must unlock after 2.10s >= 2.0s"
+
+    print("[PASS] test_5_phase1_parity_and_harness_guards")
 
 
 if __name__ == "__main__":
@@ -351,4 +585,5 @@ if __name__ == "__main__":
     test_2_fail_closed_init_and_league_loading()
     test_3_repaired_pfsp_weights_and_smoke()
     test_4_retired_archive_guard_and_eval_reporting()
+    test_5_phase1_parity_and_harness_guards()
     print("\nALL STEP 1 HYGIENE, EVAL & REPAIRED-PFSP TESTS PASSED!")

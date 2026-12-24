@@ -455,7 +455,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         m = m.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             m.gru.flatten_parameters()
-        use_s2r = bool(args.sim2real) or bool(ck.get("sim2real", True))
+        use_s2r = bool(args.sim2real) or bool(ck.get("sim2real", False))
         s2r = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype) if use_s2r else None
         return m, s2r
 

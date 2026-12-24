@@ -190,8 +190,10 @@ class V5ToV4ActionMapper:
             return 41
         if v5_at == 27:  # PlaceSpikesAiExit
             return 42
-        if 28 <= v5_at <= 50:  # 23 Bloon Sends (1-to-1)
+        if 28 <= v5_at <= 50:  # Bloon Sends 0..22 (1-to-1 -> V4 18..40)
             return v5_at - 10
+        if v5_at == 51:  # SendGroupedRainbows (send 23 -> V4 45)
+            return 45
         return 0
 
     def map_batch(
@@ -390,7 +392,7 @@ class OpponentPool:
                 sp_tab = torch.from_numpy(self.env.map_spatial_table()).to(device, dtype=amp_dtype)
                 self.opp_k_table = m.encode_coarse_table(sp_tab)
             self.opp_h = m.init_hidden(self.n_envs, device, dtype=amp_dtype)
-            self.opp_s2r = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype) if bool(ck.get("sim2real", True)) else None
+            self.opp_s2r = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype) if bool(ck.get("sim2real", False)) else None
         elif kind == "dfa_mirror":
             self.opp_dfa = DFAReferenceController(self.role_prio, self.cf_map0, mode="endurance_mirror", close_round=99)
 

@@ -67,6 +67,7 @@ from rl.train_v5 import (
     V5_OBS_DIM,
     V5_ORACLE_K_DEFAULT,
 )
+from scripts.eval_step0_calibration import _act_spatial_stateless_vec
 from scripts.eval_teacher_transfer import (
     EXPECTED_SIM_HASH,
     V4_ACTION_NAMES,
@@ -435,8 +436,13 @@ def run_crossover_batch(
     stu_k_table = student_model.encode_coarse_table(sp_tab)
     bit_masks_64 = _make_bit_masks_64(device)
 
-    gen_opp = torch.Generator(device=device)
-    gen_opp.manual_seed(_stable_seed_u64("policy_opp_r20x", seed_base, seat, opp_name))
+    opp_seeds_i64 = torch.tensor(
+        [int(_stable_seed_u64("policy_opp_r20x", seed_base + i, seat, opp_name)) & 0xFFFFFFFF for i in range(B)],
+        dtype=torch.int64,
+        device=device,
+    )
+    opp_temp_ones = torch.ones((B,), dtype=torch.float32, device=device)
+    opp_arange_cache: Dict[Tuple[torch.device, int], torch.Tensor] = {}
 
     obs0 = np.empty((B, V5_OBS_DIM), dtype=np.uint16)
     tm0 = np.empty((B, V5_NUM_TYPES), dtype=np.bool_)
@@ -528,9 +534,9 @@ def run_crossover_batch(
         env.get_spatial_type_masks_into(opp_pi, v4_tm_opp)
         tm_opp_g = torch.from_numpy(v4_tm_opp).to(device, non_blocking=True)
         mi_g = torch.from_numpy(mids).to(device, non_blocking=True)
-        at_opp, ac_opp, af_opp, h_opp = act_spatial_batch_seeded(
+        at_opp, ac_opp, af_opp, h_opp = _act_spatial_stateless_vec(
             opp_model, env, opp_pi, o_opp_act, tm_opp_g, mi_g, opp_k_table, h_opp,
-            bit_masks_64, generator=gen_opp, greedy=False,
+            bit_masks_64, opp_seeds_i64, step, 1, 2, 3, opp_temp_ones, opp_temp_ones, opp_arange_cache,
         )
 
         # ---- ALWAYS update student's GRU hidden state on EVERY step ----
@@ -1100,7 +1106,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     models: Dict[str, SpatialDFAGruPolicy] = {}
     for lb in ("v4_bc_weighted", "v4_macro_v1", "exploiter_vs_macro_v1", "exp_g3"):
         m, ck = load_spatial_model(str(REPO_ROOT / ALL_CHECKPOINTS[lb]), device, expected_sim_hash=sim_hash_val)
-        assert bool(ck.get("sim2real", True)) is True, f"Checkpoint {lb} does not have sim2real=True"
+        assert bool(ck.get("sim2real", False)) is True, f"Checkpoint {lb} does not have sim2real=True"
         m = m.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             m.gru.flatten_parameters()

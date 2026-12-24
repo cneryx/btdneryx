@@ -1,0 +1,364 @@
+{
+  "provenance": {
+    "timestamp_utc": "2026-12-24T08:02:49Z",
+    "git_rev": "4454785",
+    "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+    "seed_base": 97001,
+    "n_seeds_per_matchup": 50,
+    "games_per_matchup": 100,
+    "ai_path_len_px": 1231.38,
+    "sent_path_len_px": 1231.38,
+    "wall_s": 25.72,
+    "checkpoints": {
+      "v4_macro_v1": {
+        "path": "checkpoints_macro_v1\\v4_macro_v1\\spatial_latest.pt",
+        "sha256": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad"
+      },
+      "lam095_s301": {
+        "path": "checkpoints_step2a\\lam095_s301\\spatial_latest.pt",
+        "sha256": "26062e1b9ead8c476a56e8091d6142e4012c03b9449d286cf153ce894deffc3f"
+      },
+      "lam099_s302": {
+        "path": "checkpoints_step2a\\lam099_s302\\spatial_latest.pt",
+        "sha256": "61a0f430d95db8c7aae62ff31be9df0f3635042ff24c638b2523628bc01cfd12"
+      }
+    }
+  },
+  "summary": {
+    "pooled": {
+      "n_games": 200,
+      "wdl_cand": "71-125-4",
+      "score_cand_pct": 66.75,
+      "n_draws": 125,
+      "draw_rate_pct": 62.5,
+      "terminal_round_hist": {
+        "18": 125
+      },
+      "draw_cause_hist": {
+        "same_tick_double_ko": 125
+      },
+      "terminal_subtick_hist": {
+        "4": 125
+      },
+      "terminal_tick_min_med_max": [
+        6431,
+        6539.0,
+        6797
+      ],
+      "fatal_leak_source_pair_hist": {
+        "P0=Sent | P1=Sent": 125
+      },
+      "fatal_leak_source_seat_totals": {
+        "Sent": 250
+      },
+      "fatal_leak_kind_source_seat_totals": {
+        "Sent:Moab": 250
+      },
+      "fatal_leak_spawn_round_seat_totals": {
+        "R18(Sent)": 250
+      },
+      "unspent_tb_any_seat_count": 91,
+      "unspent_tb_any_seat_pct": 72.8,
+      "unspent_tb_both_seats_count": 18,
+      "unspent_tb_both_seats_pct": 14.4,
+      "p0_tb_left_hist": {
+        "0": 70,
+        "1": 36,
+        "2": 16,
+        "3": 3
+      },
+      "p1_tb_left_hist": {
+        "0": 71,
+        "1": 38,
+        "2": 13,
+        "3": 3
+      },
+      "tb_active_at_death_p0_p1": [
+        29,
+        43
+      ],
+      "tb_on_cooldown_at_death_p0_p1": [
+        15,
+        11
+      ],
+      "r18_sends_summary": {
+        "both_sent_r18_any": 125,
+        "both_sent_moab": 125,
+        "either_sent_moab": 125,
+        "both_sent_fcceram": 122,
+        "either_sent_fcceram": 125,
+        "avg_r18_moab_p0": 1.22,
+        "avg_r18_moab_p1": 1.24,
+        "avg_r18_fcceram_p0": 3.82,
+        "avg_r18_fcceram_p1": 3.74
+      },
+      "delta_first_r18_send_steps_p0_minus_p1": {
+        "0": 125
+      },
+      "delta_first_moab_steps_p0_minus_p1": {
+        "0": 125
+      },
+      "delta_first_fcceram_steps_p0_minus_p1": {
+        "-37": 1,
+        "-23": 1,
+        "-10": 1,
+        "-9": 1,
+        "-8": 1,
+        "-7": 1,
+        "-5": 1,
+        "-4": 1,
+        "-3": 3,
+        "-2": 3,
+        "-1": 15,
+        "0": 61,
+        "1": 17,
+        "2": 1,
+        "3": 6,
+        "4": 4,
+        "6": 2,
+        "15": 1,
+        "16": 1
+      },
+      "timing_perturbation_from_r18_start": {
+        "exact_replay": {
+          "DRAW": 125
+        },
+        "p0_delayed_1step": {
+          "P1_WIN": 125
+        },
+        "p1_delayed_1step": {
+          "P0_WIN": 125
+        }
+      },
+      "mirrored_seed_pair_outcomes": {
+        "s0=D,s1=D": 41,
+        "s0=W,s1=D": 21,
+        "s0=D,s1=W": 19,
+        "s0=W,s1=W": 15,
+        "s0=L,s1=D": 2,
+        "s0=W,s1=L": 1,
+        "s0=D,s1=L": 1
+      },
+      "mirrored_both_draw_n": 41,
+      "mirrored_both_draw_abs_tick_diff_med": 54.0
+    },
+    "by_matchup": {
+      "lam095_s301_vs_v4_macro_v1": {
+        "n_games": 100,
+        "wdl_cand": "47-51-2",
+        "score_cand_pct": 72.5,
+        "n_draws": 51,
+        "draw_rate_pct": 51.0,
+        "terminal_round_hist": {
+          "18": 51
+        },
+        "draw_cause_hist": {
+          "same_tick_double_ko": 51
+        },
+        "terminal_subtick_hist": {
+          "4": 51
+        },
+        "terminal_tick_min_med_max": [
+          6431,
+          6527.0,
+          6707
+        ],
+        "fatal_leak_source_pair_hist": {
+          "P0=Sent | P1=Sent": 51
+        },
+        "fatal_leak_source_seat_totals": {
+          "Sent": 102
+        },
+        "fatal_leak_kind_source_seat_totals": {
+          "Sent:Moab": 102
+        },
+        "fatal_leak_spawn_round_seat_totals": {
+          "R18(Sent)": 102
+        },
+        "unspent_tb_any_seat_count": 28,
+        "unspent_tb_any_seat_pct": 54.9,
+        "unspent_tb_both_seats_count": 3,
+        "unspent_tb_both_seats_pct": 5.88,
+        "p0_tb_left_hist": {
+          "0": 36,
+          "1": 8,
+          "2": 7
+        },
+        "p1_tb_left_hist": {
+          "0": 35,
+          "1": 12,
+          "2": 4
+        },
+        "tb_active_at_death_p0_p1": [
+          9,
+          16
+        ],
+        "tb_on_cooldown_at_death_p0_p1": [
+          10,
+          8
+        ],
+        "r18_sends_summary": {
+          "both_sent_r18_any": 51,
+          "both_sent_moab": 51,
+          "either_sent_moab": 51,
+          "both_sent_fcceram": 51,
+          "either_sent_fcceram": 51,
+          "avg_r18_moab_p0": 1.02,
+          "avg_r18_moab_p1": 1.06,
+          "avg_r18_fcceram_p0": 4.1,
+          "avg_r18_fcceram_p1": 3.98
+        },
+        "delta_first_r18_send_steps_p0_minus_p1": {
+          "0": 51
+        },
+        "delta_first_moab_steps_p0_minus_p1": {
+          "0": 51
+        },
+        "delta_first_fcceram_steps_p0_minus_p1": {
+          "-10": 1,
+          "-8": 1,
+          "-7": 1,
+          "-5": 1,
+          "-1": 2,
+          "0": 34,
+          "1": 7,
+          "3": 1,
+          "4": 1,
+          "6": 2
+        },
+        "timing_perturbation_from_r18_start": {
+          "exact_replay": {
+            "DRAW": 51
+          },
+          "p0_delayed_1step": {
+            "P1_WIN": 51
+          },
+          "p1_delayed_1step": {
+            "P0_WIN": 51
+          }
+        },
+        "mirrored_seed_pair_outcomes": {
+          "s0=W,s1=D": 14,
+          "s0=D,s1=W": 12,
+          "s0=D,s1=D": 12,
+          "s0=W,s1=W": 10,
+          "s0=L,s1=D": 1,
+          "s0=W,s1=L": 1
+        },
+        "mirrored_both_draw_n": 12,
+        "mirrored_both_draw_abs_tick_diff_med": 69.0
+      },
+      "lam099_s302_vs_v4_macro_v1": {
+        "n_games": 100,
+        "wdl_cand": "24-74-2",
+        "score_cand_pct": 61.0,
+        "n_draws": 74,
+        "draw_rate_pct": 74.0,
+        "terminal_round_hist": {
+          "18": 74
+        },
+        "draw_cause_hist": {
+          "same_tick_double_ko": 74
+        },
+        "terminal_subtick_hist": {
+          "4": 74
+        },
+        "terminal_tick_min_med_max": [
+          6443,
+          6551.0,
+          6797
+        ],
+        "fatal_leak_source_pair_hist": {
+          "P0=Sent | P1=Sent": 74
+        },
+        "fatal_leak_source_seat_totals": {
+          "Sent": 148
+        },
+        "fatal_leak_kind_source_seat_totals": {
+          "Sent:Moab": 148
+        },
+        "fatal_leak_spawn_round_seat_totals": {
+          "R18(Sent)": 148
+        },
+        "unspent_tb_any_seat_count": 63,
+        "unspent_tb_any_seat_pct": 85.14,
+        "unspent_tb_both_seats_count": 15,
+        "unspent_tb_both_seats_pct": 20.27,
+        "p0_tb_left_hist": {
+          "0": 34,
+          "1": 28,
+          "2": 9,
+          "3": 3
+        },
+        "p1_tb_left_hist": {
+          "0": 36,
+          "1": 26,
+          "2": 9,
+          "3": 3
+        },
+        "tb_active_at_death_p0_p1": [
+          20,
+          27
+        ],
+        "tb_on_cooldown_at_death_p0_p1": [
+          5,
+          3
+        ],
+        "r18_sends_summary": {
+          "both_sent_r18_any": 74,
+          "both_sent_moab": 74,
+          "either_sent_moab": 74,
+          "both_sent_fcceram": 71,
+          "either_sent_fcceram": 74,
+          "avg_r18_moab_p0": 1.35,
+          "avg_r18_moab_p1": 1.36,
+          "avg_r18_fcceram_p0": 3.62,
+          "avg_r18_fcceram_p1": 3.58
+        },
+        "delta_first_r18_send_steps_p0_minus_p1": {
+          "0": 74
+        },
+        "delta_first_moab_steps_p0_minus_p1": {
+          "0": 74
+        },
+        "delta_first_fcceram_steps_p0_minus_p1": {
+          "-37": 1,
+          "-23": 1,
+          "-9": 1,
+          "-4": 1,
+          "-3": 3,
+          "-2": 3,
+          "-1": 13,
+          "0": 27,
+          "1": 10,
+          "2": 1,
+          "3": 5,
+          "4": 3,
+          "15": 1,
+          "16": 1
+        },
+        "timing_perturbation_from_r18_start": {
+          "exact_replay": {
+            "DRAW": 74
+          },
+          "p0_delayed_1step": {
+            "P1_WIN": 74
+          },
+          "p1_delayed_1step": {
+            "P0_WIN": 74
+          }
+        },
+        "mirrored_seed_pair_outcomes": {
+          "s0=D,s1=D": 29,
+          "s0=W,s1=D": 7,
+          "s0=D,s1=W": 7,
+          "s0=W,s1=W": 5,
+          "s0=L,s1=D": 1,
+          "s0=D,s1=L": 1
+        },
+        "mirrored_both_draw_n": 29,
+        "mirrored_both_draw_abs_tick_diff_med": 48.0
+      }
+    }
+  }
+}

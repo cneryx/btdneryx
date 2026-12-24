@@ -138,7 +138,7 @@ def _harvest_v4_neural_matchup(
     m0 = m0.to(device=device, dtype=amp_dtype).eval()
     if device.type == "cuda":
         m0.gru.flatten_parameters()
-    s2r0 = bool(ck0.get("sim2real", True))
+    s2r0 = bool(ck0.get("sim2real", False))
     s2r_mask0 = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype) if s2r0 else None
 
     m1 = None
@@ -150,7 +150,7 @@ def _harvest_v4_neural_matchup(
         m1 = m1.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             m1.gru.flatten_parameters()
-        s2r1 = bool(ck1.get("sim2real", True))
+        s2r1 = bool(ck1.get("sim2real", False))
         s2r_mask1 = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype) if s2r1 else None
 
     env = btdb_env.VecOffsideEnv(

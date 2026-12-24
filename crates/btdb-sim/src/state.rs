@@ -736,8 +736,8 @@ impl MatchState {
                     return ActionResult::RejectedCooldownOrUnavailable;
                 }
                 t.target_mode = mode;
-                t.target_cd_s = 4.0;
-                p.target_toggle_cd_s = 4.0;
+                t.target_cd_s = 0.0;
+                p.target_toggle_cd_s = 0.0;
                 p.towers_obs_version = p.towers_obs_version.wrapping_add(1);
                 ActionResult::Applied
             }
@@ -855,6 +855,9 @@ impl MatchState {
                 p.tower_boosts_left -= 1;
                 p.tower_boost_active_s = bcfg.tower_boost_duration_s;
                 p.tower_boost_cooldown_s = (bcfg.tower_boost_cooldown_s - stim_red).max(15.0);
+                // Authentic BTDB1 v6.5+ 4.0s global power cooldown floor across TowerBoost / BloonBoost / RoadSpikes
+                p.bloon_boost_cooldown_s = p.bloon_boost_cooldown_s.max(bcfg.spikes_cooldown_s);
+                p.spikes_cooldown_s = p.spikes_cooldown_s.max(bcfg.spikes_cooldown_s);
                 ActionResult::Applied
             }
             Action::BloonBoost => {
@@ -880,6 +883,8 @@ impl MatchState {
                 p.bloon_boosts_left -= 1;
                 p.bloon_boost_active_s = bcfg.bloon_boost_duration_s;
                 p.bloon_boost_cooldown_s = (bcfg.bloon_boost_cooldown_s - fin_red).max(10.0);
+                p.tower_boost_cooldown_s = p.tower_boost_cooldown_s.max(bcfg.spikes_cooldown_s);
+                p.spikes_cooldown_s = p.spikes_cooldown_s.max(bcfg.spikes_cooldown_s);
                 ActionResult::Applied
             }
             Action::PlaceSpikes { track_frac } => {
@@ -896,6 +901,8 @@ impl MatchState {
                 let (x, y) = self.map.sent_path.sample_pos(dist);
                 p.spikes_left -= 1;
                 p.spikes_cooldown_s = bcfg.spikes_cooldown_s;
+                p.tower_boost_cooldown_s = p.tower_boost_cooldown_s.max(bcfg.spikes_cooldown_s);
+                p.bloon_boost_cooldown_s = p.bloon_boost_cooldown_s.max(bcfg.spikes_cooldown_s);
                 p.spike_piles.push(RoadSpikePile {
                     x,
                     y,
@@ -923,6 +930,8 @@ impl MatchState {
                 let (x, y) = self.map.ai_path.sample_pos(dist);
                 p.spikes_left -= 1;
                 p.spikes_cooldown_s = bcfg.spikes_cooldown_s;
+                p.tower_boost_cooldown_s = p.tower_boost_cooldown_s.max(bcfg.spikes_cooldown_s);
+                p.bloon_boost_cooldown_s = p.bloon_boost_cooldown_s.max(bcfg.spikes_cooldown_s);
                 p.spike_piles.push(RoadSpikePile {
                     x,
                     y,
@@ -2746,16 +2755,18 @@ impl MatchState {
                                 + if cfg.bloons.is_moab[b.kind as usize] { sp.moab_bonus } else { 0 };
                             let needed = ((b.hp.max(1) + per_spike - 1) / per_spike.max(1)) as u16;
                             let consumed = sp.pierce_left.min(needed.max(1));
-                            let total_dmg = (consumed as i32) * per_spike;
+                            let base_dmg = consumed as i32;
+                            let ceram_bonus = base_dmg * sp.ceramic_bonus;
+                            let moab_bonus = base_dmg * sp.moab_bonus;
                             let dt_sp = sp.dmg_type;
                             let is_mine = sp.is_mine;
                             let (mx, my) = (sp.x, sp.y);
                             sp.pierce_left -= consumed;
                             let (pops, cash, alive) = b.apply_damage_ext(
-                                total_dmg,
+                                base_dmg,
                                 dt_sp,
-                                0,
-                                0,
+                                ceram_bonus,
+                                moab_bonus,
                                 &cfg.bloons,
                                 map,
                                 &mut next_id_s,
@@ -2859,6 +2870,7 @@ impl MatchState {
                                 fcfg.bia_capacity,
                             )
                         } else {
+                            end_eco += fcfg.bank_eco_per_round;
                             (
                                 fcfg.bank_income_by_p1[p1_idx],
                                 fcfg.bank_interest_rate,
@@ -5484,8 +5496,17 @@ fn fire_dart_monkey(
     }
 
     if tower.path1 == 3 {
-        // Spike-o-pult
+        // Spike-o-pult (+1/+3 pierce from path2 Sharp/Razor crosspath matching 4-x Juggernaut)
         tower.attack_timer = (tower.attack_timer + dcfg.spikeopult_cooldown_s).max(0.0);
+        let spult_pierce = dcfg.spikeopult_pierce
+            + if tower.path2 >= 2 {
+                3
+            } else if tower.path2 == 1 {
+                1
+            } else {
+                0
+            }
+            + v_pierce;
         out.push(Projectile {
             kind: ProjectileKind::SpikeBall,
             source_tower_id: tower.id,
@@ -5494,7 +5515,7 @@ fn fire_dart_monkey(
             vx: dcfg.spikeopult_projectile_speed * c,
             vy: dcfg.spikeopult_projectile_speed * s,
             radius: dcfg.spikeopult_projectile_radius,
-            pierce_left: dcfg.spikeopult_pierce + v_pierce,
+            pierce_left: spult_pierce,
             damage: dcfg.spikeopult_damage,
             ceramic_bonus: 0,
             moab_bonus: 0,
@@ -5811,7 +5832,8 @@ mod bank_bia_tests {
         assert_eq!(st.players[0].towers[0].path2, 4);
         assert_eq!(st.players[0].towers[0].bunches_emitted_this_round, 254);
 
-        // End of this partial round: must receive x-3 Bank deposit + interest, NOT forfeit payout, and NOT receive +$80 BIA eco!
+        // End of this partial round: must receive x-3 Bank deposit + interest + x-3 Bank +$30 eco,
+        // NOT forfeit payout, and NOT receive +$80 BIA eco!
         st.advance_round();
         let fcfg = &cfg.towers.banana_farm;
         let expected_bank_bal = ((1000.0 + fcfg.bank_income_by_p1[2]) * (1.0 + fcfg.bank_interest_rate))
@@ -5823,15 +5845,15 @@ mod bank_bia_tests {
             expected_bank_bal,
             st.players[0].towers[0].bank_balance
         );
+        let expected_eco_bank = eco_before + fcfg.bank_eco_per_round;
         assert!(
-            (st.players[0].eco - eco_before).abs() < 1e-3,
-            "BIA eco must NOT be awarded on the partial upgrade round (eco {} vs {})",
-            st.players[0].eco,
-            eco_before
+            (st.players[0].eco - expected_eco_bank).abs() < 1e-3,
+            "Mid-round x-3 -> x-4 BIA must award x-3 Bank +$30 eco ({expected_eco_bank}), NOT BIA +$80 (got {})",
+            st.players[0].eco
         );
         assert_eq!(st.players[0].towers[0].bunches_emitted_this_round, 0);
 
-        // Next full round: must receive full BIA deposit + BIA interest + BIA eco!
+        // Next full round: must receive full BIA deposit + BIA interest + BIA +$80 eco (without double-counting Bank +$30)!
         st.advance_round();
         let expected_bia_bal = ((expected_bank_bal + fcfg.bia_income_by_p1[2]) * (1.0 + fcfg.bia_interest_rate))
             .floor()
@@ -5842,11 +5864,13 @@ mod bank_bia_tests {
             expected_bia_bal,
             st.players[0].towers[0].bank_balance
         );
+        let expected_eco_after_bia = expected_eco_bank + fcfg.bia_eco_per_round;
         assert!(
-            (st.players[0].eco - (eco_before + fcfg.bia_eco_per_round)).abs() < 1e-3,
-            "Expected BIA eco +{}, got delta {}",
+            (st.players[0].eco - expected_eco_after_bia).abs() < 1e-3,
+            "Expected BIA eco +{} (total {}), got {}",
             fcfg.bia_eco_per_round,
-            st.players[0].eco - eco_before
+            expected_eco_after_bia,
+            st.players[0].eco
         );
     }
 }

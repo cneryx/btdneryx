@@ -1,0 +1,283 @@
+{
+  "provenance": {
+    "timestamp_utc": "2026-12-24T08:55:57Z",
+    "git_rev": "4454785",
+    "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+    "seed_base": 98001,
+    "n_seeds": 200,
+    "games_per_matchup": 400,
+    "wall_s": 50.55,
+    "games_jsonl": "C:/Users/Chris/.t3/projects/btdneryx/logs/phase0_probes/r13_parity_games.jsonl"
+  },
+  "matchups": {
+    "frozen_exp_vs_dfa_ref": {
+      "label": "frozen_exp_vs_dfa_ref",
+      "exploiter_ckpt": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_sanity/exp_vs_dfa_ref/spatial_latest.pt",
+      "exploiter_sha256": "5362d3aeda1e819c6627b4977c6c5877066ea2a900f1b2272bd5c77b95b48a88",
+      "n_games": 400,
+      "exp_wins": 101,
+      "draws": 0,
+      "dfa_wins": 299,
+      "exp_wdl": "101-0-299",
+      "dfa_wdl": "299-0-101",
+      "exp_score_pct": 25.25,
+      "exp_ci95_pct": [
+        20.0,
+        31.0
+      ],
+      "dfa_score_pct": 74.75,
+      "dfa_ci95_pct": [
+        69.0,
+        80.25
+      ],
+      "exp_p0": {
+        "exp_wdl": "51-0-149",
+        "exp_score_pct": 25.5,
+        "dfa_score_pct": 74.5
+      },
+      "exp_p1": {
+        "exp_wdl": "50-0-150",
+        "exp_score_pct": 25.0,
+        "dfa_score_pct": 75.0
+      },
+      "avg_terminal_round": 15.81,
+      "med_terminal_round": 16.0,
+      "avg_exp_win_round": 13.68,
+      "med_exp_win_round": 14.0,
+      "avg_dfa_win_round": 16.53,
+      "med_dfa_win_round": 16.0,
+      "terminal_round_hist": {
+        "11": 2,
+        "13": 38,
+        "14": 55,
+        "15": 8,
+        "16": 182,
+        "17": 70,
+        "18": 38,
+        "19": 7
+      },
+      "exp_win_round_hist": {
+        "11": 2,
+        "13": 38,
+        "14": 54,
+        "15": 4,
+        "16": 2,
+        "18": 1
+      },
+      "dfa_win_round_hist": {
+        "14": 1,
+        "15": 4,
+        "16": 180,
+        "17": 70,
+        "18": 37,
+        "19": 7
+      },
+      "r18_plus_games_pct": 11.25,
+      "rush_lt18_exp_wins": 100,
+      "rush_lt18_exp_pct_of_games": 25.0,
+      "exp_bb_per_game": 1.15,
+      "exp_tb_per_game": 1.03,
+      "exp_bb_per_win": 0.91,
+      "exp_tb_per_win": 0.1,
+      "top_sends_per_game": [
+        [
+          "Send_GrpZebra",
+          48.07
+        ],
+        [
+          "Send_SpcPink",
+          28.75
+        ],
+        [
+          "Send_SpcBlack",
+          24.03
+        ],
+        [
+          "Send_SpcWhite",
+          22.96
+        ],
+        [
+          "Send_SpcLead",
+          8.05
+        ],
+        [
+          "Send_SpcBlue",
+          6.17
+        ],
+        [
+          "Send_GrpPink",
+          2.69
+        ],
+        [
+          "Send_GrpYellow",
+          2.0
+        ]
+      ],
+      "top_sends_per_exp_win": [
+        [
+          "Send_SpcPink",
+          29.02
+        ],
+        [
+          "Send_GrpZebra",
+          22.67
+        ],
+        [
+          "Send_SpcBlack",
+          19.9
+        ],
+        [
+          "Send_SpcWhite",
+          18.76
+        ],
+        [
+          "Send_SpcBlue",
+          6.89
+        ],
+        [
+          "Send_SpcLead",
+          5.77
+        ],
+        [
+          "Send_GrpPink",
+          2.43
+        ],
+        [
+          "Send_GrpYellow",
+          1.81
+        ]
+      ]
+    },
+    "fresh_exp_vs_patched_dfa_ref": {
+      "label": "fresh_exp_vs_patched_dfa_ref",
+      "exploiter_ckpt": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_phase0/exp_vs_patched_dfa_ref/spatial_latest.pt",
+      "exploiter_sha256": "0ef7e78ff86f8533be136d3abf24fece007296d08bc121724f56b7ee3fc3b062",
+      "n_games": 400,
+      "exp_wins": 400,
+      "draws": 0,
+      "dfa_wins": 0,
+      "exp_wdl": "400-0-0",
+      "dfa_wdl": "0-0-400",
+      "exp_score_pct": 100.0,
+      "exp_ci95_pct": [
+        100.0,
+        100.0
+      ],
+      "dfa_score_pct": 0.0,
+      "dfa_ci95_pct": [
+        0.0,
+        0.0
+      ],
+      "exp_p0": {
+        "exp_wdl": "200-0-0",
+        "exp_score_pct": 100.0,
+        "dfa_score_pct": 0.0
+      },
+      "exp_p1": {
+        "exp_wdl": "200-0-0",
+        "exp_score_pct": 100.0,
+        "dfa_score_pct": 0.0
+      },
+      "avg_terminal_round": 14.26,
+      "med_terminal_round": 14.0,
+      "avg_exp_win_round": 14.26,
+      "med_exp_win_round": 14.0,
+      "avg_dfa_win_round": null,
+      "med_dfa_win_round": null,
+      "terminal_round_hist": {
+        "12": 2,
+        "13": 170,
+        "14": 141,
+        "15": 1,
+        "16": 35,
+        "18": 50,
+        "19": 1
+      },
+      "exp_win_round_hist": {
+        "12": 2,
+        "13": 170,
+        "14": 141,
+        "15": 1,
+        "16": 35,
+        "18": 50,
+        "19": 1
+      },
+      "dfa_win_round_hist": {},
+      "r18_plus_games_pct": 12.75,
+      "rush_lt18_exp_wins": 349,
+      "rush_lt18_exp_pct_of_games": 87.25,
+      "exp_bb_per_game": 0.13,
+      "exp_tb_per_game": 0.01,
+      "exp_bb_per_win": 0.13,
+      "exp_tb_per_win": 0.01,
+      "top_sends_per_game": [
+        [
+          "Send_SpcLead",
+          29.35
+        ],
+        [
+          "Send_SpcBlack",
+          28.24
+        ],
+        [
+          "Send_SpcPink",
+          27.27
+        ],
+        [
+          "Send_SpcBlue",
+          14.61
+        ],
+        [
+          "Send_GrpZebra",
+          13.32
+        ],
+        [
+          "Send_RegRainbow",
+          3.79
+        ],
+        [
+          "Send_FCCeram",
+          1.09
+        ],
+        [
+          "Send_GrpWhite",
+          0.84
+        ]
+      ],
+      "top_sends_per_exp_win": [
+        [
+          "Send_SpcLead",
+          29.35
+        ],
+        [
+          "Send_SpcBlack",
+          28.24
+        ],
+        [
+          "Send_SpcPink",
+          27.27
+        ],
+        [
+          "Send_SpcBlue",
+          14.61
+        ],
+        [
+          "Send_GrpZebra",
+          13.32
+        ],
+        [
+          "Send_RegRainbow",
+          3.79
+        ],
+        [
+          "Send_FCCeram",
+          1.09
+        ],
+        [
+          "Send_GrpWhite",
+          0.84
+        ]
+      ]
+    }
+  }
+}

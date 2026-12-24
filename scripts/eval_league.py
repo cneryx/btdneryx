@@ -34,7 +34,7 @@ ACTION_NAMES = [
     "Send_FCCeram", "Send_MOAB", "Send_FCMOAB", "Send_BFB",
     "Send_FCBFB", "Send_ZOMG", "Send_FCZOMG",
     "SpikesGoal", "SpikesMid",
-    "SellAce", "ToggleDartTarget",
+    "SellAce", "ToggleDartTarget", "Send_GrpRainbow",
 ]
 
 

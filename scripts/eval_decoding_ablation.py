@@ -571,7 +571,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     loaded: Dict[str, Tuple[SpatialDFAGruPolicy, torch.Tensor]] = {}
     for lb, rel in MODELS + OPPS:
         m, ck = load_spatial_model(str(REPO_ROOT / rel), device, expected_sim_hash=sim_hash_val)
-        assert bool(ck.get("sim2real", True)) is True, f"Checkpoint {lb} does not have sim2real=True"
+        assert bool(ck.get("sim2real", False)) is True, f"Checkpoint {lb} does not have sim2real=True"
         m = m.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             m.gru.flatten_parameters()

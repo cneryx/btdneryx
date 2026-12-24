@@ -23,11 +23,13 @@ with hard `sim_hash` verification on load.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import struct
 import sys
 import time
+import warnings
 import zlib
 from collections import defaultdict
 from pathlib import Path
@@ -40,6 +42,61 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 ARCHIVE_MAGIC = b"BTDBARCHv1"
+
+RETIRED_LEAKED_ARCHIVES: Tuple[str, ...] = ("offside_dfa_brf_r14_35_v4.btdbarch",)
+RETIRED_LEAKED_ARCHIVE_SHA256S: Tuple[str, ...] = (
+    "cb7b70266fb465cecac62aedd7d9ce486030a8bfaebefc5146522555be18d045",
+)
+
+
+def _sha256_file_hex(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def check_fork_archive_not_retired(
+    archive_path: str | Path,
+    allow_retired: bool = False,
+) -> Optional[str]:
+    """
+    Centralized retired-archive guard (enforced in `load_fork_archive` so BOTH `rl/train_spatial.py`
+    and eval harnesses block leaked archives by filename, resolved path, or SHA-256 content hash).
+    """
+    p = Path(archive_path)
+    names_to_check = {p.name}
+    try:
+        resolved = p.resolve(strict=False)
+        names_to_check.add(resolved.name)
+    except OSError:
+        resolved = p
+
+    hit_reason: Optional[str] = None
+    matched_names = sorted(names_to_check.intersection(RETIRED_LEAKED_ARCHIVES))
+    if matched_names:
+        hit_reason = f"filename={matched_names[0]}"
+    elif resolved.is_file():
+        digest = _sha256_file_hex(resolved)
+        if digest in RETIRED_LEAKED_ARCHIVE_SHA256S:
+            hit_reason = f"sha256={digest[:16]}..."
+
+    if hit_reason is not None:
+        msg = (
+            f"RETIRED ARCHIVE ({hit_reason}): '{archive_path}' had twin-shuffle leakage across "
+            f"train/eval and is retired for future training and held-out evals. Future Step 2c "
+            f"archives must split by source episode before mirroring and fork neural-only slots."
+        )
+        if not allow_retired:
+            raise ValueError(
+                f"{msg} Supply a clean episode-split archive, or pass allow_retired=True strictly "
+                f"for historical reproduction."
+            )
+        warnings.warn(msg, UserWarning, stacklevel=2)
+        print(f"[WARN][RETIRED-ARCHIVE] {msg}", file=sys.stderr, flush=True)
+        return msg
+    return None
 
 ROUND_BUCKETS: Tuple[Tuple[int, int, str], ...] = (
     (1, 5, "R1-5"),
@@ -132,12 +189,15 @@ def load_fork_archive(
     expected_sim_hash: Optional[str] = None,
     min_round: int = 1,
     max_round: int = 999,
+    allow_retired: bool = False,
 ) -> Tuple[List[Any], Dict[str, Any]]:
     """
-    Loads a `BTDBARCHv1` fork archive into `List[btdb_env.EnvSnapshot]`, enforcing hard
-    `sim_hash` verification when `expected_sim_hash` is provided.
+    Loads a `BTDBARCHv1` fork archive into `List[btdb_env.EnvSnapshot]`, enforcing retired-archive
+    rejection (by name, resolved path, and SHA-256) and hard `sim_hash` verification.
     """
     import btdb_env
+
+    check_fork_archive_not_retired(path, allow_retired=allow_retired)
 
     with open(path, "rb") as f:
         magic = f.read(len(ARCHIVE_MAGIC))

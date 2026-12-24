@@ -58,14 +58,22 @@ thread_local! {
 ///   33       : Activate ready Ground Zero
 ///   34       : Tower Boost
 ///   35       : Bloon Boost
-///   36..=58  : Send Bloon (23 exact Mobile/Steam Assault Mode sends from data/sends.toml)
+///   36..=58  : Send Bloon (sends 0..=22 from data/sends.toml)
 ///   59       : Place Red Hot Spikes near goal exit (track_frac = 0.94)
 ///   60       : Place Red Hot Spikes mid-track (track_frac = 0.65)
 ///   61       : Sell Monkey Ace (prefers a Ground Zero on cooldown for real GZ buy-nuke-sell micro!)
-///   62       : Toggle highest-tier Dart Monkey targeting (First <-> Strong, 1.5s cooldown; includes 4-x Juggernaut)
-pub const NUM_ACTIONS: usize = 63;
-pub const NUM_SENDS: usize = 23;
-pub const SPATIAL_NUM_TYPES: usize = 45;
+///   62       : Toggle highest-tier Dart Monkey targeting (First <-> Strong, 1.5s RL mask cooldown; includes 4-x Juggernaut)
+///   63       : Send GroupedRainbows (send 23 from data/sends.toml; appended at end to preserve 0..=62 indices!)
+pub const NUM_ACTIONS: usize = 64;
+pub const NUM_SENDS: usize = 24;
+pub const SPATIAL_NUM_TYPES: usize = 46;
+/// V4 RL action-mask cooldown on `CycleAcePath` (strictly > 0.30s macro step so it cannot act as a NoOp alias;
+/// sim `monkey_ace.path_switch_cooldown_s = 0.20` remains authentic in `btdb-sim`).
+pub const V4_ACE_PATH_MASK_COOLDOWN_S: f32 = 2.0;
+/// V4 RL action-mask cooldown on `ToggleDartTarget` (sim `Action::SetTarget` has authentic 0.0s cooldown).
+pub const V4_TARGET_TOGGLE_MASK_COOLDOWN_S: f32 = 1.5;
+/// Explicit V4 RL action-mask version stamped into training & eval provenance.
+pub const V4_MASK_VERSION: &str = "v4-mask-2026.4-ace2s-24sends";
 pub const V3_TAIL_DIM: usize = V3_MAP_SCALAR_DIM + V3_ZONES_DIM; // 206
 pub const V3_P1_COMPACT_DIM: usize = GLOBAL_FEAT_DIM + V3_ZONE_COUNT; // 48 (28 globals + 20 occ flags)
 
@@ -329,38 +337,41 @@ fn decode_action_cached(
             .max_by(|a, b| a.bank_balance.total_cmp(&b.bank_balance))
             .map(|t| Action::CollectBank { tower_id: t.id })
             .unwrap_or(Action::Noop),
-        31 => p
-            .towers
-            .iter()
-            .filter(|t| t.kind == TowerKind::MonkeyAce && t.ace_path_cd_s <= 0.0)
-            .max_by_key(|t| {
-                // Prioritize highest-value microable Ace: Spectre > ODS > Neva-Miss > other non-GZ > GZ
-                let prio = if t.path1 >= 4 {
-                    4u8
-                } else if t.path2 == 3 {
-                    3u8
-                } else if t.path1 == 3 {
-                    2u8
-                } else if t.path2 < 4 {
-                    1u8
-                } else {
-                    0u8
-                };
-                (prio, t.path1, t.path2)
-            })
-            .map(|t| {
-                // Authentic BTDB1 3 Ace flight paths: Circle, FigureInfinite, FigureEight
-                let next_path = match t.flight_path {
-                    AceFlightPath::Circle => AceFlightPath::FigureInfinite,
-                    AceFlightPath::FigureInfinite => AceFlightPath::FigureEight,
-                    AceFlightPath::FigureEight | AceFlightPath::CenteredPath => AceFlightPath::Circle,
-                };
-                Action::SetAcePath {
-                    tower_id: t.id,
-                    path: next_path,
-                }
-            })
-            .unwrap_or(Action::Noop),
+        31 => if p.ace_path_toggle_cd_s <= 0.0 {
+            p.towers
+                .iter()
+                .filter(|t| t.kind == TowerKind::MonkeyAce && t.ace_path_cd_s <= 0.0)
+                .max_by_key(|t| {
+                    // Prioritize highest-value microable Ace: Spectre > ODS > Neva-Miss > other non-GZ > GZ
+                    let prio = if t.path1 >= 4 {
+                        4u8
+                    } else if t.path2 == 3 {
+                        3u8
+                    } else if t.path1 == 3 {
+                        2u8
+                    } else if t.path2 < 4 {
+                        1u8
+                    } else {
+                        0u8
+                    };
+                    (prio, t.path1, t.path2)
+                })
+                .map(|t| {
+                    // Authentic BTDB1 3 Ace flight paths: Circle, FigureInfinite, FigureEight
+                    let next_path = match t.flight_path {
+                        AceFlightPath::Circle => AceFlightPath::FigureInfinite,
+                        AceFlightPath::FigureInfinite => AceFlightPath::FigureEight,
+                        AceFlightPath::FigureEight | AceFlightPath::CenteredPath => AceFlightPath::Circle,
+                    };
+                    Action::SetAcePath {
+                        tower_id: t.id,
+                        path: next_path,
+                    }
+                })
+                .unwrap_or(Action::Noop)
+        } else {
+            Action::Noop
+        },
         32 => p
             .towers
             .iter()
@@ -426,7 +437,25 @@ fn decode_action_cached(
                 }
             })
             .unwrap_or(Action::Noop),
+        63 => Action::SendBloon { send_idx: 23 },
         _ => Action::Noop,
+    }
+}
+
+/// Applies V4/discrete RL action-mask anti-spam cooldowns strictly in the RL wrapper
+/// (keeping `btdb-sim` Ace `0.20s` and `SetTarget` `0.0s` cooldowns 100% authentic).
+#[inline]
+fn apply_rl_toggle_cooldowns(state: &mut MatchState, pi: usize, act: Action) {
+    match act {
+        Action::SetAcePath { .. } => {
+            state.players[pi].ace_path_toggle_cd_s =
+                (V4_ACE_PATH_MASK_COOLDOWN_S - btdb_sim::DT).max(0.0);
+        }
+        Action::SetTarget { .. } => {
+            state.players[pi].target_toggle_cd_s =
+                (V4_TARGET_TOGGLE_MASK_COOLDOWN_S - btdb_sim::DT).max(0.0);
+        }
+        _ => {}
     }
 }
 
@@ -662,7 +691,7 @@ fn compute_action_mask_cached_into(
                         }
                     }
                     TowerKind::MonkeyAce => {
-                        if check_ace_path && t.ace_path_cd_s <= 0.0 {
+                        if check_ace_path && t.ace_path_cd_s <= 0.0 && p.ace_path_toggle_cd_s <= 0.0 {
                             mask[31] = true;
                         }
                         if t.path2 == 4 && t.ability_cooldown <= 0.0 {
@@ -683,7 +712,7 @@ fn compute_action_mask_cached_into(
         && p.bloon_boosts_left > 0
         && p.bloon_boost_cooldown_s <= 0.0;
 
-    // 36..=58: Bloon sends (blocked in Pregame & Round 1; single shared queue max 5 sends)
+    // 36..=58 + 63: Bloon sends (blocked in Pregame & Round 1; single shared queue max 5 sends)
     let opp = &state.players[1 - player_idx];
     if !in_pregame && opp.incoming_sends.len() < btdb_sim::state::MAX_SEND_QUEUE {
         let mut avail = static_cache.sends_for_round(state.round);
@@ -693,7 +722,8 @@ fn compute_action_mask_cached_into(
                 let i = avail.trailing_zeros() as usize;
                 avail &= avail - 1;
                 if cash_eps >= unsafe { *costs.get_unchecked(i) } {
-                    unsafe { *mask.get_unchecked_mut(36 + i) = true; }
+                    let act_idx = if i < 23 { 36 + i } else { 63 };
+                    unsafe { *mask.get_unchecked_mut(act_idx) = true; }
                 }
             }
         } else {
@@ -701,7 +731,8 @@ fn compute_action_mask_cached_into(
                 let i = avail.trailing_zeros() as usize;
                 avail &= avail - 1;
                 if p.send_cooldowns[i] <= 0.0 && cash_eps >= unsafe { *costs.get_unchecked(i) } {
-                    unsafe { *mask.get_unchecked_mut(36 + i) = true; }
+                    let act_idx = if i < 23 { 36 + i } else { 63 };
+                    unsafe { *mask.get_unchecked_mut(act_idx) = true; }
                 }
             }
         }
@@ -968,6 +999,10 @@ impl EnvSlot {
         map_pool: &[MapEntry],
         mode: u8,
     ) {
+        // Neural-only fork guard: scripted bot slots MUST NEVER fork!
+        if !matches!(self.opponent, OpponentKind::ExternalPolicy) {
+            return;
+        }
         if self.map_idx != target_map_idx {
             self.map_idx = target_map_idx;
             self.state.map = map_pool[target_map_idx].map.clone();
@@ -1092,6 +1127,10 @@ impl EnvSlot {
             if t == 0 {
                 if is_external {
                     self.state.step_with_scratch(&p0_buf[..p0_len], &p1_ext_buf[..p1_ext_len], scratch);
+                    apply_rl_toggle_cooldowns(&mut self.state, 0, act0);
+                    if p1_ext_len > 0 {
+                        apply_rl_toggle_cooldowns(&mut self.state, 1, p1_ext_buf[0]);
+                    }
                 } else {
                     match &mut self.opponent {
                         OpponentKind::ScriptedMacro(bot) | OpponentKind::ScriptedAgro(bot) => {
@@ -1115,6 +1154,7 @@ impl EnvSlot {
                         OpponentKind::ExternalPolicy => {}
                     }
                     self.state.step_with_scratch(&p0_buf[..p0_len], &self.bot_act_buf, scratch);
+                    apply_rl_toggle_cooldowns(&mut self.state, 0, act0);
                 }
             } else {
                 // Fair 4 Hz decision rate for BOTH RL and scripted opponents (no 60 Hz bot spam!)
@@ -5294,6 +5334,7 @@ impl VecOffsideEnv {
                     OpponentKind::ExternalPolicy => bot_buf.clear(),
                 }
                 st.step(&p0_buf[..p0_len], &bot_buf);
+                apply_rl_toggle_cooldowns(&mut st, 0, act);
             } else {
                 st.step(&[], &[]);
             }
@@ -6360,7 +6401,7 @@ impl VecOffsideEnv {
                             (0, 0)
                         }
                     }
-                    4..=44 => {
+                    4..=45 => {
                         let raw_act = decode_spatial_action(
                             &slot.state,
                             pi,
@@ -6692,6 +6733,12 @@ impl VecOffsideEnv {
                         }
                         if t_sub == 0 {
                             slot.state.step_with_scratch(&p0_buf[..p0_len], &p1_buf[..p1_len], scratch);
+                            if !p0_is_v5 && p0_len > 0 {
+                                apply_rl_toggle_cooldowns(&mut slot.state, 0, p0_buf[0]);
+                            }
+                            if !p1_is_v5 && p1_len > 0 {
+                                apply_rl_toggle_cooldowns(&mut slot.state, 1, p1_buf[0]);
+                            }
                         } else {
                             slot.state.step_with_scratch(&[], &[], scratch);
                         }
@@ -7191,6 +7238,10 @@ impl EnvSlot {
             if t == 0 {
                 if is_external {
                     self.state.step_with_scratch(&p0_buf[..p0_len], &p1_ext_buf[..p1_ext_len], scratch);
+                    apply_rl_toggle_cooldowns(&mut self.state, 0, act0);
+                    if p1_ext_len > 0 {
+                        apply_rl_toggle_cooldowns(&mut self.state, 1, p1_ext_buf[0]);
+                    }
                 } else {
                     match &mut self.opponent {
                         OpponentKind::ScriptedMacro(bot) | OpponentKind::ScriptedAgro(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
@@ -7202,6 +7253,7 @@ impl EnvSlot {
                         OpponentKind::ExternalPolicy => {}
                     }
                     self.state.step_with_scratch(&p0_buf[..p0_len], &self.bot_act_buf, scratch);
+                    apply_rl_toggle_cooldowns(&mut self.state, 0, act0);
                 }
             } else {
                 self.state.step_with_scratch(&[], &[], scratch);
@@ -7228,7 +7280,7 @@ impl EnvSlot {
                 Winner::Player1 => { r0 -= 10.0; win_code = -1; }
                 Winner::Draw => {}
             }
-            if !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+            if is_external && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
                 let fi = (self.next_rand_u64() as usize) % fork_archive.len();
                 self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode);
                 is_forked = 1;
@@ -7464,7 +7516,7 @@ impl EnvSlot {
                 r1_out = term1;
                 awake0 = 1;
             }
-            if !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+            if is_external && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
                 let fi = (self.next_rand_u64() as usize) % fork_archive.len();
                 self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode);
                 is_forked = 1;
@@ -7649,7 +7701,7 @@ fn decode_spatial_action(
             };
             Action::Place { kind, x, y }
         }
-        4..=44 => decode_action_cached(state, player_idx, action_type + 18, cache, mask_cache),
+        4..=45 => decode_action_cached(state, player_idx, action_type + 18, cache, mask_cache),
         _ => Action::Noop,
     }
 }
@@ -7697,7 +7749,7 @@ fn compute_spatial_type_mask_into(
             match t.kind {
                 TowerKind::BananaFarm if t.is_bank() && t.bank_balance > 0.0 => mask[12] = true,
                 TowerKind::MonkeyAce => {
-                    if t.ace_path_cd_s <= 0.0 { mask[13] = true; }
+                    if t.ace_path_cd_s <= 0.0 && p.ace_path_toggle_cd_s <= 0.0 { mask[13] = true; }
                     if t.path2 == 4 && t.ability_cooldown <= 0.0 { mask[15] = true; }
                 }
                 TowerKind::DartMonkey if t.path2 == 4 && t.ability_cooldown <= 0.0 => mask[14] = true,
@@ -7719,7 +7771,8 @@ fn compute_spatial_type_mask_into(
                 let i = avail.trailing_zeros() as usize;
                 avail &= avail - 1;
                 if cash_eps >= unsafe { *costs.get_unchecked(i) } {
-                    unsafe { *mask.get_unchecked_mut(18 + i) = true; }
+                    let act_idx = if i < 23 { 18 + i } else { 45 };
+                    unsafe { *mask.get_unchecked_mut(act_idx) = true; }
                 }
             }
         } else {
@@ -7727,7 +7780,8 @@ fn compute_spatial_type_mask_into(
                 let i = avail.trailing_zeros() as usize;
                 avail &= avail - 1;
                 if p.send_cooldowns[i] <= 0.0 && cash_eps >= unsafe { *costs.get_unchecked(i) } {
-                    unsafe { *mask.get_unchecked_mut(18 + i) = true; }
+                    let act_idx = if i < 23 { 18 + i } else { 45 };
+                    unsafe { *mask.get_unchecked_mut(act_idx) = true; }
                 }
             }
         }
@@ -7870,8 +7924,8 @@ fn map_bot_actions_to_spatial(
             Action::TowerBoost if tmask[16] => return (16, 0, 0, 0),
             Action::BloonBoost if tmask[17] => return (17, 0, 0, 0),
             Action::SendBloon { send_idx } => {
-                let id = 18 + send_idx;
-                if id <= 40 && tmask[id] { return (id as i64, 0, 0, 0); }
+                let id = if send_idx < 23 { 18 + send_idx } else if send_idx == 23 { 45 } else { usize::MAX };
+                if id < SPATIAL_NUM_TYPES && tmask[id] { return (id as i64, 0, 0, 0); }
             }
             Action::PlaceSpikes { track_frac } => {
                 let id = if track_frac >= 0.80 { 41 } else { 42 };
@@ -7971,8 +8025,8 @@ fn map_profarm_actions_to_discrete(
             Action::TowerBoost => if mask[34] { Some(34) } else { None },
             Action::BloonBoost => if mask[35] { Some(35) } else { None },
             Action::SendBloon { send_idx } => {
-                let id = 36 + send_idx;
-                if id <= 58 && mask[id] { Some(id) } else { None }
+                let id = if send_idx < 23 { 36 + send_idx } else if send_idx == 23 { 63 } else { usize::MAX };
+                if id < NUM_ACTIONS && mask[id] { Some(id) } else { None }
             }
             Action::PlaceSpikes { track_frac } => {
                 let id = if track_frac >= 0.80 { 59 } else { 60 };
@@ -8478,6 +8532,9 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("GLOBAL_FEAT_DIM", GLOBAL_FEAT_DIM)?;
     m.add("NUM_ACTIONS", NUM_ACTIONS)?;
     m.add("SPATIAL_NUM_TYPES", SPATIAL_NUM_TYPES)?;
+    m.add("V4_MASK_VERSION", V4_MASK_VERSION)?;
+    m.add("V4_ACE_PATH_MASK_COOLDOWN_S", V4_ACE_PATH_MASK_COOLDOWN_S)?;
+    m.add("V4_TARGET_TOGGLE_MASK_COOLDOWN_S", V4_TARGET_TOGGLE_MASK_COOLDOWN_S)?;
     m.add("SPATIAL_W", SPATIAL_W)?;
     m.add("SPATIAL_H", SPATIAL_H)?;
     m.add("SPATIAL_CELLS", SPATIAL_CELLS)?;
@@ -8503,4 +8560,132 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("V5_MICRO_CELLS", V5_MICRO_CELLS)?;
     m.add("V5_SIM2REAL_PRIVILEGED_TAIL_INDICES", V5_SIM2REAL_PRIVILEGED_TAIL_INDICES.to_vec())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load_py_test_fixtures() -> (Arc<GameConfig>, Vec<MapEntry>) {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(data_dir).expect("load data"));
+        let map = Arc::new(BattleMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache = StaticPlacementCache::new(&map, &cfg);
+        (cfg, vec![MapEntry { map, cache }])
+    }
+
+    #[test]
+    fn v4_cycle_ace_path_mask_enforces_2s_cooldown_while_sim_stays_0_20s() {
+        let (cfg, map_pool) = load_py_test_fixtures();
+        assert!((cfg.towers.monkey_ace.path_switch_cooldown_s - 0.20).abs() < 1e-4);
+
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 10, 12345);
+        slot.state.pregame_remaining_s = 0.0;
+        slot.state.players[0].cash = 50_000.0;
+        let spot = find_best_spot(&slot.state, 0, TowerKind::MonkeyAce, 200.0, 240.0).expect("ace spot");
+        assert_eq!(
+            slot.state.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: spot.0, y: spot.1 }),
+            btdb_sim::ActionResult::Applied
+        );
+
+        let mut tmask = [false; SPATIAL_NUM_TYPES];
+        write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
+        assert!(tmask[13], "CycleAcePath must be legal initially when Ace exists");
+
+        // Execute CycleAcePath (action_type = 13) for 1 macro step (frame_skip = 6 -> 0.30s)
+        let mut scratch = SpatialScratch::new();
+        slot.step_slot_spatial(
+            (13, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+        );
+        // After 0.30s: sim t.ace_path_cd_s (0.20s) has already expired, BUT V4 RL mask cooldown (2.0s) keeps mask[13] == false!
+        assert_eq!(slot.state.players[0].towers[0].ace_path_cd_s, 0.0);
+        assert!(slot.state.players[0].ace_path_toggle_cd_s > 1.5);
+        write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
+        assert!(!tmask[13], "CycleAcePath must stay masked out at 0.30s (< 2.0s)");
+
+        // Advance 5 more macro steps (total 1.80s < 2.0s): still masked!
+        for _ in 0..5 {
+            slot.step_slot_spatial(
+                (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+            );
+        }
+        write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
+        assert!(!tmask[13], "CycleAcePath must still be masked out at 1.80s (< 2.0s)");
+
+        // Advance 1 more macro step (total 2.10s >= 2.0s): legal again!
+        slot.step_slot_spatial(
+            (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+        );
+        write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
+        assert!(tmask[13], "CycleAcePath must unlock after >= 2.0s");
+    }
+
+    #[test]
+    fn v4_grouped_rainbows_is_action_type_45_and_preserves_legacy_indices() {
+        let (cfg, map_pool) = load_py_test_fixtures();
+        assert_eq!(SPATIAL_NUM_TYPES, 46);
+        assert_eq!(NUM_ACTIONS, 64);
+        assert_eq!(NUM_SENDS, 24);
+
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 13, 777);
+        slot.state.pregame_remaining_s = 0.0;
+        slot.state.players[0].cash = 600.0; // Enough for $550 GroupedRainbows, NOT $990 RegrowRainbows
+        let mut tmask = [false; SPATIAL_NUM_TYPES];
+        write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
+        assert!(tmask[45], "Plain $550 GroupedRainbows (action 45) must be legal at R13 with $600");
+        assert!(!tmask[32], "RegrowRainbows ($990, action 32) must remain unaffordable with $600");
+        assert!(tmask[31], "GroupedZebras ($220, action 31) must be legal");
+
+        let act = decode_spatial_action(&slot.state, 0, 45, 0, 0, &map_pool[0].cache, None);
+        assert_eq!(act, Action::SendBloon { send_idx: 23 });
+    }
+
+    #[test]
+    fn neural_only_fork_guard_blocks_scripted_bot_slots_and_allows_external() {
+        let (cfg, map_pool) = load_py_test_fixtures();
+        let snap_st = MatchState::new_at_round(cfg.clone(), map_pool[0].map.clone(), 17).snapshot();
+        let archive = vec![snap_st];
+        let archive_maps = vec![0usize];
+        let mut scratch = SpatialScratch::new();
+
+        // 1. Scripted bot slot (mode=5 ProFarm): MUST NEVER fork even with fork_prob=1.0!
+        let mut bot_slot = EnvSlot::new(cfg.clone(), &map_pool, 5, 1, 999);
+        bot_slot.state.players[0].lives = 0; // force immediate termination
+        let (_, done, _, _, _, is_forked) = bot_slot.step_slot_spatial(
+            (0, 0, 0), (0, 0, 0), 5, 1, 20000, 0.0, &cfg, &map_pool, &archive, &archive_maps, 1.0, &mut scratch,
+        );
+        assert!(done);
+        assert_eq!(is_forked, 0, "Scripted bot slot must NEVER fork in step_slot_spatial");
+        assert_eq!(bot_slot.state.round, 1, "Scripted bot slot must reset to R1, not R17");
+
+        // Direct restore_from_fork_state call on scripted slot is also a no-op
+        bot_slot.restore_from_fork_state(&archive[0], 0, &map_pool, 5);
+        assert_eq!(bot_slot.state.round, 1, "restore_from_fork_state must guard scripted bot slots");
+
+        // Also check step_slot_v5 on scripted bot slot
+        let mut bot_v5 = EnvSlot::new(cfg.clone(), &map_pool, 5, 1, 999);
+        bot_v5.state.players[0].lives = 0;
+        let (_, _, done_v5, _, _, _, _, _, _, _, is_forked_v5) = bot_v5.step_slot_v5(
+            V5Action::default(), V5Action::default(), V5PlaceMode::OraclePtr, 5, 1, 20000, 0.0,
+            &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, &mut scratch,
+        );
+        assert!(done_v5);
+        assert_eq!(is_forked_v5, 0, "Scripted bot slot must NEVER fork in step_slot_v5");
+        assert_eq!(bot_v5.state.round, 1);
+
+        // 2. Neural external slot (mode=0): MUST fork cleanly with fork_prob=1.0!
+        let mut neural_slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 1, 999);
+        neural_slot.state.players[0].lives = 0;
+        let (_, done_n, _, _, _, is_forked_n) = neural_slot.step_slot_spatial(
+            (0, 0, 0), (0, 0, 0), 0, 1, 20000, 0.0, &cfg, &map_pool, &archive, &archive_maps, 1.0, &mut scratch,
+        );
+        assert!(done_n);
+        assert_eq!(is_forked_n, 1, "Neural external slot must fork when fork_prob=1.0");
+        assert_eq!(neural_slot.state.round, 17);
+    }
 }

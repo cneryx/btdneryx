@@ -1,0 +1,26 @@
+[2026-12-24T08:03:08Z] [TARGET] Verified isolated target dir checkpoints_phase0\targets\lam095_s302 (target_lam095_s302.pt, sha=78bd36c13c50)
+[2026-12-24T08:03:08Z] [TARGET] Verified isolated target dir checkpoints_phase0\targets\lam099_s301 (target_lam099_s301.pt, sha=1f9c30f3c0c5)
+[2026-12-24T08:03:08Z] [START] Stage `train_e1_self_vs_lam095_s302` (target=lam095_s302, init=checkpoints_step2a\lam095_s302\spatial_latest.pt, seed=4101)
+[2026-12-24T08:11:26Z] [DONE]  Stage `train_e1_self_vs_lam095_s302` in 8.30 min | L=1024 | transitions=85,196,800
+[2026-12-24T08:11:27Z] [START] Stage `train_e2_cross_vs_lam095_s302` (target=lam095_s302, init=checkpoints_psro\exp_g3\spatial_latest.pt, seed=4102)
+[2026-12-24T08:19:46Z] [DONE]  Stage `train_e2_cross_vs_lam095_s302` in 8.32 min | L=1024 | transitions=85,196,800
+[2026-12-24T08:19:46Z] [START] Stage `train_e1_self_vs_lam099_s301` (target=lam099_s301, init=checkpoints_step2a\lam099_s301\spatial_latest.pt, seed=4201)
+[2026-12-24T08:28:06Z] [DONE]  Stage `train_e1_self_vs_lam099_s301` in 8.33 min | L=1024 | transitions=85,196,800
+[2026-12-24T08:28:06Z] [START] Stage `train_e2_cross_vs_lam099_s301` (target=lam099_s301, init=checkpoints_macro_v1\exploiter_vs_macro_v1\spatial_latest.pt, seed=4202)
+[2026-12-24T08:36:24Z] [DONE]  Stage `train_e2_cross_vs_lam099_s301` in 8.30 min | L=1024 | transitions=85,196,800
+[2026-12-24T08:36:35Z] [EVAL  1/15] exp|e1_self_vs_lam095_s302|lam095_s302       | W-D-L=387-1-12   score=96.88% [95.25,98.50] avgR=13.13 (10.3s)
+[2026-12-24T08:36:42Z] [EVAL  2/15] exp|e2_cross_vs_lam095_s302|lam095_s302      | W-D-L=392-0-8    score=98.00% [96.50,99.25] avgR=10.89 (6.4s)
+[2026-12-24T08:36:50Z] [EVAL  3/15] exp|e1_self_vs_lam099_s301|lam099_s301       | W-D-L=399-0-1    score=99.75% [99.25,100.00] avgR=13.98 (7.9s)
+[2026-12-24T08:36:56Z] [EVAL  4/15] exp|e2_cross_vs_lam099_s301|lam099_s301      | W-D-L=400-0-0    score=100.00% [100.00,100.00] avgR=10.97 (6.2s)
+[2026-12-24T08:37:09Z] [EVAL  5/15] init|v4_macro_v1|v4_macro_v1                 | W-D-L=44-312-44  score=50.00% [50.00,50.00] avgR=17.79 (13.6s)
+[2026-12-24T08:37:23Z] [EVAL  6/15] init|v4_macro_v1|exp_macro                   | W-D-L=5-0-395    score= 1.25% [ 0.25, 2.50] avgR=17.15 (13.0s)
+[2026-12-24T08:37:36Z] [EVAL  7/15] init|v4_macro_v1|exp_g3                      | W-D-L=344-0-56   score=86.00% [82.50,89.25] avgR=13.62 (13.4s)
+[2026-12-24T08:37:49Z] [EVAL  8/15] init|v4_macro_v1|v4_psro_g3                  | W-D-L=69-249-82  score=48.38% [45.38,51.38] avgR=17.51 (13.6s)
+[2026-12-24T08:38:05Z] [EVAL  9/15] init|v4_macro_v1|baked_W                     | W-D-L=170-1-229  score=42.62% [37.88,47.50] avgR=19.52 (15.7s)
+[2026-12-24T08:38:17Z] [EVAL 10/15] init|v4_macro_v1|pool_exp_g2                 | W-D-L=396-0-4    score=99.00% [98.00,99.75] avgR=11.03 (11.8s)
+[2026-12-24T08:38:31Z] [EVAL 11/15] init|v4_macro_v1|pool_v4_champ_v3            | W-D-L=309-78-13  score=87.00% [84.50,89.38] avgR=16.49 (14.1s)
+[2026-12-24T08:38:40Z] [EVAL 12/15] pool|lam095_s302|pool_exp_g2                 | W-D-L=399-0-1    score=99.75% [99.25,100.00] avgR=10.43 (8.8s)
+[2026-12-24T08:38:53Z] [EVAL 13/15] pool|lam095_s302|pool_v4_champ_v3            | W-D-L=326-1-73   score=81.62% [78.00,85.38] avgR=14.54 (13.0s)
+[2026-12-24T08:39:02Z] [EVAL 14/15] pool|lam099_s301|pool_exp_g2                 | W-D-L=399-0-1    score=99.75% [99.25,100.00] avgR=10.96 (9.0s)
+[2026-12-24T08:39:15Z] [EVAL 15/15] pool|lam099_s301|pool_v4_champ_v3            | W-D-L=294-5-101  score=74.12% [69.88,78.25] avgR=14.75 (13.4s)
+[2026-12-24T08:39:15Z] [DONE]  Stage `eval_phase0_exploiters` -> logs\phase0_probes\exploiters_scorecard.md, logs\phase0_probes\exploiters_scorecard.json, logs\phase0_probes\exploiters_games.jsonl

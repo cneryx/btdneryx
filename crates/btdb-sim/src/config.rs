@@ -237,6 +237,10 @@ pub struct DartMonkeyConfig {
     pub smfc_damage: i32,
 }
 
+fn default_bank_eco_per_round() -> f32 {
+    30.0
+}
+
 fn default_bia_eco_per_round() -> f32 {
     80.0
 }
@@ -253,6 +257,8 @@ pub struct BananaFarmConfig {
     pub bank_income_by_p1: [f32; 3],
     pub bank_interest_rate: f32,
     pub bank_capacity: f32,
+    #[serde(default = "default_bank_eco_per_round")]
+    pub bank_eco_per_round: f32,
     pub bia_income_by_p1: [f32; 3],
     pub bia_interest_rate: f32,
     pub bia_capacity: f32,
@@ -977,6 +983,7 @@ pub struct BotSendIndices {
     pub grouped_blacks: Option<usize>,
     pub camo_leads: Option<usize>,
     pub grouped_zebras: Option<usize>,
+    pub grouped_rainbows: Option<usize>,
     pub regrow_rainbows: Option<usize>,
     pub camo_regrow_rainbows: Option<usize>,
     pub fc_ceramic: Option<usize>,
@@ -1157,6 +1164,7 @@ impl GameConfig {
             grouped_blacks: find_send("GroupedBlacks"),
             camo_leads: find_send("CamoLeads"),
             grouped_zebras: find_send("GroupedZebras"),
+            grouped_rainbows: find_send("GroupedRainbows"),
             regrow_rainbows: find_send("RegrowRainbows"),
             camo_regrow_rainbows: find_send("CamoRegrowRainbows"),
             fc_ceramic: find_send("FastCooldownCeramic"),
@@ -1293,6 +1301,7 @@ impl GameConfig {
         for &v in &f.bank_income_by_p1 { h.update_f32(v); }
         h.update_f32(f.bank_interest_rate);
         h.update_f32(f.bank_capacity);
+        h.update_f32(f.bank_eco_per_round);
         for &v in &f.bia_income_by_p1 { h.update_f32(v); }
         h.update_f32(f.bia_interest_rate);
         h.update_f32(f.bia_capacity);
@@ -1425,7 +1434,7 @@ impl GameConfig {
 
 /// Explicit physics & mechanics version stamped into `sim_hash()`.
 /// Bump this whenever simulation physics, collision rules, or map mechanics change.
-pub const SIM_PHYSICS_VERSION: &str = "btdb-sim-v2026.3-gate0-frozen";
+pub const SIM_PHYSICS_VERSION: &str = "btdb-sim-v2026.4-parity";
 
 fn hash_extra_towers(h: &mut Sha256, ex: &ExtraTowersConfig) {
     let n = &ex.ninja_monkey;

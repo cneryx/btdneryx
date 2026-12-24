@@ -2,13 +2,13 @@
 v4 Unrestricted Coarse-to-Fine Spatial Boosts-Only DFA Policy & Trainer.
 
 Action Space (100% unrestricted legal 2px placement across full 480x640 = 240x320 pitch):
-  - Head 1 (`action_type`, 45 actions):
+  - Head 1 (`action_type`, 46 actions):
       0=Noop, 1=PlaceDart, 2=PlaceFarm, 3=PlaceAce,
       4..9=Upgrades (Dart P1/P2, Farm P1/P2, Ace P1/P2),
-      10=SellFarm, 11=SellDart, 12=CollectBank, 13=CycleAcePath,
+      10=SellFarm, 11=SellDart, 12=CollectBank, 13=CycleAcePath (2.0s RL mask CD),
       14=SMFC, 15=GZ, 16=TowerBoost, 17=BloonBoost,
-      18..40=23 Bloon Sends, 41=Spikes(0.94), 42=Spikes(0.65),
-      43=SellAce, 44=ToggleDartTarget.
+      18..40=Sends 0..22, 41=Spikes(0.94), 42=Spikes(0.65),
+      43=SellAce, 44=ToggleDartTarget, 45=SendGroupedRainbows (send 23).
   - Head 2 (`coarse_cell`, 30x40 = 1,200 16x16px blocks):
       Tower-conditioned geometric pointer dot-product over neutral map cell features,
       masked by exact 19x u64 live legality bitmasks (zero heuristic pruning).
@@ -56,7 +56,8 @@ OBS_GLOBAL_DIM = int(getattr(btdb_env, "GLOBAL_FEAT_DIM", 28))
 BLOON_HIST_DIM = int(getattr(btdb_env, "BLOON_HIST_DIM", 96))
 PLAYER_TOWERS_DIM = int(getattr(btdb_env, "PLAYER_TOWERS_DIM", 288))
 V4_SENT_HIST_OFFSET = int(getattr(btdb_env, "V4_SENT_HIST_OFFSET", 802))
-SPATIAL_NUM_TYPES = int(btdb_env.SPATIAL_NUM_TYPES)   # 45
+SPATIAL_NUM_TYPES = int(btdb_env.SPATIAL_NUM_TYPES)   # 46
+V4_MASK_VERSION = str(getattr(btdb_env, "V4_MASK_VERSION", "unknown"))
 SPATIAL_CELLS = int(btdb_env.SPATIAL_CELLS)           # 1200
 SPATIAL_W = 30
 SPATIAL_H = 40
@@ -846,11 +847,26 @@ def _sync_bf16_copy(src: SpatialDFAGruPolicy, dst: SpatialDFAGruPolicy, flatten:
 
 
 def _load_state_dict_inplace(dst: SpatialDFAGruPolicy, state_dict_bf16: Dict[str, torch.Tensor]) -> None:
-    """In-place weight copy for PFSP opponent swaps without invalidating CUDA Graph parameter addresses."""
+    """Fail-closed in-place weight copy for PFSP opponent swaps without invalidating CUDA Graph parameter addresses."""
+    dst_actor_params = [(n, p) for n, p in dst.named_parameters() if not _is_critic_param(n)]
+    expected_keys = {n for n, _ in dst_actor_params}
+    provided_actor_keys = {k for k in state_dict_bf16.keys() if not _is_critic_param(k)}
+    missing = sorted(expected_keys - provided_actor_keys)
+    unexpected = sorted(provided_actor_keys - expected_keys)
+    if missing or unexpected:
+        raise ValueError(
+            f"_load_state_dict_inplace actor key mismatch: missing={missing}, unexpected={unexpected}"
+        )
+    for name, p in dst_actor_params:
+        src = state_dict_bf16[name]
+        if tuple(src.shape) != tuple(p.shape):
+            raise ValueError(
+                f"_load_state_dict_inplace shape mismatch for '{name}': "
+                f"src={tuple(src.shape)} != dst={tuple(p.shape)}"
+            )
     with torch.no_grad():
-        for name, p in dst.named_parameters():
-            if name in state_dict_bf16:
-                p.data.copy_(state_dict_bf16[name], non_blocking=True)
+        for name, p in dst_actor_params:
+            p.data.copy_(state_dict_bf16[name], non_blocking=True)
 
 
 def _masked_logp_and_ent(
@@ -1884,6 +1900,7 @@ def save_spatial_checkpoint(
         "ptr_dim": model.ptr_dim,
         "critic_arch": model.critic_arch,
         "vf_loss": model.vf_loss,
+        "v4_mask_version": V4_MASK_VERSION,
         "sim_hash": sim_hash,
         "update": update,
         "model": model.state_dict(),
@@ -1902,12 +1919,15 @@ def _adapt_spatial_state_dict(
     sd: Dict[str, torch.Tensor],
     target_obs_dim: int = V4_OBS_DIM,
     target_spatial_feat_dim: int = SPATIAL_FEAT_DIM,
+    target_num_types: int = SPATIAL_NUM_TYPES,
 ) -> Dict[str, torch.Tensor]:
     """
-    Zero-padded compatibility adapter for legacy `obs_dim=802` / `spatial_feat_dim=10` checkpoints:
+    Zero-padded compatibility adapter for legacy checkpoints:
       - Pads `enc.0.weight` (and `critic_enc.0.weight` if present) columns `[old_obs..target_obs_dim)` with zeros.
       - Inserts zero channel(s) into `spatial_stem.0.weight` between old local_geom channels and the 16 Fourier
         channels so new spatial channels (e.g. col 10 `sent_mean_frac`) start with exact zero weight.
+      - Zero-pads `actor_type.weight` and `actor_type.bias` rows `[old_types..target_num_types)` (e.g. 45 -> 46
+        for appended `GroupedRainbows`) so existing indices `0..44` stay 100% invariant.
     """
     out = dict(sd)
     for key in ("enc.0.weight", "critic_enc.0.weight"):
@@ -1936,6 +1956,24 @@ def _adapt_spatial_state_dict(
             out["spatial_stem.0.weight"] = torch.cat(
                 (w_stem[:, :old_local], pad_ch, w_stem[:, old_local:]), dim=1
             ).contiguous()
+
+    w_type = out.get("actor_type.weight")
+    if w_type is not None and w_type.shape[0] < target_num_types:
+        pad_w = torch.zeros(
+            (target_num_types - w_type.shape[0], w_type.shape[1]),
+            dtype=w_type.dtype,
+            device=w_type.device,
+        )
+        out["actor_type.weight"] = torch.cat((w_type, pad_w), dim=0).contiguous()
+
+    b_type = out.get("actor_type.bias")
+    if b_type is not None and b_type.shape[0] < target_num_types:
+        pad_b = torch.zeros(
+            (target_num_types - b_type.shape[0],),
+            dtype=b_type.dtype,
+            device=b_type.device,
+        )
+        out["actor_type.bias"] = torch.cat((b_type, pad_b), dim=0).contiguous()
     return out
 
 
@@ -1944,6 +1982,7 @@ def load_spatial_model(
     device: torch.device,
     target_obs_dim: int = V4_OBS_DIM,
     target_spatial_feat_dim: int = SPATIAL_FEAT_DIM,
+    target_num_types: int = SPATIAL_NUM_TYPES,
     critic_arch: Optional[str] = None,
     vf_loss: Optional[str] = None,
     expected_sim_hash: str = "",
@@ -1966,8 +2005,10 @@ def load_spatial_model(
     ckpt_sp_dim = int(ckpt.get("spatial_feat_dim", 0))
     if ckpt_sp_dim <= 0 and "spatial_stem.0.weight" in sd_raw:
         ckpt_sp_dim = int(sd_raw["spatial_stem.0.weight"].shape[1]) - 16 + 2
+    ckpt_num_types = int(ckpt.get("num_types", target_num_types))
     obs_dim = max(ckpt_obs_dim, target_obs_dim)
     sp_dim = max(ckpt_sp_dim, target_spatial_feat_dim)
+    num_types = max(ckpt_num_types, target_num_types)
 
     ckpt_critic_arch = str(
         ckpt.get("critic_arch")
@@ -1979,7 +2020,7 @@ def load_spatial_model(
 
     model = SpatialDFAGruPolicy(
         obs_dim=obs_dim,
-        num_types=int(ckpt.get("num_types", SPATIAL_NUM_TYPES)),
+        num_types=num_types,
         hidden=int(ckpt.get("hidden", 512)),
         gru_dim=int(ckpt.get("gru_dim", 384)),
         ptr_dim=int(ckpt.get("ptr_dim", 64)),
@@ -1987,7 +2028,12 @@ def load_spatial_model(
         critic_arch=use_critic_arch,
         vf_loss=use_vf_loss,
     ).to(device)
-    sd_adapted = _adapt_spatial_state_dict(sd_raw, target_obs_dim=obs_dim, target_spatial_feat_dim=sp_dim)
+    sd_adapted = _adapt_spatial_state_dict(
+        sd_raw,
+        target_obs_dim=obs_dim,
+        target_spatial_feat_dim=sp_dim,
+        target_num_types=num_types,
+    )
     if use_critic_arch != ckpt_critic_arch:
         sd_actor_only = {k: v for k, v in sd_adapted.items() if not _is_critic_param(k)}
         incompatible = model.load_state_dict(sd_actor_only, strict=False)
@@ -2329,22 +2375,34 @@ def compute_pfsp_probs(
     n = len(league_names)
     if n <= 0:
         return np.zeros((0,), dtype=np.float64)
-    if not (0.0 <= float(pfsp_ema_alpha) <= 1.0):
-        raise ValueError(f"--pfsp-ema-alpha must be in [0.0, 1.0], got {pfsp_ema_alpha}")
-    if not (0.0 <= float(pfsp_newest_frac) <= 1.0):
-        raise ValueError(f"--pfsp-newest-frac must be in [0.0, 1.0], got {pfsp_newest_frac}")
+    alpha_f = float(pfsp_ema_alpha)
+    newest_f = float(pfsp_newest_frac)
+    if not (math.isfinite(alpha_f) and 0.0 <= alpha_f <= 1.0):
+        raise ValueError(f"--pfsp-ema-alpha must be finite in [0.0, 1.0], got {pfsp_ema_alpha}")
+    if not (math.isfinite(newest_f) and 0.0 <= newest_f <= 1.0):
+        raise ValueError(f"--pfsp-newest-frac must be finite in [0.0, 1.0], got {pfsp_newest_frac}")
 
     weights = np.empty(n, dtype=np.float64)
-    use_ema = (float(pfsp_ema_alpha) > 0.0) and (league_wr_ema is not None)
+    use_ema = (alpha_f > 0.0) and (league_wr_ema is not None)
     for i in range(n):
-        if float(league_games[i]) < 10.0:
+        g_i = float(league_games[i])
+        w_i = float(league_wins[i])
+        if (not math.isfinite(g_i)) or g_i < 0.0 or (not math.isfinite(w_i)):
+            raise ValueError(
+                f"Non-finite or invalid PFSP stats for '{league_names[i]}': wins={w_i}, games={g_i}"
+            )
+        if g_i < 10.0:
             weights[i] = 1.0
         else:
-            wr = float(league_wr_ema[i]) if use_ema else (float(league_wins[i]) / float(league_games[i]))
+            wr = float(league_wr_ema[i]) if use_ema else (w_i / g_i)
+            if not math.isfinite(wr):
+                raise ValueError(
+                    f"Non-finite PFSP win rate for '{league_names[i]}': wr={wr} (use_ema={use_ema})"
+                )
             wr = min(1.0, max(0.0, wr))
             weights[i] = max(0.05, (1.0 - wr) ** 2)
 
-    newest_frac = float(pfsp_newest_frac)
+    newest_frac = newest_f
     prefixes = parse_pfsp_newest_prefixes(pfsp_newest_prefixes)
     if newest_frac > 0.0 and prefixes:
         newest_mask = np.array(
@@ -2358,9 +2416,14 @@ def compute_pfsp_probs(
             w_rest = weights[rest_mask]
             probs[newest_mask] = newest_frac * (w_new / w_new.sum())
             probs[rest_mask] = (1.0 - newest_frac) * (w_rest / w_rest.sum())
+            if not np.all(np.isfinite(probs)) or float(probs.sum()) <= 0.0:
+                raise ValueError(f"Non-finite PFSP probabilities produced: {probs}")
             return probs
 
-    return weights / weights.sum()
+    probs = weights / weights.sum()
+    if not np.all(np.isfinite(probs)) or float(probs.sum()) <= 0.0:
+        raise ValueError(f"Non-finite PFSP probabilities produced: {probs}")
+    return probs
 
 
 def load_league_snapshots(
@@ -2401,30 +2464,47 @@ def load_league_snapshots(
                     raise ValueError(f"{msg} (pass --league-allow-hash-mismatch to override)")
         sd_raw = ckpt_opp["model"]
         ckpt_obs = int(ckpt_opp.get("obs_dim", V4_OBS_DIM))
+        ckpt_num_types = int(ckpt_opp.get("num_types", SPATIAL_NUM_TYPES))
         ckpt_hidden = int(ckpt_opp.get("hidden", 512))
         ckpt_gru = int(ckpt_opp.get("gru_dim", 384))
         ckpt_ptr = int(ckpt_opp.get("ptr_dim", 64))
         if not (
             ckpt_obs <= model.obs_dim
+            and ckpt_num_types <= model.num_types
             and ckpt_hidden == model.hidden
             and ckpt_gru == model.gru_dim
             and ckpt_ptr == model.ptr_dim
         ):
             raise ValueError(
                 f"Architecture mismatch for league ckpt {p}: "
-                f"ckpt=(obs={ckpt_obs}, hidden={ckpt_hidden}, gru={ckpt_gru}, ptr={ckpt_ptr}) vs "
-                f"model=(obs={model.obs_dim}, hidden={model.hidden}, gru={model.gru_dim}, ptr={model.ptr_dim})"
+                f"ckpt=(obs={ckpt_obs}, types={ckpt_num_types}, hidden={ckpt_hidden}, gru={ckpt_gru}, ptr={ckpt_ptr}) vs "
+                f"model=(obs={model.obs_dim}, types={model.num_types}, hidden={model.hidden}, gru={model.gru_dim}, ptr={model.ptr_dim})"
             )
         sd_adapted = _adapt_spatial_state_dict(
             sd_raw,
             target_obs_dim=model.obs_dim,
             target_spatial_feat_dim=model.spatial_feat_dim,
+            target_num_types=model.num_types,
         )
         sd_bf = {
             k: v.to(dtype=amp_dtype).contiguous()
             for k, v in sd_adapted.items()
             if not _is_critic_param(k)
         }
+        # Fail-closed actor key & shape verification against live model
+        expected_actor = {n: tuple(prm.shape) for n, prm in model.named_parameters() if not _is_critic_param(n)}
+        missing_k = sorted(set(expected_actor.keys()) - set(sd_bf.keys()))
+        unexpected_k = sorted(set(sd_bf.keys()) - set(expected_actor.keys()))
+        if missing_k or unexpected_k:
+            raise ValueError(
+                f"Actor key mismatch for league ckpt {p}: missing={missing_k}, unexpected={unexpected_k}"
+            )
+        for k, exp_shape in expected_actor.items():
+            if tuple(sd_bf[k].shape) != exp_shape:
+                raise ValueError(
+                    f"Actor shape mismatch for league ckpt {p} key '{k}': "
+                    f"got {tuple(sd_bf[k].shape)} != expected {exp_shape}"
+                )
         league_sds.append(sd_bf)
         league_names.append(Path(p).stem)
         league_sim2real.append(bool(ckpt_opp.get("sim2real", False)))
@@ -2598,6 +2678,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     if not (0.0 <= pfsp_newest_frac <= 1.0):
         raise ValueError(f"--pfsp-newest-frac must be in [0.0, 1.0], got {pfsp_newest_frac}")
 
+    lg_frac = min(1.0, max(0.0, float(getattr(args, "league_frac", 0.5))))
     league_sds: List[Dict[str, torch.Tensor]] = []
     league_names: List[str] = []
     league_sim2real: List[bool] = []
@@ -2614,20 +2695,26 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 sim_hash_val=sim_hash_val,
                 allow_league_hash_mismatch=allow_league_hash_mismatch,
             )
+            if not league_sds and lg_frac > 0.0 and cycle_updates <= 0:
+                raise ValueError(
+                    f"--league-dir '{league_dir_str}' contains 0 .pt snapshots "
+                    f"(league_frac={lg_frac:.2f}, cycle_updates={cycle_updates}); "
+                    f"refusing to silently fall back to pure self-play."
+                )
             if league_names:
                 desc = ", ".join(f"{n}(s2r={int(s)})" for n, s in zip(league_names, league_sim2real))
                 print(f"[LEAGUE] Loaded {len(league_sds)} snapshots: {desc}", flush=True)
-            if pfsp_newest_frac > 0.0 and league_names and not any(
-                any(nm.startswith(pref) for pref in pfsp_newest_prefixes) for nm in league_names
+            if pfsp_newest_frac > 0.0 and league_names and (
+                not pfsp_newest_prefixes
+                or not any(any(nm.startswith(pref) for pref in pfsp_newest_prefixes) for nm in league_names)
             ):
-                print(
-                    f"[LEAGUE][WARN] --pfsp-newest-frac={pfsp_newest_frac:.2f} set, but no snapshots "
-                    f"in {league_dir_str} match prefixes {pfsp_newest_prefixes}; using full-pool PFSP.",
-                    flush=True,
+                raise ValueError(
+                    f"--pfsp-newest-frac={pfsp_newest_frac:.2f} set, but 0 snapshots in "
+                    f"'{league_dir_str}' match --pfsp-newest-prefix={pfsp_newest_prefixes} "
+                    f"(loaded={league_names})."
                 )
 
     has_league = ((len(league_sds) > 0) or (cycle_updates > 0)) and any(nx > 0 for nx in n_ext_list)
-    lg_frac = min(1.0, max(0.0, float(getattr(args, "league_frac", 0.5))))
     n_pfsp_list = [0 if not has_league else int(round(nx * lg_frac)) for nx in n_ext_list]
     n_sp_list = [nx - npf for nx, npf in zip(n_ext_list, n_pfsp_list)]
     n_sp_total = sum(n_sp_list)
@@ -2706,6 +2793,10 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     league_wins = np.zeros(len(league_sds), dtype=np.float64)
     league_games = np.zeros(len(league_sds), dtype=np.float64)
     league_wr_ema = np.full(len(league_sds), 0.5, dtype=np.float64)
+    league_steps = np.zeros(len(league_sds), dtype=np.int64)
+    league_switches = np.zeros(len(league_sds), dtype=np.int64)
+    if len(league_switches) > 0 and active_opp_idx >= 0:
+        league_switches[active_opp_idx] = 1
 
     # Separate Actor & Critic AdamW optimizers with 2-group weight decay (excluding 1D/LN/biases)
     actor_named = [(n, p) for n, p in model.named_parameters() if not _is_critic_param(n)]
@@ -2772,7 +2863,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     print(
         f"[SPATIAL-PPO] envs={N} (halves={H_halves}x{N_h}, ext_p1={n_ext_total}, learners={L}"
         f"{' DUAL-SP' if dual_sp else ''}), mode={args.mode}, drills={args.drill_mix}, "
-        f"critic={model.critic_arch}/{model.vf_loss}, sim2real={use_sim2real}, seed={run_seed}, "
+        f"critic={model.critic_arch}/{model.vf_loss}, sim2real={use_sim2real}, mask={V4_MASK_VERSION}, seed={run_seed}, "
         f"league={len(league_sds)} (2-slot drain PFSP), cuda_graph={use_cuda_graph}"
         f"{'+fused_cf' if fine_tables is not None else ''}, async_vtrace={use_async_ppo}",
         flush=True,
@@ -3221,6 +3312,11 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             np.take(pk.np_r0, sp_eidx, out=sp_rew_tmp[h_i])
             np.negative(sp_rew_tmp[h_i], out=np_buf_rew[step_t, h_i, N_h:L_h])
             np.take(pk.np_done, sp_eidx, out=np_buf_done_t[step_t, h_i, N_h:L_h])
+        if has_league and n_pfsp_list[h_i] > 0 and len(league_steps) > 0:
+            opps_step = pfsp_env_opp_idx[h_i]
+            valid_opps = opps_step[(opps_step >= 0) & (opps_step < len(league_steps))]
+            if valid_opps.size > 0:
+                league_steps[: len(league_steps)] += np.bincount(valid_opps, minlength=len(league_steps))
         if done_count:
             np.greater(pk.np_done, 0.5, out=prev_done_list[h_i])
             done_indices = np.flatnonzero(prev_done_list[h_i])
@@ -3671,6 +3767,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 slot_opp_idx[inactive_slot] = nxt
                 active_pfsp_slot = inactive_slot
                 active_opp_idx = nxt
+                if 0 <= nxt < len(league_switches):
+                    league_switches[nxt] += 1
 
     def _prepare_pack_slot(done_2d: np.ndarray, is_place_flat: np.ndarray, mb_idx: np.ndarray):
         nonlocal pack_ring_idx
@@ -4164,6 +4262,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             "ptr_dim": model.ptr_dim,
             "critic_arch": model.critic_arch,
             "vf_loss": model.vf_loss,
+            "v4_mask_version": V4_MASK_VERSION,
             "sim2real": use_sim2real,
             "seed": run_seed,
             "sim_hash": sim_hash_val,
@@ -4182,6 +4281,28 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             os.replace(tmp, p)
 
         pending_saves.append(save_executor.submit(_save_job))
+
+    def _format_pfsp_stats() -> str:
+        parts = []
+        for nm, s2r, w, g, ema, stp, sw in zip(
+            league_names, league_sim2real, league_wins, league_games, league_wr_ema, league_steps, league_switches
+        ):
+            cum_pct = 100.0 * w / max(g, 1.0)
+            if pfsp_ema_alpha > 0.0:
+                parts.append(
+                    f"{nm}(s2r={int(s2r)}):ema={100.0*ema:.1f}%/cum={cum_pct:.1f}%(g={int(g)},st={int(stp)},sw={int(sw)})"
+                )
+            else:
+                parts.append(
+                    f"{nm}(s2r={int(s2r)}):cum={cum_pct:.1f}%(g={int(g)},st={int(stp)},sw={int(sw)})"
+                )
+        return " | ".join(parts)
+
+    pfsp_stats_every = (
+        max(1, min(cycle_updates, max(50, int(args.log_every) * 5)))
+        if cycle_updates > 0
+        else max(50, int(args.log_every) * 5)
+    )
 
     try:
         for upd in range(first_upd, end_upd + 1):
@@ -4401,6 +4522,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     )
 
             # Persistent multi-cycle checkpointing into --league-dir without subprocess restart!
+            printed_pfsp_this_upd = False
             if cycle_updates > 0 and ((upd_rel + 1) % cycle_updates == 0):
                 if ppo_pending:
                     _collect_pending_metrics_and_log(done_flag=False)
@@ -4425,6 +4547,8 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     league_wins = np.append(league_wins, 0.0)
                     league_games = np.append(league_games, 0.0)
                     league_wr_ema = np.append(league_wr_ema, 0.5)
+                    league_steps = np.append(league_steps, 0)
+                    league_switches = np.append(league_switches, 0)
                     if len(league_sds) == 1 and opp_inf is not None:
                         _load_state_dict_inplace(opp_inf, sd_new)
                         if opp_inf_alt is not None:
@@ -4439,20 +4563,19 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         slot_opp_idx[0] = 0
                         slot_opp_idx[1] = 0
                         active_opp_idx = 0
-                    if pfsp_ema_alpha > 0.0:
-                        pfsp_summary = " | ".join(
-                            f"{nm}(s2r={int(s2r)}):ema={100.0*ema:.1f}%/cum={100.0*w/max(g,1.0):.1f}%({int(g)})"
-                            for nm, s2r, w, g, ema in zip(
-                                league_names, league_sim2real, league_wins, league_games, league_wr_ema
-                            )
-                        )
-                    else:
-                        pfsp_summary = " | ".join(
-                            f"{nm}(s2r={int(s2r)}):{100.0*w/max(g,1.0):.1f}%({int(g)})"
-                            for nm, s2r, w, g in zip(league_names, league_sim2real, league_wins, league_games)
-                        )
-                    print(f"[PFSP-STATS@upd={upd}] {pfsp_summary}", flush=True)
+                        league_switches[0] = 1
+                    print(f"[PFSP-STATS@upd={upd}] {_format_pfsp_stats()}", flush=True)
+                    printed_pfsp_this_upd = True
                 cycle_num += 1
+
+            # Unconditional periodic [PFSP-STATS] logging (not gated on cycle_updates > 0!)
+            if (
+                has_league
+                and len(league_names) > 0
+                and (not printed_pfsp_this_upd)
+                and (((upd_rel + 1) % pfsp_stats_every == 0) or (upd == end_upd))
+            ):
+                print(f"[PFSP-STATS@upd={upd}] {_format_pfsp_stats()}", flush=True)
 
             # Optional periodic quick evaluation
             if eval_every > 0 and ((upd_rel + 1) % eval_every == 0) and upd < end_upd:
@@ -4626,7 +4749,11 @@ def _main() -> None:
         try:
             sim_h = str(btdb_env.sim_hash(args.data_dir, args.map_paths)) if hasattr(btdb_env, "sim_hash") else ""
             print(f"[CLI] {' '.join(sys.argv)}", flush=True)
-            print(f"[PROVENANCE] sim_hash={sim_h} SIM_PHYSICS_VERSION={getattr(btdb_env, 'SIM_PHYSICS_VERSION', 'unknown')}", flush=True)
+            print(
+                f"[PROVENANCE] sim_hash={sim_h} SIM_PHYSICS_VERSION={getattr(btdb_env, 'SIM_PHYSICS_VERSION', 'unknown')} "
+                f"V4_MASK_VERSION={V4_MASK_VERSION}",
+                flush=True,
+            )
             run_ppo_training(args)
         finally:
             sys.stdout = orig_out
