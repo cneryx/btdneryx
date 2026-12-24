@@ -54,7 +54,7 @@ from scripts.eval_spatial_scoreboard import (
     render_markdown,
 )
 
-EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
 
 
 def _device() -> torch.device:
@@ -359,10 +359,10 @@ def test_5_phase1_parity_and_harness_guards() -> None:
     dev = _device()
     amp_dtype = torch.bfloat16 if dev.type == "cuda" else torch.float32
 
-    # 5a. Legacy 45 -> 46 actor_type zero-pad compatibility
+    # 5a. Legacy 45 -> 46 actor_type compatibility (Fix #2: frozen -1e4 bias + mask_legacy_action_types; trainable -6.0)
     assert SPATIAL_NUM_TYPES == 46
     assert int(btdb_env.V4_OBS_DIM) == 994
-    assert V4_MASK_VERSION == "v4-mask-2026.4-ace2s-24sends"
+    assert V4_MASK_VERSION == "v4-mask-2026.5-ace2s-24sends"
     legacy_m = SpatialDFAGruPolicy(num_types=45).to(dev)
     legacy_sd = legacy_m.state_dict()
     adapted = _adapt_spatial_state_dict(legacy_sd, target_num_types=46)
@@ -371,7 +371,7 @@ def test_5_phase1_parity_and_harness_guards() -> None:
     assert torch.equal(adapted["actor_type.weight"][:45], legacy_sd["actor_type.weight"])
     assert torch.equal(adapted["actor_type.bias"][:45], legacy_sd["actor_type.bias"])
     assert torch.all(adapted["actor_type.weight"][45] == 0.0)
-    assert float(adapted["actor_type.bias"][45].item()) == 0.0
+    assert float(adapted["actor_type.bias"][45].item()) == -1e4
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
@@ -380,13 +380,49 @@ def test_5_phase1_parity_and_harness_guards() -> None:
             str(leg_pt), legacy_m, torch.optim.SGD(legacy_m.parameters(), lr=1e-3), 1,
             extra={"sim2real": True}, sim_hash="0" * 64,
         )
+        # Frozen load (default for_training=False): bias[45] == -1e4, orig_num_types == 45, exact 0.0 prob on action 45!
         loaded_m, loaded_ck = load_spatial_model(
             str(leg_pt), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True,
         )
+        loaded_m.eval()
         assert loaded_m.num_types == 46
+        assert loaded_m.orig_num_types == 45
         assert loaded_m.actor_type.weight.shape[0] == 46
         assert torch.all(loaded_m.actor_type.weight[45] == 0.0)
+        assert float(loaded_m.actor_type.bias[45].item()) == -1e4
         assert loaded_ck["v4_mask_version"] == V4_MASK_VERSION
+        with torch.no_grad():
+            dummy_obs = torch.zeros((4, loaded_m.obs_dim), dtype=torch.float32, device=dev)
+            dummy_h = loaded_m.init_hidden(4, dev, dtype=torch.float32)
+            t_logits, _, _, _ = loaded_m.forward_trunk_step(dummy_obs, dummy_h)
+            t_mask_all = torch.ones((4, 46), dtype=torch.bool, device=dev)
+            probs_unmasked = torch.softmax(t_logits.float(), dim=-1)
+            assert float(probs_unmasked[:, 45].max().item()) < 1e-6, (
+                f"Frozen 45->46 checkpoint must have < 1e-6 prob on action 45 even unmasked, got {probs_unmasked[:, 45].max().item()}"
+            )
+            t_mask_eff = loaded_m.mask_legacy_action_types(t_mask_all)
+            assert not bool(t_mask_eff[:, 45].any().item()), "mask_legacy_action_types must set col 45 False for frozen legacy ckpt"
+            assert bool(t_mask_eff[:, :45].all().item())
+
+        # Trainable warm-start load (for_training=True): bias[45] == -6.0, orig_num_types == 46
+        warm_m, _ = load_spatial_model(
+            str(leg_pt), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True, for_training=True,
+        )
+        assert warm_m.orig_num_types == 46
+        assert abs(float(warm_m.actor_type.bias[45].item()) - (-6.0)) < 1e-6
+
+        # v4_mask_version mismatch must fail closed when allow_hash_mismatch=False
+        bad_mv_pt = tmp / "bad_mask_ver.pt"
+        ck_bad = torch.load(str(leg_pt), map_location="cpu", weights_only=False)
+        ck_bad["sim_hash"] = EXPECTED_SIM_HASH
+        ck_bad["v4_mask_version"] = "v4-mask-2026.4-ace2s-24sends"
+        torch.save(ck_bad, str(bad_mv_pt))
+        mv_failed = False
+        try:
+            load_spatial_model(str(bad_mv_pt), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+        except ValueError:
+            mv_failed = True
+        assert mv_failed, "load_spatial_model must fail closed on v4_mask_version mismatch"
 
         # Real legacy checkpoint compatibility check (if present on disk)
         macro_v1 = REPO_ROOT / "checkpoints_macro_v1" / "v4_macro_v1" / "spatial_latest.pt"
@@ -395,7 +431,9 @@ def test_5_phase1_parity_and_harness_guards() -> None:
                 str(macro_v1), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True
             )
             assert m_real.num_types == 46
+            assert m_real.orig_num_types == 45
             assert torch.all(m_real.actor_type.weight[45] == 0.0)
+            assert float(m_real.actor_type.bias[45].item()) == -1e4
 
         # 5b. _load_state_dict_inplace fails closed on missing / unexpected / shape-mismatched actor keys
         dst_m = SpatialDFAGruPolicy().to(dev, dtype=amp_dtype)

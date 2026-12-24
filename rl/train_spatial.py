@@ -438,6 +438,7 @@ class SpatialDFAGruPolicy(nn.Module):
             raise ValueError(f"Unknown vf_loss: {vf_loss}")
         self.obs_dim = obs_dim
         self.num_types = num_types
+        self.orig_num_types = int(num_types)
         self.hidden = hidden
         self.gru_dim = gru_dim
         self.ptr_dim = ptr_dim
@@ -619,6 +620,15 @@ class SpatialDFAGruPolicy(nn.Module):
             k_flat = k_2d.permute(0, 2, 3, 1).reshape(M, SPATIAL_CELLS, self.ptr_dim)
             ks.append(F.layer_norm(k_flat, (self.ptr_dim,), eps=1e-5))
         return torch.stack(ks, dim=1)
+
+    def mask_legacy_action_types(self, tmask: torch.Tensor) -> torch.Tensor:
+        """Masks out padded action types `[orig_num_types..num_types)` on frozen legacy checkpoints."""
+        orig = int(getattr(self, "orig_num_types", self.num_types))
+        if orig < self.num_types and not self.training:
+            out = tmask.clone()
+            out[..., orig:] = False
+            return out
+        return tmask
 
     def forward_trunk_step(self, obs: torch.Tensor, h: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Single-step rollout forward: `obs (N, obs_dim)`, `h (1, N, gru_dim)` -> `(type_logits, raw_values, h_out, h_new)`."""
@@ -916,7 +926,8 @@ def act_spatial_batch(
     device = obs_gpu.device
     t_logits, val, h_out, h_new = model.forward_trunk_step(obs_gpu, h)
 
-    a_type, logp_t, _ = _masked_log_softmax_and_sample(t_logits, tmask_gpu, greedy=greedy)
+    tmask_eff = model.mask_legacy_action_types(tmask_gpu)
+    a_type, logp_t, _ = _masked_log_softmax_and_sample(t_logits, tmask_eff, greedy=greedy)
     at_np = a_type.cpu().numpy()
     ac_np = np.zeros(B, dtype=np.int64)
     af_np = np.zeros(B, dtype=np.int64)
@@ -1920,14 +1931,17 @@ def _adapt_spatial_state_dict(
     target_obs_dim: int = V4_OBS_DIM,
     target_spatial_feat_dim: int = SPATIAL_FEAT_DIM,
     target_num_types: int = SPATIAL_NUM_TYPES,
+    padded_type_bias: float = -1e4,
 ) -> Dict[str, torch.Tensor]:
     """
-    Zero-padded compatibility adapter for legacy checkpoints:
+    Compatibility adapter for legacy checkpoints:
       - Pads `enc.0.weight` (and `critic_enc.0.weight` if present) columns `[old_obs..target_obs_dim)` with zeros.
       - Inserts zero channel(s) into `spatial_stem.0.weight` between old local_geom channels and the 16 Fourier
         channels so new spatial channels (e.g. col 10 `sent_mean_frac`) start with exact zero weight.
-      - Zero-pads `actor_type.weight` and `actor_type.bias` rows `[old_types..target_num_types)` (e.g. 45 -> 46
-        for appended `GroupedRainbows`) so existing indices `0..44` stay 100% invariant.
+      - Zero-pads `actor_type.weight` rows `[old_types..target_num_types)` and initializes padded
+        `actor_type.bias[old_types..target_num_types)` to `padded_type_bias` (`-1e4` for frozen eval/league
+        checkpoints so untrained action 45 has exact 0.0 probability; `-6.0` for trainable warm-starts so
+        the policy starts near-zero while still receiving smooth gradients).
     """
     out = dict(sd)
     for key in ("enc.0.weight", "critic_enc.0.weight"):
@@ -1968,8 +1982,9 @@ def _adapt_spatial_state_dict(
 
     b_type = out.get("actor_type.bias")
     if b_type is not None and b_type.shape[0] < target_num_types:
-        pad_b = torch.zeros(
+        pad_b = torch.full(
             (target_num_types - b_type.shape[0],),
+            float(padded_type_bias),
             dtype=b_type.dtype,
             device=b_type.device,
         )
@@ -1987,6 +2002,7 @@ def load_spatial_model(
     vf_loss: Optional[str] = None,
     expected_sim_hash: str = "",
     allow_hash_mismatch: bool = False,
+    for_training: bool = False,
 ) -> Tuple[SpatialDFAGruPolicy, dict]:
     ckpt = torch.load(path, map_location=device, weights_only=False)
     if expected_sim_hash:
@@ -2000,12 +2016,28 @@ def load_spatial_model(
                 print(f"[WARN] {msg} (--allow-hash-mismatch enabled)", file=sys.stderr, flush=True)
             else:
                 raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
+    ckpt_mask_ver = str(ckpt.get("v4_mask_version", "") or "")
+    if ckpt_mask_ver and ckpt_mask_ver != V4_MASK_VERSION:
+        msg = (
+            f"v4_mask_version mismatch for {path}: ckpt='{ckpt_mask_ver}' != "
+            f"env='{V4_MASK_VERSION}'"
+        )
+        if allow_hash_mismatch:
+            print(f"[WARN] {msg} (--allow-hash-mismatch enabled)", file=sys.stderr, flush=True)
+        else:
+            raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
     ckpt_obs_dim = int(ckpt.get("obs_dim", target_obs_dim))
     sd_raw = ckpt["model"]
     ckpt_sp_dim = int(ckpt.get("spatial_feat_dim", 0))
     if ckpt_sp_dim <= 0 and "spatial_stem.0.weight" in sd_raw:
         ckpt_sp_dim = int(sd_raw["spatial_stem.0.weight"].shape[1]) - 16 + 2
-    ckpt_num_types = int(ckpt.get("num_types", target_num_types))
+    w_type_raw = sd_raw.get("actor_type.weight")
+    orig_num_types = (
+        int(w_type_raw.shape[0])
+        if w_type_raw is not None
+        else int(ckpt.get("num_types", target_num_types))
+    )
+    ckpt_num_types = int(ckpt.get("num_types", orig_num_types))
     obs_dim = max(ckpt_obs_dim, target_obs_dim)
     sp_dim = max(ckpt_sp_dim, target_spatial_feat_dim)
     num_types = max(ckpt_num_types, target_num_types)
@@ -2033,6 +2065,7 @@ def load_spatial_model(
         target_obs_dim=obs_dim,
         target_spatial_feat_dim=sp_dim,
         target_num_types=num_types,
+        padded_type_bias=(-6.0 if for_training else -1e4),
     )
     if use_critic_arch != ckpt_critic_arch:
         sd_actor_only = {k: v for k, v in sd_adapted.items() if not _is_critic_param(k)}
@@ -2047,6 +2080,7 @@ def load_spatial_model(
         model.load_state_dict(sd_adapted)
         if use_vf_loss != ckpt_vf_loss:
             model._init_critic_weights()
+    model.orig_num_types = num_types if for_training else orig_num_types
     return model, ckpt
 
 
@@ -2462,6 +2496,16 @@ def load_league_snapshots(
                     print(f"[LEAGUE][WARN] {msg} (--league-allow-hash-mismatch enabled)", flush=True)
                 else:
                     raise ValueError(f"{msg} (pass --league-allow-hash-mismatch to override)")
+        opp_mask_ver = str(ckpt_opp.get("v4_mask_version", "") or "")
+        if opp_mask_ver and opp_mask_ver != V4_MASK_VERSION:
+            msg = (
+                f"v4_mask_version mismatch for league ckpt {p}: "
+                f"ckpt='{opp_mask_ver}' != env='{V4_MASK_VERSION}'"
+            )
+            if allow_league_hash_mismatch:
+                print(f"[LEAGUE][WARN] {msg} (--league-allow-hash-mismatch enabled)", flush=True)
+            else:
+                raise ValueError(f"{msg} (pass --league-allow-hash-mismatch to override)")
         sd_raw = ckpt_opp["model"]
         ckpt_obs = int(ckpt_opp.get("obs_dim", V4_OBS_DIM))
         ckpt_num_types = int(ckpt_opp.get("num_types", SPATIAL_NUM_TYPES))
@@ -2485,6 +2529,7 @@ def load_league_snapshots(
             target_obs_dim=model.obs_dim,
             target_spatial_feat_dim=model.spatial_feat_dim,
             target_num_types=model.num_types,
+            padded_type_bias=-1e4,
         )
         sd_bf = {
             k: v.to(dtype=amp_dtype).contiguous()
@@ -2544,6 +2589,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             vf_loss=vf_loss_mode,
             expected_sim_hash=sim_hash_val,
             allow_hash_mismatch=allow_hash_mismatch,
+            for_training=True,
         )
         start_upd = int(loaded_ckpt.get("update", 0)) if args.resume else 0
         print(

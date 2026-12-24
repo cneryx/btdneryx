@@ -140,12 +140,13 @@ V4_SPARRING_SEEDS: List[Tuple[str, Path]] = [
 ]
 
 # Eval V4 Champions (includes exp_macro + benchmark-only baked_W)
-V4_EVAL_BENCHMARKS: List[Tuple[str, str, Optional[float]]] = [
-    ("v4_macro_v1", "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt", 7.25),
-    ("exp_macro", "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt", None),
-    ("c2_a_lam095", "checkpoints_phase2_c2/c2_a_lam095/spatial_latest.pt", 1.62),
-    ("c3_t256_fork25", "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt", 0.75),
-    ("baked_W (bench)", "checkpoints_step0/v4_bc_weighted_baked.pt", 87.25),
+# Tuple: (name, rel_path, phase3b_ref_pct, allow_legacy_hash_mismatch)
+V4_EVAL_BENCHMARKS: List[Tuple[str, str, Optional[float], bool]] = [
+    ("v4_macro_v1", "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt", 7.25, True),
+    ("exp_macro", "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt", None, True),
+    ("c2_a_lam095", "checkpoints_phase2_c2/c2_a_lam095/spatial_latest.pt", 1.62, True),
+    ("c3_t256_fork25", "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt", 0.75, True),
+    ("baked_W (bench)", "checkpoints_step0/v4_bc_weighted_baked.pt", 87.25, True),
 ]
 
 EVAL_SEEDS: List[int] = list(range(100501, 100701))  # 200 fresh unused matched seeds
@@ -290,7 +291,7 @@ def _run_phase3c_training(
         "--gamma", "1.0",
         "--gae-lambda", "0.995",
         "--shaping", "0.0",
-        "--pfsp-mode", "nash",
+        "--pfsp-mode", "hard",
         "--league-frac", "0.5",
         "--cycle-updates", "250",
         "--v4-league-dir", str(v4_pool_dir),
@@ -1212,8 +1213,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print("\n[EVAL 1/5] Cross-Arch H2H vs V4 Champions (200 seeds x 2 seats = 400 mirrored games/cell)...", flush=True)
     v4_results: Dict[str, Dict[str, Any]] = {}
     v4_models_cache: Dict[str, Any] = {}
-    for v4_name, v4_rel, p3b_ref in V4_EVAL_BENCHMARKS:
-        v4_m, _ = load_spatial_model(str(REPO_ROOT / v4_rel), device, expected_sim_hash=sim_hash, allow_hash_mismatch=True)
+    for v4_name, v4_rel, p3b_ref, v4_allow_legacy in V4_EVAL_BENCHMARKS:
+        v4_m, v4_ck = load_spatial_model(
+            str(REPO_ROOT / v4_rel),
+            device,
+            expected_sim_hash=sim_hash,
+            allow_hash_mismatch=bool(v4_allow_legacy),
+        )
+        if not bool(v4_ck.get("sim2real", False)):
+            raise ValueError(f"V4 benchmark {v4_name} ({v4_rel}) must have sim2real=True")
         v4_m = v4_m.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             v4_m.gru.flatten_parameters()

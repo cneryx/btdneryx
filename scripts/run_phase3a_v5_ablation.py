@@ -71,11 +71,11 @@ from scripts.eval_v5_scoreboard import BOT_MODE_REGISTRY, DEFAULT_BOT_POOL, wils
 
 EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
 
-V4_BENCHMARKS: List[Tuple[str, str]] = [
-    ("v4_macro_v1", "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt"),
-    ("c2_a_lam095", "checkpoints_phase2_c2/c2_a_lam095/spatial_latest.pt"),
-    ("c3_t256_fork25", "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt"),
-    ("baked_W (bench)", "checkpoints_step0/v4_bc_weighted_baked.pt"),
+V4_BENCHMARKS: List[Tuple[str, str, bool]] = [
+    ("v4_macro_v1", "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt", True),
+    ("c2_a_lam095", "checkpoints_phase2_c2/c2_a_lam095/spatial_latest.pt", True),
+    ("c3_t256_fork25", "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt", True),
+    ("baked_W (bench)", "checkpoints_step0/v4_bc_weighted_baked.pt", True),
 ]
 
 EVAL_SEEDS: List[int] = list(range(99801, 100001))  # 200 fresh seeds
@@ -120,7 +120,7 @@ def _run_arm_training(
         "--gamma", "1.0",
         "--gae-lambda", "0.995",
         "--shaping", "0.0",
-        "--pfsp-mode", "nash",
+        "--pfsp-mode", "hard",
         "--league-frac", "0.5",
         "--cycle-updates", "100",
         "--ent-coef", "0.004",
@@ -790,8 +790,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # 2b. V4 Champions via step_mixed_v4_v5_into_bf16 (400 mirrored games/cell)
     print("[EVAL 2/3] Cross-Arch H2H vs V4 Champions (200 seeds x 2 seats = 400 games/cell)...", flush=True)
     v4_results: Dict[str, Dict[str, Any]] = {"v5_wait1": {}, "v5_multiwait": {}}
-    for v4_name, v4_rel in V4_BENCHMARKS:
-        v4_m, _ = load_spatial_model(str(REPO_ROOT / v4_rel), device, expected_sim_hash=sim_hash, allow_hash_mismatch=True)
+    for v4_name, v4_rel, v4_allow_legacy in V4_BENCHMARKS:
+        v4_m, v4_ck = load_spatial_model(
+            str(REPO_ROOT / v4_rel),
+            device,
+            expected_sim_hash=sim_hash,
+            allow_hash_mismatch=bool(v4_allow_legacy),
+        )
+        if not bool(v4_ck.get("sim2real", False)):
+            raise ValueError(f"V4 benchmark {v4_name} ({v4_rel}) must have sim2real=True")
         v4_m = v4_m.to(device=device, dtype=amp_dtype).eval()
         if device.type == "cuda":
             v4_m.gru.flatten_parameters()

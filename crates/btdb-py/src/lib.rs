@@ -10,7 +10,7 @@ use btdb_sim::{
     extract_observation_into_bf16_cached, extract_observation_v3_into,
     extract_observation_v4_base_into_bf16_cached, extract_observation_v4_into,
     extract_observations_both_into, extract_observations_both_into_bf16, extract_v5_pair_bf16,
-    fine64_to_micro16, step_v5_one_macro_frame, AceFlightPath, Action, BattleMap, GameConfig,
+    fine64_to_micro16, step_v5_one_macro_frame_rl, AceFlightPath, Action, BattleMap, GameConfig,
     LiveCoarseMasks, MapConfig, MatchState, MatchStateSnapshot, OffsideMap, PlacementOracleConfig,
     ReplayFile, RoleOracleResult, SpatialScratch, TacticalZones, TargetMode, TowerKind, V5Action,
     V5OracleCandidates, V5PlaceMode, V5PlayerMdpState, Winner, BLOON_HIST_DIM, GLOBAL_FEAT_DIM,
@@ -18,10 +18,11 @@ use btdb_sim::{
     SIM_PHYSICS_VERSION, SPATIAL_CELLS, SPATIAL_FEAT_DIM, SPATIAL_FINE_CELLS, SPATIAL_FINE_H,
     SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS, TICK_HZ, V3_MAP_SCALAR_DIM, V3_OBS_DIM,
     V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_OBS_DIM, V4_SENT_HIST_OFFSET,
-    V5_ACTION_NAMES, V5_COMBAT_PLAYER_DIM, V5_COMBAT_TAIL_OFFSET, V5_MICRO_CELLS, V5_NUM_PTR_TYPES,
-    V5_NUM_TYPES, V5_OBS_DIM, V5_ORACLE_FEAT_DIM, V5_ORACLE_K_DEFAULT, V5_P1_COMPACT_DIM,
-    V5_PLACE_TYPES, V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET, V5_PTR_TYPE_START,
-    V5_SIM2REAL_PRIVILEGED_TAIL_INDICES, ZONE_FEAT_DIM,
+    V5_ACE_PATH_MASK_COOLDOWN_S, V5_ACTION_NAMES, V5_COMBAT_PLAYER_DIM, V5_COMBAT_TAIL_OFFSET,
+    V5_MASK_VERSION, V5_MICRO_CELLS, V5_NUM_PTR_TYPES, V5_NUM_TYPES, V5_OBS_DIM,
+    V5_ORACLE_FEAT_DIM, V5_ORACLE_K_DEFAULT, V5_P1_COMPACT_DIM, V5_PLACE_TYPES,
+    V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET, V5_PTR_TYPE_START,
+    V5_SIM2REAL_PRIVILEGED_TAIL_INDICES, V5_TARGET_TOGGLE_MASK_COOLDOWN_S, ZONE_FEAT_DIM,
 };
 use numpy::{
     PyArray1, PyArray2, PyArray3, PyArray4, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
@@ -73,7 +74,7 @@ pub const V4_ACE_PATH_MASK_COOLDOWN_S: f32 = 2.0;
 /// V4 RL action-mask cooldown on `ToggleDartTarget` (sim `Action::SetTarget` has authentic 0.0s cooldown).
 pub const V4_TARGET_TOGGLE_MASK_COOLDOWN_S: f32 = 1.5;
 /// Explicit V4 RL action-mask version stamped into training & eval provenance.
-pub const V4_MASK_VERSION: &str = "v4-mask-2026.4-ace2s-24sends";
+pub const V4_MASK_VERSION: &str = "v4-mask-2026.5-ace2s-24sends";
 pub const V3_TAIL_DIM: usize = V3_MAP_SCALAR_DIM + V3_ZONES_DIM; // 206
 pub const V3_P1_COMPACT_DIM: usize = GLOBAL_FEAT_DIM + V3_ZONE_COUNT; // 48 (28 globals + 20 occ flags)
 
@@ -5563,11 +5564,13 @@ impl VecOffsideEnv {
             cand_bits_p1,
             coarse_bits_p1,
             map_ids,
+            None,
         )
     }
 
     /// Extracts current V5 bf16 obs & masks WITHOUT resetting (e.g. immediately after `restore_env`).
-    #[pyo3(signature = (obs_p0, type_mask_p0, ptr_mask_p0, place_mode="oracle_ptr", cand_bits_p0=None, coarse_bits_p0=None, obs_p1=None, type_mask_p1=None, ptr_mask_p1=None, cand_bits_p1=None, coarse_bits_p1=None, map_ids=None))]
+    /// Pass `indices` (1-D int64 env indices) to extract ONLY a subset of envs (avoids full-batch overhead on sparse forks).
+    #[pyo3(signature = (obs_p0, type_mask_p0, ptr_mask_p0, place_mode="oracle_ptr", cand_bits_p0=None, coarse_bits_p0=None, obs_p1=None, type_mask_p1=None, ptr_mask_p1=None, cand_bits_p1=None, coarse_bits_p1=None, map_ids=None, indices=None))]
     #[allow(clippy::too_many_arguments)]
     pub fn extract_obs_v5_into_bf16<'py>(
         &mut self,
@@ -5584,6 +5587,7 @@ impl VecOffsideEnv {
         cand_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
         coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
         map_ids: Option<PyReadwriteArray1<'py, i64>>,
+        indices: Option<PyReadonlyArray1<'py, i64>>,
     ) -> PyResult<()> {
         self.v5_reset_or_extract_bf16(
             py,
@@ -5600,6 +5604,7 @@ impl VecOffsideEnv {
             cand_bits_p1,
             coarse_bits_p1,
             map_ids,
+            indices,
         )
     }
 
@@ -6515,7 +6520,8 @@ impl VecOffsideEnv {
         place_mode="oracle_ptr",
         cand_bits_p0=None, cand_bits_p1=None,
         coarse_bits_p0=None, coarse_bits_p1=None,
-        map_ids=None
+        map_ids=None,
+        force_wake=false
     ))]
     #[allow(clippy::too_many_arguments)]
     pub fn step_mixed_v4_v5_into_bf16<'py>(
@@ -6547,6 +6553,7 @@ impl VecOffsideEnv {
         mut coarse_bits_p0: Option<PyReadwriteArray3<'py, u64>>,
         mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
         mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+        force_wake: bool,
     ) -> PyResult<usize> {
         let pmode = V5PlaceMode::from_str_mode(place_mode)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -6806,9 +6813,6 @@ impl VecOffsideEnv {
                                     }
                                 }
                             }
-                            if !p0_is_v5 && p0_len > 0 {
-                                apply_rl_toggle_cooldowns(&mut slot.state, 0, p0_buf[0]);
-                            }
                             for &act in &p1_buf[..p1_len] {
                                 if !matches!(act, Action::Noop) {
                                     let res = slot.state.apply_action(1, act);
@@ -6824,11 +6828,16 @@ impl VecOffsideEnv {
                                     }
                                 }
                             }
-                            if !p1_is_v5 && p1_len > 0 {
+                        }
+                        slot.state.step_with_scratch(&[], &[], scratch);
+                        if t_sub == 0 {
+                            if p0_len > 0 {
+                                apply_rl_toggle_cooldowns(&mut slot.state, 0, p0_buf[0]);
+                            }
+                            if p1_len > 0 {
                                 apply_rl_toggle_cooldowns(&mut slot.state, 1, p1_buf[0]);
                             }
                         }
-                        slot.state.step_with_scratch(&[], &[], scratch);
                         slot.episode_ticks += 1;
 
                         if p0_is_v5
@@ -6863,6 +6872,7 @@ impl VecOffsideEnv {
                         if is_v5 {
                             slot.v5_mdp[pi].wait_rem = slot.v5_mdp[pi].wait_rem.saturating_sub(1);
                             let woke = done
+                                || force_wake
                                 || round_changed
                                 || slot.state.players[pi].lives < lives_before[pi]
                                 || (!opp_bb_before[pi] && slot.state.players[1 - pi].bloon_boost_active_s > 0.0)
@@ -6977,6 +6987,7 @@ impl VecOffsideEnv {
         mut cand_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
         mut coarse_bits_p1: Option<PyReadwriteArray3<'py, u64>>,
         mut map_ids: Option<PyReadwriteArray1<'py, i64>>,
+        indices: Option<PyReadonlyArray1<'py, i64>>,
     ) -> PyResult<()> {
         let pmode = V5PlaceMode::from_str_mode(place_mode)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -7136,6 +7147,25 @@ impl VecOffsideEnv {
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
 
+        let selected_indices: Option<Vec<usize>> = match indices {
+            Some(arr) => {
+                let sl = arr.as_slice()?;
+                let mut v = Vec::with_capacity(sl.len());
+                for &raw in sl {
+                    if raw < 0 || (raw as usize) >= n {
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "extract_obs_v5_into_bf16 index {raw} out of bounds for N={n}"
+                        )));
+                    }
+                    v.push(raw as usize);
+                }
+                v.sort_unstable();
+                v.dedup();
+                Some(v)
+            }
+            None => None,
+        };
+
         let cfg = &self.config;
         let map_pool = &self.map_pool;
         let v5_oracles = &self.v5_oracles;
@@ -7147,7 +7177,7 @@ impl VecOffsideEnv {
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
 
         py.allow_threads(|| {
-            (0..n).into_par_iter().for_each(|idx| {
+            let extract_one = |idx: usize| {
                 let slot = unsafe { envs_ptr.get_mut(idx) };
                 if do_reset {
                     slot.reset_in_place(cfg, map_pool, modes[idx], start_rounds[idx], false);
@@ -7233,7 +7263,18 @@ impl VecOffsideEnv {
                 if has_map_ids {
                     unsafe { map_id_ptr.write_at(idx, slot.map_idx as i64) };
                 }
-            });
+            };
+            if let Some(ref sel) = selected_indices {
+                if sel.len() <= 16 {
+                    for &idx in sel {
+                        extract_one(idx);
+                    }
+                } else {
+                    sel.par_iter().for_each(|&idx| extract_one(idx));
+                }
+            } else {
+                (0..n).into_par_iter().for_each(extract_one);
+            }
         });
 
         if do_reset {
@@ -7509,13 +7550,14 @@ impl EnvSlot {
                 let act0 = if m == 0 { p0_act } else { Action::Noop };
                 let tick_before = self.state.tick;
                 let sim_tick_limit = tick_before.saturating_add(max_ticks.saturating_sub(self.episode_ticks));
-                let woke = step_v5_one_macro_frame(
+                let woke = step_v5_one_macro_frame_rl(
                     &mut self.state,
                     &mut self.v5_mdp,
                     act0,
                     &self.bot_act_buf,
                     frame_skip,
                     sim_tick_limit,
+                    false,
                     scratch,
                 );
                 self.episode_ticks = self
@@ -7563,13 +7605,14 @@ impl EnvSlot {
                 };
                 let tick_before = self.state.tick;
                 let sim_tick_limit = tick_before.saturating_add(max_ticks.saturating_sub(self.episode_ticks));
-                let woke = step_v5_one_macro_frame(
+                let woke = step_v5_one_macro_frame_rl(
                     &mut self.state,
                     &mut self.v5_mdp,
                     act0,
                     p1_slice,
                     frame_skip,
                     sim_tick_limit,
+                    true,
                     scratch,
                 );
                 self.episode_ticks = self
@@ -8730,6 +8773,9 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("V5_COMBAT_PLAYER_DIM", V5_COMBAT_PLAYER_DIM)?;
     m.add("V5_P1_COMPACT_DIM", V5_P1_COMPACT_DIM)?;
     m.add("V5_NUM_TYPES", V5_NUM_TYPES)?;
+    m.add("V5_MASK_VERSION", V5_MASK_VERSION)?;
+    m.add("V5_ACE_PATH_MASK_COOLDOWN_S", V5_ACE_PATH_MASK_COOLDOWN_S)?;
+    m.add("V5_TARGET_TOGGLE_MASK_COOLDOWN_S", V5_TARGET_TOGGLE_MASK_COOLDOWN_S)?;
     m.add("V5_PTR_TYPE_START", V5_PTR_TYPE_START)?;
     m.add("V5_NUM_PTR_TYPES", V5_NUM_PTR_TYPES)?;
     m.add("V5_PLACE_TYPES", (V5_PLACE_TYPES[0], V5_PLACE_TYPES[1], V5_PLACE_TYPES[2]))?;
@@ -8866,5 +8912,58 @@ mod tests {
         assert!(done_n);
         assert_eq!(is_forked_n, 1, "Neural external slot must fork when fork_prob=1.0");
         assert_eq!(neural_slot.state.round, 17);
+    }
+
+    #[test]
+    fn v5_step_slot_enforces_toggle_cooldowns_and_post_step_parity() {
+        let (cfg, map_pool) = load_py_test_fixtures();
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 12, 4242);
+        slot.state.pregame_remaining_s = 0.0;
+        slot.state.players[0].cash = 50_000.0;
+        let dspot = find_best_spot(&slot.state, 0, TowerKind::DartMonkey, 294.0, 256.0).expect("dart");
+        let aspot = find_best_spot(&slot.state, 0, TowerKind::MonkeyAce, 200.0, 240.0).expect("ace");
+        assert_eq!(slot.state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: dspot.0, y: dspot.1 }), btdb_sim::ActionResult::Applied);
+        let dart_slot = slot.state.players[0].towers.last().unwrap().obs_slot as usize;
+        assert_eq!(slot.state.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: aspot.0, y: aspot.1 }), btdb_sim::ActionResult::Applied);
+        let ace_slot = slot.state.players[0].towers.last().unwrap().obs_slot as usize;
+
+        let mut scratch = SpatialScratch::new();
+        // Execute SetTargetStrong (type=11, slot=dart_slot) via step_slot_v5
+        slot.step_slot_v5(
+            V5Action { action_type: 11, arg1: dart_slot, arg2: 0 },
+            V5Action::default(),
+            V5PlaceMode::ResUNetMicro,
+            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+        );
+        // Post-step apply_rl_toggle_cooldowns: after 1 macro step (6 ticks = 0.30s), 1.5 - 0.30 = 1.20s
+        let cd_after_1 = slot.state.players[0].target_toggle_cd_s;
+        assert!((cd_after_1 - 1.20).abs() < 1e-4, "Expected ~1.20s after 1 macro step, got {cd_after_1}");
+
+        // Compare with V4 step_slot_spatial ToggleDartTarget (type=44) for exact post-step f32 parity!
+        let mut slot_v4 = EnvSlot::new(cfg.clone(), &map_pool, 0, 12, 4242);
+        slot_v4.state.pregame_remaining_s = 0.0;
+        slot_v4.state.players[0].cash = 50_000.0;
+        assert_eq!(slot_v4.state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: dspot.0, y: dspot.1 }), btdb_sim::ActionResult::Applied);
+        slot_v4.step_slot_spatial(
+            (44, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+        );
+        assert_eq!(
+            slot.state.players[0].target_toggle_cd_s.to_bits(),
+            slot_v4.state.players[0].target_toggle_cd_s.to_bits(),
+            "V5 and V4 target_toggle_cd_s must be bit-identical after 1 macro frame"
+        );
+
+        // Execute SetAceFigInf (type=14, slot=ace_slot) via step_slot_v5
+        slot.step_slot_v5(
+            V5Action { action_type: 14, arg1: ace_slot, arg2: 0 },
+            V5Action::default(),
+            V5PlaceMode::ResUNetMicro,
+            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+        );
+        assert!((slot.state.players[0].ace_path_toggle_cd_s - 1.70).abs() < 1e-4);
+        let mut tmask = [false; V5_NUM_TYPES];
+        let mut pmask = [0u32; V5_NUM_PTR_TYPES];
+        write_v5_player_masks(&mut slot, 0, V5PlaceMode::ResUNetMicro, &map_pool[0].cache, None, false, false, &mut tmask, &mut pmask, None, None);
+        assert!(!tmask[13] && !tmask[14] && !tmask[15], "SetAce* must be masked during 2.0s RL cooldown");
     }
 }

@@ -572,7 +572,7 @@ def evaluate_vs_bot(
                     is_gz = active & (at_np == 15)
                     is_tb = active & (at_np == 16)
                     is_bb = active & (at_np == 17)
-                    is_send = active & (at_np >= 18) & (at_np <= 40)
+                    is_send = active & (((at_np >= 18) & (at_np <= 40)) | (at_np == 45))
                     is_spk = active & ((at_np == 41) | (at_np == 42))
 
                     dart_places += is_dart

@@ -170,7 +170,8 @@ fn golden_bit_exact_simulation_parity() {
         h_meta = fnv_u64(h_meta, state_checksum(&st));
     }
 
-    // Golden checksums locked for btdb-sim-v2026.4-parity (SIM-01 SMFC 15s, SIM-02 Plantation $1500 /
+    // Golden checksums locked for btdb-sim-v2026.5-parity (v2026.4 parity + BTDB1 v6.24
+    // GroupedRainbows count=3, eco_delta=3.0; SIM-01 SMFC 15s, SIM-02 Plantation $1500 /
     // Long Life $250 / Bank +$30 eco, SIM-03 4s global power/spikes CD, SIM-04 GroupedZebras R11 +
     // plain $550 GroupedRainbows, SIM-05 RoadSpikePile bonus non-cascade, SIM-06 SetTarget 0s CD,
     // SIM-07 3-x Spike-o-pult +1/+3 path-2 pierce crosspath).

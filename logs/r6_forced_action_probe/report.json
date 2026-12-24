@@ -1,0 +1,2101 @@
+{
+  "meta": {
+    "timestamp_utc": "2026-12-24T19:37:04Z",
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "v5_ckpt": "checkpoints_phase3c/v5_3c_sparring/latest.pt",
+    "v5_update": 463,
+    "opponents": [
+      {
+        "name": "v4_macro_v1",
+        "ckpt": "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt"
+      },
+      {
+        "name": "c3_t256_fork25",
+        "ckpt": "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt"
+      },
+      {
+        "name": "exp_v4_vs_v5_3c",
+        "ckpt": "checkpoints_phase3c/exp_v4_vs_v5_3c/spatial_latest.pt"
+      }
+    ],
+    "seed_start": 101001,
+    "seed_end": 101120,
+    "n_seeds": 120,
+    "R": 4,
+    "boot_resamples": 5000,
+    "total_roots_evaluated": 1981,
+    "total_natural_roots": 1513,
+    "total_chained_roots": 468,
+    "total_rollout_games": 15848,
+    "v4_macro_v1_total_act45": 0,
+    "elapsed_s": 138.99
+  },
+  "baselines": [
+    {
+      "opponent": "v4_macro_v1",
+      "n_games": 120,
+      "wins": 106,
+      "draws": 1,
+      "losses": 13,
+      "wr_pct": 88.75,
+      "avg_round": 11.03,
+      "opp_orig_num_types": 45,
+      "opp_act45_count": 0,
+      "harvested_counts": {
+        "PlaceFarm": 106,
+        "UpgFarmP1_nat_0to1": 7,
+        "UpgFarmP1_nat_1to2": 0,
+        "LeadDef_DartP1_Spult": 0,
+        "LeadDef_DartP1_Jugg": 0,
+        "LeadDef_PlaceAce": 84,
+        "LeadDef_AceP2_Pineapple": 120,
+        "LeadDef_DartP1_TowardSpult": 120
+      }
+    },
+    {
+      "opponent": "c3_t256_fork25",
+      "n_games": 120,
+      "wins": 118,
+      "draws": 0,
+      "losses": 2,
+      "wr_pct": 98.33,
+      "avg_round": 11.04,
+      "opp_orig_num_types": 46,
+      "opp_act45_count": 0,
+      "harvested_counts": {
+        "PlaceFarm": 111,
+        "UpgFarmP1_nat_0to1": 0,
+        "UpgFarmP1_nat_1to2": 0,
+        "LeadDef_DartP1_Spult": 0,
+        "LeadDef_DartP1_Jugg": 0,
+        "LeadDef_PlaceAce": 65,
+        "LeadDef_AceP2_Pineapple": 120,
+        "LeadDef_DartP1_TowardSpult": 120
+      }
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "n_games": 120,
+      "wins": 0,
+      "draws": 0,
+      "losses": 120,
+      "wr_pct": 0.0,
+      "avg_round": 10.92,
+      "opp_orig_num_types": 46,
+      "opp_act45_count": 0,
+      "harvested_counts": {
+        "PlaceFarm": 120,
+        "UpgFarmP1_nat_0to1": 67,
+        "UpgFarmP1_nat_1to2": 3,
+        "LeadDef_DartP1_Spult": 110,
+        "LeadDef_DartP1_Jugg": 100,
+        "LeadDef_PlaceAce": 120,
+        "LeadDef_AceP2_Pineapple": 20,
+        "LeadDef_DartP1_TowardSpult": 120
+      }
+    }
+  ],
+  "cells": [
+    {
+      "opponent": "v4_macro_v1",
+      "category": "PlaceFarm",
+      "root_source": "natural",
+      "n_roots": 106,
+      "R": 4,
+      "games_per_arm": 424,
+      "mean_root_round": 5.92,
+      "mean_root_cash": 1345.1,
+      "ctrl_wdl": "366-3-55",
+      "forced_wdl": "273-1-150",
+      "ctrl_wr_pct": 86.67,
+      "ctrl_wr_ci": [
+        82.31,
+        90.68
+      ],
+      "forced_wr_pct": 64.5,
+      "forced_wr_ci": [
+        59.08,
+        69.93
+      ],
+      "delta_wr_pp": -22.17,
+      "delta_wr_ci_pp": [
+        -27.95,
+        -16.39
+      ],
+      "paired_root_gt_eq_lt": [
+        11,
+        34,
+        61
+      ],
+      "avg_r_ctrl": 11.09,
+      "avg_r_forced": 11.06,
+      "delta_avg_r": -0.04,
+      "delta_avg_r_ci": [
+        -0.1,
+        0.03
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.0,
+      "post_upg_farm_p1_forced": 0.078,
+      "total_upg_farm_p1_ctrl": 0.0,
+      "total_upg_farm_p1_forced": 0.078,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.005,
+      "ctrl_same_type_pct": 2.59,
+      "ctrl_same_exact_pct": 1.18,
+      "ctrl_top3_actions": [
+        [
+          "SendSpacedPinks",
+          136
+        ],
+        [
+          "Wait4",
+          50
+        ],
+        [
+          "Wait12",
+          41
+        ]
+      ],
+      "mean_v0": 0.9647,
+      "mean_dV1": -0.00669,
+      "dV1_ci": [
+        -0.00807,
+        -0.00541
+      ],
+      "mean_dV5": -0.00799,
+      "dV5_ci": [
+        -0.01034,
+        -0.00588
+      ],
+      "mean_dV20": -0.01026,
+      "mean_dV60": -0.0259,
+      "pearson_dV1_dWR": -0.027,
+      "spearman_dV1_dWR": -0.0188,
+      "pearson_dV5_dWR": 0.0244,
+      "spearman_dV5_dWR": 0.0259,
+      "pearson_dV20_dWR": 0.1576,
+      "spearman_dV20_dWR": 0.1679,
+      "pearson_dV60_dWR": 0.2929,
+      "spearman_dV60_dWR": 0.2184,
+      "max_v0_restore_drift": 0.000791,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "v4_macro_v1",
+      "category": "UpgFarmP1_nat_0to1",
+      "root_source": "natural",
+      "n_roots": 7,
+      "R": 4,
+      "games_per_arm": 28,
+      "mean_root_round": 10.0,
+      "mean_root_cash": 843.0,
+      "ctrl_wdl": "10-0-18",
+      "forced_wdl": "15-0-13",
+      "ctrl_wr_pct": 35.71,
+      "ctrl_wr_ci": [
+        7.14,
+        67.86
+      ],
+      "forced_wr_pct": 53.57,
+      "forced_wr_ci": [
+        21.43,
+        82.14
+      ],
+      "delta_wr_pp": 17.86,
+      "delta_wr_ci_pp": [
+        3.57,
+        35.71
+      ],
+      "paired_root_gt_eq_lt": [
+        3,
+        4,
+        0
+      ],
+      "avg_r_ctrl": 10.86,
+      "avg_r_forced": 10.96,
+      "delta_avg_r": 0.11,
+      "delta_avg_r_ci": [
+        0.0,
+        0.32
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.036,
+      "post_upg_farm_p1_forced": 0.0,
+      "total_upg_farm_p1_ctrl": 0.036,
+      "total_upg_farm_p1_forced": 1.0,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 0.0,
+      "ctrl_same_exact_pct": 0.0,
+      "ctrl_top3_actions": [
+        [
+          "Sell",
+          13
+        ],
+        [
+          "UpgradeP2",
+          6
+        ],
+        [
+          "PlaceSpikesSentExit",
+          4
+        ]
+      ],
+      "mean_v0": 0.7871,
+      "mean_dV1": -0.00322,
+      "dV1_ci": [
+        -0.00651,
+        -3e-05
+      ],
+      "mean_dV5": -0.00234,
+      "dV5_ci": [
+        -0.01135,
+        0.00637
+      ],
+      "mean_dV20": -0.02023,
+      "mean_dV60": 0.1785,
+      "pearson_dV1_dWR": -0.2335,
+      "spearman_dV1_dWR": -0.4582,
+      "pearson_dV5_dWR": -0.0189,
+      "spearman_dV5_dWR": -0.0996,
+      "pearson_dV20_dWR": 0.2052,
+      "spearman_dV20_dWR": 0.0603,
+      "pearson_dV60_dWR": 1.0,
+      "spearman_dV60_dWR": 0.9891,
+      "max_v0_restore_drift": 0.001322,
+      "opp_act45_count": 0,
+      "verdict": "Credit-assignment bottleneck (True \u0394WR > 0, Critic \u0394V ~ 0)"
+    },
+    {
+      "opponent": "v4_macro_v1",
+      "category": "UpgFarmP1_chain_0to1",
+      "root_source": "chained",
+      "n_roots": 100,
+      "R": 4,
+      "games_per_arm": 400,
+      "mean_root_round": 5.96,
+      "mean_root_cash": 575.3,
+      "ctrl_wdl": "243-2-155",
+      "forced_wdl": "202-1-197",
+      "ctrl_wr_pct": 61.0,
+      "ctrl_wr_ci": [
+        55.0,
+        67.0
+      ],
+      "forced_wr_pct": 50.62,
+      "forced_wr_ci": [
+        44.0,
+        57.25
+      ],
+      "delta_wr_pp": -10.38,
+      "delta_wr_ci_pp": [
+        -17.12,
+        -4.12
+      ],
+      "paired_root_gt_eq_lt": [
+        24,
+        30,
+        46
+      ],
+      "avg_r_ctrl": 11.04,
+      "avg_r_forced": 11.04,
+      "delta_avg_r": 0.01,
+      "delta_avg_r_ci": [
+        -0.04,
+        0.05
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.098,
+      "post_upg_farm_p1_forced": 0.058,
+      "total_upg_farm_p1_ctrl": 0.098,
+      "total_upg_farm_p1_forced": 1.058,
+      "max_farms_20_ctrl": 0.003,
+      "max_farms_20_forced": 0.028,
+      "ctrl_same_type_pct": 0.25,
+      "ctrl_same_exact_pct": 0.0,
+      "ctrl_top3_actions": [
+        [
+          "SendSpacedPinks",
+          106
+        ],
+        [
+          "Wait12",
+          57
+        ],
+        [
+          "Wait4",
+          51
+        ]
+      ],
+      "mean_v0": 0.9501,
+      "mean_dV1": -0.00315,
+      "dV1_ci": [
+        -0.00416,
+        -0.00223
+      ],
+      "mean_dV5": -0.004,
+      "dV5_ci": [
+        -0.00526,
+        -0.00278
+      ],
+      "mean_dV20": -0.0018,
+      "mean_dV60": -0.01553,
+      "pearson_dV1_dWR": 0.0844,
+      "spearman_dV1_dWR": 0.1649,
+      "pearson_dV5_dWR": 0.088,
+      "spearman_dV5_dWR": 0.0751,
+      "pearson_dV20_dWR": 0.0118,
+      "spearman_dV20_dWR": 0.1083,
+      "pearson_dV60_dWR": 0.1173,
+      "spearman_dV60_dWR": 0.0842,
+      "max_v0_restore_drift": 0.001554,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "v4_macro_v1",
+      "category": "UpgFarmP1_chain_1to2",
+      "root_source": "chained",
+      "n_roots": 42,
+      "R": 4,
+      "games_per_arm": 168,
+      "mean_root_round": 8.26,
+      "mean_root_cash": 1645.1,
+      "ctrl_wdl": "43-2-123",
+      "forced_wdl": "37-0-131",
+      "ctrl_wr_pct": 26.19,
+      "ctrl_wr_ci": [
+        16.67,
+        36.31
+      ],
+      "forced_wr_pct": 22.02,
+      "forced_wr_ci": [
+        14.29,
+        30.95
+      ],
+      "delta_wr_pp": -4.17,
+      "delta_wr_ci_pp": [
+        -12.8,
+        3.57
+      ],
+      "paired_root_gt_eq_lt": [
+        11,
+        22,
+        9
+      ],
+      "avg_r_ctrl": 11.04,
+      "avg_r_forced": 11.04,
+      "delta_avg_r": 0.0,
+      "delta_avg_r_ci": [
+        -0.04,
+        0.04
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.179,
+      "post_upg_farm_p1_forced": 0.048,
+      "total_upg_farm_p1_ctrl": 0.196,
+      "total_upg_farm_p1_forced": 1.048,
+      "max_farms_20_ctrl": 0.149,
+      "max_farms_20_forced": 1.0,
+      "ctrl_same_type_pct": 1.79,
+      "ctrl_same_exact_pct": 1.79,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          46
+        ],
+        [
+          "PlaceDart",
+          23
+        ],
+        [
+          "Wait4",
+          15
+        ]
+      ],
+      "mean_v0": 0.5803,
+      "mean_dV1": -0.00731,
+      "dV1_ci": [
+        -0.0098,
+        -0.00474
+      ],
+      "mean_dV5": -0.00563,
+      "dV5_ci": [
+        -0.01089,
+        0.00011
+      ],
+      "mean_dV20": -0.01218,
+      "mean_dV60": -0.07633,
+      "pearson_dV1_dWR": 0.196,
+      "spearman_dV1_dWR": 0.1756,
+      "pearson_dV5_dWR": 0.276,
+      "spearman_dV5_dWR": 0.2767,
+      "pearson_dV20_dWR": 0.1659,
+      "spearman_dV20_dWR": 0.2462,
+      "pearson_dV60_dWR": 0.4626,
+      "spearman_dV60_dWR": 0.1914,
+      "max_v0_restore_drift": 0.002068,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "v4_macro_v1",
+      "category": "LeadDef_PlaceAce",
+      "root_source": "natural",
+      "n_roots": 84,
+      "R": 4,
+      "games_per_arm": 336,
+      "mean_root_round": 8.62,
+      "mean_root_cash": 1023.3,
+      "ctrl_wdl": "292-0-44",
+      "forced_wdl": "231-3-102",
+      "ctrl_wr_pct": 86.9,
+      "ctrl_wr_ci": [
+        81.85,
+        91.37
+      ],
+      "forced_wr_pct": 69.2,
+      "forced_wr_ci": [
+        62.65,
+        75.6
+      ],
+      "delta_wr_pp": -17.71,
+      "delta_wr_ci_pp": [
+        -24.11,
+        -11.76
+      ],
+      "paired_root_gt_eq_lt": [
+        9,
+        33,
+        42
+      ],
+      "avg_r_ctrl": 11.13,
+      "avg_r_forced": 11.1,
+      "delta_avg_r": -0.03,
+      "delta_avg_r_ci": [
+        -0.09,
+        0.03
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.0,
+      "post_upg_farm_p1_forced": 0.003,
+      "total_upg_farm_p1_ctrl": 0.0,
+      "total_upg_farm_p1_forced": 0.003,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 0.89,
+      "ctrl_same_exact_pct": 0.89,
+      "ctrl_top3_actions": [
+        [
+          "PlaceDart",
+          52
+        ],
+        [
+          "Wait12",
+          45
+        ],
+        [
+          "Wait4",
+          35
+        ]
+      ],
+      "mean_v0": 0.9477,
+      "mean_dV1": -0.00012,
+      "dV1_ci": [
+        -0.00311,
+        0.00352
+      ],
+      "mean_dV5": -0.00282,
+      "dV5_ci": [
+        -0.00741,
+        0.00234
+      ],
+      "mean_dV20": -0.01399,
+      "mean_dV60": -0.0697,
+      "pearson_dV1_dWR": 0.1565,
+      "spearman_dV1_dWR": 0.3117,
+      "pearson_dV5_dWR": 0.2384,
+      "spearman_dV5_dWR": 0.317,
+      "pearson_dV20_dWR": 0.362,
+      "spearman_dV20_dWR": 0.3557,
+      "pearson_dV60_dWR": 0.5663,
+      "spearman_dV60_dWR": 0.5671,
+      "max_v0_restore_drift": 0.001408,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "v4_macro_v1",
+      "category": "LeadDef_AceP2_Pineapple",
+      "root_source": "natural",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 8.0,
+      "mean_root_cash": 541.2,
+      "ctrl_wdl": "445-0-35",
+      "forced_wdl": "446-0-34",
+      "ctrl_wr_pct": 92.71,
+      "ctrl_wr_ci": [
+        90.0,
+        95.21
+      ],
+      "forced_wr_pct": 92.92,
+      "forced_wr_ci": [
+        90.42,
+        95.21
+      ],
+      "delta_wr_pp": 0.21,
+      "delta_wr_ci_pp": [
+        -2.71,
+        3.33
+      ],
+      "paired_root_gt_eq_lt": [
+        20,
+        79,
+        21
+      ],
+      "avg_r_ctrl": 11.06,
+      "avg_r_forced": 11.16,
+      "delta_avg_r": 0.1,
+      "delta_avg_r_ci": [
+        0.04,
+        0.16
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.002,
+      "post_upg_farm_p1_forced": 0.0,
+      "total_upg_farm_p1_ctrl": 0.002,
+      "total_upg_farm_p1_forced": 0.0,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 1.04,
+      "ctrl_same_exact_pct": 0.62,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          125
+        ],
+        [
+          "PlaceDart",
+          97
+        ],
+        [
+          "Wait4",
+          55
+        ]
+      ],
+      "mean_v0": 0.9648,
+      "mean_dV1": 8e-05,
+      "dV1_ci": [
+        -0.00012,
+        0.00029
+      ],
+      "mean_dV5": -0.00014,
+      "dV5_ci": [
+        -0.00057,
+        0.00033
+      ],
+      "mean_dV20": -0.00074,
+      "mean_dV60": -0.00434,
+      "pearson_dV1_dWR": 0.0047,
+      "spearman_dV1_dWR": -0.0013,
+      "pearson_dV5_dWR": 0.0729,
+      "spearman_dV5_dWR": 0.1007,
+      "pearson_dV20_dWR": 0.0034,
+      "spearman_dV20_dWR": -0.0586,
+      "pearson_dV60_dWR": 0.0771,
+      "spearman_dV60_dWR": 0.1154,
+      "max_v0_restore_drift": 0.001117,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "v4_macro_v1",
+      "category": "LeadDef_DartP1_TowardSpult",
+      "root_source": "natural",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 8.0,
+      "mean_root_cash": 491.8,
+      "ctrl_wdl": "442-0-38",
+      "forced_wdl": "433-1-46",
+      "ctrl_wr_pct": 92.08,
+      "ctrl_wr_ci": [
+        89.38,
+        94.79
+      ],
+      "forced_wr_pct": 90.31,
+      "forced_wr_ci": [
+        87.19,
+        93.12
+      ],
+      "delta_wr_pp": -1.77,
+      "delta_wr_ci_pp": [
+        -5.1,
+        1.56
+      ],
+      "paired_root_gt_eq_lt": [
+        20,
+        75,
+        25
+      ],
+      "avg_r_ctrl": 11.12,
+      "avg_r_forced": 11.1,
+      "delta_avg_r": -0.02,
+      "delta_avg_r_ci": [
+        -0.08,
+        0.03
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.002,
+      "post_upg_farm_p1_forced": 0.002,
+      "total_upg_farm_p1_ctrl": 0.002,
+      "total_upg_farm_p1_forced": 0.002,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 0.21,
+      "ctrl_same_exact_pct": 0.21,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          126
+        ],
+        [
+          "Wait4",
+          72
+        ],
+        [
+          "PlaceDart",
+          63
+        ]
+      ],
+      "mean_v0": 0.9648,
+      "mean_dV1": -0.00087,
+      "dV1_ci": [
+        -0.00127,
+        -0.0005
+      ],
+      "mean_dV5": -0.00108,
+      "dV5_ci": [
+        -0.00165,
+        -0.00052
+      ],
+      "mean_dV20": -0.00033,
+      "mean_dV60": -0.00231,
+      "pearson_dV1_dWR": 0.0097,
+      "spearman_dV1_dWR": -0.0046,
+      "pearson_dV5_dWR": -0.0986,
+      "spearman_dV5_dWR": -0.1703,
+      "pearson_dV20_dWR": 0.1086,
+      "spearman_dV20_dWR": 0.1031,
+      "pearson_dV60_dWR": -0.0186,
+      "spearman_dV60_dWR": -0.0181,
+      "max_v0_restore_drift": 0.001117,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "c3_t256_fork25",
+      "category": "PlaceFarm",
+      "root_source": "natural",
+      "n_roots": 111,
+      "R": 4,
+      "games_per_arm": 444,
+      "mean_root_round": 5.68,
+      "mean_root_cash": 1345.7,
+      "ctrl_wdl": "438-0-6",
+      "forced_wdl": "403-0-41",
+      "ctrl_wr_pct": 98.65,
+      "ctrl_wr_ci": [
+        97.07,
+        99.77
+      ],
+      "forced_wr_pct": 90.77,
+      "forced_wr_ci": [
+        87.84,
+        93.47
+      ],
+      "delta_wr_pp": -7.88,
+      "delta_wr_ci_pp": [
+        -11.04,
+        -4.95
+      ],
+      "paired_root_gt_eq_lt": [
+        4,
+        75,
+        32
+      ],
+      "avg_r_ctrl": 11.02,
+      "avg_r_forced": 11.03,
+      "delta_avg_r": 0.01,
+      "delta_avg_r_ci": [
+        -0.05,
+        0.07
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.0,
+      "post_upg_farm_p1_forced": 0.079,
+      "total_upg_farm_p1_ctrl": 0.0,
+      "total_upg_farm_p1_forced": 0.079,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 0.23,
+      "ctrl_same_exact_pct": 0.23,
+      "ctrl_top3_actions": [
+        [
+          "SendSpacedPinks",
+          146
+        ],
+        [
+          "Wait12",
+          55
+        ],
+        [
+          "Wait4",
+          42
+        ]
+      ],
+      "mean_v0": 0.9935,
+      "mean_dV1": -0.00172,
+      "dV1_ci": [
+        -0.0025,
+        -0.00113
+      ],
+      "mean_dV5": -0.00198,
+      "dV5_ci": [
+        -0.00291,
+        -0.0013
+      ],
+      "mean_dV20": -0.00277,
+      "mean_dV60": -0.00832,
+      "pearson_dV1_dWR": -0.0656,
+      "spearman_dV1_dWR": -0.0571,
+      "pearson_dV5_dWR": -0.0887,
+      "spearman_dV5_dWR": -0.0413,
+      "pearson_dV20_dWR": 0.0584,
+      "spearman_dV20_dWR": 0.1225,
+      "pearson_dV60_dWR": 0.3742,
+      "spearman_dV60_dWR": 0.3262,
+      "max_v0_restore_drift": 0.000497,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "c3_t256_fork25",
+      "category": "UpgFarmP1_chain_0to1",
+      "root_source": "chained",
+      "n_roots": 105,
+      "R": 4,
+      "games_per_arm": 420,
+      "mean_root_round": 5.74,
+      "mean_root_cash": 546.1,
+      "ctrl_wdl": "366-0-54",
+      "forced_wdl": "313-1-106",
+      "ctrl_wr_pct": 87.14,
+      "ctrl_wr_ci": [
+        83.33,
+        90.71
+      ],
+      "forced_wr_pct": 74.64,
+      "forced_wr_ci": [
+        69.76,
+        79.41
+      ],
+      "delta_wr_pp": -12.5,
+      "delta_wr_ci_pp": [
+        -17.5,
+        -7.62
+      ],
+      "paired_root_gt_eq_lt": [
+        12,
+        45,
+        48
+      ],
+      "avg_r_ctrl": 11.04,
+      "avg_r_forced": 10.99,
+      "delta_avg_r": -0.05,
+      "delta_avg_r_ci": [
+        -0.1,
+        0.0
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.093,
+      "post_upg_farm_p1_forced": 0.017,
+      "total_upg_farm_p1_ctrl": 0.095,
+      "total_upg_farm_p1_forced": 1.017,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.01,
+      "ctrl_same_type_pct": 0.24,
+      "ctrl_same_exact_pct": 0.24,
+      "ctrl_top3_actions": [
+        [
+          "SendSpacedPinks",
+          120
+        ],
+        [
+          "Wait12",
+          73
+        ],
+        [
+          "Wait4",
+          54
+        ]
+      ],
+      "mean_v0": 0.9887,
+      "mean_dV1": -0.00077,
+      "dV1_ci": [
+        -0.00115,
+        -0.00052
+      ],
+      "mean_dV5": -0.00152,
+      "dV5_ci": [
+        -0.00273,
+        -0.00072
+      ],
+      "mean_dV20": -0.00125,
+      "mean_dV60": -0.00889,
+      "pearson_dV1_dWR": 0.0176,
+      "spearman_dV1_dWR": 0.1528,
+      "pearson_dV5_dWR": 0.022,
+      "spearman_dV5_dWR": 0.2021,
+      "pearson_dV20_dWR": -0.0082,
+      "spearman_dV20_dWR": 0.0361,
+      "pearson_dV60_dWR": 0.1286,
+      "spearman_dV60_dWR": 0.135,
+      "max_v0_restore_drift": 0.001553,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "c3_t256_fork25",
+      "category": "UpgFarmP1_chain_1to2",
+      "root_source": "chained",
+      "n_roots": 11,
+      "R": 4,
+      "games_per_arm": 44,
+      "mean_root_round": 8.64,
+      "mean_root_cash": 1674.6,
+      "ctrl_wdl": "30-0-14",
+      "forced_wdl": "17-0-27",
+      "ctrl_wr_pct": 68.18,
+      "ctrl_wr_ci": [
+        47.73,
+        86.36
+      ],
+      "forced_wr_pct": 38.64,
+      "forced_wr_ci": [
+        13.64,
+        63.64
+      ],
+      "delta_wr_pp": -29.55,
+      "delta_wr_ci_pp": [
+        -52.27,
+        -9.09
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        6,
+        5
+      ],
+      "avg_r_ctrl": 11.09,
+      "avg_r_forced": 10.91,
+      "delta_avg_r": -0.18,
+      "delta_avg_r_ci": [
+        -0.36,
+        -0.02
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.045,
+      "post_upg_farm_p1_forced": 0.114,
+      "total_upg_farm_p1_ctrl": 0.068,
+      "total_upg_farm_p1_forced": 1.114,
+      "max_farms_20_ctrl": 0.023,
+      "max_farms_20_forced": 1.0,
+      "ctrl_same_type_pct": 2.27,
+      "ctrl_same_exact_pct": 2.27,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          9
+        ],
+        [
+          "Wait4",
+          8
+        ],
+        [
+          "UpgradeP2",
+          6
+        ]
+      ],
+      "mean_v0": 0.7769,
+      "mean_dV1": -0.00687,
+      "dV1_ci": [
+        -0.00939,
+        -0.00423
+      ],
+      "mean_dV5": -0.007,
+      "dV5_ci": [
+        -0.02054,
+        0.00479
+      ],
+      "mean_dV20": -0.01689,
+      "mean_dV60": -0.13472,
+      "pearson_dV1_dWR": 0.2359,
+      "spearman_dV1_dWR": 0.174,
+      "pearson_dV5_dWR": -0.3331,
+      "spearman_dV5_dWR": -0.2088,
+      "pearson_dV20_dWR": 0.1087,
+      "spearman_dV20_dWR": 0.1093,
+      "pearson_dV60_dWR": 0.5281,
+      "spearman_dV60_dWR": 0.507,
+      "max_v0_restore_drift": 0.0,
+      "opp_act45_count": 2,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "c3_t256_fork25",
+      "category": "LeadDef_PlaceAce",
+      "root_source": "natural",
+      "n_roots": 65,
+      "R": 4,
+      "games_per_arm": 260,
+      "mean_root_round": 8.72,
+      "mean_root_cash": 1023.7,
+      "ctrl_wdl": "255-0-5",
+      "forced_wdl": "236-0-24",
+      "ctrl_wr_pct": 98.08,
+      "ctrl_wr_ci": [
+        95.38,
+        100.0
+      ],
+      "forced_wr_pct": 90.77,
+      "forced_wr_ci": [
+        86.54,
+        94.62
+      ],
+      "delta_wr_pp": -7.31,
+      "delta_wr_ci_pp": [
+        -11.92,
+        -3.46
+      ],
+      "paired_root_gt_eq_lt": [
+        2,
+        47,
+        16
+      ],
+      "avg_r_ctrl": 11.02,
+      "avg_r_forced": 11.08,
+      "delta_avg_r": 0.05,
+      "delta_avg_r_ci": [
+        -0.02,
+        0.12
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.0,
+      "post_upg_farm_p1_forced": 0.0,
+      "total_upg_farm_p1_ctrl": 0.0,
+      "total_upg_farm_p1_forced": 0.0,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 1.92,
+      "ctrl_same_exact_pct": 1.54,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          41
+        ],
+        [
+          "Wait4",
+          33
+        ],
+        [
+          "UpgradeP2",
+          32
+        ]
+      ],
+      "mean_v0": 0.9888,
+      "mean_dV1": 0.00059,
+      "dV1_ci": [
+        -0.00017,
+        0.00144
+      ],
+      "mean_dV5": 0.00067,
+      "dV5_ci": [
+        -0.00072,
+        0.00214
+      ],
+      "mean_dV20": -0.0005,
+      "mean_dV60": -0.00477,
+      "pearson_dV1_dWR": 0.1778,
+      "spearman_dV1_dWR": 0.2704,
+      "pearson_dV5_dWR": 0.1678,
+      "spearman_dV5_dWR": 0.3273,
+      "pearson_dV20_dWR": 0.3907,
+      "spearman_dV20_dWR": 0.4095,
+      "pearson_dV60_dWR": 0.3753,
+      "spearman_dV60_dWR": 0.5342,
+      "max_v0_restore_drift": 0.000278,
+      "opp_act45_count": 1,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "c3_t256_fork25",
+      "category": "LeadDef_AceP2_Pineapple",
+      "root_source": "natural",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 8.0,
+      "mean_root_cash": 538.3,
+      "ctrl_wdl": "474-0-6",
+      "forced_wdl": "465-0-15",
+      "ctrl_wr_pct": 98.75,
+      "ctrl_wr_ci": [
+        97.71,
+        99.58
+      ],
+      "forced_wr_pct": 96.88,
+      "forced_wr_ci": [
+        95.21,
+        98.33
+      ],
+      "delta_wr_pp": -1.88,
+      "delta_wr_ci_pp": [
+        -3.55,
+        -0.21
+      ],
+      "paired_root_gt_eq_lt": [
+        5,
+        101,
+        14
+      ],
+      "avg_r_ctrl": 11.06,
+      "avg_r_forced": 11.09,
+      "delta_avg_r": 0.03,
+      "delta_avg_r_ci": [
+        -0.03,
+        0.09
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.002,
+      "post_upg_farm_p1_forced": 0.0,
+      "total_upg_farm_p1_ctrl": 0.002,
+      "total_upg_farm_p1_forced": 0.0,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 1.67,
+      "ctrl_same_exact_pct": 0.62,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          123
+        ],
+        [
+          "PlaceDart",
+          112
+        ],
+        [
+          "Wait4",
+          57
+        ]
+      ],
+      "mean_v0": 0.992,
+      "mean_dV1": 2e-05,
+      "dV1_ci": [
+        -6e-05,
+        9e-05
+      ],
+      "mean_dV5": -9e-05,
+      "dV5_ci": [
+        -0.00021,
+        3e-05
+      ],
+      "mean_dV20": -0.00032,
+      "mean_dV60": -0.00085,
+      "pearson_dV1_dWR": -0.1778,
+      "spearman_dV1_dWR": -0.2331,
+      "pearson_dV5_dWR": -0.0205,
+      "spearman_dV5_dWR": -0.0645,
+      "pearson_dV20_dWR": 0.2306,
+      "spearman_dV20_dWR": 0.0675,
+      "pearson_dV60_dWR": 0.2353,
+      "spearman_dV60_dWR": 0.2668,
+      "max_v0_restore_drift": 0.000246,
+      "opp_act45_count": 5,
+      "verdict": "Missing follow-up play (True \u0394WR < 0; forced buy hurts without follow-up)"
+    },
+    {
+      "opponent": "c3_t256_fork25",
+      "category": "LeadDef_DartP1_TowardSpult",
+      "root_source": "natural",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 8.0,
+      "mean_root_cash": 491.0,
+      "ctrl_wdl": "463-0-17",
+      "forced_wdl": "471-0-9",
+      "ctrl_wr_pct": 96.46,
+      "ctrl_wr_ci": [
+        94.79,
+        97.92
+      ],
+      "forced_wr_pct": 98.12,
+      "forced_wr_ci": [
+        96.67,
+        99.38
+      ],
+      "delta_wr_pp": 1.67,
+      "delta_wr_ci_pp": [
+        -0.21,
+        3.54
+      ],
+      "paired_root_gt_eq_lt": [
+        13,
+        101,
+        6
+      ],
+      "avg_r_ctrl": 11.01,
+      "avg_r_forced": 11.05,
+      "delta_avg_r": 0.04,
+      "delta_avg_r_ci": [
+        -0.01,
+        0.08
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.004,
+      "post_upg_farm_p1_forced": 0.002,
+      "total_upg_farm_p1_ctrl": 0.004,
+      "total_upg_farm_p1_forced": 0.002,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 0.0,
+      "ctrl_same_exact_pct": 0.0,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          110
+        ],
+        [
+          "PlaceDart",
+          88
+        ],
+        [
+          "Wait4",
+          56
+        ]
+      ],
+      "mean_v0": 0.992,
+      "mean_dV1": -0.00027,
+      "dV1_ci": [
+        -0.00041,
+        -0.00014
+      ],
+      "mean_dV5": -0.00032,
+      "dV5_ci": [
+        -0.00056,
+        -9e-05
+      ],
+      "mean_dV20": -0.00026,
+      "mean_dV60": -0.00086,
+      "pearson_dV1_dWR": -0.0111,
+      "spearman_dV1_dWR": -0.0047,
+      "pearson_dV5_dWR": -0.1615,
+      "spearman_dV5_dWR": -0.161,
+      "pearson_dV20_dWR": 0.1494,
+      "spearman_dV20_dWR": 0.0745,
+      "pearson_dV60_dWR": 0.1773,
+      "spearman_dV60_dWR": 0.1381,
+      "max_v0_restore_drift": 0.000246,
+      "opp_act45_count": 1,
+      "verdict": "Weak/noisy positive (CI crosses 0) + Critic \u0394V ~ 0"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "PlaceFarm",
+      "root_source": "natural",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 5.53,
+      "mean_root_cash": 1557.4,
+      "ctrl_wdl": "0-0-480",
+      "forced_wdl": "0-0-480",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": 0.0,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        120,
+        0
+      ],
+      "avg_r_ctrl": 10.97,
+      "avg_r_forced": 10.89,
+      "delta_avg_r": -0.08,
+      "delta_avg_r_ci": [
+        -0.14,
+        -0.03
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.067,
+      "post_upg_farm_p1_forced": 1.767,
+      "total_upg_farm_p1_ctrl": 0.067,
+      "total_upg_farm_p1_forced": 1.767,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.681,
+      "ctrl_same_type_pct": 0.0,
+      "ctrl_same_exact_pct": 0.0,
+      "ctrl_top3_actions": [
+        [
+          "SendSpacedPinks",
+          206
+        ],
+        [
+          "Wait4",
+          69
+        ],
+        [
+          "Wait12",
+          56
+        ]
+      ],
+      "mean_v0": 0.9733,
+      "mean_dV1": -0.00751,
+      "dV1_ci": [
+        -0.01001,
+        -0.00539
+      ],
+      "mean_dV5": -0.00818,
+      "dV5_ci": [
+        -0.01088,
+        -0.00583
+      ],
+      "mean_dV20": -0.00608,
+      "mean_dV60": -0.00423,
+      "pearson_dV1_dWR": null,
+      "spearman_dV1_dWR": null,
+      "pearson_dV5_dWR": null,
+      "spearman_dV5_dWR": null,
+      "pearson_dV20_dWR": null,
+      "spearman_dV20_dWR": null,
+      "pearson_dV60_dWR": null,
+      "spearman_dV60_dWR": null,
+      "max_v0_restore_drift": 0.001517,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "UpgFarmP1_nat_0to1",
+      "root_source": "natural",
+      "n_roots": 67,
+      "R": 4,
+      "games_per_arm": 268,
+      "mean_root_round": 9.99,
+      "mean_root_cash": 1278.5,
+      "ctrl_wdl": "0-0-268",
+      "forced_wdl": "0-0-268",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": 0.0,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        67,
+        0
+      ],
+      "avg_r_ctrl": 10.78,
+      "avg_r_forced": 10.78,
+      "delta_avg_r": -0.0,
+      "delta_avg_r_ci": [
+        -0.03,
+        0.02
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.086,
+      "post_upg_farm_p1_forced": 0.045,
+      "total_upg_farm_p1_ctrl": 0.101,
+      "total_upg_farm_p1_forced": 1.045,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.007,
+      "ctrl_same_type_pct": 1.49,
+      "ctrl_same_exact_pct": 1.49,
+      "ctrl_top3_actions": [
+        [
+          "Sell",
+          100
+        ],
+        [
+          "UpgradeP2",
+          92
+        ],
+        [
+          "PlaceDart",
+          19
+        ]
+      ],
+      "mean_v0": 0.0341,
+      "mean_dV1": -0.00187,
+      "dV1_ci": [
+        -0.00303,
+        -0.00092
+      ],
+      "mean_dV5": -0.00078,
+      "dV5_ci": [
+        -0.00179,
+        5e-05
+      ],
+      "mean_dV20": -0.00092,
+      "mean_dV60": -0.00049,
+      "pearson_dV1_dWR": null,
+      "spearman_dV1_dWR": null,
+      "pearson_dV5_dWR": null,
+      "spearman_dV5_dWR": null,
+      "pearson_dV20_dWR": null,
+      "spearman_dV20_dWR": null,
+      "pearson_dV60_dWR": null,
+      "spearman_dV60_dWR": null,
+      "max_v0_restore_drift": 0.000938,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "UpgFarmP1_nat_1to2",
+      "root_source": "natural",
+      "n_roots": 3,
+      "R": 4,
+      "games_per_arm": 12,
+      "mean_root_round": 10.0,
+      "mean_root_cash": 2126.4,
+      "ctrl_wdl": "0-0-12",
+      "forced_wdl": "0-0-12",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": 0.0,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        3,
+        0
+      ],
+      "avg_r_ctrl": 10.33,
+      "avg_r_forced": 10.33,
+      "delta_avg_r": 0.0,
+      "delta_avg_r_ci": [
+        0.0,
+        0.0
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.0,
+      "post_upg_farm_p1_forced": 0.0,
+      "total_upg_farm_p1_ctrl": 0.0,
+      "total_upg_farm_p1_forced": 1.0,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 1.0,
+      "ctrl_same_type_pct": 0.0,
+      "ctrl_same_exact_pct": 0.0,
+      "ctrl_top3_actions": [
+        [
+          "Sell",
+          5
+        ],
+        [
+          "UpgradeP2",
+          2
+        ],
+        [
+          "Wait4",
+          2
+        ]
+      ],
+      "mean_v0": 0.0034,
+      "mean_dV1": -0.00012,
+      "dV1_ci": [
+        -0.00042,
+        6e-05
+      ],
+      "mean_dV5": 0.00019,
+      "dV5_ci": [
+        0.00016,
+        0.0002
+      ],
+      "mean_dV20": 0.0,
+      "mean_dV60": 0.0,
+      "pearson_dV1_dWR": null,
+      "spearman_dV1_dWR": null,
+      "pearson_dV5_dWR": null,
+      "spearman_dV5_dWR": null,
+      "pearson_dV20_dWR": null,
+      "spearman_dV20_dWR": null,
+      "pearson_dV60_dWR": null,
+      "spearman_dV60_dWR": null,
+      "max_v0_restore_drift": 0.0,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "UpgFarmP1_chain_0to1",
+      "root_source": "chained",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 5.65,
+      "mean_root_cash": 659.7,
+      "ctrl_wdl": "0-0-480",
+      "forced_wdl": "0-0-480",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": 0.0,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        120,
+        0
+      ],
+      "avg_r_ctrl": 10.89,
+      "avg_r_forced": 10.85,
+      "delta_avg_r": -0.03,
+      "delta_avg_r_ci": [
+        -0.07,
+        0.0
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 1.556,
+      "post_upg_farm_p1_forced": 0.671,
+      "total_upg_farm_p1_ctrl": 1.658,
+      "total_upg_farm_p1_forced": 1.671,
+      "max_farms_20_ctrl": 0.608,
+      "max_farms_20_forced": 0.583,
+      "ctrl_same_type_pct": 10.21,
+      "ctrl_same_exact_pct": 10.21,
+      "ctrl_top3_actions": [
+        [
+          "SendSpacedPinks",
+          185
+        ],
+        [
+          "Wait12",
+          81
+        ],
+        [
+          "Wait4",
+          54
+        ]
+      ],
+      "mean_v0": 0.9427,
+      "mean_dV1": -0.00102,
+      "dV1_ci": [
+        -0.00179,
+        -9e-05
+      ],
+      "mean_dV5": -0.00077,
+      "dV5_ci": [
+        -0.00173,
+        0.00052
+      ],
+      "mean_dV20": -0.00056,
+      "mean_dV60": -0.00452,
+      "pearson_dV1_dWR": null,
+      "spearman_dV1_dWR": null,
+      "pearson_dV5_dWR": null,
+      "spearman_dV5_dWR": null,
+      "pearson_dV20_dWR": null,
+      "spearman_dV20_dWR": null,
+      "pearson_dV60_dWR": null,
+      "spearman_dV60_dWR": null,
+      "max_v0_restore_drift": 0.001443,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "UpgFarmP1_chain_1to2",
+      "root_source": "chained",
+      "n_roots": 90,
+      "R": 4,
+      "games_per_arm": 360,
+      "mean_root_round": 7.84,
+      "mean_root_cash": 1629.2,
+      "ctrl_wdl": "0-0-360",
+      "forced_wdl": "0-0-360",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": 0.0,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        90,
+        0
+      ],
+      "avg_r_ctrl": 10.86,
+      "avg_r_forced": 10.87,
+      "delta_avg_r": 0.01,
+      "delta_avg_r_ci": [
+        -0.04,
+        0.06
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.789,
+      "post_upg_farm_p1_forced": 0.089,
+      "total_upg_farm_p1_ctrl": 0.914,
+      "total_upg_farm_p1_forced": 1.089,
+      "max_farms_20_ctrl": 0.783,
+      "max_farms_20_forced": 1.0,
+      "ctrl_same_type_pct": 13.33,
+      "ctrl_same_exact_pct": 12.5,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          119
+        ],
+        [
+          "UpgradeP1",
+          48
+        ],
+        [
+          "PlaceDart",
+          43
+        ]
+      ],
+      "mean_v0": 0.8083,
+      "mean_dV1": -0.00574,
+      "dV1_ci": [
+        -0.00873,
+        -0.00255
+      ],
+      "mean_dV5": -0.00479,
+      "dV5_ci": [
+        -0.00885,
+        -0.00072
+      ],
+      "mean_dV20": 0.00295,
+      "mean_dV60": 0.00056,
+      "pearson_dV1_dWR": null,
+      "spearman_dV1_dWR": null,
+      "pearson_dV5_dWR": null,
+      "spearman_dV5_dWR": null,
+      "pearson_dV20_dWR": null,
+      "spearman_dV20_dWR": null,
+      "pearson_dV60_dWR": null,
+      "spearman_dV60_dWR": null,
+      "max_v0_restore_drift": 0.002331,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "LeadDef_DartP1_Spult",
+      "root_source": "natural",
+      "n_roots": 110,
+      "R": 4,
+      "games_per_arm": 440,
+      "mean_root_round": 8.53,
+      "mean_root_cash": 1653.2,
+      "ctrl_wdl": "0-0-440",
+      "forced_wdl": "0-0-440",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": 0.0,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        110,
+        0
+      ],
+      "avg_r_ctrl": 10.9,
+      "avg_r_forced": 10.85,
+      "delta_avg_r": -0.05,
+      "delta_avg_r_ci": [
+        -0.1,
+        0.0
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.064,
+      "post_upg_farm_p1_forced": 0.089,
+      "total_upg_farm_p1_ctrl": 0.064,
+      "total_upg_farm_p1_forced": 0.089,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.002,
+      "ctrl_same_type_pct": 12.5,
+      "ctrl_same_exact_pct": 6.14,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          145
+        ],
+        [
+          "PlaceDart",
+          59
+        ],
+        [
+          "UpgradeP1",
+          55
+        ]
+      ],
+      "mean_v0": 0.7226,
+      "mean_dV1": 0.00569,
+      "dV1_ci": [
+        0.00311,
+        0.0083
+      ],
+      "mean_dV5": 0.00828,
+      "dV5_ci": [
+        0.00499,
+        0.01153
+      ],
+      "mean_dV20": 0.01046,
+      "mean_dV60": 0.00736,
+      "pearson_dV1_dWR": null,
+      "spearman_dV1_dWR": null,
+      "pearson_dV5_dWR": null,
+      "spearman_dV5_dWR": null,
+      "pearson_dV20_dWR": null,
+      "spearman_dV20_dWR": null,
+      "pearson_dV60_dWR": null,
+      "spearman_dV60_dWR": null,
+      "max_v0_restore_drift": 0.001635,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "LeadDef_DartP1_Jugg",
+      "root_source": "natural",
+      "n_roots": 100,
+      "R": 4,
+      "games_per_arm": 400,
+      "mean_root_round": 8.73,
+      "mean_root_cash": 2108.8,
+      "ctrl_wdl": "0-0-400",
+      "forced_wdl": "4-0-396",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 1.0,
+      "forced_wr_ci": [
+        0.25,
+        2.0
+      ],
+      "delta_wr_pp": 1.0,
+      "delta_wr_ci_pp": [
+        0.25,
+        2.0
+      ],
+      "paired_root_gt_eq_lt": [
+        4,
+        96,
+        0
+      ],
+      "avg_r_ctrl": 10.86,
+      "avg_r_forced": 11.29,
+      "delta_avg_r": 0.42,
+      "delta_avg_r_ci": [
+        0.36,
+        0.48
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.062,
+      "post_upg_farm_p1_forced": 0.01,
+      "total_upg_farm_p1_ctrl": 0.062,
+      "total_upg_farm_p1_forced": 0.01,
+      "max_farms_20_ctrl": 0.003,
+      "max_farms_20_forced": 0.003,
+      "ctrl_same_type_pct": 13.75,
+      "ctrl_same_exact_pct": 2.0,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          126
+        ],
+        [
+          "UpgradeP1",
+          55
+        ],
+        [
+          "PlaceDart",
+          43
+        ]
+      ],
+      "mean_v0": 0.7029,
+      "mean_dV1": -0.03209,
+      "dV1_ci": [
+        -0.0358,
+        -0.02829
+      ],
+      "mean_dV5": -0.02526,
+      "dV5_ci": [
+        -0.03276,
+        -0.01728
+      ],
+      "mean_dV20": 0.00496,
+      "mean_dV60": 0.02438,
+      "pearson_dV1_dWR": 0.1627,
+      "spearman_dV1_dWR": 0.1414,
+      "pearson_dV5_dWR": 0.0231,
+      "spearman_dV5_dWR": 0.0725,
+      "pearson_dV20_dWR": 0.0677,
+      "spearman_dV20_dWR": 0.0689,
+      "pearson_dV60_dWR": -0.0238,
+      "spearman_dV60_dWR": -0.0583,
+      "max_v0_restore_drift": 0.001935,
+      "opp_act45_count": 0,
+      "verdict": "Credit-assignment bottleneck (True \u0394WR > 0, Critic \u0394V <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "LeadDef_PlaceAce",
+      "root_source": "natural",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 8.07,
+      "mean_root_cash": 1463.0,
+      "ctrl_wdl": "1-0-479",
+      "forced_wdl": "0-0-480",
+      "ctrl_wr_pct": 0.21,
+      "ctrl_wr_ci": [
+        0.0,
+        0.62
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": -0.21,
+      "delta_wr_ci_pp": [
+        -0.62,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        119,
+        1
+      ],
+      "avg_r_ctrl": 10.9,
+      "avg_r_forced": 10.88,
+      "delta_avg_r": -0.03,
+      "delta_avg_r_ci": [
+        -0.07,
+        0.02
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.071,
+      "post_upg_farm_p1_forced": 0.052,
+      "total_upg_farm_p1_ctrl": 0.071,
+      "total_upg_farm_p1_forced": 0.052,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 0.0,
+      "ctrl_same_exact_pct": 0.0,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          169
+        ],
+        [
+          "PlaceDart",
+          66
+        ],
+        [
+          "SendGroupedReds",
+          61
+        ]
+      ],
+      "mean_v0": 0.8096,
+      "mean_dV1": 0.00366,
+      "dV1_ci": [
+        -0.00045,
+        0.00754
+      ],
+      "mean_dV5": 0.00464,
+      "dV5_ci": [
+        -0.0011,
+        0.0105
+      ],
+      "mean_dV20": 0.01204,
+      "mean_dV60": 0.03264,
+      "pearson_dV1_dWR": -0.0944,
+      "spearman_dV1_dWR": -0.1098,
+      "pearson_dV5_dWR": -0.0236,
+      "spearman_dV5_dWR": -0.0251,
+      "pearson_dV20_dWR": -0.1051,
+      "spearman_dV20_dWR": -0.1098,
+      "pearson_dV60_dWR": 0.1465,
+      "spearman_dV60_dWR": 0.1495,
+      "max_v0_restore_drift": 0.001631,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "LeadDef_AceP2_Pineapple",
+      "root_source": "natural",
+      "n_roots": 20,
+      "R": 4,
+      "games_per_arm": 80,
+      "mean_root_round": 9.1,
+      "mean_root_cash": 1188.2,
+      "ctrl_wdl": "0-0-80",
+      "forced_wdl": "0-0-80",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.0,
+      "forced_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "delta_wr_pp": 0.0,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.0
+      ],
+      "paired_root_gt_eq_lt": [
+        0,
+        20,
+        0
+      ],
+      "avg_r_ctrl": 10.9,
+      "avg_r_forced": 10.91,
+      "delta_avg_r": 0.01,
+      "delta_avg_r_ci": [
+        -0.05,
+        0.09
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.037,
+      "post_upg_farm_p1_forced": 0.037,
+      "total_upg_farm_p1_ctrl": 0.037,
+      "total_upg_farm_p1_forced": 0.037,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 20.0,
+      "ctrl_same_exact_pct": 20.0,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          17
+        ],
+        [
+          "UpgradeP2",
+          16
+        ],
+        [
+          "PlaceDart",
+          12
+        ]
+      ],
+      "mean_v0": 0.4283,
+      "mean_dV1": 0.00153,
+      "dV1_ci": [
+        -0.00134,
+        0.00503
+      ],
+      "mean_dV5": 0.00289,
+      "dV5_ci": [
+        -0.00048,
+        0.00723
+      ],
+      "mean_dV20": 0.00272,
+      "mean_dV60": 0.00036,
+      "pearson_dV1_dWR": null,
+      "spearman_dV1_dWR": null,
+      "pearson_dV5_dWR": null,
+      "spearman_dV5_dWR": null,
+      "pearson_dV20_dWR": null,
+      "spearman_dV20_dWR": null,
+      "pearson_dV60_dWR": null,
+      "spearman_dV60_dWR": null,
+      "max_v0_restore_drift": 0.001074,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    },
+    {
+      "opponent": "exp_v4_vs_v5_3c",
+      "category": "LeadDef_DartP1_TowardSpult",
+      "root_source": "natural",
+      "n_roots": 120,
+      "R": 4,
+      "games_per_arm": 480,
+      "mean_root_round": 8.05,
+      "mean_root_cash": 1376.4,
+      "ctrl_wdl": "0-0-480",
+      "forced_wdl": "1-0-479",
+      "ctrl_wr_pct": 0.0,
+      "ctrl_wr_ci": [
+        0.0,
+        0.0
+      ],
+      "forced_wr_pct": 0.21,
+      "forced_wr_ci": [
+        0.0,
+        0.62
+      ],
+      "delta_wr_pp": 0.21,
+      "delta_wr_ci_pp": [
+        0.0,
+        0.62
+      ],
+      "paired_root_gt_eq_lt": [
+        1,
+        119,
+        0
+      ],
+      "avg_r_ctrl": 10.86,
+      "avg_r_forced": 10.9,
+      "delta_avg_r": 0.04,
+      "delta_avg_r_ci": [
+        -0.01,
+        0.08
+      ],
+      "r20_ctrl_pct": 0.0,
+      "r20_forced_pct": 0.0,
+      "post_upg_farm_p1_ctrl": 0.058,
+      "post_upg_farm_p1_forced": 0.052,
+      "total_upg_farm_p1_ctrl": 0.058,
+      "total_upg_farm_p1_forced": 0.052,
+      "max_farms_20_ctrl": 0.0,
+      "max_farms_20_forced": 0.0,
+      "ctrl_same_type_pct": 17.5,
+      "ctrl_same_exact_pct": 12.71,
+      "ctrl_top3_actions": [
+        [
+          "Wait12",
+          162
+        ],
+        [
+          "UpgradeP1",
+          84
+        ],
+        [
+          "SendGroupedReds",
+          60
+        ]
+      ],
+      "mean_v0": 0.8139,
+      "mean_dV1": 0.00607,
+      "dV1_ci": [
+        0.00392,
+        0.00833
+      ],
+      "mean_dV5": 0.00999,
+      "dV5_ci": [
+        0.00669,
+        0.01339
+      ],
+      "mean_dV20": 0.01048,
+      "mean_dV60": 0.01338,
+      "pearson_dV1_dWR": 0.0552,
+      "spearman_dV1_dWR": 0.0807,
+      "pearson_dV5_dWR": -0.0121,
+      "spearman_dV5_dWR": -0.004,
+      "pearson_dV20_dWR": -0.0288,
+      "spearman_dV20_dWR": -0.0331,
+      "pearson_dV60_dWR": 0.0416,
+      "spearman_dV60_dWR": 0.0939,
+      "max_v0_restore_drift": 0.001628,
+      "opp_act45_count": 0,
+      "verdict": "Missing follow-up play (True \u0394WR <= 0)"
+    }
+  ]
+}

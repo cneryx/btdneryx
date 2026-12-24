@@ -944,7 +944,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     # Load strictly HELD-OUT R20-R30 symmetric fork snapshots (tail 400 reserved for eval; training/CF uses prefix)
     snaps_all, _ = load_fork_archive(
-        args.lategame_archive, expected_sim_hash=sim_hash_val, min_round=20, max_round=30
+        args.lategame_archive,
+        expected_sim_hash=sim_hash_val,
+        min_round=20,
+        max_round=30,
+        allow_retired=bool(getattr(args, "allow_retired_archive", False)),
     )
     heldout_pool = snaps_all[-400:] if len(snaps_all) >= 600 else snaps_all
     rng = np.random.default_rng(args.seed + 999)

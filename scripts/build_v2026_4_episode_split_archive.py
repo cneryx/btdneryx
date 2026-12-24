@@ -556,7 +556,7 @@ def _harvest_dfa_bot_mirror(
 
         at, ac, af, _ = env.expert_greedy_spatial_actions(use_profarm=use_pf, use_grandmaster=use_gm)
         if farm_style == "brf":
-            is_send = (at >= 18) & (at <= 41)
+            is_send = ((at >= 18) & (at <= 40)) | (at == 45)
             suppress = is_send & (rnd >= 15) & (rnd <= 25)
             at = np.where(suppress, 0, at)
             want_brf = (rnd >= 16) & ((at == 0) | (at == 2)) & tm0[:, 6]

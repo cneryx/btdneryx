@@ -90,15 +90,15 @@ ACT_SEND_FC_BFB = 48
 ACT_SEND_ZOMG = 49
 ACT_SEND_FC_ZOMG = 50
 
-# Exact tower costs from data/towers.toml (sell_ratio = 0.80)
+# Exact tower costs from data/towers.toml (btdb-sim-v2026.5-parity, sell_ratio = 0.80)
 SELL_RATIO = 0.80
 DART_BASE = 200.0
 DART_P1 = (90.0, 160.0, 500.0, 1900.0)
 DART_P2 = (140.0, 170.0, 475.0, 8000.0)
 
 FARM_BASE = 1100.0
-FARM_P1 = (400.0, 1400.0, 3200.0, 12500.0)
-FARM_P2 = (500.0, 3500.0, 2800.0, 5700.0)
+FARM_P1 = (400.0, 1500.0, 3200.0, 12500.0)
+FARM_P2 = (250.0, 3500.0, 2800.0, 5700.0)
 
 ACE_BASE = 850.0
 ACE_P1 = (500.0, 500.0, 1800.0, 16000.0)
@@ -485,9 +485,9 @@ class DFAReferenceController:
             sent["has_lead"]
             or (rnd >= 11 and sent["max_layer"] >= 7 and sent["rbe"] >= 35.0)
         )
-        # Bug-3 fix: recognize layer-8 Zebras (not only layer >= 9) & opponent Bloon Boost in R13+ rush checks
+        # v2026.5 parity: GroupedZebras unlocks at R11 (layer 8); recognize R11+ Zebra / opp BB rush!
         r13_zebra_rush = (
-            rnd >= 13
+            rnd >= 11
             and rnd <= 16
             and (
                 (sent["max_layer"] >= 8 and sent["rbe"] >= 90.0)
@@ -496,9 +496,9 @@ class DFAReferenceController:
             )
         )
         heavy_rush = (
-            (sent["rbe"] >= 240.0 and rnd >= 12)
-            or (sent["has_regrow"] and sent["rbe"] >= 100.0 and rnd >= 12)
-            or (sent["max_layer"] >= 8 and sent["rbe"] >= 120.0 and rnd >= 13)
+            (sent["rbe"] >= 240.0 and rnd >= 11)
+            or (sent["has_regrow"] and sent["rbe"] >= 100.0 and rnd >= 11)
+            or (sent["max_layer"] >= 8 and sent["rbe"] >= 120.0 and rnd >= 11)
             or (opp_bb and sent["rbe"] >= 70.0 and rnd >= 11)
             or (sent["max_layer"] >= 9 and sent["rbe"] >= 130.0)
             or (sent["max_layer"] >= 10 and sent["rbe"] >= 90.0)
@@ -583,14 +583,14 @@ class DFAReferenceController:
             if (rnd >= 12 and ai["rbe_75"] >= 45.0) or (lives <= 35.0 and (ai["rbe_75"] >= 15.0 or (ai["max_frac"] >= 0.85 and ai["rbe"] >= 12.0))):
                 return (ACT_SPIKES_AI_EXIT, 0, 0)
 
-        # 1d. Emergency Tower Boost (Bug-2 & Bug-3 fix: do not burn TBs on R6-R12 spaced eco; recognize R13 Zebras/opp BB!)
+        # 1d. Emergency Tower Boost (do not burn TBs on R6-R10 spaced eco; recognize R11+ Zebras/opp BB!)
         if tm_row[ACT_TOWER_BOOST] and not tb_active:
             tb_trigger = (
                 (sent["rbe_55"] >= 160.0 and rnd >= 10)
                 or (sent["rbe_55"] >= 40.0 and lives <= 40.0)
-                or (sent["max_layer"] >= 8 and sent["rbe"] >= 110.0 and sent["max_frac"] >= 0.22 and rnd >= 13)
-                or (opp_bb and sent["rbe"] >= 70.0 and sent["max_frac"] >= 0.18 and rnd >= 13)
-                or (sent["rbe_45"] >= 160.0 and rnd >= 13)
+                or (sent["max_layer"] >= 8 and sent["rbe"] >= 110.0 and sent["max_frac"] >= 0.22 and rnd >= 11)
+                or (opp_bb and sent["rbe"] >= 70.0 and sent["max_frac"] >= 0.18 and rnd >= 11)
+                or (sent["rbe_45"] >= 160.0 and rnd >= 11)
                 or (sent["moab_hp"] >= 150.0 and sent["max_moab_frac"] >= 0.25 and not ready_gz and not smfc_active_now)
                 or (ai["rbe_65"] >= 180.0 and not ready_gz)
             )
@@ -679,13 +679,13 @@ class DFAReferenceController:
                     if self._ptr_legal(pm_row, ACT_SELL, cheapest_dart["slot"]):
                         return (ACT_SELL, cheapest_dart["slot"], 0)
 
-        # Trigger SMFC resell on SENT MOABs/BFBs/Ceramics/Rainbows/R13 Zebras OR lethal late-track AI rushes!
+        # Trigger SMFC resell on SENT MOABs/BFBs/Ceramics/Rainbows/R11+ Zebras OR lethal late-track AI rushes!
         smfc_sent_threat = (
             (sent["moab_hp"] >= 100.0 and sent["max_moab_frac"] >= 0.10)
             or (sent["max_layer"] >= 10 and sent["rbe"] >= 90.0 and sent["max_frac"] >= 0.22)
             or (sent["max_layer"] >= 9 and sent["rbe"] >= 220.0 and sent["max_frac"] >= 0.28)
-            or (sent["max_layer"] >= 8 and sent["rbe"] >= 180.0 and sent["max_frac"] >= 0.25 and rnd >= 13)
-            or (opp_bb and sent["max_layer"] >= 8 and sent["rbe"] >= 110.0 and sent["max_frac"] >= 0.20 and rnd >= 13)
+            or (sent["max_layer"] >= 8 and sent["rbe"] >= 180.0 and sent["max_frac"] >= 0.25 and rnd >= 11)
+            or (opp_bb and sent["max_layer"] >= 8 and sent["rbe"] >= 110.0 and sent["max_frac"] >= 0.20 and rnd >= 11)
             or (ai["moab_hp"] >= 250.0 and ai["max_moab_frac"] >= 0.45)
             or (ai["rbe_45"] >= 220.0 and rnd >= 19 and self.mode == "outscale")
         )
@@ -788,6 +788,18 @@ class DFAReferenceController:
                         return (ACT_PLACE_DART, cand, 0)
                 return (ACT_WAIT1, 0, 0)
 
+        def _try_sell_farm_for_cost(needed_cost: Optional[float]) -> Optional[Tuple[int, int, int]]:
+            """Liquidity-checked emergency farm sell: only sell a farm if total farm liquidity covers `needed_cost`."""
+            if needed_cost is None or not farms or cash >= needed_cost - 1.0:
+                return None
+            total_farm_sell = sum(f["sell_val"] for f in farms)
+            if cash + total_farm_sell < needed_cost - 1.0:
+                return None
+            cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
+            if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
+                return (ACT_SELL, cheapest_farm["slot"], 0)
+            return None
+
         # 3c. Proactive R8-R9 Lead defense: Jugg #1 on top `dart_jugg` oracle spot (4-0 before R10 Leads!)
         need_jugg1 = (rnd >= 8 or sent["has_lead"] or ai["max_layer"] >= 7) and len(juggs_t4) < 1
         if need_jugg1:
@@ -796,10 +808,10 @@ class DFAReferenceController:
                 j = max(j_prog, key=lambda x: (x["p1"], x["p2"], -x["slot"]))
                 if self._ptr_legal(pm_row, ACT_UPGRADE_P1, j["slot"]):
                     return (ACT_UPGRADE_P1, j["slot"], 0)
-                if (sent["has_lead"] or ai["max_layer"] >= 7) and farms:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                if sent["has_lead"] or ai["max_layer"] >= 7:
+                    act_sell = _try_sell_farm_for_cost(upgrade_cost(0, 0, j["p1"], j["p2"]))
+                    if act_sell is not None:
+                        return act_sell
                 return (ACT_WAIT1, 0, 0)
             elif total_towers < NUM_TOWER_SLOTS:
                 if tm_row[ACT_PLACE_DART]:
@@ -813,10 +825,10 @@ class DFAReferenceController:
             if j["p2"] < 2:
                 if self._ptr_legal(pm_row, ACT_UPGRADE_P2, j["slot"]):
                     return (ACT_UPGRADE_P2, j["slot"], 0)
-                if r13_zebra_rush and farms:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                if r13_zebra_rush:
+                    act_sell = _try_sell_farm_for_cost(upgrade_cost(0, 1, j["p1"], j["p2"]))
+                    if act_sell is not None:
+                        return act_sell
                 if heavy_rush or lead_pressure:
                     return (ACT_WAIT1, 0, 0)
 
@@ -843,11 +855,11 @@ class DFAReferenceController:
                 j = max(j_prog, key=lambda x: (int(x["is_exit"]), x["p1"], x["p2"], -x["slot"]))
                 if self._ptr_legal(pm_row, ACT_UPGRADE_P1, j["slot"]):
                     return (ACT_UPGRADE_P1, j["slot"], 0)
-                # Bug-4 fix: sell cheapest Farm during genuine R13 Zebra/Rainbow rush to finish Jugg #2!
-                if r13_zebra_rush and farms:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                # Liquidity-checked farm sell during R11+ Zebra/Rainbow rush to finish Jugg #2!
+                if r13_zebra_rush:
+                    act_sell = _try_sell_farm_for_cost(upgrade_cost(0, 0, j["p1"], j["p2"]))
+                    if act_sell is not None:
+                        return act_sell
                 if heavy_rush or lead_pressure or rnd >= 13:
                     return (ACT_WAIT1, 0, 0)
             elif total_towers < NUM_TOWER_SLOTS:
@@ -855,10 +867,10 @@ class DFAReferenceController:
                     cand = self._first_legal_cand(cand_bits[0], "dart_jugg_exit")
                     if cand is not None:
                         return (ACT_PLACE_DART, cand, 0)
-                if r13_zebra_rush and farms and cash < DART_BASE:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                if r13_zebra_rush:
+                    act_sell = _try_sell_farm_for_cost(DART_BASE)
+                    if act_sell is not None:
+                        return act_sell
                 if heavy_rush or lead_pressure or rnd >= 13:
                     return (ACT_WAIT1, 0, 0)
 
@@ -874,10 +886,10 @@ class DFAReferenceController:
                 cand = self._first_legal_cand(cand_bits[2], "ace_ods")
                 if cand is not None:
                     return (ACT_PLACE_ACE, cand, 0)
-            if r13_zebra_rush and farms and cash < ACE_BASE:
-                cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                    return (ACT_SELL, cheapest_farm["slot"], 0)
+            if r13_zebra_rush:
+                act_sell = _try_sell_farm_for_cost(ACE_BASE)
+                if act_sell is not None:
+                    return act_sell
             if (lead_pressure and len(juggs_t4) >= 2) or heavy_rush or rnd >= 15:
                 return (ACT_WAIT1, 0, 0)
 
@@ -942,10 +954,10 @@ class DFAReferenceController:
                 d = max(upg_cand, key=lambda x: (x["p2"], -x["slot"]))
                 if self._ptr_legal(pm_row, ACT_UPGRADE_P2, d["slot"]):
                     return (ACT_UPGRADE_P2, d["slot"], 0)
-                if r13_zebra_rush and farms:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                if r13_zebra_rush:
+                    act_sell = _try_sell_farm_for_cost(upgrade_cost(0, 1, d["p1"], d["p2"]))
+                    if act_sell is not None:
+                        return act_sell
                 return (ACT_WAIT1, 0, 0)
             elif tm_row[ACT_PLACE_DART]:
                 n_exit_trips = sum(1 for d in non_jugg_darts if d["sent_frac"] >= 0.75)
@@ -954,15 +966,15 @@ class DFAReferenceController:
                 if cand is not None:
                     return (ACT_PLACE_DART, cand, 0)
                 return (ACT_WAIT1, 0, 0)
-            elif r13_zebra_rush and farms and cash < DART_BASE:
-                cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                    return (ACT_SELL, cheapest_farm["slot"], 0)
+            elif r13_zebra_rush:
+                act_sell = _try_sell_farm_for_cost(DART_BASE)
+                if act_sell is not None:
+                    return act_sell
 
-        # Reactive 4th Trip Dart at R13-R16 under heavy Zebra/Rainbow/Lead pressure while waiting for $3.3k ODS!
-        # (During a live R13 Zebra rush when an Ace is already placed, finish 1-3 ODS first before buying a 4th Trip Dart.)
+        # Reactive 4th Trip Dart at R11-R16 under heavy Zebra/Rainbow/Lead pressure while waiting for $3.3k ODS!
+        # (During a live R11+ Zebra rush when an Ace is already placed, finish 1-3 ODS first before buying a 4th Trip Dart.)
         need_trip4 = (
-            rnd >= 13
+            rnd >= 11
             and rnd <= 16
             and len(juggs_t4) >= 2
             and len(ods_aces) == 0
@@ -981,24 +993,24 @@ class DFAReferenceController:
                 d = max(upg_cand, key=lambda x: (x["p2"], -x["slot"]))
                 if self._ptr_legal(pm_row, ACT_UPGRADE_P2, d["slot"]):
                     return (ACT_UPGRADE_P2, d["slot"], 0)
-                if r13_zebra_rush and farms:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                if r13_zebra_rush:
+                    act_sell = _try_sell_farm_for_cost(upgrade_cost(0, 1, d["p1"], d["p2"]))
+                    if act_sell is not None:
+                        return act_sell
                 return (ACT_WAIT1, 0, 0)
             elif tm_row[ACT_PLACE_DART]:
                 cand = self._first_legal_cand(cand_bits[0], "dart_trip_exit")
                 if cand is not None:
                     return (ACT_PLACE_DART, cand, 0)
                 return (ACT_WAIT1, 0, 0)
-            elif r13_zebra_rush and farms and cash < DART_BASE:
-                cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                    return (ACT_SELL, cheapest_farm["slot"], 0)
+            elif r13_zebra_rush:
+                act_sell = _try_sell_farm_for_cost(DART_BASE)
+                if act_sell is not None:
+                    return act_sell
 
-        # Upgrade Ace to 1-3 ODS (by R13-R16 for Lead/Rainbow cleanup & instant GZ platform, OR at R18+ once SMFC is up!)
+        # Upgrade Ace to 1-3 ODS (by R11-R16 for Lead/Zebra/Rainbow cleanup & instant GZ platform, OR at R18+ once SMFC is up!)
         need_ods = (
-            (rnd <= 16 and (lead_pressure or heavy_rush) and n_plant_plus >= 2 and rnd >= 13)
+            (rnd <= 16 and (lead_pressure or heavy_rush) and n_plant_plus >= 2 and rnd >= 11)
             or (rnd <= 16 and rnd >= 14 and n_plant_plus >= 3)
             or (len(smfcs) >= 1 and rnd >= 18)
             or (heavy_rush and rnd <= 16)
@@ -1009,13 +1021,13 @@ class DFAReferenceController:
                 a = max(low_aces, key=lambda x: (x["p2"], -x["slot"]))
                 if self._ptr_legal(pm_row, ACT_UPGRADE_P2, a["slot"]):
                     return (ACT_UPGRADE_P2, a["slot"], 0)
-                if r13_zebra_rush and farms:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                if r13_zebra_rush:
+                    act_sell = _try_sell_farm_for_cost(upgrade_cost(2, 1, a["p1"], a["p2"]))
+                    if act_sell is not None:
+                        return act_sell
                 if (
                     heavy_rush
-                    or (rnd >= 13 and rnd <= 16 and (lead_pressure or n_plant_plus >= 3))
+                    or (rnd >= 11 and rnd <= 16 and (lead_pressure or n_plant_plus >= 3))
                     or (len(smfcs) >= 1 and rnd >= 18 and rnd < self.close_round)
                     or (rnd >= 21 and self.mode != "outscale")
                 ):
@@ -1025,10 +1037,10 @@ class DFAReferenceController:
                     cand = self._first_legal_cand(cand_bits[2], "ace_ods")
                     if cand is not None:
                         return (ACT_PLACE_ACE, cand, 0)
-                if r13_zebra_rush and farms and cash < ACE_BASE:
-                    cheapest_farm = min(farms, key=lambda x: (x["p1"], x["p2"], x["slot"]))
-                    if self._ptr_legal(pm_row, ACT_SELL, cheapest_farm["slot"]):
-                        return (ACT_SELL, cheapest_farm["slot"], 0)
+                if r13_zebra_rush:
+                    act_sell = _try_sell_farm_for_cost(ACE_BASE)
+                    if act_sell is not None:
+                        return act_sell
                 if (
                     heavy_rush
                     or (rnd >= 13 and rnd <= 16 and (lead_pressure or n_plant_plus >= 3))

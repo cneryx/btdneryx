@@ -29,6 +29,32 @@ pub const V5_SEND_TYPE_START: usize = 28;
 pub const V5_NUM_SENDS: usize = 24;
 pub const V5_MICRO_CELLS: usize = 16;
 
+/// V5 RL action-mask cooldown on `SetAceCircle`/`SetAceFigInf`/`SetAceFig8`
+/// (matches V4; sim `monkey_ace.path_switch_cooldown_s = 0.20` remains authentic in `btdb-sim`).
+pub const V5_ACE_PATH_MASK_COOLDOWN_S: f32 = 2.0;
+/// V5 RL action-mask cooldown on `SetTargetFirst`/`Last`/`Strong`/`Close`
+/// (matches V4; sim `Action::SetTarget` has authentic `0.0s` cooldown).
+pub const V5_TARGET_TOGGLE_MASK_COOLDOWN_S: f32 = 1.5;
+/// Explicit V5 RL action-mask version stamped into training & eval provenance.
+pub const V5_MASK_VERSION: &str = "v5-mask-2026.5-tgt1.5s-ace2s-24sends";
+
+/// Applies V5 RL action-mask anti-spam cooldowns strictly in the RL wrapper
+/// (must be called *after* tick 0's `step_with_scratch` so `DT` is subtracted once, matching V4).
+#[inline]
+pub fn apply_v5_rl_toggle_cooldowns(state: &mut MatchState, pi: usize, act: Action) {
+    match act {
+        Action::SetAcePath { .. } => {
+            state.players[pi].ace_path_toggle_cd_s =
+                (V5_ACE_PATH_MASK_COOLDOWN_S - crate::config::DT).max(0.0);
+        }
+        Action::SetTarget { .. } => {
+            state.players[pi].target_toggle_cd_s =
+                (V5_TARGET_TOGGLE_MASK_COOLDOWN_S - crate::config::DT).max(0.0);
+        }
+        _ => {}
+    }
+}
+
 /// Privileged indices inside the V5 tail (`[994..1030)`) that must be zeroed under `sim2real` masking:
 ///   - `1004..1009`: own queued-unspawned `incoming_sends` (not visible on live BTDB1 screen until spawned)
 ///   - `1025`: opponent `min_ability_cd_norm` (opponent ability cooldowns are hidden on live screen)
@@ -637,7 +663,7 @@ pub fn compute_v5_masks_into_ext(
         match t.kind {
             TowerKind::DartMonkey => {
                 // ptr 3..=6 (types 9..=12): SetTargetFirst/Last/Strong/Close
-                if t.target_cd_s <= 0.0 {
+                if t.target_cd_s <= 0.0 && p.target_toggle_cd_s <= 0.0 {
                     if t.target_mode != TargetMode::First {
                         ptr_masks[3] |= bit;
                     }
@@ -654,7 +680,7 @@ pub fn compute_v5_masks_into_ext(
             }
             TowerKind::MonkeyAce => {
                 // ptr 7..=9 (types 13..=15): SetAceCircle/FigInf/Fig8
-                if t.ace_path_cd_s <= 0.0 {
+                if t.ace_path_cd_s <= 0.0 && p.ace_path_toggle_cd_s <= 0.0 {
                     if t.flight_path != AceFlightPath::Circle {
                         ptr_masks[7] |= bit;
                     }
@@ -843,7 +869,12 @@ pub fn decode_v5_action(
                 _ => TargetMode::Close,
             };
             p.tower_by_slot(act.arg1)
-                .filter(|t| t.kind == TowerKind::DartMonkey && t.target_cd_s <= 0.0 && t.target_mode != mode)
+                .filter(|t| {
+                    t.kind == TowerKind::DartMonkey
+                        && t.target_cd_s <= 0.0
+                        && p.target_toggle_cd_s <= 0.0
+                        && t.target_mode != mode
+                })
                 .map(|t| Action::SetTarget { tower_id: t.id, mode })
                 .unwrap_or(Action::Noop)
         }
@@ -855,7 +886,12 @@ pub fn decode_v5_action(
                 _ => AceFlightPath::FigureEight,
             };
             p.tower_by_slot(act.arg1)
-                .filter(|t| t.kind == TowerKind::MonkeyAce && t.ace_path_cd_s <= 0.0 && t.flight_path != path)
+                .filter(|t| {
+                    t.kind == TowerKind::MonkeyAce
+                        && t.ace_path_cd_s <= 0.0
+                        && p.ace_path_toggle_cd_s <= 0.0
+                        && t.flight_path != path
+                })
                 .map(|t| Action::SetAcePath { tower_id: t.id, path })
                 .unwrap_or(Action::Noop)
         }
@@ -981,6 +1017,7 @@ fn process_player_intent_tick(
 }
 
 /// Advances ONE macro frame (`frame_skip` physics ticks), applying `p0_act` and `p1_acts` on tick 0,
+/// applying V5 RL toggle cooldowns on RL player(s) right after tick 0's physics step,
 /// running tick-level Purchase Intent checks on every tick, and returning `[woke_p0, woke_p1]`.
 #[allow(clippy::too_many_arguments)]
 pub fn step_v5_one_macro_frame(
@@ -990,6 +1027,22 @@ pub fn step_v5_one_macro_frame(
     p1_acts: &[Action],
     frame_skip: usize,
     max_ticks: u64,
+    scratch: &mut SpatialScratch,
+) -> [bool; 2] {
+    step_v5_one_macro_frame_rl(state, mdp, p0_act, p1_acts, frame_skip, max_ticks, false, scratch)
+}
+
+/// Same as `step_v5_one_macro_frame`, with `p1_is_rl` controlling whether `p1_acts` also receive
+/// V5 RL toggle cooldowns (true for external neural P1; false for scripted bots).
+#[allow(clippy::too_many_arguments)]
+pub fn step_v5_one_macro_frame_rl(
+    state: &mut MatchState,
+    mdp: &mut [V5PlayerMdpState; 2],
+    p0_act: Action,
+    p1_acts: &[Action],
+    frame_skip: usize,
+    max_ticks: u64,
+    p1_is_rl: bool,
     scratch: &mut SpatialScratch,
 ) -> [bool; 2] {
     let round_before = state.round;
@@ -1045,6 +1098,14 @@ pub fn step_v5_one_macro_frame(
             }
         }
         state.step_with_scratch(&[], &[], scratch);
+        if t_sub == 0 {
+            apply_v5_rl_toggle_cooldowns(state, 0, p0_act);
+            if p1_is_rl {
+                for &a1 in p1_acts {
+                    apply_v5_rl_toggle_cooldowns(state, 1, a1);
+                }
+            }
+        }
 
         if process_player_intent_tick(state, 0, &mut mdp[0], &mut place_ready[0]) {
             intent_wake[0] = true;
@@ -1317,5 +1378,72 @@ mod tests {
         assert_eq!(st.players[0].towers.len(), 2);
         assert_eq!(st.players[0].tower_by_slot(0).unwrap().kind, TowerKind::DartMonkey);
         assert_eq!(st.players[0].tower_by_slot(1).unwrap().kind, TowerKind::BananaFarm);
+    }
+
+    #[test]
+    fn v5_rl_toggle_cooldowns_gate_target_1_5s_and_ace_2_0s() {
+        let (cfg, map) = load_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 12);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].cash = 50_000.0;
+        let d_xy = map.tactical_zones.dart_zones[0];
+        let a_xy = map.tactical_zones.ace_zones[0];
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: d_xy[0], y: d_xy[1] }), ActionResult::Applied);
+        let dart_slot = st.players[0].towers.last().unwrap().obs_slot as usize;
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: a_xy[0], y: a_xy[1] }), ActionResult::Applied);
+        let ace_slot = st.players[0].towers.last().unwrap().obs_slot as usize;
+
+        let lc = map.spatial_grid.compute_coarse_masks(&st.players[0].towers, &cfg.towers);
+        let (s_mask, s_costs) = round_send_mask_and_costs(&cfg, st.round);
+        let mut mdp = [V5PlayerMdpState::new(); 2];
+        let mut tmask = [false; V5_NUM_TYPES];
+        let mut pmask = [0u32; V5_NUM_PTR_TYPES];
+        let mut scratch = SpatialScratch::new();
+
+        // 1. SetTargetStrong on dart_slot -> 1.5s RL cooldown while authentic t.target_cd_s stays 0.0
+        let act_tgt = decode_v5_action(&st, 0, V5Action { action_type: 11, arg1: dart_slot, arg2: 0 }, &mut mdp[0], V5PlaceMode::ResUNetMicro, None);
+        assert!(matches!(act_tgt, Action::SetTarget { .. }));
+        step_v5_one_macro_frame_rl(&mut st, &mut mdp, act_tgt, &[], 6, 10000, false, &mut scratch);
+        assert_eq!(st.players[0].tower_by_slot(dart_slot).unwrap().target_cd_s, 0.0);
+        assert!((st.players[0].target_toggle_cd_s - 1.20).abs() < 1e-3, "After 1 macro step (0.30s), target_toggle_cd_s should be ~1.20s, got {}", st.players[0].target_toggle_cd_s);
+        compute_v5_masks_into(&st, 0, &mut mdp[0], V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs, &mut tmask, &mut pmask);
+        assert_eq!(pmask[3] | pmask[4] | pmask[5] | pmask[6], 0, "All SetTarget* must be masked during 1.5s RL cooldown");
+        assert!(!tmask[9] && !tmask[10] && !tmask[11] && !tmask[12]);
+
+        // Advance 3 more macro frames (total 1.20s < 1.5s): still masked
+        for _ in 0..3 {
+            step_v5_one_macro_frame_rl(&mut st, &mut mdp, Action::Noop, &[], 6, 10000, false, &mut scratch);
+        }
+        compute_v5_masks_into(&st, 0, &mut mdp[0], V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs, &mut tmask, &mut pmask);
+        assert_eq!(pmask[3] | pmask[4] | pmask[5] | pmask[6], 0, "SetTarget* must stay masked at 1.20s < 1.5s");
+
+        // Advance 2 more macro frames (total 1.80s > 1.5s): unlocked
+        for _ in 0..2 {
+            step_v5_one_macro_frame_rl(&mut st, &mut mdp, Action::Noop, &[], 6, 10000, false, &mut scratch);
+        }
+        compute_v5_masks_into(&st, 0, &mut mdp[0], V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs, &mut tmask, &mut pmask);
+        assert_ne!(pmask[3] | pmask[4] | pmask[6], 0, "SetTarget* must unlock after >= 1.5s");
+
+        // 2. SetAceFigInf (type 14) on ace_slot -> 2.0s RL cooldown while authentic t.ace_path_cd_s (0.20s) expires in 1 macro frame
+        let act_ace = decode_v5_action(&st, 0, V5Action { action_type: 14, arg1: ace_slot, arg2: 0 }, &mut mdp[0], V5PlaceMode::ResUNetMicro, None);
+        assert!(matches!(act_ace, Action::SetAcePath { .. }));
+        step_v5_one_macro_frame_rl(&mut st, &mut mdp, act_ace, &[], 6, 10000, false, &mut scratch);
+        assert_eq!(st.players[0].tower_by_slot(ace_slot).unwrap().ace_path_cd_s, 0.0);
+        assert!((st.players[0].ace_path_toggle_cd_s - 1.70).abs() < 1e-3, "After 0.30s, ace_path_toggle_cd_s should be ~1.70s, got {}", st.players[0].ace_path_toggle_cd_s);
+        compute_v5_masks_into(&st, 0, &mut mdp[0], V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs, &mut tmask, &mut pmask);
+        assert_eq!(pmask[7] | pmask[8] | pmask[9], 0, "All SetAce* must be masked during 2.0s RL cooldown");
+        assert!(!tmask[13] && !tmask[14] && !tmask[15]);
+
+        // Advance 5 more macro frames (total 1.80s < 2.0s): still masked
+        for _ in 0..5 {
+            step_v5_one_macro_frame_rl(&mut st, &mut mdp, Action::Noop, &[], 6, 10000, false, &mut scratch);
+        }
+        compute_v5_masks_into(&st, 0, &mut mdp[0], V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs, &mut tmask, &mut pmask);
+        assert_eq!(pmask[7] | pmask[8] | pmask[9], 0, "SetAce* must stay masked at 1.80s < 2.0s");
+
+        // Advance 1 more macro frame (total 2.10s >= 2.0s): unlocked
+        step_v5_one_macro_frame_rl(&mut st, &mut mdp, Action::Noop, &[], 6, 10000, false, &mut scratch);
+        compute_v5_masks_into(&st, 0, &mut mdp[0], V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs, &mut tmask, &mut pmask);
+        assert_ne!(pmask[7] | pmask[9], 0, "SetAce* must unlock after >= 2.0s");
     }
 }

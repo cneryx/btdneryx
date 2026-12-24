@@ -50,7 +50,7 @@ ACT_NAMES = (
     ["Noop"] + [f"Dart@Z{i}" for i in range(16)] + ["Farm"] + [f"Ace@A{i}" for i in range(4)]
     + ["UpgDartP1", "UpgDartP2", "UpgFarmP1", "UpgFarmP2", "UpgAceP1", "UpgAceP2",
        "SellFarm", "SellDart", "CollectBank", "AcePath", "SMFC", "GZ", "TowerBoost", "BloonBoost"]
-    + SEND_NAMES + ["SpikeExit", "SpikeMid", "SellAce", "ToggleTarget"]
+    + SEND_NAMES[:23] + ["SpikeExit", "SpikeMid", "SellAce", "ToggleTarget"] + SEND_NAMES[23:]
 )
 
 

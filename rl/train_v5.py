@@ -61,6 +61,7 @@ V5_COMBAT_TAIL_OFFSET = int(btdb_env.V5_COMBAT_TAIL_OFFSET)       # 1004
 V5_COMBAT_PLAYER_DIM = int(btdb_env.V5_COMBAT_PLAYER_DIM)         # 13
 V5_P1_COMPACT_DIM = int(btdb_env.V5_P1_COMPACT_DIM)               # 38
 V5_ACTION_NAMES: Tuple[str, ...] = tuple(str(x) for x in btdb_env.V5_ACTION_NAMES)
+V5_MASK_VERSION: str = str(getattr(btdb_env, "V5_MASK_VERSION", "unknown"))
 
 OBS_GLOBAL_DIM = int(getattr(btdb_env, "GLOBAL_FEAT_DIM", 28))
 BLOON_HIST_DIM = int(getattr(btdb_env, "BLOON_HIST_DIM", 96))
@@ -1279,6 +1280,7 @@ def save_v5_checkpoint(
         "vf_loss": model.vf_loss,
         "sim_hash": sim_hash,
         "sim_physics_version": str(getattr(btdb_env, "SIM_PHYSICS_VERSION", "unknown")),
+        "v5_mask_version": V5_MASK_VERSION,
         "update": int(update),
         "total_steps": int(total_steps),
     }
@@ -1311,6 +1313,16 @@ def load_v5_model(
                 print(f"[WARN] {msg} (--allow-hash-mismatch enabled)", file=sys.stderr, flush=True)
             else:
                 raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
+    ckpt_mask_ver = str(ckpt.get("v5_mask_version", "") or "")
+    if ckpt_mask_ver and ckpt_mask_ver != V5_MASK_VERSION:
+        msg = (
+            f"v5_mask_version mismatch for {path}: ckpt='{ckpt_mask_ver}' != "
+            f"env='{V5_MASK_VERSION}'"
+        )
+        if allow_hash_mismatch:
+            print(f"[WARN] {msg} (--allow-hash-mismatch enabled)", file=sys.stderr, flush=True)
+        else:
+            raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
     model = V5DFAGruPolicy(
         obs_dim=int(ckpt.get("obs_dim", V5_OBS_DIM)),
         num_types=int(ckpt.get("num_types", V5_NUM_TYPES)),
@@ -1324,6 +1336,28 @@ def load_v5_model(
     ).to(device)
     model.load_state_dict(ckpt["model"], strict=True)
     return model, ckpt
+
+
+def compute_pfsp_probs_with_mix(
+    raw_weights: np.ndarray,
+    floor: float = 0.005,
+    uniform_mix: float = 0.05,
+) -> np.ndarray:
+    """
+    Converts raw PFSP weights to sampling probabilities with a low pre-norm floor (`0.005`,
+    preventing premature uniform collapse at >=78% WR) followed by post-norm uniform mixing
+    (`(1 - u) * p + u / K`, preserving anti-forgetting coverage without drowning hard opponents).
+    """
+    w = np.asarray(raw_weights, dtype=np.float64)
+    k = int(w.size)
+    if k == 0:
+        return np.empty((0,), dtype=np.float64)
+    fl = float(max(floor, 1e-12))
+    w = np.maximum(fl, np.nan_to_num(w, nan=fl, posinf=1.0, neginf=fl))
+    p = w / float(w.sum())
+    u = float(np.clip(uniform_mix, 0.0, 1.0))
+    p = (1.0 - u) * p + u * (1.0 / float(k))
+    return p / float(p.sum())
 
 
 def _natural_ckpt_key(path_str: str) -> Tuple[int, str]:
@@ -1374,6 +1408,8 @@ def _act_v4_pool_batch(
         gd = int(m_v4.gru_dim)
         h_in = h_v4_p1[:, :, :gd].index_select(1, loc_t)
         tm_in = v4_tm1_gpu.index_select(0, loc_t)
+        if hasattr(m_v4, "mask_legacy_action_types"):
+            tm_in = m_v4.mask_legacy_action_types(tm_in)
         with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
             t_logits, h_out, h_new = m_v4.forward_trunk_step_actor_only(obs_in, h_in)
         a_t = _masked_sample_only(t_logits, tm_in, greedy=False)
@@ -1602,20 +1638,30 @@ def run_v5_training(args: argparse.Namespace) -> None:
         M_v4 = len(v4_models)
         v4_games = np.zeros((M_v4,), dtype=np.int64)
         v4_wins = np.zeros((M_v4,), dtype=np.float64)
+        v4_games_r1 = np.zeros((M_v4,), dtype=np.int64)
+        v4_wins_r1 = np.zeros((M_v4,), dtype=np.float64)
+        v4_games_fork = np.zeros((M_v4,), dtype=np.int64)
+        v4_wins_fork = np.zeros((M_v4,), dtype=np.float64)
         v4_ema_wr = np.full((M_v4,), 0.5, dtype=np.float64)
         v4_env_opp = (np.arange(N_v4, dtype=np.int64) % M_v4).copy()
+        v4_ep_is_forked = np.zeros((N_v4,), dtype=np.bool_)
         h_v4_p1 = torch.zeros((1, N_v4, max(v4_gru_dims)), dtype=amp_dtype, device=device)
         print(
             f"[V4-SPARRING] Loaded {M_v4} frozen V4 models (N_v5={N_v5}, N_v4={N_v4}, alpha={v4_pfsp_ema_alpha}): "
             + ", ".join(v4_load_notes),
             flush=True,
         )
+    else:
+        v4_games_r1 = np.empty((0,), dtype=np.int64)
+        v4_wins_r1 = np.empty((0,), dtype=np.float64)
+        v4_games_fork = np.empty((0,), dtype=np.int64)
+        v4_wins_fork = np.empty((0,), dtype=np.float64)
+        v4_ep_is_forked = np.empty((0,), dtype=np.bool_)
 
     def _compute_v4_pfsp_probs() -> np.ndarray:
         if v4_ema_wr.size == 0:
             return np.empty((0,), dtype=np.float64)
-        w = np.maximum(0.05, (1.0 - v4_ema_wr) ** 2)
-        return w / w.sum()
+        return compute_pfsp_probs_with_mix((1.0 - v4_ema_wr) ** 2, floor=0.005, uniform_mix=0.05)
 
     # Optional stratified replay-fork archive (hard sim_hash check on load!)
     fork_enabled = bool(args.fork_archive) and float(args.fork_prob) > 0.0
@@ -1711,6 +1757,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_wait1_only: List[bool] = []
     league_wins: List[float] = []
     league_games: List[float] = []
+    league_wins_r1: List[float] = []
+    league_games_r1: List[float] = []
+    league_wins_fork: List[float] = []
+    league_games_fork: List[float] = []
+    env_v5_ep_is_forked = np.zeros((N_v5,), dtype=np.bool_)
     league_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
     if args.league_dir and league_dir.exists():
         for fp in sorted(glob.glob(str(league_dir / "*.pt")), key=_natural_ckpt_key):
@@ -1734,6 +1785,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     league_wait1_only.append(bool(ck.get("wait1_only", False)))
                     league_wins.append(0.0)
                     league_games.append(0.0)
+                    league_wins_r1.append(0.0)
+                    league_games_r1.append(0.0)
+                    league_wins_fork.append(0.0)
+                    league_games_fork.append(0.0)
             except Exception:
                 pass
 
@@ -1854,6 +1909,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         payoff_nash_by_name[ak] = float(w)
 
     pfsp_mode = str(args.pfsp_mode)
+    if pfsp_mode == "nash" and (not args.payoff_json or not payoff_nash_by_name):
+        raise ValueError(
+            "--pfsp-mode nash requires --payoff-json with a valid H2H payoff matrix / Nash weights "
+            "(refusing to silently fall back to non-EMA 'hard')."
+        )
 
     def _compute_pfsp_probs() -> np.ndarray:
         M = len(league_sds)
@@ -1861,12 +1921,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
             return np.empty((0,), dtype=np.float64)
         if pfsp_mode == "uniform":
             return np.full((M,), 1.0 / M, dtype=np.float64)
-        if pfsp_mode == "nash" and payoff_nash_by_name:
+        if pfsp_mode == "nash":
             weights = np.empty((M,), dtype=np.float64)
             for i, name in enumerate(league_names):
                 w = payoff_nash_by_name.get(name, -1.0)
-                weights[i] = max(0.02, w) if w >= 0.0 else 0.05
-            return weights / weights.sum()
+                weights[i] = max(0.005, w) if w >= 0.0 else 0.05
+            return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
         weights = np.empty((M,), dtype=np.float64)
         for i, name in enumerate(league_names):
             n_live = float(league_games[i])
@@ -1880,11 +1940,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
             else:
                 wr = 0.5
             if pfsp_mode == "var":
-                weights[i] = max(0.05, wr * (1.0 - wr))
+                weights[i] = wr * (1.0 - wr)
             else:
-                # "hard" (and fallback for "nash" without payoff_json)
-                weights[i] = max(0.05, (1.0 - wr) ** 2)
-        return weights / weights.sum()
+                weights[i] = (1.0 - wr) ** 2
+        return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
 
     def _maybe_rotate_pfsp() -> None:
         nonlocal active_pfsp_slot
@@ -2054,6 +2113,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
     # Optional periodic Gumbel Counterfactual Search state (snapshots from env_v5)
     search_every = int(args.search_every)
     search_enabled = (search_every > 0) and (place_mode == "oracle_ptr")
+    if search_every > 0:
+        print(
+            f"[WARN][SEARCH] --search-every={search_every} enabled, but inline Gumbel search has known "
+            "R6 audit blockers (truncated K=8 forward KL, argmax pl_loss entropy collapse, foreign opp_model roots, "
+            "step-indexed CRN). Keep --search-every 0 for production runs until fixed.",
+            file=sys.stderr,
+            flush=True,
+        )
     search_trigger = None
     search_root_buf: deque = deque(maxlen=max(1, int(args.search_roots)))
     search_env = None
@@ -2188,6 +2255,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
         # Per-update action telemetry
         upd_act_hist = np.zeros((V5_NUM_TYPES,), dtype=np.int64)
         upd_aw_tokens = 0
+        upd_aw_v5_tokens = 0
+        upd_aw_v4_tokens = 0
+        upd_aw_sp_tokens = 0
         T_act = 0
         awake_tok_learner = 0
         target_awake_learner = T * L
@@ -2312,6 +2382,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     a_aw = out0["at_np"]
                     upd_act_hist += np.bincount(a_aw, minlength=V5_NUM_TYPES)
                     upd_aw_tokens += int(a_aw.size)
+                    upd_aw_v5_tokens += int(a_aw.size)
                 else:
                     buf_awake_in[t, :N_v5].copy_(aw0_in_gpu.float())
                     buf_awake_in_cpu[t, :N_v5] = aw0_in_bool
@@ -2319,6 +2390,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         a_aw = out0["at_np"][aw0_in_bool]
                         upd_act_hist += np.bincount(a_aw, minlength=V5_NUM_TYPES)
                         upd_aw_tokens += int(a_aw.size)
+                        upd_aw_v5_tokens += int(a_aw.size)
 
                 # Optional Mixed V5-vs-V4 Sparring Env (P0 = V5 learner in [N_v5:N], P1 = frozen V4 pool)
                 out0_v4 = None
@@ -2404,6 +2476,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         a_aw_v4 = out0_v4["at_np"]
                         upd_act_hist += np.bincount(a_aw_v4, minlength=V5_NUM_TYPES)
                         upd_aw_tokens += int(a_aw_v4.size)
+                        upd_aw_v4_tokens += int(a_aw_v4.size)
                     else:
                         buf_awake_in[t, N_v5:N].copy_(aw0_v4_in_gpu.float())
                         buf_awake_in_cpu[t, N_v5:N] = aw0_v4_in_bool
@@ -2411,6 +2484,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             a_aw_v4 = out0_v4["at_np"][aw0_v4_in_bool]
                             upd_act_hist += np.bincount(a_aw_v4, minlength=V5_NUM_TYPES)
                             upd_aw_tokens += int(a_aw_v4.size)
+                            upd_aw_v4_tokens += int(a_aw_v4.size)
 
                     # Frozen V4 P1 actions across the V4 sparring pool
                     env_v4.get_spatial_type_masks_into(1, v4_tm1_np)
@@ -2532,9 +2606,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             if wait1_only:
                                 buf_awake_in[t, N:L].fill_(1.0)
                                 buf_awake_in_cpu[t, N:L] = True
+                                upd_aw_sp_tokens += int(n_sp)
                             else:
                                 buf_awake_in[t, N:L].copy_(aw1_in_all_gpu[:n_sp].float())
                                 buf_awake_in_cpu[t, N:L] = aw1_in_sp_bool
+                                upd_aw_sp_tokens += int(aw1_in_sp_bool.sum())
 
                         at1_np[:n_sp] = out1_sp["at_np"]
                         arg11_np[:n_sp] = out1_sp["arg1_np"]
@@ -2749,10 +2825,22 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     l_idx = slot_opp_idx[sl]
                                     if 0 <= l_idx < len(league_games):
                                         wc = int(win_np[ei])
+                                        sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
                                         league_games[l_idx] += 1.0
-                                        league_wins[l_idx] += 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
+                                        league_wins[l_idx] += sc_pf
+                                        if env_v5_ep_is_forked[ei]:
+                                            league_games_fork[l_idx] += 1.0
+                                            league_wins_fork[l_idx] += sc_pf
+                                        else:
+                                            league_games_r1[l_idx] += 1.0
+                                            league_wins_r1[l_idx] += sc_pf
                                     # Whole-episode switch to active PFSP slot on reset!
                                     pfsp_env_slot[ext_pos] = active_pfsp_slot
+                    # Record whether the newly reset env_v5 episode started from a fork snapshot
+                    if fork_enabled:
+                        env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
+                    else:
+                        env_v5_ep_is_forked[d0_bool] = False
 
                 # Step optional mixed V5-vs-V4 sparring env (1 macro frame per step -> exact dt=1.0 accumulated across sleep!)
                 if use_v4_sparring:
@@ -2771,6 +2859,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         coarse_bits_p0=cb0_v4_np,
                         coarse_bits_p1=cb1_v4_np,
                         map_ids=mids_v4_np,
+                        force_wake=is_last_step,
                     )
                     buf_rew[t, N_v5:N].copy_(rew_v4_pin.to(device, non_blocking=use_cuda))
                     buf_done[t, N_v5:N].copy_(done_v4_pin.to(device, non_blocking=use_cuda))
@@ -2785,7 +2874,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         h_v4_p1[:, d_v4_gpu, :] = 0.0
 
                         is_forked_v4_np.fill(0)
-                        any_v4_forked = False
+                        forked_v4_indices: List[int] = []
                         M_v4 = len(v4_models)
                         done_v4_idx = np.flatnonzero(d_v4_bool)
                         for ei in done_v4_idx:
@@ -2801,10 +2890,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             else:
                                 total_ep_draws += 1
 
-                            # EMA PFSP update + whole-episode opponent resample
+                            # EMA PFSP update (with R1 vs fork stratification) + whole-episode opponent resample
                             oi = int(v4_env_opp[ei_i])
                             v4_games[oi] += 1
                             v4_wins[oi] += sc
+                            if v4_ep_is_forked[ei_i]:
+                                v4_games_fork[oi] += 1
+                                v4_wins_fork[oi] += sc
+                            else:
+                                v4_games_r1[oi] += 1
+                                v4_wins_r1[oi] += sc
                             eff_a = max(v4_pfsp_ema_alpha, 1.0 / (float(v4_games[oi]) + 10.0))
                             v4_ema_wr[oi] = (1.0 - eff_a) * v4_ema_wr[oi] + eff_a * sc
                             probs_v4 = _compute_v4_pfsp_probs()
@@ -2815,11 +2910,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 fi = int(v4_fork_rng.integers(0, len(fork_snaps_list)))
                                 env_v4.restore_env(ei_i, fork_snaps_list[fi])
                                 is_forked_v4_np[ei_i] = 1
+                                v4_ep_is_forked[ei_i] = True
                                 aw0_v4_np[ei_i] = 1
                                 aw1_v4_np[ei_i] = 1
-                                any_v4_forked = True
+                                forked_v4_indices.append(ei_i)
+                            else:
+                                v4_ep_is_forked[ei_i] = False
 
-                        if any_v4_forked:
+                        if forked_v4_indices:
                             env_v4.extract_obs_v5_into_bf16(
                                 obs0_v4_np, tm0_v4_np, pm0_v4_np,
                                 place_mode=place_mode,
@@ -2831,6 +2929,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 cand_bits_p1=cand1_v4_np,
                                 coarse_bits_p1=cb1_v4_np,
                                 map_ids=mids_v4_np,
+                                indices=np.asarray(forked_v4_indices, dtype=np.int64),
                             )
 
                         if fork_burnin > 0:
@@ -3270,14 +3369,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_wait1_only.append(wait1_only)
             league_wins.append(0.0)
             league_games.append(0.0)
+            league_wins_r1.append(0.0)
+            league_games_r1.append(0.0)
+            league_wins_fork.append(0.0)
+            league_games_fork.append(0.0)
             if n_pfsp > 0 and len(league_sds) == 1:
                 _load_pfsp_into_slot(0, 0)
                 _load_pfsp_into_slot(1, 0)
             elif n_pfsp > 0 and len(league_sds) == 2 and slot_opp_idx[1] == 0:
                 _load_pfsp_into_slot(1, 1)
             pfsp_summary = " | ".join(
-                f"{nm}:{100.0*w/max(g,1.0):.1f}%({int(g)})"
-                for nm, w, g in zip(league_names, league_wins, league_games)
+                f"{nm}:{100.0*w/max(g,1.0):.1f}%({int(g)};r1={100.0*wr1/max(gr1,1.0):.0f}%/{int(gr1)},fk={100.0*wfk/max(gfk,1.0):.0f}%/{int(gfk)})"
+                for nm, w, g, wr1, gr1, wfk, gfk in zip(
+                    league_names, league_wins, league_games,
+                    league_wins_r1, league_games_r1, league_wins_fork, league_games_fork,
+                )
             )
             print(f"[CYCLE] Saved persistent cycle snapshot -> {cyc_path}", flush=True)
             print(f"[PFSP-STATS@upd={upd}] {pfsp_summary}", flush=True)
@@ -3289,20 +3395,27 @@ def run_v5_training(args: argparse.Namespace) -> None:
             wr_w = 100.0 * (sum(ep_wins_w) / len(ep_wins_w)) if ep_wins_w else 0.0
             avgr_w = (sum(ep_rnds_w) / len(ep_rnds_w)) if ep_rnds_w else 0.0
             tot_aw = max(upd_aw_tokens, 1)
+            tot_aw_all_src = max(upd_aw_v5_tokens + upd_aw_v4_tokens + upd_aw_sp_tokens, 1)
+            aw_v5_share = 100.0 * float(upd_aw_v5_tokens) / float(tot_aw_all_src)
+            aw_v4_share = 100.0 * float(upd_aw_v4_tokens) / float(tot_aw_all_src)
+            aw_sp_share = 100.0 * float(upd_aw_sp_tokens) / float(tot_aw_all_src)
             w1_pct = 100.0 * float(upd_act_hist[0]) / tot_aw
             w4_pct = 100.0 * float(upd_act_hist[1]) / tot_aw
             w12_pct = 100.0 * float(upd_act_hist[2]) / tot_aw
             farm_cnt = int(upd_act_hist[4])
             res_cnt = int(upd_act_hist[18:23].sum())
-            micro_cnt = int(upd_act_hist[9:16].sum())
+            tgt_cnt = int(upd_act_hist[9:13].sum())
+            ace_cnt = int(upd_act_hist[13:16].sum())
+            micro_cnt = tgt_cnt + ace_cnt
             elapsed = time.perf_counter() - t_train_start
+            src_str = f" awSrc(v5/v4/sp)={aw_v5_share:.0f}/{aw_v4_share:.0f}/{aw_sp_share:.0f}%" if use_v4_sparring else ""
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f} | "
-                f"F={farm_cnt} Res={res_cnt} Mic={micro_cnt} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str} | "
+                f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
             )
@@ -3311,18 +3424,46 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 probs_v4 = _compute_v4_pfsp_probs()
                 v4_parts = []
                 v4_pfsp_rec = {}
-                for nm, ema, w, g, pr in zip(
-                    v4_names, v4_ema_wr.tolist(), v4_wins.tolist(), v4_games.tolist(), probs_v4.tolist()
+                for nm, ema, w, g, wr1, gr1, wfk, gfk, pr in zip(
+                    v4_names, v4_ema_wr.tolist(), v4_wins.tolist(), v4_games.tolist(),
+                    v4_wins_r1.tolist(), v4_games_r1.tolist(), v4_wins_fork.tolist(), v4_games_fork.tolist(),
+                    probs_v4.tolist(),
                 ):
                     cum_pct = 100.0 * w / max(g, 1)
-                    v4_parts.append(f"{nm}:ema={100.0*ema:.1f}%,cum={cum_pct:.1f}%(n={int(g)},p={100.0*pr:.0f}%)")
+                    r1_pct = 100.0 * wr1 / max(gr1, 1) if gr1 > 0 else 0.0
+                    fk_pct = 100.0 * wfk / max(gfk, 1) if gfk > 0 else 0.0
+                    v4_parts.append(
+                        f"{nm}:ema={100.0*ema:.1f}%,cum={cum_pct:.1f}%(n={int(g)},r1={r1_pct:.0f}%/{int(gr1)},fk={fk_pct:.0f}%/{int(gfk)},p={100.0*pr:.0f}%)"
+                    )
                     v4_pfsp_rec[nm] = {
                         "games": int(g),
                         "ema_wr_pct": round(100.0 * ema, 2),
                         "cum_wr_pct": round(cum_pct, 2),
+                        "r1_games": int(gr1),
+                        "r1_wr_pct": round(r1_pct, 2),
+                        "fork_games": int(gfk),
+                        "fork_wr_pct": round(fk_pct, 2),
                         "prob_pct": round(100.0 * pr, 2),
                     }
                 print(f"[V4-PFSP@upd={upd}] " + " | ".join(v4_parts), flush=True)
+            v5_pfsp_rec = None
+            if n_pfsp > 0 and len(league_names) > 0:
+                probs_v5 = _compute_pfsp_probs()
+                v5_pfsp_rec = {}
+                for nm, w, g, wr1, gr1, wfk, gfk, pr in zip(
+                    league_names, league_wins, league_games,
+                    league_wins_r1, league_games_r1, league_wins_fork, league_games_fork,
+                    probs_v5.tolist(),
+                ):
+                    v5_pfsp_rec[nm] = {
+                        "games": int(g),
+                        "cum_wr_pct": round(100.0 * w / max(g, 1.0), 2),
+                        "r1_games": int(gr1),
+                        "r1_wr_pct": round(100.0 * wr1 / max(gr1, 1.0), 2) if gr1 > 0 else 0.0,
+                        "fork_games": int(gfk),
+                        "fork_wr_pct": round(100.0 * wfk / max(gfk, 1.0), 2) if gfk > 0 else 0.0,
+                        "prob_pct": round(100.0 * pr, 2),
+                    }
             rec = {
                 "update": upd,
                 "elapsed_s": round(elapsed, 2),
@@ -3344,12 +3485,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "rollout_game_s": round(mean_rollout_game_s, 3),
                 "mean_dt": round(mean_dt_per_dec, 4),
                 "awake_decisions_upd": int(upd_awake_learner),
+                "awake_tokens_v5": int(upd_aw_v5_tokens),
+                "awake_tokens_v4": int(upd_aw_v4_tokens),
+                "awake_tokens_sp": int(upd_aw_sp_tokens),
+                "awake_share_v5_pct": round(aw_v5_share, 2),
+                "awake_share_v4_pct": round(aw_v4_share, 2),
+                "awake_share_sp_pct": round(aw_sp_share, 2),
                 "macro_frames_upd": int(upd_macro_frames),
                 "total_awake_decisions": int(total_steps),
                 "total_macro_frames": int(total_macro_frames),
                 "total_env_game_ticks": int(total_env_game_ticks),
                 "farm_places_upd": farm_cnt,
                 "reserve_upd": res_cnt,
+                "set_target_upd": tgt_cnt,
+                "set_ace_upd": ace_cnt,
                 "micro_upd": micro_cnt,
                 "n_mb_ran": n_mb_ran,
                 "lr": cur_lr,
@@ -3357,12 +3506,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
             }
             if v4_pfsp_rec is not None:
                 rec["v4_pfsp"] = v4_pfsp_rec
+            if v5_pfsp_rec is not None:
+                rec["v5_pfsp"] = v5_pfsp_rec
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
                 done_flag = is_final_upd
                 sps_now = total_steps / max(elapsed, 1e-6)
-                target_steps_v5 = max(1, n_updates * T * N)
+                target_steps_v5 = max(1, n_updates * T * L)
                 eta_v5 = 0.0 if done_flag else max(0.0, target_steps_v5 - total_steps) / max(1.0, sps_now)
                 v5_pt = {
                     "upd": int(upd),
@@ -3383,6 +3534,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     "wait12": round(float(w12_pct), 1),
                     "farm": int(farm_cnt),
                     "reserve": int(res_cnt),
+                    "set_target": int(tgt_cnt),
+                    "set_ace": int(ace_cnt),
                     "micro": int(micro_cnt),
                     "ep": int(len(ep_wins_w)),
                 }
@@ -3411,8 +3564,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     "exploiter_out": "",
                     "arch": f"{model.hidden}/{model.gru_dim}",
                     "num_envs": int(N),
-                    "learners": int(N),
-                    "steps_per_update": int(T * N),
+                    "learners": int(L),
+                    "steps_per_update": int(T * L),
                     "sim2real": bool(args.sim2real),
                     "drill_mix": False,
                     "start_update": int(start_upd + 1),

@@ -41,8 +41,8 @@ from rl.train_v5 import (
     run_v5_training,
 )
 
-EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
-EXPECTED_PHYSICS_VERSION = "btdb-sim-v2026.4-parity"
+EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+EXPECTED_PHYSICS_VERSION = "btdb-sim-v2026.5-parity"
 
 LEGACY_V4_CKPT = REPO_ROOT / "checkpoints_macro_v1" / "v4_macro_v1" / "spatial_latest.pt"
 NATIVE_V4_CKPT = REPO_ROOT / "checkpoints_phase2_c3" / "c3_t256_fork25" / "spatial_latest.pt"
@@ -116,10 +116,12 @@ def test_v4_opponent_gru_reset_and_pool_batch() -> None:
     from rl.train_spatial import (
         SPATIAL_NUM_TYPES,
         SPATIAL_WORDS,
+        SpatialDFAGruPolicy,
         V4_OBS_DIM,
         apply_sim2real_obs_mask,
         build_sim2real_obs_mask,
         load_spatial_model,
+        save_spatial_checkpoint,
         unpack_u64_bits_64,
     )
 
@@ -128,8 +130,17 @@ def test_v4_opponent_gru_reset_and_pool_batch() -> None:
     env = btdb_env.VecOffsideEnv("data", 8, 6, 4000, 0, 0.0, False, ["data/maps/offside.toml"], 0, True, False, 19)
     sp_tab = torch.from_numpy(env.map_spatial_table()).to(device=device, dtype=amp_dtype)
 
-    m_leg, ck_leg = load_spatial_model(str(LEGACY_V4_CKPT), device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True)
-    m_nat, ck_nat = load_spatial_model(str(NATIVE_V4_CKPT), device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        nat_p = Path(tmpdir) / "native_v2026_5.pt"
+        m_tmp = SpatialDFAGruPolicy(num_types=SPATIAL_NUM_TYPES, critic_arch="separate_gru", vf_loss="bce")
+        save_spatial_checkpoint(
+            str(nat_p), m_tmp, torch.optim.SGD(m_tmp.parameters(), lr=1e-3), 1,
+            extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH,
+        )
+        m_leg, ck_leg = load_spatial_model(str(LEGACY_V4_CKPT), device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True)
+        m_nat, ck_nat = load_spatial_model(str(nat_p), device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+        assert m_leg.orig_num_types == 45 and float(m_leg.actor_type.bias[45].item()) == -1e4
+        assert m_nat.orig_num_types == 46
     m_leg = m_leg.to(device=device, dtype=amp_dtype).eval()
     m_nat = m_nat.to(device=device, dtype=amp_dtype).eval()
     assert bool(ck_leg["sim2real"]) is True and bool(ck_nat["sim2real"]) is True
@@ -182,23 +193,46 @@ def test_v4_opponent_gru_reset_and_pool_batch() -> None:
 
 
 def test_5_update_smoke_with_v4_sparring_forks_and_search() -> None:
+    from rl.train_spatial import SPATIAL_NUM_TYPES, SpatialDFAGruPolicy, save_spatial_checkpoint
+    from rl.train_v5 import V5DFAGruPolicy, save_v5_checkpoint
+    from scripts.build_fork_archive import save_fork_archive
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         v4_dir = tmp / "v4_pool"
         v4_dir.mkdir()
         shutil.copy2(LEGACY_V4_CKPT, v4_dir / "v4_macro_v1.pt")
-        shutil.copy2(NATIVE_V4_CKPT, v4_dir / "c3_t256_fork25.pt")
+        m_nat_v4 = SpatialDFAGruPolicy(num_types=SPATIAL_NUM_TYPES, critic_arch="separate_gru", vf_loss="bce")
+        save_spatial_checkpoint(
+            str(v4_dir / "c3_t256_fork25.pt"), m_nat_v4, torch.optim.SGD(m_nat_v4.parameters(), lr=1e-3), 1,
+            extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH,
+        )
 
+        # Native v2026.5 V5 init & pool checkpoint + native v2026.5 fork archive
+        v5_init = tmp / "v5_init.pt"
+        m_v5 = V5DFAGruPolicy(spatial_arch="oracle_ptr", z_dim=4, hidden=512, gru_dim=384, ptr_dim=64)
+        save_v5_checkpoint(str(v5_init), m_v5, None, None, 1, 0, EXPECTED_SIM_HASH, extra={"sim2real": True})
         v5_pool = tmp / "v5_pool"
         v5_pool.mkdir()
-        shutil.copy2(V5_INIT_CKPT, v5_pool / "v5_3b_search.pt")
+        shutil.copy2(v5_init, v5_pool / "v5_3b_search.pt")
+
+        fk_env = btdb_env.VecOffsideEnv("data", 4, 6, 4000, 0, 0.0, False, ["data/maps/offside.toml"], 0, True, False, 55)
+        fk_records = [(fk_env.snapshot_env(i).to_bytes(), int(fk_env.snapshot_env_round(i)), "smoke") for i in range(4)]
+        fk_arch = tmp / "offside_v2026_5_smoke.btdbarch"
+        save_fork_archive(
+            fk_arch,
+            fk_records,
+            sim_hash=EXPECTED_SIM_HASH,
+            obs_dim=int(btdb_env.V5_OBS_DIM),
+            map_paths=["data/maps/offside.toml"],
+        )
 
         save_dir = tmp / "v5_3c_smoke"
         metrics_path = save_dir / "metrics.jsonl"
 
         args = v5_parse_args([
             "--spatial-arch", "oracle_ptr",
-            "--init-ckpt", str(V5_INIT_CKPT),
+            "--init-ckpt", str(v5_init),
             "--save-dir", str(save_dir),
             "--league-dir", str(v5_pool),
             "--log-jsonl", str(metrics_path),
@@ -214,12 +248,12 @@ def test_5_update_smoke_with_v4_sparring_forks_and_search() -> None:
             "--gamma", "1.0",
             "--gae-lambda", "0.995",
             "--shaping", "0.0",
-            "--pfsp-mode", "nash",
+            "--pfsp-mode", "hard",
             "--v4-league-dir", str(v4_dir),
             "--v4-league-frac", "0.375",
             "--v4-allow-hash-mismatch",
             "--v4-pfsp-ema-alpha", "0.05",
-            "--fork-archive", str(TRAIN_FORK_ARCHIVE),
+            "--fork-archive", str(fk_arch),
             "--fork-prob", "0.25",
             "--fork-burnin", "8",
             "--search-every", "2",
@@ -242,23 +276,27 @@ def test_5_update_smoke_with_v4_sparring_forks_and_search() -> None:
 
         assert "[V4-SPARRING]" in out_text, "Missing [V4-SPARRING] startup summary"
         assert "[V4-PFSP@upd=5]" in out_text, "Missing [V4-PFSP@upd=5] stats log"
+        assert "Tgt=" in out_text and "Ace=" in out_text, "Missing split Tgt=/Ace= micro logging"
         assert "[SEARCH U2]" in out_text and "[SEARCH U4]" in out_text, "Expected inline Gumbel search at U2 and U4"
 
         rows = [json.loads(ln) for ln in metrics_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
         assert len(rows) == 5, f"Expected 5 metric rows, got {len(rows)}"
         for r in rows:
-            for k in ("pg_loss", "vf_loss", "kl", "ent_t", "rollout_game_s", "mean_dt"):
+            for k in ("pg_loss", "vf_loss", "kl", "ent_t", "rollout_game_s", "mean_dt", "set_target_upd", "set_ace_upd", "awake_share_v5_pct", "awake_share_v4_pct"):
                 assert np.isfinite(r[k]), f"Non-finite metric {k}={r[k]} at upd={r['update']}"
             assert "v4_pfsp" in r, f"Missing v4_pfsp metrics at upd={r['update']}"
 
         last_v4 = rows[-1]["v4_pfsp"]
         assert set(last_v4.keys()) == {"v4_macro_v1", "c3_t256_fork25"}
+        for v in last_v4.values():
+            assert "r1_games" in v and "fork_games" in v
         tot_v4_games = sum(int(v["games"]) for v in last_v4.values())
         assert tot_v4_games > 0, f"Expected active V4 sparring games > 0 within 5 updates, got {last_v4}"
 
-        # Verify saved checkpoint has zero NaNs and exact sim_hash
+        # Verify saved checkpoint has zero NaNs and exact sim_hash + v5_mask_version
         ck = torch.load(save_dir / "latest.pt", map_location="cpu", weights_only=False)
         assert ck["sim_hash"] == EXPECTED_SIM_HASH
+        assert ck["v5_mask_version"] == str(btdb_env.V5_MASK_VERSION)
         for k, v in ck["model"].items():
             assert torch.isfinite(v).all(), f"Non-finite parameter {k} in saved checkpoint"
 

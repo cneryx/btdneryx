@@ -172,7 +172,7 @@ class LiveStateTracker:
 
         self.opp_tower_boosts_left: int = 0 if self.old_school else 3
         self.opp_bloon_boosts_left: int = 0 if self.old_school else 3
-        self.send_cooldowns: List[float] = [0.0] * NUM_SENDS
+        self.send_cooldowns: List[float] = [0.0] * max(NUM_SENDS, len(self.specs.sends))
         self.send_queue: List[float] = []  # Shared 5-slot FIFO load_remaining_s queue matching btdb-sim
         self.target_toggle_cd_s: float = 0.0
         self.sell_cd_s: float = 0.0
@@ -607,11 +607,13 @@ class LiveStateTracker:
             and self.bloon_boost_cd_s <= 0.0
         )
 
-        # Bloon sends 36..58 (disabled in Practice Mode; single shared 5-slot FIFO queue matching BTDB1/btdb-sim)
+        # Bloon sends 36..58 (sends 0..22) and 63 (send 23 GroupedRainbows when NUM_ACTIONS >= 64)
         if sends_enabled and (not in_pregame) and len(self.send_queue) < MAX_SEND_QUEUE:
             for i, spec in enumerate(self.specs.sends):
-                if spec.is_available(self.round_num) and self.send_cooldowns[i] <= 0.0 and cash_eps >= spec.cost:
-                    mask[36 + i] = True
+                act_id = (36 + i) if i < 23 else (63 if i == 23 else -1)
+                if 0 <= act_id < NUM_ACTIONS and i < len(self.send_cooldowns):
+                    if spec.is_available(self.round_num) and self.send_cooldowns[i] <= 0.0 and cash_eps >= spec.cost:
+                        mask[act_id] = True
 
         # Red Hot Spikes 59..60
         can_spikes = (not in_pregame) and self.spikes_left > 0

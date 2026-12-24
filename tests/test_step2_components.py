@@ -50,7 +50,7 @@ from scripts.eval_v5_scoreboard import (
     solve_zero_sum_nash,
 )
 
-EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
 ARM_A_CKPT = REPO_ROOT / "checkpoints_step1_ab" / "arm_a_oracle_ptr" / "latest.pt"
 
 

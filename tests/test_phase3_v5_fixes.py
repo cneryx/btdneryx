@@ -33,7 +33,7 @@ from rl.train_v5 import (
     run_v5_training,
 )
 
-EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
 
 
 def _assert_raises_value_error(fn, label: str) -> None:
@@ -92,7 +92,9 @@ def _call_mixed(env, b, p0_v5=True, p1_v5=False):
 
 def test_sim_hash_unchanged() -> None:
     assert btdb_env.sim_hash("data", ["data/maps/offside.toml"]) == EXPECTED_SIM_HASH
-    assert btdb_env.SIM_PHYSICS_VERSION == "btdb-sim-v2026.4-parity"
+    assert btdb_env.SIM_PHYSICS_VERSION == "btdb-sim-v2026.5-parity"
+    assert btdb_env.V4_MASK_VERSION == "v4-mask-2026.5-ace2s-24sends"
+    assert btdb_env.V5_MASK_VERSION == "v5-mask-2026.5-tgt1.5s-ace2s-24sends"
 
 
 def test_fix1_step_mixed_bounds_checks() -> None:
@@ -401,6 +403,101 @@ def test_part2_multiwait_awake_horizon_longer_game_time_and_gae_exactness() -> N
         assert mw_dt > 1.05, f"multi-wait mean_dt should exceed 1.05, got {mw_dt:.3f}"
 
 
+def test_r6_fixes_v5_toggle_cooldowns_force_wake_pfsp_and_indexed_extract() -> None:
+    from rl.train_v5 import compute_pfsp_probs_with_mix
+
+    # 1. Fix #4: step_mixed_v4_v5_into_bf16 force_wake=True wakes sleeping V5 slots
+    n = 2
+    env = btdb_env.VecOffsideEnv("data", n, 6, 4000, 0, 0.0, False, ["data/maps/offside.toml"], 0, True, False, 77)
+    env.set_disable_reserve(True)
+    env.set_wait1_only(False)
+    b = _alloc_mixed_bufs(n)
+    env.reset_v5_into_bf16(
+        b["obs0"], b["tm0"], b["pm0"], place_mode="oracle_ptr",
+        cand_bits_p0=b["cand0"], obs_p1=b["obs1"], type_mask_p1=b["tm1"], ptr_mask_p1=b["pm1"], cand_bits_p1=b["cand1"],
+    )
+    # Issue Wait12 (action_type=2) on P0 without force_wake -> should stay sleeping (aw0 == 0)
+    b["at0"][:] = 2
+    _call_mixed(env, b, p0_v5=True, p1_v5=False)
+    assert np.all(b["aw0"] == 0), f"Wait12 should sleep without force_wake, got aw0={b['aw0']}"
+
+    # Next step with force_wake=True -> MUST wake sleeping V5 P0 (aw0 == 1)!
+    env.step_mixed_v4_v5_into_bf16(
+        True, False,
+        b["at0"], b["a10"], b["a20"],
+        b["at1"], b["a11"], b["a21"],
+        b["obs0"], b["tm0"], b["pm0"],
+        b["obs1"], b["tm1"], b["pm1"],
+        b["rew"], b["done"], b["rnd"], b["win"],
+        b["aw0"], b["aw1"],
+        place_mode="oracle_ptr",
+        cand_bits_p0=b["cand0"], cand_bits_p1=b["cand1"],
+        coarse_bits_p0=b["cb0"], coarse_bits_p1=b["cb1"],
+        map_ids=b["mids"],
+        force_wake=True,
+    )
+    assert np.all(b["aw0"] == 1), f"force_wake=True must wake sleeping V5 slots, got aw0={b['aw0']}"
+
+    # 2. Fix #3: V5 toggle cooldowns (1.5s target / 2.0s Ace) in step_mixed_v4_v5_into_bf16
+    env_cd = btdb_env.VecOffsideEnv("data", 2, 6, 4000, 0, 0.0, False, ["data/maps/offside.toml"], 0, True, False, 88)
+    env_cd.set_disable_reserve(True)
+    env_cd.set_wait1_only(True)
+    bc = _alloc_mixed_bufs(2)
+    env_cd.reset_v5_into_bf16(
+        bc["obs0"], bc["tm0"], bc["pm0"], place_mode="oracle_ptr",
+        cand_bits_p0=bc["cand0"], obs_p1=bc["obs1"], type_mask_p1=bc["tm1"], ptr_mask_p1=bc["pm1"], cand_bits_p1=bc["cand1"],
+    )
+    # Place a Dart on P0 env 0 using the first legal oracle candidate
+    assert bc["tm0"][0, 3], "PlaceDart (type 3) must be legal at R1 with $650"
+    w0 = int(bc["cand0"][0, 0, 0])
+    cand_dart = (w0 & -w0).bit_length() - 1 if w0 != 0 else 0
+    bc["at0"][0] = 3
+    bc["a10"][0] = cand_dart
+    _call_mixed(env_cd, bc, p0_v5=True, p1_v5=False)
+    assert bc["tm0"][0, 11], "SetTargetStrong (type 11) must be legal after placing Dart"
+    dart_slot = int(int(bc["pm0"][0, 5]) & -int(bc["pm0"][0, 5])).bit_length() - 1
+    bc["at0"][0] = 11
+    bc["a10"][0] = dart_slot
+    _call_mixed(env_cd, bc, p0_v5=True, p1_v5=False)
+    assert not bool(bc["tm0"][0, 9:13].any()), "V5 SetTarget* must be masked for 1.5s after toggle in step_mixed"
+    bc["at0"][:] = 0
+    for _ in range(3):
+        _call_mixed(env_cd, bc, p0_v5=True, p1_v5=False)
+        assert not bool(bc["tm0"][0, 9:13].any()), "V5 SetTarget* unlocked too early (< 1.5s)"
+    for _ in range(2):
+        _call_mixed(env_cd, bc, p0_v5=True, p1_v5=False)
+    assert bool(bc["tm0"][0, 9:13].any()), "V5 SetTarget* must unlock after >= 1.5s"
+
+    # 3. Section 2.1: PFSP floor=0.005 + post-norm mix avoids uniform collapse at 80-99% WR + fail-closed nash
+    wrs = np.array([0.99, 0.99, 0.99, 0.99, 0.99, 0.80], dtype=np.float64)
+    probs = compute_pfsp_probs_with_mix((1.0 - wrs) ** 2, floor=0.005, uniform_mix=0.05)
+    assert abs(float(probs.sum()) - 1.0) < 1e-12
+    assert float(probs[-1]) > 0.50, f"Harder 80% WR opponent must get >50% mass (got {probs})"
+    assert float(probs[0]) > 0.01, f"Easy opponent must retain non-zero anti-forgetting floor (got {probs})"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        args_nash = v5_parse_args([
+            "--save-dir", str(Path(tmpdir) / "s_nash"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--pfsp-mode", "nash",
+        ])
+        _assert_raises_value_error(lambda: run_v5_training(args_nash), "--pfsp-mode nash without --payoff-json")
+
+    # 4. Section 2.2: extract_obs_v5_into_bf16(..., indices=...) updates ONLY selected rows
+    sentinel = np.uint16(0xBEEF)
+    obs_idx = np.full((n, V5_OBS_DIM), sentinel, dtype=np.uint16)
+    tm_idx = np.zeros((n, V5_NUM_TYPES), dtype=np.bool_)
+    pm_idx = np.zeros((n, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    env.extract_obs_v5_into_bf16(
+        obs_idx, tm_idx, pm_idx, place_mode="oracle_ptr", indices=np.array([1], dtype=np.int64),
+    )
+    assert np.all(obs_idx[0] == sentinel), "Unselected env 0 row must not be touched by indexed extract"
+    assert not np.all(obs_idx[1] == sentinel), "Selected env 1 row must be populated by indexed extract"
+    assert bool(tm_idx[1, 0]) and (not bool(tm_idx[0, 0]))
+
+
 if __name__ == "__main__":
     test_sim_hash_unchanged()
     print("[PASS] test_sim_hash_unchanged")
@@ -414,4 +511,6 @@ if __name__ == "__main__":
     print("[PASS] test_fix3_packed_gru_plan_bounds_checks")
     test_part2_multiwait_awake_horizon_longer_game_time_and_gae_exactness()
     print("[PASS] test_part2_multiwait_awake_horizon_longer_game_time_and_gae_exactness")
+    test_r6_fixes_v5_toggle_cooldowns_force_wake_pfsp_and_indexed_extract()
+    print("[PASS] test_r6_fixes_v5_toggle_cooldowns_force_wake_pfsp_and_indexed_extract")
     print("\nALL PHASE 3A V5 FIX & AWAKE-HORIZON TESTS PASSED!")

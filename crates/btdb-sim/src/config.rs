@@ -1434,7 +1434,7 @@ impl GameConfig {
 
 /// Explicit physics & mechanics version stamped into `sim_hash()`.
 /// Bump this whenever simulation physics, collision rules, or map mechanics change.
-pub const SIM_PHYSICS_VERSION: &str = "btdb-sim-v2026.4-parity";
+pub const SIM_PHYSICS_VERSION: &str = "btdb-sim-v2026.5-parity";
 
 fn hash_extra_towers(h: &mut Sha256, ex: &ExtraTowersConfig) {
     let n = &ex.ninja_monkey;

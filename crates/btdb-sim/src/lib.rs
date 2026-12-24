@@ -47,13 +47,14 @@ pub use replay::ReplayFile;
 pub use state::{MatchState, MatchStateSnapshot, SpatialScratch, Winner};
 pub use tower::{AceFlightPath, TargetMode, TowerKind};
 pub use v5_mdp::{
-    compute_v5_masks_into, compute_v5_masks_into_ext, decode_v5_action,
-    extract_observation_v5_into, extract_v5_pair_bf16, fine64_to_micro16,
-    round_send_mask_and_costs, step_v5_one_macro_frame,
+    apply_v5_rl_toggle_cooldowns, compute_v5_masks_into, compute_v5_masks_into_ext,
+    decode_v5_action, extract_observation_v5_into, extract_v5_pair_bf16, fine64_to_micro16,
+    round_send_mask_and_costs, step_v5_one_macro_frame, step_v5_one_macro_frame_rl,
     validate_intent_and_cost, write_v5_private_intent_bf16, write_v5_private_intent_f32,
-    ReserveTarget, V5Action, V5PlaceMode, V5PlayerMdpState, V5_ACTION_NAMES, V5_MICRO_CELLS,
-    V5_NUM_PTR_TYPES, V5_NUM_SENDS, V5_NUM_TYPES, V5_PLACE_TYPES, V5_PTR_TYPE_START,
-    V5_SEND_TYPE_START, V5_SIM2REAL_PRIVILEGED_TAIL_INDICES,
+    ReserveTarget, V5Action, V5PlaceMode, V5PlayerMdpState, V5_ACE_PATH_MASK_COOLDOWN_S,
+    V5_ACTION_NAMES, V5_MASK_VERSION, V5_MICRO_CELLS, V5_NUM_PTR_TYPES, V5_NUM_SENDS,
+    V5_NUM_TYPES, V5_PLACE_TYPES, V5_PTR_TYPE_START, V5_SEND_TYPE_START,
+    V5_SIM2REAL_PRIVILEGED_TAIL_INDICES, V5_TARGET_TOGGLE_MASK_COOLDOWN_S,
 };
 
 #[cfg(test)]
@@ -3503,7 +3504,7 @@ mod tests {
     #[test]
     fn parity_v2026_4_sim01_through_sim07() {
         let (cfg, map) = load_test_env();
-        assert_eq!(SIM_PHYSICS_VERSION, "btdb-sim-v2026.4-parity");
+        assert_eq!(SIM_PHYSICS_VERSION, "btdb-sim-v2026.5-parity");
 
         // SIM-01: SMFC 15.0s duration, 7 targets max
         assert!((cfg.towers.dart_monkey.smfc_duration_s - 15.0).abs() < 1e-4);
@@ -3562,15 +3563,15 @@ mod tests {
         assert_eq!(st_pwr.apply_action(0, Action::BloonBoost), ActionResult::RejectedCooldownOrUnavailable);
         assert_eq!(st_pwr.apply_action(0, Action::PlaceSpikes { track_frac: 0.9 }), ActionResult::RejectedCooldownOrUnavailable);
 
-        // SIM-04: GroupedZebras unlocks R11; plain $550 GroupedRainbows unlocks R13 with 0 eco & 4 bloons
+        // SIM-04: GroupedZebras unlocks R11; plain $550 GroupedRainbows unlocks R13 with +3.0 eco & 3 bloons (BTDB1 v6.24)
         let zeb_idx = cfg.send_index_by_name("GroupedZebras").expect("GroupedZebras");
         assert_eq!(cfg.sends[zeb_idx].unlock_round, 11);
         let rbw_idx = cfg.send_index_by_name("GroupedRainbows").expect("GroupedRainbows");
         assert_eq!(rbw_idx, 23, "GroupedRainbows must be appended at index 23 to keep 0..=22 invariant");
         assert_eq!(cfg.sends[rbw_idx].unlock_round, 13);
         assert!((cfg.sends[rbw_idx].cost - 550.0).abs() < 1e-4);
-        assert!((cfg.sends[rbw_idx].eco_delta - 0.0).abs() < 1e-4);
-        assert_eq!(cfg.sends[rbw_idx].count, 4);
+        assert!((cfg.sends[rbw_idx].eco_delta - 3.0).abs() < 1e-4);
+        assert_eq!(cfg.sends[rbw_idx].count, 3);
         assert!(!cfg.sends[rbw_idx].camo && !cfg.sends[rbw_idx].regrow);
 
         // SIM-05: RoadSpikePile ceramic_bonus / moab_bonus do NOT cascade into child layers
