@@ -1,0 +1,415 @@
+{
+  "provenance": {
+    "timestamp_utc": "2026-12-24T02:19:37Z",
+    "git_rev": "5e11651",
+    "sim_physics_version": "btdb-sim-v2026.3-gate0-frozen",
+    "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+    "map_path": "data/maps/offside.toml",
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "seed_start": 90001,
+    "seed_end": 90200,
+    "n_seeds": 200,
+    "checkpoints": {
+      "v4_skill_bc": {
+        "path": "checkpoints_step2_skills/v4_skill_bc.pt",
+        "sha256": "5a23afe7bf7f10dd5846c78c3b6a7aad911c7f2ae525338af8da293a00537cbc"
+      },
+      "v4_macro_v1": {
+        "path": "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+        "sha256": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad"
+      },
+      "exploiter_vs_macro_v1": {
+        "path": "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+        "sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225"
+      },
+      "exp_g3": {
+        "path": "checkpoints_psro/exp_g3/spatial_latest.pt",
+        "sha256": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f"
+      }
+    },
+    "elapsed_s": 285.4
+  },
+  "p1_legality_check": {
+    "passed": true,
+    "c_p0_cand": 0,
+    "c_p1_cand": 1,
+    "asymmetric_coarse_masks_differ": true,
+    "p0_lookup_at_p1_occupied_was_illegal_on_p1": true,
+    "p1_lookup_at_p1_occupied_is_legal_on_p1": true,
+    "p1_v4_exec_at_p0_occupied_towers_after": [
+      1,
+      2
+    ]
+  },
+  "summary": {
+    "v4_macro_v1": {
+      "A_native_v5": {
+        "n": 400,
+        "wins": 318,
+        "draws": 0,
+        "losses": 82,
+        "score_pct": 79.5,
+        "p0_score_pct": 80.0,
+        "p1_score_pct": 79.0,
+        "p0_p1_skew_pp": 1.0,
+        "avg_terminal_round": 19.98,
+        "med_terminal_round": 20.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 4.62,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 3.0,
+        "avg_bloon_boosts": 0.19,
+        "avg_placements": 17.71,
+        "avg_req_targeting": 28.41,
+        "avg_exec_targeting": 28.41,
+        "avg_sends": 0.13,
+        "avg_r8_12_sends": 0.0,
+        "survive_r12_pct": 100.0,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 0.0
+      },
+      "B_projected_v4": {
+        "n": 400,
+        "wins": 286,
+        "draws": 4,
+        "losses": 110,
+        "score_pct": 72.0,
+        "p0_score_pct": 70.5,
+        "p1_score_pct": 73.5,
+        "p0_p1_skew_pp": -3.0,
+        "avg_terminal_round": 19.61,
+        "med_terminal_round": 20.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 4.54,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 3.0,
+        "avg_bloon_boosts": 0.38,
+        "avg_placements": 16.55,
+        "avg_req_targeting": 0.0,
+        "avg_exec_targeting": 0.0,
+        "avg_sends": 0.29,
+        "avg_r8_12_sends": 0.0,
+        "survive_r12_pct": 99.5,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 0.5,
+        "avg_v5_to_v4_mismatches": 12.37,
+        "v5_to_v4_mismatch_breakdown_per_game": {
+          "placement_fallback": 0.0,
+          "nonplace_fallback": 0.0,
+          "upgrade_slot_mismatch": 11.185,
+          "sell_slot_mismatch": 1.185,
+          "placement_failed": 0.0,
+          "placement_snapped": 0.0,
+          "support_dart_guard_triggers": 36.82
+        }
+      },
+      "C_v4_skill_bc": {
+        "n": 400,
+        "wins": 17,
+        "draws": 0,
+        "losses": 383,
+        "score_pct": 4.25,
+        "p0_score_pct": 4.5,
+        "p1_score_pct": 4.0,
+        "p0_p1_skew_pp": 0.5,
+        "avg_terminal_round": 17.28,
+        "med_terminal_round": 18.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 4.64,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 2.94,
+        "avg_bloon_boosts": 0.05,
+        "avg_placements": 18.66,
+        "avg_req_targeting": 0.01,
+        "avg_exec_targeting": 0.01,
+        "avg_sends": 0.15,
+        "avg_r8_12_sends": 0.07,
+        "survive_r12_pct": 91.2,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 8.8
+      }
+    },
+    "exploiter_vs_macro_v1": {
+      "A_native_v5": {
+        "n": 400,
+        "wins": 306,
+        "draws": 1,
+        "losses": 93,
+        "score_pct": 76.62,
+        "p0_score_pct": 73.5,
+        "p1_score_pct": 79.75,
+        "p0_p1_skew_pp": -6.25,
+        "avg_terminal_round": 19.53,
+        "med_terminal_round": 20.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 5.29,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 3.0,
+        "avg_bloon_boosts": 0.13,
+        "avg_placements": 17.68,
+        "avg_req_targeting": 38.98,
+        "avg_exec_targeting": 38.98,
+        "avg_sends": 0.07,
+        "avg_r8_12_sends": 0.0,
+        "survive_r12_pct": 100.0,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 0.0
+      },
+      "B_projected_v4": {
+        "n": 400,
+        "wins": 240,
+        "draws": 0,
+        "losses": 160,
+        "score_pct": 60.0,
+        "p0_score_pct": 59.0,
+        "p1_score_pct": 61.0,
+        "p0_p1_skew_pp": -2.0,
+        "avg_terminal_round": 19.07,
+        "med_terminal_round": 20.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 5.3,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 3.0,
+        "avg_bloon_boosts": 0.21,
+        "avg_placements": 16.3,
+        "avg_req_targeting": 0.0,
+        "avg_exec_targeting": 0.0,
+        "avg_sends": 0.1,
+        "avg_r8_12_sends": 0.0,
+        "survive_r12_pct": 100.0,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 0.0,
+        "avg_v5_to_v4_mismatches": 10.99,
+        "v5_to_v4_mismatch_breakdown_per_game": {
+          "placement_fallback": 0.0,
+          "nonplace_fallback": 0.0,
+          "upgrade_slot_mismatch": 9.613,
+          "sell_slot_mismatch": 1.38,
+          "placement_failed": 0.0,
+          "placement_snapped": 0.0,
+          "support_dart_guard_triggers": 23.642
+        }
+      },
+      "C_v4_skill_bc": {
+        "n": 400,
+        "wins": 12,
+        "draws": 0,
+        "losses": 388,
+        "score_pct": 3.0,
+        "p0_score_pct": 3.5,
+        "p1_score_pct": 2.5,
+        "p0_p1_skew_pp": 1.0,
+        "avg_terminal_round": 16.68,
+        "med_terminal_round": 18.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 5.44,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 2.94,
+        "avg_bloon_boosts": 0.02,
+        "avg_placements": 16.5,
+        "avg_req_targeting": 0.01,
+        "avg_exec_targeting": 0.01,
+        "avg_sends": 0.15,
+        "avg_r8_12_sends": 0.09,
+        "survive_r12_pct": 87.5,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 12.5
+      }
+    },
+    "exp_g3": {
+      "A_native_v5": {
+        "n": 400,
+        "wins": 376,
+        "draws": 0,
+        "losses": 24,
+        "score_pct": 94.0,
+        "p0_score_pct": 96.0,
+        "p1_score_pct": 92.0,
+        "p0_p1_skew_pp": 4.0,
+        "avg_terminal_round": 19.16,
+        "med_terminal_round": 19.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 5.33,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 2.98,
+        "avg_bloon_boosts": 0.13,
+        "avg_placements": 15.05,
+        "avg_req_targeting": 34.84,
+        "avg_exec_targeting": 34.84,
+        "avg_sends": 0.12,
+        "avg_r8_12_sends": 0.0,
+        "survive_r12_pct": 97.5,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 2.5
+      },
+      "B_projected_v4": {
+        "n": 400,
+        "wins": 295,
+        "draws": 0,
+        "losses": 105,
+        "score_pct": 73.75,
+        "p0_score_pct": 76.0,
+        "p1_score_pct": 71.5,
+        "p0_p1_skew_pp": 4.5,
+        "avg_terminal_round": 18.83,
+        "med_terminal_round": 19.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 5.3,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 3.0,
+        "avg_bloon_boosts": 0.14,
+        "avg_placements": 14.51,
+        "avg_req_targeting": 0.0,
+        "avg_exec_targeting": 0.0,
+        "avg_sends": 0.12,
+        "avg_r8_12_sends": 0.0,
+        "survive_r12_pct": 99.2,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 0.8,
+        "avg_v5_to_v4_mismatches": 8.06,
+        "v5_to_v4_mismatch_breakdown_per_game": {
+          "placement_fallback": 0.0,
+          "nonplace_fallback": 0.0,
+          "upgrade_slot_mismatch": 7.62,
+          "sell_slot_mismatch": 0.44,
+          "placement_failed": 0.0,
+          "placement_snapped": 0.0,
+          "support_dart_guard_triggers": 54.608
+        }
+      },
+      "C_v4_skill_bc": {
+        "n": 400,
+        "wins": 9,
+        "draws": 0,
+        "losses": 391,
+        "score_pct": 2.25,
+        "p0_score_pct": 2.0,
+        "p1_score_pct": 2.5,
+        "p0_p1_skew_pp": -0.5,
+        "avg_terminal_round": 15.2,
+        "med_terminal_round": 16.0,
+        "leak_rate_pct": 100.0,
+        "avg_first_leak_round": 5.3,
+        "med_first_leak_round": 5.0,
+        "avg_tower_boosts": 2.97,
+        "avg_bloon_boosts": 0.01,
+        "avg_placements": 15.41,
+        "avg_req_targeting": 0.01,
+        "avg_exec_targeting": 0.01,
+        "avg_sends": 0.11,
+        "avg_r8_12_sends": 0.05,
+        "survive_r12_pct": 78.2,
+        "win_by_r12_pct": 0.0,
+        "loss_by_r12_pct": 21.8
+      }
+    }
+  },
+  "paired_bootstrap": {
+    "v4_macro_v1": {
+      "A_minus_B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 7.5,
+        "ci95_lo_pp": 1.62,
+        "ci95_hi_pp": 13.5,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": false
+      },
+      "B_minus_C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 67.75,
+        "ci95_lo_pp": 62.75,
+        "ci95_hi_pp": 72.5,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A_minus_C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 75.25,
+        "ci95_lo_pp": 70.74,
+        "ci95_hi_pp": 79.75,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      }
+    },
+    "exploiter_vs_macro_v1": {
+      "A_minus_B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 16.62,
+        "ci95_lo_pp": 10.88,
+        "ci95_hi_pp": 22.75,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "B_minus_C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 57.0,
+        "ci95_lo_pp": 52.25,
+        "ci95_hi_pp": 61.75,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A_minus_C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 73.62,
+        "ci95_lo_pp": 69.25,
+        "ci95_hi_pp": 78.0,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      }
+    },
+    "exp_g3": {
+      "A_minus_B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 20.25,
+        "ci95_lo_pp": 15.25,
+        "ci95_hi_pp": 25.25,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "B_minus_C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 71.5,
+        "ci95_lo_pp": 67.0,
+        "ci95_hi_pp": 76.0,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A_minus_C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 91.75,
+        "ci95_lo_pp": 89.25,
+        "ci95_hi_pp": 94.25,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      }
+    }
+  },
+  "decision_rules": {
+    "primary_A_minus_B_pp": 7.5,
+    "primary_A_minus_B_ci": [
+      1.62,
+      13.5
+    ],
+    "primary_A_minus_B_ge_10pp": false,
+    "primary_B_minus_C_pp": 67.75,
+    "primary_B_minus_C_ci": [
+      62.75,
+      72.5
+    ],
+    "primary_B_minus_C_ge_10pp": true,
+    "arm_A_vs_exp_g3_pct": 94.0,
+    "arm_B_vs_exp_g3_pct": 73.75,
+    "both_teachers_lose_to_exp_g3": false
+  },
+  "macro_vs_exp_g3_replay": null
+}

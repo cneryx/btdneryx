@@ -201,6 +201,7 @@ class V5ToV4ActionMapper:
         v5_a1: np.ndarray,          # (B,) int64
         obs_v5_f32: np.ndarray,     # (B, 1030) float32
         v4_tm: np.ndarray,          # (B, 45) bool
+        player_idx: int = 0,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
         Returns strictly legal `(et, ec, ef, cb_sel_i64, fb_i64)`:
@@ -254,7 +255,7 @@ class V5ToV4ActionMapper:
             env_idx_arr = np.asarray(pl_env, dtype=np.int64)
             slot_arr = np.asarray(pl_slot, dtype=np.int64)
             cb_tmp = np.empty((k, SPATIAL_WORDS), dtype=np.int64)
-            env.get_spatial_coarse_bits_into(0, env_idx_arr, slot_arr, cb_tmp)
+            env.get_spatial_coarse_bits_into(int(player_idx), env_idx_arr, slot_arr, cb_tmp)
 
             chosen_c = np.zeros((k,), dtype=np.int64)
             valid_pl = np.ones((k,), dtype=np.bool_)
@@ -281,7 +282,7 @@ class V5ToV4ActionMapper:
                     self.nearest_cell_snaps += 1
 
             fb_tmp = np.empty((k,), dtype=np.int64)
-            env.get_spatial_fine_bits_into(0, env_idx_arr, slot_arr, chosen_c, fb_tmp)
+            env.get_spatial_fine_bits_into(int(player_idx), env_idx_arr, slot_arr, chosen_c, fb_tmp)
 
             for j in range(k):
                 ei = pl_env[j]
