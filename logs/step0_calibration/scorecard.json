@@ -1,0 +1,6755 @@
+{
+  "provenance": {
+    "timestamp_utc": "2026-12-24T04:43:32Z",
+    "git_rev": "dcb6a7f",
+    "sim_physics_version": "btdb-sim-v2026.3-gate0-frozen",
+    "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+    "map_path": "data/maps/offside.toml",
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "val_seeds": "94001..94100",
+    "val_n_seeds": 100,
+    "val_opp_reference": {
+      "v4_macro_v1": "t1.0/stoch",
+      "exp_macro": "t1.0/stoch",
+      "exp_g3": "t1.0/stoch",
+      "v4_psro_g3": "t1.0/stoch",
+      "W": "t0.5/greedy"
+    },
+    "rr_seeds": "95001..95200",
+    "rr_n_seeds": 200,
+    "checkpoints": {
+      "v4_macro_v1": {
+        "path": "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+        "sha256": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad"
+      },
+      "exp_macro": {
+        "path": "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+        "sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225"
+      },
+      "exp_g3": {
+        "path": "checkpoints_psro/exp_g3/spatial_latest.pt",
+        "sha256": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f"
+      },
+      "v4_psro_g3": {
+        "path": "checkpoints_psro/v4_psro_g3/spatial_latest.pt",
+        "sha256": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b"
+      },
+      "W": {
+        "path": "checkpoints_imitation_ab/v4_bc_weighted.pt",
+        "sha256": "176f80a9f29b0e2a8cefd6618f8b3647cddf92b701fb0b01b60d0383821a996e"
+      },
+      "W_baked": {
+        "path": "checkpoints_step0/v4_bc_weighted_baked.pt",
+        "sha256": "70e607bc92f9224dd00c1c31321793d1452b0ba18e9fbadb5f6ee0e5e55ffc2f"
+      },
+      "exp_w_from_bakedw": {
+        "path": "checkpoints_step0/exp_w_from_bakedw/spatial_latest.pt",
+        "sha256": "36b17532a7a6fe7a0b5d9337bf5a0511d9ef9218b7630a70065617263f61ef0b"
+      },
+      "exp_w_from_expmacro": {
+        "path": "checkpoints_step0/exp_w_from_expmacro/spatial_latest.pt",
+        "sha256": "21c7ee7efa5e5a72417bb01955b1800252b610b5f0ada6cbf95d932ed684db44"
+      }
+    },
+    "calibration_elapsed_s": 924.9,
+    "exploiter_eval_elapsed_s": 38.8
+  },
+  "step01_validation_sweep": {
+    "v4_macro_v1": {
+      "t0.0/greedy": {
+        "type_temp": 0.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 4,
+            "draws": 0,
+            "losses": 196,
+            "wdl": "4-0-196",
+            "decisive_wr_pct": 2.0,
+            "score_pct": 2.0,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 4.0,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 14.64
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 47,
+            "draws": 1,
+            "losses": 152,
+            "wdl": "47-1-152",
+            "decisive_wr_pct": 23.62,
+            "score_pct": 23.75,
+            "ci95_lo_pct": 18.0,
+            "ci95_hi_pct": 29.5,
+            "p0_score_pct": 25.0,
+            "p1_score_pct": 22.5,
+            "avg_round": 16.59
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 7,
+            "draws": 87,
+            "losses": 106,
+            "wdl": "7-87-106",
+            "decisive_wr_pct": 6.19,
+            "score_pct": 25.25,
+            "ci95_lo_pct": 21.5,
+            "ci95_hi_pct": 29.25,
+            "p0_score_pct": 27.0,
+            "p1_score_pct": 23.5,
+            "avg_round": 16.87
+          },
+          "W": {
+            "n": 200,
+            "wins": 159,
+            "draws": 0,
+            "losses": 41,
+            "wdl": "159-0-41",
+            "decisive_wr_pct": 79.5,
+            "score_pct": 79.5,
+            "ci95_lo_pct": 73.5,
+            "ci95_hi_pct": 85.0,
+            "p0_score_pct": 77.0,
+            "p1_score_pct": 82.0,
+            "avg_round": 18.72
+          }
+        },
+        "mean_score_pct": 32.62,
+        "mean_ci95_lo_pct": 30.25,
+        "mean_ci95_hi_pct": 34.94,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 2.0
+      },
+      "t0.0/stoch": {
+        "type_temp": 0.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 5,
+            "draws": 0,
+            "losses": 195,
+            "wdl": "5-0-195",
+            "decisive_wr_pct": 2.5,
+            "score_pct": 2.5,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 5.0,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 3.0,
+            "avg_round": 14.38
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 38,
+            "draws": 1,
+            "losses": 161,
+            "wdl": "38-1-161",
+            "decisive_wr_pct": 19.1,
+            "score_pct": 19.25,
+            "ci95_lo_pct": 13.5,
+            "ci95_hi_pct": 25.25,
+            "p0_score_pct": 17.5,
+            "p1_score_pct": 21.0,
+            "avg_round": 16.61
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 19,
+            "draws": 99,
+            "losses": 82,
+            "wdl": "19-99-82",
+            "decisive_wr_pct": 18.81,
+            "score_pct": 34.25,
+            "ci95_lo_pct": 29.75,
+            "ci95_hi_pct": 38.75,
+            "p0_score_pct": 32.0,
+            "p1_score_pct": 36.5,
+            "avg_round": 17.11
+          },
+          "W": {
+            "n": 200,
+            "wins": 167,
+            "draws": 0,
+            "losses": 33,
+            "wdl": "167-0-33",
+            "decisive_wr_pct": 83.5,
+            "score_pct": 83.5,
+            "ci95_lo_pct": 78.0,
+            "ci95_hi_pct": 88.5,
+            "p0_score_pct": 83.0,
+            "p1_score_pct": 84.0,
+            "avg_round": 18.7
+          }
+        },
+        "mean_score_pct": 34.88,
+        "mean_ci95_lo_pct": 32.5,
+        "mean_ci95_hi_pct": 37.25,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 2.5
+      },
+      "t0.25/greedy": {
+        "type_temp": 0.25,
+        "spatial": "greedy",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 4,
+            "draws": 0,
+            "losses": 196,
+            "wdl": "4-0-196",
+            "decisive_wr_pct": 2.0,
+            "score_pct": 2.0,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 4.0,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 14.9
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 55,
+            "draws": 1,
+            "losses": 144,
+            "wdl": "55-1-144",
+            "decisive_wr_pct": 27.64,
+            "score_pct": 27.75,
+            "ci95_lo_pct": 22.0,
+            "ci95_hi_pct": 33.75,
+            "p0_score_pct": 26.5,
+            "p1_score_pct": 29.0,
+            "avg_round": 16.25
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 8,
+            "draws": 78,
+            "losses": 114,
+            "wdl": "8-78-114",
+            "decisive_wr_pct": 6.56,
+            "score_pct": 23.5,
+            "ci95_lo_pct": 19.5,
+            "ci95_hi_pct": 27.75,
+            "p0_score_pct": 26.0,
+            "p1_score_pct": 21.0,
+            "avg_round": 14.22
+          },
+          "W": {
+            "n": 200,
+            "wins": 121,
+            "draws": 0,
+            "losses": 79,
+            "wdl": "121-0-79",
+            "decisive_wr_pct": 60.5,
+            "score_pct": 60.5,
+            "ci95_lo_pct": 53.0,
+            "ci95_hi_pct": 68.0,
+            "p0_score_pct": 60.0,
+            "p1_score_pct": 61.0,
+            "avg_round": 18.91
+          }
+        },
+        "mean_score_pct": 28.44,
+        "mean_ci95_lo_pct": 25.75,
+        "mean_ci95_hi_pct": 31.25,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 2.0
+      },
+      "t0.25/stoch": {
+        "type_temp": 0.25,
+        "spatial": "stochastic",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 7,
+            "draws": 0,
+            "losses": 193,
+            "wdl": "7-0-193",
+            "decisive_wr_pct": 3.5,
+            "score_pct": 3.5,
+            "ci95_lo_pct": 1.5,
+            "ci95_hi_pct": 6.0,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 6.0,
+            "avg_round": 14.7
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 47,
+            "draws": 2,
+            "losses": 151,
+            "wdl": "47-2-151",
+            "decisive_wr_pct": 23.74,
+            "score_pct": 24.0,
+            "ci95_lo_pct": 18.25,
+            "ci95_hi_pct": 29.75,
+            "p0_score_pct": 20.5,
+            "p1_score_pct": 27.5,
+            "avg_round": 16.24
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 9,
+            "draws": 76,
+            "losses": 115,
+            "wdl": "9-76-115",
+            "decisive_wr_pct": 7.26,
+            "score_pct": 23.5,
+            "ci95_lo_pct": 19.75,
+            "ci95_hi_pct": 27.25,
+            "p0_score_pct": 21.5,
+            "p1_score_pct": 25.5,
+            "avg_round": 13.97
+          },
+          "W": {
+            "n": 200,
+            "wins": 116,
+            "draws": 0,
+            "losses": 84,
+            "wdl": "116-0-84",
+            "decisive_wr_pct": 58.0,
+            "score_pct": 58.0,
+            "ci95_lo_pct": 52.0,
+            "ci95_hi_pct": 64.0,
+            "p0_score_pct": 61.0,
+            "p1_score_pct": 55.0,
+            "avg_round": 19.09
+          }
+        },
+        "mean_score_pct": 27.25,
+        "mean_ci95_lo_pct": 24.62,
+        "mean_ci95_hi_pct": 29.94,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 3.5
+      },
+      "t0.4/greedy": {
+        "type_temp": 0.4,
+        "spatial": "greedy",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 3.0,
+            "avg_round": 16.34
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 61,
+            "draws": 0,
+            "losses": 139,
+            "wdl": "61-0-139",
+            "decisive_wr_pct": 30.5,
+            "score_pct": 30.5,
+            "ci95_lo_pct": 24.5,
+            "ci95_hi_pct": 37.0,
+            "p0_score_pct": 34.0,
+            "p1_score_pct": 27.0,
+            "avg_round": 15.78
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 11,
+            "draws": 107,
+            "losses": 82,
+            "wdl": "11-107-82",
+            "decisive_wr_pct": 11.83,
+            "score_pct": 32.25,
+            "ci95_lo_pct": 27.75,
+            "ci95_hi_pct": 36.75,
+            "p0_score_pct": 33.0,
+            "p1_score_pct": 31.5,
+            "avg_round": 15.79
+          },
+          "W": {
+            "n": 200,
+            "wins": 48,
+            "draws": 0,
+            "losses": 152,
+            "wdl": "48-0-152",
+            "decisive_wr_pct": 24.0,
+            "score_pct": 24.0,
+            "ci95_lo_pct": 18.5,
+            "ci95_hi_pct": 30.0,
+            "p0_score_pct": 25.0,
+            "p1_score_pct": 23.0,
+            "avg_round": 19.77
+          }
+        },
+        "mean_score_pct": 22.06,
+        "mean_ci95_lo_pct": 19.44,
+        "mean_ci95_hi_pct": 24.69,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 1.5
+      },
+      "t0.4/stoch": {
+        "type_temp": 0.4,
+        "spatial": "stochastic",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 8,
+            "draws": 0,
+            "losses": 192,
+            "wdl": "8-0-192",
+            "decisive_wr_pct": 4.0,
+            "score_pct": 4.0,
+            "ci95_lo_pct": 1.5,
+            "ci95_hi_pct": 7.0,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 6.0,
+            "avg_round": 16.46
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 57,
+            "draws": 0,
+            "losses": 143,
+            "wdl": "57-0-143",
+            "decisive_wr_pct": 28.5,
+            "score_pct": 28.5,
+            "ci95_lo_pct": 22.5,
+            "ci95_hi_pct": 35.0,
+            "p0_score_pct": 28.0,
+            "p1_score_pct": 29.0,
+            "avg_round": 15.94
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 12,
+            "draws": 118,
+            "losses": 70,
+            "wdl": "12-118-70",
+            "decisive_wr_pct": 14.63,
+            "score_pct": 35.5,
+            "ci95_lo_pct": 31.5,
+            "ci95_hi_pct": 39.5,
+            "p0_score_pct": 38.0,
+            "p1_score_pct": 33.0,
+            "avg_round": 16.14
+          },
+          "W": {
+            "n": 200,
+            "wins": 58,
+            "draws": 0,
+            "losses": 142,
+            "wdl": "58-0-142",
+            "decisive_wr_pct": 29.0,
+            "score_pct": 29.0,
+            "ci95_lo_pct": 23.0,
+            "ci95_hi_pct": 35.0,
+            "p0_score_pct": 28.0,
+            "p1_score_pct": 30.0,
+            "avg_round": 19.73
+          }
+        },
+        "mean_score_pct": 24.25,
+        "mean_ci95_lo_pct": 21.75,
+        "mean_ci95_hi_pct": 26.81,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 4.0
+      },
+      "t0.5/greedy": {
+        "type_temp": 0.5,
+        "spatial": "greedy",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 4,
+            "draws": 0,
+            "losses": 196,
+            "wdl": "4-0-196",
+            "decisive_wr_pct": 2.0,
+            "score_pct": 2.0,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 4.0,
+            "p0_score_pct": 4.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 17.03
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 81,
+            "draws": 0,
+            "losses": 119,
+            "wdl": "81-0-119",
+            "decisive_wr_pct": 40.5,
+            "score_pct": 40.5,
+            "ci95_lo_pct": 34.0,
+            "ci95_hi_pct": 47.5,
+            "p0_score_pct": 45.0,
+            "p1_score_pct": 36.0,
+            "avg_round": 15.37
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 10,
+            "draws": 143,
+            "losses": 47,
+            "wdl": "10-143-47",
+            "decisive_wr_pct": 17.54,
+            "score_pct": 40.75,
+            "ci95_lo_pct": 37.0,
+            "ci95_hi_pct": 44.5,
+            "p0_score_pct": 42.5,
+            "p1_score_pct": 39.0,
+            "avg_round": 17.03
+          },
+          "W": {
+            "n": 200,
+            "wins": 49,
+            "draws": 0,
+            "losses": 151,
+            "wdl": "49-0-151",
+            "decisive_wr_pct": 24.5,
+            "score_pct": 24.5,
+            "ci95_lo_pct": 18.5,
+            "ci95_hi_pct": 30.5,
+            "p0_score_pct": 25.0,
+            "p1_score_pct": 24.0,
+            "avg_round": 19.84
+          }
+        },
+        "mean_score_pct": 26.94,
+        "mean_ci95_lo_pct": 24.44,
+        "mean_ci95_hi_pct": 29.5,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 2.0
+      },
+      "t0.5/stoch": {
+        "type_temp": 0.5,
+        "spatial": "stochastic",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 4,
+            "draws": 0,
+            "losses": 196,
+            "wdl": "4-0-196",
+            "decisive_wr_pct": 2.0,
+            "score_pct": 2.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 4.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 3.0,
+            "avg_round": 17.12
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 73,
+            "draws": 0,
+            "losses": 127,
+            "wdl": "73-0-127",
+            "decisive_wr_pct": 36.5,
+            "score_pct": 36.5,
+            "ci95_lo_pct": 30.0,
+            "ci95_hi_pct": 43.0,
+            "p0_score_pct": 36.0,
+            "p1_score_pct": 37.0,
+            "avg_round": 15.72
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 18,
+            "draws": 138,
+            "losses": 44,
+            "wdl": "18-138-44",
+            "decisive_wr_pct": 29.03,
+            "score_pct": 43.5,
+            "ci95_lo_pct": 39.5,
+            "ci95_hi_pct": 47.5,
+            "p0_score_pct": 42.0,
+            "p1_score_pct": 45.0,
+            "avg_round": 17.09
+          },
+          "W": {
+            "n": 200,
+            "wins": 66,
+            "draws": 0,
+            "losses": 134,
+            "wdl": "66-0-134",
+            "decisive_wr_pct": 33.0,
+            "score_pct": 33.0,
+            "ci95_lo_pct": 26.5,
+            "ci95_hi_pct": 39.5,
+            "p0_score_pct": 34.0,
+            "p1_score_pct": 32.0,
+            "avg_round": 19.75
+          }
+        },
+        "mean_score_pct": 28.75,
+        "mean_ci95_lo_pct": 26.44,
+        "mean_ci95_hi_pct": 31.13,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 2.0
+      },
+      "t0.6/greedy": {
+        "type_temp": 0.6,
+        "spatial": "greedy",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 17.07
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 104,
+            "draws": 0,
+            "losses": 96,
+            "wdl": "104-0-96",
+            "decisive_wr_pct": 52.0,
+            "score_pct": 52.0,
+            "ci95_lo_pct": 45.0,
+            "ci95_hi_pct": 58.5,
+            "p0_score_pct": 48.0,
+            "p1_score_pct": 56.0,
+            "avg_round": 15.07
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 20,
+            "draws": 160,
+            "losses": 20,
+            "wdl": "20-160-20",
+            "decisive_wr_pct": 50.0,
+            "score_pct": 50.0,
+            "ci95_lo_pct": 47.0,
+            "ci95_hi_pct": 53.0,
+            "p0_score_pct": 50.5,
+            "p1_score_pct": 49.5,
+            "avg_round": 17.72
+          },
+          "W": {
+            "n": 200,
+            "wins": 50,
+            "draws": 1,
+            "losses": 149,
+            "wdl": "50-1-149",
+            "decisive_wr_pct": 25.13,
+            "score_pct": 25.25,
+            "ci95_lo_pct": 19.24,
+            "ci95_hi_pct": 31.25,
+            "p0_score_pct": 30.0,
+            "p1_score_pct": 20.5,
+            "avg_round": 19.89
+          }
+        },
+        "mean_score_pct": 31.81,
+        "mean_ci95_lo_pct": 29.38,
+        "mean_ci95_hi_pct": 34.31,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 0.0
+      },
+      "t0.6/stoch": {
+        "type_temp": 0.6,
+        "spatial": "stochastic",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 3.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 17.16
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 110,
+            "draws": 0,
+            "losses": 90,
+            "wdl": "110-0-90",
+            "decisive_wr_pct": 55.0,
+            "score_pct": 55.0,
+            "ci95_lo_pct": 48.5,
+            "ci95_hi_pct": 61.5,
+            "p0_score_pct": 51.0,
+            "p1_score_pct": 59.0,
+            "avg_round": 15.04
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 21,
+            "draws": 146,
+            "losses": 33,
+            "wdl": "21-146-33",
+            "decisive_wr_pct": 38.89,
+            "score_pct": 47.0,
+            "ci95_lo_pct": 43.5,
+            "ci95_hi_pct": 50.75,
+            "p0_score_pct": 51.5,
+            "p1_score_pct": 42.5,
+            "avg_round": 17.64
+          },
+          "W": {
+            "n": 200,
+            "wins": 58,
+            "draws": 0,
+            "losses": 142,
+            "wdl": "58-0-142",
+            "decisive_wr_pct": 29.0,
+            "score_pct": 29.0,
+            "ci95_lo_pct": 23.0,
+            "ci95_hi_pct": 35.0,
+            "p0_score_pct": 30.0,
+            "p1_score_pct": 28.0,
+            "avg_round": 19.96
+          }
+        },
+        "mean_score_pct": 33.12,
+        "mean_ci95_lo_pct": 30.75,
+        "mean_ci95_hi_pct": 35.56,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 1.5
+      },
+      "t0.75/greedy": {
+        "type_temp": 0.75,
+        "spatial": "greedy",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 1,
+            "draws": 0,
+            "losses": 199,
+            "wdl": "1-0-199",
+            "decisive_wr_pct": 0.5,
+            "score_pct": 0.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 1.5,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 1.0,
+            "avg_round": 17.36
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 142,
+            "draws": 0,
+            "losses": 58,
+            "wdl": "142-0-58",
+            "decisive_wr_pct": 71.0,
+            "score_pct": 71.0,
+            "ci95_lo_pct": 64.0,
+            "ci95_hi_pct": 77.5,
+            "p0_score_pct": 73.0,
+            "p1_score_pct": 69.0,
+            "avg_round": 14.52
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 18,
+            "draws": 158,
+            "losses": 24,
+            "wdl": "18-158-24",
+            "decisive_wr_pct": 42.86,
+            "score_pct": 48.5,
+            "ci95_lo_pct": 45.25,
+            "ci95_hi_pct": 51.75,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 51.0,
+            "avg_round": 17.77
+          },
+          "W": {
+            "n": 200,
+            "wins": 58,
+            "draws": 1,
+            "losses": 141,
+            "wdl": "58-1-141",
+            "decisive_wr_pct": 29.15,
+            "score_pct": 29.25,
+            "ci95_lo_pct": 23.25,
+            "ci95_hi_pct": 35.5,
+            "p0_score_pct": 34.5,
+            "p1_score_pct": 24.0,
+            "avg_round": 19.68
+          }
+        },
+        "mean_score_pct": 37.31,
+        "mean_ci95_lo_pct": 34.94,
+        "mean_ci95_hi_pct": 39.75,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 0.5
+      },
+      "t0.75/stoch": {
+        "type_temp": 0.75,
+        "spatial": "stochastic",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 17.43
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 139,
+            "draws": 0,
+            "losses": 61,
+            "wdl": "139-0-61",
+            "decisive_wr_pct": 69.5,
+            "score_pct": 69.5,
+            "ci95_lo_pct": 63.0,
+            "ci95_hi_pct": 76.0,
+            "p0_score_pct": 67.0,
+            "p1_score_pct": 72.0,
+            "avg_round": 14.39
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 23,
+            "draws": 153,
+            "losses": 24,
+            "wdl": "23-153-24",
+            "decisive_wr_pct": 48.94,
+            "score_pct": 49.75,
+            "ci95_lo_pct": 46.5,
+            "ci95_hi_pct": 53.0,
+            "p0_score_pct": 48.5,
+            "p1_score_pct": 51.0,
+            "avg_round": 17.74
+          },
+          "W": {
+            "n": 200,
+            "wins": 58,
+            "draws": 0,
+            "losses": 142,
+            "wdl": "58-0-142",
+            "decisive_wr_pct": 29.0,
+            "score_pct": 29.0,
+            "ci95_lo_pct": 22.5,
+            "ci95_hi_pct": 36.0,
+            "p0_score_pct": 30.0,
+            "p1_score_pct": 28.0,
+            "avg_round": 19.84
+          }
+        },
+        "mean_score_pct": 37.44,
+        "mean_ci95_lo_pct": 34.94,
+        "mean_ci95_hi_pct": 39.88,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 1.5
+      },
+      "t1.0/greedy": {
+        "type_temp": 1.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 1,
+            "draws": 0,
+            "losses": 199,
+            "wdl": "1-0-199",
+            "decisive_wr_pct": 0.5,
+            "score_pct": 0.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 1.5,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 1.0,
+            "avg_round": 17.3
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 171,
+            "draws": 0,
+            "losses": 29,
+            "wdl": "171-0-29",
+            "decisive_wr_pct": 85.5,
+            "score_pct": 85.5,
+            "ci95_lo_pct": 80.0,
+            "ci95_hi_pct": 90.5,
+            "p0_score_pct": 91.0,
+            "p1_score_pct": 80.0,
+            "avg_round": 13.86
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 40,
+            "draws": 131,
+            "losses": 29,
+            "wdl": "40-131-29",
+            "decisive_wr_pct": 57.97,
+            "score_pct": 52.75,
+            "ci95_lo_pct": 48.75,
+            "ci95_hi_pct": 56.75,
+            "p0_score_pct": 50.5,
+            "p1_score_pct": 55.0,
+            "avg_round": 17.59
+          },
+          "W": {
+            "n": 200,
+            "wins": 76,
+            "draws": 0,
+            "losses": 124,
+            "wdl": "76-0-124",
+            "decisive_wr_pct": 38.0,
+            "score_pct": 38.0,
+            "ci95_lo_pct": 31.0,
+            "ci95_hi_pct": 45.0,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 30.0,
+            "avg_round": 19.52
+          }
+        },
+        "mean_score_pct": 44.19,
+        "mean_ci95_lo_pct": 41.81,
+        "mean_ci95_hi_pct": 46.5,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 0.5
+      },
+      "t1.0/stoch": {
+        "type_temp": 1.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "exp_macro": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 3.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 17.41
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 169,
+            "draws": 1,
+            "losses": 30,
+            "wdl": "169-1-30",
+            "decisive_wr_pct": 84.92,
+            "score_pct": 84.75,
+            "ci95_lo_pct": 79.0,
+            "ci95_hi_pct": 90.0,
+            "p0_score_pct": 85.5,
+            "p1_score_pct": 84.0,
+            "avg_round": 13.68
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 40,
+            "draws": 131,
+            "losses": 29,
+            "wdl": "40-131-29",
+            "decisive_wr_pct": 57.97,
+            "score_pct": 52.75,
+            "ci95_lo_pct": 48.75,
+            "ci95_hi_pct": 56.75,
+            "p0_score_pct": 51.5,
+            "p1_score_pct": 54.0,
+            "avg_round": 17.52
+          },
+          "W": {
+            "n": 200,
+            "wins": 79,
+            "draws": 0,
+            "losses": 121,
+            "wdl": "79-0-121",
+            "decisive_wr_pct": 39.5,
+            "score_pct": 39.5,
+            "ci95_lo_pct": 33.0,
+            "ci95_hi_pct": 45.5,
+            "p0_score_pct": 37.0,
+            "p1_score_pct": 42.0,
+            "avg_round": 19.43
+          }
+        },
+        "mean_score_pct": 44.62,
+        "mean_ci95_lo_pct": 42.25,
+        "mean_ci95_hi_pct": 46.94,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 1.5
+      }
+    },
+    "exp_macro": {
+      "t0.0/greedy": {
+        "type_temp": 0.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 197,
+            "draws": 0,
+            "losses": 3,
+            "wdl": "197-0-3",
+            "decisive_wr_pct": 98.5,
+            "score_pct": 98.5,
+            "ci95_lo_pct": 96.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 97.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 17.31
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 69,
+            "draws": 1,
+            "losses": 130,
+            "wdl": "69-1-130",
+            "decisive_wr_pct": 34.67,
+            "score_pct": 34.75,
+            "ci95_lo_pct": 28.5,
+            "ci95_hi_pct": 40.76,
+            "p0_score_pct": 36.0,
+            "p1_score_pct": 33.5,
+            "avg_round": 12.59
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 29,
+            "draws": 0,
+            "losses": 171,
+            "wdl": "29-0-171",
+            "decisive_wr_pct": 14.5,
+            "score_pct": 14.5,
+            "ci95_lo_pct": 9.5,
+            "ci95_hi_pct": 20.0,
+            "p0_score_pct": 15.0,
+            "p1_score_pct": 14.0,
+            "avg_round": 15.9
+          },
+          "W": {
+            "n": 200,
+            "wins": 197,
+            "draws": 0,
+            "losses": 3,
+            "wdl": "197-0-3",
+            "decisive_wr_pct": 98.5,
+            "score_pct": 98.5,
+            "ci95_lo_pct": 96.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 98.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 14.01
+          }
+        },
+        "mean_score_pct": 61.56,
+        "mean_ci95_lo_pct": 59.5,
+        "mean_ci95_hi_pct": 63.62,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 14.5
+      },
+      "t0.0/stoch": {
+        "type_temp": 0.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 98.0,
+            "avg_round": 17.46
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 57,
+            "draws": 0,
+            "losses": 143,
+            "wdl": "57-0-143",
+            "decisive_wr_pct": 28.5,
+            "score_pct": 28.5,
+            "ci95_lo_pct": 22.5,
+            "ci95_hi_pct": 34.5,
+            "p0_score_pct": 24.0,
+            "p1_score_pct": 33.0,
+            "avg_round": 12.67
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 33,
+            "draws": 0,
+            "losses": 167,
+            "wdl": "33-0-167",
+            "decisive_wr_pct": 16.5,
+            "score_pct": 16.5,
+            "ci95_lo_pct": 11.5,
+            "ci95_hi_pct": 21.5,
+            "p0_score_pct": 17.0,
+            "p1_score_pct": 16.0,
+            "avg_round": 15.65
+          },
+          "W": {
+            "n": 200,
+            "wins": 143,
+            "draws": 0,
+            "losses": 57,
+            "wdl": "143-0-57",
+            "decisive_wr_pct": 71.5,
+            "score_pct": 71.5,
+            "ci95_lo_pct": 65.0,
+            "ci95_hi_pct": 77.5,
+            "p0_score_pct": 71.0,
+            "p1_score_pct": 72.0,
+            "avg_round": 16.45
+          }
+        },
+        "mean_score_pct": 53.87,
+        "mean_ci95_lo_pct": 51.0,
+        "mean_ci95_hi_pct": 56.63,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 16.5
+      },
+      "t0.25/greedy": {
+        "type_temp": 0.25,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.27
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 71,
+            "draws": 0,
+            "losses": 129,
+            "wdl": "71-0-129",
+            "decisive_wr_pct": 35.5,
+            "score_pct": 35.5,
+            "ci95_lo_pct": 29.0,
+            "ci95_hi_pct": 42.0,
+            "p0_score_pct": 39.0,
+            "p1_score_pct": 32.0,
+            "avg_round": 12.64
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 47,
+            "draws": 0,
+            "losses": 153,
+            "wdl": "47-0-153",
+            "decisive_wr_pct": 23.5,
+            "score_pct": 23.5,
+            "ci95_lo_pct": 18.0,
+            "ci95_hi_pct": 29.5,
+            "p0_score_pct": 23.0,
+            "p1_score_pct": 24.0,
+            "avg_round": 15.96
+          },
+          "W": {
+            "n": 200,
+            "wins": 197,
+            "draws": 0,
+            "losses": 3,
+            "wdl": "197-0-3",
+            "decisive_wr_pct": 98.5,
+            "score_pct": 98.5,
+            "ci95_lo_pct": 96.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 98.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 14.05
+          }
+        },
+        "mean_score_pct": 64.12,
+        "mean_ci95_lo_pct": 61.75,
+        "mean_ci95_hi_pct": 66.5,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 23.5
+      },
+      "t0.25/stoch": {
+        "type_temp": 0.25,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 197,
+            "draws": 0,
+            "losses": 3,
+            "wdl": "197-0-3",
+            "decisive_wr_pct": 98.5,
+            "score_pct": 98.5,
+            "ci95_lo_pct": 96.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 98.0,
+            "avg_round": 17.52
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 62,
+            "draws": 0,
+            "losses": 138,
+            "wdl": "62-0-138",
+            "decisive_wr_pct": 31.0,
+            "score_pct": 31.0,
+            "ci95_lo_pct": 24.5,
+            "ci95_hi_pct": 37.5,
+            "p0_score_pct": 32.0,
+            "p1_score_pct": 30.0,
+            "avg_round": 12.43
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 41,
+            "draws": 0,
+            "losses": 159,
+            "wdl": "41-0-159",
+            "decisive_wr_pct": 20.5,
+            "score_pct": 20.5,
+            "ci95_lo_pct": 15.0,
+            "ci95_hi_pct": 26.5,
+            "p0_score_pct": 20.0,
+            "p1_score_pct": 21.0,
+            "avg_round": 15.87
+          },
+          "W": {
+            "n": 200,
+            "wins": 150,
+            "draws": 0,
+            "losses": 50,
+            "wdl": "150-0-50",
+            "decisive_wr_pct": 75.0,
+            "score_pct": 75.0,
+            "ci95_lo_pct": 69.0,
+            "ci95_hi_pct": 80.5,
+            "p0_score_pct": 75.0,
+            "p1_score_pct": 75.0,
+            "avg_round": 16.49
+          }
+        },
+        "mean_score_pct": 56.25,
+        "mean_ci95_lo_pct": 53.37,
+        "mean_ci95_hi_pct": 59.13,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 20.5
+      },
+      "t0.4/greedy": {
+        "type_temp": 0.4,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 196,
+            "draws": 0,
+            "losses": 4,
+            "wdl": "196-0-4",
+            "decisive_wr_pct": 98.0,
+            "score_pct": 98.0,
+            "ci95_lo_pct": 96.0,
+            "ci95_hi_pct": 99.5,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 97.0,
+            "avg_round": 17.25
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 71,
+            "draws": 0,
+            "losses": 129,
+            "wdl": "71-0-129",
+            "decisive_wr_pct": 35.5,
+            "score_pct": 35.5,
+            "ci95_lo_pct": 29.5,
+            "ci95_hi_pct": 41.5,
+            "p0_score_pct": 39.0,
+            "p1_score_pct": 32.0,
+            "avg_round": 12.38
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 49,
+            "draws": 0,
+            "losses": 151,
+            "wdl": "49-0-151",
+            "decisive_wr_pct": 24.5,
+            "score_pct": 24.5,
+            "ci95_lo_pct": 18.5,
+            "ci95_hi_pct": 31.0,
+            "p0_score_pct": 25.0,
+            "p1_score_pct": 24.0,
+            "avg_round": 16.09
+          },
+          "W": {
+            "n": 200,
+            "wins": 194,
+            "draws": 0,
+            "losses": 6,
+            "wdl": "194-0-6",
+            "decisive_wr_pct": 97.0,
+            "score_pct": 97.0,
+            "ci95_lo_pct": 94.5,
+            "ci95_hi_pct": 99.0,
+            "p0_score_pct": 96.0,
+            "p1_score_pct": 98.0,
+            "avg_round": 14.14
+          }
+        },
+        "mean_score_pct": 63.75,
+        "mean_ci95_lo_pct": 61.38,
+        "mean_ci95_hi_pct": 66.13,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 24.5
+      },
+      "t0.4/stoch": {
+        "type_temp": 0.4,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 194,
+            "draws": 0,
+            "losses": 6,
+            "wdl": "194-0-6",
+            "decisive_wr_pct": 97.0,
+            "score_pct": 97.0,
+            "ci95_lo_pct": 94.5,
+            "ci95_hi_pct": 99.0,
+            "p0_score_pct": 95.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.35
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 60,
+            "draws": 0,
+            "losses": 140,
+            "wdl": "60-0-140",
+            "decisive_wr_pct": 30.0,
+            "score_pct": 30.0,
+            "ci95_lo_pct": 23.5,
+            "ci95_hi_pct": 37.0,
+            "p0_score_pct": 28.0,
+            "p1_score_pct": 32.0,
+            "avg_round": 12.18
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 47,
+            "draws": 0,
+            "losses": 153,
+            "wdl": "47-0-153",
+            "decisive_wr_pct": 23.5,
+            "score_pct": 23.5,
+            "ci95_lo_pct": 18.0,
+            "ci95_hi_pct": 29.5,
+            "p0_score_pct": 25.0,
+            "p1_score_pct": 22.0,
+            "avg_round": 15.78
+          },
+          "W": {
+            "n": 200,
+            "wins": 149,
+            "draws": 1,
+            "losses": 50,
+            "wdl": "149-1-50",
+            "decisive_wr_pct": 74.87,
+            "score_pct": 74.75,
+            "ci95_lo_pct": 68.5,
+            "ci95_hi_pct": 80.5,
+            "p0_score_pct": 72.5,
+            "p1_score_pct": 77.0,
+            "avg_round": 16.55
+          }
+        },
+        "mean_score_pct": 56.31,
+        "mean_ci95_lo_pct": 53.75,
+        "mean_ci95_hi_pct": 58.94,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 23.5
+      },
+      "t0.5/greedy": {
+        "type_temp": 0.5,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 197,
+            "draws": 0,
+            "losses": 3,
+            "wdl": "197-0-3",
+            "decisive_wr_pct": 98.5,
+            "score_pct": 98.5,
+            "ci95_lo_pct": 96.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 98.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.33
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 48,
+            "draws": 0,
+            "losses": 152,
+            "wdl": "48-0-152",
+            "decisive_wr_pct": 24.0,
+            "score_pct": 24.0,
+            "ci95_lo_pct": 18.5,
+            "ci95_hi_pct": 29.5,
+            "p0_score_pct": 30.0,
+            "p1_score_pct": 18.0,
+            "avg_round": 12.2
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 56,
+            "draws": 0,
+            "losses": 144,
+            "wdl": "56-0-144",
+            "decisive_wr_pct": 28.0,
+            "score_pct": 28.0,
+            "ci95_lo_pct": 21.99,
+            "ci95_hi_pct": 34.5,
+            "p0_score_pct": 30.0,
+            "p1_score_pct": 26.0,
+            "avg_round": 16.28
+          },
+          "W": {
+            "n": 200,
+            "wins": 183,
+            "draws": 0,
+            "losses": 17,
+            "wdl": "183-0-17",
+            "decisive_wr_pct": 91.5,
+            "score_pct": 91.5,
+            "ci95_lo_pct": 87.5,
+            "ci95_hi_pct": 95.0,
+            "p0_score_pct": 93.0,
+            "p1_score_pct": 90.0,
+            "avg_round": 14.86
+          }
+        },
+        "mean_score_pct": 60.5,
+        "mean_ci95_lo_pct": 58.25,
+        "mean_ci95_hi_pct": 62.88,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 24.0
+      },
+      "t0.5/stoch": {
+        "type_temp": 0.5,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 196,
+            "draws": 1,
+            "losses": 3,
+            "wdl": "196-1-3",
+            "decisive_wr_pct": 98.49,
+            "score_pct": 98.25,
+            "ci95_lo_pct": 96.25,
+            "ci95_hi_pct": 99.75,
+            "p0_score_pct": 98.5,
+            "p1_score_pct": 98.0,
+            "avg_round": 17.19
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 55,
+            "draws": 0,
+            "losses": 145,
+            "wdl": "55-0-145",
+            "decisive_wr_pct": 27.5,
+            "score_pct": 27.5,
+            "ci95_lo_pct": 20.99,
+            "ci95_hi_pct": 34.5,
+            "p0_score_pct": 29.0,
+            "p1_score_pct": 26.0,
+            "avg_round": 11.97
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 66,
+            "draws": 0,
+            "losses": 134,
+            "wdl": "66-0-134",
+            "decisive_wr_pct": 33.0,
+            "score_pct": 33.0,
+            "ci95_lo_pct": 26.5,
+            "ci95_hi_pct": 39.5,
+            "p0_score_pct": 29.0,
+            "p1_score_pct": 37.0,
+            "avg_round": 15.91
+          },
+          "W": {
+            "n": 200,
+            "wins": 134,
+            "draws": 0,
+            "losses": 66,
+            "wdl": "134-0-66",
+            "decisive_wr_pct": 67.0,
+            "score_pct": 67.0,
+            "ci95_lo_pct": 60.0,
+            "ci95_hi_pct": 73.5,
+            "p0_score_pct": 67.0,
+            "p1_score_pct": 67.0,
+            "avg_round": 17.18
+          }
+        },
+        "mean_score_pct": 56.44,
+        "mean_ci95_lo_pct": 53.5,
+        "mean_ci95_hi_pct": 59.5,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 27.5
+      },
+      "t0.6/greedy": {
+        "type_temp": 0.6,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 197,
+            "draws": 1,
+            "losses": 2,
+            "wdl": "197-1-2",
+            "decisive_wr_pct": 98.99,
+            "score_pct": 98.75,
+            "ci95_lo_pct": 97.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 98.5,
+            "avg_round": 17.27
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 45,
+            "draws": 1,
+            "losses": 154,
+            "wdl": "45-1-154",
+            "decisive_wr_pct": 22.61,
+            "score_pct": 22.75,
+            "ci95_lo_pct": 17.0,
+            "ci95_hi_pct": 28.5,
+            "p0_score_pct": 20.5,
+            "p1_score_pct": 25.0,
+            "avg_round": 11.7
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 73,
+            "draws": 0,
+            "losses": 127,
+            "wdl": "73-0-127",
+            "decisive_wr_pct": 36.5,
+            "score_pct": 36.5,
+            "ci95_lo_pct": 30.0,
+            "ci95_hi_pct": 43.0,
+            "p0_score_pct": 36.0,
+            "p1_score_pct": 37.0,
+            "avg_round": 16.06
+          },
+          "W": {
+            "n": 200,
+            "wins": 163,
+            "draws": 0,
+            "losses": 37,
+            "wdl": "163-0-37",
+            "decisive_wr_pct": 81.5,
+            "score_pct": 81.5,
+            "ci95_lo_pct": 76.0,
+            "ci95_hi_pct": 87.0,
+            "p0_score_pct": 82.0,
+            "p1_score_pct": 81.0,
+            "avg_round": 16.12
+          }
+        },
+        "mean_score_pct": 59.88,
+        "mean_ci95_lo_pct": 57.12,
+        "mean_ci95_hi_pct": 62.56,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 22.75
+      },
+      "t0.6/stoch": {
+        "type_temp": 0.6,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.21
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 43,
+            "draws": 0,
+            "losses": 157,
+            "wdl": "43-0-157",
+            "decisive_wr_pct": 21.5,
+            "score_pct": 21.5,
+            "ci95_lo_pct": 16.0,
+            "ci95_hi_pct": 27.0,
+            "p0_score_pct": 26.0,
+            "p1_score_pct": 17.0,
+            "avg_round": 11.86
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 66,
+            "draws": 0,
+            "losses": 134,
+            "wdl": "66-0-134",
+            "decisive_wr_pct": 33.0,
+            "score_pct": 33.0,
+            "ci95_lo_pct": 26.5,
+            "ci95_hi_pct": 39.5,
+            "p0_score_pct": 31.0,
+            "p1_score_pct": 35.0,
+            "avg_round": 15.96
+          },
+          "W": {
+            "n": 200,
+            "wins": 124,
+            "draws": 0,
+            "losses": 76,
+            "wdl": "124-0-76",
+            "decisive_wr_pct": 62.0,
+            "score_pct": 62.0,
+            "ci95_lo_pct": 56.0,
+            "ci95_hi_pct": 68.0,
+            "p0_score_pct": 63.0,
+            "p1_score_pct": 61.0,
+            "avg_round": 17.98
+          }
+        },
+        "mean_score_pct": 53.87,
+        "mean_ci95_lo_pct": 51.0,
+        "mean_ci95_hi_pct": 56.88,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 21.5
+      },
+      "t0.75/greedy": {
+        "type_temp": 0.75,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.15
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 35,
+            "draws": 0,
+            "losses": 165,
+            "wdl": "35-0-165",
+            "decisive_wr_pct": 17.5,
+            "score_pct": 17.5,
+            "ci95_lo_pct": 12.5,
+            "ci95_hi_pct": 23.0,
+            "p0_score_pct": 20.0,
+            "p1_score_pct": 15.0,
+            "avg_round": 11.62
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 61,
+            "draws": 0,
+            "losses": 139,
+            "wdl": "61-0-139",
+            "decisive_wr_pct": 30.5,
+            "score_pct": 30.5,
+            "ci95_lo_pct": 25.0,
+            "ci95_hi_pct": 36.5,
+            "p0_score_pct": 31.0,
+            "p1_score_pct": 30.0,
+            "avg_round": 15.59
+          },
+          "W": {
+            "n": 200,
+            "wins": 117,
+            "draws": 1,
+            "losses": 82,
+            "wdl": "117-1-82",
+            "decisive_wr_pct": 58.79,
+            "score_pct": 58.75,
+            "ci95_lo_pct": 52.0,
+            "ci95_hi_pct": 65.51,
+            "p0_score_pct": 63.5,
+            "p1_score_pct": 54.0,
+            "avg_round": 18.35
+          }
+        },
+        "mean_score_pct": 51.44,
+        "mean_ci95_lo_pct": 48.81,
+        "mean_ci95_hi_pct": 53.94,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 17.5
+      },
+      "t0.75/stoch": {
+        "type_temp": 0.75,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.3
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 32,
+            "draws": 0,
+            "losses": 168,
+            "wdl": "32-0-168",
+            "decisive_wr_pct": 16.0,
+            "score_pct": 16.0,
+            "ci95_lo_pct": 11.5,
+            "ci95_hi_pct": 21.0,
+            "p0_score_pct": 16.0,
+            "p1_score_pct": 16.0,
+            "avg_round": 11.49
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 78,
+            "draws": 0,
+            "losses": 122,
+            "wdl": "78-0-122",
+            "decisive_wr_pct": 39.0,
+            "score_pct": 39.0,
+            "ci95_lo_pct": 33.0,
+            "ci95_hi_pct": 45.0,
+            "p0_score_pct": 37.0,
+            "p1_score_pct": 41.0,
+            "avg_round": 15.89
+          },
+          "W": {
+            "n": 200,
+            "wins": 94,
+            "draws": 0,
+            "losses": 106,
+            "wdl": "94-0-106",
+            "decisive_wr_pct": 47.0,
+            "score_pct": 47.0,
+            "ci95_lo_pct": 40.5,
+            "ci95_hi_pct": 53.5,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 48.0,
+            "avg_round": 19.03
+          }
+        },
+        "mean_score_pct": 50.25,
+        "mean_ci95_lo_pct": 47.62,
+        "mean_ci95_hi_pct": 52.88,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 16.0
+      },
+      "t1.0/greedy": {
+        "type_temp": 1.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.32
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 39,
+            "draws": 0,
+            "losses": 161,
+            "wdl": "39-0-161",
+            "decisive_wr_pct": 19.5,
+            "score_pct": 19.5,
+            "ci95_lo_pct": 14.5,
+            "ci95_hi_pct": 24.51,
+            "p0_score_pct": 20.0,
+            "p1_score_pct": 19.0,
+            "avg_round": 10.89
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 71,
+            "draws": 0,
+            "losses": 129,
+            "wdl": "71-0-129",
+            "decisive_wr_pct": 35.5,
+            "score_pct": 35.5,
+            "ci95_lo_pct": 29.5,
+            "ci95_hi_pct": 42.0,
+            "p0_score_pct": 38.0,
+            "p1_score_pct": 33.0,
+            "avg_round": 15.27
+          },
+          "W": {
+            "n": 200,
+            "wins": 112,
+            "draws": 0,
+            "losses": 88,
+            "wdl": "112-0-88",
+            "decisive_wr_pct": 56.0,
+            "score_pct": 56.0,
+            "ci95_lo_pct": 49.0,
+            "ci95_hi_pct": 62.5,
+            "p0_score_pct": 56.0,
+            "p1_score_pct": 56.0,
+            "avg_round": 18.89
+          }
+        },
+        "mean_score_pct": 52.5,
+        "mean_ci95_lo_pct": 49.75,
+        "mean_ci95_hi_pct": 55.12,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 19.5
+      },
+      "t1.0/stoch": {
+        "type_temp": 1.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 197,
+            "draws": 0,
+            "losses": 3,
+            "wdl": "197-0-3",
+            "decisive_wr_pct": 98.5,
+            "score_pct": 98.5,
+            "ci95_lo_pct": 96.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 97.0,
+            "avg_round": 17.41
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 42,
+            "draws": 0,
+            "losses": 158,
+            "wdl": "42-0-158",
+            "decisive_wr_pct": 21.0,
+            "score_pct": 21.0,
+            "ci95_lo_pct": 15.5,
+            "ci95_hi_pct": 26.51,
+            "p0_score_pct": 24.0,
+            "p1_score_pct": 18.0,
+            "avg_round": 11.04
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 65,
+            "draws": 0,
+            "losses": 135,
+            "wdl": "65-0-135",
+            "decisive_wr_pct": 32.5,
+            "score_pct": 32.5,
+            "ci95_lo_pct": 26.5,
+            "ci95_hi_pct": 39.0,
+            "p0_score_pct": 31.0,
+            "p1_score_pct": 34.0,
+            "avg_round": 15.06
+          },
+          "W": {
+            "n": 200,
+            "wins": 107,
+            "draws": 0,
+            "losses": 93,
+            "wdl": "107-0-93",
+            "decisive_wr_pct": 53.5,
+            "score_pct": 53.5,
+            "ci95_lo_pct": 46.0,
+            "ci95_hi_pct": 60.5,
+            "p0_score_pct": 55.0,
+            "p1_score_pct": 52.0,
+            "avg_round": 18.66
+          }
+        },
+        "mean_score_pct": 51.38,
+        "mean_ci95_lo_pct": 48.75,
+        "mean_ci95_hi_pct": 54.12,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 21.0
+      }
+    },
+    "exp_g3": {
+      "t0.0/greedy": {
+        "type_temp": 0.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 5,
+            "draws": 0,
+            "losses": 195,
+            "wdl": "5-0-195",
+            "decisive_wr_pct": 2.5,
+            "score_pct": 2.5,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 5.0,
+            "p0_score_pct": 3.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 12.28
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 84,
+            "draws": 0,
+            "losses": 116,
+            "wdl": "84-0-116",
+            "decisive_wr_pct": 42.0,
+            "score_pct": 42.0,
+            "ci95_lo_pct": 35.0,
+            "ci95_hi_pct": 49.0,
+            "p0_score_pct": 35.0,
+            "p1_score_pct": 49.0,
+            "avg_round": 11.34
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 198,
+            "draws": 1,
+            "losses": 1,
+            "wdl": "198-1-1",
+            "decisive_wr_pct": 99.5,
+            "score_pct": 99.25,
+            "ci95_lo_pct": 98.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.5,
+            "p1_score_pct": 99.0,
+            "avg_round": 11.04
+          },
+          "W": {
+            "n": 200,
+            "wins": 153,
+            "draws": 0,
+            "losses": 47,
+            "wdl": "153-0-47",
+            "decisive_wr_pct": 76.5,
+            "score_pct": 76.5,
+            "ci95_lo_pct": 70.5,
+            "ci95_hi_pct": 82.5,
+            "p0_score_pct": 76.0,
+            "p1_score_pct": 77.0,
+            "avg_round": 14.62
+          }
+        },
+        "mean_score_pct": 55.06,
+        "mean_ci95_lo_pct": 52.44,
+        "mean_ci95_hi_pct": 57.56,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 2.5
+      },
+      "t0.0/stoch": {
+        "type_temp": 0.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 16,
+            "draws": 0,
+            "losses": 184,
+            "wdl": "16-0-184",
+            "decisive_wr_pct": 8.0,
+            "score_pct": 8.0,
+            "ci95_lo_pct": 4.5,
+            "ci95_hi_pct": 12.0,
+            "p0_score_pct": 10.0,
+            "p1_score_pct": 6.0,
+            "avg_round": 13.04
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 91,
+            "draws": 0,
+            "losses": 109,
+            "wdl": "91-0-109",
+            "decisive_wr_pct": 45.5,
+            "score_pct": 45.5,
+            "ci95_lo_pct": 39.0,
+            "ci95_hi_pct": 52.0,
+            "p0_score_pct": 50.0,
+            "p1_score_pct": 41.0,
+            "avg_round": 11.82
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 194,
+            "draws": 0,
+            "losses": 6,
+            "wdl": "194-0-6",
+            "decisive_wr_pct": 97.0,
+            "score_pct": 97.0,
+            "ci95_lo_pct": 94.5,
+            "ci95_hi_pct": 99.0,
+            "p0_score_pct": 96.0,
+            "p1_score_pct": 98.0,
+            "avg_round": 11.29
+          },
+          "W": {
+            "n": 200,
+            "wins": 147,
+            "draws": 0,
+            "losses": 53,
+            "wdl": "147-0-53",
+            "decisive_wr_pct": 73.5,
+            "score_pct": 73.5,
+            "ci95_lo_pct": 67.5,
+            "ci95_hi_pct": 79.5,
+            "p0_score_pct": 71.0,
+            "p1_score_pct": 76.0,
+            "avg_round": 15.68
+          }
+        },
+        "mean_score_pct": 56.0,
+        "mean_ci95_lo_pct": 53.5,
+        "mean_ci95_hi_pct": 58.5,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 8.0
+      },
+      "t0.25/greedy": {
+        "type_temp": 0.25,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 9,
+            "draws": 0,
+            "losses": 191,
+            "wdl": "9-0-191",
+            "decisive_wr_pct": 4.5,
+            "score_pct": 4.5,
+            "ci95_lo_pct": 1.5,
+            "ci95_hi_pct": 8.0,
+            "p0_score_pct": 4.0,
+            "p1_score_pct": 5.0,
+            "avg_round": 12.63
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 106,
+            "draws": 0,
+            "losses": 94,
+            "wdl": "106-0-94",
+            "decisive_wr_pct": 53.0,
+            "score_pct": 53.0,
+            "ci95_lo_pct": 46.0,
+            "ci95_hi_pct": 60.0,
+            "p0_score_pct": 47.0,
+            "p1_score_pct": 59.0,
+            "avg_round": 11.29
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 200,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "200-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.01
+          },
+          "W": {
+            "n": 200,
+            "wins": 148,
+            "draws": 0,
+            "losses": 52,
+            "wdl": "148-0-52",
+            "decisive_wr_pct": 74.0,
+            "score_pct": 74.0,
+            "ci95_lo_pct": 67.5,
+            "ci95_hi_pct": 80.0,
+            "p0_score_pct": 71.0,
+            "p1_score_pct": 77.0,
+            "avg_round": 15.28
+          }
+        },
+        "mean_score_pct": 57.88,
+        "mean_ci95_lo_pct": 55.25,
+        "mean_ci95_hi_pct": 60.38,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 4.5
+      },
+      "t0.25/stoch": {
+        "type_temp": 0.25,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 11,
+            "draws": 0,
+            "losses": 189,
+            "wdl": "11-0-189",
+            "decisive_wr_pct": 5.5,
+            "score_pct": 5.5,
+            "ci95_lo_pct": 2.5,
+            "ci95_hi_pct": 8.5,
+            "p0_score_pct": 6.0,
+            "p1_score_pct": 5.0,
+            "avg_round": 13.19
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 122,
+            "draws": 0,
+            "losses": 78,
+            "wdl": "122-0-78",
+            "decisive_wr_pct": 61.0,
+            "score_pct": 61.0,
+            "ci95_lo_pct": 55.0,
+            "ci95_hi_pct": 67.5,
+            "p0_score_pct": 59.0,
+            "p1_score_pct": 63.0,
+            "avg_round": 11.7
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 197,
+            "draws": 1,
+            "losses": 2,
+            "wdl": "197-1-2",
+            "decisive_wr_pct": 98.99,
+            "score_pct": 98.75,
+            "ci95_lo_pct": 97.25,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 97.5,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.12
+          },
+          "W": {
+            "n": 200,
+            "wins": 124,
+            "draws": 0,
+            "losses": 76,
+            "wdl": "124-0-76",
+            "decisive_wr_pct": 62.0,
+            "score_pct": 62.0,
+            "ci95_lo_pct": 55.0,
+            "ci95_hi_pct": 69.0,
+            "p0_score_pct": 57.0,
+            "p1_score_pct": 67.0,
+            "avg_round": 16.98
+          }
+        },
+        "mean_score_pct": 56.81,
+        "mean_ci95_lo_pct": 54.37,
+        "mean_ci95_hi_pct": 59.25,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 5.5
+      },
+      "t0.4/greedy": {
+        "type_temp": 0.4,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 13,
+            "draws": 0,
+            "losses": 187,
+            "wdl": "13-0-187",
+            "decisive_wr_pct": 6.5,
+            "score_pct": 6.5,
+            "ci95_lo_pct": 3.5,
+            "ci95_hi_pct": 10.0,
+            "p0_score_pct": 3.0,
+            "p1_score_pct": 10.0,
+            "avg_round": 12.46
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 127,
+            "draws": 0,
+            "losses": 73,
+            "wdl": "127-0-73",
+            "decisive_wr_pct": 63.5,
+            "score_pct": 63.5,
+            "ci95_lo_pct": 57.0,
+            "ci95_hi_pct": 70.0,
+            "p0_score_pct": 65.0,
+            "p1_score_pct": 62.0,
+            "avg_round": 11.21
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 199,
+            "draws": 0,
+            "losses": 1,
+            "wdl": "199-0-1",
+            "decisive_wr_pct": 99.5,
+            "score_pct": 99.5,
+            "ci95_lo_pct": 98.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 11.07
+          },
+          "W": {
+            "n": 200,
+            "wins": 146,
+            "draws": 0,
+            "losses": 54,
+            "wdl": "146-0-54",
+            "decisive_wr_pct": 73.0,
+            "score_pct": 73.0,
+            "ci95_lo_pct": 66.5,
+            "ci95_hi_pct": 79.5,
+            "p0_score_pct": 76.0,
+            "p1_score_pct": 70.0,
+            "avg_round": 14.79
+          }
+        },
+        "mean_score_pct": 60.62,
+        "mean_ci95_lo_pct": 58.25,
+        "mean_ci95_hi_pct": 63.0,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 6.5
+      },
+      "t0.4/stoch": {
+        "type_temp": 0.4,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 21,
+            "draws": 0,
+            "losses": 179,
+            "wdl": "21-0-179",
+            "decisive_wr_pct": 10.5,
+            "score_pct": 10.5,
+            "ci95_lo_pct": 6.5,
+            "ci95_hi_pct": 14.5,
+            "p0_score_pct": 8.0,
+            "p1_score_pct": 13.0,
+            "avg_round": 13.12
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 142,
+            "draws": 0,
+            "losses": 58,
+            "wdl": "142-0-58",
+            "decisive_wr_pct": 71.0,
+            "score_pct": 71.0,
+            "ci95_lo_pct": 65.0,
+            "ci95_hi_pct": 77.0,
+            "p0_score_pct": 74.0,
+            "p1_score_pct": 68.0,
+            "avg_round": 11.41
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 11.15
+          },
+          "W": {
+            "n": 200,
+            "wins": 104,
+            "draws": 0,
+            "losses": 96,
+            "wdl": "104-0-96",
+            "decisive_wr_pct": 52.0,
+            "score_pct": 52.0,
+            "ci95_lo_pct": 44.5,
+            "ci95_hi_pct": 59.0,
+            "p0_score_pct": 50.0,
+            "p1_score_pct": 54.0,
+            "avg_round": 16.66
+          }
+        },
+        "mean_score_pct": 58.13,
+        "mean_ci95_lo_pct": 55.62,
+        "mean_ci95_hi_pct": 60.62,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 10.5
+      },
+      "t0.5/greedy": {
+        "type_temp": 0.5,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 10,
+            "draws": 0,
+            "losses": 190,
+            "wdl": "10-0-190",
+            "decisive_wr_pct": 5.0,
+            "score_pct": 5.0,
+            "ci95_lo_pct": 2.0,
+            "ci95_hi_pct": 8.0,
+            "p0_score_pct": 6.0,
+            "p1_score_pct": 4.0,
+            "avg_round": 12.54
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 140,
+            "draws": 0,
+            "losses": 60,
+            "wdl": "140-0-60",
+            "decisive_wr_pct": 70.0,
+            "score_pct": 70.0,
+            "ci95_lo_pct": 64.0,
+            "ci95_hi_pct": 76.0,
+            "p0_score_pct": 69.0,
+            "p1_score_pct": 71.0,
+            "avg_round": 11.2
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 199,
+            "draws": 0,
+            "losses": 1,
+            "wdl": "199-0-1",
+            "decisive_wr_pct": 99.5,
+            "score_pct": 99.5,
+            "ci95_lo_pct": 98.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 10.99
+          },
+          "W": {
+            "n": 200,
+            "wins": 154,
+            "draws": 0,
+            "losses": 46,
+            "wdl": "154-0-46",
+            "decisive_wr_pct": 77.0,
+            "score_pct": 77.0,
+            "ci95_lo_pct": 71.5,
+            "ci95_hi_pct": 82.5,
+            "p0_score_pct": 77.0,
+            "p1_score_pct": 77.0,
+            "avg_round": 13.84
+          }
+        },
+        "mean_score_pct": 62.88,
+        "mean_ci95_lo_pct": 60.75,
+        "mean_ci95_hi_pct": 65.0,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 5.0
+      },
+      "t0.5/stoch": {
+        "type_temp": 0.5,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 28,
+            "draws": 0,
+            "losses": 172,
+            "wdl": "28-0-172",
+            "decisive_wr_pct": 14.0,
+            "score_pct": 14.0,
+            "ci95_lo_pct": 9.5,
+            "ci95_hi_pct": 19.5,
+            "p0_score_pct": 13.0,
+            "p1_score_pct": 15.0,
+            "avg_round": 13.4
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 157,
+            "draws": 0,
+            "losses": 43,
+            "wdl": "157-0-43",
+            "decisive_wr_pct": 78.5,
+            "score_pct": 78.5,
+            "ci95_lo_pct": 72.5,
+            "ci95_hi_pct": 84.0,
+            "p0_score_pct": 77.0,
+            "p1_score_pct": 80.0,
+            "avg_round": 11.28
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 198,
+            "draws": 0,
+            "losses": 2,
+            "wdl": "198-0-2",
+            "decisive_wr_pct": 99.0,
+            "score_pct": 99.0,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 11.14
+          },
+          "W": {
+            "n": 200,
+            "wins": 117,
+            "draws": 0,
+            "losses": 83,
+            "wdl": "117-0-83",
+            "decisive_wr_pct": 58.5,
+            "score_pct": 58.5,
+            "ci95_lo_pct": 51.0,
+            "ci95_hi_pct": 65.5,
+            "p0_score_pct": 59.0,
+            "p1_score_pct": 58.0,
+            "avg_round": 16.56
+          }
+        },
+        "mean_score_pct": 62.5,
+        "mean_ci95_lo_pct": 59.75,
+        "mean_ci95_hi_pct": 65.25,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 14.0
+      },
+      "t0.6/greedy": {
+        "type_temp": 0.6,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 15,
+            "draws": 0,
+            "losses": 185,
+            "wdl": "15-0-185",
+            "decisive_wr_pct": 7.5,
+            "score_pct": 7.5,
+            "ci95_lo_pct": 4.0,
+            "ci95_hi_pct": 11.5,
+            "p0_score_pct": 9.0,
+            "p1_score_pct": 6.0,
+            "avg_round": 12.93
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 140,
+            "draws": 0,
+            "losses": 60,
+            "wdl": "140-0-60",
+            "decisive_wr_pct": 70.0,
+            "score_pct": 70.0,
+            "ci95_lo_pct": 64.0,
+            "ci95_hi_pct": 76.0,
+            "p0_score_pct": 67.0,
+            "p1_score_pct": 73.0,
+            "avg_round": 11.0
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 200,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "200-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.02
+          },
+          "W": {
+            "n": 200,
+            "wins": 159,
+            "draws": 0,
+            "losses": 41,
+            "wdl": "159-0-41",
+            "decisive_wr_pct": 79.5,
+            "score_pct": 79.5,
+            "ci95_lo_pct": 74.0,
+            "ci95_hi_pct": 84.5,
+            "p0_score_pct": 75.0,
+            "p1_score_pct": 84.0,
+            "avg_round": 13.71
+          }
+        },
+        "mean_score_pct": 64.25,
+        "mean_ci95_lo_pct": 62.0,
+        "mean_ci95_hi_pct": 66.5,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 7.5
+      },
+      "t0.6/stoch": {
+        "type_temp": 0.6,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 27,
+            "draws": 0,
+            "losses": 173,
+            "wdl": "27-0-173",
+            "decisive_wr_pct": 13.5,
+            "score_pct": 13.5,
+            "ci95_lo_pct": 9.0,
+            "ci95_hi_pct": 18.5,
+            "p0_score_pct": 15.0,
+            "p1_score_pct": 12.0,
+            "avg_round": 13.77
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 155,
+            "draws": 0,
+            "losses": 45,
+            "wdl": "155-0-45",
+            "decisive_wr_pct": 77.5,
+            "score_pct": 77.5,
+            "ci95_lo_pct": 71.5,
+            "ci95_hi_pct": 83.0,
+            "p0_score_pct": 77.0,
+            "p1_score_pct": 78.0,
+            "avg_round": 11.21
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 200,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "200-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.11
+          },
+          "W": {
+            "n": 200,
+            "wins": 111,
+            "draws": 0,
+            "losses": 89,
+            "wdl": "111-0-89",
+            "decisive_wr_pct": 55.5,
+            "score_pct": 55.5,
+            "ci95_lo_pct": 48.5,
+            "ci95_hi_pct": 62.0,
+            "p0_score_pct": 53.0,
+            "p1_score_pct": 58.0,
+            "avg_round": 16.61
+          }
+        },
+        "mean_score_pct": 61.62,
+        "mean_ci95_lo_pct": 59.13,
+        "mean_ci95_hi_pct": 64.25,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 13.5
+      },
+      "t0.75/greedy": {
+        "type_temp": 0.75,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 10,
+            "draws": 0,
+            "losses": 190,
+            "wdl": "10-0-190",
+            "decisive_wr_pct": 5.0,
+            "score_pct": 5.0,
+            "ci95_lo_pct": 2.5,
+            "ci95_hi_pct": 8.0,
+            "p0_score_pct": 4.0,
+            "p1_score_pct": 6.0,
+            "avg_round": 13.02
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 155,
+            "draws": 0,
+            "losses": 45,
+            "wdl": "155-0-45",
+            "decisive_wr_pct": 77.5,
+            "score_pct": 77.5,
+            "ci95_lo_pct": 72.0,
+            "ci95_hi_pct": 83.0,
+            "p0_score_pct": 77.0,
+            "p1_score_pct": 78.0,
+            "avg_round": 10.91
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 200,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "200-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.03
+          },
+          "W": {
+            "n": 200,
+            "wins": 162,
+            "draws": 0,
+            "losses": 38,
+            "wdl": "162-0-38",
+            "decisive_wr_pct": 81.0,
+            "score_pct": 81.0,
+            "ci95_lo_pct": 76.5,
+            "ci95_hi_pct": 85.5,
+            "p0_score_pct": 82.0,
+            "p1_score_pct": 80.0,
+            "avg_round": 13.18
+          }
+        },
+        "mean_score_pct": 65.88,
+        "mean_ci95_lo_pct": 63.75,
+        "mean_ci95_hi_pct": 67.75,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 5.0
+      },
+      "t0.75/stoch": {
+        "type_temp": 0.75,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 33,
+            "draws": 0,
+            "losses": 167,
+            "wdl": "33-0-167",
+            "decisive_wr_pct": 16.5,
+            "score_pct": 16.5,
+            "ci95_lo_pct": 11.5,
+            "ci95_hi_pct": 22.0,
+            "p0_score_pct": 16.0,
+            "p1_score_pct": 17.0,
+            "avg_round": 13.66
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 163,
+            "draws": 0,
+            "losses": 37,
+            "wdl": "163-0-37",
+            "decisive_wr_pct": 81.5,
+            "score_pct": 81.5,
+            "ci95_lo_pct": 76.0,
+            "ci95_hi_pct": 86.5,
+            "p0_score_pct": 86.0,
+            "p1_score_pct": 77.0,
+            "avg_round": 11.19
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 200,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "200-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.04
+          },
+          "W": {
+            "n": 200,
+            "wins": 95,
+            "draws": 0,
+            "losses": 105,
+            "wdl": "95-0-105",
+            "decisive_wr_pct": 47.5,
+            "score_pct": 47.5,
+            "ci95_lo_pct": 40.5,
+            "ci95_hi_pct": 54.5,
+            "p0_score_pct": 51.0,
+            "p1_score_pct": 44.0,
+            "avg_round": 16.68
+          }
+        },
+        "mean_score_pct": 61.38,
+        "mean_ci95_lo_pct": 58.88,
+        "mean_ci95_hi_pct": 63.75,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 16.5
+      },
+      "t1.0/greedy": {
+        "type_temp": 1.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 16,
+            "draws": 0,
+            "losses": 184,
+            "wdl": "16-0-184",
+            "decisive_wr_pct": 8.0,
+            "score_pct": 8.0,
+            "ci95_lo_pct": 4.5,
+            "ci95_hi_pct": 12.0,
+            "p0_score_pct": 7.0,
+            "p1_score_pct": 9.0,
+            "avg_round": 13.15
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 150,
+            "draws": 0,
+            "losses": 50,
+            "wdl": "150-0-50",
+            "decisive_wr_pct": 75.0,
+            "score_pct": 75.0,
+            "ci95_lo_pct": 69.0,
+            "ci95_hi_pct": 81.0,
+            "p0_score_pct": 74.0,
+            "p1_score_pct": 76.0,
+            "avg_round": 10.88
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 200,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "200-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.06
+          },
+          "W": {
+            "n": 200,
+            "wins": 161,
+            "draws": 0,
+            "losses": 39,
+            "wdl": "161-0-39",
+            "decisive_wr_pct": 80.5,
+            "score_pct": 80.5,
+            "ci95_lo_pct": 75.0,
+            "ci95_hi_pct": 85.5,
+            "p0_score_pct": 82.0,
+            "p1_score_pct": 79.0,
+            "avg_round": 12.95
+          }
+        },
+        "mean_score_pct": 65.88,
+        "mean_ci95_lo_pct": 63.62,
+        "mean_ci95_hi_pct": 68.0,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 8.0
+      },
+      "t1.0/stoch": {
+        "type_temp": 1.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 30,
+            "draws": 1,
+            "losses": 169,
+            "wdl": "30-1-169",
+            "decisive_wr_pct": 15.08,
+            "score_pct": 15.25,
+            "ci95_lo_pct": 10.0,
+            "ci95_hi_pct": 21.0,
+            "p0_score_pct": 16.0,
+            "p1_score_pct": 14.5,
+            "avg_round": 13.68
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 158,
+            "draws": 0,
+            "losses": 42,
+            "wdl": "158-0-42",
+            "decisive_wr_pct": 79.0,
+            "score_pct": 79.0,
+            "ci95_lo_pct": 73.49,
+            "ci95_hi_pct": 84.5,
+            "p0_score_pct": 82.0,
+            "p1_score_pct": 76.0,
+            "avg_round": 11.04
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 199,
+            "draws": 0,
+            "losses": 1,
+            "wdl": "199-0-1",
+            "decisive_wr_pct": 99.5,
+            "score_pct": 99.5,
+            "ci95_lo_pct": 98.5,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 99.0,
+            "avg_round": 11.01
+          },
+          "W": {
+            "n": 200,
+            "wins": 95,
+            "draws": 0,
+            "losses": 105,
+            "wdl": "95-0-105",
+            "decisive_wr_pct": 47.5,
+            "score_pct": 47.5,
+            "ci95_lo_pct": 40.5,
+            "ci95_hi_pct": 54.5,
+            "p0_score_pct": 43.0,
+            "p1_score_pct": 52.0,
+            "avg_round": 16.96
+          }
+        },
+        "mean_score_pct": 60.31,
+        "mean_ci95_lo_pct": 57.81,
+        "mean_ci95_hi_pct": 62.75,
+        "worst_opp": "v4_macro_v1",
+        "worst_score_pct": 15.25
+      }
+    },
+    "v4_psro_g3": {
+      "t0.0/greedy": {
+        "type_temp": 0.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 16,
+            "draws": 94,
+            "losses": 90,
+            "wdl": "16-94-90",
+            "decisive_wr_pct": 15.09,
+            "score_pct": 31.5,
+            "ci95_lo_pct": 27.25,
+            "ci95_hi_pct": 35.75,
+            "p0_score_pct": 34.0,
+            "p1_score_pct": 29.0,
+            "avg_round": 16.42
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 27,
+            "draws": 0,
+            "losses": 173,
+            "wdl": "27-0-173",
+            "decisive_wr_pct": 13.5,
+            "score_pct": 13.5,
+            "ci95_lo_pct": 9.5,
+            "ci95_hi_pct": 18.0,
+            "p0_score_pct": 13.0,
+            "p1_score_pct": 14.0,
+            "avg_round": 14.64
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.12
+          },
+          "W": {
+            "n": 200,
+            "wins": 138,
+            "draws": 0,
+            "losses": 62,
+            "wdl": "138-0-62",
+            "decisive_wr_pct": 69.0,
+            "score_pct": 69.0,
+            "ci95_lo_pct": 63.0,
+            "ci95_hi_pct": 75.5,
+            "p0_score_pct": 76.0,
+            "p1_score_pct": 62.0,
+            "avg_round": 16.47
+          }
+        },
+        "mean_score_pct": 28.5,
+        "mean_ci95_lo_pct": 26.56,
+        "mean_ci95_hi_pct": 30.38,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.0/stoch": {
+        "type_temp": 0.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 24,
+            "draws": 142,
+            "losses": 34,
+            "wdl": "24-142-34",
+            "decisive_wr_pct": 41.38,
+            "score_pct": 47.5,
+            "ci95_lo_pct": 43.5,
+            "ci95_hi_pct": 51.5,
+            "p0_score_pct": 51.0,
+            "p1_score_pct": 44.0,
+            "avg_round": 17.21
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 71,
+            "draws": 0,
+            "losses": 129,
+            "wdl": "71-0-129",
+            "decisive_wr_pct": 35.5,
+            "score_pct": 35.5,
+            "ci95_lo_pct": 28.5,
+            "ci95_hi_pct": 43.0,
+            "p0_score_pct": 35.0,
+            "p1_score_pct": 36.0,
+            "avg_round": 16.41
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.03
+          },
+          "W": {
+            "n": 200,
+            "wins": 170,
+            "draws": 0,
+            "losses": 30,
+            "wdl": "170-0-30",
+            "decisive_wr_pct": 85.0,
+            "score_pct": 85.0,
+            "ci95_lo_pct": 80.5,
+            "ci95_hi_pct": 89.5,
+            "p0_score_pct": 85.0,
+            "p1_score_pct": 85.0,
+            "avg_round": 13.93
+          }
+        },
+        "mean_score_pct": 42.0,
+        "mean_ci95_lo_pct": 39.81,
+        "mean_ci95_hi_pct": 44.25,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.25/greedy": {
+        "type_temp": 0.25,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 16,
+            "draws": 102,
+            "losses": 82,
+            "wdl": "16-102-82",
+            "decisive_wr_pct": 16.33,
+            "score_pct": 33.5,
+            "ci95_lo_pct": 29.25,
+            "ci95_hi_pct": 37.75,
+            "p0_score_pct": 31.5,
+            "p1_score_pct": 35.5,
+            "avg_round": 16.48
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 58,
+            "draws": 0,
+            "losses": 142,
+            "wdl": "58-0-142",
+            "decisive_wr_pct": 29.0,
+            "score_pct": 29.0,
+            "ci95_lo_pct": 23.5,
+            "ci95_hi_pct": 35.0,
+            "p0_score_pct": 27.0,
+            "p1_score_pct": 31.0,
+            "avg_round": 15.23
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.09
+          },
+          "W": {
+            "n": 200,
+            "wins": 189,
+            "draws": 0,
+            "losses": 11,
+            "wdl": "189-0-11",
+            "decisive_wr_pct": 94.5,
+            "score_pct": 94.5,
+            "ci95_lo_pct": 91.0,
+            "ci95_hi_pct": 97.5,
+            "p0_score_pct": 96.0,
+            "p1_score_pct": 93.0,
+            "avg_round": 12.54
+          }
+        },
+        "mean_score_pct": 39.25,
+        "mean_ci95_lo_pct": 37.44,
+        "mean_ci95_hi_pct": 41.12,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.25/stoch": {
+        "type_temp": 0.25,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 22,
+            "draws": 138,
+            "losses": 40,
+            "wdl": "22-138-40",
+            "decisive_wr_pct": 35.48,
+            "score_pct": 45.5,
+            "ci95_lo_pct": 41.75,
+            "ci95_hi_pct": 49.25,
+            "p0_score_pct": 48.5,
+            "p1_score_pct": 42.5,
+            "avg_round": 17.32
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 68,
+            "draws": 0,
+            "losses": 132,
+            "wdl": "68-0-132",
+            "decisive_wr_pct": 34.0,
+            "score_pct": 34.0,
+            "ci95_lo_pct": 28.0,
+            "ci95_hi_pct": 40.0,
+            "p0_score_pct": 36.0,
+            "p1_score_pct": 32.0,
+            "avg_round": 16.27
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.05
+          },
+          "W": {
+            "n": 200,
+            "wins": 185,
+            "draws": 0,
+            "losses": 15,
+            "wdl": "185-0-15",
+            "decisive_wr_pct": 92.5,
+            "score_pct": 92.5,
+            "ci95_lo_pct": 88.5,
+            "ci95_hi_pct": 96.5,
+            "p0_score_pct": 93.0,
+            "p1_score_pct": 92.0,
+            "avg_round": 12.39
+          }
+        },
+        "mean_score_pct": 43.0,
+        "mean_ci95_lo_pct": 40.81,
+        "mean_ci95_hi_pct": 45.19,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.4/greedy": {
+        "type_temp": 0.4,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 19,
+            "draws": 87,
+            "losses": 94,
+            "wdl": "19-87-94",
+            "decisive_wr_pct": 16.81,
+            "score_pct": 31.25,
+            "ci95_lo_pct": 26.75,
+            "ci95_hi_pct": 35.5,
+            "p0_score_pct": 34.5,
+            "p1_score_pct": 28.0,
+            "avg_round": 16.41
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 54,
+            "draws": 0,
+            "losses": 146,
+            "wdl": "54-0-146",
+            "decisive_wr_pct": 27.0,
+            "score_pct": 27.0,
+            "ci95_lo_pct": 21.0,
+            "ci95_hi_pct": 33.0,
+            "p0_score_pct": 29.0,
+            "p1_score_pct": 25.0,
+            "avg_round": 15.34
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 1,
+            "draws": 0,
+            "losses": 199,
+            "wdl": "1-0-199",
+            "decisive_wr_pct": 0.5,
+            "score_pct": 0.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 1.5,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 1.0,
+            "avg_round": 11.02
+          },
+          "W": {
+            "n": 200,
+            "wins": 185,
+            "draws": 0,
+            "losses": 15,
+            "wdl": "185-0-15",
+            "decisive_wr_pct": 92.5,
+            "score_pct": 92.5,
+            "ci95_lo_pct": 89.0,
+            "ci95_hi_pct": 96.0,
+            "p0_score_pct": 95.0,
+            "p1_score_pct": 90.0,
+            "avg_round": 12.18
+          }
+        },
+        "mean_score_pct": 37.81,
+        "mean_ci95_lo_pct": 35.81,
+        "mean_ci95_hi_pct": 40.0,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.5
+      },
+      "t0.4/stoch": {
+        "type_temp": 0.4,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 18,
+            "draws": 154,
+            "losses": 28,
+            "wdl": "18-154-28",
+            "decisive_wr_pct": 39.13,
+            "score_pct": 47.5,
+            "ci95_lo_pct": 44.25,
+            "ci95_hi_pct": 50.76,
+            "p0_score_pct": 51.0,
+            "p1_score_pct": 44.0,
+            "avg_round": 17.5
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 86,
+            "draws": 0,
+            "losses": 114,
+            "wdl": "86-0-114",
+            "decisive_wr_pct": 43.0,
+            "score_pct": 43.0,
+            "ci95_lo_pct": 36.5,
+            "ci95_hi_pct": 50.0,
+            "p0_score_pct": 43.0,
+            "p1_score_pct": 43.0,
+            "avg_round": 16.27
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.04
+          },
+          "W": {
+            "n": 200,
+            "wins": 194,
+            "draws": 0,
+            "losses": 6,
+            "wdl": "194-0-6",
+            "decisive_wr_pct": 97.0,
+            "score_pct": 97.0,
+            "ci95_lo_pct": 94.5,
+            "ci95_hi_pct": 99.0,
+            "p0_score_pct": 97.0,
+            "p1_score_pct": 97.0,
+            "avg_round": 12.23
+          }
+        },
+        "mean_score_pct": 46.88,
+        "mean_ci95_lo_pct": 44.69,
+        "mean_ci95_hi_pct": 48.94,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.5/greedy": {
+        "type_temp": 0.5,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 18,
+            "draws": 85,
+            "losses": 97,
+            "wdl": "18-85-97",
+            "decisive_wr_pct": 15.65,
+            "score_pct": 30.25,
+            "ci95_lo_pct": 25.99,
+            "ci95_hi_pct": 34.75,
+            "p0_score_pct": 27.5,
+            "p1_score_pct": 33.0,
+            "avg_round": 16.29
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 53,
+            "draws": 0,
+            "losses": 147,
+            "wdl": "53-0-147",
+            "decisive_wr_pct": 26.5,
+            "score_pct": 26.5,
+            "ci95_lo_pct": 20.5,
+            "ci95_hi_pct": 33.0,
+            "p0_score_pct": 23.0,
+            "p1_score_pct": 30.0,
+            "avg_round": 15.57
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.04
+          },
+          "W": {
+            "n": 200,
+            "wins": 181,
+            "draws": 0,
+            "losses": 19,
+            "wdl": "181-0-19",
+            "decisive_wr_pct": 90.5,
+            "score_pct": 90.5,
+            "ci95_lo_pct": 86.5,
+            "ci95_hi_pct": 94.0,
+            "p0_score_pct": 89.0,
+            "p1_score_pct": 92.0,
+            "avg_round": 12.72
+          }
+        },
+        "mean_score_pct": 36.81,
+        "mean_ci95_lo_pct": 34.75,
+        "mean_ci95_hi_pct": 39.0,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.5/stoch": {
+        "type_temp": 0.5,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 21,
+            "draws": 146,
+            "losses": 33,
+            "wdl": "21-146-33",
+            "decisive_wr_pct": 38.89,
+            "score_pct": 47.0,
+            "ci95_lo_pct": 43.5,
+            "ci95_hi_pct": 50.5,
+            "p0_score_pct": 53.0,
+            "p1_score_pct": 41.0,
+            "avg_round": 17.3
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 87,
+            "draws": 0,
+            "losses": 113,
+            "wdl": "87-0-113",
+            "decisive_wr_pct": 43.5,
+            "score_pct": 43.5,
+            "ci95_lo_pct": 36.5,
+            "ci95_hi_pct": 51.0,
+            "p0_score_pct": 48.0,
+            "p1_score_pct": 39.0,
+            "avg_round": 16.11
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.12
+          },
+          "W": {
+            "n": 200,
+            "wins": 180,
+            "draws": 0,
+            "losses": 20,
+            "wdl": "180-0-20",
+            "decisive_wr_pct": 90.0,
+            "score_pct": 90.0,
+            "ci95_lo_pct": 85.5,
+            "ci95_hi_pct": 94.0,
+            "p0_score_pct": 87.0,
+            "p1_score_pct": 93.0,
+            "avg_round": 12.71
+          }
+        },
+        "mean_score_pct": 45.12,
+        "mean_ci95_lo_pct": 42.75,
+        "mean_ci95_hi_pct": 47.38,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.6/greedy": {
+        "type_temp": 0.6,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 14,
+            "draws": 95,
+            "losses": 91,
+            "wdl": "14-95-91",
+            "decisive_wr_pct": 13.33,
+            "score_pct": 30.75,
+            "ci95_lo_pct": 26.25,
+            "ci95_hi_pct": 35.25,
+            "p0_score_pct": 27.0,
+            "p1_score_pct": 34.5,
+            "avg_round": 16.6
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 63,
+            "draws": 0,
+            "losses": 137,
+            "wdl": "63-0-137",
+            "decisive_wr_pct": 31.5,
+            "score_pct": 31.5,
+            "ci95_lo_pct": 25.5,
+            "ci95_hi_pct": 37.5,
+            "p0_score_pct": 26.0,
+            "p1_score_pct": 37.0,
+            "avg_round": 15.39
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.05
+          },
+          "W": {
+            "n": 200,
+            "wins": 186,
+            "draws": 0,
+            "losses": 14,
+            "wdl": "186-0-14",
+            "decisive_wr_pct": 93.0,
+            "score_pct": 93.0,
+            "ci95_lo_pct": 89.5,
+            "ci95_hi_pct": 96.0,
+            "p0_score_pct": 94.0,
+            "p1_score_pct": 92.0,
+            "avg_round": 12.87
+          }
+        },
+        "mean_score_pct": 38.81,
+        "mean_ci95_lo_pct": 36.69,
+        "mean_ci95_hi_pct": 40.88,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.6/stoch": {
+        "type_temp": 0.6,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 19,
+            "draws": 144,
+            "losses": 37,
+            "wdl": "19-144-37",
+            "decisive_wr_pct": 33.93,
+            "score_pct": 45.5,
+            "ci95_lo_pct": 42.0,
+            "ci95_hi_pct": 49.0,
+            "p0_score_pct": 47.5,
+            "p1_score_pct": 43.5,
+            "avg_round": 17.5
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 104,
+            "draws": 0,
+            "losses": 96,
+            "wdl": "104-0-96",
+            "decisive_wr_pct": 52.0,
+            "score_pct": 52.0,
+            "ci95_lo_pct": 46.0,
+            "ci95_hi_pct": 58.5,
+            "p0_score_pct": 53.0,
+            "p1_score_pct": 51.0,
+            "avg_round": 15.95
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.07
+          },
+          "W": {
+            "n": 200,
+            "wins": 189,
+            "draws": 0,
+            "losses": 11,
+            "wdl": "189-0-11",
+            "decisive_wr_pct": 94.5,
+            "score_pct": 94.5,
+            "ci95_lo_pct": 91.49,
+            "ci95_hi_pct": 97.5,
+            "p0_score_pct": 97.0,
+            "p1_score_pct": 92.0,
+            "avg_round": 12.36
+          }
+        },
+        "mean_score_pct": 48.0,
+        "mean_ci95_lo_pct": 46.12,
+        "mean_ci95_hi_pct": 49.88,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.75/greedy": {
+        "type_temp": 0.75,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 11,
+            "draws": 92,
+            "losses": 97,
+            "wdl": "11-92-97",
+            "decisive_wr_pct": 10.19,
+            "score_pct": 28.5,
+            "ci95_lo_pct": 24.5,
+            "ci95_hi_pct": 32.5,
+            "p0_score_pct": 25.5,
+            "p1_score_pct": 31.5,
+            "avg_round": 16.73
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 74,
+            "draws": 0,
+            "losses": 126,
+            "wdl": "74-0-126",
+            "decisive_wr_pct": 37.0,
+            "score_pct": 37.0,
+            "ci95_lo_pct": 30.0,
+            "ci95_hi_pct": 43.5,
+            "p0_score_pct": 40.0,
+            "p1_score_pct": 34.0,
+            "avg_round": 15.59
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 1,
+            "draws": 0,
+            "losses": 199,
+            "wdl": "1-0-199",
+            "decisive_wr_pct": 0.5,
+            "score_pct": 0.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 1.5,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 1.0,
+            "avg_round": 11.12
+          },
+          "W": {
+            "n": 200,
+            "wins": 193,
+            "draws": 0,
+            "losses": 7,
+            "wdl": "193-0-7",
+            "decisive_wr_pct": 96.5,
+            "score_pct": 96.5,
+            "ci95_lo_pct": 94.0,
+            "ci95_hi_pct": 99.0,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 94.0,
+            "avg_round": 12.23
+          }
+        },
+        "mean_score_pct": 40.62,
+        "mean_ci95_lo_pct": 38.5,
+        "mean_ci95_hi_pct": 42.75,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.5
+      },
+      "t0.75/stoch": {
+        "type_temp": 0.75,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 24,
+            "draws": 150,
+            "losses": 26,
+            "wdl": "24-150-26",
+            "decisive_wr_pct": 48.0,
+            "score_pct": 49.5,
+            "ci95_lo_pct": 45.75,
+            "ci95_hi_pct": 53.25,
+            "p0_score_pct": 50.5,
+            "p1_score_pct": 48.5,
+            "avg_round": 17.61
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 117,
+            "draws": 0,
+            "losses": 83,
+            "wdl": "117-0-83",
+            "decisive_wr_pct": 58.5,
+            "score_pct": 58.5,
+            "ci95_lo_pct": 51.5,
+            "ci95_hi_pct": 65.5,
+            "p0_score_pct": 60.0,
+            "p1_score_pct": 57.0,
+            "avg_round": 15.8
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.08
+          },
+          "W": {
+            "n": 200,
+            "wins": 190,
+            "draws": 0,
+            "losses": 10,
+            "wdl": "190-0-10",
+            "decisive_wr_pct": 95.0,
+            "score_pct": 95.0,
+            "ci95_lo_pct": 92.0,
+            "ci95_hi_pct": 97.5,
+            "p0_score_pct": 96.0,
+            "p1_score_pct": 94.0,
+            "avg_round": 12.49
+          }
+        },
+        "mean_score_pct": 50.75,
+        "mean_ci95_lo_pct": 48.5,
+        "mean_ci95_hi_pct": 52.88,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t1.0/greedy": {
+        "type_temp": 1.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 24,
+            "draws": 84,
+            "losses": 92,
+            "wdl": "24-84-92",
+            "decisive_wr_pct": 20.69,
+            "score_pct": 33.0,
+            "ci95_lo_pct": 28.5,
+            "ci95_hi_pct": 37.5,
+            "p0_score_pct": 32.5,
+            "p1_score_pct": 33.5,
+            "avg_round": 16.77
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 90,
+            "draws": 0,
+            "losses": 110,
+            "wdl": "90-0-110",
+            "decisive_wr_pct": 45.0,
+            "score_pct": 45.0,
+            "ci95_lo_pct": 38.5,
+            "ci95_hi_pct": 51.5,
+            "p0_score_pct": 40.0,
+            "p1_score_pct": 50.0,
+            "avg_round": 14.79
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.14
+          },
+          "W": {
+            "n": 200,
+            "wins": 194,
+            "draws": 0,
+            "losses": 6,
+            "wdl": "194-0-6",
+            "decisive_wr_pct": 97.0,
+            "score_pct": 97.0,
+            "ci95_lo_pct": 94.5,
+            "ci95_hi_pct": 99.0,
+            "p0_score_pct": 98.0,
+            "p1_score_pct": 96.0,
+            "avg_round": 12.13
+          }
+        },
+        "mean_score_pct": 43.75,
+        "mean_ci95_lo_pct": 41.62,
+        "mean_ci95_hi_pct": 45.94,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.0
+      },
+      "t1.0/stoch": {
+        "type_temp": 1.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 29,
+            "draws": 131,
+            "losses": 40,
+            "wdl": "29-131-40",
+            "decisive_wr_pct": 42.03,
+            "score_pct": 47.25,
+            "ci95_lo_pct": 43.25,
+            "ci95_hi_pct": 51.25,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 48.5,
+            "avg_round": 17.52
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 135,
+            "draws": 0,
+            "losses": 65,
+            "wdl": "135-0-65",
+            "decisive_wr_pct": 67.5,
+            "score_pct": 67.5,
+            "ci95_lo_pct": 61.0,
+            "ci95_hi_pct": 73.5,
+            "p0_score_pct": 66.0,
+            "p1_score_pct": 69.0,
+            "avg_round": 15.06
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 1,
+            "draws": 0,
+            "losses": 199,
+            "wdl": "1-0-199",
+            "decisive_wr_pct": 0.5,
+            "score_pct": 0.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 1.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.01
+          },
+          "W": {
+            "n": 200,
+            "wins": 195,
+            "draws": 0,
+            "losses": 5,
+            "wdl": "195-0-5",
+            "decisive_wr_pct": 97.5,
+            "score_pct": 97.5,
+            "ci95_lo_pct": 95.0,
+            "ci95_hi_pct": 99.5,
+            "p0_score_pct": 99.0,
+            "p1_score_pct": 96.0,
+            "avg_round": 11.79
+          }
+        },
+        "mean_score_pct": 53.19,
+        "mean_ci95_lo_pct": 51.25,
+        "mean_ci95_hi_pct": 55.12,
+        "worst_opp": "exp_g3",
+        "worst_score_pct": 0.5
+      }
+    },
+    "W": {
+      "t0.0/greedy": {
+        "type_temp": 0.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 62,
+            "draws": 0,
+            "losses": 138,
+            "wdl": "62-0-138",
+            "decisive_wr_pct": 31.0,
+            "score_pct": 31.0,
+            "ci95_lo_pct": 24.5,
+            "ci95_hi_pct": 38.0,
+            "p0_score_pct": 31.0,
+            "p1_score_pct": 31.0,
+            "avg_round": 19.66
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 39,
+            "draws": 0,
+            "losses": 161,
+            "wdl": "39-0-161",
+            "decisive_wr_pct": 19.5,
+            "score_pct": 19.5,
+            "ci95_lo_pct": 14.0,
+            "ci95_hi_pct": 25.5,
+            "p0_score_pct": 22.0,
+            "p1_score_pct": 17.0,
+            "avg_round": 18.33
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 74,
+            "draws": 0,
+            "losses": 126,
+            "wdl": "74-0-126",
+            "decisive_wr_pct": 37.0,
+            "score_pct": 37.0,
+            "ci95_lo_pct": 30.5,
+            "ci95_hi_pct": 44.0,
+            "p0_score_pct": 37.0,
+            "p1_score_pct": 37.0,
+            "avg_round": 16.37
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 0,
+            "draws": 0,
+            "losses": 200,
+            "wdl": "0-0-200",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.46
+          }
+        },
+        "mean_score_pct": 21.88,
+        "mean_ci95_lo_pct": 19.25,
+        "mean_ci95_hi_pct": 24.5,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 0.0
+      },
+      "t0.0/stoch": {
+        "type_temp": 0.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 59,
+            "draws": 0,
+            "losses": 141,
+            "wdl": "59-0-141",
+            "decisive_wr_pct": 29.5,
+            "score_pct": 29.5,
+            "ci95_lo_pct": 23.5,
+            "ci95_hi_pct": 35.5,
+            "p0_score_pct": 32.0,
+            "p1_score_pct": 27.0,
+            "avg_round": 19.2
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 35,
+            "draws": 0,
+            "losses": 165,
+            "wdl": "35-0-165",
+            "decisive_wr_pct": 17.5,
+            "score_pct": 17.5,
+            "ci95_lo_pct": 12.5,
+            "ci95_hi_pct": 22.5,
+            "p0_score_pct": 19.0,
+            "p1_score_pct": 16.0,
+            "avg_round": 17.97
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 67,
+            "draws": 0,
+            "losses": 133,
+            "wdl": "67-0-133",
+            "decisive_wr_pct": 33.5,
+            "score_pct": 33.5,
+            "ci95_lo_pct": 27.0,
+            "ci95_hi_pct": 40.5,
+            "p0_score_pct": 34.0,
+            "p1_score_pct": 33.0,
+            "avg_round": 15.97
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 1,
+            "draws": 0,
+            "losses": 199,
+            "wdl": "1-0-199",
+            "decisive_wr_pct": 0.5,
+            "score_pct": 0.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 1.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.82
+          }
+        },
+        "mean_score_pct": 20.25,
+        "mean_ci95_lo_pct": 17.75,
+        "mean_ci95_hi_pct": 22.75,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 0.5
+      },
+      "t0.25/greedy": {
+        "type_temp": 0.25,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 99,
+            "draws": 1,
+            "losses": 100,
+            "wdl": "99-1-100",
+            "decisive_wr_pct": 49.75,
+            "score_pct": 49.75,
+            "ci95_lo_pct": 43.0,
+            "ci95_hi_pct": 56.25,
+            "p0_score_pct": 49.5,
+            "p1_score_pct": 50.0,
+            "avg_round": 19.52
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 81,
+            "draws": 1,
+            "losses": 118,
+            "wdl": "81-1-118",
+            "decisive_wr_pct": 40.7,
+            "score_pct": 40.75,
+            "ci95_lo_pct": 34.0,
+            "ci95_hi_pct": 47.25,
+            "p0_score_pct": 40.0,
+            "p1_score_pct": 41.5,
+            "avg_round": 18.88
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 90,
+            "draws": 0,
+            "losses": 110,
+            "wdl": "90-0-110",
+            "decisive_wr_pct": 45.0,
+            "score_pct": 45.0,
+            "ci95_lo_pct": 38.5,
+            "ci95_hi_pct": 52.0,
+            "p0_score_pct": 42.0,
+            "p1_score_pct": 48.0,
+            "avg_round": 16.48
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 2,
+            "draws": 0,
+            "losses": 198,
+            "wdl": "2-0-198",
+            "decisive_wr_pct": 1.0,
+            "score_pct": 1.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 2.5,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.71
+          }
+        },
+        "mean_score_pct": 34.12,
+        "mean_ci95_lo_pct": 31.13,
+        "mean_ci95_hi_pct": 37.12,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 1.0
+      },
+      "t0.25/stoch": {
+        "type_temp": 0.25,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 96,
+            "draws": 0,
+            "losses": 104,
+            "wdl": "96-0-104",
+            "decisive_wr_pct": 48.0,
+            "score_pct": 48.0,
+            "ci95_lo_pct": 40.5,
+            "ci95_hi_pct": 55.0,
+            "p0_score_pct": 47.0,
+            "p1_score_pct": 49.0,
+            "avg_round": 19.0
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 73,
+            "draws": 0,
+            "losses": 127,
+            "wdl": "73-0-127",
+            "decisive_wr_pct": 36.5,
+            "score_pct": 36.5,
+            "ci95_lo_pct": 30.49,
+            "ci95_hi_pct": 43.0,
+            "p0_score_pct": 32.0,
+            "p1_score_pct": 41.0,
+            "avg_round": 18.14
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 83,
+            "draws": 1,
+            "losses": 116,
+            "wdl": "83-1-116",
+            "decisive_wr_pct": 41.71,
+            "score_pct": 41.75,
+            "ci95_lo_pct": 35.25,
+            "ci95_hi_pct": 48.5,
+            "p0_score_pct": 45.5,
+            "p1_score_pct": 38.0,
+            "avg_round": 16.29
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 5,
+            "draws": 0,
+            "losses": 195,
+            "wdl": "5-0-195",
+            "decisive_wr_pct": 2.5,
+            "score_pct": 2.5,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 5.0,
+            "p0_score_pct": 3.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 12.15
+          }
+        },
+        "mean_score_pct": 32.19,
+        "mean_ci95_lo_pct": 29.19,
+        "mean_ci95_hi_pct": 35.31,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 2.5
+      },
+      "t0.4/greedy": {
+        "type_temp": 0.4,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 116,
+            "draws": 1,
+            "losses": 83,
+            "wdl": "116-1-83",
+            "decisive_wr_pct": 58.29,
+            "score_pct": 58.25,
+            "ci95_lo_pct": 50.5,
+            "ci95_hi_pct": 65.5,
+            "p0_score_pct": 56.5,
+            "p1_score_pct": 60.0,
+            "avg_round": 19.47
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 99,
+            "draws": 0,
+            "losses": 101,
+            "wdl": "99-0-101",
+            "decisive_wr_pct": 49.5,
+            "score_pct": 49.5,
+            "ci95_lo_pct": 42.0,
+            "ci95_hi_pct": 57.0,
+            "p0_score_pct": 52.0,
+            "p1_score_pct": 47.0,
+            "avg_round": 18.7
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 104,
+            "draws": 0,
+            "losses": 96,
+            "wdl": "104-0-96",
+            "decisive_wr_pct": 52.0,
+            "score_pct": 52.0,
+            "ci95_lo_pct": 45.5,
+            "ci95_hi_pct": 59.0,
+            "p0_score_pct": 52.0,
+            "p1_score_pct": 52.0,
+            "avg_round": 16.7
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 2,
+            "draws": 0,
+            "losses": 198,
+            "wdl": "2-0-198",
+            "decisive_wr_pct": 1.0,
+            "score_pct": 1.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 2.5,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.44
+          }
+        },
+        "mean_score_pct": 40.19,
+        "mean_ci95_lo_pct": 37.06,
+        "mean_ci95_hi_pct": 43.19,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 1.0
+      },
+      "t0.4/stoch": {
+        "type_temp": 0.4,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 102,
+            "draws": 1,
+            "losses": 97,
+            "wdl": "102-1-97",
+            "decisive_wr_pct": 51.26,
+            "score_pct": 51.25,
+            "ci95_lo_pct": 44.25,
+            "ci95_hi_pct": 58.5,
+            "p0_score_pct": 53.5,
+            "p1_score_pct": 49.0,
+            "avg_round": 18.9
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 98,
+            "draws": 0,
+            "losses": 102,
+            "wdl": "98-0-102",
+            "decisive_wr_pct": 49.0,
+            "score_pct": 49.0,
+            "ci95_lo_pct": 42.0,
+            "ci95_hi_pct": 56.0,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 52.0,
+            "avg_round": 18.24
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 102,
+            "draws": 0,
+            "losses": 98,
+            "wdl": "102-0-98",
+            "decisive_wr_pct": 51.0,
+            "score_pct": 51.0,
+            "ci95_lo_pct": 44.5,
+            "ci95_hi_pct": 57.5,
+            "p0_score_pct": 52.0,
+            "p1_score_pct": 50.0,
+            "avg_round": 16.54
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 2,
+            "draws": 0,
+            "losses": 198,
+            "wdl": "2-0-198",
+            "decisive_wr_pct": 1.0,
+            "score_pct": 1.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 2.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 1.0,
+            "avg_round": 12.12
+          }
+        },
+        "mean_score_pct": 38.06,
+        "mean_ci95_lo_pct": 34.94,
+        "mean_ci95_hi_pct": 41.12,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 1.0
+      },
+      "t0.5/greedy": {
+        "type_temp": 0.5,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 121,
+            "draws": 0,
+            "losses": 79,
+            "wdl": "121-0-79",
+            "decisive_wr_pct": 60.5,
+            "score_pct": 60.5,
+            "ci95_lo_pct": 54.5,
+            "ci95_hi_pct": 67.0,
+            "p0_score_pct": 58.0,
+            "p1_score_pct": 63.0,
+            "avg_round": 19.43
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 93,
+            "draws": 0,
+            "losses": 107,
+            "wdl": "93-0-107",
+            "decisive_wr_pct": 46.5,
+            "score_pct": 46.5,
+            "ci95_lo_pct": 39.5,
+            "ci95_hi_pct": 54.0,
+            "p0_score_pct": 48.0,
+            "p1_score_pct": 45.0,
+            "avg_round": 18.66
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 105,
+            "draws": 0,
+            "losses": 95,
+            "wdl": "105-0-95",
+            "decisive_wr_pct": 52.5,
+            "score_pct": 52.5,
+            "ci95_lo_pct": 45.5,
+            "ci95_hi_pct": 59.5,
+            "p0_score_pct": 48.0,
+            "p1_score_pct": 57.0,
+            "avg_round": 16.96
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 5,
+            "draws": 0,
+            "losses": 195,
+            "wdl": "5-0-195",
+            "decisive_wr_pct": 2.5,
+            "score_pct": 2.5,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 5.0,
+            "p0_score_pct": 4.0,
+            "p1_score_pct": 1.0,
+            "avg_round": 11.79
+          }
+        },
+        "mean_score_pct": 40.5,
+        "mean_ci95_lo_pct": 37.5,
+        "mean_ci95_hi_pct": 43.5,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 2.5
+      },
+      "t0.5/stoch": {
+        "type_temp": 0.5,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 111,
+            "draws": 0,
+            "losses": 89,
+            "wdl": "111-0-89",
+            "decisive_wr_pct": 55.5,
+            "score_pct": 55.5,
+            "ci95_lo_pct": 48.5,
+            "ci95_hi_pct": 62.0,
+            "p0_score_pct": 55.0,
+            "p1_score_pct": 56.0,
+            "avg_round": 18.86
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 82,
+            "draws": 0,
+            "losses": 118,
+            "wdl": "82-0-118",
+            "decisive_wr_pct": 41.0,
+            "score_pct": 41.0,
+            "ci95_lo_pct": 33.5,
+            "ci95_hi_pct": 48.5,
+            "p0_score_pct": 45.0,
+            "p1_score_pct": 37.0,
+            "avg_round": 18.17
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 92,
+            "draws": 0,
+            "losses": 108,
+            "wdl": "92-0-108",
+            "decisive_wr_pct": 46.0,
+            "score_pct": 46.0,
+            "ci95_lo_pct": 39.5,
+            "ci95_hi_pct": 52.5,
+            "p0_score_pct": 43.0,
+            "p1_score_pct": 49.0,
+            "avg_round": 16.5
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 1.0,
+            "avg_round": 11.98
+          }
+        },
+        "mean_score_pct": 36.0,
+        "mean_ci95_lo_pct": 32.88,
+        "mean_ci95_hi_pct": 39.0,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 1.5
+      },
+      "t0.6/greedy": {
+        "type_temp": 0.6,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 98,
+            "draws": 1,
+            "losses": 101,
+            "wdl": "98-1-101",
+            "decisive_wr_pct": 49.25,
+            "score_pct": 49.25,
+            "ci95_lo_pct": 42.25,
+            "ci95_hi_pct": 56.25,
+            "p0_score_pct": 49.0,
+            "p1_score_pct": 49.5,
+            "avg_round": 19.27
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 74,
+            "draws": 0,
+            "losses": 126,
+            "wdl": "74-0-126",
+            "decisive_wr_pct": 37.0,
+            "score_pct": 37.0,
+            "ci95_lo_pct": 30.0,
+            "ci95_hi_pct": 44.0,
+            "p0_score_pct": 35.0,
+            "p1_score_pct": 39.0,
+            "avg_round": 18.71
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 94,
+            "draws": 0,
+            "losses": 106,
+            "wdl": "94-0-106",
+            "decisive_wr_pct": 47.0,
+            "score_pct": 47.0,
+            "ci95_lo_pct": 40.5,
+            "ci95_hi_pct": 53.5,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 48.0,
+            "avg_round": 17.13
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 11.76
+          }
+        },
+        "mean_score_pct": 33.69,
+        "mean_ci95_lo_pct": 30.63,
+        "mean_ci95_hi_pct": 36.75,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 1.5
+      },
+      "t0.6/stoch": {
+        "type_temp": 0.6,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 81,
+            "draws": 1,
+            "losses": 118,
+            "wdl": "81-1-118",
+            "decisive_wr_pct": 40.7,
+            "score_pct": 40.75,
+            "ci95_lo_pct": 34.0,
+            "ci95_hi_pct": 47.75,
+            "p0_score_pct": 39.0,
+            "p1_score_pct": 42.5,
+            "avg_round": 18.61
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 69,
+            "draws": 0,
+            "losses": 131,
+            "wdl": "69-0-131",
+            "decisive_wr_pct": 34.5,
+            "score_pct": 34.5,
+            "ci95_lo_pct": 28.5,
+            "ci95_hi_pct": 41.0,
+            "p0_score_pct": 35.0,
+            "p1_score_pct": 34.0,
+            "avg_round": 18.23
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 74,
+            "draws": 0,
+            "losses": 126,
+            "wdl": "74-0-126",
+            "decisive_wr_pct": 37.0,
+            "score_pct": 37.0,
+            "ci95_lo_pct": 30.5,
+            "ci95_hi_pct": 43.5,
+            "p0_score_pct": 34.0,
+            "p1_score_pct": 40.0,
+            "avg_round": 16.55
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 11,
+            "draws": 0,
+            "losses": 189,
+            "wdl": "11-0-189",
+            "decisive_wr_pct": 5.5,
+            "score_pct": 5.5,
+            "ci95_lo_pct": 2.5,
+            "ci95_hi_pct": 8.5,
+            "p0_score_pct": 6.0,
+            "p1_score_pct": 5.0,
+            "avg_round": 12.42
+          }
+        },
+        "mean_score_pct": 29.44,
+        "mean_ci95_lo_pct": 26.5,
+        "mean_ci95_hi_pct": 32.38,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 5.5
+      },
+      "t0.75/greedy": {
+        "type_temp": 0.75,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 76,
+            "draws": 0,
+            "losses": 124,
+            "wdl": "76-0-124",
+            "decisive_wr_pct": 38.0,
+            "score_pct": 38.0,
+            "ci95_lo_pct": 31.5,
+            "ci95_hi_pct": 44.5,
+            "p0_score_pct": 44.0,
+            "p1_score_pct": 32.0,
+            "avg_round": 19.12
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 47,
+            "draws": 0,
+            "losses": 153,
+            "wdl": "47-0-153",
+            "decisive_wr_pct": 23.5,
+            "score_pct": 23.5,
+            "ci95_lo_pct": 18.0,
+            "ci95_hi_pct": 29.5,
+            "p0_score_pct": 27.0,
+            "p1_score_pct": 20.0,
+            "avg_round": 18.5
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 57,
+            "draws": 0,
+            "losses": 143,
+            "wdl": "57-0-143",
+            "decisive_wr_pct": 28.5,
+            "score_pct": 28.5,
+            "ci95_lo_pct": 23.0,
+            "ci95_hi_pct": 34.0,
+            "p0_score_pct": 32.0,
+            "p1_score_pct": 25.0,
+            "avg_round": 16.89
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 11.52
+          }
+        },
+        "mean_score_pct": 22.88,
+        "mean_ci95_lo_pct": 20.5,
+        "mean_ci95_hi_pct": 25.37,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 1.5
+      },
+      "t0.75/stoch": {
+        "type_temp": 0.75,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 65,
+            "draws": 0,
+            "losses": 135,
+            "wdl": "65-0-135",
+            "decisive_wr_pct": 32.5,
+            "score_pct": 32.5,
+            "ci95_lo_pct": 26.0,
+            "ci95_hi_pct": 39.0,
+            "p0_score_pct": 30.0,
+            "p1_score_pct": 35.0,
+            "avg_round": 18.55
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 44,
+            "draws": 0,
+            "losses": 156,
+            "wdl": "44-0-156",
+            "decisive_wr_pct": 22.0,
+            "score_pct": 22.0,
+            "ci95_lo_pct": 16.0,
+            "ci95_hi_pct": 28.0,
+            "p0_score_pct": 19.0,
+            "p1_score_pct": 25.0,
+            "avg_round": 17.71
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 51,
+            "draws": 0,
+            "losses": 149,
+            "wdl": "51-0-149",
+            "decisive_wr_pct": 25.5,
+            "score_pct": 25.5,
+            "ci95_lo_pct": 20.5,
+            "ci95_hi_pct": 31.0,
+            "p0_score_pct": 22.0,
+            "p1_score_pct": 29.0,
+            "avg_round": 16.43
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 3,
+            "draws": 0,
+            "losses": 197,
+            "wdl": "3-0-197",
+            "decisive_wr_pct": 1.5,
+            "score_pct": 1.5,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 3.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 11.79
+          }
+        },
+        "mean_score_pct": 20.38,
+        "mean_ci95_lo_pct": 17.75,
+        "mean_ci95_hi_pct": 23.0,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 1.5
+      },
+      "t1.0/greedy": {
+        "type_temp": 1.0,
+        "spatial": "greedy",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 19,
+            "draws": 0,
+            "losses": 181,
+            "wdl": "19-0-181",
+            "decisive_wr_pct": 9.5,
+            "score_pct": 9.5,
+            "ci95_lo_pct": 6.0,
+            "ci95_hi_pct": 13.5,
+            "p0_score_pct": 9.0,
+            "p1_score_pct": 10.0,
+            "avg_round": 17.73
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 8,
+            "draws": 0,
+            "losses": 192,
+            "wdl": "8-0-192",
+            "decisive_wr_pct": 4.0,
+            "score_pct": 4.0,
+            "ci95_lo_pct": 1.5,
+            "ci95_hi_pct": 7.0,
+            "p0_score_pct": 4.0,
+            "p1_score_pct": 4.0,
+            "avg_round": 17.07
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 11,
+            "draws": 0,
+            "losses": 189,
+            "wdl": "11-0-189",
+            "decisive_wr_pct": 5.5,
+            "score_pct": 5.5,
+            "ci95_lo_pct": 2.5,
+            "ci95_hi_pct": 8.5,
+            "p0_score_pct": 7.0,
+            "p1_score_pct": 4.0,
+            "avg_round": 16.13
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 4,
+            "draws": 0,
+            "losses": 196,
+            "wdl": "4-0-196",
+            "decisive_wr_pct": 2.0,
+            "score_pct": 2.0,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 4.0,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 2.0,
+            "avg_round": 12.06
+          }
+        },
+        "mean_score_pct": 5.25,
+        "mean_ci95_lo_pct": 3.88,
+        "mean_ci95_hi_pct": 6.75,
+        "worst_opp": "v4_psro_g3",
+        "worst_score_pct": 2.0
+      },
+      "t1.0/stoch": {
+        "type_temp": 1.0,
+        "spatial": "stochastic",
+        "per_opp": {
+          "v4_macro_v1": {
+            "n": 200,
+            "wins": 14,
+            "draws": 0,
+            "losses": 186,
+            "wdl": "14-0-186",
+            "decisive_wr_pct": 7.0,
+            "score_pct": 7.0,
+            "ci95_lo_pct": 4.0,
+            "ci95_hi_pct": 10.5,
+            "p0_score_pct": 9.0,
+            "p1_score_pct": 5.0,
+            "avg_round": 17.14
+          },
+          "exp_macro": {
+            "n": 200,
+            "wins": 4,
+            "draws": 0,
+            "losses": 196,
+            "wdl": "4-0-196",
+            "decisive_wr_pct": 2.0,
+            "score_pct": 2.0,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 4.0,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 3.0,
+            "avg_round": 16.5
+          },
+          "exp_g3": {
+            "n": 200,
+            "wins": 12,
+            "draws": 0,
+            "losses": 188,
+            "wdl": "12-0-188",
+            "decisive_wr_pct": 6.0,
+            "score_pct": 6.0,
+            "ci95_lo_pct": 3.0,
+            "ci95_hi_pct": 9.5,
+            "p0_score_pct": 5.0,
+            "p1_score_pct": 7.0,
+            "avg_round": 15.82
+          },
+          "v4_psro_g3": {
+            "n": 200,
+            "wins": 5,
+            "draws": 0,
+            "losses": 195,
+            "wdl": "5-0-195",
+            "decisive_wr_pct": 2.5,
+            "score_pct": 2.5,
+            "ci95_lo_pct": 0.5,
+            "ci95_hi_pct": 5.0,
+            "p0_score_pct": 2.0,
+            "p1_score_pct": 3.0,
+            "avg_round": 11.87
+          }
+        },
+        "mean_score_pct": 4.38,
+        "mean_ci95_lo_pct": 3.0,
+        "mean_ci95_hi_pct": 5.75,
+        "worst_opp": "exp_macro",
+        "worst_score_pct": 2.0
+      }
+    }
+  },
+  "step01_selected_tstar": {
+    "v4_macro_v1": {
+      "dec_key": "t0.4/stoch",
+      "type_temp": 0.4,
+      "spatial": "stochastic",
+      "val_worst_opp": "exp_macro",
+      "val_worst_score_pct": 4.0,
+      "val_mean_score_pct": 24.25
+    },
+    "exp_macro": {
+      "dec_key": "t0.5/stoch",
+      "type_temp": 0.5,
+      "spatial": "stochastic",
+      "val_worst_opp": "exp_g3",
+      "val_worst_score_pct": 27.5,
+      "val_mean_score_pct": 56.44
+    },
+    "exp_g3": {
+      "dec_key": "t0.75/stoch",
+      "type_temp": 0.75,
+      "spatial": "stochastic",
+      "val_worst_opp": "v4_macro_v1",
+      "val_worst_score_pct": 16.5,
+      "val_mean_score_pct": 61.38
+    },
+    "v4_psro_g3": {
+      "dec_key": "t1.0/stoch",
+      "type_temp": 1.0,
+      "spatial": "stochastic",
+      "val_worst_opp": "exp_g3",
+      "val_worst_score_pct": 0.5,
+      "val_mean_score_pct": 53.19
+    },
+    "W": {
+      "dec_key": "t0.6/stoch",
+      "type_temp": 0.6,
+      "spatial": "stochastic",
+      "val_worst_opp": "v4_psro_g3",
+      "val_worst_score_pct": 5.5,
+      "val_mean_score_pct": 29.44
+    }
+  },
+  "step01_v5_trigger_val": {
+    "v4_macro_v1": {
+      "best_mean_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.75/greedy",
+        "n_seeds": 100,
+        "mean_diff_pp": -7.31,
+        "ci95_lo_pp": -10.56,
+        "ci95_hi_pp": -3.94,
+        "excludes_zero": true
+      },
+      "best_single_opp_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.0/greedy",
+        "opponent": "W",
+        "n_seeds": 100,
+        "mean_diff_pp": 40.0,
+        "ci95_lo_pp": 31.0,
+        "ci95_hi_pp": 48.51,
+        "excludes_zero": true
+      },
+      "mean_triggered_ge_15pp": false,
+      "any_opp_triggered_ge_15pp": true
+    },
+    "exp_macro": {
+      "best_mean_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.25/greedy",
+        "n_seeds": 100,
+        "mean_diff_pp": 12.75,
+        "ci95_lo_pp": 9.0,
+        "ci95_hi_pp": 16.38,
+        "excludes_zero": true
+      },
+      "best_single_opp_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.0/greedy",
+        "opponent": "W",
+        "n_seeds": 100,
+        "mean_diff_pp": 45.0,
+        "ci95_lo_pp": 37.5,
+        "ci95_hi_pp": 53.0,
+        "excludes_zero": true
+      },
+      "mean_triggered_ge_15pp": false,
+      "any_opp_triggered_ge_15pp": true
+    },
+    "exp_g3": {
+      "best_mean_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.75/greedy",
+        "n_seeds": 100,
+        "mean_diff_pp": 5.56,
+        "ci95_lo_pp": 2.62,
+        "ci95_hi_pp": 8.5,
+        "excludes_zero": true
+      },
+      "best_single_opp_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.75/greedy",
+        "opponent": "W",
+        "n_seeds": 100,
+        "mean_diff_pp": 33.5,
+        "ci95_lo_pp": 24.5,
+        "ci95_hi_pp": 41.51,
+        "excludes_zero": true
+      },
+      "mean_triggered_ge_15pp": false,
+      "any_opp_triggered_ge_15pp": true
+    },
+    "v4_psro_g3": {
+      "best_mean_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.75/greedy",
+        "n_seeds": 100,
+        "mean_diff_pp": -12.56,
+        "ci95_lo_pp": -15.31,
+        "ci95_hi_pp": -9.87,
+        "excludes_zero": true
+      },
+      "best_single_opp_gain_t_lt1_greedy_vs_t1_stoch": {
+        "dec_key": "t0.4/greedy",
+        "opponent": "exp_g3",
+        "n_seeds": 100,
+        "mean_diff_pp": 0.0,
+        "ci95_lo_pp": -1.5,
+        "ci95_hi_pp": 1.5,
+        "excludes_zero": false
+      },
+      "mean_triggered_ge_15pp": false,
+      "any_opp_triggered_ge_15pp": false
+    }
+  },
+  "step01_round_robin": {
+    "regime1_t1.0_stoch": {
+      "decoders": {
+        "v4_macro_v1": "t1.0/stoch",
+        "exp_macro": "t1.0/stoch",
+        "exp_g3": "t1.0/stoch",
+        "v4_psro_g3": "t1.0/stoch",
+        "W": "t1.0/stoch"
+      },
+      "matrix": {
+        "v4_macro_v1": {
+          "exp_macro": {
+            "n": 400,
+            "wins": 5,
+            "draws": 0,
+            "losses": 395,
+            "wdl": "5-0-395",
+            "decisive_wr_pct": 1.25,
+            "score_pct": 1.25,
+            "ci95_lo_pct": 0.25,
+            "ci95_hi_pct": 2.75,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 1.5,
+            "avg_round": 17.3
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 346,
+            "draws": 0,
+            "losses": 54,
+            "wdl": "346-0-54",
+            "decisive_wr_pct": 86.5,
+            "score_pct": 86.5,
+            "ci95_lo_pct": 83.0,
+            "ci95_hi_pct": 89.76,
+            "p0_score_pct": 87.5,
+            "p1_score_pct": 85.5,
+            "avg_round": 13.69
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 86,
+            "draws": 241,
+            "losses": 73,
+            "wdl": "86-241-73",
+            "decisive_wr_pct": 54.09,
+            "score_pct": 51.62,
+            "ci95_lo_pct": 48.5,
+            "ci95_hi_pct": 54.87,
+            "p0_score_pct": 49.25,
+            "p1_score_pct": 54.0,
+            "avg_round": 17.5
+          },
+          "W": {
+            "n": 400,
+            "wins": 354,
+            "draws": 1,
+            "losses": 45,
+            "wdl": "354-1-45",
+            "decisive_wr_pct": 88.72,
+            "score_pct": 88.62,
+            "ci95_lo_pct": 85.5,
+            "ci95_hi_pct": 91.62,
+            "p0_score_pct": 87.25,
+            "p1_score_pct": 90.0,
+            "avg_round": 17.36
+          }
+        },
+        "exp_macro": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 395,
+            "draws": 0,
+            "losses": 5,
+            "wdl": "395-0-5",
+            "decisive_wr_pct": 98.75,
+            "score_pct": 98.75,
+            "ci95_lo_pct": 97.25,
+            "ci95_hi_pct": 99.75,
+            "p0_score_pct": 98.5,
+            "p1_score_pct": 99.0,
+            "avg_round": 17.3
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 83,
+            "draws": 0,
+            "losses": 317,
+            "wdl": "83-0-317",
+            "decisive_wr_pct": 20.75,
+            "score_pct": 20.75,
+            "ci95_lo_pct": 16.75,
+            "ci95_hi_pct": 24.75,
+            "p0_score_pct": 19.0,
+            "p1_score_pct": 22.5,
+            "avg_round": 10.99
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 176,
+            "draws": 0,
+            "losses": 224,
+            "wdl": "176-0-224",
+            "decisive_wr_pct": 44.0,
+            "score_pct": 44.0,
+            "ci95_lo_pct": 39.0,
+            "ci95_hi_pct": 49.0,
+            "p0_score_pct": 41.0,
+            "p1_score_pct": 47.0,
+            "avg_round": 15.17
+          },
+          "W": {
+            "n": 400,
+            "wins": 384,
+            "draws": 0,
+            "losses": 16,
+            "wdl": "384-0-16",
+            "decisive_wr_pct": 96.0,
+            "score_pct": 96.0,
+            "ci95_lo_pct": 93.75,
+            "ci95_hi_pct": 97.75,
+            "p0_score_pct": 97.5,
+            "p1_score_pct": 94.5,
+            "avg_round": 16.86
+          }
+        },
+        "exp_g3": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 54,
+            "draws": 0,
+            "losses": 346,
+            "wdl": "54-0-346",
+            "decisive_wr_pct": 13.5,
+            "score_pct": 13.5,
+            "ci95_lo_pct": 10.24,
+            "ci95_hi_pct": 17.0,
+            "p0_score_pct": 14.5,
+            "p1_score_pct": 12.5,
+            "avg_round": 13.69
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 317,
+            "draws": 0,
+            "losses": 83,
+            "wdl": "317-0-83",
+            "decisive_wr_pct": 79.25,
+            "score_pct": 79.25,
+            "ci95_lo_pct": 75.25,
+            "ci95_hi_pct": 83.25,
+            "p0_score_pct": 77.5,
+            "p1_score_pct": 81.0,
+            "avg_round": 10.99
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 400,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "400-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.09
+          },
+          "W": {
+            "n": 400,
+            "wins": 385,
+            "draws": 0,
+            "losses": 15,
+            "wdl": "385-0-15",
+            "decisive_wr_pct": 96.25,
+            "score_pct": 96.25,
+            "ci95_lo_pct": 94.25,
+            "ci95_hi_pct": 98.0,
+            "p0_score_pct": 96.5,
+            "p1_score_pct": 96.0,
+            "avg_round": 15.68
+          }
+        },
+        "v4_psro_g3": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 73,
+            "draws": 241,
+            "losses": 86,
+            "wdl": "73-241-86",
+            "decisive_wr_pct": 45.91,
+            "score_pct": 48.38,
+            "ci95_lo_pct": 45.12,
+            "ci95_hi_pct": 51.5,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 50.75,
+            "avg_round": 17.5
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 224,
+            "draws": 0,
+            "losses": 176,
+            "wdl": "224-0-176",
+            "decisive_wr_pct": 56.0,
+            "score_pct": 56.0,
+            "ci95_lo_pct": 51.0,
+            "ci95_hi_pct": 61.0,
+            "p0_score_pct": 53.0,
+            "p1_score_pct": 59.0,
+            "avg_round": 15.17
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 0,
+            "draws": 0,
+            "losses": 400,
+            "wdl": "0-0-400",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.09
+          },
+          "W": {
+            "n": 400,
+            "wins": 395,
+            "draws": 0,
+            "losses": 5,
+            "wdl": "395-0-5",
+            "decisive_wr_pct": 98.75,
+            "score_pct": 98.75,
+            "ci95_lo_pct": 97.5,
+            "ci95_hi_pct": 99.75,
+            "p0_score_pct": 98.5,
+            "p1_score_pct": 99.0,
+            "avg_round": 11.96
+          }
+        },
+        "W": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 45,
+            "draws": 1,
+            "losses": 354,
+            "wdl": "45-1-354",
+            "decisive_wr_pct": 11.28,
+            "score_pct": 11.38,
+            "ci95_lo_pct": 8.38,
+            "ci95_hi_pct": 14.5,
+            "p0_score_pct": 10.0,
+            "p1_score_pct": 12.75,
+            "avg_round": 17.36
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 16,
+            "draws": 0,
+            "losses": 384,
+            "wdl": "16-0-384",
+            "decisive_wr_pct": 4.0,
+            "score_pct": 4.0,
+            "ci95_lo_pct": 2.25,
+            "ci95_hi_pct": 6.25,
+            "p0_score_pct": 5.5,
+            "p1_score_pct": 2.5,
+            "avg_round": 16.86
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 15,
+            "draws": 0,
+            "losses": 385,
+            "wdl": "15-0-385",
+            "decisive_wr_pct": 3.75,
+            "score_pct": 3.75,
+            "ci95_lo_pct": 2.0,
+            "ci95_hi_pct": 5.75,
+            "p0_score_pct": 4.0,
+            "p1_score_pct": 3.5,
+            "avg_round": 15.68
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 5,
+            "draws": 0,
+            "losses": 395,
+            "wdl": "5-0-395",
+            "decisive_wr_pct": 1.25,
+            "score_pct": 1.25,
+            "ci95_lo_pct": 0.25,
+            "ci95_hi_pct": 2.5,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 1.5,
+            "avg_round": 11.96
+          }
+        }
+      },
+      "row_stats": {
+        "v4_macro_v1": {
+          "decoder": "t1.0/stoch",
+          "row_mean_pct": 57.0,
+          "row_mean_ci95_lo_pct": 55.53,
+          "row_mean_ci95_hi_pct": 58.41,
+          "worst_opp": "exp_macro",
+          "worst_score_pct": 1.25,
+          "worst_ci95_lo_pct": 0.25,
+          "worst_ci95_hi_pct": 2.75
+        },
+        "exp_macro": {
+          "decoder": "t1.0/stoch",
+          "row_mean_pct": 64.88,
+          "row_mean_ci95_lo_pct": 63.25,
+          "row_mean_ci95_hi_pct": 66.44,
+          "worst_opp": "exp_g3",
+          "worst_score_pct": 20.75,
+          "worst_ci95_lo_pct": 16.75,
+          "worst_ci95_hi_pct": 24.75
+        },
+        "exp_g3": {
+          "decoder": "t1.0/stoch",
+          "row_mean_pct": 72.25,
+          "row_mean_ci95_lo_pct": 70.88,
+          "row_mean_ci95_hi_pct": 73.62,
+          "worst_opp": "v4_macro_v1",
+          "worst_score_pct": 13.5,
+          "worst_ci95_lo_pct": 10.24,
+          "worst_ci95_hi_pct": 17.0
+        },
+        "v4_psro_g3": {
+          "decoder": "t1.0/stoch",
+          "row_mean_pct": 50.78,
+          "row_mean_ci95_lo_pct": 49.22,
+          "row_mean_ci95_hi_pct": 52.41,
+          "worst_opp": "exp_g3",
+          "worst_score_pct": 0.0,
+          "worst_ci95_lo_pct": 0.0,
+          "worst_ci95_hi_pct": 0.0
+        },
+        "W": {
+          "decoder": "t1.0/stoch",
+          "row_mean_pct": 5.09,
+          "row_mean_ci95_lo_pct": 4.0,
+          "row_mean_ci95_hi_pct": 6.31,
+          "worst_opp": "v4_psro_g3",
+          "worst_score_pct": 1.25,
+          "worst_ci95_lo_pct": 0.25,
+          "worst_ci95_hi_pct": 2.5
+        }
+      }
+    },
+    "regime2_t0.5_greedy": {
+      "decoders": {
+        "v4_macro_v1": "t0.5/greedy",
+        "exp_macro": "t0.5/greedy",
+        "exp_g3": "t0.5/greedy",
+        "v4_psro_g3": "t0.5/greedy",
+        "W": "t0.5/greedy"
+      },
+      "matrix": {
+        "v4_macro_v1": {
+          "exp_macro": {
+            "n": 400,
+            "wins": 3,
+            "draws": 0,
+            "losses": 397,
+            "wdl": "3-0-397",
+            "decisive_wr_pct": 0.75,
+            "score_pct": 0.75,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 1.75,
+            "p0_score_pct": 1.0,
+            "p1_score_pct": 0.5,
+            "avg_round": 15.9
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 276,
+            "draws": 0,
+            "losses": 124,
+            "wdl": "276-0-124",
+            "decisive_wr_pct": 69.0,
+            "score_pct": 69.0,
+            "ci95_lo_pct": 64.5,
+            "ci95_hi_pct": 73.5,
+            "p0_score_pct": 67.5,
+            "p1_score_pct": 70.5,
+            "avg_round": 14.16
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 20,
+            "draws": 338,
+            "losses": 42,
+            "wdl": "20-338-42",
+            "decisive_wr_pct": 32.26,
+            "score_pct": 47.25,
+            "ci95_lo_pct": 45.38,
+            "ci95_hi_pct": 49.12,
+            "p0_score_pct": 46.5,
+            "p1_score_pct": 48.0,
+            "avg_round": 17.52
+          },
+          "W": {
+            "n": 400,
+            "wins": 72,
+            "draws": 0,
+            "losses": 328,
+            "wdl": "72-0-328",
+            "decisive_wr_pct": 18.0,
+            "score_pct": 18.0,
+            "ci95_lo_pct": 14.5,
+            "ci95_hi_pct": 21.75,
+            "p0_score_pct": 15.5,
+            "p1_score_pct": 20.5,
+            "avg_round": 19.84
+          }
+        },
+        "exp_macro": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 397,
+            "draws": 0,
+            "losses": 3,
+            "wdl": "397-0-3",
+            "decisive_wr_pct": 99.25,
+            "score_pct": 99.25,
+            "ci95_lo_pct": 98.25,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.5,
+            "p1_score_pct": 99.0,
+            "avg_round": 15.9
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 218,
+            "draws": 0,
+            "losses": 182,
+            "wdl": "218-0-182",
+            "decisive_wr_pct": 54.5,
+            "score_pct": 54.5,
+            "ci95_lo_pct": 49.75,
+            "ci95_hi_pct": 59.25,
+            "p0_score_pct": 60.0,
+            "p1_score_pct": 49.0,
+            "avg_round": 12.72
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 175,
+            "draws": 1,
+            "losses": 224,
+            "wdl": "175-1-224",
+            "decisive_wr_pct": 43.86,
+            "score_pct": 43.88,
+            "ci95_lo_pct": 39.0,
+            "ci95_hi_pct": 48.75,
+            "p0_score_pct": 41.0,
+            "p1_score_pct": 46.75,
+            "avg_round": 16.91
+          },
+          "W": {
+            "n": 400,
+            "wins": 362,
+            "draws": 0,
+            "losses": 38,
+            "wdl": "362-0-38",
+            "decisive_wr_pct": 90.5,
+            "score_pct": 90.5,
+            "ci95_lo_pct": 87.75,
+            "ci95_hi_pct": 93.25,
+            "p0_score_pct": 88.5,
+            "p1_score_pct": 92.5,
+            "avg_round": 14.92
+          }
+        },
+        "exp_g3": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 124,
+            "draws": 0,
+            "losses": 276,
+            "wdl": "124-0-276",
+            "decisive_wr_pct": 31.0,
+            "score_pct": 31.0,
+            "ci95_lo_pct": 26.5,
+            "ci95_hi_pct": 35.5,
+            "p0_score_pct": 29.5,
+            "p1_score_pct": 32.5,
+            "avg_round": 14.16
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 182,
+            "draws": 0,
+            "losses": 218,
+            "wdl": "182-0-218",
+            "decisive_wr_pct": 45.5,
+            "score_pct": 45.5,
+            "ci95_lo_pct": 40.75,
+            "ci95_hi_pct": 50.25,
+            "p0_score_pct": 51.0,
+            "p1_score_pct": 40.0,
+            "avg_round": 12.72
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 400,
+            "draws": 0,
+            "losses": 0,
+            "wdl": "400-0-0",
+            "decisive_wr_pct": 100.0,
+            "score_pct": 100.0,
+            "ci95_lo_pct": 100.0,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 100.0,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.04
+          },
+          "W": {
+            "n": 400,
+            "wins": 284,
+            "draws": 0,
+            "losses": 116,
+            "wdl": "284-0-116",
+            "decisive_wr_pct": 71.0,
+            "score_pct": 71.0,
+            "ci95_lo_pct": 66.5,
+            "ci95_hi_pct": 75.5,
+            "p0_score_pct": 72.5,
+            "p1_score_pct": 69.5,
+            "avg_round": 14.61
+          }
+        },
+        "v4_psro_g3": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 42,
+            "draws": 338,
+            "losses": 20,
+            "wdl": "42-338-20",
+            "decisive_wr_pct": 67.74,
+            "score_pct": 52.75,
+            "ci95_lo_pct": 50.88,
+            "ci95_hi_pct": 54.62,
+            "p0_score_pct": 52.0,
+            "p1_score_pct": 53.5,
+            "avg_round": 17.52
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 224,
+            "draws": 1,
+            "losses": 175,
+            "wdl": "224-1-175",
+            "decisive_wr_pct": 56.14,
+            "score_pct": 56.12,
+            "ci95_lo_pct": 51.25,
+            "ci95_hi_pct": 61.0,
+            "p0_score_pct": 53.25,
+            "p1_score_pct": 59.0,
+            "avg_round": 16.91
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 0,
+            "draws": 0,
+            "losses": 400,
+            "wdl": "0-0-400",
+            "decisive_wr_pct": 0.0,
+            "score_pct": 0.0,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.0,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.0,
+            "avg_round": 11.04
+          },
+          "W": {
+            "n": 400,
+            "wins": 361,
+            "draws": 0,
+            "losses": 39,
+            "wdl": "361-0-39",
+            "decisive_wr_pct": 90.25,
+            "score_pct": 90.25,
+            "ci95_lo_pct": 87.0,
+            "ci95_hi_pct": 93.25,
+            "p0_score_pct": 89.5,
+            "p1_score_pct": 91.0,
+            "avg_round": 12.72
+          }
+        },
+        "W": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 328,
+            "draws": 0,
+            "losses": 72,
+            "wdl": "328-0-72",
+            "decisive_wr_pct": 82.0,
+            "score_pct": 82.0,
+            "ci95_lo_pct": 78.25,
+            "ci95_hi_pct": 85.5,
+            "p0_score_pct": 79.5,
+            "p1_score_pct": 84.5,
+            "avg_round": 19.84
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 38,
+            "draws": 0,
+            "losses": 362,
+            "wdl": "38-0-362",
+            "decisive_wr_pct": 9.5,
+            "score_pct": 9.5,
+            "ci95_lo_pct": 6.75,
+            "ci95_hi_pct": 12.25,
+            "p0_score_pct": 7.5,
+            "p1_score_pct": 11.5,
+            "avg_round": 14.92
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 116,
+            "draws": 0,
+            "losses": 284,
+            "wdl": "116-0-284",
+            "decisive_wr_pct": 29.0,
+            "score_pct": 29.0,
+            "ci95_lo_pct": 24.5,
+            "ci95_hi_pct": 33.5,
+            "p0_score_pct": 30.5,
+            "p1_score_pct": 27.5,
+            "avg_round": 14.61
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 39,
+            "draws": 0,
+            "losses": 361,
+            "wdl": "39-0-361",
+            "decisive_wr_pct": 9.75,
+            "score_pct": 9.75,
+            "ci95_lo_pct": 6.75,
+            "ci95_hi_pct": 13.0,
+            "p0_score_pct": 9.0,
+            "p1_score_pct": 10.5,
+            "avg_round": 12.72
+          }
+        }
+      },
+      "row_stats": {
+        "v4_macro_v1": {
+          "decoder": "t0.5/greedy",
+          "row_mean_pct": 33.75,
+          "row_mean_ci95_lo_pct": 32.03,
+          "row_mean_ci95_hi_pct": 35.44,
+          "worst_opp": "exp_macro",
+          "worst_score_pct": 0.75,
+          "worst_ci95_lo_pct": 0.0,
+          "worst_ci95_hi_pct": 1.75
+        },
+        "exp_macro": {
+          "decoder": "t0.5/greedy",
+          "row_mean_pct": 72.03,
+          "row_mean_ci95_lo_pct": 70.12,
+          "row_mean_ci95_hi_pct": 73.94,
+          "worst_opp": "v4_psro_g3",
+          "worst_score_pct": 43.88,
+          "worst_ci95_lo_pct": 39.0,
+          "worst_ci95_hi_pct": 48.75
+        },
+        "exp_g3": {
+          "decoder": "t0.5/greedy",
+          "row_mean_pct": 61.88,
+          "row_mean_ci95_lo_pct": 59.88,
+          "row_mean_ci95_hi_pct": 63.94,
+          "worst_opp": "v4_macro_v1",
+          "worst_score_pct": 31.0,
+          "worst_ci95_lo_pct": 26.5,
+          "worst_ci95_hi_pct": 35.5
+        },
+        "v4_psro_g3": {
+          "decoder": "t0.5/greedy",
+          "row_mean_pct": 49.78,
+          "row_mean_ci95_lo_pct": 48.31,
+          "row_mean_ci95_hi_pct": 51.25,
+          "worst_opp": "exp_g3",
+          "worst_score_pct": 0.0,
+          "worst_ci95_lo_pct": 0.0,
+          "worst_ci95_hi_pct": 0.0
+        },
+        "W": {
+          "decoder": "t0.5/greedy",
+          "row_mean_pct": 32.56,
+          "row_mean_ci95_lo_pct": 30.75,
+          "row_mean_ci95_hi_pct": 34.44,
+          "worst_opp": "exp_macro",
+          "worst_score_pct": 9.5,
+          "worst_ci95_lo_pct": 6.75,
+          "worst_ci95_hi_pct": 12.25
+        }
+      }
+    },
+    "regime3_tstar": {
+      "decoders": {
+        "v4_macro_v1": "t0.4/stoch",
+        "exp_macro": "t0.5/stoch",
+        "exp_g3": "t0.75/stoch",
+        "v4_psro_g3": "t1.0/stoch",
+        "W": "t0.6/stoch"
+      },
+      "matrix": {
+        "v4_macro_v1": {
+          "exp_macro": {
+            "n": 400,
+            "wins": 1,
+            "draws": 0,
+            "losses": 399,
+            "wdl": "1-0-399",
+            "decisive_wr_pct": 0.25,
+            "score_pct": 0.25,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.75,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.5,
+            "avg_round": 15.42
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 151,
+            "draws": 0,
+            "losses": 249,
+            "wdl": "151-0-249",
+            "decisive_wr_pct": 37.75,
+            "score_pct": 37.75,
+            "ci95_lo_pct": 32.75,
+            "ci95_hi_pct": 42.5,
+            "p0_score_pct": 37.0,
+            "p1_score_pct": 38.5,
+            "avg_round": 15.56
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 22,
+            "draws": 248,
+            "losses": 130,
+            "wdl": "22-248-130",
+            "decisive_wr_pct": 14.47,
+            "score_pct": 36.5,
+            "ci95_lo_pct": 33.75,
+            "ci95_hi_pct": 39.12,
+            "p0_score_pct": 33.75,
+            "p1_score_pct": 39.25,
+            "avg_round": 16.37
+          },
+          "W": {
+            "n": 400,
+            "wins": 116,
+            "draws": 0,
+            "losses": 284,
+            "wdl": "116-0-284",
+            "decisive_wr_pct": 29.0,
+            "score_pct": 29.0,
+            "ci95_lo_pct": 24.75,
+            "ci95_hi_pct": 33.25,
+            "p0_score_pct": 25.5,
+            "p1_score_pct": 32.5,
+            "avg_round": 19.76
+          }
+        },
+        "exp_macro": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 399,
+            "draws": 0,
+            "losses": 1,
+            "wdl": "399-0-1",
+            "decisive_wr_pct": 99.75,
+            "score_pct": 99.75,
+            "ci95_lo_pct": 99.25,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.5,
+            "p1_score_pct": 100.0,
+            "avg_round": 15.42
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 102,
+            "draws": 0,
+            "losses": 298,
+            "wdl": "102-0-298",
+            "decisive_wr_pct": 25.5,
+            "score_pct": 25.5,
+            "ci95_lo_pct": 21.25,
+            "ci95_hi_pct": 29.75,
+            "p0_score_pct": 24.0,
+            "p1_score_pct": 27.0,
+            "avg_round": 12.34
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 108,
+            "draws": 0,
+            "losses": 292,
+            "wdl": "108-0-292",
+            "decisive_wr_pct": 27.0,
+            "score_pct": 27.0,
+            "ci95_lo_pct": 22.25,
+            "ci95_hi_pct": 31.75,
+            "p0_score_pct": 27.0,
+            "p1_score_pct": 27.0,
+            "avg_round": 15.74
+          },
+          "W": {
+            "n": 400,
+            "wins": 292,
+            "draws": 0,
+            "losses": 108,
+            "wdl": "292-0-108",
+            "decisive_wr_pct": 73.0,
+            "score_pct": 73.0,
+            "ci95_lo_pct": 68.5,
+            "ci95_hi_pct": 77.25,
+            "p0_score_pct": 72.5,
+            "p1_score_pct": 73.5,
+            "avg_round": 16.93
+          }
+        },
+        "exp_g3": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 249,
+            "draws": 0,
+            "losses": 151,
+            "wdl": "249-0-151",
+            "decisive_wr_pct": 62.25,
+            "score_pct": 62.25,
+            "ci95_lo_pct": 57.5,
+            "ci95_hi_pct": 67.25,
+            "p0_score_pct": 61.5,
+            "p1_score_pct": 63.0,
+            "avg_round": 15.56
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 298,
+            "draws": 0,
+            "losses": 102,
+            "wdl": "298-0-102",
+            "decisive_wr_pct": 74.5,
+            "score_pct": 74.5,
+            "ci95_lo_pct": 70.25,
+            "ci95_hi_pct": 78.75,
+            "p0_score_pct": 73.0,
+            "p1_score_pct": 76.0,
+            "avg_round": 12.34
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 399,
+            "draws": 0,
+            "losses": 1,
+            "wdl": "399-0-1",
+            "decisive_wr_pct": 99.75,
+            "score_pct": 99.75,
+            "ci95_lo_pct": 99.25,
+            "ci95_hi_pct": 100.0,
+            "p0_score_pct": 99.5,
+            "p1_score_pct": 100.0,
+            "avg_round": 11.07
+          },
+          "W": {
+            "n": 400,
+            "wins": 267,
+            "draws": 0,
+            "losses": 133,
+            "wdl": "267-0-133",
+            "decisive_wr_pct": 66.75,
+            "score_pct": 66.75,
+            "ci95_lo_pct": 62.0,
+            "ci95_hi_pct": 71.25,
+            "p0_score_pct": 65.0,
+            "p1_score_pct": 68.5,
+            "avg_round": 16.21
+          }
+        },
+        "v4_psro_g3": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 130,
+            "draws": 248,
+            "losses": 22,
+            "wdl": "130-248-22",
+            "decisive_wr_pct": 85.53,
+            "score_pct": 63.5,
+            "ci95_lo_pct": 60.88,
+            "ci95_hi_pct": 66.25,
+            "p0_score_pct": 60.75,
+            "p1_score_pct": 66.25,
+            "avg_round": 16.37
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 292,
+            "draws": 0,
+            "losses": 108,
+            "wdl": "292-0-108",
+            "decisive_wr_pct": 73.0,
+            "score_pct": 73.0,
+            "ci95_lo_pct": 68.25,
+            "ci95_hi_pct": 77.75,
+            "p0_score_pct": 73.0,
+            "p1_score_pct": 73.0,
+            "avg_round": 15.74
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 1,
+            "draws": 0,
+            "losses": 399,
+            "wdl": "1-0-399",
+            "decisive_wr_pct": 0.25,
+            "score_pct": 0.25,
+            "ci95_lo_pct": 0.0,
+            "ci95_hi_pct": 0.75,
+            "p0_score_pct": 0.0,
+            "p1_score_pct": 0.5,
+            "avg_round": 11.07
+          },
+          "W": {
+            "n": 400,
+            "wins": 382,
+            "draws": 0,
+            "losses": 18,
+            "wdl": "382-0-18",
+            "decisive_wr_pct": 95.5,
+            "score_pct": 95.5,
+            "ci95_lo_pct": 93.25,
+            "ci95_hi_pct": 97.5,
+            "p0_score_pct": 96.0,
+            "p1_score_pct": 95.0,
+            "avg_round": 12.15
+          }
+        },
+        "W": {
+          "v4_macro_v1": {
+            "n": 400,
+            "wins": 284,
+            "draws": 0,
+            "losses": 116,
+            "wdl": "284-0-116",
+            "decisive_wr_pct": 71.0,
+            "score_pct": 71.0,
+            "ci95_lo_pct": 66.75,
+            "ci95_hi_pct": 75.25,
+            "p0_score_pct": 67.5,
+            "p1_score_pct": 74.5,
+            "avg_round": 19.76
+          },
+          "exp_macro": {
+            "n": 400,
+            "wins": 108,
+            "draws": 0,
+            "losses": 292,
+            "wdl": "108-0-292",
+            "decisive_wr_pct": 27.0,
+            "score_pct": 27.0,
+            "ci95_lo_pct": 22.75,
+            "ci95_hi_pct": 31.5,
+            "p0_score_pct": 26.5,
+            "p1_score_pct": 27.5,
+            "avg_round": 16.93
+          },
+          "exp_g3": {
+            "n": 400,
+            "wins": 133,
+            "draws": 0,
+            "losses": 267,
+            "wdl": "133-0-267",
+            "decisive_wr_pct": 33.25,
+            "score_pct": 33.25,
+            "ci95_lo_pct": 28.75,
+            "ci95_hi_pct": 38.0,
+            "p0_score_pct": 31.5,
+            "p1_score_pct": 35.0,
+            "avg_round": 16.21
+          },
+          "v4_psro_g3": {
+            "n": 400,
+            "wins": 18,
+            "draws": 0,
+            "losses": 382,
+            "wdl": "18-0-382",
+            "decisive_wr_pct": 4.5,
+            "score_pct": 4.5,
+            "ci95_lo_pct": 2.5,
+            "ci95_hi_pct": 6.75,
+            "p0_score_pct": 5.0,
+            "p1_score_pct": 4.0,
+            "avg_round": 12.15
+          }
+        }
+      },
+      "row_stats": {
+        "v4_macro_v1": {
+          "decoder": "t0.4/stoch",
+          "row_mean_pct": 25.87,
+          "row_mean_ci95_lo_pct": 24.22,
+          "row_mean_ci95_hi_pct": 27.59,
+          "worst_opp": "exp_macro",
+          "worst_score_pct": 0.25,
+          "worst_ci95_lo_pct": 0.0,
+          "worst_ci95_hi_pct": 0.75
+        },
+        "exp_macro": {
+          "decoder": "t0.5/stoch",
+          "row_mean_pct": 56.31,
+          "row_mean_ci95_lo_pct": 54.44,
+          "row_mean_ci95_hi_pct": 58.25,
+          "worst_opp": "exp_g3",
+          "worst_score_pct": 25.5,
+          "worst_ci95_lo_pct": 21.25,
+          "worst_ci95_hi_pct": 29.75
+        },
+        "exp_g3": {
+          "decoder": "t0.75/stoch",
+          "row_mean_pct": 75.81,
+          "row_mean_ci95_lo_pct": 73.81,
+          "row_mean_ci95_hi_pct": 77.63,
+          "worst_opp": "v4_macro_v1",
+          "worst_score_pct": 62.25,
+          "worst_ci95_lo_pct": 57.5,
+          "worst_ci95_hi_pct": 67.25
+        },
+        "v4_psro_g3": {
+          "decoder": "t1.0/stoch",
+          "row_mean_pct": 58.06,
+          "row_mean_ci95_lo_pct": 56.66,
+          "row_mean_ci95_hi_pct": 59.47,
+          "worst_opp": "exp_g3",
+          "worst_score_pct": 0.25,
+          "worst_ci95_lo_pct": 0.0,
+          "worst_ci95_hi_pct": 0.75
+        },
+        "W": {
+          "decoder": "t0.6/stoch",
+          "row_mean_pct": 33.94,
+          "row_mean_ci95_lo_pct": 31.94,
+          "row_mean_ci95_hi_pct": 35.88,
+          "worst_opp": "v4_psro_g3",
+          "worst_score_pct": 4.5,
+          "worst_ci95_lo_pct": 2.5,
+          "worst_ci95_hi_pct": 6.75
+        }
+      }
+    }
+  },
+  "step01_rr_regime_diffs": {
+    "regime2_t0.5_greedy": {
+      "v4_macro_v1": {
+        "n_seeds": 200,
+        "mean_diff_pp": -23.25,
+        "ci95_lo_pp": -25.16,
+        "ci95_hi_pp": -21.28,
+        "excludes_zero": true
+      },
+      "exp_macro": {
+        "n_seeds": 200,
+        "mean_diff_pp": 7.16,
+        "ci95_lo_pp": 4.78,
+        "ci95_hi_pp": 9.53,
+        "excludes_zero": true
+      },
+      "exp_g3": {
+        "n_seeds": 200,
+        "mean_diff_pp": -10.38,
+        "ci95_lo_pp": -12.81,
+        "ci95_hi_pp": -7.88,
+        "excludes_zero": true
+      },
+      "v4_psro_g3": {
+        "n_seeds": 200,
+        "mean_diff_pp": -1.0,
+        "ci95_lo_pp": -3.12,
+        "ci95_hi_pp": 1.16,
+        "excludes_zero": false
+      },
+      "W": {
+        "n_seeds": 200,
+        "mean_diff_pp": 27.47,
+        "ci95_lo_pp": 25.22,
+        "ci95_hi_pp": 29.69,
+        "excludes_zero": true
+      }
+    },
+    "regime3_tstar": {
+      "v4_macro_v1": {
+        "n_seeds": 200,
+        "mean_diff_pp": -31.12,
+        "ci95_lo_pp": -33.25,
+        "ci95_hi_pp": -28.97,
+        "excludes_zero": true
+      },
+      "exp_macro": {
+        "n_seeds": 200,
+        "mean_diff_pp": -8.56,
+        "ci95_lo_pp": -11.0,
+        "ci95_hi_pp": -6.06,
+        "excludes_zero": true
+      },
+      "exp_g3": {
+        "n_seeds": 200,
+        "mean_diff_pp": 3.56,
+        "ci95_lo_pp": 1.31,
+        "ci95_hi_pp": 5.75,
+        "excludes_zero": true
+      },
+      "v4_psro_g3": {
+        "n_seeds": 200,
+        "mean_diff_pp": 7.28,
+        "ci95_lo_pp": 5.22,
+        "ci95_hi_pp": 9.34,
+        "excludes_zero": true
+      },
+      "W": {
+        "n_seeds": 200,
+        "mean_diff_pp": 28.84,
+        "ci95_lo_pp": 26.75,
+        "ci95_hi_pp": 30.91,
+        "excludes_zero": true
+      }
+    }
+  },
+  "step02_baked_w_verification": {
+    "opp_t1.0_stoch": {
+      "per_opp": {
+        "v4_macro_v1": {
+          "opp_decoder": "t1.0/stoch",
+          "baked_t1.0_stoch": {
+            "n": 400,
+            "wins": 241,
+            "draws": 1,
+            "losses": 158,
+            "wdl": "241-1-158",
+            "decisive_wr_pct": 60.4,
+            "score_pct": 60.38,
+            "ci95_lo_pct": 55.62,
+            "ci95_hi_pct": 65.0,
+            "p0_score_pct": 63.0,
+            "p1_score_pct": 57.75,
+            "avg_round": 19.66
+          },
+          "unbaked_t0.5_greedy": {
+            "n": 400,
+            "wins": 241,
+            "draws": 1,
+            "losses": 158,
+            "wdl": "241-1-158",
+            "decisive_wr_pct": 60.4,
+            "score_pct": 60.38,
+            "ci95_lo_pct": 55.62,
+            "ci95_hi_pct": 65.0,
+            "p0_score_pct": 62.75,
+            "p1_score_pct": 58.0,
+            "avg_round": 19.67
+          },
+          "baked_minus_unbaked": {
+            "n_seeds": 200,
+            "mean_diff_pp": 0.0,
+            "ci95_lo_pp": -3.38,
+            "ci95_hi_pp": 3.12,
+            "excludes_zero": false
+          },
+          "within_4pp": true
+        },
+        "exp_macro": {
+          "opp_decoder": "t1.0/stoch",
+          "baked_t1.0_stoch": {
+            "n": 400,
+            "wins": 174,
+            "draws": 2,
+            "losses": 224,
+            "wdl": "174-2-224",
+            "decisive_wr_pct": 43.72,
+            "score_pct": 43.75,
+            "ci95_lo_pct": 38.75,
+            "ci95_hi_pct": 48.62,
+            "p0_score_pct": 45.25,
+            "p1_score_pct": 42.25,
+            "avg_round": 18.67
+          },
+          "unbaked_t0.5_greedy": {
+            "n": 400,
+            "wins": 180,
+            "draws": 0,
+            "losses": 220,
+            "wdl": "180-0-220",
+            "decisive_wr_pct": 45.0,
+            "score_pct": 45.0,
+            "ci95_lo_pct": 40.0,
+            "ci95_hi_pct": 49.75,
+            "p0_score_pct": 46.5,
+            "p1_score_pct": 43.5,
+            "avg_round": 18.67
+          },
+          "baked_minus_unbaked": {
+            "n_seeds": 200,
+            "mean_diff_pp": -1.25,
+            "ci95_lo_pp": -4.5,
+            "ci95_hi_pp": 1.88,
+            "excludes_zero": false
+          },
+          "within_4pp": true
+        },
+        "exp_g3": {
+          "opp_decoder": "t1.0/stoch",
+          "baked_t1.0_stoch": {
+            "n": 400,
+            "wins": 227,
+            "draws": 0,
+            "losses": 173,
+            "wdl": "227-0-173",
+            "decisive_wr_pct": 56.75,
+            "score_pct": 56.75,
+            "ci95_lo_pct": 51.99,
+            "ci95_hi_pct": 61.5,
+            "p0_score_pct": 56.5,
+            "p1_score_pct": 57.0,
+            "avg_round": 17.21
+          },
+          "unbaked_t0.5_greedy": {
+            "n": 400,
+            "wins": 226,
+            "draws": 0,
+            "losses": 174,
+            "wdl": "226-0-174",
+            "decisive_wr_pct": 56.5,
+            "score_pct": 56.5,
+            "ci95_lo_pct": 52.0,
+            "ci95_hi_pct": 61.0,
+            "p0_score_pct": 56.0,
+            "p1_score_pct": 57.0,
+            "avg_round": 17.22
+          },
+          "baked_minus_unbaked": {
+            "n_seeds": 200,
+            "mean_diff_pp": 0.25,
+            "ci95_lo_pp": -2.25,
+            "ci95_hi_pp": 2.75,
+            "excludes_zero": false
+          },
+          "within_4pp": true
+        }
+      },
+      "mean_baked": {
+        "n_seeds": 200,
+        "mean_pct": 53.62,
+        "ci95_lo_pct": 50.71,
+        "ci95_hi_pct": 56.5
+      },
+      "mean_unbaked": {
+        "n_seeds": 200,
+        "mean_pct": 53.96,
+        "ci95_lo_pct": 51.17,
+        "ci95_hi_pct": 56.79
+      },
+      "mean_diff": {
+        "n_seeds": 200,
+        "mean_diff_pp": -0.33,
+        "ci95_lo_pp": -2.04,
+        "ci95_hi_pp": 1.38,
+        "excludes_zero": false
+      },
+      "max_abs_diff_pp": 1.25,
+      "all_within_4pp": true
+    },
+    "opp_tstar": {
+      "per_opp": {
+        "v4_macro_v1": {
+          "opp_decoder": "t0.4/stoch",
+          "baked_t1.0_stoch": {
+            "n": 400,
+            "wins": 282,
+            "draws": 0,
+            "losses": 118,
+            "wdl": "282-0-118",
+            "decisive_wr_pct": 70.5,
+            "score_pct": 70.5,
+            "ci95_lo_pct": 66.25,
+            "ci95_hi_pct": 74.75,
+            "p0_score_pct": 71.0,
+            "p1_score_pct": 70.0,
+            "avg_round": 19.71
+          },
+          "unbaked_t0.5_greedy": {
+            "n": 400,
+            "wins": 278,
+            "draws": 0,
+            "losses": 122,
+            "wdl": "278-0-122",
+            "decisive_wr_pct": 69.5,
+            "score_pct": 69.5,
+            "ci95_lo_pct": 65.25,
+            "ci95_hi_pct": 73.75,
+            "p0_score_pct": 68.0,
+            "p1_score_pct": 71.0,
+            "avg_round": 19.7
+          },
+          "baked_minus_unbaked": {
+            "n_seeds": 200,
+            "mean_diff_pp": 1.0,
+            "ci95_lo_pp": -2.0,
+            "ci95_hi_pp": 3.75,
+            "excludes_zero": false
+          },
+          "within_4pp": true
+        },
+        "exp_macro": {
+          "opp_decoder": "t0.5/stoch",
+          "baked_t1.0_stoch": {
+            "n": 400,
+            "wins": 105,
+            "draws": 0,
+            "losses": 295,
+            "wdl": "105-0-295",
+            "decisive_wr_pct": 26.25,
+            "score_pct": 26.25,
+            "ci95_lo_pct": 21.75,
+            "ci95_hi_pct": 30.75,
+            "p0_score_pct": 24.0,
+            "p1_score_pct": 28.5,
+            "avg_round": 16.8
+          },
+          "unbaked_t0.5_greedy": {
+            "n": 400,
+            "wins": 115,
+            "draws": 0,
+            "losses": 285,
+            "wdl": "115-0-285",
+            "decisive_wr_pct": 28.75,
+            "score_pct": 28.75,
+            "ci95_lo_pct": 24.25,
+            "ci95_hi_pct": 33.5,
+            "p0_score_pct": 25.0,
+            "p1_score_pct": 32.5,
+            "avg_round": 17.02
+          },
+          "baked_minus_unbaked": {
+            "n_seeds": 200,
+            "mean_diff_pp": -2.5,
+            "ci95_lo_pp": -5.25,
+            "ci95_hi_pp": 0.25,
+            "excludes_zero": false
+          },
+          "within_4pp": true
+        },
+        "exp_g3": {
+          "opp_decoder": "t0.75/stoch",
+          "baked_t1.0_stoch": {
+            "n": 400,
+            "wins": 195,
+            "draws": 0,
+            "losses": 205,
+            "wdl": "195-0-205",
+            "decisive_wr_pct": 48.75,
+            "score_pct": 48.75,
+            "ci95_lo_pct": 44.0,
+            "ci95_hi_pct": 53.5,
+            "p0_score_pct": 46.0,
+            "p1_score_pct": 51.5,
+            "avg_round": 16.86
+          },
+          "unbaked_t0.5_greedy": {
+            "n": 400,
+            "wins": 199,
+            "draws": 0,
+            "losses": 201,
+            "wdl": "199-0-201",
+            "decisive_wr_pct": 49.75,
+            "score_pct": 49.75,
+            "ci95_lo_pct": 45.0,
+            "ci95_hi_pct": 54.5,
+            "p0_score_pct": 45.5,
+            "p1_score_pct": 54.0,
+            "avg_round": 16.86
+          },
+          "baked_minus_unbaked": {
+            "n_seeds": 200,
+            "mean_diff_pp": -1.0,
+            "ci95_lo_pp": -3.5,
+            "ci95_hi_pp": 1.5,
+            "excludes_zero": false
+          },
+          "within_4pp": true
+        }
+      },
+      "mean_baked": {
+        "n_seeds": 200,
+        "mean_pct": 48.5,
+        "ci95_lo_pct": 46.0,
+        "ci95_hi_pct": 51.08
+      },
+      "mean_unbaked": {
+        "n_seeds": 200,
+        "mean_pct": 49.33,
+        "ci95_lo_pct": 46.75,
+        "ci95_hi_pct": 52.0
+      },
+      "mean_diff": {
+        "n_seeds": 200,
+        "mean_diff_pp": -0.83,
+        "ci95_lo_pp": -2.5,
+        "ci95_hi_pp": 0.75,
+        "excludes_zero": false
+      },
+      "max_abs_diff_pp": 2.5,
+      "all_within_4pp": true
+    }
+  },
+  "step03_exploiter_eval": {
+    "exp_w_from_bakedw": {
+      "t1.0_stoch": {
+        "exploiter_decoder": "t1.0/stoch",
+        "target_decoder": "t1.0/stoch",
+        "summary": {
+          "n": 400,
+          "wins": 398,
+          "draws": 0,
+          "losses": 2,
+          "wdl": "398-0-2",
+          "decisive_wr_pct": 99.5,
+          "score_pct": 99.5,
+          "ci95_lo_pct": 98.75,
+          "ci95_hi_pct": 100.0,
+          "p0_score_pct": 100.0,
+          "p1_score_pct": 99.0,
+          "avg_round": 11.23
+        },
+        "telemetry": {
+          "avg_round_all": 11.23,
+          "avg_round_wins": 11.2,
+          "median_round_wins": 11.0,
+          "avg_round_losses": 18.0,
+          "win_r18_plus_pct": 0.3,
+          "win_round_hist": {
+            "8": 1,
+            "9": 85,
+            "10": 87,
+            "11": 64,
+            "12": 17,
+            "13": 125,
+            "14": 10,
+            "15": 5,
+            "16": 2,
+            "17": 1,
+            "18": 1
+          },
+          "loss_round_hist": {
+            "18": 2
+          },
+          "per_win_actions": {
+            "PlaceDart": 2.05,
+            "PlaceFarm": 1.63,
+            "UpgDartP1": 3.95,
+            "UpgDartP2": 6.09,
+            "UpgFarmP1": 0.0,
+            "UpgFarmP2": 0.02,
+            "SellFarm": 0.17,
+            "TowerBoost": 0.04,
+            "BloonBoost": 2.23,
+            "SendGroupedReds": 0.24,
+            "SendSpacedBlues": 0.38,
+            "SendGroupedBlues": 0.29,
+            "SendSpacedPinks": 12.12,
+            "SendGroupedGreens": 0.06,
+            "SendSpacedBlacks": 0.74,
+            "SendGroupedYellows": 0.25,
+            "SendSpacedWhites": 15.48,
+            "SendGroupedPinks": 0.39,
+            "SendSpacedLeads": 3.34,
+            "SendGroupedWhites": 0.2,
+            "SendGroupedBlacks": 2.76,
+            "SendCamoLeads": 0.0,
+            "SendGroupedZebras": 0.01,
+            "SendRegrowRainbows": 0.03,
+            "SendCamoRegrowRainbows": 0.83,
+            "PlaceSpikesSentExit": 0.01,
+            "PlaceSpikesAiExit": 0.04
+          },
+          "top_sends_per_win": [
+            [
+              "SendSpacedWhites",
+              15.48
+            ],
+            [
+              "SendSpacedPinks",
+              12.12
+            ],
+            [
+              "SendSpacedLeads",
+              3.34
+            ],
+            [
+              "SendGroupedBlacks",
+              2.76
+            ],
+            [
+              "SendCamoRegrowRainbows",
+              0.83
+            ],
+            [
+              "SendSpacedBlacks",
+              0.74
+            ],
+            [
+              "SendGroupedPinks",
+              0.39
+            ],
+            [
+              "SendSpacedBlues",
+              0.38
+            ],
+            [
+              "SendGroupedBlues",
+              0.29
+            ],
+            [
+              "SendGroupedYellows",
+              0.25
+            ]
+          ]
+        }
+      },
+      "t0.5_greedy": {
+        "exploiter_decoder": "t0.5/greedy",
+        "target_decoder": "t1.0/stoch",
+        "summary": {
+          "n": 400,
+          "wins": 385,
+          "draws": 0,
+          "losses": 15,
+          "wdl": "385-0-15",
+          "decisive_wr_pct": 96.25,
+          "score_pct": 96.25,
+          "ci95_lo_pct": 94.25,
+          "ci95_hi_pct": 98.0,
+          "p0_score_pct": 96.0,
+          "p1_score_pct": 96.5,
+          "avg_round": 11.16
+        },
+        "telemetry": {
+          "avg_round_all": 11.16,
+          "avg_round_wins": 10.99,
+          "median_round_wins": 10.0,
+          "avg_round_losses": 15.6,
+          "win_r18_plus_pct": 0.0,
+          "win_round_hist": {
+            "9": 11,
+            "10": 200,
+            "11": 63,
+            "12": 33,
+            "13": 66,
+            "14": 1,
+            "15": 6,
+            "16": 4,
+            "17": 1
+          },
+          "loss_round_hist": {
+            "14": 4,
+            "15": 1,
+            "16": 8,
+            "17": 1,
+            "18": 1
+          },
+          "per_win_actions": {
+            "PlaceDart": 2.06,
+            "PlaceFarm": 1.09,
+            "UpgDartP1": 1.37,
+            "UpgDartP2": 6.08,
+            "SellFarm": 0.07,
+            "ActSMFC": 0.02,
+            "TowerBoost": 0.03,
+            "BloonBoost": 1.45,
+            "SendSpacedBlues": 0.01,
+            "SendGroupedBlues": 0.01,
+            "SendSpacedPinks": 4.33,
+            "SendSpacedBlacks": 0.01,
+            "SendGroupedYellows": 0.0,
+            "SendSpacedWhites": 14.14,
+            "SendGroupedPinks": 0.03,
+            "SendSpacedLeads": 2.08,
+            "SendGroupedWhites": 0.02,
+            "SendGroupedBlacks": 1.77,
+            "SendRegrowRainbows": 0.0,
+            "SendCamoRegrowRainbows": 0.56,
+            "PlaceSpikesAiExit": 0.01
+          },
+          "top_sends_per_win": [
+            [
+              "SendSpacedWhites",
+              14.14
+            ],
+            [
+              "SendSpacedPinks",
+              4.33
+            ],
+            [
+              "SendSpacedLeads",
+              2.08
+            ],
+            [
+              "SendGroupedBlacks",
+              1.77
+            ],
+            [
+              "SendCamoRegrowRainbows",
+              0.56
+            ],
+            [
+              "SendGroupedPinks",
+              0.03
+            ],
+            [
+              "SendGroupedWhites",
+              0.02
+            ],
+            [
+              "SendSpacedBlues",
+              0.01
+            ],
+            [
+              "SendGroupedBlues",
+              0.01
+            ],
+            [
+              "SendSpacedBlacks",
+              0.01
+            ]
+          ]
+        }
+      }
+    },
+    "exp_w_from_expmacro": {
+      "t1.0_stoch": {
+        "exploiter_decoder": "t1.0/stoch",
+        "target_decoder": "t1.0/stoch",
+        "summary": {
+          "n": 400,
+          "wins": 400,
+          "draws": 0,
+          "losses": 0,
+          "wdl": "400-0-0",
+          "decisive_wr_pct": 100.0,
+          "score_pct": 100.0,
+          "ci95_lo_pct": 100.0,
+          "ci95_hi_pct": 100.0,
+          "p0_score_pct": 100.0,
+          "p1_score_pct": 100.0,
+          "avg_round": 12.51
+        },
+        "telemetry": {
+          "avg_round_all": 12.51,
+          "avg_round_wins": 12.51,
+          "median_round_wins": 13.0,
+          "avg_round_losses": 0.0,
+          "win_r18_plus_pct": 0.0,
+          "win_round_hist": {
+            "8": 6,
+            "9": 41,
+            "10": 6,
+            "11": 32,
+            "12": 11,
+            "13": 215,
+            "14": 89
+          },
+          "loss_round_hist": {},
+          "per_win_actions": {
+            "PlaceDart": 3.95,
+            "PlaceFarm": 3.03,
+            "UpgDartP1": 8.66,
+            "UpgDartP2": 9.01,
+            "UpgFarmP1": 0.0,
+            "SellFarm": 1.22,
+            "BloonBoost": 0.0,
+            "SendGroupedReds": 0.01,
+            "SendSpacedBlues": 0.07,
+            "SendGroupedBlues": 0.01,
+            "SendSpacedPinks": 24.95,
+            "SendGroupedGreens": 0.02,
+            "SendSpacedBlacks": 12.1,
+            "SendGroupedYellows": 0.04,
+            "SendSpacedWhites": 17.61,
+            "SendGroupedPinks": 0.09,
+            "SendSpacedLeads": 3.85,
+            "SendGroupedWhites": 14.98,
+            "SendGroupedBlacks": 3.83,
+            "SendCamoLeads": 0.01,
+            "SendGroupedZebras": 7.81,
+            "SendRegrowRainbows": 0.41,
+            "PlaceSpikesSentExit": 0.0,
+            "PlaceSpikesAiExit": 0.01,
+            "ToggleDartTarget": 0.0
+          },
+          "top_sends_per_win": [
+            [
+              "SendSpacedPinks",
+              24.95
+            ],
+            [
+              "SendSpacedWhites",
+              17.61
+            ],
+            [
+              "SendGroupedWhites",
+              14.98
+            ],
+            [
+              "SendSpacedBlacks",
+              12.1
+            ],
+            [
+              "SendGroupedZebras",
+              7.81
+            ],
+            [
+              "SendSpacedLeads",
+              3.85
+            ],
+            [
+              "SendGroupedBlacks",
+              3.83
+            ],
+            [
+              "SendRegrowRainbows",
+              0.41
+            ],
+            [
+              "SendGroupedPinks",
+              0.09
+            ],
+            [
+              "SendSpacedBlues",
+              0.07
+            ]
+          ]
+        }
+      },
+      "t0.5_greedy": {
+        "exploiter_decoder": "t0.5/greedy",
+        "target_decoder": "t1.0/stoch",
+        "summary": {
+          "n": 400,
+          "wins": 400,
+          "draws": 0,
+          "losses": 0,
+          "wdl": "400-0-0",
+          "decisive_wr_pct": 100.0,
+          "score_pct": 100.0,
+          "ci95_lo_pct": 100.0,
+          "ci95_hi_pct": 100.0,
+          "p0_score_pct": 100.0,
+          "p1_score_pct": 100.0,
+          "avg_round": 12.49
+        },
+        "telemetry": {
+          "avg_round_all": 12.49,
+          "avg_round_wins": 12.49,
+          "median_round_wins": 13.0,
+          "avg_round_losses": 0.0,
+          "win_r18_plus_pct": 0.0,
+          "win_round_hist": {
+            "8": 4,
+            "9": 31,
+            "10": 7,
+            "11": 56,
+            "12": 26,
+            "13": 175,
+            "14": 101
+          },
+          "loss_round_hist": {},
+          "per_win_actions": {
+            "PlaceDart": 3.87,
+            "PlaceFarm": 3.0,
+            "UpgDartP1": 8.56,
+            "UpgDartP2": 8.94,
+            "SellFarm": 0.96,
+            "SendSpacedPinks": 21.8,
+            "SendSpacedBlacks": 10.65,
+            "SendSpacedWhites": 19.46,
+            "SendSpacedLeads": 3.5,
+            "SendGroupedWhites": 18.67,
+            "SendGroupedBlacks": 2.5,
+            "SendGroupedZebras": 7.89,
+            "SendRegrowRainbows": 0.21
+          },
+          "top_sends_per_win": [
+            [
+              "SendSpacedPinks",
+              21.8
+            ],
+            [
+              "SendSpacedWhites",
+              19.46
+            ],
+            [
+              "SendGroupedWhites",
+              18.67
+            ],
+            [
+              "SendSpacedBlacks",
+              10.65
+            ],
+            [
+              "SendGroupedZebras",
+              7.89
+            ],
+            [
+              "SendSpacedLeads",
+              3.5
+            ],
+            [
+              "SendGroupedBlacks",
+              2.5
+            ],
+            [
+              "SendRegrowRainbows",
+              0.21
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "step0_gate_verdicts": {
+    "gate1_pfsp_sparring_baked_w": {
+      "verdict": "FAIL",
+      "reproduces_t05_greedy_within_4pp_opp_t10": true,
+      "reproduces_t05_greedy_within_4pp_opp_tstar": true,
+      "max_abs_diff_opp_t10_pp": 1.25,
+      "max_abs_diff_opp_tstar_pp": 2.5,
+      "baked_w_vs_v4_macro_v1_sym_pct": 60.38,
+      "sym_macro_ge_40pct": true,
+      "max_fresh_exploiter_score_pct": 100.0,
+      "fresh_exploiters_le_90pct": false
+    },
+    "gate2_step2a_warmstart_baked_w": {
+      "verdict": "FAIL",
+      "baked_w_mean_vs_3opps_at_tstar_pct": 48.5,
+      "max_fresh_exploiter_score_pct": 100.0,
+      "fresh_exploiters_lt_80pct": false,
+      "exp_from_bakedw_med_win_round": 11.0,
+      "exp_from_expmacro_med_win_round": 13.0,
+      "exp_from_bakedw_r18_plus_win_pct": 0.3,
+      "exp_from_expmacro_r18_plus_win_pct": 0.0,
+      "wins_shift_to_r18_plus": false
+    },
+    "gate3_step3_v5_trigger": {
+      "triggered": true,
+      "verdict": "TRIGGERED",
+      "any_ppo_mean_ge_15pp": false,
+      "any_ppo_single_opp_ge_15pp": true
+    }
+  }
+}
