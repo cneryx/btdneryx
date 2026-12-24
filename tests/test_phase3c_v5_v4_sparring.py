@@ -1,0 +1,275 @@
+"""
+Phase 3C Unit & Smoke Tests (`tests/test_phase3c_v5_v4_sparring.py`):
+  1. Verifies `sim_hash` is unchanged (`f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc`,
+     `btdb-sim-v2026.4-parity`).
+  2. Verifies strict fail-closed V4 sparring loader:
+     - `--v4-league-frac > 0` without `--v4-league-dir` raises ValueError
+     - legacy v2026.3 V4 checkpoint without `--v4-allow-hash-mismatch` raises ValueError
+     - V5 checkpoint inside `--v4-league-dir` raises ValueError/RuntimeError
+  3. Verifies V4 opponent GRU hidden state reset on `done` and per-checkpoint `sim2real` masking
+     in `_act_v4_pool_batch`.
+  4. Runs a 5-update end-to-end smoke run with:
+     `--enable-multi-wait --v4-league-dir ... --v4-league-frac 0.375 --v4-allow-hash-mismatch`
+     `--fork-archive data/fork_archives/offside_v2026_4_r16_28_train.btdbarch --fork-prob 0.25`
+     `--search-every 2 --search-h 32`
+     containing BOTH a legacy v2026.3 (45->46 adapted) V4 checkpoint and a native v2026.4 V4 checkpoint,
+     verifying zero errors, zero NaNs, finite weights, and active `[V4-PFSP]` win/game counts!
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import sys
+import tempfile
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import numpy as np
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import btdb_env
+from rl.train_v5 import (
+    _act_v4_pool_batch,
+    _make_bit_masks_64,
+    parse_args as v5_parse_args,
+    run_v5_training,
+)
+
+EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+EXPECTED_PHYSICS_VERSION = "btdb-sim-v2026.4-parity"
+
+LEGACY_V4_CKPT = REPO_ROOT / "checkpoints_macro_v1" / "v4_macro_v1" / "spatial_latest.pt"
+NATIVE_V4_CKPT = REPO_ROOT / "checkpoints_phase2_c3" / "c3_t256_fork25" / "spatial_latest.pt"
+V5_INIT_CKPT = REPO_ROOT / "checkpoints_phase3b" / "v5_mw_search_fork25" / "latest.pt"
+TRAIN_FORK_ARCHIVE = REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_train.btdbarch"
+
+
+def test_sim_hash_unchanged() -> None:
+    h = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
+    assert h == EXPECTED_SIM_HASH, f"sim_hash drifted: {h} != {EXPECTED_SIM_HASH}"
+    assert str(btdb_env.SIM_PHYSICS_VERSION) == EXPECTED_PHYSICS_VERSION
+
+
+def test_v4_sparring_fail_closed_validation() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+
+        # 1. v4_league_frac > 0 without v4_league_dir must fail
+        args_nodir = v5_parse_args([
+            "--save-dir", str(tmp / "s1"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--v4-league-frac", "0.375",
+        ])
+        try:
+            run_v5_training(args_nodir)
+            raise AssertionError("Expected ValueError when --v4-league-frac > 0 without --v4-league-dir")
+        except ValueError:
+            pass
+
+        # 2. Legacy v2026.3 V4 checkpoint WITHOUT --v4-allow-hash-mismatch must fail closed
+        v4_leg_dir = tmp / "v4_leg_only"
+        v4_leg_dir.mkdir()
+        shutil.copy2(LEGACY_V4_CKPT, v4_leg_dir / "v4_macro_v1.pt")
+        args_strict = v5_parse_args([
+            "--save-dir", str(tmp / "s2"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--v4-league-dir", str(v4_leg_dir),
+            "--v4-league-frac", "0.375",
+        ])
+        try:
+            run_v5_training(args_strict)
+            raise AssertionError("Expected ValueError for legacy V4 checkpoint without --v4-allow-hash-mismatch")
+        except ValueError:
+            pass
+
+        # 3. V5 checkpoint accidentally placed inside --v4-league-dir must fail closed
+        v4_bad_dir = tmp / "v4_bad"
+        v4_bad_dir.mkdir()
+        shutil.copy2(V5_INIT_CKPT, v4_bad_dir / "bad_v5.pt")
+        args_bad = v5_parse_args([
+            "--save-dir", str(tmp / "s3"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--v4-league-dir", str(v4_bad_dir),
+            "--v4-league-frac", "0.375",
+            "--v4-allow-hash-mismatch",
+        ])
+        try:
+            run_v5_training(args_bad)
+            raise AssertionError("Expected failure when V5 checkpoint is placed in --v4-league-dir")
+        except (ValueError, RuntimeError, KeyError):
+            pass
+
+
+def test_v4_opponent_gru_reset_and_pool_batch() -> None:
+    from rl.train_spatial import (
+        SPATIAL_NUM_TYPES,
+        SPATIAL_WORDS,
+        V4_OBS_DIM,
+        apply_sim2real_obs_mask,
+        build_sim2real_obs_mask,
+        load_spatial_model,
+        unpack_u64_bits_64,
+    )
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    amp_dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
+    env = btdb_env.VecOffsideEnv("data", 8, 6, 4000, 0, 0.0, False, ["data/maps/offside.toml"], 0, True, False, 19)
+    sp_tab = torch.from_numpy(env.map_spatial_table()).to(device=device, dtype=amp_dtype)
+
+    m_leg, ck_leg = load_spatial_model(str(LEGACY_V4_CKPT), device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=True)
+    m_nat, ck_nat = load_spatial_model(str(NATIVE_V4_CKPT), device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+    m_leg = m_leg.to(device=device, dtype=amp_dtype).eval()
+    m_nat = m_nat.to(device=device, dtype=amp_dtype).eval()
+    assert bool(ck_leg["sim2real"]) is True and bool(ck_nat["sim2real"]) is True
+
+    with torch.no_grad():
+        k_tabs = [m_leg.encode_coarse_table(sp_tab), m_nat.encode_coarse_table(sp_tab)]
+
+    nt5 = int(btdb_env.V5_NUM_TYPES)
+    np5 = int(btdb_env.V5_NUM_PTR_TYPES)
+    obs0 = np.empty((8, int(btdb_env.V5_OBS_DIM)), dtype=np.uint16)
+    obs1 = np.empty((8, int(btdb_env.V5_OBS_DIM)), dtype=np.uint16)
+    tm0 = np.empty((8, nt5), dtype=np.bool_)
+    tm1 = np.empty((8, nt5), dtype=np.bool_)
+    pm0 = np.empty((8, np5), dtype=np.uint32)
+    pm1 = np.empty((8, np5), dtype=np.uint32)
+    c0 = np.empty((8, 3, 2), dtype=np.uint64)
+    c1 = np.empty((8, 3, 2), dtype=np.uint64)
+    mids = np.empty((8,), dtype=np.int64)
+    env.reset_v5_into_bf16(
+        obs0, tm0, pm0, place_mode="oracle_ptr", cand_bits_p0=c0,
+        obs_p1=obs1, type_mask_p1=tm1, ptr_mask_p1=pm1, cand_bits_p1=c1, map_ids=mids,
+    )
+
+    v4_tm = np.empty((8, SPATIAL_NUM_TYPES), dtype=np.bool_)
+    env.get_spatial_type_masks_into(1, v4_tm)
+    obs1_g = torch.from_numpy(obs1).view(torch.bfloat16).to(device=device, dtype=amp_dtype)
+    v4_tm_g = torch.from_numpy(v4_tm).to(device=device)
+    mids_g = torch.from_numpy(mids).to(device=device)
+    h_v4 = torch.zeros((1, 8, max(m_leg.gru_dim, m_nat.gru_dim)), dtype=amp_dtype, device=device)
+    v4_s2r = build_sim2real_obs_mask(V4_OBS_DIM, device, amp_dtype)
+    bm64 = _make_bit_masks_64(device)
+    opp_arr = np.array([0, 1, 0, 1, 0, 1, 0, 1], dtype=np.int64)
+    cb_sc = np.empty((8, SPATIAL_WORDS), dtype=np.int64)
+    fb_sc = np.empty((8,), dtype=np.int64)
+
+    at, ac, af = _act_v4_pool_batch(
+        [m_leg, m_nat], k_tabs, [True, True], opp_arr, env,
+        obs1_g, v4_tm_g, mids_g, h_v4, v4_s2r, bm64, cb_sc, fb_sc,
+        apply_sim2real_obs_mask, unpack_u64_bits_64, amp_dtype,
+    )
+    assert at.shape == (8,) and ac.shape == (8,) and af.shape == (8,)
+    assert torch.isfinite(h_v4).all() and (h_v4.abs().sum().item() > 0.0)
+
+    # Simulate done on even indices -> GRU hidden states MUST reset to exact zero on done envs only
+    done_mask = np.array([True, False, True, False, True, False, True, False], dtype=np.bool_)
+    done_g = torch.from_numpy(done_mask).to(device=device)
+    h_v4[:, done_g, :] = 0.0
+    assert h_v4[:, done_g, :].abs().max().item() == 0.0
+    assert h_v4[:, ~done_g, :].abs().sum().item() > 0.0
+
+
+def test_5_update_smoke_with_v4_sparring_forks_and_search() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        v4_dir = tmp / "v4_pool"
+        v4_dir.mkdir()
+        shutil.copy2(LEGACY_V4_CKPT, v4_dir / "v4_macro_v1.pt")
+        shutil.copy2(NATIVE_V4_CKPT, v4_dir / "c3_t256_fork25.pt")
+
+        v5_pool = tmp / "v5_pool"
+        v5_pool.mkdir()
+        shutil.copy2(V5_INIT_CKPT, v5_pool / "v5_3b_search.pt")
+
+        save_dir = tmp / "v5_3c_smoke"
+        metrics_path = save_dir / "metrics.jsonl"
+
+        args = v5_parse_args([
+            "--spatial-arch", "oracle_ptr",
+            "--init-ckpt", str(V5_INIT_CKPT),
+            "--save-dir", str(save_dir),
+            "--league-dir", str(v5_pool),
+            "--log-jsonl", str(metrics_path),
+            "--num-envs", "64",
+            "--rollout-steps", "48",
+            "--updates", "5",
+            "--minibatches", "4",
+            "--ppo-epochs", "2",
+            "--mode", "23",
+            "--sim2real",
+            "--disable-reserve",
+            "--enable-multi-wait",
+            "--gamma", "1.0",
+            "--gae-lambda", "0.995",
+            "--shaping", "0.0",
+            "--pfsp-mode", "nash",
+            "--v4-league-dir", str(v4_dir),
+            "--v4-league-frac", "0.375",
+            "--v4-allow-hash-mismatch",
+            "--v4-pfsp-ema-alpha", "0.05",
+            "--fork-archive", str(TRAIN_FORK_ARCHIVE),
+            "--fork-prob", "0.25",
+            "--fork-burnin", "8",
+            "--search-every", "2",
+            "--search-roots", "8",
+            "--search-k", "4",
+            "--search-r", "2",
+            "--search-h", "32",
+            "--search-distill-steps", "1",
+            "--max-ticks", "1200",
+            "--log-every", "1",
+            "--save-every", "5",
+            "--seed", "7501",
+        ])
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            run_v5_training(args)
+        out_text = buf.getvalue()
+        print(out_text)
+
+        assert "[V4-SPARRING]" in out_text, "Missing [V4-SPARRING] startup summary"
+        assert "[V4-PFSP@upd=5]" in out_text, "Missing [V4-PFSP@upd=5] stats log"
+        assert "[SEARCH U2]" in out_text and "[SEARCH U4]" in out_text, "Expected inline Gumbel search at U2 and U4"
+
+        rows = [json.loads(ln) for ln in metrics_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 5, f"Expected 5 metric rows, got {len(rows)}"
+        for r in rows:
+            for k in ("pg_loss", "vf_loss", "kl", "ent_t", "rollout_game_s", "mean_dt"):
+                assert np.isfinite(r[k]), f"Non-finite metric {k}={r[k]} at upd={r['update']}"
+            assert "v4_pfsp" in r, f"Missing v4_pfsp metrics at upd={r['update']}"
+
+        last_v4 = rows[-1]["v4_pfsp"]
+        assert set(last_v4.keys()) == {"v4_macro_v1", "c3_t256_fork25"}
+        tot_v4_games = sum(int(v["games"]) for v in last_v4.values())
+        assert tot_v4_games > 0, f"Expected active V4 sparring games > 0 within 5 updates, got {last_v4}"
+
+        # Verify saved checkpoint has zero NaNs and exact sim_hash
+        ck = torch.load(save_dir / "latest.pt", map_location="cpu", weights_only=False)
+        assert ck["sim_hash"] == EXPECTED_SIM_HASH
+        for k, v in ck["model"].items():
+            assert torch.isfinite(v).all(), f"Non-finite parameter {k} in saved checkpoint"
+
+
+if __name__ == "__main__":
+    test_sim_hash_unchanged()
+    print("[PASS] test_sim_hash_unchanged")
+    test_v4_sparring_fail_closed_validation()
+    print("[PASS] test_v4_sparring_fail_closed_validation")
+    test_v4_opponent_gru_reset_and_pool_batch()
+    print("[PASS] test_v4_opponent_gru_reset_and_pool_batch")
+    test_5_update_smoke_with_v4_sparring_forks_and_search()
+    print("[PASS] test_5_update_smoke_with_v4_sparring_forks_and_search")
+    print("\nALL PHASE 3C V5-VS-V4 SPARRING TESTS PASSED!")

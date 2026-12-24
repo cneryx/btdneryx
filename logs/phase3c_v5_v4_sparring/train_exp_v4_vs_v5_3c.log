@@ -1,0 +1,30 @@
+[EXP-V4-VS-V5] started_utc=2026-12-24T18:04:52Z | init=spatial_latest.pt | target=latest.pt (wait1_only=False) | N=512 T=128 U=650 seed=10301 sim_hash=f27207811e27
+[EXP U   1/650] [WARMUP] el=   4.1s | ep=   0 (0-0-0) ExpWR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.3586 kl=0.0000 entT=0.000 lr=2.00e-04
+[EXP U  15/650] [WARMUP] el=  19.5s | ep=1529 (19-0-1510) ExpWR=  1.2% avgR=11.0 | pg=+0.0000 vf=0.4339 kl=0.0000 entT=0.000 lr=2.00e-04
+[EXP U  25/650] [PPO   ] el=  34.3s | ep=1027 (27-0-1000) ExpWR=  2.6% avgR=11.0 | pg=-0.0010 vf=0.5701 kl=0.0008 entT=0.085 lr=2.00e-04
+[EXP U  50/650] [PPO   ] el=  69.5s | ep=2564 (262-5-2297) ExpWR= 10.3% avgR=11.0 | pg=-0.0001 vf=0.6866 kl=0.0017 entT=0.116 lr=1.99e-04
+[EXP U  75/650] [PPO   ] el= 105.0s | ep=2574 (1070-11-1493) ExpWR= 41.8% avgR=10.9 | pg=-0.0017 vf=0.6202 kl=0.0013 entT=0.102 lr=1.96e-04
+[EXP U 100/650] [PPO   ] el= 140.6s | ep=2597 (2268-4-325) ExpWR= 87.4% avgR=10.9 | pg=-0.0007 vf=0.3453 kl=0.0015 entT=0.100 lr=1.93e-04
+[EXP U 125/650] [PPO   ] el= 176.3s | ep=2600 (2544-1-55) ExpWR= 97.9% avgR=10.8 | pg=-0.0006 vf=0.0848 kl=0.0015 entT=0.359 lr=1.88e-04
+[EXP U 150/650] [PPO   ] el= 212.2s | ep=2649 (2560-7-82) ExpWR= 96.8% avgR=11.0 | pg=-0.0011 vf=0.0881 kl=0.0014 entT=0.449 lr=1.82e-04
+[EXP U 175/650] [PPO   ] el= 248.0s | ep=2722 (2684-1-37) ExpWR= 98.6% avgR=10.9 | pg=-0.0004 vf=0.0459 kl=0.0020 entT=0.372 lr=1.75e-04
+[EXP U 200/650] [PPO   ] el= 283.6s | ep=2688 (2648-0-40) ExpWR= 98.5% avgR=10.9 | pg=-0.0004 vf=0.0597 kl=0.0009 entT=0.208 lr=1.67e-04
+[EXP U 225/650] [PPO   ] el= 319.3s | ep=2614 (2610-0-4) ExpWR= 99.8% avgR=11.0 | pg=+0.0004 vf=0.0341 kl=0.0008 entT=0.122 lr=1.58e-04
+[EXP U 250/650] [PPO   ] el= 355.3s | ep=2597 (2575-0-22) ExpWR= 99.2% avgR=10.9 | pg=-0.0007 vf=0.0187 kl=0.0009 entT=0.143 lr=1.49e-04
+[EXP U 275/650] [PPO   ] el= 391.1s | ep=2640 (2600-0-40) ExpWR= 98.5% avgR=10.9 | pg=-0.0003 vf=0.0511 kl=0.0015 entT=0.275 lr=1.39e-04
+[EXP U 300/650] [PPO   ] el= 426.7s | ep=2711 (2698-0-13) ExpWR= 99.5% avgR=11.0 | pg=-0.0011 vf=0.0235 kl=0.0010 entT=0.291 lr=1.29e-04
+[EXP U 325/650] [PPO   ] el= 462.5s | ep=2711 (2680-0-31) ExpWR= 98.9% avgR=11.0 | pg=-0.0005 vf=0.0279 kl=0.0006 entT=0.246 lr=1.18e-04
+[EXP U 350/650] [PPO   ] el= 497.9s | ep=2647 (2630-0-17) ExpWR= 99.4% avgR=11.0 | pg=-0.0006 vf=0.0409 kl=0.0003 entT=0.168 lr=1.08e-04
+[EXP U 375/650] [PPO   ] el= 533.8s | ep=2621 (2610-0-11) ExpWR= 99.6% avgR=11.0 | pg=-0.0008 vf=0.0263 kl=0.0008 entT=0.197 lr=9.74e-05
+[EXP U 400/650] [PPO   ] el= 569.4s | ep=2645 (2627-0-18) ExpWR= 99.3% avgR=11.0 | pg=-0.0009 vf=0.0161 kl=0.0007 entT=0.244 lr=8.73e-05
+[EXP U 425/650] [PPO   ] el= 605.4s | ep=2701 (2694-0-7) ExpWR= 99.7% avgR=11.0 | pg=-0.0010 vf=0.0182 kl=0.0005 entT=0.265 lr=7.76e-05
+[EXP U 450/650] [PPO   ] el= 641.1s | ep=2700 (2691-0-9) ExpWR= 99.7% avgR=10.9 | pg=-0.0004 vf=0.0114 kl=0.0003 entT=0.214 lr=6.84e-05
+[EXP U 475/650] [PPO   ] el= 677.0s | ep=2649 (2638-0-11) ExpWR= 99.6% avgR=10.9 | pg=-0.0001 vf=0.0214 kl=0.0004 entT=0.191 lr=6.00e-05
+[EXP U 500/650] [PPO   ] el= 712.8s | ep=2649 (2639-0-10) ExpWR= 99.6% avgR=10.8 | pg=-0.0006 vf=0.0203 kl=0.0005 entT=0.203 lr=5.24e-05
+[EXP U 525/650] [PPO   ] el= 748.2s | ep=2663 (2660-0-3) ExpWR= 99.9% avgR=10.9 | pg=-0.0007 vf=0.0115 kl=0.0005 entT=0.240 lr=4.58e-05
+[EXP U 550/650] [PPO   ] el= 783.6s | ep=2718 (2717-0-1) ExpWR=100.0% avgR=10.9 | pg=-0.0008 vf=0.0032 kl=0.0007 entT=0.226 lr=4.02e-05
+[EXP U 575/650] [PPO   ] el= 818.8s | ep=2670 (2668-0-2) ExpWR= 99.9% avgR=10.9 | pg=-0.0005 vf=0.0034 kl=0.0002 entT=0.177 lr=3.58e-05
+[EXP U 600/650] [PPO   ] el= 854.5s | ep=2662 (2660-0-2) ExpWR= 99.9% avgR=10.9 | pg=-0.0002 vf=0.0080 kl=0.0001 entT=0.176 lr=3.26e-05
+[EXP U 625/650] [PPO   ] el= 889.9s | ep=2657 (2656-0-1) ExpWR=100.0% avgR=10.9 | pg=-0.0008 vf=0.0036 kl=0.0001 entT=0.184 lr=3.07e-05
+[EXP U 650/650] [PPO   ] el= 925.3s | ep=2709 (2709-0-0) ExpWR=100.0% avgR=11.0 | pg=-0.0006 vf=0.0016 kl=0.0002 entT=0.218 lr=3.00e-05
+[EXP-V4-VS-V5 DONE] updates=650 wall=925.3s | cum_W-D-L=61844-29-7041 | saved=C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\exp_v4_vs_v5_3c\spatial_latest.pt

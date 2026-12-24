@@ -1,0 +1,199 @@
+[CLI] C:\Users\Chris\.t3\projects\btdneryx\rl\train_v5.py --spatial-arch oracle_ptr --init-ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3b\v5_mw_search_fork25\latest.pt --save-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v5_3c_sparring --league-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v5_pool --log-jsonl C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v5_3c_sparring\train_metrics.jsonl --log-file C:\Users\Chris\.t3\projects\btdneryx\logs\phase3c_v5_v4_sparring\train_v5_3c.log --run-name phase3c_v5_3c_sparring --num-envs 1024 --rollout-steps 128 --updates 1000 --minibatches 8 --ppo-epochs 2 --mode 23 --sim2real --disable-reserve --enable-multi-wait --rollout-cap-mult 4.0 --gamma 1.0 --gae-lambda 0.995 --shaping 0.0 --pfsp-mode nash --league-frac 0.5 --cycle-updates 250 --v4-league-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v4_sparring_pool --v4-league-frac 0.3750 --v4-allow-hash-mismatch --v4-pfsp-ema-alpha 0.005000 --ent-coef 0.0025 --ent-coef-end 0.0004 --sub-ent-mult 0.05 --lr 2.5e-4 --lr-end 3e-5 --critic-lr 5e-4 --target-kl 0.02 --fork-archive C:\Users\Chris\.t3\projects\btdneryx\data\fork_archives\offside_v2026_4_r16_28_train.btdbarch --fork-prob 0.25 --fork-burnin 8 --search-every 5 --search-roots 16 --search-k 8 --search-r 2 --search-h 64 --search-distill-steps 2 --log-every 10 --save-every 50 --seed 7501 --max-wall-seconds 3000.0
+[PROVENANCE] sim_hash=f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc SIM_PHYSICS_VERSION=btdb-sim-v2026.4-parity
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v4_sparring_pool\exp_macro.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v4_sparring_pool\v4_macro_v1.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--allow-hash-mismatch enabled)
+[V4-SPARRING] Loaded 6 frozen V4 models (N_v5=640, N_v4=384, alpha=0.005): exp_macro(s2r=True,nt=45,h=c582b611), v4_macro_v1(s2r=True,nt=45,h=c582b611), c3_t256_fork25(s2r=True,nt=46,h=f2720781), c2_a_lam095(s2r=True,nt=46,h=f2720781), c3_post_e1_self_t256(s2r=True,nt=46,h=f2720781), c3_post_e2_cross_t256(s2r=True,nt=46,h=f2720781)
+[V5-FORK] Loaded 2800 snaps from C:\Users\Chris\.t3\projects\btdneryx\data\fork_archives\offside_v2026_4_r16_28_train.btdbarch (prob=0.25, burnin=8, v4_forks=True, buckets={'R1-5': 0, 'R6-10': 0, 'R11-15': 0, 'R16-20': 1348, 'R21-25': 1016, 'R26-30': 436, 'R31-35': 0})
+[V5-PPO] arch=oracle_ptr | N=1024 (v5=640, v4=384, ext=400, sp=200, pfsp=200, L=1224) | T=128 (T_cap=512) | mbs=8x153 | mode=23 | sim2real=True | z=zero forbid_farm=False disable_reserve=True wait1_only=False | pfsp=nash (seeded=3) | gamma=1.0 lam=0.995 | epochs=2 target_kl=0.02 | sim_hash=f27207811e27 | device=cuda
+[V5-PFSP] Initial league probs (nash): v5_wait1(z=zero):33.3%, v5_3b_search(z=zero):33.3%, v5_multiwait(z=zero):33.3%
+[U    1/1000] WR=100.0% (n=182) R=13.0 | pg=-0.0073 vf=0.4795 kl=0.0044 | H(t/ptr/p1/p2)=1.61/0.13/0.09/0.00 | W(1/4/12)=11/18/18% T=209 gs=118.0s dt_m=3.06 | F=8 Res=0 Mic=47345 | mb=16 dt=7.56s tot=7.6s
+[V4-PFSP@upd=1] exp_macro:ema=50.0%,cum=0.0%(n=0,p=17%) | v4_macro_v1:ema=50.0%,cum=0.0%(n=0,p=17%) | c3_t256_fork25:ema=50.0%,cum=0.0%(n=0,p=17%) | c2_a_lam095:ema=50.0%,cum=0.0%(n=0,p=17%) | c3_post_e1_self_t256:ema=50.0%,cum=0.0%(n=0,p=17%) | c3_post_e2_cross_t256:ema=50.0%,cum=0.0%(n=0,p=17%)
+  [SEARCH U5] B=16 K=8 R=2 H=64 | Q_spread=0.1735 (max 0.6054) | KL 0.2124->0.1867 | VF 0.7772->0.7197 (0.75s)
+  [SEARCH U10] B=16 K=8 R=2 H=64 | Q_spread=0.1490 (max 0.5000) | KL 0.1653->0.1512 | VF 0.6483->0.5791 (0.57s)
+[U   10/1000] WR= 57.4% (n=500) R=13.6 | pg=-0.0095 vf=0.4022 kl=0.0012 | H(t/ptr/p1/p2)=1.33/0.15/0.21/0.00 | W(1/4/12)=17/16/15% T=187 gs=100.7s dt_m=2.61 | F=399 Res=0 Mic=31439 | mb=16 dt=7.21s tot=67.3s
+[V4-PFSP@upd=10] exp_macro:ema=14.2%,cum=12.6%(n=215,p=20%) | v4_macro_v1:ema=15.2%,cum=13.4%(n=201,p=19%) | c3_t256_fork25:ema=8.4%,cum=6.5%(n=216,p=22%) | c2_a_lam095:ema=18.2%,cum=16.8%(n=214,p=18%) | c3_post_e1_self_t256:ema=71.9%,cum=74.7%(n=79,p=2%) | c3_post_e2_cross_t256:ema=17.0%,cum=15.9%(n=239,p=18%)
+  [SEARCH U15] B=16 K=8 R=2 H=64 | Q_spread=0.0979 (max 0.5375) | KL 0.1688->0.1336 | VF 0.6013->0.5305 (0.59s)
+  [SEARCH U20] B=16 K=8 R=2 H=64 | Q_spread=0.1216 (max 0.6754) | KL 0.1360->0.1098 | VF 0.5967->0.5684 (0.54s)
+[U   20/1000] WR= 70.3% (n=500) R=13.8 | pg=-0.0013 vf=0.3936 kl=0.0011 | H(t/ptr/p1/p2)=1.14/0.14/0.24/0.00 | W(1/4/12)=25/9/15% T=179 gs=91.1s dt_m=2.36 | F=183 Res=0 Mic=30983 | mb=16 dt=6.93s tot=132.1s
+[V4-PFSP@upd=20] exp_macro:ema=15.2%,cum=14.3%(n=491,p=20%) | v4_macro_v1:ema=16.1%,cum=14.9%(n=457,p=20%) | c3_t256_fork25:ema=10.1%,cum=8.9%(n=505,p=22%) | c2_a_lam095:ema=18.9%,cum=17.1%(n=496,p=18%) | c3_post_e1_self_t256:ema=75.2%,cum=77.5%(n=111,p=2%) | c3_post_e2_cross_t256:ema=18.9%,cum=18.1%(n=487,p=18%)
+  [SEARCH U25] B=16 K=8 R=2 H=64 | Q_spread=0.1106 (max 0.7011) | KL 0.1088->0.0772 | VF 0.5200->0.4828 (0.57s)
+  [SEARCH U30] B=16 K=8 R=2 H=64 | Q_spread=0.0451 (max 0.3141) | KL 0.0400->0.0302 | VF 0.5031->0.4616 (0.50s)
+[U   30/1000] WR= 64.3% (n=500) R=14.3 | pg=+0.0076 vf=0.4267 kl=0.0009 | H(t/ptr/p1/p2)=1.17/0.12/0.23/0.00 | W(1/4/12)=24/9/16% T=178 gs=92.5s dt_m=2.40 | F=93 Res=0 Mic=34257 | mb=16 dt=6.68s tot=197.1s
+[V4-PFSP@upd=30] exp_macro:ema=26.6%,cum=19.0%(n=759,p=17%) | v4_macro_v1:ema=21.8%,cum=17.5%(n=743,p=20%) | c3_t256_fork25:ema=16.3%,cum=12.0%(n=833,p=23%) | c2_a_lam095:ema=19.0%,cum=17.6%(n=774,p=21%) | c3_post_e1_self_t256:ema=76.8%,cum=78.9%(n=128,p=2%) | c3_post_e2_cross_t256:ema=26.2%,cum=21.0%(n=746,p=18%)
+  [SEARCH U35] B=16 K=8 R=2 H=64 | Q_spread=0.0847 (max 0.3330) | KL 0.1952->0.1622 | VF 0.5012->0.4760 (0.57s)
+  [SEARCH U40] B=16 K=8 R=2 H=64 | Q_spread=0.1275 (max 0.8066) | KL 0.2106->0.1625 | VF 0.7036->0.6579 (0.56s)
+[U   40/1000] WR= 69.2% (n=500) R=14.2 | pg=+0.0233 vf=0.4291 kl=0.0014 | H(t/ptr/p1/p2)=1.18/0.13/0.24/0.00 | W(1/4/12)=23/11/13% T=177 gs=89.8s dt_m=2.33 | F=49 Res=0 Mic=34083 | mb=16 dt=6.80s tot=261.4s
+[V4-PFSP@upd=40] exp_macro:ema=43.7%,cum=25.8%(n=968,p=14%) | v4_macro_v1:ema=36.9%,cum=23.4%(n=998,p=17%) | c3_t256_fork25:ema=18.5%,cum=13.8%(n=1193,p=29%) | c2_a_lam095:ema=24.9%,cum=19.3%(n=1079,p=25%) | c3_post_e1_self_t256:ema=76.4%,cum=78.1%(n=151,p=2%) | c3_post_e2_cross_t256:ema=46.8%,cum=28.6%(n=940,p=12%)
+  [SEARCH U45] B=16 K=8 R=2 H=64 | Q_spread=0.1294 (max 0.5000) | KL 0.1346->0.0981 | VF 0.4897->0.4663 (0.56s)
+  [SEARCH U50] B=16 K=8 R=2 H=64 | Q_spread=0.1083 (max 0.3045) | KL 0.1601->0.1247 | VF 0.5724->0.4925 (0.58s)
+[U   50/1000] WR= 71.7% (n=500) R=13.9 | pg=-0.0069 vf=0.4246 kl=0.0013 | H(t/ptr/p1/p2)=1.18/0.14/0.28/0.00 | W(1/4/12)=25/10/14% T=179 gs=92.0s dt_m=2.39 | F=35 Res=0 Mic=30732 | mb=16 dt=6.75s tot=326.5s
+[V4-PFSP@upd=50] exp_macro:ema=59.9%,cum=32.7%(n=1146,p=10%) | v4_macro_v1:ema=46.3%,cum=28.1%(n=1197,p=18%) | c3_t256_fork25:ema=28.1%,cum=17.5%(n=1582,p=31%) | c2_a_lam095:ema=29.5%,cum=21.2%(n=1445,p=30%) | c3_post_e1_self_t256:ema=78.8%,cum=80.3%(n=188,p=3%) | c3_post_e2_cross_t256:ema=63.7%,cum=35.4%(n=1091,p=8%)
+  [SEARCH U55] B=16 K=8 R=2 H=64 | Q_spread=0.1667 (max 1.0000) | KL 0.2143->0.1748 | VF 0.6710->0.6405 (0.57s)
+  [SEARCH U60] B=16 K=8 R=2 H=64 | Q_spread=0.1244 (max 0.5414) | KL 0.1864->0.1350 | VF 0.6096->0.5852 (0.59s)
+[U   60/1000] WR= 73.8% (n=500) R=13.6 | pg=-0.0012 vf=0.3954 kl=0.0015 | H(t/ptr/p1/p2)=1.24/0.16/0.35/0.00 | W(1/4/12)=19/11/17% T=198 gs=96.4s dt_m=2.50 | F=54 Res=0 Mic=30663 | mb=16 dt=7.06s tot=392.6s
+[V4-PFSP@upd=60] exp_macro:ema=60.9%,cum=36.2%(n=1311,p=10%) | v4_macro_v1:ema=49.3%,cum=31.4%(n=1440,p=18%) | c3_t256_fork25:ema=30.6%,cum=20.0%(n=2026,p=33%) | c2_a_lam095:ema=32.6%,cum=23.6%(n=1867,p=31%) | c3_post_e1_self_t256:ema=79.6%,cum=80.9%(n=230,p=3%) | c3_post_e2_cross_t256:ema=73.2%,cum=39.7%(n=1186,p=5%)
+  [SEARCH U65] B=16 K=8 R=2 H=64 | Q_spread=0.2157 (max 0.9667) | KL 0.2224->0.1845 | VF 0.4868->0.4706 (0.60s)
+  [SEARCH U70] B=16 K=8 R=2 H=64 | Q_spread=0.1643 (max 0.6198) | KL 0.1716->0.1199 | VF 0.5412->0.5346 (0.57s)
+[U   70/1000] WR= 68.5% (n=500) R=13.7 | pg=+0.0023 vf=0.4546 kl=0.0014 | H(t/ptr/p1/p2)=1.17/0.18/0.27/0.00 | W(1/4/12)=24/12/15% T=183 gs=96.8s dt_m=2.52 | F=18 Res=0 Mic=27272 | mb=16 dt=7.04s tot=457.7s
+[V4-PFSP@upd=70] exp_macro:ema=70.8%,cum=40.3%(n=1448,p=8%) | v4_macro_v1:ema=59.2%,cum=35.8%(n=1680,p=16%) | c3_t256_fork25:ema=42.2%,cum=23.7%(n=2446,p=32%) | c2_a_lam095:ema=40.9%,cum=26.1%(n=2326,p=34%) | c3_post_e1_self_t256:ema=81.7%,cum=82.4%(n=273,p=5%) | c3_post_e2_cross_t256:ema=77.1%,cum=42.2%(n=1250,p=5%)
+  [SEARCH U75] B=16 K=8 R=2 H=64 | Q_spread=0.0660 (max 0.3305) | KL 0.1175->0.1023 | VF 0.5220->0.4793 (0.57s)
+  [SEARCH U80] B=16 K=8 R=2 H=64 | Q_spread=0.1139 (max 0.4045) | KL 0.1576->0.1288 | VF 0.4201->0.4040 (0.52s)
+[U   80/1000] WR= 72.5% (n=500) R=14.0 | pg=-0.0054 vf=0.4619 kl=0.0008 | H(t/ptr/p1/p2)=1.21/0.16/0.26/0.00 | W(1/4/12)=25/10/13% T=178 gs=89.1s dt_m=2.31 | F=50 Res=0 Mic=33869 | mb=16 dt=6.56s tot=521.2s
+[V4-PFSP@upd=80] exp_macro:ema=74.5%,cum=43.5%(n=1573,p=7%) | v4_macro_v1:ema=66.0%,cum=39.8%(n=1890,p=12%) | c3_t256_fork25:ema=40.7%,cum=26.5%(n=2859,p=38%) | c2_a_lam095:ema=45.7%,cum=29.2%(n=2850,p=32%) | c3_post_e1_self_t256:ema=82.6%,cum=82.9%(n=327,p=5%) | c3_post_e2_cross_t256:ema=79.4%,cum=44.2%(n=1313,p=5%)
+  [SEARCH U85] B=16 K=8 R=2 H=64 | Q_spread=0.1294 (max 0.4887) | KL 0.1853->0.1543 | VF 0.5611->0.5361 (0.59s)
+  [SEARCH U90] B=16 K=8 R=2 H=64 | Q_spread=0.0737 (max 0.3140) | KL 0.1255->0.0984 | VF 0.4727->0.4536 (0.58s)
+[U   90/1000] WR= 73.1% (n=500) R=13.9 | pg=+0.0039 vf=0.4433 kl=0.0009 | H(t/ptr/p1/p2)=1.22/0.17/0.29/0.00 | W(1/4/12)=25/10/13% T=177 gs=87.4s dt_m=2.27 | F=39 Res=0 Mic=32273 | mb=16 dt=7.19s tot=584.7s
+[V4-PFSP@upd=90] exp_macro:ema=74.8%,cum=45.4%(n=1675,p=8%) | v4_macro_v1:ema=70.5%,cum=42.8%(n=2077,p=12%) | c3_t256_fork25:ema=45.2%,cum=29.7%(n=3358,p=40%) | c2_a_lam095:ema=55.2%,cum=32.5%(n=3247,p=27%) | c3_post_e1_self_t256:ema=80.3%,cum=81.3%(n=412,p=7%) | c3_post_e2_cross_t256:ema=81.3%,cum=46.8%(n=1402,p=7%)
+  [SEARCH U95] B=16 K=8 R=2 H=64 | Q_spread=0.0748 (max 0.3174) | KL 0.1628->0.1372 | VF 0.5162->0.4982 (0.57s)
+  [SEARCH U100] B=16 K=8 R=2 H=64 | Q_spread=0.1983 (max 1.0000) | KL 0.1801->0.1530 | VF 0.7601->0.7166 (0.58s)
+[U  100/1000] WR= 73.1% (n=500) R=13.7 | pg=-0.0021 vf=0.4466 kl=0.0012 | H(t/ptr/p1/p2)=1.23/0.17/0.37/0.00 | W(1/4/12)=24/11/14% T=181 gs=90.0s dt_m=2.34 | F=14 Res=0 Mic=31514 | mb=16 dt=6.47s tot=645.6s
+[V4-PFSP@upd=100] exp_macro:ema=78.0%,cum=47.7%(n=1787,p=7%) | v4_macro_v1:ema=71.9%,cum=44.6%(n=2203,p=11%) | c3_t256_fork25:ema=48.2%,cum=32.2%(n=3872,p=38%) | c2_a_lam095:ema=54.6%,cum=34.6%(n=3673,p=29%) | c3_post_e1_self_t256:ema=79.7%,cum=80.9%(n=501,p=7%) | c3_post_e2_cross_t256:ema=84.6%,cum=49.3%(n=1484,p=7%)
+  [SEARCH U105] B=16 K=8 R=2 H=64 | Q_spread=0.1670 (max 0.5162) | KL 0.1622->0.1224 | VF 0.5437->0.5101 (0.57s)
+  [SEARCH U110] B=16 K=8 R=2 H=64 | Q_spread=0.0979 (max 0.3754) | KL 0.1182->0.0951 | VF 0.8617->0.7665 (0.57s)
+[U  110/1000] WR= 71.3% (n=500) R=14.1 | pg=+0.0117 vf=0.4430 kl=0.0014 | H(t/ptr/p1/p2)=1.21/0.18/0.32/0.00 | W(1/4/12)=22/12/13% T=181 gs=88.3s dt_m=2.30 | F=23 Res=0 Mic=33468 | mb=16 dt=6.69s tot=708.7s
+[V4-PFSP@upd=110] exp_macro:ema=79.2%,cum=49.4%(n=1885,p=8%) | v4_macro_v1:ema=68.8%,cum=46.2%(n=2371,p=17%) | c3_t256_fork25:ema=55.0%,cum=34.8%(n=4432,p=34%) | c2_a_lam095:ema=62.8%,cum=37.4%(n=4041,p=24%) | c3_post_e1_self_t256:ema=81.6%,cum=81.6%(n=618,p=8%) | c3_post_e2_cross_t256:ema=85.1%,cum=51.7%(n=1586,p=8%)
+  [SEARCH U115] B=16 K=8 R=2 H=64 | Q_spread=0.1188 (max 0.2670) | KL 0.1625->0.1267 | VF 0.5168->0.4787 (0.59s)
+  [SEARCH U120] B=16 K=8 R=2 H=64 | Q_spread=0.1416 (max 0.6170) | KL 0.2244->0.1382 | VF 0.4603->0.4595 (0.56s)
+[U  120/1000] WR= 78.2% (n=500) R=14.1 | pg=-0.0078 vf=0.4273 kl=0.0012 | H(t/ptr/p1/p2)=1.21/0.17/0.34/0.00 | W(1/4/12)=21/9/15% T=179 gs=93.9s dt_m=2.43 | F=13 Res=0 Mic=35149 | mb=16 dt=6.53s tot=771.6s
+[V4-PFSP@upd=120] exp_macro:ema=81.7%,cum=51.7%(n=2016,p=9%) | v4_macro_v1:ema=75.3%,cum=48.8%(n=2583,p=11%) | c3_t256_fork25:ema=51.9%,cum=36.7%(n=4896,p=41%) | c2_a_lam095:ema=64.6%,cum=39.6%(n=4410,p=22%) | c3_post_e1_self_t256:ema=82.3%,cum=81.7%(n=720,p=9%) | c3_post_e2_cross_t256:ema=84.4%,cum=53.9%(n=1710,p=9%)
+  [SEARCH U125] B=16 K=8 R=2 H=64 | Q_spread=0.1189 (max 0.4583) | KL 0.1823->0.1464 | VF 0.6831->0.6389 (0.57s)
+  [SEARCH U130] B=16 K=8 R=2 H=64 | Q_spread=0.0824 (max 0.5404) | KL 0.1568->0.0972 | VF 0.3486->0.3141 (0.59s)
+[U  130/1000] WR= 71.8% (n=500) R=13.5 | pg=-0.0058 vf=0.4274 kl=0.0016 | H(t/ptr/p1/p2)=1.27/0.15/0.30/0.00 | W(1/4/12)=16/12/13% T=190 gs=82.6s dt_m=2.15 | F=16 Res=0 Mic=35934 | mb=16 dt=6.83s tot=836.2s
+[V4-PFSP@upd=130] exp_macro:ema=82.5%,cum=53.7%(n=2150,p=10%) | v4_macro_v1:ema=75.3%,cum=50.4%(n=2745,p=12%) | c3_t256_fork25:ema=59.5%,cum=38.8%(n=5415,p=33%) | c2_a_lam095:ema=64.4%,cum=41.2%(n=4707,p=25%) | c3_post_e1_self_t256:ema=84.3%,cum=82.4%(n=846,p=10%) | c3_post_e2_cross_t256:ema=85.4%,cum=56.2%(n=1839,p=10%)
+  [SEARCH U135] B=16 K=8 R=2 H=64 | Q_spread=0.1226 (max 0.4397) | KL 0.2408->0.2014 | VF 0.6755->0.6131 (0.56s)
+  [SEARCH U140] B=16 K=8 R=2 H=64 | Q_spread=0.2143 (max 0.9552) | KL 0.2894->0.2280 | VF 0.7494->0.7244 (0.58s)
+[U  140/1000] WR= 73.5% (n=500) R=14.3 | pg=+0.0055 vf=0.4532 kl=0.0013 | H(t/ptr/p1/p2)=1.17/0.16/0.26/0.00 | W(1/4/12)=21/12/12% T=179 gs=86.4s dt_m=2.24 | F=13 Res=0 Mic=31118 | mb=16 dt=6.66s tot=900.1s
+[V4-PFSP@upd=140] exp_macro:ema=81.8%,cum=55.6%(n=2307,p=11%) | v4_macro_v1:ema=79.2%,cum=52.2%(n=2930,p=11%) | c3_t256_fork25:ema=64.0%,cum=40.8%(n=5876,p=29%) | c2_a_lam095:ema=64.9%,cum=42.8%(n=5041,p=27%) | c3_post_e1_self_t256:ema=84.2%,cum=82.8%(n=995,p=11%) | c3_post_e2_cross_t256:ema=85.3%,cum=58.1%(n=1969,p=11%)
+  [SEARCH U145] B=16 K=8 R=2 H=64 | Q_spread=0.1259 (max 0.5494) | KL 0.1870->0.1395 | VF 0.4844->0.4424 (0.57s)
+  [SEARCH U150] B=16 K=8 R=2 H=64 | Q_spread=0.0651 (max 0.2376) | KL 0.0735->0.0628 | VF 0.3665->0.3391 (0.54s)
+[U  150/1000] WR= 81.9% (n=500) R=13.9 | pg=-0.0141 vf=0.3579 kl=0.0012 | H(t/ptr/p1/p2)=1.19/0.14/0.31/0.00 | W(1/4/12)=21/13/14% T=184 gs=91.4s dt_m=2.37 | F=3 Res=0 Mic=31948 | mb=16 dt=7.33s tot=966.0s
+[V4-PFSP@upd=150] exp_macro:ema=86.9%,cum=57.9%(n=2468,p=12%) | v4_macro_v1:ema=75.8%,cum=53.6%(n=3111,p=14%) | c3_t256_fork25:ema=67.9%,cum=42.5%(n=6253,p=25%) | c2_a_lam095:ema=68.7%,cum=44.5%(n=5384,p=24%) | c3_post_e1_self_t256:ema=81.7%,cum=82.3%(n=1168,p=12%) | c3_post_e2_cross_t256:ema=89.6%,cum=60.5%(n=2114,p=12%)
+  [SEARCH U155] B=16 K=8 R=2 H=64 | Q_spread=0.1326 (max 0.5541) | KL 0.1847->0.1526 | VF 0.3036->0.2658 (0.57s)
+  [SEARCH U160] B=16 K=8 R=2 H=64 | Q_spread=0.1353 (max 0.6607) | KL 0.1408->0.1084 | VF 0.4547->0.4183 (0.60s)
+[U  160/1000] WR= 79.1% (n=500) R=13.8 | pg=+0.0119 vf=0.3894 kl=0.0011 | H(t/ptr/p1/p2)=1.19/0.16/0.30/0.00 | W(1/4/12)=22/11/14% T=178 gs=90.3s dt_m=2.34 | F=18 Res=0 Mic=33352 | mb=16 dt=6.81s tot=1032.9s
+[V4-PFSP@upd=160] exp_macro:ema=86.7%,cum=59.7%(n=2634,p=14%) | v4_macro_v1:ema=77.2%,cum=55.0%(n=3296,p=15%) | c3_t256_fork25:ema=72.3%,cum=44.0%(n=6615,p=22%) | c2_a_lam095:ema=73.1%,cum=46.5%(n=5815,p=21%) | c3_post_e1_self_t256:ema=80.3%,cum=81.9%(n=1320,p=14%) | c3_post_e2_cross_t256:ema=88.2%,cum=62.4%(n=2279,p=14%)
+  [SEARCH U165] B=16 K=8 R=2 H=64 | Q_spread=0.0674 (max 0.4045) | KL 0.0510->0.0391 | VF 0.4219->0.4122 (0.59s)
+  [SEARCH U170] B=16 K=8 R=2 H=64 | Q_spread=0.1631 (max 0.6813) | KL 0.1574->0.1230 | VF 0.9962->0.8715 (0.54s)
+[U  170/1000] WR= 74.2% (n=500) R=14.1 | pg=-0.0118 vf=0.3956 kl=0.0014 | H(t/ptr/p1/p2)=1.24/0.14/0.30/0.00 | W(1/4/12)=22/10/13% T=177 gs=88.1s dt_m=2.28 | F=46 Res=0 Mic=36153 | mb=16 dt=6.59s tot=1095.9s
+[V4-PFSP@upd=170] exp_macro:ema=85.5%,cum=61.4%(n=2824,p=14%) | v4_macro_v1:ema=79.1%,cum=56.3%(n=3479,p=14%) | c3_t256_fork25:ema=68.5%,cum=45.2%(n=6950,p=27%) | c2_a_lam095:ema=75.0%,cum=47.7%(n=6067,p=17%) | c3_post_e1_self_t256:ema=84.1%,cum=82.4%(n=1528,p=14%) | c3_post_e2_cross_t256:ema=87.9%,cum=64.6%(n=2496,p=14%)
+  [SEARCH U175] B=16 K=8 R=2 H=64 | Q_spread=0.1652 (max 0.6113) | KL 0.1709->0.1450 | VF 0.4842->0.4780 (0.57s)
+  [SEARCH U180] B=16 K=8 R=2 H=64 | Q_spread=0.1225 (max 0.4942) | KL 0.0704->0.0575 | VF 0.5178->0.4995 (0.59s)
+[U  180/1000] WR= 80.0% (n=500) R=13.9 | pg=+0.0044 vf=0.3879 kl=0.0008 | H(t/ptr/p1/p2)=1.18/0.15/0.27/0.00 | W(1/4/12)=24/12/14% T=177 gs=90.5s dt_m=2.35 | F=37 Res=0 Mic=33750 | mb=16 dt=7.13s tot=1161.2s
+[V4-PFSP@upd=180] exp_macro:ema=85.2%,cum=63.2%(n=3050,p=15%) | v4_macro_v1:ema=82.5%,cum=57.8%(n=3670,p=15%) | c3_t256_fork25:ema=73.5%,cum=46.6%(n=7302,p=21%) | c2_a_lam095:ema=75.5%,cum=48.8%(n=6324,p=18%) | c3_post_e1_self_t256:ema=83.0%,cum=82.4%(n=1712,p=15%) | c3_post_e2_cross_t256:ema=88.4%,cum=66.5%(n=2701,p=15%)
+  [SEARCH U185] B=16 K=8 R=2 H=64 | Q_spread=0.1032 (max 0.3251) | KL 0.1267->0.1012 | VF 0.5086->0.4908 (0.54s)
+  [SEARCH U190] B=16 K=8 R=2 H=64 | Q_spread=0.0878 (max 0.4460) | KL 0.1179->0.0969 | VF 0.3884->0.3701 (0.58s)
+[U  190/1000] WR= 81.8% (n=500) R=13.6 | pg=+0.0146 vf=0.3786 kl=0.0009 | H(t/ptr/p1/p2)=1.22/0.16/0.28/0.00 | W(1/4/12)=23/12/13% T=176 gs=89.2s dt_m=2.31 | F=16 Res=0 Mic=36996 | mb=16 dt=6.68s tot=1225.0s
+[V4-PFSP@upd=190] exp_macro:ema=86.3%,cum=64.8%(n=3285,p=17%) | v4_macro_v1:ema=81.2%,cum=59.2%(n=3896,p=17%) | c3_t256_fork25:ema=77.9%,cum=47.7%(n=7556,p=17%) | c2_a_lam095:ema=78.4%,cum=50.0%(n=6563,p=17%) | c3_post_e1_self_t256:ema=86.7%,cum=83.1%(n=1914,p=17%) | c3_post_e2_cross_t256:ema=90.9%,cum=68.3%(n=2911,p=17%)
+  [SEARCH U195] B=16 K=8 R=2 H=64 | Q_spread=0.1342 (max 0.6846) | KL 0.1062->0.0828 | VF 0.7048->0.6598 (0.55s)
+  [SEARCH U200] B=16 K=8 R=2 H=64 | Q_spread=0.0826 (max 0.4896) | KL 0.0931->0.0757 | VF 0.6541->0.6226 (0.54s)
+[U  200/1000] WR= 81.8% (n=500) R=13.6 | pg=-0.0075 vf=0.3671 kl=0.0008 | H(t/ptr/p1/p2)=1.25/0.14/0.28/0.00 | W(1/4/12)=24/12/13% T=175 gs=87.4s dt_m=2.27 | F=11 Res=0 Mic=36491 | mb=16 dt=6.42s tot=1290.9s
+[V4-PFSP@upd=200] exp_macro:ema=88.0%,cum=66.6%(n=3554,p=17%) | v4_macro_v1:ema=78.5%,cum=60.0%(n=4105,p=17%) | c3_t256_fork25:ema=79.1%,cum=48.6%(n=7786,p=17%) | c2_a_lam095:ema=77.9%,cum=50.9%(n=6786,p=17%) | c3_post_e1_self_t256:ema=86.0%,cum=83.3%(n=2130,p=17%) | c3_post_e2_cross_t256:ema=91.0%,cum=70.2%(n=3162,p=17%)
+  [SEARCH U205] B=16 K=8 R=2 H=64 | Q_spread=0.0786 (max 0.5004) | KL 0.0814->0.0601 | VF 0.5626->0.5033 (0.56s)
+  [SEARCH U210] B=16 K=8 R=2 H=64 | Q_spread=0.1002 (max 0.4603) | KL 0.2057->0.1868 | VF 0.7086->0.6531 (0.59s)
+[U  210/1000] WR= 83.0% (n=500) R=14.3 | pg=+0.0110 vf=0.3777 kl=0.0011 | H(t/ptr/p1/p2)=1.29/0.16/0.30/0.00 | W(1/4/12)=22/12/11% T=172 gs=83.3s dt_m=2.17 | F=31 Res=0 Mic=41737 | mb=16 dt=6.89s tot=1356.3s
+[V4-PFSP@upd=210] exp_macro:ema=88.8%,cum=68.0%(n=3780,p=17%) | v4_macro_v1:ema=79.7%,cum=61.2%(n=4333,p=17%) | c3_t256_fork25:ema=77.7%,cum=49.5%(n=8033,p=17%) | c2_a_lam095:ema=83.9%,cum=52.0%(n=7009,p=17%) | c3_post_e1_self_t256:ema=84.1%,cum=83.2%(n=2346,p=17%) | c3_post_e2_cross_t256:ema=90.7%,cum=71.7%(n=3401,p=17%)
+  [SEARCH U215] B=16 K=8 R=2 H=64 | Q_spread=0.0850 (max 0.6617) | KL 0.0642->0.0567 | VF 0.3393->0.3228 (0.60s)
+  [SEARCH U220] B=16 K=8 R=2 H=64 | Q_spread=0.1252 (max 0.8603) | KL 0.1308->0.1099 | VF 0.6943->0.6620 (0.56s)
+[U  220/1000] WR= 80.6% (n=500) R=13.8 | pg=+0.0191 vf=0.3706 kl=0.0011 | H(t/ptr/p1/p2)=1.27/0.16/0.23/0.00 | W(1/4/12)=21/15/10% T=173 gs=82.7s dt_m=2.14 | F=23 Res=0 Mic=42171 | mb=16 dt=6.68s tot=1420.4s
+[V4-PFSP@upd=220] exp_macro:ema=89.4%,cum=69.1%(n=4007,p=17%) | v4_macro_v1:ema=79.3%,cum=62.2%(n=4559,p=17%) | c3_t256_fork25:ema=79.7%,cum=50.4%(n=8256,p=17%) | c2_a_lam095:ema=89.1%,cum=53.3%(n=7251,p=17%) | c3_post_e1_self_t256:ema=85.0%,cum=83.3%(n=2563,p=17%) | c3_post_e2_cross_t256:ema=90.0%,cum=72.8%(n=3632,p=17%)
+  [SEARCH U225] B=16 K=8 R=2 H=64 | Q_spread=0.0819 (max 0.6116) | KL 0.1048->0.0856 | VF 0.4651->0.4515 (0.55s)
+  [SEARCH U230] B=16 K=8 R=2 H=64 | Q_spread=0.1624 (max 1.0000) | KL 0.1994->0.1632 | VF 0.6520->0.6209 (0.57s)
+[U  230/1000] WR= 81.0% (n=500) R=13.7 | pg=-0.0055 vf=0.3577 kl=0.0009 | H(t/ptr/p1/p2)=1.32/0.16/0.25/0.00 | W(1/4/12)=20/14/9% T=171 gs=79.7s dt_m=2.07 | F=25 Res=0 Mic=44755 | mb=16 dt=6.97s tot=1481.2s
+[V4-PFSP@upd=230] exp_macro:ema=88.0%,cum=70.0%(n=4223,p=17%) | v4_macro_v1:ema=80.8%,cum=62.9%(n=4784,p=17%) | c3_t256_fork25:ema=79.9%,cum=51.2%(n=8468,p=17%) | c2_a_lam095:ema=85.4%,cum=54.2%(n=7463,p=17%) | c3_post_e1_self_t256:ema=87.2%,cum=83.6%(n=2777,p=17%) | c3_post_e2_cross_t256:ema=89.4%,cum=73.8%(n=3869,p=17%)
+  [SEARCH U235] B=16 K=8 R=2 H=64 | Q_spread=0.1326 (max 0.9440) | KL 0.1110->0.0908 | VF 0.6238->0.6013 (0.56s)
+  [SEARCH U240] B=16 K=8 R=2 H=64 | Q_spread=0.0733 (max 0.5000) | KL 0.1612->0.1349 | VF 0.6508->0.6396 (0.53s)
+[U  240/1000] WR= 80.2% (n=500) R=14.0 | pg=+0.0066 vf=0.3758 kl=0.0009 | H(t/ptr/p1/p2)=1.28/0.15/0.22/0.00 | W(1/4/12)=23/13/12% T=174 gs=83.9s dt_m=2.18 | F=14 Res=0 Mic=39819 | mb=16 dt=6.65s tot=1544.2s
+[V4-PFSP@upd=240] exp_macro:ema=86.2%,cum=70.9%(n=4459,p=17%) | v4_macro_v1:ema=80.1%,cum=63.7%(n=5015,p=17%) | c3_t256_fork25:ema=79.4%,cum=51.9%(n=8698,p=17%) | c2_a_lam095:ema=84.1%,cum=55.1%(n=7698,p=17%) | c3_post_e1_self_t256:ema=83.1%,cum=83.5%(n=3006,p=17%) | c3_post_e2_cross_t256:ema=88.3%,cum=74.6%(n=4097,p=17%)
+  [SEARCH U245] B=16 K=8 R=2 H=64 | Q_spread=0.1060 (max 0.4887) | KL 0.1130->0.0850 | VF 0.6092->0.5933 (0.58s)
+  [SEARCH U250] B=16 K=8 R=2 H=64 | Q_spread=0.1239 (max 0.4216) | KL 0.1774->0.1174 | VF 0.6143->0.5876 (0.57s)
+[CYCLE] Saved persistent cycle snapshot -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v5_pool\oracle_ptr_c1_u250.pt
+[PFSP-STATS@upd=250] v5_wait1:97.0%(2464) | v5_3b_search:55.6%(10508) | v5_multiwait:66.1%(8286) | oracle_ptr_c1_u250:0.0%(0)
+[U  250/1000] WR= 79.7% (n=500) R=13.8 | pg=+0.0109 vf=0.3740 kl=0.0009 | H(t/ptr/p1/p2)=1.23/0.16/0.22/0.00 | W(1/4/12)=25/12/11% T=175 gs=83.4s dt_m=2.16 | F=38 Res=0 Mic=34784 | mb=16 dt=7.26s tot=1608.6s
+[V4-PFSP@upd=250] exp_macro:ema=86.5%,cum=71.7%(n=4680,p=17%) | v4_macro_v1:ema=80.7%,cum=64.4%(n=5238,p=17%) | c3_t256_fork25:ema=80.9%,cum=52.7%(n=8931,p=17%) | c2_a_lam095:ema=85.0%,cum=56.0%(n=7925,p=17%) | c3_post_e1_self_t256:ema=85.6%,cum=83.7%(n=3254,p=17%) | c3_post_e2_cross_t256:ema=89.4%,cum=75.3%(n=4307,p=17%)
+  [SEARCH U255] B=16 K=8 R=2 H=64 | Q_spread=0.0533 (max 0.2916) | KL 0.1128->0.0742 | VF 0.6057->0.5927 (0.57s)
+  [SEARCH U260] B=16 K=8 R=2 H=64 | Q_spread=0.1657 (max 0.9193) | KL 0.2354->0.1572 | VF 0.5884->0.5583 (0.56s)
+[U  260/1000] WR= 81.1% (n=500) R=14.0 | pg=+0.0035 vf=0.3737 kl=0.0016 | H(t/ptr/p1/p2)=1.21/0.16/0.31/0.00 | W(1/4/12)=23/9/12% T=178 gs=84.1s dt_m=2.19 | F=24 Res=0 Mic=39052 | mb=16 dt=7.21s tot=1673.3s
+[V4-PFSP@upd=260] exp_macro:ema=88.2%,cum=72.4%(n=4889,p=17%) | v4_macro_v1:ema=82.3%,cum=65.2%(n=5477,p=17%) | c3_t256_fork25:ema=80.9%,cum=53.3%(n=9140,p=17%) | c2_a_lam095:ema=87.5%,cum=56.9%(n=8146,p=17%) | c3_post_e1_self_t256:ema=85.7%,cum=83.9%(n=3491,p=17%) | c3_post_e2_cross_t256:ema=89.2%,cum=76.1%(n=4554,p=17%)
+  [SEARCH U265] B=16 K=8 R=2 H=64 | Q_spread=0.1044 (max 0.8484) | KL 0.2030->0.1511 | VF 0.4564->0.4300 (0.57s)
+  [SEARCH U270] B=16 K=8 R=2 H=64 | Q_spread=0.1133 (max 0.8231) | KL 0.0999->0.0759 | VF 0.2977->0.2928 (0.54s)
+[U  270/1000] WR= 79.6% (n=500) R=13.9 | pg=-0.0034 vf=0.3563 kl=0.0007 | H(t/ptr/p1/p2)=1.24/0.17/0.27/0.00 | W(1/4/12)=26/10/11% T=172 gs=82.3s dt_m=2.13 | F=16 Res=0 Mic=35122 | mb=16 dt=6.84s tot=1740.0s
+[V4-PFSP@upd=270] exp_macro:ema=85.4%,cum=73.0%(n=5134,p=17%) | v4_macro_v1:ema=80.7%,cum=65.9%(n=5708,p=17%) | c3_t256_fork25:ema=83.6%,cum=54.1%(n=9374,p=17%) | c2_a_lam095:ema=87.1%,cum=57.7%(n=8389,p=17%) | c3_post_e1_self_t256:ema=87.7%,cum=84.2%(n=3723,p=17%) | c3_post_e2_cross_t256:ema=90.4%,cum=76.7%(n=4777,p=17%)
+  [SEARCH U275] B=16 K=8 R=2 H=64 | Q_spread=0.1734 (max 0.9303) | KL 0.2165->0.1748 | VF 0.6007->0.5482 (0.57s)
+  [SEARCH U280] B=16 K=8 R=2 H=64 | Q_spread=0.1472 (max 1.0000) | KL 0.1141->0.0913 | VF 0.6737->0.6273 (0.60s)
+[U  280/1000] WR= 75.2% (n=500) R=14.1 | pg=-0.0034 vf=0.3643 kl=0.0009 | H(t/ptr/p1/p2)=1.29/0.16/0.25/0.00 | W(1/4/12)=25/11/10% T=169 gs=79.5s dt_m=2.07 | F=13 Res=0 Mic=38367 | mb=16 dt=6.45s tot=1803.6s
+[V4-PFSP@upd=280] exp_macro:ema=88.0%,cum=73.7%(n=5363,p=17%) | v4_macro_v1:ema=81.1%,cum=66.5%(n=5928,p=17%) | c3_t256_fork25:ema=81.9%,cum=54.8%(n=9587,p=17%) | c2_a_lam095:ema=88.0%,cum=58.6%(n=8634,p=17%) | c3_post_e1_self_t256:ema=88.0%,cum=84.3%(n=3949,p=17%) | c3_post_e2_cross_t256:ema=92.9%,cum=77.5%(n=4977,p=17%)
+  [SEARCH U285] B=16 K=8 R=2 H=64 | Q_spread=0.0801 (max 0.4967) | KL 0.1614->0.1353 | VF 0.6128->0.6063 (0.52s)
+  [SEARCH U290] B=16 K=8 R=2 H=64 | Q_spread=0.1500 (max 0.9811) | KL 0.1845->0.1401 | VF 0.5515->0.5392 (0.57s)
+[U  290/1000] WR= 77.5% (n=500) R=14.2 | pg=+0.0040 vf=0.3842 kl=0.0012 | H(t/ptr/p1/p2)=1.33/0.16/0.29/0.00 | W(1/4/12)=21/11/10% T=171 gs=77.6s dt_m=2.01 | F=21 Res=0 Mic=43721 | mb=16 dt=6.77s tot=1864.9s
+[V4-PFSP@upd=290] exp_macro:ema=88.3%,cum=74.2%(n=5555,p=17%) | v4_macro_v1:ema=79.3%,cum=67.0%(n=6172,p=17%) | c3_t256_fork25:ema=81.4%,cum=55.3%(n=9800,p=17%) | c2_a_lam095:ema=88.8%,cum=59.4%(n=8861,p=17%) | c3_post_e1_self_t256:ema=87.2%,cum=84.4%(n=4162,p=17%) | c3_post_e2_cross_t256:ema=90.6%,cum=78.0%(n=5190,p=17%)
+  [SEARCH U295] B=16 K=8 R=2 H=64 | Q_spread=0.1424 (max 1.0000) | KL 0.2209->0.1875 | VF 0.3231->0.3061 (0.57s)
+  [SEARCH U300] B=16 K=8 R=2 H=64 | Q_spread=0.1178 (max 0.4264) | KL 0.1191->0.0953 | VF 0.6275->0.6085 (0.54s)
+[U  300/1000] WR= 80.8% (n=500) R=14.2 | pg=+0.0123 vf=0.3690 kl=0.0010 | H(t/ptr/p1/p2)=1.28/0.16/0.28/0.00 | W(1/4/12)=22/13/10% T=172 gs=82.1s dt_m=2.14 | F=41 Res=0 Mic=41096 | mb=16 dt=6.66s tot=1928.8s
+[V4-PFSP@upd=300] exp_macro:ema=84.5%,cum=74.6%(n=5786,p=17%) | v4_macro_v1:ema=80.2%,cum=67.6%(n=6437,p=17%) | c3_t256_fork25:ema=82.4%,cum=55.9%(n=10014,p=17%) | c2_a_lam095:ema=86.5%,cum=60.0%(n=9082,p=17%) | c3_post_e1_self_t256:ema=86.1%,cum=84.5%(n=4386,p=17%) | c3_post_e2_cross_t256:ema=92.9%,cum=78.7%(n=5428,p=17%)
+  [SEARCH U305] B=16 K=8 R=2 H=64 | Q_spread=0.1344 (max 1.0000) | KL 0.1527->0.0841 | VF 0.5358->0.5222 (0.54s)
+  [SEARCH U310] B=16 K=8 R=2 H=64 | Q_spread=0.0899 (max 0.4219) | KL 0.1104->0.0802 | VF 0.7741->0.7095 (0.59s)
+[U  310/1000] WR= 80.1% (n=500) R=13.8 | pg=+0.0114 vf=0.3722 kl=0.0014 | H(t/ptr/p1/p2)=1.30/0.15/0.31/0.00 | W(1/4/12)=21/12/10% T=170 gs=80.1s dt_m=2.08 | F=31 Res=0 Mic=42736 | mb=16 dt=7.01s tot=1991.5s
+[V4-PFSP@upd=310] exp_macro:ema=86.1%,cum=75.1%(n=6021,p=17%) | v4_macro_v1:ema=81.3%,cum=68.1%(n=6664,p=17%) | c3_t256_fork25:ema=79.9%,cum=56.4%(n=10220,p=17%) | c2_a_lam095:ema=90.1%,cum=60.8%(n=9301,p=17%) | c3_post_e1_self_t256:ema=88.3%,cum=84.7%(n=4609,p=17%) | c3_post_e2_cross_t256:ema=93.4%,cum=79.3%(n=5665,p=17%)
+  [SEARCH U315] B=16 K=8 R=2 H=64 | Q_spread=0.0506 (max 0.1635) | KL 0.1059->0.0887 | VF 0.4636->0.4632 (0.54s)
+  [SEARCH U320] B=16 K=8 R=2 H=64 | Q_spread=0.1539 (max 0.6280) | KL 0.2026->0.1555 | VF 0.7143->0.6773 (0.55s)
+[U  320/1000] WR= 80.8% (n=500) R=14.0 | pg=+0.0036 vf=0.3649 kl=0.0012 | H(t/ptr/p1/p2)=1.25/0.17/0.33/0.00 | W(1/4/12)=22/12/11% T=173 gs=83.8s dt_m=2.17 | F=42 Res=0 Mic=39910 | mb=16 dt=6.95s tot=2056.1s
+[V4-PFSP@upd=320] exp_macro:ema=84.3%,cum=75.4%(n=6265,p=17%) | v4_macro_v1:ema=80.7%,cum=68.5%(n=6881,p=17%) | c3_t256_fork25:ema=83.4%,cum=57.0%(n=10447,p=17%) | c2_a_lam095:ema=88.4%,cum=61.4%(n=9517,p=17%) | c3_post_e1_self_t256:ema=87.2%,cum=84.8%(n=4866,p=17%) | c3_post_e2_cross_t256:ema=92.6%,cum=79.8%(n=5875,p=17%)
+  [SEARCH U325] B=16 K=8 R=2 H=64 | Q_spread=0.1386 (max 0.9992) | KL 0.1432->0.1235 | VF 0.3897->0.3819 (0.59s)
+  [SEARCH U330] B=16 K=8 R=2 H=64 | Q_spread=0.1480 (max 0.5423) | KL 0.1243->0.1009 | VF 0.5570->0.5410 (0.54s)
+[U  330/1000] WR= 81.0% (n=500) R=13.8 | pg=+0.0162 vf=0.3650 kl=0.0008 | H(t/ptr/p1/p2)=1.23/0.17/0.32/0.00 | W(1/4/12)=23/12/12% T=175 gs=86.3s dt_m=2.24 | F=27 Res=0 Mic=37461 | mb=16 dt=6.83s tot=2121.1s
+[V4-PFSP@upd=330] exp_macro:ema=88.5%,cum=75.9%(n=6483,p=17%) | v4_macro_v1:ema=82.0%,cum=69.0%(n=7109,p=17%) | c3_t256_fork25:ema=84.0%,cum=57.5%(n=10654,p=17%) | c2_a_lam095:ema=90.6%,cum=62.2%(n=9772,p=17%) | c3_post_e1_self_t256:ema=86.6%,cum=84.9%(n=5099,p=17%) | c3_post_e2_cross_t256:ema=95.0%,cum=80.3%(n=6083,p=17%)
+  [SEARCH U335] B=16 K=8 R=2 H=64 | Q_spread=0.1423 (max 0.8396) | KL 0.2556->0.2022 | VF 0.2767->0.2577 (0.53s)
+  [SEARCH U340] B=16 K=8 R=2 H=64 | Q_spread=0.0729 (max 0.5610) | KL 0.0943->0.0825 | VF 0.5936->0.5506 (0.52s)
+[U  340/1000] WR= 80.1% (n=500) R=13.9 | pg=-0.0010 vf=0.3482 kl=0.0009 | H(t/ptr/p1/p2)=1.26/0.17/0.32/0.00 | W(1/4/12)=22/13/9% T=171 gs=78.9s dt_m=2.05 | F=27 Res=0 Mic=44665 | mb=16 dt=6.51s tot=2186.7s
+[V4-PFSP@upd=340] exp_macro:ema=88.0%,cum=76.3%(n=6722,p=17%) | v4_macro_v1:ema=84.0%,cum=69.4%(n=7319,p=17%) | c3_t256_fork25:ema=82.2%,cum=58.0%(n=10894,p=17%) | c2_a_lam095:ema=91.3%,cum=62.8%(n=9994,p=17%) | c3_post_e1_self_t256:ema=88.2%,cum=85.0%(n=5360,p=17%) | c3_post_e2_cross_t256:ema=93.1%,cum=80.7%(n=6305,p=17%)
+  [SEARCH U345] B=16 K=8 R=2 H=64 | Q_spread=0.0939 (max 0.4853) | KL 0.1109->0.0707 | VF 0.4952->0.4879 (0.56s)
+  [SEARCH U350] B=16 K=8 R=2 H=64 | Q_spread=0.1304 (max 1.0000) | KL 0.1619->0.1401 | VF 0.6085->0.5411 (0.53s)
+[U  350/1000] WR= 80.2% (n=500) R=13.9 | pg=+0.0177 vf=0.3898 kl=0.0012 | H(t/ptr/p1/p2)=1.28/0.18/0.31/0.00 | W(1/4/12)=23/13/8% T=171 gs=74.8s dt_m=1.94 | F=14 Res=0 Mic=46522 | mb=16 dt=6.64s tot=2249.8s
+[V4-PFSP@upd=350] exp_macro:ema=90.4%,cum=76.8%(n=6942,p=17%) | v4_macro_v1:ema=79.8%,cum=69.7%(n=7546,p=17%) | c3_t256_fork25:ema=84.9%,cum=58.6%(n=11120,p=17%) | c2_a_lam095:ema=89.2%,cum=63.4%(n=10214,p=17%) | c3_post_e1_self_t256:ema=89.6%,cum=85.2%(n=5574,p=17%) | c3_post_e2_cross_t256:ema=92.5%,cum=81.1%(n=6525,p=17%)
+  [SEARCH U355] B=16 K=8 R=2 H=64 | Q_spread=0.1435 (max 0.6240) | KL 0.1950->0.1710 | VF 0.6406->0.6139 (0.55s)
+  [SEARCH U360] B=16 K=8 R=2 H=64 | Q_spread=0.0886 (max 0.4664) | KL 0.1050->0.0720 | VF 0.4578->0.4409 (0.58s)
+[U  360/1000] WR= 77.3% (n=500) R=14.0 | pg=+0.0108 vf=0.3725 kl=0.0007 | H(t/ptr/p1/p2)=1.22/0.20/0.30/0.00 | W(1/4/12)=24/13/9% T=174 gs=77.3s dt_m=2.01 | F=13 Res=0 Mic=41773 | mb=16 dt=6.67s tot=2313.8s
+[V4-PFSP@upd=360] exp_macro:ema=91.6%,cum=77.3%(n=7163,p=17%) | v4_macro_v1:ema=79.6%,cum=70.0%(n=7792,p=17%) | c3_t256_fork25:ema=84.5%,cum=59.1%(n=11327,p=17%) | c2_a_lam095:ema=91.0%,cum=64.0%(n=10444,p=17%) | c3_post_e1_self_t256:ema=86.3%,cum=85.2%(n=5786,p=17%) | c3_post_e2_cross_t256:ema=93.0%,cum=81.5%(n=6763,p=17%)
+  [SEARCH U365] B=16 K=8 R=2 H=64 | Q_spread=0.1128 (max 0.4839) | KL 0.2393->0.2178 | VF 0.5893->0.5493 (0.57s)
+  [SEARCH U370] B=16 K=8 R=2 H=64 | Q_spread=0.0966 (max 0.3552) | KL 0.1369->0.1153 | VF 0.4327->0.4245 (0.54s)
+[U  370/1000] WR= 80.2% (n=500) R=13.9 | pg=-0.0111 vf=0.3728 kl=0.0007 | H(t/ptr/p1/p2)=1.16/0.19/0.31/0.00 | W(1/4/12)=23/11/13% T=179 gs=86.4s dt_m=2.25 | F=19 Res=0 Mic=38201 | mb=16 dt=7.39s tot=2378.3s
+[V4-PFSP@upd=370] exp_macro:ema=90.5%,cum=77.6%(n=7363,p=17%) | v4_macro_v1:ema=77.0%,cum=70.3%(n=8055,p=17%) | c3_t256_fork25:ema=82.9%,cum=59.5%(n=11545,p=17%) | c2_a_lam095:ema=87.6%,cum=64.6%(n=10682,p=17%) | c3_post_e1_self_t256:ema=86.0%,cum=85.3%(n=6011,p=17%) | c3_post_e2_cross_t256:ema=91.2%,cum=81.8%(n=6994,p=17%)
+  [SEARCH U375] B=16 K=8 R=2 H=64 | Q_spread=0.1195 (max 0.4932) | KL 0.1339->0.1100 | VF 0.4878->0.4539 (0.55s)
+  [SEARCH U380] B=16 K=8 R=2 H=64 | Q_spread=0.1174 (max 0.3318) | KL 0.1138->0.0963 | VF 0.5148->0.4702 (0.56s)
+[U  380/1000] WR= 82.0% (n=500) R=13.8 | pg=+0.0002 vf=0.3603 kl=0.0004 | H(t/ptr/p1/p2)=1.14/0.19/0.35/0.00 | W(1/4/12)=26/11/12% T=174 gs=84.7s dt_m=2.21 | F=43 Res=0 Mic=35120 | mb=16 dt=7.02s tot=2444.1s
+[V4-PFSP@upd=380] exp_macro:ema=89.8%,cum=77.9%(n=7605,p=17%) | v4_macro_v1:ema=81.9%,cum=70.7%(n=8292,p=17%) | c3_t256_fork25:ema=83.9%,cum=60.0%(n=11785,p=17%) | c2_a_lam095:ema=90.6%,cum=65.1%(n=10894,p=17%) | c3_post_e1_self_t256:ema=87.9%,cum=85.4%(n=6242,p=17%) | c3_post_e2_cross_t256:ema=92.5%,cum=82.2%(n=7236,p=17%)
+  [SEARCH U385] B=16 K=8 R=2 H=64 | Q_spread=0.0875 (max 1.0000) | KL 0.0578->0.0441 | VF 0.5328->0.4976 (0.51s)
+  [SEARCH U390] B=16 K=8 R=2 H=64 | Q_spread=0.0941 (max 0.3836) | KL 0.1240->0.0665 | VF 0.5218->0.5110 (0.54s)
+[U  390/1000] WR= 84.1% (n=500) R=13.8 | pg=-0.0009 vf=0.3584 kl=0.0007 | H(t/ptr/p1/p2)=1.22/0.18/0.38/0.00 | W(1/4/12)=23/14/14% T=181 gs=94.5s dt_m=2.46 | F=88 Res=0 Mic=30361 | mb=16 dt=6.99s tot=2512.1s
+[V4-PFSP@upd=390] exp_macro:ema=89.5%,cum=78.3%(n=7853,p=17%) | v4_macro_v1:ema=82.4%,cum=71.0%(n=8530,p=17%) | c3_t256_fork25:ema=85.0%,cum=60.5%(n=12032,p=17%) | c2_a_lam095:ema=89.5%,cum=65.5%(n=11120,p=17%) | c3_post_e1_self_t256:ema=88.7%,cum=85.5%(n=6481,p=17%) | c3_post_e2_cross_t256:ema=93.2%,cum=82.6%(n=7484,p=17%)
+  [SEARCH U395] B=16 K=8 R=2 H=64 | Q_spread=0.1979 (max 1.0000) | KL 0.1220->0.0893 | VF 0.4660->0.4592 (0.55s)
+  [SEARCH U400] B=16 K=8 R=2 H=64 | Q_spread=0.1244 (max 0.4795) | KL 0.1596->0.1364 | VF 0.7920->0.7574 (0.54s)
+[U  400/1000] WR= 84.0% (n=500) R=13.6 | pg=+0.0013 vf=0.3636 kl=0.0009 | H(t/ptr/p1/p2)=1.21/0.18/0.36/0.00 | W(1/4/12)=22/16/12% T=179 gs=91.1s dt_m=2.36 | F=59 Res=0 Mic=33273 | mb=16 dt=6.67s tot=2578.3s
+[V4-PFSP@upd=400] exp_macro:ema=90.6%,cum=78.7%(n=8089,p=17%) | v4_macro_v1:ema=84.0%,cum=71.3%(n=8787,p=17%) | c3_t256_fork25:ema=86.2%,cum=61.0%(n=12249,p=17%) | c2_a_lam095:ema=90.1%,cum=66.0%(n=11344,p=17%) | c3_post_e1_self_t256:ema=88.5%,cum=85.6%(n=6729,p=17%) | c3_post_e2_cross_t256:ema=92.7%,cum=82.8%(n=7687,p=17%)
+  [SEARCH U405] B=16 K=8 R=2 H=64 | Q_spread=0.1021 (max 0.2996) | KL 0.2104->0.1706 | VF 0.6140->0.5901 (0.57s)
+  [SEARCH U410] B=16 K=8 R=2 H=64 | Q_spread=0.1744 (max 1.0000) | KL 0.2042->0.1701 | VF 0.5990->0.4424 (0.59s)
+[U  410/1000] WR= 82.5% (n=500) R=13.8 | pg=+0.0046 vf=0.3528 kl=0.0011 | H(t/ptr/p1/p2)=1.14/0.20/0.39/0.00 | W(1/4/12)=24/16/14% T=178 gs=95.4s dt_m=2.48 | F=76 Res=0 Mic=26471 | mb=16 dt=7.15s tot=2646.1s
+[V4-PFSP@upd=410] exp_macro:ema=92.3%,cum=79.1%(n=8316,p=17%) | v4_macro_v1:ema=85.2%,cum=71.7%(n=9030,p=17%) | c3_t256_fork25:ema=88.1%,cum=61.6%(n=12504,p=17%) | c2_a_lam095:ema=90.3%,cum=66.5%(n=11558,p=17%) | c3_post_e1_self_t256:ema=91.5%,cum=85.9%(n=6968,p=17%) | c3_post_e2_cross_t256:ema=91.9%,cum=83.1%(n=7918,p=17%)
+  [SEARCH U415] B=16 K=8 R=2 H=64 | Q_spread=0.0996 (max 0.6045) | KL 0.1312->0.1069 | VF 0.5488->0.5154 (0.54s)
+  [SEARCH U420] B=16 K=8 R=2 H=64 | Q_spread=0.1445 (max 0.5000) | KL 0.0663->0.0501 | VF 0.3551->0.3379 (0.56s)
+[U  420/1000] WR= 88.8% (n=500) R=13.8 | pg=-0.0112 vf=0.2673 kl=0.0008 | H(t/ptr/p1/p2)=1.25/0.23/0.39/0.00 | W(1/4/12)=17/14/19% T=192 gs=102.3s dt_m=2.66 | F=106 Res=0 Mic=28528 | mb=16 dt=7.33s tot=2713.9s
+[V4-PFSP@upd=420] exp_macro:ema=91.7%,cum=79.4%(n=8551,p=17%) | v4_macro_v1:ema=83.1%,cum=72.0%(n=9260,p=17%) | c3_t256_fork25:ema=87.6%,cum=62.1%(n=12759,p=17%) | c2_a_lam095:ema=90.8%,cum=67.1%(n=11817,p=17%) | c3_post_e1_self_t256:ema=86.9%,cum=85.9%(n=7205,p=17%) | c3_post_e2_cross_t256:ema=93.1%,cum=83.4%(n=8150,p=17%)
+  [SEARCH U425] B=16 K=8 R=2 H=64 | Q_spread=0.1201 (max 0.3301) | KL 0.2371->0.2021 | VF 0.4703->0.4584 (0.57s)
+  [SEARCH U430] B=16 K=8 R=2 H=64 | Q_spread=0.0789 (max 0.2966) | KL 0.0919->0.0759 | VF 0.4955->0.4842 (0.60s)
+[U  430/1000] WR= 82.2% (n=500) R=13.7 | pg=-0.0065 vf=0.3551 kl=0.0006 | H(t/ptr/p1/p2)=1.15/0.23/0.38/0.00 | W(1/4/12)=22/12/15% T=179 gs=95.7s dt_m=2.48 | F=55 Res=0 Mic=29553 | mb=16 dt=6.90s tot=2782.3s
+[V4-PFSP@upd=430] exp_macro:ema=92.7%,cum=79.8%(n=8817,p=17%) | v4_macro_v1:ema=84.5%,cum=72.3%(n=9494,p=17%) | c3_t256_fork25:ema=86.6%,cum=62.6%(n=13019,p=17%) | c2_a_lam095:ema=91.9%,cum=67.5%(n=12053,p=17%) | c3_post_e1_self_t256:ema=87.5%,cum=85.9%(n=7439,p=17%) | c3_post_e2_cross_t256:ema=95.0%,cum=83.8%(n=8368,p=17%)
+  [SEARCH U435] B=16 K=8 R=2 H=64 | Q_spread=0.1181 (max 0.5427) | KL 0.1312->0.1031 | VF 0.5403->0.5188 (0.57s)
+  [SEARCH U440] B=16 K=8 R=2 H=64 | Q_spread=0.1140 (max 0.5000) | KL 0.1206->0.0989 | VF 0.5066->0.4792 (0.59s)
+[U  440/1000] WR= 82.6% (n=500) R=14.1 | pg=-0.0036 vf=0.3497 kl=0.0008 | H(t/ptr/p1/p2)=1.12/0.22/0.40/0.00 | W(1/4/12)=21/12/16% T=180 gs=97.7s dt_m=2.54 | F=51 Res=0 Mic=27537 | mb=16 dt=6.95s tot=2848.0s
+[V4-PFSP@upd=440] exp_macro:ema=91.2%,cum=80.1%(n=9062,p=17%) | v4_macro_v1:ema=85.6%,cum=72.7%(n=9736,p=17%) | c3_t256_fork25:ema=86.2%,cum=63.0%(n=13256,p=17%) | c2_a_lam095:ema=90.1%,cum=68.0%(n=12314,p=17%) | c3_post_e1_self_t256:ema=88.1%,cum=86.0%(n=7651,p=17%) | c3_post_e2_cross_t256:ema=93.8%,cum=84.0%(n=8592,p=17%)
+  [SEARCH U445] B=16 K=8 R=2 H=64 | Q_spread=0.0587 (max 0.2380) | KL 0.0778->0.0621 | VF 0.5424->0.5068 (0.62s)
+  [SEARCH U450] B=16 K=8 R=2 H=64 | Q_spread=0.0658 (max 0.5000) | KL 0.0596->0.0475 | VF 0.3478->0.3438 (0.57s)
+[U  450/1000] WR= 84.8% (n=500) R=14.0 | pg=-0.0123 vf=0.3631 kl=0.0008 | H(t/ptr/p1/p2)=1.12/0.18/0.37/0.00 | W(1/4/12)=22/11/17% T=182 gs=99.3s dt_m=2.57 | F=30 Res=0 Mic=28005 | mb=16 dt=7.15s tot=2915.7s
+[V4-PFSP@upd=450] exp_macro:ema=90.5%,cum=80.4%(n=9324,p=17%) | v4_macro_v1:ema=81.2%,cum=72.8%(n=9990,p=17%) | c3_t256_fork25:ema=85.3%,cum=63.4%(n=13495,p=17%) | c2_a_lam095:ema=92.3%,cum=68.5%(n=12555,p=17%) | c3_post_e1_self_t256:ema=89.2%,cum=86.1%(n=7879,p=17%) | c3_post_e2_cross_t256:ema=95.9%,cum=84.3%(n=8822,p=17%)
+  [SEARCH U455] B=16 K=8 R=2 H=64 | Q_spread=0.0820 (max 0.3409) | KL 0.1895->0.1479 | VF 0.4792->0.4500 (0.58s)
+  [SEARCH U460] B=16 K=8 R=2 H=64 | Q_spread=0.1513 (max 0.6428) | KL 0.1281->0.1108 | VF 0.5635->0.5120 (0.57s)
+[U  460/1000] WR= 83.7% (n=500) R=14.0 | pg=+0.0001 vf=0.3611 kl=0.0010 | H(t/ptr/p1/p2)=1.18/0.19/0.38/0.00 | W(1/4/12)=22/14/12% T=177 gs=86.9s dt_m=2.26 | F=44 Res=0 Mic=28375 | mb=16 dt=6.76s tot=2982.2s
+[V4-PFSP@upd=460] exp_macro:ema=93.5%,cum=80.7%(n=9578,p=17%) | v4_macro_v1:ema=84.5%,cum=73.1%(n=10214,p=17%) | c3_t256_fork25:ema=85.9%,cum=63.8%(n=13736,p=17%) | c2_a_lam095:ema=90.0%,cum=68.9%(n=12807,p=17%) | c3_post_e1_self_t256:ema=86.8%,cum=86.1%(n=8084,p=17%) | c3_post_e2_cross_t256:ema=95.1%,cum=84.5%(n=9036,p=17%)
+[U  463/1000] WR= 83.6% (n=500) R=14.1 | pg=-0.0027 vf=0.2897 kl=0.0007 | H(t/ptr/p1/p2)=1.22/0.18/0.37/0.00 | W(1/4/12)=20/14/14% T=188 gs=90.6s dt_m=2.36 | F=21 Res=0 Mic=29154 | mb=16 dt=6.96s tot=3002.7s
+[V4-PFSP@upd=463] exp_macro:ema=94.0%,cum=80.8%(n=9659,p=17%) | v4_macro_v1:ema=83.7%,cum=73.2%(n=10275,p=17%) | c3_t256_fork25:ema=86.8%,cum=63.9%(n=13811,p=17%) | c2_a_lam095:ema=90.0%,cum=69.0%(n=12876,p=17%) | c3_post_e1_self_t256:ema=85.6%,cum=86.0%(n=8165,p=17%) | c3_post_e2_cross_t256:ema=96.2%,cum=84.7%(n=9105,p=17%)
+[V5-PPO DONE] arch=oracle_ptr | updates=463 | env_ticks=856453416 | awake_dec=72743504 | W/D/L=179053/615/51558 | wall=3002.8s | saved=C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase3c\v5_3c_sparring\latest.pt
