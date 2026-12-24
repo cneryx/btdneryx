@@ -1,0 +1,84 @@
+[CLI] rl/train_spatial.py --init-ckpt checkpoints_phase2_c2\c2_a_lam095\spatial_latest.pt --critic-arch separate_gru --vf-loss bce --sim2real --mode 0 --league-dir checkpoints_phase2_c2\stage2_targets\c2_a_lam095 --league-frac 1.0 --num-envs 1024 --rollout-steps 128 --gamma 1.0 --gae-lambda 0.95 --shaping 0.0 --no-async-ppo --ppo-epochs 2 --target-kl 0.02 --lr 2e-4 --lr-end 3e-5 --lr-schedule cosine --ent-coef 0.004 --ent-coef-end 0.0005 --spatial-ent-coef 0.00012 --spatial-ent-coef-end 0.000015 --critic-warmup-updates 15 --bc-kl-coef 0.0 --type-explore-eps 0.0 --coarse-explore-eps 0.0 --eval-games 0 --updates 650 --cycle-updates 0 --fork-prob 0.0 --seed 8101 --run-name c2_post_e1_self_a --save-dir checkpoints_phase2_c2\c2_post_e1_self_a --log-file logs\phase2_c2\c2_post_e1_self_a.log
+[PROVENANCE] sim_hash=f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc SIM_PHYSICS_VERSION=btdb-sim-v2026.4-parity V4_MASK_VERSION=v4-mask-2026.4-ace2s-24sends
+[SPATIAL-PPO] Loaded checkpoints_phase2_c2\c2_a_lam095\spatial_latest.pt (start_upd=0, hidden=512/384, ptr=64, critic=separate_gru, vf=bce)
+[LEAGUE] Loaded 1 snapshots: target_c2_a_lam095(s2r=1)
+[SPATIAL-PPO] envs=1024 (halves=2x512, ext_p1=1024, learners=1024), mode=0, drills=False, critic=separate_gru/bce, sim2real=True, mask=v4-mask-2026.4-ace2s-24sends, seed=8101, league=1 (2-slot drain PFSP), cuda_graph=True+fused_cf, async_vtrace=False
+upd=    1 | sps= 161.7k | ep=   0 WR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.671 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   10 | sps= 297.2k | ep=1024 WR= 51.0% avgR=13.0 | pg=+0.0000 vf=0.684 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   20 | sps= 254.4k | ep=2048 WR= 48.3% avgR=13.0 | pg=+0.0018 vf=0.683 kl=0.0009 | entT=0.171 entC=1.18 entF=0.24
+upd=   30 | sps= 219.7k | ep=2048 WR= 36.7% avgR=12.9 | pg=+0.0000 vf=0.684 kl=0.0002 | entT=0.022 entC=0.23 entF=0.42
+upd=   40 | sps= 206.3k | ep=1312 WR= 36.4% avgR=13.0 | pg=+0.0003 vf=0.664 kl=0.0006 | entT=0.103 entC=1.62 entF=0.80
+upd=   50 | sps= 198.8k | ep=1761 WR= 37.2% avgR=13.0 | pg=+0.0000 vf=0.689 kl=0.0018 | entT=0.166 entC=1.22 entF=0.77
+[PFSP-STATS@upd=50] target_c2_a_lam095(s2r=1):cum=41.4%(g=8193,st=6553600,sw=1)
+upd=   60 | sps= 194.0k | ep=2047 WR= 17.7% avgR=13.0 | pg=+0.0006 vf=0.683 kl=0.0021 | entT=0.199 entC=1.05 entF=0.72
+upd=   70 | sps= 190.7k | ep=2045 WR= 25.2% avgR=13.0 | pg=+0.0002 vf=0.674 kl=0.0002 | entT=0.044 entC=0.88 entF=1.08
+upd=   80 | sps= 188.6k | ep=1222 WR= 37.1% avgR=13.0 | pg=-0.0001 vf=0.581 kl=0.0009 | entT=0.228 entC=1.68 entF=0.89
+upd=   90 | sps= 186.8k | ep=1855 WR= 42.4% avgR=13.0 | pg=-0.0004 vf=0.579 kl=0.0015 | entT=0.258 entC=1.92 entF=0.78
+upd=  100 | sps= 185.2k | ep=2046 WR= 37.1% avgR=13.0 | pg=+0.0014 vf=0.608 kl=0.0051 | entT=0.162 entC=0.91 entF=0.58
+[PFSP-STATS@upd=100] target_c2_a_lam095(s2r=1):cum=36.0%(g=17408,st=13107200,sw=1)
+upd=  110 | sps= 183.8k | ep=2021 WR= 43.6% avgR=13.0 | pg=-0.0001 vf=0.629 kl=0.0003 | entT=0.075 entC=1.50 entF=1.09
+upd=  120 | sps= 182.7k | ep=1180 WR= 41.9% avgR=13.0 | pg=-0.0002 vf=0.678 kl=0.0006 | entT=0.197 entC=2.38 entF=0.59
+upd=  130 | sps= 181.9k | ep=1920 WR= 39.3% avgR=13.0 | pg=+0.0010 vf=0.689 kl=0.0013 | entT=0.222 entC=2.15 entF=0.46
+upd=  140 | sps= 181.1k | ep=2047 WR= 35.0% avgR=12.9 | pg=-0.0007 vf=0.689 kl=0.0005 | entT=0.153 entC=1.58 entF=0.91
+upd=  150 | sps= 180.3k | ep=1896 WR= 30.4% avgR=12.8 | pg=+0.0002 vf=0.590 kl=0.0014 | entT=0.192 entC=1.81 entF=0.98
+[PFSP-STATS@upd=150] target_c2_a_lam095(s2r=1):cum=36.6%(g=26472,st=19660800,sw=1)
+upd=  160 | sps= 179.7k | ep=1369 WR= 41.1% avgR=12.8 | pg=+0.0001 vf=0.640 kl=0.0015 | entT=0.193 entC=2.70 entF=1.02
+upd=  170 | sps= 179.3k | ep=1860 WR= 55.6% avgR=12.9 | pg=-0.0007 vf=0.680 kl=0.0011 | entT=0.199 entC=1.11 entF=0.34
+upd=  180 | sps= 178.7k | ep=2040 WR= 64.6% avgR=13.0 | pg=-0.0002 vf=0.680 kl=0.0004 | entT=0.148 entC=1.31 entF=0.75
+upd=  190 | sps= 178.3k | ep=1723 WR= 66.0% avgR=13.0 | pg=-0.0003 vf=0.642 kl=0.0003 | entT=0.121 entC=2.12 entF=0.96
+upd=  200 | sps= 177.9k | ep=1459 WR= 72.0% avgR=13.0 | pg=-0.0001 vf=0.636 kl=0.0007 | entT=0.145 entC=1.65 entF=0.49
+[PFSP-STATS@upd=200] target_c2_a_lam095(s2r=1):cum=42.4%(g=34923,st=26214400,sw=1)
+upd=  210 | sps= 177.6k | ep=1942 WR= 75.1% avgR=13.0 | pg=-0.0000 vf=0.647 kl=0.0009 | entT=0.182 entC=0.91 entF=0.47
+upd=  220 | sps= 177.2k | ep=2011 WR= 77.7% avgR=13.0 | pg=+0.0002 vf=0.626 kl=0.0004 | entT=0.123 entC=1.41 entF=0.92
+upd=  230 | sps= 177.0k | ep=1526 WR= 79.1% avgR=13.0 | pg=+0.0000 vf=0.510 kl=0.0004 | entT=0.144 entC=2.24 entF=1.18
+upd=  240 | sps= 176.8k | ep=1629 WR= 80.9% avgR=13.0 | pg=-0.0002 vf=0.511 kl=0.0006 | entT=0.159 entC=1.44 entF=0.73
+upd=  250 | sps= 176.6k | ep=2002 WR= 84.9% avgR=13.0 | pg=-0.0004 vf=0.513 kl=0.0004 | entT=0.166 entC=0.76 entF=0.51
+[PFSP-STATS@upd=250] target_c2_a_lam095(s2r=1):cum=50.1%(g=44033,st=32768000,sw=1)
+upd=  260 | sps= 176.3k | ep=1888 WR= 89.4% avgR=13.0 | pg=+0.0003 vf=0.444 kl=0.0007 | entT=0.126 entC=1.28 entF=1.10
+upd=  270 | sps= 176.2k | ep=1456 WR= 92.8% avgR=13.0 | pg=+0.0004 vf=0.257 kl=0.0012 | entT=0.164 entC=2.12 entF=1.71
+upd=  280 | sps= 176.0k | ep=1791 WR= 92.6% avgR=13.0 | pg=-0.0000 vf=0.260 kl=0.0005 | entT=0.171 entC=0.95 entF=0.70
+upd=  290 | sps= 175.8k | ep=2024 WR= 89.1% avgR=13.0 | pg=-0.0001 vf=0.284 kl=0.0003 | entT=0.137 entC=0.97 entF=0.81
+upd=  300 | sps= 175.7k | ep=1753 WR= 91.7% avgR=13.0 | pg=-0.0003 vf=0.236 kl=0.0008 | entT=0.160 entC=1.73 entF=1.60
+[PFSP-STATS@upd=300] target_c2_a_lam095(s2r=1):cum=57.0%(g=52945,st=39321600,sw=1)
+upd=  310 | sps= 175.5k | ep=1490 WR= 92.5% avgR=13.0 | pg=-0.0001 vf=0.191 kl=0.0007 | entT=0.179 entC=1.57 entF=1.37
+upd=  320 | sps= 175.3k | ep=1897 WR= 95.1% avgR=13.0 | pg=-0.0005 vf=0.234 kl=0.0009 | entT=0.175 entC=0.82 entF=0.64
+upd=  330 | sps= 175.2k | ep=1994 WR= 94.2% avgR=13.0 | pg=+0.0000 vf=0.260 kl=0.0005 | entT=0.133 entC=1.06 entF=1.01
+upd=  340 | sps= 175.1k | ep=1571 WR= 95.1% avgR=13.0 | pg=-0.0002 vf=0.198 kl=0.0005 | entT=0.139 entC=1.76 entF=1.70
+upd=  350 | sps= 175.0k | ep=1623 WR= 95.5% avgR=13.0 | pg=-0.0003 vf=0.201 kl=0.0007 | entT=0.163 entC=1.07 entF=1.01
+[PFSP-STATS@upd=350] target_c2_a_lam095(s2r=1):cum=62.2%(g=61520,st=45875200,sw=1)
+upd=  360 | sps= 174.9k | ep=1972 WR= 96.6% avgR=13.0 | pg=-0.0002 vf=0.233 kl=0.0005 | entT=0.162 entC=0.66 entF=0.68
+upd=  370 | sps= 174.8k | ep=1917 WR= 97.3% avgR=13.0 | pg=+0.0000 vf=0.184 kl=0.0005 | entT=0.127 entC=0.95 entF=1.21
+upd=  380 | sps= 174.6k | ep=1523 WR= 97.3% avgR=13.0 | pg=-0.0000 vf=0.163 kl=0.0004 | entT=0.162 entC=1.20 entF=1.55
+upd=  390 | sps= 174.6k | ep=1716 WR= 96.5% avgR=13.0 | pg=-0.0002 vf=0.159 kl=0.0006 | entT=0.188 entC=0.65 entF=0.81
+upd=  400 | sps= 174.5k | ep=1997 WR= 96.8% avgR=13.0 | pg=-0.0001 vf=0.148 kl=0.0003 | entT=0.150 entC=0.67 entF=0.85
+[PFSP-STATS@upd=400] target_c2_a_lam095(s2r=1):cum=66.7%(g=70645,st=52428800,sw=1)
+upd=  410 | sps= 174.4k | ep=1815 WR= 96.6% avgR=13.0 | pg=-0.0000 vf=0.129 kl=0.0002 | entT=0.132 entC=0.91 entF=1.38
+upd=  420 | sps= 174.4k | ep=1508 WR= 97.3% avgR=13.0 | pg=-0.0002 vf=0.147 kl=0.0007 | entT=0.183 entC=1.09 entF=1.36
+upd=  430 | sps= 174.3k | ep=1829 WR= 96.3% avgR=13.0 | pg=-0.0003 vf=0.101 kl=0.0008 | entT=0.190 entC=0.68 entF=0.66
+upd=  440 | sps= 174.2k | ep=1988 WR= 97.5% avgR=13.0 | pg=-0.0000 vf=0.099 kl=0.0002 | entT=0.138 entC=0.76 entF=1.03
+upd=  450 | sps= 174.1k | ep=1680 WR= 97.8% avgR=13.0 | pg=-0.0000 vf=0.093 kl=0.0009 | entT=0.154 entC=1.02 entF=1.53
+[PFSP-STATS@upd=450] target_c2_a_lam095(s2r=1):cum=70.0%(g=79465,st=58982400,sw=1)
+upd=  460 | sps= 174.0k | ep=1576 WR= 97.4% avgR=13.0 | pg=+0.0000 vf=0.075 kl=0.0015 | entT=0.183 entC=0.84 entF=1.10
+upd=  470 | sps= 174.0k | ep=1911 WR= 97.1% avgR=13.0 | pg=+0.0000 vf=0.077 kl=0.0002 | entT=0.167 entC=0.69 entF=0.72
+upd=  480 | sps= 173.9k | ep=1945 WR= 97.9% avgR=13.0 | pg=-0.0002 vf=0.086 kl=0.0002 | entT=0.129 entC=0.94 entF=1.23
+upd=  490 | sps= 173.8k | ep=1575 WR= 97.5% avgR=13.0 | pg=-0.0002 vf=0.120 kl=0.0003 | entT=0.159 entC=0.84 entF=1.49
+upd=  500 | sps= 173.8k | ep=1672 WR= 96.7% avgR=13.0 | pg=+0.0005 vf=0.128 kl=0.0008 | entT=0.175 entC=0.51 entF=0.88
+[PFSP-STATS@upd=500] target_c2_a_lam095(s2r=1):cum=72.7%(g=88144,st=65536000,sw=1)
+upd=  510 | sps= 173.7k | ep=1962 WR= 98.0% avgR=13.0 | pg=-0.0003 vf=0.135 kl=0.0005 | entT=0.158 entC=0.67 entF=0.76
+upd=  520 | sps= 173.7k | ep=1857 WR= 97.8% avgR=13.0 | pg=-0.0002 vf=0.135 kl=0.0002 | entT=0.126 entC=0.81 entF=1.23
+upd=  530 | sps= 173.6k | ep=1542 WR= 97.4% avgR=13.0 | pg=+0.0002 vf=0.127 kl=0.0009 | entT=0.154 entC=0.69 entF=1.34
+upd=  540 | sps= 173.6k | ep=1766 WR= 96.5% avgR=13.0 | pg=-0.0003 vf=0.112 kl=0.0006 | entT=0.185 entC=0.54 entF=0.74
+upd=  550 | sps= 173.5k | ep=1980 WR= 97.6% avgR=13.0 | pg=-0.0001 vf=0.113 kl=0.0002 | entT=0.151 entC=0.74 entF=0.82
+[PFSP-STATS@upd=550] target_c2_a_lam095(s2r=1):cum=75.0%(g=97251,st=72089600,sw=1)
+upd=  560 | sps= 173.5k | ep=1769 WR= 96.8% avgR=13.0 | pg=-0.0002 vf=0.105 kl=0.0002 | entT=0.127 entC=0.86 entF=1.32
+upd=  570 | sps= 173.4k | ep=1559 WR= 97.6% avgR=13.0 | pg=-0.0001 vf=0.100 kl=0.0002 | entT=0.174 entC=0.75 entF=1.21
+upd=  580 | sps= 173.4k | ep=1842 WR= 98.2% avgR=13.0 | pg=-0.0002 vf=0.098 kl=0.0004 | entT=0.178 entC=0.59 entF=0.69
+upd=  590 | sps= 173.3k | ep=1963 WR= 98.0% avgR=13.0 | pg=-0.0001 vf=0.109 kl=0.0002 | entT=0.119 entC=0.76 entF=0.97
+upd=  600 | sps= 173.3k | ep=1691 WR= 98.5% avgR=13.0 | pg=+0.0000 vf=0.093 kl=0.0003 | entT=0.127 entC=0.83 entF=1.35
+[PFSP-STATS@upd=600] target_c2_a_lam095(s2r=1):cum=76.9%(g=106075,st=78643200,sw=1)
+upd=  610 | sps= 173.2k | ep=1597 WR= 98.7% avgR=13.0 | pg=-0.0001 vf=0.081 kl=0.0010 | entT=0.167 entC=0.73 entF=1.07
+upd=  620 | sps= 173.2k | ep=1904 WR= 98.3% avgR=13.0 | pg=-0.0003 vf=0.082 kl=0.0003 | entT=0.168 entC=0.56 entF=0.62
+upd=  630 | sps= 173.1k | ep=1929 WR= 98.0% avgR=13.0 | pg=-0.0003 vf=0.073 kl=0.0001 | entT=0.111 entC=0.81 entF=1.02
+upd=  640 | sps= 173.1k | ep=1615 WR= 98.4% avgR=13.0 | pg=-0.0001 vf=0.076 kl=0.0001 | entT=0.126 entC=0.83 entF=1.45
+upd=  650 | sps= 173.1k | ep=1661 WR= 98.1% avgR=13.0 | pg=-0.0000 vf=0.068 kl=0.0003 | entT=0.175 entC=0.55 entF=0.88
+[PFSP-STATS@upd=650] target_c2_a_lam095(s2r=1):cum=78.6%(g=114781,st=85196800,sw=1)

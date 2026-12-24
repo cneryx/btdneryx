@@ -1,0 +1,116 @@
+{
+  "stage": "stage1_c2_b_lam099",
+  "run_name": "c2_b_lam099",
+  "lineage": "B",
+  "phase0_baseline_name": "lam099_s301",
+  "prior_self_name": "pilot_b_lam099",
+  "gae_lambda": 0.99,
+  "ent_coef": 0.001,
+  "ent_coef_end": 0.00025,
+  "seed": 6202,
+  "init_ckpt": "checkpoints_phase2/pilot_b_lam099/spatial_latest.pt",
+  "init_ckpt_sha256": "660454a1b37dd04d50a6d711332e9770bc3e9db2743806f3e874e783c0179f10",
+  "pool_dir": "checkpoints_phase2_c2/pool_b",
+  "pool_entries": [
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/v4_macro_v1.pt",
+      "name": "v4_macro_v1",
+      "source": "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+      "sha256": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/exp_macro.pt",
+      "name": "exp_macro",
+      "source": "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+      "sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/exp_g3.pt",
+      "name": "exp_g3",
+      "source": "checkpoints_psro/exp_g3/spatial_latest.pt",
+      "sha256": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/v4_psro_g3.pt",
+      "name": "v4_psro_g3",
+      "source": "checkpoints_psro/v4_psro_g3/spatial_latest.pt",
+      "sha256": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/old_c1_e2_cross_b.pt",
+      "name": "old_c1_e2_cross_b",
+      "source": "checkpoints_phase2/c1_e2_cross_b/spatial_latest.pt",
+      "sha256": "91b24dbb4e72db3683476b4d7d04fd6ca9201fe5ad1df74de4cf20190d5dc19c",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    },
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/prior_self_c1.pt",
+      "name": "prior_self_c1",
+      "source": "checkpoints_phase2/pilot_b_lam099/spatial_latest.pt",
+      "sha256": "660454a1b37dd04d50a6d711332e9770bc3e9db2743806f3e874e783c0179f10",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    },
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/newest_c2_e1_self_b.pt",
+      "name": "newest_c2_e1_self_b",
+      "source": "checkpoints_phase2/post_e1_self_b/spatial_latest.pt",
+      "sha256": "c4b8c178629c8a6c719ceb677f6f19ba52ead5d3dd01fa1bb126171211528bf3",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    },
+    {
+      "pool_file": "checkpoints_phase2_c2/pool_b/newest_c2_e2_cross_b.pt",
+      "name": "newest_c2_e2_cross_b",
+      "source": "checkpoints_phase2/post_e2_cross_b/spatial_latest.pt",
+      "sha256": "a20f32b8792800e4d584599890d76753dc9c4c5e40eb8f7b845e92f7474831de",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    }
+  ],
+  "pool_shas": {
+    "v4_macro_v1.pt": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+    "exp_macro.pt": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+    "exp_g3.pt": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f",
+    "v4_psro_g3.pt": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b",
+    "old_c1_e2_cross_b.pt": "91b24dbb4e72db3683476b4d7d04fd6ca9201fe5ad1df74de4cf20190d5dc19c",
+    "prior_self_c1.pt": "660454a1b37dd04d50a6d711332e9770bc3e9db2743806f3e874e783c0179f10",
+    "newest_c2_e1_self_b.pt": "c4b8c178629c8a6c719ceb677f6f19ba52ead5d3dd01fa1bb126171211528bf3",
+    "newest_c2_e2_cross_b.pt": "a20f32b8792800e4d584599890d76753dc9c4c5e40eb8f7b845e92f7474831de"
+  },
+  "cycle_snapshots": {
+    "spatial_c1": {
+      "path": "checkpoints_phase2_c2/pool_b/spatial_c1.pt",
+      "update": 500,
+      "sha256": "a83c91384b53c988173f5447df57585198fa9a44c74cf99eef758873b82d50cc"
+    },
+    "spatial_c2": {
+      "path": "checkpoints_phase2_c2/pool_b/spatial_c2.pt",
+      "update": 1000,
+      "sha256": "1ebb5600c5c83a7f5600086712b555b55426726209729f7dcd682ee70ebe8092"
+    }
+  },
+  "pool_isolation_verified": true,
+  "completed_utc": "2026-12-24T11:43:20Z",
+  "elapsed_s": 823.17,
+  "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+  "v4_mask_version": "v4-mask-2026.4-ace2s-24sends",
+  "updates": 1000,
+  "num_envs": 1024,
+  "rollout_steps": 128,
+  "learners": 1344,
+  "total_learner_transitions": 172032000,
+  "ckpt_path": "checkpoints_phase2_c2/c2_b_lam099/spatial_latest.pt",
+  "ckpt_sha256": "6aa0073da3c1dcfd12bd60a7a4517916bd2e1abf9049b2a49bf756a1eb55d49a",
+  "log_file": "logs/phase2_c2/c2_b_lam099.log",
+  "final_pfsp_stats": "[PFSP-STATS@upd=1000] exp_g3(s2r=1):ema=98.0%/cum=95.7%(g=3280,st=2187630,sw=9) | exp_macro(s2r=1):ema=98.6%/cum=96.5%(g=3651,st=2732973,sw=10) | v4_macro_v1(s2r=1):ema=96.7%/cum=94.2%(g=2139,st=1606795,sw=6) | v4_psro_g3(s2r=1):ema=88.6%/cum=89.8%(g=4348,st=3287680,sw=13) | old_c1_e2_cross_b(s2r=1):ema=90.4%/cum=86.8%(g=4120,st=3009517,sw=12) | prior_self_c1(s2r=1):ema=58.9%/cum=53.6%(g=7685,st=5654419,sw=21) | newest_c2_e1_self_b(s2r=1):ema=97.4%/cum=87.9%(g=15577,st=10288595,sw=40) | newest_c2_e2_cross_b(s2r=1):ema=99.7%/cum=98.1%(g=14593,st=8800332,sw=34) | spatial_c1(s2r=1):ema=56.4%/cum=52.9%(g=4536,st=3392059,sw=14) | spatial_c2(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)"
+}
