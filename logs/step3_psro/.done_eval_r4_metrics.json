@@ -1,0 +1,25 @@
+{
+  "stage": "eval_r4_metrics",
+  "completed_utc": "2026-12-24T01:36:00Z",
+  "elapsed_s": 1019.27,
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_r4_metrics.py",
+    "--ckpts",
+    "v4_macro_v1=checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+    "v4_skill_cf=checkpoints_step2_skills/v4_skill_cf.pt",
+    "v4_psro_g1=checkpoints_psro/v4_psro_g1/spatial_latest.pt",
+    "v4_psro_g2=checkpoints_psro/v4_psro_g2/spatial_latest.pt",
+    "v4_psro_g3=checkpoints_psro/v4_psro_g3/spatial_latest.pt",
+    "--games",
+    "400",
+    "--sim2real",
+    "--seed",
+    "2026",
+    "--out-md",
+    "logs\\step3_psro\\psro_r4_metrics.md",
+    "--out-json",
+    "logs\\step3_psro\\psro_r4_metrics.json"
+  ]
+}

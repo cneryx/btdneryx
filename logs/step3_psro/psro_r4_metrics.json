@@ -1,0 +1,1650 @@
+{
+  "timestamp_utc": "2026-12-24T01:36:00Z",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "games": 400,
+  "frame_skip": 6,
+  "sim2real": true,
+  "elapsed_s": 1017.38,
+  "candidates": {
+    "v4_macro_v1": {
+      "ckpt_path": "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+      "update": 2200,
+      "critic_arch": "separate_gru",
+      "vf_loss": "bce",
+      "sim2real": true,
+      "placement_oracle_overall": {
+        "dart": {
+          "n": 11292,
+          "mean": 37.8,
+          "median_of_matchups": 41.05
+        },
+        "jugg": {
+          "n": 4109,
+          "mean": 66.73,
+          "median_of_matchups": 72.31
+        },
+        "ace": {
+          "n": 5803,
+          "mean": 65.81,
+          "median_of_matchups": 72.15
+        },
+        "farm": {
+          "n": 17933,
+          "mean": 84.82,
+          "median_of_matchups": 86.32
+        }
+      },
+      "matches": {
+        "v4_macro_v1": {
+          "completed": 400,
+          "wins": 54,
+          "draws": 297,
+          "losses": 49,
+          "wr_pct": 50.62,
+          "ci_lo_pct": 45.74,
+          "ci_hi_pct": 55.5,
+          "avg_round": 17.72,
+          "median_round": 18.0,
+          "max_round": 18,
+          "r18_pct": 92.5,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 8.13,
+          "tower_boost": 2.853,
+          "bloon_boost": 0.917,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 2135,
+              "median": 41.05,
+              "mean": 35.79
+            },
+            "jugg": {
+              "n": 859,
+              "median": 64.92,
+              "mean": 65.38
+            },
+            "ace": {
+              "n": 777,
+              "median": 79.97,
+              "mean": 77.04
+            },
+            "farm": {
+              "n": 3252,
+              "median": 86.38,
+              "mean": 86.6
+            }
+          },
+          "p0_wr_pct": 48.75,
+          "p1_wr_pct": 52.5,
+          "p0_p1_skew_pp": -3.75
+        },
+        "exploiter_vs_macro_v1": {
+          "completed": 400,
+          "wins": 6,
+          "draws": 0,
+          "losses": 394,
+          "wr_pct": 1.5,
+          "ci_lo_pct": 0.69,
+          "ci_hi_pct": 3.23,
+          "avg_round": 17.27,
+          "median_round": 18.0,
+          "max_round": 18,
+          "r18_pct": 66.2,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 6.188,
+          "tower_boost": 2.938,
+          "bloon_boost": 0.672,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 2153,
+              "median": 41.05,
+              "mean": 35.8
+            },
+            "jugg": {
+              "n": 869,
+              "median": 72.31,
+              "mean": 66.05
+            },
+            "ace": {
+              "n": 1119,
+              "median": 81.23,
+              "mean": 77.43
+            },
+            "farm": {
+              "n": 2475,
+              "median": 86.38,
+              "mean": 86.85
+            }
+          },
+          "p0_wr_pct": 1.0,
+          "p1_wr_pct": 2.0,
+          "p0_p1_skew_pp": -1.0
+        },
+        "v4_champ_v3": {
+          "completed": 400,
+          "wins": 305,
+          "draws": 81,
+          "losses": 14,
+          "wr_pct": 86.38,
+          "ci_lo_pct": 82.67,
+          "ci_hi_pct": 89.39,
+          "avg_round": 16.29,
+          "median_round": 18.0,
+          "max_round": 18,
+          "r18_pct": 54.5,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 7.857,
+          "tower_boost": 1.548,
+          "bloon_boost": 0.575,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 2020,
+              "median": 41.05,
+              "mean": 35.38
+            },
+            "jugg": {
+              "n": 802,
+              "median": 72.31,
+              "mean": 65.44
+            },
+            "ace": {
+              "n": 353,
+              "median": 72.15,
+              "mean": 67.64
+            },
+            "farm": {
+              "n": 3143,
+              "median": 86.32,
+              "mean": 85.84
+            }
+          },
+          "p0_wr_pct": 86.0,
+          "p1_wr_pct": 86.75,
+          "p0_p1_skew_pp": -0.75
+        },
+        "DFA_Ref": {
+          "completed": 400,
+          "wins": 80,
+          "draws": 0,
+          "losses": 320,
+          "wr_pct": 20.0,
+          "ci_lo_pct": 16.37,
+          "ci_hi_pct": 24.2,
+          "avg_round": 19.97,
+          "median_round": 20.0,
+          "max_round": 22,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.01,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 11.365,
+          "tower_boost": 1.015,
+          "bloon_boost": 1.052,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3336,
+              "median": 42.75,
+              "mean": 40.88
+            },
+            "jugg": {
+              "n": 1162,
+              "median": 72.31,
+              "mean": 67.5
+            },
+            "ace": {
+              "n": 1456,
+              "median": 59.18,
+              "mean": 57.38
+            },
+            "farm": {
+              "n": 4546,
+              "median": 86.04,
+              "mean": 83.53
+            }
+          },
+          "p0_wr_pct": 23.5,
+          "p1_wr_pct": 16.5,
+          "p0_p1_skew_pp": 7.0
+        },
+        "Grandmaster": {
+          "completed": 400,
+          "wins": 384,
+          "draws": 0,
+          "losses": 16,
+          "wr_pct": 96.0,
+          "ci_lo_pct": 93.6,
+          "ci_hi_pct": 97.52,
+          "avg_round": 18.37,
+          "median_round": 18.0,
+          "max_round": 20,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.022,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 11.293,
+          "tower_boost": 1.083,
+          "bloon_boost": 1.015,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 1648,
+              "median": 48.16,
+              "mean": 39.78
+            },
+            "jugg": {
+              "n": 417,
+              "median": 72.31,
+              "mean": 71.23
+            },
+            "ace": {
+              "n": 2098,
+              "median": 62.87,
+              "mean": 61.0
+            },
+            "farm": {
+              "n": 4517,
+              "median": 85.7,
+              "mean": 83.02
+            }
+          }
+        },
+        "heldout_lategame_r20_30": {
+          "completed": 400,
+          "wins": 205,
+          "draws": 0,
+          "losses": 195,
+          "wr_pct": 51.25,
+          "ci_lo_pct": 46.36,
+          "ci_hi_pct": 56.11,
+          "avg_round": 25.52,
+          "median_round": 25.0,
+          "max_round": 32,
+          "r18_pct": 100.0,
+          "r25_pct": 63.7,
+          "r30_pct": 16.5,
+          "upg_farm_p1": 0.0,
+          "max_plantation": 2.893,
+          "max_republic": 1.583,
+          "max_brf": 0.072,
+          "max_42_brf": 0.0,
+          "act_smfc": 2.058,
+          "act_gz": 0.03,
+          "place_farm": 0.233,
+          "tower_boost": 0.22,
+          "bloon_boost": 0.835,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 1539,
+              "median": 54.89,
+              "mean": 54.04
+            },
+            "jugg": {
+              "n": 1234,
+              "median": 71.13,
+              "mean": 65.57
+            },
+            "ace": {
+              "n": 313,
+              "median": 76.77,
+              "mean": 75.73
+            },
+            "farm": {
+              "n": 93,
+              "median": 69.4,
+              "mean": 69.17
+            }
+          },
+          "p0_wr_pct": 52.5,
+          "p1_wr_pct": 50.0,
+          "p0_p1_skew_pp": 2.5
+        }
+      }
+    },
+    "v4_skill_cf": {
+      "ckpt_path": "checkpoints_step2_skills/v4_skill_cf.pt",
+      "update": 280,
+      "critic_arch": "separate_gru",
+      "vf_loss": "bce",
+      "sim2real": true,
+      "placement_oracle_overall": {
+        "dart": {
+          "n": 27445,
+          "mean": 59.91,
+          "median_of_matchups": 62.49
+        },
+        "jugg": {
+          "n": 6265,
+          "mean": 78.17,
+          "median_of_matchups": 97.68
+        },
+        "ace": {
+          "n": 5493,
+          "mean": 76.06,
+          "median_of_matchups": 100.0
+        },
+        "farm": {
+          "n": 11182,
+          "mean": 97.61,
+          "median_of_matchups": 99.72
+        }
+      },
+      "matches": {
+        "v4_macro_v1": {
+          "completed": 400,
+          "wins": 10,
+          "draws": 0,
+          "losses": 390,
+          "wr_pct": 2.5,
+          "ci_lo_pct": 1.36,
+          "ci_hi_pct": 4.54,
+          "avg_round": 17.2,
+          "median_round": 18.0,
+          "max_round": 20,
+          "r18_pct": 75.2,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 6.58,
+          "max_plantation": 1.948,
+          "max_republic": 0.045,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.82,
+          "act_gz": 0.0,
+          "place_farm": 4.822,
+          "tower_boost": 2.945,
+          "bloon_boost": 0.043,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 4731,
+              "median": 62.49,
+              "mean": 60.59
+            },
+            "jugg": {
+              "n": 1166,
+              "median": 97.68,
+              "mean": 80.09
+            },
+            "ace": {
+              "n": 598,
+              "median": 100.0,
+              "mean": 81.6
+            },
+            "farm": {
+              "n": 1929,
+              "median": 99.72,
+              "mean": 98.38
+            }
+          },
+          "p0_wr_pct": 2.5,
+          "p1_wr_pct": 2.5,
+          "p0_p1_skew_pp": 0.0
+        },
+        "exploiter_vs_macro_v1": {
+          "completed": 400,
+          "wins": 9,
+          "draws": 0,
+          "losses": 391,
+          "wr_pct": 2.25,
+          "ci_lo_pct": 1.19,
+          "ci_hi_pct": 4.22,
+          "avg_round": 16.4,
+          "median_round": 18.0,
+          "max_round": 20,
+          "r18_pct": 60.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 5.732,
+          "max_plantation": 1.417,
+          "max_republic": 0.05,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.253,
+          "act_gz": 0.0,
+          "place_farm": 4.457,
+          "tower_boost": 2.955,
+          "bloon_boost": 0.028,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3974,
+              "median": 62.49,
+              "mean": 62.03
+            },
+            "jugg": {
+              "n": 1168,
+              "median": 97.68,
+              "mean": 78.98
+            },
+            "ace": {
+              "n": 619,
+              "median": 100.0,
+              "mean": 81.93
+            },
+            "farm": {
+              "n": 1783,
+              "median": 99.72,
+              "mean": 99.4
+            }
+          },
+          "p0_wr_pct": 3.0,
+          "p1_wr_pct": 1.5,
+          "p0_p1_skew_pp": 1.5
+        },
+        "v4_champ_v3": {
+          "completed": 400,
+          "wins": 32,
+          "draws": 0,
+          "losses": 368,
+          "wr_pct": 8.0,
+          "ci_lo_pct": 5.72,
+          "ci_hi_pct": 11.08,
+          "avg_round": 17.06,
+          "median_round": 18.0,
+          "max_round": 20,
+          "r18_pct": 76.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 6.875,
+          "max_plantation": 2.2,
+          "max_republic": 0.072,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 1.077,
+          "act_gz": 0.0,
+          "place_farm": 4.645,
+          "tower_boost": 2.95,
+          "bloon_boost": 0.06,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 5077,
+              "median": 62.49,
+              "mean": 60.65
+            },
+            "jugg": {
+              "n": 1034,
+              "median": 97.68,
+              "mean": 82.21
+            },
+            "ace": {
+              "n": 613,
+              "median": 100.0,
+              "mean": 82.19
+            },
+            "farm": {
+              "n": 1858,
+              "median": 99.72,
+              "mean": 97.57
+            }
+          },
+          "p0_wr_pct": 9.0,
+          "p1_wr_pct": 7.0,
+          "p0_p1_skew_pp": 2.0
+        },
+        "DFA_Ref": {
+          "completed": 400,
+          "wins": 6,
+          "draws": 0,
+          "losses": 394,
+          "wr_pct": 1.5,
+          "ci_lo_pct": 0.69,
+          "ci_hi_pct": 3.23,
+          "avg_round": 22.16,
+          "median_round": 22.0,
+          "max_round": 32,
+          "r18_pct": 100.0,
+          "r25_pct": 7.0,
+          "r30_pct": 0.8,
+          "upg_farm_p1": 14.83,
+          "max_plantation": 4.048,
+          "max_republic": 1.525,
+          "max_brf": 0.018,
+          "max_42_brf": 0.0,
+          "act_smfc": 2.21,
+          "act_gz": 0.068,
+          "place_farm": 8.002,
+          "tower_boost": 1.738,
+          "bloon_boost": 0.11,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 6816,
+              "median": 62.49,
+              "mean": 58.69
+            },
+            "jugg": {
+              "n": 1443,
+              "median": 97.68,
+              "mean": 76.01
+            },
+            "ace": {
+              "n": 2014,
+              "median": 87.32,
+              "mean": 72.0
+            },
+            "farm": {
+              "n": 3201,
+              "median": 99.72,
+              "mean": 96.93
+            }
+          },
+          "p0_wr_pct": 2.5,
+          "p1_wr_pct": 0.5,
+          "p0_p1_skew_pp": 2.0
+        },
+        "Grandmaster": {
+          "completed": 400,
+          "wins": 64,
+          "draws": 0,
+          "losses": 336,
+          "wr_pct": 16.0,
+          "ci_lo_pct": 12.73,
+          "ci_hi_pct": 19.91,
+          "avg_round": 20.97,
+          "median_round": 20.0,
+          "max_round": 28,
+          "r18_pct": 99.8,
+          "r25_pct": 13.2,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 11.312,
+          "max_plantation": 3.895,
+          "max_republic": 0.87,
+          "max_brf": 0.003,
+          "max_42_brf": 0.0,
+          "act_smfc": 2.007,
+          "act_gz": 0.083,
+          "place_farm": 6.027,
+          "tower_boost": 1.905,
+          "bloon_boost": 0.065,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 6847,
+              "median": 62.49,
+              "mean": 58.88
+            },
+            "jugg": {
+              "n": 1454,
+              "median": 97.68,
+              "mean": 75.23
+            },
+            "ace": {
+              "n": 1649,
+              "median": 94.79,
+              "mean": 74.53
+            },
+            "farm": {
+              "n": 2411,
+              "median": 99.72,
+              "mean": 96.6
+            }
+          }
+        },
+        "heldout_lategame_r20_30": {
+          "completed": 400,
+          "wins": 105,
+          "draws": 0,
+          "losses": 295,
+          "wr_pct": 26.25,
+          "ci_lo_pct": 22.18,
+          "ci_hi_pct": 30.77,
+          "avg_round": 25.98,
+          "median_round": 26.0,
+          "max_round": 32,
+          "r18_pct": 100.0,
+          "r25_pct": 66.8,
+          "r30_pct": 20.8,
+          "upg_farm_p1": 1.298,
+          "max_plantation": 3.047,
+          "max_republic": 2.0,
+          "max_brf": 0.15,
+          "max_42_brf": 0.005,
+          "act_smfc": 2.732,
+          "act_gz": 0.8,
+          "place_farm": 0.86,
+          "tower_boost": 0.223,
+          "bloon_boost": 0.077,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3074,
+              "median": 62.49,
+              "mean": 57.07
+            },
+            "jugg": {
+              "n": 1495,
+              "median": 71.13,
+              "mean": 65.6
+            },
+            "ace": {
+              "n": 2298,
+              "median": 99.96,
+              "mean": 81.5
+            },
+            "farm": {
+              "n": 344,
+              "median": 100.0,
+              "mean": 97.57
+            }
+          },
+          "p0_wr_pct": 30.0,
+          "p1_wr_pct": 22.5,
+          "p0_p1_skew_pp": 7.5
+        }
+      }
+    },
+    "v4_psro_g1": {
+      "ckpt_path": "checkpoints_psro/v4_psro_g1/spatial_latest.pt",
+      "update": 1200,
+      "critic_arch": "separate_gru",
+      "vf_loss": "bce",
+      "sim2real": true,
+      "placement_oracle_overall": {
+        "dart": {
+          "n": 17746,
+          "mean": 60.86,
+          "median_of_matchups": 70.19
+        },
+        "jugg": {
+          "n": 3365,
+          "mean": 74.92,
+          "median_of_matchups": 77.34
+        },
+        "ace": {
+          "n": 6443,
+          "mean": 75.93,
+          "median_of_matchups": 76.65
+        },
+        "farm": {
+          "n": 10978,
+          "mean": 57.26,
+          "median_of_matchups": 46.1
+        }
+      },
+      "matches": {
+        "v4_macro_v1": {
+          "completed": 400,
+          "wins": 98,
+          "draws": 9,
+          "losses": 293,
+          "wr_pct": 25.62,
+          "ci_lo_pct": 21.59,
+          "ci_hi_pct": 30.12,
+          "avg_round": 14.49,
+          "median_round": 14.0,
+          "max_round": 18,
+          "r18_pct": 29.5,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.107,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 2.127,
+          "tower_boost": 2.107,
+          "bloon_boost": 1.577,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 2687,
+              "median": 53.05,
+              "mean": 54.18
+            },
+            "jugg": {
+              "n": 1017,
+              "median": 79.56,
+              "mean": 75.39
+            },
+            "ace": {
+              "n": 1396,
+              "median": 76.65,
+              "mean": 76.41
+            },
+            "farm": {
+              "n": 851,
+              "median": 39.89,
+              "mean": 46.11
+            }
+          },
+          "p0_wr_pct": 25.25,
+          "p1_wr_pct": 26.0,
+          "p0_p1_skew_pp": -0.75
+        },
+        "exploiter_vs_macro_v1": {
+          "completed": 400,
+          "wins": 266,
+          "draws": 0,
+          "losses": 134,
+          "wr_pct": 66.5,
+          "ci_lo_pct": 61.74,
+          "ci_hi_pct": 70.95,
+          "avg_round": 11.65,
+          "median_round": 11.0,
+          "max_round": 18,
+          "r18_pct": 1.8,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.245,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 1.275,
+          "tower_boost": 1.535,
+          "bloon_boost": 1.015,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 1884,
+              "median": 40.22,
+              "mean": 46.83
+            },
+            "jugg": {
+              "n": 909,
+              "median": 75.29,
+              "mean": 73.72
+            },
+            "ace": {
+              "n": 842,
+              "median": 76.65,
+              "mean": 76.65
+            },
+            "farm": {
+              "n": 510,
+              "median": 39.97,
+              "mean": 47.4
+            }
+          },
+          "p0_wr_pct": 66.5,
+          "p1_wr_pct": 66.5,
+          "p0_p1_skew_pp": 0.0
+        },
+        "v4_champ_v3": {
+          "completed": 400,
+          "wins": 156,
+          "draws": 17,
+          "losses": 227,
+          "wr_pct": 41.12,
+          "ci_lo_pct": 36.41,
+          "ci_hi_pct": 46.01,
+          "avg_round": 16.46,
+          "median_round": 18.0,
+          "max_round": 19,
+          "r18_pct": 68.8,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.983,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.438,
+          "act_gz": 0.0,
+          "place_farm": 6.245,
+          "tower_boost": 2.43,
+          "bloon_boost": 1.962,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 4094,
+              "median": 70.54,
+              "mean": 64.01
+            },
+            "jugg": {
+              "n": 619,
+              "median": 77.34,
+              "mean": 74.72
+            },
+            "ace": {
+              "n": 1379,
+              "median": 76.65,
+              "mean": 75.76
+            },
+            "farm": {
+              "n": 2498,
+              "median": 46.1,
+              "mean": 57.17
+            }
+          },
+          "p0_wr_pct": 43.75,
+          "p1_wr_pct": 38.5,
+          "p0_p1_skew_pp": 5.25
+        },
+        "DFA_Ref": {
+          "completed": 400,
+          "wins": 22,
+          "draws": 0,
+          "losses": 378,
+          "wr_pct": 5.5,
+          "ci_lo_pct": 3.66,
+          "ci_hi_pct": 8.19,
+          "avg_round": 20.52,
+          "median_round": 20.0,
+          "max_round": 24,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 1.177,
+          "max_plantation": 0.025,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 1.03,
+          "act_gz": 0.0,
+          "place_farm": 12.502,
+          "tower_boost": 1.062,
+          "bloon_boost": 2.208,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 4857,
+              "median": 70.19,
+              "mean": 62.23
+            },
+            "jugg": {
+              "n": 409,
+              "median": 77.17,
+              "mean": 75.01
+            },
+            "ace": {
+              "n": 1674,
+              "median": 76.65,
+              "mean": 75.48
+            },
+            "farm": {
+              "n": 5001,
+              "median": 48.15,
+              "mean": 55.55
+            }
+          },
+          "p0_wr_pct": 5.5,
+          "p1_wr_pct": 5.5,
+          "p0_p1_skew_pp": 0.0
+        },
+        "Grandmaster": {
+          "completed": 400,
+          "wins": 389,
+          "draws": 0,
+          "losses": 11,
+          "wr_pct": 97.25,
+          "ci_lo_pct": 95.14,
+          "ci_hi_pct": 98.46,
+          "avg_round": 19.55,
+          "median_round": 20.0,
+          "max_round": 21,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 3.848,
+          "max_plantation": 0.975,
+          "max_republic": 0.013,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 1.095,
+          "act_gz": 0.0,
+          "place_farm": 5.295,
+          "tower_boost": 0.892,
+          "bloon_boost": 1.113,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 4224,
+              "median": 74.95,
+              "mean": 66.74
+            },
+            "jugg": {
+              "n": 411,
+              "median": 80.81,
+              "mean": 76.63
+            },
+            "ace": {
+              "n": 1152,
+              "median": 76.65,
+              "mean": 75.7
+            },
+            "farm": {
+              "n": 2118,
+              "median": 77.21,
+              "mean": 68.26
+            }
+          }
+        },
+        "heldout_lategame_r20_30": {
+          "completed": 400,
+          "wins": 211,
+          "draws": 1,
+          "losses": 188,
+          "wr_pct": 52.88,
+          "ci_lo_pct": 47.98,
+          "ci_hi_pct": 57.72,
+          "avg_round": 25.66,
+          "median_round": 26.0,
+          "max_round": 32,
+          "r18_pct": 100.0,
+          "r25_pct": 63.5,
+          "r30_pct": 19.2,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 2.893,
+          "max_republic": 1.585,
+          "max_brf": 0.072,
+          "max_42_brf": 0.0,
+          "act_smfc": 2.728,
+          "act_gz": 0.062,
+          "place_farm": 1.137,
+          "tower_boost": 0.182,
+          "bloon_boost": 0.97,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 2133,
+              "median": 69.71,
+              "mean": 61.57
+            },
+            "jugg": {
+              "n": 1229,
+              "median": 71.13,
+              "mean": 65.44
+            },
+            "ace": {
+              "n": 347,
+              "median": 74.93,
+              "mean": 66.05
+            },
+            "farm": {
+              "n": 455,
+              "median": 91.34,
+              "mean": 77.12
+            }
+          },
+          "p0_wr_pct": 56.5,
+          "p1_wr_pct": 49.25,
+          "p0_p1_skew_pp": 7.25
+        }
+      }
+    },
+    "v4_psro_g2": {
+      "ckpt_path": "checkpoints_psro/v4_psro_g2/spatial_latest.pt",
+      "update": 2200,
+      "critic_arch": "separate_gru",
+      "vf_loss": "bce",
+      "sim2real": true,
+      "placement_oracle_overall": {
+        "dart": {
+          "n": 25140,
+          "mean": 61.61,
+          "median_of_matchups": 66.57
+        },
+        "jugg": {
+          "n": 2560,
+          "mean": 56.43,
+          "median_of_matchups": 57.36
+        },
+        "ace": {
+          "n": 4162,
+          "mean": 72.87,
+          "median_of_matchups": 74.93
+        },
+        "farm": {
+          "n": 10061,
+          "mean": 82.58,
+          "median_of_matchups": 91.51
+        }
+      },
+      "matches": {
+        "v4_macro_v1": {
+          "completed": 400,
+          "wins": 154,
+          "draws": 53,
+          "losses": 193,
+          "wr_pct": 45.12,
+          "ci_lo_pct": 40.32,
+          "ci_hi_pct": 50.02,
+          "avg_round": 16.64,
+          "median_round": 18.0,
+          "max_round": 18,
+          "r18_pct": 69.2,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 2.033,
+          "tower_boost": 2.565,
+          "bloon_boost": 0.907,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 4732,
+              "median": 59.33,
+              "mean": 60.34
+            },
+            "jugg": {
+              "n": 504,
+              "median": 59.02,
+              "mean": 57.87
+            },
+            "ace": {
+              "n": 416,
+              "median": 74.93,
+              "mean": 73.24
+            },
+            "farm": {
+              "n": 813,
+              "median": 91.51,
+              "mean": 84.59
+            }
+          },
+          "p0_wr_pct": 48.25,
+          "p1_wr_pct": 42.0,
+          "p0_p1_skew_pp": 6.25
+        },
+        "exploiter_vs_macro_v1": {
+          "completed": 400,
+          "wins": 251,
+          "draws": 0,
+          "losses": 149,
+          "wr_pct": 62.75,
+          "ci_lo_pct": 57.91,
+          "ci_hi_pct": 67.35,
+          "avg_round": 13.93,
+          "median_round": 14.0,
+          "max_round": 18,
+          "r18_pct": 20.2,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 1.265,
+          "tower_boost": 2.07,
+          "bloon_boost": 0.51,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3823,
+              "median": 52.22,
+              "mean": 56.27
+            },
+            "jugg": {
+              "n": 651,
+              "median": 57.36,
+              "mean": 56.85
+            },
+            "ace": {
+              "n": 429,
+              "median": 74.93,
+              "mean": 74.19
+            },
+            "farm": {
+              "n": 506,
+              "median": 91.57,
+              "mean": 88.82
+            }
+          },
+          "p0_wr_pct": 66.5,
+          "p1_wr_pct": 59.0,
+          "p0_p1_skew_pp": 7.5
+        },
+        "v4_champ_v3": {
+          "completed": 400,
+          "wins": 249,
+          "draws": 49,
+          "losses": 102,
+          "wr_pct": 68.38,
+          "ci_lo_pct": 63.66,
+          "ci_hi_pct": 72.74,
+          "avg_round": 16.32,
+          "median_round": 17.0,
+          "max_round": 19,
+          "r18_pct": 49.2,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 2.913,
+          "tower_boost": 2.377,
+          "bloon_boost": 0.94,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 5412,
+              "median": 66.57,
+              "mean": 61.16
+            },
+            "jugg": {
+              "n": 584,
+              "median": 58.81,
+              "mean": 57.53
+            },
+            "ace": {
+              "n": 471,
+              "median": 74.93,
+              "mean": 74.1
+            },
+            "farm": {
+              "n": 1165,
+              "median": 91.51,
+              "mean": 85.49
+            }
+          },
+          "p0_wr_pct": 69.75,
+          "p1_wr_pct": 67.0,
+          "p0_p1_skew_pp": 2.75
+        },
+        "DFA_Ref": {
+          "completed": 400,
+          "wins": 59,
+          "draws": 1,
+          "losses": 340,
+          "wr_pct": 14.88,
+          "ci_lo_pct": 11.72,
+          "ci_hi_pct": 18.7,
+          "avg_round": 20.22,
+          "median_round": 20.0,
+          "max_round": 24,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.405,
+          "act_gz": 0.0,
+          "place_farm": 14.512,
+          "tower_boost": 1.16,
+          "bloon_boost": 1.883,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 7085,
+              "median": 72.0,
+              "mean": 64.04
+            },
+            "jugg": {
+              "n": 413,
+              "median": 48.06,
+              "mean": 54.72
+            },
+            "ace": {
+              "n": 1294,
+              "median": 72.87,
+              "mean": 72.12
+            },
+            "farm": {
+              "n": 5805,
+              "median": 90.94,
+              "mean": 79.45
+            }
+          },
+          "p0_wr_pct": 15.5,
+          "p1_wr_pct": 14.25,
+          "p0_p1_skew_pp": 1.25
+        },
+        "Grandmaster": {
+          "completed": 400,
+          "wins": 395,
+          "draws": 0,
+          "losses": 5,
+          "wr_pct": 98.75,
+          "ci_lo_pct": 97.11,
+          "ci_hi_pct": 99.46,
+          "avg_round": 19.61,
+          "median_round": 20.0,
+          "max_round": 20,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.29,
+          "act_gz": 0.0,
+          "place_farm": 4.43,
+          "tower_boost": 1.002,
+          "bloon_boost": 1.02,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 4088,
+              "median": 73.11,
+              "mean": 64.45
+            },
+            "jugg": {
+              "n": 408,
+              "median": 48.06,
+              "mean": 54.11
+            },
+            "ace": {
+              "n": 1552,
+              "median": 73.67,
+              "mean": 72.66
+            },
+            "farm": {
+              "n": 1772,
+              "median": 91.57,
+              "mean": 88.19
+            }
+          }
+        },
+        "heldout_lategame_r20_30": {
+          "completed": 400,
+          "wins": 230,
+          "draws": 2,
+          "losses": 168,
+          "wr_pct": 57.75,
+          "ci_lo_pct": 52.86,
+          "ci_hi_pct": 62.49,
+          "avg_round": 25.56,
+          "median_round": 25.0,
+          "max_round": 32,
+          "r18_pct": 100.0,
+          "r25_pct": 63.5,
+          "r30_pct": 20.5,
+          "upg_farm_p1": 0.0,
+          "max_plantation": 2.893,
+          "max_republic": 1.583,
+          "max_brf": 0.072,
+          "max_42_brf": 0.0,
+          "act_smfc": 2.388,
+          "act_gz": 0.107,
+          "place_farm": 1.18,
+          "tower_boost": 0.185,
+          "bloon_boost": 0.943,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3205,
+              "median": 62.14,
+              "mean": 63.21
+            },
+            "jugg": {
+              "n": 1237,
+              "median": 71.13,
+              "mean": 65.43
+            },
+            "ace": {
+              "n": 457,
+              "median": 64.17,
+              "mean": 61.77
+            },
+            "farm": {
+              "n": 472,
+              "median": 93.5,
+              "mean": 89.21
+            }
+          },
+          "p0_wr_pct": 60.5,
+          "p1_wr_pct": 55.0,
+          "p0_p1_skew_pp": 5.5
+        }
+      }
+    },
+    "v4_psro_g3": {
+      "ckpt_path": "checkpoints_psro/v4_psro_g3/spatial_latest.pt",
+      "update": 3200,
+      "critic_arch": "separate_gru",
+      "vf_loss": "bce",
+      "sim2real": true,
+      "placement_oracle_overall": {
+        "dart": {
+          "n": 17585,
+          "mean": 43.57,
+          "median_of_matchups": 44.52
+        },
+        "jugg": {
+          "n": 2126,
+          "mean": 60.17,
+          "median_of_matchups": 59.06
+        },
+        "ace": {
+          "n": 5383,
+          "mean": 78.42,
+          "median_of_matchups": 77.99
+        },
+        "farm": {
+          "n": 10748,
+          "mean": 77.55,
+          "median_of_matchups": 91.34
+        }
+      },
+      "matches": {
+        "v4_macro_v1": {
+          "completed": 400,
+          "wins": 69,
+          "draws": 262,
+          "losses": 69,
+          "wr_pct": 50.0,
+          "ci_lo_pct": 45.12,
+          "ci_hi_pct": 54.88,
+          "avg_round": 17.56,
+          "median_round": 18.0,
+          "max_round": 18,
+          "r18_pct": 87.2,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 3.312,
+          "tower_boost": 2.382,
+          "bloon_boost": 0.895,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3939,
+              "median": 41.33,
+              "mean": 42.49
+            },
+            "jugg": {
+              "n": 432,
+              "median": 59.06,
+              "mean": 62.84
+            },
+            "ace": {
+              "n": 315,
+              "median": 76.65,
+              "mean": 77.7
+            },
+            "farm": {
+              "n": 1325,
+              "median": 77.15,
+              "mean": 66.09
+            }
+          },
+          "p0_wr_pct": 51.0,
+          "p1_wr_pct": 49.0,
+          "p0_p1_skew_pp": 2.0
+        },
+        "exploiter_vs_macro_v1": {
+          "completed": 400,
+          "wins": 249,
+          "draws": 0,
+          "losses": 151,
+          "wr_pct": 62.25,
+          "ci_lo_pct": 57.4,
+          "ci_hi_pct": 66.86,
+          "avg_round": 15.31,
+          "median_round": 16.0,
+          "max_round": 18,
+          "r18_pct": 33.8,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.0,
+          "act_gz": 0.0,
+          "place_farm": 2.522,
+          "tower_boost": 2.163,
+          "bloon_boost": 0.38,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3414,
+              "median": 41.29,
+              "mean": 41.66
+            },
+            "jugg": {
+              "n": 448,
+              "median": 59.06,
+              "mean": 61.82
+            },
+            "ace": {
+              "n": 370,
+              "median": 76.65,
+              "mean": 77.93
+            },
+            "farm": {
+              "n": 1009,
+              "median": 91.34,
+              "mean": 81.98
+            }
+          },
+          "p0_wr_pct": 64.5,
+          "p1_wr_pct": 60.0,
+          "p0_p1_skew_pp": 4.5
+        },
+        "v4_champ_v3": {
+          "completed": 400,
+          "wins": 299,
+          "draws": 57,
+          "losses": 44,
+          "wr_pct": 81.88,
+          "ci_lo_pct": 77.8,
+          "ci_hi_pct": 85.34,
+          "avg_round": 15.75,
+          "median_round": 16.0,
+          "max_round": 18,
+          "r18_pct": 28.5,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.005,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.003,
+          "act_gz": 0.0,
+          "place_farm": 4.128,
+          "tower_boost": 2.305,
+          "bloon_boost": 0.357,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3880,
+              "median": 44.52,
+              "mean": 42.71
+            },
+            "jugg": {
+              "n": 428,
+              "median": 59.06,
+              "mean": 59.49
+            },
+            "ace": {
+              "n": 294,
+              "median": 78.85,
+              "mean": 77.64
+            },
+            "farm": {
+              "n": 1651,
+              "median": 91.45,
+              "mean": 82.11
+            }
+          },
+          "p0_wr_pct": 78.75,
+          "p1_wr_pct": 85.0,
+          "p0_p1_skew_pp": -6.25
+        },
+        "DFA_Ref": {
+          "completed": 400,
+          "wins": 37,
+          "draws": 1,
+          "losses": 362,
+          "wr_pct": 9.38,
+          "ci_lo_pct": 6.89,
+          "ci_hi_pct": 12.63,
+          "avg_round": 20.75,
+          "median_round": 21.0,
+          "max_round": 24,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.003,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.052,
+          "act_gz": 0.0,
+          "place_farm": 9.51,
+          "tower_boost": 1.04,
+          "bloon_boost": 0.963,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3055,
+              "median": 46.88,
+              "mean": 44.32
+            },
+            "jugg": {
+              "n": 414,
+              "median": 59.06,
+              "mean": 58.86
+            },
+            "ace": {
+              "n": 2296,
+              "median": 78.9,
+              "mean": 78.9
+            },
+            "farm": {
+              "n": 3804,
+              "median": 91.28,
+              "mean": 77.07
+            }
+          },
+          "p0_wr_pct": 10.5,
+          "p1_wr_pct": 8.25,
+          "p0_p1_skew_pp": 2.25
+        },
+        "Grandmaster": {
+          "completed": 400,
+          "wins": 395,
+          "draws": 0,
+          "losses": 5,
+          "wr_pct": 98.75,
+          "ci_lo_pct": 97.11,
+          "ci_hi_pct": 99.46,
+          "avg_round": 19.62,
+          "median_round": 20.0,
+          "max_round": 20,
+          "r18_pct": 100.0,
+          "r25_pct": 0.0,
+          "r30_pct": 0.0,
+          "upg_farm_p1": 0.01,
+          "max_plantation": 0.0,
+          "max_republic": 0.0,
+          "max_brf": 0.0,
+          "max_42_brf": 0.0,
+          "act_smfc": 0.347,
+          "act_gz": 0.0,
+          "place_farm": 7.397,
+          "tower_boost": 1.143,
+          "bloon_boost": 1.018,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3297,
+              "median": 50.45,
+              "mean": 47.15
+            },
+            "jugg": {
+              "n": 404,
+              "median": 59.06,
+              "mean": 57.55
+            },
+            "ace": {
+              "n": 2108,
+              "median": 77.99,
+              "mean": 78.19
+            },
+            "farm": {
+              "n": 2959,
+              "median": 91.34,
+              "mean": 79.25
+            }
+          }
+        },
+        "heldout_lategame_r20_30": {
+          "completed": 400,
+          "wins": 290,
+          "draws": 3,
+          "losses": 107,
+          "wr_pct": 72.88,
+          "ci_lo_pct": 68.32,
+          "ci_hi_pct": 77.0,
+          "avg_round": 26.05,
+          "median_round": 27.0,
+          "max_round": 32,
+          "r18_pct": 100.0,
+          "r25_pct": 63.7,
+          "r30_pct": 22.8,
+          "upg_farm_p1": 0.0,
+          "max_plantation": 2.893,
+          "max_republic": 1.583,
+          "max_brf": 0.072,
+          "max_42_brf": 0.0,
+          "act_smfc": 3.667,
+          "act_gz": 0.062,
+          "place_farm": 0.81,
+          "tower_boost": 0.23,
+          "bloon_boost": 1.105,
+          "placement_oracle_pct": {
+            "dart": {
+              "n": 3717,
+              "median": 52.15,
+              "mean": 52.24
+            },
+            "jugg": {
+              "n": 1235,
+              "median": 71.13,
+              "mean": 65.45
+            },
+            "ace": {
+              "n": 359,
+              "median": 73.67,
+              "mean": 62.4
+            },
+            "farm": {
+              "n": 324,
+              "median": 81.37,
+              "mean": 71.44
+            }
+          },
+          "p0_wr_pct": 74.0,
+          "p1_wr_pct": 71.75,
+          "p0_p1_skew_pp": 2.25
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "exploiter": "checkpoints_psro\\exp_g1\\spatial_latest.pt",
+  "target": "checkpoints_psro\\v4_psro_g1\\spatial_latest.pt",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "completed": 400,
+  "exp_wins": 394,
+  "draws": 3,
+  "tgt_wins": 3,
+  "exp_wr_pct": 98.88,
+  "ci_lo_pct": 97.28,
+  "ci_hi_pct": 99.54,
+  "exp_p0_wr_pct": 99.5,
+  "exp_p1_wr_pct": 98.25,
+  "avg_round_all": 13.94,
+  "avg_round_exp_wins": 13.94,
+  "median_round_exp_wins": 12.0,
+  "avg_round_exp_losses": 14.0,
+  "exp_win_round_hist": {
+    "9": 1,
+    "10": 26,
+    "11": 169,
+    "12": 12,
+    "13": 4,
+    "14": 13,
+    "15": 8,
+    "16": 11,
+    "17": 10,
+    "18": 140
+  },
+  "exp_loss_round_hist": {
+    "11": 1,
+    "13": 1,
+    "18": 1
+  },
+  "exp_per_win_actions": {
+    "PlaceDart": 7.19,
+    "PlaceFarm": 2.49,
+    "PlaceAce": 3.49,
+    "UpgDartP1": 8.04,
+    "UpgDartP2": 17.95,
+    "UpgFarmP1": 0.01,
+    "UpgFarmP2": 0.2,
+    "UpgAceP1": 0.51,
+    "UpgAceP2": 1.57,
+    "SellFarm": 2.17,
+    "SellDart": 1.59,
+    "CycleAcePath": 3.8,
+    "TowerBoost": 2.22,
+    "BloonBoost": 1.36,
+    "Send_GrpRed": 0.0,
+    "Send_SpcBlue": 1.55,
+    "Send_GrpBlue": 0.0,
+    "Send_SpcPink": 7.38,
+    "Send_GrpGreen": 0.0,
+    "Send_SpcBlack": 18.88,
+    "Send_GrpYellow": 0.15,
+    "Send_SpcWhite": 5.96,
+    "Send_GrpPink": 0.39,
+    "Send_SpcLead": 33.66,
+    "Send_GrpWhite": 0.04,
+    "Send_GrpBlack": 0.01,
+    "Send_GrpZebra": 0.18,
+    "Send_RegRainbow": 0.04,
+    "Send_CamoRegRainbow": 0.03,
+    "Send_FCCeram": 0.55,
+    "Send_MOAB": 0.41,
+    "SpikesGoal": 2.16,
+    "SpikesMid": 0.16,
+    "SellAce": 1.8,
+    "ToggleDartTarget": 0.17
+  },
+  "top_sends_per_exp_win": [
+    [
+      "Send_SpcLead",
+      33.66
+    ],
+    [
+      "Send_SpcBlack",
+      18.88
+    ],
+    [
+      "Send_SpcPink",
+      7.38
+    ],
+    [
+      "Send_SpcWhite",
+      5.96
+    ],
+    [
+      "Send_SpcBlue",
+      1.55
+    ],
+    [
+      "Send_FCCeram",
+      0.55
+    ],
+    [
+      "Send_MOAB",
+      0.41
+    ],
+    [
+      "Send_GrpPink",
+      0.39
+    ],
+    [
+      "Send_GrpZebra",
+      0.18
+    ],
+    [
+      "Send_GrpYellow",
+      0.15
+    ]
+  ],
+  "elapsed_s": 12.09
+}

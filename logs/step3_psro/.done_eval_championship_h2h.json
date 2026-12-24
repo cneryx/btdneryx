@@ -1,0 +1,29 @@
+{
+  "stage": "eval_championship_h2h",
+  "completed_utc": "2026-12-24T01:48:57Z",
+  "elapsed_s": 776.1,
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_spatial_scoreboard.py",
+    "--ckpts",
+    "checkpoints_psro/v4_psro_g3/spatial_latest.pt",
+    "checkpoints_psro/v4_psro_g2/spatial_latest.pt",
+    "checkpoints_psro/v4_psro_g1/spatial_latest.pt",
+    "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+    "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+    "checkpoints_psro/exp_g1/spatial_latest.pt",
+    "checkpoints_psro/exp_g2/spatial_latest.pt",
+    "checkpoints_psro/exp_g3/spatial_latest.pt",
+    "--games",
+    "400",
+    "--h2h",
+    "--per-ckpt-sim2real",
+    "--seed",
+    "2026",
+    "--out-md",
+    "logs\\step3_psro\\psro_championship_h2h.md",
+    "--out-json",
+    "logs\\step3_psro\\psro_championship_h2h.json"
+  ]
+}

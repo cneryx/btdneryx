@@ -1,0 +1,22 @@
+{
+  "stage": "gen2_exp_g2_diag",
+  "completed_utc": "2026-12-24T00:57:42Z",
+  "elapsed_s": 12.1,
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/analyze_exploiter_h2h.py",
+    "--exploiter",
+    "checkpoints_psro\\exp_g2\\spatial_latest.pt",
+    "--target",
+    "checkpoints_psro\\v4_psro_g2\\spatial_latest.pt",
+    "--games",
+    "400",
+    "--seed",
+    "1702",
+    "--out-md",
+    "logs\\step3_psro\\exp_g2_diag.md",
+    "--out-json",
+    "logs\\step3_psro\\exp_g2_diag.json"
+  ]
+}

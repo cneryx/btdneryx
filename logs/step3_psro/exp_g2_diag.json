@@ -1,0 +1,96 @@
+{
+  "exploiter": "checkpoints_psro\\exp_g2\\spatial_latest.pt",
+  "target": "checkpoints_psro\\v4_psro_g2\\spatial_latest.pt",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "completed": 400,
+  "exp_wins": 399,
+  "draws": 0,
+  "tgt_wins": 1,
+  "exp_wr_pct": 99.75,
+  "ci_lo_pct": 98.6,
+  "ci_hi_pct": 99.96,
+  "exp_p0_wr_pct": 99.5,
+  "exp_p1_wr_pct": 100.0,
+  "avg_round_all": 11.26,
+  "avg_round_exp_wins": 11.24,
+  "median_round_exp_wins": 11.0,
+  "avg_round_exp_losses": 17.0,
+  "exp_win_round_hist": {
+    "10": 1,
+    "11": 316,
+    "12": 72,
+    "13": 5,
+    "14": 4,
+    "15": 1
+  },
+  "exp_loss_round_hist": {
+    "17": 1
+  },
+  "exp_per_win_actions": {
+    "PlaceDart": 20.23,
+    "PlaceFarm": 3.1,
+    "UpgDartP1": 6.02,
+    "UpgDartP2": 19.75,
+    "SellFarm": 3.1,
+    "SellDart": 12.61,
+    "TowerBoost": 1.01,
+    "BloonBoost": 0.97,
+    "Send_GrpRed": 1.07,
+    "Send_SpcBlue": 0.69,
+    "Send_GrpBlue": 0.83,
+    "Send_SpcPink": 20.82,
+    "Send_GrpGreen": 0.06,
+    "Send_SpcBlack": 20.95,
+    "Send_GrpYellow": 0.1,
+    "Send_SpcWhite": 6.23,
+    "Send_GrpPink": 0.03,
+    "Send_SpcLead": 10.34,
+    "Send_GrpWhite": 0.01,
+    "Send_CamoLead": 0.35,
+    "SpikesGoal": 1.1,
+    "SpikesMid": 0.01
+  },
+  "top_sends_per_exp_win": [
+    [
+      "Send_SpcBlack",
+      20.95
+    ],
+    [
+      "Send_SpcPink",
+      20.82
+    ],
+    [
+      "Send_SpcLead",
+      10.34
+    ],
+    [
+      "Send_SpcWhite",
+      6.23
+    ],
+    [
+      "Send_GrpRed",
+      1.07
+    ],
+    [
+      "Send_GrpBlue",
+      0.83
+    ],
+    [
+      "Send_SpcBlue",
+      0.69
+    ],
+    [
+      "Send_CamoLead",
+      0.35
+    ],
+    [
+      "Send_GrpYellow",
+      0.1
+    ],
+    [
+      "Send_GrpGreen",
+      0.06
+    ]
+  ],
+  "elapsed_s": 10.25
+}
