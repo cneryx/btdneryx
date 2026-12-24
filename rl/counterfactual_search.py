@@ -56,18 +56,18 @@ HIGH_LEVERAGE_ROUNDS = frozenset((1, 3, 5, 8, 11, 13, 18, 20, 22))
 # Cash threshold (>= $250): obs[:, 7] = ln(cash + 1) / 12.0
 CASH_250_NORM = math.log(251.0) / 12.0
 
-# Macro action type indices in the 51-way V5 action space:
+# Macro action type indices in the V5 action space (52 types in v2026.4):
 #   3..=5   : PlaceDart / PlaceFarm / PlaceAce
 #   6..=8   : UpgradeP1 / UpgradeP2 / Sell
-#   16..=22 : Ability / CollectBank / ReservePlace(Dart/Farm/Ace) / ReserveUpgrade
+#   16..=22 : Ability / CollectBank / ReserveUpgrade / ReservePlace(Dart/Farm/Ace)
 #   24..=25 : TowerBoost / BloonBoost
-#   28..=50 : 23 Bloon Sends
+#   28..V5_NUM_TYPES : Bloon Sends (including SendGroupedRainbows = 51)
 MACRO_ACTION_TYPES: Tuple[int, ...] = (
     3, 4, 5,
     6, 7, 8,
     16, 17, 18, 19, 20, 21, 22,
     24, 25,
-    *tuple(range(28, 51)),
+    *tuple(range(28, V5_NUM_TYPES)),
 )
 
 # Farm / Reserve probe priority order (revives dead macro logits under --force-macro-probe)
@@ -110,6 +110,7 @@ class ConsequentialTrigger:
         self.cooldown_steps = int(cooldown_steps)
         self.cooldown = np.zeros((self.num_envs,), dtype=np.int32)
         self.prev_round = np.zeros((self.num_envs,), dtype=np.int32)
+        self._cursor = 0
         self._macro_idx_cache: Dict[torch.device, torch.Tensor] = {}
 
     def reset_done(self, done_mask: np.ndarray) -> None:
@@ -161,18 +162,21 @@ class ConsequentialTrigger:
         aw_cpu = np.asarray(awake_np, dtype=bool)
 
         hits: List[Tuple[int, str]] = []
-        for i in range(N):
-            r = int(rounds_np[i])
-            r_changed = r != int(self.prev_round[i])
-            self.prev_round[i] = r
+        r_arr = np.asarray(rounds_np, dtype=np.int32)
+        r_changed_arr = r_arr != self.prev_round
+        self.prev_round[:] = r_arr
 
+        start = self._cursor % max(N, 1)
+        for off in range(N):
+            i = (start + off) % N
             if not aw_cpu[i] or self.cooldown[i] > 0:
                 continue
 
+            r = int(r_arr[i])
             reason: Optional[str] = None
             if rush_cpu[i] and macro_cpu[i]:
                 reason = "rush_threat"
-            elif r_changed and (r in HIGH_LEVERAGE_ROUNDS or r >= 24) and cash_cpu[i]:
+            elif r_changed_arr[i] and (r in HIGH_LEVERAGE_ROUNDS or r >= 24) and cash_cpu[i]:
                 reason = f"round_R{r}"
             elif ent_cpu[i] and macro_cpu[i]:
                 reason = "entropy"
@@ -180,6 +184,7 @@ class ConsequentialTrigger:
             if reason is not None:
                 hits.append((i, reason))
                 self.cooldown[i] = self.cooldown_steps
+                self._cursor = (i + 1) % N
                 if len(hits) >= max_triggers:
                     break
         return hits
@@ -383,6 +388,7 @@ def run_counterfactual_search(
     search_env: Optional[btdb_env.VecOffsideEnv] = None,
     forbid_farm: bool = False,
     disable_reserve: bool = True,
+    wait1_only: bool = False,
 ) -> Dict[str, Any]:
     """
     Batched Common-Seed Gumbel Counterfactual Search over `B = len(roots)` roots.
@@ -414,6 +420,7 @@ def run_counterfactual_search(
             0.0, False, list(map_paths), 0, True, False, int(seed),
         )
     env.set_disable_reserve(bool(disable_reserve))
+    env.set_wait1_only(bool(wait1_only))
 
     bit_masks_64 = _make_bit_masks_64(dev)
     bit_masks_24 = _make_bit_masks_24(dev)

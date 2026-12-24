@@ -1695,7 +1695,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         cand0_np = None
     rew_pin, rew_np = _pin_np((N,), torch.float32)
     done_pin, done_np = _pin_np((N,), torch.float32)
-    rnd_np = np.empty((N,), dtype=np.int32)
+    rnd_np = np.ones((N,), dtype=np.int32)
     win_np = np.empty((N,), dtype=np.int32)
     aw0_pin, aw0_np = _pin_np((N,), torch.uint8)
     aw0_np.fill(1)
@@ -2708,6 +2708,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 sim2real=bool(args.sim2real), device=device, amp_dtype=amp_dtype,
                 seed=int(args.seed) + upd, search_env=search_env,
                 forbid_farm=forbid_farm, disable_reserve=disable_reserve,
+                wait1_only=wait1_only,
             )
             d_res = distill_search_targets(
                 model, opt_actor, opt_critic, ds_search,
