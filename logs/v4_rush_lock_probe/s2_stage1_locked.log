@@ -1,0 +1,77 @@
+[CLI] rl/train_spatial.py --init-ckpt checkpoints_phase2_c3\c3_t256_fork25\spatial_latest.pt --allow-hash-mismatch --league-allow-hash-mismatch --critic-arch separate_gru --vf-loss bce --sim2real --mode 23 --league-dir checkpoints_v4_rushlock\s2_stage1_pool --league-frac 0.5 --cycle 1 --cycle-updates 200 --num-envs 512 --rollout-steps 256 --updates 500 --no-async-ppo --ppo-epochs 2 --gamma 1.0 --gae-lambda 0.99 --shaping 0.0 --bc-kl-coef 0.0 --lr 1e-4 --lr-end 2e-5 --lr-schedule cosine --critic-lr 1e-4 --target-kl 0.02 --ent-coef 0.002 --ent-coef-end 0.0004 --spatial-ent-coef 0.00005 --spatial-ent-coef-end 0.00001 --type-explore-eps 0.01 --coarse-explore-eps 0.0 --critic-warmup-updates 15 --pfsp-ema-alpha 0.005 --rush-lock-until-round 18 --rush-lock-prob 1.0 --rush-lock-prob-end 1.0 --eval-games 0 --save-every 50 --log-every 10 --seed 11102 --run-name v4_rushlock_s2_stage1 --save-dir checkpoints_v4_rushlock\s2_stage1_locked --log-file logs\v4_rush_lock_probe\s2_stage1_locked.log
+[PROVENANCE] sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity V4_MASK_VERSION=v4-mask-2026.5-ace2s-24sends
+[WARN] sim_hash mismatch for checkpoints_phase2_c3\c3_t256_fork25\spatial_latest.pt: ckpt='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for checkpoints_phase2_c3\c3_t256_fork25\spatial_latest.pt: ckpt='v4-mask-2026.4-ace2s-24sends' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[SPATIAL-PPO] Loaded checkpoints_phase2_c3\c3_t256_fork25\spatial_latest.pt (start_upd=0, hidden=512/384, ptr=64, critic=separate_gru, vf=bce)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_v4_rushlock\s2_stage1_pool\c2_a_lam095.pt: ckpt='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] v4_mask_version mismatch for league ckpt checkpoints_v4_rushlock\s2_stage1_pool\c2_a_lam095.pt: ckpt='v4-mask-2026.4-ace2s-24sends' != env='v4-mask-2026.5-ace2s-24sends' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_v4_rushlock\s2_stage1_pool\c3_t256_fork25.pt: ckpt='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] v4_mask_version mismatch for league ckpt checkpoints_v4_rushlock\s2_stage1_pool\c3_t256_fork25.pt: ckpt='v4-mask-2026.4-ace2s-24sends' != env='v4-mask-2026.5-ace2s-24sends' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_v4_rushlock\s2_stage1_pool\v4_macro_v1.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_v4_rushlock\s2_stage1_pool\v4_psro_g3.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--league-allow-hash-mismatch enabled)
+[LEAGUE] Loaded 4 snapshots: c2_a_lam095(s2r=1), c3_t256_fork25(s2r=1), v4_macro_v1(s2r=1), v4_psro_g3(s2r=1)
+[SPATIAL-PPO] envs=512 (halves=2x256, ext_p1=320, learners=672 DUAL-SP), mode=23, drills=False, critic=separate_gru/bce, sim2real=True, mask=v4-mask-2026.5-ace2s-24sends, seed=11102, league=4 (2-slot drain PFSP), cuda_graph=True+fused_cf, async_vtrace=False
+[RUSH-LOCK] until_round=18 prob=1.00->1.00 anneal_updates=500 masked=SendSpacedLeads(27), SendCamoLeads(30), SendGroupedZebras(31), SendRegrowRainbows(32), SendCamoRegrowRainbows(33), SendGroupedRainbows(45)
+upd=    1 | sps= 162.2k | ep=   0 WR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.356 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   10 | sps= 214.1k | ep=1037 WR= 55.4% avgR=17.8 | pg=+0.0000 vf=0.535 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   20 | sps= 188.1k | ep=1067 WR= 56.6% avgR=17.8 | pg=-0.0005 vf=0.594 kl=0.0012 | entT=0.208 entC=2.57 entF=1.33
+upd=   30 | sps= 170.1k | ep=1295 WR= 61.4% avgR=17.9 | pg=-0.0006 vf=0.598 kl=0.0008 | entT=0.228 entC=2.92 entF=1.50
+upd=   40 | sps= 162.7k | ep=1258 WR= 56.6% avgR=17.9 | pg=-0.0006 vf=0.602 kl=0.0005 | entT=0.148 entC=1.32 entF=1.16
+upd=   50 | sps= 158.8k | ep=1087 WR= 57.1% avgR=17.9 | pg=-0.0008 vf=0.613 kl=0.0007 | entT=0.205 entC=2.36 entF=1.43
+[PFSP-STATS@upd=50] c2_a_lam095(s2r=1):ema=46.6%/cum=44.0%(g=480,st=524668,sw=3) | c3_t256_fork25(s2r=1):ema=50.9%/cum=49.8%(g=324,st=480163,sw=3) | v4_macro_v1(s2r=1):ema=45.9%/cum=43.5%(g=480,st=522756,sw=4) | v4_psro_g3(s2r=1):ema=28.1%/cum=26.7%(g=480,st=520413,sw=3)
+upd=   60 | sps= 156.0k | ep=1311 WR= 60.5% avgR=17.9 | pg=-0.0007 vf=0.564 kl=0.0007 | entT=0.199 entC=3.02 entF=1.68
+upd=   70 | sps= 154.2k | ep=1231 WR= 58.5% avgR=17.9 | pg=-0.0007 vf=0.591 kl=0.0006 | entT=0.152 entC=1.81 entF=1.27
+upd=   80 | sps= 152.9k | ep=1109 WR= 59.2% avgR=17.8 | pg=-0.0010 vf=0.592 kl=0.0006 | entT=0.200 entC=2.53 entF=1.44
+upd=   90 | sps= 151.8k | ep=1336 WR= 62.4% avgR=17.9 | pg=-0.0004 vf=0.595 kl=0.0004 | entT=0.164 entC=2.48 entF=1.55
+upd=  100 | sps= 151.2k | ep=1200 WR= 66.4% avgR=17.9 | pg=-0.0010 vf=0.604 kl=0.0005 | entT=0.161 entC=1.70 entF=1.23
+[PFSP-STATS@upd=100] c2_a_lam095(s2r=1):ema=68.5%/cum=56.4%(g=974,st=1064941,sw=6) | c3_t256_fork25(s2r=1):ema=58.5%/cum=55.0%(g=480,st=527787,sw=3) | v4_macro_v1(s2r=1):ema=54.7%/cum=48.5%(g=1061,st=1151824,sw=6) | v4_psro_g3(s2r=1):ema=35.8%/cum=31.1%(g=1168,st=1351448,sw=8)
+upd=  110 | sps= 150.4k | ep=1120 WR= 60.4% avgR=17.8 | pg=-0.0009 vf=0.594 kl=0.0008 | entT=0.136 entC=2.40 entF=1.49
+upd=  120 | sps= 149.8k | ep=1292 WR= 66.4% avgR=17.9 | pg=-0.0006 vf=0.569 kl=0.0006 | entT=0.146 entC=2.27 entF=1.54
+upd=  130 | sps= 149.4k | ep=1222 WR= 66.4% avgR=17.9 | pg=-0.0006 vf=0.593 kl=0.0007 | entT=0.160 entC=1.91 entF=1.27
+upd=  140 | sps= 149.0k | ep=1135 WR= 65.2% avgR=17.9 | pg=-0.0010 vf=0.556 kl=0.0006 | entT=0.141 entC=2.39 entF=1.41
+upd=  150 | sps= 148.6k | ep=1274 WR= 63.3% avgR=17.8 | pg=-0.0005 vf=0.580 kl=0.0005 | entT=0.133 entC=2.16 entF=1.38
+[PFSP-STATS@upd=150] c2_a_lam095(s2r=1):ema=71.5%/cum=60.5%(g=1303,st=1422243,sw=8) | c3_t256_fork25(s2r=1):ema=76.3%/cum=64.2%(g=669,st=733984,sw=4) | v4_macro_v1(s2r=1):ema=57.3%/cum=51.4%(g=1598,st=1776648,sw=9) | v4_psro_g3(s2r=1):ema=49.2%/cum=36.8%(g=2033,st=2211125,sw=12)
+upd=  160 | sps= 148.1k | ep=1231 WR= 66.8% avgR=17.8 | pg=-0.0010 vf=0.574 kl=0.0006 | entT=0.142 entC=1.90 entF=1.26
+upd=  170 | sps= 147.9k | ep=1161 WR= 66.9% avgR=17.9 | pg=-0.0007 vf=0.552 kl=0.0006 | entT=0.176 entC=2.35 entF=1.44
+upd=  180 | sps= 147.7k | ep=1230 WR= 69.4% avgR=17.9 | pg=-0.0010 vf=0.569 kl=0.0004 | entT=0.141 entC=2.08 entF=1.43
+upd=  190 | sps= 147.5k | ep=1250 WR= 66.0% avgR=17.9 | pg=-0.0008 vf=0.569 kl=0.0005 | entT=0.172 entC=1.94 entF=1.29
+upd=  200 | sps= 147.3k | ep=1203 WR= 68.3% avgR=17.8 | pg=-0.0006 vf=0.563 kl=0.0006 | entT=0.175 entC=2.00 entF=1.19
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_v4_rushlock\s2_stage1_pool\spatial_c1.pt
+[PFSP-STATS@upd=200] c2_a_lam095(s2r=1):ema=69.2%/cum=61.8%(g=1592,st=1793131,sw=10) | c3_t256_fork25(s2r=1):ema=73.9%/cum=65.7%(g=832,st=912313,sw=5) | v4_macro_v1(s2r=1):ema=66.0%/cum=54.0%(g=2108,st=2308495,sw=12) | v4_psro_g3(s2r=1):ema=61.0%/cum=44.7%(g=2937,st=3178061,sw=15) | spatial_c1(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)
+upd=  210 | sps= 147.1k | ep=1187 WR= 67.8% avgR=17.8 | pg=-0.0012 vf=0.583 kl=0.0006 | entT=0.162 entC=2.12 entF=1.26
+upd=  220 | sps= 147.0k | ep=1217 WR= 69.7% avgR=17.9 | pg=-0.0007 vf=0.555 kl=0.0004 | entT=0.147 entC=2.14 entF=1.27
+upd=  230 | sps= 146.8k | ep=1218 WR= 65.9% avgR=17.9 | pg=-0.0008 vf=0.542 kl=0.0003 | entT=0.164 entC=1.87 entF=1.19
+upd=  240 | sps= 146.7k | ep=1187 WR= 66.2% avgR=17.9 | pg=-0.0007 vf=0.573 kl=0.0005 | entT=0.188 entC=2.13 entF=1.38
+upd=  250 | sps= 146.6k | ep=1182 WR= 68.4% avgR=17.9 | pg=-0.0012 vf=0.574 kl=0.0003 | entT=0.169 entC=2.25 entF=1.44
+[PFSP-STATS@upd=250] c2_a_lam095(s2r=1):ema=75.6%/cum=65.6%(g=2181,st=2384676,sw=12) | c3_t256_fork25(s2r=1):ema=73.9%/cum=65.7%(g=832,st=912313,sw=5) | v4_macro_v1(s2r=1):ema=70.6%/cum=55.6%(g=2278,st=2468379,sw=12) | v4_psro_g3(s2r=1):ema=66.6%/cum=46.8%(g=3315,st=3588404,sw=17) | spatial_c1(s2r=1):ema=51.4%/cum=49.9%(g=696,st=886228,sw=4)
+upd=  260 | sps= 146.5k | ep=1253 WR= 67.5% avgR=17.9 | pg=-0.0009 vf=0.558 kl=0.0004 | entT=0.165 entC=2.00 entF=1.32
+upd=  270 | sps= 146.5k | ep=1186 WR= 68.5% avgR=18.0 | pg=-0.0009 vf=0.568 kl=0.0004 | entT=0.180 entC=1.81 entF=1.22
+upd=  280 | sps= 146.4k | ep=1152 WR= 69.1% avgR=17.9 | pg=-0.0008 vf=0.561 kl=0.0005 | entT=0.180 entC=2.25 entF=1.42
+upd=  290 | sps= 146.3k | ep=1241 WR= 72.5% avgR=17.9 | pg=-0.0011 vf=0.542 kl=0.0003 | entT=0.151 entC=2.05 entF=1.46
+upd=  300 | sps= 146.2k | ep=1230 WR= 70.0% avgR=17.9 | pg=-0.0007 vf=0.572 kl=0.0004 | entT=0.170 entC=1.75 entF=1.30
+[PFSP-STATS@upd=300] c2_a_lam095(s2r=1):ema=75.3%/cum=67.1%(g=2569,st=2811355,sw=14) | c3_t256_fork25(s2r=1):ema=82.9%/cum=71.5%(g=1206,st=1325310,sw=7) | v4_macro_v1(s2r=1):ema=77.1%/cum=58.6%(g=2662,st=2890615,sw=15) | v4_psro_g3(s2r=1):ema=66.6%/cum=46.8%(g=3315,st=3588404,sw=17) | spatial_c1(s2r=1):ema=49.3%/cum=50.0%(g=1432,st=1672316,sw=7)
+upd=  310 | sps= 146.1k | ep=1165 WR= 71.0% avgR=17.9 | pg=-0.0006 vf=0.576 kl=0.0005 | entT=0.169 entC=2.12 entF=1.37
+upd=  320 | sps= 146.0k | ep=1200 WR= 67.4% avgR=17.9 | pg=-0.0005 vf=0.549 kl=0.0002 | entT=0.144 entC=2.24 entF=1.52
+upd=  330 | sps= 146.0k | ep=1266 WR= 70.4% avgR=17.9 | pg=-0.0006 vf=0.551 kl=0.0002 | entT=0.153 entC=1.98 entF=1.34
+upd=  340 | sps= 145.9k | ep=1161 WR= 68.8% avgR=17.9 | pg=-0.0006 vf=0.564 kl=0.0002 | entT=0.153 entC=1.95 entF=1.22
+upd=  350 | sps= 145.9k | ep=1166 WR= 66.9% avgR=18.0 | pg=-0.0007 vf=0.549 kl=0.0003 | entT=0.152 entC=2.25 entF=1.41
+[PFSP-STATS@upd=350] c2_a_lam095(s2r=1):ema=72.6%/cum=68.2%(g=3204,st=3511726,sw=18) | c3_t256_fork25(s2r=1):ema=82.9%/cum=71.5%(g=1206,st=1325310,sw=7) | v4_macro_v1(s2r=1):ema=81.8%/cum=60.4%(g=2859,st=3097364,sw=15) | v4_psro_g3(s2r=1):ema=66.8%/cum=48.3%(g=3553,st=3939730,sw=19) | spatial_c1(s2r=1):ema=56.3%/cum=51.0%(g=2195,st=2461870,sw=10)
+upd=  360 | sps= 145.8k | ep=1240 WR= 71.5% avgR=18.0 | pg=-0.0005 vf=0.559 kl=0.0002 | entT=0.136 entC=2.08 entF=1.34
+upd=  370 | sps= 145.7k | ep=1203 WR= 72.4% avgR=18.1 | pg=-0.0006 vf=0.529 kl=0.0002 | entT=0.165 entC=2.03 entF=1.20
+upd=  380 | sps= 145.7k | ep=1176 WR= 72.5% avgR=18.1 | pg=-0.0005 vf=0.570 kl=0.0002 | entT=0.147 entC=2.25 entF=1.16
+upd=  390 | sps= 145.7k | ep=1209 WR= 71.8% avgR=18.1 | pg=-0.0007 vf=0.547 kl=0.0002 | entT=0.146 entC=2.21 entF=1.27
+upd=  400 | sps= 145.6k | ep=1202 WR= 77.7% avgR=18.1 | pg=-0.0006 vf=0.528 kl=0.0001 | entT=0.161 entC=2.17 entF=1.33
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_v4_rushlock\s2_stage1_pool\spatial_c2.pt
+[PFSP-STATS@upd=400] c2_a_lam095(s2r=1):ema=86.2%/cum=70.0%(g=3556,st=3896298,sw=19) | c3_t256_fork25(s2r=1):ema=91.3%/cum=74.8%(g=1384,st=1521160,sw=8) | v4_macro_v1(s2r=1):ema=82.9%/cum=61.8%(g=3051,st=3304970,sw=16) | v4_psro_g3(s2r=1):ema=61.4%/cum=51.1%(g=4335,st=4779692,sw=23) | spatial_c1(s2r=1):ema=83.6%/cum=56.1%(g=2570,st=2881880,sw=12) | spatial_c2(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)
+upd=  410 | sps= 145.5k | ep=1204 WR= 65.7% avgR=18.2 | pg=-0.0005 vf=0.537 kl=0.0001 | entT=0.157 entC=2.08 entF=1.21
+upd=  420 | sps= 145.5k | ep=1214 WR= 70.7% avgR=18.1 | pg=-0.0004 vf=0.547 kl=0.0001 | entT=0.158 entC=2.12 entF=1.21
+upd=  430 | sps= 145.4k | ep=1194 WR= 68.5% avgR=18.0 | pg=-0.0007 vf=0.543 kl=0.0002 | entT=0.157 entC=2.13 entF=1.26
+upd=  440 | sps= 145.4k | ep=1196 WR= 73.0% avgR=18.1 | pg=-0.0005 vf=0.526 kl=0.0002 | entT=0.166 entC=2.07 entF=1.31
+upd=  450 | sps= 145.3k | ep=1258 WR= 71.0% avgR=18.0 | pg=-0.0004 vf=0.487 kl=0.0002 | entT=0.159 entC=1.99 entF=1.22
+[PFSP-STATS@upd=450] c2_a_lam095(s2r=1):ema=86.4%/cum=70.1%(g=3559,st=3896417,sw=19) | c3_t256_fork25(s2r=1):ema=90.3%/cum=76.9%(g=1613,st=1771717,sw=9) | v4_macro_v1(s2r=1):ema=90.9%/cum=64.7%(g=3363,st=3691078,sw=18) | v4_psro_g3(s2r=1):ema=60.6%/cum=52.2%(g=5044,st=5466221,sw=25) | spatial_c1(s2r=1):ema=83.6%/cum=56.1%(g=2570,st=2881880,sw=12) | spatial_c2(s2r=1):ema=60.0%/cum=57.5%(g=623,st=724687,sw=4)
+upd=  460 | sps= 145.2k | ep=1167 WR= 70.7% avgR=18.1 | pg=-0.0006 vf=0.527 kl=0.0002 | entT=0.167 entC=2.03 entF=1.19
+upd=  470 | sps= 145.2k | ep=1197 WR= 70.7% avgR=18.1 | pg=-0.0004 vf=0.535 kl=0.0001 | entT=0.158 entC=2.09 entF=1.34
+upd=  480 | sps= 145.2k | ep=1238 WR= 69.5% avgR=18.2 | pg=-0.0003 vf=0.531 kl=0.0002 | entT=0.156 entC=2.06 entF=1.19
+upd=  490 | sps= 145.1k | ep=1198 WR= 80.9% avgR=18.1 | pg=-0.0004 vf=0.491 kl=0.0001 | entT=0.161 entC=2.08 entF=1.15
+upd=  500 | sps= 145.1k | ep=1173 WR= 80.1% avgR=18.1 | pg=-0.0005 vf=0.452 kl=0.0001 | entT=0.149 entC=2.21 entF=1.17
+[PFSP-STATS@upd=500] c2_a_lam095(s2r=1):ema=90.9%/cum=71.3%(g=3760,st=4123926,sw=21) | c3_t256_fork25(s2r=1):ema=92.9%/cum=78.6%(g=1791,st=1966407,sw=10) | v4_macro_v1(s2r=1):ema=92.2%/cum=65.3%(g=3422,st=3705463,sw=18) | v4_psro_g3(s2r=1):ema=59.4%/cum=52.5%(g=5499,st=5961336,sw=27) | spatial_c1(s2r=1):ema=93.4%/cum=62.2%(g=3061,st=3522261,sw=15) | spatial_c2(s2r=1):ema=73.8%/cum=64.0%(g=1068,st=1200607,sw=5)

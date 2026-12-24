@@ -69,6 +69,135 @@ GPU_MAX_TOWERS = 64                                   # Exact GPU fine-mask cap 
 _NEG_INF = -1e4
 SAFE_TYPE_EXPLORE_EXCLUDED = (10, 11, 16, 17, 41, 42, 43)
 
+RUSH_LOCK_SEND_NAMES: Tuple[str, ...] = (
+    "SendSpacedLeads",
+    "SendCamoLeads",
+    "SendGroupedZebras",
+    "SendRegrowRainbows",
+    "SendCamoRegrowRainbows",
+    "SendGroupedRainbows",
+)
+
+
+def _parse_send_names_from_toml(sends_toml_path: Path) -> List[str]:
+    """Parses `[[sends]]` block names in exact send_idx order from `data/sends.toml`."""
+    if not sends_toml_path.exists():
+        raise FileNotFoundError(f"Missing sends config: {sends_toml_path}")
+    raw_names: List[str] = []
+    in_send = False
+    for raw_line in sends_toml_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line == "[[sends]]":
+            in_send = True
+            continue
+        if line.startswith("["):
+            in_send = False
+            continue
+        if in_send:
+            m = re.match(r'^name\s*=\s*"([^"]+)"\s*$', line)
+            if m:
+                raw_names.append(m.group(1))
+                in_send = False
+    if not raw_names:
+        raise ValueError(f"No [[sends]] entries parsed from {sends_toml_path}")
+    return [f"Send{nm}" for nm in raw_names]
+
+
+def resolve_v4_rush_lock_indices(
+    data_dir: str = "data",
+    send_names: Tuple[str, ...] = RUSH_LOCK_SEND_NAMES,
+) -> Tuple[np.ndarray, List[Tuple[str, int]]]:
+    """
+    Derives V4 action-type indices for `send_names` from `data/sends.toml` (and cross-checks
+    against `btdb_env.V5_ACTION_NAMES` send ordering). Never hardcodes magic action IDs.
+    """
+    toml_sends = _parse_send_names_from_toml(Path(data_dir) / "sends.toml")
+    if hasattr(btdb_env, "V5_ACTION_NAMES"):
+        env_sends = [str(n) for n in btdb_env.V5_ACTION_NAMES if str(n).startswith("Send")]
+        if env_sends != toml_sends:
+            raise RuntimeError(
+                f"Send ordering mismatch between {Path(data_dir) / 'sends.toml'} and btdb_env.V5_ACTION_NAMES: "
+                f"toml={toml_sends} vs env={env_sends}"
+            )
+    # V4 send mapping (crates/btdb-py/src/lib.rs): send_idx 0..22 -> action 18..40; send_idx 23 -> action 45.
+    name_to_v4_idx: Dict[str, int] = {}
+    for send_idx, sname in enumerate(toml_sends):
+        if send_idx < 23:
+            v4_idx = 18 + send_idx
+        elif send_idx == 23:
+            v4_idx = 45
+        else:
+            raise ValueError(f"Unsupported send_idx={send_idx} ({sname}) for V4 spatial action space")
+        if not (0 <= v4_idx < SPATIAL_NUM_TYPES):
+            raise ValueError(f"Derived V4 action index {v4_idx} out of range [0, {SPATIAL_NUM_TYPES}) for {sname}")
+        name_to_v4_idx[sname] = v4_idx
+
+    pairs: List[Tuple[str, int]] = []
+    for req_name in send_names:
+        if req_name not in name_to_v4_idx:
+            raise KeyError(f"Rush-lock send '{req_name}' not found in {Path(data_dir) / 'sends.toml'}: {sorted(name_to_v4_idx)}")
+        pairs.append((req_name, name_to_v4_idx[req_name]))
+    pairs.sort(key=lambda kv: kv[1])
+    indices = np.asarray([idx for _, idx in pairs], dtype=np.int64)
+    return indices, pairs
+
+
+def decode_obs_bf16_round(obs0_u16: np.ndarray) -> np.ndarray:
+    """Decodes exact integer `cur_round` from bf16 `obs0[:, 0] = round / 40.0` (exact for R0..R80)."""
+    r_f32 = (obs0_u16[:, 0].astype(np.uint32) << 16).view(np.float32)
+    return np.rint(r_f32 * 40.0).astype(np.int32)
+
+
+def compute_rush_lock_prob(
+    upd_rel: int,
+    total_updates: int,
+    prob_start: float,
+    prob_end: float,
+    anneal_updates: int = 0,
+) -> float:
+    """Linear rush-lock probability schedule over `anneal_updates` (or `total_updates` when 0)."""
+    if anneal_updates > 0:
+        if upd_rel >= anneal_updates - 1:
+            prog = 1.0
+        else:
+            prog = float(upd_rel) / float(max(anneal_updates - 1, 1))
+    else:
+        prog = min(1.0, float(upd_rel) / float(max(total_updates - 1, 1)))
+    return float(max(0.0, min(1.0, prob_start + (prob_end - prob_start) * prog)))
+
+
+def apply_rush_lock_mask_inplace(
+    obs0_u16: np.ndarray,
+    tm0: np.ndarray,
+    tm1: Optional[np.ndarray],
+    ext_idx: Optional[np.ndarray],
+    ep_locked: np.ndarray,
+    until_round: int,
+    rush_lock_indices: np.ndarray,
+) -> int:
+    """
+    Masks `rush_lock_indices` to `False` in `tm0` (and matching external `tm1` rows) for every
+    episode currently marked locked (`ep_locked[i] == True`) while `cur_round[i] < until_round`.
+    Because `tm0`/`tm1` feed `pack.d_tm0`/`pack.d_tm1` -> `tm_in` -> `buf_tmask`, rollout sampling
+    and PPO `log_prob`/entropy/KL see the exact same bit-identical masked distribution.
+    """
+    if until_round <= 0 or rush_lock_indices.size == 0:
+        return 0
+    cur_round = decode_obs_bf16_round(obs0_u16)
+    lock_now = ep_locked & (cur_round < until_round)
+    if not np.any(lock_now):
+        return 0
+    rows0 = np.flatnonzero(lock_now)
+    tm0[rows0[:, None], rush_lock_indices] = False
+    if tm1 is not None and ext_idx is not None and ext_idx.size > 0:
+        lock_ext = lock_now[ext_idx]
+        if np.any(lock_ext):
+            rows1 = np.flatnonzero(lock_ext)
+            tm1[rows1[:, None], rush_lock_indices] = False
+    return int(rows0.size)
+
 
 def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
     """
@@ -2940,6 +3069,41 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             torch.zeros(npf_h, dtype=torch.bool, device=device) if (npf_h > 0 and opp_inf_alt is not None) else None
         )
 
+    # Optional Stage-1 Rush-Lock curriculum mask (per-episode lock until `rush_lock_until_round`, anneals cleanly to 0%)
+    rush_lock_until_round = max(0, int(getattr(args, "rush_lock_until_round", 0)))
+    rush_lock_prob_start = float(getattr(args, "rush_lock_prob", 1.0))
+    rush_lock_prob_end = float(getattr(args, "rush_lock_prob_end", 1.0))
+    rush_lock_anneal_updates = max(0, int(getattr(args, "rush_lock_anneal_updates", 0)))
+    rush_lock_enabled = rush_lock_until_round > 0
+    if rush_lock_enabled:
+        if not (0.0 <= rush_lock_prob_start <= 1.0 and 0.0 <= rush_lock_prob_end <= 1.0):
+            raise ValueError(
+                f"--rush-lock-prob ({rush_lock_prob_start}) and --rush-lock-prob-end ({rush_lock_prob_end}) "
+                f"must be in [0.0, 1.0]"
+            )
+        rush_lock_indices, rush_lock_pairs = resolve_v4_rush_lock_indices(args.data_dir)
+        rush_lock_rng = np.random.default_rng((run_seed ^ 0x52555348) if run_seed != 0 else None)
+        cur_rush_lock_prob = rush_lock_prob_start
+        rush_lock_ep_active = []
+        for _ in range(H_halves):
+            if cur_rush_lock_prob >= 1.0:
+                rush_lock_ep_active.append(np.ones(N_h, dtype=np.bool_))
+            elif cur_rush_lock_prob <= 0.0:
+                rush_lock_ep_active.append(np.zeros(N_h, dtype=np.bool_))
+            else:
+                rush_lock_ep_active.append(rush_lock_rng.random(N_h) < cur_rush_lock_prob)
+        print(
+            f"[RUSH-LOCK] until_round={rush_lock_until_round} prob={rush_lock_prob_start:.2f}->{rush_lock_prob_end:.2f} "
+            f"anneal_updates={rush_lock_anneal_updates or args.updates} "
+            f"masked={', '.join(f'{nm}({idx})' for nm, idx in rush_lock_pairs)}",
+            flush=True,
+        )
+    else:
+        rush_lock_indices = np.empty((0,), dtype=np.int64)
+        rush_lock_rng = None
+        cur_rush_lock_prob = 0.0
+        rush_lock_ep_active = []
+
     # Reset envs into packed pinned buffers (on-demand coarse masks -> pass None!)
     for h_i in range(H_halves):
         pk = packs[h_i]
@@ -2949,6 +3113,11 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             map_ids=pk.np_mids,
         )
         pk.np_done.fill(0.0)
+        if rush_lock_enabled:
+            apply_rush_lock_mask_inplace(
+                pk.np_o0, pk.np_tm0, pk.np_tm1, ext_idx_list[h_i],
+                rush_lock_ep_active[h_i], rush_lock_until_round, rush_lock_indices,
+            )
 
     h_live_list = [
         pol_inf.init_hidden(N_h + n_sp_list[h_i], device, dtype=amp_dtype)
@@ -3412,8 +3581,22 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     fk_sp = fk[sp_eidx]
                     brem[N_h:L_h][d_sp & fk_sp] = fork_burnin
                     brem[N_h:L_h][d_sp & (~fk_sp)] = 0
+            if rush_lock_enabled and rush_lock_rng is not None:
+                if cur_rush_lock_prob >= 1.0:
+                    rush_lock_ep_active[h_i][done_indices] = True
+                elif cur_rush_lock_prob <= 0.0:
+                    rush_lock_ep_active[h_i][done_indices] = False
+                else:
+                    rush_lock_ep_active[h_i][done_indices] = (
+                        rush_lock_rng.random(done_indices.size) < cur_rush_lock_prob
+                    )
         else:
             prev_done_list[h_i].fill(False)
+        if rush_lock_enabled:
+            apply_rush_lock_mask_inplace(
+                pk.np_o0, pk.np_tm0, pk.np_tm1, ext_idx_list[h_i],
+                rush_lock_ep_active[h_i], rush_lock_until_round, rush_lock_indices,
+            )
 
     ev_at_d2h = torch.cuda.Event() if use_cuda else None
     ev_fine_d2h = torch.cuda.Event() if use_cuda else None
@@ -4353,6 +4536,10 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     try:
         for upd in range(first_upd, end_upd + 1):
             upd_rel = upd - first_upd
+            if rush_lock_enabled:
+                cur_rush_lock_prob = compute_rush_lock_prob(
+                    upd_rel, args.updates, rush_lock_prob_start, rush_lock_prob_end, rush_lock_anneal_updates
+                )
             critic_only_now = upd_rel < warmup_updates
             actor_total = max(1, args.updates - warmup_updates)
             actor_prog = 0.0 if critic_only_now else min(1.0, (upd_rel - warmup_updates) / max(actor_total - 1, 1))
@@ -4757,6 +4944,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--fork-archive", default="", help="Optional .btdbarch replay-fork state archive path")
     p.add_argument("--fork-prob", type=float, default=0.0, help="Probability of restoring from --fork-archive on episode reset")
     p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in steps after fork restore with zero loss/grad/adv")
+    p.add_argument("--rush-lock-until-round", type=int, default=0, help="Mask lethal mid-game rush sends before this round (0=disabled, e.g. 18)")
+    p.add_argument("--rush-lock-prob", type=float, default=1.0, help="Initial per-episode probability of applying --rush-lock-until-round (default 1.0 when active)")
+    p.add_argument("--rush-lock-prob-end", type=float, default=1.0, help="Final annealed per-episode probability of applying --rush-lock-until-round (default 1.0)")
+    p.add_argument("--rush-lock-anneal-updates", type=int, default=0, help="Anneal --rush-lock-prob to --rush-lock-prob-end over first N updates (0=all updates)")
     p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and all training/eval output")
     return p.parse_args(argv)
 

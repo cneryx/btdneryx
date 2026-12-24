@@ -1,0 +1,4064 @@
+{
+  "completed_utc": "2026-12-24T21:01:47Z",
+  "git_rev": "27a1b1f",
+  "env": {
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "v4_mask_version": "v4-mask-2026.5-ace2s-24sends"
+  },
+  "training": {
+    "stage1": {
+      "s1": {
+        "stage": "stage1_s1",
+        "tag": "s1",
+        "seed": 11101,
+        "completed_utc": "2026-12-24T19:59:43Z",
+        "elapsed_s": 611.17,
+        "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+        "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+        "init_ckpt": "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt",
+        "init_ckpt_sha256": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+        "pool_dir": "checkpoints_v4_rushlock/s1_stage1_pool",
+        "pool_shas": {
+          "v4_macro_v1.pt": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+          "c3_t256_fork25.pt": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+          "c2_a_lam095.pt": "ed4f713f9445c17794e65df28785a95f6fddc79382d549a2259874726bd717dd",
+          "v4_psro_g3.pt": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b"
+        },
+        "rush_lock_log": "[RUSH-LOCK] until_round=18 prob=1.00->1.00 anneal_updates=500 masked=SendSpacedLeads(27), SendCamoLeads(30), SendGroupedZebras(31), SendRegrowRainbows(32), SendCamoRegrowRainbows(33), SendGroupedRainbows(45)",
+        "final_pfsp_stats": "[PFSP-STATS@upd=500] c2_a_lam095(s2r=1):ema=93.8%/cum=87.1%(g=3682,st=3978143,sw=20) | c3_t256_fork25(s2r=1):ema=94.3%/cum=85.5%(g=2851,st=3163104,sw=15) | v4_macro_v1(s2r=1):ema=96.8%/cum=83.4%(g=2396,st=2565401,sw=12) | v4_psro_g3(s2r=1):ema=64.3%/cum=55.9%(g=6500,st=7008736,sw=32) | spatial_c1(s2r=1):ema=90.5%/cum=71.8%(g=2362,st=2547783,sw=11) | spatial_c2(s2r=1):ema=71.6%/cum=65.4%(g=1094,st=1216833,sw=5)",
+        "updates": 500,
+        "num_envs": 512,
+        "rollout_steps": 256,
+        "learners": 672,
+        "total_learner_transitions": 86016000,
+        "ckpt_path": "checkpoints_v4_rushlock/s1_stage1_locked/spatial_latest.pt",
+        "ckpt_sha256": "e19f62e099157065042226e13fbf3395ae61edd0cead16f07696d4384338298c",
+        "log_file": "logs/v4_rush_lock_probe/s1_stage1_locked.log"
+      },
+      "s2": {
+        "stage": "stage1_s2",
+        "tag": "s2",
+        "seed": 11102,
+        "completed_utc": "2026-12-24T20:21:35Z",
+        "elapsed_s": 597.93,
+        "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+        "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+        "init_ckpt": "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt",
+        "init_ckpt_sha256": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+        "pool_dir": "checkpoints_v4_rushlock/s2_stage1_pool",
+        "pool_shas": {
+          "v4_macro_v1.pt": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+          "c3_t256_fork25.pt": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+          "c2_a_lam095.pt": "ed4f713f9445c17794e65df28785a95f6fddc79382d549a2259874726bd717dd",
+          "v4_psro_g3.pt": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b"
+        },
+        "rush_lock_log": "[RUSH-LOCK] until_round=18 prob=1.00->1.00 anneal_updates=500 masked=SendSpacedLeads(27), SendCamoLeads(30), SendGroupedZebras(31), SendRegrowRainbows(32), SendCamoRegrowRainbows(33), SendGroupedRainbows(45)",
+        "final_pfsp_stats": "[PFSP-STATS@upd=500] c2_a_lam095(s2r=1):ema=90.9%/cum=71.3%(g=3760,st=4123926,sw=21) | c3_t256_fork25(s2r=1):ema=92.9%/cum=78.6%(g=1791,st=1966407,sw=10) | v4_macro_v1(s2r=1):ema=92.2%/cum=65.3%(g=3422,st=3705463,sw=18) | v4_psro_g3(s2r=1):ema=59.4%/cum=52.5%(g=5499,st=5961336,sw=27) | spatial_c1(s2r=1):ema=93.4%/cum=62.2%(g=3061,st=3522261,sw=15) | spatial_c2(s2r=1):ema=73.8%/cum=64.0%(g=1068,st=1200607,sw=5)",
+        "updates": 500,
+        "num_envs": 512,
+        "rollout_steps": 256,
+        "learners": 672,
+        "total_learner_transitions": 86016000,
+        "ckpt_path": "checkpoints_v4_rushlock/s2_stage1_locked/spatial_latest.pt",
+        "ckpt_sha256": "2bdeddf1a3de4b7decf76a8f22b8eb3b3948899936648e632e9e92b4422bcfd9",
+        "log_file": "logs/v4_rush_lock_probe/s2_stage1_locked.log"
+      }
+    },
+    "stage2": {
+      "s1": {
+        "stage": "stage2_s1",
+        "tag": "s1",
+        "seed": 11201,
+        "completed_utc": "2026-12-24T20:11:37Z",
+        "elapsed_s": 713.43,
+        "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+        "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+        "init_ckpt": "checkpoints_v4_rushlock/s1_stage1_locked/spatial_latest.pt",
+        "init_ckpt_sha256": "e19f62e099157065042226e13fbf3395ae61edd0cead16f07696d4384338298c",
+        "pool_dir": "checkpoints_v4_rushlock/s1_stage2_pool",
+        "pool_shas": {
+          "v4_macro_v1.pt": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+          "exp_macro.pt": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+          "exp_g3.pt": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f",
+          "v4_psro_g3.pt": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b",
+          "c3_t256_fork25.pt": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+          "stage1_locked_self.pt": "e19f62e099157065042226e13fbf3395ae61edd0cead16f07696d4384338298c",
+          "newest_rl_c2_post_e1_self_a.pt": "54f6146ce3460a0903e8524efec7f3d5b57106c2b92920b8f8cb943520a77484",
+          "newest_rl_exp_v4_vs_v5_3c.pt": "24cea5c07f6bb4ec15e2e70173c2753a40613a782c0d638294a13927dc74d205"
+        },
+        "rush_lock_log": "[RUSH-LOCK] until_round=18 prob=0.50->0.00 anneal_updates=200 masked=SendSpacedLeads(27), SendCamoLeads(30), SendGroupedZebras(31), SendRegrowRainbows(32), SendCamoRegrowRainbows(33), SendGroupedRainbows(45)",
+        "final_pfsp_stats": "[PFSP-STATS@upd=600] c3_t256_fork25(s2r=1):ema=51.1%/cum=35.1%(g=6534,st=4972045,sw=32) | exp_g3(s2r=1):ema=95.9%/cum=94.7%(g=849,st=539719,sw=4) | exp_macro(s2r=1):ema=96.5%/cum=93.1%(g=1504,st=1123814,sw=8) | newest_rl_exp_v4_vs_v5_3c(s2r=1):ema=91.6%/cum=78.3%(g=8310,st=5895791,sw=37) | stage1_locked_self(s2r=1):ema=98.1%/cum=90.4%(g=1484,st=1033447,sw=7) | v4_macro_v1(s2r=1):ema=86.0%/cum=78.1%(g=1290,st=1089616,sw=6) | v4_psro_g3(s2r=1):ema=87.5%/cum=74.5%(g=2742,st=2136828,sw=12) | newest_rl_c2_post_e1_self_a(s2r=1):ema=82.0%/cum=67.6%(g=7512,st=5720834,sw=34) | spatial_c1(s2r=1):ema=55.8%/cum=54.4%(g=2709,st=2063906,sw=16) | spatial_c2(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)",
+        "updates": 600,
+        "anneal_updates": 200,
+        "full_rules_updates": 400,
+        "num_envs": 512,
+        "rollout_steps": 256,
+        "learners": 672,
+        "total_learner_transitions": 103219200,
+        "ckpt_path": "checkpoints_v4_rushlock/s1_stage2_unlocked/spatial_latest.pt",
+        "ckpt_sha256": "06ac73c841061f38fe60376c69c0b31fb4fd9557eecc44644e08a9fb7917b5b3",
+        "log_file": "logs/v4_rush_lock_probe/s1_stage2_unlocked.log"
+      },
+      "s2": {
+        "stage": "stage2_s2",
+        "tag": "s2",
+        "seed": 11202,
+        "completed_utc": "2026-12-24T20:33:32Z",
+        "elapsed_s": 715.93,
+        "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+        "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+        "init_ckpt": "checkpoints_v4_rushlock/s2_stage1_locked/spatial_latest.pt",
+        "init_ckpt_sha256": "2bdeddf1a3de4b7decf76a8f22b8eb3b3948899936648e632e9e92b4422bcfd9",
+        "pool_dir": "checkpoints_v4_rushlock/s2_stage2_pool",
+        "pool_shas": {
+          "v4_macro_v1.pt": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+          "exp_macro.pt": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+          "exp_g3.pt": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f",
+          "v4_psro_g3.pt": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b",
+          "c3_t256_fork25.pt": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+          "stage1_locked_self.pt": "2bdeddf1a3de4b7decf76a8f22b8eb3b3948899936648e632e9e92b4422bcfd9",
+          "newest_rl_c2_post_e1_self_a.pt": "54f6146ce3460a0903e8524efec7f3d5b57106c2b92920b8f8cb943520a77484",
+          "newest_rl_exp_v4_vs_v5_3c.pt": "24cea5c07f6bb4ec15e2e70173c2753a40613a782c0d638294a13927dc74d205"
+        },
+        "rush_lock_log": "[RUSH-LOCK] until_round=18 prob=0.50->0.00 anneal_updates=200 masked=SendSpacedLeads(27), SendCamoLeads(30), SendGroupedZebras(31), SendRegrowRainbows(32), SendCamoRegrowRainbows(33), SendGroupedRainbows(45)",
+        "final_pfsp_stats": "[PFSP-STATS@upd=600] c3_t256_fork25(s2r=1):ema=39.6%/cum=38.1%(g=6012,st=4589971,sw=29) | exp_g3(s2r=1):ema=98.4%/cum=96.2%(g=1917,st=1220970,sw=8) | exp_macro(s2r=1):ema=91.1%/cum=88.0%(g=1074,st=833522,sw=6) | newest_rl_exp_v4_vs_v5_3c(s2r=1):ema=92.4%/cum=80.9%(g=7026,st=4989901,sw=33) | stage1_locked_self(s2r=1):ema=99.0%/cum=92.6%(g=1915,st=1317278,sw=9) | v4_macro_v1(s2r=1):ema=87.3%/cum=77.2%(g=847,st=724680,sw=4) | v4_psro_g3(s2r=1):ema=88.9%/cum=76.2%(g=1694,st=1313223,sw=8) | newest_rl_c2_post_e1_self_a(s2r=1):ema=82.7%/cum=61.5%(g=9645,st=7463264,sw=46) | spatial_c1(s2r=1):ema=54.2%/cum=47.8%(g=2837,st=2123191,sw=16) | spatial_c2(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)",
+        "updates": 600,
+        "anneal_updates": 200,
+        "full_rules_updates": 400,
+        "num_envs": 512,
+        "rollout_steps": 256,
+        "learners": 672,
+        "total_learner_transitions": 103219200,
+        "ckpt_path": "checkpoints_v4_rushlock/s2_stage2_unlocked/spatial_latest.pt",
+        "ckpt_sha256": "01c52dc4c30043945512cc8fba7e09c4616b22bdf6d975c81dd766644615efba",
+        "log_file": "logs/v4_rush_lock_probe/s2_stage2_unlocked.log"
+      }
+    }
+  },
+  "stage1_locked_diagnostic": {
+    "s1_stage1_locked": {
+      "n_distinct_games": 200,
+      "rush_lock_until_round": 18,
+      "p0_wins": 91,
+      "draws": 8,
+      "p1_wins": 101,
+      "p0_wdl": "91-8-101",
+      "draw_pct": 4.0,
+      "avg_round": 18.27,
+      "median_round": 18.0,
+      "r18_pct": 86.0,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 2.567,
+      "smfc": 0.6,
+      "gz": 0.0,
+      "cycle_ace": 14.932,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 1,
+        "R13-R15": 0,
+        "R16-R17": 27,
+        "R18-R19": 172,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_player_game": 16.457,
+          "total": 6583
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_player_game": 15.015,
+          "total": 6006
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_player_game": 13.625,
+          "total": 5450
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_player_game": 8.49,
+          "total": 3396
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_player_game": 0.738,
+          "total": 295
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_player_game": 0.64,
+          "total": 256
+        },
+        {
+          "name": "SendFastCooldownCeramic",
+          "per_player_game": 0.54,
+          "total": 216
+        },
+        {
+          "name": "SendMoab",
+          "per_player_game": 0.347,
+          "total": 139
+        }
+      ]
+    },
+    "s2_stage1_locked": {
+      "n_distinct_games": 200,
+      "rush_lock_until_round": 18,
+      "p0_wins": 98,
+      "draws": 2,
+      "p1_wins": 100,
+      "p0_wdl": "98-2-100",
+      "draw_pct": 1.0,
+      "avg_round": 18.71,
+      "median_round": 19.0,
+      "r18_pct": 88.5,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 5.465,
+      "smfc": 0.89,
+      "gz": 0.0,
+      "cycle_ace": 3.245,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 0,
+        "R13-R15": 0,
+        "R16-R17": 23,
+        "R18-R19": 177,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_player_game": 13.57,
+          "total": 5428
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_player_game": 10.175,
+          "total": 4070
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_player_game": 8.925,
+          "total": 3570
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_player_game": 5.803,
+          "total": 2321
+        },
+        {
+          "name": "SendMoab",
+          "per_player_game": 0.87,
+          "total": 348
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_player_game": 0.27,
+          "total": 108
+        },
+        {
+          "name": "SendFastCooldownCeramic",
+          "per_player_game": 0.08,
+          "total": 32
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_player_game": 0.045,
+          "total": 18
+        }
+      ]
+    }
+  },
+  "full_rules_selfplay": {
+    "s1_stage1_locked": {
+      "n_distinct_games": 400,
+      "rush_lock_until_round": 0,
+      "p0_wins": 188,
+      "draws": 0,
+      "p1_wins": 212,
+      "p0_wdl": "188-0-212",
+      "draw_pct": 0.0,
+      "avg_round": 13.85,
+      "median_round": 12.0,
+      "r18_pct": 23.2,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 2.131,
+      "smfc": 0.0,
+      "gz": 0.0,
+      "cycle_ace": 4.482,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 209,
+        "R13-R15": 45,
+        "R16-R17": 53,
+        "R18-R19": 93,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_player_game": 16.453,
+          "total": 13162
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_player_game": 13.719,
+          "total": 10975
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_player_game": 13.679,
+          "total": 10943
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_player_game": 4.346,
+          "total": 3477
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_player_game": 2.161,
+          "total": 1729
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_player_game": 1.724,
+          "total": 1379
+        },
+        {
+          "name": "SendFastCooldownCeramic",
+          "per_player_game": 0.086,
+          "total": 69
+        },
+        {
+          "name": "SendGroupedPinks",
+          "per_player_game": 0.021,
+          "total": 17
+        }
+      ]
+    },
+    "s2_stage1_locked": {
+      "n_distinct_games": 400,
+      "rush_lock_until_round": 0,
+      "p0_wins": 201,
+      "draws": 8,
+      "p1_wins": 191,
+      "p0_wdl": "201-8-191",
+      "draw_pct": 2.0,
+      "avg_round": 14.38,
+      "median_round": 14.0,
+      "r18_pct": 8.8,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 3.61,
+      "smfc": 0.001,
+      "gz": 0.0,
+      "cycle_ace": 0.79,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 22,
+        "R13-R15": 267,
+        "R16-R17": 76,
+        "R18-R19": 35,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_player_game": 13.425,
+          "total": 10740
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_player_game": 10.111,
+          "total": 8089
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_player_game": 7.897,
+          "total": 6318
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_player_game": 5.359,
+          "total": 4287
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_player_game": 0.284,
+          "total": 227
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_player_game": 0.189,
+          "total": 151
+        },
+        {
+          "name": "SendMoab",
+          "per_player_game": 0.021,
+          "total": 17
+        },
+        {
+          "name": "SendGroupedPinks",
+          "per_player_game": 0.013,
+          "total": 10
+        }
+      ]
+    },
+    "s1_stage2_unlocked": {
+      "n_distinct_games": 400,
+      "rush_lock_until_round": 0,
+      "p0_wins": 207,
+      "draws": 5,
+      "p1_wins": 188,
+      "p0_wdl": "207-5-188",
+      "draw_pct": 1.25,
+      "avg_round": 13.01,
+      "median_round": 13.0,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 2.014,
+      "smfc": 0.0,
+      "gz": 0.0,
+      "cycle_ace": 10.366,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 1,
+        "R13-R15": 399,
+        "R16-R17": 0,
+        "R18-R19": 0,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_player_game": 13.819,
+          "total": 11055
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_player_game": 6.701,
+          "total": 5361
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_player_game": 5.942,
+          "total": 4754
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_player_game": 1.426,
+          "total": 1141
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_player_game": 1.055,
+          "total": 844
+        },
+        {
+          "name": "SendGroupedBlacks",
+          "per_player_game": 0.009,
+          "total": 7
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_player_game": 0.001,
+          "total": 1
+        },
+        {
+          "name": "SendGroupedBlues",
+          "per_player_game": 0.001,
+          "total": 1
+        }
+      ]
+    },
+    "s2_stage2_unlocked": {
+      "n_distinct_games": 400,
+      "rush_lock_until_round": 0,
+      "p0_wins": 188,
+      "draws": 9,
+      "p1_wins": 203,
+      "p0_wdl": "188-9-203",
+      "draw_pct": 2.25,
+      "avg_round": 13.01,
+      "median_round": 13.0,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 2.014,
+      "smfc": 0.0,
+      "gz": 0.0,
+      "cycle_ace": 3.829,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 0,
+        "R13-R15": 400,
+        "R16-R17": 0,
+        "R18-R19": 0,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_player_game": 15.053,
+          "total": 12042
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_player_game": 6.872,
+          "total": 5498
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_player_game": 6.686,
+          "total": 5349
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_player_game": 0.777,
+          "total": 622
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_player_game": 0.311,
+          "total": 249
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_player_game": 0.147,
+          "total": 118
+        },
+        {
+          "name": "SendGroupedBlacks",
+          "per_player_game": 0.015,
+          "total": 12
+        },
+        {
+          "name": "SendGroupedPinks",
+          "per_player_game": 0.013,
+          "total": 10
+        }
+      ]
+    }
+  },
+  "internal_h2h": {
+    "s1_stage2_unlocked vs s1_stage1_locked": {
+      "n_games": 400,
+      "wins": 400,
+      "draws": 0,
+      "losses": 0,
+      "wdl": "400-0-0",
+      "wr_pct": 100.0,
+      "ci95_lo_pct": 100.0,
+      "ci95_hi_pct": 100.0,
+      "p0_wr_pct": 100.0,
+      "p1_wr_pct": 100.0,
+      "draw_pct": 0.0,
+      "avg_round": 10.96,
+      "median_round": 11.0,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 2.042,
+      "smfc": 0.0,
+      "gz": 0.0,
+      "cycle_ace": 3.703,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 400,
+        "R13-R15": 0,
+        "R16-R17": 0,
+        "R18-R19": 0,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_game": 14.863,
+          "total": 5945
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_game": 10.543,
+          "total": 4217
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_game": 6.7,
+          "total": 2680
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_game": 1.56,
+          "total": 624
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_game": 0.902,
+          "total": 361
+        }
+      ]
+    },
+    "s2_stage2_unlocked vs s2_stage1_locked": {
+      "n_games": 400,
+      "wins": 399,
+      "draws": 0,
+      "losses": 1,
+      "wdl": "399-0-1",
+      "wr_pct": 99.75,
+      "ci95_lo_pct": 99.25,
+      "ci95_hi_pct": 100.0,
+      "p0_wr_pct": 100.0,
+      "p1_wr_pct": 99.5,
+      "draw_pct": 0.0,
+      "avg_round": 11.1,
+      "median_round": 11.0,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 2.03,
+      "smfc": 0.0,
+      "gz": 0.0,
+      "cycle_ace": 1.018,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 398,
+        "R13-R15": 2,
+        "R16-R17": 0,
+        "R18-R19": 0,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_game": 13.547,
+          "total": 5419
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_game": 7.025,
+          "total": 2810
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_game": 5.737,
+          "total": 2295
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_game": 0.472,
+          "total": 189
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_game": 0.062,
+          "total": 25
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_game": 0.033,
+          "total": 13
+        }
+      ]
+    },
+    "s1_stage2_unlocked vs s2_stage2_unlocked": {
+      "n_games": 400,
+      "wins": 205,
+      "draws": 5,
+      "losses": 190,
+      "wdl": "205-5-190",
+      "wr_pct": 51.88,
+      "ci95_lo_pct": 47.0,
+      "ci95_hi_pct": 56.75,
+      "p0_wr_pct": 50.5,
+      "p1_wr_pct": 53.25,
+      "draw_pct": 1.25,
+      "avg_round": 13.01,
+      "median_round": 13.0,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0,
+      "r22_pct": 0.0,
+      "r25_pct": 0.0,
+      "upg_farm_p1": 0.0,
+      "net_max_20": 0.0,
+      "net_max_30": 0.0,
+      "place_farm": 2.01,
+      "smfc": 0.0,
+      "gz": 0.0,
+      "cycle_ace": 6.075,
+      "round_hist": {
+        "R1-R9": 0,
+        "R10-R12": 0,
+        "R13-R15": 400,
+        "R16-R17": 0,
+        "R18-R19": 0,
+        "R20-R21": 0,
+        "R22-R24": 0,
+        "R25+": 0
+      },
+      "top_sends": [
+        {
+          "name": "SendSpacedPinks",
+          "per_game": 13.732,
+          "total": 5493
+        },
+        {
+          "name": "SendGroupedRainbows",
+          "per_game": 7.232,
+          "total": 2893
+        },
+        {
+          "name": "SendSpacedBlacks",
+          "per_game": 6.39,
+          "total": 2556
+        },
+        {
+          "name": "SendGroupedZebras",
+          "per_game": 1.258,
+          "total": 503
+        },
+        {
+          "name": "SendSpacedLeads",
+          "per_game": 1.183,
+          "total": 473
+        },
+        {
+          "name": "SendSpacedWhites",
+          "per_game": 0.02,
+          "total": 8
+        },
+        {
+          "name": "SendGroupedBlacks",
+          "per_game": 0.013,
+          "total": 5
+        },
+        {
+          "name": "SendGroupedWhites",
+          "per_game": 0.013,
+          "total": 5
+        }
+      ]
+    }
+  },
+  "in_pool_h2h": {
+    "s1_stage1_locked": {
+      "v4_macro_v1": {
+        "n_games": 400,
+        "wins": 10,
+        "draws": 0,
+        "losses": 390,
+        "wdl": "10-0-390",
+        "wr_pct": 2.5,
+        "ci95_lo_pct": 1.25,
+        "ci95_hi_pct": 4.0,
+        "p0_wr_pct": 3.0,
+        "p1_wr_pct": 2.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.13,
+        "median_round": 11.0,
+        "r18_pct": 0.8,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.095,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.305,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 392,
+          "R13-R15": 5,
+          "R16-R17": 0,
+          "R18-R19": 3,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 15.32,
+            "total": 6128
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 13.615,
+            "total": 5446
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 6.418,
+            "total": 2567
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 3.373,
+            "total": 1349
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.215,
+            "total": 486
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.193,
+            "total": 77
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.077,
+            "total": 31
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.045,
+            "total": 18
+          }
+        ]
+      },
+      "exp_macro": {
+        "n_games": 400,
+        "wins": 224,
+        "draws": 2,
+        "losses": 174,
+        "wdl": "224-2-174",
+        "wr_pct": 56.25,
+        "ci95_lo_pct": 51.38,
+        "ci95_hi_pct": 61.25,
+        "p0_wr_pct": 56.25,
+        "p1_wr_pct": 56.25,
+        "draw_pct": 0.5,
+        "avg_round": 10.87,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.212,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.068,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 400,
+          "R13-R15": 0,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 16.49,
+            "total": 6596
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 14.727,
+            "total": 5891
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 13.748,
+            "total": 5499
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 4.838,
+            "total": 1935
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.002,
+            "total": 401
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.015,
+            "total": 6
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.013,
+            "total": 5
+          },
+          {
+            "name": "SendGroupedYellows",
+            "per_game": 0.005,
+            "total": 2
+          }
+        ]
+      },
+      "exp_g3": {
+        "n_games": 400,
+        "wins": 363,
+        "draws": 0,
+        "losses": 37,
+        "wdl": "363-0-37",
+        "wr_pct": 90.75,
+        "ci95_lo_pct": 87.75,
+        "ci95_hi_pct": 93.5,
+        "p0_wr_pct": 89.0,
+        "p1_wr_pct": 92.5,
+        "draw_pct": 0.0,
+        "avg_round": 9.99,
+        "median_round": 10.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.158,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.02,
+        "round_hist": {
+          "R1-R9": 115,
+          "R10-R12": 281,
+          "R13-R15": 4,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 17.005,
+            "total": 6802
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 16.795,
+            "total": 6718
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 13.898,
+            "total": 5559
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 2.978,
+            "total": 1191
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.82,
+            "total": 728
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.025,
+            "total": 10
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.018,
+            "total": 7
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.018,
+            "total": 7
+          }
+        ]
+      },
+      "v4_psro_g3": {
+        "n_games": 400,
+        "wins": 61,
+        "draws": 0,
+        "losses": 339,
+        "wdl": "61-0-339",
+        "wr_pct": 15.25,
+        "ci95_lo_pct": 11.75,
+        "ci95_hi_pct": 19.0,
+        "p0_wr_pct": 18.5,
+        "p1_wr_pct": 12.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.33,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.143,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.273,
+        "round_hist": {
+          "R1-R9": 1,
+          "R10-R12": 357,
+          "R13-R15": 41,
+          "R16-R17": 1,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 16.698,
+            "total": 6679
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 16.332,
+            "total": 6533
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 13.945,
+            "total": 5578
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 6.76,
+            "total": 2704
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 4.495,
+            "total": 1798
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.315,
+            "total": 126
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.055,
+            "total": 22
+          },
+          {
+            "name": "SendGroupedGreens",
+            "per_game": 0.035,
+            "total": 14
+          }
+        ]
+      },
+      "c3_t256_fork25": {
+        "n_games": 400,
+        "wins": 4,
+        "draws": 0,
+        "losses": 396,
+        "wdl": "4-0-396",
+        "wr_pct": 1.0,
+        "ci95_lo_pct": 0.25,
+        "ci95_hi_pct": 2.0,
+        "p0_wr_pct": 1.0,
+        "p1_wr_pct": 1.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.28,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.06,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.453,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 334,
+          "R13-R15": 66,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 15.07,
+            "total": 6028
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 13.8,
+            "total": 5520
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 8.465,
+            "total": 3386
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 1.435,
+            "total": 574
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 1.073,
+            "total": 429
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.355,
+            "total": 142
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.007,
+            "total": 3
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.005,
+            "total": 2
+          }
+        ]
+      },
+      "exp_v4_vs_v5_3c": {
+        "n_games": 400,
+        "wins": 20,
+        "draws": 0,
+        "losses": 380,
+        "wdl": "20-0-380",
+        "wr_pct": 5.0,
+        "ci95_lo_pct": 3.0,
+        "ci95_hi_pct": 7.25,
+        "p0_wr_pct": 7.0,
+        "p1_wr_pct": 3.0,
+        "draw_pct": 0.0,
+        "avg_round": 10.84,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.14,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.395,
+        "round_hist": {
+          "R1-R9": 9,
+          "R10-R12": 391,
+          "R13-R15": 0,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 16.225,
+            "total": 6490
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 11.905,
+            "total": 4762
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 5.338,
+            "total": 2135
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 2.015,
+            "total": 806
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.77,
+            "total": 308
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.302,
+            "total": 121
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.18,
+            "total": 72
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.052,
+            "total": 21
+          }
+        ]
+      }
+    },
+    "s2_stage1_locked": {
+      "v4_macro_v1": {
+        "n_games": 400,
+        "wins": 7,
+        "draws": 0,
+        "losses": 393,
+        "wdl": "7-0-393",
+        "wr_pct": 1.75,
+        "ci95_lo_pct": 0.5,
+        "ci95_hi_pct": 3.0,
+        "p0_wr_pct": 1.5,
+        "p1_wr_pct": 2.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.09,
+        "median_round": 11.0,
+        "r18_pct": 1.5,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.112,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 1.067,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 393,
+          "R13-R15": 1,
+          "R16-R17": 0,
+          "R18-R19": 6,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 12.947,
+            "total": 5179
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 11.38,
+            "total": 4552
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 5.742,
+            "total": 2297
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 1.53,
+            "total": 612
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.625,
+            "total": 250
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.217,
+            "total": 87
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.007,
+            "total": 3
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.005,
+            "total": 2
+          }
+        ]
+      },
+      "exp_macro": {
+        "n_games": 400,
+        "wins": 163,
+        "draws": 1,
+        "losses": 236,
+        "wdl": "163-1-236",
+        "wr_pct": 40.88,
+        "ci95_lo_pct": 36.25,
+        "ci95_hi_pct": 45.5,
+        "p0_wr_pct": 37.75,
+        "p1_wr_pct": 44.0,
+        "draw_pct": 0.25,
+        "avg_round": 10.76,
+        "median_round": 11.0,
+        "r18_pct": 0.2,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.185,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.195,
+        "round_hist": {
+          "R1-R9": 1,
+          "R10-R12": 397,
+          "R13-R15": 1,
+          "R16-R17": 0,
+          "R18-R19": 1,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 12.967,
+            "total": 5187
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 11.735,
+            "total": 4694
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 10.168,
+            "total": 4067
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 3.837,
+            "total": 1535
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.882,
+            "total": 353
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.035,
+            "total": 14
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.02,
+            "total": 8
+          },
+          {
+            "name": "SendGroupedWhites",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "exp_g3": {
+        "n_games": 400,
+        "wins": 374,
+        "draws": 0,
+        "losses": 26,
+        "wdl": "374-0-26",
+        "wr_pct": 93.5,
+        "ci95_lo_pct": 90.75,
+        "ci95_hi_pct": 96.0,
+        "p0_wr_pct": 92.5,
+        "p1_wr_pct": 94.5,
+        "draw_pct": 0.0,
+        "avg_round": 10.21,
+        "median_round": 10.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.035,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.02,
+        "round_hist": {
+          "R1-R9": 82,
+          "R10-R12": 307,
+          "R13-R15": 11,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 16.555,
+            "total": 6622
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 14.39,
+            "total": 5756
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 13.14,
+            "total": 5256
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 4.605,
+            "total": 1842
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.913,
+            "total": 765
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.043,
+            "total": 17
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.018,
+            "total": 7
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "v4_psro_g3": {
+        "n_games": 400,
+        "wins": 66,
+        "draws": 0,
+        "losses": 334,
+        "wdl": "66-0-334",
+        "wr_pct": 16.5,
+        "ci95_lo_pct": 13.0,
+        "ci95_hi_pct": 20.0,
+        "p0_wr_pct": 17.0,
+        "p1_wr_pct": 16.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.24,
+        "median_round": 11.0,
+        "r18_pct": 0.2,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.027,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.335,
+        "round_hist": {
+          "R1-R9": 2,
+          "R10-R12": 366,
+          "R13-R15": 30,
+          "R16-R17": 1,
+          "R18-R19": 1,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 13.565,
+            "total": 5426
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 13.43,
+            "total": 5372
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 8.943,
+            "total": 3577
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 8.17,
+            "total": 3268
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 4.035,
+            "total": 1614
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.352,
+            "total": 141
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.018,
+            "total": 7
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "c3_t256_fork25": {
+        "n_games": 400,
+        "wins": 12,
+        "draws": 1,
+        "losses": 387,
+        "wdl": "12-1-387",
+        "wr_pct": 3.12,
+        "ci95_lo_pct": 1.5,
+        "ci95_hi_pct": 5.12,
+        "p0_wr_pct": 3.75,
+        "p1_wr_pct": 2.5,
+        "draw_pct": 0.25,
+        "avg_round": 11.61,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.14,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.41,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 271,
+          "R13-R15": 129,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 13.195,
+            "total": 5278
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 10.793,
+            "total": 4317
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 5.025,
+            "total": 2010
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 2.467,
+            "total": 987
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 0.287,
+            "total": 115
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.052,
+            "total": 21
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.005,
+            "total": 2
+          }
+        ]
+      },
+      "exp_v4_vs_v5_3c": {
+        "n_games": 400,
+        "wins": 7,
+        "draws": 0,
+        "losses": 393,
+        "wdl": "7-0-393",
+        "wr_pct": 1.75,
+        "ci95_lo_pct": 0.5,
+        "ci95_hi_pct": 3.0,
+        "p0_wr_pct": 1.0,
+        "p1_wr_pct": 2.5,
+        "draw_pct": 0.0,
+        "avg_round": 10.89,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.263,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.458,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 397,
+          "R13-R15": 3,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 15.262,
+            "total": 6105
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 13.098,
+            "total": 5239
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 3.54,
+            "total": 1416
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 1.255,
+            "total": 502
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.29,
+            "total": 116
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.02,
+            "total": 8
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.013,
+            "total": 5
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.007,
+            "total": 3
+          }
+        ]
+      }
+    },
+    "s1_stage2_unlocked": {
+      "v4_macro_v1": {
+        "n_games": 400,
+        "wins": 385,
+        "draws": 0,
+        "losses": 15,
+        "wdl": "385-0-15",
+        "wr_pct": 96.25,
+        "ci95_lo_pct": 94.25,
+        "ci95_hi_pct": 98.0,
+        "p0_wr_pct": 96.5,
+        "p1_wr_pct": 96.0,
+        "draw_pct": 0.0,
+        "avg_round": 13.41,
+        "median_round": 13.0,
+        "r18_pct": 2.8,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.022,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 5.013,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 7,
+          "R13-R15": 366,
+          "R16-R17": 16,
+          "R18-R19": 11,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 11.318,
+            "total": 4527
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 7.485,
+            "total": 2994
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 6.428,
+            "total": 2571
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 4.442,
+            "total": 1777
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 3.172,
+            "total": 1269
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.748,
+            "total": 299
+          },
+          {
+            "name": "SendFastCooldownCeramic",
+            "per_game": 0.025,
+            "total": 10
+          },
+          {
+            "name": "SendGroupedWhites",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "exp_macro": {
+        "n_games": 400,
+        "wins": 395,
+        "draws": 0,
+        "losses": 5,
+        "wdl": "395-0-5",
+        "wr_pct": 98.75,
+        "ci95_lo_pct": 97.5,
+        "ci95_hi_pct": 99.75,
+        "p0_wr_pct": 99.0,
+        "p1_wr_pct": 98.5,
+        "draw_pct": 0.0,
+        "avg_round": 13.02,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.042,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 5.457,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 16,
+          "R13-R15": 381,
+          "R16-R17": 3,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 11.0,
+            "total": 4400
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 7.025,
+            "total": 2810
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 5.987,
+            "total": 2395
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 2.69,
+            "total": 1076
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 2.603,
+            "total": 1041
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 2.5,
+            "total": 1000
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.007,
+            "total": 3
+          },
+          {
+            "name": "SendGroupedWhites",
+            "per_game": 0.005,
+            "total": 2
+          }
+        ]
+      },
+      "exp_g3": {
+        "n_games": 400,
+        "wins": 398,
+        "draws": 0,
+        "losses": 2,
+        "wdl": "398-0-2",
+        "wr_pct": 99.5,
+        "ci95_lo_pct": 98.75,
+        "ci95_hi_pct": 100.0,
+        "p0_wr_pct": 99.0,
+        "p1_wr_pct": 100.0,
+        "draw_pct": 0.0,
+        "avg_round": 10.74,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.135,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.355,
+        "round_hist": {
+          "R1-R9": 28,
+          "R10-R12": 360,
+          "R13-R15": 12,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 17.398,
+            "total": 6959
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 11.578,
+            "total": 4631
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 10.107,
+            "total": 4043
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 6.51,
+            "total": 2604
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 3.752,
+            "total": 1501
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.02,
+            "total": 8
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.007,
+            "total": 3
+          },
+          {
+            "name": "SendGroupedWhites",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "v4_psro_g3": {
+        "n_games": 400,
+        "wins": 374,
+        "draws": 0,
+        "losses": 26,
+        "wdl": "374-0-26",
+        "wr_pct": 93.5,
+        "ci95_lo_pct": 90.75,
+        "ci95_hi_pct": 96.0,
+        "p0_wr_pct": 92.5,
+        "p1_wr_pct": 94.5,
+        "draw_pct": 0.0,
+        "avg_round": 12.86,
+        "median_round": 13.0,
+        "r18_pct": 2.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.062,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 1.972,
+        "round_hist": {
+          "R1-R9": 1,
+          "R10-R12": 177,
+          "R13-R15": 206,
+          "R16-R17": 8,
+          "R18-R19": 8,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 17.258,
+            "total": 6903
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 16.98,
+            "total": 6792
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 11.027,
+            "total": 4411
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 10.48,
+            "total": 4192
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 2.913,
+            "total": 1165
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 2.397,
+            "total": 959
+          },
+          {
+            "name": "SendFastCooldownCeramic",
+            "per_game": 0.007,
+            "total": 3
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.005,
+            "total": 2
+          }
+        ]
+      },
+      "c3_t256_fork25": {
+        "n_games": 400,
+        "wins": 250,
+        "draws": 4,
+        "losses": 146,
+        "wdl": "250-4-146",
+        "wr_pct": 63.0,
+        "ci95_lo_pct": 58.13,
+        "ci95_hi_pct": 67.88,
+        "p0_wr_pct": 66.25,
+        "p1_wr_pct": 59.75,
+        "draw_pct": 1.0,
+        "avg_round": 13.01,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.002,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 4.628,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 0,
+          "R13-R15": 400,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 13.6,
+            "total": 5440
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 8.643,
+            "total": 3457
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 6.59,
+            "total": 2636
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.673,
+            "total": 669
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 1.077,
+            "total": 431
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.255,
+            "total": 102
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.02,
+            "total": 8
+          },
+          {
+            "name": "SendGroupedWhites",
+            "per_game": 0.007,
+            "total": 3
+          }
+        ]
+      },
+      "exp_v4_vs_v5_3c": {
+        "n_games": 400,
+        "wins": 397,
+        "draws": 0,
+        "losses": 3,
+        "wdl": "397-0-3",
+        "wr_pct": 99.25,
+        "ci95_lo_pct": 98.25,
+        "ci95_hi_pct": 100.0,
+        "p0_wr_pct": 99.5,
+        "p1_wr_pct": 99.0,
+        "draw_pct": 0.0,
+        "avg_round": 12.53,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.018,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 3.172,
+        "round_hist": {
+          "R1-R9": 2,
+          "R10-R12": 112,
+          "R13-R15": 286,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 18.742,
+            "total": 7497
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 7.957,
+            "total": 3183
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 4.205,
+            "total": 1682
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 3.705,
+            "total": 1482
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 3.015,
+            "total": 1206
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.235,
+            "total": 94
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.018,
+            "total": 7
+          },
+          {
+            "name": "SendGroupedWhites",
+            "per_game": 0.005,
+            "total": 2
+          }
+        ]
+      }
+    },
+    "s2_stage2_unlocked": {
+      "v4_macro_v1": {
+        "n_games": 400,
+        "wins": 388,
+        "draws": 0,
+        "losses": 12,
+        "wdl": "388-0-12",
+        "wr_pct": 97.0,
+        "ci95_lo_pct": 95.25,
+        "ci95_hi_pct": 98.5,
+        "p0_wr_pct": 97.5,
+        "p1_wr_pct": 96.5,
+        "draw_pct": 0.0,
+        "avg_round": 13.53,
+        "median_round": 13.0,
+        "r18_pct": 0.8,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.078,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 14.012,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 15,
+          "R13-R15": 371,
+          "R16-R17": 11,
+          "R18-R19": 3,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 14.965,
+            "total": 5986
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 8.185,
+            "total": 3274
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 6.45,
+            "total": 2580
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 6.327,
+            "total": 2531
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 2.96,
+            "total": 1184
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.89,
+            "total": 356
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.03,
+            "total": 12
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.022,
+            "total": 9
+          }
+        ]
+      },
+      "exp_macro": {
+        "n_games": 400,
+        "wins": 387,
+        "draws": 0,
+        "losses": 13,
+        "wdl": "387-0-13",
+        "wr_pct": 96.75,
+        "ci95_lo_pct": 95.0,
+        "ci95_hi_pct": 98.5,
+        "p0_wr_pct": 96.5,
+        "p1_wr_pct": 97.0,
+        "draw_pct": 0.0,
+        "avg_round": 13.32,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.1,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 17.055,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 23,
+          "R13-R15": 376,
+          "R16-R17": 1,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 14.94,
+            "total": 5976
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 7.61,
+            "total": 3044
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 6.225,
+            "total": 2490
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 5.957,
+            "total": 2383
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 3.065,
+            "total": 1226
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 1.212,
+            "total": 485
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.022,
+            "total": 9
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.02,
+            "total": 8
+          }
+        ]
+      },
+      "exp_g3": {
+        "n_games": 400,
+        "wins": 400,
+        "draws": 0,
+        "losses": 0,
+        "wdl": "400-0-0",
+        "wr_pct": 100.0,
+        "ci95_lo_pct": 100.0,
+        "ci95_hi_pct": 100.0,
+        "p0_wr_pct": 100.0,
+        "p1_wr_pct": 100.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.0,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.16,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 1.015,
+        "round_hist": {
+          "R1-R9": 13,
+          "R10-R12": 373,
+          "R13-R15": 14,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 16.14,
+            "total": 6456
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 11.5,
+            "total": 4600
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 9.27,
+            "total": 3708
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 5.99,
+            "total": 2396
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 3.433,
+            "total": 1373
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.065,
+            "total": 26
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "v4_psro_g3": {
+        "n_games": 400,
+        "wins": 373,
+        "draws": 0,
+        "losses": 27,
+        "wdl": "373-0-27",
+        "wr_pct": 93.25,
+        "ci95_lo_pct": 90.75,
+        "ci95_hi_pct": 95.5,
+        "p0_wr_pct": 94.0,
+        "p1_wr_pct": 92.5,
+        "draw_pct": 0.0,
+        "avg_round": 12.89,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.185,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 4.308,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 139,
+          "R13-R15": 252,
+          "R16-R17": 9,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 16.915,
+            "total": 6766
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 16.11,
+            "total": 6444
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 11.693,
+            "total": 4677
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 9.627,
+            "total": 3851
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 2.74,
+            "total": 1096
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 1.433,
+            "total": 573
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.058,
+            "total": 23
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.043,
+            "total": 17
+          }
+        ]
+      },
+      "c3_t256_fork25": {
+        "n_games": 400,
+        "wins": 267,
+        "draws": 1,
+        "losses": 132,
+        "wdl": "267-1-132",
+        "wr_pct": 66.88,
+        "ci95_lo_pct": 62.25,
+        "ci95_hi_pct": 71.5,
+        "p0_wr_pct": 67.5,
+        "p1_wr_pct": 66.25,
+        "draw_pct": 0.25,
+        "avg_round": 13.01,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.01,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 7.157,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 0,
+          "R13-R15": 400,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 13.86,
+            "total": 5544
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 6.88,
+            "total": 2752
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 6.878,
+            "total": 2751
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.258,
+            "total": 503
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 0.312,
+            "total": 125
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.278,
+            "total": 111
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.018,
+            "total": 7
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.013,
+            "total": 5
+          }
+        ]
+      },
+      "exp_v4_vs_v5_3c": {
+        "n_games": 400,
+        "wins": 393,
+        "draws": 0,
+        "losses": 7,
+        "wdl": "393-0-7",
+        "wr_pct": 98.25,
+        "ci95_lo_pct": 96.99,
+        "ci95_hi_pct": 99.5,
+        "p0_wr_pct": 98.0,
+        "p1_wr_pct": 98.5,
+        "draw_pct": 0.0,
+        "avg_round": 12.73,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.005,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 7.33,
+        "round_hist": {
+          "R1-R9": 5,
+          "R10-R12": 79,
+          "R13-R15": 316,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 18.235,
+            "total": 7294
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 9.95,
+            "total": 3980
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 5.48,
+            "total": 2192
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 2.797,
+            "total": 1119
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 2.592,
+            "total": 1037
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.565,
+            "total": 226
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.035,
+            "total": 14
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.01,
+            "total": 4
+          }
+        ]
+      }
+    }
+  },
+  "held_out_h2h": {
+    "s1_stage1_locked": {
+      "c3_t128_fork25": {
+        "n_games": 400,
+        "wins": 15,
+        "draws": 0,
+        "losses": 385,
+        "wdl": "15-0-385",
+        "wr_pct": 3.75,
+        "ci95_lo_pct": 2.0,
+        "ci95_hi_pct": 5.75,
+        "p0_wr_pct": 4.5,
+        "p1_wr_pct": 3.0,
+        "draw_pct": 0.0,
+        "avg_round": 10.96,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.107,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.78,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 397,
+          "R13-R15": 3,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 13.845,
+            "total": 5538
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 12.575,
+            "total": 5030
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 10.857,
+            "total": 4343
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 3.922,
+            "total": 1569
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.805,
+            "total": 722
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.128,
+            "total": 51
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.08,
+            "total": 32
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.01,
+            "total": 4
+          }
+        ]
+      },
+      "c3_post_e2_cross_t128": {
+        "n_games": 400,
+        "wins": 35,
+        "draws": 0,
+        "losses": 365,
+        "wdl": "35-0-365",
+        "wr_pct": 8.75,
+        "ci95_lo_pct": 6.0,
+        "ci95_hi_pct": 11.5,
+        "p0_wr_pct": 9.5,
+        "p1_wr_pct": 8.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.87,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.078,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.927,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 250,
+          "R13-R15": 150,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 14.957,
+            "total": 5983
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 11.852,
+            "total": 4741
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 2.518,
+            "total": 1007
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 2.5,
+            "total": 1000
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 1.192,
+            "total": 477
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.405,
+            "total": 162
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.025,
+            "total": 10
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.01,
+            "total": 4
+          }
+        ]
+      }
+    },
+    "s2_stage1_locked": {
+      "c3_t128_fork25": {
+        "n_games": 400,
+        "wins": 13,
+        "draws": 0,
+        "losses": 387,
+        "wdl": "13-0-387",
+        "wr_pct": 3.25,
+        "ci95_lo_pct": 1.75,
+        "ci95_hi_pct": 5.0,
+        "p0_wr_pct": 3.0,
+        "p1_wr_pct": 3.5,
+        "draw_pct": 0.0,
+        "avg_round": 11.4,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.16,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 1.252,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 351,
+          "R13-R15": 49,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 11.165,
+            "total": 4466
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 10.867,
+            "total": 4347
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 8.385,
+            "total": 3354
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 3.453,
+            "total": 1381
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.815,
+            "total": 326
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.165,
+            "total": 66
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.01,
+            "total": 4
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "c3_post_e2_cross_t128": {
+        "n_games": 400,
+        "wins": 11,
+        "draws": 0,
+        "losses": 389,
+        "wdl": "11-0-389",
+        "wr_pct": 2.75,
+        "ci95_lo_pct": 1.25,
+        "ci95_hi_pct": 4.5,
+        "p0_wr_pct": 3.5,
+        "p1_wr_pct": 2.0,
+        "draw_pct": 0.0,
+        "avg_round": 11.17,
+        "median_round": 11.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.172,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 0.733,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 356,
+          "R13-R15": 44,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 13.572,
+            "total": 5429
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 13.28,
+            "total": 5312
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 6.68,
+            "total": 2672
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 1.54,
+            "total": 616
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.723,
+            "total": 289
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.35,
+            "total": 140
+          },
+          {
+            "name": "SendSpacedBlues",
+            "per_game": 0.003,
+            "total": 1
+          },
+          {
+            "name": "SendGroupedReds",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      }
+    },
+    "s1_stage2_unlocked": {
+      "c3_t128_fork25": {
+        "n_games": 400,
+        "wins": 142,
+        "draws": 3,
+        "losses": 255,
+        "wdl": "142-3-255",
+        "wr_pct": 35.88,
+        "ci95_lo_pct": 31.5,
+        "ci95_hi_pct": 40.38,
+        "p0_wr_pct": 30.25,
+        "p1_wr_pct": 41.5,
+        "draw_pct": 0.75,
+        "avg_round": 12.78,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.02,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 5.777,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 85,
+          "R13-R15": 315,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 11.373,
+            "total": 4549
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 7.343,
+            "total": 2937
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 5.59,
+            "total": 2236
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 4.197,
+            "total": 1679
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 1.315,
+            "total": 526
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.24,
+            "total": 96
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.013,
+            "total": 5
+          },
+          {
+            "name": "SendGroupedWhites",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      },
+      "c3_post_e2_cross_t128": {
+        "n_games": 400,
+        "wins": 304,
+        "draws": 2,
+        "losses": 94,
+        "wdl": "304-2-94",
+        "wr_pct": 76.25,
+        "ci95_lo_pct": 72.0,
+        "ci95_hi_pct": 80.12,
+        "p0_wr_pct": 74.75,
+        "p1_wr_pct": 77.75,
+        "draw_pct": 0.5,
+        "avg_round": 13.05,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.623,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 9.025,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 0,
+          "R13-R15": 400,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 15.84,
+            "total": 6336
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 6.575,
+            "total": 2630
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 5.793,
+            "total": 2317
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.16,
+            "total": 464
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 0.86,
+            "total": 344
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.005,
+            "total": 2
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.005,
+            "total": 2
+          },
+          {
+            "name": "SendGroupedBlues",
+            "per_game": 0.003,
+            "total": 1
+          }
+        ]
+      }
+    },
+    "s2_stage2_unlocked": {
+      "c3_t128_fork25": {
+        "n_games": 400,
+        "wins": 171,
+        "draws": 2,
+        "losses": 227,
+        "wdl": "171-2-227",
+        "wr_pct": 43.0,
+        "ci95_lo_pct": 38.12,
+        "ci95_hi_pct": 47.88,
+        "p0_wr_pct": 40.25,
+        "p1_wr_pct": 45.75,
+        "draw_pct": 0.5,
+        "avg_round": 12.78,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.025,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 8.78,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 88,
+          "R13-R15": 312,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 8.685,
+            "total": 3474
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 7.965,
+            "total": 3186
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 7.362,
+            "total": 2945
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 4.558,
+            "total": 1823
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 0.973,
+            "total": 389
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.163,
+            "total": 65
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.105,
+            "total": 42
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.013,
+            "total": 5
+          }
+        ]
+      },
+      "c3_post_e2_cross_t128": {
+        "n_games": 400,
+        "wins": 304,
+        "draws": 4,
+        "losses": 92,
+        "wdl": "304-4-92",
+        "wr_pct": 76.5,
+        "ci95_lo_pct": 72.0,
+        "ci95_hi_pct": 80.88,
+        "p0_wr_pct": 74.75,
+        "p1_wr_pct": 78.25,
+        "draw_pct": 1.0,
+        "avg_round": 13.04,
+        "median_round": 13.0,
+        "r18_pct": 0.0,
+        "r20_pct": 0.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.585,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 14.125,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 0,
+          "R13-R15": 400,
+          "R16-R17": 0,
+          "R18-R19": 0,
+          "R20-R21": 0,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 20.317,
+            "total": 8127
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 7.902,
+            "total": 3161
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 6.412,
+            "total": 2565
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 1.367,
+            "total": 547
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 0.547,
+            "total": 219
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 0.09,
+            "total": 36
+          },
+          {
+            "name": "SendGroupedBlacks",
+            "per_game": 0.048,
+            "total": 19
+          },
+          {
+            "name": "SendGroupedPinks",
+            "per_game": 0.018,
+            "total": 7
+          }
+        ]
+      }
+    }
+  },
+  "canary_h2h": {
+    "s1_stage1_locked": {
+      "baked_W": {
+        "n_games": 400,
+        "wins": 169,
+        "draws": 0,
+        "losses": 231,
+        "wdl": "169-0-231",
+        "wr_pct": 42.25,
+        "ci95_lo_pct": 37.5,
+        "ci95_hi_pct": 46.75,
+        "p0_wr_pct": 42.5,
+        "p1_wr_pct": 42.0,
+        "draw_pct": 0.0,
+        "avg_round": 17.93,
+        "median_round": 19.0,
+        "r18_pct": 78.8,
+        "r20_pct": 28.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.833,
+        "smfc": 0.018,
+        "gz": 0.0,
+        "cycle_ace": 15.44,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 0,
+          "R13-R15": 83,
+          "R16-R17": 2,
+          "R18-R19": 203,
+          "R20-R21": 112,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 17.295,
+            "total": 6918
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 15.518,
+            "total": 6207
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 8.113,
+            "total": 3245
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 6.57,
+            "total": 2628
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 6.15,
+            "total": 2460
+          },
+          {
+            "name": "SendMoab",
+            "per_game": 2.257,
+            "total": 903
+          },
+          {
+            "name": "SendFastCooldownCeramic",
+            "per_game": 1.458,
+            "total": 583
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.125,
+            "total": 50
+          }
+        ]
+      }
+    },
+    "s2_stage1_locked": {
+      "baked_W": {
+        "n_games": 400,
+        "wins": 262,
+        "draws": 0,
+        "losses": 138,
+        "wdl": "262-0-138",
+        "wr_pct": 65.5,
+        "ci95_lo_pct": 61.0,
+        "ci95_hi_pct": 70.0,
+        "p0_wr_pct": 66.0,
+        "p1_wr_pct": 65.0,
+        "draw_pct": 0.0,
+        "avg_round": 16.4,
+        "median_round": 18.0,
+        "r18_pct": 53.2,
+        "r20_pct": 12.0,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 7.112,
+        "smfc": 0.072,
+        "gz": 0.0,
+        "cycle_ace": 4.975,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 1,
+          "R13-R15": 162,
+          "R16-R17": 24,
+          "R18-R19": 165,
+          "R20-R21": 48,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 18.117,
+            "total": 7247
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 17.62,
+            "total": 7048
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 10.965,
+            "total": 4386
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 8.318,
+            "total": 3327
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 7.843,
+            "total": 3137
+          },
+          {
+            "name": "SendMoab",
+            "per_game": 0.96,
+            "total": 384
+          },
+          {
+            "name": "SendFastCooldownCeramic",
+            "per_game": 0.522,
+            "total": 209
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.35,
+            "total": 140
+          }
+        ]
+      }
+    },
+    "s1_stage2_unlocked": {
+      "baked_W": {
+        "n_games": 400,
+        "wins": 339,
+        "draws": 0,
+        "losses": 61,
+        "wdl": "339-0-61",
+        "wr_pct": 84.75,
+        "ci95_lo_pct": 81.25,
+        "ci95_hi_pct": 88.25,
+        "p0_wr_pct": 84.0,
+        "p1_wr_pct": 85.5,
+        "draw_pct": 0.0,
+        "avg_round": 15.27,
+        "median_round": 14.0,
+        "r18_pct": 20.0,
+        "r20_pct": 9.8,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 2.837,
+        "smfc": 0.0,
+        "gz": 0.0,
+        "cycle_ace": 12.185,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 1,
+          "R13-R15": 296,
+          "R16-R17": 23,
+          "R18-R19": 41,
+          "R20-R21": 39,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 23.328,
+            "total": 9331
+          },
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 20.462,
+            "total": 8185
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 10.625,
+            "total": 4250
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 6.548,
+            "total": 2619
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 1.385,
+            "total": 554
+          },
+          {
+            "name": "SendMoab",
+            "per_game": 0.47,
+            "total": 188
+          },
+          {
+            "name": "SendFastCooldownCeramic",
+            "per_game": 0.42,
+            "total": 168
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.068,
+            "total": 27
+          }
+        ]
+      }
+    },
+    "s2_stage2_unlocked": {
+      "baked_W": {
+        "n_games": 400,
+        "wins": 178,
+        "draws": 0,
+        "losses": 222,
+        "wdl": "178-0-222",
+        "wr_pct": 44.5,
+        "ci95_lo_pct": 39.25,
+        "ci95_hi_pct": 49.75,
+        "p0_wr_pct": 43.5,
+        "p1_wr_pct": 45.5,
+        "draw_pct": 0.0,
+        "avg_round": 18.43,
+        "median_round": 19.0,
+        "r18_pct": 90.8,
+        "r20_pct": 25.8,
+        "r22_pct": 0.0,
+        "r25_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "net_max_20": 0.0,
+        "net_max_30": 0.0,
+        "place_farm": 13.102,
+        "smfc": 0.007,
+        "gz": 0.0,
+        "cycle_ace": 67.728,
+        "round_hist": {
+          "R1-R9": 0,
+          "R10-R12": 3,
+          "R13-R15": 33,
+          "R16-R17": 1,
+          "R18-R19": 260,
+          "R20-R21": 103,
+          "R22-R24": 0,
+          "R25+": 0
+        },
+        "top_sends": [
+          {
+            "name": "SendSpacedPinks",
+            "per_game": 22.96,
+            "total": 9184
+          },
+          {
+            "name": "SendSpacedBlacks",
+            "per_game": 12.38,
+            "total": 4952
+          },
+          {
+            "name": "SendSpacedLeads",
+            "per_game": 12.367,
+            "total": 4947
+          },
+          {
+            "name": "SendGroupedRainbows",
+            "per_game": 3.065,
+            "total": 1226
+          },
+          {
+            "name": "SendFastCooldownCeramic",
+            "per_game": 2.305,
+            "total": 922
+          },
+          {
+            "name": "SendMoab",
+            "per_game": 2.183,
+            "total": 873
+          },
+          {
+            "name": "SendSpacedWhites",
+            "per_game": 1.817,
+            "total": 727
+          },
+          {
+            "name": "SendGroupedZebras",
+            "per_game": 0.39,
+            "total": 156
+          }
+        ]
+      }
+    }
+  },
+  "aggregates": {
+    "s1_stage1_locked": {
+      "in_pool_mean": {
+        "n_seeds": 200,
+        "mean_pct": 28.46,
+        "ci95_lo_pct": 27.23,
+        "ci95_hi_pct": 29.65
+      },
+      "in_pool_min_opp": "c3_t256_fork25",
+      "in_pool_min_pct": 1.0,
+      "held_out_v4_mean": {
+        "n_seeds": 200,
+        "mean_pct": 6.25,
+        "ci95_lo_pct": 4.62,
+        "ci95_hi_pct": 8.12
+      },
+      "held_out_min_opp": "c3_t128_fork25",
+      "held_out_min_pct": 3.75
+    },
+    "s2_stage1_locked": {
+      "in_pool_mean": {
+        "n_seeds": 200,
+        "mean_pct": 26.25,
+        "ci95_lo_pct": 25.19,
+        "ci95_hi_pct": 27.29
+      },
+      "in_pool_min_opp": "v4_macro_v1",
+      "in_pool_min_pct": 1.75,
+      "held_out_v4_mean": {
+        "n_seeds": 200,
+        "mean_pct": 3.0,
+        "ci95_lo_pct": 1.75,
+        "ci95_hi_pct": 4.38
+      },
+      "held_out_min_opp": "c3_post_e2_cross_t128",
+      "held_out_min_pct": 2.75
+    },
+    "s1_stage2_unlocked": {
+      "in_pool_mean": {
+        "n_seeds": 200,
+        "mean_pct": 91.71,
+        "ci95_lo_pct": 90.67,
+        "ci95_hi_pct": 92.73
+      },
+      "in_pool_min_opp": "c3_t256_fork25",
+      "in_pool_min_pct": 63.0,
+      "held_out_v4_mean": {
+        "n_seeds": 200,
+        "mean_pct": 56.06,
+        "ci95_lo_pct": 53.06,
+        "ci95_hi_pct": 59.0
+      },
+      "held_out_min_opp": "c3_t128_fork25",
+      "held_out_min_pct": 35.88
+    },
+    "s2_stage2_unlocked": {
+      "in_pool_mean": {
+        "n_seeds": 200,
+        "mean_pct": 92.02,
+        "ci95_lo_pct": 91.02,
+        "ci95_hi_pct": 93.0
+      },
+      "in_pool_min_opp": "c3_t256_fork25",
+      "in_pool_min_pct": 66.88,
+      "held_out_v4_mean": {
+        "n_seeds": 200,
+        "mean_pct": 59.75,
+        "ci95_lo_pct": 56.56,
+        "ci95_hi_pct": 62.88
+      },
+      "held_out_min_opp": "c3_t128_fork25",
+      "held_out_min_pct": 43.0
+    }
+  },
+  "exploitability": {
+    "target_name": "s2_stage2_unlocked",
+    "target_ckpt": "checkpoints_v4_rushlock/s2_stage2_unlocked/spatial_latest.pt",
+    "exploiters": {
+      "E1_self": {
+        "name": "exp_e1_self_vs_s2_stage2_unlocked",
+        "init_label": "s2_stage2_unlocked",
+        "train_meta": {
+          "stage": "exploiter_exp_e1_self_vs_s2_stage2_unlocked",
+          "name": "exp_e1_self_vs_s2_stage2_unlocked",
+          "kind": "E1_self",
+          "target": "s2_stage2_unlocked",
+          "target_ckpt": "checkpoints_v4_rushlock/s2_stage2_unlocked/spatial_latest.pt",
+          "target_ckpt_sha256": "01c52dc4c30043945512cc8fba7e09c4616b22bdf6d975c81dd766644615efba",
+          "init_ckpt": "checkpoints_v4_rushlock/s2_stage2_unlocked/spatial_latest.pt",
+          "init_ckpt_sha256": "01c52dc4c30043945512cc8fba7e09c4616b22bdf6d975c81dd766644615efba",
+          "seed": 11301,
+          "completed_utc": "2026-12-24T20:53:11Z",
+          "elapsed_s": 510.15,
+          "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+          "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+          "updates": 650,
+          "num_envs": 1024,
+          "rollout_steps": 128,
+          "learners": 1024,
+          "total_learner_transitions": 85196800,
+          "training_curve": {
+            "first_upd_ge_90": null,
+            "sustained2_upd_ge_90": null,
+            "peak_wr_pct": 89.1,
+            "peak_wr_upd": 640,
+            "final_wr_pct": 87.5,
+            "final_avgr": 12.8,
+            "curve_sample": [
+              {
+                "upd": 20,
+                "ep": 2048,
+                "wr_pct": 46.6,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 50,
+                "ep": 2032,
+                "wr_pct": 45.7,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 100,
+                "ep": 1786,
+                "wr_pct": 55.1,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 150,
+                "ep": 1877,
+                "wr_pct": 49.4,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 200,
+                "ep": 1679,
+                "wr_pct": 57.7,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 300,
+                "ep": 1670,
+                "wr_pct": 72.5,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 400,
+                "ep": 1882,
+                "wr_pct": 80.8,
+                "avg_r": 12.9
+              },
+              {
+                "upd": 500,
+                "ep": 1831,
+                "wr_pct": 84.1,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 600,
+                "ep": 1802,
+                "wr_pct": 88.0,
+                "avg_r": 12.8
+              },
+              {
+                "upd": 650,
+                "ep": 1806,
+                "wr_pct": 87.5,
+                "avg_r": 12.8
+              }
+            ]
+          },
+          "ckpt_path": "checkpoints_v4_rushlock/exp_e1_self_vs_s2_stage2_unlocked/spatial_latest.pt",
+          "ckpt_sha256": "b43e0817e0344ac40cae78e027d20481c3fe35d841f8e1959ae7a93fdb8be205",
+          "log_file": "logs/v4_rush_lock_probe/exp_e1_self_vs_s2_stage2_unlocked.log"
+        },
+        "eval_vs_target": {
+          "n_games": 400,
+          "wins": 353,
+          "draws": 3,
+          "losses": 44,
+          "wdl": "353-3-44",
+          "wr_pct": 88.62,
+          "ci95_lo_pct": 85.5,
+          "ci95_hi_pct": 91.62,
+          "p0_wr_pct": 88.75,
+          "p1_wr_pct": 88.5,
+          "draw_pct": 0.75,
+          "avg_round": 12.73,
+          "median_round": 13.0,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "r22_pct": 0.0,
+          "r25_pct": 0.0,
+          "upg_farm_p1": 0.0,
+          "net_max_20": 0.0,
+          "net_max_30": 0.0,
+          "place_farm": 2.145,
+          "smfc": 0.0,
+          "gz": 0.0,
+          "cycle_ace": 4.197,
+          "round_hist": {
+            "R1-R9": 0,
+            "R10-R12": 52,
+            "R13-R15": 348,
+            "R16-R17": 0,
+            "R18-R19": 0,
+            "R20-R21": 0,
+            "R22-R24": 0,
+            "R25+": 0
+          },
+          "top_sends": [
+            {
+              "name": "SendSpacedPinks",
+              "per_game": 15.675,
+              "total": 6270
+            },
+            {
+              "name": "SendSpacedBlacks",
+              "per_game": 15.18,
+              "total": 6072
+            },
+            {
+              "name": "SendGroupedRainbows",
+              "per_game": 6.897,
+              "total": 2759
+            },
+            {
+              "name": "SendSpacedLeads",
+              "per_game": 3.062,
+              "total": 1225
+            },
+            {
+              "name": "SendGroupedZebras",
+              "per_game": 0.757,
+              "total": 303
+            },
+            {
+              "name": "SendGroupedPinks",
+              "per_game": 0.092,
+              "total": 37
+            },
+            {
+              "name": "SendGroupedGreens",
+              "per_game": 0.025,
+              "total": 10
+            },
+            {
+              "name": "SendGroupedWhites",
+              "per_game": 0.02,
+              "total": 8
+            }
+          ]
+        }
+      },
+      "E2_cross": {
+        "name": "exp_e2_cross_vs_s2_stage2_unlocked",
+        "init_label": "c3_t256_fork25",
+        "train_meta": {
+          "stage": "exploiter_exp_e2_cross_vs_s2_stage2_unlocked",
+          "name": "exp_e2_cross_vs_s2_stage2_unlocked",
+          "kind": "E2_cross",
+          "target": "s2_stage2_unlocked",
+          "target_ckpt": "checkpoints_v4_rushlock/s2_stage2_unlocked/spatial_latest.pt",
+          "target_ckpt_sha256": "01c52dc4c30043945512cc8fba7e09c4616b22bdf6d975c81dd766644615efba",
+          "init_ckpt": "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt",
+          "init_ckpt_sha256": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+          "seed": 11302,
+          "completed_utc": "2026-12-24T21:01:30Z",
+          "elapsed_s": 498.9,
+          "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+          "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+          "updates": 650,
+          "num_envs": 1024,
+          "rollout_steps": 128,
+          "learners": 1024,
+          "total_learner_transitions": 85196800,
+          "training_curve": {
+            "first_upd_ge_90": 270,
+            "sustained2_upd_ge_90": 280,
+            "peak_wr_pct": 99.1,
+            "peak_wr_upd": 510,
+            "final_wr_pct": 98.7,
+            "final_avgr": 13.0,
+            "curve_sample": [
+              {
+                "upd": 20,
+                "ep": 2048,
+                "wr_pct": 34.2,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 50,
+                "ep": 2035,
+                "wr_pct": 26.3,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 100,
+                "ep": 2045,
+                "wr_pct": 7.4,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 150,
+                "ep": 1781,
+                "wr_pct": 10.2,
+                "avg_r": 12.7
+              },
+              {
+                "upd": 200,
+                "ep": 1694,
+                "wr_pct": 60.6,
+                "avg_r": 12.7
+              },
+              {
+                "upd": 300,
+                "ep": 1881,
+                "wr_pct": 93.4,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 400,
+                "ep": 1688,
+                "wr_pct": 97.2,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 500,
+                "ep": 1882,
+                "wr_pct": 98.6,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 600,
+                "ep": 1700,
+                "wr_pct": 98.6,
+                "avg_r": 13.0
+              },
+              {
+                "upd": 650,
+                "ep": 1820,
+                "wr_pct": 98.7,
+                "avg_r": 13.0
+              }
+            ]
+          },
+          "ckpt_path": "checkpoints_v4_rushlock/exp_e2_cross_vs_s2_stage2_unlocked/spatial_latest.pt",
+          "ckpt_sha256": "3430bef94da524872ed8c0481b03f7b7ec221f74eda9b1fc2614955121c025ff",
+          "log_file": "logs/v4_rush_lock_probe/exp_e2_cross_vs_s2_stage2_unlocked.log"
+        },
+        "eval_vs_target": {
+          "n_games": 400,
+          "wins": 393,
+          "draws": 0,
+          "losses": 7,
+          "wdl": "393-0-7",
+          "wr_pct": 98.25,
+          "ci95_lo_pct": 96.75,
+          "ci95_hi_pct": 99.5,
+          "p0_wr_pct": 99.0,
+          "p1_wr_pct": 97.5,
+          "draw_pct": 0.0,
+          "avg_round": 13.0,
+          "median_round": 13.0,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "r22_pct": 0.0,
+          "r25_pct": 0.0,
+          "upg_farm_p1": 0.0,
+          "net_max_20": 0.0,
+          "net_max_30": 0.0,
+          "place_farm": 0.0,
+          "smfc": 0.0,
+          "gz": 0.0,
+          "cycle_ace": 0.522,
+          "round_hist": {
+            "R1-R9": 0,
+            "R10-R12": 0,
+            "R13-R15": 400,
+            "R16-R17": 0,
+            "R18-R19": 0,
+            "R20-R21": 0,
+            "R22-R24": 0,
+            "R25+": 0
+          },
+          "top_sends": [
+            {
+              "name": "SendSpacedPinks",
+              "per_game": 15.062,
+              "total": 6025
+            },
+            {
+              "name": "SendSpacedBlacks",
+              "per_game": 10.027,
+              "total": 4011
+            },
+            {
+              "name": "SendGroupedRainbows",
+              "per_game": 9.537,
+              "total": 3815
+            },
+            {
+              "name": "SendGroupedZebras",
+              "per_game": 2.498,
+              "total": 999
+            },
+            {
+              "name": "SendGroupedGreens",
+              "per_game": 0.605,
+              "total": 242
+            },
+            {
+              "name": "SendGroupedBlacks",
+              "per_game": 0.212,
+              "total": 85
+            },
+            {
+              "name": "SendGroupedPinks",
+              "per_game": 0.158,
+              "total": 63
+            },
+            {
+              "name": "SendGroupedYellows",
+              "per_game": 0.068,
+              "total": 27
+            }
+          ]
+        }
+      }
+    }
+  },
+  "verdict": {
+    "stage1_unlocked_under_lock": false,
+    "survived_full_rules_unlock": false,
+    "stage1_summary": "s1: UpgFP1=0.00/g, Net2-0+=0.00, R20+=0.0%; s2: UpgFP1=0.00/g, Net2-0+=0.00, R20+=0.0%",
+    "stage2_summary": "s1: UpgFP1=0.00/g, Net2-0+=0.00, R20+=0.0%; s2: UpgFP1=0.00/g, Net2-0+=0.00, R20+=0.0%",
+    "strength_robustness_summary": "Best Stage-2 `s2_stage2_unlocked`: Held-Out V4=59.75% (gate >=55%), In-Pool min=66.88% (gate >=45%), Worst Fresh Exploiter=98.25% (gate <=75%, E1=88.62% upd90=None, E2=98.25% upd90=270).",
+    "overall_call": "FAIL \u2014 Even 100% rush-lock until R18 failed to unlock R1 farming/R20+ macro in Stage 1."
+  }
+}

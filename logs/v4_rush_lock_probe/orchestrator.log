@@ -1,0 +1,124 @@
+[2026-12-24T19:49:30Z] === V4 Rush-Lock Probe START | sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 | btdb-sim-v2026.5-parity | v4-mask-2026.5-ace2s-24sends ===
+[2026-12-24T19:49:30Z] [PRECHECK] v4_macro_v1              ok (upd=2200, types=45, sha=b849baa44880)
+[2026-12-24T19:49:30Z] [PRECHECK] exp_macro                ok (upd=650, types=45, sha=92d6d12b7da8)
+[2026-12-24T19:49:30Z] [PRECHECK] exp_g3                   ok (upd=600, types=45, sha=171622735fcb)
+[2026-12-24T19:49:31Z] [PRECHECK] v4_psro_g3               ok (upd=3200, types=45, sha=b6d1fe15b3e7)
+[2026-12-24T19:49:31Z] [PRECHECK] c3_t256_fork25           ok (upd=1000, types=46, sha=72c9c0bebbd8)
+[2026-12-24T19:49:31Z] [PRECHECK] c2_a_lam095              ok (upd=1000, types=46, sha=ed4f713f9445)
+[2026-12-24T19:49:31Z] [PRECHECK] c2_post_e1_self_a        ok (upd=650, types=46, sha=54f6146ce346)
+[2026-12-24T19:49:31Z] [PRECHECK] exp_v4_vs_v5_3c          ok (upd=650, types=46, sha=24cea5c07f6b)
+[2026-12-24T19:49:31Z] [PRECHECK] c3_t128_fork25           ok (upd=1000, types=46, sha=481f8b746c13)
+[2026-12-24T19:49:31Z] [PRECHECK] c3_post_e2_cross_t128    ok (upd=650, types=46, sha=083c72478785)
+[2026-12-24T19:49:31Z] [PRECHECK] baked_W                  ok (upd=220, types=45, sha=70e607bc92f9)
+[2026-12-24T19:49:31Z] [POOL] Verified isolated pool checkpoints_v4_rushlock\s1_stage1_pool (4 entries: c2_a_lam095.pt, c3_t256_fork25.pt, v4_macro_v1.pt, v4_psro_g3.pt)
+[2026-12-24T19:49:31Z] [START] Stage `stage1_s1` (seed=11101, updates=500, rush_lock=R18 1.0->1.0)
+[2026-12-24T19:59:43Z] [DONE]  Stage `stage1_s1` in 10.19 min | L=672 | transitions=86,016,000
+[2026-12-24T19:59:43Z] [POOL] Verified isolated pool checkpoints_v4_rushlock\s1_stage2_pool (8 entries: c3_t256_fork25.pt, exp_g3.pt, exp_macro.pt, newest_rl_c2_post_e1_self_a.pt, newest_rl_exp_v4_vs_v5_3c.pt, stage1_locked_self.pt, v4_macro_v1.pt, v4_psro_g3.pt)
+[2026-12-24T19:59:43Z] [START] Stage `stage2_s1` (seed=11201, updates=600, rush_lock=R18 0.5->0.0 over 200 upd then 400 upd full rules)
+[2026-12-24T20:11:37Z] [DONE]  Stage `stage2_s1` in 11.89 min | L=672 | transitions=103,219,200
+[2026-12-24T20:11:37Z] [POOL] Verified isolated pool checkpoints_v4_rushlock\s2_stage1_pool (4 entries: c2_a_lam095.pt, c3_t256_fork25.pt, v4_macro_v1.pt, v4_psro_g3.pt)
+[2026-12-24T20:11:37Z] [START] Stage `stage1_s2` (seed=11102, updates=500, rush_lock=R18 1.0->1.0)
+[2026-12-24T20:21:35Z] [DONE]  Stage `stage1_s2` in 9.97 min | L=672 | transitions=86,016,000
+[2026-12-24T20:21:36Z] [POOL] Verified isolated pool checkpoints_v4_rushlock\s2_stage2_pool (8 entries: c3_t256_fork25.pt, exp_g3.pt, exp_macro.pt, newest_rl_c2_post_e1_self_a.pt, newest_rl_exp_v4_vs_v5_3c.pt, stage1_locked_self.pt, v4_macro_v1.pt, v4_psro_g3.pt)
+[2026-12-24T20:21:36Z] [START] Stage `stage2_s2` (seed=11202, updates=600, rush_lock=R18 0.5->0.0 over 200 upd then 400 upd full rules)
+[2026-12-24T20:33:32Z] [DONE]  Stage `stage2_s2` in 11.93 min | L=672 | transitions=103,219,200
+[2026-12-24T20:33:33Z] === Part 3A: Stage-1 Gate Diagnostic (Rush-Locked R1 Self-Play, 200 Distinct Seeds) ===
+[2026-12-24T20:33:41Z] [STAGE1-LOCKED-DIAG] s1_stage1_locked: AvgR=18.27 R20+=0.0% R25+=0.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.600 GZ=0.000
+[2026-12-24T20:33:49Z] [STAGE1-LOCKED-DIAG] s2_stage1_locked: AvgR=18.71 R20+=0.0% R25+=0.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.890 GZ=0.000
+[2026-12-24T20:33:49Z] === Part 3A: Full-Rules Self-Play (400 Distinct Seeds 102001..102400, rush_lock=0) ===
+[2026-12-24T20:33:56Z] [FULL-SP] s1_stage1_locked    : AvgR=13.85 R20+=0.0% R22+=0.0% R25+=0.0% Draws=0.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.000 GZ=0.000 AceCyc=4.48
+[2026-12-24T20:34:03Z] [FULL-SP] s2_stage1_locked    : AvgR=14.38 R20+=0.0% R22+=0.0% R25+=0.0% Draws=2.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.001 GZ=0.000 AceCyc=0.79
+[2026-12-24T20:34:08Z] [FULL-SP] s1_stage2_unlocked  : AvgR=13.01 R20+=0.0% R22+=0.0% R25+=0.0% Draws=1.2% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.000 GZ=0.000 AceCyc=10.37
+[2026-12-24T20:34:12Z] [FULL-SP] s2_stage2_unlocked  : AvgR=13.01 R20+=0.0% R22+=0.0% R25+=0.0% Draws=2.2% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.000 GZ=0.000 AceCyc=3.83
+[2026-12-24T20:34:12Z] === Part 3A: Stage-2 vs Stage-1 & Cross-Seed H2H (400 Mirrored Games, Full Rules) ===
+[2026-12-24T20:34:19Z] [INT-H2H] s1_stage2_unlocked vs s1_stage1_locked: 400-0-0 | 100.00% [100.0, 100.0] | AvgR=10.96
+[2026-12-24T20:34:27Z] [INT-H2H] s2_stage2_unlocked vs s2_stage1_locked: 399-0-1 | 99.75% [99.2, 100.0] | AvgR=11.10
+[2026-12-24T20:34:36Z] [INT-H2H] s1_stage2_unlocked vs s2_stage2_unlocked: 205-5-190 | 51.88% [47.0, 56.8] | AvgR=13.01
+[2026-12-24T20:34:36Z] === Part 3A: In-Pool vs Held-Out V4 vs Canary H2H (400 Mirrored Games/Cell, Full Rules) ===
+[2026-12-24T20:34:49Z] [IN-POOL]  s1_stage1_locked     vs v4_macro_v1           : 10-0-390    |   2.50% [  1.2,   4.0] | AvgR=11.13
+[2026-12-24T20:34:58Z] [IN-POOL]  s1_stage1_locked     vs exp_macro             : 224-2-174   |  56.25% [ 51.4,  61.2] | AvgR=10.87
+[2026-12-24T20:35:09Z] [IN-POOL]  s1_stage1_locked     vs exp_g3                : 363-0-37    |  90.75% [ 87.8,  93.5] | AvgR=9.99
+[2026-12-24T20:35:26Z] [IN-POOL]  s1_stage1_locked     vs v4_psro_g3            : 61-0-339    |  15.25% [ 11.8,  19.0] | AvgR=11.33
+[2026-12-24T20:35:41Z] [IN-POOL]  s1_stage1_locked     vs c3_t256_fork25        : 4-0-396     |   1.00% [  0.2,   2.0] | AvgR=11.28
+[2026-12-24T20:35:52Z] [IN-POOL]  s1_stage1_locked     vs exp_v4_vs_v5_3c       : 20-0-380    |   5.00% [  3.0,   7.2] | AvgR=10.84
+[2026-12-24T20:36:02Z] [HELD-OUT] s1_stage1_locked     vs c3_t128_fork25        : 15-0-385    |   3.75% [  2.0,   5.8] | AvgR=10.96
+[2026-12-24T20:36:12Z] [HELD-OUT] s1_stage1_locked     vs c3_post_e2_cross_t128 : 35-0-365    |   8.75% [  6.0,  11.5] | AvgR=11.87
+[2026-12-24T20:36:27Z] [CANARY]   s1_stage1_locked     vs baked_W               : 169-0-231   |  42.25% [ 37.5,  46.8] | AvgR=17.93
+[2026-12-24T20:37:01Z] === V4 Rush-Lock Probe START | sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 | btdb-sim-v2026.5-parity | v4-mask-2026.5-ace2s-24sends ===
+[2026-12-24T20:37:01Z] [PRECHECK] v4_macro_v1              ok (upd=2200, types=45, sha=b849baa44880)
+[2026-12-24T20:37:01Z] [PRECHECK] exp_macro                ok (upd=650, types=45, sha=92d6d12b7da8)
+[2026-12-24T20:37:01Z] [PRECHECK] exp_g3                   ok (upd=600, types=45, sha=171622735fcb)
+[2026-12-24T20:37:01Z] [PRECHECK] v4_psro_g3               ok (upd=3200, types=45, sha=b6d1fe15b3e7)
+[2026-12-24T20:37:01Z] [PRECHECK] c3_t256_fork25           ok (upd=1000, types=46, sha=72c9c0bebbd8)
+[2026-12-24T20:37:02Z] [PRECHECK] c2_a_lam095              ok (upd=1000, types=46, sha=ed4f713f9445)
+[2026-12-24T20:37:02Z] [PRECHECK] c2_post_e1_self_a        ok (upd=650, types=46, sha=54f6146ce346)
+[2026-12-24T20:37:02Z] [PRECHECK] exp_v4_vs_v5_3c          ok (upd=650, types=46, sha=24cea5c07f6b)
+[2026-12-24T20:37:02Z] [PRECHECK] c3_t128_fork25           ok (upd=1000, types=46, sha=481f8b746c13)
+[2026-12-24T20:37:02Z] [PRECHECK] c3_post_e2_cross_t128    ok (upd=650, types=46, sha=083c72478785)
+[2026-12-24T20:37:02Z] [PRECHECK] baked_W                  ok (upd=220, types=45, sha=70e607bc92f9)
+[2026-12-24T20:37:02Z] [SKIP] Stage `stage1_s1` already complete (sha=e19f62e09915)
+[2026-12-24T20:37:02Z] [SKIP] Stage `stage2_s1` already complete (sha=06ac73c84106)
+[2026-12-24T20:37:02Z] [SKIP] Stage `stage1_s2` already complete (sha=2bdeddf1a3de)
+[2026-12-24T20:37:02Z] [SKIP] Stage `stage2_s2` already complete (sha=01c52dc4c300)
+[2026-12-24T20:37:02Z] === Part 3A: Stage-1 Gate Diagnostic (Rush-Locked R1 Self-Play, 200 Distinct Seeds) ===
+[2026-12-24T20:37:11Z] [STAGE1-LOCKED-DIAG] s1_stage1_locked: AvgR=18.27 R20+=0.0% R25+=0.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.600 GZ=0.000
+[2026-12-24T20:37:19Z] [STAGE1-LOCKED-DIAG] s2_stage1_locked: AvgR=18.71 R20+=0.0% R25+=0.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.890 GZ=0.000
+[2026-12-24T20:37:19Z] === Part 3A: Full-Rules Self-Play (400 Distinct Seeds 102001..102400, rush_lock=0) ===
+[2026-12-24T20:37:26Z] [FULL-SP] s1_stage1_locked    : AvgR=13.85 R20+=0.0% R22+=0.0% R25+=0.0% Draws=0.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.000 GZ=0.000 AceCyc=4.48
+[2026-12-24T20:37:33Z] [FULL-SP] s2_stage1_locked    : AvgR=14.38 R20+=0.0% R22+=0.0% R25+=0.0% Draws=2.0% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.001 GZ=0.000 AceCyc=0.79
+[2026-12-24T20:37:38Z] [FULL-SP] s1_stage2_unlocked  : AvgR=13.01 R20+=0.0% R22+=0.0% R25+=0.0% Draws=1.2% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.000 GZ=0.000 AceCyc=10.37
+[2026-12-24T20:37:42Z] [FULL-SP] s2_stage2_unlocked  : AvgR=13.01 R20+=0.0% R22+=0.0% R25+=0.0% Draws=2.2% UpgFP1=0.000/g Net2-0+=0.000 Net3-0+=0.000 SMFC=0.000 GZ=0.000 AceCyc=3.83
+[2026-12-24T20:37:42Z] === Part 3A: Stage-2 vs Stage-1 & Cross-Seed H2H (400 Mirrored Games, Full Rules) ===
+[2026-12-24T20:37:49Z] [INT-H2H] s1_stage2_unlocked vs s1_stage1_locked: 400-0-0 | 100.00% [100.0, 100.0] | AvgR=10.96
+[2026-12-24T20:37:57Z] [INT-H2H] s2_stage2_unlocked vs s2_stage1_locked: 399-0-1 | 99.75% [99.2, 100.0] | AvgR=11.10
+[2026-12-24T20:38:06Z] [INT-H2H] s1_stage2_unlocked vs s2_stage2_unlocked: 205-5-190 | 51.88% [47.0, 56.8] | AvgR=13.01
+[2026-12-24T20:38:06Z] === Part 3A: In-Pool vs Held-Out V4 vs Canary H2H (400 Mirrored Games/Cell, Full Rules) ===
+[2026-12-24T20:38:19Z] [IN-POOL]  s1_stage1_locked     vs v4_macro_v1           : 10-0-390    |   2.50% [  1.2,   4.0] | AvgR=11.13
+[2026-12-24T20:38:28Z] [IN-POOL]  s1_stage1_locked     vs exp_macro             : 224-2-174   |  56.25% [ 51.4,  61.2] | AvgR=10.87
+[2026-12-24T20:38:37Z] [IN-POOL]  s1_stage1_locked     vs exp_g3                : 363-0-37    |  90.75% [ 87.8,  93.5] | AvgR=9.99
+[2026-12-24T20:38:50Z] [IN-POOL]  s1_stage1_locked     vs v4_psro_g3            : 61-0-339    |  15.25% [ 11.8,  19.0] | AvgR=11.33
+[2026-12-24T20:38:59Z] [IN-POOL]  s1_stage1_locked     vs c3_t256_fork25        : 4-0-396     |   1.00% [  0.2,   2.0] | AvgR=11.28
+[2026-12-24T20:39:07Z] [IN-POOL]  s1_stage1_locked     vs exp_v4_vs_v5_3c       : 20-0-380    |   5.00% [  3.0,   7.2] | AvgR=10.84
+[2026-12-24T20:39:17Z] [HELD-OUT] s1_stage1_locked     vs c3_t128_fork25        : 15-0-385    |   3.75% [  2.0,   5.8] | AvgR=10.96
+[2026-12-24T20:39:30Z] [HELD-OUT] s1_stage1_locked     vs c3_post_e2_cross_t128 : 35-0-365    |   8.75% [  6.0,  11.5] | AvgR=11.87
+[2026-12-24T20:39:52Z] [CANARY]   s1_stage1_locked     vs baked_W               : 169-0-231   |  42.25% [ 37.5,  46.8] | AvgR=17.93
+[2026-12-24T20:39:52Z] [AGG] s1_stage1_locked    : InPool=28.46% (min=1.00% vs c3_t256_fork25) | HeldOutV4=6.25% (min=3.75% vs c3_t128_fork25) | baked_W=42.25%
+[2026-12-24T20:40:06Z] [IN-POOL]  s2_stage1_locked     vs v4_macro_v1           : 7-0-393     |   1.75% [  0.5,   3.0] | AvgR=11.09
+[2026-12-24T20:40:16Z] [IN-POOL]  s2_stage1_locked     vs exp_macro             : 163-1-236   |  40.88% [ 36.2,  45.5] | AvgR=10.76
+[2026-12-24T20:40:26Z] [IN-POOL]  s2_stage1_locked     vs exp_g3                : 374-0-26    |  93.50% [ 90.8,  96.0] | AvgR=10.21
+[2026-12-24T20:40:38Z] [IN-POOL]  s2_stage1_locked     vs v4_psro_g3            : 66-0-334    |  16.50% [ 13.0,  20.0] | AvgR=11.24
+[2026-12-24T20:40:46Z] [IN-POOL]  s2_stage1_locked     vs c3_t256_fork25        : 12-1-387    |   3.12% [  1.5,   5.1] | AvgR=11.61
+[2026-12-24T20:40:54Z] [IN-POOL]  s2_stage1_locked     vs exp_v4_vs_v5_3c       : 7-0-393     |   1.75% [  0.5,   3.0] | AvgR=10.89
+[2026-12-24T20:41:04Z] [HELD-OUT] s2_stage1_locked     vs c3_t128_fork25        : 13-0-387    |   3.25% [  1.8,   5.0] | AvgR=11.40
+[2026-12-24T20:41:12Z] [HELD-OUT] s2_stage1_locked     vs c3_post_e2_cross_t128 : 11-0-389    |   2.75% [  1.2,   4.5] | AvgR=11.17
+[2026-12-24T20:41:28Z] [CANARY]   s2_stage1_locked     vs baked_W               : 262-0-138   |  65.50% [ 61.0,  70.0] | AvgR=16.40
+[2026-12-24T20:41:28Z] [AGG] s2_stage1_locked    : InPool=26.25% (min=1.75% vs v4_macro_v1) | HeldOutV4=3.00% (min=2.75% vs c3_post_e2_cross_t128) | baked_W=65.50%
+[2026-12-24T20:41:41Z] [IN-POOL]  s1_stage2_unlocked   vs v4_macro_v1           : 385-0-15    |  96.25% [ 94.2,  98.0] | AvgR=13.41
+[2026-12-24T20:41:52Z] [IN-POOL]  s1_stage2_unlocked   vs exp_macro             : 395-0-5     |  98.75% [ 97.5,  99.8] | AvgR=13.02
+[2026-12-24T20:42:01Z] [IN-POOL]  s1_stage2_unlocked   vs exp_g3                : 398-0-2     |  99.50% [ 98.8, 100.0] | AvgR=10.74
+[2026-12-24T20:42:15Z] [IN-POOL]  s1_stage2_unlocked   vs v4_psro_g3            : 374-0-26    |  93.50% [ 90.8,  96.0] | AvgR=12.86
+[2026-12-24T20:42:23Z] [IN-POOL]  s1_stage2_unlocked   vs c3_t256_fork25        : 250-4-146   |  63.00% [ 58.1,  67.9] | AvgR=13.01
+[2026-12-24T20:42:31Z] [IN-POOL]  s1_stage2_unlocked   vs exp_v4_vs_v5_3c       : 397-0-3     |  99.25% [ 98.2, 100.0] | AvgR=12.53
+[2026-12-24T20:42:40Z] [HELD-OUT] s1_stage2_unlocked   vs c3_t128_fork25        : 142-3-255   |  35.88% [ 31.5,  40.4] | AvgR=12.78
+[2026-12-24T20:42:48Z] [HELD-OUT] s1_stage2_unlocked   vs c3_post_e2_cross_t128 : 304-2-94    |  76.25% [ 72.0,  80.1] | AvgR=13.05
+[2026-12-24T20:43:03Z] [CANARY]   s1_stage2_unlocked   vs baked_W               : 339-0-61    |  84.75% [ 81.2,  88.2] | AvgR=15.27
+[2026-12-24T20:43:03Z] [AGG] s1_stage2_unlocked  : InPool=91.71% (min=63.00% vs c3_t256_fork25) | HeldOutV4=56.06% (min=35.88% vs c3_t128_fork25) | baked_W=84.75%
+[2026-12-24T20:43:16Z] [IN-POOL]  s2_stage2_unlocked   vs v4_macro_v1           : 388-0-12    |  97.00% [ 95.2,  98.5] | AvgR=13.53
+[2026-12-24T20:43:27Z] [IN-POOL]  s2_stage2_unlocked   vs exp_macro             : 387-0-13    |  96.75% [ 95.0,  98.5] | AvgR=13.32
+[2026-12-24T20:43:37Z] [IN-POOL]  s2_stage2_unlocked   vs exp_g3                : 400-0-0     | 100.00% [100.0, 100.0] | AvgR=11.00
+[2026-12-24T20:43:49Z] [IN-POOL]  s2_stage2_unlocked   vs v4_psro_g3            : 373-0-27    |  93.25% [ 90.8,  95.5] | AvgR=12.89
+[2026-12-24T20:43:58Z] [IN-POOL]  s2_stage2_unlocked   vs c3_t256_fork25        : 267-1-132   |  66.88% [ 62.2,  71.5] | AvgR=13.01
+[2026-12-24T20:44:07Z] [IN-POOL]  s2_stage2_unlocked   vs exp_v4_vs_v5_3c       : 393-0-7     |  98.25% [ 97.0,  99.5] | AvgR=12.73
+[2026-12-24T20:44:16Z] [HELD-OUT] s2_stage2_unlocked   vs c3_t128_fork25        : 171-2-227   |  43.00% [ 38.1,  47.9] | AvgR=12.78
+[2026-12-24T20:44:24Z] [HELD-OUT] s2_stage2_unlocked   vs c3_post_e2_cross_t128 : 304-4-92    |  76.50% [ 72.0,  80.9] | AvgR=13.04
+[2026-12-24T20:44:40Z] [CANARY]   s2_stage2_unlocked   vs baked_W               : 178-0-222   |  44.50% [ 39.2,  49.8] | AvgR=18.43
+[2026-12-24T20:44:40Z] [AGG] s2_stage2_unlocked  : InPool=92.02% (min=66.88% vs c3_t256_fork25) | HeldOutV4=59.75% (min=43.00% vs c3_t128_fork25) | baked_W=44.50%
+[2026-12-24T20:44:40Z] === Part 3B: Selected better Stage-2 seed for Exploitability Check: `s2_stage2_unlocked` (HeldOutV4=59.75%, InPoolMin=66.88%) ===
+[2026-12-24T20:44:41Z] [START] Exploiter `exp_e1_self_vs_s2_stage2_unlocked` (E1_self, target=s2_stage2_unlocked, init=checkpoints_v4_rushlock\s2_stage2_unlocked\spatial_latest.pt, seed=11301)
+[2026-12-24T20:53:11Z] [DONE]  Exploiter `exp_e1_self_vs_s2_stage2_unlocked` in 8.50 min | upd_to_90%=None (sustained2=None) | peak_train_WR=89.1%@640
+[2026-12-24T20:53:11Z] [START] Exploiter `exp_e2_cross_vs_s2_stage2_unlocked` (E2_cross, target=s2_stage2_unlocked, init=checkpoints_phase2_c3\c3_t256_fork25\spatial_latest.pt, seed=11302)
+[2026-12-24T21:01:30Z] [DONE]  Exploiter `exp_e2_cross_vs_s2_stage2_unlocked` in 8.32 min | upd_to_90%=270 (sustained2=280) | peak_train_WR=99.1%@510
+[2026-12-24T21:01:47Z] [EXP-EVAL] exp_e1_self_vs_s2_stage2_unlocked: 353-3-44 | 88.62% [85.5, 91.6] | AvgR=12.73 | upd90=None
+[2026-12-24T21:01:47Z] [EXP-EVAL] exp_e2_cross_vs_s2_stage2_unlocked: 393-0-7 | 98.25% [96.8, 99.5] | AvgR=13.00 | upd90=270
+[2026-12-24T21:01:47Z] === SAVED scorecard -> logs\v4_rush_lock_probe\scorecard.json & logs\v4_rush_lock_probe\scorecard.md ===
+[2026-12-24T21:01:47Z] === VERDICT: FAIL — Even 100% rush-lock until R18 failed to unlock R1 farming/R20+ macro in Stage 1. ===

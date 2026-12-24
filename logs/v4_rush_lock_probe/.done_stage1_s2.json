@@ -1,0 +1,28 @@
+{
+  "stage": "stage1_s2",
+  "tag": "s2",
+  "seed": 11102,
+  "completed_utc": "2026-12-24T20:21:35Z",
+  "elapsed_s": 597.93,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+  "init_ckpt": "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt",
+  "init_ckpt_sha256": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+  "pool_dir": "checkpoints_v4_rushlock/s2_stage1_pool",
+  "pool_shas": {
+    "v4_macro_v1.pt": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+    "c3_t256_fork25.pt": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+    "c2_a_lam095.pt": "ed4f713f9445c17794e65df28785a95f6fddc79382d549a2259874726bd717dd",
+    "v4_psro_g3.pt": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b"
+  },
+  "rush_lock_log": "[RUSH-LOCK] until_round=18 prob=1.00->1.00 anneal_updates=500 masked=SendSpacedLeads(27), SendCamoLeads(30), SendGroupedZebras(31), SendRegrowRainbows(32), SendCamoRegrowRainbows(33), SendGroupedRainbows(45)",
+  "final_pfsp_stats": "[PFSP-STATS@upd=500] c2_a_lam095(s2r=1):ema=90.9%/cum=71.3%(g=3760,st=4123926,sw=21) | c3_t256_fork25(s2r=1):ema=92.9%/cum=78.6%(g=1791,st=1966407,sw=10) | v4_macro_v1(s2r=1):ema=92.2%/cum=65.3%(g=3422,st=3705463,sw=18) | v4_psro_g3(s2r=1):ema=59.4%/cum=52.5%(g=5499,st=5961336,sw=27) | spatial_c1(s2r=1):ema=93.4%/cum=62.2%(g=3061,st=3522261,sw=15) | spatial_c2(s2r=1):ema=73.8%/cum=64.0%(g=1068,st=1200607,sw=5)",
+  "updates": 500,
+  "num_envs": 512,
+  "rollout_steps": 256,
+  "learners": 672,
+  "total_learner_transitions": 86016000,
+  "ckpt_path": "checkpoints_v4_rushlock/s2_stage1_locked/spatial_latest.pt",
+  "ckpt_sha256": "2bdeddf1a3de4b7decf76a8f22b8eb3b3948899936648e632e9e92b4422bcfd9",
+  "log_file": "logs/v4_rush_lock_probe/s2_stage1_locked.log"
+}
