@@ -1,0 +1,1482 @@
+{
+  "provenance": {
+    "timestamp_utc": "2026-12-24T03:38:32Z",
+    "git_rev": "637f2d6",
+    "sim_physics_version": "btdb-sim-v2026.3-gate0-frozen",
+    "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+    "map_path": "data/maps/offside.toml",
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "seed_start": 92001,
+    "seed_end": 92200,
+    "n_seeds": 200,
+    "checkpoints": {
+      "v4_bc_weighted": {
+        "path": "checkpoints_imitation_ab/v4_bc_weighted.pt",
+        "sha256": "176f80a9f29b0e2a8cefd6618f8b3647cddf92b701fb0b01b60d0383821a996e"
+      },
+      "v4_bc_unweighted": {
+        "path": "checkpoints_imitation_ab/v4_bc_unweighted.pt",
+        "sha256": "8209c98eefe9215764e7dc5e81c8aa566e7e72b14b74ff7be1f3b81a4be7a1c1"
+      },
+      "v4_skill_bc": {
+        "path": "checkpoints_step2_skills/v4_skill_bc.pt",
+        "sha256": "5a23afe7bf7f10dd5846c78c3b6a7aad911c7f2ae525338af8da293a00537cbc"
+      },
+      "v4_macro_v1": {
+        "path": "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+        "sha256": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad"
+      },
+      "exploiter_vs_macro_v1": {
+        "path": "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+        "sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225"
+      },
+      "exp_g3": {
+        "path": "checkpoints_psro/exp_g3/spatial_latest.pt",
+        "sha256": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f"
+      }
+    },
+    "elapsed_s": 419.0
+  },
+  "summary": {
+    "v4_macro_v1": {
+      "A_T_to_T": {
+        "n": 400,
+        "wins": 299,
+        "draws": 1,
+        "losses": 100,
+        "score_pct": 74.88,
+        "p0_score_pct": 72.75,
+        "p1_score_pct": 77.0,
+        "r20_reach_pct": 88.5,
+        "r20_count": 354,
+        "r20_cond_score_pct": 84.6,
+        "avg_terminal_round": 19.55,
+        "med_terminal_round": 20.0,
+        "wait_rate_pct": 92.83,
+        "r20_entry": {
+          "n": 354,
+          "avg_cash": 1497.3,
+          "avg_eco": 250.0,
+          "avg_lives": 69.5,
+          "net_worth": null,
+          "avg_darts": 8.86,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.97,
+          "avg_farms": 0.56,
+          "avg_farm_20_plus": 0.56,
+          "avg_farm_30_plus": 0.0,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 3.94,
+            "4-2": 2.0,
+            "2-3": 1.84,
+            "2-4": 0.97,
+            "2-2": 0.03,
+            "0-2": 0.02
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.56,
+            "1-0": 0.0
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.86,
+            "1-3": 0.12,
+            "0-3": 0.02
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 1.99,
+          "tier_share_pct": {
+            "4-2": 98.2,
+            "4-1": 1.0,
+            "4-0": 0.8
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 93.2,
+          "games_smfc_ready_pct": 93.2,
+          "avg_first_ready_round": 18.0,
+          "avg_act_count": 3.71,
+          "avg_first_act_round": 18.0,
+          "avg_sell_while_owned": 2.86,
+          "avg_sell_rebuy_count": 2.77,
+          "avg_rebuy_interval_s": 0.23
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 75.77,
+          "r20_mean_cash_when_legal": 1161.5,
+          "r20_mean_student_prob_when_legal": 0.0023,
+          "avg_exec_count_all": 0.46,
+          "avg_exec_count_r20": 0.52,
+          "pct_games_executed": 46.0,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7329.9
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 18.93,
+          "r20_mean_cash_when_legal": 4796.3,
+          "r20_mean_student_prob_when_legal": 0.008,
+          "avg_exec_count_all": 0.34,
+          "avg_exec_count_r20": 0.38,
+          "pct_games_executed": 32.2,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7355.2
+        },
+        "fatal_leak": {
+          "n_losses": 100,
+          "avg_death_round": 18.21,
+          "med_death_round": 20.0,
+          "avg_lives_delta": 10.9,
+          "avg_cash_at_death": 1887.5,
+          "avg_farms_at_death": 0.97,
+          "avg_darts_at_death": 7.45,
+          "avg_juggs_at_death": 1.95,
+          "avg_aces_at_death": 0.94,
+          "smfc_ready_pct_at_death": 9.0,
+          "smfc_active_pct_at_death": 24.0,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.05,
+          "tb_active_pct_at_death": 0.0
+        }
+      },
+      "B_S_to_S": {
+        "n": 400,
+        "wins": 123,
+        "draws": 0,
+        "losses": 277,
+        "score_pct": 30.75,
+        "p0_score_pct": 29.5,
+        "p1_score_pct": 32.0,
+        "r20_reach_pct": 91.5,
+        "r20_count": 366,
+        "r20_cond_score_pct": 33.61,
+        "avg_terminal_round": 19.61,
+        "med_terminal_round": 20.0,
+        "wait_rate_pct": 93.18,
+        "r20_entry": {
+          "n": 366,
+          "avg_cash": 2373.3,
+          "avg_eco": 250.0,
+          "avg_lives": 69.6,
+          "net_worth": null,
+          "avg_darts": 9.07,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.93,
+          "avg_farms": 0.3,
+          "avg_farm_20_plus": 0.3,
+          "avg_farm_30_plus": 0.06,
+          "avg_aces": 0.99,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 2.96,
+            "4-2": 2.0,
+            "0-3": 1.71,
+            "2-4": 0.9,
+            "0-2": 0.71,
+            "0-1": 0.55
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.24,
+            "3-0": 0.06
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.91,
+            "0-3": 0.08
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 2.0,
+          "tier_share_pct": {
+            "4-2": 98.2,
+            "4-1": 1.0,
+            "4-0": 0.8
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 91.5,
+          "games_smfc_ready_pct": 91.5,
+          "avg_first_ready_round": 18.0,
+          "avg_act_count": 3.31,
+          "avg_first_act_round": 18.0,
+          "avg_sell_while_owned": 2.43,
+          "avg_sell_rebuy_count": 2.4,
+          "avg_rebuy_interval_s": 0.29
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 100.0,
+          "r20_mean_cash_when_legal": 2408.4,
+          "r20_mean_student_prob_when_legal": 0.0016,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 70.29,
+          "r20_mean_cash_when_legal": 3612.3,
+          "r20_mean_student_prob_when_legal": 0.0064,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fatal_leak": {
+          "n_losses": 277,
+          "avg_death_round": 19.43,
+          "med_death_round": 20.0,
+          "avg_lives_delta": 27.2,
+          "avg_cash_at_death": 2618.5,
+          "avg_farms_at_death": 0.53,
+          "avg_darts_at_death": 8.69,
+          "avg_juggs_at_death": 2.0,
+          "avg_aces_at_death": 0.97,
+          "smfc_ready_pct_at_death": 0.4,
+          "smfc_active_pct_at_death": 14.1,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.01,
+          "tb_active_pct_at_death": 0.4
+        }
+      },
+      "C_S_to_T": {
+        "n": 400,
+        "wins": 276,
+        "draws": 2,
+        "losses": 122,
+        "score_pct": 69.25,
+        "p0_score_pct": 68.25,
+        "p1_score_pct": 70.25,
+        "r20_reach_pct": 91.5,
+        "r20_count": 366,
+        "r20_cond_score_pct": 75.68,
+        "avg_terminal_round": 19.61,
+        "med_terminal_round": 20.0,
+        "wait_rate_pct": 92.74,
+        "r20_entry": {
+          "n": 366,
+          "avg_cash": 2393.4,
+          "avg_eco": 250.0,
+          "avg_lives": 69.6,
+          "net_worth": null,
+          "avg_darts": 9.07,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.93,
+          "avg_farms": 0.3,
+          "avg_farm_20_plus": 0.3,
+          "avg_farm_30_plus": 0.06,
+          "avg_aces": 0.99,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 2.97,
+            "4-2": 2.0,
+            "0-3": 1.71,
+            "2-4": 0.9,
+            "0-2": 0.71,
+            "0-1": 0.55
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.24,
+            "3-0": 0.06
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.91,
+            "0-3": 0.08
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 2.0,
+          "tier_share_pct": {
+            "4-2": 98.2,
+            "4-1": 1.0,
+            "4-0": 0.8
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 91.5,
+          "games_smfc_ready_pct": 91.5,
+          "avg_first_ready_round": 18.0,
+          "avg_act_count": 3.7,
+          "avg_first_act_round": 18.0,
+          "avg_sell_while_owned": 2.86,
+          "avg_sell_rebuy_count": 2.79,
+          "avg_rebuy_interval_s": 0.23
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 81.04,
+          "r20_mean_cash_when_legal": 1362.2,
+          "r20_mean_student_prob_when_legal": 0.0021,
+          "avg_exec_count_all": 0.41,
+          "avg_exec_count_r20": 0.45,
+          "pct_games_executed": 40.8,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7338.1
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 19.62,
+          "r20_mean_cash_when_legal": 4945.7,
+          "r20_mean_student_prob_when_legal": 0.0095,
+          "avg_exec_count_all": 0.33,
+          "avg_exec_count_r20": 0.36,
+          "pct_games_executed": 31.0,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7355.8
+        },
+        "fatal_leak": {
+          "n_losses": 122,
+          "avg_death_round": 18.7,
+          "med_death_round": 20.0,
+          "avg_lives_delta": 17.8,
+          "avg_cash_at_death": 1692.4,
+          "avg_farms_at_death": 1.07,
+          "avg_darts_at_death": 7.99,
+          "avg_juggs_at_death": 1.99,
+          "avg_aces_at_death": 0.95,
+          "smfc_ready_pct_at_death": 9.8,
+          "smfc_active_pct_at_death": 17.2,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.02,
+          "tb_active_pct_at_death": 0.8
+        }
+      },
+      "D_T_to_S": {
+        "n": 400,
+        "wins": 170,
+        "draws": 0,
+        "losses": 230,
+        "score_pct": 42.5,
+        "p0_score_pct": 37.5,
+        "p1_score_pct": 47.5,
+        "r20_reach_pct": 88.5,
+        "r20_count": 354,
+        "r20_cond_score_pct": 48.02,
+        "avg_terminal_round": 19.55,
+        "med_terminal_round": 20.0,
+        "wait_rate_pct": 92.99,
+        "r20_entry": {
+          "n": 354,
+          "avg_cash": 1497.3,
+          "avg_eco": 250.0,
+          "avg_lives": 69.5,
+          "net_worth": null,
+          "avg_darts": 8.86,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.97,
+          "avg_farms": 0.56,
+          "avg_farm_20_plus": 0.56,
+          "avg_farm_30_plus": 0.0,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 3.94,
+            "4-2": 2.0,
+            "2-3": 1.84,
+            "2-4": 0.97,
+            "2-2": 0.03,
+            "0-2": 0.02
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.56,
+            "1-0": 0.0
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.86,
+            "1-3": 0.12,
+            "0-3": 0.02
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 1.99,
+          "tier_share_pct": {
+            "4-2": 98.2,
+            "4-1": 1.0,
+            "4-0": 0.8
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 93.2,
+          "games_smfc_ready_pct": 93.2,
+          "avg_first_ready_round": 18.0,
+          "avg_act_count": 3.37,
+          "avg_first_act_round": 18.0,
+          "avg_sell_while_owned": 2.51,
+          "avg_sell_rebuy_count": 2.44,
+          "avg_rebuy_interval_s": 0.29
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 100.0,
+          "r20_mean_cash_when_legal": 2180.1,
+          "r20_mean_student_prob_when_legal": 0.002,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 62.36,
+          "r20_mean_cash_when_legal": 3692.1,
+          "r20_mean_student_prob_when_legal": 0.0109,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fatal_leak": {
+          "n_losses": 230,
+          "avg_death_round": 19.22,
+          "med_death_round": 20.0,
+          "avg_lives_delta": 15.2,
+          "avg_cash_at_death": 2712.5,
+          "avg_farms_at_death": 0.6,
+          "avg_darts_at_death": 8.41,
+          "avg_juggs_at_death": 1.98,
+          "avg_aces_at_death": 0.97,
+          "smfc_ready_pct_at_death": 0.9,
+          "smfc_active_pct_at_death": 10.0,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.02,
+          "tb_active_pct_at_death": 0.0
+        }
+      }
+    },
+    "exploiter_vs_macro_v1": {
+      "A_T_to_T": {
+        "n": 400,
+        "wins": 237,
+        "draws": 0,
+        "losses": 163,
+        "score_pct": 59.25,
+        "p0_score_pct": 55.5,
+        "p1_score_pct": 63.0,
+        "r20_reach_pct": 63.75,
+        "r20_count": 255,
+        "r20_cond_score_pct": 88.24,
+        "avg_terminal_round": 19.01,
+        "med_terminal_round": 20.0,
+        "wait_rate_pct": 92.87,
+        "r20_entry": {
+          "n": 255,
+          "avg_cash": 1478.0,
+          "avg_eco": 250.0,
+          "avg_lives": 61.9,
+          "net_worth": null,
+          "avg_darts": 8.56,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.96,
+          "avg_farms": 0.08,
+          "avg_farm_20_plus": 0.07,
+          "avg_farm_30_plus": 0.0,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 3.75,
+            "4-2": 2.0,
+            "2-3": 1.72,
+            "2-4": 0.96,
+            "0-2": 0.06,
+            "0-1": 0.02
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.07,
+            "0-0": 0.0
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.87,
+            "1-3": 0.09,
+            "0-3": 0.04
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 2.0,
+          "tier_share_pct": {
+            "4-2": 98.2,
+            "4-0": 1.2,
+            "4-1": 0.5
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 85.0,
+          "games_smfc_ready_pct": 85.0,
+          "avg_first_ready_round": 17.75,
+          "avg_act_count": 3.17,
+          "avg_first_act_round": 17.76,
+          "avg_sell_while_owned": 2.39,
+          "avg_sell_rebuy_count": 2.32,
+          "avg_rebuy_interval_s": 0.28
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 82.63,
+          "r20_mean_cash_when_legal": 1020.1,
+          "r20_mean_student_prob_when_legal": 0.0025,
+          "avg_exec_count_all": 0.21,
+          "avg_exec_count_r20": 0.33,
+          "pct_games_executed": 21.2,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7424.2
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 13.29,
+          "r20_mean_cash_when_legal": 5762.7,
+          "r20_mean_student_prob_when_legal": 0.0053,
+          "avg_exec_count_all": 0.12,
+          "avg_exec_count_r20": 0.18,
+          "pct_games_executed": 11.5,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7446.8
+        },
+        "fatal_leak": {
+          "n_losses": 163,
+          "avg_death_round": 17.64,
+          "med_death_round": 18.0,
+          "avg_lives_delta": 13.6,
+          "avg_cash_at_death": 1293.5,
+          "avg_farms_at_death": 0.77,
+          "avg_darts_at_death": 6.15,
+          "avg_juggs_at_death": 1.99,
+          "avg_aces_at_death": 0.99,
+          "smfc_ready_pct_at_death": 2.5,
+          "smfc_active_pct_at_death": 30.7,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.01,
+          "tb_active_pct_at_death": 0.6
+        }
+      },
+      "B_S_to_S": {
+        "n": 400,
+        "wins": 67,
+        "draws": 0,
+        "losses": 333,
+        "score_pct": 16.75,
+        "p0_score_pct": 16.5,
+        "p1_score_pct": 17.0,
+        "r20_reach_pct": 35.25,
+        "r20_count": 141,
+        "r20_cond_score_pct": 43.26,
+        "avg_terminal_round": 18.29,
+        "med_terminal_round": 18.0,
+        "wait_rate_pct": 93.98,
+        "r20_entry": {
+          "n": 141,
+          "avg_cash": 1956.9,
+          "avg_eco": 250.0,
+          "avg_lives": 60.3,
+          "net_worth": null,
+          "avg_darts": 9.41,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.94,
+          "avg_farms": 0.0,
+          "avg_farm_20_plus": 0.0,
+          "avg_farm_30_plus": 0.0,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 3.53,
+            "4-2": 2.0,
+            "0-3": 0.99,
+            "2-4": 0.92,
+            "0-2": 0.73,
+            "2-3": 0.58
+          },
+          "farm_tiers_per_game": {},
+          "ace_tiers_per_game": {
+            "0-2": 1.0
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 2.0,
+          "tier_share_pct": {
+            "4-2": 97.9,
+            "4-0": 1.6,
+            "4-1": 0.5
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 38.5,
+          "games_smfc_ready_pct": 38.5,
+          "avg_first_ready_round": 17.94,
+          "avg_act_count": 1.38,
+          "avg_first_act_round": 17.95,
+          "avg_sell_while_owned": 1.04,
+          "avg_sell_rebuy_count": 0.99,
+          "avg_rebuy_interval_s": 0.29
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 100.0,
+          "r20_mean_cash_when_legal": 2170.7,
+          "r20_mean_student_prob_when_legal": 0.0019,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 53.59,
+          "r20_mean_cash_when_legal": 4528.5,
+          "r20_mean_student_prob_when_legal": 0.0024,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fatal_leak": {
+          "n_losses": 333,
+          "avg_death_round": 17.97,
+          "med_death_round": 18.0,
+          "avg_lives_delta": 20.2,
+          "avg_cash_at_death": 2374.6,
+          "avg_farms_at_death": 1.57,
+          "avg_darts_at_death": 6.85,
+          "avg_juggs_at_death": 1.99,
+          "avg_aces_at_death": 0.99,
+          "smfc_ready_pct_at_death": 0.6,
+          "smfc_active_pct_at_death": 2.4,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.01,
+          "tb_active_pct_at_death": 0.0
+        }
+      },
+      "C_S_to_T": {
+        "n": 400,
+        "wins": 122,
+        "draws": 0,
+        "losses": 278,
+        "score_pct": 30.5,
+        "p0_score_pct": 32.0,
+        "p1_score_pct": 29.0,
+        "r20_reach_pct": 35.25,
+        "r20_count": 141,
+        "r20_cond_score_pct": 82.27,
+        "avg_terminal_round": 18.29,
+        "med_terminal_round": 18.0,
+        "wait_rate_pct": 93.84,
+        "r20_entry": {
+          "n": 141,
+          "avg_cash": 1956.9,
+          "avg_eco": 250.0,
+          "avg_lives": 60.3,
+          "net_worth": null,
+          "avg_darts": 9.41,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.94,
+          "avg_farms": 0.0,
+          "avg_farm_20_plus": 0.0,
+          "avg_farm_30_plus": 0.0,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 3.53,
+            "4-2": 2.0,
+            "0-3": 0.99,
+            "2-4": 0.92,
+            "0-2": 0.73,
+            "2-3": 0.58
+          },
+          "farm_tiers_per_game": {},
+          "ace_tiers_per_game": {
+            "0-2": 1.0
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 2.0,
+          "tier_share_pct": {
+            "4-2": 97.9,
+            "4-0": 1.6,
+            "4-1": 0.5
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 38.5,
+          "games_smfc_ready_pct": 38.5,
+          "avg_first_ready_round": 17.94,
+          "avg_act_count": 1.54,
+          "avg_first_act_round": 17.95,
+          "avg_sell_while_owned": 1.2,
+          "avg_sell_rebuy_count": 1.16,
+          "avg_rebuy_interval_s": 0.24
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 93.55,
+          "r20_mean_cash_when_legal": 1071.7,
+          "r20_mean_student_prob_when_legal": 0.0026,
+          "avg_exec_count_all": 0.07,
+          "avg_exec_count_r20": 0.2,
+          "pct_games_executed": 7.0,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7462.1
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 14.4,
+          "r20_mean_cash_when_legal": 6105.6,
+          "r20_mean_student_prob_when_legal": 0.0031,
+          "avg_exec_count_all": 0.04,
+          "avg_exec_count_r20": 0.11,
+          "pct_games_executed": 3.8,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7452.8
+        },
+        "fatal_leak": {
+          "n_losses": 278,
+          "avg_death_round": 17.56,
+          "med_death_round": 18.0,
+          "avg_lives_delta": 19.9,
+          "avg_cash_at_death": 2111.5,
+          "avg_farms_at_death": 1.89,
+          "avg_darts_at_death": 6.39,
+          "avg_juggs_at_death": 1.99,
+          "avg_aces_at_death": 0.99,
+          "smfc_ready_pct_at_death": 1.1,
+          "smfc_active_pct_at_death": 2.9,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.01,
+          "tb_active_pct_at_death": 0.0
+        }
+      },
+      "D_T_to_S": {
+        "n": 400,
+        "wins": 110,
+        "draws": 0,
+        "losses": 290,
+        "score_pct": 27.5,
+        "p0_score_pct": 26.5,
+        "p1_score_pct": 28.5,
+        "r20_reach_pct": 63.75,
+        "r20_count": 255,
+        "r20_cond_score_pct": 38.43,
+        "avg_terminal_round": 19.01,
+        "med_terminal_round": 20.0,
+        "wait_rate_pct": 93.16,
+        "r20_entry": {
+          "n": 255,
+          "avg_cash": 1478.0,
+          "avg_eco": 250.0,
+          "avg_lives": 61.9,
+          "net_worth": null,
+          "avg_darts": 8.56,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.96,
+          "avg_farms": 0.08,
+          "avg_farm_20_plus": 0.07,
+          "avg_farm_30_plus": 0.0,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 3.75,
+            "4-2": 2.0,
+            "2-3": 1.72,
+            "2-4": 0.96,
+            "0-2": 0.06,
+            "0-1": 0.02
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.07,
+            "0-0": 0.0
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.87,
+            "1-3": 0.09,
+            "0-3": 0.04
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 2.0,
+          "tier_share_pct": {
+            "4-2": 98.2,
+            "4-0": 1.2,
+            "4-1": 0.5
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 85.0,
+          "games_smfc_ready_pct": 85.0,
+          "avg_first_ready_round": 17.75,
+          "avg_act_count": 2.73,
+          "avg_first_act_round": 17.76,
+          "avg_sell_while_owned": 1.97,
+          "avg_sell_rebuy_count": 1.88,
+          "avg_rebuy_interval_s": 0.31
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 100.0,
+          "r20_mean_cash_when_legal": 1757.9,
+          "r20_mean_student_prob_when_legal": 0.0017,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 48.8,
+          "r20_mean_cash_when_legal": 3947.2,
+          "r20_mean_student_prob_when_legal": 0.0044,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fatal_leak": {
+          "n_losses": 290,
+          "avg_death_round": 18.68,
+          "med_death_round": 20.0,
+          "avg_lives_delta": 16.0,
+          "avg_cash_at_death": 1911.2,
+          "avg_farms_at_death": 0.46,
+          "avg_darts_at_death": 7.37,
+          "avg_juggs_at_death": 2.0,
+          "avg_aces_at_death": 1.0,
+          "smfc_ready_pct_at_death": 1.0,
+          "smfc_active_pct_at_death": 12.8,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.0,
+          "tb_active_pct_at_death": 0.3
+        }
+      }
+    },
+    "exp_g3": {
+      "A_T_to_T": {
+        "n": 400,
+        "wins": 305,
+        "draws": 0,
+        "losses": 95,
+        "score_pct": 76.25,
+        "p0_score_pct": 74.5,
+        "p1_score_pct": 78.0,
+        "r20_reach_pct": 27.5,
+        "r20_count": 110,
+        "r20_cond_score_pct": 99.09,
+        "avg_terminal_round": 18.83,
+        "med_terminal_round": 19.0,
+        "wait_rate_pct": 93.93,
+        "r20_entry": {
+          "n": 110,
+          "avg_cash": 1210.8,
+          "avg_eco": 250.0,
+          "avg_lives": 68.8,
+          "net_worth": null,
+          "avg_darts": 8.88,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.97,
+          "avg_farms": 0.85,
+          "avg_farm_20_plus": 0.49,
+          "avg_farm_30_plus": 0.01,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 2.85,
+            "4-2": 2.0,
+            "2-3": 1.96,
+            "2-4": 0.97,
+            "2-0": 0.6,
+            "1-0": 0.38
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.48,
+            "1-0": 0.33,
+            "0-0": 0.04,
+            "3-0": 0.01
+          },
+          "ace_tiers_per_game": {
+            "1-3": 0.95,
+            "0-2": 0.03,
+            "0-1": 0.01,
+            "0-3": 0.01
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 1.98,
+          "tier_share_pct": {
+            "4-2": 97.3,
+            "4-1": 1.4,
+            "4-0": 1.3
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 90.0,
+          "games_smfc_ready_pct": 90.0,
+          "avg_first_ready_round": 17.35,
+          "avg_act_count": 1.84,
+          "avg_first_act_round": 17.37,
+          "avg_sell_while_owned": 0.94,
+          "avg_sell_rebuy_count": 0.93,
+          "avg_rebuy_interval_s": 0.28
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 71.36,
+          "r20_mean_cash_when_legal": 1193.7,
+          "r20_mean_student_prob_when_legal": 0.0025,
+          "avg_exec_count_all": 0.13,
+          "avg_exec_count_r20": 0.48,
+          "pct_games_executed": 13.2,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7602.3
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 15.0,
+          "r20_mean_cash_when_legal": 4247.4,
+          "r20_mean_student_prob_when_legal": 0.0119,
+          "avg_exec_count_all": 0.12,
+          "avg_exec_count_r20": 0.45,
+          "pct_games_executed": 9.8,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7623.8
+        },
+        "fatal_leak": {
+          "n_losses": 95,
+          "avg_death_round": 17.12,
+          "med_death_round": 18.0,
+          "avg_lives_delta": 10.8,
+          "avg_cash_at_death": 1311.4,
+          "avg_farms_at_death": 1.49,
+          "avg_darts_at_death": 7.24,
+          "avg_juggs_at_death": 1.92,
+          "avg_aces_at_death": 0.89,
+          "smfc_ready_pct_at_death": 2.1,
+          "smfc_active_pct_at_death": 9.5,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.09,
+          "tb_active_pct_at_death": 0.0
+        }
+      },
+      "B_S_to_S": {
+        "n": 400,
+        "wins": 134,
+        "draws": 1,
+        "losses": 265,
+        "score_pct": 33.62,
+        "p0_score_pct": 30.25,
+        "p1_score_pct": 37.0,
+        "r20_reach_pct": 9.25,
+        "r20_count": 37,
+        "r20_cond_score_pct": 58.11,
+        "avg_terminal_round": 16.73,
+        "med_terminal_round": 18.0,
+        "wait_rate_pct": 94.15,
+        "r20_entry": {
+          "n": 37,
+          "avg_cash": 2930.8,
+          "avg_eco": 250.0,
+          "avg_lives": 84.1,
+          "net_worth": null,
+          "avg_darts": 9.41,
+          "avg_juggs": 1.97,
+          "avg_smfcs": 0.89,
+          "avg_farms": 0.24,
+          "avg_farm_20_plus": 0.24,
+          "avg_farm_30_plus": 0.05,
+          "avg_aces": 1.03,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 2.7,
+            "4-2": 1.97,
+            "0-3": 1.59,
+            "2-3": 1.3,
+            "2-4": 0.89,
+            "0-2": 0.62
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.19,
+            "3-0": 0.05
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.92,
+            "0-3": 0.11
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 96.5,
+          "avg_max_count": 1.77,
+          "tier_share_pct": {
+            "4-2": 97.4,
+            "4-0": 1.4,
+            "4-1": 1.2
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 42.0,
+          "games_smfc_ready_pct": 42.0,
+          "avg_first_ready_round": 17.26,
+          "avg_act_count": 1.19,
+          "avg_first_act_round": 17.26,
+          "avg_sell_while_owned": 0.78,
+          "avg_sell_rebuy_count": 0.77,
+          "avg_rebuy_interval_s": 0.29
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 100.0,
+          "r20_mean_cash_when_legal": 2748.3,
+          "r20_mean_student_prob_when_legal": 0.003,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 82.76,
+          "r20_mean_cash_when_legal": 3114.6,
+          "r20_mean_student_prob_when_legal": 0.0207,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fatal_leak": {
+          "n_losses": 265,
+          "avg_death_round": 15.49,
+          "med_death_round": 18.0,
+          "avg_lives_delta": 33.2,
+          "avg_cash_at_death": 1928.8,
+          "avg_farms_at_death": 2.06,
+          "avg_darts_at_death": 5.92,
+          "avg_juggs_at_death": 1.66,
+          "avg_aces_at_death": 0.78,
+          "smfc_ready_pct_at_death": 0.4,
+          "smfc_active_pct_at_death": 4.5,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.1,
+          "tb_active_pct_at_death": 1.1
+        }
+      },
+      "C_S_to_T": {
+        "n": 400,
+        "wins": 149,
+        "draws": 0,
+        "losses": 251,
+        "score_pct": 37.25,
+        "p0_score_pct": 34.0,
+        "p1_score_pct": 40.5,
+        "r20_reach_pct": 9.25,
+        "r20_count": 37,
+        "r20_cond_score_pct": 97.3,
+        "avg_terminal_round": 16.73,
+        "med_terminal_round": 18.0,
+        "wait_rate_pct": 94.11,
+        "r20_entry": {
+          "n": 37,
+          "avg_cash": 2930.8,
+          "avg_eco": 250.0,
+          "avg_lives": 84.1,
+          "net_worth": null,
+          "avg_darts": 9.41,
+          "avg_juggs": 1.97,
+          "avg_smfcs": 0.89,
+          "avg_farms": 0.24,
+          "avg_farm_20_plus": 0.24,
+          "avg_farm_30_plus": 0.05,
+          "avg_aces": 1.03,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 2.7,
+            "4-2": 1.97,
+            "0-3": 1.59,
+            "2-3": 1.3,
+            "2-4": 0.89,
+            "0-2": 0.62
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.19,
+            "3-0": 0.05
+          },
+          "ace_tiers_per_game": {
+            "0-2": 0.92,
+            "0-3": 0.11
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 96.5,
+          "avg_max_count": 1.77,
+          "tier_share_pct": {
+            "4-2": 97.4,
+            "4-0": 1.4,
+            "4-1": 1.2
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 42.2,
+          "games_smfc_ready_pct": 42.2,
+          "avg_first_ready_round": 17.27,
+          "avg_act_count": 1.22,
+          "avg_first_act_round": 17.27,
+          "avg_sell_while_owned": 0.81,
+          "avg_sell_rebuy_count": 0.8,
+          "avg_rebuy_interval_s": 0.28
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 66.19,
+          "r20_mean_cash_when_legal": 2145.6,
+          "r20_mean_student_prob_when_legal": 0.0034,
+          "avg_exec_count_all": 0.05,
+          "avg_exec_count_r20": 0.54,
+          "pct_games_executed": 5.0,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7514.1
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 41.03,
+          "r20_mean_cash_when_legal": 3370.6,
+          "r20_mean_student_prob_when_legal": 0.0297,
+          "avg_exec_count_all": 0.06,
+          "avg_exec_count_r20": 0.62,
+          "pct_games_executed": 4.8,
+          "avg_first_round": 20.0,
+          "avg_first_tick": 7526.5
+        },
+        "fatal_leak": {
+          "n_losses": 251,
+          "avg_death_round": 15.24,
+          "med_death_round": 17.0,
+          "avg_lives_delta": 32.1,
+          "avg_cash_at_death": 1846.0,
+          "avg_farms_at_death": 2.16,
+          "avg_darts_at_death": 5.73,
+          "avg_juggs_at_death": 1.65,
+          "avg_aces_at_death": 0.77,
+          "smfc_ready_pct_at_death": 0.4,
+          "smfc_active_pct_at_death": 4.0,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.1,
+          "tb_active_pct_at_death": 1.2
+        }
+      },
+      "D_T_to_S": {
+        "n": 400,
+        "wins": 297,
+        "draws": 0,
+        "losses": 103,
+        "score_pct": 74.25,
+        "p0_score_pct": 72.0,
+        "p1_score_pct": 76.5,
+        "r20_reach_pct": 27.25,
+        "r20_count": 109,
+        "r20_cond_score_pct": 91.74,
+        "avg_terminal_round": 18.84,
+        "med_terminal_round": 19.0,
+        "wait_rate_pct": 93.93,
+        "r20_entry": {
+          "n": 109,
+          "avg_cash": 1144.1,
+          "avg_eco": 250.0,
+          "avg_lives": 68.7,
+          "net_worth": null,
+          "avg_darts": 8.89,
+          "avg_juggs": 2.0,
+          "avg_smfcs": 0.98,
+          "avg_farms": 0.85,
+          "avg_farm_20_plus": 0.5,
+          "avg_farm_30_plus": 0.01,
+          "avg_aces": 1.0,
+          "avg_gzs": 0.0,
+          "dart_tiers_per_game": {
+            "0-0": 2.88,
+            "4-2": 2.0,
+            "2-3": 1.96,
+            "2-4": 0.98,
+            "2-0": 0.61,
+            "1-0": 0.35
+          },
+          "farm_tiers_per_game": {
+            "2-0": 0.49,
+            "1-0": 0.32,
+            "0-0": 0.04,
+            "3-0": 0.01
+          },
+          "ace_tiers_per_game": {
+            "1-3": 0.95,
+            "0-2": 0.03,
+            "0-1": 0.01,
+            "0-3": 0.01
+          }
+        },
+        "juggernaut": {
+          "games_with_jugg_pct": 100.0,
+          "avg_max_count": 1.98,
+          "tier_share_pct": {
+            "4-2": 97.3,
+            "4-1": 1.4,
+            "4-0": 1.3
+          },
+          "targeting_share_pct": {
+            "Last": 100.0
+          }
+        },
+        "smfc": {
+          "games_with_smfc_pct": 90.0,
+          "games_smfc_ready_pct": 90.0,
+          "avg_first_ready_round": 17.35,
+          "avg_act_count": 1.84,
+          "avg_first_act_round": 17.37,
+          "avg_sell_while_owned": 0.94,
+          "avg_sell_rebuy_count": 0.93,
+          "avg_rebuy_interval_s": 0.29
+        },
+        "bloon_boost": {
+          "r20_legality_rate_pct": 100.0,
+          "r20_mean_cash_when_legal": 1833.1,
+          "r20_mean_student_prob_when_legal": 0.003,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fc_moab": {
+          "r20_legality_rate_pct": 42.49,
+          "r20_mean_cash_when_legal": 3792.8,
+          "r20_mean_student_prob_when_legal": 0.021,
+          "avg_exec_count_all": 0.0,
+          "avg_exec_count_r20": 0.0,
+          "pct_games_executed": 0.0,
+          "avg_first_round": null,
+          "avg_first_tick": null
+        },
+        "fatal_leak": {
+          "n_losses": 103,
+          "avg_death_round": 17.37,
+          "med_death_round": 19.0,
+          "avg_lives_delta": 13.7,
+          "avg_cash_at_death": 1490.2,
+          "avg_farms_at_death": 1.4,
+          "avg_darts_at_death": 7.42,
+          "avg_juggs_at_death": 1.92,
+          "avg_aces_at_death": 0.9,
+          "smfc_ready_pct_at_death": 2.9,
+          "smfc_active_pct_at_death": 8.7,
+          "gz_ready_pct_at_death": 0.0,
+          "avg_tb_left_at_death": 0.09,
+          "tb_active_pct_at_death": 0.0
+        }
+      }
+    }
+  },
+  "paired_bootstrap": {
+    "v4_macro_v1": {
+      "A-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 44.12,
+        "ci95_lo_pp": 38.12,
+        "ci95_hi_pp": 50.25,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "C-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 38.5,
+        "ci95_lo_pp": 33.0,
+        "ci95_hi_pp": 44.0,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "D-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 11.75,
+        "ci95_lo_pp": 4.75,
+        "ci95_hi_pp": 19.0,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A-C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 5.62,
+        "ci95_lo_pp": 0.0,
+        "ci95_hi_pp": 11.25,
+        "excludes_zero": false,
+        "ge_10pp_and_sig": false
+      },
+      "A-D": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 32.38,
+        "ci95_lo_pp": 27.0,
+        "ci95_hi_pp": 37.5,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "C-D": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 26.75,
+        "ci95_lo_pp": 20.38,
+        "ci95_hi_pp": 33.12,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      }
+    },
+    "exploiter_vs_macro_v1": {
+      "A-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 42.5,
+        "ci95_lo_pp": 36.0,
+        "ci95_hi_pp": 48.51,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "C-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 13.75,
+        "ci95_lo_pp": 10.0,
+        "ci95_hi_pp": 17.5,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "D-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 10.75,
+        "ci95_lo_pp": 5.0,
+        "ci95_hi_pp": 16.5,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A-C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 28.75,
+        "ci95_lo_pp": 22.75,
+        "ci95_hi_pp": 35.25,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A-D": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 31.75,
+        "ci95_lo_pp": 27.0,
+        "ci95_hi_pp": 36.75,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "C-D": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 3.0,
+        "ci95_lo_pp": -3.25,
+        "ci95_hi_pp": 9.0,
+        "excludes_zero": false,
+        "ge_10pp_and_sig": false
+      }
+    },
+    "exp_g3": {
+      "A-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 42.62,
+        "ci95_lo_pp": 36.5,
+        "ci95_hi_pp": 49.0,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "C-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 3.62,
+        "ci95_lo_pp": 2.0,
+        "ci95_hi_pp": 5.5,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": false
+      },
+      "D-B": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 40.62,
+        "ci95_lo_pp": 34.62,
+        "ci95_hi_pp": 46.75,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A-C": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 39.0,
+        "ci95_lo_pp": 33.0,
+        "ci95_hi_pp": 45.0,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      },
+      "A-D": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": 2.0,
+        "ci95_lo_pp": 0.5,
+        "ci95_hi_pp": 3.51,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": false
+      },
+      "C-D": {
+        "n_seeds": 200,
+        "n_resamples": 5000,
+        "mean_diff_pp": -37.0,
+        "ci95_lo_pp": -43.25,
+        "ci95_hi_pp": -30.75,
+        "excludes_zero": true,
+        "ge_10pp_and_sig": true
+      }
+    }
+  },
+  "decision_verdict": {
+    "verdict": "C_APPROACHES_A",
+    "recommendation": "Prioritize R20 execution training (C recovers most of the A-B gap).",
+    "A_pct": 74.88,
+    "B_pct": 30.75,
+    "C_pct": 69.25,
+    "D_pct": 42.5,
+    "A_minus_B_pp": 44.13,
+    "C_recovery_of_AB_pct": 87.2,
+    "D_recovery_of_AB_pct": 26.6
+  }
+}
