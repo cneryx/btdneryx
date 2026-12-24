@@ -1,0 +1,20 @@
+[Step2B-CF] Starting 5-Skill Counterfactual Rollout Supervision
+  timestamp_utc=2026-12-23T23:53:15Z
+  base_ckpt=checkpoints_step2_skills/v4_skill_bc.pt -> out_ckpt=checkpoints_step2_skills/v4_skill_cf.pt
+  sim_hash=c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228 roots_per_skill=160 R_crn=4 distill_updates=60
+[Step2B-CF] Fork archive R20-R30: total=2040, train_prefix=1640 (tail 400 strictly held-out)
+[Step2B-CF] Harvested roots in 11.5s: placement=160, farming=160, defense=160, micro=160, lategame=159
+[Step2B-CF] Skill=placement | n=160 (K=16,R=4,H= 60) | Q_spread mean=0.0431 med=0.0459 p90=0.0474 | CF>Base= 79.4% | V_cf=0.121 vs V_base=0.269 | top_promoted=[('CoarseCell_987', 85), ('CoarseCell_484', 31), ('CoarseCell_985', 6)] (6.1s)
+[Step2B-CF] Skill=farming   | n=160 (K= 6,R=4,H=110) | Q_spread mean=0.0746 med=0.0656 p90=0.1137 | CF>Base= 57.5% | V_cf=0.144 vs V_base=0.168 | top_promoted=[('UpgDartP1', 53), ('PlaceDart', 38), ('UpgDartP2', 1)] (4.6s)
+[Step2B-CF] Skill=defense   | n=160 (K= 8,R=4,H= 60) | Q_spread mean=0.0587 med=0.0557 p90=0.1133 | CF>Base= 66.9% | V_cf=0.076 vs V_base=0.088 | top_promoted=[('Noop', 25), ('PlaceDart', 21), ('UpgDartP2', 17)] (4.3s)
+[Step2B-CF] Skill=micro     | n=160 (K= 6,R=4,H= 45) | Q_spread mean=0.0655 med=0.0597 p90=0.1445 | CF>Base= 71.9% | V_cf=0.086 vs V_base=0.159 | top_promoted=[('SellAce', 41), ('ToggleDartTarget', 20), ('SellFarm', 17)] (4.3s)
+[Step2B-CF] Skill=lategame  | n=159 (K= 8,R=4,H= 60) | Q_spread mean=0.1539 med=0.1042 p90=0.3875 | CF>Base= 76.7% | V_cf=0.249 vs V_base=0.211 | top_promoted=[('Send_FCBFB', 25), ('PlaceAce', 23), ('BloonBoost', 11)] (5.9s)
+[Step2B-CF] Total verified counterfactual roots across all 5 skills: 799
+[Step2B-Distill] upd=  1/60 lr=8.0e-05 | CF_KL=0.3596 CF_Coarse=0.0349 | DAgger_Act=0.0112 (t=0.007 c=0.007) | V_cf=0.3978 V_mc=0.0000 (1.0s)
+[Step2B-Distill] upd= 10/60 lr=7.7e-05 | CF_KL=0.2015 CF_Coarse=0.0266 | DAgger_Act=0.0110 (t=0.011 c=0.000) | V_cf=0.4026 V_mc=0.0000 (5.0s)
+[Step2B-Distill] upd= 20/60 lr=6.6e-05 | CF_KL=0.1884 CF_Coarse=0.0271 | DAgger_Act=0.2475 (t=0.049 c=0.330) | V_cf=0.3495 V_mc=0.0000 (9.4s)
+[Step2B-Distill] upd= 30/60 lr=5.2e-05 | CF_KL=0.1767 CF_Coarse=0.0177 | DAgger_Act=0.0658 (t=0.045 c=0.035) | V_cf=0.3740 V_mc=0.0000 (14.1s)
+[Step2B-Distill] upd= 40/60 lr=3.6e-05 | CF_KL=0.2117 CF_Coarse=0.0155 | DAgger_Act=0.2034 (t=0.168 c=0.059) | V_cf=0.3664 V_mc=0.0784 (20.8s)
+[Step2B-Distill] upd= 50/60 lr=2.5e-05 | CF_KL=0.1840 CF_Coarse=0.0149 | DAgger_Act=0.9657 (t=0.459 c=0.844) | V_cf=0.4015 V_mc=0.0549 (26.2s)
+[Step2B-Distill] upd= 60/60 lr=2.0e-05 | CF_KL=0.1888 CF_Coarse=0.0109 | DAgger_Act=0.8289 (t=0.474 c=0.592) | V_cf=0.3564 V_mc=0.4929 (31.7s)
+[Step2B-CF] Saved checkpoints_step2_skills\v4_skill_cf.pt and logs\step2_skills\cf_supervise.json in 85.2s.

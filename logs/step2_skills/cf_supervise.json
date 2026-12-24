@@ -1,0 +1,179 @@
+{
+  "timestamp_utc": "2026-12-23T23:54:40Z",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "base_ckpt": "checkpoints_step2_skills/v4_skill_bc.pt",
+  "out_ckpt": "checkpoints_step2_skills\\v4_skill_cf.pt",
+  "total_cf_roots": 799,
+  "crn_seeds": 4,
+  "distill_updates": 60,
+  "elapsed_s": 85.17,
+  "skills": {
+    "placement": {
+      "n_roots": 160,
+      "K": 16,
+      "R": 4,
+      "H": 60,
+      "q_spread_mean": 0.0431,
+      "q_spread_median": 0.0459,
+      "q_spread_p90": 0.0474,
+      "beat_base_pct": 79.38,
+      "v_cf_mean": 0.1214,
+      "v_base_mean": 0.2695,
+      "top_promoted_actions": [
+        [
+          "CoarseCell_987",
+          85
+        ],
+        [
+          "CoarseCell_484",
+          31
+        ],
+        [
+          "CoarseCell_985",
+          6
+        ],
+        [
+          "CoarseCell_867",
+          4
+        ],
+        [
+          "CoarseCell_401",
+          1
+        ]
+      ],
+      "elapsed_s": 6.1
+    },
+    "farming": {
+      "n_roots": 160,
+      "K": 6,
+      "R": 4,
+      "H": 110,
+      "q_spread_mean": 0.0746,
+      "q_spread_median": 0.0656,
+      "q_spread_p90": 0.1137,
+      "beat_base_pct": 57.5,
+      "v_cf_mean": 0.1445,
+      "v_base_mean": 0.1684,
+      "top_promoted_actions": [
+        [
+          "UpgDartP1",
+          53
+        ],
+        [
+          "PlaceDart",
+          38
+        ],
+        [
+          "UpgDartP2",
+          1
+        ]
+      ],
+      "elapsed_s": 4.6
+    },
+    "defense": {
+      "n_roots": 160,
+      "K": 8,
+      "R": 4,
+      "H": 60,
+      "q_spread_mean": 0.0587,
+      "q_spread_median": 0.0557,
+      "q_spread_p90": 0.1133,
+      "beat_base_pct": 66.88,
+      "v_cf_mean": 0.0758,
+      "v_base_mean": 0.0883,
+      "top_promoted_actions": [
+        [
+          "Noop",
+          25
+        ],
+        [
+          "PlaceDart",
+          21
+        ],
+        [
+          "UpgDartP2",
+          17
+        ],
+        [
+          "ToggleDartTarget",
+          16
+        ],
+        [
+          "SellFarm",
+          10
+        ]
+      ],
+      "elapsed_s": 4.3
+    },
+    "micro": {
+      "n_roots": 160,
+      "K": 6,
+      "R": 4,
+      "H": 45,
+      "q_spread_mean": 0.0655,
+      "q_spread_median": 0.0597,
+      "q_spread_p90": 0.1445,
+      "beat_base_pct": 71.88,
+      "v_cf_mean": 0.0864,
+      "v_base_mean": 0.1585,
+      "top_promoted_actions": [
+        [
+          "SellAce",
+          41
+        ],
+        [
+          "ToggleDartTarget",
+          20
+        ],
+        [
+          "SellFarm",
+          17
+        ],
+        [
+          "SellDart",
+          15
+        ],
+        [
+          "UpgDartP2",
+          10
+        ]
+      ],
+      "elapsed_s": 4.3
+    },
+    "lategame": {
+      "n_roots": 159,
+      "K": 8,
+      "R": 4,
+      "H": 60,
+      "q_spread_mean": 0.1539,
+      "q_spread_median": 0.1042,
+      "q_spread_p90": 0.3875,
+      "beat_base_pct": 76.73,
+      "v_cf_mean": 0.2491,
+      "v_base_mean": 0.211,
+      "top_promoted_actions": [
+        [
+          "Send_FCBFB",
+          25
+        ],
+        [
+          "PlaceAce",
+          23
+        ],
+        [
+          "BloonBoost",
+          11
+        ],
+        [
+          "PlaceFarm",
+          11
+        ],
+        [
+          "Send_FCMOAB",
+          10
+        ]
+      ],
+      "elapsed_s": 5.9
+    }
+  }
+}

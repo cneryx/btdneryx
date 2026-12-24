@@ -1,0 +1,87 @@
+{
+  "timestamp_utc": "2026-12-23T23:53:03Z",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "out_ckpt": "checkpoints_step2_skills\\v4_skill_bc.pt",
+  "updates": 220,
+  "envs": 256,
+  "rollout_steps": 128,
+  "elapsed_s": 1362.27,
+  "completed_episodes": 5418,
+  "mapper_stats": {
+    "total_mapped": 7208960,
+    "total_placements": 111512,
+    "exact_cell_hits": 111512,
+    "nearest_cell_snaps": 0,
+    "illegal_fallback_nonplace": 0,
+    "illegal_fallback_place": 0
+  },
+  "pools": {
+    "v4_macro_v1": {
+      "wins": 617,
+      "draws": 2,
+      "losses": 925,
+      "wr_pct": 40.03,
+      "avg_round": 18.11,
+      "r25_pct": 0.0
+    },
+    "exploiter_v1": {
+      "wins": 474,
+      "draws": 1,
+      "losses": 1125,
+      "wr_pct": 29.66,
+      "avg_round": 17.45,
+      "r25_pct": 0.0
+    },
+    "v4_champ_v3": {
+      "wins": 466,
+      "draws": 2,
+      "losses": 459,
+      "wr_pct": 50.38,
+      "avg_round": 18.11,
+      "r25_pct": 0.0
+    },
+    "Grandmaster": {
+      "wins": 133,
+      "draws": 0,
+      "losses": 362,
+      "wr_pct": 26.87,
+      "avg_round": 21.9,
+      "r25_pct": 28.0
+    },
+    "ProFarm": {
+      "wins": 163,
+      "draws": 3,
+      "losses": 193,
+      "wr_pct": 45.82,
+      "avg_round": 29.59,
+      "r25_pct": 91.9
+    },
+    "DFA_Mirror": {
+      "wins": 223,
+      "draws": 16,
+      "losses": 254,
+      "wr_pct": 46.86,
+      "avg_round": 32.35,
+      "r25_pct": 99.8
+    }
+  },
+  "key_teacher_actions": {
+    "PlaceDart": 74584,
+    "PlaceFarm": 23966,
+    "PlaceAce": 12962,
+    "UpgDartP1": 129433,
+    "UpgDartP2": 132041,
+    "UpgFarmP1": 48031,
+    "UpgFarmP2": 394,
+    "UpgAceP1": 10191,
+    "UpgAceP2": 42219,
+    "SellFarm": 22210,
+    "SellDart": 30157,
+    "SellAce": 7041,
+    "ActSMFC": 15219,
+    "ActGZ": 5726,
+    "TowerBoost": 11461,
+    "BloonBoost": 377,
+    "ToggleDartTarget": 0
+  }
+}

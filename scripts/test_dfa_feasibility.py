@@ -507,7 +507,7 @@ class DFAReferenceController:
             or (sent["rbe_55"] >= 140.0 and rnd >= 18)
             or (sent["rbe_55"] >= 180.0 and rnd >= 13)
             or (sent["rbe_65"] >= 110.0 and rnd >= 13)
-            or (ai["rbe_45"] >= 220.0 and rnd >= 25)
+            or (ai["rbe_40"] >= 180.0 and rnd >= 25)
             or (ai["rbe_55"] >= 260.0 and not smfc_active_now and not ready_smfc)
             or (ai["max_frac"] >= 0.78 and ai["rbe"] >= 160.0 and not smfc_active_now and not ready_smfc)
         )
@@ -632,7 +632,7 @@ class DFAReferenceController:
                 or max_moab_frac >= 0.50
                 or sent["rbe_55"] >= 160.0
                 or (ai["max_frac"] >= 0.75 and ai["rbe"] >= 160.0)
-                or (ai["rbe_45"] >= 220.0 and rnd >= 25)
+                or (ai["rbe_40"] >= 180.0 and rnd >= 25)
             )
 
             if liquid >= gz_rem_cost - 1.0 or (desperate and (liquid + cd_smfc_sell + spare_dart_sell) >= gz_rem_cost - 1.0):
@@ -1002,9 +1002,9 @@ class DFAReferenceController:
             if self._ptr_legal(pm_row, ACT_UPGRADE_P1, farms_30[0]["slot"]):
                 return (ACT_UPGRADE_P1, farms_30[0]["slot"], 0)
 
-        # Late-game (R22+): maintain proactive GZs once BRFs are rolling (or R25+ in GM/Mirror so R25 Camo Ceramics die!)
+        # Late-game (R22+): maintain proactive GZs once BRFs are rolling (or R24+ in GM/Mirror so R25 Camo Ceramics die!)
         target_gz = 3 if rnd >= 27 else (2 if rnd >= 24 else (1 if rnd >= 22 else 0))
-        if len(gz_aces) < target_gz and (n_brf >= 1 or rnd >= 25):
+        if len(gz_aces) < target_gz and (n_brf >= 1 or rnd >= 24):
             non_gz = [a for a in aces if a["p2"] < 4]
             if non_gz:
                 a = max(non_gz, key=lambda x: (x["p2"], -x["slot"]))
