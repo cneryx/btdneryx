@@ -2296,6 +2296,141 @@ def run_bc_warmup(
             )
 
 
+def parse_pfsp_newest_prefixes(raw: Any) -> Tuple[str, ...]:
+    """Parses comma-separated or iterable filename-stem prefixes for --pfsp-newest-frac."""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        items = raw.split(",")
+    else:
+        items = list(raw)
+    return tuple(str(x).strip() for x in items if str(x).strip())
+
+
+def compute_pfsp_probs(
+    league_names: Sequence[str],
+    league_wins: np.ndarray,
+    league_games: np.ndarray,
+    league_wr_ema: Optional[np.ndarray] = None,
+    pfsp_ema_alpha: float = 0.0,
+    pfsp_newest_frac: float = 0.0,
+    pfsp_newest_prefixes: Sequence[str] = ("newest_",),
+) -> np.ndarray:
+    """
+    Computes PFSP sampling probabilities over league opponents.
+    - When `pfsp_ema_alpha == 0.0` and `pfsp_newest_frac == 0.0`, preserves legacy cumulative
+      mean `(1 - wr)^2` weights (0.05 floor, 1.0 weight for snapshots with `< 10` games).
+    - When `pfsp_ema_alpha > 0.0`, uses `league_wr_ema` (initialized at 0.5) once `games >= 10`
+      so PFSP reacts quickly when an opponent is solved or regresses.
+    - When `pfsp_newest_frac > 0.0`, reserves `pfsp_newest_frac` total mass for snapshots whose
+      stem matches any prefix in `pfsp_newest_prefixes`, with `1 - pfsp_newest_frac` allocated
+      across the rest of the pool by standard PFSP `(1 - wr)^2` weights.
+    """
+    n = len(league_names)
+    if n <= 0:
+        return np.zeros((0,), dtype=np.float64)
+    if not (0.0 <= float(pfsp_ema_alpha) <= 1.0):
+        raise ValueError(f"--pfsp-ema-alpha must be in [0.0, 1.0], got {pfsp_ema_alpha}")
+    if not (0.0 <= float(pfsp_newest_frac) <= 1.0):
+        raise ValueError(f"--pfsp-newest-frac must be in [0.0, 1.0], got {pfsp_newest_frac}")
+
+    weights = np.empty(n, dtype=np.float64)
+    use_ema = (float(pfsp_ema_alpha) > 0.0) and (league_wr_ema is not None)
+    for i in range(n):
+        if float(league_games[i]) < 10.0:
+            weights[i] = 1.0
+        else:
+            wr = float(league_wr_ema[i]) if use_ema else (float(league_wins[i]) / float(league_games[i]))
+            wr = min(1.0, max(0.0, wr))
+            weights[i] = max(0.05, (1.0 - wr) ** 2)
+
+    newest_frac = float(pfsp_newest_frac)
+    prefixes = parse_pfsp_newest_prefixes(pfsp_newest_prefixes)
+    if newest_frac > 0.0 and prefixes:
+        newest_mask = np.array(
+            [any(str(name).startswith(pref) for pref in prefixes) for name in league_names],
+            dtype=bool,
+        )
+        rest_mask = ~newest_mask
+        if newest_mask.any() and rest_mask.any():
+            probs = np.zeros(n, dtype=np.float64)
+            w_new = weights[newest_mask]
+            w_rest = weights[rest_mask]
+            probs[newest_mask] = newest_frac * (w_new / w_new.sum())
+            probs[rest_mask] = (1.0 - newest_frac) * (w_rest / w_rest.sum())
+            return probs
+
+    return weights / weights.sum()
+
+
+def load_league_snapshots(
+    league_dir: str,
+    model: SpatialDFAGruPolicy,
+    amp_dtype: torch.dtype,
+    sim_hash_val: str = "",
+    allow_league_hash_mismatch: bool = False,
+) -> Tuple[List[Dict[str, torch.Tensor]], List[str], List[bool]]:
+    """
+    Fail-closed loader for frozen PFSP opponent checkpoints in `league_dir`.
+    Raises on any corrupt checkpoint, missing 'model' key, architecture mismatch,
+    or sim_hash mismatch (unless `allow_league_hash_mismatch=True`).
+    """
+    league_sds: List[Dict[str, torch.Tensor]] = []
+    league_names: List[str] = []
+    league_sim2real: List[bool] = []
+    lg_path = Path(league_dir)
+    if not lg_path.exists():
+        return league_sds, league_names, league_sim2real
+    for p in sorted(glob.glob(str(lg_path / "*.pt")), key=_natural_ckpt_key):
+        try:
+            ckpt_opp = torch.load(p, map_location="cpu", weights_only=False)
+        except Exception as e:
+            raise RuntimeError(f"Failed to load league checkpoint {p}: {e}") from e
+        if not isinstance(ckpt_opp, dict) or "model" not in ckpt_opp:
+            raise ValueError(f"Invalid league checkpoint {p}: expected dict with 'model' state_dict")
+        if sim_hash_val:
+            opp_hash = str(ckpt_opp.get("sim_hash", ""))
+            if opp_hash != sim_hash_val:
+                msg = (
+                    f"sim_hash mismatch for league ckpt {p}: "
+                    f"ckpt='{opp_hash or '<missing>'}' != env='{sim_hash_val}'"
+                )
+                if allow_league_hash_mismatch:
+                    print(f"[LEAGUE][WARN] {msg} (--league-allow-hash-mismatch enabled)", flush=True)
+                else:
+                    raise ValueError(f"{msg} (pass --league-allow-hash-mismatch to override)")
+        sd_raw = ckpt_opp["model"]
+        ckpt_obs = int(ckpt_opp.get("obs_dim", V4_OBS_DIM))
+        ckpt_hidden = int(ckpt_opp.get("hidden", 512))
+        ckpt_gru = int(ckpt_opp.get("gru_dim", 384))
+        ckpt_ptr = int(ckpt_opp.get("ptr_dim", 64))
+        if not (
+            ckpt_obs <= model.obs_dim
+            and ckpt_hidden == model.hidden
+            and ckpt_gru == model.gru_dim
+            and ckpt_ptr == model.ptr_dim
+        ):
+            raise ValueError(
+                f"Architecture mismatch for league ckpt {p}: "
+                f"ckpt=(obs={ckpt_obs}, hidden={ckpt_hidden}, gru={ckpt_gru}, ptr={ckpt_ptr}) vs "
+                f"model=(obs={model.obs_dim}, hidden={model.hidden}, gru={model.gru_dim}, ptr={model.ptr_dim})"
+            )
+        sd_adapted = _adapt_spatial_state_dict(
+            sd_raw,
+            target_obs_dim=model.obs_dim,
+            target_spatial_feat_dim=model.spatial_feat_dim,
+        )
+        sd_bf = {
+            k: v.to(dtype=amp_dtype).contiguous()
+            for k, v in sd_adapted.items()
+            if not _is_critic_param(k)
+        }
+        league_sds.append(sd_bf)
+        league_names.append(Path(p).stem)
+        league_sim2real.append(bool(ckpt_opp.get("sim2real", False)))
+    return league_sds, league_names, league_sim2real
+
+
 def run_ppo_training(args: argparse.Namespace) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_cuda = (device.type == "cuda")
@@ -2317,9 +2452,13 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
     allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
     loaded_ckpt: Optional[dict] = None
-    if args.init_ckpt and Path(args.init_ckpt).exists():
+    init_ckpt_str = str(getattr(args, "init_ckpt", "") or "").strip()
+    if init_ckpt_str:
+        init_ckpt_path = Path(init_ckpt_str)
+        if not init_ckpt_path.exists():
+            raise FileNotFoundError(f"--init-ckpt checkpoint not found: {init_ckpt_path}")
         model, loaded_ckpt = load_spatial_model(
-            args.init_ckpt,
+            str(init_ckpt_path),
             device,
             critic_arch=critic_arch,
             vf_loss=vf_loss_mode,
@@ -2328,7 +2467,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         )
         start_upd = int(loaded_ckpt.get("update", 0)) if args.resume else 0
         print(
-            f"[SPATIAL-PPO] Loaded {args.init_ckpt} "
+            f"[SPATIAL-PPO] Loaded {init_ckpt_path} "
             f"(start_upd={start_upd}, hidden={model.hidden}/{model.gru_dim}, ptr={model.ptr_dim}, "
             f"critic={model.critic_arch}, vf={model.vf_loss})",
             flush=True,
@@ -2449,59 +2588,44 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     safe_type_explore_mask = _make_safe_type_explore_mask(device)
 
     # Load PFSP frozen opponent snapshots into CPU bf16 cache (O(1) VRAM & O(1) step cost for ANY number of snapshots!)
+    cycle_updates = int(getattr(args, "cycle_updates", 0))
     allow_league_hash_mismatch = bool(getattr(args, "league_allow_hash_mismatch", False)) or allow_hash_mismatch
+    pfsp_ema_alpha = float(getattr(args, "pfsp_ema_alpha", 0.0))
+    pfsp_newest_frac = float(getattr(args, "pfsp_newest_frac", 0.0))
+    pfsp_newest_prefixes = parse_pfsp_newest_prefixes(getattr(args, "pfsp_newest_prefix", "newest_"))
+    if not (0.0 <= pfsp_ema_alpha <= 1.0):
+        raise ValueError(f"--pfsp-ema-alpha must be in [0.0, 1.0], got {pfsp_ema_alpha}")
+    if not (0.0 <= pfsp_newest_frac <= 1.0):
+        raise ValueError(f"--pfsp-newest-frac must be in [0.0, 1.0], got {pfsp_newest_frac}")
+
     league_sds: List[Dict[str, torch.Tensor]] = []
     league_names: List[str] = []
     league_sim2real: List[bool] = []
-    if args.league_dir and Path(args.league_dir).exists():
-        for p in sorted(glob.glob(str(Path(args.league_dir) / "*.pt")), key=_natural_ckpt_key):
-            try:
-                ckpt_opp = torch.load(p, map_location="cpu", weights_only=False)
-            except Exception as e:
-                print(f"[LEAGUE] Skipping {p}: {e}", flush=True)
-                continue
-            if sim_hash_val:
-                opp_hash = str(ckpt_opp.get("sim_hash", ""))
-                if opp_hash != sim_hash_val:
-                    msg = (
-                        f"sim_hash mismatch for league ckpt {p}: "
-                        f"ckpt='{opp_hash or '<missing>'}' != env='{sim_hash_val}'"
-                    )
-                    if allow_league_hash_mismatch:
-                        print(f"[LEAGUE][WARN] {msg} (--league-allow-hash-mismatch enabled)", flush=True)
-                    else:
-                        raise ValueError(f"{msg} (pass --league-allow-hash-mismatch to override)")
-            try:
-                sd_raw = ckpt_opp["model"]
-                ckpt_obs = int(ckpt_opp.get("obs_dim", V4_OBS_DIM))
-                if (
-                    ckpt_obs <= model.obs_dim
-                    and int(ckpt_opp.get("hidden", 512)) == model.hidden
-                    and int(ckpt_opp.get("gru_dim", 384)) == model.gru_dim
-                    and int(ckpt_opp.get("ptr_dim", 64)) == model.ptr_dim
-                ):
-                    sd_adapted = _adapt_spatial_state_dict(
-                        sd_raw,
-                        target_obs_dim=model.obs_dim,
-                        target_spatial_feat_dim=model.spatial_feat_dim,
-                    )
-                    sd_bf = {
-                        k: v.to(dtype=amp_dtype).contiguous()
-                        for k, v in sd_adapted.items()
-                        if not _is_critic_param(k)
-                    }
-                    league_sds.append(sd_bf)
-                    league_names.append(Path(p).stem)
-                    league_sim2real.append(bool(ckpt_opp.get("sim2real", False)))
-                else:
-                    print(f"[LEAGUE] Skipping arch-mismatched {p}", flush=True)
-            except Exception as e:
-                print(f"[LEAGUE] Skipping {p}: {e}", flush=True)
-        if league_names:
-            desc = ", ".join(f"{n}(s2r={int(s)})" for n, s in zip(league_names, league_sim2real))
-            print(f"[LEAGUE] Loaded {len(league_sds)} snapshots: {desc}", flush=True)
+    league_dir_str = str(getattr(args, "league_dir", "") or "").strip()
+    if league_dir_str:
+        if not Path(league_dir_str).exists():
+            if cycle_updates <= 0:
+                raise FileNotFoundError(f"--league-dir not found: {league_dir_str}")
+        else:
+            league_sds, league_names, league_sim2real = load_league_snapshots(
+                league_dir_str,
+                model,
+                amp_dtype,
+                sim_hash_val=sim_hash_val,
+                allow_league_hash_mismatch=allow_league_hash_mismatch,
+            )
+            if league_names:
+                desc = ", ".join(f"{n}(s2r={int(s)})" for n, s in zip(league_names, league_sim2real))
+                print(f"[LEAGUE] Loaded {len(league_sds)} snapshots: {desc}", flush=True)
+            if pfsp_newest_frac > 0.0 and league_names and not any(
+                any(nm.startswith(pref) for pref in pfsp_newest_prefixes) for nm in league_names
+            ):
+                print(
+                    f"[LEAGUE][WARN] --pfsp-newest-frac={pfsp_newest_frac:.2f} set, but no snapshots "
+                    f"in {league_dir_str} match prefixes {pfsp_newest_prefixes}; using full-pool PFSP.",
+                    flush=True,
+                )
 
-    cycle_updates = int(getattr(args, "cycle_updates", 0))
     has_league = ((len(league_sds) > 0) or (cycle_updates > 0)) and any(nx > 0 for nx in n_ext_list)
     lg_frac = min(1.0, max(0.0, float(getattr(args, "league_frac", 0.5))))
     n_pfsp_list = [0 if not has_league else int(round(nx * lg_frac)) for nx in n_ext_list]
@@ -2581,6 +2705,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
 
     league_wins = np.zeros(len(league_sds), dtype=np.float64)
     league_games = np.zeros(len(league_sds), dtype=np.float64)
+    league_wr_ema = np.full(len(league_sds), 0.5, dtype=np.float64)
 
     # Separate Actor & Critic AdamW optimizers with 2-group weight decay (excluding 1D/LN/biases)
     actor_named = [(n, p) for n, p in model.named_parameters() if not _is_critic_param(n)]
@@ -3123,6 +3248,11 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     if 0 <= played_opp < len(league_wins):
                         league_wins[played_opp] += score
                         league_games[played_opp] += 1.0
+                        if pfsp_ema_alpha > 0.0:
+                            league_wr_ema[played_opp] = (
+                                (1.0 - pfsp_ema_alpha) * league_wr_ema[played_opp]
+                                + pfsp_ema_alpha * score
+                            )
                     # Whole-episode drain PFSP: flip env to active_pfsp_slot ONLY on done == 1!
                     if slots_arr[j_pf] != active_pfsp_slot or opps_arr[j_pf] != slot_opp_idx[active_pfsp_slot]:
                         slots_arr[j_pf] = active_pfsp_slot
@@ -3518,15 +3648,15 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         inactive_slot = 1 - active_pfsp_slot
         if any(np.any(pfsp_env_slot_cpu[h_i] == inactive_slot) for h_i in range(H_halves)):
             return
-        # Hardest-opponent PFSP sampling: weight ~ (1 - wr)^2 with uniform floor for under-tested snapshots
-        weights = np.empty(len(league_sds), dtype=np.float64)
-        for i in range(len(league_sds)):
-            if league_games[i] < 10.0:
-                weights[i] = 1.0
-            else:
-                wr = league_wins[i] / league_games[i]
-                weights[i] = max(0.05, (1.0 - wr) ** 2)
-        probs = weights / weights.sum()
+        probs = compute_pfsp_probs(
+            league_names,
+            league_wins,
+            league_games,
+            league_wr_ema=league_wr_ema,
+            pfsp_ema_alpha=pfsp_ema_alpha,
+            pfsp_newest_frac=pfsp_newest_frac,
+            pfsp_newest_prefixes=pfsp_newest_prefixes,
+        )
         nxt = int(np.random.choice(len(league_sds), p=probs))
         if nxt != slot_opp_idx[active_pfsp_slot]:
             target_opp = opp_inf_slots[inactive_slot]
@@ -4294,6 +4424,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     league_sim2real.append(bool(use_sim2real))
                     league_wins = np.append(league_wins, 0.0)
                     league_games = np.append(league_games, 0.0)
+                    league_wr_ema = np.append(league_wr_ema, 0.5)
                     if len(league_sds) == 1 and opp_inf is not None:
                         _load_state_dict_inplace(opp_inf, sd_new)
                         if opp_inf_alt is not None:
@@ -4308,10 +4439,18 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         slot_opp_idx[0] = 0
                         slot_opp_idx[1] = 0
                         active_opp_idx = 0
-                    pfsp_summary = " | ".join(
-                        f"{nm}(s2r={int(s2r)}):{100.0*w/max(g,1.0):.1f}%({int(g)})"
-                        for nm, s2r, w, g in zip(league_names, league_sim2real, league_wins, league_games)
-                    )
+                    if pfsp_ema_alpha > 0.0:
+                        pfsp_summary = " | ".join(
+                            f"{nm}(s2r={int(s2r)}):ema={100.0*ema:.1f}%/cum={100.0*w/max(g,1.0):.1f}%({int(g)})"
+                            for nm, s2r, w, g, ema in zip(
+                                league_names, league_sim2real, league_wins, league_games, league_wr_ema
+                            )
+                        )
+                    else:
+                        pfsp_summary = " | ".join(
+                            f"{nm}(s2r={int(s2r)}):{100.0*w/max(g,1.0):.1f}%({int(g)})"
+                            for nm, s2r, w, g in zip(league_names, league_sim2real, league_wins, league_games)
+                        )
                     print(f"[PFSP-STATS@upd={upd}] {pfsp_summary}", flush=True)
                 cycle_num += 1
 
@@ -4423,6 +4562,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--no-dual-selfplay", action="store_true", help="Disable dual-learner self-play (train on P0 only)")
     p.add_argument("--no-cuda-graph", action="store_true", help="Disable CUDA Graph for trunk rollout")
     p.add_argument("--pfsp-switch-every", type=int, default=1, help="Rotate active PFSP opponent snapshot every N updates")
+    p.add_argument("--pfsp-ema-alpha", type=float, default=0.0, help="Per-opponent PFSP win-rate EMA alpha (0.0=legacy cumulative mean; >0 e.g. 0.02 tracks wr_ema initialized at 0.5)")
+    p.add_argument("--pfsp-newest-frac", type=float, default=0.0, help="Probability mass reserved for newest exploiter snapshots matching --pfsp-newest-prefix (0.0=legacy full-pool PFSP)")
+    p.add_argument("--pfsp-newest-prefix", type=str, default="newest_", help="Comma-separated filename-stem prefixes for --pfsp-newest-frac (e.g. 'newest_,exp_')")
     p.add_argument("--vtrace-rho-bar", type=float, default=1.0)
     p.add_argument("--vtrace-c-bar", type=float, default=1.0)
     p.add_argument("--dual-clip", type=float, default=-1.0)

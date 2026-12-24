@@ -326,6 +326,49 @@ def _load_model_for_eval(
     return model, meta
 
 
+def _outcome_summary_fields(wins: int, draws: int, losses: int) -> Dict[str, Any]:
+    """Computes W-D-L, (W + 0.5*D)/N win rate + Wilson 95% CI, and decisive WR W/(W+L)."""
+    completed = int(wins) + int(draws) + int(losses)
+    decisive = int(wins) + int(losses)
+    wr, lo, hi = wilson_ci(wins + 0.5 * draws, completed)
+    dec_wr_pct: Optional[float] = round(100.0 * float(wins) / float(decisive), 3) if decisive > 0 else None
+    return {
+        "completed": int(completed),
+        "wdl": f"{int(wins)}-{int(draws)}-{int(losses)}",
+        "decisive_games": int(decisive),
+        "wr_pct": round(100.0 * wr, 3),
+        "ci_lo_pct": round(100.0 * lo, 3),
+        "ci_hi_pct": round(100.0 * hi, 3),
+        "decisive_wr_pct": dec_wr_pct,
+    }
+
+
+def _fmt_decisive_wr(val: Optional[float], wins: int, losses: int) -> str:
+    if val is None:
+        dec = int(wins) + int(losses)
+        if dec <= 0:
+            return "—"
+        val = 100.0 * float(wins) / float(dec)
+    return f"{float(val):5.1f}%"
+
+
+def _resolve_sim2real_header(cfg: Dict[str, Any], checkpoints: Sequence[Dict[str, Any]]) -> str:
+    """Returns truthful display string for Eval Config `sim2real=...` header."""
+    if cfg.get("sim2real", False):
+        return "True"
+    if cfg.get("per_ckpt_sim2real", False):
+        eff_flags = [
+            bool(c.get("meta", {}).get("eval_sim2real", c.get("meta", {}).get("sim2real", False)))
+            for c in checkpoints
+        ]
+        if eff_flags and all(eff_flags):
+            return "True (per_ckpt_sim2real=True)"
+        if eff_flags and not any(eff_flags):
+            return "False (per_ckpt_sim2real=True)"
+        return "per_ckpt (mixed)"
+    return "False"
+
+
 def _summarize_bot_telemetry(
     wins: int,
     draws: int,
@@ -335,9 +378,8 @@ def _summarize_bot_telemetry(
     action_hist: np.ndarray,
     total_steps: int,
 ) -> Dict[str, Any]:
-    completed = wins + draws + losses
-    eff_wins = wins + 0.5 * draws
-    wr, lo, hi = wilson_ci(eff_wins, completed)
+    out_m = _outcome_summary_fields(wins, draws, losses)
+    completed = out_m["completed"]
     r_arr = np.asarray(rounds_list, dtype=np.float64) if rounds_list else np.zeros(1, dtype=np.float64)
 
     def _mean(key: str) -> float:
@@ -361,9 +403,12 @@ def _summarize_bot_telemetry(
         "wins": int(wins),
         "draws": int(draws),
         "losses": int(losses),
-        "wr_pct": round(100.0 * wr, 3),
-        "ci_lo_pct": round(100.0 * lo, 3),
-        "ci_hi_pct": round(100.0 * hi, 3),
+        "wdl": out_m["wdl"],
+        "decisive_games": out_m["decisive_games"],
+        "wr_pct": out_m["wr_pct"],
+        "ci_lo_pct": out_m["ci_lo_pct"],
+        "ci_hi_pct": out_m["ci_hi_pct"],
+        "decisive_wr_pct": out_m["decisive_wr_pct"],
         "avg_round": round(float(np.mean(r_arr)) if completed > 0 else 0.0, 3),
         "median_round": round(float(np.median(r_arr)) if completed > 0 else 0.0, 2),
         "max_round": int(np.max(r_arr)) if completed > 0 else 0,
@@ -764,8 +809,8 @@ def evaluate_h2h_pair(
     a_wins = ab["p0_wins"] + ba["p1_wins"]
     b_wins = ab["p1_wins"] + ba["p0_wins"]
     draws = ab["draws"] + ba["draws"]
-    completed = a_wins + b_wins + draws
-    wr_a, lo_a, hi_a = wilson_ci(a_wins + 0.5 * draws, completed)
+    out_m = _outcome_summary_fields(a_wins, draws, b_wins)
+    completed = out_m["completed"]
     a_p0_eff = ab["p0_wins"] + 0.5 * ab["draws"]
     a_p1_eff = ba["p1_wins"] + 0.5 * ba["draws"]
     wr_p0, _, _ = wilson_ci(a_p0_eff, ab["completed"])
@@ -779,9 +824,12 @@ def evaluate_h2h_pair(
         "a_wins": int(a_wins),
         "draws": int(draws),
         "b_wins": int(b_wins),
-        "wr_pct": round(100.0 * wr_a, 3),
-        "ci_lo_pct": round(100.0 * lo_a, 3),
-        "ci_hi_pct": round(100.0 * hi_a, 3),
+        "wdl": out_m["wdl"],
+        "decisive_games": out_m["decisive_games"],
+        "wr_pct": out_m["wr_pct"],
+        "ci_lo_pct": out_m["ci_lo_pct"],
+        "ci_hi_pct": out_m["ci_hi_pct"],
+        "decisive_wr_pct": out_m["decisive_wr_pct"],
         "a_as_p0_wr_pct": round(100.0 * wr_p0, 2),
         "a_as_p1_wr_pct": round(100.0 * wr_p1, 2),
         "seat_skew_pp": seat_skew_pp,
@@ -802,19 +850,21 @@ def _aggregate_bot_results(per_bot: Dict[str, Dict[str, Any]]) -> Dict[str, Any]
     wins = sum(r["wins"] for r in per_bot.values())
     draws = sum(r["draws"] for r in per_bot.values())
     losses = sum(r["losses"] for r in per_bot.values())
-    completed = wins + draws + losses
-    pooled_wr, pooled_lo, pooled_hi = wilson_ci(wins + 0.5 * draws, completed)
+    out_m = _outcome_summary_fields(wins, draws, losses)
     macro_wr = float(np.mean([r["wr_pct"] for r in per_bot.values()]))
     avg_round = float(np.mean([r["avg_round"] for r in per_bot.values()]))
     return {
-        "completed": int(completed),
+        "completed": int(out_m["completed"]),
         "wins": int(wins),
         "draws": int(draws),
         "losses": int(losses),
+        "wdl": out_m["wdl"],
+        "decisive_games": out_m["decisive_games"],
         "macro_wr_pct": round(macro_wr, 3),
-        "pooled_wr_pct": round(100.0 * pooled_wr, 3),
-        "pooled_ci_lo_pct": round(100.0 * pooled_lo, 3),
-        "pooled_ci_hi_pct": round(100.0 * pooled_hi, 3),
+        "pooled_wr_pct": out_m["wr_pct"],
+        "pooled_ci_lo_pct": out_m["ci_lo_pct"],
+        "pooled_ci_hi_pct": out_m["ci_hi_pct"],
+        "pooled_decisive_wr_pct": out_m["decisive_wr_pct"],
         "macro_avg_round": round(avg_round, 3),
         "macro_r18_pct": round(float(np.mean([r["r18_pct"] for r in per_bot.values()])), 2),
         "macro_r25_pct": round(float(np.mean([r["r25_pct"] for r in per_bot.values()])), 2),
@@ -830,6 +880,7 @@ def _aggregate_bot_results(per_bot: Dict[str, Dict[str, Any]]) -> Dict[str, Any]
 def render_markdown(report: Dict[str, Any]) -> str:
     env_meta = report["env"]
     cfg = report["config"]
+    s2r_header = _resolve_sim2real_header(cfg, report.get("checkpoints", []))
     lines: List[str] = []
     lines.append("# Spatial Policy Evaluation Scoreboard")
     lines.append("")
@@ -843,7 +894,7 @@ def render_markdown(report: Dict[str, Any]) -> str:
     )
     lines.append(
         f"- **Eval Config:** `games={cfg['games']}` | `frame_skip={cfg['frame_skip']}` | "
-        f"`max_ticks={cfg['max_ticks']}` | `greedy={cfg['greedy']}` | `sim2real={cfg['sim2real']}` | "
+        f"`max_ticks={cfg['max_ticks']}` | `greedy={cfg['greedy']}` | `sim2real={s2r_header}` | "
         f"`maps={','.join(cfg['map_paths'])}`"
     )
     lines.append("")
@@ -853,8 +904,10 @@ def render_markdown(report: Dict[str, Any]) -> str:
         meta = entry["meta"]
         bots = entry.get("bots", {})
         agg = entry.get("aggregate", {})
+        eff_s2r = bool(meta.get("eval_sim2real", cfg.get("sim2real", False) or meta.get("sim2real", False)))
         lines.append(
-            f"## Checkpoint: `{meta['label']}` (upd={meta['update']}, tag=`{meta['tag']}`, obs={meta['obs_dim']})"
+            f"## Checkpoint: `{meta['label']}` (upd={meta['update']}, tag=`{meta['tag']}`, "
+            f"obs={meta['obs_dim']}, sim2real={eff_s2r})"
         )
         lines.append("")
         if not bots:
@@ -862,23 +915,27 @@ def render_markdown(report: Dict[str, Any]) -> str:
             lines.append("")
             continue
         lines.append(
-            "| Opponent | N | WR% [95% Wilson CI] | Avg R | R18+% | R25+% | Farm% | MaxFarms | Darts | Aces | SellF | Boosts | Sends |"
+            "| Opponent | N | W-D-L | WR% (W+0.5D)/N [95% Wilson CI] | DecWR% W/(W+L) | Avg R | R18+% | R25+% | Farm% | MaxFarms | Darts | Aces | SellF | Boosts | Sends |"
         )
         lines.append(
-            "| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+            "| :--- | ---: | :---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
         )
         for bname, r in bots.items():
+            wdl_str = r.get("wdl") or f"{r['wins']}-{r['draws']}-{r['losses']}"
             ci_str = f"**{r['wr_pct']:5.1f}%** [{r['ci_lo_pct']:4.1f}%, {r['ci_hi_pct']:4.1f}%]"
+            dec_str = _fmt_decisive_wr(r.get("decisive_wr_pct"), r["wins"], r["losses"])
             lines.append(
-                f"| {bname} | {r['completed']} | {ci_str} | {r['avg_round']:.1f} | "
+                f"| {bname} | {r['completed']} | {wdl_str} | {ci_str} | {dec_str} | {r['avg_round']:.1f} | "
                 f"{r['r18_pct']:.1f}% | {r['r25_pct']:.1f}% | {r['pct_games_with_farm']:.1f}% | "
                 f"{r['avg_max_farms']:.2f} | {r['avg_dart_places']:.2f} | {r['avg_ace_places']:.2f} | "
                 f"{r['avg_sell_farm']:.2f} | {r['avg_boosts']:.2f} | {r['avg_sends']:.1f} |"
             )
         if agg:
+            wdl_str = agg.get("wdl") or f"{agg['wins']}-{agg['draws']}-{agg['losses']}"
             ci_str = f"**{agg['pooled_wr_pct']:5.1f}%** [{agg['pooled_ci_lo_pct']:4.1f}%, {agg['pooled_ci_hi_pct']:4.1f}%]"
+            dec_str = _fmt_decisive_wr(agg.get("pooled_decisive_wr_pct"), agg["wins"], agg["losses"])
             lines.append(
-                f"| **ALL (Pooled / Macro {agg['macro_wr_pct']:.1f}%)** | {agg['completed']} | {ci_str} | "
+                f"| **ALL (Pooled / Macro {agg['macro_wr_pct']:.1f}%)** | {agg['completed']} | {wdl_str} | {ci_str} | {dec_str} | "
                 f"{agg['macro_avg_round']:.1f} | {agg['macro_r18_pct']:.1f}% | {agg['macro_r25_pct']:.1f}% | "
                 f"{agg['macro_pct_games_with_farm']:.1f}% | {agg['macro_avg_max_farms']:.2f} | "
                 f"{agg['macro_avg_dart_places']:.2f} | {agg['macro_avg_ace_places']:.2f} | "
@@ -890,18 +947,22 @@ def render_markdown(report: Dict[str, Any]) -> str:
     ckpts = report["checkpoints"]
     if len(ckpts) >= 2 and all(c.get("bots") for c in ckpts):
         bot_names = list(ckpts[0]["bots"].keys())
-        lines.append("## Multi-Checkpoint Comparison (WR% [95% Wilson CI])")
+        lines.append("## Multi-Checkpoint Comparison ((W+0.5D)/N WR% [95% Wilson CI] | W-D-L | DecWR% W/(W+L))")
         lines.append("")
-        hdr = "| Checkpoint (upd) | Pooled WR% | " + " | ".join(bot_names) + " |"
-        sep = "| :--- | :---: | " + " | ".join([":---:"] * len(bot_names)) + " |"
+        hdr = "| Checkpoint (upd) | Pooled W-D-L | Pooled (W+0.5D)/N | Pooled DecWR% | " + " | ".join(bot_names) + " |"
+        sep = "| :--- | :---: | :---: | ---: | " + " | ".join([":---:"] * len(bot_names)) + " |"
         lines.append(hdr)
         lines.append(sep)
         for entry in ckpts:
             m = entry["meta"]
             agg = entry["aggregate"]
+            agg_wdl = agg.get("wdl") or f"{agg['wins']}-{agg['draws']}-{agg['losses']}"
+            agg_dec = _fmt_decisive_wr(agg.get("pooled_decisive_wr_pct"), agg["wins"], agg["losses"]).strip()
             row = [
                 f"`{m['label']}` ({m['update']})",
+                agg_wdl,
                 f"**{agg['pooled_wr_pct']:.1f}%** [{agg['pooled_ci_lo_pct']:.1f}-{agg['pooled_ci_hi_pct']:.1f}]",
+                agg_dec,
             ]
             for bn in bot_names:
                 r = entry["bots"][bn]
@@ -914,7 +975,10 @@ def render_markdown(report: Dict[str, Any]) -> str:
     if h2h and h2h.get("matrix"):
         labels = [c["meta"]["label"] for c in ckpts]
         mat = h2h["matrix"]
-        lines.append(f"## Mirror-Balanced H2H Payoff Matrix (`N={h2h['games_per_pair']}` games/pair, row vs col)")
+        lines.append(
+            f"## Mirror-Balanced H2H Payoff Matrix (`N={h2h['games_per_pair']}` games/pair, "
+            f"row vs col: `(W+0.5D)/N` [95% CI], `W-D-L`, `DecWR W/(W+L)`)"
+        )
         lines.append("")
         lines.append("| Row \\ Col | " + " | ".join(f"`{lb}`" for lb in labels) + " |")
         lines.append("| :--- | " + " | ".join([":---:"] * len(labels)) + " |")
@@ -925,7 +989,15 @@ def render_markdown(report: Dict[str, Any]) -> str:
                     cells.append("—")
                 else:
                     c = mat[row_lb][col_lb]
-                    cells.append(f"**{c['wr_pct']:.1f}%** [{c['ci_lo_pct']:.1f}-{c['ci_hi_pct']:.1f}]")
+                    aw = int(c.get("a_wins", 0))
+                    dr = int(c.get("draws", 0))
+                    bw = int(c.get("b_wins", 0))
+                    wdl_str = c.get("wdl") or f"{aw}-{dr}-{bw}"
+                    dec_str = _fmt_decisive_wr(c.get("decisive_wr_pct"), aw, bw).strip()
+                    cells.append(
+                        f"**{c['wr_pct']:.1f}%** [{c['ci_lo_pct']:.1f}-{c['ci_hi_pct']:.1f}] "
+                        f"({wdl_str}, dec {dec_str})"
+                    )
             lines.append(f"| `{row_lb}` | " + " | ".join(cells) + " |")
         lines.append("")
         sk = h2h.get("seat_skew")
@@ -1047,6 +1119,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         base_sim2real_mask if (args.sim2real or (args.per_ckpt_sim2real and m.get("sim2real", False))) else None
         for m in metas
     ]
+    for m, mask in zip(metas, ckpt_masks):
+        m["eval_sim2real"] = bool(mask is not None)
 
     ckpt_reports: List[Dict[str, Any]] = []
     for idx, (model, meta) in enumerate(zip(models, metas)):
@@ -1076,7 +1150,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 per_bot[bname] = res
                 print(
-                    f"  -> {bname:12s}: {res['wr_pct']:5.1f}% [{res['ci_lo_pct']:4.1f}%, {res['ci_hi_pct']:4.1f}%] "
+                    f"  -> {bname:12s}: {res['wdl']:>11s} | (W+0.5D)/N={res['wr_pct']:5.1f}% "
+                    f"[{res['ci_lo_pct']:4.1f}%, {res['ci_hi_pct']:4.1f}%] "
+                    f"| DecWR={_fmt_decisive_wr(res['decisive_wr_pct'], res['wins'], res['losses']).strip():>5s} "
                     f"| R={res['avg_round']:.1f} | Farm={res['pct_games_with_farm']:.0f}% (max {res['avg_max_farms']:.2f})",
                     file=sys.stderr,
                     flush=True,
@@ -1123,7 +1199,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         sim2real_mask_b=ckpt_masks[j],
                     )
                     # Exact mirror entry for (j vs i)
-                    wr_ji, lo_ji, hi_ji = wilson_ci(res_ij["b_wins"] + 0.5 * res_ij["draws"], res_ij["completed"])
+                    out_ji = _outcome_summary_fields(res_ij["b_wins"], res_ij["draws"], res_ij["a_wins"])
                     j_p0_wr = round(100.0 - res_ij["a_as_p1_wr_pct"], 2)
                     j_p1_wr = round(100.0 - res_ij["a_as_p0_wr_pct"], 2)
                     res_ji = {
@@ -1131,9 +1207,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         "a_wins": res_ij["b_wins"],
                         "draws": res_ij["draws"],
                         "b_wins": res_ij["a_wins"],
-                        "wr_pct": round(100.0 * wr_ji, 3),
-                        "ci_lo_pct": round(100.0 * lo_ji, 3),
-                        "ci_hi_pct": round(100.0 * hi_ji, 3),
+                        "wdl": out_ji["wdl"],
+                        "decisive_games": out_ji["decisive_games"],
+                        "wr_pct": out_ji["wr_pct"],
+                        "ci_lo_pct": out_ji["ci_lo_pct"],
+                        "ci_hi_pct": out_ji["ci_hi_pct"],
+                        "decisive_wr_pct": out_ji["decisive_wr_pct"],
                         "a_as_p0_wr_pct": j_p0_wr,
                         "a_as_p1_wr_pct": j_p1_wr,
                         "seat_skew_pp": round(j_p0_wr - j_p1_wr, 2),
@@ -1145,9 +1224,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     matrix[labels[i]][labels[j]] = res_ij
                     matrix[labels[j]][labels[i]] = res_ji
                     pairs_summary.append({"a": labels[i], "b": labels[j], **res_ij})
+                    dec_ij = _fmt_decisive_wr(res_ij["decisive_wr_pct"], res_ij["a_wins"], res_ij["b_wins"]).strip()
                     print(
-                        f"  -> {labels[i]} vs {labels[j]}: {res_ij['wr_pct']:5.1f}% "
-                        f"[{res_ij['ci_lo_pct']:4.1f}%, {res_ij['ci_hi_pct']:4.1f}%] "
+                        f"  -> {labels[i]} vs {labels[j]}: {res_ij['wdl']} | (W+0.5D)/N={res_ij['wr_pct']:5.1f}% "
+                        f"[{res_ij['ci_lo_pct']:4.1f}%, {res_ij['ci_hi_pct']:4.1f}%] | DecWR={dec_ij} "
                         f"(P0={res_ij['a_as_p0_wr_pct']:.1f}%, P1={res_ij['a_as_p1_wr_pct']:.1f}%, "
                         f"skew={res_ij['seat_skew_pp']:+.1f}pp z={res_ij['seat_skew_z']:+.2f})",
                         file=sys.stderr,
@@ -1194,6 +1274,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             }
 
     elapsed = time.perf_counter() - t0
+    eff_s2r_flags = [bool(m.get("eval_sim2real", False)) for m in metas]
+    effective_sim2real: Any = (
+        True if (eff_s2r_flags and all(eff_s2r_flags))
+        else (False if (eff_s2r_flags and not any(eff_s2r_flags)) else "mixed")
+    )
     report: Dict[str, Any] = {
         "timestamp_utc": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "elapsed_s": round(elapsed, 2),
@@ -1215,6 +1300,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "greedy": bool(args.greedy),
             "sim2real": bool(args.sim2real),
             "per_ckpt_sim2real": bool(args.per_ckpt_sim2real),
+            "effective_sim2real": effective_sim2real,
             "seed": int(args.seed),
             "data_dir": args.data_dir,
             "map_paths": map_paths,

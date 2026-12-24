@@ -1,0 +1,354 @@
+"""
+Unit & Integration Tests for Step 1: Hygiene, Eval & Repaired-PFSP Fixes.
+
+Verifies:
+  1. Fail-closed loading in `rl/train_spatial.py` (missing `--init-ckpt`, missing `--league-dir`,
+     corrupt league `.pt`, arch-mismatched league `.pt`, and `sim_hash` mismatch vs override).
+  2. Repaired PFSP (`--pfsp-ema-alpha`, `--pfsp-newest-frac`, `--pfsp-newest-prefix`):
+     legacy default parity, EMA responsiveness, newest-exploiter probability reservation,
+     and end-to-end smoke run in `run_ppo_training`.
+  3. Retired leaked archive guard in `scripts/eval_r4_metrics.py` (`offside_dfa_brf_r14_35_v4.btdbarch`).
+  4. Eval & reporting fixes in `scripts/eval_spatial_scoreboard.py` (truthful `sim2real` header,
+     `W-D-L`, `(W+0.5*D)/N`, decisive WR `W/(W+L)`) and `scripts/eval_r20_crossover.py` (`ticks_per_s = 20.0`).
+  5. Simulator `sim_hash` invariance (`c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228`).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import warnings
+from pathlib import Path
+
+import numpy as np
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import btdb_env
+from rl.train_spatial import (
+    SpatialDFAGruPolicy,
+    compute_pfsp_probs,
+    load_league_snapshots,
+    parse_args as spatial_parse_args,
+    run_ppo_training,
+    save_spatial_checkpoint,
+)
+from scripts.eval_r4_metrics import check_lategame_archive_not_retired
+from scripts.eval_spatial_scoreboard import (
+    _aggregate_bot_results,
+    _outcome_summary_fields,
+    _summarize_bot_telemetry,
+    main as scoreboard_main,
+    render_markdown,
+)
+
+EXPECTED_SIM_HASH = "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228"
+
+
+def _device() -> torch.device:
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def test_1_sim_hash_unchanged() -> None:
+    actual = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
+    assert actual == EXPECTED_SIM_HASH, f"sim_hash drifted: {actual} != {EXPECTED_SIM_HASH}"
+    print("[PASS] test_1_sim_hash_unchanged")
+
+
+def test_2_fail_closed_init_and_league_loading() -> None:
+    dev = _device()
+    amp_dtype = torch.bfloat16 if dev.type == "cuda" else torch.float32
+    model = SpatialDFAGruPolicy().to(dev)
+    opt = torch.optim.SGD(model.parameters(), lr=1e-3)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+
+        # 2a. Missing --init-ckpt MUST raise FileNotFoundError (no silent fresh-init fallback)
+        missing_ckpt = tmp / "does_not_exist.pt"
+        args_missing_init = spatial_parse_args([
+            "--init-ckpt", str(missing_ckpt),
+            "--save-dir", str(tmp / "save_missing"),
+            "--updates", "1",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+        ])
+        raised_missing = False
+        try:
+            run_ppo_training(args_missing_init)
+        except FileNotFoundError:
+            raised_missing = True
+        assert raised_missing, "Missing --init-ckpt must raise FileNotFoundError"
+
+        # 2b. Missing --league-dir (with cycle_updates == 0) MUST raise FileNotFoundError
+        args_missing_lg = spatial_parse_args([
+            "--league-dir", str(tmp / "no_such_league"),
+            "--save-dir", str(tmp / "save_missing_lg"),
+            "--updates", "1",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+        ])
+        raised_missing_lg = False
+        try:
+            run_ppo_training(args_missing_lg)
+        except FileNotFoundError:
+            raised_missing_lg = True
+        assert raised_missing_lg, "Missing --league-dir with cycle_updates=0 must raise FileNotFoundError"
+
+        # 2c. Corrupt .pt in --league-dir MUST raise loudly (both direct helper & run_ppo_training)
+        corrupt_dir = tmp / "corrupt_league"
+        corrupt_dir.mkdir()
+        save_spatial_checkpoint(str(corrupt_dir / "good.pt"), model, opt, 1, sim_hash=EXPECTED_SIM_HASH)
+        (corrupt_dir / "corrupt.pt").write_bytes(b"NOT_A_VALID_TORCH_ARCHIVE")
+
+        raised_corrupt_helper = False
+        try:
+            load_league_snapshots(str(corrupt_dir), model, amp_dtype, sim_hash_val=EXPECTED_SIM_HASH)
+        except RuntimeError:
+            raised_corrupt_helper = True
+        assert raised_corrupt_helper, "Corrupt league checkpoint must raise RuntimeError"
+
+        args_corrupt_lg = spatial_parse_args([
+            "--league-dir", str(corrupt_dir),
+            "--save-dir", str(tmp / "save_corrupt_lg"),
+            "--updates", "1",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--mode", "22",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+        ])
+        raised_corrupt_train = False
+        try:
+            run_ppo_training(args_corrupt_lg)
+        except RuntimeError:
+            raised_corrupt_train = True
+        assert raised_corrupt_train, "run_ppo_training must fail loudly on corrupt league ckpt"
+
+        # 2d. Arch-mismatched .pt in --league-dir MUST raise ValueError (not silently skip)
+        arch_dir = tmp / "arch_mismatch_league"
+        arch_dir.mkdir()
+        small_model = SpatialDFAGruPolicy(hidden=128, gru_dim=64, ptr_dim=32).to(dev)
+        save_spatial_checkpoint(
+            str(arch_dir / "wrong_arch.pt"),
+            small_model,
+            torch.optim.SGD(small_model.parameters(), lr=1e-3),
+            1,
+            sim_hash=EXPECTED_SIM_HASH,
+        )
+        raised_arch = False
+        try:
+            load_league_snapshots(str(arch_dir), model, amp_dtype, sim_hash_val=EXPECTED_SIM_HASH)
+        except ValueError as exc:
+            assert "Architecture mismatch" in str(exc)
+            raised_arch = True
+        assert raised_arch, "Arch-mismatched league checkpoint must raise ValueError"
+
+        # 2e. sim_hash mismatch in --league-dir raises by default, passes with allow_league_hash_mismatch=True
+        hash_dir = tmp / "hash_mismatch_league"
+        hash_dir.mkdir()
+        save_spatial_checkpoint(str(hash_dir / "old_sim.pt"), model, opt, 1, sim_hash="0" * 64)
+        raised_hash = False
+        try:
+            load_league_snapshots(str(hash_dir), model, amp_dtype, sim_hash_val=EXPECTED_SIM_HASH, allow_league_hash_mismatch=False)
+        except ValueError as exc:
+            assert "sim_hash mismatch" in str(exc)
+            raised_hash = True
+        assert raised_hash, "sim_hash-mismatched league ckpt must raise ValueError without override"
+
+        sds, names, _ = load_league_snapshots(
+            str(hash_dir), model, amp_dtype, sim_hash_val=EXPECTED_SIM_HASH, allow_league_hash_mismatch=True
+        )
+        assert len(sds) == 1 and names == ["old_sim"]
+
+    print("[PASS] test_2_fail_closed_init_and_league_loading")
+
+
+def test_3_repaired_pfsp_weights_and_smoke() -> None:
+    # 3a. Legacy default behavior (pfsp_ema_alpha=0.0, pfsp_newest_frac=0.0)
+    names = ["champ_a", "champ_b", "newest_exp1", "exp_g2"]
+    wins = np.array([90.0, 20.0, 50.0, 3.0], dtype=np.float64)
+    games = np.array([100.0, 100.0, 100.0, 5.0], dtype=np.float64)  # idx 3 under-tested (<10)
+    probs_legacy = compute_pfsp_probs(names, wins, games)
+    exp_raw = np.array([
+        max(0.05, (1.0 - 0.90) ** 2),  # 0.05 floor (0.01 -> 0.05)
+        max(0.05, (1.0 - 0.20) ** 2),  # 0.64
+        max(0.05, (1.0 - 0.50) ** 2),  # 0.25
+        1.0,                           # <10 games -> 1.0
+    ])
+    exp_legacy = exp_raw / exp_raw.sum()
+    assert np.allclose(probs_legacy, exp_legacy, atol=1e-12), f"{probs_legacy} vs {exp_legacy}"
+
+    # 3b. EMA PFSP reacts quickly when an opponent is solved or regresses
+    # Opponent 0: lost 200 early, then won 150 recently -> cum WR = 150/350 = 0.429, EMA ~ 0.95 (solved!)
+    # Opponent 1: won 200 early, then lost 150 recently -> cum WR = 200/350 = 0.571, EMA ~ 0.05 (regressed!)
+    alpha = 0.02
+    ema = np.array([0.5, 0.5], dtype=np.float64)
+    for _ in range(200):
+        ema[0] = (1.0 - alpha) * ema[0] + alpha * 0.0
+        ema[1] = (1.0 - alpha) * ema[1] + alpha * 1.0
+    for _ in range(150):
+        ema[0] = (1.0 - alpha) * ema[0] + alpha * 1.0
+        ema[1] = (1.0 - alpha) * ema[1] + alpha * 0.0
+    assert ema[0] > 0.90 and ema[1] < 0.10, f"Unexpected EMA values: {ema}"
+
+    cum_wins = np.array([150.0, 200.0], dtype=np.float64)
+    cum_games = np.array([350.0, 350.0], dtype=np.float64)
+    p_cum = compute_pfsp_probs(["opp0", "opp1"], cum_wins, cum_games, league_wr_ema=ema, pfsp_ema_alpha=0.0)
+    p_ema = compute_pfsp_probs(["opp0", "opp1"], cum_wins, cum_games, league_wr_ema=ema, pfsp_ema_alpha=alpha)
+    # Legacy cumulative mistakenly puts MORE weight on solved opp0 than regressed opp1!
+    assert p_cum[0] > p_cum[1]
+    # EMA PFSP strongly flips weight onto regressed opp1 (> 90%)!
+    assert p_ema[1] > 0.90 and p_ema[0] < 0.10, f"EMA PFSP failed to flip weight: {p_ema}"
+
+    # 3c. --pfsp-newest-frac reserves exact probability mass for matching prefixes
+    names_mix = ["hof_v1", "hof_v2", "newest_exp_a", "exp_b"]
+    w_mix = np.array([80.0, 20.0, 90.0, 10.0], dtype=np.float64)
+    g_mix = np.array([100.0, 100.0, 100.0, 100.0], dtype=np.float64)
+    p_new = compute_pfsp_probs(
+        names_mix, w_mix, g_mix,
+        pfsp_newest_frac=0.50,
+        pfsp_newest_prefixes=("newest_", "exp_"),
+    )
+    assert abs(p_new.sum() - 1.0) < 1e-12
+    assert abs((p_new[2] + p_new[3]) - 0.50) < 1e-12, f"Expected 0.50 mass on newest group, got {p_new[2]+p_new[3]}"
+    assert abs((p_new[0] + p_new[1]) - 0.50) < 1e-12, f"Expected 0.50 mass on rest group, got {p_new[0]+p_new[1]}"
+    # Within rest group: hof_v1 has (1-0.8)^2 = 0.04 -> floor 0.05; hof_v2 has (1-0.2)^2 = 0.64
+    expected_rest = 0.50 * np.array([0.05, 0.64]) / (0.05 + 0.64)
+    assert np.allclose(p_new[:2], expected_rest, atol=1e-12)
+    # Within newest group: newest_exp_a has floor 0.05; exp_b has (1-0.1)^2 = 0.81
+    expected_newest = 0.50 * np.array([0.05, 0.81]) / (0.05 + 0.81)
+    assert np.allclose(p_new[2:], expected_newest, atol=1e-12)
+
+    # 3d. Fallback when no snapshot matches prefix -> standard full-pool PFSP
+    p_fallback = compute_pfsp_probs(
+        ["hof_v1", "hof_v2"],
+        np.array([80.0, 20.0]),
+        np.array([100.0, 100.0]),
+        pfsp_newest_frac=0.50,
+        pfsp_newest_prefixes=("newest_",),
+    )
+    p_std = compute_pfsp_probs(["hof_v1", "hof_v2"], np.array([80.0, 20.0]), np.array([100.0, 100.0]))
+    assert np.allclose(p_fallback, p_std, atol=1e-12)
+
+    # 3e. End-to-end tiny smoke run in train_spatial.py with EMA + newest_frac flags
+    dev = _device()
+    model = SpatialDFAGruPolicy().to(dev)
+    opt = torch.optim.SGD(model.parameters(), lr=1e-3)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        lg = tmp / "lg"
+        lg.mkdir()
+        save_spatial_checkpoint(str(lg / "hof_base.pt"), model, opt, 1, extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH)
+        save_spatial_checkpoint(str(lg / "newest_exp1.pt"), model, opt, 2, extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH)
+        s_args = spatial_parse_args([
+            "--save-dir", str(tmp / "save_pfsp"),
+            "--league-dir", str(lg),
+            "--league-frac", "0.5",
+            "--pfsp-ema-alpha", "0.02",
+            "--pfsp-newest-frac", "0.50",
+            "--pfsp-newest-prefix", "newest_,exp_",
+            "--updates", "2",
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--max-ticks", "400",
+            "--minibatches", "2",
+            "--ppo-epochs", "1",
+            "--mode", "22",
+            "--eval-games", "0",
+            "--no-cuda-graph",
+            "--sim2real",
+        ])
+        run_ppo_training(s_args)
+        assert (tmp / "save_pfsp" / "spatial_latest.pt").exists()
+
+    print("[PASS] test_3_repaired_pfsp_weights_and_smoke")
+
+
+def test_4_retired_archive_guard_and_eval_reporting() -> None:
+    # 4a. Retired archive guard in scripts/eval_r4_metrics.py
+    leaked = "data/fork_archives/offside_dfa_brf_r14_35_v4.btdbarch"
+    raised = False
+    try:
+        check_lategame_archive_not_retired(leaked, allow_retired=False)
+    except ValueError as exc:
+        assert "twin-shuffle leakage" in str(exc)
+        raised = True
+    assert raised, "Retired leaked archive must raise ValueError unless allow_retired=True"
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        msg = check_lategame_archive_not_retired(leaked, allow_retired=True)
+        assert msg is not None and "RETIRED ARCHIVE" in msg
+        assert len(caught) >= 1
+
+    assert check_lategame_archive_not_retired("data/fork_archives/clean_ep_split_v5.btdbarch") is None
+
+    # 4b. eval_spatial_scoreboard.py: truthful sim2real header + W-D-L + DecWR W/(W+L) + (W+0.5D)/N
+    m = _outcome_summary_fields(wins=60, draws=20, losses=20)
+    assert m["wdl"] == "60-20-20"
+    assert abs(m["wr_pct"] - 70.0) < 1e-6       # (60 + 0.5*20) / 100 = 70.0%
+    assert abs(m["decisive_wr_pct"] - 75.0) < 1e-6  # 60 / (60 + 20) = 75.0%
+
+    m_draws_only = _outcome_summary_fields(wins=0, draws=10, losses=0)
+    assert m_draws_only["wdl"] == "0-10-0"
+    assert abs(m_draws_only["wr_pct"] - 50.0) < 1e-6
+    assert m_draws_only["decisive_wr_pct"] is None
+
+    # Smoke test full CLI with --per-ckpt-sim2real on two sim2real=True checkpoints
+    dev = _device()
+    sp_m = SpatialDFAGruPolicy().to(dev)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        a_pt = tmp / "ck_a.pt"
+        b_pt = tmp / "ck_b.pt"
+        save_spatial_checkpoint(str(a_pt), sp_m, torch.optim.SGD(sp_m.parameters(), lr=1e-3), 1, extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH)
+        save_spatial_checkpoint(str(b_pt), sp_m, torch.optim.SGD(sp_m.parameters(), lr=1e-3), 2, extra={"sim2real": True}, sim_hash=EXPECTED_SIM_HASH)
+        out_json = tmp / "sb.json"
+        out_md = tmp / "sb.md"
+        rc = scoreboard_main([
+            "--ckpts", str(a_pt), str(b_pt),
+            "--bots", "ProFarm",
+            "--games", "4",
+            "--h2h", "--h2h-games", "4",
+            "--batch-size", "4",
+            "--max-ticks", "400",
+            "--per-ckpt-sim2real",
+            "--seed", "42",
+            "--out-json", str(out_json),
+            "--out-md", str(out_md),
+        ])
+        assert rc == 0
+        rep = json.loads(out_json.read_text(encoding="utf-8"))
+        md = out_md.read_text(encoding="utf-8")
+        assert rep["config"]["effective_sim2real"] is True
+        assert "sim2real=True (per_ckpt_sim2real=True)" in md, f"Header sim2real bug still present:\n{md[:500]}"
+        assert "sim2real=False" not in md.splitlines()[4], f"Unexpected sim2real=False in header: {md.splitlines()[4]}"
+        assert "W-D-L" in md and "DecWR% W/(W+L)" in md and "(W+0.5D)/N" in md
+        bot_r = rep["checkpoints"][0]["bots"]["ProFarm"]
+        assert "wdl" in bot_r and "decisive_wr_pct" in bot_r and "wr_pct" in bot_r
+        h2h_r = rep["h2h"]["pairs"][0]
+        assert "wdl" in h2h_r and "decisive_wr_pct" in h2h_r and "wr_pct" in h2h_r
+
+    # 4c. eval_r20_crossover.py ticks_per_s == 20.0 (not 60.0)
+    r20_src = (REPO_ROOT / "scripts" / "eval_r20_crossover.py").read_text(encoding="utf-8")
+    assert "ticks_per_s = 20.0" in r20_src
+    assert "ticks_per_s = 60.0" not in r20_src
+
+    print("[PASS] test_4_retired_archive_guard_and_eval_reporting")
+
+
+if __name__ == "__main__":
+    test_1_sim_hash_unchanged()
+    test_2_fail_closed_init_and_league_loading()
+    test_3_repaired_pfsp_weights_and_smoke()
+    test_4_retired_archive_guard_and_eval_reporting()
+    print("\nALL STEP 1 HYGIENE, EVAL & REPAIRED-PFSP TESTS PASSED!")

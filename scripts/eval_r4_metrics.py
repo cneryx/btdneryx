@@ -11,7 +11,14 @@ Measures the EXACT 5 progress metrics from `docs/research_audit_r4_strategy.md`
      `Dart`, `Jugg` (upgraded `p1 >= 3` Darts), `Ace`, and `Farm` directly against
      `btdb_env.compute_placement_oracle(...)` (`all_spots` percentile table).
   5. Held-Out Late-Game Performance: N=400 mirror-balanced vs `v4_macro_v1` on 200 symmetric
-     `R20-R30` states from `data/fork_archives/offside_dfa_brf_r14_35_v4.btdbarch` (target > 60%).
+     `R20-R30` states from a clean episode-split held-out archive (target > 60%).
+
+DEPRECATION / RETIREMENT NOTICE:
+  `data/fork_archives/offside_dfa_brf_r14_35_v4.btdbarch` is RETIRED for all future held-out
+  evaluations (kept on disk solely for historical provenance). That archive suffered from
+  twin-shuffle leakage across train/eval splits because mirrored twins were shuffled together
+  before prefix/tail splitting. Future Step 2c archives MUST split strictly by source episode
+  BEFORE mirroring and fork neural-only slots.
 
 Outputs structured Markdown + JSON side-by-side comparison reports.
 """
@@ -24,6 +31,7 @@ import json
 import os
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -751,7 +759,11 @@ def format_comparison_md(report: Dict[str, Any]) -> str:
         f"- **Timestamp (UTC):** `{report['timestamp_utc']}`",
         f"- **sim_hash:** `{report['sim_hash']}`",
         f"- **Games per matchup:** `N = {report['games']}` (mirror-balanced for H2H & Late-Game R20–R30)",
-        f"- **sim2real:** `True` | **Frame skip:** `{report['frame_skip']}` | **Elapsed:** `{report['elapsed_s']:.1f}s`",
+        f"- **sim2real:** `{report.get('sim2real', True)}` | **Frame skip:** `{report['frame_skip']}` | **Elapsed:** `{report['elapsed_s']:.1f}s`",
+    ]
+    if report.get("retired_archive_warning"):
+        lines.append(f"- **WARNING:** {report['retired_archive_warning']}")
+    lines += [
         "",
         "## Metric 1: H2H vs `v4_macro_v1`, `exploiter_vs_macro_v1`, `v4_champ_v3`, and `DFA Ref` (N=400 Mirror)",
         "",
@@ -844,6 +856,34 @@ def format_comparison_md(report: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+RETIRED_LEAKED_ARCHIVES: Tuple[str, ...] = ("offside_dfa_brf_r14_35_v4.btdbarch",)
+
+
+def check_lategame_archive_not_retired(archive_path: str, allow_retired: bool = False) -> Optional[str]:
+    """
+    Guards against accidentally running future held-out evaluations against retired leaked
+    archives (notably `offside_dfa_brf_r14_35_v4.btdbarch`, which had twin-shuffle leakage
+    across train/eval). Future Step 2c archives must split by source episode before mirroring
+    and fork neural-only slots.
+    """
+    name = Path(archive_path).name
+    if name in RETIRED_LEAKED_ARCHIVES:
+        msg = (
+            f"RETIRED ARCHIVE: '{archive_path}' had twin-shuffle leakage across train/eval and is "
+            f"retired for future held-out evals. Future Step 2c archives must split by source "
+            f"episode before mirroring and fork neural-only slots."
+        )
+        if not allow_retired:
+            raise ValueError(
+                f"{msg} Supply a clean episode-split archive via --lategame-archive, or pass "
+                f"--allow-retired-archive strictly for historical reproduction."
+            )
+        warnings.warn(msg, UserWarning, stacklevel=2)
+        print(f"[WARN][RETIRED-ARCHIVE] {msg}", file=sys.stderr, flush=True)
+        return msg
+    return None
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Step 2C: 5-Metric Honest Progress Evaluator")
     p.add_argument("--ckpts", nargs="+", required=True, help="List of label=path pairs or checkpoint paths")
@@ -858,7 +898,20 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--macro-v1-ckpt", default="checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt")
     p.add_argument("--exploiter-ckpt", default="checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt")
     p.add_argument("--champ-v3-ckpt", default="checkpoints_gate4/v4_champ_v3/spatial_latest.pt")
-    p.add_argument("--lategame-archive", default="data/fork_archives/offside_dfa_brf_r14_35_v4.btdbarch")
+    p.add_argument(
+        "--lategame-archive",
+        default="data/fork_archives/offside_dfa_brf_r14_35_v4.btdbarch",
+        help=(
+            "Held-out R20-R30 fork archive. NOTE: default offside_dfa_brf_r14_35_v4.btdbarch is "
+            "RETIRED (twin-shuffle leakage across train/eval); pass a clean episode-split archive "
+            "(or --allow-retired-archive strictly for historical reproduction)."
+        ),
+    )
+    p.add_argument(
+        "--allow-retired-archive",
+        action="store_true",
+        help="Explicitly allow evaluating against a retired/leaked archive (historical reproduction only).",
+    )
     p.add_argument("--out-md", default="logs/step2_skills/step2_metrics_comparison.md")
     p.add_argument("--out-json", default="logs/step2_skills/step2_metrics_comparison.json")
     p.add_argument("--seed", type=int, default=2026)
@@ -867,6 +920,10 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv)
+    retired_warning = check_lategame_archive_not_retired(
+        args.lategame_archive,
+        allow_retired=bool(getattr(args, "allow_retired_archive", False)),
+    )
     t0 = time.perf_counter()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp_dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
@@ -1007,6 +1064,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "games": int(args.games),
         "frame_skip": int(args.frame_skip),
         "sim2real": bool(args.sim2real),
+        "lategame_archive": args.lategame_archive,
+        "retired_archive_warning": retired_warning,
         "elapsed_s": round(time.perf_counter() - t0, 2),
         "candidates": candidates_out,
     }

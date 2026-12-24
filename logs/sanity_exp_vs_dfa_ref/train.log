@@ -1,0 +1,42 @@
+[SANITY-TRAIN] started_utc=2026-12-24T05:27:13Z git_rev=4eae332
+[SANITY-TRAIN] sim_hash=c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228 SIM_PHYSICS_VERSION=btdb-sim-v2026.3-gate0-frozen
+[SANITY-TRAIN] init_ckpt=checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt sha256=92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225 arch=v4_spatial(512/384, ptr=64) critic=separate_gru vf_loss=bce sim2real=True
+[SANITY-TRAIN] num_envs=512 rollout_steps=128 updates=650 total_learner_transitions=42,598,400 seed=2201 frame_skip=6 max_ticks=20000
+[SANITY-TRAIN] PPO: gamma=1.0 gae_lambda=0.95 shaping=0.0 ppo_epochs=2 minibatches=8 target_kl=0.02 clip_coef=0.15 vf_coef=0.5 max_grad_norm=0.5 lr=0.0002->3e-05 (cosine) ent=0.004->0.0005 sp_ent=0.00012->1.5e-05 critic_warmup=15 bc_kl=0.0
+[SANITY-TRAIN] Opponent: native V5 DFAReferenceController(mode='outscale', close_round=20, oracle_ptr, wait1_only=True) as P1 from R1 Offside
+[SANITY-TRAIN] Spawned shared-memory DFAReferenceController pool (workers=8)
+[SANITY-TRAIN] Verified shared-memory DFAReferenceController pool is 100% bit-exact
+upd=   1/650 [WARMUP] trans=    65,536 | el=  0.4m eta=233.3m | ep=   0 (  0W- 0D-  0L) WR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.0458 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00 lr=2.00e-04
+upd=  15/650 [WARMUP] trans=   983,040 | el=  0.5m eta=23.3m | ep= 512 (121W- 0D-391L) WR= 23.6% avgR=19.5 | pg=+0.0000 vf=0.1106 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00 lr=2.00e-04
+upd=  25/650 [PPO   ] trans= 1,638,400 | el=  0.7m eta=18.6m | ep= 519 (139W- 0D-380L) WR= 26.8% avgR=19.4 | pg=+0.0076 vf=0.1567 kl=0.0011 | entT=0.226 entC=2.95 entF=2.36 lr=2.00e-04
+upd=  50/650 [PPO   ] trans= 3,276,800 | el=  1.2m eta=14.6m | ep=1523 (587W- 3D-933L) WR= 38.6% avgR=19.3 | pg=-0.0010 vf=0.2445 kl=0.0011 | entT=0.228 entC=2.55 entF=1.79 lr=1.99e-04
+upd=  75/650 [PPO   ] trans= 4,915,200 | el=  1.7m eta=12.8m | ep=1788 (1614W- 2D-172L) WR= 90.3% avgR=14.8 | pg=-0.0008 vf=0.3934 kl=0.0006 | entT=0.249 entC=2.48 entF=1.89 lr=1.96e-04
+upd= 100/650 [PPO   ] trans= 6,553,600 | el=  2.1m eta=11.6m | ep=2010 (1804W- 0D-206L) WR= 89.8% avgR=13.9 | pg=-0.0011 vf=0.4128 kl=0.0021 | entT=0.250 entC=2.38 entF=2.05 lr=1.93e-04
+upd= 125/650 [PPO   ] trans= 8,192,000 | el=  2.5m eta=10.7m | ep=2090 (2067W- 0D- 23L) WR= 98.9% avgR=13.3 | pg=-0.0005 vf=0.1675 kl=0.0024 | entT=0.348 entC=3.46 entF=2.30 lr=1.88e-04
+upd= 150/650 [PPO   ] trans= 9,830,400 | el=  3.0m eta=10.0m | ep=1954 (1728W- 0D-226L) WR= 88.4% avgR=14.1 | pg=-0.0002 vf=0.0621 kl=0.0009 | entT=0.372 entC=3.88 entF=2.21 lr=1.82e-04
+upd= 175/650 [PPO   ] trans=11,468,800 | el=  3.4m eta= 9.3m | ep=2051 (2048W- 0D-  3L) WR= 99.9% avgR=13.3 | pg=-0.0006 vf=0.0274 kl=0.0010 | entT=0.334 entC=3.25 entF=1.97 lr=1.75e-04
+upd= 200/650 [PPO   ] trans=13,107,200 | el=  3.9m eta= 8.8m | ep=2013 (2004W- 1D-  8L) WR= 99.6% avgR=13.6 | pg=-0.0005 vf=0.0166 kl=0.0007 | entT=0.353 entC=3.78 entF=2.08 lr=1.67e-04
+upd= 225/650 [PPO   ] trans=14,745,600 | el=  4.3m eta= 8.2m | ep=2071 (2068W- 0D-  3L) WR= 99.9% avgR=13.4 | pg=-0.0001 vf=0.0104 kl=0.0035 | entT=0.396 entC=3.90 entF=1.96 lr=1.58e-04
+upd= 250/650 [PPO   ] trans=16,384,000 | el=  4.8m eta= 7.7m | ep=2049 (2007W- 0D- 42L) WR= 98.0% avgR=13.6 | pg=-0.0003 vf=0.0367 kl=0.0009 | entT=0.339 entC=4.59 entF=2.20 lr=1.49e-04
+upd= 275/650 [PPO   ] trans=18,022,400 | el=  5.2m eta= 7.1m | ep=2071 (2050W- 0D- 21L) WR= 99.0% avgR=13.4 | pg=-0.0010 vf=0.0467 kl=0.0011 | entT=0.329 entC=4.24 entF=2.10 lr=1.39e-04
+upd= 300/650 [PPO   ] trans=19,660,800 | el=  5.7m eta= 6.6m | ep=2070 (2070W- 0D-  0L) WR=100.0% avgR=13.5 | pg=-0.0001 vf=0.0116 kl=0.0004 | entT=0.339 entC=4.85 entF=2.05 lr=1.29e-04
+upd= 325/650 [PPO   ] trans=21,299,200 | el=  6.1m eta= 6.1m | ep=2050 (2038W- 0D- 12L) WR= 99.4% avgR=13.7 | pg=-0.0004 vf=0.0105 kl=0.0016 | entT=0.358 entC=4.43 entF=1.95 lr=1.18e-04
+upd= 350/650 [PPO   ] trans=22,937,600 | el=  6.6m eta= 5.6m | ep=2032 (2010W- 0D- 22L) WR= 98.9% avgR=13.7 | pg=-0.0009 vf=0.0135 kl=0.0007 | entT=0.480 entC=4.48 entF=1.67 lr=1.08e-04
+upd= 375/650 [PPO   ] trans=24,576,000 | el=  7.0m eta= 5.1m | ep=2061 (2044W- 1D- 16L) WR= 99.2% avgR=13.7 | pg=-0.0007 vf=0.0195 kl=0.0007 | entT=0.384 entC=4.54 entF=1.74 lr=9.74e-05
+upd= 400/650 [PPO   ] trans=26,214,400 | el=  7.5m eta= 4.7m | ep=2092 (2090W- 0D-  2L) WR= 99.9% avgR=13.3 | pg=+0.0005 vf=0.0109 kl=0.0021 | entT=0.397 entC=4.51 entF=1.67 lr=8.73e-05
+upd= 425/650 [PPO   ] trans=27,852,800 | el=  7.9m eta= 4.2m | ep=2113 (2112W- 0D-  1L) WR=100.0% avgR=13.2 | pg=-0.0009 vf=0.0035 kl=0.0008 | entT=0.360 entC=4.59 entF=2.07 lr=7.76e-05
+upd= 450/650 [PPO   ] trans=29,491,200 | el=  8.4m eta= 3.7m | ep=2102 (2099W- 0D-  3L) WR= 99.9% avgR=13.1 | pg=-0.0004 vf=0.0046 kl=0.0009 | entT=0.365 entC=4.53 entF=2.05 lr=6.84e-05
+upd= 475/650 [PPO   ] trans=31,129,600 | el=  8.8m eta= 3.2m | ep=2134 (2132W- 0D-  2L) WR= 99.9% avgR=13.1 | pg=-0.0005 vf=0.0044 kl=0.0004 | entT=0.378 entC=4.43 entF=2.04 lr=6.00e-05
+upd= 500/650 [PPO   ] trans=32,768,000 | el=  9.2m eta= 2.8m | ep=2147 (2147W- 0D-  0L) WR=100.0% avgR=13.0 | pg=-0.0007 vf=0.0019 kl=0.0007 | entT=0.373 entC=4.35 entF=2.03 lr=5.24e-05
+upd= 525/650 [PPO   ] trans=34,406,400 | el=  9.7m eta= 2.3m | ep=2117 (2116W- 0D-  1L) WR=100.0% avgR=13.0 | pg=-0.0009 vf=0.0021 kl=0.0004 | entT=0.340 entC=3.93 entF=1.86 lr=4.58e-05
+upd= 550/650 [PPO   ] trans=36,044,800 | el= 10.1m eta= 1.8m | ep=2138 (2138W- 0D-  0L) WR=100.0% avgR=13.0 | pg=-0.0011 vf=0.0010 kl=0.0004 | entT=0.298 entC=3.66 entF=1.59 lr=4.02e-05
+upd= 575/650 [PPO   ] trans=37,683,200 | el= 10.6m eta= 1.4m | ep=2111 (2111W- 0D-  0L) WR=100.0% avgR=13.1 | pg=-0.0005 vf=0.0006 kl=0.0002 | entT=0.277 entC=3.37 entF=1.59 lr=3.58e-05
+upd= 600/650 [PPO   ] trans=39,321,600 | el= 11.0m eta= 0.9m | ep=2083 (2083W- 0D-  0L) WR=100.0% avgR=13.0 | pg=-0.0007 vf=0.0004 kl=0.0001 | entT=0.282 entC=3.34 entF=1.61 lr=3.26e-05
+upd= 625/650 [PPO   ] trans=40,960,000 | el= 11.5m eta= 0.5m | ep=2098 (2098W- 0D-  0L) WR=100.0% avgR=13.0 | pg=-0.0004 vf=0.0002 kl=0.0002 | entT=0.298 entC=3.30 entF=1.69 lr=3.07e-05
+upd= 650/650 [PPO   ] trans=42,598,400 | el= 11.9m eta= 0.0m | ep=2097 (2097W- 0D-  0L) WR=100.0% avgR=13.0 | pg=-0.0006 vf=0.0002 kl=0.0001 | entT=0.311 entC=3.39 entF=1.81 lr=3.00e-05
+[SANITY-TRAIN] Completed 650 updates (42,598,400 learner transitions, 52,096 completed episodes: 49622W-7D-2467L) in 714.6s (11.91 min)
+[SANITY-TRAIN] Saved final checkpoint -> C:\Users\Chris\.t3\projects\btdneryx\checkpoints_sanity\exp_vs_dfa_ref\spatial_latest.pt (sha256=5362d3aeda1e819c6627b4977c6c5877066ea2a900f1b2272bd5c77b95b48a88)
+[SANITY-EVAL] T=1.0/stoch  | W-D-L=400-0-0 | Score=100.00% 95%CI=[100.00%, 100.00%] | DecisiveWR=100.00% | P0=100.0% P1=100.0% | WinR=avg R13.04 / med R13 | R18+Wins=0.0% of wins | BB/win=0.96 TB/win=0.00 (16.6s)
+[SANITY-EVAL] T=0.5/greedy | W-D-L=400-0-0 | Score=100.00% 95%CI=[100.00%, 100.00%] | DecisiveWR=100.00% | P0=100.0% P1=100.0% | WinR=avg R12.99 / med R13 | R18+Wins=0.0% of wins | BB/win=0.85 TB/win=0.00 (14.8s)
+[SANITY-EVAL] Verdict: FAIL_TRIGGER_SIM_PARITY_AUDIT — TRIGGERED (>80% WR by rushing): native V5 DFAReferenceController is rush-exploitable; run sim-parity audit before chasing farm upgrades.
+[SANITY-EVAL] Wrote C:\Users\Chris\.t3\projects\btdneryx\logs\sanity_exp_vs_dfa_ref\scorecard.md and C:\Users\Chris\.t3\projects\btdneryx\logs\sanity_exp_vs_dfa_ref\scorecard.json

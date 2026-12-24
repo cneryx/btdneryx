@@ -476,7 +476,7 @@ def run_crossover_batch(
     v5_at = np.zeros((B,), dtype=np.int64)
     v5_a1 = np.zeros((B,), dtype=np.int64)
     max_steps = (max_ticks // frame_skip) + 16
-    ticks_per_s = 60.0
+    ticks_per_s = 20.0
 
     for step in range(max_steps):
         if finished.all():
