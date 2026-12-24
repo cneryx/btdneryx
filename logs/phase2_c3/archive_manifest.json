@@ -1,0 +1,221 @@
+{
+  "timestamp_utc": "2026-12-24T12:38:53Z",
+  "seed": 20260403,
+  "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+  "sim_physics_version": "btdb-sim-v2026.4-parity",
+  "elapsed_s": 4.75,
+  "raw_harvest": {
+    "total_unique_base_states": 0,
+    "total_unique_source_episodes": 0,
+    "train_split_episodes": 0,
+    "eval_split_episodes": 0,
+    "raw_strata_base": {}
+  },
+  "anti_leakage_assertions": {
+    "split_by_source_episode_before_mirror": true,
+    "shared_episode_ids": 0,
+    "shared_inner_state_hashes": 0,
+    "shared_round_tick_sha_keys": 0,
+    "zero_leakage_pass": true
+  },
+  "fork_guard_verification": {
+    "retired_archive_blocked": true,
+    "mode23_external_slots": 20,
+    "mode23_bot_slots": 12,
+    "external_resets_observed": 20,
+    "external_resets_forked_r16_28": 20,
+    "bot_resets_observed": 12,
+    "bot_resets_forked": 0,
+    "neural_only_slot_guard_pass": true
+  },
+  "train_archive": {
+    "path": "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+    "sha256": "b48815e8d07974f7906b8ff31d4777177c5f7918c2211c7ae6e09f9237aff033",
+    "size_mb": 9.916,
+    "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+    "num_records": 2800,
+    "base_pairs": 1400,
+    "unique_source_episodes": 536,
+    "unique_inner_states": 2800,
+    "unique_round_tick_sha": 2800,
+    "neural_records": 454,
+    "neural_frac": 0.1621,
+    "strata": {
+      "R16-18": 700,
+      "R19-21": 700,
+      "R22-24": 700,
+      "R25-28": 700
+    },
+    "sources": {
+      "DFARef_endur_vs_outscale": 472,
+      "DFARef_endurance_mirror": 832,
+      "DFARef_outscale_r25": 548,
+      "GM_vs_GM_brf": 202,
+      "GM_vs_GM_std": 160,
+      "ProFarm_vs_GM_brf": 132,
+      "c2_a_lam095_vs_GM": 88,
+      "c2_b_lam099_vs_GM": 90,
+      "v4_macro_mirror": 66,
+      "v4_macro_vs_GM": 152,
+      "v4_macro_vs_psro_g3": 58
+    },
+    "max_life_diff": 99,
+    "max_nw_ratio": 2.4067,
+    "symmetry_p0_p1": {
+      "net_worth": {
+        "p0_mean": 36850.7201,
+        "p1_mean": 36850.7201,
+        "abs_skew": 0.0
+      },
+      "lives": {
+        "p0_mean": 141.4993,
+        "p1_mean": 141.4993,
+        "abs_skew": 0.0
+      },
+      "farms": {
+        "p0_mean": 2.4182,
+        "p1_mean": 2.4182,
+        "abs_skew": 0.0
+      },
+      "plantations": {
+        "p0_mean": 2.1675,
+        "p1_mean": 2.1675,
+        "abs_skew": 0.0
+      },
+      "republics": {
+        "p0_mean": 0.6957,
+        "p1_mean": 0.6957,
+        "abs_skew": 0.0
+      },
+      "brfs": {
+        "p0_mean": 0.0779,
+        "p1_mean": 0.0779,
+        "abs_skew": 0.0
+      },
+      "juggs": {
+        "p0_mean": 1.9321,
+        "p1_mean": 1.9321,
+        "abs_skew": 0.0
+      },
+      "smfcs": {
+        "p0_mean": 0.5368,
+        "p1_mean": 0.5368,
+        "abs_skew": 0.0
+      },
+      "ods": {
+        "p0_mean": 0.8686,
+        "p1_mean": 0.8686,
+        "abs_skew": 0.0
+      },
+      "gzs": {
+        "p0_mean": 0.2257,
+        "p1_mean": 0.2257,
+        "abs_skew": 0.0
+      }
+    },
+    "coverage_pct": {
+      "brf_4_x": 13.43,
+      "gz_x_4": 27.36,
+      "jugg_4_x": 100.0,
+      "ods_x_3_plus": 80.57,
+      "plantation_2_0_plus": 85.14,
+      "republic_3_0_plus": 52.36,
+      "smfc_x_4": 57.71
+    }
+  },
+  "eval_archive": {
+    "path": "data/fork_archives/offside_v2026_4_r16_28_eval.btdbarch",
+    "sha256": "f5e396077bdbcd503ef16b31e40cd9123151a03e8a277abfd40e1949e107e1f4",
+    "size_mb": 2.338,
+    "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+    "num_records": 680,
+    "base_pairs": 340,
+    "unique_source_episodes": 136,
+    "unique_inner_states": 680,
+    "unique_round_tick_sha": 680,
+    "neural_records": 102,
+    "neural_frac": 0.15,
+    "strata": {
+      "R16-18": 170,
+      "R19-21": 170,
+      "R22-24": 170,
+      "R25-28": 170
+    },
+    "sources": {
+      "DFARef_endur_vs_outscale": 120,
+      "DFARef_endurance_mirror": 196,
+      "DFARef_outscale_r25": 138,
+      "GM_vs_GM_brf": 58,
+      "GM_vs_GM_std": 40,
+      "ProFarm_vs_GM_brf": 26,
+      "c2_a_lam095_vs_GM": 18,
+      "c2_b_lam099_vs_GM": 18,
+      "v4_macro_mirror": 16,
+      "v4_macro_vs_GM": 36,
+      "v4_macro_vs_psro_g3": 14
+    },
+    "max_life_diff": 100,
+    "max_nw_ratio": 2.0162,
+    "symmetry_p0_p1": {
+      "net_worth": {
+        "p0_mean": 36785.2034,
+        "p1_mean": 36785.2034,
+        "abs_skew": 0.0
+      },
+      "lives": {
+        "p0_mean": 143.1971,
+        "p1_mean": 143.1971,
+        "abs_skew": 0.0
+      },
+      "farms": {
+        "p0_mean": 2.4162,
+        "p1_mean": 2.4162,
+        "abs_skew": 0.0
+      },
+      "plantations": {
+        "p0_mean": 2.1882,
+        "p1_mean": 2.1882,
+        "abs_skew": 0.0
+      },
+      "republics": {
+        "p0_mean": 0.7206,
+        "p1_mean": 0.7206,
+        "abs_skew": 0.0
+      },
+      "brfs": {
+        "p0_mean": 0.0706,
+        "p1_mean": 0.0706,
+        "abs_skew": 0.0
+      },
+      "juggs": {
+        "p0_mean": 1.9338,
+        "p1_mean": 1.9338,
+        "abs_skew": 0.0
+      },
+      "smfcs": {
+        "p0_mean": 0.5368,
+        "p1_mean": 0.5368,
+        "abs_skew": 0.0
+      },
+      "ods": {
+        "p0_mean": 0.8618,
+        "p1_mean": 0.8618,
+        "abs_skew": 0.0
+      },
+      "gzs": {
+        "p0_mean": 0.2265,
+        "p1_mean": 0.2265,
+        "abs_skew": 0.0
+      }
+    },
+    "coverage_pct": {
+      "brf_4_x": 12.65,
+      "gz_x_4": 26.47,
+      "jugg_4_x": 100.0,
+      "ods_x_3_plus": 80.59,
+      "plantation_2_0_plus": 85.0,
+      "republic_3_0_plus": 54.41,
+      "smfc_x_4": 57.06
+    }
+  }
+}

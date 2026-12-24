@@ -1,0 +1,117 @@
+{
+  "stage": "stage2_c3_t256_fork25",
+  "run_name": "c3_t256_fork25",
+  "arm_label": "H2 (T=256, N=512)",
+  "gae_lambda": 0.99,
+  "fork_archive": "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+  "train_fork_archive_sha256": "b48815e8d07974f7906b8ff31d4777177c5f7918c2211c7ae6e09f9237aff033",
+  "fork_prob": 0.25,
+  "fork_burnin": 12,
+  "fork_log_line": "[FORK-ARCHIVE] Loaded 2800 snaps from data\\fork_archives\\offside_v2026_4_r16_28_train.btdbarch (prob=0.25, burnin=12, strata={'R16-18': 700, 'R19-21': 700, 'R22-24': 700, 'R25-28': 700})",
+  "seed": 6103,
+  "init_ckpt": "checkpoints_phase2_c2/c2_a_lam095/spatial_latest.pt",
+  "init_ckpt_sha256": "ed4f713f9445c17794e65df28785a95f6fddc79382d549a2259874726bd717dd",
+  "pool_dir": "checkpoints_phase2_c3/pool_t256",
+  "pool_entries": [
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/v4_macro_v1.pt",
+      "name": "v4_macro_v1",
+      "source": "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt",
+      "sha256": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/exp_macro.pt",
+      "name": "exp_macro",
+      "source": "checkpoints_macro_v1/exploiter_vs_macro_v1/spatial_latest.pt",
+      "sha256": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/exp_g3.pt",
+      "name": "exp_g3",
+      "source": "checkpoints_psro/exp_g3/spatial_latest.pt",
+      "sha256": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/v4_psro_g3.pt",
+      "name": "v4_psro_g3",
+      "source": "checkpoints_psro/v4_psro_g3/spatial_latest.pt",
+      "sha256": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b",
+      "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+      "is_legacy": true
+    },
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/old_c2_e1_self_a.pt",
+      "name": "old_c2_e1_self_a",
+      "source": "checkpoints_phase2/post_e1_self_a/spatial_latest.pt",
+      "sha256": "92197ec90189f1e062a595edf241052040260f2268496b7383f46f1984018b55",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    },
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/prior_self_c2.pt",
+      "name": "prior_self_c2",
+      "source": "checkpoints_phase2_c2/c2_a_lam095/spatial_latest.pt",
+      "sha256": "ed4f713f9445c17794e65df28785a95f6fddc79382d549a2259874726bd717dd",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    },
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/newest_c3_e1_self_a.pt",
+      "name": "newest_c3_e1_self_a",
+      "source": "checkpoints_phase2_c2/c2_post_e1_self_a/spatial_latest.pt",
+      "sha256": "54f6146ce3460a0903e8524efec7f3d5b57106c2b92920b8f8cb943520a77484",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    },
+    {
+      "pool_file": "checkpoints_phase2_c3/pool_t256/newest_c3_e1_self_b.pt",
+      "name": "newest_c3_e1_self_b",
+      "source": "checkpoints_phase2_c2/c2_post_e1_self_b/spatial_latest.pt",
+      "sha256": "946ff639208c4e2155d8fe32adb74938f00c97050ece75d495a2d8137c130be9",
+      "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+      "is_legacy": false
+    }
+  ],
+  "pool_shas": {
+    "v4_macro_v1.pt": "b849baa4488034bb9a7dfe866d0f9e6e7ab09f66fae25cd000f20808368228ad",
+    "exp_macro.pt": "92d6d12b7da8f217f0eb25ffb8c730dc9c87d548df2931902debdeeff2d36225",
+    "exp_g3.pt": "171622735fcb2c5bf3048e269ccc99523b55679bf4d17e4635386548048a700f",
+    "v4_psro_g3.pt": "b6d1fe15b3e72e1007ddc7c798337c4f20d04ad2c529a17a34bb89f2c84ef68b",
+    "old_c2_e1_self_a.pt": "92197ec90189f1e062a595edf241052040260f2268496b7383f46f1984018b55",
+    "prior_self_c2.pt": "ed4f713f9445c17794e65df28785a95f6fddc79382d549a2259874726bd717dd",
+    "newest_c3_e1_self_a.pt": "54f6146ce3460a0903e8524efec7f3d5b57106c2b92920b8f8cb943520a77484",
+    "newest_c3_e1_self_b.pt": "946ff639208c4e2155d8fe32adb74938f00c97050ece75d495a2d8137c130be9"
+  },
+  "cycle_snapshots": {
+    "spatial_c1": {
+      "path": "checkpoints_phase2_c3/pool_t256/spatial_c1.pt",
+      "update": 500,
+      "sha256": "f8efcac60d6b81440f0707df22cf00b620c4cdd8f32d798931e956c713edd603"
+    },
+    "spatial_c2": {
+      "path": "checkpoints_phase2_c3/pool_t256/spatial_c2.pt",
+      "update": 1000,
+      "sha256": "f2d86a4d5663b82b1f5004d9fec3c7d8e0e36f99333df81e0f3cf4d408d986e6"
+    }
+  },
+  "pool_isolation_verified": true,
+  "completed_utc": "2026-12-24T13:13:14Z",
+  "elapsed_s": 1196.44,
+  "sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc",
+  "v4_mask_version": "v4-mask-2026.4-ace2s-24sends",
+  "updates": 1000,
+  "num_envs": 512,
+  "rollout_steps": 256,
+  "learners": 672,
+  "total_learner_transitions": 172032000,
+  "ckpt_path": "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt",
+  "ckpt_sha256": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03",
+  "log_file": "logs/phase2_c3/c3_t256_fork25.log",
+  "final_pfsp_stats": "[PFSP-STATS@upd=1000] exp_g3(s2r=1):ema=94.6%/cum=90.1%(g=3176,st=1601635,sw=13) | exp_macro(s2r=1):ema=91.6%/cum=91.2%(g=2969,st=1616599,sw=13) | v4_macro_v1(s2r=1):ema=89.1%/cum=84.5%(g=2294,st=1374724,sw=11) | v4_psro_g3(s2r=1):ema=88.0%/cum=80.8%(g=2438,st=1400263,sw=11) | old_c2_e1_self_a(s2r=1):ema=85.2%/cum=76.3%(g=4517,st=2588657,sw=20) | prior_self_c2(s2r=1):ema=49.5%/cum=47.1%(g=15919,st=9150933,sw=63) | newest_c3_e1_self_a(s2r=1):ema=78.7%/cum=49.2%(g=23039,st=13440785,sw=90) | newest_c3_e1_self_b(s2r=1):ema=91.1%/cum=80.7%(g=11548,st=6178985,sw=45) | spatial_c1(s2r=1):ema=47.3%/cum=44.6%(g=5678,st=3607419,sw=27) | spatial_c2(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)"
+}
