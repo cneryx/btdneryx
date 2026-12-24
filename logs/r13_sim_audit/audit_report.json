@@ -1,0 +1,712 @@
+{
+  "audit": "R13 Grouped Zebra Sim-Parity & Defense Audit",
+  "timestamp_utc": "2026-12-24T05:52:08Z",
+  "git_rev": "e3072ce",
+  "sim_hash": "c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228",
+  "sim_hash_unchanged": true,
+  "verdict": "DFAReferenceController_DEFENSE_GAP_NOT_SIM_BUG",
+  "recommendation": "KEEP_SIM_HASH_FROZEN_FIX_DFA_REF_PROCEED_STEP_2A_2B",
+  "sim_parity_findings": [
+    {
+      "id": "SIM-01",
+      "severity": "P1",
+      "area": "SMFC Ability Duration",
+      "file_line": "data/towers.toml:71",
+      "sim_value": "smfc_duration_s = 11.0",
+      "authentic_v624": "15.0s (buffed 11s -> 15s in BTDB1 v6.22; v6.23 nerfed targets 10 -> 7)",
+      "caused_r13_loss": false,
+      "impact": "26.7% shorter SMFC uptime vs v6.24; did not cause 400-0-0 loss because DFAReferenceController never bought SMFC on R13."
+    },
+    {
+      "id": "SIM-02",
+      "severity": "P2",
+      "area": "Banana Farm Upgrade Costs & Bank Eco",
+      "file_line": "data/towers.toml:84-86; crates/btdb-sim/src/state.rs:2850-2860",
+      "sim_value": "Plantation=, LongLife=, Bank eco=+/r",
+      "authentic_v624": "Plantation= (v3.1), LongLife= (v3.1), Bank eco=+/r (v3.6)",
+      "caused_r13_loss": false,
+      "impact": "0-0 Farm (, /r, 80% sell=) is exact; - Plantation actually slightly favors upgraded farmers."
+    },
+    {
+      "id": "SIM-03",
+      "severity": "P2",
+      "area": "Missing 4.0s Global Power Cooldown / Spikes CD",
+      "file_line": "data/towers.toml:25; crates/btdb-sim/src/state.rs:886-937",
+      "sim_value": "spikes_cooldown_s = 0.0; no cross-power 4s global CD",
+      "authentic_v624": "4.0s global minimal cooldown across all powers incl. Red Hot Spikes (v6.5+)",
+      "caused_r13_loss": false,
+      "impact": "Allowed DFAReferenceController to dump all 3 Spikes in 4.8s on R4, though root cause is DFAReferenceController R4 spike trigger."
+    },
+    {
+      "id": "SIM-04",
+      "severity": "P2",
+      "area": "GroupedZebras Unlock Round & Send Roster",
+      "file_line": "data/sends.toml:154-187",
+      "sim_value": "GroupedZebras unlock_round=13 (, +6 eco, 3/set, 0.95s cd); plain  GroupedRainbows omitted",
+      "authentic_v624": "GroupedZebras /+6 eco unlocks R11 in BTDB1; plain  GroupedRainbows unlocks R13",
+      "caused_r13_loss": false,
+      "impact": "Delays GroupedZebras by 2 rounds (hurts rusher, not defender); cost/eco/rate are authentic."
+    },
+    {
+      "id": "SIM-05",
+      "severity": "P2",
+      "area": "RoadSpikePile Ceramic/MOAB Bonus Cascade",
+      "file_line": "crates/btdb-sim/src/state.rs:2736-2756",
+      "sim_value": "passes total_dmg = consumed * (1 + ceram_bonus + moab_bonus) as base damage",
+      "authentic_v624": "Ceramic/MOAB bonus damage should not cascade into child bloons",
+      "caused_r13_loss": false,
+      "impact": "Affects Spike Factory SHREDR/Spiked Balls only; zero impact on Red Hot Spikes (bonuses=0) or DFA."
+    }
+  ],
+  "verified_authentic_mechanics": [
+    "Starting cash , starting eco 250, 6.0s eco tick, 8.0s pregame, 150 lives (data/rounds.toml:13-17)",
+    "Offside R1-R13 round timing: R12=205.3s, R13=222.5s (37 eco ticks), matching live v6.24 R12 @ 03:22",
+    "0-0 Banana Farm:  cost, 2x=/r, 80% sellback (), mid-round non-retroactive bunching",
+    "Spaced eco costs/eco_delta/queue: SpcPink /+1.7, SpcBlack /+2.4, SpcWhite /+3.0, SpcLead /+3.6, GrpZebra /+6.0 in 5-slot FIFO queue",
+    "Tower Boost (+80% attack speed, 12s, 20s init cd, 40s cd, 3 uses) & Bloon Boost (+20% speed on newly sent bloons, 12s, 40s cd, 3 uses)",
+    "DFA R13 towers: 2-3 Trip Dart (0.94s, 5p, 12.5deg half-spread), 4-2 Jugg (1.40s, 103p, 1+4 ceram dmg, 0 wall bounces), 1-3 ODS (16x13p, 0.70s cd), SMFC 0s initial CD"
+  ],
+  "dfa_reference_controller_bugs": [
+    {
+      "bug": "All 3 Red Hot Spikes dumped on R4 (60/60 spikes across 20 games)",
+      "file_line": "scripts/test_dfa_feasibility.py:657-662",
+      "detail": "sent rbe_75 >= 10.0 and active_spike_norm < 0.20 triggers all 3 spikes within ~4.8s on R4 Spaced Pinks at 150 HP."
+    },
+    {
+      "bug": "All 3 Tower Boosts baited on R6-R12 spaced eco (59/60 TBs burned before R13)",
+      "file_line": "scripts/test_dfa_feasibility.py:665-674",
+      "detail": "sent rbe_55 >= 18.0 triggers Tower Boost on a single pair of Spaced Blacks/Whites (22 RBE) every 40s."
+    },
+    {
+      "bug": "SMFC panic-buy blind to Zebras (layer 8)",
+      "file_line": "scripts/test_dfa_feasibility.py:725-731",
+      "detail": "smfc_sent_threat checks max_layer >= 9 (Rainbow) or >= 10 (Ceramic), completely ignoring layer-8 Zebras."
+    },
+    {
+      "bug": "Explicit refusal to sell Farms for Jugg #2 / ODS / Trip Darts on R13 rush",
+      "file_line": "scripts/test_dfa_feasibility.py:610-621, 820",
+      "detail": "extreme_rush only sells Farms for .7k Ground Zero (unaffordable on R13), while need_jugg2 refuses to sell 2-0 Plantations. DFA dies with ,772 unsold Farms + -,556 cash (,754 NW vs Exploiter ,365 NW) taking ~1 action on R13."
+    }
+  ],
+  "part2_forensic_checkpoint_averages": {
+    "R8_start": {
+      "n_games": 20,
+      "avg_time_s": 137.13,
+      "avg_round": 8.0,
+      "exp_cash": 1540.0,
+      "exp_eco": 330.8,
+      "exp_nw": 4803.0,
+      "exp_farm_sellable": 1692.0,
+      "exp_sent_cost": 2006.4,
+      "exp_bb_left": 3.0,
+      "dfa_lives": 98.6,
+      "dfa_cash": 822.9,
+      "dfa_eco": 250.0,
+      "dfa_nw": 6667.4,
+      "dfa_farm_sellable": 3520.0,
+      "dfa_tb_left": 2.05,
+      "dfa_tb_active_frac": 0.0,
+      "dfa_spikes_left": 0.0,
+      "dfa_sent_zebras_on_track": 0.0,
+      "dfa_boosted_sent_on_track": 0.0
+    },
+    "R10_start": {
+      "n_games": 20,
+      "avg_time_s": 171.59,
+      "avg_round": 10.0,
+      "exp_cash": 3762.7,
+      "exp_eco": 382.3,
+      "exp_nw": 5653.7,
+      "exp_farm_sellable": 0.0,
+      "exp_sent_cost": 3478.9,
+      "exp_bb_left": 3.0,
+      "dfa_lives": 87.0,
+      "dfa_cash": 525.0,
+      "dfa_eco": 250.0,
+      "dfa_nw": 8890.8,
+      "dfa_farm_sellable": 3520.0,
+      "dfa_tb_left": 1.1,
+      "dfa_tb_active_frac": 0.45,
+      "dfa_spikes_left": 0.0,
+      "dfa_sent_zebras_on_track": 0.0,
+      "dfa_boosted_sent_on_track": 0.0
+    },
+    "R12_start": {
+      "n_games": 20,
+      "avg_time_s": 205.27,
+      "avg_round": 12.0,
+      "exp_cash": 4948.3,
+      "exp_eco": 428.0,
+      "exp_nw": 6839.3,
+      "exp_farm_sellable": 0.0,
+      "exp_sent_cost": 4716.0,
+      "exp_bb_left": 3.0,
+      "dfa_lives": 71.5,
+      "dfa_cash": 409.9,
+      "dfa_eco": 250.0,
+      "dfa_nw": 11272.5,
+      "dfa_farm_sellable": 5308.0,
+      "dfa_tb_left": 0.2,
+      "dfa_tb_active_frac": 0.6,
+      "dfa_spikes_left": 0.0,
+      "dfa_sent_zebras_on_track": 0.0,
+      "dfa_boosted_sent_on_track": 0.0
+    },
+    "R13_start": {
+      "n_games": 20,
+      "avg_time_s": 222.47,
+      "avg_round": 13.0,
+      "exp_cash": 5626.6,
+      "exp_eco": 451.7,
+      "exp_nw": 7517.6,
+      "exp_farm_sellable": 0.0,
+      "exp_sent_cost": 5349.5,
+      "exp_bb_left": 3.0,
+      "dfa_lives": 71.1,
+      "dfa_cash": 716.5,
+      "dfa_eco": 250.0,
+      "dfa_nw": 12691.1,
+      "dfa_farm_sellable": 5772.0,
+      "dfa_tb_left": 0.05,
+      "dfa_tb_active_frac": 0.1,
+      "dfa_spikes_left": 0.0,
+      "dfa_sent_zebras_on_track": 0.0,
+      "dfa_boosted_sent_on_track": 0.0
+    },
+    "first_zebra_arrival": {
+      "n_games": 20,
+      "avg_time_s": 225.06,
+      "avg_round": 13.0,
+      "exp_cash": 5197.1,
+      "exp_eco": 470.3,
+      "exp_nw": 7088.1,
+      "exp_farm_sellable": 0.0,
+      "exp_sent_cost": 6031.5,
+      "exp_bb_left": 3.0,
+      "dfa_lives": 71.1,
+      "dfa_cash": 851.5,
+      "dfa_eco": 250.0,
+      "dfa_nw": 12902.1,
+      "dfa_farm_sellable": 5772.0,
+      "dfa_tb_left": 0.0,
+      "dfa_tb_active_frac": 0.1,
+      "dfa_spikes_left": 0.0,
+      "dfa_sent_zebras_on_track": 1.5,
+      "dfa_boosted_sent_on_track": 0.0
+    },
+    "R13_first_BB": {
+      "n_games": 19,
+      "avg_time_s": 230.71,
+      "avg_round": 13.0,
+      "exp_cash": 4056.2,
+      "exp_eco": 515.2,
+      "exp_nw": 5921.1,
+      "exp_farm_sellable": 0.0,
+      "exp_sent_cost": 7678.7,
+      "exp_bb_left": 2.0,
+      "dfa_lives": 65.6,
+      "dfa_cash": 1273.8,
+      "dfa_eco": 250.0,
+      "dfa_nw": 13495.3,
+      "dfa_farm_sellable": 5768.4,
+      "dfa_tb_left": 0.0,
+      "dfa_tb_active_frac": 0.05,
+      "dfa_spikes_left": 0.0,
+      "dfa_sent_zebras_on_track": 6.0,
+      "dfa_boosted_sent_on_track": 0.79
+    },
+    "pre_death": {
+      "n_games": 20,
+      "avg_time_s": 235.03,
+      "avg_round": 13.05,
+      "exp_cash": 3546.3,
+      "exp_eco": 541.4,
+      "exp_nw": 5365.3,
+      "exp_farm_sellable": 0.0,
+      "exp_sent_cost": 8638.5,
+      "exp_bb_left": 2.05,
+      "dfa_lives": 9.2,
+      "dfa_cash": 694.1,
+      "dfa_eco": 250.0,
+      "dfa_nw": 13753.5,
+      "dfa_farm_sellable": 5772.0,
+      "dfa_tb_left": 0.0,
+      "dfa_tb_active_frac": 0.05,
+      "dfa_spikes_left": 0.0,
+      "dfa_sent_zebras_on_track": 6.4,
+      "dfa_boosted_sent_on_track": 25.75
+    }
+  },
+  "part2_counterfactual_open_loop_20": {
+    "baseline": {
+      "survived": 0,
+      "died": 20,
+      "total": 20,
+      "survival_rate_pct": 0.0,
+      "avg_lives_if_survived": 0.0,
+      "min_lives_if_survived": 0,
+      "avg_end_round": 13.05,
+      "sample_surviving_boards": []
+    },
+    "smfc_full_sell": {
+      "survived": 6,
+      "died": 14,
+      "total": 20,
+      "survival_rate_pct": 30.0,
+      "avg_lives_if_survived": 64.5,
+      "min_lives_if_survived": 43,
+      "avg_end_round": 13.65,
+      "sample_surviving_boards": [
+        {
+          "seed": 96002,
+          "lives": 79,
+          "round": 14,
+          "cash": 62.0,
+          "farms": {},
+          "darts": {
+            "0-0": 3,
+            "0-1": 2,
+            "2-3": 1,
+            "2-4": 1,
+            "3-0": 1,
+            "4-2": 1
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96004,
+          "lives": 64,
+          "round": 14,
+          "cash": 72.0,
+          "farms": {},
+          "darts": {
+            "0-0": 2,
+            "0-1": 3,
+            "2-3": 1,
+            "2-4": 1,
+            "3-0": 1,
+            "4-2": 1
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96007,
+          "lives": 43,
+          "round": 14,
+          "cash": 11.0,
+          "farms": {},
+          "darts": {
+            "0-0": 1,
+            "0-1": 3,
+            "2-3": 1,
+            "2-4": 1,
+            "3-0": 1,
+            "4-2": 1
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        }
+      ]
+    },
+    "2jugg_4trip_tb": {
+      "survived": 2,
+      "died": 18,
+      "total": 20,
+      "survival_rate_pct": 10.0,
+      "avg_lives_if_survived": 1.5,
+      "min_lives_if_survived": 1,
+      "avg_end_round": 13.35,
+      "sample_surviving_boards": [
+        {
+          "seed": 96003,
+          "lives": 2,
+          "round": 14,
+          "cash": 612.0,
+          "farms": {
+            "2-0": 1
+          },
+          "darts": {
+            "0-3": 3,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96011,
+          "lives": 1,
+          "round": 14,
+          "cash": 513.0,
+          "farms": {
+            "2-0": 1
+          },
+          "darts": {
+            "0-3": 4,
+            "2-3": 2,
+            "4-2": 2
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        }
+      ]
+    },
+    "3jugg_3trip_tb": {
+      "survived": 0,
+      "died": 20,
+      "total": 20,
+      "survival_rate_pct": 0.0,
+      "avg_lives_if_survived": 0.0,
+      "min_lives_if_survived": 0,
+      "avg_end_round": 13.2,
+      "sample_surviving_boards": []
+    },
+    "2jugg_ods_trips_tb": {
+      "survived": 12,
+      "died": 8,
+      "total": 20,
+      "survival_rate_pct": 60.0,
+      "avg_lives_if_survived": 60.2,
+      "min_lives_if_survived": 1,
+      "avg_end_round": 13.65,
+      "sample_surviving_boards": [
+        {
+          "seed": 96002,
+          "lives": 79,
+          "round": 14,
+          "cash": 35.0,
+          "farms": {},
+          "darts": {
+            "0-3": 1,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {
+            "1-3": 1
+          },
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96004,
+          "lives": 66,
+          "round": 14,
+          "cash": 174.0,
+          "farms": {},
+          "darts": {
+            "0-3": 1,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {
+            "1-3": 1
+          },
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96006,
+          "lives": 65,
+          "round": 14,
+          "cash": 136.0,
+          "farms": {},
+          "darts": {
+            "0-2": 1,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {
+            "1-3": 1
+          },
+          "tb_left": 0,
+          "spikes_left": 0
+        }
+      ]
+    },
+    "dfa_ref_fixed": {
+      "survived": 2,
+      "died": 18,
+      "total": 20,
+      "survival_rate_pct": 10.0,
+      "avg_lives_if_survived": 1.5,
+      "min_lives_if_survived": 1,
+      "avg_end_round": 13.35,
+      "sample_surviving_boards": [
+        {
+          "seed": 96003,
+          "lives": 2,
+          "round": 14,
+          "cash": 2632.0,
+          "farms": {},
+          "darts": {
+            "0-3": 3,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96011,
+          "lives": 1,
+          "round": 14,
+          "cash": 513.0,
+          "farms": {
+            "2-0": 1
+          },
+          "darts": {
+            "0-3": 4,
+            "2-3": 2,
+            "4-2": 2
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        }
+      ]
+    },
+    "smfc_full_sell__with1TB": {
+      "survived": 16,
+      "died": 4,
+      "total": 20,
+      "survival_rate_pct": 80.0,
+      "avg_lives_if_survived": 55.4,
+      "min_lives_if_survived": 1,
+      "avg_end_round": 13.95,
+      "sample_surviving_boards": [
+        {
+          "seed": 96001,
+          "lives": 87,
+          "round": 14,
+          "cash": 134.0,
+          "farms": {},
+          "darts": {
+            "0-0": 3,
+            "0-1": 2,
+            "2-4": 1,
+            "3-0": 1,
+            "4-2": 1
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96002,
+          "lives": 79,
+          "round": 14,
+          "cash": 62.0,
+          "farms": {},
+          "darts": {
+            "0-0": 3,
+            "0-1": 2,
+            "2-3": 1,
+            "2-4": 1,
+            "3-0": 1,
+            "4-2": 1
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96003,
+          "lives": 44,
+          "round": 14,
+          "cash": 79.0,
+          "farms": {},
+          "darts": {
+            "0-0": 5,
+            "0-2": 1,
+            "2-4": 1,
+            "3-0": 1,
+            "4-2": 1
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        }
+      ]
+    },
+    "2jugg_4trip_tb__with1TB": {
+      "survived": 16,
+      "died": 4,
+      "total": 20,
+      "survival_rate_pct": 80.0,
+      "avg_lives_if_survived": 56.2,
+      "min_lives_if_survived": 11,
+      "avg_end_round": 14.0,
+      "sample_surviving_boards": [
+        {
+          "seed": 96001,
+          "lives": 85,
+          "round": 14,
+          "cash": 444.0,
+          "farms": {
+            "2-0": 1
+          },
+          "darts": {
+            "0-3": 3,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96002,
+          "lives": 79,
+          "round": 14,
+          "cash": 1435.0,
+          "farms": {
+            "2-0": 1
+          },
+          "darts": {
+            "0-3": 3,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96003,
+          "lives": 14,
+          "round": 14,
+          "cash": 617.0,
+          "farms": {
+            "2-0": 1
+          },
+          "darts": {
+            "0-3": 3,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {},
+          "tb_left": 0,
+          "spikes_left": 0
+        }
+      ]
+    },
+    "2jugg_ods_trips_tb__with1TB": {
+      "survived": 20,
+      "died": 0,
+      "total": 20,
+      "survival_rate_pct": 100.0,
+      "avg_lives_if_survived": 66.1,
+      "min_lives_if_survived": 1,
+      "avg_end_round": 14.0,
+      "sample_surviving_boards": [
+        {
+          "seed": 96001,
+          "lives": 87,
+          "round": 14,
+          "cash": 100.0,
+          "farms": {},
+          "darts": {
+            "0-2": 1,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {
+            "0-3": 1
+          },
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96002,
+          "lives": 79,
+          "round": 14,
+          "cash": 55.0,
+          "farms": {},
+          "darts": {
+            "0-3": 1,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {
+            "1-3": 1
+          },
+          "tb_left": 0,
+          "spikes_left": 0
+        },
+        {
+          "seed": 96003,
+          "lives": 81,
+          "round": 14,
+          "cash": 276.0,
+          "farms": {},
+          "darts": {
+            "0-2": 1,
+            "2-3": 3,
+            "4-2": 2
+          },
+          "aces": {
+            "0-3": 1
+          },
+          "tb_left": 0,
+          "spikes_left": 0
+        }
+      ]
+    }
+  },
+  "part2_closed_loop_full_fixed_dfa_20": {
+    "seeds": "96001..96020",
+    "exp_wdl": "3-0-17",
+    "dfa_win_rate_pct": 85.0,
+    "exp_win_rate_pct": 15.0,
+    "term_rounds": [
+      11,
+      13,
+      13,
+      16,
+      16,
+      16,
+      16,
+      16,
+      16,
+      16,
+      16,
+      16,
+      16,
+      16,
+      17,
+      17,
+      17,
+      17,
+      17,
+      18
+    ]
+  },
+  "part2_crosscheck_vs_v4_macro_v1_100": {
+    "n_games": 100,
+    "exp_wdl": "0-0-100",
+    "exp_win_rate_pct": 0.0,
+    "macro_win_rate_pct": 100.0,
+    "macro_survives_r14_pct": 100.0,
+    "exp_p0_wins": "0/50",
+    "exp_p1_wins": "0/50",
+    "exp_win_round_hist": {},
+    "macro_win_round_hist": {
+      "10": 6,
+      "11": 91,
+      "12": 2,
+      "13": 1
+    },
+    "avg_exp_zebras_sent": 0.01,
+    "avg_mac_tb_used": 1.1,
+    "avg_mac_sell_farm": 3.95,
+    "avg_mac_smfc": 0.0
+  }
+}
