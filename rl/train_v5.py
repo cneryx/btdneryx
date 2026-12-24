@@ -1769,42 +1769,46 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
         search_trigger = ConsequentialTrigger(N, entropy_thresh=0.30, cooldown_steps=15)
 
-    # Rollout storage on GPU (shape (T, L, ...))
+    # Rollout storage on GPU (shape (T_cap, L, ...))
+    # Under --enable-multi-wait, sleeping frames do NOT cut off the rollout at T*0.30s:
+    # we collect steps up to T_cap until learners accumulate ~T awake decisions each!
+    rollout_cap_mult = max(1.0, float(getattr(args, "rollout_cap_mult", 4.0)))
+    T_cap = T if wait1_only else max(T, int(math.ceil(T * rollout_cap_mult)))
     place_bits_w = 2 if place_mode == "oracle_ptr" else SPATIAL_WORDS
-    buf_obs = torch.empty((T, L, V5_OBS_DIM), dtype=amp_dtype, device=device)
-    buf_z = torch.zeros((T, L, model.z_dim), dtype=amp_dtype, device=device) if model.z_dim > 0 else None
-    buf_tmask = torch.empty((T, L, V5_NUM_TYPES), dtype=torch.bool, device=device)
-    buf_ptr_bits = torch.zeros((T, L), dtype=torch.int32, device=device)
-    buf_place_bits = torch.zeros((T, L, place_bits_w), dtype=torch.int64, device=device)
-    buf_micro_bits = torch.zeros((T, L), dtype=torch.int32, device=device) if place_mode == "resunet_micro" else None
-    buf_mids = torch.empty((T, L), dtype=torch.int64, device=device)
-    buf_at = torch.empty((T, L), dtype=torch.int64, device=device)
-    buf_arg1 = torch.zeros((T, L), dtype=torch.int64, device=device)
-    buf_arg2 = torch.zeros((T, L), dtype=torch.int64, device=device)
-    buf_lp_t = torch.empty((T, L), dtype=torch.float32, device=device)
-    buf_lp_ptr = torch.zeros((T, L), dtype=torch.float32, device=device)
-    buf_lp_p1 = torch.zeros((T, L), dtype=torch.float32, device=device)
-    buf_lp_p2 = torch.zeros((T, L), dtype=torch.float32, device=device)
-    buf_val = torch.empty((T, L), dtype=torch.float32, device=device)
-    buf_rew = torch.empty((T, L), dtype=torch.float32, device=device)
-    buf_done = torch.empty((T, L), dtype=torch.float32, device=device)
-    buf_awake_in = torch.empty((T, L), dtype=torch.float32, device=device)
-    buf_dt = torch.empty((T, L), dtype=torch.float32, device=device)
-    buf_valid_grad = torch.ones((T, L), dtype=torch.float32, device=device)
+    buf_obs = torch.empty((T_cap, L, V5_OBS_DIM), dtype=amp_dtype, device=device)
+    buf_z = torch.zeros((T_cap, L, model.z_dim), dtype=amp_dtype, device=device) if model.z_dim > 0 else None
+    buf_tmask = torch.empty((T_cap, L, V5_NUM_TYPES), dtype=torch.bool, device=device)
+    buf_ptr_bits = torch.zeros((T_cap, L), dtype=torch.int32, device=device)
+    buf_place_bits = torch.zeros((T_cap, L, place_bits_w), dtype=torch.int64, device=device)
+    buf_micro_bits = torch.zeros((T_cap, L), dtype=torch.int32, device=device) if place_mode == "resunet_micro" else None
+    buf_mids = torch.empty((T_cap, L), dtype=torch.int64, device=device)
+    buf_at = torch.empty((T_cap, L), dtype=torch.int64, device=device)
+    buf_arg1 = torch.zeros((T_cap, L), dtype=torch.int64, device=device)
+    buf_arg2 = torch.zeros((T_cap, L), dtype=torch.int64, device=device)
+    buf_lp_t = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+    buf_lp_ptr = torch.zeros((T_cap, L), dtype=torch.float32, device=device)
+    buf_lp_p1 = torch.zeros((T_cap, L), dtype=torch.float32, device=device)
+    buf_lp_p2 = torch.zeros((T_cap, L), dtype=torch.float32, device=device)
+    buf_val = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+    buf_rew = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+    buf_done = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+    buf_awake_in = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+    buf_dt = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+    buf_valid_grad = torch.ones((T_cap, L), dtype=torch.float32, device=device)
 
-    buf_done_cpu = np.zeros((T, L), dtype=np.bool_)
-    buf_prev_done_cpu = np.zeros((T, L), dtype=np.bool_)
-    buf_awake_in_cpu = np.ones((T, L), dtype=np.bool_)
-    buf_at_cpu = np.zeros((T, L), dtype=np.int64)
-    buf_vg_cpu = np.ones((T, L), dtype=np.bool_)
+    buf_done_cpu = np.zeros((T_cap, L), dtype=np.bool_)
+    buf_prev_done_cpu = np.zeros((T_cap, L), dtype=np.bool_)
+    buf_awake_in_cpu = np.ones((T_cap, L), dtype=np.bool_)
+    buf_at_cpu = np.zeros((T_cap, L), dtype=np.int64)
+    buf_vg_cpu = np.ones((T_cap, L), dtype=np.bool_)
 
     # Minibatch geometry + preallocated pinned CPU buffers for Rust packed GRU planner
     n_mbs = max(1, min(int(args.minibatches), L))
     while n_mbs > 1 and (L % n_mbs) != 0:
         n_mbs -= 1
     mb_envs = L // n_mbs
-    plan_flat_pin, plan_flat_np = _pin_np((T * mb_envs,), torch.int64)
-    plan_bs_np = np.empty((T,), dtype=np.int64)
+    plan_flat_pin, plan_flat_np = _pin_np((T_cap * mb_envs,), torch.int64)
+    plan_bs_np = np.empty((T_cap,), dtype=np.int64)
     plan_isrc_pin, plan_isrc_np = _pin_np((mb_envs,), torch.int64)
     plan_idst_pin, plan_idst_np = _pin_np((mb_envs,), torch.int64)
 
@@ -1815,7 +1819,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
     print(
         f"[V5-PPO] arch={place_mode} | N={N} (ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}, L={L}) "
-        f"| T={T} | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
+        f"| T={T} (T_cap={T_cap}) | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
         f"| z={strat_z_mode} forbid_farm={forbid_farm} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
         f"| sim_hash={sim_hash_val[:12]} | device={device}",
@@ -1845,6 +1849,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     total_ep_wins = 0
     total_ep_losses = 0
     total_ep_draws = 0
+    total_macro_frames = 0
+    total_env_game_ticks = 0
+    max_game_ticks_budget = int(getattr(args, "max_game_ticks", 0))
+    max_wall_seconds_budget = float(getattr(args, "max_wall_seconds", 0.0))
+    updates_completed = 0
 
     def _sched_factor(prog: float) -> float:
         p = max(0.0, min(1.0, prog))
@@ -1886,10 +1895,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
         # Per-update action telemetry
         upd_act_hist = np.zeros((V5_NUM_TYPES,), dtype=np.int64)
         upd_aw_tokens = 0
+        T_act = 0
+        awake_tok_learner = 0
+        target_awake_learner = T * L
 
-        # ---- Rollout Phase (T steps) ----
+        # ---- Rollout Phase (collect T awake decisions per learner; T_cap upper bound) ----
         with torch.no_grad():
-            for t in range(T):
+            for t in range(T_cap):
                 if wait1_only:
                     aw0_in_bool = None
                     aw0_in_gpu = None
@@ -2210,6 +2222,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 arg11_np[g_idx_np] = out_opp["arg1_np"]
                                 arg21_np[g_idx_np] = out_opp["arg2_np"]
 
+                # Determine whether this step closes the rollout (force_wake flushes any cross-boundary sleep!)
+                if wait1_only:
+                    awake_tok_learner += L
+                    is_last_step = (t == T - 1)
+                else:
+                    aw_t_cnt = int(aw0_in_bool.sum()) if aw0_in_bool is not None else N
+                    if dual_sp and n_sp > 0:
+                        aw_t_cnt += int(aw1_in_sp_bool.sum()) if aw1_in_sp_bool is not None else n_sp
+                    awake_tok_learner += aw_t_cnt
+                    is_last_step = (awake_tok_learner >= target_awake_learner) or (t == T_cap - 1)
+
                 # Step V5 environment (force_wake on final rollout step flushes any cross-boundary sleep!)
                 if use_cuda:
                     # Ensure all async H2D DMAs from pinned P0/P1 obs/mask/rew buffers complete before Rust overwrites them.
@@ -2232,7 +2255,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     map_ids=mids_np,
                     is_forked_out=is_forked_np if fork_enabled else None,
                     rew_p1=rew1_np,
-                    force_wake=(t == T - 1),
+                    force_wake=is_last_step,
                 )
 
                 # Store outcomes
@@ -2315,7 +2338,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     # Whole-episode switch to active PFSP slot on reset!
                                     pfsp_env_slot[ext_pos] = active_pfsp_slot
 
-            # Bootstrap next_val at s_T using unmasked privileged critic (compact P1 recon!)
+                T_act = t + 1
+                if is_last_step:
+                    break
+
+            # Bootstrap next_val at s_{T_act} using unmasked privileged critic (compact P1 recon!)
             obs0_T = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                 raw_nv0, _ = pol_inf.forward_critic_step(obs0_T, hc_p0, z=(z_learner[:N] if z_learner is not None else None))
@@ -2336,14 +2363,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
             if fork_burnin > 0:
                 ret, adv = compute_semimdp_gae_bce_masked_jit(
-                    buf_rew, buf_done, buf_awake_in, buf_dt, buf_val, next_val, buf_valid_grad,
+                    buf_rew[:T_act], buf_done[:T_act], buf_awake_in[:T_act], buf_dt[:T_act], buf_val[:T_act], next_val, buf_valid_grad[:T_act],
                     float(args.gamma), float(args.gae_lambda),
                 )
             else:
                 ret, adv = compute_semimdp_gae_bce_jit(
-                    buf_rew, buf_done, buf_awake_in, buf_dt, buf_val, next_val,
+                    buf_rew[:T_act], buf_done[:T_act], buf_awake_in[:T_act], buf_dt[:T_act], buf_val[:T_act], next_val,
                     float(args.gamma), float(args.gae_lambda),
                 )
+
+            upd_awake_learner = int(buf_awake_in_cpu[:T_act].sum())
+            upd_macro_frames = int(buf_dt[:T_act].sum().item())
+            upd_env_macro_frames = int(buf_dt[:T_act, :N].sum().item())
+            mean_rollout_game_s = (float(upd_macro_frames) / float(max(L, 1))) * (float(args.frame_skip) / tick_hz_v5)
+            mean_dt_per_dec = float(upd_macro_frames) / float(max(upd_awake_learner, 1))
 
         # ---- Sync PPO Update Phase ----
         for pg in opt_actor.param_groups:
@@ -2351,29 +2384,29 @@ def run_v5_training(args: argparse.Namespace) -> None:
         for pg in opt_critic.param_groups:
             pg["lr"] = cur_critic_lr
 
-        obs_flat = buf_obs.view(-1, V5_OBS_DIM)
-        z_flat = buf_z.view(-1, model.z_dim) if buf_z is not None else None
-        vg_flat = buf_valid_grad.view(-1)
-        tm_flat = buf_tmask.view(-1, V5_NUM_TYPES)
-        ptrb_flat = buf_ptr_bits.view(-1)
-        plb_flat = buf_place_bits.view(-1, place_bits_w)
-        micb_flat = buf_micro_bits.view(-1) if buf_micro_bits is not None else None
-        mi_flat = buf_mids.view(-1)
-        at_flat = buf_at.view(-1)
-        a1_flat = buf_arg1.view(-1)
-        a2_flat = buf_arg2.view(-1)
-        lpt_flat = buf_lp_t.view(-1)
-        lpptr_flat = buf_lp_ptr.view(-1)
-        lpp1_flat = buf_lp_p1.view(-1)
-        lpp2_flat = buf_lp_p2.view(-1)
-        ret_flat = ret.view(-1)
-        adv_flat = adv.view(-1)
-        at_cpu_flat = buf_at_cpu.reshape(-1)
-        vg_cpu_flat = buf_vg_cpu.reshape(-1)
+        obs_flat = buf_obs[:T_act].reshape(-1, V5_OBS_DIM)
+        z_flat = buf_z[:T_act].reshape(-1, model.z_dim) if buf_z is not None else None
+        vg_flat = buf_valid_grad[:T_act].reshape(-1)
+        tm_flat = buf_tmask[:T_act].reshape(-1, V5_NUM_TYPES)
+        ptrb_flat = buf_ptr_bits[:T_act].reshape(-1)
+        plb_flat = buf_place_bits[:T_act].reshape(-1, place_bits_w)
+        micb_flat = buf_micro_bits[:T_act].reshape(-1) if buf_micro_bits is not None else None
+        mi_flat = buf_mids[:T_act].reshape(-1)
+        at_flat = buf_at[:T_act].reshape(-1)
+        a1_flat = buf_arg1[:T_act].reshape(-1)
+        a2_flat = buf_arg2[:T_act].reshape(-1)
+        lpt_flat = buf_lp_t[:T_act].reshape(-1)
+        lpptr_flat = buf_lp_ptr[:T_act].reshape(-1)
+        lpp1_flat = buf_lp_p1[:T_act].reshape(-1)
+        lpp2_flat = buf_lp_p2[:T_act].reshape(-1)
+        ret_flat = ret.reshape(-1)
+        adv_flat = adv.reshape(-1)
+        at_cpu_flat = buf_at_cpu[:T_act].reshape(-1)
+        vg_cpu_flat = buf_vg_cpu[:T_act].reshape(-1)
         if wait1_only:
             buf_prev_done_cpu[0, :] = False
-            if T > 1:
-                buf_prev_done_cpu[1:, :] = buf_done_cpu[:-1, :]
+            if T_act > 1:
+                buf_prev_done_cpu[1:T_act, :] = buf_done_cpu[: T_act - 1, :]
 
         model.train()
         m_pg_t = torch.zeros((), dtype=torch.float32, device=device)
@@ -2396,12 +2429,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 mb_idx = perm[mb * mb_envs : (mb + 1) * mb_envs].astype(np.int64)
                 if wait1_only:
                     n_seg, n_init, max_len = btdb_env.build_packed_gru_plan_into(
-                        buf_prev_done_cpu, mb_idx, plan_flat_np, plan_bs_np, plan_isrc_np, plan_idst_np
+                        buf_prev_done_cpu[:T_act], mb_idx, plan_flat_np, plan_bs_np, plan_isrc_np, plan_idst_np
                     )
-                    total_tok = T * mb_envs
+                    total_tok = T_act * mb_envs
                 else:
                     n_seg, n_init, max_len, total_tok = btdb_env.build_awake_packed_gru_plan_into(
-                        buf_done_cpu, buf_awake_in_cpu, mb_idx, plan_flat_np, plan_bs_np, plan_isrc_np, plan_idst_np
+                        buf_done_cpu[:T_act], buf_awake_in_cpu[:T_act], mb_idx, plan_flat_np, plan_bs_np, plan_isrc_np, plan_idst_np
                     )
                 if n_seg == 0 or total_tok == 0:
                     continue
@@ -2640,7 +2673,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
         m_ent_p2 = float(m_ent_p2_t.item())
         m_kl = float(m_kl_t.item())
 
-        total_steps += T * L
+        total_steps += upd_awake_learner
+        total_macro_frames += upd_macro_frames
+        total_env_game_ticks += upd_env_macro_frames * int(args.frame_skip)
+        updates_completed = u_idx
+        elapsed_now = time.perf_counter() - t_train_start
+        budget_reached = (
+            (max_game_ticks_budget > 0 and total_env_game_ticks >= max_game_ticks_budget)
+            or (max_wall_seconds_budget > 0.0 and elapsed_now >= max_wall_seconds_budget)
+        )
+        is_final_upd = (u_idx == n_updates) or budget_reached
 
         # Optional periodic Gumbel Counterfactual Search + Distill round
         if search_enabled and (not critic_only) and (upd % search_every == 0) and len(search_root_buf) > 0:
@@ -2725,7 +2767,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
         # Logging
         dt_upd = time.perf_counter() - t_u0
-        if (u_idx == 1) or (u_idx % int(args.log_every) == 0) or (u_idx == n_updates):
+        if (u_idx == 1) or (u_idx % int(args.log_every) == 0) or is_final_upd:
             inv_mb = 1.0 / max(n_mb_ran, 1)
             wr_w = 100.0 * (sum(ep_wins_w) / len(ep_wins_w)) if ep_wins_w else 0.0
             avgr_w = (sum(ep_rnds_w) / len(ep_rnds_w)) if ep_rnds_w else 0.0
@@ -2742,7 +2784,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% F={farm_cnt} Res={res_cnt} Mic={micro_cnt} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f} | "
+                f"F={farm_cnt} Res={res_cnt} Mic={micro_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
             )
@@ -2763,6 +2806,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "wait1_pct": round(w1_pct, 2),
                 "wait4_pct": round(w4_pct, 2),
                 "wait12_pct": round(w12_pct, 2),
+                "rollout_t_act": int(T_act),
+                "rollout_game_s": round(mean_rollout_game_s, 3),
+                "mean_dt": round(mean_dt_per_dec, 4),
+                "awake_decisions_upd": int(upd_awake_learner),
+                "macro_frames_upd": int(upd_macro_frames),
+                "total_awake_decisions": int(total_steps),
+                "total_macro_frames": int(total_macro_frames),
+                "total_env_game_ticks": int(total_env_game_ticks),
                 "farm_places_upd": farm_cnt,
                 "reserve_upd": res_cnt,
                 "micro_upd": micro_cnt,
@@ -2773,7 +2824,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
-                done_flag = (u_idx == n_updates)
+                done_flag = is_final_upd
                 sps_now = total_steps / max(elapsed, 1e-6)
                 target_steps_v5 = max(1, n_updates * T * N)
                 eta_v5 = 0.0 if done_flag else max(0.0, target_steps_v5 - total_steps) / max(1.0, sps_now)
@@ -2848,7 +2899,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 pass
 
         # Periodic & final checkpoint save
-        if (args.save_every > 0 and upd % int(args.save_every) == 0) or (u_idx == n_updates):
+        if (args.save_every > 0 and upd % int(args.save_every) == 0) or is_final_upd:
             ckpt_meta = {
                 "tag": args.run_name or place_mode,
                 "strategy_z": strat_z_mode,
@@ -2860,6 +2911,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "seed": int(args.seed),
                 "gamma": float(args.gamma),
                 "gae_lambda": float(args.gae_lambda),
+                "total_awake_decisions": int(total_steps),
+                "total_macro_frames": int(total_macro_frames),
+                "total_env_game_ticks": int(total_env_game_ticks),
+                "last_rollout_game_s": round(mean_rollout_game_s, 3),
+                "last_mean_dt": round(mean_dt_per_dec, 4),
                 "elapsed_s": round(time.perf_counter() - t_train_start, 2),
             }
             save_v5_checkpoint(
@@ -2871,9 +2927,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 model, opt_actor, opt_critic, upd, total_steps, sim_hash_val, extra=ckpt_meta,
             )
 
+        if budget_reached:
+            break
+
     total_wall = time.perf_counter() - t_train_start
     print(
-        f"[V5-PPO DONE] arch={place_mode} | updates={n_updates} | "
+        f"[V5-PPO DONE] arch={place_mode} | updates={updates_completed} | "
+        f"env_ticks={total_env_game_ticks} | awake_dec={total_steps} | "
         f"W/D/L={total_ep_wins}/{total_ep_draws}/{total_ep_losses} | wall={total_wall:.1f}s | saved={save_dir / 'latest.pt'}",
         flush=True,
     )
@@ -2939,6 +2999,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--enable-reserve", action="store_true", help="Re-enable V5 Reserve actions 18..=23")
     p.add_argument("--wait1-only", action="store_true", default=True, help="Mask out Wait4/Wait12 types 1..=2 for V5-min (default: True)")
     p.add_argument("--enable-multi-wait", action="store_true", help="Re-enable Wait4/Wait12 Semi-MDP macro waits")
+    p.add_argument("--rollout-cap-mult", type=float, default=4.0, help="Max rollout buffer multiplier when collecting T awake decisions under --enable-multi-wait (default: 4.0)")
+    p.add_argument("--max-game-ticks", type=int, default=0, help="Optional hard cap on simulated env game ticks (0=unlimited)")
+    p.add_argument("--max-wall-seconds", type=float, default=0.0, help="Optional wall-clock budget in seconds (0=unlimited)")
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
     p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash"), default="hard")

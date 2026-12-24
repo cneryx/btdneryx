@@ -6571,6 +6571,12 @@ impl VecOffsideEnv {
             || type_mask_p1.shape() != [n, V5_NUM_TYPES]
             || ptr_mask_p0.shape() != [n, V5_NUM_PTR_TYPES]
             || ptr_mask_p1.shape() != [n, V5_NUM_PTR_TYPES]
+            || rew_p0.shape() != [n]
+            || done_out.shape() != [n]
+            || round_out.shape() != [n]
+            || winner_out.shape() != [n]
+            || awake_p0.shape() != [n]
+            || awake_p1.shape() != [n]
         {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "step_mixed_v4_v5_into_bf16 buffer shape mismatch",
@@ -6598,23 +6604,58 @@ impl VecOffsideEnv {
         let aw1_ptr = SendMutPtr(awake_p1.as_slice_mut()?.as_mut_ptr());
 
         let (has_cand0, cand0_ptr) = match cand_bits_p0.as_mut() {
-            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            Some(a) => {
+                if a.shape() != [n, 3, 2] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_mixed_v4_v5_into_bf16 cand_bits_p0 shape must be (N, 3, 2)",
+                    ));
+                }
+                (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr()))
+            }
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
         let (has_cand1, cand1_ptr) = match cand_bits_p1.as_mut() {
-            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            Some(a) => {
+                if a.shape() != [n, 3, 2] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_mixed_v4_v5_into_bf16 cand_bits_p1 shape must be (N, 3, 2)",
+                    ));
+                }
+                (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr()))
+            }
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
         let (has_cb0, cb0_ptr) = match coarse_bits_p0.as_mut() {
-            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            Some(a) => {
+                if a.shape() != [n, 3, SPATIAL_WORDS] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_mixed_v4_v5_into_bf16 coarse_bits_p0 shape must be (N, 3, SPATIAL_WORDS)",
+                    ));
+                }
+                (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr()))
+            }
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
         let (has_cb1, cb1_ptr) = match coarse_bits_p1.as_mut() {
-            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            Some(a) => {
+                if a.shape() != [n, 3, SPATIAL_WORDS] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_mixed_v4_v5_into_bf16 coarse_bits_p1 shape must be (N, 3, SPATIAL_WORDS)",
+                    ));
+                }
+                (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr()))
+            }
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
         let (has_mids, mids_ptr) = match map_ids.as_mut() {
-            Some(a) => (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr())),
+            Some(a) => {
+                if a.shape() != [n] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "step_mixed_v4_v5_into_bf16 map_ids shape must be (N,)",
+                    ));
+                }
+                (true, SendMutPtr(a.as_slice_mut()?.as_mut_ptr()))
+            }
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
 
@@ -6727,24 +6768,92 @@ impl VecOffsideEnv {
                         slot.state.players[0].sent_groups_spawned,
                         slot.state.players[1].sent_groups_spawned,
                     ];
+                    let mut place_ready = [
+                        p0_is_v5
+                            && matches!(
+                                slot.v5_mdp[0].reserved_intent,
+                                Some(btdb_sim::ReserveTarget::Place { kind })
+                                    if slot.state.players[0].cash + 1e-4
+                                        >= btdb_sim::tower::Tower::base_cost(kind, &slot.state.config.towers)
+                            ),
+                        p1_is_v5
+                            && matches!(
+                                slot.v5_mdp[1].reserved_intent,
+                                Some(btdb_sim::ReserveTarget::Place { kind })
+                                    if slot.state.players[1].cash + 1e-4
+                                        >= btdb_sim::tower::Tower::base_cost(kind, &slot.state.config.towers)
+                            ),
+                    ];
+                    let mut intent_wake = [false; 2];
+
                     for t_sub in 0..frame_skip {
-                        if slot.state.is_done() || slot.state.tick >= max_ticks {
+                        if slot.state.is_done() || slot.episode_ticks >= max_ticks {
                             break;
                         }
                         if t_sub == 0 {
-                            slot.state.step_with_scratch(&p0_buf[..p0_len], &p1_buf[..p1_len], scratch);
+                            for &act in &p0_buf[..p0_len] {
+                                if !matches!(act, Action::Noop) {
+                                    let res = slot.state.apply_action(0, act);
+                                    if p0_is_v5 && res == btdb_sim::ActionResult::Applied {
+                                        if let Action::Place { kind, .. } = act {
+                                            if matches!(
+                                                slot.v5_mdp[0].reserved_intent,
+                                                Some(btdb_sim::ReserveTarget::Place { kind: rk }) if rk == kind
+                                            ) {
+                                                slot.v5_mdp[0].reserved_intent = None;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if !p0_is_v5 && p0_len > 0 {
                                 apply_rl_toggle_cooldowns(&mut slot.state, 0, p0_buf[0]);
+                            }
+                            for &act in &p1_buf[..p1_len] {
+                                if !matches!(act, Action::Noop) {
+                                    let res = slot.state.apply_action(1, act);
+                                    if p1_is_v5 && res == btdb_sim::ActionResult::Applied {
+                                        if let Action::Place { kind, .. } = act {
+                                            if matches!(
+                                                slot.v5_mdp[1].reserved_intent,
+                                                Some(btdb_sim::ReserveTarget::Place { kind: rk }) if rk == kind
+                                            ) {
+                                                slot.v5_mdp[1].reserved_intent = None;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if !p1_is_v5 && p1_len > 0 {
                                 apply_rl_toggle_cooldowns(&mut slot.state, 1, p1_buf[0]);
                             }
-                        } else {
-                            slot.state.step_with_scratch(&[], &[], scratch);
+                        }
+                        slot.state.step_with_scratch(&[], &[], scratch);
+                        slot.episode_ticks += 1;
+
+                        if p0_is_v5
+                            && process_v5_intent_tick_mixed(
+                                &mut slot.state,
+                                0,
+                                &mut slot.v5_mdp[0],
+                                &mut place_ready[0],
+                            )
+                        {
+                            intent_wake[0] = true;
+                        }
+                        if p1_is_v5
+                            && process_v5_intent_tick_mixed(
+                                &mut slot.state,
+                                1,
+                                &mut slot.v5_mdp[1],
+                                &mut place_ready[1],
+                            )
+                        {
+                            intent_wake[1] = true;
                         }
                     }
 
-                    let timed_out = slot.state.tick >= max_ticks && !slot.state.is_done();
+                    let timed_out = slot.episode_ticks >= max_ticks && !slot.state.is_done();
                     let done = slot.state.is_done() || timed_out;
                     let cur_round = slot.state.round;
                     let round_changed = cur_round != round_before;
@@ -6757,7 +6866,8 @@ impl VecOffsideEnv {
                                 || round_changed
                                 || slot.state.players[pi].lives < lives_before[pi]
                                 || (!opp_bb_before[pi] && slot.state.players[1 - pi].bloon_boost_active_s > 0.0)
-                                || slot.state.players[pi].sent_groups_spawned != sent_before[pi];
+                                || slot.state.players[pi].sent_groups_spawned != sent_before[pi]
+                                || intent_wake[pi];
                             if woke {
                                 slot.v5_mdp[pi].wait_rem = 0;
                             }
@@ -7372,7 +7482,7 @@ impl EnvSlot {
             let k_max = self.v5_mdp[0].wait_rem.max(1);
             let mut dt_acc = 0u8;
             for m in 0..k_max {
-                if self.state.is_done() || self.state.tick >= max_ticks {
+                if self.state.is_done() || self.episode_ticks >= max_ticks {
                     break;
                 }
                 match &mut self.opponent {
@@ -7397,15 +7507,20 @@ impl EnvSlot {
                     OpponentKind::ExternalPolicy => {}
                 }
                 let act0 = if m == 0 { p0_act } else { Action::Noop };
+                let tick_before = self.state.tick;
+                let sim_tick_limit = tick_before.saturating_add(max_ticks.saturating_sub(self.episode_ticks));
                 let woke = step_v5_one_macro_frame(
                     &mut self.state,
                     &mut self.v5_mdp,
                     act0,
                     &self.bot_act_buf,
                     frame_skip,
-                    max_ticks,
+                    sim_tick_limit,
                     scratch,
                 );
+                self.episode_ticks = self
+                    .episode_ticks
+                    .saturating_add(self.state.tick.saturating_sub(tick_before));
                 dt_acc = dt_acc.saturating_add(1);
                 self.v5_mdp[0].wait_rem = self.v5_mdp[0].wait_rem.saturating_sub(1);
                 let cur_r = self.state.round;
@@ -7414,7 +7529,7 @@ impl EnvSlot {
                     r0_out += shaping * (dr * 0.05);
                 }
                 self.prev_round = cur_r;
-                if woke[0] || self.state.is_done() || self.state.tick >= max_ticks {
+                if woke[0] || self.state.is_done() || self.episode_ticks >= max_ticks {
                     self.v5_mdp[0].wait_rem = 0;
                     break;
                 }
@@ -7436,7 +7551,7 @@ impl EnvSlot {
             };
             let k_steps = self.v5_mdp[0].wait_rem.min(self.v5_mdp[1].wait_rem).max(1);
             for m in 0..k_steps {
-                if self.state.is_done() || self.state.tick >= max_ticks {
+                if self.state.is_done() || self.episode_ticks >= max_ticks {
                     break;
                 }
                 let act0 = if m == 0 { p0_act } else { Action::Noop };
@@ -7446,15 +7561,20 @@ impl EnvSlot {
                 } else {
                     std::slice::from_ref(&act1)
                 };
+                let tick_before = self.state.tick;
+                let sim_tick_limit = tick_before.saturating_add(max_ticks.saturating_sub(self.episode_ticks));
                 let woke = step_v5_one_macro_frame(
                     &mut self.state,
                     &mut self.v5_mdp,
                     act0,
                     p1_slice,
                     frame_skip,
-                    max_ticks,
+                    sim_tick_limit,
                     scratch,
                 );
+                self.episode_ticks = self
+                    .episode_ticks
+                    .saturating_add(self.state.tick.saturating_sub(tick_before));
                 self.v5_mdp[0].wait_rem = self.v5_mdp[0].wait_rem.saturating_sub(1);
                 self.v5_mdp[1].wait_rem = self.v5_mdp[1].wait_rem.saturating_sub(1);
                 self.v5_mdp[0].pending_dt = self.v5_mdp[0].pending_dt.saturating_add(1);
@@ -7473,7 +7593,7 @@ impl EnvSlot {
                 if woke[1] {
                     self.v5_mdp[1].wait_rem = 0;
                 }
-                if woke[0] || woke[1] || self.state.is_done() || self.state.tick >= max_ticks {
+                if woke[0] || woke[1] || self.state.is_done() || self.episode_ticks >= max_ticks {
                     break;
                 }
             }
@@ -7483,7 +7603,7 @@ impl EnvSlot {
             dt1 = 0;
         }
 
-        let timed_out = self.state.tick >= max_ticks && !self.state.is_done();
+        let timed_out = self.episode_ticks >= max_ticks && !self.state.is_done();
         let done = self.state.is_done() || timed_out;
         let cur_round = self.state.round;
         let mut win_code = 0i32;
@@ -7571,6 +7691,41 @@ impl EnvSlot {
             work = w_val.min(u16::MAX as usize) as u16;
         }
         (r0_out, r1_out, done, cur_round as i32, win_code, awake0, dt0, awake1, dt1, work, is_forked)
+    }
+}
+
+#[inline]
+fn process_v5_intent_tick_mixed(
+    state: &mut MatchState,
+    pi: usize,
+    mdp: &mut btdb_sim::V5PlayerMdpState,
+    place_ready_before: &mut bool,
+) -> bool {
+    let Some(target) = mdp.reserved_intent else {
+        return false;
+    };
+    let Some((_cost, affordable)) =
+        btdb_sim::validate_intent_and_cost(state, pi, &mut mdp.reserved_intent)
+    else {
+        return false;
+    };
+    if !affordable {
+        return false;
+    }
+    match target {
+        btdb_sim::ReserveTarget::Upgrade { tower_id, path, .. } => {
+            let res = state.apply_action(pi, Action::Upgrade { tower_id, path });
+            mdp.reserved_intent = None;
+            res == btdb_sim::ActionResult::Applied
+        }
+        btdb_sim::ReserveTarget::Place { .. } => {
+            if !*place_ready_before {
+                *place_ready_before = true;
+                true
+            } else {
+                false
+            }
+        }
     }
 }
 
@@ -8166,6 +8321,18 @@ fn build_packed_gru_plan_into<'py>(
     if t_c == 0 || b_len == 0 {
         return Ok((0, 0, 0));
     }
+    if t_c > u16::MAX as usize {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "build_packed_gru_plan_into: T ({t_c}) exceeds u16::MAX"
+        )));
+    }
+    for &m_i64 in mb_slice {
+        if m_i64 < 0 || (m_i64 as usize) >= m_total {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "build_packed_gru_plan_into: mb_idx entry {m_i64} out of range [0, {m_total})"
+            )));
+        }
+    }
     let done_slice = done_cpu.as_slice()?;
     let flat_out = flat_src_out.as_slice_mut()?;
     let bs_out = batch_sizes_out.as_slice_mut()?;
@@ -8305,6 +8472,18 @@ fn build_awake_packed_gru_plan_into<'py>(
     let b_len = mb_slice.len();
     if t_c == 0 || b_len == 0 {
         return Ok((0, 0, 0, 0));
+    }
+    if t_c > u16::MAX as usize {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "build_awake_packed_gru_plan_into: T ({t_c}) exceeds u16::MAX"
+        )));
+    }
+    for &m_i64 in mb_slice {
+        if m_i64 < 0 || (m_i64 as usize) >= m_total {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "build_awake_packed_gru_plan_into: mb_idx entry {m_i64} out of range [0, {m_total})"
+            )));
+        }
     }
     let done_slice = done_cpu.as_slice()?;
     let aw_slice = awake_in_cpu.as_slice()?;
