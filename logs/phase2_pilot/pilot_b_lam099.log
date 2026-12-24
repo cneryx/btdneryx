@@ -1,0 +1,110 @@
+[CLI] rl/train_spatial.py --init-ckpt checkpoints_step2a\lam099_s301\spatial_latest.pt --allow-hash-mismatch --league-allow-hash-mismatch --mode 23 --league-dir checkpoints_phase2\pool_b --league-frac 0.5 --num-envs 1024 --rollout-steps 128 --updates 800 --no-async-ppo --ppo-epochs 2 --gamma 1.0 --gae-lambda 0.99 --shaping 0.0 --bc-kl-coef 0.0 --vf-loss bce --critic-arch separate_gru --sim2real --lr 1e-4 --lr-end 2e-5 --lr-schedule cosine --critic-lr 1e-4 --target-kl 0.02 --ent-coef 0.001 --ent-coef-end 0.0003 --spatial-ent-coef 0.00006 --spatial-ent-coef-end 0.00001 --type-explore-eps 0.01 --coarse-explore-eps 0.0 --cycle-updates 400 --critic-warmup-updates 15 --eval-games 0 --fork-prob 0.0 --pfsp-ema-alpha 0.005 --pfsp-newest-frac 0.5 --pfsp-newest-prefix newest_c1_ --seed 6201 --run-name pilot_b_lam099 --save-dir checkpoints_phase2\pilot_b_lam099 --log-file logs\phase2_pilot\pilot_b_lam099.log
+[PROVENANCE] sim_hash=f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc SIM_PHYSICS_VERSION=btdb-sim-v2026.4-parity V4_MASK_VERSION=v4-mask-2026.4-ace2s-24sends
+[WARN] sim_hash mismatch for checkpoints_step2a\lam099_s301\spatial_latest.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--allow-hash-mismatch enabled)
+[SPATIAL-PPO] Loaded checkpoints_step2a\lam099_s301\spatial_latest.pt (start_upd=0, hidden=512/384, ptr=64, critic=separate_gru, vf=bce)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_phase2\pool_b\exp_g3.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_phase2\pool_b\exp_macro.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_phase2\pool_b\prior_self.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_phase2\pool_b\v4_macro_v1.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--league-allow-hash-mismatch enabled)
+[LEAGUE][WARN] sim_hash mismatch for league ckpt checkpoints_phase2\pool_b\v4_psro_g3.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' (--league-allow-hash-mismatch enabled)
+[LEAGUE] Loaded 7 snapshots: exp_g3(s2r=1), exp_macro(s2r=1), prior_self(s2r=1), v4_macro_v1(s2r=1), v4_psro_g3(s2r=1), newest_c1_e1_self(s2r=1), newest_c1_e2_cross(s2r=1)
+[SPATIAL-PPO] envs=1024 (halves=2x512, ext_p1=640, learners=1344 DUAL-SP), mode=23, drills=False, critic=separate_gru/bce, sim2real=True, mask=v4-mask-2026.4-ace2s-24sends, seed=6201, league=7 (2-slot drain PFSP), cuda_graph=True+fused_cf, async_vtrace=False
+upd=    1 | sps= 231.6k | ep=   0 WR=  0.0% avgR= 0.0 | pg=+0.0000 vf=0.436 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   10 | sps= 334.6k | ep=1155 WR= 36.6% avgR=13.2 | pg=+0.0000 vf=0.488 kl=0.0000 | entT=0.000 entC=0.00 entF=0.00
+upd=   20 | sps= 283.2k | ep=1614 WR= 43.4% avgR=13.4 | pg=-0.0006 vf=0.512 kl=0.0004 | entT=0.228 entC=1.60 entF=0.86
+upd=   30 | sps= 252.8k | ep=1644 WR= 36.4% avgR=13.6 | pg=-0.0003 vf=0.526 kl=0.0006 | entT=0.231 entC=1.63 entF=1.01
+upd=   40 | sps= 239.7k | ep=1527 WR= 45.7% avgR=14.1 | pg=-0.0006 vf=0.503 kl=0.0005 | entT=0.280 entC=1.65 entF=1.06
+upd=   50 | sps= 233.2k | ep=1555 WR= 58.8% avgR=14.5 | pg=-0.0006 vf=0.530 kl=0.0003 | entT=0.256 entC=1.58 entF=1.03
+[PFSP-STATS@upd=50] exp_g3(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0) | exp_macro(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0) | prior_self(s2r=1):ema=47.0%/cum=40.2%(g=647,st=587570,sw=2) | v4_macro_v1(s2r=1):ema=61.7%/cum=58.3%(g=337,st=289367,sw=1) | v4_psro_g3(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0) | newest_c1_e1_self(s2r=1):ema=3.4%/cum=1.5%(g=652,st=484215,sw=2) | newest_c1_e2_cross(s2r=1):ema=3.4%/cum=2.3%(g=963,st=686848,sw=4)
+upd=   60 | sps= 228.7k | ep=1596 WR= 44.4% avgR=13.8 | pg=-0.0009 vf=0.504 kl=0.0005 | entT=0.260 entC=1.79 entF=1.12
+upd=   70 | sps= 226.2k | ep=1580 WR= 57.0% avgR=14.2 | pg=-0.0003 vf=0.531 kl=0.0007 | entT=0.237 entC=1.81 entF=1.10
+upd=   80 | sps= 224.1k | ep=1645 WR= 63.0% avgR=13.7 | pg=-0.0005 vf=0.528 kl=0.0005 | entT=0.229 entC=1.83 entF=1.22
+upd=   90 | sps= 222.9k | ep=1545 WR= 49.4% avgR=14.2 | pg=-0.0006 vf=0.534 kl=0.0004 | entT=0.233 entC=1.74 entF=1.21
+upd=  100 | sps= 221.7k | ep=1637 WR= 68.6% avgR=13.7 | pg=-0.0007 vf=0.548 kl=0.0005 | entT=0.228 entC=1.78 entF=1.10
+[PFSP-STATS@upd=100] exp_g3(s2r=1):ema=81.6%/cum=86.2%(g=378,st=262927,sw=1) | exp_macro(s2r=1):ema=82.5%/cum=85.3%(g=430,st=292791,sw=1) | prior_self(s2r=1):ema=69.3%/cum=50.3%(g=1092,st=863484,sw=3) | v4_macro_v1(s2r=1):ema=61.7%/cum=58.3%(g=337,st=289367,sw=1) | v4_psro_g3(s2r=1):ema=70.8%/cum=72.8%(g=342,st=275092,sw=1) | newest_c1_e1_self(s2r=1):ema=2.1%/cum=1.6%(g=1468,st=1192634,sw=5) | newest_c1_e2_cross(s2r=1):ema=5.0%/cum=3.0%(g=1380,st=919705,sw=4)
+upd=  110 | sps= 220.3k | ep=1593 WR= 45.8% avgR=14.0 | pg=-0.0006 vf=0.531 kl=0.0005 | entT=0.261 entC=1.69 entF=1.11
+upd=  120 | sps= 219.5k | ep=1591 WR= 48.6% avgR=14.0 | pg=-0.0007 vf=0.513 kl=0.0005 | entT=0.253 entC=1.74 entF=1.10
+upd=  130 | sps= 218.7k | ep=1559 WR= 67.6% avgR=14.0 | pg=-0.0005 vf=0.517 kl=0.0004 | entT=0.242 entC=1.75 entF=1.16
+upd=  140 | sps= 218.2k | ep=1663 WR= 73.8% avgR=13.6 | pg=-0.0007 vf=0.536 kl=0.0004 | entT=0.241 entC=1.70 entF=1.18
+upd=  150 | sps= 217.7k | ep=1578 WR= 61.5% avgR=14.1 | pg=-0.0007 vf=0.566 kl=0.0004 | entT=0.244 entC=1.69 entF=1.14
+[PFSP-STATS@upd=150] exp_g3(s2r=1):ema=91.6%/cum=89.8%(g=871,st=576802,sw=2) | exp_macro(s2r=1):ema=82.5%/cum=85.3%(g=430,st=292791,sw=1) | prior_self(s2r=1):ema=72.5%/cum=51.9%(g=1159,st=1036464,sw=4) | v4_macro_v1(s2r=1):ema=84.1%/cum=74.3%(g=699,st=571016,sw=2) | v4_psro_g3(s2r=1):ema=79.4%/cum=76.5%(g=680,st=528683,sw=2) | newest_c1_e1_self(s2r=1):ema=46.9%/cum=12.5%(g=2592,st=1924372,sw=7) | newest_c1_e2_cross(s2r=1):ema=14.4%/cum=5.4%(g=1783,st=1213872,sw=6)
+upd=  160 | sps= 217.2k | ep=1601 WR= 60.6% avgR=14.0 | pg=-0.0005 vf=0.560 kl=0.0008 | entT=0.248 entC=1.78 entF=1.18
+upd=  170 | sps= 216.7k | ep=1617 WR= 70.8% avgR=13.7 | pg=-0.0006 vf=0.535 kl=0.0004 | entT=0.226 entC=1.72 entF=1.08
+upd=  180 | sps= 216.2k | ep=1635 WR= 73.9% avgR=13.8 | pg=-0.0006 vf=0.502 kl=0.0003 | entT=0.233 entC=1.72 entF=1.06
+upd=  190 | sps= 215.9k | ep=1579 WR= 75.3% avgR=13.8 | pg=-0.0005 vf=0.470 kl=0.0004 | entT=0.239 entC=1.83 entF=1.12
+upd=  200 | sps= 215.6k | ep=1654 WR= 74.3% avgR=13.6 | pg=-0.0005 vf=0.469 kl=0.0007 | entT=0.232 entC=1.80 entF=1.11
+[PFSP-STATS@upd=200] exp_g3(s2r=1):ema=91.6%/cum=89.8%(g=871,st=576802,sw=2) | exp_macro(s2r=1):ema=91.6%/cum=89.9%(g=1790,st=1211207,sw=4) | prior_self(s2r=1):ema=81.4%/cum=58.1%(g=1422,st=1113907,sw=4) | v4_macro_v1(s2r=1):ema=90.4%/cum=82.8%(g=1426,st=1124955,sw=4) | v4_psro_g3(s2r=1):ema=79.4%/cum=76.5%(g=680,st=528683,sw=2) | newest_c1_e1_self(s2r=1):ema=46.9%/cum=12.5%(g=2592,st=1927733,sw=8) | newest_c1_e2_cross(s2r=1):ema=57.0%/cum=15.0%(g=2296,st=1708713,sw=7)
+upd=  210 | sps= 215.2k | ep=1629 WR= 64.2% avgR=13.9 | pg=-0.0005 vf=0.509 kl=0.0004 | entT=0.206 entC=1.71 entF=1.05
+upd=  220 | sps= 215.0k | ep=1614 WR= 66.9% avgR=13.9 | pg=-0.0006 vf=0.531 kl=0.0004 | entT=0.203 entC=1.68 entF=1.08
+upd=  230 | sps= 214.9k | ep=1590 WR= 70.7% avgR=14.0 | pg=-0.0005 vf=0.499 kl=0.0004 | entT=0.218 entC=1.70 entF=1.09
+upd=  240 | sps= 214.7k | ep=1596 WR= 70.3% avgR=14.1 | pg=-0.0004 vf=0.529 kl=0.0002 | entT=0.198 entC=1.68 entF=1.06
+upd=  250 | sps= 214.5k | ep=1605 WR= 73.3% avgR=14.0 | pg=-0.0005 vf=0.491 kl=0.0003 | entT=0.198 entC=1.72 entF=1.07
+[PFSP-STATS@upd=250] exp_g3(s2r=1):ema=91.6%/cum=89.8%(g=871,st=576802,sw=2) | exp_macro(s2r=1):ema=91.6%/cum=89.9%(g=1790,st=1211207,sw=4) | prior_self(s2r=1):ema=88.6%/cum=66.5%(g=2004,st=1597102,sw=6) | v4_macro_v1(s2r=1):ema=90.4%/cum=82.8%(g=1426,st=1186468,sw=5) | v4_psro_g3(s2r=1):ema=79.4%/cum=76.5%(g=680,st=528683,sw=2) | newest_c1_e1_self(s2r=1):ema=77.6%/cum=34.9%(g=4193,st=3105231,sw=10) | newest_c1_e2_cross(s2r=1):ema=75.5%/cum=27.2%(g=2909,st=2034507,sw=8)
+upd=  260 | sps= 214.3k | ep=1600 WR= 75.7% avgR=14.1 | pg=-0.0005 vf=0.494 kl=0.0004 | entT=0.210 entC=1.62 entF=1.13
+upd=  270 | sps= 214.2k | ep=1596 WR= 69.9% avgR=14.0 | pg=-0.0004 vf=0.509 kl=0.0004 | entT=0.194 entC=1.70 entF=1.13
+upd=  280 | sps= 214.1k | ep=1594 WR= 72.1% avgR=14.1 | pg=-0.0006 vf=0.509 kl=0.0004 | entT=0.200 entC=1.82 entF=1.19
+upd=  290 | sps= 213.9k | ep=1600 WR= 71.1% avgR=14.0 | pg=-0.0004 vf=0.530 kl=0.0003 | entT=0.182 entC=1.68 entF=1.12
+upd=  300 | sps= 213.8k | ep=1571 WR= 73.7% avgR=14.0 | pg=-0.0004 vf=0.509 kl=0.0006 | entT=0.200 entC=1.90 entF=1.19
+[PFSP-STATS@upd=300] exp_g3(s2r=1):ema=91.6%/cum=89.8%(g=871,st=576802,sw=2) | exp_macro(s2r=1):ema=91.6%/cum=89.9%(g=1790,st=1211207,sw=4) | prior_self(s2r=1):ema=90.9%/cum=70.7%(g=2420,st=1853077,sw=7) | v4_macro_v1(s2r=1):ema=91.7%/cum=84.4%(g=1754,st=1373999,sw=5) | v4_psro_g3(s2r=1):ema=87.5%/cum=80.4%(g=1009,st=774126,sw=3) | newest_c1_e1_self(s2r=1):ema=85.4%/cum=42.6%(g=4994,st=3813258,sw=13) | newest_c1_e2_cross(s2r=1):ema=76.6%/cum=38.4%(g=3803,st=2685531,sw=10)
+upd=  310 | sps= 213.7k | ep=1598 WR= 73.7% avgR=14.2 | pg=-0.0005 vf=0.492 kl=0.0004 | entT=0.197 entC=1.73 entF=1.11
+upd=  320 | sps= 213.6k | ep=1622 WR= 72.0% avgR=14.0 | pg=-0.0004 vf=0.493 kl=0.0003 | entT=0.192 entC=1.68 entF=1.19
+upd=  330 | sps= 213.5k | ep=1585 WR= 72.8% avgR=14.1 | pg=-0.0005 vf=0.494 kl=0.0004 | entT=0.196 entC=1.63 entF=1.17
+upd=  340 | sps= 213.4k | ep=1564 WR= 71.6% avgR=14.1 | pg=-0.0003 vf=0.519 kl=0.0004 | entT=0.193 entC=1.66 entF=1.13
+upd=  350 | sps= 213.3k | ep=1595 WR= 77.2% avgR=14.1 | pg=-0.0003 vf=0.472 kl=0.0003 | entT=0.202 entC=1.71 entF=1.11
+[PFSP-STATS@upd=350] exp_g3(s2r=1):ema=91.6%/cum=89.8%(g=871,st=576802,sw=2) | exp_macro(s2r=1):ema=90.2%/cum=89.7%(g=2035,st=1470704,sw=5) | prior_self(s2r=1):ema=91.3%/cum=73.2%(g=2755,st=2103149,sw=8) | v4_macro_v1(s2r=1):ema=87.9%/cum=85.0%(g=2133,st=1658732,sw=6) | v4_psro_g3(s2r=1):ema=89.9%/cum=82.3%(g=1353,st=1030657,sw=4) | newest_c1_e1_self(s2r=1):ema=80.6%/cum=47.1%(g=5646,st=4207233,sw=15) | newest_c1_e2_cross(s2r=1):ema=74.9%/cum=44.7%(g=4632,st=3288723,sw=12)
+upd=  360 | sps= 213.2k | ep=1594 WR= 73.7% avgR=14.2 | pg=-0.0004 vf=0.512 kl=0.0003 | entT=0.186 entC=1.72 entF=1.15
+upd=  370 | sps= 213.1k | ep=1596 WR= 74.6% avgR=14.2 | pg=-0.0005 vf=0.478 kl=0.0004 | entT=0.188 entC=1.66 entF=1.15
+upd=  380 | sps= 213.0k | ep=1597 WR= 74.4% avgR=14.2 | pg=-0.0004 vf=0.484 kl=0.0002 | entT=0.177 entC=1.68 entF=1.10
+upd=  390 | sps= 213.0k | ep=1588 WR= 74.8% avgR=14.0 | pg=-0.0005 vf=0.474 kl=0.0005 | entT=0.197 entC=1.68 entF=1.11
+upd=  400 | sps= 212.9k | ep=1625 WR= 76.7% avgR=14.0 | pg=-0.0004 vf=0.448 kl=0.0003 | entT=0.192 entC=1.73 entF=1.07
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_phase2\pool_b\spatial_c2.pt
+[PFSP-STATS@upd=400] exp_g3(s2r=1):ema=91.6%/cum=89.8%(g=871,st=576802,sw=2) | exp_macro(s2r=1):ema=89.0%/cum=89.7%(g=2257,st=1658997,sw=6) | prior_self(s2r=1):ema=89.9%/cum=75.0%(g=3090,st=2354288,sw=10) | v4_macro_v1(s2r=1):ema=86.8%/cum=85.5%(g=2464,st=1908926,sw=7) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=87.3%/cum=55.2%(g=7193,st=5317245,sw=18) | newest_c1_e2_cross(s2r=1):ema=74.9%/cum=44.7%(g=4632,st=3288723,sw=12) | spatial_c2(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)
+upd=  410 | sps= 212.8k | ep=1609 WR= 73.8% avgR=13.9 | pg=-0.0005 vf=0.486 kl=0.0003 | entT=0.188 entC=1.73 entF=1.08
+upd=  420 | sps= 212.7k | ep=1607 WR= 77.2% avgR=14.1 | pg=-0.0004 vf=0.450 kl=0.0004 | entT=0.191 entC=1.69 entF=1.13
+upd=  430 | sps= 212.6k | ep=1560 WR= 72.9% avgR=14.1 | pg=-0.0004 vf=0.476 kl=0.0002 | entT=0.178 entC=1.77 entF=1.13
+upd=  440 | sps= 212.6k | ep=1622 WR= 65.6% avgR=14.1 | pg=-0.0005 vf=0.462 kl=0.0003 | entT=0.195 entC=1.81 entF=1.15
+upd=  450 | sps= 212.6k | ep=1626 WR= 75.4% avgR=13.9 | pg=-0.0003 vf=0.499 kl=0.0003 | entT=0.185 entC=1.71 entF=1.13
+[PFSP-STATS@upd=450] exp_g3(s2r=1):ema=91.6%/cum=89.8%(g=871,st=576802,sw=2) | exp_macro(s2r=1):ema=96.0%/cum=90.5%(g=2840,st=1981540,sw=7) | prior_self(s2r=1):ema=86.3%/cum=76.1%(g=3524,st=2760356,sw=11) | v4_macro_v1(s2r=1):ema=86.8%/cum=85.5%(g=2464,st=1908926,sw=7) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=87.6%/cum=58.3%(g=7984,st=5899421,sw=20) | newest_c1_e2_cross(s2r=1):ema=72.5%/cum=48.2%(g=5301,st=3778115,sw=14) | spatial_c2(s2r=1):ema=46.3%/cum=44.9%(g=336,st=247821,sw=1)
+upd=  460 | sps= 212.5k | ep=1584 WR= 78.2% avgR=14.1 | pg=-0.0003 vf=0.449 kl=0.0003 | entT=0.170 entC=1.60 entF=1.13
+upd=  470 | sps= 212.5k | ep=1599 WR= 72.0% avgR=14.1 | pg=-0.0003 vf=0.511 kl=0.0004 | entT=0.190 entC=1.68 entF=1.18
+upd=  480 | sps= 212.4k | ep=1597 WR= 64.5% avgR=14.1 | pg=-0.0005 vf=0.487 kl=0.0003 | entT=0.178 entC=1.66 entF=1.28
+upd=  490 | sps= 212.4k | ep=1612 WR= 73.0% avgR=14.1 | pg=-0.0005 vf=0.504 kl=0.0003 | entT=0.188 entC=1.73 entF=1.33
+upd=  500 | sps= 212.4k | ep=1610 WR= 77.8% avgR=14.0 | pg=-0.0004 vf=0.427 kl=0.0003 | entT=0.183 entC=1.70 entF=1.30
+[PFSP-STATS@upd=500] exp_g3(s2r=1):ema=94.9%/cum=91.0%(g=1028,st=772171,sw=3) | exp_macro(s2r=1):ema=96.6%/cum=90.6%(g=2872,st=1983517,sw=7) | prior_self(s2r=1):ema=91.6%/cum=77.7%(g=3912,st=2957573,sw=11) | v4_macro_v1(s2r=1):ema=86.8%/cum=85.5%(g=2464,st=1908926,sw=7) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=88.9%/cum=62.0%(g=9099,st=6719298,sw=23) | newest_c1_e2_cross(s2r=1):ema=81.4%/cum=51.8%(g=6021,st=4320044,sw=17) | spatial_c2(s2r=1):ema=42.3%/cum=45.2%(g=734,st=539452,sw=2)
+upd=  510 | sps= 212.3k | ep=1570 WR= 78.0% avgR=13.9 | pg=-0.0003 vf=0.490 kl=0.0003 | entT=0.188 entC=1.79 entF=1.31
+upd=  520 | sps= 212.3k | ep=1619 WR= 65.0% avgR=14.1 | pg=-0.0004 vf=0.514 kl=0.0002 | entT=0.172 entC=1.81 entF=1.30
+upd=  530 | sps= 212.3k | ep=1574 WR= 74.3% avgR=14.2 | pg=-0.0003 vf=0.513 kl=0.0002 | entT=0.167 entC=1.73 entF=1.39
+upd=  540 | sps= 212.1k | ep=1617 WR= 71.2% avgR=14.2 | pg=-0.0003 vf=0.439 kl=0.0002 | entT=0.170 entC=1.69 entF=1.29
+upd=  550 | sps= 211.9k | ep=1570 WR= 77.3% avgR=14.2 | pg=-0.0004 vf=0.466 kl=0.0003 | entT=0.167 entC=1.66 entF=1.30
+[PFSP-STATS@upd=550] exp_g3(s2r=1):ema=97.4%/cum=92.3%(g=1239,st=818929,sw=3) | exp_macro(s2r=1):ema=96.6%/cum=90.6%(g=2872,st=1983517,sw=7) | prior_self(s2r=1):ema=93.4%/cum=80.4%(g=4757,st=3698080,sw=14) | v4_macro_v1(s2r=1):ema=88.6%/cum=85.9%(g=2797,st=2158188,sw=8) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=88.9%/cum=62.0%(g=9099,st=6719298,sw=23) | newest_c1_e2_cross(s2r=1):ema=86.1%/cum=54.1%(g=6471,st=4635837,sw=17) | spatial_c2(s2r=1):ema=49.9%/cum=47.4%(g=1676,st=1235132,sw=5)
+upd=  560 | sps= 211.7k | ep=1579 WR= 70.6% avgR=14.1 | pg=-0.0004 vf=0.472 kl=0.0002 | entT=0.173 entC=1.73 entF=1.26
+upd=  570 | sps= 211.6k | ep=1585 WR= 71.9% avgR=14.2 | pg=-0.0003 vf=0.510 kl=0.0002 | entT=0.170 entC=1.75 entF=1.28
+upd=  580 | sps= 211.5k | ep=1602 WR= 71.1% avgR=14.2 | pg=-0.0003 vf=0.515 kl=0.0002 | entT=0.174 entC=1.85 entF=1.25
+upd=  590 | sps= 211.4k | ep=1579 WR= 69.6% avgR=14.2 | pg=-0.0004 vf=0.458 kl=0.0002 | entT=0.191 entC=2.07 entF=1.36
+upd=  600 | sps= 211.3k | ep=1592 WR= 75.1% avgR=14.2 | pg=-0.0002 vf=0.426 kl=0.0002 | entT=0.180 entC=2.02 entF=1.32
+[PFSP-STATS@upd=600] exp_g3(s2r=1):ema=97.4%/cum=92.3%(g=1239,st=818929,sw=3) | exp_macro(s2r=1):ema=96.6%/cum=90.6%(g=2872,st=2067505,sw=8) | prior_self(s2r=1):ema=93.2%/cum=81.1%(g=5025,st=3782204,sw=14) | v4_macro_v1(s2r=1):ema=88.6%/cum=85.9%(g=2797,st=2158188,sw=8) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=85.6%/cum=64.4%(g=10121,st=7501027,sw=26) | newest_c1_e2_cross(s2r=1):ema=85.2%/cum=56.2%(g=6969,st=5001886,sw=18) | spatial_c2(s2r=1):ema=54.3%/cum=50.0%(g=2679,st=1967242,sw=7)
+upd=  610 | sps= 211.1k | ep=1565 WR= 77.4% avgR=14.2 | pg=-0.0003 vf=0.430 kl=0.0002 | entT=0.183 entC=2.00 entF=1.35
+upd=  620 | sps= 211.0k | ep=1619 WR= 77.6% avgR=14.2 | pg=-0.0004 vf=0.400 kl=0.0002 | entT=0.184 entC=1.99 entF=1.32
+upd=  630 | sps= 210.9k | ep=1584 WR= 78.9% avgR=13.9 | pg=-0.0002 vf=0.440 kl=0.0001 | entT=0.176 entC=1.89 entF=1.33
+upd=  640 | sps= 210.8k | ep=1578 WR= 73.8% avgR=14.2 | pg=-0.0002 vf=0.483 kl=0.0002 | entT=0.179 entC=1.99 entF=1.31
+upd=  650 | sps= 210.7k | ep=1595 WR= 72.5% avgR=14.2 | pg=-0.0003 vf=0.453 kl=0.0002 | entT=0.185 entC=2.05 entF=1.35
+[PFSP-STATS@upd=650] exp_g3(s2r=1):ema=97.1%/cum=93.3%(g=1638,st=1090162,sw=4) | exp_macro(s2r=1):ema=96.8%/cum=91.5%(g=3537,st=2483102,sw=9) | prior_self(s2r=1):ema=94.7%/cum=81.9%(g=5354,st=4028290,sw=15) | v4_macro_v1(s2r=1):ema=88.6%/cum=85.9%(g=2797,st=2158188,sw=8) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=90.5%/cum=66.3%(g=10940,st=8069177,sw=28) | newest_c1_e2_cross(s2r=1):ema=84.6%/cum=57.5%(g=7312,st=5314246,sw=20) | spatial_c2(s2r=1):ema=50.2%/cum=49.9%(g=2915,st=2201816,sw=8)
+upd=  660 | sps= 210.6k | ep=1594 WR= 73.4% avgR=14.2 | pg=-0.0002 vf=0.464 kl=0.0001 | entT=0.182 entC=1.98 entF=1.31
+upd=  670 | sps= 210.5k | ep=1574 WR= 75.5% avgR=14.2 | pg=-0.0004 vf=0.479 kl=0.0002 | entT=0.182 entC=1.88 entF=1.27
+upd=  680 | sps= 210.5k | ep=1596 WR= 75.0% avgR=14.3 | pg=-0.0003 vf=0.446 kl=0.0001 | entT=0.182 entC=1.89 entF=1.29
+upd=  690 | sps= 210.4k | ep=1567 WR= 70.0% avgR=14.2 | pg=-0.0003 vf=0.503 kl=0.0001 | entT=0.181 entC=2.03 entF=1.32
+upd=  700 | sps= 210.4k | ep=1623 WR= 75.5% avgR=14.2 | pg=-0.0003 vf=0.488 kl=0.0001 | entT=0.177 entC=1.84 entF=1.27
+[PFSP-STATS@upd=700] exp_g3(s2r=1):ema=97.1%/cum=93.3%(g=1638,st=1090162,sw=4) | exp_macro(s2r=1):ema=96.8%/cum=91.5%(g=3537,st=2483102,sw=9) | prior_self(s2r=1):ema=94.7%/cum=81.9%(g=5354,st=4062444,sw=16) | v4_macro_v1(s2r=1):ema=88.6%/cum=85.9%(g=2797,st=2158188,sw=8) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=92.7%/cum=68.5%(g=12053,st=8885647,sw=31) | newest_c1_e2_cross(s2r=1):ema=86.0%/cum=61.7%(g=8574,st=6255916,sw=23) | spatial_c2(s2r=1):ema=53.5%/cum=50.6%(g=3343,st=2457522,sw=9)
+upd=  710 | sps= 210.3k | ep=1565 WR= 75.2% avgR=14.2 | pg=-0.0003 vf=0.517 kl=0.0002 | entT=0.169 entC=1.80 entF=1.35
+upd=  720 | sps= 210.2k | ep=1561 WR= 68.7% avgR=14.3 | pg=-0.0003 vf=0.483 kl=0.0001 | entT=0.171 entC=1.87 entF=1.34
+upd=  730 | sps= 210.2k | ep=1609 WR= 70.0% avgR=14.2 | pg=-0.0002 vf=0.449 kl=0.0000 | entT=0.179 entC=1.77 entF=1.25
+upd=  740 | sps= 210.1k | ep=1576 WR= 78.5% avgR=14.3 | pg=-0.0003 vf=0.413 kl=0.0001 | entT=0.166 entC=1.66 entF=1.23
+upd=  750 | sps= 210.1k | ep=1580 WR= 76.1% avgR=14.2 | pg=-0.0003 vf=0.457 kl=0.0001 | entT=0.173 entC=1.84 entF=1.21
+[PFSP-STATS@upd=750] exp_g3(s2r=1):ema=97.1%/cum=93.3%(g=1638,st=1090162,sw=4) | exp_macro(s2r=1):ema=96.8%/cum=91.5%(g=3537,st=2483102,sw=9) | prior_self(s2r=1):ema=94.3%/cum=82.7%(g=5743,st=4318511,sw=16) | v4_macro_v1(s2r=1):ema=91.9%/cum=86.7%(g=3177,st=2448997,sw=9) | v4_psro_g3(s2r=1):ema=83.7%/cum=82.2%(g=1688,st=1279019,sw=5) | newest_c1_e1_self(s2r=1):ema=89.4%/cum=69.1%(g=12403,st=9264913,sw=33) | newest_c1_e2_cross(s2r=1):ema=86.3%/cum=63.9%(g=9470,st=6837408,sw=25) | spatial_c2(s2r=1):ema=56.5%/cum=51.7%(g=4077,st=2997888,sw=11)
+upd=  760 | sps= 210.0k | ep=1577 WR= 78.1% avgR=14.3 | pg=-0.0002 vf=0.410 kl=0.0002 | entT=0.173 entC=1.84 entF=1.27
+upd=  770 | sps= 209.9k | ep=1598 WR= 75.9% avgR=14.2 | pg=-0.0003 vf=0.447 kl=0.0001 | entT=0.185 entC=1.85 entF=1.24
+upd=  780 | sps= 209.9k | ep=1580 WR= 77.4% avgR=14.1 | pg=-0.0003 vf=0.416 kl=0.0002 | entT=0.179 entC=1.76 entF=1.21
+upd=  790 | sps= 209.8k | ep=1610 WR= 74.5% avgR=14.1 | pg=-0.0002 vf=0.446 kl=0.0001 | entT=0.180 entC=1.72 entF=1.17
+upd=  800 | sps= 209.8k | ep=1596 WR= 77.8% avgR=14.3 | pg=-0.0002 vf=0.433 kl=0.0001 | entT=0.175 entC=1.67 entF=1.22
+[CYCLE] Saved persistent cycle snapshot -> checkpoints_phase2\pool_b\spatial_c3.pt
+[PFSP-STATS@upd=800] exp_g3(s2r=1):ema=97.2%/cum=93.9%(g=2081,st=1399640,sw=5) | exp_macro(s2r=1):ema=96.8%/cum=91.5%(g=3537,st=2483102,sw=9) | prior_self(s2r=1):ema=94.3%/cum=82.7%(g=5743,st=4318511,sw=16) | v4_macro_v1(s2r=1):ema=93.2%/cum=88.1%(g=3888,st=2996231,sw=11) | v4_psro_g3(s2r=1):ema=90.0%/cum=83.4%(g=2077,st=1577057,sw=6) | newest_c1_e1_self(s2r=1):ema=92.1%/cum=69.7%(g=12723,st=9377082,sw=33) | newest_c1_e2_cross(s2r=1):ema=86.2%/cum=65.8%(g=10386,st=7618489,sw=28) | spatial_c2(s2r=1):ema=56.5%/cum=51.7%(g=4077,st=2997888,sw=11) | spatial_c3(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)

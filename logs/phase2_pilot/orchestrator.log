@@ -1,0 +1,95 @@
+[2026-12-24T09:29:04Z] [INIT] Phase 2 Pilot Orchestrator | git=778138f | sim_hash=f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc (btdb-sim-v2026.4-parity) | V4_MASK_VERSION=v4-mask-2026.4-ace2s-24sends
+[2026-12-24T09:29:04Z] [INIT] Verified all 7 legacy v2026.3 checkpoints.
+[2026-12-24T09:29:04Z] === STAGE 1: Rebaseline 4 Fresh v2026.4 Exploiters vs Frozen Step 2a Incumbents ===
+[2026-12-24T09:29:04Z] [TARGET] Verified isolated dir checkpoints_phase2\stage1_targets\lam095_s302 (target_lam095_s302.pt, sha=78bd36c13c50, legacy=True)
+[2026-12-24T09:29:04Z] [START] Stage `stage1_c1_e1_self_a` (target=lam095_s302, init=checkpoints_step2a\lam095_s302\spatial_latest.pt, seed=5101, allow_init_mismatch=True, allow_league_mismatch=True)
+[2026-12-24T09:37:24Z] [DONE]  Stage `stage1_c1_e1_self_a` in 8.33 min | L=1024 | transitions=85,196,800
+[2026-12-24T09:37:24Z] [TARGET] Verified isolated dir checkpoints_phase2\stage1_targets\lam095_s302 (target_lam095_s302.pt, sha=78bd36c13c50, legacy=True)
+[2026-12-24T09:37:24Z] [START] Stage `stage1_c1_e2_cross_a` (target=lam095_s302, init=checkpoints_psro\exp_g3\spatial_latest.pt, seed=5102, allow_init_mismatch=True, allow_league_mismatch=True)
+[2026-12-24T09:45:47Z] [DONE]  Stage `stage1_c1_e2_cross_a` in 8.39 min | L=1024 | transitions=85,196,800
+[2026-12-24T09:45:47Z] [TARGET] Verified isolated dir checkpoints_phase2\stage1_targets\lam099_s301 (target_lam099_s301.pt, sha=1f9c30f3c0c5, legacy=True)
+[2026-12-24T09:45:47Z] [START] Stage `stage1_c1_e1_self_b` (target=lam099_s301, init=checkpoints_step2a\lam099_s301\spatial_latest.pt, seed=5201, allow_init_mismatch=True, allow_league_mismatch=True)
+[2026-12-24T09:54:08Z] [DONE]  Stage `stage1_c1_e1_self_b` in 8.33 min | L=1024 | transitions=85,196,800
+[2026-12-24T09:54:08Z] [TARGET] Verified isolated dir checkpoints_phase2\stage1_targets\lam099_s301 (target_lam099_s301.pt, sha=1f9c30f3c0c5, legacy=True)
+[2026-12-24T09:54:08Z] [START] Stage `stage1_c1_e2_cross_b` (target=lam099_s301, init=checkpoints_macro_v1\exploiter_vs_macro_v1\spatial_latest.pt, seed=5202, allow_init_mismatch=True, allow_league_mismatch=True)
+[2026-12-24T10:02:32Z] [DONE]  Stage `stage1_c1_e2_cross_b` in 8.40 min | L=1024 | transitions=85,196,800
+[2026-12-24T10:02:32Z] === STAGE 2: 1-Cycle, 2-Lineage V4 Pilot (800 Updates Each) ===
+[2026-12-24T10:02:33Z] [POOL] Verified isolated 7-opponent pool at checkpoints_phase2\pool_a: ['exp_g3.pt', 'exp_macro.pt', 'newest_c1_e1_self.pt', 'newest_c1_e2_cross.pt', 'prior_self.pt', 'v4_macro_v1.pt', 'v4_psro_g3.pt']
+[2026-12-24T10:02:33Z] [START] Stage `stage2_pilot_a_lam095` (lineage=A, lam=0.95, ent=0.002->0.0004, seed=6101, pool=checkpoints_phase2\pool_a)
+[2026-12-24T10:13:30Z] [DONE]  Stage `stage2_pilot_a_lam095` in 10.96 min | L=1344 | transitions=137,625,600 | [PFSP-STATS@upd=800] exp_g3(s2r=1):ema=90.3%/cum=86.6%(g=3978,st=2632953,sw=9) | exp_macro(s2r=1):ema=87.6%/cum=87.5%(g=2270,st=1632010,sw=6) | prior_self(s2r=1):ema=88.6%/cum=73.1%(g=6785,st=5028898,sw=18) | v4_macro_v1(s2r=1):ema=87.2%/cum=78.1%(g=2582,st=2081326,sw=7) | v4_psro_g3(s2r=1):ema=85.2%/cum=77.8%(g=3944,st=3162306,sw=11) | newest_c1_e1_self(s2r=1):ema=92.4%/cum=66.4%(g=6846,st=5205221,sw=19) | newest_c1_e2_cross(s2r=1):ema=73.3%/cum=41.7%(g=13368,st=9792243,sw=31) | spatial_c2(s2r=1):ema=78.8%/cum=67.3%(g=4347,st=3233043,sw=11) | spatial_c3(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)
+[2026-12-24T10:13:32Z] [POOL] Verified isolated 7-opponent pool at checkpoints_phase2\pool_b: ['exp_g3.pt', 'exp_macro.pt', 'newest_c1_e1_self.pt', 'newest_c1_e2_cross.pt', 'prior_self.pt', 'v4_macro_v1.pt', 'v4_psro_g3.pt']
+[2026-12-24T10:13:32Z] [START] Stage `stage2_pilot_b_lam099` (lineage=B, lam=0.99, ent=0.001->0.0003, seed=6201, pool=checkpoints_phase2\pool_b)
+[2026-12-24T10:24:33Z] [DONE]  Stage `stage2_pilot_b_lam099` in 11.02 min | L=1344 | transitions=137,625,600 | [PFSP-STATS@upd=800] exp_g3(s2r=1):ema=97.2%/cum=93.9%(g=2081,st=1399640,sw=5) | exp_macro(s2r=1):ema=96.8%/cum=91.5%(g=3537,st=2483102,sw=9) | prior_self(s2r=1):ema=94.3%/cum=82.7%(g=5743,st=4318511,sw=16) | v4_macro_v1(s2r=1):ema=93.2%/cum=88.1%(g=3888,st=2996231,sw=11) | v4_psro_g3(s2r=1):ema=90.0%/cum=83.4%(g=2077,st=1577057,sw=6) | newest_c1_e1_self(s2r=1):ema=92.1%/cum=69.7%(g=12723,st=9377082,sw=33) | newest_c1_e2_cross(s2r=1):ema=86.2%/cum=65.8%(g=10386,st=7618489,sw=28) | spatial_c2(s2r=1):ema=56.5%/cum=51.7%(g=4077,st=2997888,sw=11) | spatial_c3(s2r=1):ema=50.0%/cum=0.0%(g=0,st=0,sw=0)
+[2026-12-24T10:24:33Z] === STAGE 3: Post-Pilot Fresh Exploitability Check (4 Fresh 650-Update Exploiters) ===
+[2026-12-24T10:24:33Z] [TARGET] Verified isolated dir checkpoints_phase2\stage3_targets\pilot_a_lam095 (target_pilot_a_lam095.pt, sha=13ac376ef410, legacy=False)
+[2026-12-24T10:24:33Z] [START] Stage `stage3_post_e1_self_a` (target=pilot_a_lam095, init=checkpoints_phase2\pilot_a_lam095\spatial_latest.pt, seed=7101, allow_init_mismatch=False, allow_league_mismatch=False)
+[2026-12-24T10:32:58Z] [DONE]  Stage `stage3_post_e1_self_a` in 8.41 min | L=1024 | transitions=85,196,800
+[2026-12-24T10:32:58Z] [TARGET] Verified isolated dir checkpoints_phase2\stage3_targets\pilot_a_lam095 (target_pilot_a_lam095.pt, sha=13ac376ef410, legacy=False)
+[2026-12-24T10:32:58Z] [START] Stage `stage3_post_e2_cross_a` (target=pilot_a_lam095, init=checkpoints_psro\exp_g3\spatial_latest.pt, seed=7102, allow_init_mismatch=True, allow_league_mismatch=False)
+[2026-12-24T10:41:21Z] [DONE]  Stage `stage3_post_e2_cross_a` in 8.39 min | L=1024 | transitions=85,196,800
+[2026-12-24T10:41:21Z] [TARGET] Verified isolated dir checkpoints_phase2\stage3_targets\pilot_b_lam099 (target_pilot_b_lam099.pt, sha=660454a1b37d, legacy=False)
+[2026-12-24T10:41:22Z] [START] Stage `stage3_post_e1_self_b` (target=pilot_b_lam099, init=checkpoints_phase2\pilot_b_lam099\spatial_latest.pt, seed=7201, allow_init_mismatch=False, allow_league_mismatch=False)
+[2026-12-24T10:49:36Z] [DONE]  Stage `stage3_post_e1_self_b` in 8.25 min | L=1024 | transitions=85,196,800
+[2026-12-24T10:49:37Z] [TARGET] Verified isolated dir checkpoints_phase2\stage3_targets\pilot_b_lam099 (target_pilot_b_lam099.pt, sha=660454a1b37d, legacy=False)
+[2026-12-24T10:49:37Z] [START] Stage `stage3_post_e2_cross_b` (target=pilot_b_lam099, init=checkpoints_macro_v1\exploiter_vs_macro_v1\spatial_latest.pt, seed=7202, allow_init_mismatch=True, allow_league_mismatch=False)
+[2026-12-24T10:57:54Z] [DONE]  Stage `stage3_post_e2_cross_b` in 8.29 min | L=1024 | transitions=85,196,800
+[2026-12-24T10:57:54Z] === STAGE 4: Full G1-G5 Gate Evaluation & Branch Triggers ===
+[2026-12-24T10:57:55Z] [EVAL] Total cells=55 | cached=0 | to_run=55
+[2026-12-24T10:58:06Z] [EVAL 1/55] s1_exp|c1_e1_self_a|lam095_s302: 392-0-8 score=98.00% [96.50%, 99.25%] avgR=11.91 R20+=0.0% UpgF=0.00 AceCyc=2.07 (10.7s)
+[2026-12-24T10:58:14Z] [EVAL 2/55] s1_exp|c1_e2_cross_a|lam095_s302: 400-0-0 score=100.00% [100.00%, 100.00%] avgR=11.25 R20+=0.0% UpgF=0.00 AceCyc=0.00 (8.7s)
+[2026-12-24T10:58:23Z] [EVAL 3/55] s1_exp|c1_e1_self_b|lam099_s301: 400-0-0 score=100.00% [100.00%, 100.00%] avgR=13.00 R20+=0.0% UpgF=0.00 AceCyc=1.09 (8.4s)
+[2026-12-24T10:58:32Z] [EVAL 4/55] s1_exp|c1_e2_cross_b|lam099_s301: 399-0-1 score=99.75% [99.25%, 100.00%] avgR=11.30 R20+=0.0% UpgF=0.00 AceCyc=10.66 (9.6s)
+[2026-12-24T10:58:47Z] [EVAL 5/55] base_v2026_4|lam095_s302|v4_macro_v1: 324-1-75 score=81.12% [77.50%, 84.75%] avgR=13.94 R20+=0.0% UpgF=0.00 AceCyc=7.09 (14.2s)
+[2026-12-24T10:58:56Z] [EVAL 6/55] base_v2026_4|lam095_s302|exp_macro: 398-0-2 score=99.50% [98.75%, 100.00%] avgR=10.80 R20+=0.0% UpgF=0.00 AceCyc=0.47 (9.6s)
+[2026-12-24T10:59:06Z] [EVAL 7/55] base_v2026_4|lam095_s302|exp_g3: 389-0-11 score=97.25% [95.50%, 98.75%] avgR=10.57 R20+=0.0% UpgF=0.01 AceCyc=0.43 (10.0s)
+[2026-12-24T10:59:21Z] [EVAL 8/55] base_v2026_4|lam095_s302|v4_psro_g3: 340-1-59 score=85.12% [81.62%, 88.50%] avgR=14.07 R20+=0.0% UpgF=0.00 AceCyc=3.58 (14.5s)
+[2026-12-24T10:59:36Z] [EVAL 9/55] base_v2026_4|lam095_s302|baked_W: 380-0-20 score=95.00% [92.75%, 97.00%] avgR=13.97 R20+=3.0% UpgF=0.00 AceCyc=3.96 (15.4s)
+[2026-12-24T10:59:50Z] [EVAL 10/55] base_v2026_4|lam099_s301|v4_macro_v1: 325-2-73 score=81.50% [77.50%, 85.25%] avgR=15.05 R20+=0.0% UpgF=0.00 AceCyc=6.35 (14.4s)
+[2026-12-24T11:00:02Z] [EVAL 11/55] base_v2026_4|lam099_s301|exp_macro: 375-1-24 score=93.88% [91.50%, 96.00%] avgR=11.21 R20+=0.0% UpgF=0.00 AceCyc=1.66 (11.2s)
+[2026-12-24T11:00:12Z] [EVAL 12/55] base_v2026_4|lam099_s301|exp_g3: 396-0-4 score=99.00% [98.00%, 99.75%] avgR=11.05 R20+=0.0% UpgF=0.00 AceCyc=1.27 (10.2s)
+[2026-12-24T11:00:26Z] [EVAL 13/55] base_v2026_4|lam099_s301|v4_psro_g3: 304-1-95 score=76.12% [72.00%, 80.25%] avgR=15.28 R20+=0.0% UpgF=0.00 AceCyc=4.50 (14.4s)
+[2026-12-24T11:00:42Z] [EVAL 14/55] base_v2026_4|lam099_s301|baked_W: 211-0-189 score=52.75% [48.00%, 57.75%] avgR=18.14 R20+=45.0% UpgF=0.01 AceCyc=33.20 (15.7s)
+[2026-12-24T11:00:52Z] [EVAL 15/55] g1_exp|post_e1_self_a|pilot_a_lam095: 381-1-18 score=95.38% [93.25%, 97.25%] avgR=12.84 R20+=0.0% UpgF=0.00 AceCyc=6.72 (10.0s)
+[2026-12-24T11:01:01Z] [EVAL 16/55] g1_exp|post_e2_cross_a|pilot_a_lam095: 399-0-1 score=99.75% [99.25%, 100.00%] avgR=10.94 R20+=0.0% UpgF=0.00 AceCyc=0.19 (9.3s)
+[2026-12-24T11:01:09Z] [EVAL 17/55] g1_exp|post_e1_self_b|pilot_b_lam099: 381-1-18 score=95.38% [93.25%, 97.38%] avgR=13.00 R20+=0.0% UpgF=0.00 AceCyc=18.81 (8.1s)
+[2026-12-24T11:01:19Z] [EVAL 18/55] g1_exp|post_e2_cross_b|pilot_b_lam099: 180-0-220 score=45.00% [40.00%, 50.00%] avgR=11.60 R20+=0.0% UpgF=0.00 AceCyc=27.14 (9.6s)
+[2026-12-24T11:01:32Z] [EVAL 19/55] pilot_native|pilot_a_lam095|v4_macro_v1: 395-0-5 score=98.75% [97.50%, 99.75%] avgR=13.21 R20+=0.0% UpgF=0.00 AceCyc=0.30 (13.1s)
+[2026-12-24T11:01:44Z] [EVAL 20/55] pilot_native|pilot_a_lam095|exp_macro: 395-0-5 score=98.75% [97.50%, 99.75%] avgR=12.90 R20+=0.0% UpgF=0.00 AceCyc=0.38 (11.8s)
+[2026-12-24T11:01:54Z] [EVAL 21/55] pilot_native|pilot_a_lam095|exp_g3: 392-0-8 score=98.00% [96.50%, 99.25%] avgR=12.09 R20+=0.0% UpgF=0.00 AceCyc=1.03 (10.2s)
+[2026-12-24T11:02:08Z] [EVAL 22/55] pilot_native|pilot_a_lam095|v4_psro_g3: 387-0-13 score=96.75% [94.75%, 98.50%] avgR=13.14 R20+=0.0% UpgF=0.00 AceCyc=0.59 (13.7s)
+[2026-12-24T11:02:17Z] [EVAL 23/55] pilot_native|pilot_a_lam095|c1_e1_self_a: 386-0-14 score=96.50% [94.75%, 98.25%] avgR=12.99 R20+=0.0% UpgF=0.00 AceCyc=0.35 (9.7s)
+[2026-12-24T11:02:27Z] [EVAL 24/55] pilot_native|pilot_a_lam095|c1_e2_cross_a: 353-1-46 score=88.38% [85.25%, 91.38%] avgR=12.92 R20+=0.0% UpgF=0.00 AceCyc=2.24 (9.9s)
+[2026-12-24T11:02:36Z] [EVAL 25/55] pilot_native|pilot_a_lam095|lam095_s302: 391-0-9 score=97.75% [96.25%, 99.00%] avgR=12.98 R20+=0.0% UpgF=0.00 AceCyc=0.37 (8.5s)
+[2026-12-24T11:02:49Z] [EVAL 26/55] pilot_native|pilot_a_lam095|baked_W: 399-0-1 score=99.75% [99.25%, 100.00%] avgR=12.18 R20+=0.2% UpgF=0.00 AceCyc=0.11 (13.6s)
+[2026-12-24T11:03:00Z] [EVAL 27/55] pilot_native|pilot_a_lam095|pilot_a_lam095: 192-16-192 score=50.00% [50.00%, 50.00%] avgR=12.98 R20+=0.0% UpgF=0.00 AceCyc=1.55 (10.5s)
+[2026-12-24T11:03:13Z] [EVAL 28/55] pilot_native|pilot_b_lam099|v4_macro_v1: 394-0-6 score=98.50% [97.25%, 99.50%] avgR=13.21 R20+=0.0% UpgF=0.00 AceCyc=0.10 (12.7s)
+[2026-12-24T11:03:22Z] [EVAL 29/55] pilot_native|pilot_b_lam099|exp_macro: 399-0-1 score=99.75% [99.25%, 100.00%] avgR=13.11 R20+=0.0% UpgF=0.00 AceCyc=0.12 (9.8s)
+[2026-12-24T11:03:32Z] [EVAL 30/55] pilot_native|pilot_b_lam099|exp_g3: 397-0-3 score=99.25% [98.25%, 100.00%] avgR=11.97 R20+=0.0% UpgF=0.00 AceCyc=0.14 (10.1s)
+[2026-12-24T11:03:45Z] [EVAL 31/55] pilot_native|pilot_b_lam099|v4_psro_g3: 385-0-15 score=96.25% [94.25%, 98.00%] avgR=13.11 R20+=0.0% UpgF=0.00 AceCyc=0.26 (12.7s)
+[2026-12-24T11:03:53Z] [EVAL 32/55] pilot_native|pilot_b_lam099|c1_e1_self_b: 379-0-21 score=94.75% [92.25%, 97.25%] avgR=13.00 R20+=0.0% UpgF=0.00 AceCyc=0.31 (8.1s)
+[2026-12-24T11:04:03Z] [EVAL 33/55] pilot_native|pilot_b_lam099|c1_e2_cross_b: 358-1-41 score=89.62% [86.62%, 92.38%] avgR=12.93 R20+=0.0% UpgF=0.00 AceCyc=0.60 (9.5s)
+[2026-12-24T11:04:12Z] [EVAL 34/55] pilot_native|pilot_b_lam099|lam099_s301: 398-0-2 score=99.50% [98.75%, 100.00%] avgR=13.02 R20+=0.0% UpgF=0.00 AceCyc=0.10 (9.5s)
+[2026-12-24T11:04:24Z] [EVAL 35/55] pilot_native|pilot_b_lam099|baked_W: 397-0-3 score=99.25% [98.25%, 100.00%] avgR=13.14 R20+=0.8% UpgF=0.00 AceCyc=0.20 (12.0s)
+[2026-12-24T11:04:33Z] [EVAL 36/55] pilot_native|pilot_b_lam099|pilot_b_lam099: 182-36-182 score=50.00% [50.00%, 50.00%] avgR=13.00 R20+=0.0% UpgF=0.00 AceCyc=0.50 (8.7s)
+[2026-12-24T11:04:41Z] [EVAL 37/55] pilot_h2h|pilot_a_lam095|pilot_b_lam099: 205-13-182 score=52.88% [48.25%, 57.63%] avgR=12.99 R20+=0.0% UpgF=0.00 AceCyc=1.11 (8.5s)
+[2026-12-24T11:04:52Z] [EVAL 38/55] g3_dec|pilot_a_lam095|t0.5/greedy|v4_macro_v1: 396-0-4 score=99.00% [98.00%, 99.75%] avgR=13.12 R20+=0.0% UpgF=0.00 AceCyc=0.00 (11.0s)
+[2026-12-24T11:05:06Z] [EVAL 39/55] g3_dec|pilot_a_lam095|t0.5/stoch|v4_macro_v1: 398-0-2 score=99.50% [98.75%, 100.00%] avgR=13.17 R20+=0.0% UpgF=0.00 AceCyc=0.01 (13.1s)
+[2026-12-24T11:05:19Z] [EVAL 40/55] g3_dec|pilot_a_lam095|t0.75/stoch|v4_macro_v1: 398-0-2 score=99.50% [98.75%, 100.00%] avgR=13.21 R20+=0.0% UpgF=0.00 AceCyc=0.06 (13.6s)
+[2026-12-24T11:05:31Z] [EVAL 41/55] g3_dec|pilot_a_lam095|t0.5/greedy|exp_macro: 386-0-14 score=96.50% [94.75%, 98.25%] avgR=13.00 R20+=0.0% UpgF=0.00 AceCyc=0.01 (11.7s)
+[2026-12-24T11:05:44Z] [EVAL 42/55] g3_dec|pilot_a_lam095|t0.5/stoch|exp_macro: 381-0-19 score=95.25% [93.00%, 97.25%] avgR=12.95 R20+=0.0% UpgF=0.00 AceCyc=0.01 (12.6s)
+[2026-12-24T11:05:57Z] [EVAL 43/55] g3_dec|pilot_a_lam095|t0.75/stoch|exp_macro: 389-0-11 score=97.25% [95.50%, 98.75%] avgR=13.01 R20+=0.0% UpgF=0.00 AceCyc=0.08 (13.1s)
+[2026-12-24T11:06:06Z] [EVAL 44/55] g3_dec|pilot_a_lam095|t0.5/greedy|exp_g3: 343-0-57 score=85.75% [82.00%, 89.25%] avgR=11.86 R20+=0.0% UpgF=0.00 AceCyc=0.04 (9.9s)
+[2026-12-24T11:06:17Z] [EVAL 45/55] g3_dec|pilot_a_lam095|t0.5/stoch|exp_g3: 344-0-56 score=86.00% [82.75%, 89.25%] avgR=11.76 R20+=0.0% UpgF=0.00 AceCyc=0.02 (10.6s)
+[2026-12-24T11:06:28Z] [EVAL 46/55] g3_dec|pilot_a_lam095|t0.75/stoch|exp_g3: 359-0-41 score=89.75% [86.75%, 92.50%] avgR=11.82 R20+=0.0% UpgF=0.00 AceCyc=0.35 (11.0s)
+[2026-12-24T11:06:38Z] [EVAL 47/55] g3_dec|pilot_b_lam099|t0.5/greedy|v4_macro_v1: 400-0-0 score=100.00% [100.00%, 100.00%] avgR=13.06 R20+=0.0% UpgF=0.00 AceCyc=0.00 (10.2s)
+[2026-12-24T11:06:50Z] [EVAL 48/55] g3_dec|pilot_b_lam099|t0.5/stoch|v4_macro_v1: 397-0-3 score=99.25% [98.25%, 100.00%] avgR=13.07 R20+=0.0% UpgF=0.00 AceCyc=0.00 (12.1s)
+[2026-12-24T11:07:02Z] [EVAL 49/55] g3_dec|pilot_b_lam099|t0.75/stoch|v4_macro_v1: 399-0-1 score=99.75% [99.25%, 100.00%] avgR=13.09 R20+=0.0% UpgF=0.00 AceCyc=0.00 (11.8s)
+[2026-12-24T11:07:11Z] [EVAL 50/55] g3_dec|pilot_b_lam099|t0.5/greedy|exp_macro: 400-0-0 score=100.00% [100.00%, 100.00%] avgR=13.04 R20+=0.0% UpgF=0.00 AceCyc=0.00 (8.9s)
+[2026-12-24T11:07:21Z] [EVAL 51/55] g3_dec|pilot_b_lam099|t0.5/stoch|exp_macro: 399-0-1 score=99.75% [99.25%, 100.00%] avgR=13.05 R20+=0.0% UpgF=0.00 AceCyc=0.00 (10.0s)
+[2026-12-24T11:07:31Z] [EVAL 52/55] g3_dec|pilot_b_lam099|t0.75/stoch|exp_macro: 400-0-0 score=100.00% [100.00%, 100.00%] avgR=13.07 R20+=0.0% UpgF=0.00 AceCyc=0.01 (9.6s)
+[2026-12-24T11:07:40Z] [EVAL 53/55] g3_dec|pilot_b_lam099|t0.5/greedy|exp_g3: 399-0-1 score=99.75% [99.25%, 100.00%] avgR=12.15 R20+=0.0% UpgF=0.00 AceCyc=0.00 (8.9s)
+[2026-12-24T11:07:49Z] [EVAL 54/55] g3_dec|pilot_b_lam099|t0.5/stoch|exp_g3: 400-0-0 score=100.00% [100.00%, 100.00%] avgR=12.10 R20+=0.0% UpgF=0.00 AceCyc=0.00 (9.6s)
+[2026-12-24T11:07:59Z] [EVAL 55/55] g3_dec|pilot_b_lam099|t0.75/stoch|exp_g3: 400-0-0 score=100.00% [100.00%, 100.00%] avgR=12.04 R20+=0.0% UpgF=0.00 AceCyc=0.01 (9.6s)
+[2026-12-24T11:07:59Z] [EVAL] Wrote 22,000 per-game records to logs\phase2_pilot\games.jsonl
+[2026-12-24T11:07:59Z] [DONE] Wrote logs\phase2_pilot\scorecard.json and logs\phase2_pilot\scorecard.md
+[2026-12-24T11:07:59Z] [ALL DONE] Phase 2 Pilot Orchestrator finished cleanly.
