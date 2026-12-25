@@ -1790,7 +1790,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
     if args.fork_archive:
         from scripts.build_fork_archive import load_fork_archive
 
-        fork_snaps, fork_hdr = load_fork_archive(args.fork_archive, expected_sim_hash=sim_hash_val)
+        fork_snaps, fork_hdr = load_fork_archive(
+            args.fork_archive,
+            expected_sim_hash=(None if allow_hash_mismatch else sim_hash_val),
+        )
+        if allow_hash_mismatch and str(fork_hdr.get("sim_hash", "")) != str(sim_hash_val):
+            print(
+                f"[WARN] Fork archive sim_hash mismatch for {args.fork_archive}: "
+                f"archive='{fork_hdr.get('sim_hash', '')}' != env='{sim_hash_val}' (--allow-hash-mismatch enabled)",
+                file=sys.stderr,
+                flush=True,
+            )
         fork_snaps_list = list(fork_snaps)
         env.set_fork_archive(fork_snaps, float(args.fork_prob))
         print(
