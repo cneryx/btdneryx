@@ -1314,9 +1314,9 @@ def load_v5_model(
             else:
                 raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
     ckpt_mask_ver = str(ckpt.get("v5_mask_version", "") or "")
-    if ckpt_mask_ver and ckpt_mask_ver != V5_MASK_VERSION:
+    if ckpt_mask_ver != V5_MASK_VERSION:
         msg = (
-            f"v5_mask_version mismatch for {path}: ckpt='{ckpt_mask_ver}' != "
+            f"v5_mask_version mismatch for {path}: ckpt='{ckpt_mask_ver or '<missing>'}' != "
             f"env='{V5_MASK_VERSION}'"
         )
         if allow_hash_mismatch:
@@ -1619,6 +1619,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if "sim2real" not in ck_v4:
                 raise ValueError(f"V4 sparring checkpoint missing required 'sim2real' metadata: {fp}")
             s2r_flag = bool(ck_v4["sim2real"])
+            if bool(args.sim2real) and not s2r_flag:
+                raise ValueError(
+                    f"V4 sparring checkpoint {fp} has sim2real=False while --sim2real is enabled "
+                    "(refusing asymmetric privileged V4 opponent)."
+                )
             m_v4 = m_v4.to(device=device, dtype=amp_dtype).eval()
             for p_param in m_v4.parameters():
                 p_param.requires_grad_(False)
@@ -1765,32 +1770,46 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
     if args.league_dir and league_dir.exists():
         for fp in sorted(glob.glob(str(league_dir / "*.pt")), key=_natural_ckpt_key):
-            try:
-                ck = torch.load(fp, map_location="cpu", weights_only=False)
-                if ck.get("arch") == "v5_dfa_gru" and ck.get("spatial_arch") == place_mode:
-                    ck_h = str(ck.get("sim_hash", ""))
-                    if ck_h and ck_h != sim_hash_val and (not allow_hash_mismatch):
-                        print(f"[V5-PFSP] Skipping sim_hash-mismatched {fp} ({ck_h[:12]} != {sim_hash_val[:12]})", flush=True)
-                        continue
-                    league_sds.append({k: v.to(dtype=amp_dtype) for k, v in ck["model"].items()})
-                    league_names.append(Path(fp).stem)
-                    ck_z = str(ck.get("strategy_z", "")).strip().lower()
-                    if ck_z == "mix":
-                        ck_z = "uncond"
-                    elif ck_z not in STRATEGY_Z_MAP:
-                        ck_z = ""
-                    league_z_roles.append(ck_z)
-                    league_forbid_farm.append(bool(ck.get("forbid_farm", False)))
-                    league_disable_reserve.append(bool(ck.get("disable_reserve", False)))
-                    league_wait1_only.append(bool(ck.get("wait1_only", False)))
-                    league_wins.append(0.0)
-                    league_games.append(0.0)
-                    league_wins_r1.append(0.0)
-                    league_games_r1.append(0.0)
-                    league_wins_fork.append(0.0)
-                    league_games_fork.append(0.0)
-            except Exception:
-                pass
+            m_lg, ck = load_v5_model(
+                fp,
+                torch.device("cpu"),
+                expected_sim_hash=sim_hash_val,
+                allow_hash_mismatch=allow_hash_mismatch,
+            )
+            if str(ck.get("arch", "")) != "v5_dfa_gru":
+                raise ValueError(f"Non-V5 checkpoint in --league-dir {fp}: arch={ck.get('arch')!r}")
+            if m_lg.spatial_arch != place_mode:
+                raise ValueError(
+                    f"spatial_arch mismatch in --league-dir {fp}: {m_lg.spatial_arch} != {place_mode}"
+                )
+            if (
+                m_lg.z_dim != model.z_dim
+                or m_lg.hidden != model.hidden
+                or m_lg.gru_dim != model.gru_dim
+                or m_lg.ptr_dim != model.ptr_dim
+            ):
+                raise ValueError(
+                    f"Architecture mismatch in --league-dir {fp}: "
+                    f"(z={m_lg.z_dim}, h={m_lg.hidden}, g={m_lg.gru_dim}, ptr={m_lg.ptr_dim}) != "
+                    f"(z={model.z_dim}, h={model.hidden}, g={model.gru_dim}, ptr={model.ptr_dim})"
+                )
+            league_sds.append({k: v.to(dtype=amp_dtype) for k, v in m_lg.state_dict().items()})
+            league_names.append(Path(fp).stem)
+            ck_z = str(ck.get("strategy_z", "")).strip().lower()
+            if ck_z == "mix":
+                ck_z = "uncond"
+            elif ck_z not in STRATEGY_Z_MAP:
+                ck_z = ""
+            league_z_roles.append(ck_z)
+            league_forbid_farm.append(bool(ck.get("forbid_farm", False)))
+            league_disable_reserve.append(bool(ck.get("disable_reserve", False)))
+            league_wait1_only.append(bool(ck.get("wait1_only", False)))
+            league_wins.append(0.0)
+            league_games.append(0.0)
+            league_wins_r1.append(0.0)
+            league_games_r1.append(0.0)
+            league_wins_fork.append(0.0)
+            league_games_fork.append(0.0)
 
     has_league_slots = (n_ext > 0) and (args.league_frac > 0.0) and (len(league_sds) > 0 or args.cycle_updates > 0)
     n_pfsp = int(round(n_ext * float(args.league_frac))) if has_league_slots else 0
@@ -1909,11 +1928,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         payoff_nash_by_name[ak] = float(w)
 
     pfsp_mode = str(args.pfsp_mode)
-    if pfsp_mode == "nash" and (not args.payoff_json or not payoff_nash_by_name):
-        raise ValueError(
-            "--pfsp-mode nash requires --payoff-json with a valid H2H payoff matrix / Nash weights "
-            "(refusing to silently fall back to non-EMA 'hard')."
-        )
+    if pfsp_mode == "nash":
+        if not args.payoff_json or not payoff_nash_by_name:
+            raise ValueError(
+                "--pfsp-mode nash requires --payoff-json with a valid H2H payoff matrix / Nash weights "
+                "(refusing to silently fall back to non-EMA 'hard')."
+            )
+        missing_nash = [nm for nm in league_names if nm not in payoff_nash_by_name]
+        if missing_nash:
+            raise ValueError(
+                f"--pfsp-mode nash: unmatched league opponent(s) missing from --payoff-json Nash weights: "
+                f"{missing_nash} (available: {sorted(payoff_nash_by_name.keys())})"
+            )
 
     def _compute_pfsp_probs() -> np.ndarray:
         M = len(league_sds)
@@ -1922,10 +1948,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if pfsp_mode == "uniform":
             return np.full((M,), 1.0 / M, dtype=np.float64)
         if pfsp_mode == "nash":
-            weights = np.empty((M,), dtype=np.float64)
-            for i, name in enumerate(league_names):
-                w = payoff_nash_by_name.get(name, -1.0)
-                weights[i] = max(0.005, w) if w >= 0.0 else 0.05
+            missing_now = [nm for nm in league_names if nm not in payoff_nash_by_name]
+            if missing_now:
+                raise ValueError(
+                    f"--pfsp-mode nash: unmatched league opponent(s) missing from --payoff-json Nash weights: "
+                    f"{missing_now} (available: {sorted(payoff_nash_by_name.keys())})"
+                )
+            weights = np.array([float(payoff_nash_by_name[nm]) for nm in league_names], dtype=np.float64)
             return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
         weights = np.empty((M,), dtype=np.float64)
         for i, name in enumerate(league_names):
@@ -2112,15 +2141,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
     # Optional periodic Gumbel Counterfactual Search state (snapshots from env_v5)
     search_every = int(args.search_every)
-    search_enabled = (search_every > 0) and (place_mode == "oracle_ptr")
     if search_every > 0:
+        if not bool(getattr(args, "allow_broken_search", False)):
+            raise ValueError(
+                f"--search-every={search_every} requested, but inline Gumbel counterfactual search has unresolved "
+                "R6 audit blockers (truncated K=8 forward KL, argmax pl_loss entropy collapse, foreign opp_model "
+                "roots, step-indexed CRN). Keep --search-every 0, or pass --allow-broken-search explicitly for "
+                "debugging/tests only."
+            )
         print(
-            f"[WARN][SEARCH] --search-every={search_every} enabled, but inline Gumbel search has known "
-            "R6 audit blockers (truncated K=8 forward KL, argmax pl_loss entropy collapse, foreign opp_model roots, "
-            "step-indexed CRN). Keep --search-every 0 for production runs until fixed.",
+            f"[WARN][SEARCH] --search-every={search_every} enabled via --allow-broken-search (known R6 blockers).",
             file=sys.stderr,
             flush=True,
         )
+    search_enabled = (search_every > 0) and (place_mode == "oracle_ptr")
     search_trigger = None
     search_root_buf: deque = deque(maxlen=max(1, int(args.search_roots)))
     search_env = None
@@ -3699,6 +3733,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
     p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash"), default="hard")
     p.add_argument("--search-every", type=int, default=0, help="Run Gumbel counterfactual search + distill every N updates (0=off)")
+    p.add_argument("--allow-broken-search", action="store_true", help="Explicitly permit --search-every > 0 despite known R6 audit blockers (tests/debug only)")
     p.add_argument("--search-roots", type=int, default=16)
     p.add_argument("--search-k", type=int, default=8)
     p.add_argument("--search-r", type=int, default=2)

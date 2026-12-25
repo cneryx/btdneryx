@@ -54,6 +54,9 @@ ACT_NAMES = (
 )
 
 
+SEND_ACT_INDICES = frozenset(i for i, nm in enumerate(ACT_NAMES) if nm in SEND_NAMES)
+
+
 def log(msg: str) -> None:
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{ts}] {msg}", flush=True)
@@ -164,7 +167,7 @@ def audit_one(pol: OffsideDFAGruPolicy, mode: int, opp: OffsideDFAGruPolicy | No
             bb += 1
         elif ai in (59, 60):
             spk += 1
-        elif 36 <= ai <= 58:
+        elif ai in SEND_ACT_INDICES:
             sends += 1
         if ai not in (0, 62) and len(seq) < 16:
             seq.append(f"R{cur_r}:{ACT_NAMES[ai]}")

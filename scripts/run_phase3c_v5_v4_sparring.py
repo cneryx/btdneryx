@@ -113,8 +113,12 @@ from scripts.run_phase3b_v5_search import (
     eval_v5_vs_v5_mirrored,
 )
 
-EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
-EXPECTED_PHYSICS_VERSION = "btdb-sim-v2026.4-parity"
+# Historical Phase 3C ran on v2026.4; accept both historical v2026.4 and current v2026.5 parity hashes.
+HISTORICAL_SIM_HASH_V2026_4 = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+ACCEPTED_SIM_HASHES = {HISTORICAL_SIM_HASH_V2026_4, EXPECTED_SIM_HASH}
+ACCEPTED_PHYSICS_VERSIONS = {"btdb-sim-v2026.4-parity", "btdb-sim-v2026.5-parity"}
+EXPECTED_PHYSICS_VERSION = "btdb-sim-v2026.5-parity"
 
 TRAIN_FORK_ARCHIVE = REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_train.btdbarch"
 EVAL_FORK_ARCHIVE = REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_eval.btdbarch"
@@ -367,7 +371,7 @@ def train_fresh_v4_exploiter_vs_v5(
         torch.cuda.manual_seed_all(seed)
 
     sim_hash_val = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
-    assert sim_hash_val == EXPECTED_SIM_HASH
+    assert sim_hash_val in ACCEPTED_SIM_HASHES
 
     with open(log_file, "w", encoding="utf-8") as lfh:
         def _log(msg: str) -> None:
@@ -382,6 +386,7 @@ def train_fresh_v4_exploiter_vs_v5(
             vf_loss="bce",
             expected_sim_hash=sim_hash_val,
             allow_hash_mismatch=False,
+            for_training=True,
         )
         if not bool(ck_init.get("sim2real", False)):
             raise ValueError(f"Exploiter init ckpt {init_v4_ckpt} must have sim2real=True")
@@ -1101,7 +1106,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--rollout-steps", type=int, default=128)
     p.add_argument("--v4-league-frac", type=float, default=0.375)
     p.add_argument("--v4-pfsp-ema-alpha", type=float, default=0.005)
-    p.add_argument("--search-every", type=int, default=5)
+    p.add_argument("--search-every", type=int, default=0)
     p.add_argument("--search-roots", type=int, default=16)
     p.add_argument("--search-k", type=int, default=8)
     p.add_argument("--search-r", type=int, default=2)
@@ -1118,8 +1123,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = p.parse_args(argv)
 
     sim_hash = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
-    assert sim_hash == EXPECTED_SIM_HASH, f"Unexpected sim_hash: {sim_hash} != {EXPECTED_SIM_HASH}"
-    assert str(btdb_env.SIM_PHYSICS_VERSION) == EXPECTED_PHYSICS_VERSION
+    assert sim_hash in ACCEPTED_SIM_HASHES, f"Unexpected sim_hash: {sim_hash} not in {sorted(ACCEPTED_SIM_HASHES)}"
+    assert str(btdb_env.SIM_PHYSICS_VERSION) in ACCEPTED_PHYSICS_VERSIONS
 
     ckpt_root = REPO_ROOT / "checkpoints_phase3c"
     v5_ckpt_dir = ckpt_root / "v5_3c_sparring"
@@ -1382,7 +1387,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         f"- **Timestamp (UTC):** `{report['timestamp_utc']}` | **Eval Wall:** `{eval_wall_s:.1f}s`",
         f"- **Provenance:** `sim_hash={sim_hash}` | `version={btdb_env.SIM_PHYSICS_VERSION}`",
         f"- **Training Config:** init from `checkpoints_phase3b/v5_mw_search_fork25/latest.pt`, `oracle_ptr`, `Multi-Wait (1/4/12)`, `disable_reserve=True`, `sim2real=True`, `shaping=0.0`, `gamma=1.0`, `gae_lambda=0.995`, `lr=2.5e-4->3e-5` (cosine), `ent=0.0025->0.0004`, `sub_ent=0.05`, `N=1024` (`N_v5=640` `mode=23` + `N_v4=384` `mode=0` mixed V4 sparring), `v4_pfsp_ema_alpha={args.v4_pfsp_ema_alpha}`, `fork_prob=0.25` (`offside_v2026_4_r16_28_train.btdbarch`, burnin=`8`), inline Gumbel CRN search `every={args.search_every}, H={args.search_h}`.",
-        f"- **Pools (Zero `baked_W` in training):** V5 pool `{train_meta['v5_pool_seeded']}` (`cycle_updates=250`, `pfsp=nash`); Frozen V4 sparring pool `{train_meta['v4_pool_seeded']}`.",
+        f"- **Pools (Zero `baked_W` in training):** V5 pool `{train_meta['v5_pool_seeded']}` (`cycle_updates=250`, `pfsp=hard`); Frozen V4 sparring pool `{train_meta['v4_pool_seeded']}`.",
         f"- **Eval Protocol:** `200` fresh unused matched seeds (`100501..100700`), native `T=1.0`, `sim2real=True`, paired-by-seed bootstrap 95% CIs (`{BOOT_RESAMPLES}` resamples).",
         "",
         "## Training Summary",
@@ -1413,7 +1418,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "",
         hdr, sep,
     ])
-    for v4_name, _, p3b_ref in V4_EVAL_BENCHMARKS:
+    for v4_name, _, p3b_ref, _ in V4_EVAL_BENCHMARKS:
         c = v4_results[v4_name]
         ref_tag = f" [3B={p3b_ref:.2f}%, {c['delta_vs_3b_pp']:+.2f}pp]" if p3b_ref is not None else ""
         md.append(_fmt_cell_row(f"`v5_3c` vs `{v4_name}` (P0={c['as_p0_pct']:.1f}%, P1={c['as_p1_pct']:.1f}%){ref_tag}", c))

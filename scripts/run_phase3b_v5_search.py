@@ -81,8 +81,12 @@ from rl.train_v5 import (
 from scripts.build_fork_archive import load_fork_archive
 from scripts.eval_v5_scoreboard import BOT_MODE_REGISTRY, DEFAULT_BOT_POOL
 
-EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
-EXPECTED_PHYSICS_VERSION = "btdb-sim-v2026.4-parity"
+# Historical Phase 3B ran on v2026.4; accept both historical v2026.4 and current v2026.5 parity hashes.
+HISTORICAL_SIM_HASH_V2026_4 = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+ACCEPTED_SIM_HASHES = {HISTORICAL_SIM_HASH_V2026_4, EXPECTED_SIM_HASH}
+ACCEPTED_PHYSICS_VERSIONS = {"btdb-sim-v2026.4-parity", "btdb-sim-v2026.5-parity"}
+EXPECTED_PHYSICS_VERSION = "btdb-sim-v2026.5-parity"
 
 TRAIN_FORK_ARCHIVE = REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_train.btdbarch"
 EVAL_FORK_ARCHIVE = REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_eval.btdbarch"
@@ -1003,7 +1007,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--max-wall-seconds", type=float, default=2400.0)
     p.add_argument("--num-envs", type=int, default=1024)
     p.add_argument("--rollout-steps", type=int, default=128)
-    p.add_argument("--search-every", type=int, default=5)
+    p.add_argument("--search-every", type=int, default=0)
     p.add_argument("--search-roots", type=int, default=16)
     p.add_argument("--search-k", type=int, default=8)
     p.add_argument("--search-r", type=int, default=2)
@@ -1015,8 +1019,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = p.parse_args(argv)
 
     sim_hash = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
-    assert sim_hash == EXPECTED_SIM_HASH, f"Unexpected sim_hash: {sim_hash} != {EXPECTED_SIM_HASH}"
-    assert str(btdb_env.SIM_PHYSICS_VERSION) == EXPECTED_PHYSICS_VERSION, (
+    assert sim_hash in ACCEPTED_SIM_HASHES, f"Unexpected sim_hash: {sim_hash} not in {sorted(ACCEPTED_SIM_HASHES)}"
+    assert str(btdb_env.SIM_PHYSICS_VERSION) in ACCEPTED_PHYSICS_VERSIONS, (
         f"Unexpected physics version: {btdb_env.SIM_PHYSICS_VERSION}"
     )
 
@@ -1212,7 +1216,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "disable_reserve": True,
             "sim2real": True,
             "mode": 23,
-            "pfsp_mode": "nash",
+            "pfsp_mode": "hard",
             "league_frac": 0.5,
             "cycle_updates": 250,
             "num_envs": args.num_envs,
@@ -1253,7 +1257,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "",
         f"- **Timestamp (UTC):** `{report['timestamp_utc']}` | **Eval Wall:** `{eval_wall_s:.1f}s`",
         f"- **Provenance:** `sim_hash={sim_hash}` | `version={btdb_env.SIM_PHYSICS_VERSION}`",
-        f"- **Training Config:** init from `checkpoints_phase3a/v5_multiwait/latest.pt`, `oracle_ptr`, `Multi-Wait (1/4/12)`, `disable_reserve=True`, `sim2real=True`, `mode=23`, `pfsp=nash`, `cycle_updates=250`, isolated pool `checkpoints_phase3b/v5_pool/` (seeded: `v5_wait1.pt`, `v5_multiwait.pt`), `gamma=1.0`, `gae_lambda=0.995`, `shaping=0.0`, `ent=0.0025->0.0004`, `sub_ent=0.05`, `fork_prob=0.25` (`offside_v2026_4_r16_28_train.btdbarch`, burnin=`8`), inline Gumbel CRN search `every={args.search_every}, B={args.search_roots}, K={args.search_k}, R={args.search_r}, H={args.search_h}`.",
+        f"- **Training Config:** init from `checkpoints_phase3a/v5_multiwait/latest.pt`, `oracle_ptr`, `Multi-Wait (1/4/12)`, `disable_reserve=True`, `sim2real=True`, `mode=23`, `pfsp=hard`, `cycle_updates=250`, isolated pool `checkpoints_phase3b/v5_pool/` (seeded: `v5_wait1.pt`, `v5_multiwait.pt`), `gamma=1.0`, `gae_lambda=0.995`, `shaping=0.0`, `ent=0.0025->0.0004`, `sub_ent=0.05`, `fork_prob=0.25` (`offside_v2026_4_r16_28_train.btdbarch`, burnin=`8`), inline Gumbel CRN search `every={args.search_every}, B={args.search_roots}, K={args.search_k}, R={args.search_r}, H={args.search_h}`.",
         f"- **Eval Protocol:** `200` fresh unused matched seeds (`100001..100200`), native `T=1.0`, `sim2real=True`, paired-by-seed bootstrap 95% CIs (`{BOOT_RESAMPLES}` resamples).",
         "",
         "## Training Summary",
@@ -1290,7 +1294,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "",
         hdr, sep,
     ])
-    for v4_name, _ in V4_BENCHMARKS:
+    for v4_name, _, _ in V4_BENCHMARKS:
         c = v4_results[v4_name]
         md.append(_fmt_cell_row(f"`v5_3b` vs `{v4_name}` (P0={c['as_p0_pct']:.1f}%, P1={c['as_p1_pct']:.1f}%)", c))
     md.append(_fmt_cell_row("**`v5_3b` Pooled vs V4 (1600g)**", pooled_v4))

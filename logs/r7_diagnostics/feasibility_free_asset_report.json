@@ -1,0 +1,1121 @@
+{
+  "diagnostic": "diag2_feasibility_free_asset",
+  "timestamp_utc": "2026-12-24T23:07:22Z",
+  "git_rev": "c9a4105-dirty",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "sim_physics_version": "btdb-sim-v2026.5-parity",
+  "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+  "elapsed_s": 480.94,
+  "part2a_seed_range": [
+    103201,
+    103400
+  ],
+  "part2a_feasibility": {
+    "s2_stage2_unlocked": {
+      "completed": 400,
+      "wins": 364,
+      "draws": 0,
+      "losses": 36,
+      "wr_pct": 91.0,
+      "ci_lo_pct": 87.79,
+      "ci_hi_pct": 93.43,
+      "avg_round": 19.43,
+      "median_round": 20.0,
+      "max_round": 20,
+      "r18_pct": 98.8,
+      "r25_pct": 0.0,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 6.79,
+      "max_plantation": 2.9,
+      "max_republic": 0.0,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 0.0,
+      "smfc_acts": 2.33,
+      "tb_uses": 1.75,
+      "spikes_uses": 1.28,
+      "net_worth": {
+        "R12": {
+          "n": 400,
+          "dfa_nw_mean": 10838.0,
+          "opp_nw_mean": 7970.0,
+          "diff_mean": 2867.0
+        },
+        "R15": {
+          "n": 396,
+          "dfa_nw_mean": 14912.0,
+          "opp_nw_mean": 10931.0,
+          "diff_mean": 3981.0
+        },
+        "R18": {
+          "n": 395,
+          "dfa_nw_mean": 20648.0,
+          "opp_nw_mean": 14807.0,
+          "diff_mean": 5841.0
+        },
+        "R22": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 36,
+        "death_round_hist": {
+          "13": 2,
+          "14": 2,
+          "15": 1,
+          "18": 22,
+          "19": 7,
+          "20": 2
+        },
+        "sent_max_layer_hist": {
+          "MOAB": 10,
+          "Lead": 9,
+          "Ceramic": 7,
+          "Rainbow": 4,
+          "Zebra": 3,
+          "Pink": 2,
+          "White": 1
+        },
+        "ai_max_layer_hist": {
+          "Pink": 13,
+          "White": 9,
+          "Green": 5,
+          "Yellow": 4,
+          "Zebra": 2,
+          "Blue": 1,
+          "Black": 1,
+          "Rainbow": 1
+        },
+        "sent_camo_pct": 0.0,
+        "sent_regrow_pct": 0.0,
+        "mean_cash_at_death": 1497.0,
+        "mean_nw_at_death": 17353.0,
+        "sample_losses": [
+          {
+            "round": 13,
+            "cash": 509.0,
+            "sellable": 11540.0,
+            "net_worth": 12049.0,
+            "sent_rbe": 98.3,
+            "sent_max_layer": "White",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 6.0,
+            "ai_max_layer": "Green",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          },
+          {
+            "round": 13,
+            "cash": 813.9,
+            "sellable": 11540.0,
+            "net_worth": 12353.9,
+            "sent_rbe": 165.9,
+            "sent_max_layer": "Pink",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 10.0,
+            "ai_max_layer": "Yellow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          },
+          {
+            "round": 14,
+            "cash": 741.0,
+            "sellable": 11428.0,
+            "net_worth": 12169.0,
+            "sent_rbe": 749.7,
+            "sent_max_layer": "Rainbow",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 45.1,
+            "ai_max_layer": "Blue",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 0,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 0,
+              "gz": 0,
+              "farm": 0
+            }
+          },
+          {
+            "round": 14,
+            "cash": 68.6,
+            "sellable": 10708.0,
+            "net_worth": 10776.6,
+            "sent_rbe": 510.9,
+            "sent_max_layer": "Rainbow",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 119.0,
+            "ai_max_layer": "Yellow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 0,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 0,
+              "gz": 0,
+              "farm": 0
+            }
+          },
+          {
+            "round": 18,
+            "cash": 1724.2,
+            "sellable": 15780.0,
+            "net_worth": 17504.2,
+            "sent_rbe": 526.2,
+            "sent_max_layer": "Ceramic",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 18.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 1,
+              "gz": 0,
+              "farm": 2
+            }
+          }
+        ]
+      },
+      "wdl": "364-0-36",
+      "ci95_lo_pct": 88.0,
+      "ci95_hi_pct": 93.75,
+      "p0_wr_pct": 88.5,
+      "p1_wr_pct": 93.5,
+      "r20_pct": 55.0,
+      "opponent_update": 600
+    },
+    "c3_t256_fork25": {
+      "completed": 400,
+      "wins": 198,
+      "draws": 0,
+      "losses": 202,
+      "wr_pct": 49.5,
+      "ci_lo_pct": 44.63,
+      "ci_hi_pct": 54.38,
+      "avg_round": 17.64,
+      "median_round": 19.0,
+      "max_round": 20,
+      "r18_pct": 77.2,
+      "r25_pct": 0.0,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 6.74,
+      "max_plantation": 2.34,
+      "max_republic": 0.0,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 0.0,
+      "smfc_acts": 1.5,
+      "tb_uses": 2.05,
+      "spikes_uses": 2.48,
+      "net_worth": {
+        "R12": {
+          "n": 382,
+          "dfa_nw_mean": 10788.0,
+          "opp_nw_mean": 7539.0,
+          "diff_mean": 3248.0
+        },
+        "R15": {
+          "n": 311,
+          "dfa_nw_mean": 13939.0,
+          "opp_nw_mean": 9014.0,
+          "diff_mean": 4924.0
+        },
+        "R18": {
+          "n": 309,
+          "dfa_nw_mean": 18820.0,
+          "opp_nw_mean": 13229.0,
+          "diff_mean": 5590.0
+        },
+        "R22": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 202,
+        "death_round_hist": {
+          "9": 4,
+          "10": 9,
+          "11": 5,
+          "13": 40,
+          "14": 31,
+          "15": 2,
+          "18": 77,
+          "19": 25,
+          "20": 9
+        },
+        "sent_max_layer_hist": {
+          "Lead": 47,
+          "Zebra": 40,
+          "MOAB": 30,
+          "Rainbow": 29,
+          "Ceramic": 19,
+          "White": 17,
+          "Pink": 8,
+          "Green": 4,
+          "Black": 3,
+          "Yellow": 2,
+          "Red": 1,
+          "None": 1,
+          "Blue": 1
+        },
+        "ai_max_layer_hist": {
+          "Yellow": 66,
+          "White": 48,
+          "Pink": 30,
+          "Green": 18,
+          "Blue": 17,
+          "Zebra": 10,
+          "Rainbow": 6,
+          "Red": 4,
+          "Lead": 2,
+          "None": 1
+        },
+        "sent_camo_pct": 0.0,
+        "sent_regrow_pct": 0.0,
+        "mean_cash_at_death": 1288.0,
+        "mean_nw_at_death": 15080.0,
+        "sample_losses": [
+          {
+            "round": 10,
+            "cash": 75.4,
+            "sellable": 8244.0,
+            "net_worth": 8319.4,
+            "sent_rbe": 2.0,
+            "sent_max_layer": "Red",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 2.0,
+            "ai_max_layer": "Blue",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 1,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 13,
+            "cash": 2284.6,
+            "sellable": 9140.0,
+            "net_worth": 11424.6,
+            "sent_rbe": 491.7,
+            "sent_max_layer": "Rainbow",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 21.0,
+            "ai_max_layer": "Yellow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 0
+            }
+          },
+          {
+            "round": 13,
+            "cash": 349.5,
+            "sellable": 10340.0,
+            "net_worth": 10689.5,
+            "sent_rbe": 517.2,
+            "sent_max_layer": "Rainbow",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 12.0,
+            "ai_max_layer": "Yellow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          },
+          {
+            "round": 13,
+            "cash": 402.4,
+            "sellable": 10340.0,
+            "net_worth": 10742.4,
+            "sent_rbe": 224.4,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 15.0,
+            "ai_max_layer": "Yellow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          },
+          {
+            "round": 13,
+            "cash": 349.5,
+            "sellable": 11540.0,
+            "net_worth": 11889.5,
+            "sent_rbe": 254.3,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 13.0,
+            "ai_max_layer": "Green",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          }
+        ]
+      },
+      "wdl": "198-0-202",
+      "ci95_lo_pct": 44.75,
+      "ci95_hi_pct": 54.25,
+      "p0_wr_pct": 52.5,
+      "p1_wr_pct": 46.5,
+      "r20_pct": 24.0,
+      "opponent_update": 1000
+    },
+    "exp_e2_cross_vs_s2_stage2": {
+      "completed": 400,
+      "wins": 397,
+      "draws": 0,
+      "losses": 3,
+      "wr_pct": 99.25,
+      "ci_lo_pct": 97.82,
+      "ci_hi_pct": 99.74,
+      "avg_round": 19.13,
+      "median_round": 19.0,
+      "max_round": 20,
+      "r18_pct": 100.0,
+      "r25_pct": 0.0,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 6.05,
+      "max_plantation": 3.0,
+      "max_republic": 0.0,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 0.0,
+      "smfc_acts": 2.45,
+      "tb_uses": 1.08,
+      "spikes_uses": 1.39,
+      "net_worth": {
+        "R12": {
+          "n": 400,
+          "dfa_nw_mean": 10536.0,
+          "opp_nw_mean": 7001.0,
+          "diff_mean": 3535.0
+        },
+        "R15": {
+          "n": 400,
+          "dfa_nw_mean": 15101.0,
+          "opp_nw_mean": 10215.0,
+          "diff_mean": 4886.0
+        },
+        "R18": {
+          "n": 400,
+          "dfa_nw_mean": 21173.0,
+          "opp_nw_mean": 14248.0,
+          "diff_mean": 6925.0
+        },
+        "R22": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 3,
+        "death_round_hist": {
+          "19": 2,
+          "20": 1
+        },
+        "sent_max_layer_hist": {
+          "Lead": 1,
+          "Yellow": 1,
+          "Green": 1
+        },
+        "ai_max_layer_hist": {
+          "Rainbow": 1,
+          "Pink": 1,
+          "Zebra": 1
+        },
+        "sent_camo_pct": 0.0,
+        "sent_regrow_pct": 0.0,
+        "mean_cash_at_death": 1695.0,
+        "mean_nw_at_death": 20541.0,
+        "sample_losses": [
+          {
+            "round": 20,
+            "cash": 2284.6,
+            "sellable": 19380.0,
+            "net_worth": 21664.6,
+            "sent_rbe": 81.4,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 606.8,
+            "ai_max_layer": "Rainbow",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 2,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          },
+          {
+            "round": 19,
+            "cash": 1497.9,
+            "sellable": 18580.0,
+            "net_worth": 20077.9,
+            "sent_rbe": 28.1,
+            "sent_max_layer": "Yellow",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 143.3,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 2,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          },
+          {
+            "round": 19,
+            "cash": 1301.3,
+            "sellable": 18580.0,
+            "net_worth": 19881.3,
+            "sent_rbe": 40.0,
+            "sent_max_layer": "Green",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 226.3,
+            "ai_max_layer": "Zebra",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 2,
+              "jugg": 2,
+              "smfc": 1,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          }
+        ]
+      },
+      "wdl": "397-0-3",
+      "ci95_lo_pct": 98.25,
+      "ci95_hi_pct": 100.0,
+      "p0_wr_pct": 99.0,
+      "p1_wr_pct": 99.5,
+      "r20_pct": 13.0,
+      "opponent_update": 650
+    },
+    "exp_v4_vs_v5_3c": {
+      "completed": 400,
+      "wins": 190,
+      "draws": 0,
+      "losses": 210,
+      "wr_pct": 47.5,
+      "ci_lo_pct": 42.65,
+      "ci_hi_pct": 52.39,
+      "avg_round": 15.07,
+      "median_round": 15.0,
+      "max_round": 20,
+      "r18_pct": 39.2,
+      "r25_pct": 0.0,
+      "r30_pct": 0.0,
+      "r35_pct": 0.0,
+      "upg_farm_p1": 6.22,
+      "max_plantation": 1.7,
+      "max_republic": 0.0,
+      "max_brf": 0.0,
+      "max_42_brf": 0.0,
+      "gz_acts": 0.0,
+      "smfc_acts": 0.18,
+      "tb_uses": 1.73,
+      "spikes_uses": 1.78,
+      "net_worth": {
+        "R12": {
+          "n": 289,
+          "dfa_nw_mean": 10754.0,
+          "opp_nw_mean": 5212.0,
+          "diff_mean": 5543.0
+        },
+        "R15": {
+          "n": 207,
+          "dfa_nw_mean": 13561.0,
+          "opp_nw_mean": 5776.0,
+          "diff_mean": 7785.0
+        },
+        "R18": {
+          "n": 157,
+          "dfa_nw_mean": 16456.0,
+          "opp_nw_mean": 7311.0,
+          "diff_mean": 9145.0
+        },
+        "R22": {
+          "n": 0,
+          "dfa_nw_mean": 0,
+          "opp_nw_mean": 0,
+          "diff_mean": 0
+        }
+      },
+      "loss_forensics": {
+        "n_losses": 210,
+        "death_round_hist": {
+          "11": 109,
+          "12": 32,
+          "13": 9,
+          "14": 17,
+          "16": 9,
+          "17": 2,
+          "18": 13,
+          "19": 18,
+          "20": 1
+        },
+        "sent_max_layer_hist": {
+          "Lead": 106,
+          "Zebra": 81,
+          "MOAB": 10,
+          "Black": 5,
+          "Ceramic": 3,
+          "White": 3,
+          "Rainbow": 2
+        },
+        "ai_max_layer_hist": {
+          "Pink": 85,
+          "Yellow": 38,
+          "Green": 22,
+          "Blue": 17,
+          "White": 12,
+          "None": 10,
+          "Red": 10,
+          "Zebra": 6,
+          "Rainbow": 4,
+          "Black": 3,
+          "Lead": 3
+        },
+        "sent_camo_pct": 0.5,
+        "sent_regrow_pct": 0.5,
+        "mean_cash_at_death": 1139.0,
+        "mean_nw_at_death": 12722.0,
+        "sample_losses": [
+          {
+            "round": 11,
+            "cash": 341.4,
+            "sellable": 10232.0,
+            "net_worth": 10573.4,
+            "sent_rbe": 144.9,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 25.9,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 2,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 341.4,
+            "sellable": 10232.0,
+            "net_worth": 10573.4,
+            "sent_rbe": 146.3,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 32.9,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 2,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 2394.3,
+            "sellable": 9032.0,
+            "net_worth": 11426.3,
+            "sent_rbe": 222.4,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 31.9,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 2,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 1
+            }
+          },
+          {
+            "round": 11,
+            "cash": 21.1,
+            "sellable": 11296.0,
+            "net_worth": 11317.1,
+            "sent_rbe": 131.1,
+            "sent_max_layer": "Lead",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 36.9,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 2,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 2
+            }
+          },
+          {
+            "round": 11,
+            "cash": 1569.9,
+            "sellable": 8700.0,
+            "net_worth": 10269.9,
+            "sent_rbe": 230.9,
+            "sent_max_layer": "Zebra",
+            "sent_camo": false,
+            "sent_regrow": false,
+            "sent_moab_hp": 0.0,
+            "ai_rbe": 5.0,
+            "ai_max_layer": "Pink",
+            "ai_moab_hp": 0.0,
+            "towers": {
+              "trip": 3,
+              "jugg": 2,
+              "smfc": 0,
+              "ods": 0,
+              "gz": 0,
+              "farm": 0
+            }
+          }
+        ]
+      },
+      "wdl": "190-0-210",
+      "ci95_lo_pct": 42.5,
+      "ci95_hi_pct": 52.25,
+      "p0_wr_pct": 48.5,
+      "p1_wr_pct": 46.5,
+      "r20_pct": 2.5,
+      "opponent_update": 650
+    }
+  },
+  "part2b_config": {
+    "subject": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v4_rushlock\\s2_stage2_unlocked\\spatial_latest.pt",
+    "n_roots": 100,
+    "R": 8,
+    "arms": [
+      "control",
+      "free_2_0_farm",
+      "equal_cash",
+      "equal_defense"
+    ]
+  },
+  "part2b_free_asset": {
+    "c3_t256_fork25": {
+      "control": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 517,
+        "draws": 7,
+        "losses": 276,
+        "wdl": "517-7-276",
+        "wr_pct": 65.06,
+        "wr_ci95_lo_pct": 61.62,
+        "wr_ci95_hi_pct": 68.5,
+        "avg_round": 13.0,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 2.006,
+        "place_farm": 1.006,
+        "max_2_0": 0.0
+      },
+      "free_2_0_farm": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 763,
+        "draws": 0,
+        "losses": 37,
+        "wdl": "763-0-37",
+        "wr_pct": 95.38,
+        "wr_ci95_lo_pct": 93.88,
+        "wr_ci95_hi_pct": 96.75,
+        "avg_round": 13.0,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 3.038,
+        "place_farm": 1.038,
+        "max_2_0": 1.0,
+        "delta_wr_pp": 30.31,
+        "delta_ci95_lo_pp": 26.75,
+        "delta_ci95_hi_pp": 34.0,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          92,
+          0,
+          8
+        ],
+        "holm_p": 0.0009
+      },
+      "equal_cash": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 696,
+        "draws": 4,
+        "losses": 100,
+        "wdl": "696-4-100",
+        "wr_pct": 87.25,
+        "wr_ci95_lo_pct": 83.69,
+        "wr_ci95_hi_pct": 90.31,
+        "avg_round": 13.0,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 2.954,
+        "place_farm": 1.954,
+        "max_2_0": 0.0,
+        "delta_wr_pp": 22.19,
+        "delta_ci95_lo_pp": 17.25,
+        "delta_ci95_hi_pp": 27.06,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          81,
+          12,
+          7
+        ],
+        "holm_p": 0.0009
+      },
+      "equal_defense": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 337,
+        "draws": 3,
+        "losses": 460,
+        "wdl": "337-3-460",
+        "wr_pct": 42.31,
+        "wr_ci95_lo_pct": 35.75,
+        "wr_ci95_hi_pct": 49.19,
+        "avg_round": 12.4,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 1.626,
+        "place_farm": 0.626,
+        "max_2_0": 0.0,
+        "delta_wr_pp": -22.75,
+        "delta_ci95_lo_pp": -30.63,
+        "delta_ci95_hi_pp": -14.75,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          28,
+          63,
+          9
+        ],
+        "holm_p": 0.0009
+      }
+    },
+    "c3_t128_fork25": {
+      "control": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 347,
+        "draws": 6,
+        "losses": 447,
+        "wdl": "347-6-447",
+        "wr_pct": 43.75,
+        "wr_ci95_lo_pct": 40.25,
+        "wr_ci95_hi_pct": 47.25,
+        "avg_round": 12.81,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 2.038,
+        "place_farm": 0.828,
+        "max_2_0": 0.0
+      },
+      "free_2_0_farm": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 611,
+        "draws": 4,
+        "losses": 185,
+        "wdl": "611-4-185",
+        "wr_pct": 76.62,
+        "wr_ci95_lo_pct": 71.94,
+        "wr_ci95_hi_pct": 81.0,
+        "avg_round": 12.58,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 3.199,
+        "place_farm": 0.99,
+        "max_2_0": 1.0,
+        "delta_wr_pp": 32.88,
+        "delta_ci95_lo_pp": 26.81,
+        "delta_ci95_hi_pp": 38.88,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          79,
+          14,
+          7
+        ],
+        "holm_p": 0.0009
+      },
+      "equal_cash": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 590,
+        "draws": 0,
+        "losses": 210,
+        "wdl": "590-0-210",
+        "wr_pct": 73.75,
+        "wr_ci95_lo_pct": 67.5,
+        "wr_ci95_hi_pct": 79.75,
+        "avg_round": 12.78,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 2.984,
+        "place_farm": 1.775,
+        "max_2_0": 0.0,
+        "delta_wr_pp": 30.0,
+        "delta_ci95_lo_pp": 22.87,
+        "delta_ci95_hi_pp": 36.69,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          82,
+          16,
+          2
+        ],
+        "holm_p": 0.0009
+      },
+      "equal_defense": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 249,
+        "draws": 3,
+        "losses": 548,
+        "wdl": "249-3-548",
+        "wr_pct": 31.31,
+        "wr_ci95_lo_pct": 25.31,
+        "wr_ci95_hi_pct": 37.81,
+        "avg_round": 12.14,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 1.794,
+        "place_farm": 0.584,
+        "max_2_0": 0.0,
+        "delta_wr_pp": -12.44,
+        "delta_ci95_lo_pp": -19.31,
+        "delta_ci95_hi_pp": -5.19,
+        "perm_p": 0.0011,
+        "roots_pos_neg_tie": [
+          27,
+          60,
+          13
+        ],
+        "holm_p": 0.0011
+      }
+    },
+    "exp_e2_cross_vs_s2_stage2": {
+      "control": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 12,
+        "draws": 0,
+        "losses": 788,
+        "wdl": "12-0-788",
+        "wr_pct": 1.5,
+        "wr_ci95_lo_pct": 0.75,
+        "wr_ci95_hi_pct": 2.38,
+        "avg_round": 12.95,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 1.982,
+        "place_farm": 0.743,
+        "max_2_0": 0.0
+      },
+      "free_2_0_farm": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 632,
+        "draws": 2,
+        "losses": 166,
+        "wdl": "632-2-166",
+        "wr_pct": 79.12,
+        "wr_ci95_lo_pct": 75.56,
+        "wr_ci95_hi_pct": 82.56,
+        "avg_round": 12.95,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 2.792,
+        "place_farm": 0.552,
+        "max_2_0": 1.0,
+        "delta_wr_pp": 77.62,
+        "delta_ci95_lo_pp": 74.06,
+        "delta_ci95_hi_pp": 81.12,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          100,
+          0,
+          0
+        ],
+        "holm_p": 0.0009
+      },
+      "equal_cash": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 494,
+        "draws": 1,
+        "losses": 305,
+        "wdl": "494-1-305",
+        "wr_pct": 61.81,
+        "wr_ci95_lo_pct": 56.94,
+        "wr_ci95_hi_pct": 66.5,
+        "avg_round": 12.95,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 2.415,
+        "place_farm": 1.176,
+        "max_2_0": 0.0,
+        "delta_wr_pp": 60.31,
+        "delta_ci95_lo_pp": 55.5,
+        "delta_ci95_hi_pp": 65.0,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          97,
+          0,
+          3
+        ],
+        "holm_p": 0.0009
+      },
+      "equal_defense": {
+        "n_roots": 100,
+        "n_rollouts": 800,
+        "wins": 338,
+        "draws": 1,
+        "losses": 461,
+        "wdl": "338-1-461",
+        "wr_pct": 42.31,
+        "wr_ci95_lo_pct": 36.0,
+        "wr_ci95_hi_pct": 48.81,
+        "avg_round": 12.79,
+        "r20_pct": 0.0,
+        "upg_farm_p1": 0.0,
+        "sell_farm": 1.739,
+        "place_farm": 0.499,
+        "max_2_0": 0.0,
+        "delta_wr_pp": 40.81,
+        "delta_ci95_lo_pp": 34.62,
+        "delta_ci95_hi_pp": 47.25,
+        "perm_p": 0.0001,
+        "roots_pos_neg_tie": [
+          86,
+          1,
+          13
+        ],
+        "holm_p": 0.0009
+      }
+    }
+  },
+  "part2b_verdict": {
+    "verdict_code": "FARMING_WORTH_TARGETING",
+    "farm_sig_ge10_opps": [
+      "c3_t256_fork25",
+      "c3_t128_fork25",
+      "exp_e2_cross_vs_s2_stage2"
+    ],
+    "def_sig_ge10_opps": [
+      "exp_e2_cross_vs_s2_stage2"
+    ],
+    "mean_delta_pp": {
+      "free_2_0_farm": 46.94,
+      "equal_cash": 37.5,
+      "equal_defense": 1.87
+    },
+    "rationale": "Free 2-0 Farm gained >= +10 pp (CI_lo > 0) on 3/3 opponents (['c3_t256_fork25', 'c3_t128_fork25', 'exp_e2_cross_vs_s2_stage2']); mean \u0394WR across 3 opponents: free_2_0_farm=+46.94pp, equal_cash=+37.50pp, equal_defense=+1.87pp. Upgraded farming genuinely converts into wins once the early purchase-cost barrier is crossed."
+  }
+}

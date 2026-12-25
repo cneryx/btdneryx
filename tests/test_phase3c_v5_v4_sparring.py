@@ -111,6 +111,105 @@ def test_v4_sparring_fail_closed_validation() -> None:
         except (ValueError, RuntimeError, KeyError):
             pass
 
+        # 4. --search-every > 0 WITHOUT --allow-broken-search must fail closed
+        args_broken_search = v5_parse_args([
+            "--save-dir", str(tmp / "s4"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--search-every", "2",
+        ])
+        try:
+            run_v5_training(args_broken_search)
+            raise AssertionError("Expected ValueError for --search-every > 0 without --allow-broken-search")
+        except ValueError as exc:
+            assert "allow-broken-search" in str(exc)
+
+        # 5. V4 sparring checkpoint with sim2real=False when --sim2real is enabled must fail closed
+        from rl.train_spatial import SPATIAL_NUM_TYPES, SpatialDFAGruPolicy, save_spatial_checkpoint
+        from rl.train_v5 import V5DFAGruPolicy, load_v5_model, save_v5_checkpoint
+
+        v4_nons2r_dir = tmp / "v4_nons2r"
+        v4_nons2r_dir.mkdir()
+        m_v4_tmp = SpatialDFAGruPolicy(num_types=SPATIAL_NUM_TYPES, critic_arch="separate_gru", vf_loss="bce")
+        save_spatial_checkpoint(
+            str(v4_nons2r_dir / "priv_v4.pt"), m_v4_tmp, torch.optim.SGD(m_v4_tmp.parameters(), lr=1e-3), 1,
+            extra={"sim2real": False}, sim_hash=EXPECTED_SIM_HASH,
+        )
+        args_nons2r = v5_parse_args([
+            "--save-dir", str(tmp / "s5"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--sim2real",
+            "--v4-league-dir", str(v4_nons2r_dir),
+            "--v4-league-frac", "0.375",
+        ])
+        try:
+            run_v5_training(args_nons2r)
+            raise AssertionError("Expected ValueError for sim2real=False V4 sparring ckpt when --sim2real is set")
+        except ValueError as exc:
+            assert "sim2real=False" in str(exc)
+
+        # 6. Corrupt .pt in V5 --league-dir must fail closed (no silent except: pass)
+        v5_corrupt_dir = tmp / "v5_corrupt_lg"
+        v5_corrupt_dir.mkdir()
+        (v5_corrupt_dir / "corrupt.pt").write_bytes(b"NOT_A_VALID_TORCH_FILE")
+        args_corrupt_lg = v5_parse_args([
+            "--save-dir", str(tmp / "s6"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--league-dir", str(v5_corrupt_dir),
+        ])
+        try:
+            run_v5_training(args_corrupt_lg)
+            raise AssertionError("Expected failure on corrupt .pt in V5 --league-dir")
+        except Exception:
+            pass
+
+        # 7. Missing v5_mask_version must fail closed unless allow_hash_mismatch=True
+        v5_nomv = tmp / "v5_no_mask_ver.pt"
+        m_v5_tmp = V5DFAGruPolicy(spatial_arch="oracle_ptr", z_dim=4, hidden=128, gru_dim=64, ptr_dim=32)
+        save_v5_checkpoint(str(v5_nomv), m_v5_tmp, None, None, 1, 0, EXPECTED_SIM_HASH, extra={"sim2real": True})
+        ck_nm = torch.load(str(v5_nomv), map_location="cpu", weights_only=False)
+        ck_nm.pop("v5_mask_version", None)
+        torch.save(ck_nm, str(v5_nomv))
+        try:
+            load_v5_model(str(v5_nomv), torch.device("cpu"), expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+            raise AssertionError("Expected ValueError on missing v5_mask_version")
+        except ValueError as exc:
+            assert "v5_mask_version" in str(exc)
+
+        # 8. --pfsp-mode nash must fail closed when a league opponent is missing from payoff JSON
+        v5_nash_lg = tmp / "v5_nash_lg"
+        v5_nash_lg.mkdir()
+        save_v5_checkpoint(str(v5_nash_lg / "unmatched_opp.pt"), m_v5_tmp, None, None, 1, 0, EXPECTED_SIM_HASH)
+        payoff_p = tmp / "payoff_unmatched.json"
+        payoff_p.write_text(json.dumps({
+            "h2h": {
+                "matrix": {"other_a": {"other_b": {"wr_pct": 50.0}}, "other_b": {"other_a": {"wr_pct": 50.0}}},
+                "nash": {"weights": {"other_a": 0.5, "other_b": 0.5}},
+            }
+        }), encoding="utf-8")
+        args_unmatched = v5_parse_args([
+            "--save-dir", str(tmp / "s8"),
+            "--num-envs", "16",
+            "--rollout-steps", "8",
+            "--updates", "1",
+            "--hidden", "128",
+            "--gru-dim", "64",
+            "--ptr-dim", "32",
+            "--league-dir", str(v5_nash_lg),
+            "--payoff-json", str(payoff_p),
+            "--pfsp-mode", "nash",
+        ])
+        try:
+            run_v5_training(args_unmatched)
+            raise AssertionError("Expected ValueError for unmatched opponent in --pfsp-mode nash")
+        except ValueError as exc:
+            assert "unmatched" in str(exc)
+
 
 def test_v4_opponent_gru_reset_and_pool_batch() -> None:
     from rl.train_spatial import (
@@ -257,6 +356,7 @@ def test_5_update_smoke_with_v4_sparring_forks_and_search() -> None:
             "--fork-prob", "0.25",
             "--fork-burnin", "8",
             "--search-every", "2",
+            "--allow-broken-search",
             "--search-roots", "8",
             "--search-k", "4",
             "--search-r", "2",

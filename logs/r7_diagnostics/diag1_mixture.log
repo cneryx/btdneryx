@@ -1,0 +1,17 @@
+[2026-12-24T22:32:01Z][Diag1] START | sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 | v4-mask-2026.5-ace2s-24sends
+[2026-12-24T22:32:01Z][Diag1] Verified isolated 4-member mixture pool in C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r7_diag\mix_pool: ['01_s1_stage2.pt', '02_s2_stage2.pt', '03_c3_t128_fork25.pt', '04_c3_t256_fork25.pt']
+[2026-12-24T22:32:01Z][Diag1] [START] mix_exp_s1 (init=s2_stage2_unlocked, seed=12101, uniform 4-opp mixture)
+[2026-12-24T22:40:40Z][Diag1] [DONE] mix_exp_s1 in 8.64 min | upd_to_90%=620 (sustained2=None) | peak=90.3%@620 | pfsp=[PFSP-STATS@upd=650] 01_s1_stage2(s2r=1):cum=49.3%(g=30392,st=22608688,sw=29) | 02_s2_stage2(s2r=1):cum=51.0%(g=29241,st=21534797,sw=25) | 03_c3_t128_fork25(s2r=1):cum=70.7%(g=32486,st=22311752,sw=27) | 04_c3_t256_fork25(s2r=1):cum=55.8%(g=26131,st=18741563,sw=22)
+[2026-12-24T22:40:40Z][Diag1] [START] mix_exp_s2 (init=c3_t256_fork25, seed=12102, uniform 4-opp mixture)
+[2026-12-24T22:49:19Z][Diag1] [DONE] mix_exp_s2 in 8.65 min | upd_to_90%=None (sustained2=None) | peak=83.5%@610 | pfsp=[PFSP-STATS@upd=650] 01_s1_stage2(s2r=1):cum=51.5%(g=21799,st=16330640,sw=20) | 02_s2_stage2(s2r=1):cum=42.0%(g=28173,st=20859426,sw=25) | 03_c3_t128_fork25(s2r=1):cum=57.2%(g=35024,st=24897353,sw=29) | 04_c3_t256_fork25(s2r=1):cum=52.2%(g=30815,st=23109381,sw=27)
+[2026-12-24T22:49:29Z][Diag1] [EVAL] mix_exp_s1   vs s1_stage2       : 246-3-151   |  61.88% [ 56.9,  66.8] | AvgR=12.93
+[2026-12-24T22:49:37Z][Diag1] [EVAL] mix_exp_s1   vs s2_stage2       : 267-7-126   |  67.62% [ 63.2,  72.1] | AvgR=12.86
+[2026-12-24T22:49:45Z][Diag1] [EVAL] mix_exp_s1   vs c3_t128_fork25  : 373-0-27    |  93.25% [ 90.8,  95.8] | AvgR=11.52
+[2026-12-24T22:49:53Z][Diag1] [EVAL] mix_exp_s1   vs c3_t256_fork25  : 337-0-63    |  84.25% [ 80.5,  88.0] | AvgR=11.90
+[2026-12-24T22:49:53Z][Diag1] [MIX]  mix_exp_s1   vs 4-MIX (1600g): 1223-10-367   |  76.75% [ 74.6,  78.8] | min=s1_stage2(61.88%) | AvgR=12.30
+[2026-12-24T22:50:02Z][Diag1] [EVAL] mix_exp_s2   vs s1_stage2       : 305-4-91    |  76.75% [ 72.6,  80.9] | AvgR=12.99
+[2026-12-24T22:50:11Z][Diag1] [EVAL] mix_exp_s2   vs s2_stage2       : 261-8-131   |  66.25% [ 61.6,  71.0] | AvgR=12.96
+[2026-12-24T22:50:22Z][Diag1] [EVAL] mix_exp_s2   vs c3_t128_fork25  : 361-0-39    |  90.25% [ 87.2,  93.0] | AvgR=12.44
+[2026-12-24T22:50:31Z][Diag1] [EVAL] mix_exp_s2   vs c3_t256_fork25  : 298-3-99    |  74.88% [ 70.5,  79.2] | AvgR=13.00
+[2026-12-24T22:50:31Z][Diag1] [MIX]  mix_exp_s2   vs 4-MIX (1600g): 1225-15-360   |  77.03% [ 75.1,  79.0] | min=s2_stage2(66.25%) | AvgR=12.85
+[2026-12-24T22:50:31Z][Diag1] COMPLETE in 18.51 min | VERDICT: INTERMEDIATE_75_TO_90_MIXED_CYCLING_AND_SHARED_HOLE

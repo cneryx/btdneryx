@@ -1,0 +1,66 @@
+{
+  "timestamp_utc": "2026-12-24T23:20:00Z",
+  "sim_physics_version": "btdb-sim-v2026.5-parity",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+  "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+  "diagnostics": {
+    "diag1_mixture_exploitability": {
+      "report_json": "logs/r7_diagnostics/mixture_exploitability_report.json",
+      "report_md": "logs/r7_diagnostics/mixture_exploitability_report.md",
+      "verdict_code": "INTERMEDIATE_75_TO_90_MIXED_CYCLING_AND_SHARED_HOLE",
+      "worst_exploiter": "mix_exp_s2",
+      "worst_full_4mix_wr_pct": 77.03,
+      "full_4mix_ci95": {
+        "mix_exp_s1": [76.75, 74.6, 78.8],
+        "mix_exp_s2": [77.03, 75.1, 79.0]
+      },
+      "same_sim_v2026_5_submix_ci95": {
+        "mix_exp_s1": [64.75, 61.31, 68.06],
+        "mix_exp_s2": [71.50, 68.50, 74.50]
+      },
+      "legacy_v2026_4_submix_ci95": {
+        "mix_exp_s1": [88.75, 86.50, 90.88],
+        "mix_exp_s2": [82.56, 79.81, 85.31]
+      },
+      "hit_90_by_u300": false
+    },
+    "diag2_feasibility_free_asset": {
+      "report_json": "logs/r7_diagnostics/feasibility_free_asset_report.json",
+      "report_md": "logs/r7_diagnostics/feasibility_free_asset_report.md",
+      "verdict_code": "FARMING_WORTH_TARGETING",
+      "part2a_dfa_ref_wr_pct": {
+        "s2_stage2_unlocked": {"wdl": "364-0-36", "wr_pct": 91.0, "ci95": [88.0, 93.8], "r20_pct": 55.0},
+        "exp_e2_cross_vs_s2_stage2": {"wdl": "397-0-3", "wr_pct": 99.25, "ci95": [98.2, 100.0], "r20_pct": 13.0},
+        "c3_t256_fork25": {"wdl": "198-0-202", "wr_pct": 49.5, "ci95": [44.8, 54.2], "r20_pct": 24.0},
+        "exp_v4_vs_v5_3c": {"wdl": "190-0-210", "wr_pct": 47.5, "ci95": [42.5, 52.2], "r20_pct": 2.5}
+      },
+      "part2b_mean_delta_pp": {
+        "free_2_0_farm": 46.94,
+        "equal_cash": 37.50,
+        "equal_defense": 1.87
+      },
+      "part2b_farm_sig_ge10_opps": ["c3_t256_fork25", "c3_t128_fork25", "exp_e2_cross_vs_s2_stage2"]
+    },
+    "diag3_critic_refit": {
+      "report_json": "logs/r7_diagnostics/critic_refit_report.json",
+      "report_md": "logs/r7_diagnostics/critic_refit_report.md",
+      "verdict_code": "FAIL_PARTIAL_CALIB_OK_BUT_LOW_DV_CORR",
+      "actor_max_abs_diff": 0.0,
+      "calib_pass": true,
+      "corr_pass": false,
+      "pooled_all5_abs_err_before_after": [0.205, 0.0442],
+      "pooled_r6_3_abs_err_before_after": [0.341, 0.044],
+      "exp_v4_vs_v5_3c_abs_err_before_after": [0.898, 0.0],
+      "alive_r_dV1_all_before_after": [0.050, 0.0936],
+      "alive_r_dV5_all_before_after": [0.073, 0.051]
+    }
+  },
+  "section4_gating_recommendations": {
+    "move_to_nash_population": true,
+    "target_upgraded_farming": true,
+    "preferred_farming_curriculum": "annealed_full_rules_start_state_2_0_farm_grant_with_matched_no_grant_control",
+    "enable_inline_gumbel_search": false,
+    "revisit_critic_features_before_search": true
+  }
+}

@@ -442,6 +442,13 @@ def _harvest_dfa_bot_matchup(
     win = np.empty((n_envs,), dtype=np.int32)
 
     env.reset_spatial_into_bf16(obs0, tm0)
+    # Derive V4 send action mask from btdb_env.V5_ACTION_NAMES (no hardcoded 18..40 ceiling)
+    v4_is_send = np.zeros((SPATIAL_NUM_TYPES,), dtype=np.bool_)
+    n_sends = sum(1 for nm in getattr(btdb_env, "V5_ACTION_NAMES", ()) if str(nm).startswith("Send"))
+    for s_idx in range(n_sends):
+        v4_idx = (18 + s_idx) if s_idx < 23 else (45 if s_idx == 23 else -1)
+        if 0 <= v4_idx < SPATIAL_NUM_TYPES:
+            v4_is_send[v4_idx] = True
     last_cap_round = np.zeros((n_envs,), dtype=np.int32)
     last_cap_step = np.full((n_envs,), -100, dtype=np.int32)
     env_phase = rng.integers(0, 12, size=n_envs)
@@ -456,13 +463,13 @@ def _harvest_dfa_bot_matchup(
         at, ac, af, _fm = env.expert_greedy_spatial_actions(use_profarm=use_pf, use_grandmaster=use_gm)
 
         if farm_style == "brf":
-            is_send = (at >= 18) & (at <= 40)
+            is_send = v4_is_send[at]
             suppress = is_send & (rnd >= 15) & (rnd <= 25)
             at = np.where(suppress, 0, at)
             want_brf = (rnd >= 16) & ((at == 0) | (at == 2)) & tm0[:, 6]
             at = np.where(want_brf, 6, at)
         elif farm_style == "bia":
-            is_send = (at >= 18) & (at <= 40)
+            is_send = v4_is_send[at]
             suppress = is_send & (rnd >= 14) & (rnd <= 25)
             at = np.where(suppress, 0, at)
             want_bia = (rnd >= 12) & ((at == 0) | (at == 6)) & tm0[:, 7]

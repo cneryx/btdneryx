@@ -38,6 +38,7 @@ from rl.train_spatial import (
     _adapt_spatial_state_dict,
     _load_state_dict_inplace,
     compute_pfsp_probs,
+    compute_pfsp_probs_with_mix,
     load_league_snapshots,
     load_spatial_model,
     parse_args as spatial_parse_args,
@@ -181,19 +182,19 @@ def test_2_fail_closed_init_and_league_loading() -> None:
 
 
 def test_3_repaired_pfsp_weights_and_smoke() -> None:
-    # 3a. Legacy default behavior (pfsp_ema_alpha=0.0, pfsp_newest_frac=0.0)
+    # 3a. Default behavior uses compute_pfsp_probs_with_mix(floor=0.005, uniform_mix=0.05)
     names = ["champ_a", "champ_b", "newest_exp1", "exp_g2"]
     wins = np.array([90.0, 20.0, 50.0, 3.0], dtype=np.float64)
     games = np.array([100.0, 100.0, 100.0, 5.0], dtype=np.float64)  # idx 3 under-tested (<10)
-    probs_legacy = compute_pfsp_probs(names, wins, games)
+    probs_default = compute_pfsp_probs(names, wins, games)
     exp_raw = np.array([
-        max(0.05, (1.0 - 0.90) ** 2),  # 0.05 floor (0.01 -> 0.05)
-        max(0.05, (1.0 - 0.20) ** 2),  # 0.64
-        max(0.05, (1.0 - 0.50) ** 2),  # 0.25
-        1.0,                           # <10 games -> 1.0
+        (1.0 - 0.90) ** 2,  # 0.01 (> 0.005 floor, no premature 0.05 collapse!)
+        (1.0 - 0.20) ** 2,  # 0.64
+        (1.0 - 0.50) ** 2,  # 0.25
+        1.0,                # <10 games -> 1.0
     ])
-    exp_legacy = exp_raw / exp_raw.sum()
-    assert np.allclose(probs_legacy, exp_legacy, atol=1e-12), f"{probs_legacy} vs {exp_legacy}"
+    exp_default = compute_pfsp_probs_with_mix(exp_raw, floor=0.005, uniform_mix=0.05)
+    assert np.allclose(probs_default, exp_default, atol=1e-12), f"{probs_default} vs {exp_default}"
 
     # 3b. EMA PFSP reacts quickly when an opponent is solved or regresses
     # Opponent 0: lost 200 early, then won 150 recently -> cum WR = 150/350 = 0.429, EMA ~ 0.95 (solved!)
@@ -217,7 +218,7 @@ def test_3_repaired_pfsp_weights_and_smoke() -> None:
     # EMA PFSP strongly flips weight onto regressed opp1 (> 90%)!
     assert p_ema[1] > 0.90 and p_ema[0] < 0.10, f"EMA PFSP failed to flip weight: {p_ema}"
 
-    # 3c. --pfsp-newest-frac reserves exact probability mass for matching prefixes
+    # 3c. --pfsp-newest-frac reserves exact probability mass while newest group is NOT solved
     names_mix = ["hof_v1", "hof_v2", "newest_exp_a", "exp_b"]
     w_mix = np.array([80.0, 20.0, 90.0, 10.0], dtype=np.float64)
     g_mix = np.array([100.0, 100.0, 100.0, 100.0], dtype=np.float64)
@@ -229,12 +230,26 @@ def test_3_repaired_pfsp_weights_and_smoke() -> None:
     assert abs(p_new.sum() - 1.0) < 1e-12
     assert abs((p_new[2] + p_new[3]) - 0.50) < 1e-12, f"Expected 0.50 mass on newest group, got {p_new[2]+p_new[3]}"
     assert abs((p_new[0] + p_new[1]) - 0.50) < 1e-12, f"Expected 0.50 mass on rest group, got {p_new[0]+p_new[1]}"
-    # Within rest group: hof_v1 has (1-0.8)^2 = 0.04 -> floor 0.05; hof_v2 has (1-0.2)^2 = 0.64
-    expected_rest = 0.50 * np.array([0.05, 0.64]) / (0.05 + 0.64)
+    expected_rest = 0.50 * compute_pfsp_probs_with_mix(np.array([(1.0 - 0.80) ** 2, (1.0 - 0.20) ** 2]), floor=0.005, uniform_mix=0.05)
     assert np.allclose(p_new[:2], expected_rest, atol=1e-12)
-    # Within newest group: newest_exp_a has floor 0.05; exp_b has (1-0.1)^2 = 0.81
-    expected_newest = 0.50 * np.array([0.05, 0.81]) / (0.05 + 0.81)
+    expected_newest = 0.50 * compute_pfsp_probs_with_mix(np.array([(1.0 - 0.90) ** 2, (1.0 - 0.10) ** 2]), floor=0.005, uniform_mix=0.05)
     assert np.allclose(p_new[2:], expected_newest, atol=1e-12)
+
+    # 3c-ii. Once ALL newest exploiters are solved (wr >= 0.85 and games >= 100), reserve drops cleanly!
+    w_solved = np.array([30.0, 50.0, 108.0, 99.0], dtype=np.float64)  # 90% WR on both newest opps
+    g_solved = np.array([150.0, 150.0, 120.0, 110.0], dtype=np.float64)
+    p_released = compute_pfsp_probs(
+        names_mix, w_solved, g_solved,
+        pfsp_newest_frac=0.50,
+        pfsp_newest_prefixes=("newest_", "exp_"),
+    )
+    p_full_pool = compute_pfsp_probs(names_mix, w_solved, g_solved, pfsp_newest_frac=0.0)
+    assert np.allclose(p_released, p_full_pool, atol=1e-12), (
+        f"Expected newest reserve to drop once all newest opps solved: {p_released} vs {p_full_pool}"
+    )
+    assert (p_released[2] + p_released[3]) < 0.10, (
+        f"Solved newest exploiters must not starve harder rest-pool opponents: {p_released}"
+    )
 
     # 3d. Fallback when no snapshot matches prefix -> standard full-pool PFSP
     p_fallback = compute_pfsp_probs(
@@ -423,6 +438,19 @@ def test_5_phase1_parity_and_harness_guards() -> None:
         except ValueError:
             mv_failed = True
         assert mv_failed, "load_spatial_model must fail closed on v4_mask_version mismatch"
+
+        # Missing/empty v4_mask_version must also fail closed when allow_hash_mismatch=False
+        missing_mv_pt = tmp / "missing_mask_ver.pt"
+        ck_missing_mv = torch.load(str(leg_pt), map_location="cpu", weights_only=False)
+        ck_missing_mv["sim_hash"] = EXPECTED_SIM_HASH
+        ck_missing_mv.pop("v4_mask_version", None)
+        torch.save(ck_missing_mv, str(missing_mv_pt))
+        missing_mv_failed = False
+        try:
+            load_spatial_model(str(missing_mv_pt), dev, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False)
+        except ValueError:
+            missing_mv_failed = True
+        assert missing_mv_failed, "load_spatial_model must fail closed on missing v4_mask_version"
 
         # Real legacy checkpoint compatibility check (if present on disk)
         macro_v1 = REPO_ROOT / "checkpoints_macro_v1" / "v4_macro_v1" / "spatial_latest.pt"

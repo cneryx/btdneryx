@@ -63,6 +63,7 @@ from rl.train_v5 import (
 from scripts.eval_teacher_transfer import (
     EXPECTED_SIM_HASH,
     V4_ACTION_NAMES,
+    V4_SEND_INDICES,
     _decode_own_towers,
     _stable_seed_u64,
     act_spatial_batch_seeded,
@@ -336,7 +337,7 @@ def run_matched_batch(
                 tr["upgrades_count"] += 1
             elif e_t in (10, 11, 43):
                 tr["sells_count"] += 1
-            elif 18 <= e_t <= 40:
+            elif e_t in V4_SEND_INDICES:
                 tr["sends_count"] += 1
 
         if arm_is_p0:

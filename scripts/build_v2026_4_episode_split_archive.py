@@ -1094,19 +1094,35 @@ def main() -> int:
     def _clean(a: Dict[str, Any]) -> Dict[str, Any]:
         return {k: v for k, v in a.items() if not k.startswith("_")}
 
+    manifest_out = Path(args.manifest_out)
+    existing_raw_harvest: Optional[Dict[str, Any]] = None
+    if args.verify_only and manifest_out.exists():
+        try:
+            prev_manifest = json.loads(manifest_out.read_text(encoding="utf-8"))
+            if isinstance(prev_manifest, dict) and isinstance(prev_manifest.get("raw_harvest"), dict):
+                existing_raw_harvest = prev_manifest["raw_harvest"]
+        except Exception:
+            existing_raw_harvest = None
+
+    raw_harvest_section = (
+        existing_raw_harvest
+        if (args.verify_only and existing_raw_harvest is not None)
+        else {
+            "total_unique_base_states": len(candidates),
+            "total_unique_source_episodes": len(raw_eps),
+            "train_split_episodes": len(train_eps_all),
+            "eval_split_episodes": len(eval_eps_all),
+            "raw_strata_base": raw_by_s,
+        }
+    )
+
     manifest = {
         "timestamp_utc": _utc_now(),
         "seed": int(args.seed),
         "sim_hash": sim_hash_val,
         "sim_physics_version": phys_ver,
         "elapsed_s": round(time.perf_counter() - t0, 2),
-        "raw_harvest": {
-            "total_unique_base_states": len(candidates),
-            "total_unique_source_episodes": len(raw_eps),
-            "train_split_episodes": len(train_eps_all),
-            "eval_split_episodes": len(eval_eps_all),
-            "raw_strata_base": raw_by_s,
-        },
+        "raw_harvest": raw_harvest_section,
         "anti_leakage_assertions": {
             "split_by_source_episode_before_mirror": True,
             "shared_episode_ids": len(ep_overlap),
@@ -1119,7 +1135,6 @@ def main() -> int:
         "eval_archive": _clean(eval_audit),
     }
 
-    manifest_out = Path(args.manifest_out)
     manifest_out.parent.mkdir(parents=True, exist_ok=True)
     tmp_m = manifest_out.with_suffix(".json.tmp")
     tmp_m.write_text(json.dumps(manifest, indent=2), encoding="utf-8")

@@ -4,8 +4,9 @@ use btdb_sim::bots::{
 };
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
-    build_v5_oracle_candidates_cached, compute_placement_oracle, compute_sim_hash_for_dir,
-    compute_v5_masks_into_ext, decode_v5_action, extract_global_scalars_into,
+    apply_v5_rl_toggle_cooldowns, build_v5_oracle_candidates_cached, compute_placement_oracle,
+    compute_sim_hash_for_dir, compute_v5_masks_into_ext, decode_v5_action,
+    extract_global_scalars_into,
     extract_global_scalars_p1_from_p0_bf16, extract_observation_into,
     extract_observation_into_bf16_cached, extract_observation_v3_into,
     extract_observation_v4_base_into_bf16_cached, extract_observation_v4_into,
@@ -801,6 +802,9 @@ struct EnvSlot {
     last_towers_dynamic: [bool; 2],
     /// V5 Semi-MDP per-player state (interruptible Wait, Purchase Intents, cached OraclePtr masks).
     v5_mdp: [V5PlayerMdpState; 2],
+    /// Optional per-slot rush-lock filter for Rust scripted bots (0 = disabled).
+    bot_rush_lock_until_round: u32,
+    bot_rush_lock_send_mask: u64,
 }
 
 impl EnvSlot {
@@ -859,6 +863,22 @@ impl EnvSlot {
             last_towers_obs_ver: [u32::MAX; 2],
             last_towers_dynamic: [true; 2],
             v5_mdp: [V5PlayerMdpState::new(); 2],
+            bot_rush_lock_until_round: 0,
+            bot_rush_lock_send_mask: 0,
+        }
+    }
+
+    #[inline]
+    fn filter_bot_rush_lock_actions(&mut self) {
+        if self.bot_rush_lock_until_round > 0
+            && self.bot_rush_lock_send_mask != 0
+            && self.state.round < self.bot_rush_lock_until_round
+        {
+            let mask = self.bot_rush_lock_send_mask;
+            self.bot_act_buf.retain(|act| match *act {
+                Action::SendBloon { send_idx } if send_idx < 64 => (mask & (1u64 << send_idx)) == 0,
+                _ => true,
+            });
         }
     }
 
@@ -1154,6 +1174,7 @@ impl EnvSlot {
                         }
                         OpponentKind::ExternalPolicy => {}
                     }
+                    self.filter_bot_rush_lock_actions();
                     self.state.step_with_scratch(&p0_buf[..p0_len], &self.bot_act_buf, scratch);
                     apply_rl_toggle_cooldowns(&mut self.state, 0, act0);
                 }
@@ -1765,6 +1786,9 @@ pub struct VecOffsideEnv {
     disable_reserve: bool,
     /// When true, V5 multi-step Wait4/Wait12 (types 1..=2) are masked out (V5-min Wait1-only mode).
     wait1_only: bool,
+    /// Optional rush-lock filter config for Rust scripted bots (0 = disabled).
+    rush_lock_until_round: u32,
+    rush_lock_send_mask: u64,
     external_p1_mask: Vec<bool>,
     external_p1_indices: Vec<i64>,
     slot_to_ext_idx: Vec<usize>,
@@ -2203,6 +2227,8 @@ impl VecOffsideEnv {
             fork_prob: 0.0,
             disable_reserve: false,
             wait1_only: false,
+            rush_lock_until_round: 0,
+            rush_lock_send_mask: 0,
             external_p1_mask,
             external_p1_indices,
             slot_to_ext_idx,
@@ -2300,6 +2326,74 @@ impl VecOffsideEnv {
     #[getter]
     pub fn wait1_only(&self) -> bool {
         self.wait1_only
+    }
+
+    /// Configures per-env rush-lock filtering on Rust scripted bots so any locked
+    /// `Action::SendBloon { send_idx }` emitted by a bot is stripped before execution
+    /// whenever `ep_locked[i] && round < until_round`. Set `until_round == 0` to disable.
+    #[pyo3(signature = (until_round, locked_send_indices=None, ep_locked=None))]
+    pub fn set_rush_lock_filter<'py>(
+        &mut self,
+        until_round: u32,
+        locked_send_indices: Option<Vec<usize>>,
+        ep_locked: Option<PyReadonlyArray1<'py, bool>>,
+    ) -> PyResult<()> {
+        let mut mask = 0u64;
+        if let Some(indices) = locked_send_indices {
+            let n_sends = self.config.sends.len();
+            for sidx in indices {
+                if sidx >= 64 || sidx >= n_sends {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "locked_send_index {sidx} out of range (num_sends={n_sends})"
+                    )));
+                }
+                mask |= 1u64 << sidx;
+            }
+        }
+        self.rush_lock_until_round = until_round;
+        self.rush_lock_send_mask = if until_round > 0 { mask } else { 0 };
+        if let Some(arr) = ep_locked {
+            let flags = arr.as_slice()?;
+            if flags.len() != self.envs.len() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "ep_locked length {} != num_envs {}",
+                    flags.len(),
+                    self.envs.len()
+                )));
+            }
+            for (slot, &locked) in self.envs.iter_mut().zip(flags.iter()) {
+                slot.bot_rush_lock_until_round = if locked { until_round } else { 0 };
+                slot.bot_rush_lock_send_mask = self.rush_lock_send_mask;
+            }
+        } else {
+            for slot in &mut self.envs {
+                slot.bot_rush_lock_until_round = until_round;
+                slot.bot_rush_lock_send_mask = self.rush_lock_send_mask;
+            }
+        }
+        Ok(())
+    }
+
+    /// Fast per-reset update of per-env rush-lock active flags (`ep_locked`) for Rust scripted bots.
+    pub fn set_rush_lock_ep_locked<'py>(
+        &mut self,
+        ep_locked: PyReadonlyArray1<'py, bool>,
+    ) -> PyResult<()> {
+        let flags = ep_locked.as_slice()?;
+        if flags.len() != self.envs.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "ep_locked length {} != num_envs {}",
+                flags.len(),
+                self.envs.len()
+            )));
+        }
+        let until_r = self.rush_lock_until_round;
+        let mask = self.rush_lock_send_mask;
+        for (slot, &locked) in self.envs.iter_mut().zip(flags.iter()) {
+            slot.bot_rush_lock_until_round = if locked { until_r } else { 0 };
+            slot.bot_rush_lock_send_mask = mask;
+        }
+        Ok(())
     }
 
     /// Captures an exact in-memory `EnvSnapshot` of environment slot `env_idx`.
@@ -6792,37 +6886,45 @@ impl VecOffsideEnv {
                             ),
                     ];
                     let mut intent_wake = [false; 2];
+                    let mut p0_applied = [false; 2];
+                    let mut p1_applied = [false; 2];
 
                     for t_sub in 0..frame_skip {
                         if slot.state.is_done() || slot.episode_ticks >= max_ticks {
                             break;
                         }
                         if t_sub == 0 {
-                            for &act in &p0_buf[..p0_len] {
+                            for (k, &act) in p0_buf[..p0_len].iter().enumerate() {
                                 if !matches!(act, Action::Noop) {
                                     let res = slot.state.apply_action(0, act);
-                                    if p0_is_v5 && res == btdb_sim::ActionResult::Applied {
-                                        if let Action::Place { kind, .. } = act {
-                                            if matches!(
-                                                slot.v5_mdp[0].reserved_intent,
-                                                Some(btdb_sim::ReserveTarget::Place { kind: rk }) if rk == kind
-                                            ) {
-                                                slot.v5_mdp[0].reserved_intent = None;
+                                    if res == btdb_sim::ActionResult::Applied {
+                                        p0_applied[k] = true;
+                                        if p0_is_v5 {
+                                            if let Action::Place { kind, .. } = act {
+                                                if matches!(
+                                                    slot.v5_mdp[0].reserved_intent,
+                                                    Some(btdb_sim::ReserveTarget::Place { kind: rk }) if rk == kind
+                                                ) {
+                                                    slot.v5_mdp[0].reserved_intent = None;
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                            for &act in &p1_buf[..p1_len] {
+                            for (k, &act) in p1_buf[..p1_len].iter().enumerate() {
                                 if !matches!(act, Action::Noop) {
                                     let res = slot.state.apply_action(1, act);
-                                    if p1_is_v5 && res == btdb_sim::ActionResult::Applied {
-                                        if let Action::Place { kind, .. } = act {
-                                            if matches!(
-                                                slot.v5_mdp[1].reserved_intent,
-                                                Some(btdb_sim::ReserveTarget::Place { kind: rk }) if rk == kind
-                                            ) {
-                                                slot.v5_mdp[1].reserved_intent = None;
+                                    if res == btdb_sim::ActionResult::Applied {
+                                        p1_applied[k] = true;
+                                        if p1_is_v5 {
+                                            if let Action::Place { kind, .. } = act {
+                                                if matches!(
+                                                    slot.v5_mdp[1].reserved_intent,
+                                                    Some(btdb_sim::ReserveTarget::Place { kind: rk }) if rk == kind
+                                                ) {
+                                                    slot.v5_mdp[1].reserved_intent = None;
+                                                }
                                             }
                                         }
                                     }
@@ -6831,11 +6933,19 @@ impl VecOffsideEnv {
                         }
                         slot.state.step_with_scratch(&[], &[], scratch);
                         if t_sub == 0 {
-                            if p0_len > 0 {
-                                apply_rl_toggle_cooldowns(&mut slot.state, 0, p0_buf[0]);
+                            if p0_len > 0 && p0_applied[0] {
+                                if p0_is_v5 {
+                                    apply_v5_rl_toggle_cooldowns(&mut slot.state, 0, p0_buf[0]);
+                                } else {
+                                    apply_rl_toggle_cooldowns(&mut slot.state, 0, p0_buf[0]);
+                                }
                             }
-                            if p1_len > 0 {
-                                apply_rl_toggle_cooldowns(&mut slot.state, 1, p1_buf[0]);
+                            if p1_len > 0 && p1_applied[0] {
+                                if p1_is_v5 {
+                                    apply_v5_rl_toggle_cooldowns(&mut slot.state, 1, p1_buf[0]);
+                                } else {
+                                    apply_rl_toggle_cooldowns(&mut slot.state, 1, p1_buf[0]);
+                                }
                             }
                         }
                         slot.episode_ticks += 1;
@@ -7403,6 +7513,7 @@ impl EnvSlot {
                         OpponentKind::ScriptedMeta(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ExternalPolicy => {}
                     }
+                    self.filter_bot_rush_lock_actions();
                     self.state.step_with_scratch(&p0_buf[..p0_len], &self.bot_act_buf, scratch);
                     apply_rl_toggle_cooldowns(&mut self.state, 0, act0);
                 }
@@ -7547,6 +7658,7 @@ impl EnvSlot {
                     }
                     OpponentKind::ExternalPolicy => {}
                 }
+                self.filter_bot_rush_lock_actions();
                 let act0 = if m == 0 { p0_act } else { Action::Noop };
                 let tick_before = self.state.tick;
                 let sim_tick_limit = tick_before.saturating_add(max_ticks.saturating_sub(self.episode_ticks));
@@ -8965,5 +9077,37 @@ mod tests {
         let mut pmask = [0u32; V5_NUM_PTR_TYPES];
         write_v5_player_masks(&mut slot, 0, V5PlaceMode::ResUNetMicro, &map_pool[0].cache, None, false, false, &mut tmask, &mut pmask, None, None);
         assert!(!tmask[13] && !tmask[14] && !tmask[15], "SetAce* must be masked during 2.0s RL cooldown");
+    }
+
+    #[test]
+    fn bot_rush_lock_filter_strips_locked_sends_before_until_round() {
+        let (cfg, map_pool) = load_py_test_fixtures();
+        let zebra_idx = cfg.send_index_by_name("GroupedZebras").expect("GroupedZebras");
+        let rbw_idx = cfg.send_index_by_name("GroupedRainbows").expect("GroupedRainbows");
+        let red_idx = cfg.send_index_by_name("GroupedReds").expect("GroupedReds");
+        let mask = (1u64 << zebra_idx) | (1u64 << rbw_idx);
+
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 13, 17);
+        slot.bot_rush_lock_until_round = 18;
+        slot.bot_rush_lock_send_mask = mask;
+        slot.bot_act_buf = vec![
+            Action::SendBloon { send_idx: zebra_idx },
+            Action::SendBloon { send_idx: red_idx },
+            Action::SendBloon { send_idx: rbw_idx },
+            Action::TowerBoost,
+        ];
+        slot.filter_bot_rush_lock_actions();
+        assert_eq!(slot.bot_act_buf.len(), 2);
+        assert!(matches!(slot.bot_act_buf[0], Action::SendBloon { send_idx } if send_idx == red_idx));
+        assert!(matches!(slot.bot_act_buf[1], Action::TowerBoost));
+
+        // At R18+, locked sends are allowed again!
+        slot.state.round = 18;
+        slot.bot_act_buf = vec![
+            Action::SendBloon { send_idx: zebra_idx },
+            Action::SendBloon { send_idx: rbw_idx },
+        ];
+        slot.filter_bot_rush_lock_actions();
+        assert_eq!(slot.bot_act_buf.len(), 2);
     }
 }

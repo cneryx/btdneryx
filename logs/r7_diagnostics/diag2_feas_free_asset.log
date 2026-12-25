@@ -1,0 +1,29 @@
+[2026-12-24T22:50:44Z][Diag2] START | sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 | device=cuda
+[2026-12-24T22:52:36Z][Diag2] [2A] DFA Ref vs s2_stage2_unlocked        : 364-0-36    |  91.00% [ 88.0,  93.8] (P0=88.5%, P1=93.5%) | AvgR=19.43 R20+=55.0% | UpgFP1=6.79 Max2-0+=2.90 SMFC=2.33
+[2026-12-24T22:54:19Z][Diag2] [2A] DFA Ref vs c3_t256_fork25            : 198-0-202   |  49.50% [ 44.8,  54.2] (P0=52.5%, P1=46.5%) | AvgR=17.64 R20+=24.0% | UpgFP1=6.74 Max2-0+=2.34 SMFC=1.50
+[2026-12-24T22:56:04Z][Diag2] [2A] DFA Ref vs exp_e2_cross_vs_s2_stage2 : 397-0-3     |  99.25% [ 98.2, 100.0] (P0=99.0%, P1=99.5%) | AvgR=19.13 R20+=13.0% | UpgFP1=6.05 Max2-0+=3.00 SMFC=2.45
+[2026-12-24T22:58:08Z][Diag2] [2A] DFA Ref vs exp_v4_vs_v5_3c           : 190-0-210   |  47.50% [ 42.5,  52.2] (P0=48.5%, P1=46.5%) | AvgR=15.07 R20+=2.5% | UpgFP1=6.22 Max2-0+=1.70 SMFC=0.18
+[2026-12-24T22:59:21Z][Diag2] START | sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 | device=cuda
+[2026-12-24T23:01:13Z][Diag2] [2A] DFA Ref vs s2_stage2_unlocked        : 364-0-36    |  91.00% [ 88.0,  93.8] (P0=88.5%, P1=93.5%) | AvgR=19.43 R20+=55.0% | UpgFP1=6.79 Max2-0+=2.90 SMFC=2.33
+[2026-12-24T23:02:56Z][Diag2] [2A] DFA Ref vs c3_t256_fork25            : 198-0-202   |  49.50% [ 44.8,  54.2] (P0=52.5%, P1=46.5%) | AvgR=17.64 R20+=24.0% | UpgFP1=6.74 Max2-0+=2.34 SMFC=1.50
+[2026-12-24T23:04:40Z][Diag2] [2A] DFA Ref vs exp_e2_cross_vs_s2_stage2 : 397-0-3     |  99.25% [ 98.2, 100.0] (P0=99.0%, P1=99.5%) | AvgR=19.13 R20+=13.0% | UpgFP1=6.05 Max2-0+=3.00 SMFC=2.45
+[2026-12-24T23:06:29Z][Diag2] [2A] DFA Ref vs exp_v4_vs_v5_3c           : 190-0-210   |  47.50% [ 42.5,  52.2] (P0=48.5%, P1=46.5%) | AvgR=15.07 R20+=2.5% | UpgFP1=6.22 Max2-0+=1.70 SMFC=0.18
+[2026-12-24T23:06:37Z][Diag2] [2B-HARVEST] c3_t256_fork25            : 100 R4-R8 roots (rounds={4: 25, 5: 25, 6: 25, 7: 25})
+[2026-12-24T23:06:37Z][Diag2] [2B-VERIFY] c3_t256_fork25: Snapshot injection verified exact (+1 2-0 Farm, +$3000 cash, +1 4-1 Jugg +$10 cash; 0 cash drift).
+[2026-12-24T23:06:50Z][Diag2] [2B] c3_t256_fork25             | control      : 517-7-276   |  65.06% | baseline                                   | AvgR=13.00 R20+=0.0% UpgFP1=0.000 SellF=2.006
+[2026-12-24T23:06:51Z][Diag2] [2B] c3_t256_fork25             | free_2_0_farm: 763-0-37    |  95.38% | ΔWR=+30.31pp [+26.75, +34.00] p=0.0001     | AvgR=13.00 R20+=0.0% UpgFP1=0.000 SellF=3.038
+[2026-12-24T23:06:51Z][Diag2] [2B] c3_t256_fork25             | equal_cash   : 696-4-100   |  87.25% | ΔWR=+22.19pp [+17.25, +27.06] p=0.0001     | AvgR=13.00 R20+=0.0% UpgFP1=0.000 SellF=2.954
+[2026-12-24T23:06:51Z][Diag2] [2B] c3_t256_fork25             | equal_defense: 337-3-460   |  42.31% | ΔWR=-22.75pp [-30.63, -14.75] p=0.0001     | AvgR=12.40 R20+=0.0% UpgFP1=0.000 SellF=1.626
+[2026-12-24T23:06:52Z][Diag2] [2B-HARVEST] c3_t128_fork25            : 100 R4-R8 roots (rounds={4: 25, 5: 25, 6: 25, 7: 25})
+[2026-12-24T23:06:52Z][Diag2] [2B-VERIFY] c3_t128_fork25: Snapshot injection verified exact (+1 2-0 Farm, +$3000 cash, +1 4-1 Jugg +$10 cash; 0 cash drift).
+[2026-12-24T23:07:06Z][Diag2] [2B] c3_t128_fork25             | control      : 347-6-447   |  43.75% | baseline                                   | AvgR=12.81 R20+=0.0% UpgFP1=0.000 SellF=2.038
+[2026-12-24T23:07:06Z][Diag2] [2B] c3_t128_fork25             | free_2_0_farm: 611-4-185   |  76.62% | ΔWR=+32.88pp [+26.81, +38.88] p=0.0001     | AvgR=12.58 R20+=0.0% UpgFP1=0.000 SellF=3.199
+[2026-12-24T23:07:06Z][Diag2] [2B] c3_t128_fork25             | equal_cash   : 590-0-210   |  73.75% | ΔWR=+30.00pp [+22.87, +36.69] p=0.0001     | AvgR=12.78 R20+=0.0% UpgFP1=0.000 SellF=2.984
+[2026-12-24T23:07:06Z][Diag2] [2B] c3_t128_fork25             | equal_defense: 249-3-548   |  31.31% | ΔWR=-12.44pp [-19.31, -5.19] p=0.0011      | AvgR=12.14 R20+=0.0% UpgFP1=0.000 SellF=1.794
+[2026-12-24T23:07:08Z][Diag2] [2B-HARVEST] exp_e2_cross_vs_s2_stage2 : 100 R4-R8 roots (rounds={4: 25, 5: 25, 6: 25, 7: 25})
+[2026-12-24T23:07:08Z][Diag2] [2B-VERIFY] exp_e2_cross_vs_s2_stage2: Snapshot injection verified exact (+1 2-0 Farm, +$3000 cash, +1 4-1 Jugg +$10 cash; 0 cash drift).
+[2026-12-24T23:07:22Z][Diag2] [2B] exp_e2_cross_vs_s2_stage2  | control      : 12-0-788    |   1.50% | baseline                                   | AvgR=12.95 R20+=0.0% UpgFP1=0.000 SellF=1.982
+[2026-12-24T23:07:22Z][Diag2] [2B] exp_e2_cross_vs_s2_stage2  | free_2_0_farm: 632-2-166   |  79.12% | ΔWR=+77.62pp [+74.06, +81.12] p=0.0001     | AvgR=12.95 R20+=0.0% UpgFP1=0.000 SellF=2.792
+[2026-12-24T23:07:22Z][Diag2] [2B] exp_e2_cross_vs_s2_stage2  | equal_cash   : 494-1-305   |  61.81% | ΔWR=+60.31pp [+55.50, +65.00] p=0.0001     | AvgR=12.95 R20+=0.0% UpgFP1=0.000 SellF=2.415
+[2026-12-24T23:07:22Z][Diag2] [2B] exp_e2_cross_vs_s2_stage2  | equal_defense: 338-1-461   |  42.31% | ΔWR=+40.81pp [+34.62, +47.25] p=0.0001     | AvgR=12.79 R20+=0.0% UpgFP1=0.000 SellF=1.739
+[2026-12-24T23:07:22Z][Diag2] COMPLETE in 8.02 min | VERDICT: FARMING_WORTH_TARGETING

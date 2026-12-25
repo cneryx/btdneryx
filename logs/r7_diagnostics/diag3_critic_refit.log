@@ -1,0 +1,24 @@
+[2026-12-24T23:07:37Z][Diag3] START | sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 | device=cuda
+[2026-12-24T23:07:58Z][Diag3] START | sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 | device=cuda
+[2026-12-24T23:07:58Z][Diag3] Frozen actor params=1,700,340 | Trainable critic params=1,664,257
+[2026-12-24T23:08:07Z][Diag3] [VAL-INIT] Held-out exploiters (128 eps): BCE=0.0482, MAE=0.0095, Brier=0.0076
+[2026-12-24T23:08:56Z][Diag3] [REFIT b= 12/96] eps=  1792 steps=  42 lr=5.0e-04 | train_BCE=0.3855 | val_HO_BCE=0.0640 val_HO_MAE=0.0365
+[2026-12-24T23:09:46Z][Diag3] [REFIT b= 24/96] eps=  3584 steps= 114 lr=4.6e-04 | train_BCE=0.3618 | val_HO_BCE=0.0630 val_HO_MAE=0.0360
+[2026-12-24T23:10:36Z][Diag3] [REFIT b= 36/96] eps=  5376 steps= 186 lr=3.9e-04 | train_BCE=0.3433 | val_HO_BCE=0.0952 val_HO_MAE=0.0525
+[2026-12-24T23:11:26Z][Diag3] [REFIT b= 48/96] eps=  7168 steps= 258 lr=3.0e-04 | train_BCE=0.3846 | val_HO_BCE=0.1199 val_HO_MAE=0.0653
+[2026-12-24T23:12:15Z][Diag3] [REFIT b= 60/96] eps=  8960 steps= 330 lr=2.1e-04 | train_BCE=0.3473 | val_HO_BCE=0.1185 val_HO_MAE=0.0661
+[2026-12-24T23:13:05Z][Diag3] [REFIT b= 72/96] eps= 10752 steps= 402 lr=1.2e-04 | train_BCE=0.4141 | val_HO_BCE=0.1462 val_HO_MAE=0.0951
+[2026-12-24T23:13:55Z][Diag3] [REFIT b= 84/96] eps= 12544 steps= 474 lr=6.9e-05 | train_BCE=0.3522 | val_HO_BCE=0.1490 val_HO_MAE=0.0874
+[2026-12-24T23:14:44Z][Diag3] [REFIT b= 96/96] eps= 14336 steps= 546 lr=5.0e-05 | train_BCE=0.3345 | val_HO_BCE=0.1412 val_HO_MAE=0.0822
+[2026-12-24T23:14:44Z][Diag3] [ASSERT] Actor freeze verified EXACT: max(|actor_after - actor_before|) == 0.0e+00
+[2026-12-24T23:14:50Z][Diag3] [EVAL-HARVEST] v4_macro_v1               : 112-0-8 (93.3%, AvgR=11.1) | calib_roots=119 probe_roots=439
+[2026-12-24T23:14:56Z][Diag3] [CALIB] v4_macro_v1               : trueWR= 90.1% | |V-WR|: 0.095 -> 0.094 | BCE: 0.356 -> 0.295
+[2026-12-24T23:15:23Z][Diag3] [EVAL-HARVEST] c3_t256_fork25            : 118-0-2 (98.3%, AvgR=11.0) | calib_roots=120 probe_roots=410
+[2026-12-24T23:15:28Z][Diag3] [CALIB] c3_t256_fork25            : trueWR= 97.5% | |V-WR|: 0.028 -> 0.038 | BCE: 0.122 -> 0.108
+[2026-12-24T23:15:54Z][Diag3] [EVAL-HARVEST] exp_v4_vs_v5_3c           : 0-0-120 (0.0%, AvgR=10.9) | calib_roots=120 probe_roots=655
+[2026-12-24T23:15:58Z][Diag3] [CALIB] exp_v4_vs_v5_3c           : trueWR=  0.0% | |V-WR|: 0.898 -> 0.000 | BCE: 3.418 -> 0.000
+[2026-12-24T23:16:25Z][Diag3] [EVAL-HARVEST] c3_post_e2_cross_t256     : 120-0-0 (100.0%, AvgR=10.8) | calib_roots=120 probe_roots=403
+[2026-12-24T23:16:30Z][Diag3] [CALIB] c3_post_e2_cross_t256     : trueWR=100.0% | |V-WR|: 0.001 -> 0.072 | BCE: 0.001 -> 0.085
+[2026-12-24T23:16:51Z][Diag3] [EVAL-HARVEST] exp_e2_cross_vs_s2_stage2 : 120-0-0 (100.0%, AvgR=11.0) | calib_roots=120 probe_roots=451
+[2026-12-24T23:16:56Z][Diag3] [CALIB] exp_e2_cross_vs_s2_stage2 : trueWR= 99.9% | |V-WR|: 0.002 -> 0.017 | BCE: 0.008 -> 0.021
+[2026-12-24T23:17:19Z][Diag3] COMPLETE in 9.35 min | VERDICT: FAIL_PARTIAL_CALIB_OK_BUT_LOW_DV_CORR

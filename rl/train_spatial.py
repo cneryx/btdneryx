@@ -144,6 +144,19 @@ def resolve_v4_rush_lock_indices(
     return indices, pairs
 
 
+def v4_action_indices_to_send_indices(v4_indices: np.ndarray) -> List[int]:
+    """Converts V4 spatial action indices (`18..40`, `45`) into `data/sends.toml` `send_idx` (`0..23`)."""
+    out: List[int] = []
+    for raw in np.asarray(v4_indices, dtype=np.int64).tolist():
+        if 18 <= raw <= 40:
+            out.append(int(raw - 18))
+        elif raw == 45:
+            out.append(23)
+        else:
+            raise ValueError(f"V4 action index {raw} is not a bloon send action")
+    return out
+
+
 def decode_obs_bf16_round(obs0_u16: np.ndarray) -> np.ndarray:
     """Decodes exact integer `cur_round` from bf16 `obs0[:, 0] = round / 40.0` (exact for R0..R80)."""
     r_f32 = (obs0_u16[:, 0].astype(np.uint32) << 16).view(np.float32)
@@ -2146,9 +2159,9 @@ def load_spatial_model(
             else:
                 raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
     ckpt_mask_ver = str(ckpt.get("v4_mask_version", "") or "")
-    if ckpt_mask_ver and ckpt_mask_ver != V4_MASK_VERSION:
+    if ckpt_mask_ver != V4_MASK_VERSION:
         msg = (
-            f"v4_mask_version mismatch for {path}: ckpt='{ckpt_mask_ver}' != "
+            f"v4_mask_version mismatch for {path}: ckpt='{ckpt_mask_ver or '<missing>'}' != "
             f"env='{V4_MASK_VERSION}'"
         )
         if allow_hash_mismatch:
@@ -2516,6 +2529,30 @@ def parse_pfsp_newest_prefixes(raw: Any) -> Tuple[str, ...]:
     return tuple(str(x).strip() for x in items if str(x).strip())
 
 
+def compute_pfsp_probs_with_mix(
+    raw_weights: np.ndarray,
+    floor: float = 0.005,
+    uniform_mix: float = 0.05,
+) -> np.ndarray:
+    """
+    Converts raw PFSP weights to sampling probabilities with a low pre-norm floor (`0.005`,
+    preventing premature uniform collapse at >=78% WR) followed by post-norm uniform mixing
+    (`(1 - u) * p + u / K`, preserving anti-forgetting coverage without drowning hard opponents).
+    """
+    w = np.asarray(raw_weights, dtype=np.float64)
+    k = int(w.size)
+    if k == 0:
+        return np.empty((0,), dtype=np.float64)
+    if not np.all(np.isfinite(w)):
+        raise ValueError(f"Non-finite raw PFSP weights: {w}")
+    fl = float(max(floor, 1e-12))
+    w = np.maximum(fl, w)
+    p = w / float(w.sum())
+    u = float(np.clip(uniform_mix, 0.0, 1.0))
+    p = (1.0 - u) * p + u * (1.0 / float(k))
+    return p / float(p.sum())
+
+
 def compute_pfsp_probs(
     league_names: Sequence[str],
     league_wins: np.ndarray,
@@ -2524,20 +2561,29 @@ def compute_pfsp_probs(
     pfsp_ema_alpha: float = 0.0,
     pfsp_newest_frac: float = 0.0,
     pfsp_newest_prefixes: Sequence[str] = ("newest_",),
+    floor: float = 0.005,
+    uniform_mix: float = 0.05,
+    newest_solved_wr: float = 0.85,
+    newest_solved_min_games: float = 100.0,
+    pfsp_uniform: bool = False,
 ) -> np.ndarray:
     """
-    Computes PFSP sampling probabilities over league opponents.
-    - When `pfsp_ema_alpha == 0.0` and `pfsp_newest_frac == 0.0`, preserves legacy cumulative
-      mean `(1 - wr)^2` weights (0.05 floor, 1.0 weight for snapshots with `< 10` games).
+    Computes PFSP sampling probabilities over league opponents using `compute_pfsp_probs_with_mix`
+    (`floor=0.005, uniform_mix=0.05`).
+    - When `pfsp_uniform=True`, bypasses PFSP weighting and returns exact uniform `1/K` probabilities.
     - When `pfsp_ema_alpha > 0.0`, uses `league_wr_ema` (initialized at 0.5) once `games >= 10`
       so PFSP reacts quickly when an opponent is solved or regresses.
     - When `pfsp_newest_frac > 0.0`, reserves `pfsp_newest_frac` total mass for snapshots whose
-      stem matches any prefix in `pfsp_newest_prefixes`, with `1 - pfsp_newest_frac` allocated
-      across the rest of the pool by standard PFSP `(1 - wr)^2` weights.
+      stem matches any prefix in `pfsp_newest_prefixes`, UNLESS every newest snapshot is already
+      solved (`games >= newest_solved_min_games` and `eff_wr >= newest_solved_wr`), in which case
+      the reserve is cleanly released back to full-pool PFSP so solved exploiters never starve
+      harder opponents.
     """
     n = len(league_names)
     if n <= 0:
         return np.zeros((0,), dtype=np.float64)
+    if pfsp_uniform:
+        return np.full(n, 1.0 / float(n), dtype=np.float64)
     alpha_f = float(pfsp_ema_alpha)
     newest_f = float(pfsp_newest_frac)
     if not (math.isfinite(alpha_f) and 0.0 <= alpha_f <= 1.0):
@@ -2545,7 +2591,9 @@ def compute_pfsp_probs(
     if not (math.isfinite(newest_f) and 0.0 <= newest_f <= 1.0):
         raise ValueError(f"--pfsp-newest-frac must be finite in [0.0, 1.0], got {pfsp_newest_frac}")
 
-    weights = np.empty(n, dtype=np.float64)
+    raw_weights = np.empty(n, dtype=np.float64)
+    eff_wrs = np.empty(n, dtype=np.float64)
+    eff_games = np.empty(n, dtype=np.float64)
     use_ema = (alpha_f > 0.0) and (league_wr_ema is not None)
     for i in range(n):
         g_i = float(league_games[i])
@@ -2554,8 +2602,10 @@ def compute_pfsp_probs(
             raise ValueError(
                 f"Non-finite or invalid PFSP stats for '{league_names[i]}': wins={w_i}, games={g_i}"
             )
+        eff_games[i] = g_i
         if g_i < 10.0:
-            weights[i] = 1.0
+            eff_wrs[i] = 0.5
+            raw_weights[i] = 1.0
         else:
             wr = float(league_wr_ema[i]) if use_ema else (w_i / g_i)
             if not math.isfinite(wr):
@@ -2563,7 +2613,8 @@ def compute_pfsp_probs(
                     f"Non-finite PFSP win rate for '{league_names[i]}': wr={wr} (use_ema={use_ema})"
                 )
             wr = min(1.0, max(0.0, wr))
-            weights[i] = max(0.05, (1.0 - wr) ** 2)
+            eff_wrs[i] = wr
+            raw_weights[i] = (1.0 - wr) ** 2
 
     newest_frac = newest_f
     prefixes = parse_pfsp_newest_prefixes(pfsp_newest_prefixes)
@@ -2574,16 +2625,25 @@ def compute_pfsp_probs(
         )
         rest_mask = ~newest_mask
         if newest_mask.any() and rest_mask.any():
-            probs = np.zeros(n, dtype=np.float64)
-            w_new = weights[newest_mask]
-            w_rest = weights[rest_mask]
-            probs[newest_mask] = newest_frac * (w_new / w_new.sum())
-            probs[rest_mask] = (1.0 - newest_frac) * (w_rest / w_rest.sum())
-            if not np.all(np.isfinite(probs)) or float(probs.sum()) <= 0.0:
-                raise ValueError(f"Non-finite PFSP probabilities produced: {probs}")
-            return probs
+            all_newest_solved = bool(
+                np.all(eff_games[newest_mask] >= float(newest_solved_min_games))
+                and np.all(eff_wrs[newest_mask] >= float(newest_solved_wr))
+            )
+            if not all_newest_solved:
+                probs = np.zeros(n, dtype=np.float64)
+                p_new = compute_pfsp_probs_with_mix(
+                    raw_weights[newest_mask], floor=floor, uniform_mix=uniform_mix
+                )
+                p_rest = compute_pfsp_probs_with_mix(
+                    raw_weights[rest_mask], floor=floor, uniform_mix=uniform_mix
+                )
+                probs[newest_mask] = newest_frac * p_new
+                probs[rest_mask] = (1.0 - newest_frac) * p_rest
+                if not np.all(np.isfinite(probs)) or float(probs.sum()) <= 0.0:
+                    raise ValueError(f"Non-finite PFSP probabilities produced: {probs}")
+                return probs
 
-    probs = weights / weights.sum()
+    probs = compute_pfsp_probs_with_mix(raw_weights, floor=floor, uniform_mix=uniform_mix)
     if not np.all(np.isfinite(probs)) or float(probs.sum()) <= 0.0:
         raise ValueError(f"Non-finite PFSP probabilities produced: {probs}")
     return probs
@@ -2626,10 +2686,10 @@ def load_league_snapshots(
                 else:
                     raise ValueError(f"{msg} (pass --league-allow-hash-mismatch to override)")
         opp_mask_ver = str(ckpt_opp.get("v4_mask_version", "") or "")
-        if opp_mask_ver and opp_mask_ver != V4_MASK_VERSION:
+        if opp_mask_ver != V4_MASK_VERSION:
             msg = (
                 f"v4_mask_version mismatch for league ckpt {p}: "
-                f"ckpt='{opp_mask_ver}' != env='{V4_MASK_VERSION}'"
+                f"ckpt='{opp_mask_ver or '<missing>'}' != env='{V4_MASK_VERSION}'"
             )
             if allow_league_hash_mismatch:
                 print(f"[LEAGUE][WARN] {msg} (--league-allow-hash-mismatch enabled)", flush=True)
@@ -2848,6 +2908,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
     pfsp_ema_alpha = float(getattr(args, "pfsp_ema_alpha", 0.0))
     pfsp_newest_frac = float(getattr(args, "pfsp_newest_frac", 0.0))
     pfsp_newest_prefixes = parse_pfsp_newest_prefixes(getattr(args, "pfsp_newest_prefix", "newest_"))
+    pfsp_uniform = bool(getattr(args, "pfsp_uniform", False))
     if not (0.0 <= pfsp_ema_alpha <= 1.0):
         raise ValueError(f"--pfsp-ema-alpha must be in [0.0, 1.0], got {pfsp_ema_alpha}")
     if not (0.0 <= pfsp_newest_frac <= 1.0):
@@ -2925,7 +2986,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         for prm in opp_inf.parameters():
             prm.requires_grad_(False)
         if len(league_sds) > 0:
-            active_opp_idx = len(league_sds) - 1
+            active_opp_idx = int(np.random.randint(len(league_sds))) if pfsp_uniform else (len(league_sds) - 1)
             slot_opp_idx[0] = active_opp_idx
             slot_opp_idx[1] = active_opp_idx
             init_opp_sd = league_sds[active_opp_idx]
@@ -3039,7 +3100,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         f"[SPATIAL-PPO] envs={N} (halves={H_halves}x{N_h}, ext_p1={n_ext_total}, learners={L}"
         f"{' DUAL-SP' if dual_sp else ''}), mode={args.mode}, drills={args.drill_mix}, "
         f"critic={model.critic_arch}/{model.vf_loss}, sim2real={use_sim2real}, mask={V4_MASK_VERSION}, seed={run_seed}, "
-        f"league={len(league_sds)} (2-slot drain PFSP), cuda_graph={use_cuda_graph}"
+        f"league={len(league_sds)} (2-slot drain {'UNIFORM' if pfsp_uniform else 'PFSP'}), cuda_graph={use_cuda_graph}"
         f"{'+fused_cf' if fine_tables is not None else ''}, async_vtrace={use_async_ppo}",
         flush=True,
     )
@@ -3082,6 +3143,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                 f"must be in [0.0, 1.0]"
             )
         rush_lock_indices, rush_lock_pairs = resolve_v4_rush_lock_indices(args.data_dir)
+        rush_lock_send_indices = v4_action_indices_to_send_indices(rush_lock_indices)
         rush_lock_rng = np.random.default_rng((run_seed ^ 0x52555348) if run_seed != 0 else None)
         cur_rush_lock_prob = rush_lock_prob_start
         rush_lock_ep_active = []
@@ -3095,11 +3157,12 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         print(
             f"[RUSH-LOCK] until_round={rush_lock_until_round} prob={rush_lock_prob_start:.2f}->{rush_lock_prob_end:.2f} "
             f"anneal_updates={rush_lock_anneal_updates or args.updates} "
-            f"masked={', '.join(f'{nm}({idx})' for nm, idx in rush_lock_pairs)}",
+            f"bot_filter=ON masked={', '.join(f'{nm}({idx})' for nm, idx in rush_lock_pairs)}",
             flush=True,
         )
     else:
         rush_lock_indices = np.empty((0,), dtype=np.int64)
+        rush_lock_send_indices = []
         rush_lock_rng = None
         cur_rush_lock_prob = 0.0
         rush_lock_ep_active = []
@@ -3114,6 +3177,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
         )
         pk.np_done.fill(0.0)
         if rush_lock_enabled:
+            envs[h_i].set_rush_lock_filter(
+                rush_lock_until_round, rush_lock_send_indices, rush_lock_ep_active[h_i]
+            )
             apply_rush_lock_mask_inplace(
                 pk.np_o0, pk.np_tm0, pk.np_tm1, ext_idx_list[h_i],
                 rush_lock_ep_active[h_i], rush_lock_until_round, rush_lock_indices,
@@ -3590,6 +3656,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                     rush_lock_ep_active[h_i][done_indices] = (
                         rush_lock_rng.random(done_indices.size) < cur_rush_lock_prob
                     )
+                envs[h_i].set_rush_lock_ep_locked(rush_lock_ep_active[h_i])
         else:
             prev_done_list[h_i].fill(False)
         if rush_lock_enabled:
@@ -3981,6 +4048,7 @@ def run_ppo_training(args: argparse.Namespace) -> None:
             pfsp_ema_alpha=pfsp_ema_alpha,
             pfsp_newest_frac=pfsp_newest_frac,
             pfsp_newest_prefixes=pfsp_newest_prefixes,
+            pfsp_uniform=pfsp_uniform,
         )
         nxt = int(np.random.choice(len(league_sds), p=probs))
         if nxt != slot_opp_idx[active_pfsp_slot]:
@@ -4921,6 +4989,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--pfsp-ema-alpha", type=float, default=0.0, help="Per-opponent PFSP win-rate EMA alpha (0.0=legacy cumulative mean; >0 e.g. 0.02 tracks wr_ema initialized at 0.5)")
     p.add_argument("--pfsp-newest-frac", type=float, default=0.0, help="Probability mass reserved for newest exploiter snapshots matching --pfsp-newest-prefix (0.0=legacy full-pool PFSP)")
     p.add_argument("--pfsp-newest-prefix", type=str, default="newest_", help="Comma-separated filename-stem prefixes for --pfsp-newest-frac (e.g. 'newest_,exp_')")
+    p.add_argument("--pfsp-uniform", action="store_true", help="Sample league opponents uniformly (1/K) on every switch/drain instead of PFSP (1-wr)^2 weighting")
     p.add_argument("--vtrace-rho-bar", type=float, default=1.0)
     p.add_argument("--vtrace-c-bar", type=float, default=1.0)
     p.add_argument("--dual-clip", type=float, default=-1.0)

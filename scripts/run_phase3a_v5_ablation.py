@@ -2,7 +2,7 @@
 Phase 3A: V5 Pure-RL `Wait1` vs. `Multi-Wait (Wait1/4/12)` Ablation Runner & Evaluator.
 
 Trains two matched pure-RL V5 `oracle_ptr` arms from scratch (seed 7301, mode 23, sim2real,
-zero shaping, Nash PFSP, lowered entropy, Reserve disabled, no Gumbel search):
+zero shaping, hard PFSP, lowered entropy, Reserve disabled, no Gumbel search):
   1. `v5_wait1`     : `--wait1-only`       -> checkpoints_phase3a/v5_wait1/latest.pt
   2. `v5_multiwait` : `--enable-multi-wait` -> checkpoints_phase3a/v5_multiwait/latest.pt
      (capped cleanly at `v5_wait1`'s exact wall-clock budget, with full awake-horizon rollout fix!)
@@ -69,7 +69,10 @@ from rl.train_v5 import (
 )
 from scripts.eval_v5_scoreboard import BOT_MODE_REGISTRY, DEFAULT_BOT_POOL, wilson_ci
 
-EXPECTED_SIM_HASH = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+# Historical Phase 3A ran on v2026.4; accept both historical v2026.4 and current v2026.5 parity hashes.
+HISTORICAL_SIM_HASH_V2026_4 = "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+ACCEPTED_SIM_HASHES = {HISTORICAL_SIM_HASH_V2026_4, EXPECTED_SIM_HASH}
 
 V4_BENCHMARKS: List[Tuple[str, str, bool]] = [
     ("v4_macro_v1", "checkpoints_macro_v1/v4_macro_v1/spatial_latest.pt", True),
@@ -734,7 +737,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = p.parse_args(argv)
 
     sim_hash = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
-    assert sim_hash == EXPECTED_SIM_HASH, f"Unexpected sim_hash: {sim_hash} != {EXPECTED_SIM_HASH}"
+    assert sim_hash in ACCEPTED_SIM_HASHES, f"Unexpected sim_hash: {sim_hash} not in {sorted(ACCEPTED_SIM_HASHES)}"
 
     ckpt_root = REPO_ROOT / "checkpoints_phase3a"
     out_dir = REPO_ROOT / args.out_dir
@@ -871,7 +874,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "gamma": 1.0,
             "gae_lambda": 0.995,
             "shaping": 0.0,
-            "pfsp_mode": "nash",
+            "pfsp_mode": "hard",
             "ent_coef": [0.004, 0.0005],
             "sub_ent_mult": 0.05,
             "disable_reserve": True,
@@ -894,7 +897,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "",
         f"- **Timestamp (UTC):** `{report['timestamp_utc']}` | **Eval Wall:** `{eval_wall_s:.1f}s`",
         f"- **Provenance:** `sim_hash={sim_hash}` | `version={btdb_env.SIM_PHYSICS_VERSION}`",
-        f"- **Shared V5 Config:** `oracle_ptr`, `mode=23`, `N={args.num_envs}`, `T={args.rollout_steps}`, `seed={args.seed}`, `gamma=1.0`, `gae_lambda=0.995`, `shaping=0.0`, `pfsp=nash`, `ent=0.004->0.0005`, `sub_ent=0.05`, `disable_reserve=True`, `sim2real=True`, `search_every=0`",
+        f"- **Shared V5 Config:** `oracle_ptr`, `mode=23`, `N={args.num_envs}`, `T={args.rollout_steps}`, `seed={args.seed}`, `gamma=1.0`, `gae_lambda=0.995`, `shaping=0.0`, `pfsp=hard`, `ent=0.004->0.0005`, `sub_ent=0.05`, `disable_reserve=True`, `sim2real=True`, `search_every=0`",
         f"- **Eval Protocol:** `200` fresh seeds (`99801..100000`), native `T=1.0`, `sim2real=True` (`400` mirrored games/cell for H2H & V4 champions; `200` games/bot for 10-bot gauntlet).",
         "",
         "## Training Summary (Matched Wall-Clock Pure RL)",
@@ -924,7 +927,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "",
         hdr, sep,
     ])
-    for v4_name, _ in V4_BENCHMARKS:
+    for v4_name, _, _ in V4_BENCHMARKS:
         md.append(_fmt_cell_row(f"`v5_wait1` vs `{v4_name}`", v4_results["v5_wait1"][v4_name]))
         md.append(_fmt_cell_row(f"`v5_multiwait` vs `{v4_name}`", v4_results["v5_multiwait"][v4_name]))
     md.append(_fmt_cell_row("**`v5_wait1` Pooled vs V4 (1600g)**", pooled_v4["v5_wait1"]))

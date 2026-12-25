@@ -1053,7 +1053,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
 
         # Load base model (fp32 trainable + bf16 frozen rollout copy for counterfactual evaluation)
-        model, base_ck = load_spatial_model(args.base_ckpt, device, expected_sim_hash=sim_hash_val)
+        model, base_ck = load_spatial_model(
+            args.base_ckpt, device, expected_sim_hash=sim_hash_val, for_training=True
+        )
         assert model.critic_arch == "separate_gru" and model.vf_loss == "bce"
         pol_eval = SpatialDFAGruPolicy(
             model.obs_dim, model.num_types, model.hidden, model.gru_dim, model.ptr_dim, model.spatial_feat_dim,

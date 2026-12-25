@@ -179,3 +179,75 @@ fn golden_bit_exact_simulation_parity() {
     assert_eq!(h_heavy, 0x9aa577aa7f07cd64, "Heavy RL combat parity diverged!");
     assert_eq!(h_meta, 0x37d161fede030569, "MetaLoadouts parity diverged!");
 }
+
+#[test]
+fn grouped_rainbows_v2026_5_parity() {
+    let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load cfg"));
+    let maps = load_maps(&cfg);
+    let mut sc = SpatialScratch::new();
+
+    let gr_idx = cfg
+        .send_index_by_name("GroupedRainbows")
+        .expect("GroupedRainbows must exist in data/sends.toml");
+    let spec = &cfg.sends[gr_idx];
+    assert_eq!(spec.unlock_round, 13, "GroupedRainbows must unlock at R13");
+    assert_eq!(spec.count, 3, "BTDB1 v6.24 GroupedRainbows spawns 3 Rainbows");
+    assert!((spec.cost - 550.0).abs() < 1e-4, "GroupedRainbows cost must be $550");
+    assert!((spec.eco_delta - 3.0).abs() < 1e-4, "GroupedRainbows eco_delta must be +3.0");
+    assert!(!spec.camo && !spec.regrow, "Plain GroupedRainbows must be non-camo, non-regrow");
+
+    // Verify rejected before R13, applied at R13+, deducts $550, adds +3 eco, and spawns 3 plain Rainbows
+    let mut st_r12 = MatchState::new_at_round(cfg.clone(), maps[0].clone(), 12);
+    st_r12.pregame_remaining_s = 0.0;
+    st_r12.players[0].cash = 5_000.0;
+    assert_ne!(
+        st_r12.apply_action(0, Action::SendBloon { send_idx: gr_idx }),
+        btdb_sim::ActionResult::Applied,
+        "GroupedRainbows must not be legal on R12"
+    );
+
+    let mut st_a = MatchState::new_at_round(cfg.clone(), maps[0].clone(), 13);
+    st_a.pregame_remaining_s = 0.0;
+    st_a.players[0].cash = 5_000.0;
+    st_a.players[0].lives = 5_000;
+    st_a.players[1].lives = 5_000;
+    let eco_before = st_a.players[0].eco;
+    let cash_before = st_a.players[0].cash;
+    assert_eq!(
+        st_a.apply_action(0, Action::SendBloon { send_idx: gr_idx }),
+        btdb_sim::ActionResult::Applied,
+        "GroupedRainbows must be legal on R13"
+    );
+    assert!((st_a.players[0].cash - (cash_before - 550.0)).abs() < 1e-3);
+    assert!((st_a.players[0].eco - (eco_before + 3.0)).abs() < 1e-3);
+
+    // Run 15 ticks (0.75s, > 2 * 0.15s spacing) so all 3 Rainbows are live on opponent's track
+    let mut st_b = MatchState::new_at_round(cfg.clone(), maps[0].clone(), 13);
+    st_b.pregame_remaining_s = 0.0;
+    st_b.players[0].cash = 5_000.0;
+    st_b.players[0].lives = 5_000;
+    st_b.players[1].lives = 5_000;
+    assert_eq!(
+        st_b.apply_action(0, Action::SendBloon { send_idx: gr_idx }),
+        btdb_sim::ActionResult::Applied
+    );
+    for _ in 0..15 {
+        st_a.step_with_scratch(&[], &[], &mut sc);
+        st_b.step_with_scratch(&[], &[], &mut sc);
+    }
+    let spawned_rainbows = st_a.players[1]
+        .bloons
+        .iter()
+        .filter(|b| b.kind == btdb_sim::BloonKind::Rainbow && !b.camo && !b.regrow)
+        .count();
+    assert_eq!(
+        spawned_rainbows, 3,
+        "Expected 3 plain non-camo non-regrow Rainbows on opponent track, got {spawned_rainbows}"
+    );
+    assert_eq!(
+        state_checksum(&st_a),
+        state_checksum(&st_b),
+        "GroupedRainbows simulation must be bit-exact deterministic"
+    );
+}

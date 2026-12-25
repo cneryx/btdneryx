@@ -607,13 +607,12 @@ class LiveStateTracker:
             and self.bloon_boost_cd_s <= 0.0
         )
 
-        # Bloon sends 36..58 (sends 0..22) and 63 (send 23 GroupedRainbows when NUM_ACTIONS >= 64)
+        # Bloon sends 36..58 (sends 0..22, cleanly pinned to NUM_ACTIONS=63 / NUM_SENDS=23)
         if sends_enabled and (not in_pregame) and len(self.send_queue) < MAX_SEND_QUEUE:
-            for i, spec in enumerate(self.specs.sends):
-                act_id = (36 + i) if i < 23 else (63 if i == 23 else -1)
-                if 0 <= act_id < NUM_ACTIONS and i < len(self.send_cooldowns):
-                    if spec.is_available(self.round_num) and self.send_cooldowns[i] <= 0.0 and cash_eps >= spec.cost:
-                        mask[act_id] = True
+            for i, spec in enumerate(self.specs.sends[:NUM_SENDS]):
+                act_id = 36 + i
+                if spec.is_available(self.round_num) and self.send_cooldowns[i] <= 0.0 and cash_eps >= spec.cost:
+                    mask[act_id] = True
 
         # Red Hot Spikes 59..60
         can_spikes = (not in_pregame) and self.spikes_left > 0

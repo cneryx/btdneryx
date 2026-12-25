@@ -740,7 +740,10 @@ def evaluate_v5_vs_bot(
                     counters["cancel_reserves"] += (active_aw & (at_np == 23))
                     counters["boosts"] += (active_aw & ((at_np == 24) | (at_np == 25)))
                     counters["spikes"] += (active_aw & ((at_np == 26) | (at_np == 27)))
-                    counters["sends"] += (active_aw & (at_np >= 28) & (at_np <= 50))
+                    v5_is_send = np.asarray(
+                        [str(nm).startswith("Send") for nm in V5_ACTION_NAMES], dtype=np.bool_
+                    )
+                    counters["sends"] += (active_aw & v5_is_send[at_np])
 
                 env.step_v5_into_bf16(
                     at_np, out["arg1_np"], out["arg2_np"],

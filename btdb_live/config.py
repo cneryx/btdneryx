@@ -22,6 +22,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 CALIB_DIR = PROJECT_ROOT / "calibration"
 
+# Legacy v2/v3 live runner is cleanly pinned to 63 actions / 23 sends (36..58) matching live 63-action checkpoints.
 NUM_ACTIONS = 63
 NUM_SENDS = 23
 OBS_DIM = 796

@@ -1,0 +1,132 @@
+{
+  "name": "mix_exp_s1",
+  "init_label": "s2_stage2_unlocked",
+  "init_ckpt": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_v4_rushlock/s2_stage2_unlocked/spatial_latest.pt",
+  "init_ckpt_sha256": "01c52dc4c30043945512cc8fba7e09c4616b22bdf6d975c81dd766644615efba",
+  "pool_shas": {
+    "01_s1_stage2.pt": "06ac73c841061f38fe60376c69c0b31fb4fd9557eecc44644e08a9fb7917b5b3",
+    "02_s2_stage2.pt": "01c52dc4c30043945512cc8fba7e09c4616b22bdf6d975c81dd766644615efba",
+    "03_c3_t128_fork25.pt": "481f8b746c13063b0fb932eee4f5a44f53bfe7fe062aeb2fb8c1f6ab7eea73fb",
+    "04_c3_t256_fork25.pt": "72c9c0bebbd890f8aab5fc1565e25c7c73d1b9dd16c01e9e67745e69c59cbc03"
+  },
+  "seed": 12101,
+  "completed_utc": "2026-12-24T22:40:40Z",
+  "elapsed_s": 518.51,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "v4_mask_version": "v4-mask-2026.5-ace2s-24sends",
+  "updates": 650,
+  "num_envs": 1024,
+  "rollout_steps": 128,
+  "learners": 1024,
+  "total_learner_transitions": 85196800,
+  "training_curve": {
+    "first_upd_ge_90": 620,
+    "sustained2_upd_ge_90": null,
+    "peak_wr_pct": 90.3,
+    "peak_wr_upd": 620,
+    "final_wr_pct": 74.9,
+    "final_avgr": 12.4,
+    "curve_sample": [
+      {
+        "upd": 20,
+        "ep": 2047,
+        "wr_pct": 47.6,
+        "avg_r": 13.0
+      },
+      {
+        "upd": 50,
+        "ep": 2017,
+        "wr_pct": 32.5,
+        "avg_r": 12.8
+      },
+      {
+        "upd": 100,
+        "ep": 2043,
+        "wr_pct": 22.6,
+        "avg_r": 12.9
+      },
+      {
+        "upd": 150,
+        "ep": 1970,
+        "wr_pct": 8.7,
+        "avg_r": 11.7
+      },
+      {
+        "upd": 200,
+        "ep": 1582,
+        "wr_pct": 39.6,
+        "avg_r": 12.9
+      },
+      {
+        "upd": 300,
+        "ep": 1656,
+        "wr_pct": 40.5,
+        "avg_r": 12.9
+      },
+      {
+        "upd": 400,
+        "ep": 1995,
+        "wr_pct": 74.6,
+        "avg_r": 12.2
+      },
+      {
+        "upd": 500,
+        "ep": 1773,
+        "wr_pct": 67.5,
+        "avg_r": 12.9
+      },
+      {
+        "upd": 600,
+        "ep": 1937,
+        "wr_pct": 64.7,
+        "avg_r": 12.8
+      },
+      {
+        "upd": 650,
+        "ep": 1849,
+        "wr_pct": 74.9,
+        "avg_r": 12.4
+      }
+    ]
+  },
+  "pfsp_u300_raw": "",
+  "pfsp_u300_shares": {},
+  "pfsp_final_raw": "[PFSP-STATS@upd=650] 01_s1_stage2(s2r=1):cum=49.3%(g=30392,st=22608688,sw=29) | 02_s2_stage2(s2r=1):cum=51.0%(g=29241,st=21534797,sw=25) | 03_c3_t128_fork25(s2r=1):cum=70.7%(g=32486,st=22311752,sw=27) | 04_c3_t256_fork25(s2r=1):cum=55.8%(g=26131,st=18741563,sw=22)",
+  "pfsp_final_shares": {
+    "01_s1_stage2": {
+      "train_cum_wr_pct": 49.3,
+      "games": 30392,
+      "games_share_pct": 25.7,
+      "steps": 22608688,
+      "steps_share_pct": 26.54,
+      "switches": 29
+    },
+    "02_s2_stage2": {
+      "train_cum_wr_pct": 51.0,
+      "games": 29241,
+      "games_share_pct": 24.73,
+      "steps": 21534797,
+      "steps_share_pct": 25.28,
+      "switches": 25
+    },
+    "03_c3_t128_fork25": {
+      "train_cum_wr_pct": 70.7,
+      "games": 32486,
+      "games_share_pct": 27.47,
+      "steps": 22311752,
+      "steps_share_pct": 26.19,
+      "switches": 27
+    },
+    "04_c3_t256_fork25": {
+      "train_cum_wr_pct": 55.8,
+      "games": 26131,
+      "games_share_pct": 22.1,
+      "steps": 18741563,
+      "steps_share_pct": 22.0,
+      "switches": 22
+    }
+  },
+  "ckpt_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_r7_diag/mix_exp_s1/spatial_latest.pt",
+  "ckpt_sha256": "bb911a0e2133a8e4553068498b631ed6cf49cb30ddb56a882ebb8f9457fd0e16",
+  "log_file": "logs/r7_diagnostics/mix_exp_s1.log"
+}

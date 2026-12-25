@@ -130,6 +130,7 @@ V4_ACTION_NAMES: List[str] = [
     "SendGroupedRainbows",
 ]
 assert len(V4_ACTION_NAMES) == SPATIAL_NUM_TYPES
+V4_SEND_INDICES = frozenset(i for i, nm in enumerate(V4_ACTION_NAMES) if nm.startswith("Send"))
 
 V5_ACTION_NAMES: List[str] = list(btdb_env.V5_ACTION_NAMES)
 assert len(V5_ACTION_NAMES) == V5_NUM_TYPES
@@ -145,9 +146,13 @@ def sha256_file(path: Path) -> str:
 
 def git_short_rev() -> str:
     try:
-        return subprocess.check_output(
+        rev = subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"], cwd=str(REPO_ROOT), text=True
         ).strip()
+        dirty = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=str(REPO_ROOT), text=True
+        ).strip()
+        return f"{rev}-dirty" if dirty else rev
     except Exception:
         return "unknown"
 
@@ -699,7 +704,7 @@ def run_matched_batch(
                     tr["exec_tb_rounds"].append(r_now)
                 elif e_t == 17:
                     tr["exec_bb_rounds"].append(r_now)
-                elif 18 <= e_t <= 40:
+                elif e_t in V4_SEND_INDICES:
                     tr["exec_sends_count"] += 1
                     if 8 <= r_now <= 12:
                         tr["exec_r8_12_sends"] += 1
@@ -749,7 +754,7 @@ def run_matched_batch(
                 elif e_t == 17:
                     tr["req_bb_rounds"].append(r_now)
                     tr["exec_bb_rounds"].append(r_now)
-                elif 18 <= e_t <= 40:
+                elif e_t in V4_SEND_INDICES:
                     tr["exec_sends_count"] += 1
                     if 8 <= r_now <= 12:
                         tr["exec_r8_12_sends"] += 1

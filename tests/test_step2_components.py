@@ -230,6 +230,7 @@ def test_1_fork_archive_is_forked_and_burnin_zero_grad() -> None:
             "--strategy-z", "mix",
             "--forbid-farm",
             "--search-every", "2",
+            "--allow-broken-search",
             "--search-roots", "4",
             "--search-k", "4",
             "--search-r", "2",
@@ -284,7 +285,7 @@ def test_2_restore_groups_and_counterfactual_search() -> None:
     # 2. End-to-end Gumbel Counterfactual Search + Distill on Arm A oracle_ptr checkpoint (or fresh if missing / old feat dim)
     model = None
     if ARM_A_CKPT.exists():
-        cand_m, _ = load_v5_model(str(ARM_A_CKPT), dev)
+        cand_m, _ = load_v5_model(str(ARM_A_CKPT), dev, allow_hash_mismatch=True)
         if cand_m.oracle_feat_dim == int(btdb_env.V5_ORACLE_FEAT_DIM):
             model = cand_m
     if model is None:

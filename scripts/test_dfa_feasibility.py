@@ -846,7 +846,7 @@ class DFAReferenceController:
         need_jugg2 = (
             lead_pressure
             or heavy_rush
-            or (rnd >= 13 and n_plant_plus >= 2)
+            or (rnd >= 11 and n_plant_plus >= 2)
         ) and len(juggs_t4) < 2
         if need_jugg2:
             # Prefer finishing an already-placed exit-zone or Path-1 dart before placing a new one
@@ -860,7 +860,7 @@ class DFAReferenceController:
                     act_sell = _try_sell_farm_for_cost(upgrade_cost(0, 0, j["p1"], j["p2"]))
                     if act_sell is not None:
                         return act_sell
-                if heavy_rush or lead_pressure or rnd >= 13:
+                if heavy_rush or lead_pressure or rnd >= 11:
                     return (ACT_WAIT1, 0, 0)
             elif total_towers < NUM_TOWER_SLOTS:
                 if tm_row[ACT_PLACE_DART]:
@@ -871,7 +871,7 @@ class DFAReferenceController:
                     act_sell = _try_sell_farm_for_cost(DART_BASE)
                     if act_sell is not None:
                         return act_sell
-                if heavy_rush or lead_pressure or rnd >= 13:
+                if heavy_rush or lead_pressure or rnd >= 11:
                     return (ACT_WAIT1, 0, 0)
 
         # Fix Root Cause #2b: Build 0-1 Pineapple Ace early (R11-R13 when lead_pressure/heavy_rush) -> 1-3 ODS Ace!
@@ -1043,7 +1043,7 @@ class DFAReferenceController:
                         return act_sell
                 if (
                     heavy_rush
-                    or (rnd >= 13 and rnd <= 16 and (lead_pressure or n_plant_plus >= 3))
+                    or (rnd >= 11 and rnd <= 16 and (lead_pressure or n_plant_plus >= 3))
                     or (rnd >= 21 and self.mode != "outscale")
                 ):
                     return (ACT_WAIT1, 0, 0)
@@ -1053,7 +1053,7 @@ class DFAReferenceController:
             if a["p1"] < 1 and (rnd <= 16 or len(smfcs) >= 1):
                 if self._ptr_legal(pm_row, ACT_UPGRADE_P1, a["slot"]):
                     return (ACT_UPGRADE_P1, a["slot"], 0)
-                if heavy_rush or (rnd >= 13 and rnd <= 16):
+                if heavy_rush or (rnd >= 11 and rnd <= 16):
                     return (ACT_WAIT1, 0, 0)
 
         # Upgrade support darts to 2-0 (Camo + +66 range during SMFC!) proactively by R20+ so R25 Camo Ceramics
