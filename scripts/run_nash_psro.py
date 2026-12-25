@@ -135,6 +135,13 @@ def _build_main_train_cmd(
     fork_prob: float,
     data_dir: str,
     map_path: str,
+    allow_hash_mismatch: bool = True,
+    rand_lock: bool = False,
+    rand_lock_anneal_start: int = 0,
+    rand_lock_anneal_end: int = -1,
+    rand_lock_min_round: int = 14,
+    rand_lock_max_round: int = 26,
+    rand_lock_schedule: str = "cosine",
 ) -> List[str]:
     """
     Constructs pure-RL Best-Response main training CLI command:
@@ -178,6 +185,8 @@ def _build_main_train_cmd(
             "--save-every", "100",
             "--seed", str(seed),
         ]
+        if allow_hash_mismatch:
+            cmd.append("--allow-hash-mismatch")
         if init_ckpt:
             cmd.extend(["--init-ckpt", init_ckpt])
         if enable_reserve:
@@ -196,6 +205,15 @@ def _build_main_train_cmd(
             ])
         if fork_archive and fork_prob > 0.0:
             cmd.extend(["--fork-archive", fork_archive, "--fork-prob", f"{fork_prob:.3f}", "--fork-burnin", "12"])
+        if rand_lock:
+            cmd.extend([
+                "--rand-lock",
+                "--rand-lock-anneal-start", str(int(rand_lock_anneal_start)),
+                "--rand-lock-anneal-end", str(int(rand_lock_anneal_end)),
+                "--rand-lock-min-round", str(int(rand_lock_min_round)),
+                "--rand-lock-max-round", str(int(rand_lock_max_round)),
+                "--rand-lock-schedule", str(rand_lock_schedule),
+            ])
         return cmd
 
     # V4 spatial trainer
@@ -235,6 +253,8 @@ def _build_main_train_cmd(
         "--save-dir", str(save_dir),
         "--log-file", str(log_file),
     ]
+    if allow_hash_mismatch:
+        cmd.append("--allow-hash-mismatch")
     if init_ckpt:
         cmd.extend(["--init-ckpt", init_ckpt])
     if fork_archive and fork_prob > 0.0:
@@ -261,6 +281,7 @@ def _build_exploiter_train_cmd(
     enable_multi_wait: bool,
     data_dir: str,
     map_path: str,
+    allow_hash_mismatch: bool = True,
 ) -> List[str]:
     """
     Constructs a fresh 85.2M-transition exploiter trained against the population Nash mixture.
@@ -303,6 +324,8 @@ def _build_exploiter_train_cmd(
             "--save-every", "100",
             "--seed", str(seed),
         ]
+        if allow_hash_mismatch:
+            cmd.append("--allow-hash-mismatch")
         if init_ckpt:
             cmd.extend(["--init-ckpt", init_ckpt])
         if enable_reserve:
@@ -353,6 +376,8 @@ def _build_exploiter_train_cmd(
         "--save-dir", str(save_dir),
         "--log-file", str(log_file),
     ]
+    if allow_hash_mismatch:
+        cmd.append("--allow-hash-mismatch")
     if init_ckpt:
         cmd.extend(["--init-ckpt", init_ckpt])
     return cmd
@@ -370,20 +395,25 @@ def _build_pair_eval_cmd(
     seed: int,
     data_dir: str,
     map_path: str,
+    allow_hash_mismatch: bool = True,
 ) -> List[str]:
     script = "scripts/eval_v5_scoreboard.py" if arch == "v5" else "scripts/eval_spatial_scoreboard.py"
-    return [
+    cmd = [
         py, script,
         "--ckpts", str(ckpt_a), str(ckpt_b),
         "--games", str(games),
         "--h2h",
+        "--skip-bots",
         "--sim2real",
         "--seed", str(seed),
         "--data-dir", data_dir,
-        "--map-paths", map_path,
+        "--map-path", map_path,
         "--out-json", str(out_json),
         "--out-md", str(out_md),
     ]
+    if allow_hash_mismatch:
+        cmd.append("--allow-hash-mismatch")
+    return cmd
 
 
 def _run_subprocess_stage(
@@ -616,6 +646,17 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--map-path", default="data/maps/offside.toml")
     p.add_argument("--work-dir", default="checkpoints_nash_psro")
     p.add_argument("--log-dir", default="logs/nash_psro")
+    p.add_argument(
+        "--no-allow-hash-mismatch",
+        action="store_true",
+        help="Strict sim_hash check (by default --allow-hash-mismatch is passed so legacy 1030/994-dim seed checkpoints evaluate cleanly)",
+    )
+    p.add_argument("--rand-lock", action="store_true", help="Enable optional RandLock U[14..26] (+Blimps) curriculum on V5 main trainers")
+    p.add_argument("--rand-lock-anneal-start", type=int, default=0)
+    p.add_argument("--rand-lock-anneal-end", type=int, default=-1)
+    p.add_argument("--rand-lock-min-round", type=int, default=14)
+    p.add_argument("--rand-lock-max-round", type=int, default=26)
+    p.add_argument("--rand-lock-schedule", choices=("cosine", "linear"), default="cosine")
     p.add_argument("--dry-run", action="store_true", help="Verify full CLI generation, cache, Nash solve & JSON wiring on CPU")
     p.add_argument("--force", action="store_true", help="Ignore existing .done_ markers")
     return p.parse_args(argv)
@@ -641,6 +682,14 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
     log_dir = Path(args.log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
     sim_hash, mask_version = _get_sim_provenance(args.data_dir, args.map_path)
+    allow_hash_mismatch = not bool(getattr(args, "no_allow_hash_mismatch", False))
+
+    if args.arch == "v4":
+        _log(
+            log_dir,
+            "[WARN] --arch v4: rl/train_spatial.py does not directly consume --payoff-json Nash weights "
+            "(mains use EMA PFSP, exploiters use --pfsp-uniform); use --arch v5 for exact --pfsp-mode nash.",
+        )
 
     cache = PayoffMatrixCache(log_dir / "payoff_matrix.json")
     population = _init_population(args)
@@ -657,46 +706,48 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
 
     dry_rng = np.random.default_rng(202604)
 
-    for g in range(1, int(args.generations) + 1):
-        _log(log_dir, f"=== Generation {g}/{args.generations} (pop={len(population)}) ===")
-        pop_start_snapshot = [dict(e) for e in population]
-
-        # ------------------------------------------------------------------
-        # Step 1: Incremental Payoff Matrix Eval -> Exact Nash -> Export JSON
-        # ------------------------------------------------------------------
-        member_shas = [e["sha256"] for e in population]
-        member_names = [e["name"] for e in population]
-        missing = cache.missing_pairs(member_shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end)
-        total_pairs = len(population) * (len(population) - 1) // 2
-        cache_hits = total_pairs - len(missing)
+    def _eval_and_solve_population(
+        pop_list: Sequence[Dict[str, Any]],
+        *,
+        g_num: int,
+        phase_tag: str,
+        league_dir_out: Path,
+        payoff_json_out: Path,
+        boot_seed_offset: int,
+    ) -> Tuple[Any, np.ndarray, int, int, List[str]]:
+        shas = [e["sha256"] for e in pop_list]
+        names = [e["name"] for e in pop_list]
+        missing = cache.missing_pairs(shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end)
+        tot_pairs = len(pop_list) * (len(pop_list) - 1) // 2
+        hits = tot_pairs - len(missing)
 
         for i, j in missing:
-            pair_stage = f"g{g}_eval_{member_names[i]}_vs_{member_names[j]}"
+            pair_stage = f"g{g_num}_{phase_tag}_eval_{names[i]}_vs_{names[j]}"
             pair_json = log_dir / "pair_evals" / f"{pair_stage}.json"
             pair_md = log_dir / "pair_evals" / f"{pair_stage}.md"
             cmd_eval = _build_pair_eval_cmd(
                 py,
                 arch=args.arch,
-                ckpt_a=Path(population[i]["path"]),
-                ckpt_b=Path(population[j]["path"]),
+                ckpt_a=Path(pop_list[i]["path"]),
+                ckpt_b=Path(pop_list[j]["path"]),
                 out_json=pair_json,
                 out_md=pair_md,
                 games=args.eval_games,
-                seed=seed_start + i * 1009 + j * 37,
+                seed=seed_start + boot_seed_offset + i * 1009 + j * 37,
                 data_dir=args.data_dir,
                 map_path=args.map_path,
+                allow_hash_mismatch=allow_hash_mismatch,
             )
             _run_subprocess_stage(
                 log_dir, pair_stage, cmd_eval, sim_hash=sim_hash, dry_run=args.dry_run, force=args.force, recorded_cmds=recorded_cmds
             )
             if args.dry_run:
-                # Deterministic synthetic antisymmetric cell for dry-run wiring verification
-                base = 0.5 + 0.22 * np.sin((i + 1) * 1.7 - (j + 1) * 1.1)
+                base = 0.5 + 0.22 * np.sin((i + 1) * 1.7 - (j + 1) * 1.1 + 0.13 * g_num)
                 w = int(round(base * args.eval_games))
                 d = 0
                 l = int(args.eval_games) - w
                 cache.put_symmetric_pair(
-                    member_shas[i], member_shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
+                    shas[i], shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
                     {"w": w, "d": d, "l": l, "avg_r": 18.5, "r20_pct": 42.0, "upg_farm_p1": 12.0, "net_max_20": 4.2},
                 )
             else:
@@ -706,7 +757,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                     raise RuntimeError(f"Expected H2H pair result in {pair_json}")
                 cell = pairs_arr[0]
                 cache.put_symmetric_pair(
-                    member_shas[i], member_shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
+                    shas[i], shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
                     {
                         "w": int(cell["a_wins"]),
                         "d": int(cell["draws"]),
@@ -722,34 +773,51 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 )
         cache.save()
 
-        M, pair_wdl, pair_seeds = cache.build_matrix(
-            member_shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end
+        M_mat, pair_wdl, pair_seeds = cache.build_matrix(
+            shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end
         )
-        nash_res = solve_symmetric_nash(
-            M,
+        nash_sol = solve_symmetric_nash(
+            M_mat,
             n_boot=200 if args.dry_run else 1000,
-            seed=seed_start + g,
+            seed=seed_start + g_num + boot_seed_offset,
             pair_wdl=pair_wdl,
             pair_seed_scores=pair_seeds if pair_seeds else None,
         )
-
-        gen_league_dir = work_dir / f"gen{g}_league"
-        paths_map = _sync_league_dir(gen_league_dir, population, dry_run=args.dry_run)
-        payoff_json_path = log_dir / f"payoff_gen{g}.json"
+        p_map = _sync_league_dir(league_dir_out, pop_list, dry_run=args.dry_run)
         export_v5_payoff_json(
-            payoff_json_path,
-            member_names,
-            nash_res.weights,
-            M,
+            payoff_json_out,
+            names,
+            nash_sol.weights,
+            M_mat,
             meta={
-                "generation": g,
+                "generation": g_num,
+                "phase": phase_tag,
                 "sim_hash": sim_hash,
                 "mask_version": mask_version,
                 "games_per_pair": args.eval_games,
-                "solver": nash_res.solver,
-                "paths": paths_map,
-                "bootstrap_ci": nash_res.to_dict(member_names).get("bootstrap_ci"),
+                "solver": nash_sol.solver,
+                "paths": p_map,
+                "bootstrap_ci": nash_sol.to_dict(names).get("bootstrap_ci"),
             },
+        )
+        return nash_sol, M_mat, hits, len(missing), names
+
+    for g in range(1, int(args.generations) + 1):
+        _log(log_dir, f"=== Generation {g}/{args.generations} (pop={len(population)}) ===")
+        pop_start_snapshot = [dict(e) for e in population]
+
+        # ------------------------------------------------------------------
+        # Step 1: Pre-Main Incremental Payoff Matrix -> Exact Nash -> Export
+        # ------------------------------------------------------------------
+        gen_league_dir = work_dir / f"gen{g}_league"
+        payoff_json_path = log_dir / f"payoff_gen{g}.json"
+        nash_res, M, cache_hits, cache_misses, member_names = _eval_and_solve_population(
+            population,
+            g_num=g,
+            phase_tag="pre",
+            league_dir_out=gen_league_dir,
+            payoff_json_out=payoff_json_path,
+            boot_seed_offset=0,
         )
 
         # ------------------------------------------------------------------
@@ -787,6 +855,13 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 fork_prob=float(args.fork_prob),
                 data_dir=args.data_dir,
                 map_path=args.map_path,
+                allow_hash_mismatch=allow_hash_mismatch,
+                rand_lock=bool(getattr(args, "rand_lock", False)),
+                rand_lock_anneal_start=int(getattr(args, "rand_lock_anneal_start", 0)),
+                rand_lock_anneal_end=int(getattr(args, "rand_lock_anneal_end", -1)),
+                rand_lock_min_round=int(getattr(args, "rand_lock_min_round", 14)),
+                rand_lock_max_round=int(getattr(args, "rand_lock_max_round", 26)),
+                rand_lock_schedule=str(getattr(args, "rand_lock_schedule", "cosine")),
             )
             _run_subprocess_stage(
                 log_dir,
@@ -809,12 +884,28 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 }
             )
 
+        # ------------------------------------------------------------------
+        # Step 2b: Add trained_mains to Population & Recompute Nash BEFORE
+        #          Step 3 Exploiters (so exploiters attack the NEW population!)
+        # ------------------------------------------------------------------
+        population.extend(trained_mains)
+        post_main_league_dir = work_dir / f"gen{g}_post_main_league"
+        post_main_payoff_json = log_dir / f"payoff_gen{g}_post_main.json"
+        nash_post_main, _, pm_hits, pm_misses, post_main_names = _eval_and_solve_population(
+            population,
+            g_num=g,
+            phase_tag="post_main",
+            league_dir_out=post_main_league_dir,
+            payoff_json_out=post_main_payoff_json,
+            boot_seed_offset=10000,
+        )
+
         primary_main = trained_mains[0]
-        cross_init = _select_cross_basin_init(population, nash_res.weights, exclude_name=primary_main["name"])
+        cross_init = _select_cross_basin_init(population, nash_post_main.weights, exclude_name=primary_main["name"])
 
         # ------------------------------------------------------------------
         # Step 3: 2 Fresh 85.2M Exploiters (1 self-seeded, 1 cross-basin)
-        #         trained & scored vs Population Nash Mixture
+        #         trained & scored vs UPDATED Post-Main Population Nash Mixture
         # ------------------------------------------------------------------
         exploiter_specs = [
             ("self", f"exp_g{g}_self", primary_main["path"], primary_main["name"], int(args.seeds[0]) + 10000 + g * 10),
@@ -831,8 +922,8 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 py,
                 arch=args.arch,
                 init_ckpt=exp_init_path,
-                target_league_dir=gen_league_dir,
-                payoff_json=payoff_json_path,
+                target_league_dir=post_main_league_dir,
+                payoff_json=post_main_payoff_json,
                 save_dir=exp_save_dir,
                 log_file=exp_log,
                 run_name=exp_name,
@@ -845,6 +936,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 enable_multi_wait=bool(args.enable_multi_wait),
                 data_dir=args.data_dir,
                 map_path=args.map_path,
+                allow_hash_mismatch=allow_hash_mismatch,
             )
             _run_subprocess_stage(
                 log_dir,
@@ -856,8 +948,9 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 recorded_cmds=recorded_cmds,
             )
 
-            # Evaluate exploiter against every member of the Nash population
+            # Evaluate exploiter against every member of the UPDATED Nash population (including trained_mains!)
             per_member_scores: Dict[str, float] = {}
+            per_member_cells: Dict[str, Dict[str, Any]] = {}
             seed_scores_by_member: Dict[str, List[float]] = {}
             for m_idx, mem in enumerate(population):
                 ev_stage = f"g{g}_exp_eval_{exp_name}_vs_{mem['name']}"
@@ -874,22 +967,46 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                     seed=seed_start + 50000 + g * 1000 + m_idx * 17,
                     data_dir=args.data_dir,
                     map_path=args.map_path,
+                    allow_hash_mismatch=allow_hash_mismatch,
                 )
                 _run_subprocess_stage(
                     log_dir, ev_stage, cmd_ev, sim_hash=sim_hash, dry_run=args.dry_run, force=args.force, recorded_cmds=recorded_cmds
                 )
                 if args.dry_run:
-                    # Synthetic exploiter scores decreasing across generations
                     p_win = max(0.35, min(0.85, 0.66 - 0.04 * g + (0.03 if basin_tag == "cross" else 0.0)))
                     s_vec = dry_rng.choice([0.0, 0.5, 1.0], size=40, p=[1.0 - p_win, 0.0, p_win]).tolist()
-                    per_member_scores[mem["name"]] = float(np.mean(s_vec))
+                    sc_val = float(np.mean(s_vec))
+                    per_member_scores[mem["name"]] = sc_val
                     seed_scores_by_member[mem["name"]] = s_vec
+                    w_dry = int(round(sc_val * args.eval_games))
+                    per_member_cells[mem["name"]] = {
+                        "w": w_dry,
+                        "d": 0,
+                        "l": int(args.eval_games) - w_dry,
+                        "avg_r": 16.5,
+                        "r20_pct": 25.0,
+                        "upg_farm_p1": 8.0,
+                        "net_max_20": 3.0,
+                    }
                 else:
                     res_e = json.loads(ev_json.read_text(encoding="utf-8"))
                     pairs_e = (res_e.get("h2h") or {}).get("pairs") or []
                     if not pairs_e:
                         raise RuntimeError(f"Expected H2H pair result in {ev_json}")
-                    per_member_scores[mem["name"]] = float(pairs_e[0]["wr_pct"]) / 100.0
+                    cell_e = pairs_e[0]
+                    per_member_scores[mem["name"]] = float(cell_e["wr_pct"]) / 100.0
+                    per_member_cells[mem["name"]] = {
+                        "w": int(cell_e["a_wins"]),
+                        "d": int(cell_e["draws"]),
+                        "l": int(cell_e["b_wins"]),
+                        "score": float(cell_e["wr_pct"]) / 100.0,
+                        "ci_lo": float(cell_e["ci_lo_pct"]) / 100.0,
+                        "ci_hi": float(cell_e["ci_hi_pct"]) / 100.0,
+                        "avg_r": float(cell_e.get("avg_round", 0.0)),
+                        "r20_pct": float(cell_e.get("r20_pct", cell_e.get("r18_pct", 0.0))),
+                        "upg_farm_p1": float(cell_e.get("upg_farm_p1", 0.0)),
+                        "net_max_20": float(cell_e.get("net_max_20", 0.0)),
+                    }
 
             if args.dry_run:
                 hygiene = check_exploiter_hygiene(
@@ -901,9 +1018,11 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                     ]
                 )
             else:
-                hygiene = check_exploiter_hygiene(exp_log)
+                exp_metrics_jsonl = exp_save_dir / "train_metrics.jsonl"
+                hygiene_src = exp_metrics_jsonl if (args.arch == "v5" and exp_metrics_jsonl.exists()) else exp_log
+                hygiene = check_exploiter_hygiene(hygiene_src)
 
-            nash_w_map = {nm: float(w) for nm, w in zip(member_names, nash_res.weights.tolist())}
+            nash_w_map = {nm: float(w) for nm, w in zip(post_main_names, nash_post_main.weights.tolist())}
             mix_eval = evaluate_exploiter_vs_nash_mixture(
                 per_member_scores,
                 nash_w_map,
@@ -917,11 +1036,25 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
 
             admit = bool(mix_eval["should_admit"] and hygiene["healthy"])
             if admit:
+                exp_sha = f"dryrun_sha_{exp_name}" if args.dry_run else sha256_file(exp_ckpt)
+                for mem in population:
+                    if mem["name"] in per_member_cells:
+                        cache.put_symmetric_pair(
+                            exp_sha,
+                            mem["sha256"],
+                            sim_hash,
+                            mask_version,
+                            args.eval_games,
+                            seed_start,
+                            seed_end,
+                            per_member_cells[mem["name"]],
+                        )
+                cache.save()
                 admitted_exploiters.append(
                     {
                         "name": exp_name,
                         "path": str(exp_ckpt),
-                        "sha256": f"dryrun_sha_{exp_name}" if args.dry_run else sha256_file(exp_ckpt),
+                        "sha256": exp_sha,
                         "generation": g,
                         "is_anchor": False,
                         "role": f"exploiter_{basin_tag}",
@@ -954,6 +1087,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             seed=seed_start + 90000 + g,
             data_dir=args.data_dir,
             map_path=args.map_path,
+            allow_hash_mismatch=allow_hash_mismatch,
         )
         if args.arch == "v5":
             canary_cmd = [
@@ -974,11 +1108,26 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         )
 
         # ------------------------------------------------------------------
-        # Step 5: Admit New Main(s) + Winning Exploiter(s) & Prune if > 12
+        # Step 5: Admit Winning Exploiter(s), Recompute Nash & Prune if > 12
         # ------------------------------------------------------------------
-        weight_map_cur = {nm: float(w) for nm, w in zip(member_names, nash_res.weights.tolist())}
-        population.extend(trained_mains)
-        population.extend(admitted_exploiters)
+        if admitted_exploiters:
+            population.extend(admitted_exploiters)
+            end_league_dir = work_dir / f"gen{g}_end_league"
+            end_payoff_json = log_dir / f"payoff_gen{g}_end.json"
+            nash_end, _, _, _, end_names = _eval_and_solve_population(
+                population,
+                g_num=g,
+                phase_tag="end",
+                league_dir_out=end_league_dir,
+                payoff_json_out=end_payoff_json,
+                boot_seed_offset=20000,
+            )
+            weight_map_cur = {nm: float(w) for nm, w in zip(end_names, nash_end.weights.tolist())}
+            nash_end_dict = nash_end.to_dict(end_names)
+        else:
+            weight_map_cur = {nm: float(w) for nm, w in zip(post_main_names, nash_post_main.weights.tolist())}
+            nash_end_dict = nash_post_main.to_dict(post_main_names)
+
         kept, pruned = prune_population(
             population,
             weight_map_cur,
@@ -990,11 +1139,15 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         gen_reports.append(
             {
                 "generation": g,
-                "cache_hits": int(cache_hits),
-                "cache_misses": int(len(missing)),
+                "cache_hits": int(cache_hits + pm_hits),
+                "cache_misses": int(cache_misses + pm_misses),
                 "payoff_json": str(payoff_json_path),
+                "post_main_payoff_json": str(post_main_payoff_json),
                 "population_start": pop_start_snapshot,
+                "population_post_main": [dict(e) for e in (pop_start_snapshot + trained_mains)],
                 "nash": nash_res.to_dict(member_names),
+                "nash_post_main": nash_post_main.to_dict(post_main_names),
+                "nash_end": nash_end_dict,
                 "mains_trained": trained_mains,
                 "exploiters": exploiter_reports,
                 "admitted_exploiters": [e["name"] for e in admitted_exploiters],

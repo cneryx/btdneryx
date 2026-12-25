@@ -1039,10 +1039,11 @@ def _parse_train_log_points(source: Union[str, Path, Sequence[Mapping[str, Any]]
             if not ln:
                 continue
             row = json.loads(ln)
+            wr_raw = row.get("wr_pct", row.get("win", row.get("wr", 0.0)))
             pts.append(
                 {
                     "upd": int(row.get("update", row.get("upd", 0))),
-                    "wr_pct": float(row.get("wr_pct", row.get("win", 0.0))),
+                    "wr_pct": float(wr_raw),
                     "avg_r": float(row.get("avg_round", row.get("avg_r", row.get("avgR", 0.0)))),
                     "ep": int(row.get("ep_window", row.get("ep", 100))),
                 }
@@ -1052,7 +1053,12 @@ def _parse_train_log_points(source: Union[str, Path, Sequence[Mapping[str, Any]]
 
     # Match both train_spatial.py and train_v5.py stdout log lines
     pat_v4 = re.compile(r"upd=\s*(\d+)\s*\|.*?ep=\s*(\d+)\s+WR=\s*([0-9.]+)%\s+avgR=\s*([0-9.]+)")
-    pat_v5 = re.compile(r"U\s*(\d+)\s*\|.*?WR=\s*([0-9.]+)%\s+avgR=\s*([0-9.]+)")
+    # Real train_v5.py format: `[U   10/250] WR= 17.6% (n=500) R=10.6 | ...`
+    pat_v5_real = re.compile(
+        r"\[U\s*(\d+)\s*/\s*\d+\]\s+WR=\s*([0-9.]+)%\s*\(n=\s*(\d+)\)\s+R=\s*([0-9.]+)"
+    )
+    # Legacy V5 format: `U 10 | ... WR=17.6% avgR=10.6`
+    pat_v5_legacy = re.compile(r"U\s*(\d+)\s*\|.*?WR=\s*([0-9.]+)%\s+avgR=\s*([0-9.]+)")
     for ln in lines:
         m4 = pat_v4.search(ln)
         if m4:
@@ -1065,7 +1071,18 @@ def _parse_train_log_points(source: Union[str, Path, Sequence[Mapping[str, Any]]
                 }
             )
             continue
-        m5 = pat_v5.search(ln)
+        m5r = pat_v5_real.search(ln)
+        if m5r:
+            pts.append(
+                {
+                    "upd": int(m5r.group(1)),
+                    "ep": int(m5r.group(3)),
+                    "wr_pct": float(m5r.group(2)),
+                    "avg_r": float(m5r.group(4)),
+                }
+            )
+            continue
+        m5 = pat_v5_legacy.search(ln)
         if m5:
             pts.append(
                 {

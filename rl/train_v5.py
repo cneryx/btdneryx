@@ -488,11 +488,13 @@ class V5DFAGruPolicy(nn.Module):
         ptr_dim: int = 64,
         oracle_feat_dim: int = V5_ORACLE_FEAT_DIM,
         spatial_feat_dim: int = SPATIAL_FEAT_DIM,
+        has_ep_locked_feature: bool = False,
     ):
         super().__init__()
         if spatial_arch not in ("oracle_ptr", "resunet_micro"):
             raise ValueError(f"Unknown spatial_arch: {spatial_arch}")
         self.obs_dim = int(obs_dim)
+        self.has_ep_locked_feature = bool(has_ep_locked_feature) or (self.obs_dim == V5_OBS_DIM + 1)
         self.num_types = int(num_types)
         self.spatial_arch = str(spatial_arch)
         self.z_dim = int(z_dim)
@@ -683,7 +685,20 @@ class V5DFAGruPolicy(nn.Module):
             nn.init.orthogonal_(self.u_micro_head[3].weight, gain=0.1)
             nn.init.zeros_(self.u_micro_head[3].bias)
 
+    def _prepare_obs(self, x: torch.Tensor) -> torch.Tensor:
+        obs_c = int(x.shape[-1])
+        if obs_c == self.obs_dim:
+            return x
+        if self.has_ep_locked_feature and obs_c == self.obs_dim - 1:
+            # Unlocked eval / opponent inference on standard V5_OBS_DIM (1102) -> ep_locked_feature = 0.0
+            return F.pad(x, (0, 1))
+        raise ValueError(
+            f"V5DFAGruPolicy obs dim mismatch: got {obs_c}, expected {self.obs_dim}"
+            + (f" (or {self.obs_dim - 1} with has_ep_locked_feature=True)" if self.has_ep_locked_feature else "")
+        )
+
     def _concat_z(self, x: torch.Tensor, z: Optional[torch.Tensor]) -> torch.Tensor:
+        x = self._prepare_obs(x)
         if self.z_dim <= 0:
             return x
         if z is None:
@@ -1311,6 +1326,7 @@ def save_v5_checkpoint(
         "arch": "v5_dfa_gru",
         "spatial_arch": model.spatial_arch,
         "obs_dim": model.obs_dim,
+        "has_ep_locked_feature": bool(getattr(model, "has_ep_locked_feature", False)),
         "num_types": model.num_types,
         "z_dim": model.z_dim,
         "hidden": model.hidden,
@@ -1340,29 +1356,39 @@ def _adapt_v5_state_dict(
     sd: Dict[str, torch.Tensor],
     target_obs_dim: int = V5_OBS_DIM,
     z_dim: int = 4,
+    allow_drop_ep_locked: bool = False,
 ) -> Dict[str, torch.Tensor]:
     """
-    Zero-pad compatibility adapter for legacy V5 checkpoints (e.g. `1030 -> 1102`):
+    Zero-pad compatibility adapter for legacy V5 checkpoints (e.g. `1030 -> 1102` or `1102 -> 1103`):
     inserts zero columns for the new obs tail `[old_obs_dim..target_obs_dim)` BEFORE the
     trailing `z_dim` columns of `enc.0.weight` and `critic_enc.0.weight` so both unconditioned
     (`z=None`) and strategy-conditioned (`z!=0`) forward passes have exact `0.00e+00` logit drift!
+    When `allow_drop_ep_locked=True` and `old_obs == target_obs_dim + 1`, cleanly drops the single
+    `ep_locked_feature` column (which is identically `0.0` during unlocked play -> exact `0.00e+00` drift).
     """
     out = dict(sd)
     target_in = int(target_obs_dim) + int(z_dim)
     for key in ("enc.0.weight", "critic_enc.0.weight"):
         w = out.get(key)
-        if w is not None and w.shape[1] < target_in:
-            old_in = int(w.shape[1])
-            old_obs = old_in - int(z_dim)
-            if old_obs < 0:
-                raise ValueError(
-                    f"Cannot adapt {key}: shape={tuple(w.shape)} incompatible with z_dim={z_dim}"
-                )
+        if w is None:
+            continue
+        old_in = int(w.shape[1])
+        old_obs = old_in - int(z_dim)
+        if old_obs < 0:
+            raise ValueError(
+                f"Cannot adapt {key}: shape={tuple(w.shape)} incompatible with z_dim={z_dim}"
+            )
+        if old_in < target_in:
             pad = torch.zeros((w.shape[0], target_in - old_in), dtype=w.dtype, device=w.device)
             if z_dim > 0:
                 out[key] = torch.cat((w[:, :old_obs], pad, w[:, old_obs:]), dim=1).contiguous()
             else:
                 out[key] = torch.cat((w, pad), dim=1).contiguous()
+        elif allow_drop_ep_locked and old_obs == int(target_obs_dim) + 1:
+            if z_dim > 0:
+                out[key] = torch.cat((w[:, : int(target_obs_dim)], w[:, old_obs:]), dim=1).contiguous()
+            else:
+                out[key] = w[:, : int(target_obs_dim)].contiguous()
     return out
 
 
@@ -1372,6 +1398,7 @@ def load_v5_model(
     target_obs_dim: int = V5_OBS_DIM,
     expected_sim_hash: str = "",
     allow_hash_mismatch: bool = False,
+    drop_ep_locked: bool = False,
 ) -> Tuple[V5DFAGruPolicy, dict]:
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     if expected_sim_hash:
@@ -1396,8 +1423,14 @@ def load_v5_model(
         else:
             raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
     ckpt_obs_dim = int(ckpt.get("obs_dim", target_obs_dim))
+    ckpt_has_ep_locked = bool(ckpt.get("has_ep_locked_feature", False)) or (ckpt_obs_dim == V5_OBS_DIM + 1)
     z_dim = int(ckpt.get("z_dim", 4))
-    obs_dim = max(ckpt_obs_dim, int(target_obs_dim))
+    if drop_ep_locked and ckpt_has_ep_locked and int(target_obs_dim) == V5_OBS_DIM:
+        obs_dim = int(target_obs_dim)
+        has_ep_locked = False
+    else:
+        obs_dim = max(ckpt_obs_dim, int(target_obs_dim))
+        has_ep_locked = ckpt_has_ep_locked or (obs_dim == V5_OBS_DIM + 1)
     model = V5DFAGruPolicy(
         obs_dim=obs_dim,
         num_types=int(ckpt.get("num_types", V5_NUM_TYPES)),
@@ -1408,8 +1441,14 @@ def load_v5_model(
         ptr_dim=int(ckpt.get("ptr_dim", 64)),
         oracle_feat_dim=int(ckpt.get("oracle_feat_dim", V5_ORACLE_FEAT_DIM)),
         spatial_feat_dim=int(ckpt.get("spatial_feat_dim", SPATIAL_FEAT_DIM)),
+        has_ep_locked_feature=has_ep_locked,
     ).to(device)
-    sd_adapted = _adapt_v5_state_dict(ckpt["model"], target_obs_dim=obs_dim, z_dim=z_dim)
+    sd_adapted = _adapt_v5_state_dict(
+        ckpt["model"],
+        target_obs_dim=obs_dim,
+        z_dim=z_dim,
+        allow_drop_ep_locked=bool(drop_ep_locked and ckpt_has_ep_locked and obs_dim == V5_OBS_DIM),
+    )
     model.load_state_dict(sd_adapted, strict=True)
     return model, ckpt
 
@@ -1771,15 +1810,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
         cand_xy_gpu = None
         sp_table_gpu = torch.from_numpy(env.map_spatial_table()).to(device=device, dtype=amp_dtype)
 
+    # Optional Priority #4 RandLock U[14..26] (+Blimps) curriculum
+    use_rand_lock = bool(getattr(args, "rand_lock", False))
+    model_obs_dim = (V5_OBS_DIM + 1) if use_rand_lock else V5_OBS_DIM
+
     # Build FP32 training model + BF16 inference mirror
     model = V5DFAGruPolicy(
-        obs_dim=V5_OBS_DIM,
+        obs_dim=model_obs_dim,
         num_types=V5_NUM_TYPES,
         spatial_arch=place_mode,
         z_dim=int(args.z_dim),
         hidden=int(args.hidden),
         gru_dim=int(args.gru_dim),
         ptr_dim=int(args.ptr_dim),
+        has_ep_locked_feature=use_rand_lock,
     ).to(device)
 
     start_upd = 0
@@ -1789,8 +1833,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
         loaded, init_ckpt_dict = load_v5_model(
             args.init_ckpt,
             device,
+            target_obs_dim=model_obs_dim,
             expected_sim_hash=sim_hash_val,
             allow_hash_mismatch=allow_hash_mismatch,
+            drop_ep_locked=(not use_rand_lock),
         )
         if loaded.spatial_arch != place_mode:
             raise ValueError(f"init_ckpt spatial_arch={loaded.spatial_arch} != {place_mode}")
@@ -1800,13 +1846,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
             total_steps = int(init_ckpt_dict.get("total_steps", 0))
 
     pol_inf = V5DFAGruPolicy(
-        obs_dim=V5_OBS_DIM,
+        obs_dim=model_obs_dim,
         num_types=V5_NUM_TYPES,
         spatial_arch=place_mode,
         z_dim=int(args.z_dim),
         hidden=int(args.hidden),
         gru_dim=int(args.gru_dim),
         ptr_dim=int(args.ptr_dim),
+        has_ep_locked_feature=use_rand_lock,
     ).to(device=device, dtype=amp_dtype).eval()
     _sync_bf16_copy(model, pol_inf)
     if use_cuda:
@@ -1824,15 +1871,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
     opt_critic = torch.optim.AdamW(critic_groups, **adam_kwargs)
 
     if args.resume and init_ckpt_dict is not None:
-        if int(init_ckpt_dict.get("obs_dim", V5_OBS_DIM)) == V5_OBS_DIM:
+        if int(init_ckpt_dict.get("obs_dim", model_obs_dim)) == model_obs_dim:
             if "opt_actor" in init_ckpt_dict:
                 opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
             if "opt_critic" in init_ckpt_dict:
                 opt_critic.load_state_dict(init_ckpt_dict["opt_critic"])
         else:
             print(
-                f"[V5] obs_dim expanded ({init_ckpt_dict.get('obs_dim')} -> {V5_OBS_DIM}); "
-                "starting fresh AdamW optimizer moments for zero-padded checkpoint.",
+                f"[V5] obs_dim changed ({init_ckpt_dict.get('obs_dim')} -> {model_obs_dim}); "
+                "starting fresh AdamW optimizer moments for adapted checkpoint.",
                 flush=True,
             )
 
@@ -1850,12 +1897,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_wins_fork: List[float] = []
     league_games_fork: List[float] = []
     env_v5_ep_is_forked = np.zeros((N_v5,), dtype=np.bool_)
+    opp_obs_dim = model_obs_dim
     league_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
     if args.league_dir and league_dir.exists():
+        loaded_league_models: List[Tuple[V5DFAGruPolicy, dict, str]] = []
         for fp in sorted(glob.glob(str(league_dir / "*.pt")), key=_natural_ckpt_key):
             m_lg, ck = load_v5_model(
                 fp,
                 torch.device("cpu"),
+                target_obs_dim=model_obs_dim,
                 expected_sim_hash=sim_hash_val,
                 allow_hash_mismatch=allow_hash_mismatch,
             )
@@ -1876,7 +1926,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     f"(z={m_lg.z_dim}, h={m_lg.hidden}, g={m_lg.gru_dim}, ptr={m_lg.ptr_dim}) != "
                     f"(z={model.z_dim}, h={model.hidden}, g={model.gru_dim}, ptr={model.ptr_dim})"
                 )
-            league_sds.append({k: v.to(dtype=amp_dtype) for k, v in m_lg.state_dict().items()})
+            opp_obs_dim = max(opp_obs_dim, int(m_lg.obs_dim))
+            loaded_league_models.append((m_lg, ck, fp))
+
+        for m_lg, ck, fp in loaded_league_models:
+            sd_lg = _adapt_v5_state_dict(m_lg.state_dict(), target_obs_dim=opp_obs_dim, z_dim=m_lg.z_dim)
+            league_sds.append({k: v.to(dtype=amp_dtype) for k, v in sd_lg.items()})
             league_names.append(Path(fp).stem)
             ck_z = str(ck.get("strategy_z", "")).strip().lower()
             if ck_z == "mix":
@@ -1911,13 +1966,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
         for s_i in range(2):
             if opp_slots[s_i] is None:
                 m_opp = V5DFAGruPolicy(
-                    obs_dim=V5_OBS_DIM,
+                    obs_dim=opp_obs_dim,
                     num_types=V5_NUM_TYPES,
                     spatial_arch=place_mode,
                     z_dim=int(args.z_dim),
                     hidden=int(args.hidden),
                     gru_dim=int(args.gru_dim),
                     ptr_dim=int(args.ptr_dim),
+                    has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
                 ).to(device=device, dtype=amp_dtype).eval()
                 if use_cuda:
                     m_opp.gru.flatten_parameters()
@@ -2076,8 +2132,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     bit_masks_24 = _make_bit_masks_24(device)
     bit_masks_16 = _make_bit_masks_16(device)
     v4_swap_cols, tail_swap_cols = _make_v5_swap_cols(device)
-    sim2real_mask = build_sim2real_obs_mask(V5_OBS_DIM, device, amp_dtype) if args.sim2real else None
-    sim2real_mask_f32 = build_sim2real_obs_mask(V5_OBS_DIM, device, torch.float32) if args.sim2real else None
+    sim2real_mask = build_sim2real_obs_mask(model_obs_dim, device, amp_dtype) if args.sim2real else None
+    sim2real_mask_f32 = build_sim2real_obs_mask(model_obs_dim, device, torch.float32) if args.sim2real else None
 
     # Pre-upload constant index tensors once before the training loop
     ext_p1_idx_gpu = torch.from_numpy(ext_p1_idx).to(device) if n_ext > 0 else None
@@ -2203,6 +2259,79 @@ def run_v5_training(args: argparse.Namespace) -> None:
             map_ids=mids_v4_np,
         )
 
+    # Instantiate optional Priority #4 RandLockController & sync Rust scripted-bot filter
+    def _decode_v5_bf16_round(obs_u16: np.ndarray) -> np.ndarray:
+        r_f32 = (obs_u16[:, 0].astype(np.uint32) << 16).view(np.float32)
+        return np.rint(r_f32 * 40.0).astype(np.int32)
+
+    rand_lock_v5 = None
+    rand_lock_v4 = None
+    v4_rlock_act_idx = np.empty((0,), dtype=np.int64)
+    if use_rand_lock:
+        from rl.rand_lock import (
+            MIN_FINAL_UNLOCKED_UPDATES,
+            RandLockController,
+            resolve_rand_lock_action_indices,
+        )
+
+        rl_total_cfg = int(getattr(args, "rand_lock_total_updates", 0))
+        eff_rl_total = rl_total_cfg if rl_total_cfg > 0 else int(start_upd + int(args.updates))
+        rl_start = int(getattr(args, "rand_lock_anneal_start", 0))
+        rl_end_cfg = int(getattr(args, "rand_lock_anneal_end", -1))
+        eff_rl_end = rl_end_cfg if rl_end_cfg >= 0 else max(0, eff_rl_total - MIN_FINAL_UNLOCKED_UPDATES)
+        rl_min_r = int(getattr(args, "rand_lock_min_round", 14))
+        rl_max_r = int(getattr(args, "rand_lock_max_round", 26))
+        rl_sched = str(getattr(args, "rand_lock_schedule", "cosine"))
+
+        rand_lock_v5 = RandLockController(
+            num_envs=N_v5,
+            arch="v5",
+            total_updates=eff_rl_total,
+            anneal_start=rl_start,
+            anneal_end=eff_rl_end,
+            min_round=rl_min_r,
+            max_round=rl_max_r,
+            schedule=rl_sched,
+            data_dir=args.data_dir,
+            seed=int(args.seed) + 777,
+        )
+        rand_lock_v5.reset_episodes(env_indices=None, upd=start_upd)
+        if hasattr(env, "set_rush_lock_per_env"):
+            env.set_rush_lock_filter(
+                rl_max_r,
+                locked_send_indices=list(rand_lock_v5.send_indices),
+                ep_locked=rand_lock_v5.ep_locked,
+                unlock_rounds=rand_lock_v5.unlock_round.astype(np.uint32),
+            )
+        else:
+            env.set_rush_lock_filter(
+                rl_max_r,
+                locked_send_indices=list(rand_lock_v5.send_indices),
+                ep_locked=rand_lock_v5.ep_locked,
+            )
+        if use_v4_sparring:
+            rand_lock_v4 = RandLockController(
+                num_envs=N_v4,
+                arch="v5",
+                total_updates=eff_rl_total,
+                anneal_start=rl_start,
+                anneal_end=eff_rl_end,
+                min_round=rl_min_r,
+                max_round=rl_max_r,
+                schedule=rl_sched,
+                data_dir=args.data_dir,
+                seed=int(args.seed) + 1777,
+            )
+            rand_lock_v4.reset_episodes(env_indices=None, upd=start_upd)
+            v4_rlock_act_idx, _, _ = resolve_rand_lock_action_indices("v4", data_dir=args.data_dir)
+        print(
+            f"[V5-RANDLOCK] enabled U[{rl_min_r}..{rl_max_r}] sched={rl_sched} "
+            f"anneal=[{rl_start}..{eff_rl_end}]/{eff_rl_total} (unlocked_tail={eff_rl_total - eff_rl_end}) "
+            f"obs_dim={model_obs_dim} (ep_locked_feature=ON) "
+            f"sends={','.join(nm for nm, _, _ in rand_lock_v5.resolved_sends)}",
+            flush=True,
+        )
+
     h_p0 = pol_inf.init_hidden(N, device, dtype=amp_dtype)
     hc_p0 = pol_inf.init_critic_hidden(N, device, dtype=amp_dtype)
     h_p1 = pol_inf.init_hidden(n_ext, device, dtype=amp_dtype) if n_ext > 0 else None
@@ -2252,7 +2381,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     rollout_cap_mult = max(1.0, float(getattr(args, "rollout_cap_mult", 4.0)))
     T_cap = T if wait1_only else max(T, int(math.ceil(T * rollout_cap_mult)))
     place_bits_w = 2 if place_mode == "oracle_ptr" else SPATIAL_WORDS
-    buf_obs = torch.empty((T_cap, L, V5_OBS_DIM), dtype=amp_dtype, device=device)
+    buf_obs = torch.empty((T_cap, L, model_obs_dim), dtype=amp_dtype, device=device)
     buf_z = torch.zeros((T_cap, L, model.z_dim), dtype=amp_dtype, device=device) if model.z_dim > 0 else None
     buf_tmask = torch.empty((T_cap, L, V5_NUM_TYPES), dtype=torch.bool, device=device)
     buf_ptr_bits = torch.zeros((T_cap, L), dtype=torch.int32, device=device)
@@ -2375,6 +2504,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         upd_aw_v5_tokens = 0
         upd_aw_v4_tokens = 0
         upd_aw_sp_tokens = 0
+        upd_rlock_locked_sum = 0
+        upd_rlock_total_sum = 0
         T_act = 0
         awake_tok_learner = 0
         target_awake_learner = T * L
@@ -2388,7 +2519,26 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 else:
                     aw0_in_bool = aw0_np > 0
                     aw0_in_gpu = aw0_pin.to(device, non_blocking=use_cuda) > 0
-                obs0_priv_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                ep_lk_v5_g = None
+                if rand_lock_v5 is not None:
+                    cur_r_v5 = _decode_v5_bf16_round(obs0_np)
+                    n_lk_v5 = rand_lock_v5.apply_mask_inplace(
+                        tm0_np,
+                        cur_r_v5,
+                        type_mask_p1=tm1_np if n_ext > 0 else None,
+                        ext_indices=ext_p1_idx if n_ext > 0 else None,
+                    )
+                    upd_rlock_locked_sum += int(n_lk_v5)
+                    upd_rlock_total_sum += int(N_v5)
+                    ep_lk_v5_g = torch.from_numpy(rand_lock_v5.ep_locked_feature(cur_r_v5)).to(
+                        device=device, dtype=amp_dtype, non_blocking=use_cuda
+                    ).unsqueeze(1)
+                obs0_priv_raw_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                obs0_priv_g = (
+                    torch.cat((obs0_priv_raw_g, ep_lk_v5_g), dim=1)
+                    if ep_lk_v5_g is not None
+                    else obs0_priv_raw_g
+                )
                 obs0_act_g = apply_sim2real_obs_mask(obs0_priv_g, sim2real_mask)
                 tm0_g = tm0_pin.to(device, non_blocking=use_cuda)
                 if forbid_farm:
@@ -2521,7 +2671,23 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     else:
                         aw0_v4_in_bool = aw0_v4_np > 0
                         aw0_v4_in_gpu = aw0_v4_pin.to(device, non_blocking=use_cuda) > 0
-                    obs0_v4_priv_g = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    ep_lk_v4_g = None
+                    lock_now_v4 = None
+                    if rand_lock_v4 is not None:
+                        cur_r_v4 = _decode_v5_bf16_round(obs0_v4_np)
+                        lock_now_v4 = rand_lock_v4.is_locked_now(cur_r_v4)
+                        n_lk_v4 = rand_lock_v4.apply_mask_inplace(tm0_v4_np, cur_r_v4)
+                        upd_rlock_locked_sum += int(n_lk_v4)
+                        upd_rlock_total_sum += int(N_v4)
+                        ep_lk_v4_g = torch.from_numpy(lock_now_v4.astype(np.float32)).to(
+                            device=device, dtype=amp_dtype, non_blocking=use_cuda
+                        ).unsqueeze(1)
+                    obs0_v4_priv_raw_g = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    obs0_v4_priv_g = (
+                        torch.cat((obs0_v4_priv_raw_g, ep_lk_v4_g), dim=1)
+                        if ep_lk_v4_g is not None
+                        else obs0_v4_priv_raw_g
+                    )
                     obs0_v4_act_g = apply_sim2real_obs_mask(obs0_v4_priv_g, sim2real_mask)
                     tm0_v4_g = tm0_v4_pin.to(device, non_blocking=use_cuda)
                     if forbid_farm:
@@ -2605,6 +2771,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                     # Frozen V4 P1 actions across the V4 sparring pool
                     env_v4.get_spatial_type_masks_into(1, v4_tm1_np)
+                    if lock_now_v4 is not None and v4_rlock_act_idx.size > 0:
+                        rows_v4_lk = np.flatnonzero(lock_now_v4)
+                        if rows_v4_lk.size > 0:
+                            v4_tm1_np[rows_v4_lk[:, None], v4_rlock_act_idx[None, :]] = False
                     obs1_v4_priv_g = obs1_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
                     v4_tm1_g = v4_tm1_pin.to(device, non_blocking=use_cuda)
                     at1_v4_np, ac1_v4_np, af1_v4_np = _act_v4_pool_batch(
@@ -2635,11 +2805,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     arg21_np = np.zeros((n_ext,), dtype=np.int64)
 
                     obs1_comp_g = obs1_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                    obs1_priv_all = reconstruct_v5_p1_from_compact(
-                        obs0_priv_g.index_select(0, ext_p1_idx_gpu),
+                    obs1_priv_base = reconstruct_v5_p1_from_compact(
+                        obs0_priv_raw_g.index_select(0, ext_p1_idx_gpu),
                         obs1_comp_g,
                         v4_swap_cols,
                         tail_swap_cols,
+                    )
+                    obs1_priv_all = (
+                        torch.cat((obs1_priv_base, ep_lk_v5_g.index_select(0, ext_p1_idx_gpu)), dim=1)
+                        if ep_lk_v5_g is not None
+                        else obs1_priv_base
                     )
                     obs1_act_all = apply_sim2real_obs_mask(obs1_priv_all, sim2real_mask)
                     tm1_all = tm1_pin.to(device, non_blocking=use_cuda)
@@ -2958,6 +3133,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
                     else:
                         env_v5_ep_is_forked[d0_bool] = False
+                    # Resample RandLock per-episode state and sync Rust scripted-bot filter
+                    if rand_lock_v5 is not None:
+                        rand_lock_v5.reset_episodes(np.flatnonzero(d0_bool), upd=upd - 1)
+                        if hasattr(env, "set_rush_lock_per_env"):
+                            env.set_rush_lock_per_env(
+                                rand_lock_v5.ep_locked,
+                                rand_lock_v5.unlock_round.astype(np.uint32),
+                            )
+                        else:
+                            env.set_rush_lock_ep_locked(rand_lock_v5.ep_locked)
 
                 # Step optional mixed V5-vs-V4 sparring env (1 macro frame per step -> exact dt=1.0 accumulated across sleep!)
                 if use_v4_sparring:
@@ -3058,20 +3243,37 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if strat_z_mode == "mix" and z_learner is not None:
                             dv4_g = torch.from_numpy(N_v5 + done_v4_idx).to(device, non_blocking=use_cuda)
                             z_learner.index_copy_(0, dv4_g, sample_strategy_z_mix(int(done_v4_idx.size), model.z_dim, device, amp_dtype))
+                        if rand_lock_v4 is not None:
+                            rand_lock_v4.reset_episodes(done_v4_idx, upd=upd - 1)
 
                 T_act = t + 1
                 if is_last_step:
                     break
 
             # Bootstrap next_val at s_{T_act} using unmasked privileged critic (compact P1 recon!)
-            obs0_T = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+            obs0_T_raw = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+            ep_lk_T_v5 = (
+                torch.from_numpy(rand_lock_v5.ep_locked_feature(_decode_v5_bf16_round(obs0_np))).to(
+                    device=device, dtype=amp_dtype, non_blocking=use_cuda
+                ).unsqueeze(1)
+                if rand_lock_v5 is not None
+                else None
+            )
+            obs0_T = torch.cat((obs0_T_raw, ep_lk_T_v5), dim=1) if ep_lk_T_v5 is not None else obs0_T_raw
             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                 raw_nv0_v5, _ = pol_inf.forward_critic_step(
                     obs0_T, hc_p0[:, :N_v5, :], z=(z_learner[:N_v5] if z_learner is not None else None)
                 )
                 nv0_v5 = pol_inf.value_from_raw(raw_nv0_v5)
                 if use_v4_sparring:
-                    obs0_v4_T = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    obs0_v4_T_raw = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    if rand_lock_v4 is not None:
+                        ep_lk_T_v4 = torch.from_numpy(
+                            rand_lock_v4.ep_locked_feature(_decode_v5_bf16_round(obs0_v4_np))
+                        ).to(device=device, dtype=amp_dtype, non_blocking=use_cuda).unsqueeze(1)
+                        obs0_v4_T = torch.cat((obs0_v4_T_raw, ep_lk_T_v4), dim=1)
+                    else:
+                        obs0_v4_T = obs0_v4_T_raw
                     raw_nv0_v4, _ = pol_inf.forward_critic_step(
                         obs0_v4_T, hc_p0[:, N_v5:N, :], z=(z_learner[N_v5:N] if z_learner is not None else None)
                     )
@@ -3081,11 +3283,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     nv0 = nv0_v5
                 if dual_sp and n_sp > 0 and hc_p1_sp is not None:
                     obs1_comp_T = obs1_pin[:n_sp].to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                    obs1_T = reconstruct_v5_p1_from_compact(
-                        obs0_T.index_select(0, sp_env_t),
+                    obs1_T_base = reconstruct_v5_p1_from_compact(
+                        obs0_T_raw.index_select(0, sp_env_t),
                         obs1_comp_T,
                         v4_swap_cols,
                         tail_swap_cols,
+                    )
+                    obs1_T = (
+                        torch.cat((obs1_T_base, ep_lk_T_v5.index_select(0, sp_env_t)), dim=1)
+                        if ep_lk_T_v5 is not None
+                        else obs1_T_base
                     )
                     raw_nv1, _ = pol_inf.forward_critic_step(obs1_T, hc_p1_sp, z=(z_learner[N:L] if z_learner is not None else None))
                     nv1 = pol_inf.value_from_raw(raw_nv1)
@@ -3116,7 +3323,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         for pg in opt_critic.param_groups:
             pg["lr"] = cur_critic_lr
 
-        obs_flat = buf_obs[:T_act].reshape(-1, V5_OBS_DIM)
+        obs_flat = buf_obs[:T_act].reshape(-1, model_obs_dim)
         z_flat = buf_z[:T_act].reshape(-1, model.z_dim) if buf_z is not None else None
         vg_flat = buf_valid_grad[:T_act].reshape(-1)
         tm_flat = buf_tmask[:T_act].reshape(-1, V5_NUM_TYPES)
@@ -3478,7 +3685,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     "wait1_only": wait1_only,
                 },
             )
-            league_sds.append({k: v.detach().cpu().to(dtype=amp_dtype) for k, v in model.state_dict().items()})
+            cyc_sd = _adapt_v5_state_dict(
+                {k: v.detach().cpu() for k, v in model.state_dict().items()},
+                target_obs_dim=opp_obs_dim,
+                z_dim=model.z_dim,
+            )
+            league_sds.append({k: v.to(dtype=amp_dtype) for k, v in cyc_sd.items()})
             league_names.append(cyc_path.stem)
             league_z_roles.append("uncond" if strat_z_mode == "mix" else strat_z_mode)
             league_forbid_farm.append(forbid_farm)
@@ -3526,12 +3738,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
             micro_cnt = tgt_cnt + ace_cnt
             elapsed = time.perf_counter() - t_train_start
             src_str = f" awSrc(v5/v4/sp)={aw_v5_share:.0f}/{aw_v4_share:.0f}/{aw_sp_share:.0f}%" if use_v4_sparring else ""
+            cur_rlock_p = rand_lock_v5.prob(upd - 1) if rand_lock_v5 is not None else 0.0
+            rlock_act_frac = (
+                float(upd_rlock_locked_sum) / float(max(upd_rlock_total_sum, 1))
+                if rand_lock_v5 is not None
+                else 0.0
+            )
+            rlock_str = f" RLockP={cur_rlock_p:.2f}({100.0*rlock_act_frac:.0f}%)" if rand_lock_v5 is not None else ""
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str} | "
                 f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
@@ -3625,6 +3844,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 rec["v4_pfsp"] = v4_pfsp_rec
             if v5_pfsp_rec is not None:
                 rec["v5_pfsp"] = v5_pfsp_rec
+            if rand_lock_v5 is not None:
+                rec["rand_lock_prob"] = round(float(cur_rlock_p), 4)
+                rec["rand_lock_active_frac"] = round(float(rlock_act_frac), 4)
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
@@ -3712,6 +3934,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "forbid_farm": forbid_farm,
                 "disable_reserve": disable_reserve,
                 "wait1_only": wait1_only,
+                "has_ep_locked_feature": bool(model.has_ep_locked_feature),
+                "rand_lock": bool(use_rand_lock),
                 "sim2real": bool(args.sim2real),
                 "mode": int(args.mode),
                 "seed": int(args.seed),
@@ -3753,7 +3977,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--log-jsonl", default="")
     p.add_argument("--run-name", default="")
     p.add_argument("--spatial-arch", choices=("oracle_ptr", "resunet_micro"), default="oracle_ptr")
-    p.add_argument("--init-ckpt", default="")
+    p.add_argument("--init-ckpt", "--warm-start", dest="init_ckpt", default="")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--league-dir", default="")
     p.add_argument("--league-frac", type=float, default=0.5)
@@ -3823,6 +4047,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--search-h", type=int, default=48)
     p.add_argument("--search-distill-steps", type=int, default=2)
     p.add_argument("--force-macro-probe", action="store_true", default=True)
+    # Priority #4 optional RandLock U[14..26] (+Blimps) curriculum
+    p.add_argument("--rand-lock", action="store_true", help="Enable optional RandLock U[14..26] (+Blimps) curriculum with ep_locked_feature (1103-dim ckpt, auto-padded to 0.0 on unlocked eval)")
+    p.add_argument("--rand-lock-anneal-start", type=int, default=0, help="Update index where RandLock probability begins annealing (default: 0)")
+    p.add_argument("--rand-lock-anneal-end", type=int, default=-1, help="Update index where RandLock reaches 0.0 (-1 = auto total_updates - 400; hard >=400 unlocked tail)")
+    p.add_argument("--rand-lock-total-updates", type=int, default=0, help="Optional schedule horizon for RandLock (0 = use start_upd + updates)")
+    p.add_argument("--rand-lock-min-round", type=int, default=14, help="Minimum per-episode unlock round inclusive (default: 14)")
+    p.add_argument("--rand-lock-max-round", type=int, default=26, help="Maximum per-episode unlock round inclusive (default: 26)")
+    p.add_argument("--rand-lock-schedule", choices=("cosine", "linear"), default="cosine", help="RandLock annealing schedule (default: cosine)")
     p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and stdout/stderr")
     return p.parse_args(argv)
 

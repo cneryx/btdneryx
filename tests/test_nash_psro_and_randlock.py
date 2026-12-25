@@ -696,6 +696,269 @@ def test_run_nash_psro_dry_run_and_py_compile() -> None:
         assert (v4_log / "scorecard.md").exists() and (v4_log / "scorecard.json").exists()
 
 
+# =============================================================================
+# 6. R8 Regression Tests: Bugs 1-4 + Rust Per-Env RandLock + 1103->1102 Eval
+# =============================================================================
+
+
+def test_r8_bug1_bug2_pair_eval_cmd_flags() -> None:
+    from scripts.run_nash_psro import _build_pair_eval_cmd
+
+    for arch, expected_script in (
+        ("v5", "scripts/eval_v5_scoreboard.py"),
+        ("v4", "scripts/eval_spatial_scoreboard.py"),
+    ):
+        cmd = _build_pair_eval_cmd(
+            sys.executable,
+            arch=arch,
+            ckpt_a=Path("a.pt"),
+            ckpt_b=Path("b.pt"),
+            out_json=Path("out.json"),
+            out_md=Path("out.md"),
+            games=400,
+            seed=12345,
+            data_dir="data",
+            map_path="data/maps/offside.toml",
+        )
+        assert expected_script in cmd
+        assert "--map-path" in cmd and "--map-paths" not in cmd
+        assert cmd[cmd.index("--map-path") + 1] == "data/maps/offside.toml"
+        assert "--skip-bots" in cmd
+        assert "--h2h" in cmd
+        assert "--allow-hash-mismatch" in cmd
+
+
+def test_r8_bug3_hygiene_parser_real_v5_stdout_and_jsonl() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+
+        # 1. Real train_v5.py stdout format: `[U   10/250] WR= 17.6% (n=500) R=10.6 | ...`
+        v5_log = td_p / "v5_real.log"
+        v5_log.write_text(
+            "\n".join(
+                [
+                    "[CLI] rl/train_v5.py ...",
+                    "[U    1/250] WR= 12.0% (n=200) R= 8.4 | pg=-0.01 vf=0.65 kl=0.002",
+                    "[U   10/250] WR= 17.6% (n=500) R=10.6 | pg=+0.0002 vf=0.44 kl=0.0017 | F=19 Res=0",
+                    "[U  100/250] WR= 54.2% (n=500) R=12.3 | pg=-0.001 vf=0.38 kl=0.0014",
+                    "[U  180/250] WR= 91.0% (n=500) R=13.5 | pg=-0.001 vf=0.22 kl=0.0011",
+                    "[U  190/250] WR= 93.4% (n=500) R=13.8 | pg=-0.001 vf=0.20 kl=0.0010",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        h_stdout = check_exploiter_hygiene(v5_log)
+        assert h_stdout["num_points"] == 5, h_stdout
+        assert h_stdout["healthy"] is True, h_stdout
+        assert h_stdout["u100_wr_pct"] == 54.2
+        assert h_stdout["upd_to_90_pct"] == 180
+        assert h_stdout["sustained2_upd_to_90_pct"] == 190
+        assert abs(h_stdout["final_avg_r"] - 13.8) < 1e-6
+
+        # 2. Real train_v5.py train_metrics.jsonl schema
+        v5_jsonl = td_p / "train_metrics.jsonl"
+        rows = [
+            {"update": 1, "wr_pct": 12.0, "avg_round": 8.4, "ep_window": 200},
+            {"update": 10, "wr_pct": 17.6, "avg_round": 10.6, "ep_window": 500},
+            {"update": 100, "wr_pct": 54.2, "avg_round": 12.3, "ep_window": 500},
+            {"update": 180, "wr_pct": 91.0, "avg_round": 13.5, "ep_window": 500},
+            {"update": 190, "wr_pct": 93.4, "avg_round": 13.8, "ep_window": 500},
+        ]
+        v5_jsonl.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        h_jsonl = check_exploiter_hygiene(v5_jsonl)
+        assert h_jsonl["num_points"] == 5, h_jsonl
+        assert h_jsonl["healthy"] is True, h_jsonl
+        assert h_jsonl["u100_wr_pct"] == 54.2
+        assert h_jsonl["upd_to_90_pct"] == 180
+        assert h_jsonl["sustained2_upd_to_90_pct"] == 190
+
+        # 3. Legacy V5 format still parses cleanly
+        v5_legacy = td_p / "v5_legacy.log"
+        v5_legacy.write_text(
+            "U 100 | pg=0.01 WR=42.5% avgR=13.1\nU 200 | pg=0.01 WR=90.5% avgR=14.0\n",
+            encoding="utf-8",
+        )
+        h_leg = check_exploiter_hygiene(v5_legacy)
+        assert h_leg["num_points"] == 2 and h_leg["healthy"] is True and h_leg["upd_to_90_pct"] == 200
+
+
+def test_r8_bug4_step3_ordering_includes_trained_mains_before_exploiters() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        wdir = td_p / "work"
+        ldir = td_p / "logs"
+        rep = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "1",
+                    "--updates-per-gen", "1000",
+                    "--seeds", "701", "702",
+                    "--enable-multi-wait",
+                    "--rollout-steps", "256",
+                    "--gae-lambda", "0.998",
+                    "--search-every", "0",
+                    "--work-dir", str(wdir),
+                    "--log-dir", str(ldir),
+                    "--dry-run",
+                ]
+            )
+        )
+        stages = [c["stage"] for c in rep["commands"]]
+        # Every pair eval command must use --map-path (singular), --skip-bots, --allow-hash-mismatch
+        eval_cmds = [c["cmd"] for c in rep["commands"] if "scripts/eval_v5_scoreboard.py" in c["cmd"]]
+        assert len(eval_cmds) > 0
+        for ec in eval_cmds:
+            assert "--map-path" in ec and "--map-paths" not in ec
+            assert "--skip-bots" in ec
+            assert "--allow-hash-mismatch" in ec
+
+        # Step 2 main training must finish BEFORE Step 2b post-main H2H evals,
+        # which MUST finish BEFORE Step 3 exploiter training!
+        idx_main_s2 = stages.index("g1_train_v5_psro_g1_s2")
+        pm_eval_indices = [i for i, st in enumerate(stages) if st.startswith("g1_post_main_eval_")]
+        idx_exp_self = stages.index("g1_train_exp_g1_self")
+        idx_exp_cross = stages.index("g1_train_exp_g1_cross")
+        assert len(pm_eval_indices) > 0, f"Missing post_main incremental evals in {stages}"
+        assert idx_main_s2 < min(pm_eval_indices) < max(pm_eval_indices) < idx_exp_self < idx_exp_cross
+
+        # Exploiters MUST train against post_main league & payoff_gen1_post_main.json!
+        exp_self_cmd = rep["commands"][idx_exp_self]["cmd"]
+        exp_cross_cmd = rep["commands"][idx_exp_cross]["cmd"]
+        for cmd in (exp_self_cmd, exp_cross_cmd):
+            pj = cmd[cmd.index("--payoff-json") + 1]
+            ld = cmd[cmd.index("--league-dir") + 1]
+            assert pj.endswith("payoff_gen1_post_main.json"), f"Exploiter used stale payoff json: {pj}"
+            assert ld.endswith("gen1_post_main_league"), f"Exploiter used stale league dir: {ld}"
+
+        # payoff_gen1_post_main.json MUST contain both anchors AND trained_mains!
+        pm_payoff = json.loads((ldir / "payoff_gen1_post_main.json").read_text(encoding="utf-8"))
+        pm_labels = set(pm_payoff["h2h"]["nash"]["weights"].keys())
+        assert {"v5_psro_g1_s1", "v5_psro_g1_s2"}.issubset(pm_labels), pm_labels
+
+        # Step 3 exploiter mixture eval MUST include trained_mains!
+        g1 = rep["generations"][0]
+        for ex in g1["exploiters"]:
+            ev_members = set(ex["mixture_eval"]["per_member"].keys())
+            assert {"v5_psro_g1_s1", "v5_psro_g1_s2"}.issubset(ev_members), ev_members
+
+
+def test_r8_rand_lock_rust_per_env_and_1103_ckpt_eval_compat() -> None:
+    from rl.train_v5 import load_v5_model
+    from scripts.eval_v5_scoreboard import _load_v5_for_eval
+
+    # 1. Rust VecOffsideEnv per-env unlock_rounds via set_rush_lock_filter + set_rush_lock_per_env
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+    assert int(btdb_env.V5_OBS_DIM) == 1102
+    assert int(btdb_env.V4_OBS_DIM) == 1066
+
+    env = btdb_env.VecOffsideEnv(data_abs, 8, 6, 20000, 23, 0.0, False, [map_abs], 0, True, False, 42)
+    ctrl = RandLockController(num_envs=8, arch="v5", total_updates=1000, anneal_end=600, seed=55)
+    ctrl.reset_episodes(upd=0)
+    env.set_rush_lock_filter(
+        26,
+        locked_send_indices=list(ctrl.send_indices),
+        ep_locked=ctrl.ep_locked,
+        unlock_rounds=ctrl.unlock_round.astype(np.uint32),
+    )
+    got_rounds = env.get_bot_rush_lock_until_rounds()
+    assert got_rounds == ctrl.unlock_round.tolist(), f"Mismatch: {got_rounds} vs {ctrl.unlock_round.tolist()}"
+    assert len(set(got_rounds)) >= 2, f"Expected distinct per-env unlock rounds, got {got_rounds}"
+
+    # Update half the envs to unlocked and distinct new rounds via set_rush_lock_per_env
+    ep_l2 = np.array([True, False, True, False, True, False, True, True], dtype=np.bool_)
+    ur2 = np.array([14, 20, 26, 18, 19, 22, 15, 25], dtype=np.uint32)
+    env.set_rush_lock_per_env(ep_l2, ur2)
+    got_rounds2 = env.get_bot_rush_lock_until_rounds()
+    assert got_rounds2 == [14, 0, 26, 0, 19, 0, 15, 25], got_rounds2
+
+    # 2. Train 1 CPU update with --rand-lock (1103-dim ckpt), verify ep_locked_feature metadata,
+    #    reload via load_v5_model & eval_v5_scoreboard._load_v5_for_eval, and verify exact 0.00e+00
+    #    logit parity between 1102-dim auto-pad and explicit [obs_1102, 0.0]!
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        save_dir = td_p / "rlock_run"
+        jsonl_p = save_dir / "train_metrics.jsonl"
+        args_rl = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--save-dir", str(save_dir),
+                "--log-jsonl", str(jsonl_p),
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "1",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "23",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "1",
+                "--rand-lock",
+                "--rand-lock-total-updates", "1000",
+                "--rand-lock-anneal-end", "600",
+                "--seed", "321",
+            ]
+        )
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(td_p)
+            run_v5_training(args_rl)
+        finally:
+            os.chdir(prev_cwd)
+
+        ckpt_p = save_dir / "latest.pt"
+        assert ckpt_p.exists()
+        raw = torch.load(str(ckpt_p), map_location="cpu", weights_only=False)
+        assert int(raw["obs_dim"]) == V5_OBS_DIM + 1 == 1103
+        assert raw["has_ep_locked_feature"] is True
+        rows = [json.loads(ln) for ln in jsonl_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 1 and "rand_lock_prob" in rows[0] and rows[0]["rand_lock_prob"] == 1.0
+        assert rows[0]["rand_lock_active_frac"] > 0.5
+
+        # Reload with eval_v5_scoreboard._load_v5_for_eval and verify seamless 1102-dim inference
+        dev_cpu = torch.device("cpu")
+        m_eval, meta_eval = _load_v5_for_eval(
+            ckpt_p, dev_cpu, torch.float32, expected_sim_hash=sim_h, allow_hash_mismatch=False
+        )
+        assert m_eval.obs_dim == 1103 and m_eval.has_ep_locked_feature is True
+        assert meta_eval["has_ep_locked_feature"] is True
+
+        torch.manual_seed(99)
+        obs_1102 = torch.randn(4, V5_OBS_DIM, dtype=torch.float32)
+        obs_1103_zero = torch.cat((obs_1102, torch.zeros(4, 1, dtype=torch.float32)), dim=1)
+        h0 = m_eval.init_hidden(4, dev_cpu, dtype=torch.float32)
+        hc0 = m_eval.init_critic_hidden(4, dev_cpu, dtype=torch.float32)
+        with torch.no_grad():
+            tl_pad, _, hn_pad = m_eval.forward_actor_step(obs_1102, h0)
+            tl_exp, _, hn_exp = m_eval.forward_actor_step(obs_1103_zero, h0)
+            v_pad, _ = m_eval.forward_critic_step(obs_1102, hc0)
+            v_exp, _ = m_eval.forward_critic_step(obs_1103_zero, hc0)
+        assert (tl_pad - tl_exp).abs().max().item() == 0.0
+        assert (hn_pad - hn_exp).abs().max().item() == 0.0
+        assert (v_pad - v_exp).abs().max().item() == 0.0
+
+        # Also verify dropping ep_locked_feature when warm-starting an unlocked 1102-dim run has 0.00e+00 drift!
+        m_drop, _ = load_v5_model(
+            str(ckpt_p), dev_cpu, target_obs_dim=V5_OBS_DIM, expected_sim_hash=sim_h, drop_ep_locked=True
+        )
+        m_drop.eval()
+        assert m_drop.obs_dim == 1102 and m_drop.has_ep_locked_feature is False
+        with torch.no_grad():
+            tl_drop, _, _ = m_drop.forward_actor_step(obs_1102, h0)
+            v_drop, _ = m_drop.forward_critic_step(obs_1102, hc0)
+        assert (tl_drop - tl_exp).abs().max().item() == 0.0
+        assert (v_drop - v_exp).abs().max().item() == 0.0
+
+
 if __name__ == "__main__":
     test_exact_nash_rps_dominant_cyclic_and_step3()
     print("[PASS] test_exact_nash_rps_dominant_cyclic_and_step3")
@@ -707,4 +970,12 @@ if __name__ == "__main__":
     print("[PASS] test_rand_lock_controller_v4_and_v5")
     test_run_nash_psro_dry_run_and_py_compile()
     print("[PASS] test_run_nash_psro_dry_run_and_py_compile")
+    test_r8_bug1_bug2_pair_eval_cmd_flags()
+    print("[PASS] test_r8_bug1_bug2_pair_eval_cmd_flags")
+    test_r8_bug3_hygiene_parser_real_v5_stdout_and_jsonl()
+    print("[PASS] test_r8_bug3_hygiene_parser_real_v5_stdout_and_jsonl")
+    test_r8_bug4_step3_ordering_includes_trained_mains_before_exploiters()
+    print("[PASS] test_r8_bug4_step3_ordering_includes_trained_mains_before_exploiters")
+    test_r8_rand_lock_rust_per_env_and_1103_ckpt_eval_compat()
+    print("[PASS] test_r8_rand_lock_rust_per_env_and_1103_ckpt_eval_compat")
     print("ALL NASH-PSRO & RANDLOCK CPU TESTS PASSED.")

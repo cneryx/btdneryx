@@ -2333,13 +2333,15 @@ impl VecOffsideEnv {
 
     /// Configures per-env rush-lock filtering on Rust scripted bots so any locked
     /// `Action::SendBloon { send_idx }` emitted by a bot is stripped before execution
-    /// whenever `ep_locked[i] && round < until_round`. Set `until_round == 0` to disable.
-    #[pyo3(signature = (until_round, locked_send_indices=None, ep_locked=None))]
+    /// whenever `ep_locked[i] && round < unlock_round[i]`. Set `until_round == 0`
+    /// (with `unlock_rounds=None`) to disable.
+    #[pyo3(signature = (until_round, locked_send_indices=None, ep_locked=None, unlock_rounds=None))]
     pub fn set_rush_lock_filter<'py>(
         &mut self,
         until_round: u32,
         locked_send_indices: Option<Vec<usize>>,
         ep_locked: Option<PyReadonlyArray1<'py, bool>>,
+        unlock_rounds: Option<PyReadonlyArray1<'py, u32>>,
     ) -> PyResult<()> {
         let mut mask = 0u64;
         if let Some(indices) = locked_send_indices {
@@ -2353,26 +2355,50 @@ impl VecOffsideEnv {
                 mask |= 1u64 << sidx;
             }
         }
+        let has_per_env_rounds = unlock_rounds.is_some();
         self.rush_lock_until_round = until_round;
-        self.rush_lock_send_mask = if until_round > 0 { mask } else { 0 };
-        if let Some(arr) = ep_locked {
-            let flags = arr.as_slice()?;
-            if flags.len() != self.envs.len() {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "ep_locked length {} != num_envs {}",
-                    flags.len(),
-                    self.envs.len()
-                )));
-            }
-            for (slot, &locked) in self.envs.iter_mut().zip(flags.iter()) {
-                slot.bot_rush_lock_until_round = if locked { until_round } else { 0 };
-                slot.bot_rush_lock_send_mask = self.rush_lock_send_mask;
-            }
+        self.rush_lock_send_mask = if until_round > 0 || has_per_env_rounds {
+            mask
         } else {
-            for slot in &mut self.envs {
-                slot.bot_rush_lock_until_round = until_round;
-                slot.bot_rush_lock_send_mask = self.rush_lock_send_mask;
+            0
+        };
+        let flags_opt = match ep_locked.as_ref() {
+            Some(arr) => {
+                let s = arr.as_slice()?;
+                if s.len() != self.envs.len() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "ep_locked length {} != num_envs {}",
+                        s.len(),
+                        self.envs.len()
+                    )));
+                }
+                Some(s)
             }
+            None => None,
+        };
+        let rounds_opt = match unlock_rounds.as_ref() {
+            Some(arr) => {
+                let s = arr.as_slice()?;
+                if s.len() != self.envs.len() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "unlock_rounds length {} != num_envs {}",
+                        s.len(),
+                        self.envs.len()
+                    )));
+                }
+                Some(s)
+            }
+            None => None,
+        };
+        for (i, slot) in self.envs.iter_mut().enumerate() {
+            let locked = flags_opt.map(|f| f[i]).unwrap_or(true);
+            let r_i = rounds_opt.map(|r| r[i]).unwrap_or(until_round);
+            slot.bot_rush_lock_until_round = if locked { r_i } else { 0 };
+            slot.bot_rush_lock_send_mask = if locked && r_i > 0 {
+                self.rush_lock_send_mask
+            } else {
+                0
+            };
         }
         Ok(())
     }
@@ -2394,9 +2420,59 @@ impl VecOffsideEnv {
         let mask = self.rush_lock_send_mask;
         for (slot, &locked) in self.envs.iter_mut().zip(flags.iter()) {
             slot.bot_rush_lock_until_round = if locked { until_r } else { 0 };
-            slot.bot_rush_lock_send_mask = mask;
+            slot.bot_rush_lock_send_mask = if locked && until_r > 0 { mask } else { 0 };
         }
         Ok(())
+    }
+
+    /// Fast per-reset update of BOTH per-env `ep_locked` flags AND per-env `unlock_rounds`
+    /// (e.g. `U[14..26]` from `RandLockController`) for Rust scripted bots.
+    pub fn set_rush_lock_per_env<'py>(
+        &mut self,
+        ep_locked: PyReadonlyArray1<'py, bool>,
+        unlock_rounds: PyReadonlyArray1<'py, u32>,
+    ) -> PyResult<()> {
+        let flags = ep_locked.as_slice()?;
+        let rounds = unlock_rounds.as_slice()?;
+        if flags.len() != self.envs.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "ep_locked length {} != num_envs {}",
+                flags.len(),
+                self.envs.len()
+            )));
+        }
+        if rounds.len() != self.envs.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "unlock_rounds length {} != num_envs {}",
+                rounds.len(),
+                self.envs.len()
+            )));
+        }
+        let mask = self.rush_lock_send_mask;
+        for ((slot, &locked), &until_r) in self
+            .envs
+            .iter_mut()
+            .zip(flags.iter())
+            .zip(rounds.iter())
+        {
+            slot.bot_rush_lock_until_round = if locked { until_r } else { 0 };
+            slot.bot_rush_lock_send_mask = if locked && until_r > 0 { mask } else { 0 };
+        }
+        Ok(())
+    }
+
+    /// Returns the active per-env bot rush-lock `until_round` vector (0 = unlocked).
+    pub fn get_bot_rush_lock_until_rounds(&self) -> Vec<u32> {
+        self.envs
+            .iter()
+            .map(|s| {
+                if s.bot_rush_lock_send_mask != 0 {
+                    s.bot_rush_lock_until_round
+                } else {
+                    0
+                }
+            })
+            .collect()
     }
 
     /// Captures an exact in-memory `EnvSnapshot` of environment slot `env_idx`.
@@ -9141,5 +9217,37 @@ mod tests {
         ];
         slot.filter_bot_rush_lock_actions();
         assert_eq!(slot.bot_act_buf.len(), 2);
+    }
+
+    #[test]
+    fn bot_rush_lock_per_env_unlock_rounds_work_independently() {
+        let (cfg, map_pool) = load_py_test_fixtures();
+        let moab_idx = cfg.send_index_by_name("Moab").expect("Moab");
+        let bfb_idx = cfg.send_index_by_name("Bfb").expect("Bfb");
+        let red_idx = cfg.send_index_by_name("GroupedReds").expect("GroupedReds");
+        let mask = (1u64 << moab_idx) | (1u64 << bfb_idx);
+
+        // Slot A unlocks at R15; Slot B unlocks at R24. Evaluate both at R18.
+        let mut slot_a = EnvSlot::new(cfg.clone(), &map_pool, 0, 1, 0, 18);
+        slot_a.bot_rush_lock_until_round = 15;
+        slot_a.bot_rush_lock_send_mask = mask;
+        slot_a.bot_act_buf = vec![
+            Action::SendBloon { send_idx: moab_idx },
+            Action::SendBloon { send_idx: red_idx },
+        ];
+        slot_a.filter_bot_rush_lock_actions();
+        assert_eq!(slot_a.bot_act_buf.len(), 2, "Slot A unlocked at R15 <= R18");
+
+        let mut slot_b = EnvSlot::new(cfg.clone(), &map_pool, 0, 2, 0, 18);
+        slot_b.bot_rush_lock_until_round = 24;
+        slot_b.bot_rush_lock_send_mask = mask;
+        slot_b.bot_act_buf = vec![
+            Action::SendBloon { send_idx: moab_idx },
+            Action::SendBloon { send_idx: bfb_idx },
+            Action::SendBloon { send_idx: red_idx },
+        ];
+        slot_b.filter_bot_rush_lock_actions();
+        assert_eq!(slot_b.bot_act_buf.len(), 1, "Slot B still locked until R24 > R18");
+        assert!(matches!(slot_b.bot_act_buf[0], Action::SendBloon { send_idx } if send_idx == red_idx));
     }
 }

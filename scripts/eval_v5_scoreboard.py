@@ -374,6 +374,7 @@ def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "")
         "forbid_farm": bool(ckpt.get("forbid_farm", False)),
         "disable_reserve": bool(ckpt.get("disable_reserve", False)),
         "wait1_only": bool(ckpt.get("wait1_only", False)),
+        "has_ep_locked_feature": bool(getattr(model, "has_ep_locked_feature", ckpt.get("has_ep_locked_feature", False))),
         "update": int(ckpt.get("update", -1)),
         "tag": str(tag),
         "arch": str(ckpt.get("arch", "v5_dfa_gru")),
@@ -417,8 +418,13 @@ def _load_v5_for_eval(
         allow_hash_mismatch=allow_hash_mismatch,
     )
     exp_obs = int(btdb_env.V5_OBS_DIM)
-    if model.obs_dim != exp_obs:
-        raise RuntimeError(f"Checkpoint {path} has obs_dim={model.obs_dim}, expected V5_OBS_DIM={exp_obs}.")
+    has_ep_lk = bool(getattr(model, "has_ep_locked_feature", False))
+    allowed_obs = {exp_obs, exp_obs + 1} if has_ep_lk else {exp_obs}
+    if model.obs_dim not in allowed_obs:
+        raise RuntimeError(
+            f"Checkpoint {path} has obs_dim={model.obs_dim}, expected V5_OBS_DIM={exp_obs}"
+            + (f" (or {exp_obs + 1} with has_ep_locked_feature=True)." if has_ep_lk else ".")
+        )
     model = model.to(device=device, dtype=amp_dtype).eval()
     if device.type == "cuda":
         model.gru.flatten_parameters()
