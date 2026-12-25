@@ -1,0 +1,1053 @@
+"""
+Priority #2 — Resumable Nash-Weighted Population PSRO Outer-Loop Orchestrator
+(`scripts/run_nash_psro.py`).
+
+Supports BOTH `--arch v5` and `--arch v4`, multi-seed (`>= 2` seeds), resumable
+`.done_<stage>.json` markers, incremental `PayoffMatrixCache`, exact Nash solving,
+`payoff_gen{g}.json` export matching `rl/train_v5.py --pfsp-mode nash`,
+2 fresh `85.2M`-transition exploiters per generation (1 self-seeded, 1 cross-basin)
+evaluated against the population Nash mixture, Nash-preserving pruning (`max_size=12`),
+and strict isolation of `baked_W` as a held-out benchmark canary ONLY.
+
+Hard Rules Enforced:
+  - `--search-every 0` strictly enforced (rejects any non-zero value).
+  - Pure RL (`--mode 23`, `--shaping 0.0`, aligned `--updates`, ZERO `--max-wall-seconds`).
+  - `baked_W` NEVER enters any training league or `--v4-sparring-dir` pool!
+  - Supports `--dry-run` for full CPU-only command generation & JSON wiring verification.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from rl.nash_psro import (
+    PayoffMatrixCache,
+    check_exploiter_hygiene,
+    evaluate_exploiter_vs_nash_mixture,
+    export_v5_payoff_json,
+    prune_population,
+    sha256_file,
+    solve_symmetric_nash,
+)
+
+# 85.2M transitions = 650 updates * 131,072 transitions/update (N=512,T=256 or N=1024,T=128)
+EXPLOITER_TARGET_TRANSITIONS = 85_196_800
+EXPLOITER_DEFAULT_UPDATES = 650
+GATE_EXPLOITABILITY = 0.75
+STRETCH_EXPLOITABILITY = 0.65
+ADMIT_EXPLOITER_THRESHOLD = 0.55
+
+
+def _utc_now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _get_sim_provenance(data_dir: str, map_path: str) -> Tuple[str, str]:
+    try:
+        import btdb_env  # type: ignore
+
+        sim_h = str(btdb_env.sim_hash(data_dir, [map_path]))
+        mask_v = str(getattr(btdb_env, "V4_MASK_VERSION", "v5-mask-default"))
+        return sim_h, mask_v
+    except Exception:
+        return "dry-run-sim-hash", "dry-run-mask-version"
+
+
+def _assert_no_baked_in_training_pool(paths: Sequence[Path], context: str) -> None:
+    for p in paths:
+        s = str(p).replace("\\", "/").lower()
+        if "baked" in p.name.lower() or "baked_w" in s or "v4_bc_weighted_baked" in s:
+            raise ValueError(
+                f"Hard rule violation in {context}: held-out canary `baked_W` ({p}) "
+                "is strictly benchmark-only and forbidden in training/sparring pools!"
+            )
+
+
+def _assert_dir_no_baked(pool_dir: Optional[Path], context: str) -> None:
+    if pool_dir is None or not pool_dir.exists():
+        return
+    pts = list(pool_dir.glob("*.pt"))
+    _assert_no_baked_in_training_pool(pts, context)
+
+
+def _copy_atomic(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    shutil.copy2(src, tmp)
+    os.replace(tmp, dst)
+
+
+def _stage_marker(log_dir: Path, stage: str) -> Path:
+    return log_dir / "markers" / f".done_{stage}.json"
+
+
+def _write_marker(log_dir: Path, stage: str, payload: Dict[str, Any]) -> None:
+    m = _stage_marker(log_dir, stage)
+    m.parent.mkdir(parents=True, exist_ok=True)
+    tmp = m.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp, m)
+
+
+def _log(log_dir: Path, msg: str) -> None:
+    line = f"[{_utc_now()}][NashPSRO] {msg}"
+    print(line, flush=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with open(log_dir / "orchestrator.log", "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+
+
+def _build_main_train_cmd(
+    py: str,
+    *,
+    arch: str,
+    init_ckpt: str,
+    league_dir: Path,
+    payoff_json: Path,
+    save_dir: Path,
+    log_file: Path,
+    run_name: str,
+    updates: int,
+    seed: int,
+    num_envs: int,
+    rollout_steps: int,
+    gae_lambda: float,
+    enable_reserve: bool,
+    enable_multi_wait: bool,
+    v4_sparring_dir: str,
+    v4_league_frac: float,
+    fork_archive: str,
+    fork_prob: float,
+    data_dir: str,
+    map_path: str,
+) -> List[str]:
+    """
+    Constructs pure-RL Best-Response main training CLI command:
+      - `--mode 23`, `--shaping 0.0`, `--sim2real`, `--gamma 1.0`
+      - aligned `--updates` with ZERO `--max-wall-seconds` cutoff
+      - `--search-every 0` strictly for V5
+    """
+    if arch == "v5":
+        cmd = [
+            py, "rl/train_v5.py",
+            "--data-dir", data_dir,
+            "--map-paths", map_path,
+            "--spatial-arch", "oracle_ptr",
+            "--save-dir", str(save_dir),
+            "--league-dir", str(league_dir),
+            "--log-jsonl", str(save_dir / "train_metrics.jsonl"),
+            "--log-file", str(log_file),
+            "--run-name", run_name,
+            "--num-envs", str(num_envs),
+            "--rollout-steps", str(rollout_steps),
+            "--updates", str(updates),
+            "--minibatches", "8",
+            "--ppo-epochs", "2",
+            "--mode", "23",
+            "--sim2real",
+            "--gamma", "1.0",
+            "--gae-lambda", f"{gae_lambda:.6g}",
+            "--shaping", "0.0",
+            "--pfsp-mode", "nash",
+            "--payoff-json", str(payoff_json),
+            "--league-frac", "0.60",
+            "--search-every", "0",
+            "--ent-coef", "0.0025",
+            "--ent-coef-end", "0.0004",
+            "--sub-ent-mult", "0.05",
+            "--lr", "2.0e-4",
+            "--lr-end", "2.5e-5",
+            "--critic-lr", "5e-4",
+            "--target-kl", "0.02",
+            "--log-every", "10",
+            "--save-every", "100",
+            "--seed", str(seed),
+        ]
+        if init_ckpt:
+            cmd.extend(["--init-ckpt", init_ckpt])
+        if enable_reserve:
+            cmd.append("--enable-reserve")
+        else:
+            cmd.append("--disable-reserve")
+        if enable_multi_wait:
+            cmd.extend(["--enable-multi-wait", "--rollout-cap-mult", "4.0"])
+        else:
+            cmd.append("--wait1-only")
+        if v4_sparring_dir and v4_league_frac > 0.0:
+            cmd.extend([
+                "--v4-league-dir", v4_sparring_dir,
+                "--v4-league-frac", f"{v4_league_frac:.4f}",
+                "--v4-allow-hash-mismatch",
+            ])
+        if fork_archive and fork_prob > 0.0:
+            cmd.extend(["--fork-archive", fork_archive, "--fork-prob", f"{fork_prob:.3f}", "--fork-burnin", "12"])
+        return cmd
+
+    # V4 spatial trainer
+    cmd = [
+        py, "rl/train_spatial.py",
+        "--data-dir", data_dir,
+        "--map-paths", map_path,
+        "--critic-arch", "separate_gru",
+        "--vf-loss", "bce",
+        "--sim2real",
+        "--mode", "23",
+        "--league-dir", str(league_dir),
+        "--league-frac", "0.60",
+        "--pfsp-ema-alpha", "0.02",
+        "--num-envs", str(num_envs),
+        "--rollout-steps", str(rollout_steps),
+        "--gamma", "1.0",
+        "--gae-lambda", f"{gae_lambda:.6g}",
+        "--shaping", "0.0",
+        "--no-async-ppo",
+        "--ppo-epochs", "2",
+        "--target-kl", "0.02",
+        "--lr", "1.5e-4",
+        "--lr-end", "2.0e-5",
+        "--lr-schedule", "cosine",
+        "--ent-coef", "0.0025",
+        "--ent-coef-end", "0.0004",
+        "--spatial-ent-coef", "0.00006",
+        "--spatial-ent-coef-end", "0.00001",
+        "--bc-kl-coef", "0.0",
+        "--type-explore-eps", "0.0",
+        "--coarse-explore-eps", "0.0",
+        "--eval-games", "0",
+        "--updates", str(updates),
+        "--seed", str(seed),
+        "--run-name", run_name,
+        "--save-dir", str(save_dir),
+        "--log-file", str(log_file),
+    ]
+    if init_ckpt:
+        cmd.extend(["--init-ckpt", init_ckpt])
+    if fork_archive and fork_prob > 0.0:
+        cmd.extend(["--fork-archive", fork_archive, "--fork-prob", f"{fork_prob:.3f}", "--fork-burnin", "12"])
+    return cmd
+
+
+def _build_exploiter_train_cmd(
+    py: str,
+    *,
+    arch: str,
+    init_ckpt: str,
+    target_league_dir: Path,
+    payoff_json: Path,
+    save_dir: Path,
+    log_file: Path,
+    run_name: str,
+    updates: int,
+    seed: int,
+    num_envs: int,
+    rollout_steps: int,
+    gae_lambda: float,
+    enable_reserve: bool,
+    enable_multi_wait: bool,
+    data_dir: str,
+    map_path: str,
+) -> List[str]:
+    """
+    Constructs a fresh 85.2M-transition exploiter trained against the population Nash mixture.
+    """
+    if arch == "v5":
+        cmd = [
+            py, "rl/train_v5.py",
+            "--data-dir", data_dir,
+            "--map-paths", map_path,
+            "--spatial-arch", "oracle_ptr",
+            "--save-dir", str(save_dir),
+            "--league-dir", str(target_league_dir),
+            "--log-jsonl", str(save_dir / "train_metrics.jsonl"),
+            "--log-file", str(log_file),
+            "--run-name", run_name,
+            "--num-envs", str(num_envs),
+            "--rollout-steps", str(rollout_steps),
+            "--updates", str(updates),
+            "--minibatches", "8",
+            "--ppo-epochs", "2",
+            "--mode", "0",
+            "--sim2real",
+            "--gamma", "1.0",
+            "--gae-lambda", f"{gae_lambda:.6g}",
+            "--shaping", "0.0",
+            "--pfsp-mode", "nash",
+            "--payoff-json", str(payoff_json),
+            "--league-frac", "1.0",
+            "--pfsp-switch-every", "1",
+            "--search-every", "0",
+            "--ent-coef", "0.004",
+            "--ent-coef-end", "0.0005",
+            "--sub-ent-mult", "0.05",
+            "--lr", "2.0e-4",
+            "--lr-end", "3.0e-5",
+            "--critic-lr", "5e-4",
+            "--critic-warmup-updates", "15",
+            "--target-kl", "0.02",
+            "--log-every", "10",
+            "--save-every", "100",
+            "--seed", str(seed),
+        ]
+        if init_ckpt:
+            cmd.extend(["--init-ckpt", init_ckpt])
+        if enable_reserve:
+            cmd.append("--enable-reserve")
+        else:
+            cmd.append("--disable-reserve")
+        if enable_multi_wait:
+            cmd.extend(["--enable-multi-wait", "--rollout-cap-mult", "4.0"])
+        else:
+            cmd.append("--wait1-only")
+        return cmd
+
+    cmd = [
+        py, "rl/train_spatial.py",
+        "--data-dir", data_dir,
+        "--map-paths", map_path,
+        "--critic-arch", "separate_gru",
+        "--vf-loss", "bce",
+        "--sim2real",
+        "--mode", "0",
+        "--league-dir", str(target_league_dir),
+        "--league-frac", "1.0",
+        "--pfsp-uniform",
+        "--pfsp-switch-every", "1",
+        "--num-envs", str(num_envs),
+        "--rollout-steps", str(rollout_steps),
+        "--gamma", "1.0",
+        "--gae-lambda", f"{gae_lambda:.6g}",
+        "--shaping", "0.0",
+        "--no-async-ppo",
+        "--ppo-epochs", "2",
+        "--target-kl", "0.02",
+        "--lr", "2.0e-4",
+        "--lr-end", "3.0e-5",
+        "--lr-schedule", "cosine",
+        "--ent-coef", "0.004",
+        "--ent-coef-end", "0.0005",
+        "--spatial-ent-coef", "0.00012",
+        "--spatial-ent-coef-end", "0.000015",
+        "--critic-warmup-updates", "15",
+        "--bc-kl-coef", "0.0",
+        "--type-explore-eps", "0.0",
+        "--coarse-explore-eps", "0.0",
+        "--eval-games", "0",
+        "--updates", str(updates),
+        "--seed", str(seed),
+        "--run-name", run_name,
+        "--save-dir", str(save_dir),
+        "--log-file", str(log_file),
+    ]
+    if init_ckpt:
+        cmd.extend(["--init-ckpt", init_ckpt])
+    return cmd
+
+
+def _build_pair_eval_cmd(
+    py: str,
+    *,
+    arch: str,
+    ckpt_a: Path,
+    ckpt_b: Path,
+    out_json: Path,
+    out_md: Path,
+    games: int,
+    seed: int,
+    data_dir: str,
+    map_path: str,
+) -> List[str]:
+    script = "scripts/eval_v5_scoreboard.py" if arch == "v5" else "scripts/eval_spatial_scoreboard.py"
+    return [
+        py, script,
+        "--ckpts", str(ckpt_a), str(ckpt_b),
+        "--games", str(games),
+        "--h2h",
+        "--sim2real",
+        "--seed", str(seed),
+        "--data-dir", data_dir,
+        "--map-paths", map_path,
+        "--out-json", str(out_json),
+        "--out-md", str(out_md),
+    ]
+
+
+def _run_subprocess_stage(
+    log_dir: Path,
+    stage: str,
+    cmd: List[str],
+    *,
+    sim_hash: str,
+    dry_run: bool,
+    force: bool,
+    recorded_cmds: List[Dict[str, Any]],
+) -> bool:
+    """Runs a command stage unless already completed via `.done_<stage>.json` marker."""
+    marker = _stage_marker(log_dir, stage)
+    recorded_cmds.append({"stage": stage, "cmd": cmd, "skipped": bool(marker.exists() and not force)})
+    if marker.exists() and not force:
+        _log(log_dir, f"[SKIP] {stage} (marker exists: {marker.name})")
+        return False
+    if dry_run:
+        _log(log_dir, f"[DRY-RUN] {stage}: {' '.join(cmd)}")
+        return True
+    _log(log_dir, f"[START] {stage}: {' '.join(cmd)}")
+    t0 = time.perf_counter()
+    proc = subprocess.run(cmd, cwd=str(REPO_ROOT), check=False)
+    elapsed = time.perf_counter() - t0
+    if proc.returncode != 0:
+        raise RuntimeError(f"Stage '{stage}' failed with exit code {proc.returncode} after {elapsed:.1f}s")
+    _write_marker(
+        log_dir,
+        stage,
+        {
+            "stage": stage,
+            "completed_utc": _utc_now(),
+            "elapsed_s": round(elapsed, 2),
+            "sim_hash": sim_hash,
+            "cmd": cmd,
+        },
+    )
+    _log(log_dir, f"[DONE] {stage} ({elapsed:.1f}s)")
+    return True
+
+
+def _sync_league_dir(league_dir: Path, population: Sequence[Dict[str, Any]], *, dry_run: bool) -> Dict[str, str]:
+    """
+    Synchronizes `league_dir` so it contains ONLY active population checkpoints
+    named `<entry['name']>.pt`, guaranteeing 100% exact stem matching with
+    `payoff_gen{g}.json`.
+    """
+    _assert_no_baked_in_training_pool([Path(e["path"]) for e in population], "population_league_dir")
+    paths_map: Dict[str, str] = {}
+    if dry_run:
+        for e in population:
+            paths_map[e["name"]] = str(league_dir / f"{e['name']}.pt")
+        return paths_map
+
+    league_dir.mkdir(parents=True, exist_ok=True)
+    expected_files = {f"{e['name']}.pt" for e in population}
+    for stray in league_dir.glob("*.pt"):
+        if stray.name not in expected_files:
+            stray.unlink()
+    for e in population:
+        src = Path(e["path"])
+        dst = league_dir / f"{e['name']}.pt"
+        if not dst.exists() or sha256_file(dst) != e["sha256"]:
+            _copy_atomic(src, dst)
+        paths_map[e["name"]] = str(dst)
+    return paths_map
+
+
+def _select_cross_basin_init(population: Sequence[Dict[str, Any]], nash_weights: np.ndarray, exclude_name: str) -> Dict[str, Any]:
+    """Selects a distinct cross-basin initializer (highest-Nash non-self member, falling back to earliest anchor)."""
+    cands = [(float(w), i, e) for i, (e, w) in enumerate(zip(population, nash_weights.tolist())) if e["name"] != exclude_name]
+    if not cands:
+        return population[0]
+    cands.sort(key=lambda t: (t[0], bool(t[2].get("is_anchor", False)), -int(t[2].get("generation", 0))), reverse=True)
+    return cands[0][2]
+
+
+def _render_scorecard_md(report: Dict[str, Any]) -> str:
+    lines: List[str] = []
+    lines.append("# Nash-Weighted Population PSRO Scorecard")
+    lines.append("")
+    lines.append(f"- **Timestamp (UTC):** `{report['timestamp_utc']}`")
+    lines.append(f"- **Arch:** `{report['config']['arch']}` | **Dry-Run:** `{report['config']['dry_run']}`")
+    lines.append(f"- **sim_hash:** `{report['env']['sim_hash']}` | **mask_version:** `{report['env']['mask_version']}`")
+    lines.append(
+        f"- **Training Config:** `generations={report['config']['generations']}`, "
+        f"`updates_per_gen={report['config']['updates_per_gen']}`, "
+        f"`seeds={report['config']['seeds']}`, `rollout_steps={report['config']['rollout_steps']}`, "
+        f"`gae_lambda={report['config']['gae_lambda']}`, `search_every=0` (strict), "
+        f"`enable_reserve={report['config']['enable_reserve']}`, `enable_multi_wait={report['config']['enable_multi_wait']}`"
+    )
+    lines.append(
+        f"- **Held-Out Canary (`baked_W`):** `{report['config']['baked_w_ckpt']}` (strictly benchmark-only, NEVER in training pools)"
+    )
+    lines.append("")
+
+    for g_rec in report["generations"]:
+        g = g_rec["generation"]
+        lines.append(f"## Generation {g}")
+        lines.append("")
+        lines.append(
+            f"- **Payoff Cache:** `{g_rec['cache_hits']} hits / {g_rec['cache_misses']} misses` | "
+            f"**Nash Solver:** `{g_rec['nash']['solver']}` | "
+            f"**Exploitability:** `{g_rec['nash']['exploitability']:.6f}` | "
+            f"**Exported:** `{g_rec['payoff_json']}`"
+        )
+        lines.append("")
+        lines.append("| Strategy | Role | Gen | Nash Weight | EV vs Nash |")
+        lines.append("|---|---|---:|---:|---:|")
+        for m in g_rec["population_start"]:
+            nm = m["name"]
+            w = float(g_rec["nash"]["weights"].get(nm, 0.0))
+            ev = float(g_rec["nash"]["ev_vs_nash"].get(nm, 0.5))
+            lines.append(f"| `{nm}` | {m.get('role', 'member')} | {m.get('generation', 0)} | {100.0 * w:.2f}% | {100.0 * ev:.2f}% |")
+        lines.append("")
+
+        if g_rec["exploiters"]:
+            lines.append("### Fresh 85.2M Exploiters vs Population Nash Mixture")
+            lines.append("")
+            lines.append("| Exploiter | Init Basin | Mix WR% | 95% CI | Worst Member WR% | upd_to_90% | Gate (<=75%) | Stretch (<=65%) | Admitted (>55%) |")
+            lines.append("|---|---|---:|---|---:|---:|:---:|:---:|:---:|")
+            for ex in g_rec["exploiters"]:
+                ev_m = ex["mixture_eval"]
+                hyg = ex["hygiene"]
+                ci_str = (
+                    f"[{ev_m['ci_lo_pct']:.1f}%, {ev_m['ci_hi_pct']:.1f}%]"
+                    if ev_m.get("ci_lo_pct") is not None
+                    else "n/a"
+                )
+                lines.append(
+                    f"| `{ex['name']}` | `{ex['init_from']}` | {ev_m['mixture_wr_pct']:.2f}% | {ci_str} | "
+                    f"{ev_m['worst_member_wr_pct']:.2f}% (`{ev_m['worst_member']}`) | "
+                    f"{hyg['upd_to_90_pct']} | {ev_m['passes_gate']} | {ev_m['passes_stretch']} | {ex['admitted']} |"
+                )
+            lines.append("")
+
+        if g_rec["pruned"]:
+            lines.append(f"- **Pruned (max_size={report['config']['max_pop_size']}):** `{[p['name'] for p in g_rec['pruned']]}`")
+            lines.append("")
+
+    lines.append("## Final Population")
+    lines.append("")
+    lines.append("| Strategy | Role | Anchor | Gen |")
+    lines.append("|---|---|:---:|---:|")
+    for e in report["final_population"]:
+        lines.append(f"| `{e['name']}` | {e.get('role', 'member')} | {bool(e.get('is_anchor', False))} | {e.get('generation', 0)} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _init_population(args: argparse.Namespace) -> List[Dict[str, Any]]:
+    pop: List[Dict[str, Any]] = []
+    if args.seed_pool_dir and Path(args.seed_pool_dir).exists():
+        pool_dir = Path(args.seed_pool_dir)
+        _assert_dir_no_baked(pool_dir, "--seed-pool-dir")
+        for fp in sorted(pool_dir.glob("*.pt")):
+            pop.append(
+                {
+                    "name": fp.stem,
+                    "path": str(fp),
+                    "sha256": sha256_file(fp),
+                    "generation": 0,
+                    "is_anchor": True,
+                    "role": "anchor",
+                }
+            )
+    if args.init_ckpt:
+        ic = Path(args.init_ckpt)
+        _assert_no_baked_in_training_pool([ic], "--init-ckpt")
+        if ic.exists():
+            nm = ic.parent.name if ic.stem in ("latest", "spatial_latest") else ic.stem
+            if all(e["name"] != nm for e in pop):
+                pop.append(
+                    {
+                        "name": nm,
+                        "path": str(ic),
+                        "sha256": sha256_file(ic),
+                        "generation": 0,
+                        "is_anchor": True,
+                        "role": "anchor",
+                    }
+                )
+    if not pop:
+        if not args.dry_run:
+            raise ValueError(
+                "No seed checkpoints found. Supply --seed-pool-dir and/or --init-ckpt (or use --dry-run)."
+            )
+        # Deterministic synthetic anchors for dry-run CLI & JSON verification
+        for idx, nm in enumerate(("anchor_macro", "anchor_rush", "anchor_eco")):
+            pop.append(
+                {
+                    "name": nm,
+                    "path": str(Path(args.work_dir) / "seed_anchors" / f"{nm}.pt"),
+                    "sha256": f"dryrun_sha_{nm}_{idx:02d}",
+                    "generation": 0,
+                    "is_anchor": True,
+                    "role": "anchor",
+                }
+            )
+    return pop
+
+
+def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Priority #2: Nash-Weighted Population PSRO Outer-Loop Orchestrator")
+    p.add_argument("--arch", choices=("v5", "v4"), default="v5")
+    p.add_argument("--generations", type=int, default=4)
+    p.add_argument("--updates-per-gen", type=int, default=1000)
+    p.add_argument("--exploiter-updates", type=int, default=EXPLOITER_DEFAULT_UPDATES)
+    p.add_argument("--seeds", nargs="+", type=int, default=[701, 702], help=">= 2 training seeds per generation")
+    p.add_argument("--allow-single-seed", action="store_true", help="Explicitly permit len(--seeds) == 1")
+    p.add_argument("--enable-reserve", action="store_true", help="Enable V5 Reserve actions 18..23")
+    p.add_argument("--enable-multi-wait", action="store_true", help="Enable V5 Wait4/Wait12 Semi-MDP waits")
+    p.add_argument("--rollout-steps", type=int, default=256)
+    p.add_argument("--gae-lambda", type=float, default=0.998)
+    p.add_argument("--num-envs", type=int, default=512)
+    p.add_argument("--v4-sparring-dir", default="", help="Optional frozen V4 sparring directory (ZERO baked_W!)")
+    p.add_argument("--v4-league-frac", type=float, default=0.25)
+    p.add_argument("--search-every", type=int, default=0, help="MUST be 0 (strictly enforced)")
+    p.add_argument("--init-ckpt", default="")
+    p.add_argument("--seed-pool-dir", default="")
+    p.add_argument("--fork-archive", default="")
+    p.add_argument("--fork-prob", type=float, default=0.25)
+    p.add_argument("--baked-w-ckpt", default="checkpoints_step0/v4_bc_weighted_baked.pt", help="Held-out benchmark-only canary")
+    p.add_argument("--eval-games", type=int, default=400)
+    p.add_argument("--eval-seed-start", type=int, default=110001)
+    p.add_argument("--max-pop-size", type=int, default=12)
+    p.add_argument("--min-nash-weight", type=float, default=0.01)
+    p.add_argument("--data-dir", default="data")
+    p.add_argument("--map-path", default="data/maps/offside.toml")
+    p.add_argument("--work-dir", default="checkpoints_nash_psro")
+    p.add_argument("--log-dir", default="logs/nash_psro")
+    p.add_argument("--dry-run", action="store_true", help="Verify full CLI generation, cache, Nash solve & JSON wiring on CPU")
+    p.add_argument("--force", action="store_true", help="Ignore existing .done_ markers")
+    return p.parse_args(argv)
+
+
+def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
+    # Strict hard-rule validation
+    if int(args.search_every) != 0:
+        raise ValueError(
+            f"Hard rule violation: --search-every must be 0 in Nash PSRO orchestrator (got {args.search_every})."
+        )
+    if len(args.seeds) < 2 and not args.allow_single_seed:
+        raise ValueError(
+            f"Multi-seed protocol requires >= 2 --seeds (got {args.seeds}); pass --allow-single-seed to override."
+        )
+    if args.v4_sparring_dir:
+        sp_path = Path(args.v4_sparring_dir)
+        _assert_no_baked_in_training_pool([sp_path], "--v4-sparring-dir")
+        _assert_dir_no_baked(sp_path, "--v4-sparring-dir")
+
+    py = sys.executable
+    work_dir = Path(args.work_dir)
+    log_dir = Path(args.log_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    sim_hash, mask_version = _get_sim_provenance(args.data_dir, args.map_path)
+
+    cache = PayoffMatrixCache(log_dir / "payoff_matrix.json")
+    population = _init_population(args)
+    recorded_cmds: List[Dict[str, Any]] = []
+    gen_reports: List[Dict[str, Any]] = []
+
+    eval_n_seeds = max(1, int(args.eval_games) // 2)
+    seed_start = int(args.eval_seed_start)
+    seed_end = seed_start + eval_n_seeds - 1
+
+    # Exploiter N/T scaling to hit 85.2M transitions cleanly (N * T == 131,072 => 650 upd == 85.2M)
+    exp_rollout_steps = int(args.rollout_steps)
+    exp_num_envs = max(64, int(round(131_072 / max(exp_rollout_steps, 1))))
+
+    dry_rng = np.random.default_rng(202604)
+
+    for g in range(1, int(args.generations) + 1):
+        _log(log_dir, f"=== Generation {g}/{args.generations} (pop={len(population)}) ===")
+        pop_start_snapshot = [dict(e) for e in population]
+
+        # ------------------------------------------------------------------
+        # Step 1: Incremental Payoff Matrix Eval -> Exact Nash -> Export JSON
+        # ------------------------------------------------------------------
+        member_shas = [e["sha256"] for e in population]
+        member_names = [e["name"] for e in population]
+        missing = cache.missing_pairs(member_shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end)
+        total_pairs = len(population) * (len(population) - 1) // 2
+        cache_hits = total_pairs - len(missing)
+
+        for i, j in missing:
+            pair_stage = f"g{g}_eval_{member_names[i]}_vs_{member_names[j]}"
+            pair_json = log_dir / "pair_evals" / f"{pair_stage}.json"
+            pair_md = log_dir / "pair_evals" / f"{pair_stage}.md"
+            cmd_eval = _build_pair_eval_cmd(
+                py,
+                arch=args.arch,
+                ckpt_a=Path(population[i]["path"]),
+                ckpt_b=Path(population[j]["path"]),
+                out_json=pair_json,
+                out_md=pair_md,
+                games=args.eval_games,
+                seed=seed_start + i * 1009 + j * 37,
+                data_dir=args.data_dir,
+                map_path=args.map_path,
+            )
+            _run_subprocess_stage(
+                log_dir, pair_stage, cmd_eval, sim_hash=sim_hash, dry_run=args.dry_run, force=args.force, recorded_cmds=recorded_cmds
+            )
+            if args.dry_run:
+                # Deterministic synthetic antisymmetric cell for dry-run wiring verification
+                base = 0.5 + 0.22 * np.sin((i + 1) * 1.7 - (j + 1) * 1.1)
+                w = int(round(base * args.eval_games))
+                d = 0
+                l = int(args.eval_games) - w
+                cache.put_symmetric_pair(
+                    member_shas[i], member_shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
+                    {"w": w, "d": d, "l": l, "avg_r": 18.5, "r20_pct": 42.0, "upg_farm_p1": 12.0, "net_max_20": 4.2},
+                )
+            else:
+                res_j = json.loads(pair_json.read_text(encoding="utf-8"))
+                pairs_arr = (res_j.get("h2h") or {}).get("pairs") or []
+                if not pairs_arr:
+                    raise RuntimeError(f"Expected H2H pair result in {pair_json}")
+                cell = pairs_arr[0]
+                cache.put_symmetric_pair(
+                    member_shas[i], member_shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
+                    {
+                        "w": int(cell["a_wins"]),
+                        "d": int(cell["draws"]),
+                        "l": int(cell["b_wins"]),
+                        "score": float(cell["wr_pct"]) / 100.0,
+                        "ci_lo": float(cell["ci_lo_pct"]) / 100.0,
+                        "ci_hi": float(cell["ci_hi_pct"]) / 100.0,
+                        "avg_r": float(cell.get("avg_round", 0.0)),
+                        "r20_pct": float(cell.get("r20_pct", cell.get("r18_pct", 0.0))),
+                        "upg_farm_p1": float(cell.get("upg_farm_p1", 0.0)),
+                        "net_max_20": float(cell.get("net_max_20", 0.0)),
+                    },
+                )
+        cache.save()
+
+        M, pair_wdl, pair_seeds = cache.build_matrix(
+            member_shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end
+        )
+        nash_res = solve_symmetric_nash(
+            M,
+            n_boot=200 if args.dry_run else 1000,
+            seed=seed_start + g,
+            pair_wdl=pair_wdl,
+            pair_seed_scores=pair_seeds if pair_seeds else None,
+        )
+
+        gen_league_dir = work_dir / f"gen{g}_league"
+        paths_map = _sync_league_dir(gen_league_dir, population, dry_run=args.dry_run)
+        payoff_json_path = log_dir / f"payoff_gen{g}.json"
+        export_v5_payoff_json(
+            payoff_json_path,
+            member_names,
+            nash_res.weights,
+            M,
+            meta={
+                "generation": g,
+                "sim_hash": sim_hash,
+                "mask_version": mask_version,
+                "games_per_pair": args.eval_games,
+                "solver": nash_res.solver,
+                "paths": paths_map,
+                "bootstrap_ci": nash_res.to_dict(member_names).get("bootstrap_ci"),
+            },
+        )
+
+        # ------------------------------------------------------------------
+        # Step 2: Main Best-Response Training (multi-seed, mode=23, shaping=0)
+        # ------------------------------------------------------------------
+        best_idx = int(np.argmax(nash_res.weights))
+        main_init_ckpt = population[best_idx]["path"]
+        trained_mains: List[Dict[str, Any]] = []
+        ckpt_fname = "latest.pt" if args.arch == "v5" else "spatial_latest.pt"
+
+        for s_idx, tr_seed in enumerate(args.seeds):
+            main_name = f"{args.arch}_psro_g{g}_s{s_idx + 1}"
+            main_save_dir = work_dir / main_name
+            main_ckpt = main_save_dir / ckpt_fname
+            main_log = log_dir / f"{main_name}.log"
+            cmd_main = _build_main_train_cmd(
+                py,
+                arch=args.arch,
+                init_ckpt=main_init_ckpt,
+                league_dir=gen_league_dir,
+                payoff_json=payoff_json_path,
+                save_dir=main_save_dir,
+                log_file=main_log,
+                run_name=main_name,
+                updates=int(args.updates_per_gen),
+                seed=int(tr_seed) + g * 100,
+                num_envs=int(args.num_envs),
+                rollout_steps=int(args.rollout_steps),
+                gae_lambda=float(args.gae_lambda),
+                enable_reserve=bool(args.enable_reserve),
+                enable_multi_wait=bool(args.enable_multi_wait),
+                v4_sparring_dir=str(args.v4_sparring_dir),
+                v4_league_frac=float(args.v4_league_frac),
+                fork_archive=str(args.fork_archive),
+                fork_prob=float(args.fork_prob),
+                data_dir=args.data_dir,
+                map_path=args.map_path,
+            )
+            _run_subprocess_stage(
+                log_dir,
+                f"g{g}_train_{main_name}",
+                cmd_main,
+                sim_hash=sim_hash,
+                dry_run=args.dry_run,
+                force=args.force,
+                recorded_cmds=recorded_cmds,
+            )
+            trained_mains.append(
+                {
+                    "name": main_name,
+                    "path": str(main_ckpt),
+                    "sha256": f"dryrun_sha_{main_name}" if args.dry_run else sha256_file(main_ckpt),
+                    "generation": g,
+                    "is_anchor": False,
+                    "role": "main",
+                    "seed": int(tr_seed) + g * 100,
+                }
+            )
+
+        primary_main = trained_mains[0]
+        cross_init = _select_cross_basin_init(population, nash_res.weights, exclude_name=primary_main["name"])
+
+        # ------------------------------------------------------------------
+        # Step 3: 2 Fresh 85.2M Exploiters (1 self-seeded, 1 cross-basin)
+        #         trained & scored vs Population Nash Mixture
+        # ------------------------------------------------------------------
+        exploiter_specs = [
+            ("self", f"exp_g{g}_self", primary_main["path"], primary_main["name"], int(args.seeds[0]) + 10000 + g * 10),
+            ("cross", f"exp_g{g}_cross", cross_init["path"], cross_init["name"], int(args.seeds[-1]) + 20000 + g * 10),
+        ]
+        exploiter_reports: List[Dict[str, Any]] = []
+        admitted_exploiters: List[Dict[str, Any]] = []
+
+        for basin_tag, exp_name, exp_init_path, exp_init_lbl, exp_seed in exploiter_specs:
+            exp_save_dir = work_dir / exp_name
+            exp_ckpt = exp_save_dir / ckpt_fname
+            exp_log = log_dir / f"{exp_name}.log"
+            cmd_exp = _build_exploiter_train_cmd(
+                py,
+                arch=args.arch,
+                init_ckpt=exp_init_path,
+                target_league_dir=gen_league_dir,
+                payoff_json=payoff_json_path,
+                save_dir=exp_save_dir,
+                log_file=exp_log,
+                run_name=exp_name,
+                updates=int(args.exploiter_updates),
+                seed=exp_seed,
+                num_envs=exp_num_envs,
+                rollout_steps=exp_rollout_steps,
+                gae_lambda=float(args.gae_lambda),
+                enable_reserve=bool(args.enable_reserve),
+                enable_multi_wait=bool(args.enable_multi_wait),
+                data_dir=args.data_dir,
+                map_path=args.map_path,
+            )
+            _run_subprocess_stage(
+                log_dir,
+                f"g{g}_train_{exp_name}",
+                cmd_exp,
+                sim_hash=sim_hash,
+                dry_run=args.dry_run,
+                force=args.force,
+                recorded_cmds=recorded_cmds,
+            )
+
+            # Evaluate exploiter against every member of the Nash population
+            per_member_scores: Dict[str, float] = {}
+            seed_scores_by_member: Dict[str, List[float]] = {}
+            for m_idx, mem in enumerate(population):
+                ev_stage = f"g{g}_exp_eval_{exp_name}_vs_{mem['name']}"
+                ev_json = log_dir / "exp_evals" / f"{ev_stage}.json"
+                ev_md = log_dir / "exp_evals" / f"{ev_stage}.md"
+                cmd_ev = _build_pair_eval_cmd(
+                    py,
+                    arch=args.arch,
+                    ckpt_a=exp_ckpt,
+                    ckpt_b=Path(mem["path"]),
+                    out_json=ev_json,
+                    out_md=ev_md,
+                    games=args.eval_games,
+                    seed=seed_start + 50000 + g * 1000 + m_idx * 17,
+                    data_dir=args.data_dir,
+                    map_path=args.map_path,
+                )
+                _run_subprocess_stage(
+                    log_dir, ev_stage, cmd_ev, sim_hash=sim_hash, dry_run=args.dry_run, force=args.force, recorded_cmds=recorded_cmds
+                )
+                if args.dry_run:
+                    # Synthetic exploiter scores decreasing across generations
+                    p_win = max(0.35, min(0.85, 0.66 - 0.04 * g + (0.03 if basin_tag == "cross" else 0.0)))
+                    s_vec = dry_rng.choice([0.0, 0.5, 1.0], size=40, p=[1.0 - p_win, 0.0, p_win]).tolist()
+                    per_member_scores[mem["name"]] = float(np.mean(s_vec))
+                    seed_scores_by_member[mem["name"]] = s_vec
+                else:
+                    res_e = json.loads(ev_json.read_text(encoding="utf-8"))
+                    pairs_e = (res_e.get("h2h") or {}).get("pairs") or []
+                    if not pairs_e:
+                        raise RuntimeError(f"Expected H2H pair result in {ev_json}")
+                    per_member_scores[mem["name"]] = float(pairs_e[0]["wr_pct"]) / 100.0
+
+            if args.dry_run:
+                hygiene = check_exploiter_hygiene(
+                    [
+                        {"upd": 50, "wr_pct": 25.0, "avg_r": 14.0, "ep": 100},
+                        {"upd": 100, "wr_pct": 42.0, "avg_r": 15.0, "ep": 100},
+                        {"upd": 400, "wr_pct": 63.0, "avg_r": 16.2, "ep": 100},
+                        {"upd": int(args.exploiter_updates), "wr_pct": 65.0, "avg_r": 16.5, "ep": 100},
+                    ]
+                )
+            else:
+                hygiene = check_exploiter_hygiene(exp_log)
+
+            nash_w_map = {nm: float(w) for nm, w in zip(member_names, nash_res.weights.tolist())}
+            mix_eval = evaluate_exploiter_vs_nash_mixture(
+                per_member_scores,
+                nash_w_map,
+                seed_scores_by_member=seed_scores_by_member if seed_scores_by_member else None,
+                n_boot=200 if args.dry_run else 5000,
+                seed=exp_seed,
+                gate_threshold=GATE_EXPLOITABILITY,
+                stretch_threshold=STRETCH_EXPLOITABILITY,
+                admit_threshold=ADMIT_EXPLOITER_THRESHOLD,
+            )
+
+            admit = bool(mix_eval["should_admit"] and hygiene["healthy"])
+            if admit:
+                admitted_exploiters.append(
+                    {
+                        "name": exp_name,
+                        "path": str(exp_ckpt),
+                        "sha256": f"dryrun_sha_{exp_name}" if args.dry_run else sha256_file(exp_ckpt),
+                        "generation": g,
+                        "is_anchor": False,
+                        "role": f"exploiter_{basin_tag}",
+                    }
+                )
+            exploiter_reports.append(
+                {
+                    "name": exp_name,
+                    "basin": basin_tag,
+                    "init_from": exp_init_lbl,
+                    "ckpt": str(exp_ckpt),
+                    "admitted": admit,
+                    "hygiene": hygiene,
+                    "mixture_eval": mix_eval,
+                }
+            )
+
+        # ------------------------------------------------------------------
+        # Step 4: Held-Out Benchmark Canary (`baked_W`, NEVER in league!)
+        # ------------------------------------------------------------------
+        canary_stage = f"g{g}_canary_baked_w"
+        canary_cmd = _build_pair_eval_cmd(
+            py,
+            arch="v4" if args.arch == "v4" else "v5",
+            ckpt_a=Path(primary_main["path"]),
+            ckpt_b=Path(args.baked_w_ckpt),
+            out_json=log_dir / "canary" / f"{canary_stage}.json",
+            out_md=log_dir / "canary" / f"{canary_stage}.md",
+            games=args.eval_games,
+            seed=seed_start + 90000 + g,
+            data_dir=args.data_dir,
+            map_path=args.map_path,
+        )
+        if args.arch == "v5":
+            canary_cmd = [
+                py, "scripts/eval_v4_vs_v5_h2h.py",
+                "--v5-ckpt", str(primary_main["path"]),
+                "--v4-ckpts", str(args.baked_w_ckpt),
+                "--games", str(args.eval_games),
+                "--sim2real",
+                "--allow-hash-mismatch",
+                "--seed", str(seed_start + 90000 + g),
+                "--data-dir", args.data_dir,
+                "--map-path", args.map_path,
+                "--out-json", str(log_dir / "canary" / f"{canary_stage}.json"),
+                "--out-md", str(log_dir / "canary" / f"{canary_stage}.md"),
+            ]
+        _run_subprocess_stage(
+            log_dir, canary_stage, canary_cmd, sim_hash=sim_hash, dry_run=args.dry_run, force=args.force, recorded_cmds=recorded_cmds
+        )
+
+        # ------------------------------------------------------------------
+        # Step 5: Admit New Main(s) + Winning Exploiter(s) & Prune if > 12
+        # ------------------------------------------------------------------
+        weight_map_cur = {nm: float(w) for nm, w in zip(member_names, nash_res.weights.tolist())}
+        population.extend(trained_mains)
+        population.extend(admitted_exploiters)
+        kept, pruned = prune_population(
+            population,
+            weight_map_cur,
+            max_size=int(args.max_pop_size),
+            min_nash=float(args.min_nash_weight),
+        )
+        population = kept
+
+        gen_reports.append(
+            {
+                "generation": g,
+                "cache_hits": int(cache_hits),
+                "cache_misses": int(len(missing)),
+                "payoff_json": str(payoff_json_path),
+                "population_start": pop_start_snapshot,
+                "nash": nash_res.to_dict(member_names),
+                "mains_trained": trained_mains,
+                "exploiters": exploiter_reports,
+                "admitted_exploiters": [e["name"] for e in admitted_exploiters],
+                "pruned": pruned,
+                "population_end_size": len(population),
+            }
+        )
+
+    report: Dict[str, Any] = {
+        "timestamp_utc": _utc_now(),
+        "env": {
+            "sim_hash": sim_hash,
+            "mask_version": mask_version,
+        },
+        "config": {
+            "arch": args.arch,
+            "generations": int(args.generations),
+            "updates_per_gen": int(args.updates_per_gen),
+            "exploiter_updates": int(args.exploiter_updates),
+            "exploiter_target_transitions": int(exp_num_envs * exp_rollout_steps * int(args.exploiter_updates)),
+            "seeds": [int(s) for s in args.seeds],
+            "enable_reserve": bool(args.enable_reserve),
+            "enable_multi_wait": bool(args.enable_multi_wait),
+            "rollout_steps": int(args.rollout_steps),
+            "gae_lambda": float(args.gae_lambda),
+            "num_envs": int(args.num_envs),
+            "v4_sparring_dir": str(args.v4_sparring_dir),
+            "search_every": 0,
+            "baked_w_ckpt": str(args.baked_w_ckpt),
+            "max_pop_size": int(args.max_pop_size),
+            "min_nash_weight": float(args.min_nash_weight),
+            "dry_run": bool(args.dry_run),
+        },
+        "generations": gen_reports,
+        "final_population": population,
+        "commands": recorded_cmds,
+    }
+
+    sc_json = log_dir / "scorecard.json"
+    sc_md = log_dir / "scorecard.md"
+    sc_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    sc_md.write_text(_render_scorecard_md(report), encoding="utf-8")
+    if args.dry_run:
+        (log_dir / "dry_run_plan.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    _log(log_dir, f"Saved scorecard -> {sc_md} & {sc_json}")
+    return report
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = parse_args(argv)
+    run_orchestrator(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

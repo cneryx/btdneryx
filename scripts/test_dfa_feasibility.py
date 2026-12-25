@@ -49,6 +49,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
     _make_bit_masks_64,
 )
@@ -1561,7 +1562,7 @@ def eval_dfa_vs_v4_neural(
                     # v4 Neural Opponent (native v4 policy, sim2real=True)
                     o_v4_u16 = obs1_np if dfa_is_p0 else obs0_np
                     o_v4_priv = torch.from_numpy(o_v4_u16).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                    o_v4_act = apply_v4_sim2real(o_v4_priv[:, :V4_OBS_DIM], v4_s2r)
+                    o_v4_act = apply_v4_sim2real(v5_obs_to_v4_obs(o_v4_priv), v4_s2r)
                     mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
                     env.get_spatial_type_masks_into(v4_pi, v4_tm_np)
                     v4_tm_g = torch.from_numpy(v4_tm_np).to(device, non_blocking=True)

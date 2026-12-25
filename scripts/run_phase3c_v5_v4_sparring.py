@@ -85,6 +85,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
     _make_bit_masks_16,
     _make_bit_masks_24,
@@ -556,7 +557,7 @@ def train_fresh_v4_exploiter_vs_v5(
 
             with torch.no_grad():
                 for t in range(T):
-                    np.copyto(np_o0_v4, obs0[:, :V4_OBS_DIM])
+                    np.copyto(np_o0_v4, v5_obs_to_v4_obs(obs0))
                     env.get_spatial_type_masks_into(0, np_v4_tm0)
                     np.copyto(np_mids, mids)
 
@@ -672,7 +673,7 @@ def train_fresh_v4_exploiter_vs_v5(
 
                 buf_rew.copy_(buf_rew_cpu, non_blocking=use_cuda)
                 buf_done_t.copy_(buf_done_t_cpu, non_blocking=use_cuda)
-                np.copyto(np_o0_v4, obs0[:, :V4_OBS_DIM])
+                np.copyto(np_o0_v4, v5_obs_to_v4_obs(obs0))
                 o_boot = h_o0_v4.view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=use_cuda)
                 nv_raw, _ = pol_inf.forward_critic_step(o_boot, hc)
                 next_val = pol_inf.value_from_raw(nv_raw).float()
@@ -994,7 +995,7 @@ def eval_v5_vs_v4_exploiter_detailed(
                     o_v5_priv, out_v5["at_np"], out_v5["arg1_np"], ~finished, aw_v5_b, counters, action_hist
                 )
 
-                o_v4_act = apply_v4_sim2real(o_v4_priv[:, :V4_OBS_DIM], v4_s2r_mask)
+                o_v4_act = apply_v4_sim2real(v5_obs_to_v4_obs(o_v4_priv), v4_s2r_mask)
                 env.get_spatial_type_masks_into(v4_pi, v4_tm_np)
                 v4_tm_g = torch.from_numpy(v4_tm_np).to(device, non_blocking=True)
                 at4, ac4, af4, _, _, _, _, _, h_v4, _, _ = act_spatial_batch(

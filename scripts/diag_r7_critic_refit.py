@@ -82,6 +82,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
     V5_PTR_TYPE_START,
     V5DFAGruPolicy,
@@ -238,7 +239,7 @@ def _collect_mc_episodes_vs_v4(
         o1_priv = torch.from_numpy(o1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
         mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
         o0_act = apply_v5_sim2real(o0_priv, v5_s2r)
-        o1_act = apply_v4_sim2real(o1_priv[:, :V4_OBS_DIM], v4_s2r)
+        o1_act = apply_v4_sim2real(v5_obs_to_v4_obs(o1_priv), v4_s2r)
 
         tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
         pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)
@@ -628,7 +629,7 @@ def _harvest_eval_roots_dual(
         o1_priv = torch.from_numpy(o1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
         mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
         o0_act = apply_v5_sim2real(o0_priv, v5_s2r)
-        o1_act = apply_v4_sim2real(o1_priv[:, :V4_OBS_DIM], v4_s2r)
+        o1_act = apply_v4_sim2real(v5_obs_to_v4_obs(o1_priv), v4_s2r)
 
         tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
         pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)
@@ -925,7 +926,7 @@ def _eval_calib_roots_mc(
             o1_priv = torch.from_numpy(o1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
             o0_act = apply_v5_sim2real(o0_priv, v5_s2r)
-            o1_act = apply_v4_sim2real(o1_priv[:, :V4_OBS_DIM], v4_s2r)
+            o1_act = apply_v4_sim2real(v5_obs_to_v4_obs(o1_priv), v4_s2r)
             aw0_b = aw0_np > 0
 
             out5 = act_v5_batch(
@@ -1122,7 +1123,7 @@ def _eval_probe_roots_dual_alive_only(
             o1_priv = torch.from_numpy(o1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
             o0_act = apply_v5_sim2real(o0_priv, v5_s2r)
-            o1_act = apply_v4_sim2real(o1_priv[:, :V4_OBS_DIM], v4_s2r)
+            o1_act = apply_v4_sim2real(v5_obs_to_v4_obs(o1_priv), v4_s2r)
 
             tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
             pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)

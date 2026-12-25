@@ -31,6 +31,20 @@ TRACK_BUCKETS = 16
 BUCKET_FEAT_DIM = 6
 MAX_OBS_TOWERS = 24
 TOWER_FEAT_DIM = 12
+BLOON_KIND_LEAD = 7
+OBS_EXTRA_LEAD_FRAC_DIM = 4 * TRACK_BUCKETS  # 64 (self_ai, self_sent, opp_ai, opp_sent)
+OBS_EXTRA_ECON_DIM = 8
+OBS_EXTRA_DIM = OBS_EXTRA_LEAD_FRAC_DIM + OBS_EXTRA_ECON_DIM  # 72
+V4_BASE_OBS_DIM = 994
+V4_EXTRA_LEAD_FRAC_START = V4_BASE_OBS_DIM
+V4_EXTRA_ECON_START = V4_EXTRA_LEAD_FRAC_START + OBS_EXTRA_LEAD_FRAC_DIM
+V4_OBS_DIM = V4_BASE_OBS_DIM + OBS_EXTRA_DIM  # 1066
+V5_BASE_OBS_DIM = 1030
+V5_EXTRA_LEAD_FRAC_START = V5_BASE_OBS_DIM
+V5_EXTRA_ECON_START = V5_EXTRA_LEAD_FRAC_START + OBS_EXTRA_LEAD_FRAC_DIM
+OBS_EXTRA_LEAD_FRAC_START = V5_EXTRA_LEAD_FRAC_START  # 1030
+OBS_EXTRA_ECON_START = V5_EXTRA_ECON_START            # 1094
+V5_OBS_DIM = V5_BASE_OBS_DIM + OBS_EXTRA_DIM          # 1102
 DECISION_HZ = 4.0
 DECISION_DT = 1.0 / DECISION_HZ
 
@@ -231,6 +245,11 @@ class LiveGameSpecs:
     smfc_cd: float
     smfc_dur: float
     gz_cd: float
+    farm_bunches_per_round: Tuple[int, ...] = (2, 3, 7, 15, 6)
+    farm_value_per_bunch: Tuple[float, ...] = (60.0, 60.0, 60.0, 60.0, 600.0)
+    farm_valuable_mult: float = 1.50
+    farm_bank_income_by_p1: Tuple[float, ...] = (675.0, 735.0, 945.0)
+    farm_bia_income_by_p1: Tuple[float, ...] = (1500.0, 1560.0, 1770.0)
 
     def point_at_frac(self, frac: float) -> Tuple[float, float]:
         """Return Offside (x, y) at arc-length fraction in [0, 1]."""
@@ -355,6 +374,11 @@ def load_specs() -> LiveGameSpecs:
         smfc_cd=float(t["dart_monkey"]["smfc_ability_cooldown_s"]),
         smfc_dur=float(t["dart_monkey"]["smfc_duration_s"]),
         gz_cd=float(t["monkey_ace"]["gz_ability_cooldown_s"]),
+        farm_bunches_per_round=tuple(int(x) for x in t["banana_farm"]["bunches_per_round"]),
+        farm_value_per_bunch=tuple(float(x) for x in t["banana_farm"]["value_per_bunch"]),
+        farm_valuable_mult=float(t["banana_farm"]["valuable_bananas_mult"]),
+        farm_bank_income_by_p1=tuple(float(x) for x in t["banana_farm"]["bank_income_by_p1"]),
+        farm_bia_income_by_p1=tuple(float(x) for x in t["banana_farm"]["bia_income_by_p1"]),
     )
 
 

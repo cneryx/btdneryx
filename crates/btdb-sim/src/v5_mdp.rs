@@ -4,18 +4,20 @@
 //!   - Purchase Intents (tick-exact auto-upgrade & affordability wake for placement)
 //!   - Interruptible macro `Wait(1, 4, 12)` (`γ^{Δt}` Semi-MDP with rush/round/leak/intent wake triggers)
 //!   - Dual placement decoding (`OraclePtr` 128-candidate table & `ResUNetMicro` 1200×16 coarse-micro)
-//!   - Enriched 1030-dim V5 observations (`994` V4 + `10` private intent + `26` symmetric combat tail)
+//!   - Enriched 1102-dim V5 observations (`994` V4 base + `10` private intent + `26` symmetric combat tail + `72` screen-legal extra tail)
 
 use crate::action::{Action, ActionResult};
 use crate::config::{GameConfig, TowersConfig};
 use crate::map::{LiveCoarseMasks, SPATIAL_CELLS, SPATIAL_WORDS};
 use crate::obs::{
-    extract_global_scalars_p1_from_p0_bf16, extract_observation_v4_base_into_bf16_cached,
-    extract_observation_v4_into, f32_slice_to_bf16, write_v5_player_combat_tail,
-    write_v5_player_combat_tail_bf16, BLOON_HIST_DIM, GLOBAL_FEAT_DIM, OBS_DIM, PLAYER_TOWERS_DIM,
-    V3_MAP_SCALAR_DIM, V4_OBS_DIM, V4_SENT_HIST_OFFSET, V5_COMBAT_PLAYER_DIM,
-    V5_COMBAT_TAIL_OFFSET, V5_OBS_DIM, V5_P1_COMPACT_DIM, V5_PRIV_INTENT_DIM,
-    V5_PRIV_INTENT_OFFSET,
+    extract_global_scalars_p1_from_p0_bf16, extract_observation_v4_base_into,
+    extract_observation_v4_base_into_bf16_cached, f32_slice_to_bf16,
+    write_extra_econ_scalars_bf16, write_extra_obs_tail, write_extra_obs_tail_bf16,
+    write_v5_player_combat_tail, write_v5_player_combat_tail_bf16, BLOON_HIST_DIM, GLOBAL_FEAT_DIM,
+    OBS_DIM, OBS_EXTRA_LEAD_FRAC_DIM, PLAYER_TOWERS_DIM, V3_MAP_SCALAR_DIM, V4_BASE_OBS_DIM,
+    V4_SENT_HIST_OFFSET, V5_BASE_OBS_DIM, V5_COMBAT_PLAYER_DIM, V5_COMBAT_TAIL_OFFSET,
+    V5_EXTRA_ECON_START, V5_EXTRA_LEAD_FRAC_START, V5_OBS_DIM, V5_P1_COMPACT_DIM,
+    V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET,
 };
 use crate::placement_oracle::V5OracleCandidates;
 use crate::state::{MatchState, SpatialScratch, MAX_SEND_QUEUE};
@@ -398,7 +400,7 @@ pub fn write_v5_private_intent_bf16(
     f32_slice_to_bf16(&tmp, &mut out[..V5_PRIV_INTENT_DIM]);
 }
 
-/// Computes full V5 f32 observation (`1030` dims) for `player_idx`.
+/// Computes full V5 f32 observation (`1102` dims = 1030 legacy V5 + 64 `lead_frac` + 8 econ scalars) for `player_idx`.
 pub fn extract_observation_v5_into(
     state: &MatchState,
     player_idx: usize,
@@ -406,7 +408,12 @@ pub fn extract_observation_v5_into(
     out: &mut [f32],
 ) {
     debug_assert!(out.len() >= V5_OBS_DIM);
-    extract_observation_v4_into(state, player_idx, &state.map.tactical_zones, &mut out[..V4_OBS_DIM]);
+    extract_observation_v4_base_into(
+        state,
+        player_idx,
+        &state.map.tactical_zones,
+        &mut out[..V4_BASE_OBS_DIM],
+    );
     write_v5_private_intent_f32(
         state,
         player_idx,
@@ -421,12 +428,14 @@ pub fn extract_observation_v5_into(
     write_v5_player_combat_tail(
         state,
         1 - player_idx,
-        &mut out[V5_COMBAT_TAIL_OFFSET + V5_COMBAT_PLAYER_DIM..V5_OBS_DIM],
+        &mut out[V5_COMBAT_TAIL_OFFSET + V5_COMBAT_PLAYER_DIM..V5_BASE_OBS_DIM],
     );
+    write_extra_obs_tail(state, player_idx, &mut out[V5_BASE_OBS_DIM..V5_OBS_DIM]);
 }
 
 /// Fast paired P0 + optional P1 V5 bf16 writer using cached P0 V4 base + map scalars + private intents
-/// + symmetric combat tails. Supports both full (`1030`) and compact (`38 = 28 globals + 10 intent`) `o1_row`.
+/// + symmetric combat tails + screen-legal extra tail (`64 lead_frac + 8 econ`).
+/// Supports both full (`1102`) and compact (`46 = 28 globals + 10 intent + 8 econ`) `o1_row`.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn extract_v5_pair_bf16(
@@ -441,7 +450,12 @@ pub fn extract_v5_pair_bf16(
     p1_compact: bool,
 ) -> (bool, bool) {
     debug_assert!(o0_row.len() >= V5_OBS_DIM);
-    let (dyn0, dyn1) = extract_observation_v4_base_into_bf16_cached(state, o0_row, mode_p0, mode_p1);
+    let (dyn0, dyn1) = extract_observation_v4_base_into_bf16_cached(
+        state,
+        &mut o0_row[..V4_BASE_OBS_DIM],
+        mode_p0,
+        mode_p1,
+    );
     o0_row[OBS_DIM..V4_SENT_HIST_OFFSET].copy_from_slice(&map_scalars_bf16[..V3_MAP_SCALAR_DIM]);
     write_v5_private_intent_bf16(
         state,
@@ -451,7 +465,8 @@ pub fn extract_v5_pair_bf16(
     );
     let c0_end = V5_COMBAT_TAIL_OFFSET + V5_COMBAT_PLAYER_DIM;
     write_v5_player_combat_tail_bf16(state, 0, &mut o0_row[V5_COMBAT_TAIL_OFFSET..c0_end]);
-    write_v5_player_combat_tail_bf16(state, 1, &mut o0_row[c0_end..V5_OBS_DIM]);
+    write_v5_player_combat_tail_bf16(state, 1, &mut o0_row[c0_end..V5_BASE_OBS_DIM]);
+    write_extra_obs_tail_bf16(state, 0, &mut o0_row[V5_BASE_OBS_DIM..V5_OBS_DIM]);
 
     if let Some(o1) = o1_row {
         extract_global_scalars_p1_from_p0_bf16(
@@ -461,11 +476,17 @@ pub fn extract_v5_pair_bf16(
         );
         if p1_compact {
             debug_assert!(o1.len() >= V5_P1_COMPACT_DIM);
+            let intent_end = GLOBAL_FEAT_DIM + V5_PRIV_INTENT_DIM;
             write_v5_private_intent_bf16(
                 state,
                 1,
                 intent_p1,
-                &mut o1[GLOBAL_FEAT_DIM..V5_P1_COMPACT_DIM],
+                &mut o1[GLOBAL_FEAT_DIM..intent_end],
+            );
+            write_extra_econ_scalars_bf16(
+                state,
+                1,
+                &mut o1[intent_end..V5_P1_COMPACT_DIM],
             );
         } else {
             debug_assert!(o1.len() >= V5_OBS_DIM);
@@ -481,8 +502,8 @@ pub fn extract_v5_pair_bf16(
             o1[t1..OBS_DIM].copy_from_slice(&o0_row[t0..t1]);
             o1[OBS_DIM..V4_SENT_HIST_OFFSET]
                 .copy_from_slice(&map_scalars_bf16[..V3_MAP_SCALAR_DIM]);
-            o1[s0..s1].copy_from_slice(&o0_row[s1..V4_OBS_DIM]);
-            o1[s1..V4_OBS_DIM].copy_from_slice(&o0_row[s0..s1]);
+            o1[s0..s1].copy_from_slice(&o0_row[s1..V4_BASE_OBS_DIM]);
+            o1[s1..V4_BASE_OBS_DIM].copy_from_slice(&o0_row[s0..s1]);
             write_v5_private_intent_bf16(
                 state,
                 1,
@@ -490,8 +511,21 @@ pub fn extract_v5_pair_bf16(
                 &mut o1[V5_PRIV_INTENT_OFFSET..V5_COMBAT_TAIL_OFFSET],
             );
             // Swap own/opp combat tails cleanly!
-            o1[V5_COMBAT_TAIL_OFFSET..c0_end].copy_from_slice(&o0_row[c0_end..V5_OBS_DIM]);
-            o1[c0_end..V5_OBS_DIM].copy_from_slice(&o0_row[V5_COMBAT_TAIL_OFFSET..c0_end]);
+            o1[V5_COMBAT_TAIL_OFFSET..c0_end].copy_from_slice(&o0_row[c0_end..V5_BASE_OBS_DIM]);
+            o1[c0_end..V5_BASE_OBS_DIM].copy_from_slice(&o0_row[V5_COMBAT_TAIL_OFFSET..c0_end]);
+            // Swap own/opp 32-dim per-bucket lead_frac blocks cleanly!
+            let lf_half = OBS_EXTRA_LEAD_FRAC_DIM / 2;
+            let lf_mid = V5_EXTRA_LEAD_FRAC_START + lf_half;
+            o1[V5_EXTRA_LEAD_FRAC_START..lf_mid]
+                .copy_from_slice(&o0_row[lf_mid..V5_EXTRA_ECON_START]);
+            o1[lf_mid..V5_EXTRA_ECON_START]
+                .copy_from_slice(&o0_row[V5_EXTRA_LEAD_FRAC_START..lf_mid]);
+            // Write P1's exact 8 screen-legal economic summary scalars!
+            write_extra_econ_scalars_bf16(
+                state,
+                1,
+                &mut o1[V5_EXTRA_ECON_START..V5_OBS_DIM],
+            );
         }
     }
     (dyn0, dyn1)

@@ -37,6 +37,12 @@ pub struct PendingSend {
     /// Whether at least one bloon from this queued send group has already spawned on track.
     #[serde(default)]
     pub started: bool,
+    /// Send cash cost recorded on enqueue (logged to receiver's visible send history on first spawn).
+    #[serde(default)]
+    pub send_cost: f32,
+    /// Send eco delta recorded on enqueue (added to receiver's cumulative visible eco gain on first spawn).
+    #[serde(default)]
+    pub eco_delta: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +107,15 @@ pub struct PlayerState {
     /// Monotonic counter incremented when the first bloon of each opponent-sent group spawns on track.
     #[serde(default)]
     pub sent_groups_spawned: u32,
+    /// Rolling history `(time_s, visible_sell_val)` of this player's sold Banana Farms (pruned > 10.0s).
+    #[serde(default)]
+    pub farm_sells_history: Vec<(f32, f32)>,
+    /// Rolling history `(time_s, send_cost)` of opponent-sent groups visibly spawned onto this player's track (pruned > 10.0s).
+    #[serde(default)]
+    pub sent_groups_history: Vec<(f32, f32)>,
+    /// Cumulative visible eco delta from all opponent-sent groups visibly spawned onto this player's track.
+    #[serde(default)]
+    pub cum_visible_eco_gain: f32,
 }
 
 impl PlayerState {
@@ -142,6 +157,9 @@ impl PlayerState {
             round_clear_timer_s: 0.0,
             cobra_count: 0,
             sent_groups_spawned: 0,
+            farm_sells_history: Vec::new(),
+            sent_groups_history: Vec::new(),
+            cum_visible_eco_gain: 0.0,
         }
     }
 
@@ -195,6 +213,15 @@ impl PlayerState {
         self.round_clear_timer_s = 0.0;
         self.cobra_count = 0;
         self.sent_groups_spawned = 0;
+        self.farm_sells_history.clear();
+        if self.farm_sells_history.capacity() > 32 {
+            self.farm_sells_history.shrink_to(8);
+        }
+        self.sent_groups_history.clear();
+        if self.sent_groups_history.capacity() > 32 {
+            self.sent_groups_history.shrink_to(8);
+        }
+        self.cum_visible_eco_gain = 0.0;
     }
 
     #[inline(always)]
@@ -584,6 +611,18 @@ impl MatchState {
         self.winner.is_some()
     }
 
+    /// Swaps Player 0 and Player 1 cleanly in-place (including all towers, bloons, rolling
+    /// sell/send event histories, cumulative visible eco gain, and `winner`) so seat mirroring
+    /// has exact `0.000000` skew across all observations.
+    pub fn mirror_players(&mut self) {
+        self.players.swap(0, 1);
+        self.winner = self.winner.map(|w| match w {
+            Winner::Player0 => Winner::Player1,
+            Winner::Player1 => Winner::Player0,
+            Winner::Draw => Winner::Draw,
+        });
+    }
+
     pub fn apply_action(&mut self, player_idx: usize, action: Action) -> ActionResult {
         if self.winner.is_some() {
             return ActionResult::RejectedInvalid;
@@ -709,14 +748,18 @@ impl MatchState {
                 ActionResult::Applied
             }
             Action::Sell { tower_id } => {
+                let time_s = self.time_s;
                 let p = &mut self.players[player_idx];
                 let Some(t_idx) = p.towers.iter().position(|t| t.id == tower_id) else {
                     return ActionResult::RejectedInvalid;
                 };
                 let sold_kind = p.towers[t_idx].kind;
                 let val = p.towers[t_idx].sell_value(&self.config.towers);
+                let vis_val = p.towers[t_idx].visible_sell_value(&self.config.towers);
                 p.swap_remove_tower(t_idx);
-                if sold_kind == TowerKind::Cobra {
+                if sold_kind == TowerKind::BananaFarm {
+                    p.farm_sells_history.push((time_s, vis_val));
+                } else if sold_kind == TowerKind::Cobra {
                     p.cobra_count = p.cobra_count.saturating_sub(1);
                 }
                 p.towers_version = p.towers_version.wrapping_add(1);
@@ -830,6 +873,8 @@ impl MatchState {
                     timer_s: 0.0,
                     load_remaining_s: load_s,
                     started: false,
+                    send_cost: spec.cost,
+                    eco_delta: spec.eco_delta,
                 });
                 ActionResult::Applied
             }
@@ -1273,11 +1318,20 @@ impl MatchState {
         let cfg = &self.config;
         let map = &self.map;
         let round = self.round;
+        let time_s = self.time_s;
         let in_pregame = self.pregame_remaining_s > 0.0;
         let round_duration = self.current_round_spec_ref().spawn_end_s.max(8.0);
         let round_frac = (self.round_elapsed_s / round_duration).clamp(0.0, 1.0);
 
         let p = &mut self.players[p_idx];
+
+        // Prune stale (>10.0s) screen-legal rolling event histories (zero-cost branch when empty)
+        if !p.farm_sells_history.is_empty() {
+            p.farm_sells_history.retain(|&(t, _)| time_s - t <= 10.0 + 1e-3);
+        }
+        if !p.sent_groups_history.is_empty() {
+            p.sent_groups_history.retain(|&(t, _)| time_s - t <= 10.0 + 1e-3);
+        }
 
         // Timers & cooldowns (bitmask skips 23-element scan when no long send cooldown is active)
         if p.active_send_cd_mask != 0 {
@@ -1326,6 +1380,8 @@ impl MatchState {
                 if !front.started {
                     front.started = true;
                     p.sent_groups_spawned = p.sent_groups_spawned.wrapping_add(1);
+                    p.sent_groups_history.push((time_s, front.send_cost));
+                    p.cum_visible_eco_gain += front.eco_delta;
                 }
                 let bloon = front.bloon;
                 let camo = front.camo;

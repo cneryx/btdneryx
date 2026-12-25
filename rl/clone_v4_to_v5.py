@@ -64,6 +64,7 @@ from rl.train_v5 import (
     save_v5_checkpoint,
     unpack_u32_bits_24,
     unpack_u64_bits_128,
+    v5_obs_to_v4_obs,
 )
 
 
@@ -302,7 +303,7 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
             for t in range(T):
                 obs0_priv_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
                 obs0_v5_act = apply_v5_sim2real(obs0_priv_g, v5_s2r_mask)
-                obs0_v4_priv = obs0_priv_g[:, :V4_OBS_DIM]
+                obs0_v4_priv = v5_obs_to_v4_obs(obs0_priv_g)
                 obs0_v4_act = apply_v4_sim2real(obs0_v4_priv, v4_s2r_mask)
 
                 tm0_g = tm0_pin.to(device, non_blocking=use_cuda)
@@ -388,7 +389,7 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                         v4_swap_cols,
                         tail_swap_cols,
                     )
-                    obs1_v4_act = apply_v4_sim2real(obs1_priv[:, :V4_OBS_DIM], v4_s2r_mask)
+                    obs1_v4_act = apply_v4_sim2real(v5_obs_to_v4_obs(obs1_priv), v4_s2r_mask)
                     env.get_spatial_type_masks_into(1, v4_tm1_np)
                     v4_tm1_g = v4_tm1_pin.to(device, non_blocking=use_cuda)
                     mi1_g = mi0_g.index_select(0, ext_p1_idx_gpu)

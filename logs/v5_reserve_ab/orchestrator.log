@@ -1,0 +1,57 @@
+[2026-12-25T02:06:26Z] [INIT] V5 enable_reserve A/B | git=991438a | sim=btdb-sim-v2026.5-parity (1978f5d76379) | updates=250 | cap_mult=3.0
+[2026-12-25T02:06:27Z] [V4-POOL] Verified C:\Users\Chris\.t3\projects\btdneryx\checkpoints_v5_reserve_ab\v4_sparring_pool (4 clean models: c3_t256_fork25.pt, exp_v4_vs_v5_3c.pt, s2_stage2_unlocked.pt, v4_macro_v1.pt)
+[2026-12-25T02:06:27Z] [TRAIN START] res_on_s1 (--enable-reserve, seed=13101, updates=250, N=512, T=256, cap_mult=3.0, lam=0.998)
+[2026-12-25T02:49:07Z] [TRAIN DONE]  res_on_s1 in 42.61 min (10.12s/upd) | aw=39,222,951 | gs=158.7s | WR=49.7% R=10.2 | W=[16.8, 9.9, 11.6] F=9 Res=12564
+[2026-12-25T02:49:07Z] [TRAIN START] res_off_s1 (--disable-reserve, seed=13101, updates=250, N=512, T=256, cap_mult=3.0, lam=0.998)
+[2026-12-25T03:32:46Z] [TRAIN DONE]  res_off_s1 in 43.56 min (10.49s/upd) | aw=39,218,267 | gs=186.5s | WR=60.6% R=11.6 | W=[15.2, 15.1, 14.3] F=3 Res=0
+[2026-12-25T03:32:46Z] [TRAIN START] res_on_s2 (--enable-reserve, seed=13102, updates=250, N=512, T=256, cap_mult=3.0, lam=0.998)
+[2026-12-25T04:15:55Z] [TRAIN DONE]  res_on_s2 in 43.08 min (10.37s/upd) | aw=39,219,371 | gs=168.6s | WR=58.2% R=10.8 | W=[24.3, 10.8, 9.2] F=23 Res=10965
+[2026-12-25T04:15:55Z] [TRAIN START] res_off_s2 (--disable-reserve, seed=13102, updates=250, N=512, T=256, cap_mult=3.0, lam=0.998)
+[2026-12-25T04:58:06Z] [TRAIN DONE]  res_off_s2 in 42.12 min (10.18s/upd) | aw=39,217,610 | gs=158.2s | WR=50.3% R=10.2 | W=[20.9, 10.3, 12.8] F=3 Res=0
+[2026-12-25T04:58:16Z]   [H2H] res_on_s1_vs_res_off_s1: 9-1-390 (2.38% [0.88, 4.12]) | AvgR=10.8 R20+=0.0% | UpgFP1=0.003 Max20+=0.000 Res=18.6%(comp=6.4%)
+[2026-12-25T04:58:25Z]   [H2H] res_on_s2_vs_res_off_s2: 383-5-12 (96.38% [94.62, 98.00]) | AvgR=10.6 R20+=0.0% | UpgFP1=0.000 Max20+=0.000 Res=9.9%(comp=11.5%)
+[2026-12-25T04:58:34Z]   [H2H] res_on_s1_vs_res_off_s2: 40-278-82 (44.75% [42.12, 47.38]) | AvgR=10.1 R20+=0.0% | UpgFP1=0.003 Max20+=0.000 Res=20.3%(comp=5.1%)
+[2026-12-25T04:58:42Z]   [H2H] res_on_s2_vs_res_off_s1: 3-0-397 (0.75% [0.00, 1.75]) | AvgR=11.1 R20+=0.0% | UpgFP1=0.000 Max20+=0.000 Res=16.9%(comp=5.7%)
+[2026-12-25T04:58:42Z] [EVAL DONE] `eval_h2h` in 35.8s
+[2026-12-25T04:58:52Z]   [SELF-PLAY 400g] res_on_s1: P0=16-365-19 (49.6%, D=91.2%) | AvgR=10.2 R20+=0.0% | UpgFP1=0.001 (dir=0.001/res=0.000) Max20+=0.000 Max30+=0.000 | Res=17.0%(comp=7.2%) W=23/8/12% Tgt=31.4 Ace=0.5 SMFC=0.00 GZ=0.00
+[2026-12-25T04:59:01Z]   [SELF-PLAY 400g] res_off_s1: P0=193-0-207 (48.2%, D=0.0%) | AvgR=12.4 R20+=0.0% | UpgFP1=0.000 (dir=0.000/res=0.000) Max20+=0.000 Max30+=0.000 | Res=0.0%(comp=0.0%) W=18/19/20% Tgt=27.8 Ace=14.0 SMFC=0.00 GZ=0.00
+[2026-12-25T04:59:12Z]   [SELF-PLAY 400g] res_on_s2: P0=193-1-206 (48.4%, D=0.2%) | AvgR=11.3 R20+=0.0% | UpgFP1=0.000 (dir=0.000/res=0.000) Max20+=0.000 Max30+=0.000 | Res=11.4%(comp=9.6%) W=32/13/11% Tgt=27.6 Ace=15.1 SMFC=0.00 GZ=0.00
+[2026-12-25T04:59:22Z]   [SELF-PLAY 400g] res_off_s2: P0=76-257-67 (51.1%, D=64.2%) | AvgR=10.0 R20+=0.0% | UpgFP1=0.000 (dir=0.000/res=0.000) Max20+=0.000 Max30+=0.000 | Res=0.0%(comp=0.0%) W=20/13/16% Tgt=44.9 Ace=0.7 SMFC=0.00 GZ=0.00
+[2026-12-25T04:59:22Z] [EVAL DONE] `eval_selfplay` in 40.0s
+[2026-12-25T04:59:34Z]   [IN-POOL-V4] res_on_s1 vs v4_macro_v1: 388-5-7 (97.62% [96.12, 98.88]) | AvgR=10.2 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=21.0%(comp=4.5%)
+[2026-12-25T04:59:44Z]   [IN-POOL-V4] res_on_s1 vs c3_t256_fork25: 398-0-2 (99.50% [98.75, 100.00]) | AvgR=10.4 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=19.5%(comp=5.1%)
+[2026-12-25T04:59:55Z]   [IN-POOL-V4] res_on_s1 vs s2_stage2_unlocked: 400-0-0 (100.00% [100.00, 100.00]) | AvgR=10.3 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=18.7%(comp=4.7%)
+[2026-12-25T05:00:06Z]   [IN-POOL-V4] res_on_s1 vs exp_v4_vs_v5_3c: 382-2-16 (95.75% [93.75, 97.50]) | AvgR=9.9 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=19.1%(comp=4.7%)
+[2026-12-25T05:00:17Z]   [IN-POOL-V4] res_off_s1 vs v4_macro_v1: 379-2-19 (95.00% [92.88, 96.88]) | AvgR=10.6 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:00:28Z]   [IN-POOL-V4] res_off_s1 vs c3_t256_fork25: 394-0-6 (98.50% [97.25, 99.50]) | AvgR=10.9 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:00:38Z]   [IN-POOL-V4] res_off_s1 vs s2_stage2_unlocked: 399-0-1 (99.75% [99.25, 100.00]) | AvgR=10.9 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:00:49Z]   [IN-POOL-V4] res_off_s1 vs exp_v4_vs_v5_3c: 370-0-30 (92.50% [89.75, 95.00]) | AvgR=10.5 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:01:01Z]   [IN-POOL-V4] res_on_s2 vs v4_macro_v1: 354-2-44 (88.75% [85.62, 91.75]) | AvgR=10.5 R20+=0.0% UpgFP1=0.003 Max20+=0.000 Res=16.6%(comp=5.7%)
+[2026-12-25T05:01:13Z]   [IN-POOL-V4] res_on_s2 vs c3_t256_fork25: 389-0-11 (97.25% [95.75, 98.75]) | AvgR=10.8 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=22.6%(comp=3.2%)
+[2026-12-25T05:01:23Z]   [IN-POOL-V4] res_on_s2 vs s2_stage2_unlocked: 394-0-6 (98.50% [97.00, 99.75]) | AvgR=10.9 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=24.0%(comp=2.7%)
+[2026-12-25T05:01:35Z]   [IN-POOL-V4] res_on_s2 vs exp_v4_vs_v5_3c: 378-0-22 (94.50% [92.00, 96.75]) | AvgR=10.1 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=20.9%(comp=3.8%)
+[2026-12-25T05:01:45Z]   [IN-POOL-V4] res_off_s2 vs v4_macro_v1: 374-3-23 (93.88% [91.62, 96.00]) | AvgR=10.2 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:01:56Z]   [IN-POOL-V4] res_off_s2 vs c3_t256_fork25: 393-1-6 (98.38% [97.12, 99.50]) | AvgR=10.1 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:02:07Z]   [IN-POOL-V4] res_off_s2 vs s2_stage2_unlocked: 400-0-0 (100.00% [100.00, 100.00]) | AvgR=10.0 R20+=0.0% UpgFP1=0.003 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:02:18Z]   [IN-POOL-V4] res_off_s2 vs exp_v4_vs_v5_3c: 373-0-27 (93.25% [90.50, 95.75]) | AvgR=10.0 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:02:18Z] [EVAL DONE] `eval_v4_in_pool` in 175.4s
+[2026-12-25T05:02:29Z]   [HELD-OUT-V4] res_on_s1 vs c3_t128_fork25: 399-0-1 (99.75% [99.25, 100.00]) | AvgR=10.3 R20+=0.0% UpgFP1=0.003 Max20+=0.000 Res=18.2%(comp=4.4%)
+[2026-12-25T05:02:42Z]   [HELD-OUT-V4] res_on_s1 vs c3_post_e2_cross_t128: 389-0-11 (97.25% [95.50, 98.75]) | AvgR=10.7 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=22.6%(comp=4.9%)
+[2026-12-25T05:02:55Z]   [HELD-OUT-V4] res_on_s1 vs baked_W (bench): 400-0-0 (100.00% [100.00, 100.00]) | AvgR=11.0 R20+=0.0% UpgFP1=0.035 Max20+=0.000 Res=10.3%(comp=5.4%)
+[2026-12-25T05:03:11Z]   [HELD-OUT-V4] res_off_s1 vs c3_t128_fork25: 335-0-65 (83.75% [80.00, 87.25]) | AvgR=11.4 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:03:21Z]   [HELD-OUT-V4] res_off_s1 vs c3_post_e2_cross_t128: 400-0-0 (100.00% [100.00, 100.00]) | AvgR=10.9 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:03:42Z]   [HELD-OUT-V4] res_off_s1 vs baked_W (bench): 393-0-7 (98.25% [97.00, 99.50]) | AvgR=12.4 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:03:53Z]   [HELD-OUT-V4] res_on_s2 vs c3_t128_fork25: 398-0-2 (99.50% [98.75, 100.00]) | AvgR=10.9 R20+=0.0% UpgFP1=0.003 Max20+=0.000 Res=18.1%(comp=4.1%)
+[2026-12-25T05:04:04Z]   [HELD-OUT-V4] res_on_s2 vs c3_post_e2_cross_t128: 400-0-0 (100.00% [100.00, 100.00]) | AvgR=10.9 R20+=0.0% UpgFP1=0.003 Max20+=0.000 Res=20.9%(comp=3.4%)
+[2026-12-25T05:04:24Z]   [HELD-OUT-V4] res_on_s2 vs baked_W (bench): 395-0-5 (98.75% [97.50, 99.75]) | AvgR=12.1 R20+=0.0% UpgFP1=0.005 Max20+=0.000 Res=21.8%(comp=2.9%)
+[2026-12-25T05:04:35Z]   [HELD-OUT-V4] res_off_s2 vs c3_t128_fork25: 400-0-0 (100.00% [100.00, 100.00]) | AvgR=10.2 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:04:46Z]   [HELD-OUT-V4] res_off_s2 vs c3_post_e2_cross_t128: 400-0-0 (100.00% [100.00, 100.00]) | AvgR=10.2 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:05:05Z]   [HELD-OUT-V4] res_off_s2 vs baked_W (bench): 399-0-1 (99.75% [99.25, 100.00]) | AvgR=11.0 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:05:05Z] [EVAL DONE] `eval_v4_held_out` in 167.0s
+[2026-12-25T05:05:29Z]   [10-BOT 2000g] res_on_s1: 2-0-1998 (0.10% [0.00, 0.25]) | AvgR=10.7 R20+=0.1% UpgFP1=0.006 Max20+=0.000 Res=18.0%(comp=6.4%)
+[2026-12-25T05:05:54Z]   [10-BOT 2000g] res_off_s1: 225-0-1775 (11.25% [10.20, 12.25]) | AvgR=12.2 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:06:22Z]   [10-BOT 2000g] res_on_s2: 5-0-1995 (0.25% [0.05, 0.50]) | AvgR=10.8 R20+=0.0% UpgFP1=0.005 Max20+=0.000 Res=18.0%(comp=5.7%)
+[2026-12-25T05:06:46Z]   [10-BOT 2000g] res_off_s2: 78-0-1922 (3.90% [3.15, 4.65]) | AvgR=10.6 R20+=0.0% UpgFP1=0.000 Max20+=0.000 Res=0.0%(comp=0.0%)
+[2026-12-25T05:06:46Z] [EVAL DONE] `eval_10bot` in 101.6s
+[2026-12-25T05:06:47Z] [SCORECARD] Wrote C:\Users\Chris\.t3\projects\btdneryx\logs\v5_reserve_ab\scorecard.md and C:\Users\Chris\.t3\projects\btdneryx\logs\v5_reserve_ab\scorecard.json
+[2026-12-25T05:06:47Z] [ALL DONE] Total wall=180.34 min | C:\Users\Chris\.t3\projects\btdneryx\logs\v5_reserve_ab\scorecard.md | C:\Users\Chris\.t3\projects\btdneryx\logs\v5_reserve_ab\scorecard.json

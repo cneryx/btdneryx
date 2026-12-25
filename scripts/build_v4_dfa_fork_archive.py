@@ -38,8 +38,10 @@ from rl.train_spatial import (
     OBS_GLOBAL_DIM,
     SPATIAL_NUM_TYPES,
     V4_OBS_DIM,
+    V4_P1_COMPACT_DIM,
     _make_bit_masks_64,
     _make_v4_swap_cols,
+    reconstruct_v4_p1_from_compact,
     act_spatial_batch,
     apply_sim2real_obs_mask,
     build_sim2real_obs_mask,
@@ -164,7 +166,7 @@ def _harvest_v4_neural_matchup(
 
     obs0 = np.empty((n_envs, V4_OBS_DIM), dtype=np.uint16)
     tm0 = np.empty((n_envs, SPATIAL_NUM_TYPES), dtype=np.bool_)
-    obs1_c = np.empty((n_envs, OBS_GLOBAL_DIM), dtype=np.uint16) if is_neural_p1 else None
+    obs1_c = np.empty((n_envs, V4_P1_COMPACT_DIM), dtype=np.uint16) if is_neural_p1 else None
     tm1 = np.empty((n_envs, SPATIAL_NUM_TYPES), dtype=np.bool_) if is_neural_p1 else None
     mids = np.empty((n_envs,), dtype=np.int64)
     rew = np.empty((n_envs,), dtype=np.float32)
@@ -205,8 +207,7 @@ def _harvest_v4_neural_matchup(
         at1 = ac1 = af1 = None
         if is_neural_p1 and m1 is not None and o1_full is not None and obs1_c is not None and tm1 is not None:
             o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-            torch.index_select(o0_raw, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+            reconstruct_v4_p1_from_compact(o0_raw, o1_g28, swap_cols, out=o1_full)
             o1_act = apply_sim2real_obs_mask(o1_full, s2r_mask1) if s2r_mask1 is not None else o1_full
             tm1_g = torch.from_numpy(tm1).to(device, non_blocking=True)
             at1, ac1, af1, _, _, _, _, _, h1, _, _ = act_spatial_batch(

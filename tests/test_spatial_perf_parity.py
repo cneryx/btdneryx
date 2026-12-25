@@ -22,8 +22,9 @@ import train_spatial as ts
 
 
 def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
-    print("[TEST 1] Rust compact 28-dim P1 obs + on-demand coarse/fine bit-exact parity...", flush=True)
-    assert ts.V4_OBS_DIM == 994 and int(btdb_env.V4_SENT_HIST_OFFSET) == 802
+    print("[TEST 1] Rust compact 36-dim P1 obs + on-demand coarse/fine bit-exact parity...", flush=True)
+    assert ts.V4_OBS_DIM == 1066 and ts.V4_BASE_OBS_DIM == 994 and ts.V4_P1_COMPACT_DIM == 36
+    assert int(btdb_env.V4_SENT_HIST_OFFSET) == 802
     assert ts.SPATIAL_FEAT_DIM == 11
     assert int(btdb_env.OBS_DIM) == 796 and int(btdb_env.V3_OBS_DIM) == 1002
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -51,7 +52,7 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
 
     o0_c = np.empty((N, ts.V4_OBS_DIM), dtype=np.uint16)
     tm0_c = np.empty((N, ts.SPATIAL_NUM_TYPES), dtype=np.bool_)
-    o1_c = np.empty((n_ext, ts.OBS_GLOBAL_DIM), dtype=np.uint16)
+    o1_c = np.empty((n_ext, ts.V4_P1_COMPACT_DIM), dtype=np.uint16)
     tm1_c = np.empty((n_ext, ts.SPATIAL_NUM_TYPES), dtype=np.bool_)
     mids_c = np.empty((N,), dtype=np.int64)
     r_c = np.empty((N,), dtype=np.float32)
@@ -75,12 +76,10 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
         assert np.array_equal(tm1_f, tm1_c), f"step {step_i}: tm1 mismatch"
         assert np.array_equal(mids_f, mids_c), f"step {step_i}: map_ids mismatch"
 
-        # GPU reconstruction of compact 28-dim obs_p1 must be BIT-EXACT vs full 802-dim Rust obs_p1!
+        # GPU reconstruction of compact 36-dim obs_p1 must be BIT-EXACT vs full 1066-dim Rust obs_p1!
         o0_g = torch.from_numpy(o0_c).view(torch.bfloat16).to(device)
-        o1_g_28 = torch.from_numpy(o1_c).view(torch.bfloat16).to(device)
-        o1_recon = torch.empty((n_ext, ts.V4_OBS_DIM), dtype=torch.bfloat16, device=device)
-        o1_recon[:, : ts.OBS_GLOBAL_DIM].copy_(o1_g_28)
-        torch.index_select(o0_g.index_select(0, ext_t), 1, swap_cols, out=o1_recon[:, ts.OBS_GLOBAL_DIM :])
+        o1_g_c = torch.from_numpy(o1_c).view(torch.bfloat16).to(device)
+        o1_recon = ts.reconstruct_v4_p1_from_compact(o0_g.index_select(0, ext_t), o1_g_c, swap_cols)
         o1_recon_u16 = o1_recon.view(torch.uint16).cpu().numpy()
         assert np.array_equal(o1_f, o1_recon_u16), f"step {step_i}: GPU reconstructed obs_p1 mismatch!"
 
@@ -270,7 +269,7 @@ def test_1_rust_compact_obs_and_ondemand_masks_bit_exact():
     _expect_value_error(
         lambda: e_fast.reset_spatial_into_bf16(
             o0_c, tm0_c, None,
-            obs_p1=np.empty((0, ts.OBS_GLOBAL_DIM), dtype=np.uint16),
+            obs_p1=np.empty((0, ts.V4_P1_COMPACT_DIM), dtype=np.uint16),
             type_mask_p1=np.empty((0, ts.SPATIAL_NUM_TYPES), dtype=np.bool_),
         ),
         "0-row obs_p1 when n_ext > 0",
@@ -353,7 +352,7 @@ def test_2_cuda_graph_weight_sync_and_bf16_gru_parity():
 
     # Populate inputs with mixed done flags (half envs reset!)
     pack.d_o0.copy_(torch.randn(N, ts.V4_OBS_DIM, dtype=torch.bfloat16, device=device))
-    pack.d_o1.copy_(torch.randn(n_ext, ts.OBS_GLOBAL_DIM, dtype=torch.bfloat16, device=device))
+    pack.d_o1.copy_(torch.randn(n_ext, ts.V4_P1_COMPACT_DIM, dtype=torch.bfloat16, device=device))
     pack.d_tm0.fill_(True)
     pack.d_tm1.fill_(True)
     pack.d_done.zero_()
@@ -378,9 +377,7 @@ def test_2_cuda_graph_weight_sync_and_bf16_gru_parity():
     # Compute eager reference with updated weights & exact done masking!
     with torch.no_grad():
         keep0 = (1.0 - pack.d_done).to(torch.bfloat16).view(1, N, 1)
-        o1_full = torch.empty((n_ext, ts.V4_OBS_DIM), dtype=torch.bfloat16, device=device)
-        o1_full[:, : ts.OBS_GLOBAL_DIM].copy_(pack.d_o1)
-        torch.index_select(pack.d_o0.index_select(0, ext_idx), 1, swap_cols, out=o1_full[:, ts.OBS_GLOBAL_DIM :])
+        o1_full = ts.reconstruct_v4_p1_from_compact(pack.d_o0.index_select(0, ext_idx), pack.d_o1, swap_cols)
 
         obs_live_ref = torch.cat((pack.d_o0, o1_full[:n_sp]), dim=0)
         keep_live_ref = torch.cat((keep0, keep0.index_select(1, ext_idx[:n_sp])), dim=1)

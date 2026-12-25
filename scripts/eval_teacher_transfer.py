@@ -71,6 +71,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
 )
 from scripts.test_dfa_feasibility import (
@@ -578,7 +579,7 @@ def run_matched_batch(
         cur_rnd_arr = np.rint(o_arm_f32[:, 0] * 40.0).astype(np.int32)
 
         # ---- Opponent action (always V4 neural, sim2real=True, greedy=False) ----
-        o_opp_raw = torch.from_numpy(obs_opp_u16[:, :V4_OBS_DIM]).view(torch.bfloat16).to(
+        o_opp_raw = torch.from_numpy(v5_obs_to_v4_obs(obs_opp_u16)).view(torch.bfloat16).to(
             device, dtype=amp_dtype, non_blocking=True
         )
         o_opp_act = apply_sim2real_obs_mask(o_opp_raw, opp_s2r) if opp_s2r is not None else o_opp_raw
@@ -719,7 +720,7 @@ def run_matched_batch(
         else:
             # Arm C (`C_v4_skill_bc`) or replay (`v4_macro_v1`)
             assert arm_model is not None and arm_k_table is not None and h_arm is not None
-            o_arm_raw = torch.from_numpy(obs_arm_u16[:, :V4_OBS_DIM]).view(torch.bfloat16).to(
+            o_arm_raw = torch.from_numpy(v5_obs_to_v4_obs(obs_arm_u16)).view(torch.bfloat16).to(
                 device, dtype=amp_dtype, non_blocking=True
             )
             o_arm_act = apply_sim2real_obs_mask(o_arm_raw, arm_s2r) if arm_s2r is not None else o_arm_raw

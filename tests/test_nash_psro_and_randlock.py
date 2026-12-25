@@ -1,0 +1,710 @@
+"""
+CPU-Only Unit & Integration Tests for:
+  - Priority #2: `rl/nash_psro.py` + `scripts/run_nash_psro.py`
+  - Priority #4: `rl/rand_lock.py` (`RandLock U[14..26] (+Blimps)`)
+
+Run strictly on CPU with `CUDA_VISIBLE_DEVICES=""`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import py_compile
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+
+import numpy as np
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import btdb_env
+from rl.nash_psro import (
+    REQUIRED_CACHE_FIELDS,
+    PayoffMatrixCache,
+    check_exploiter_hygiene,
+    evaluate_exploiter_vs_nash_mixture,
+    export_v5_payoff_json,
+    prune_population,
+    solve_symmetric_nash,
+)
+from rl.rand_lock import (
+    MIN_FINAL_UNLOCKED_UPDATES,
+    RAND_LOCK_SEND_NAMES,
+    RandLockController,
+    resolve_rand_lock_action_indices,
+)
+from rl.train_v5 import (
+    V5_NUM_TYPES,
+    V5_OBS_DIM,
+    V5DFAGruPolicy,
+    compute_pfsp_probs_with_mix,
+    parse_args as v5_parse_args,
+    run_v5_training,
+    save_v5_checkpoint,
+)
+from scripts.run_nash_psro import parse_args as psro_parse_args, run_orchestrator
+
+
+# =============================================================================
+# 1. Exact Symmetric Nash Equilibrium Tests
+# =============================================================================
+
+
+def test_exact_nash_rps_dominant_cyclic_and_step3() -> None:
+    # 1a. Rock-Paper-Scissors: exact [1/3, 1/3, 1/3]
+    rps = np.array(
+        [
+            [0.5, 0.0, 1.0],
+            [1.0, 0.5, 0.0],
+            [0.0, 1.0, 0.5],
+        ],
+        dtype=np.float64,
+    )
+    res_rps = solve_symmetric_nash(rps, n_boot=0)
+    assert np.allclose(res_rps.weights, np.full(3, 1.0 / 3.0), atol=1e-9), res_rps
+    assert np.allclose(res_rps.ev_vs_nash, np.full(3, 0.5), atol=1e-9), res_rps
+    assert res_rps.exploitability < 1e-9, res_rps
+    assert abs(res_rps.game_value - 0.5) < 1e-9
+
+    # Also verify Multiplicative-Weights fallback directly on RPS
+    res_rps_mw = solve_symmetric_nash(rps, n_boot=0, allow_scipy=False, allow_simplex=False)
+    assert res_rps_mw.solver == "multiplicative_weights"
+    assert np.allclose(res_rps_mw.weights, np.full(3, 1.0 / 3.0), atol=1e-3), res_rps_mw
+    assert res_rps_mw.exploitability < 1e-3
+
+    # 1b. Strictly dominant strategy: [1, 0]
+    dom = np.array([[0.5, 0.85], [0.15, 0.5]], dtype=np.float64)
+    res_dom = solve_symmetric_nash(dom, n_boot=0)
+    assert np.allclose(res_dom.weights, np.array([1.0, 0.0]), atol=1e-9), res_dom
+    assert res_dom.exploitability < 1e-9
+    assert abs(res_dom.ev_vs_nash[0] - 0.5) < 1e-9
+    assert abs(res_dom.ev_vs_nash[1] - 0.15) < 1e-9
+
+    # 1c. Asymmetric cyclic 4x4 (weighted 3-cycle + dominated 4th strategy)
+    # A = [[0, a, -b, d0], [-a, 0, c, d1], [b, -c, 0, d2], [-d0, -d1, -d2, 0]]
+    # Exact Nash on 3-cycle: p proportional to [c, b, a] = [0.6, 0.3, 0.1] -> [0.6, 0.3, 0.1, 0.0]
+    a, b, c = 0.1, 0.3, 0.6
+    A4 = np.array(
+        [
+            [0.0, a, -b, 0.4],
+            [-a, 0.0, c, 0.5],
+            [b, -c, 0.0, 0.2],
+            [-0.4, -0.5, -0.2, 0.0],
+        ],
+        dtype=np.float64,
+    )
+    M4 = 0.5 * (A4 + 1.0)
+    res_c4 = solve_symmetric_nash(M4, n_boot=0)
+    expected_c4 = np.array([0.6, 0.3, 0.1, 0.0], dtype=np.float64)
+    assert np.allclose(res_c4.weights, expected_c4, atol=1e-8), f"got {res_c4.weights}, expected {expected_c4}"
+    assert res_c4.exploitability < 1e-8
+    assert np.allclose(res_c4.ev_vs_nash[:3], 0.5, atol=1e-8)
+    assert res_c4.ev_vs_nash[3] < 0.5
+
+    # 1d. Real Step 3 8x8 Championship Matrix (`logs/step3_psro/psro_championship_h2h.json`)
+    step3_path = REPO_ROOT / "logs" / "step3_psro" / "psro_championship_h2h.json"
+    assert step3_path.exists(), f"Missing Step 3 championship matrix: {step3_path}"
+    step3 = json.loads(step3_path.read_text(encoding="utf-8"))
+    h2h = step3["h2h"]
+    mat_dict = h2h["matrix"]
+    labels = list(mat_dict.keys())
+    k = len(labels)
+    assert k == 8, f"Expected 8x8 Step 3 matrix, got {k}x{k}"
+
+    M8 = np.full((k, k), 0.5, dtype=np.float64)
+    pair_wdl = {}
+    for i in range(k):
+        for j in range(i + 1, k):
+            cell = mat_dict[labels[i]][labels[j]]
+            sc = float(cell["wr_pct"]) / 100.0
+            M8[i, j] = sc
+            M8[j, i] = 1.0 - sc
+            pair_wdl[(i, j)] = (int(cell["a_wins"]), int(cell["draws"]), int(cell["b_wins"]))
+
+    res_s3 = solve_symmetric_nash(M8, n_boot=1000, seed=2026, pair_wdl=pair_wdl)
+    assert abs(float(res_s3.weights.sum()) - 1.0) < 1e-9
+    assert np.all(res_s3.weights >= 0.0)
+    assert res_s3.exploitability < 1e-6, f"Step 3 exploitability too high: {res_s3.exploitability}"
+
+    ref_weights = h2h["nash"]["weights"]
+    for i, lb in enumerate(labels):
+        assert abs(float(res_s3.weights[i]) - float(ref_weights[lb])) < 5e-4, (
+            f"Step 3 Nash weight mismatch on {lb}: got {res_s3.weights[i]:.6f}, ref {ref_weights[lb]:.6f}"
+        )
+
+    assert res_s3.n_boot == 1000
+    assert res_s3.weights_ci_lo is not None and res_s3.weights_ci_hi is not None
+    assert np.all(res_s3.weights_ci_lo <= res_s3.weights + 1e-6)
+    assert np.all(res_s3.weights <= res_s3.weights_ci_hi + 1e-6)
+    # Active 3-strategy support (v4_macro_v1, exploiter_vs_macro_v1, exp_g3) must have positive CIs
+    active_idxs = [i for i, lb in enumerate(labels) if ref_weights[lb] > 0.05]
+    assert len(active_idxs) == 3
+    for i in active_idxs:
+        assert res_s3.weights_ci_lo[i] > 0.15 and res_s3.weights_ci_hi[i] < 0.55
+
+
+# =============================================================================
+# 2. Schema Compatibility with `rl/train_v5.py --pfsp-mode nash --payoff-json`
+# =============================================================================
+
+
+def test_v5_payoff_json_schema_compat_and_fail_closed() -> None:
+    sim_h = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
+    names = ["mem_alpha", "mem_beta", "mem_gamma"]
+    M = np.array(
+        [
+            [0.50, 0.20, 0.75],
+            [0.80, 0.50, 0.35],
+            [0.25, 0.65, 0.50],
+        ],
+        dtype=np.float64,
+    )
+    nash = solve_symmetric_nash(M, n_boot=0)
+    expected_probs = compute_pfsp_probs_with_mix(nash.weights, floor=0.005, uniform_mix=0.05)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        league_dir = td_p / "league"
+        league_dir.mkdir()
+        init_ckpt = td_p / "init.pt"
+
+        # Build mini CPU V5 checkpoints matching `league_dir`
+        m_mini = V5DFAGruPolicy(
+            obs_dim=V5_OBS_DIM,
+            num_types=V5_NUM_TYPES,
+            spatial_arch="oracle_ptr",
+            z_dim=4,
+            hidden=64,
+            gru_dim=32,
+            ptr_dim=16,
+        )
+        opt_a = torch.optim.AdamW(m_mini.parameters(), lr=1e-3)
+        opt_c = torch.optim.AdamW(m_mini.parameters(), lr=1e-3)
+        extra_meta = {
+            "sim2real": True,
+            "disable_reserve": True,
+            "wait1_only": True,
+            "strategy_z": "zero",
+            "forbid_farm": False,
+        }
+        save_v5_checkpoint(str(init_ckpt), m_mini, opt_a, opt_c, 1, 0, sim_h, extra=extra_meta)
+        paths_map = {}
+        for nm in names:
+            p_ck = league_dir / f"{nm}.pt"
+            save_v5_checkpoint(str(p_ck), m_mini, opt_a, opt_c, 1, 0, sim_h, extra=extra_meta)
+            paths_map[nm] = str(p_ck)
+
+        payoff_path = td_p / "payoff_gen1.json"
+        export_v5_payoff_json(
+            payoff_path,
+            names,
+            nash.weights,
+            M,
+            meta={"sim_hash": sim_h, "paths": paths_map, "solver": nash.solver},
+        )
+
+        # Run `rl/train_v5.py`'s actual trainer on CPU with `--pfsp-mode nash --payoff-json`
+        # chdir to td_p so dashboard side-files (`logs/current_run.json`) stay isolated in temp dir!
+        save_dir_ok = td_p / "run_ok"
+        jsonl_ok = save_dir_ok / "metrics.jsonl"
+        data_abs = str(REPO_ROOT / "data")
+        map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+        args_ok = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--init-ckpt", str(init_ckpt),
+                "--save-dir", str(save_dir_ok),
+                "--log-jsonl", str(jsonl_ok),
+                "--league-dir", str(league_dir),
+                "--league-frac", "0.5",
+                "--pfsp-mode", "nash",
+                "--payoff-json", str(payoff_path),
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "1",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "23",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "1",
+                "--seed", "101",
+            ]
+        )
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(td_p)
+            run_v5_training(args_ok)
+        finally:
+            os.chdir(prev_cwd)
+        rows = [json.loads(ln) for ln in jsonl_ok.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 1 and "v5_pfsp" in rows[0]
+        v5_pfsp = rows[0]["v5_pfsp"]
+        for nm, exp_p in zip(names, expected_probs.tolist()):
+            got_pct = float(v5_pfsp[nm]["prob_pct"])
+            assert abs(got_pct - 100.0 * exp_p) < 0.05, f"Nash prob mismatch for {nm}: got {got_pct}%, exp {100.0*exp_p:.2f}%"
+
+        # Fail-closed check: add an unmatched opponent to `--league-dir` -> MUST raise ValueError!
+        save_v5_checkpoint(str(league_dir / "unmatched_stranger.pt"), m_mini, opt_a, opt_c, 1, 0, sim_h, extra=extra_meta)
+        args_bad = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--init-ckpt", str(init_ckpt),
+                "--save-dir", str(td_p / "run_bad"),
+                "--league-dir", str(league_dir),
+                "--league-frac", "0.5",
+                "--pfsp-mode", "nash",
+                "--payoff-json", str(payoff_path),
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "1",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "23",
+                "--sim2real",
+                "--search-every", "0",
+                "--seed", "102",
+            ]
+        )
+        raised = False
+        try:
+            os.chdir(td_p)
+            run_v5_training(args_bad)
+        except ValueError as exc:
+            raised = "unmatched" in str(exc).lower()
+        finally:
+            os.chdir(prev_cwd)
+        assert raised, "train_v5.py --pfsp-mode nash must fail closed on unmatched league opponent!"
+
+
+# =============================================================================
+# 3. Incremental PayoffMatrixCache, Pruning, Mixture Evaluator & Hygiene Tests
+# =============================================================================
+
+
+def test_payoff_cache_pruning_mixture_eval_and_hygiene() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        cache_path = Path(td) / "payoff_matrix.json"
+        cache = PayoffMatrixCache(cache_path)
+
+        shas = ["sha_a", "sha_b", "sha_c"]
+        sim_h = "simhash_v1"
+        mask_v = "mask_v1"
+        assert cache.missing_pairs(shas, sim_h, mask_v, 400, 1001, 1200) == [(0, 1), (0, 2), (1, 2)]
+
+        # Put (0, 1) and (0, 2) symmetrically
+        cache.put_symmetric_pair(
+            "sha_a", "sha_b", sim_h, mask_v, 400, 1001, 1200,
+            {"w": 240, "d": 20, "l": 140, "avg_r": 18.4, "r20_pct": 35.0, "upg_farm_p1": 9.5, "net_max_20": 4.1},
+        )
+        cache.put_symmetric_pair(
+            "sha_a", "sha_c", sim_h, mask_v, 400, 1001, 1200,
+            {"w": 120, "d": 0, "l": 280, "avg_r": 16.2, "r20_pct": 12.0, "upg_farm_p1": 6.0, "net_max_20": 3.0},
+        )
+        cache.save()
+
+        # Reload from disk and verify incremental hit/miss
+        cache2 = PayoffMatrixCache(cache_path)
+        assert cache2.missing_pairs(shas, sim_h, mask_v, 400, 1001, 1200) == [(1, 2)]
+        rec_ab = cache2.get("sha_a", "sha_b", sim_h, mask_v, 400, 1001, 1200)
+        assert rec_ab is not None
+        for fld in REQUIRED_CACHE_FIELDS:
+            assert fld in rec_ab, f"Missing required field {fld}"
+        assert abs(rec_ab["score"] - (240 + 10) / 400.0) < 1e-6
+
+        # Invalidation checks: changing sim_hash, mask_version, or checkpoint SHA must miss cleanly!
+        assert len(cache2.missing_pairs(shas, "simhash_v2", mask_v, 400, 1001, 1200)) == 3
+        assert len(cache2.missing_pairs(shas, sim_h, "mask_v2", 400, 1001, 1200)) == 3
+        assert len(cache2.missing_pairs(["sha_a_NEW", "sha_b", "sha_c"], sim_h, mask_v, 400, 1001, 1200)) == 3
+
+        # Fill last pair and verify matrix assembly
+        cache2.put_symmetric_pair(
+            "sha_b", "sha_c", sim_h, mask_v, 400, 1001, 1200,
+            {"w": 300, "d": 0, "l": 100, "avg_r": 19.0, "r20_pct": 50.0, "upg_farm_p1": 11.0, "net_max_20": 5.0},
+        )
+        assert cache2.missing_pairs(shas, sim_h, mask_v, 400, 1001, 1200) == []
+        M, wdl, _ = cache2.build_matrix(shas, sim_h, mask_v, 400, 1001, 1200)
+        assert M.shape == (3, 3)
+        assert np.allclose(M + M.T, 1.0, atol=1e-9)
+        assert wdl[(0, 1)] == (240, 20, 140)
+
+        dropped = cache2.invalidate_mismatched_sim_hash("simhash_v2")
+        assert dropped == 6 and len(cache2.entries) == 0
+
+    # Population pruning test: 15 members -> max_size=12, preserves ALL Nash support, anchors, and latest gen!
+    entries = []
+    weights = {}
+    for i in range(15):
+        nm = f"strat_{i:02d}"
+        entries.append(
+            {
+                "name": nm,
+                "generation": i // 3,  # gen 0..4; latest gen == 4 (indices 12, 13, 14)
+                "is_anchor": (i in (0, 1)),
+                "role": "anchor" if i in (0, 1) else "main",
+            }
+        )
+        # Old gen-0 strategy #2 has huge Nash weight -> MUST NEVER be FIFO-deleted!
+        if i == 2:
+            weights[nm] = 0.45
+        elif i == 5:
+            weights[nm] = 0.35
+        elif i == 8:
+            weights[nm] = 0.20
+        else:
+            weights[nm] = 0.0
+
+    kept, pruned = prune_population(entries, weights, max_size=12, min_nash=0.01)
+    kept_names = {e["name"] for e in kept}
+    assert len(kept) == 12 and len(pruned) == 3
+    # Protected invariants
+    for req in ("strat_00", "strat_01", "strat_02", "strat_05", "strat_08", "strat_12", "strat_13", "strat_14"):
+        assert req in kept_names, f"Protected strategy {req} was wrongly pruned!"
+
+    # Exploiter vs Nash Mixture exact weighted score + paired bootstrap 95% CI
+    rng = np.random.default_rng(7)
+    s0 = rng.choice([0.0, 1.0], size=100, p=[0.2, 0.8])
+    s1 = rng.choice([0.0, 1.0], size=100, p=[0.6, 0.4])
+    s2 = rng.choice([0.0, 1.0], size=100, p=[0.1, 0.9])
+    per_mem = {"m0": float(s0.mean()), "m1": float(s1.mean()), "m2": float(s2.mean())}
+    nw = {"m0": 0.5, "m1": 0.4, "m2": 0.1}
+    ev_mix = evaluate_exploiter_vs_nash_mixture(
+        per_mem, nw, seed_scores_by_member={"m0": s0, "m1": s1, "m2": s2}, n_boot=2000, seed=42
+    )
+    expected_mix = 0.5 * per_mem["m0"] + 0.4 * per_mem["m1"] + 0.1 * per_mem["m2"]
+    assert abs(ev_mix["mixture_score"] - expected_mix) < 1e-6
+    assert ev_mix["ci_lo"] < ev_mix["mixture_score"] < ev_mix["ci_hi"]
+    assert ev_mix["worst_member_score"] == round(max(per_mem.values()), 6)
+    assert ev_mix["n_seeds_paired"] == 100
+    assert ev_mix["passes_gate"] == (expected_mix <= 0.75)
+
+    # Exploiter Hygiene checks
+    # Case A: < 5% WR at U100 -> discard flag
+    h_bad_u100 = check_exploiter_hygiene(
+        [
+            {"upd": 50, "wr_pct": 1.0, "avg_r": 12.0, "ep": 100},
+            {"upd": 100, "wr_pct": 3.2, "avg_r": 12.5, "ep": 100},
+            {"upd": 300, "wr_pct": 20.0, "avg_r": 13.0, "ep": 100},
+        ]
+    )
+    assert h_bad_u100["u100_discard"] is True and h_bad_u100["healthy"] is False
+
+    # Case B: avgR < 10 -> low_avg_r_flag
+    h_low_r = check_exploiter_hygiene(
+        [
+            {"upd": 100, "wr_pct": 40.0, "avg_r": 9.2, "ep": 100},
+            {"upd": 200, "wr_pct": 85.0, "avg_r": 8.5, "ep": 100},
+        ]
+    )
+    assert h_low_r["low_avg_r_flag"] is True and h_low_r["healthy"] is False
+
+    # Case C: sharp climb in last 50 updates + not yet saturated -> extend flag
+    h_climb = check_exploiter_hygiene(
+        [
+            {"upd": 100, "wr_pct": 25.0, "avg_r": 14.0, "ep": 100},
+            {"upd": 600, "wr_pct": 52.0, "avg_r": 15.0, "ep": 100},
+            {"upd": 650, "wr_pct": 74.0, "avg_r": 15.5, "ep": 100},
+        ]
+    )
+    assert h_climb["sharp_climb_extend"] is True and h_climb["healthy"] is True
+
+    # Case D: exact upd_to_90% extraction from raw log text
+    with tempfile.TemporaryDirectory() as td:
+        lf = Path(td) / "exp.log"
+        lf.write_text(
+            "\n".join(
+                [
+                    "upd= 100 | ep= 150 WR= 48.0% avgR= 14.2 | pg=0.01",
+                    "upd= 220 | ep= 180 WR= 91.5% avgR= 13.8 | pg=0.01",
+                    "upd= 230 | ep= 180 WR= 93.0% avgR= 13.7 | pg=0.01",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        h_log = check_exploiter_hygiene(lf)
+        assert h_log["upd_to_90_pct"] == 220
+        assert h_log["sustained2_upd_to_90_pct"] == 230
+        assert h_log["healthy"] is True
+
+
+# =============================================================================
+# 4. `RandLockController` Tests for BOTH V4 (46-type) and V5 (52-type)
+# =============================================================================
+
+
+def test_rand_lock_controller_v4_and_v5() -> None:
+    expected_9 = set(RAND_LOCK_SEND_NAMES)
+    assert len(expected_9) == 9
+    assert {"Moab", "FastCooldownCeramic", "Bfb"}.issubset(expected_9)
+
+    for arch, num_types in (("v4", 46), ("v5", 52)):
+        act_idx, send_idx, resolved = resolve_rand_lock_action_indices(arch, data_dir="data")
+        assert len(resolved) == 9, f"{arch}: expected 9 sends, got {len(resolved)}"
+        assert {nm for nm, _, _ in resolved} == expected_9
+        assert len(set(act_idx.tolist())) == 9
+        assert len(set(send_idx)) == 9
+        assert np.all((act_idx >= 0) & (act_idx < num_types))
+
+        # Cross-check V5 indices directly against btdb_env.V5_ACTION_NAMES
+        if arch == "v5":
+            for bare, a_i, _ in resolved:
+                assert btdb_env.V5_ACTION_NAMES[a_i] == f"Send{bare}"
+
+        # Hard enforcement of >= 400 final unlocked full-rules updates
+        rejected = False
+        try:
+            RandLockController(16, arch=arch, total_updates=800, anneal_end=450)
+        except ValueError:
+            rejected = True
+        assert rejected, f"{arch}: must reject total_updates - anneal_end < {MIN_FINAL_UNLOCKED_UPDATES}"
+
+        ctrl = RandLockController(
+            num_envs=32,
+            arch=arch,
+            total_updates=1000,
+            anneal_start=0,
+            anneal_end=600,
+            prob_start=1.0,
+            prob_end=0.0,
+            min_round=14,
+            max_round=26,
+            schedule="cosine",
+            seed=1234,
+        )
+
+        # Schedule checks: starts at 1.0, monotonically non-increasing, strictly 0.0 for final 400 updates (600..999)
+        assert abs(ctrl.prob(0) - 1.0) < 1e-9
+        prev_p = 1.0
+        for u in range(1, 600):
+            cur_p = ctrl.prob(u)
+            assert 0.0 <= cur_p <= prev_p + 1e-12
+            prev_p = cur_p
+        for u in range(600, 1000):
+            assert ctrl.prob(u) == 0.0, f"Expected 0.0 at unlocked update {u}, got {ctrl.prob(u)}"
+
+        # Uniformity check over U[14..26] (13 values -> 13,000 samples -> ~1,000/bin)
+        ctrl_u = RandLockController(13000, arch=arch, total_updates=1000, anneal_end=600, seed=99)
+        ctrl_u.reset_episodes(upd=0)
+        assert np.all(ctrl_u.ep_locked)
+        r_samples = ctrl_u.unlock_round
+        assert int(r_samples.min()) == 14 and int(r_samples.max()) == 26
+        counts = np.bincount(r_samples, minlength=27)[14:27]
+        assert np.all(counts > 850) and np.all(counts < 1150), f"Non-uniform U[14..26] counts: {counts.tolist()}"
+        assert abs(float(r_samples.mean()) - 20.0) < 0.15
+
+        # Strict masking below unlock_round, clean unlock at >= unlock_round, and ep_locked_feature transitions
+        ctrl.reset_episodes(upd=0)  # all locked with unlock_round in [14..26]
+        non_locked_cols = np.setdiff1d(np.arange(num_types, dtype=np.int64), act_idx)
+
+        # Below unlock_round (unlock_round - 1): all 9 sends MUST be False, feature == 1.0
+        r_below = ctrl.unlock_round - 1
+        tm_np = np.ones((32, num_types), dtype=np.bool_)
+        tm_p1_np = np.ones((16, num_types), dtype=np.bool_)
+        ext_idx = np.arange(16, dtype=np.int64)
+        n_lk = ctrl.apply_mask_inplace(tm_np, r_below, type_mask_p1=tm_p1_np, ext_indices=ext_idx)
+        assert n_lk == 32
+        assert not np.any(tm_np[:, act_idx])
+        assert not np.any(tm_p1_np[:, act_idx])
+        assert np.all(tm_np[:, non_locked_cols])
+        assert np.all(tm_p1_np[:, non_locked_cols])
+        feat_below = ctrl.ep_locked_feature(r_below)
+        assert feat_below.dtype == np.float32 and np.all(feat_below == 1.0)
+
+        # At unlock_round: all 9 sends MUST remain True, feature == 0.0 (test on PyTorch CPU tensors!)
+        r_at = torch.from_numpy(ctrl.unlock_round.copy())
+        tm_t = torch.ones((32, num_types), dtype=torch.bool)
+        n_lk_at = ctrl.apply_mask_inplace(tm_t, r_at)
+        assert n_lk_at == 0
+        assert bool(tm_t.all().item())
+        feat_at = ctrl.ep_locked_feature(r_at)
+        assert isinstance(feat_at, torch.Tensor) and feat_at.dtype == torch.float32
+        assert bool((feat_at == 0.0).all().item())
+
+        # After anneal_end (upd=600): all episodes reset unlocked, feature == 0.0 even at round 1
+        ctrl.reset_episodes(upd=600)
+        assert not np.any(ctrl.ep_locked)
+        r_early = np.ones((32,), dtype=np.int32)
+        tm_post = np.ones((32, num_types), dtype=np.bool_)
+        assert ctrl.apply_mask_inplace(tm_post, r_early) == 0
+        assert np.all(tm_post)
+        assert np.all(ctrl.ep_locked_feature(r_early) == 0.0)
+
+
+# =============================================================================
+# 5. `scripts/run_nash_psro.py --dry-run` Smoke Test + `py_compile`
+# =============================================================================
+
+
+def test_run_nash_psro_dry_run_and_py_compile() -> None:
+    # py_compile all 4 newly created files
+    for rel in (
+        "rl/nash_psro.py",
+        "rl/rand_lock.py",
+        "scripts/run_nash_psro.py",
+        "tests/test_nash_psro_and_randlock.py",
+    ):
+        py_compile.compile(str(REPO_ROOT / rel), doraise=True)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        v4_sparring = td_p / "v4_sparring_clean"
+        v4_sparring.mkdir()
+        (v4_sparring / "v4_macro_v1.pt").write_bytes(b"stub_v4_ckpt")
+
+        # Reject --search-every != 0
+        bad_search_rejected = False
+        try:
+            run_orchestrator(
+                psro_parse_args(
+                    [
+                        "--arch", "v5",
+                        "--generations", "1",
+                        "--seeds", "701", "702",
+                        "--search-every", "5",
+                        "--dry-run",
+                        "--work-dir", str(td_p / "w_bad1"),
+                        "--log-dir", str(td_p / "l_bad1"),
+                    ]
+                )
+            )
+        except ValueError:
+            bad_search_rejected = True
+        assert bad_search_rejected, "Orchestrator must reject --search-every != 0"
+
+        # Reject baked_W inside --v4-sparring-dir
+        bad_sparring = td_p / "v4_sparring_baked"
+        bad_sparring.mkdir()
+        (bad_sparring / "v4_bc_weighted_baked.pt").write_bytes(b"forbidden")
+        baked_rejected = False
+        try:
+            run_orchestrator(
+                psro_parse_args(
+                    [
+                        "--arch", "v5",
+                        "--generations", "1",
+                        "--seeds", "701", "702",
+                        "--v4-sparring-dir", str(bad_sparring),
+                        "--dry-run",
+                        "--work-dir", str(td_p / "w_bad2"),
+                        "--log-dir", str(td_p / "l_bad2"),
+                    ]
+                )
+            )
+        except ValueError:
+            baked_rejected = True
+        assert baked_rejected, "Orchestrator must forbid baked_W in --v4-sparring-dir"
+
+        # Full CLI subprocess --dry-run for V5 with all flags
+        v5_log = td_p / "logs_v5"
+        v5_work = td_p / "work_v5"
+        proc_v5 = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "run_nash_psro.py"),
+                "--arch", "v5",
+                "--generations", "2",
+                "--updates-per-gen", "1000",
+                "--seeds", "701", "702",
+                "--enable-reserve",
+                "--enable-multi-wait",
+                "--rollout-steps", "256",
+                "--gae-lambda", "0.998",
+                "--v4-sparring-dir", str(v4_sparring),
+                "--search-every", "0",
+                "--work-dir", str(v5_work),
+                "--log-dir", str(v5_log),
+                "--dry-run",
+            ],
+            cwd=str(REPO_ROOT),
+            env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc_v5.returncode == 0, f"V5 dry-run failed:\nSTDOUT:\n{proc_v5.stdout}\nSTDERR:\n{proc_v5.stderr}"
+        assert (v5_log / "payoff_gen1.json").exists()
+        assert (v5_log / "payoff_gen2.json").exists()
+        assert (v5_log / "scorecard.md").exists()
+        assert (v5_log / "scorecard.json").exists()
+        assert (v5_log / "payoff_matrix.json").exists()
+
+        sc_v5 = json.loads((v5_log / "scorecard.json").read_text(encoding="utf-8"))
+        assert len(sc_v5["generations"]) == 2
+        assert sc_v5["config"]["search_every"] == 0
+        assert sc_v5["config"]["exploiter_target_transitions"] == 85_196_800
+        # Verify every train_v5.py command enforces --search-every 0, --shaping 0.0, zero --max-wall-seconds!
+        train_cmds = [c["cmd"] for c in sc_v5["commands"] if "rl/train_v5.py" in c["cmd"]]
+        assert len(train_cmds) == 2 * (2 + 2)  # 2 gens * (2 main seeds + 2 exploiters)
+        for cmd in train_cmds:
+            assert "--max-wall-seconds" not in cmd
+            se_i = cmd.index("--search-every")
+            assert cmd[se_i + 1] == "0"
+            sh_i = cmd.index("--shaping")
+            assert cmd[sh_i + 1] == "0.0"
+            assert "--pfsp-mode" in cmd and cmd[cmd.index("--pfsp-mode") + 1] == "nash"
+            assert "--enable-reserve" in cmd and "--enable-multi-wait" in cmd
+            assert cmd[cmd.index("--rollout-steps") + 1] == "256"
+            assert cmd[cmd.index("--gae-lambda") + 1] == "0.998"
+        main_cmds = [c for c in train_cmds if c[c.index("--mode") + 1] == "23"]
+        assert len(main_cmds) == 4  # 2 gens * 2 seeds
+
+        # Full CLI subprocess --dry-run for V4
+        v4_log = td_p / "logs_v4"
+        v4_work = td_p / "work_v4"
+        proc_v4 = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "run_nash_psro.py"),
+                "--arch", "v4",
+                "--generations", "2",
+                "--updates-per-gen", "1000",
+                "--seeds", "701", "702",
+                "--rollout-steps", "256",
+                "--gae-lambda", "0.998",
+                "--work-dir", str(v4_work),
+                "--log-dir", str(v4_log),
+                "--dry-run",
+            ],
+            cwd=str(REPO_ROOT),
+            env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc_v4.returncode == 0, f"V4 dry-run failed:\nSTDOUT:\n{proc_v4.stdout}\nSTDERR:\n{proc_v4.stderr}"
+        assert (v4_log / "scorecard.md").exists() and (v4_log / "scorecard.json").exists()
+
+
+if __name__ == "__main__":
+    test_exact_nash_rps_dominant_cyclic_and_step3()
+    print("[PASS] test_exact_nash_rps_dominant_cyclic_and_step3")
+    test_v5_payoff_json_schema_compat_and_fail_closed()
+    print("[PASS] test_v5_payoff_json_schema_compat_and_fail_closed")
+    test_payoff_cache_pruning_mixture_eval_and_hygiene()
+    print("[PASS] test_payoff_cache_pruning_mixture_eval_and_hygiene")
+    test_rand_lock_controller_v4_and_v5()
+    print("[PASS] test_rand_lock_controller_v4_and_v5")
+    test_run_nash_psro_dry_run_and_py_compile()
+    print("[PASS] test_run_nash_psro_dry_run_and_py_compile")
+    print("ALL NASH-PSRO & RANDLOCK CPU TESTS PASSED.")

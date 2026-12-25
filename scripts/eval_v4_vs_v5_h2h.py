@@ -47,6 +47,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
     _make_bit_masks_16,
     _make_bit_masks_24,
@@ -225,7 +226,7 @@ def _eval_mixed_half(
                 h_v5 = out_v5["h"]
 
                 # v4 side inference (native 45x1200x64 spatial action space, ZERO snap loss!)
-                o_v4_act = apply_v4_sim2real(o_v4_priv[:, :V4_OBS_DIM], v4_s2r_mask)
+                o_v4_act = apply_v4_sim2real(v5_obs_to_v4_obs(o_v4_priv), v4_s2r_mask)
                 env.get_spatial_type_masks_into(v4_pi, v4_tm_np)
                 v4_tm_g = torch.from_numpy(v4_tm_np).to(device, non_blocking=True)
                 at4, ac4, af4, _, _, _, _, _, h_v4, _, _ = act_spatial_batch(

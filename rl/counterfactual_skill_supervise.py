@@ -56,6 +56,7 @@ from rl.train_spatial import (
     SPATIAL_H,
     SPATIAL_WORDS,
     V4_OBS_DIM,
+    V4_P1_COMPACT_DIM,
     SpatialDFAGruPolicy,
     _is_critic_param,
     _make_adamw_param_groups,
@@ -66,6 +67,7 @@ from rl.train_spatial import (
     apply_sim2real_obs_mask,
     build_sim2real_obs_mask,
     load_spatial_model,
+    reconstruct_v4_p1_from_compact,
     save_spatial_checkpoint,
     unpack_u64_bits_64,
     unpack_u64_bits_1200,
@@ -339,7 +341,7 @@ def harvest_live_roots(
 
     obs0 = np.empty((batch_size, V4_OBS_DIM), dtype=np.uint16)
     tm0 = np.empty((batch_size, SPATIAL_NUM_TYPES), dtype=np.bool_)
-    obs1_c = np.empty((batch_size, OBS_GLOBAL_DIM), dtype=np.uint16) if not is_bot else None
+    obs1_c = np.empty((batch_size, V4_P1_COMPACT_DIM), dtype=np.uint16) if not is_bot else None
     tm1 = np.empty((batch_size, SPATIAL_NUM_TYPES), dtype=np.bool_) if not is_bot else None
     mids = np.empty((batch_size,), dtype=np.int64)
     rew = np.empty((batch_size,), dtype=np.float32)
@@ -460,9 +462,8 @@ def harvest_live_roots(
         at1 = ac1 = af1 = None
         if not is_bot:
             assert opp_model is not None and k_p1 is not None and h1 is not None and o1_full is not None and obs1_c is not None and tm1 is not None
-            o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-            torch.index_select(o0_priv, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+            o1_c_g = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+            reconstruct_v4_p1_from_compact(o0_priv, o1_c_g, swap_cols, out=o1_full)
             o1_act = apply_sim2real_obs_mask(o1_full, opp_s2r) if opp_s2r is not None else o1_full
             tm1_g = torch.from_numpy(tm1).to(device, non_blocking=True)
             at1, ac1, af1, _, _, _, _, _, h1, _, _ = act_spatial_batch(
@@ -537,7 +538,7 @@ def harvest_archive_roots(
 
         obs0 = np.empty((B, V4_OBS_DIM), dtype=np.uint16)
         tm0 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
-        obs1_c = np.empty((B, OBS_GLOBAL_DIM), dtype=np.uint16)
+        obs1_c = np.empty((B, V4_P1_COMPACT_DIM), dtype=np.uint16)
         tm1 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
         mids = np.empty((B,), dtype=np.int64)
         rew = np.empty((B,), dtype=np.float32)
@@ -584,9 +585,8 @@ def harvest_archive_roots(
 
             o0_priv = torch.from_numpy(obs0).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
             o0_act = apply_sim2real_obs_mask(o0_priv, s2r_pol)
-            o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-            torch.index_select(o0_priv, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+            o1_c_g = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+            reconstruct_v4_p1_from_compact(o0_priv, o1_c_g, swap_cols, out=o1_full)
             o1_act = apply_sim2real_obs_mask(o1_full, opp_s2r) if opp_s2r is not None else o1_full
             tm0_g = torch.from_numpy(tm0).to(device, non_blocking=True)
             tm1_g = torch.from_numpy(tm1).to(device, non_blocking=True)
@@ -658,7 +658,7 @@ def evaluate_counterfactual_batch(
 
     obs0 = np.empty((S, V4_OBS_DIM), dtype=np.uint16)
     tm0 = np.empty((S, SPATIAL_NUM_TYPES), dtype=np.bool_)
-    obs1_c = np.empty((S, OBS_GLOBAL_DIM), dtype=np.uint16) if not is_bot else None
+    obs1_c = np.empty((S, V4_P1_COMPACT_DIM), dtype=np.uint16) if not is_bot else None
     tm1 = np.empty((S, SPATIAL_NUM_TYPES), dtype=np.bool_) if not is_bot else None
     mids = np.empty((S,), dtype=np.int64)
     rew = np.empty((S,), dtype=np.float32)
@@ -863,9 +863,8 @@ def evaluate_counterfactual_batch(
         at1 = ac1 = af1 = None
         if not is_bot:
             assert opp_model is not None and k_p1 is not None and h_p1 is not None and o1_full is not None and obs1_c is not None and tm1 is not None
-            o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-            torch.index_select(o0_priv_g, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+            o1_c_g = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
+            reconstruct_v4_p1_from_compact(o0_priv_g, o1_c_g, swap_cols, out=o1_full)
             o1_act_g = apply_sim2real_obs_mask(o1_full, opp_s2r) if opp_s2r is not None else o1_full
             tm1_g = torch.from_numpy(tm1).to(device, non_blocking=True)
 

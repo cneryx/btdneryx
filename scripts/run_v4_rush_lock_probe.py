@@ -64,9 +64,11 @@ from rl.train_spatial import (
     SPATIAL_NUM_TYPES,
     V4_MASK_VERSION,
     V4_OBS_DIM,
+    V4_P1_COMPACT_DIM,
     SpatialDFAGruPolicy,
     _make_bit_masks_64,
     _make_v4_swap_cols,
+    reconstruct_v4_p1_from_compact,
     apply_rush_lock_mask_inplace,
     apply_sim2real_obs_mask,
     build_sim2real_obs_mask,
@@ -911,7 +913,7 @@ def _run_batch_games(
     env.set_seed(int(seed_base) & 0xFFFFFFFFFFFFFFFF)
     obs0 = np.empty((B, V4_OBS_DIM), dtype=np.uint16)
     tm0 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
-    obs1_c = np.empty((B, OBS_GLOBAL_DIM), dtype=np.uint16)
+    obs1_c = np.empty((B, V4_P1_COMPACT_DIM), dtype=np.uint16)
     tm1 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
     mids = np.empty((B,), dtype=np.int64)
     rew = np.empty((B,), dtype=np.float32)
@@ -956,8 +958,7 @@ def _run_batch_games(
 
         o0_raw = torch.from_numpy(obs0).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
         o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-        o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-        torch.index_select(o0_raw, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+        reconstruct_v4_p1_from_compact(o0_raw, o1_g28, swap_cols, out=o1_full)
 
         active_np = ~finished
         active_g = torch.from_numpy(active_np).to(device, non_blocking=True)

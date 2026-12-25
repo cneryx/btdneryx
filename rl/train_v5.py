@@ -47,7 +47,13 @@ from torch.nn.utils.rnn import PackedSequence
 
 import btdb_env
 
-V5_OBS_DIM = int(btdb_env.V5_OBS_DIM)                             # 1030
+V5_BASE_OBS_DIM = int(getattr(btdb_env, "V5_BASE_OBS_DIM", 1030))
+V5_OBS_DIM = int(btdb_env.V5_OBS_DIM)                             # 1102
+V5_EXTRA_LEAD_FRAC_START = int(getattr(btdb_env, "V5_EXTRA_LEAD_FRAC_START", 1030))
+V5_EXTRA_ECON_START = int(getattr(btdb_env, "V5_EXTRA_ECON_START", 1094))
+OBS_EXTRA_LEAD_FRAC_DIM = int(getattr(btdb_env, "OBS_EXTRA_LEAD_FRAC_DIM", 64))
+OBS_EXTRA_ECON_DIM = int(getattr(btdb_env, "OBS_EXTRA_ECON_DIM", 8))
+OBS_EXTRA_DIM = int(getattr(btdb_env, "OBS_EXTRA_DIM", 72))
 V5_NUM_TYPES = int(btdb_env.V5_NUM_TYPES)                         # 51
 V5_PTR_TYPE_START = int(btdb_env.V5_PTR_TYPE_START)               # 6
 V5_NUM_PTR_TYPES = int(btdb_env.V5_NUM_PTR_TYPES)                 # 14
@@ -59,14 +65,15 @@ V5_PRIV_INTENT_OFFSET = int(btdb_env.V5_PRIV_INTENT_OFFSET)       # 994
 V5_PRIV_INTENT_DIM = int(btdb_env.V5_PRIV_INTENT_DIM)             # 10
 V5_COMBAT_TAIL_OFFSET = int(btdb_env.V5_COMBAT_TAIL_OFFSET)       # 1004
 V5_COMBAT_PLAYER_DIM = int(btdb_env.V5_COMBAT_PLAYER_DIM)         # 13
-V5_P1_COMPACT_DIM = int(btdb_env.V5_P1_COMPACT_DIM)               # 38
+V5_P1_COMPACT_DIM = int(btdb_env.V5_P1_COMPACT_DIM)               # 46
 V5_ACTION_NAMES: Tuple[str, ...] = tuple(str(x) for x in btdb_env.V5_ACTION_NAMES)
 V5_MASK_VERSION: str = str(getattr(btdb_env, "V5_MASK_VERSION", "unknown"))
 
 OBS_GLOBAL_DIM = int(getattr(btdb_env, "GLOBAL_FEAT_DIM", 28))
 BLOON_HIST_DIM = int(getattr(btdb_env, "BLOON_HIST_DIM", 96))
 PLAYER_TOWERS_DIM = int(getattr(btdb_env, "PLAYER_TOWERS_DIM", 288))
-V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                             # 994
+V4_BASE_OBS_DIM = int(getattr(btdb_env, "V4_BASE_OBS_DIM", 994))
+V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                             # 1066
 V4_SENT_HIST_OFFSET = int(getattr(btdb_env, "V4_SENT_HIST_OFFSET", 802))
 
 SPATIAL_CELLS = int(btdb_env.SPATIAL_CELLS)                       # 1200
@@ -133,11 +140,12 @@ def sample_strategy_z_mix(
 
 def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
     """
-    Exact real-BTDB1 partial-observability mask for V5 (1030-dim):
+    Exact real-BTDB1 partial-observability mask for V5 (`1102`-dim):
       - round_all_spawned (3), stall_timer_s (4)
       - opp.cash (16), opp.eco (17), opp.spikes_left (27)
       - opp_towers[0..23] private slots: ability_ready (+8), bank_norm (+10), target_mode (+11)
       - V5 privileged tail indices: own queued unspawned incoming_sends (1004..1008) & opp min_ability_cd (1025)
+      - Keeps ALL 72 screen-legal Priority #3 tail dims `[1030..1102)` (`64 lead_frac + 8 econ`) UNMASKED (1.0)!
     """
     m = torch.ones((obs_dim,), dtype=dtype, device=device)
     for idx in (3, 4, 16, 17, 27):
@@ -148,7 +156,7 @@ def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dty
         for off in (8, 10, 11):
             if base + off < obs_dim:
                 m[base + off] = 0.0
-    if obs_dim >= V5_OBS_DIM:
+    if obs_dim >= V5_BASE_OBS_DIM:
         for idx in getattr(btdb_env, "V5_SIM2REAL_PRIVILEGED_TAIL_INDICES", (1004, 1005, 1006, 1007, 1008, 1025)):
             if idx < obs_dim:
                 m[idx] = 0.0
@@ -193,9 +201,10 @@ def _make_bit_masks_16(device: torch.device) -> torch.Tensor:
 
 def _make_v5_swap_cols(device: torch.device) -> Tuple[torch.Tensor, torch.Tensor]:
     """
-    Column permutations for GPU reconstruction of full V5 P1 obs from P0 obs + compact P1 (38):
+    Column permutations for GPU reconstruction of full V5 P1 obs (`1102`) from P0 obs + compact P1 (`46`):
       - `v4_swap`: permutes `[28..994)` swapping AI bloons, towers, and Sent bloons (keeping 6 map scalars)
-      - `tail_swap`: permutes `[1004..1030)` swapping own/opp 13-dim combat tails
+      - `tail_swap`: permutes `[1004..1094)` swapping own/opp 13-dim combat tails (`[1004..1030)`) AND
+        own/opp 32-dim per-bucket `lead_frac` blocks (`[1030..1062) <-> [1062..1094)`)
     """
     b0 = OBS_GLOBAL_DIM
     b1 = b0 + BLOON_HIST_DIM
@@ -205,6 +214,7 @@ def _make_v5_swap_cols(device: torch.device) -> Tuple[torch.Tensor, torch.Tensor
     s0 = V4_SENT_HIST_OFFSET
     s1 = s0 + BLOON_HIST_DIM
     s2 = s1 + BLOON_HIST_DIM
+    assert s2 == V4_BASE_OBS_DIM, f"Expected V4_BASE_OBS_DIM={s2}, got {V4_BASE_OBS_DIM}"
     v4_cols = (
         list(range(b1, t0))
         + list(range(b0, b1))
@@ -217,7 +227,18 @@ def _make_v5_swap_cols(device: torch.device) -> Tuple[torch.Tensor, torch.Tensor
     c0 = V5_COMBAT_TAIL_OFFSET
     c1 = c0 + V5_COMBAT_PLAYER_DIM
     c2 = c1 + V5_COMBAT_PLAYER_DIM
-    tail_cols = list(range(c1, c2)) + list(range(c0, c1))
+    assert c2 == V5_EXTRA_LEAD_FRAC_START
+    lf0 = V5_EXTRA_LEAD_FRAC_START
+    lf_half = OBS_EXTRA_LEAD_FRAC_DIM // 2
+    lf1 = lf0 + lf_half
+    lf2 = lf1 + lf_half
+    assert lf2 == V5_EXTRA_ECON_START
+    tail_cols = (
+        list(range(c1, c2))
+        + list(range(c0, c1))
+        + list(range(lf1, lf2))
+        + list(range(lf0, lf1))
+    )
     return (
         torch.tensor(v4_cols, dtype=torch.int64, device=device),
         torch.tensor(tail_cols, dtype=torch.int64, device=device),
@@ -230,13 +251,33 @@ def reconstruct_v5_p1_from_compact(
     v4_swap_cols: torch.Tensor,
     tail_swap_cols: torch.Tensor,
 ) -> torch.Tensor:
-    """Reconstructs exact `(B, 1030)` P1 V5 obs from `(B, 1030)` P0 obs and `(B, 38)` compact P1 obs."""
+    """Reconstructs exact `(B, 1102)` P1 V5 obs from `(B, 1102)` P0 obs and `(B, 46)` compact P1 obs."""
     out = torch.empty_like(obs_p0)
+    intent_end = OBS_GLOBAL_DIM + V5_PRIV_INTENT_DIM
     out[:, :OBS_GLOBAL_DIM] = obs_p1_compact[:, :OBS_GLOBAL_DIM]
-    out[:, OBS_GLOBAL_DIM:V4_OBS_DIM] = obs_p0.index_select(1, v4_swap_cols)
-    out[:, V5_PRIV_INTENT_OFFSET:V5_COMBAT_TAIL_OFFSET] = obs_p1_compact[:, OBS_GLOBAL_DIM:V5_P1_COMPACT_DIM]
-    out[:, V5_COMBAT_TAIL_OFFSET:V5_OBS_DIM] = obs_p0.index_select(1, tail_swap_cols)
+    out[:, OBS_GLOBAL_DIM:V4_BASE_OBS_DIM] = obs_p0.index_select(1, v4_swap_cols)
+    out[:, V5_PRIV_INTENT_OFFSET:V5_COMBAT_TAIL_OFFSET] = obs_p1_compact[:, OBS_GLOBAL_DIM:intent_end]
+    out[:, V5_COMBAT_TAIL_OFFSET:V5_EXTRA_ECON_START] = obs_p0.index_select(1, tail_swap_cols)
+    out[:, V5_EXTRA_ECON_START:V5_OBS_DIM] = obs_p1_compact[:, intent_end:V5_P1_COMPACT_DIM]
     return out
+
+
+def v5_obs_to_v4_obs(obs_v5):
+    """
+    Extracts exact bit-identical `(..., V4_OBS_DIM=1066)` V4 obs from `(..., V5_OBS_DIM=1102)` V5 obs:
+    concatenates `[0..994)` (`V4_BASE_OBS_DIM`) with `[1030..1102)` (`72` screen-legal extra tail),
+    skipping V5-only `[994..1030)` (`10` private intent + `26` combat tail).
+    Supports both `torch.Tensor` and `np.ndarray`.
+    """
+    if isinstance(obs_v5, torch.Tensor):
+        return torch.cat(
+            (obs_v5[..., :V4_BASE_OBS_DIM], obs_v5[..., V5_EXTRA_LEAD_FRAC_START:V5_OBS_DIM]),
+            dim=-1,
+        )
+    return np.concatenate(
+        (obs_v5[..., :V4_BASE_OBS_DIM], obs_v5[..., V5_EXTRA_LEAD_FRAC_START:V5_OBS_DIM]),
+        axis=-1,
+    )
 
 
 def unpack_u64_bits_128(bits_i64: torch.Tensor, bit_masks_64: torch.Tensor) -> torch.Tensor:
@@ -1295,9 +1336,40 @@ def save_v5_checkpoint(
     os.replace(tmp, str(p))
 
 
+def _adapt_v5_state_dict(
+    sd: Dict[str, torch.Tensor],
+    target_obs_dim: int = V5_OBS_DIM,
+    z_dim: int = 4,
+) -> Dict[str, torch.Tensor]:
+    """
+    Zero-pad compatibility adapter for legacy V5 checkpoints (e.g. `1030 -> 1102`):
+    inserts zero columns for the new obs tail `[old_obs_dim..target_obs_dim)` BEFORE the
+    trailing `z_dim` columns of `enc.0.weight` and `critic_enc.0.weight` so both unconditioned
+    (`z=None`) and strategy-conditioned (`z!=0`) forward passes have exact `0.00e+00` logit drift!
+    """
+    out = dict(sd)
+    target_in = int(target_obs_dim) + int(z_dim)
+    for key in ("enc.0.weight", "critic_enc.0.weight"):
+        w = out.get(key)
+        if w is not None and w.shape[1] < target_in:
+            old_in = int(w.shape[1])
+            old_obs = old_in - int(z_dim)
+            if old_obs < 0:
+                raise ValueError(
+                    f"Cannot adapt {key}: shape={tuple(w.shape)} incompatible with z_dim={z_dim}"
+                )
+            pad = torch.zeros((w.shape[0], target_in - old_in), dtype=w.dtype, device=w.device)
+            if z_dim > 0:
+                out[key] = torch.cat((w[:, :old_obs], pad, w[:, old_obs:]), dim=1).contiguous()
+            else:
+                out[key] = torch.cat((w, pad), dim=1).contiguous()
+    return out
+
+
 def load_v5_model(
     path: str,
     device: torch.device,
+    target_obs_dim: int = V5_OBS_DIM,
     expected_sim_hash: str = "",
     allow_hash_mismatch: bool = False,
 ) -> Tuple[V5DFAGruPolicy, dict]:
@@ -1323,18 +1395,22 @@ def load_v5_model(
             print(f"[WARN] {msg} (--allow-hash-mismatch enabled)", file=sys.stderr, flush=True)
         else:
             raise ValueError(f"{msg} (pass --allow-hash-mismatch to override)")
+    ckpt_obs_dim = int(ckpt.get("obs_dim", target_obs_dim))
+    z_dim = int(ckpt.get("z_dim", 4))
+    obs_dim = max(ckpt_obs_dim, int(target_obs_dim))
     model = V5DFAGruPolicy(
-        obs_dim=int(ckpt.get("obs_dim", V5_OBS_DIM)),
+        obs_dim=obs_dim,
         num_types=int(ckpt.get("num_types", V5_NUM_TYPES)),
         spatial_arch=str(ckpt.get("spatial_arch", "oracle_ptr")),
-        z_dim=int(ckpt.get("z_dim", 4)),
+        z_dim=z_dim,
         hidden=int(ckpt.get("hidden", 512)),
         gru_dim=int(ckpt.get("gru_dim", 384)),
         ptr_dim=int(ckpt.get("ptr_dim", 64)),
         oracle_feat_dim=int(ckpt.get("oracle_feat_dim", V5_ORACLE_FEAT_DIM)),
         spatial_feat_dim=int(ckpt.get("spatial_feat_dim", SPATIAL_FEAT_DIM)),
     ).to(device)
-    model.load_state_dict(ckpt["model"], strict=True)
+    sd_adapted = _adapt_v5_state_dict(ckpt["model"], target_obs_dim=obs_dim, z_dim=z_dim)
+    model.load_state_dict(sd_adapted, strict=True)
     return model, ckpt
 
 
@@ -1393,7 +1469,7 @@ def _act_v4_pool_batch(
     dev = obs1_v4_priv_gpu.device
     use_cuda = dev.type == "cuda"
 
-    o4_priv = obs1_v4_priv_gpu[:, :V4_OBS_DIM]
+    o4_priv = v5_obs_to_v4_obs(obs1_v4_priv_gpu)
     o4_masked = apply_v4_s2r_fn(o4_priv, v4_s2r_mask) if any(v4_sim2real_flags) else o4_priv
 
     at_all = torch.zeros((B,), dtype=torch.int64, device=dev)
@@ -1748,10 +1824,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
     opt_critic = torch.optim.AdamW(critic_groups, **adam_kwargs)
 
     if args.resume and init_ckpt_dict is not None:
-        if "opt_actor" in init_ckpt_dict:
-            opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
-        if "opt_critic" in init_ckpt_dict:
-            opt_critic.load_state_dict(init_ckpt_dict["opt_critic"])
+        if int(init_ckpt_dict.get("obs_dim", V5_OBS_DIM)) == V5_OBS_DIM:
+            if "opt_actor" in init_ckpt_dict:
+                opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
+            if "opt_critic" in init_ckpt_dict:
+                opt_critic.load_state_dict(init_ckpt_dict["opt_critic"])
+        else:
+            print(
+                f"[V5] obs_dim expanded ({init_ckpt_dict.get('obs_dim')} -> {V5_OBS_DIM}); "
+                "starting fresh AdamW optimizer moments for zero-padded checkpoint.",
+                flush=True,
+            )
 
     # PFSP League & Self-Play partitioning of external P1 slots
     league_sds: List[Dict[str, torch.Tensor]] = []

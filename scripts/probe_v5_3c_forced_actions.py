@@ -70,6 +70,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
     V5_PTR_TYPE_START,
     V5DFAGruPolicy,
@@ -522,7 +523,7 @@ def harvest_natural_roots_for_opponent(
         o1_priv = torch.from_numpy(o1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
         mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
         o0_act = apply_v5_sim2real(o0_priv, v5_s2r_mask)
-        o1_act = apply_v4_sim2real(o1_priv[:, :V4_OBS_DIM], v4_s2r_mask)
+        o1_act = apply_v4_sim2real(v5_obs_to_v4_obs(o1_priv), v4_s2r_mask)
 
         # Evaluate P0 actor/critic forward entering this step (for root selection + rollout)
         tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
@@ -848,7 +849,7 @@ def harvest_chained_farm_upgrade_roots(
         o1_priv = torch.from_numpy(o1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
         mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
         o0_act = apply_v5_sim2real(o0_priv, v5_s2r_mask)
-        o1_act = apply_v4_sim2real(o1_priv[:, :V4_OBS_DIM], v4_s2r_mask)
+        o1_act = apply_v4_sim2real(v5_obs_to_v4_obs(o1_priv), v4_s2r_mask)
 
         tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
         pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)
@@ -1070,7 +1071,7 @@ def evaluate_roots_paired_crn(
             o1_priv = torch.from_numpy(o1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
             mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
             o0_act = apply_v5_sim2real(o0_priv, v5_s2r_mask)
-            o1_act = apply_v4_sim2real(o1_priv[:, :V4_OBS_DIM], v4_s2r_mask)
+            o1_act = apply_v4_sim2real(v5_obs_to_v4_obs(o1_priv), v4_s2r_mask)
 
             tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
             pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)

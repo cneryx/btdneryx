@@ -38,6 +38,7 @@ from rl.train_spatial import (
     SPATIAL_FEAT_DIM,
     SPATIAL_NUM_TYPES,
     V4_OBS_DIM,
+    V4_P1_COMPACT_DIM,
     V4_SENT_HIST_OFFSET,
     SpatialDFAGruPolicy,
     _PackedSpatialH2DBuffer,
@@ -199,7 +200,7 @@ def test_rush_lock_blocks_before_r18_and_unblocks_at_r18_real_env() -> None:
     )
     o0 = np.empty((n_chk, V4_OBS_DIM), dtype=np.uint16)
     tm0_r = np.empty((n_chk, SPATIAL_NUM_TYPES), dtype=np.bool_)
-    o1 = np.empty((n_chk, OBS_GLOBAL_DIM), dtype=np.uint16)
+    o1 = np.empty((n_chk, V4_P1_COMPACT_DIM), dtype=np.uint16)
     tm1_r = np.empty((n_chk, SPATIAL_NUM_TYPES), dtype=np.bool_)
     ep_all_locked = np.ones((n_chk,), dtype=np.bool_)
     ext_chk = np.arange(n_chk, dtype=np.int64)
@@ -355,7 +356,7 @@ def test_buf_tmask_matches_tm_in_and_ppo_ratio_exact() -> None:
 
     for t in range(T):
         pack.np_o0[:] = _encode_bf16_round(rounds)
-        pack.np_o1[:] = pack.np_o0[:, :OBS_GLOBAL_DIM]
+        pack.np_o1[:] = pack.np_o0[:, :V4_P1_COMPACT_DIM]
         pack.np_tm0.fill(True)
         pack.np_tm1.fill(True)
         pack.np_done.fill(0.0)

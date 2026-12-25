@@ -78,6 +78,7 @@ from rl.train_v5 import (
     V5_NUM_TYPES,
     V5_OBS_DIM,
     V5_ORACLE_K_DEFAULT,
+    v5_obs_to_v4_obs,
 )
 from scripts.test_dfa_feasibility import (
     DFAReferenceController,
@@ -461,7 +462,7 @@ class OpponentPool:
     def obs_p0_v4_u16(self) -> np.ndarray:
         if self.kind == "bot":
             return self.obs0_v4_bot
-        return self.obs0_v5[:, :V4_OBS_DIM]
+        return v5_obs_to_v4_obs(self.obs0_v5)
 
     def teacher_labels(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         o0_f32 = _bf16_u16_to_f32(self.obs0_v5)
@@ -516,7 +517,7 @@ class OpponentPool:
             )
         elif self.kind == "v4_neural":
             assert self.opp_model is not None and self.opp_k_table is not None and self.opp_h is not None
-            o1_priv = torch.from_numpy(self.obs1_v5[:, :V4_OBS_DIM]).view(torch.bfloat16).to(
+            o1_priv = torch.from_numpy(v5_obs_to_v4_obs(self.obs1_v5)).view(torch.bfloat16).to(
                 self.device, dtype=self.amp_dtype, non_blocking=True
             )
             o1_act = apply_sim2real_obs_mask(o1_priv, self.opp_s2r) if self.opp_s2r is not None else o1_priv

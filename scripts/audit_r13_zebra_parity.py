@@ -56,6 +56,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
 )
 from scripts.eval_decoding_ablation import (
@@ -324,7 +325,7 @@ def run_forensic_trace(
                         traces[i]["checkpoints"]["first_zebra_arrival"] = snapshot_summary(st, exp_sends[i])
 
         # Policy inference
-        o_exp_raw = torch.from_numpy(obs0[:, :V4_OBS_DIM]).view(torch.bfloat16).to(
+        o_exp_raw = torch.from_numpy(v5_obs_to_v4_obs(obs0)).view(torch.bfloat16).to(
             device, dtype=amp_dtype, non_blocking=True
         )
         o_exp_act = apply_sim2real_obs_mask(o_exp_raw, s2r_mask)

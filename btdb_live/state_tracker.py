@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 from .config import (
     ACE_ZONES,
+    BLOON_KIND_LEAD,
     BUCKET_FEAT_DIM,
     DART_ZONES,
     FARM_SLOTS,
@@ -25,10 +26,14 @@ from .config import (
     NUM_ACTIONS,
     NUM_SENDS,
     OBS_DIM,
+    OBS_EXTRA_DIM,
+    OBS_EXTRA_ECON_DIM,
+    OBS_EXTRA_LEAD_FRAC_DIM,
+    SendSpec,
     TOWER_FEAT_DIM,
     TRACK_BUCKETS,
 )
-from .vision import DetectedOppTower, HudReading
+from .vision import DetectedBloon, DetectedOppTower, HudReading
 
 
 KIND_DART = 0
@@ -179,6 +184,11 @@ class LiveStateTracker:
 
         self.towers: List[TrackedTower] = []
         self.opp_towers: List[DetectedOppTower] = []
+        # Screen-legal Priority #3 rolling event histories (exact parity with crates/btdb-sim/src/state.rs)
+        self.opp_farm_sells_history: List[Tuple[float, float]] = []   # (time_s, visible_sell_val)
+        self.opp_sent_groups_history: List[Tuple[float, float]] = []  # (time_s, send_cost)
+        self.opp_cum_visible_eco_gain: float = 0.0
+        self._prev_opp_farms: List[DetectedOppTower] = []
         self.spike_piles_xyr: List[Tuple[float, float, int]] = []  # (x, y, placed_round)
         self._next_tower_id: int = 1
         self._pending: Optional[PendingExpectation] = None
@@ -226,6 +236,228 @@ class LiveStateTracker:
                 t.smfc_rem = max(0.0, t.smfc_rem - dt)
             if t.ace_path_cd > 0.0:
                 t.ace_path_cd = max(0.0, t.ace_path_cd - dt)
+        self.prune_econ_histories()
+
+    # ------------------------------------------------------------------
+    # Screen-legal Priority #3 helpers (exact parity with obs.rs/state.rs)
+    # ------------------------------------------------------------------
+
+    def farm_total_invested(self, path1: int, path2: int) -> float:
+        """Total visible cash invested in a Banana Farm at `(path1, path2)`."""
+        p1 = max(0, min(4, int(path1)))
+        p2 = max(0, min(4, int(path2)))
+        total = float(self.specs.farm.base_cost)
+        for i in range(p1):
+            total += float(self.specs.farm.path1_costs[i])
+        for i in range(p2):
+            total += float(self.specs.farm.path2_costs[i])
+        return total
+
+    def farm_visible_sell_value(self, path1: int, path2: int) -> float:
+        """Screen-legal sell value matching `Tower::visible_sell_value` (excludes hidden bank balance)."""
+        return float(math.floor(self.farm_total_invested(path1, path2) * self.specs.sell_ratio))
+
+    def farm_income_per_round(self, path1: int, path2: int) -> float:
+        """Screen-legal per-round Banana Farm income matching `Tower::farm_income_per_round`."""
+        p1 = max(0, min(4, int(path1)))
+        p2 = max(0, min(4, int(path2)))
+        if p2 >= 3:
+            p1_idx = min(2, p1)
+            if p2 >= 4:
+                return float(self.specs.farm_bia_income_by_p1[p1_idx])
+            return float(self.specs.farm_bank_income_by_p1[p1_idx])
+        bunches = float(self.specs.farm_bunches_per_round[p1])
+        val = float(self.specs.farm_value_per_bunch[p1])
+        if p2 >= 2:
+            val *= float(self.specs.farm_valuable_mult)
+        return bunches * val
+
+    def prune_econ_histories(self, max_age_s: float = 10.0) -> None:
+        """Prune rolling farm-sell and visible-send event histories older than `max_age_s`."""
+        now = self.time_s
+        cutoff = max_age_s + 1e-3
+        if self.opp_farm_sells_history:
+            self.opp_farm_sells_history = [
+                (ts, val) for (ts, val) in self.opp_farm_sells_history if (now - ts) <= cutoff
+            ]
+        if self.opp_sent_groups_history:
+            self.opp_sent_groups_history = [
+                (ts, cost) for (ts, cost) in self.opp_sent_groups_history if (now - ts) <= cutoff
+            ]
+
+    def record_opp_farm_sell(self, sell_value: float, time_s: Optional[float] = None) -> None:
+        """Record a visibly sold opponent Banana Farm into the rolling 3s/10s sell history."""
+        ts = self.time_s if time_s is None else float(time_s)
+        self.opp_farm_sells_history.append((ts, max(0.0, float(sell_value))))
+
+    def record_opp_visible_send(
+        self,
+        send_or_cost: Union[SendSpec, float],
+        eco_delta: Optional[float] = None,
+        time_s: Optional[float] = None,
+    ) -> None:
+        """
+        Record an opponent-sent bloon group visibly spawned onto our track.
+        Accepts either a `SendSpec` or `(send_cost, eco_delta)`.
+        """
+        ts = self.time_s if time_s is None else float(time_s)
+        if isinstance(send_or_cost, SendSpec):
+            cost = float(send_or_cost.cost)
+            ed = float(send_or_cost.eco_delta) if eco_delta is None else float(eco_delta)
+        else:
+            cost = float(send_or_cost)
+            ed = 0.0 if eco_delta is None else float(eco_delta)
+        self.opp_sent_groups_history.append((ts, max(0.0, cost)))
+        self.opp_cum_visible_eco_gain += ed
+
+    def update_opp_towers(
+        self,
+        opp_towers: List[DetectedOppTower],
+        match_radius: float = 36.0,
+    ) -> None:
+        """
+        Update visible opponent towers and automatically log disappeared Banana Farms
+        as screen-legal farm sell events in `opp_farm_sells_history`.
+        """
+        cur_farms = [t for t in opp_towers if t.kind == KIND_FARM]
+        if self._prev_opp_farms:
+            r2 = float(match_radius) * float(match_radius)
+            used = [False] * len(cur_farms)
+            for pf in self._prev_opp_farms:
+                best_j = -1
+                best_d2 = r2
+                for j, cf in enumerate(cur_farms):
+                    if used[j]:
+                        continue
+                    dx = pf.x - cf.x
+                    dy = pf.y - cf.y
+                    d2 = dx * dx + dy * dy
+                    if d2 <= best_d2:
+                        best_d2 = d2
+                        best_j = j
+                if best_j >= 0:
+                    used[best_j] = True
+                else:
+                    self.record_opp_farm_sell(self.farm_visible_sell_value(pf.path1, pf.path2))
+        self.opp_towers = list(opp_towers)
+        self._prev_opp_farms = cur_farms
+
+    @staticmethod
+    def compute_lead_frac_buckets(bloons: Sequence[DetectedBloon]) -> np.ndarray:
+        """
+        Compute exact 16-bucket per-bucket `lead_frac` in `[0.0, 1.0]` for a single track,
+        matching `crates/btdb-sim/src/obs.rs::write_player_lead_frac_pair`.
+        """
+        out = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        if not bloons:
+            return out
+        counts = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        leads = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+        for b in bloons:
+            idx = max(0, min(TRACK_BUCKETS - 1, int(b.bucket)))
+            c = float(max(0.0, b.count_est))
+            if c <= 0.0:
+                continue
+            counts[idx] += c
+            if int(b.kind) == BLOON_KIND_LEAD:
+                leads[idx] += c
+        nz = counts > 0.0
+        out[nz] = leads[nz] / counts[nz]
+        return out
+
+    @classmethod
+    def compute_extra_lead_frac_tail(
+        cls,
+        self_ai_bloons: Sequence[DetectedBloon],
+        self_sent_bloons: Sequence[DetectedBloon],
+        opp_ai_bloons: Sequence[DetectedBloon],
+        opp_sent_bloons: Sequence[DetectedBloon],
+    ) -> np.ndarray:
+        """
+        Build the exact 64-dim per-bucket `lead_frac` vector matching `obs.rs::write_extra_lead_frac_tail`:
+          `[0..16) self_ai, [16..32) self_sent, [32..48) opp_ai, [48..64) opp_sent`.
+        """
+        out = np.zeros((OBS_EXTRA_LEAD_FRAC_DIM,), dtype=np.float32)
+        out[0:TRACK_BUCKETS] = cls.compute_lead_frac_buckets(self_ai_bloons)
+        out[TRACK_BUCKETS : 2 * TRACK_BUCKETS] = cls.compute_lead_frac_buckets(self_sent_bloons)
+        out[2 * TRACK_BUCKETS : 3 * TRACK_BUCKETS] = cls.compute_lead_frac_buckets(opp_ai_bloons)
+        out[3 * TRACK_BUCKETS : 4 * TRACK_BUCKETS] = cls.compute_lead_frac_buckets(opp_sent_bloons)
+        return out
+
+    def compute_screen_legal_econ_scalars(
+        self,
+        opp_towers: Optional[List[DetectedOppTower]] = None,
+    ) -> np.ndarray:
+        """
+        Compute the exact 8 100% live-screen-legal opponent & own economic summary scalars
+        matching `crates/btdb-sim/src/obs.rs::write_extra_econ_scalars`:
+          0: `opp_visible_farm_income_per_round / 5000.0`
+          1: `opp_visible_farm_sell_liquidity / 10000.0`
+          2: `opp_farm_sold_last_3s / 5000.0`
+          3: `opp_farm_sold_last_10s / 10000.0`
+          4: `opp_visible_send_spend_last_6s / 5000.0`
+          5: `opp_cum_visible_eco_gain / 1000.0`
+          6: `own_farm_sell_liquidity / 10000.0`
+          7: `own_farm_income_per_round / 5000.0`
+        """
+        o_towers = self.opp_towers if opp_towers is None else opp_towers
+        now = self.time_s
+
+        opp_farm_inc = 0.0
+        opp_farm_liq = 0.0
+        for ot in o_towers:
+            if ot.kind == KIND_FARM:
+                opp_farm_inc += self.farm_income_per_round(ot.path1, ot.path2)
+                opp_farm_liq += self.farm_visible_sell_value(ot.path1, ot.path2)
+
+        opp_sold_3s = 0.0
+        opp_sold_10s = 0.0
+        for ts, sell_val in self.opp_farm_sells_history:
+            age = now - ts
+            if -1e-4 <= age <= 10.0 + 1e-4:
+                opp_sold_10s += sell_val
+                if age <= 3.0 + 1e-4:
+                    opp_sold_3s += sell_val
+
+        opp_send_spend_6s = 0.0
+        for ts, cost in self.opp_sent_groups_history:
+            age = now - ts
+            if -1e-4 <= age <= 6.0 + 1e-4:
+                opp_send_spend_6s += cost
+
+        own_farm_liq = 0.0
+        own_farm_inc = 0.0
+        for t in self.towers:
+            if t.kind == KIND_FARM:
+                own_farm_liq += math.floor(t.total_invested * self.specs.sell_ratio) + t.bank_balance
+                own_farm_inc += self.farm_income_per_round(t.path1, t.path2)
+
+        out = np.zeros((OBS_EXTRA_ECON_DIM,), dtype=np.float32)
+        out[0] = float(np.clip(opp_farm_inc / 5000.0, 0.0, 10.0))
+        out[1] = float(np.clip(opp_farm_liq / 10000.0, 0.0, 20.0))
+        out[2] = float(np.clip(opp_sold_3s / 5000.0, 0.0, 20.0))
+        out[3] = float(np.clip(opp_sold_10s / 10000.0, 0.0, 20.0))
+        out[4] = float(np.clip(opp_send_spend_6s / 5000.0, 0.0, 20.0))
+        out[5] = float(np.clip(self.opp_cum_visible_eco_gain / 1000.0, -5.0, 10.0))
+        out[6] = float(np.clip(own_farm_liq / 10000.0, 0.0, 20.0))
+        out[7] = float(np.clip(own_farm_inc / 5000.0, 0.0, 10.0))
+        return out
+
+    def build_extra_obs_tail(
+        self,
+        self_ai_bloons: Sequence[DetectedBloon],
+        self_sent_bloons: Sequence[DetectedBloon],
+        opp_ai_bloons: Sequence[DetectedBloon],
+        opp_sent_bloons: Sequence[DetectedBloon],
+        opp_towers: Optional[List[DetectedOppTower]] = None,
+    ) -> np.ndarray:
+        """Build the exact 72-dim Priority #3 extra observation tail (`64 lead_frac + 8 econ scalars`)."""
+        out = np.zeros((OBS_EXTRA_DIM,), dtype=np.float32)
+        out[:OBS_EXTRA_LEAD_FRAC_DIM] = self.compute_extra_lead_frac_tail(
+            self_ai_bloons, self_sent_bloons, opp_ai_bloons, opp_sent_bloons
+        )
+        out[OBS_EXTRA_LEAD_FRAC_DIM:] = self.compute_screen_legal_econ_scalars(opp_towers=opp_towers)
+        return out
 
     def confirm_pending_placement_visual(
         self,

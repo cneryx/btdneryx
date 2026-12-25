@@ -30,7 +30,7 @@ pub const V3_ZONE_COUNT: usize = NUM_PLACE_ZONES;
 pub const V3_ZONE_FEAT_DIM: usize = ZONE_FEAT_DIM;
 pub const V3_ZONES_DIM: usize = V3_ZONE_COUNT * V3_ZONE_FEAT_DIM;
 pub const V3_OBS_DIM: usize = OBS_DIM + V3_MAP_SCALAR_DIM + V3_ZONES_DIM;
-/// v4 Unrestricted Spatial observation layout (994 floats):
+/// Legacy v4 base observation width (994 floats; preserved verbatim in `[0..994)` for zero-pad checkpoint compatibility!):
 ///   - [0..28)    : 28 global scalars
 ///   - [28..124)  : own AI-only bloon histogram (96)
 ///   - [124..220) : opp AI-only bloon histogram (96)
@@ -41,19 +41,58 @@ pub const V3_OBS_DIM: usize = OBS_DIM + V3_MAP_SCALAR_DIM + V3_ZONES_DIM;
 ///   - [898..994) : opp Sent-only bloon histogram (96)
 /// The 1200-cell spatial pointer head reads per-map geometry directly from GPU table!
 pub const V4_SENT_HIST_OFFSET: usize = OBS_DIM + V3_MAP_SCALAR_DIM;
-pub const V4_OBS_DIM: usize = V4_SENT_HIST_OFFSET + 2 * BLOON_HIST_DIM;
+pub const V4_BASE_OBS_DIM: usize = V4_SENT_HIST_OFFSET + 2 * BLOON_HIST_DIM;
 
-/// v5 Pure RL MDP observation tail (+36 dims -> 1030 total):
+/// Screen-legal Priority #3 observation tail (+72 floats appended at the END of V4 & V5 so all legacy indices stay bit-identical!):
+///   - `OBS_EXTRA_LEAD_FRAC_DIM = 64`: per-bucket `lead_frac` in `[0.0, 1.0]`:
+///       * `[0..16)`  : `self_ai_lead_frac`
+///       * `[16..32)` : `self_sent_lead_frac`
+///       * `[32..48)` : `opp_ai_lead_frac`
+///       * `[48..64)` : `opp_sent_lead_frac`
+///   - `OBS_EXTRA_ECON_DIM = 8`: 100% live-screen-legal economic summary scalars (normalized to ~O(1)):
+///       * `+0`: `opp_visible_farm_income_per_round / 5000.0`
+///       * `+1`: `opp_visible_farm_sell_liquidity / 10000.0`
+///       * `+2`: `opp_farm_sold_last_3s / 5000.0`
+///       * `+3`: `opp_farm_sold_last_10s / 10000.0`
+///       * `+4`: `opp_visible_send_spend_last_6s / 5000.0`
+///       * `+5`: `opp_cum_visible_eco_gain / 1000.0`
+///       * `+6`: `own_farm_sell_liquidity / 10000.0`
+///       * `+7`: `own_farm_income_per_round / 5000.0`
+pub const OBS_EXTRA_LEAD_FRAC_DIM: usize = 4 * TRACK_BUCKETS;
+pub const OBS_EXTRA_ECON_DIM: usize = 8;
+pub const OBS_EXTRA_DIM: usize = OBS_EXTRA_LEAD_FRAC_DIM + OBS_EXTRA_ECON_DIM;
+
+/// v4 Unrestricted Spatial observation layout (1066 floats = 994 legacy V4 base + 72 screen-legal tail):
+///   - [0..994)     : legacy V4 base (100% bit-identical to pre-Priority-#3!)
+///   - [994..1058)  : 64 per-bucket `lead_frac` floats (16 self_ai, 16 self_sent, 16 opp_ai, 16 opp_sent)
+///   - [1058..1066) : 8 screen-legal economic summary scalars
+pub const V4_EXTRA_LEAD_FRAC_START: usize = V4_BASE_OBS_DIM;
+pub const V4_EXTRA_ECON_START: usize = V4_EXTRA_LEAD_FRAC_START + OBS_EXTRA_LEAD_FRAC_DIM;
+pub const V4_OBS_DIM: usize = V4_BASE_OBS_DIM + OBS_EXTRA_DIM;
+/// Compact P1 obs width for V4 (28 globals + 8 econ scalars = 36; GPU swaps `[28..994)` and `[994..1058)`!).
+pub const V4_P1_COMPACT_DIM: usize = GLOBAL_FEAT_DIM + OBS_EXTRA_ECON_DIM;
+
+/// v5 Pure RL MDP observation layout (1102 floats = 1030 legacy V5 base + 72 screen-legal tail):
+///   - [0..994)     : legacy V4 base (100% bit-identical!)
 ///   - [994..1004)  : own private Purchase Intent features (10 dims, NEVER swapped into opp view!)
 ///   - [1004..1017) : own extra combat/ability/send signals (13 dims, cleanly swapped with opp)
 ///   - [1017..1030) : opp extra combat/ability/send signals (13 dims, cleanly swapped with own)
-pub const V5_PRIV_INTENT_OFFSET: usize = V4_OBS_DIM;
+///   - [1030..1094) : 64 per-bucket `lead_frac` floats (16 self_ai, 16 self_sent, 16 opp_ai, 16 opp_sent)
+///   - [1094..1102) : 8 screen-legal economic summary scalars
+pub const V5_PRIV_INTENT_OFFSET: usize = V4_BASE_OBS_DIM;
 pub const V5_PRIV_INTENT_DIM: usize = 10;
 pub const V5_COMBAT_TAIL_OFFSET: usize = V5_PRIV_INTENT_OFFSET + V5_PRIV_INTENT_DIM;
 pub const V5_COMBAT_PLAYER_DIM: usize = 13;
-pub const V5_OBS_DIM: usize = V5_COMBAT_TAIL_OFFSET + 2 * V5_COMBAT_PLAYER_DIM;
-/// Compact P1 obs width for V5 (28 globals + 10 private intent = 38; GPU swaps [28..994) and [1004..1030)!).
-pub const V5_P1_COMPACT_DIM: usize = GLOBAL_FEAT_DIM + V5_PRIV_INTENT_DIM;
+pub const V5_BASE_OBS_DIM: usize = V5_COMBAT_TAIL_OFFSET + 2 * V5_COMBAT_PLAYER_DIM;
+pub const V5_EXTRA_LEAD_FRAC_START: usize = V5_BASE_OBS_DIM;
+pub const V5_EXTRA_ECON_START: usize = V5_EXTRA_LEAD_FRAC_START + OBS_EXTRA_LEAD_FRAC_DIM;
+/// Canonical extra tail offsets inside V5 (`1030` / `1094`); use `V4_EXTRA_*` (`994` / `1058`) for V4.
+pub const OBS_EXTRA_LEAD_FRAC_START: usize = V5_EXTRA_LEAD_FRAC_START;
+pub const OBS_EXTRA_ECON_START: usize = V5_EXTRA_ECON_START;
+pub const V5_OBS_DIM: usize = V5_BASE_OBS_DIM + OBS_EXTRA_DIM;
+/// Compact P1 obs width for V5 (28 globals + 10 private intent + 8 econ scalars = 46;
+/// GPU swaps `[28..994)`, `[1004..1030)`, and `[1030..1094)`!).
+pub const V5_P1_COMPACT_DIM: usize = GLOBAL_FEAT_DIM + V5_PRIV_INTENT_DIM + OBS_EXTRA_ECON_DIM;
 
 /// Bloon histogram source filter (zero-overhead via const-generic specialization).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1045,15 +1084,15 @@ fn write_map_scalars(state: &MatchState, zones: &TacticalZones, out: &mut [f32])
     out[5] = if map.same_paths { 1.0 } else { 0.0 };
 }
 
-/// Zero-allocation v4 Spatial observation writer (`994` f32s):
+/// Zero-allocation legacy v4 base observation writer (`994` f32s):
 /// AI-only bloons in `28..220`, towers in `220..796`, 6 map scalars in `796..802`, Sent-only bloons in `802..994`.
-pub fn extract_observation_v4_into(
+pub fn extract_observation_v4_base_into(
     state: &MatchState,
     player_idx: usize,
     zones: &TacticalZones,
     out: &mut [f32],
 ) {
-    debug_assert!(out.len() >= V4_OBS_DIM);
+    debug_assert!(out.len() >= V4_BASE_OBS_DIM);
     let opp_idx = 1 - player_idx;
     let b0 = GLOBAL_FEAT_DIM;
     let b1 = b0 + BLOON_HIST_DIM;
@@ -1069,10 +1108,22 @@ pub fn extract_observation_v4_into(
     write_player_towers(state, opp_idx, &mut out[t1..OBS_DIM]);
     write_map_scalars(state, zones, &mut out[OBS_DIM..V4_SENT_HIST_OFFSET]);
     write_player_bloon_hist_filtered::<FILTER_SENT_ONLY>(state, player_idx, &mut out[s0..s1]);
-    write_player_bloon_hist_filtered::<FILTER_SENT_ONLY>(state, opp_idx, &mut out[s1..V4_OBS_DIM]);
+    write_player_bloon_hist_filtered::<FILTER_SENT_ONLY>(state, opp_idx, &mut out[s1..V4_BASE_OBS_DIM]);
 }
 
-/// Zero-allocation v4 Spatial observation writer directly into bf16 (`u16`) slice (`994` dims).
+/// Zero-allocation v4 Spatial observation writer (`1066` f32s = 994 legacy V4 base + 64 `lead_frac` + 8 econ scalars).
+pub fn extract_observation_v4_into(
+    state: &MatchState,
+    player_idx: usize,
+    zones: &TacticalZones,
+    out: &mut [f32],
+) {
+    debug_assert!(out.len() >= V4_OBS_DIM);
+    extract_observation_v4_base_into(state, player_idx, zones, &mut out[..V4_BASE_OBS_DIM]);
+    write_extra_obs_tail(state, player_idx, &mut out[V4_BASE_OBS_DIM..V4_OBS_DIM]);
+}
+
+/// Zero-allocation v4 Spatial observation writer directly into bf16 (`u16`) slice (`1066` dims).
 pub fn extract_observation_v4_into_bf16(
     state: &MatchState,
     player_idx: usize,
@@ -1104,11 +1155,14 @@ pub fn extract_observation_v4_into_bf16(
     f32_slice_to_bf16(&m_tmp, &mut out[OBS_DIM..V4_SENT_HIST_OFFSET]);
 
     write_player_bloon_hist_bf16_filtered::<FILTER_SENT_ONLY>(state, player_idx, &mut out[s0..s1]);
-    write_player_bloon_hist_bf16_filtered::<FILTER_SENT_ONLY>(state, opp_idx, &mut out[s1..V4_OBS_DIM]);
+    write_player_bloon_hist_bf16_filtered::<FILTER_SENT_ONLY>(state, opp_idx, &mut out[s1..V4_BASE_OBS_DIM]);
+
+    write_extra_obs_tail_bf16(state, player_idx, &mut out[V4_BASE_OBS_DIM..V4_OBS_DIM]);
 }
 
-/// Fast P0 v4 bf16 writer with per-player tower caching (leaves `[796..802)` for caller's pre-encoded map scalars):
-/// writes globals `0..28`, AI-only hists `28..220`, cached towers `220..796`, and Sent-only hists `802..994`.
+/// Fast P0 v4 base bf16 writer (`[0..994)`) with per-player tower caching (leaves `[796..802)` for caller's
+/// pre-encoded map scalars): writes globals `0..28`, AI-only hists `28..220`, cached towers `220..796`,
+/// and Sent-only hists `802..994`.
 #[inline]
 pub fn extract_observation_v4_base_into_bf16_cached(
     state: &MatchState,
@@ -1116,7 +1170,7 @@ pub fn extract_observation_v4_base_into_bf16_cached(
     mode_p0: u8,
     mode_p1: u8,
 ) -> (bool, bool) {
-    debug_assert!(out.len() >= V4_OBS_DIM);
+    debug_assert!(out.len() >= V4_BASE_OBS_DIM);
 
     let mut g_tmp = [0.0_f32; 32];
     write_global_scalars(state, 0, &mut g_tmp);
@@ -1146,15 +1200,291 @@ pub fn extract_observation_v4_base_into_bf16_cached(
     };
 
     write_player_bloon_hist_bf16_filtered::<FILTER_SENT_ONLY>(state, 0, &mut out[s0..s1]);
-    write_player_bloon_hist_bf16_filtered::<FILTER_SENT_ONLY>(state, 1, &mut out[s1..V4_OBS_DIM]);
+    write_player_bloon_hist_bf16_filtered::<FILTER_SENT_ONLY>(state, 1, &mut out[s1..V4_BASE_OBS_DIM]);
 
     (dyn0, dyn1)
+}
+
+/// Fast P0 full v4 bf16 writer (`1066` dims) with per-player tower caching (leaves `[796..802)` for caller's
+/// pre-encoded map scalars): writes `[0..994)` base + `[994..1066)` screen-legal extra tail.
+#[inline]
+pub fn extract_observation_v4_into_bf16_cached(
+    state: &MatchState,
+    out: &mut [u16],
+    mode_p0: u8,
+    mode_p1: u8,
+) -> (bool, bool) {
+    debug_assert!(out.len() >= V4_OBS_DIM);
+    let dyn_pair = extract_observation_v4_base_into_bf16_cached(state, &mut out[..V4_BASE_OBS_DIM], mode_p0, mode_p1);
+    write_extra_obs_tail_bf16(state, 0, &mut out[V4_BASE_OBS_DIM..V4_OBS_DIM]);
+    dyn_pair
 }
 
 pub fn extract_observation_v4(state: &MatchState, player_idx: usize) -> Vec<f32> {
     let mut out = vec![0.0_f32; V4_OBS_DIM];
     extract_observation_v4_into(state, player_idx, &state.map.tactical_zones, &mut out);
     out
+}
+
+/// Writes 32 per-bucket `lead_frac` floats for `player_idx` in a single pass over `p.bloons`:
+///   - `out[0..16)`  : AI-only track `lead_frac` (fraction of AI bloons in bucket that are `BloonKind::Lead`)
+///   - `out[16..32)` : Sent-only track `lead_frac` (fraction of Sent bloons in bucket that are `BloonKind::Lead`)
+#[inline]
+pub fn write_player_lead_frac_pair(state: &MatchState, player_idx: usize, out: &mut [f32]) {
+    debug_assert!(out.len() >= 2 * TRACK_BUCKETS);
+    let p = &state.players[player_idx];
+    if p.bloons.is_empty() {
+        out[..2 * TRACK_BUCKETS].fill(0.0);
+        return;
+    }
+
+    let inv_ai_len = 1.0 / state.map.ai_path.total_length.max(1.0);
+    let inv_sent_len = if state.map.same_paths {
+        inv_ai_len
+    } else {
+        1.0 / state.map.sent_path.total_length.max(1.0)
+    };
+    let same_paths = state.map.same_paths;
+    let single_lane = state.map.single_lane;
+
+    let mut ai_cnt = [0u32; TRACK_BUCKETS];
+    let mut ai_lead = [0u32; TRACK_BUCKETS];
+    let mut sent_cnt = [0u32; TRACK_BUCKETS];
+    let mut sent_lead = [0u32; TRACK_BUCKETS];
+
+    for b in &p.bloons {
+        let inv_len = if single_lane {
+            if same_paths || !b.is_sent {
+                inv_ai_len
+            } else {
+                inv_sent_len
+            }
+        } else {
+            1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0)
+        };
+        let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
+        let idx = (frac * TRACK_BUCKETS as f32) as usize;
+        let is_lead = (b.kind == BloonKind::Lead) as u32;
+        if b.is_sent {
+            sent_cnt[idx] += 1;
+            sent_lead[idx] += is_lead;
+        } else {
+            ai_cnt[idx] += 1;
+            ai_lead[idx] += is_lead;
+        }
+    }
+
+    for idx in 0..TRACK_BUCKETS {
+        let ac = ai_cnt[idx] as usize;
+        let al = ai_lead[idx];
+        out[idx] = if al == 0 {
+            0.0
+        } else {
+            let inv_c = if ac < INV_COUNT_LUT.len() {
+                INV_COUNT_LUT[ac]
+            } else {
+                1.0 / (ac as f32)
+            };
+            (al as f32) * inv_c
+        };
+
+        let sc = sent_cnt[idx] as usize;
+        let sl = sent_lead[idx];
+        out[TRACK_BUCKETS + idx] = if sl == 0 {
+            0.0
+        } else {
+            let inv_c = if sc < INV_COUNT_LUT.len() {
+                INV_COUNT_LUT[sc]
+            } else {
+                1.0 / (sc as f32)
+            };
+            (sl as f32) * inv_c
+        };
+    }
+}
+
+/// Direct bf16 version of `write_player_lead_frac_pair` (bit-exact with `f32_slice_to_bf16`).
+#[inline]
+pub fn write_player_lead_frac_pair_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) {
+    debug_assert!(out.len() >= 2 * TRACK_BUCKETS);
+    let p = &state.players[player_idx];
+    if p.bloons.is_empty() {
+        out[..2 * TRACK_BUCKETS].fill(0);
+        return;
+    }
+
+    let inv_ai_len = 1.0 / state.map.ai_path.total_length.max(1.0);
+    let inv_sent_len = if state.map.same_paths {
+        inv_ai_len
+    } else {
+        1.0 / state.map.sent_path.total_length.max(1.0)
+    };
+    let same_paths = state.map.same_paths;
+    let single_lane = state.map.single_lane;
+
+    let mut ai_cnt = [0u32; TRACK_BUCKETS];
+    let mut ai_lead = [0u32; TRACK_BUCKETS];
+    let mut sent_cnt = [0u32; TRACK_BUCKETS];
+    let mut sent_lead = [0u32; TRACK_BUCKETS];
+
+    for b in &p.bloons {
+        let inv_len = if single_lane {
+            if same_paths || !b.is_sent {
+                inv_ai_len
+            } else {
+                inv_sent_len
+            }
+        } else {
+            1.0 / state.map.path_for_lane(b.is_sent, b.lane_idx).total_length.max(1.0)
+        };
+        let frac = (b.dist * inv_len).clamp(0.0, 0.9999);
+        let idx = (frac * TRACK_BUCKETS as f32) as usize;
+        let is_lead = (b.kind == BloonKind::Lead) as u32;
+        if b.is_sent {
+            sent_cnt[idx] += 1;
+            sent_lead[idx] += is_lead;
+        } else {
+            ai_cnt[idx] += 1;
+            ai_lead[idx] += is_lead;
+        }
+    }
+
+    for idx in 0..TRACK_BUCKETS {
+        let ac = ai_cnt[idx] as usize;
+        let al = ai_lead[idx];
+        out[idx] = if al == 0 {
+            0
+        } else {
+            let inv_c = if ac < INV_COUNT_LUT.len() {
+                INV_COUNT_LUT[ac]
+            } else {
+                1.0 / (ac as f32)
+            };
+            f32_to_bf16_rne((al as f32) * inv_c)
+        };
+
+        let sc = sent_cnt[idx] as usize;
+        let sl = sent_lead[idx];
+        out[TRACK_BUCKETS + idx] = if sl == 0 {
+            0
+        } else {
+            let inv_c = if sc < INV_COUNT_LUT.len() {
+                INV_COUNT_LUT[sc]
+            } else {
+                1.0 / (sc as f32)
+            };
+            f32_to_bf16_rne((sl as f32) * inv_c)
+        };
+    }
+}
+
+/// Writes all 64 per-bucket `lead_frac` floats into `out[..OBS_EXTRA_LEAD_FRAC_DIM]`:
+///   `[0..16) self_ai, [16..32) self_sent, [32..48) opp_ai, [48..64) opp_sent`.
+#[inline]
+pub fn write_extra_lead_frac_tail(state: &MatchState, player_idx: usize, out: &mut [f32]) {
+    debug_assert!(out.len() >= OBS_EXTRA_LEAD_FRAC_DIM);
+    let half = 2 * TRACK_BUCKETS;
+    write_player_lead_frac_pair(state, player_idx, &mut out[0..half]);
+    write_player_lead_frac_pair(state, 1 - player_idx, &mut out[half..OBS_EXTRA_LEAD_FRAC_DIM]);
+}
+
+/// Direct bf16 version of `write_extra_lead_frac_tail` (bit-exact with `f32_slice_to_bf16`).
+#[inline]
+pub fn write_extra_lead_frac_tail_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) {
+    debug_assert!(out.len() >= OBS_EXTRA_LEAD_FRAC_DIM);
+    let half = 2 * TRACK_BUCKETS;
+    write_player_lead_frac_pair_bf16(state, player_idx, &mut out[0..half]);
+    write_player_lead_frac_pair_bf16(state, 1 - player_idx, &mut out[half..OBS_EXTRA_LEAD_FRAC_DIM]);
+}
+
+/// Writes the 8 100% live-screen-legal opponent & own economic summary scalars into `out[..OBS_EXTRA_ECON_DIM]`:
+///   0: `opp_visible_farm_income_per_round / 5000.0`
+///   1: `opp_visible_farm_sell_liquidity / 10000.0` (excludes hidden opponent bank_balance!)
+///   2: `opp_farm_sold_last_3s / 5000.0`
+///   3: `opp_farm_sold_last_10s / 10000.0`
+///   4: `opp_visible_send_spend_last_6s / 5000.0`
+///   5: `opp_cum_visible_eco_gain / 1000.0`
+///   6: `own_farm_sell_liquidity / 10000.0` (includes own visible bank_balance)
+///   7: `own_farm_income_per_round / 5000.0`
+#[inline]
+pub fn write_extra_econ_scalars(state: &MatchState, player_idx: usize, out: &mut [f32]) {
+    debug_assert!(out.len() >= OBS_EXTRA_ECON_DIM);
+    let me = &state.players[player_idx];
+    let opp = &state.players[1 - player_idx];
+    let tcfg = &state.config.towers;
+    let now = state.time_s;
+
+    let mut opp_farm_inc = 0.0_f32;
+    let mut opp_farm_liq = 0.0_f32;
+    for t in &opp.towers {
+        if t.kind == TowerKind::BananaFarm {
+            opp_farm_inc += t.farm_income_per_round(tcfg);
+            opp_farm_liq += t.visible_sell_value(tcfg);
+        }
+    }
+
+    let mut opp_sold_3s = 0.0_f32;
+    let mut opp_sold_10s = 0.0_f32;
+    for &(ts, sell_val) in &opp.farm_sells_history {
+        let age = now - ts;
+        if age >= -1e-4 && age <= 10.0 + 1e-4 {
+            opp_sold_10s += sell_val;
+            if age <= 3.0 + 1e-4 {
+                opp_sold_3s += sell_val;
+            }
+        }
+    }
+
+    let mut opp_send_spend_6s = 0.0_f32;
+    for &(ts, cost) in &me.sent_groups_history {
+        let age = now - ts;
+        if age >= -1e-4 && age <= 6.0 + 1e-4 {
+            opp_send_spend_6s += cost;
+        }
+    }
+
+    let mut own_farm_liq = 0.0_f32;
+    let mut own_farm_inc = 0.0_f32;
+    for t in &me.towers {
+        if t.kind == TowerKind::BananaFarm {
+            own_farm_liq += t.sell_value(tcfg);
+            own_farm_inc += t.farm_income_per_round(tcfg);
+        }
+    }
+
+    out[0] = (opp_farm_inc * (1.0 / 5000.0)).clamp(0.0, 10.0);
+    out[1] = (opp_farm_liq * (1.0 / 10000.0)).clamp(0.0, 20.0);
+    out[2] = (opp_sold_3s * (1.0 / 5000.0)).clamp(0.0, 20.0);
+    out[3] = (opp_sold_10s * (1.0 / 10000.0)).clamp(0.0, 20.0);
+    out[4] = (opp_send_spend_6s * (1.0 / 5000.0)).clamp(0.0, 20.0);
+    out[5] = (me.cum_visible_eco_gain * (1.0 / 1000.0)).clamp(-5.0, 10.0);
+    out[6] = (own_farm_liq * (1.0 / 10000.0)).clamp(0.0, 20.0);
+    out[7] = (own_farm_inc * (1.0 / 5000.0)).clamp(0.0, 10.0);
+}
+
+/// Direct bf16 writer for the 8 screen-legal economic summary scalars (bit-exact with `f32_slice_to_bf16`).
+#[inline]
+pub fn write_extra_econ_scalars_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) {
+    debug_assert!(out.len() >= OBS_EXTRA_ECON_DIM);
+    let mut tmp = [0.0_f32; OBS_EXTRA_ECON_DIM];
+    write_extra_econ_scalars(state, player_idx, &mut tmp);
+    f32_slice_to_bf16(&tmp, &mut out[..OBS_EXTRA_ECON_DIM]);
+}
+
+/// Writes the full 72-dim screen-legal extra observation tail (`64 lead_frac + 8 econ scalars`) into `out[..OBS_EXTRA_DIM]`.
+#[inline]
+pub fn write_extra_obs_tail(state: &MatchState, player_idx: usize, out: &mut [f32]) {
+    debug_assert!(out.len() >= OBS_EXTRA_DIM);
+    write_extra_lead_frac_tail(state, player_idx, &mut out[..OBS_EXTRA_LEAD_FRAC_DIM]);
+    write_extra_econ_scalars(state, player_idx, &mut out[OBS_EXTRA_LEAD_FRAC_DIM..OBS_EXTRA_DIM]);
+}
+
+/// Direct bf16 writer for the full 72-dim screen-legal extra observation tail.
+#[inline]
+pub fn write_extra_obs_tail_bf16(state: &MatchState, player_idx: usize, out: &mut [u16]) {
+    debug_assert!(out.len() >= OBS_EXTRA_DIM);
+    write_extra_lead_frac_tail_bf16(state, player_idx, &mut out[..OBS_EXTRA_LEAD_FRAC_DIM]);
+    write_extra_econ_scalars_bf16(state, player_idx, &mut out[OBS_EXTRA_LEAD_FRAC_DIM..OBS_EXTRA_DIM]);
 }
 
 /// Writes the 13-dim per-player V5 extra combat/ability/send signals for `player_idx` into `out[..13]`.

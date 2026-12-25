@@ -58,9 +58,11 @@ from rl.train_spatial import (
     SPATIAL_WORDS,
     V4_MASK_VERSION,
     V4_OBS_DIM,
+    V4_P1_COMPACT_DIM,
     SpatialDFAGruPolicy,
     _make_bit_masks_64,
     _make_v4_swap_cols,
+    reconstruct_v4_p1_from_compact,
     apply_sim2real_obs_mask as apply_v4_sim2real,
     build_sim2real_obs_mask as build_v4_sim2real_mask,
     load_spatial_model,
@@ -76,6 +78,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
 )
 from scripts.eval_decoding_ablation import _act_spatial_stateless
@@ -322,7 +325,7 @@ def _eval_dfa_vs_v4_mirrored(
 
                 o_v4_u16 = obs1_np if dfa_is_p0 else obs0_np
                 o_v4_priv = torch.from_numpy(o_v4_u16).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                o_v4_act = apply_v4_sim2real(o_v4_priv[:, :V4_OBS_DIM], v4_s2r)
+                o_v4_act = apply_v4_sim2real(v5_obs_to_v4_obs(o_v4_priv), v4_s2r)
                 mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
                 env.get_spatial_type_masks_into(v4_pi, v4_tm_np)
                 v4_tm_g = v4_model.mask_legacy_action_types(
@@ -660,7 +663,7 @@ def _harvest_r4_r8_roots(
 
     obs0 = np.empty((B, V4_OBS_DIM), dtype=np.uint16)
     tm0 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
-    obs1_c = np.empty((B, OBS_GLOBAL_DIM), dtype=np.uint16)
+    obs1_c = np.empty((B, V4_P1_COMPACT_DIM), dtype=np.uint16)
     tm1 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
     mids = np.empty((B,), dtype=np.int64)
     rew = np.empty((B,), dtype=np.float32)
@@ -717,8 +720,7 @@ def _harvest_r4_r8_roots(
 
         o0_raw = torch.from_numpy(obs0).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
         o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-        o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-        torch.index_select(o0_raw, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+        reconstruct_v4_p1_from_compact(o0_raw, o1_g28, swap_cols, out=o1_full)
 
         o0_act = apply_v4_sim2real(o0_raw, s2r)
         o1_act = apply_v4_sim2real(o1_full, s2r)
@@ -835,7 +837,7 @@ def _eval_4arm_crn(
 
         obs0 = np.empty((S, V4_OBS_DIM), dtype=np.uint16)
         tm0 = np.empty((S, SPATIAL_NUM_TYPES), dtype=np.bool_)
-        obs1_c = np.empty((S, OBS_GLOBAL_DIM), dtype=np.uint16)
+        obs1_c = np.empty((S, V4_P1_COMPACT_DIM), dtype=np.uint16)
         tm1 = np.empty((S, SPATIAL_NUM_TYPES), dtype=np.bool_)
         mids = np.empty((S,), dtype=np.int64)
         c_bits_scratch = np.empty((S, SPATIAL_WORDS), dtype=np.int64)
@@ -887,8 +889,7 @@ def _eval_4arm_crn(
         for _step in range(max_steps):
             o0_raw = torch.from_numpy(obs0).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
             o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-            torch.index_select(o0_raw, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+            reconstruct_v4_p1_from_compact(o0_raw, o1_g28, swap_cols, out=o1_full)
 
             active_np = ~ep_done
             active_g = torch.from_numpy(active_np).to(device, non_blocking=True)

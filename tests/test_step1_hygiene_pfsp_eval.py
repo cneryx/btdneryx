@@ -376,7 +376,7 @@ def test_5_phase1_parity_and_harness_guards() -> None:
 
     # 5a. Legacy 45 -> 46 actor_type compatibility (Fix #2: frozen -1e4 bias + mask_legacy_action_types; trainable -6.0)
     assert SPATIAL_NUM_TYPES == 46
-    assert int(btdb_env.V4_OBS_DIM) == 994
+    assert int(btdb_env.V4_OBS_DIM) == 1066 and int(btdb_env.V4_BASE_OBS_DIM) == 994
     assert V4_MASK_VERSION == "v4-mask-2026.5-ace2s-24sends"
     legacy_m = SpatialDFAGruPolicy(num_types=45).to(dev)
     legacy_sd = legacy_m.state_dict()

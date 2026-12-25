@@ -1,0 +1,1203 @@
+"""
+Priority #2 — Exact Symmetric Zero-Sum Nash Solver, Incremental Payoff Cache,
+V5 Payoff JSON Exporter, Population Pruning, and Exploiter Mixture Evaluator.
+
+Pure CPU / NumPy module (optional `scipy.optimize.linprog` acceleration with an
+exact pure-NumPy Two-Phase Simplex LP + Multiplicative-Weights fallback).
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import json
+import math
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+
+import numpy as np
+
+
+def _utc_now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def sha256_file(path: Union[str, Path], chunk_size: int = 1 << 20) -> str:
+    """Computes streaming SHA-256 hex digest of a file."""
+    h = hashlib.sha256()
+    with open(Path(path), "rb") as fh:
+        while True:
+            chunk = fh.read(chunk_size)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def wilson_ci(successes: float, n: int, z: float = 1.959963984540054) -> Tuple[float, float, float]:
+    """Wilson score interval for proportion `successes / n` in [0, 1]."""
+    if n <= 0:
+        return 0.5, 0.0, 1.0
+    p = max(0.0, min(1.0, float(successes) / float(n)))
+    z2 = z * z
+    nf = float(n)
+    denom = 1.0 + z2 / nf
+    center = (p + z2 / (2.0 * nf)) / denom
+    margin = (z * math.sqrt(max(0.0, (p * (1.0 - p) + z2 / (4.0 * nf)) / nf))) / denom
+    return p, max(0.0, center - margin), min(1.0, center + margin)
+
+
+# =============================================================================
+# 1. Exact Symmetric Zero-Sum Maximin Nash Equilibrium Solver
+# =============================================================================
+
+
+@dataclass
+class NashResult:
+    weights: np.ndarray
+    ev_vs_nash: np.ndarray
+    exploitability: float
+    game_value: float
+    solver: str
+    weights_ci_lo: Optional[np.ndarray] = None
+    weights_ci_hi: Optional[np.ndarray] = None
+    exploitability_ci_lo: Optional[float] = None
+    exploitability_ci_hi: Optional[float] = None
+    n_boot: int = 0
+    seed: int = 0
+
+    def to_dict(self, names: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+        k = int(self.weights.shape[0])
+        labels = list(names) if names is not None else [str(i) for i in range(k)]
+        if len(labels) != k:
+            raise ValueError(f"Expected {k} strategy names, got {len(labels)}")
+        out: Dict[str, Any] = {
+            "solver": self.solver,
+            "game_value": round(float(self.game_value), 6),
+            "exploitability": round(float(self.exploitability), 6),
+            "weights": {lb: round(float(w), 6) for lb, w in zip(labels, self.weights.tolist())},
+            "ev_vs_nash": {lb: round(float(ev), 6) for lb, ev in zip(labels, self.ev_vs_nash.tolist())},
+        }
+        if self.weights_ci_lo is not None and self.weights_ci_hi is not None:
+            out["bootstrap_ci"] = {
+                "n_boot": int(self.n_boot),
+                "seed": int(self.seed),
+                "weights_ci95": {
+                    lb: [round(float(lo), 6), round(float(hi), 6)]
+                    for lb, lo, hi in zip(labels, self.weights_ci_lo.tolist(), self.weights_ci_hi.tolist())
+                },
+                "exploitability_ci95": [
+                    round(float(self.exploitability_ci_lo or 0.0), 6),
+                    round(float(self.exploitability_ci_hi or 0.0), 6),
+                ],
+            }
+        return out
+
+
+def _simplex_min_lp(
+    c: np.ndarray,
+    A_eq: np.ndarray,
+    b_eq: np.ndarray,
+    max_pivots: int = 10000,
+) -> Optional[np.ndarray]:
+    """
+    Exact Two-Phase Simplex solver for:
+      min c^T x  subject to  A_eq x = b_eq,  x >= 0
+    with Bland's anti-cycling rule. Pure NumPy, zero external dependencies.
+    """
+    m, n = A_eq.shape
+    A = A_eq.astype(np.float64, copy=True)
+    b = b_eq.astype(np.float64, copy=True)
+    for i in range(m):
+        if b[i] < 0.0:
+            A[i] = -A[i]
+            b[i] = -b[i]
+
+    def _pivot(tab: np.ndarray, basis: List[int], row: int, col: int) -> None:
+        tab[row] /= tab[row, col]
+        mask = np.arange(tab.shape[0]) != row
+        factors = tab[mask, col : col + 1]
+        tab[mask] -= factors * tab[row : row + 1]
+        basis[row] = col
+
+    def _run_simplex(tab: np.ndarray, basis: List[int], n_vars: int) -> bool:
+        eps = 1e-11
+        for _ in range(max_pivots):
+            rc = tab[-1, :n_vars]
+            neg = np.flatnonzero(rc < -eps)
+            if neg.size == 0:
+                return True
+            enter = int(neg[0])
+            col = tab[:-1, enter]
+            pos = np.flatnonzero(col > eps)
+            if pos.size == 0:
+                return False
+            ratios = tab[pos, -1] / col[pos]
+            min_r = float(np.min(ratios))
+            ties = pos[np.abs(ratios - min_r) <= 1e-12]
+            leave = int(min(ties, key=lambda r: basis[r]))
+            _pivot(tab, basis, leave, enter)
+        return False
+
+    # Phase I
+    n_tot = n + m
+    tab1 = np.zeros((m + 1, n_tot + 1), dtype=np.float64)
+    tab1[:m, :n] = A
+    tab1[:m, n:n_tot] = np.eye(m, dtype=np.float64)
+    tab1[:m, -1] = b
+    tab1[-1, n:n_tot] = 1.0
+    basis = list(range(n, n_tot))
+    for i in range(m):
+        tab1[-1] -= tab1[i]
+
+    if not _run_simplex(tab1, basis, n_tot):
+        return None
+    if abs(float(tab1[-1, -1])) > 1e-7:
+        return None
+
+    # Drive remaining degenerate artificial variables out of the basis
+    for i in range(m):
+        if basis[i] >= n:
+            nz = np.flatnonzero(np.abs(tab1[i, :n]) > 1e-10)
+            if nz.size > 0:
+                _pivot(tab1, basis, i, int(nz[0]))
+
+    # Phase II
+    tab2 = np.zeros((m + 1, n + 1), dtype=np.float64)
+    tab2[:m, :n] = tab1[:m, :n]
+    tab2[:m, -1] = tab1[:m, -1]
+    tab2[-1, :n] = c.astype(np.float64)
+    for i in range(m):
+        bi = basis[i]
+        if bi < n and abs(tab2[-1, bi]) > 1e-14:
+            tab2[-1] -= tab2[-1, bi] * tab2[i]
+
+    if not _run_simplex(tab2, basis, n):
+        return None
+
+    x = np.zeros((n,), dtype=np.float64)
+    for i, bi in enumerate(basis):
+        if bi < n:
+            x[bi] = max(0.0, float(tab2[i, -1]))
+    return x
+
+
+def _solve_multiplicative_weights(A: np.ndarray, n_iters: int = 25000) -> np.ndarray:
+    """
+    Linearly-weighted Regret Matching+ / Optimistic Multiplicative-Weights fallback
+    for symmetric zero-sum matrix `A` in `[-1, 1]`. Guaranteed convergence on any matrix.
+    """
+    k = A.shape[0]
+    reg = np.zeros((k,), dtype=np.float64)
+    avg = np.zeros((k,), dtype=np.float64)
+    p = np.full((k,), 1.0 / k, dtype=np.float64)
+    for it in range(1, n_iters + 1):
+        u = A @ p
+        val = float(p @ u)
+        reg = np.maximum(0.0, reg + (u - val))
+        s = float(reg.sum())
+        p = (reg / s) if s > 1e-12 else np.full((k,), 1.0 / k, dtype=np.float64)
+        avg += float(it) * p
+    avg = np.clip(avg, 0.0, None)
+    s_avg = float(avg.sum())
+    return (avg / s_avg) if s_avg > 0.0 else np.full((k,), 1.0 / k, dtype=np.float64)
+
+
+def _solve_nash_core(
+    M: np.ndarray,
+    *,
+    allow_scipy: bool = True,
+    allow_simplex: bool = True,
+) -> Tuple[np.ndarray, np.ndarray, float, float, str]:
+    """
+    Core solver for normalized antisymmetric payoff matrix `M` (`K x K` in `[0, 1]`,
+    `M[i, j] + M[j, i] = 1.0`, `M[i, i] = 0.5`).
+    """
+    k = M.shape[0]
+    if k == 0:
+        return np.empty((0,), dtype=np.float64), np.empty((0,), dtype=np.float64), 0.0, 0.5, "trivial"
+    if k == 1:
+        p = np.ones((1,), dtype=np.float64)
+        ev = np.array([float(M[0, 0])], dtype=np.float64)
+        return p, ev, max(0.0, float(ev[0] - 0.5)), float(ev[0]), "trivial"
+
+    # Zero-sum payoff A in [-1, 1] with A[i, j] = 2*M[i, j] - 1, A = -A^T
+    A = 2.0 * M - 1.0
+    shift = max(1.0, float(-np.min(A)) + 1.0)
+    B = A + shift  # strictly positive
+
+    def _finalize(raw_p: np.ndarray) -> Tuple[np.ndarray, np.ndarray, float, float]:
+        p = np.clip(np.asarray(raw_p, dtype=np.float64), 0.0, None)
+        # Snap numerical noise below 1e-12 to exact 0
+        p = np.where(p < 1e-12, 0.0, p)
+        s = float(p.sum())
+        p = (p / s) if s > 0.0 else np.full((k,), 1.0 / k, dtype=np.float64)
+        ev = M @ p
+        expl = max(0.0, float(np.max(ev) - 0.5))
+        gv = float(np.min(p @ M))
+        return p, ev, expl, gv
+
+    # 1. Exact LP via scipy.optimize.linprog (HiGHS)
+    if allow_scipy:
+        try:
+            from scipy.optimize import linprog  # type: ignore
+
+            res = linprog(
+                c=np.ones((k,), dtype=np.float64),
+                A_ub=-B.T,
+                b_ub=-np.ones((k,), dtype=np.float64),
+                bounds=(0.0, None),
+                method="highs",
+            )
+            if res.success and res.x is not None and float(np.sum(res.x)) > 1e-12:
+                p, ev, expl, gv = _finalize(res.x)
+                return p, ev, expl, gv, "scipy_highs"
+        except Exception:
+            pass
+
+    # 2. Exact Two-Phase Simplex LP in pure NumPy
+    if allow_simplex:
+        c_lp = np.concatenate((np.ones((k,), dtype=np.float64), np.zeros((k,), dtype=np.float64)))
+        A_eq = np.concatenate((B.T, -np.eye(k, dtype=np.float64)), axis=1)
+        b_eq = np.ones((k,), dtype=np.float64)
+        sol = _simplex_min_lp(c_lp, A_eq, b_eq)
+        if sol is not None:
+            y = sol[:k]
+            if float(y.sum()) > 1e-12:
+                p, ev, expl, gv = _finalize(y)
+                if expl < 1e-5:
+                    return p, ev, expl, gv, "simplex_lp"
+
+    # 3. Multiplicative-Weights / Regret Matching+ fallback
+    p_mw = _solve_multiplicative_weights(A)
+    p, ev, expl, gv = _finalize(p_mw)
+    return p, ev, expl, gv, "multiplicative_weights"
+
+
+def _validate_and_symmetrize_payoff(payoff_matrix: Any, tol: float = 1e-3) -> np.ndarray:
+    M = np.asarray(payoff_matrix, dtype=np.float64)
+    if M.ndim != 2 or M.shape[0] != M.shape[1]:
+        raise ValueError(f"payoff_matrix must be square 2D, got shape {M.shape}")
+    if M.size > 0 and not np.all(np.isfinite(M)):
+        raise ValueError("payoff_matrix contains non-finite values")
+    k = M.shape[0]
+    if k == 0:
+        return M.copy()
+    if float(np.min(M)) < -tol or float(np.max(M)) > 1.0 + tol:
+        raise ValueError(f"payoff_matrix entries must lie in [0, 1], got range [{np.min(M)}, {np.max(M)}]")
+    anti_err = float(np.max(np.abs(M + M.T - 1.0)))
+    if anti_err > tol:
+        raise ValueError(f"payoff_matrix violates antisymmetry M[i,j]+M[j,i]=1.0 (max err={anti_err:.6f})")
+    M_clean = np.clip(0.5 * (M + (1.0 - M.T)), 0.0, 1.0)
+    np.fill_diagonal(M_clean, 0.5)
+    return M_clean
+
+
+def solve_symmetric_nash(
+    payoff_matrix: Any,
+    n_boot: int = 1000,
+    seed: int = 0,
+    *,
+    pair_wdl: Optional[Union[Mapping[Tuple[int, int], Tuple[int, int, int]], np.ndarray]] = None,
+    pair_seed_scores: Optional[Mapping[Tuple[int, int], Sequence[float]]] = None,
+    allow_scipy: bool = True,
+    allow_simplex: bool = True,
+) -> NashResult:
+    """
+    Solves exact symmetric zero-sum maximin Nash equilibrium over `payoff_matrix`
+    (`K x K` scores in `[0, 1]`, `M[i, j] + M[j, i] = 1.0`, `M[i, i] = 0.5`).
+
+    Returns `NashResult` containing:
+      - `weights` (`sum=1, >=0`)
+      - `ev_vs_nash` (`M @ weights` per strategy, in `[0, 1]`)
+      - `exploitability` (`max_i (M @ p)_i - 0.5`)
+      - `game_value` (`min_j (p @ M)_j`, equal to `0.5` at exact symmetric Nash)
+      - Optional `n_boot`-resample bootstrapped 95% CIs on every strategy's Nash weight
+        (and exploitability) when `pair_wdl` or `pair_seed_scores` is supplied.
+    """
+    M = _validate_and_symmetrize_payoff(payoff_matrix)
+    k = M.shape[0]
+    weights, ev_vs_nash, expl, gv, solver_name = _solve_nash_core(
+        M, allow_scipy=allow_scipy, allow_simplex=allow_simplex
+    )
+
+    ci_lo: Optional[np.ndarray] = None
+    ci_hi: Optional[np.ndarray] = None
+    expl_lo: Optional[float] = None
+    expl_hi: Optional[float] = None
+    did_boot = 0
+
+    has_boot_data = (pair_seed_scores is not None and len(pair_seed_scores) > 0) or (
+        pair_wdl is not None and (isinstance(pair_wdl, np.ndarray) and pair_wdl.size > 0 or not isinstance(pair_wdl, np.ndarray) and len(pair_wdl) > 0)
+    )
+
+    if k >= 2 and int(n_boot) > 0 and has_boot_data:
+        nb = int(n_boot)
+        rng = np.random.default_rng(int(seed))
+        pair_boot_scores: Dict[Tuple[int, int], np.ndarray] = {}
+
+        if pair_seed_scores is not None and len(pair_seed_scores) > 0:
+            # Check if all provided pairs share the exact same seed count S (paired bootstrap)
+            arrs: Dict[Tuple[int, int], np.ndarray] = {}
+            lengths = set()
+            for i in range(k):
+                for j in range(i + 1, k):
+                    if (i, j) in pair_seed_scores:
+                        a = np.asarray(pair_seed_scores[(i, j)], dtype=np.float64)
+                    elif (j, i) in pair_seed_scores:
+                        a = 1.0 - np.asarray(pair_seed_scores[(j, i)], dtype=np.float64)
+                    else:
+                        continue
+                    if a.size > 0:
+                        arrs[(i, j)] = a
+                        lengths.add(int(a.size))
+            shared_idx: Optional[np.ndarray] = None
+            if len(lengths) == 1:
+                s_len = next(iter(lengths))
+                shared_idx = rng.integers(0, s_len, size=(nb, s_len))
+            for i in range(k):
+                for j in range(i + 1, k):
+                    if (i, j) in arrs:
+                        a = arrs[(i, j)]
+                        idx_b = shared_idx if shared_idx is not None else rng.integers(0, a.size, size=(nb, a.size))
+                        pair_boot_scores[(i, j)] = a[idx_b].mean(axis=1)
+                    else:
+                        pair_boot_scores[(i, j)] = np.full((nb,), float(M[i, j]), dtype=np.float64)
+        else:
+            # Multinomial bootstrap from (w, d, l) counts
+            wdl_arr = pair_wdl if isinstance(pair_wdl, np.ndarray) else None
+            wdl_map = pair_wdl if not isinstance(pair_wdl, np.ndarray) else None
+            for i in range(k):
+                for j in range(i + 1, k):
+                    w_ij: Optional[Tuple[int, int, int]] = None
+                    if wdl_arr is not None:
+                        w_ij = (int(wdl_arr[i, j, 0]), int(wdl_arr[i, j, 1]), int(wdl_arr[i, j, 2]))
+                    elif wdl_map is not None:
+                        if (i, j) in wdl_map:
+                            t = wdl_map[(i, j)]
+                            w_ij = (int(t[0]), int(t[1]), int(t[2]))
+                        elif (j, i) in wdl_map:
+                            t = wdl_map[(j, i)]
+                            w_ij = (int(t[2]), int(t[1]), int(t[0]))
+                    if w_ij is not None and (w_ij[0] + w_ij[1] + w_ij[2]) > 0:
+                        w_c, d_c, l_c = max(0, w_ij[0]), max(0, w_ij[1]), max(0, w_ij[2])
+                        n_tot = w_c + d_c + l_c
+                        probs = np.array([w_c / n_tot, d_c / n_tot, l_c / n_tot], dtype=np.float64)
+                        probs /= probs.sum()
+                        draws = rng.multinomial(n_tot, probs, size=nb)
+                        pair_boot_scores[(i, j)] = (draws[:, 0] + 0.5 * draws[:, 1]) / float(n_tot)
+                    else:
+                        pair_boot_scores[(i, j)] = np.full((nb,), float(M[i, j]), dtype=np.float64)
+
+        w_boot = np.empty((nb, k), dtype=np.float64)
+        e_boot = np.empty((nb,), dtype=np.float64)
+        M_b = np.full((k, k), 0.5, dtype=np.float64)
+        for b in range(nb):
+            for (i, j), vals in pair_boot_scores.items():
+                v = float(vals[b])
+                M_b[i, j] = v
+                M_b[j, i] = 1.0 - v
+            wb, _, eb, _, _ = _solve_nash_core(M_b, allow_scipy=allow_scipy, allow_simplex=allow_simplex)
+            w_boot[b] = wb
+            e_boot[b] = eb
+
+        ci_lo = np.percentile(w_boot, 2.5, axis=0)
+        ci_hi = np.percentile(w_boot, 97.5, axis=0)
+        expl_lo = float(np.percentile(e_boot, 2.5))
+        expl_hi = float(np.percentile(e_boot, 97.5))
+        did_boot = nb
+    elif k == 1 and int(n_boot) > 0 and has_boot_data:
+        ci_lo = np.ones((1,), dtype=np.float64)
+        ci_hi = np.ones((1,), dtype=np.float64)
+        expl_lo = 0.0
+        expl_hi = 0.0
+        did_boot = int(n_boot)
+
+    return NashResult(
+        weights=weights,
+        ev_vs_nash=ev_vs_nash,
+        exploitability=expl,
+        game_value=gv,
+        solver=solver_name,
+        weights_ci_lo=ci_lo,
+        weights_ci_hi=ci_hi,
+        exploitability_ci_lo=expl_lo,
+        exploitability_ci_hi=expl_hi,
+        n_boot=did_boot,
+        seed=int(seed),
+    )
+
+
+# =============================================================================
+# 2. Incremental Payoff Matrix Cache (`payoff_matrix.json`)
+# =============================================================================
+
+
+REQUIRED_CACHE_FIELDS: Tuple[str, ...] = (
+    "w",
+    "d",
+    "l",
+    "score",
+    "ci_lo",
+    "ci_hi",
+    "avg_r",
+    "r20_pct",
+    "upg_farm_p1",
+    "net_max_20",
+)
+
+
+class PayoffMatrixCache:
+    """
+    Incremental JSON cache for pairwise H2H evaluations keyed by:
+      `(row_sha256, col_sha256, sim_hash, mask_version, games, seed_start, seed_end)`
+
+    Automatically skips already-evaluated pairs and invalidates cleanly whenever
+    `sim_hash`, `mask_version`, checkpoint SHA-256, game count, or seed range changes.
+    """
+
+    SCHEMA_VERSION = "nash-psro-cache-v1"
+
+    def __init__(self, path: Union[str, Path]) -> None:
+        self.path = Path(path)
+        self.entries: Dict[str, Dict[str, Any]] = {}
+        if self.path.exists():
+            self.load()
+
+    @staticmethod
+    def make_key(
+        row_sha256: str,
+        col_sha256: str,
+        sim_hash: str,
+        mask_version: str,
+        games: int,
+        seed_start: int,
+        seed_end: int,
+    ) -> str:
+        parts = (
+            str(row_sha256).strip(),
+            str(col_sha256).strip(),
+            str(sim_hash).strip(),
+            str(mask_version).strip(),
+            str(int(games)),
+            str(int(seed_start)),
+            str(int(seed_end)),
+        )
+        return "|".join(parts)
+
+    def load(self) -> None:
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError(f"Corrupt PayoffMatrixCache at {self.path}: expected JSON object")
+        entries = raw.get("entries")
+        if not isinstance(entries, dict):
+            raise ValueError(f"Corrupt PayoffMatrixCache at {self.path}: missing 'entries' dict")
+        self.entries = dict(entries)
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "schema_version": self.SCHEMA_VERSION,
+            "updated_utc": _utc_now(),
+            "count": len(self.entries),
+            "entries": self.entries,
+        }
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def get(
+        self,
+        row_sha256: str,
+        col_sha256: str,
+        sim_hash: str,
+        mask_version: str,
+        games: int,
+        seed_start: int,
+        seed_end: int,
+    ) -> Optional[Dict[str, Any]]:
+        key = self.make_key(row_sha256, col_sha256, sim_hash, mask_version, games, seed_start, seed_end)
+        return self.entries.get(key)
+
+    def has(
+        self,
+        row_sha256: str,
+        col_sha256: str,
+        sim_hash: str,
+        mask_version: str,
+        games: int,
+        seed_start: int,
+        seed_end: int,
+    ) -> bool:
+        return self.get(row_sha256, col_sha256, sim_hash, mask_version, games, seed_start, seed_end) is not None
+
+    def put(
+        self,
+        row_sha256: str,
+        col_sha256: str,
+        sim_hash: str,
+        mask_version: str,
+        games: int,
+        seed_start: int,
+        seed_end: int,
+        record: Mapping[str, Any],
+        *,
+        auto_save: bool = False,
+    ) -> str:
+        rec = dict(record)
+        w = int(rec.get("w", 0))
+        d = int(rec.get("d", 0))
+        l = int(rec.get("l", 0))
+        n = max(w + d + l, int(games))
+        if "score" not in rec or "ci_lo" not in rec or "ci_hi" not in rec:
+            p, lo, hi = wilson_ci(w + 0.5 * d, max(w + d + l, 1))
+            rec.setdefault("score", round(p, 6))
+            rec.setdefault("ci_lo", round(lo, 6))
+            rec.setdefault("ci_hi", round(hi, 6))
+        rec["w"] = w
+        rec["d"] = d
+        rec["l"] = l
+        rec["score"] = float(rec["score"])
+        rec["ci_lo"] = float(rec["ci_lo"])
+        rec["ci_hi"] = float(rec["ci_hi"])
+        rec["avg_r"] = float(rec.get("avg_r", 0.0))
+        rec["r20_pct"] = float(rec.get("r20_pct", 0.0))
+        rec["upg_farm_p1"] = float(rec.get("upg_farm_p1", 0.0))
+        rec["net_max_20"] = float(rec.get("net_max_20", 0.0))
+        rec["sim_hash"] = str(sim_hash)
+        rec["mask_version"] = str(mask_version)
+        rec["games"] = int(games)
+        rec["completed"] = int(w + d + l) if (w + d + l) > 0 else int(n)
+        rec["seed_start"] = int(seed_start)
+        rec["seed_end"] = int(seed_end)
+        rec["row_sha256"] = str(row_sha256)
+        rec["col_sha256"] = str(col_sha256)
+        rec["updated_utc"] = _utc_now()
+
+        for fld in REQUIRED_CACHE_FIELDS:
+            if fld not in rec:
+                raise ValueError(f"Missing required cache field: {fld}")
+
+        key = self.make_key(row_sha256, col_sha256, sim_hash, mask_version, games, seed_start, seed_end)
+        self.entries[key] = rec
+        if auto_save:
+            self.save()
+        return key
+
+    def put_symmetric_pair(
+        self,
+        row_sha256: str,
+        col_sha256: str,
+        sim_hash: str,
+        mask_version: str,
+        games: int,
+        seed_start: int,
+        seed_end: int,
+        record_ab: Mapping[str, Any],
+        record_ba: Optional[Mapping[str, Any]] = None,
+        *,
+        auto_save: bool = False,
+    ) -> Tuple[str, str]:
+        k_ab = self.put(
+            row_sha256, col_sha256, sim_hash, mask_version, games, seed_start, seed_end, record_ab, auto_save=False
+        )
+        if record_ba is None:
+            w = int(record_ab.get("l", 0))
+            d = int(record_ab.get("d", 0))
+            l = int(record_ab.get("w", 0))
+            sc = 1.0 - float(record_ab.get("score", (w + 0.5 * d) / max(w + d + l, 1)))
+            lo = 1.0 - float(record_ab.get("ci_hi", 1.0))
+            hi = 1.0 - float(record_ab.get("ci_lo", 0.0))
+            ba: Dict[str, Any] = {
+                "w": w,
+                "d": d,
+                "l": l,
+                "score": round(max(0.0, min(1.0, sc)), 6),
+                "ci_lo": round(max(0.0, min(1.0, lo)), 6),
+                "ci_hi": round(max(0.0, min(1.0, hi)), 6),
+                "avg_r": float(record_ab.get("avg_r", 0.0)),
+                "r20_pct": float(record_ab.get("r20_pct", 0.0)),
+                "upg_farm_p1": float(record_ab.get("opp_upg_farm_p1", record_ab.get("upg_farm_p1", 0.0))),
+                "net_max_20": float(record_ab.get("opp_net_max_20", record_ab.get("net_max_20", 0.0))),
+            }
+            if "seed_scores" in record_ab and record_ab["seed_scores"] is not None:
+                ba["seed_scores"] = [round(1.0 - float(x), 6) for x in record_ab["seed_scores"]]
+        else:
+            ba = dict(record_ba)
+        k_ba = self.put(
+            col_sha256, row_sha256, sim_hash, mask_version, games, seed_start, seed_end, ba, auto_save=False
+        )
+        if auto_save:
+            self.save()
+        return k_ab, k_ba
+
+    def missing_pairs(
+        self,
+        member_shas: Sequence[str],
+        sim_hash: str,
+        mask_version: str,
+        games: int,
+        seed_start: int,
+        seed_end: int,
+    ) -> List[Tuple[int, int]]:
+        """Returns upper-triangular `(i, j)` pairs (`i < j`) missing either `(i, j)` or `(j, i)` in cache."""
+        k = len(member_shas)
+        missing: List[Tuple[int, int]] = []
+        for i in range(k):
+            for j in range(i + 1, k):
+                has_ij = self.has(member_shas[i], member_shas[j], sim_hash, mask_version, games, seed_start, seed_end)
+                has_ji = self.has(member_shas[j], member_shas[i], sim_hash, mask_version, games, seed_start, seed_end)
+                if not (has_ij and has_ji):
+                    missing.append((i, j))
+        return missing
+
+    def build_matrix(
+        self,
+        member_shas: Sequence[str],
+        sim_hash: str,
+        mask_version: str,
+        games: int,
+        seed_start: int,
+        seed_end: int,
+    ) -> Tuple[np.ndarray, Dict[Tuple[int, int], Tuple[int, int, int]], Dict[Tuple[int, int], np.ndarray]]:
+        """
+        Assembles `(M, pair_wdl, pair_seed_scores)` from cached entries for `member_shas`.
+        Raises `KeyError` if any off-diagonal pair is missing.
+        """
+        k = len(member_shas)
+        M = np.full((k, k), 0.5, dtype=np.float64)
+        pair_wdl: Dict[Tuple[int, int], Tuple[int, int, int]] = {}
+        pair_seeds: Dict[Tuple[int, int], np.ndarray] = {}
+        for i in range(k):
+            for j in range(i + 1, k):
+                rec_ij = self.get(member_shas[i], member_shas[j], sim_hash, mask_version, games, seed_start, seed_end)
+                rec_ji = self.get(member_shas[j], member_shas[i], sim_hash, mask_version, games, seed_start, seed_end)
+                if rec_ij is None or rec_ji is None:
+                    raise KeyError(f"Missing cached payoff pair ({i}, {j}) for sim_hash={sim_hash}")
+                s_ij = 0.5 * (float(rec_ij["score"]) + (1.0 - float(rec_ji["score"])))
+                M[i, j] = s_ij
+                M[j, i] = 1.0 - s_ij
+                pair_wdl[(i, j)] = (int(rec_ij["w"]), int(rec_ij["d"]), int(rec_ij["l"]))
+                if rec_ij.get("seed_scores") is not None:
+                    pair_seeds[(i, j)] = np.asarray(rec_ij["seed_scores"], dtype=np.float64)
+        return M, pair_wdl, pair_seeds
+
+    def invalidate_mismatched_sim_hash(self, valid_sim_hash: str, *, auto_save: bool = False) -> int:
+        """Removes all cached entries whose `sim_hash != valid_sim_hash`."""
+        drop = [k for k, v in self.entries.items() if str(v.get("sim_hash", "")) != str(valid_sim_hash)]
+        for k in drop:
+            del self.entries[k]
+        if auto_save and drop:
+            self.save()
+        return len(drop)
+
+
+# =============================================================================
+# 3. V5 Payoff JSON Exporter (`train_v5.py --pfsp-mode nash --payoff-json`)
+# =============================================================================
+
+
+def export_v5_payoff_json(
+    out_path: Union[str, Path],
+    names: Sequence[str],
+    nash_weights: Sequence[float],
+    payoff_matrix: Any,
+    meta: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Exports a payoff JSON file 100% schema-compatible with:
+      `rl/train_v5.py --pfsp-mode nash --payoff-json <out_path>`
+
+    Key compatibility guarantees:
+      - `checkpoints[i]["meta"]["label"] == names[i]` (and `"path"` populated if given in `meta["paths"]`)
+        so `train_v5.py` resolves every league checkpoint stem without unmatched-name errors.
+      - `h2h["matrix"][row][col]["wr_pct"]` contains exact percentage scores in `[0, 100]`.
+      - `h2h["nash"]["weights"]` contains exact Nash probabilities keyed by `names[i]`.
+    """
+    M = _validate_and_symmetrize_payoff(payoff_matrix)
+    k = M.shape[0]
+    labels = [str(nm) for nm in names]
+    w_arr = np.asarray(nash_weights, dtype=np.float64)
+    if len(labels) != k or w_arr.shape != (k,):
+        raise ValueError(f"Dimension mismatch: names={len(labels)}, weights={w_arr.shape}, matrix={M.shape}")
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"Duplicate strategy names in export_v5_payoff_json: {labels}")
+    w_arr = np.clip(w_arr, 0.0, None)
+    w_sum = float(w_arr.sum())
+    if w_sum <= 0.0:
+        raise ValueError("nash_weights must have positive sum")
+    w_arr = w_arr / w_sum
+
+    meta_dict = dict(meta or {})
+    paths_map: Mapping[str, str] = meta_dict.get("paths") or {}
+    cell_meta: Mapping[Tuple[int, int], Mapping[str, Any]] = meta_dict.get("cells") or {}
+    games_per_pair = int(meta_dict.get("games_per_pair", 400))
+
+    ev = M @ w_arr
+    expl = max(0.0, float(np.max(ev) - 0.5))
+    gv_zero_sum = float(2.0 * np.min(w_arr @ M) - 1.0)
+
+    checkpoints_list: List[Dict[str, Any]] = []
+    for lb in labels:
+        p_str = str(paths_map.get(lb, f"{lb}.pt"))
+        checkpoints_list.append(
+            {
+                "meta": {
+                    "label": lb,
+                    "path": p_str,
+                }
+            }
+        )
+
+    matrix_dict: Dict[str, Dict[str, Any]] = {lb: {} for lb in labels}
+    pairs_list: List[Dict[str, Any]] = []
+    for i in range(k):
+        for j in range(k):
+            if i == j:
+                continue
+            sc = float(M[i, j])
+            cm = cell_meta.get((i, j)) or {}
+            comp = int(cm.get("completed", cm.get("w", 0) + cm.get("d", 0) + cm.get("l", 0)) or games_per_pair)
+            if "w" in cm and "l" in cm:
+                aw = int(cm["w"])
+                dr = int(cm.get("d", 0))
+                bw = int(cm["l"])
+            else:
+                aw = int(round(sc * comp))
+                dr = 0
+                bw = max(0, comp - aw)
+            _, lo_w, hi_w = wilson_ci(aw + 0.5 * dr, max(comp, 1))
+            cell = {
+                "completed": comp,
+                "a_wins": aw,
+                "draws": dr,
+                "b_wins": bw,
+                "wr_pct": round(100.0 * sc, 6),
+                "ci_lo_pct": round(100.0 * float(cm.get("ci_lo", lo_w)), 4),
+                "ci_hi_pct": round(100.0 * float(cm.get("ci_hi", hi_w)), 4),
+                "avg_round": round(float(cm.get("avg_r", 0.0)), 3),
+                "r20_pct": round(float(cm.get("r20_pct", 0.0)), 3),
+            }
+            matrix_dict[labels[i]][labels[j]] = cell
+            if i < j:
+                pairs_list.append({"a": labels[i], "b": labels[j], **cell})
+
+    nash_block: Dict[str, Any] = {
+        "solver": str(meta_dict.get("solver", "nash_psro")),
+        "game_value": round(gv_zero_sum, 6),
+        "max_exploitability": round(2.0 * expl, 6),
+        "exploitability_wr_units": round(expl, 6),
+        "weights": {lb: round(float(w), 8) for lb, w in zip(labels, w_arr.tolist())},
+        "expected_wr_vs_nash_pct": {
+            lb: round(100.0 * float(e), 4) for lb, e in zip(labels, ev.tolist())
+        },
+    }
+    if "bootstrap_ci" in meta_dict and meta_dict["bootstrap_ci"] is not None:
+        nash_block["bootstrap_ci"] = meta_dict["bootstrap_ci"]
+
+    payload: Dict[str, Any] = {
+        "timestamp_utc": _utc_now(),
+        "schema": "v5_nash_payoff_v1",
+        "env": {
+            "sim_hash": str(meta_dict.get("sim_hash", "")),
+            "mask_version": str(meta_dict.get("mask_version", "")),
+        },
+        "meta": {k_m: v_m for k_m, v_m in meta_dict.items() if k_m not in ("cells",)},
+        "checkpoints": checkpoints_list,
+        "h2h": {
+            "games_per_pair": games_per_pair,
+            "matrix": matrix_dict,
+            "pairs": pairs_list,
+            "nash": nash_block,
+        },
+    }
+
+    out_p = Path(out_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_p.with_suffix(out_p.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp, out_p)
+    return payload
+
+
+# =============================================================================
+# 4. Population Pruning, Mixture Exploitability & Exploiter Hygiene
+# =============================================================================
+
+
+def prune_population(
+    entries: Sequence[Mapping[str, Any]],
+    nash_weights: Union[Sequence[float], Mapping[str, float]],
+    max_size: int = 12,
+    min_nash: float = 0.01,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Prunes a PSRO population down to `max_size` while strictly preserving:
+      1. Every strategy with `nash_weight >= min_nash` (NEVER FIFO-deletes Nash support!)
+      2. Every anchor benchmark (`entry.get("is_anchor", False)` or `entry.get("role") == "anchor"`)
+      3. Every entry from the latest generation (`entry.get("generation") == max_gen`)
+
+    If the union of protected strategies already exceeds `max_size`, all protected
+    strategies are retained (safety invariant: Nash support & anchors are never dropped).
+    Returns `(kept_entries, pruned_entries)` preserving original relative order.
+    """
+    n = len(entries)
+    if n == 0:
+        return [], []
+
+    items = [dict(e) for e in entries]
+    if isinstance(nash_weights, Mapping):
+        w_list = [float(nash_weights.get(str(e.get("name", "")), 0.0)) for e in items]
+    else:
+        w_list = [float(x) for x in nash_weights]
+        if len(w_list) != n:
+            raise ValueError(f"nash_weights length {len(w_list)} != entries length {n}")
+
+    gens = [int(e.get("generation", 0)) for e in items]
+    max_gen = max(gens)
+
+    protected_idx: set[int] = set()
+    for i, (e, w) in enumerate(zip(items, w_list)):
+        is_anchor = bool(e.get("is_anchor", False)) or str(e.get("role", "")).lower() == "anchor"
+        is_latest = int(e.get("generation", 0)) == max_gen
+        in_support = float(w) >= float(min_nash)
+        if is_anchor or is_latest or in_support:
+            protected_idx.add(i)
+
+    if n <= max_size or len(protected_idx) >= max_size:
+        keep_set = set(range(n)) if n <= max_size else protected_idx
+    else:
+        # Rank expendable candidates by (nash_weight DESC, generation DESC, ev_vs_nash DESC, index DESC)
+        expendable = [i for i in range(n) if i not in protected_idx]
+        expendable.sort(
+            key=lambda i: (
+                w_list[i],
+                int(items[i].get("generation", 0)),
+                float(items[i].get("ev_vs_nash", 0.5)),
+                i,
+            ),
+            reverse=True,
+        )
+        slots_left = max(0, int(max_size) - len(protected_idx))
+        keep_set = set(protected_idx) | set(expendable[:slots_left])
+
+    kept = [items[i] for i in range(n) if i in keep_set]
+    pruned = [items[i] for i in range(n) if i not in keep_set]
+    return kept, pruned
+
+
+def evaluate_exploiter_vs_nash_mixture(
+    per_member_scores: Union[Mapping[str, float], Sequence[float]],
+    nash_weights: Union[Mapping[str, float], Sequence[float]],
+    seed_scores_by_member: Optional[Union[Mapping[str, Sequence[float]], Sequence[Sequence[float]]]] = None,
+    *,
+    n_boot: int = 5000,
+    seed: int = 0,
+    gate_threshold: float = 0.75,
+    stretch_threshold: float = 0.65,
+    admit_threshold: float = 0.55,
+    support_eps: float = 0.01,
+) -> Dict[str, Any]:
+    """
+    Computes exact population Nash-mixture exploitability:
+      `mixture_score = sum_i p_i * score(exploiter, M_i)`
+    alongside paired-by-seed bootstrap 95% CI, worst-member WR, and gate/admission flags.
+    """
+    if isinstance(per_member_scores, Mapping):
+        names = list(per_member_scores.keys())
+        scores = np.array([float(per_member_scores[nm]) for nm in names], dtype=np.float64)
+        if isinstance(nash_weights, Mapping):
+            missing = [nm for nm in names if nm not in nash_weights]
+            if missing:
+                raise KeyError(f"Missing Nash weights for members: {missing}")
+            w_raw = np.array([float(nash_weights[nm]) for nm in names], dtype=np.float64)
+        else:
+            w_raw = np.asarray(nash_weights, dtype=np.float64)
+    else:
+        scores = np.asarray(per_member_scores, dtype=np.float64)
+        names = [f"m{i}" for i in range(scores.shape[0])]
+        w_raw = np.asarray(nash_weights, dtype=np.float64)
+
+    k = scores.shape[0]
+    if k == 0 or w_raw.shape != (k,):
+        raise ValueError(f"Invalid shapes: scores={scores.shape}, nash_weights={w_raw.shape}")
+    w_raw = np.clip(w_raw, 0.0, None)
+    w_sum = float(w_raw.sum())
+    if w_sum <= 0.0:
+        raise ValueError("nash_weights must sum to > 0")
+    p = w_raw / w_sum
+
+    mixture_score = float(np.dot(p, scores))
+    worst_idx = int(np.argmax(scores))
+    best_def_idx = int(np.argmin(scores))
+    support_mask = p >= float(support_eps)
+    if np.any(support_mask):
+        sup_indices = np.flatnonzero(support_mask)
+        worst_sup_idx = int(sup_indices[int(np.argmax(scores[sup_indices]))])
+    else:
+        worst_sup_idx = worst_idx
+
+    ci_lo: Optional[float] = None
+    ci_hi: Optional[float] = None
+    per_member_ci: Dict[str, List[float]] = {}
+    n_seeds_paired = 0
+
+    if seed_scores_by_member is not None:
+        seed_arrays: List[np.ndarray] = []
+        if isinstance(seed_scores_by_member, Mapping):
+            for nm in names:
+                if nm not in seed_scores_by_member:
+                    raise KeyError(f"Missing seed_scores_by_member for '{nm}'")
+                seed_arrays.append(np.asarray(seed_scores_by_member[nm], dtype=np.float64))
+        else:
+            if len(seed_scores_by_member) != k:
+                raise ValueError(f"seed_scores_by_member len {len(seed_scores_by_member)} != {k}")
+            seed_arrays = [np.asarray(a, dtype=np.float64) for a in seed_scores_by_member]
+
+        lengths = {int(a.size) for a in seed_arrays}
+        if len(lengths) != 1 or next(iter(lengths)) <= 0:
+            raise ValueError(f"All members must have equal non-empty seed score arrays for paired bootstrap, got lengths {lengths}")
+        n_seeds_paired = next(iter(lengths))
+        # Shape: (K, S)
+        S_mat = np.stack(seed_arrays, axis=0)
+        # Paired per-seed mixture score vector of length S: m_s = sum_i p_i * S_mat[i, s]
+        paired_mix = p @ S_mat  # (S,)
+        rng = np.random.default_rng(int(seed))
+        idx_b = rng.integers(0, n_seeds_paired, size=(int(n_boot), n_seeds_paired))
+        boot_mix = paired_mix[idx_b].mean(axis=1)
+        ci_lo = float(np.percentile(boot_mix, 2.5))
+        ci_hi = float(np.percentile(boot_mix, 97.5))
+        for i, nm in enumerate(names):
+            b_m = S_mat[i][idx_b].mean(axis=1)
+            per_member_ci[nm] = [round(float(np.percentile(b_m, 2.5)), 6), round(float(np.percentile(b_m, 97.5)), 6)]
+
+    return {
+        "mixture_score": round(mixture_score, 6),
+        "mixture_wr_pct": round(100.0 * mixture_score, 3),
+        "ci_lo": round(ci_lo, 6) if ci_lo is not None else None,
+        "ci_hi": round(ci_hi, 6) if ci_hi is not None else None,
+        "ci_lo_pct": round(100.0 * ci_lo, 3) if ci_lo is not None else None,
+        "ci_hi_pct": round(100.0 * ci_hi, 3) if ci_hi is not None else None,
+        "n_seeds_paired": int(n_seeds_paired),
+        "n_boot": int(n_boot) if ci_lo is not None else 0,
+        "worst_member": names[worst_idx],
+        "worst_member_score": round(float(scores[worst_idx]), 6),
+        "worst_member_wr_pct": round(100.0 * float(scores[worst_idx]), 3),
+        "worst_support_member": names[worst_sup_idx],
+        "worst_support_wr_pct": round(100.0 * float(scores[worst_sup_idx]), 3),
+        "best_defended_member": names[best_def_idx],
+        "best_defended_wr_pct": round(100.0 * float(scores[best_def_idx]), 3),
+        "per_member": {
+            nm: {
+                "score": round(float(sc), 6),
+                "wr_pct": round(100.0 * float(sc), 3),
+                "nash_weight": round(float(wi), 6),
+                "ci95": per_member_ci.get(nm),
+            }
+            for nm, sc, wi in zip(names, scores.tolist(), p.tolist())
+        },
+        "passes_gate": bool(mixture_score <= float(gate_threshold)),
+        "passes_stretch": bool(mixture_score <= float(stretch_threshold)),
+        "should_admit": bool(mixture_score > float(admit_threshold)),
+        "thresholds": {
+            "gate": float(gate_threshold),
+            "stretch": float(stretch_threshold),
+            "admit": float(admit_threshold),
+        },
+    }
+
+
+def _parse_train_log_points(source: Union[str, Path, Sequence[Mapping[str, Any]]]) -> List[Dict[str, Any]]:
+    """
+    Normalizes exploiter training metrics from:
+      - a sequence of dicts (`upd`/`update`, `wr_pct`/`win`, `avg_r`/`avg_round`/`avgR`, optional `ep`)
+      - a `.jsonl` metrics file (`train_metrics.jsonl`)
+      - a `.log` stdout file from `train_spatial.py` or `train_v5.py`
+    """
+    if not isinstance(source, (str, Path)):
+        pts: List[Dict[str, Any]] = []
+        for row in source:
+            upd = int(row.get("upd", row.get("update", 0)))
+            wr = float(row.get("wr_pct", row.get("win", 0.0)))
+            avgr = float(row.get("avg_r", row.get("avg_round", row.get("avgR", 0.0))))
+            ep = int(row.get("ep", row.get("ep_window", 100)))
+            pts.append({"upd": upd, "wr_pct": wr, "avg_r": avgr, "ep": ep})
+        pts.sort(key=lambda r: r["upd"])
+        return pts
+
+    p = Path(source)
+    if not p.exists():
+        return []
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    pts = []
+    if p.suffix.lower() == ".jsonl":
+        for ln in lines:
+            ln = ln.strip()
+            if not ln:
+                continue
+            row = json.loads(ln)
+            pts.append(
+                {
+                    "upd": int(row.get("update", row.get("upd", 0))),
+                    "wr_pct": float(row.get("wr_pct", row.get("win", 0.0))),
+                    "avg_r": float(row.get("avg_round", row.get("avg_r", row.get("avgR", 0.0)))),
+                    "ep": int(row.get("ep_window", row.get("ep", 100))),
+                }
+            )
+        pts.sort(key=lambda r: r["upd"])
+        return pts
+
+    # Match both train_spatial.py and train_v5.py stdout log lines
+    pat_v4 = re.compile(r"upd=\s*(\d+)\s*\|.*?ep=\s*(\d+)\s+WR=\s*([0-9.]+)%\s+avgR=\s*([0-9.]+)")
+    pat_v5 = re.compile(r"U\s*(\d+)\s*\|.*?WR=\s*([0-9.]+)%\s+avgR=\s*([0-9.]+)")
+    for ln in lines:
+        m4 = pat_v4.search(ln)
+        if m4:
+            pts.append(
+                {
+                    "upd": int(m4.group(1)),
+                    "ep": int(m4.group(2)),
+                    "wr_pct": float(m4.group(3)),
+                    "avg_r": float(m4.group(4)),
+                }
+            )
+            continue
+        m5 = pat_v5.search(ln)
+        if m5:
+            pts.append(
+                {
+                    "upd": int(m5.group(1)),
+                    "ep": 100,
+                    "wr_pct": float(m5.group(2)),
+                    "avg_r": float(m5.group(3)),
+                }
+            )
+    pts.sort(key=lambda r: r["upd"])
+    return pts
+
+
+def check_exploiter_hygiene(
+    train_log_metrics: Union[str, Path, Sequence[Mapping[str, Any]]],
+    *,
+    u100_min_wr: float = 5.0,
+    min_avg_r: float = 10.0,
+    sharp_climb_window: int = 50,
+    sharp_climb_delta_pp: float = 15.0,
+    target_wr_pct: float = 90.0,
+    min_ep_for_valid: int = 10,
+) -> Dict[str, Any]:
+    """
+    Enforces R7 Exploiter Hygiene checks on a training curve / log:
+      1. `< 5%` WR at U100 discard flag (`u100_discard`)
+      2. `avgR < 10` degenerate-round flag (`low_avg_r_flag`)
+      3. Sharp-climb extension check over the last 50 updates (`sharp_climb_extend`)
+      4. Exact `upd_to_90%` (first update and 2-consecutive sustained update) extraction.
+    """
+    raw_pts = _parse_train_log_points(train_log_metrics)
+    pts = [p for p in raw_pts if int(p.get("ep", 100)) >= int(min_ep_for_valid)]
+    if not pts:
+        return {
+            "num_points": 0,
+            "u100_wr_pct": None,
+            "u100_discard": False,
+            "low_avg_r_flag": False,
+            "final_avg_r": 0.0,
+            "sharp_climb_extend": False,
+            "last_window_delta_pp": 0.0,
+            "upd_to_90_pct": None,
+            "sustained2_upd_to_90_pct": None,
+            "peak_wr_pct": 0.0,
+            "peak_wr_upd": None,
+            "final_wr_pct": 0.0,
+            "final_upd": None,
+            "healthy": False,
+            "flags": ["empty_log"],
+        }
+
+    # 1. Exact upd_to_90% & peak WR
+    upd_to_90: Optional[int] = None
+    sustained2_to_90: Optional[int] = None
+    consec_90 = 0
+    peak_wr = -1.0
+    peak_upd: Optional[int] = None
+    for pt in pts:
+        wr = float(pt["wr_pct"])
+        u = int(pt["upd"])
+        if wr > peak_wr:
+            peak_wr = wr
+            peak_upd = u
+        if wr >= float(target_wr_pct):
+            if upd_to_90 is None:
+                upd_to_90 = u
+            consec_90 += 1
+            if consec_90 >= 2 and sustained2_to_90 is None:
+                sustained2_to_90 = u
+        else:
+            consec_90 = 0
+
+    # 2. U100 check (< 5% WR at U100 -> discard)
+    u100_candidates = [pt for pt in pts if 80 <= int(pt["upd"]) <= 110]
+    u100_pt: Optional[Dict[str, Any]] = None
+    if u100_candidates:
+        u100_pt = min(u100_candidates, key=lambda pt: (abs(int(pt["upd"]) - 100), int(pt["upd"])))
+    else:
+        le_100 = [pt for pt in pts if int(pt["upd"]) <= 100]
+        if le_100 and int(pts[-1]["upd"]) >= 100:
+            u100_pt = le_100[-1]
+    u100_wr = float(u100_pt["wr_pct"]) if u100_pt is not None else None
+    u100_discard = bool(u100_wr is not None and u100_wr < float(u100_min_wr))
+
+    # 3. avgR < 10 flag (checked on final window median & final point)
+    tail_pts = pts[-min(5, len(pts)) :]
+    tail_avg_r = float(np.median([float(pt["avg_r"]) for pt in tail_pts]))
+    final_avg_r = float(pts[-1]["avg_r"])
+    low_avg_r_flag = bool(tail_avg_r < float(min_avg_r) or final_avg_r < float(min_avg_r))
+
+    # 4. Sharp climb in last 50 updates (still actively climbing before saturation -> extend!)
+    final_upd = int(pts[-1]["upd"])
+    final_wr = float(pts[-1]["wr_pct"])
+    target_ref_upd = final_upd - int(sharp_climb_window)
+    ref_candidates = [pt for pt in pts if int(pt["upd"]) <= target_ref_upd]
+    if ref_candidates:
+        ref_pt = ref_candidates[-1]
+    else:
+        ref_pt = pts[0]
+    last_delta_pp = final_wr - float(ref_pt["wr_pct"])
+    span_u = final_upd - int(ref_pt["upd"])
+    sharp_climb_extend = bool(
+        span_u >= max(10, int(sharp_climb_window) // 2)
+        and last_delta_pp >= float(sharp_climb_delta_pp)
+        and final_wr < float(target_wr_pct)
+    )
+
+    flags: List[str] = []
+    if u100_discard:
+        flags.append(f"discard_u100_wr_lt_{u100_min_wr:g}pct")
+    if low_avg_r_flag:
+        flags.append(f"low_avg_r_lt_{min_avg_r:g}")
+    if sharp_climb_extend:
+        flags.append(f"extend_sharp_climb_+{last_delta_pp:.1f}pp")
+
+    return {
+        "num_points": len(pts),
+        "u100_wr_pct": round(u100_wr, 3) if u100_wr is not None else None,
+        "u100_upd": int(u100_pt["upd"]) if u100_pt is not None else None,
+        "u100_discard": u100_discard,
+        "low_avg_r_flag": low_avg_r_flag,
+        "final_avg_r": round(final_avg_r, 3),
+        "tail_median_avg_r": round(tail_avg_r, 3),
+        "sharp_climb_extend": sharp_climb_extend,
+        "last_window_delta_pp": round(last_delta_pp, 3),
+        "last_window_span_updates": int(span_u),
+        "upd_to_90_pct": upd_to_90,
+        "sustained2_upd_to_90_pct": sustained2_to_90,
+        "peak_wr_pct": round(peak_wr, 3),
+        "peak_wr_upd": peak_upd,
+        "final_wr_pct": round(final_wr, 3),
+        "final_upd": final_upd,
+        "healthy": bool((not u100_discard) and (not low_avg_r_flag)),
+        "flags": flags,
+    }

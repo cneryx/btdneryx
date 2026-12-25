@@ -55,6 +55,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
     V5_P1_COMPACT_DIM,
     _make_bit_masks_16,
@@ -666,7 +667,7 @@ def eval_v5_vs_v4_mirrored(
                     o_v5_priv, out_v5["at_np"], out_v5["arg1_np"], ~finished, aw_v5_b, counters, action_hist
                 )
 
-                o_v4_act = apply_v4_sim2real(o_v4_priv[:, :V4_OBS_DIM], v4_s2r_mask)
+                o_v4_act = apply_v4_sim2real(v5_obs_to_v4_obs(o_v4_priv), v4_s2r_mask)
                 env.get_spatial_type_masks_into(v4_pi, v4_tm_np)
                 v4_tm_g = torch.from_numpy(v4_tm_np).to(device, non_blocking=True)
                 at4, ac4, af4, _, _, _, _, _, h_v4, _, _ = act_spatial_batch(

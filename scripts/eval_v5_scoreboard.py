@@ -356,6 +356,7 @@ def resolve_bots(bots_arg: str) -> List[Tuple[str, int]]:
 
 
 def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "") -> Dict[str, Any]:
+    import btdb_env
     tag = ckpt.get("tag") or ckpt.get("run_name") or ckpt.get("spatial_arch", "v5")
     eff_z = str(strategy_z).strip().lower()
     if not eff_z:
@@ -377,7 +378,7 @@ def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "")
         "tag": str(tag),
         "arch": str(ckpt.get("arch", "v5_dfa_gru")),
         "spatial_arch": str(getattr(model, "spatial_arch", ckpt.get("spatial_arch", "oracle_ptr"))),
-        "obs_dim": int(getattr(model, "obs_dim", ckpt.get("obs_dim", 1030))),
+        "obs_dim": int(getattr(model, "obs_dim", ckpt.get("obs_dim", int(btdb_env.V5_OBS_DIM)))),
         "num_types": int(getattr(model, "num_types", ckpt.get("num_types", 51))),
         "z_dim": int(getattr(model, "z_dim", ckpt.get("z_dim", 4))),
         "hidden": int(getattr(model, "hidden", ckpt.get("hidden", 512))),

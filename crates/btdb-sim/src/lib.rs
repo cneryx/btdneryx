@@ -28,14 +28,22 @@ pub use obs::{
     extract_global_scalars_p1_from_p0_bf16, extract_observation, extract_observation_into,
     extract_observation_into_bf16, extract_observation_into_bf16_cached, extract_observation_v3,
     extract_observation_v3_into, extract_observation_v3_into_bf16, extract_observation_v4,
-    extract_observation_v4_base_into_bf16_cached, extract_observation_v4_into,
-    extract_observation_v4_into_bf16, extract_observations_both_into,
+    extract_observation_v4_base_into, extract_observation_v4_base_into_bf16_cached,
+    extract_observation_v4_into, extract_observation_v4_into_bf16,
+    extract_observation_v4_into_bf16_cached, extract_observations_both_into,
     extract_observations_both_into_bf16, extract_observations_v3_both_into_bf16,
+    write_extra_econ_scalars, write_extra_econ_scalars_bf16, write_extra_lead_frac_tail,
+    write_extra_lead_frac_tail_bf16, write_extra_obs_tail, write_extra_obs_tail_bf16,
     write_player_bloon_hist_bf16_with_filter, write_player_bloon_hist_with_filter,
-    write_v5_player_combat_tail, write_v5_player_combat_tail_bf16, BloonHistFilter, BLOON_HIST_DIM,
-    GLOBAL_FEAT_DIM, OBS_DIM, PLAYER_TOWERS_DIM, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM,
-    V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_OBS_DIM, V4_SENT_HIST_OFFSET, V5_COMBAT_PLAYER_DIM,
-    V5_COMBAT_TAIL_OFFSET, V5_OBS_DIM, V5_P1_COMPACT_DIM, V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET,
+    write_player_lead_frac_pair, write_player_lead_frac_pair_bf16, write_v5_player_combat_tail,
+    write_v5_player_combat_tail_bf16, BloonHistFilter, BLOON_HIST_DIM, GLOBAL_FEAT_DIM, OBS_DIM,
+    OBS_EXTRA_DIM, OBS_EXTRA_ECON_DIM, OBS_EXTRA_ECON_START, OBS_EXTRA_LEAD_FRAC_DIM,
+    OBS_EXTRA_LEAD_FRAC_START, PLAYER_TOWERS_DIM, V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM,
+    V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_BASE_OBS_DIM, V4_EXTRA_ECON_START,
+    V4_EXTRA_LEAD_FRAC_START, V4_OBS_DIM, V4_P1_COMPACT_DIM, V4_SENT_HIST_OFFSET,
+    V5_BASE_OBS_DIM, V5_COMBAT_PLAYER_DIM, V5_COMBAT_TAIL_OFFSET, V5_EXTRA_ECON_START,
+    V5_EXTRA_LEAD_FRAC_START, V5_OBS_DIM, V5_P1_COMPACT_DIM, V5_PRIV_INTENT_DIM,
+    V5_PRIV_INTENT_OFFSET,
 };
 pub use placement_oracle::{
     build_v5_oracle_candidates, build_v5_oracle_candidates_cached,
@@ -3013,7 +3021,13 @@ mod tests {
         assert_eq!(OBS_DIM, 796, "Legacy OBS_DIM must stay 796");
         assert_eq!(V3_OBS_DIM, 1002, "Legacy V3_OBS_DIM must stay 1002");
         assert_eq!(V4_SENT_HIST_OFFSET, 802);
-        assert_eq!(V4_OBS_DIM, 994);
+        assert_eq!(V4_BASE_OBS_DIM, 994, "Legacy V4 base dim must stay 994");
+        assert_eq!(V4_OBS_DIM, 1066, "V4 obs dim = 994 base + 72 screen-legal extra tail");
+        assert_eq!(V5_BASE_OBS_DIM, 1030, "Legacy V5 base dim must stay 1030");
+        assert_eq!(V5_OBS_DIM, 1102, "V5 obs dim = 1030 base + 72 screen-legal extra tail");
+        assert_eq!(OBS_EXTRA_DIM, 72);
+        assert_eq!(OBS_EXTRA_LEAD_FRAC_START, 1030);
+        assert_eq!(OBS_EXTRA_ECON_START, 1094);
 
         let (cfg, map) = load_test_env();
         let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 12);
@@ -3085,8 +3099,10 @@ mod tests {
         assert_eq!(own_sent[2 * 6], 0.0, "AI bloon must NOT alias into own Sent hist!");
 
         // Opp Sent hist [898..994): ONLY bucket 6 non-zero
-        let opp_sent = &v4_f32[V4_SENT_HIST_OFFSET + BLOON_HIST_DIM..V4_OBS_DIM];
+        let opp_sent = &v4_f32[V4_SENT_HIST_OFFSET + BLOON_HIST_DIM..V4_BASE_OBS_DIM];
         assert!(opp_sent[6 * 6] > 0.0, "P1 sent bloon must appear in opp Sent hist bucket 6");
+        // Opp Sent lead_frac at [994 + 48 .. 994 + 64): ONLY bucket 6 == 1.0 (Lead!)
+        assert_eq!(v4_f32[V4_EXTRA_LEAD_FRAC_START + 48 + 6], 1.0);
 
         // Verify bit-exact parity between f32->bf16 and direct bf16 V4 writer!
         let mut ref_bf16 = vec![0u16; V4_OBS_DIM];
@@ -3095,7 +3111,7 @@ mod tests {
 
         // Verify cached P0 V4 writer matches direct bf16 writer bit-exact!
         let mut cached_bf16 = vec![0u16; V4_OBS_DIM];
-        extract_observation_v4_base_into_bf16_cached(&st, &mut cached_bf16, 0, 0);
+        extract_observation_v4_into_bf16_cached(&st, &mut cached_bf16, 0, 0);
         cached_bf16[OBS_DIM..V4_SENT_HIST_OFFSET].copy_from_slice(&v4_bf16[OBS_DIM..V4_SENT_HIST_OFFSET]);
         assert_eq!(cached_bf16, v4_bf16);
     }
@@ -3648,5 +3664,384 @@ mod tests {
                 fired_pierce
             );
         }
+    }
+
+    #[test]
+    fn priority3_lead_frac_per_bucket_ai_vs_sent_and_bf16_parity() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 11);
+        st.pregame_remaining_s = 100.0;
+        st.players[0].bloons.clear();
+        st.players[1].bloons.clear();
+
+        // P0 AI bucket 3 (~21%): 3 Leads + 1 Zebra -> lead_frac = 0.75 (kills R11 Lead+Zebra blind spot!)
+        let d_ai_3 = map.ai_path.total_length * (3.5 / 16.0);
+        for _ in 0..3 {
+            let id = st.players[0].alloc_id();
+            st.players[0].bloons.push(bloon::Bloon::spawn(
+                id, BloonKind::Lead, BloonKind::Lead, d_ai_3, false, false, false, 11, &cfg.bloons, &map,
+            ));
+        }
+        let zid = st.players[0].alloc_id();
+        st.players[0].bloons.push(bloon::Bloon::spawn(
+            zid, BloonKind::Zebra, BloonKind::Zebra, d_ai_3, false, false, false, 11, &cfg.bloons, &map,
+        ));
+
+        // P0 AI bucket 8 (~53%): non-Lead only (Rainbow + Ceramic) -> lead_frac = 0.0
+        let d_ai_8 = map.ai_path.total_length * (8.5 / 16.0);
+        for kind in [BloonKind::Rainbow, BloonKind::Ceramic] {
+            let id = st.players[0].alloc_id();
+            st.players[0].bloons.push(bloon::Bloon::spawn(
+                id, kind, kind, d_ai_8, false, false, false, 11, &cfg.bloons, &map,
+            ));
+        }
+
+        // P0 Sent bucket 10 (~65%): 2 Leads + 2 Zebras -> lead_frac = 0.50
+        let d_sent_10 = map.sent_path.total_length * (10.5 / 16.0);
+        for kind in [BloonKind::Lead, BloonKind::Lead, BloonKind::Zebra, BloonKind::Zebra] {
+            let id = st.players[0].alloc_id();
+            st.players[0].bloons.push(bloon::Bloon::spawn(
+                id, kind, kind, d_sent_10, true, false, false, 11, &cfg.bloons, &map,
+            ));
+        }
+
+        // P1 AI bucket 1: 1 pure Lead -> lead_frac = 1.0
+        let id = st.players[1].alloc_id();
+        st.players[1].bloons.push(bloon::Bloon::spawn(
+            id, BloonKind::Lead, BloonKind::Lead, map.ai_path.total_length * (1.5 / 16.0),
+            false, false, false, 11, &cfg.bloons, &map,
+        ));
+        // P1 Sent bucket 14: 1 Camo Lead + 3 Blacks -> lead_frac = 0.25
+        let d_p1_s14 = map.sent_path.total_length * (14.5 / 16.0);
+        for (kind, camo) in [
+            (BloonKind::Lead, true),
+            (BloonKind::Black, false),
+            (BloonKind::Black, false),
+            (BloonKind::Black, false),
+        ] {
+            let id = st.players[1].alloc_id();
+            st.players[1].bloons.push(bloon::Bloon::spawn(
+                id, kind, kind, d_p1_s14, true, camo, false, 12, &cfg.bloons, &map,
+            ));
+        }
+
+        // Check V4 [994..1058) and V5 [1030..1094) for P0
+        let v4 = extract_observation_v4(&st, 0);
+        let mut v4_base = vec![0.0_f32; V4_BASE_OBS_DIM];
+        extract_observation_v4_base_into(&st, 0, &map.tactical_zones, &mut v4_base);
+        // Backwards compatibility: 0..994 MUST be 100% bit-identical!
+        for i in 0..V4_BASE_OBS_DIM {
+            assert_eq!(v4[i].to_bits(), v4_base[i].to_bits(), "V4 legacy prefix diverged at {i}");
+        }
+
+        let mut v5 = vec![0.0_f32; V5_OBS_DIM];
+        extract_observation_v5_into(&st, 0, None, &mut v5);
+        for i in 0..V4_BASE_OBS_DIM {
+            assert_eq!(v5[i].to_bits(), v4_base[i].to_bits(), "V5 legacy V4 prefix diverged at {i}");
+        }
+
+        for lf in [
+            &v4[V4_EXTRA_LEAD_FRAC_START..V4_EXTRA_ECON_START],
+            &v5[V5_EXTRA_LEAD_FRAC_START..V5_EXTRA_ECON_START],
+        ] {
+            assert_eq!(lf.len(), 64);
+            // self_ai [0..16)
+            for b in 0..16 {
+                let exp = if b == 3 { 0.75 } else { 0.0 };
+                assert!((lf[b] - exp).abs() < 1e-6, "self_ai[{b}] got {} expected {exp}", lf[b]);
+            }
+            // self_sent [16..32)
+            for b in 0..16 {
+                let exp = if b == 10 { 0.50 } else { 0.0 };
+                assert!((lf[16 + b] - exp).abs() < 1e-6, "self_sent[{b}] got {} expected {exp}", lf[16 + b]);
+            }
+            // opp_ai [32..48)
+            for b in 0..16 {
+                let exp = if b == 1 { 1.0 } else { 0.0 };
+                assert!((lf[32 + b] - exp).abs() < 1e-6, "opp_ai[{b}] got {} expected {exp}", lf[32 + b]);
+            }
+            // opp_sent [48..64)
+            for b in 0..16 {
+                let exp = if b == 14 { 0.25 } else { 0.0 };
+                assert!((lf[48 + b] - exp).abs() < 1e-6, "opp_sent[{b}] got {} expected {exp}", lf[48 + b]);
+            }
+        }
+
+        // Bit-exact bf16 parity
+        let mut lf_f32 = [0.0_f32; OBS_EXTRA_LEAD_FRAC_DIM];
+        let mut lf_bf16_direct = [0u16; OBS_EXTRA_LEAD_FRAC_DIM];
+        let mut lf_bf16_ref = [0u16; OBS_EXTRA_LEAD_FRAC_DIM];
+        write_extra_lead_frac_tail(&st, 0, &mut lf_f32);
+        write_extra_lead_frac_tail_bf16(&st, 0, &mut lf_bf16_direct);
+        obs::f32_slice_to_bf16(&lf_f32, &mut lf_bf16_ref);
+        assert_eq!(lf_bf16_direct, lf_bf16_ref, "lead_frac f32->bf16 vs direct bf16 must match bit-exact");
+    }
+
+    #[test]
+    fn priority3_econ_summary_scalars_farms_sells_sends_and_decay() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 12);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[0].slot_to_vec_idx = [u8::MAX; 24];
+        st.players[1].towers.clear();
+        st.players[1].slot_to_vec_idx = [u8::MAX; 24];
+        st.players[0].bloons.clear();
+        st.players[1].bloons.clear();
+        st.players[0].cash = 100_000.0;
+        st.players[1].cash = 100_000.0;
+        st.players[0].lives = 50_000;
+        st.players[1].lives = 50_000;
+
+        // 1. Farm buys & upgrades (including Bank with hidden balance to verify zero opp bank leak!)
+        let fs0 = map.tactical_zones.farm_slots[0];
+        let fs1 = map.tactical_zones.farm_slots[1];
+        // P0 builds a 2-3 Monkey Bank ($1100 + $400 + $1500 + $250 + $3500 + $2800 = $9550 -> vis sell $7640)
+        // with own bank_balance = $2000 (visible to P0, hidden to P1!)
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: fs0[0], y: fs0[1] }), ActionResult::Applied);
+        let p0_bank_id = st.players[0].towers[0].id;
+        for _ in 0..2 { assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: p0_bank_id, path: 0 }), ActionResult::Applied); }
+        for _ in 0..3 { assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: p0_bank_id, path: 1 }), ActionResult::Applied); }
+        st.players[0].towers[0].bank_balance = 2000.0;
+
+        // P1 builds a 2-0 Plantation ($3000 -> sell $2400, income $420/rnd) and a 2-3 Bank ($9550 -> vis sell $7640, income $945/rnd)
+        // with hidden bank_balance = $3500!
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::BananaFarm, x: fs0[0], y: fs0[1] }), ActionResult::Applied);
+        let p1_plant_id = st.players[1].towers[0].id;
+        for _ in 0..2 { assert_eq!(st.apply_action(1, Action::Upgrade { tower_id: p1_plant_id, path: 0 }), ActionResult::Applied); }
+
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::BananaFarm, x: fs1[0], y: fs1[1] }), ActionResult::Applied);
+        let p1_bank_id = st.players[1].towers[1].id;
+        for _ in 0..2 { assert_eq!(st.apply_action(1, Action::Upgrade { tower_id: p1_bank_id, path: 0 }), ActionResult::Applied); }
+        for _ in 0..3 { assert_eq!(st.apply_action(1, Action::Upgrade { tower_id: p1_bank_id, path: 1 }), ActionResult::Applied); }
+        st.players[1].towers[1].bank_balance = 3500.0;
+
+        let mut econ0 = [0.0_f32; OBS_EXTRA_ECON_DIM];
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        // opp (P1) income = 420 + 945 = 1365
+        assert!((econ0[0] - 1365.0 / 5000.0).abs() < 1e-5, "opp_farm_inc got {}", econ0[0]);
+        // opp (P1) visible sell liquidity = 2400 + 7640 = 10040 (MUST NOT include hidden $3500 bank_balance!)
+        assert!((econ0[1] - 10040.0 / 10000.0).abs() < 1e-5, "opp_farm_liq got {}", econ0[1]);
+        assert_eq!(econ0[2], 0.0);
+        assert_eq!(econ0[3], 0.0);
+        assert_eq!(econ0[4], 0.0);
+        assert_eq!(econ0[5], 0.0);
+        // own (P0) sell liquidity = 7640 + 2000 = 9640 (includes own bank_balance!)
+        assert!((econ0[6] - 9640.0 / 10000.0).abs() < 1e-5, "own_farm_liq got {}", econ0[6]);
+        // own (P0) income = 945
+        assert!((econ0[7] - 945.0 / 5000.0).abs() < 1e-5, "own_farm_inc got {}", econ0[7]);
+
+        // 2. Farm sell & exact 3.0s / 10.0s decay windows!
+        assert_eq!(st.apply_action(1, Action::Sell { tower_id: p1_plant_id }), ActionResult::Applied);
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert!((econ0[1] - 7640.0 / 10000.0).abs() < 1e-5, "opp_farm_liq must drop after sell");
+        assert!((econ0[2] - 2400.0 / 5000.0).abs() < 1e-5, "opp_farm_sold_last_3s immediately after sell");
+        assert!((econ0[3] - 2400.0 / 10000.0).abs() < 1e-5, "opp_farm_sold_last_10s immediately after sell");
+
+        // Step 59 ticks (2.95s < 3.0s): still in BOTH 3s and 10s windows!
+        for _ in 0..59 { st.step(&[], &[]); }
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert!((econ0[2] - 2400.0 / 5000.0).abs() < 1e-5, "opp_farm_sold_last_3s at 2.95s");
+        assert!((econ0[3] - 2400.0 / 10000.0).abs() < 1e-5, "opp_farm_sold_last_10s at 2.95s");
+
+        // Step 2 more ticks (3.05s > 3.0s): 3s window decayed to 0.0, 10s window still active!
+        for _ in 0..2 { st.step(&[], &[]); }
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert_eq!(econ0[2], 0.0, "opp_farm_sold_last_3s must decay after 3.0s (at 3.05s)");
+        assert!((econ0[3] - 2400.0 / 10000.0).abs() < 1e-5, "opp_farm_sold_last_10s must stay active at 3.05s");
+
+        // Step 138 more ticks (total 199 ticks = 9.95s < 10.0s): still in 10s window!
+        for _ in 0..138 { st.step(&[], &[]); }
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert!((econ0[3] - 2400.0 / 10000.0).abs() < 1e-5, "opp_farm_sold_last_10s at 9.95s");
+
+        // Step 2 more ticks (total 201 ticks = 10.05s > 10.0s): 10s window decayed & pruned!
+        for _ in 0..2 { st.step(&[], &[]); }
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert_eq!(econ0[3], 0.0, "opp_farm_sold_last_10s must decay after 10.0s (at 10.05s)");
+        assert!(st.players[1].farm_sells_history.is_empty(), "Stale farm_sells_history must be pruned > 10.0s");
+
+        // 3. Visible sends: NO leak while queued unspawned, exact 6.0s decay, exact cum_visible_eco_gain!
+        let lead_idx = cfg.send_index_by_name("SpacedLeads").unwrap(); // cost=90, eco=+3.6, load=2.10s
+        let zebra_idx = cfg.send_index_by_name("GroupedZebras").unwrap(); // cost=220, eco=+6.0, load=0.95s
+        assert_eq!(st.apply_action(1, Action::SendBloon { send_idx: lead_idx }), ActionResult::Applied);
+        assert_eq!(st.apply_action(1, Action::SendBloon { send_idx: zebra_idx }), ActionResult::Applied);
+
+        // Before stepping: neither group has spawned its first bloon yet -> MUST be 0.0 (screen-legal!)
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert_eq!(econ0[4], 0.0, "Queued unspawned sends must NOT leak into opp_visible_send_spend_last_6s");
+        assert_eq!(econ0[5], 0.0, "Queued unspawned sends must NOT leak into opp_cum_visible_eco_gain");
+
+        // Step 1 tick: SpacedLeads spawns its first bloon; GroupedZebras is STILL queued behind it!
+        st.step(&[], &[]);
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert!((econ0[4] - 90.0 / 5000.0).abs() < 1e-5, "Only SpacedLeads ($90) visible on tick 1");
+        assert!((econ0[5] - 3.6 / 1000.0).abs() < 1e-6, "Only SpacedLeads (+3.6 eco) visible on tick 1");
+
+        // Step 45 more ticks (+2.25s > 2.10s SpacedLeads load): GroupedZebras has now visibly spawned too!
+        for _ in 0..45 { st.step(&[], &[]); }
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert!((econ0[4] - (90.0 + 220.0) / 5000.0).abs() < 1e-5, "Both SpacedLeads + GroupedZebras visible within 6s");
+        assert!((econ0[5] - (3.6 + 6.0) / 1000.0).abs() < 1e-6, "Cumulative visible eco = 9.6");
+
+        // Step 76 more ticks (total 121 ticks = 6.05s since SpacedLeads spawn, ~3.9s since GroupedZebras spawn):
+        // SpacedLeads ($90) decayed out of 6s window, GroupedZebras ($220) still active; cum eco stays 9.6!
+        for _ in 0..76 { st.step(&[], &[]); }
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert!((econ0[4] - 220.0 / 5000.0).abs() < 1e-5, "SpacedLeads decayed after 6.0s; GroupedZebras still in 6s window (got {})", econ0[4]);
+        assert!((econ0[5] - 9.6 / 1000.0).abs() < 1e-6, "Cumulative visible eco persists after 6.0s");
+
+        // Step 50 more ticks (> 6.0s since GroupedZebras spawn): 6s spend is now 0.0; cum eco still 9.6!
+        for _ in 0..50 { st.step(&[], &[]); }
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert_eq!(econ0[4], 0.0, "All sends decayed out of 6.0s window");
+        assert!((econ0[5] - 9.6 / 1000.0).abs() < 1e-6, "Cumulative visible eco persists permanently");
+
+        // Test negative-eco MOAB send at round 18
+        st.round = 18;
+        let moab_idx = cfg.send_index_by_name("Moab").unwrap(); // cost=1500, eco=-24.0
+        assert_eq!(st.apply_action(1, Action::SendBloon { send_idx: moab_idx }), ActionResult::Applied);
+        st.step(&[], &[]);
+        write_extra_econ_scalars(&st, 0, &mut econ0);
+        assert!((econ0[4] - 1500.0 / 5000.0).abs() < 1e-5, "MOAB ($1500) spend visible");
+        assert!((econ0[5] - (9.6 - 24.0) / 1000.0).abs() < 1e-6, "MOAB (-24 eco) updates cumulative visible eco");
+
+        // 4. Verify old snapshot JSON missing new fields deserializes cleanly via #[serde(default)]!
+        let snap = st.snapshot();
+        let mut val: serde_json::Value = serde_json::to_value(&snap).unwrap();
+        for p in val["players"].as_array_mut().unwrap() {
+            let obj = p.as_object_mut().unwrap();
+            obj.remove("farm_sells_history");
+            obj.remove("sent_groups_history");
+            obj.remove("cum_visible_eco_gain");
+        }
+        let legacy_bytes = serde_json::to_vec(&val).unwrap();
+        let decoded = MatchStateSnapshot::from_bytes(&legacy_bytes).expect("legacy snapshot must deserialize");
+        assert!(decoded.players[0].farm_sells_history.is_empty());
+        assert!(decoded.players[0].sent_groups_history.is_empty());
+        assert_eq!(decoded.players[0].cum_visible_eco_gain, 0.0);
+    }
+
+    #[test]
+    fn priority3_mirror_players_zero_seat_skew_and_v5_pair_parity() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 12);
+        st.pregame_remaining_s = 0.0;
+        for p in &mut st.players {
+            p.towers.clear();
+            p.slot_to_vec_idx = [u8::MAX; 24];
+            p.bloons.clear();
+            p.cash = 50_000.0;
+        }
+        st.players[0].lives = 135;
+        st.players[1].lives = 112;
+
+        // Asymmetric towers, farms, farm sells, visible sends, and AI+Sent+Lead bloons!
+        let fs0 = map.tactical_zones.farm_slots[0];
+        let fs1 = map.tactical_zones.farm_slots[1];
+        let ds0 = map.tactical_zones.dart_zones[0];
+        let as0 = map.tactical_zones.ace_zones[0];
+
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: fs0[0], y: fs0[1] }), ActionResult::Applied);
+        let p0_f = st.players[0].towers.last().unwrap().id;
+        assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: p0_f, path: 0 }), ActionResult::Applied);
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: ds0[0], y: ds0[1] }), ActionResult::Applied);
+
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::BananaFarm, x: fs1[0], y: fs1[1] }), ActionResult::Applied);
+        let p1_f = st.players[1].towers.last().unwrap().id;
+        for _ in 0..3 { assert_eq!(st.apply_action(1, Action::Upgrade { tower_id: p1_f, path: 0 }), ActionResult::Applied); }
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::MonkeyAce, x: as0[0], y: as0[1] }), ActionResult::Applied);
+
+        // P0 sells a farm, P1 sends SpacedLeads, P0 sends GroupedZebras
+        assert_eq!(st.apply_action(0, Action::Sell { tower_id: p0_f }), ActionResult::Applied);
+        let lead_idx = cfg.send_index_by_name("SpacedLeads").unwrap();
+        let zebra_idx = cfg.send_index_by_name("GroupedZebras").unwrap();
+        assert_eq!(st.apply_action(1, Action::SendBloon { send_idx: lead_idx }), ActionResult::Applied);
+        assert_eq!(st.apply_action(0, Action::SendBloon { send_idx: zebra_idx }), ActionResult::Applied);
+
+        for _ in 0..20 { st.step(&[], &[]); }
+
+        // Spawn asymmetric AI Leads on P0 and P1 so lead_frac is non-trivial on all 4 tracks
+        let id0 = st.players[0].alloc_id();
+        st.players[0].bloons.push(bloon::Bloon::spawn(
+            id0, BloonKind::Lead, BloonKind::Lead, map.ai_path.total_length * 0.35,
+            false, false, false, 12, &cfg.bloons, &map,
+        ));
+        let id1 = st.players[1].alloc_id();
+        st.players[1].bloons.push(bloon::Bloon::spawn(
+            id1, BloonKind::Lead, BloonKind::Lead, map.ai_path.total_length * 0.72,
+            false, true, false, 12, &cfg.bloons, &map,
+        ));
+
+        let intent0 = Some(ReserveTarget::Place { kind: TowerKind::MonkeyAce });
+        let intent1 = Some(ReserveTarget::Place { kind: TowerKind::BananaFarm });
+
+        // Capture P0 and P1 observations BEFORE mirror_players()
+        let v2_p0_orig = extract_observation(&st, 0);
+        let v2_p1_orig = extract_observation(&st, 1);
+        let v4_p0_orig = extract_observation_v4(&st, 0);
+        let v4_p1_orig = extract_observation_v4(&st, 1);
+        let mut v5_p0_orig = vec![0.0_f32; V5_OBS_DIM];
+        let mut v5_p1_orig = vec![0.0_f32; V5_OBS_DIM];
+        extract_observation_v5_into(&st, 0, intent0, &mut v5_p0_orig);
+        extract_observation_v5_into(&st, 1, intent1, &mut v5_p1_orig);
+
+        // Mirror players and verify 0.000000 seat skew (bit-exact equality!)
+        let mut mirrored = st.clone();
+        mirrored.mirror_players();
+
+        let v2_p0_mir = extract_observation(&mirrored, 0);
+        let v2_p1_mir = extract_observation(&mirrored, 1);
+        let v4_p0_mir = extract_observation_v4(&mirrored, 0);
+        let v4_p1_mir = extract_observation_v4(&mirrored, 1);
+        let mut v5_p0_mir = vec![0.0_f32; V5_OBS_DIM];
+        let mut v5_p1_mir = vec![0.0_f32; V5_OBS_DIM];
+        extract_observation_v5_into(&mirrored, 0, intent1, &mut v5_p0_mir);
+        extract_observation_v5_into(&mirrored, 1, intent0, &mut v5_p1_mir);
+
+        assert_eq!(v2_p0_mir, v2_p1_orig, "V2 P0 after mirror must equal P1 before mirror");
+        assert_eq!(v2_p1_mir, v2_p0_orig, "V2 P1 after mirror must equal P0 before mirror");
+        for i in 0..V4_OBS_DIM {
+            assert_eq!(v4_p0_mir[i].to_bits(), v4_p1_orig[i].to_bits(), "V4 P0 mirror skew at idx {i}");
+            assert_eq!(v4_p1_mir[i].to_bits(), v4_p0_orig[i].to_bits(), "V4 P1 mirror skew at idx {i}");
+        }
+        for i in 0..V5_OBS_DIM {
+            assert_eq!(v5_p0_mir[i].to_bits(), v5_p1_orig[i].to_bits(), "V5 P0 mirror skew at idx {i}");
+            assert_eq!(v5_p1_mir[i].to_bits(), v5_p0_orig[i].to_bits(), "V5 P1 mirror skew at idx {i}");
+        }
+
+        // Verify extract_v5_pair_bf16 (BOTH full 1102 and compact 46) matches f32->bf16 bit-exact!
+        let mut map_bf16 = [0u16; V3_MAP_SCALAR_DIM];
+        obs::f32_slice_to_bf16(&v4_p0_orig[OBS_DIM..V4_SENT_HIST_OFFSET], &mut map_bf16);
+
+        let mut pair_o0 = vec![0u16; V5_OBS_DIM];
+        let mut pair_o1_full = vec![0u16; V5_OBS_DIM];
+        extract_v5_pair_bf16(
+            &st, &map_bf16, intent0, intent1, 0, 0,
+            &mut pair_o0, Some(&mut pair_o1_full), false,
+        );
+        let mut ref_o0 = vec![0u16; V5_OBS_DIM];
+        let mut ref_o1 = vec![0u16; V5_OBS_DIM];
+        obs::f32_slice_to_bf16(&v5_p0_orig, &mut ref_o0);
+        obs::f32_slice_to_bf16(&v5_p1_orig, &mut ref_o1);
+        assert_eq!(pair_o0, ref_o0, "extract_v5_pair_bf16 P0 must match f32->bf16 bit-exact");
+        assert_eq!(pair_o1_full, ref_o1, "extract_v5_pair_bf16 P1 full must match f32->bf16 bit-exact");
+
+        let mut pair_o1_comp = vec![0u16; V5_P1_COMPACT_DIM];
+        extract_v5_pair_bf16(
+            &st, &map_bf16, intent0, intent1, 0, 0,
+            &mut pair_o0, Some(&mut pair_o1_comp), true,
+        );
+        assert_eq!(&pair_o1_comp[..GLOBAL_FEAT_DIM], &ref_o1[..GLOBAL_FEAT_DIM], "V5 P1 compact globals mismatch");
+        assert_eq!(
+            &pair_o1_comp[GLOBAL_FEAT_DIM..GLOBAL_FEAT_DIM + V5_PRIV_INTENT_DIM],
+            &ref_o1[V5_PRIV_INTENT_OFFSET..V5_COMBAT_TAIL_OFFSET],
+            "V5 P1 compact intent mismatch"
+        );
+        assert_eq!(
+            &pair_o1_comp[GLOBAL_FEAT_DIM + V5_PRIV_INTENT_DIM..V5_P1_COMPACT_DIM],
+            &ref_o1[V5_EXTRA_ECON_START..V5_OBS_DIM],
+            "V5 P1 compact econ scalars mismatch"
+        );
     }
 }

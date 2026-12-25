@@ -9,17 +9,20 @@ use btdb_sim::{
     extract_global_scalars_into,
     extract_global_scalars_p1_from_p0_bf16, extract_observation_into,
     extract_observation_into_bf16_cached, extract_observation_v3_into,
-    extract_observation_v4_base_into_bf16_cached, extract_observation_v4_into,
+    extract_observation_v4_into, extract_observation_v4_into_bf16_cached,
     extract_observations_both_into, extract_observations_both_into_bf16, extract_v5_pair_bf16,
-    fine64_to_micro16, step_v5_one_macro_frame_rl, AceFlightPath, Action, BattleMap, GameConfig,
-    LiveCoarseMasks, MapConfig, MatchState, MatchStateSnapshot, OffsideMap, PlacementOracleConfig,
-    ReplayFile, RoleOracleResult, SpatialScratch, TacticalZones, TargetMode, TowerKind, V5Action,
-    V5OracleCandidates, V5PlaceMode, V5PlayerMdpState, Winner, BLOON_HIST_DIM, GLOBAL_FEAT_DIM,
-    NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS, NUM_PLACE_ZONES, OBS_DIM, PLAYER_TOWERS_DIM,
-    SIM_PHYSICS_VERSION, SPATIAL_CELLS, SPATIAL_FEAT_DIM, SPATIAL_FINE_CELLS, SPATIAL_FINE_H,
-    SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS, TICK_HZ, V3_MAP_SCALAR_DIM, V3_OBS_DIM,
-    V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_OBS_DIM, V4_SENT_HIST_OFFSET,
-    V5_ACE_PATH_MASK_COOLDOWN_S, V5_ACTION_NAMES, V5_COMBAT_PLAYER_DIM, V5_COMBAT_TAIL_OFFSET,
+    fine64_to_micro16, step_v5_one_macro_frame_rl, write_extra_econ_scalars_bf16, AceFlightPath,
+    Action, BattleMap, GameConfig, LiveCoarseMasks, MapConfig, MatchState, MatchStateSnapshot,
+    OffsideMap, PlacementOracleConfig, ReplayFile, RoleOracleResult, SpatialScratch, TacticalZones,
+    TargetMode, TowerKind, V5Action, V5OracleCandidates, V5PlaceMode, V5PlayerMdpState, Winner,
+    BLOON_HIST_DIM, GLOBAL_FEAT_DIM, NUM_ACE_ZONES, NUM_DART_ZONES, NUM_FARM_SLOTS,
+    NUM_PLACE_ZONES, OBS_DIM, OBS_EXTRA_DIM, OBS_EXTRA_ECON_DIM, OBS_EXTRA_LEAD_FRAC_DIM,
+    PLAYER_TOWERS_DIM, SIM_PHYSICS_VERSION, SPATIAL_CELLS, SPATIAL_FEAT_DIM, SPATIAL_FINE_CELLS,
+    SPATIAL_FINE_H, SPATIAL_FINE_W, SPATIAL_H, SPATIAL_W, SPATIAL_WORDS, TICK_HZ,
+    V3_MAP_SCALAR_DIM, V3_OBS_DIM, V3_ZONES_DIM, V3_ZONE_COUNT, V3_ZONE_FEAT_DIM, V4_BASE_OBS_DIM,
+    V4_EXTRA_ECON_START, V4_EXTRA_LEAD_FRAC_START, V4_OBS_DIM, V4_P1_COMPACT_DIM,
+    V4_SENT_HIST_OFFSET, V5_ACE_PATH_MASK_COOLDOWN_S, V5_ACTION_NAMES, V5_BASE_OBS_DIM,
+    V5_COMBAT_PLAYER_DIM, V5_COMBAT_TAIL_OFFSET, V5_EXTRA_ECON_START, V5_EXTRA_LEAD_FRAC_START,
     V5_MASK_VERSION, V5_MICRO_CELLS, V5_NUM_PTR_TYPES, V5_NUM_TYPES, V5_OBS_DIM,
     V5_ORACLE_FEAT_DIM, V5_ORACLE_K_DEFAULT, V5_P1_COMPACT_DIM, V5_PLACE_TYPES,
     V5_PRIV_INTENT_DIM, V5_PRIV_INTENT_OFFSET, V5_PTR_TYPE_START,
@@ -1550,7 +1553,7 @@ fn extract_p0_v4_obs_bf16_skip_towers(slot: &mut EnvSlot, out: &mut [u16]) {
     } else {
         0
     };
-    let (dyn0, dyn1) = extract_observation_v4_base_into_bf16_cached(&slot.state, out, mode0, mode1);
+    let (dyn0, dyn1) = extract_observation_v4_into_bf16_cached(&slot.state, out, mode0, mode1);
     slot.last_obs_bf16_ptr = ptr;
     if mode0 != 1 {
         slot.last_towers_obs_ver[0] = v0;
@@ -2691,14 +2694,14 @@ impl VecOffsideEnv {
                 (Some(o1), Some(tm1)) => {
                     let rows = o1.shape()[0];
                     let cols = o1.shape()[1];
-                    let compact_g = if cols == GLOBAL_FEAT_DIM {
+                    let compact_g = if cols == V4_P1_COMPACT_DIM {
                         true
                     } else if cols == V4_OBS_DIM {
                         false
                     } else {
-                        return Err(pyo3::exceptions::PyValueError::new_err(
-                            "extract_obs_spatial_into_bf16 obs_p1 cols must be 28 (compact) or 802 (full)",
-                        ));
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "extract_obs_spatial_into_bf16 obs_p1 cols must be {V4_P1_COMPACT_DIM} (compact) or {V4_OBS_DIM} (full), got {cols}"
+                        )));
                     };
                     if tm1.shape() != [rows, SPATIAL_NUM_TYPES] {
                         return Err(pyo3::exceptions::PyValueError::new_err(
@@ -4319,14 +4322,14 @@ impl VecOffsideEnv {
                 (Some(o1), Some(tm1)) => {
                     let rows = o1.shape()[0];
                     let cols = o1.shape()[1];
-                    let compact_g = if cols == GLOBAL_FEAT_DIM {
+                    let compact_g = if cols == V4_P1_COMPACT_DIM {
                         true
                     } else if cols == V4_OBS_DIM {
                         false
                     } else {
-                        return Err(pyo3::exceptions::PyValueError::new_err(
-                            "reset_spatial_into_bf16 obs_p1 cols must be 28 (compact) or 802 (full)",
-                        ));
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "reset_spatial_into_bf16 obs_p1 cols must be {V4_P1_COMPACT_DIM} (compact) or {V4_OBS_DIM} (full), got {cols}"
+                        )));
                     };
                     if tm1.shape() != [rows, SPATIAL_NUM_TYPES] {
                         return Err(pyo3::exceptions::PyValueError::new_err(
@@ -5021,14 +5024,14 @@ impl VecOffsideEnv {
                 (Some(o1), Some(tm1)) => {
                     let rows = o1.shape()[0];
                     let cols = o1.shape()[1];
-                    let compact_g = if cols == GLOBAL_FEAT_DIM {
+                    let compact_g = if cols == V4_P1_COMPACT_DIM {
                         true
                     } else if cols == V4_OBS_DIM {
                         false
                     } else {
-                        return Err(pyo3::exceptions::PyValueError::new_err(
-                            "step_spatial_into_bf16 obs_p1 cols must be 28 (compact) or 802 (full)",
-                        ));
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "step_spatial_into_bf16 obs_p1 cols must be {V4_P1_COMPACT_DIM} (compact) or {V4_OBS_DIM} (full), got {cols}"
+                        )));
                     };
                     if tm1.shape() != [rows, SPATIAL_NUM_TYPES] {
                         return Err(pyo3::exceptions::PyValueError::new_err("step_spatial_into_bf16 tm1 mismatch"));
@@ -5621,10 +5624,10 @@ impl VecOffsideEnv {
         Ok(())
     }
 
-    /// Zero-allocation V5 reset into bf16 obs `(N, 1030)`, type masks `(N, 51)`, 24-bit pointer masks
+    /// Zero-allocation V5 reset into bf16 obs `(N, 1102)`, type masks `(N, 51)`, 24-bit pointer masks
     /// `(N, 14) u32`, and placement masks (`cand_bits_p0 (N, 3, 2) u64` for `"oracle_ptr"` OR
     /// `coarse_bits_p0 (N, 3, 19) u64` for `"resunet_micro"`).
-    /// Supports both full `(rows, 1030)` and compact `(rows, 38)` `obs_p1`!
+    /// Supports both full `(rows, 1102)` and compact `(rows, 46)` `obs_p1`!
     #[pyo3(signature = (obs_p0, type_mask_p0, ptr_mask_p0, place_mode="oracle_ptr", cand_bits_p0=None, coarse_bits_p0=None, obs_p1=None, type_mask_p1=None, ptr_mask_p1=None, cand_bits_p1=None, coarse_bits_p1=None, map_ids=None))]
     #[allow(clippy::too_many_arguments)]
     pub fn reset_v5_into_bf16<'py>(
@@ -6602,7 +6605,7 @@ impl VecOffsideEnv {
 
     /// Exact mixed-architecture single-macro-frame step pitting a native v4 Spatial policy against a
     /// native V5 policy (`p0_is_v5`, `p1_is_v5`) with ZERO placement snap loss on either side!
-    /// Outputs V5 bf16 obs `(N, 1030)` (whose `[:994]` prefix is exact v4 obs) and V5 masks for both.
+    /// Outputs V5 bf16 obs `(N, 1102)` (`[:994]` base + `[1030..1102]` extra tail = exact 1066-dim v4 obs) and V5 masks for both.
     #[pyo3(signature = (
         p0_is_v5, p1_is_v5,
         act_type_p0, arg1_p0, arg2_p0,
@@ -8134,7 +8137,7 @@ fn extract_v4_pair_bf16(
     cache: &StaticPlacementCache,
     o0_row: &mut [u16],
     o1_row: Option<&mut [u16]>,
-    p1_compact_global: bool,
+    p1_compact: bool,
 ) {
     extract_p0_v4_obs_bf16_skip_towers(slot, o0_row);
     o0_row[OBS_DIM..V4_SENT_HIST_OFFSET].copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
@@ -8145,7 +8148,15 @@ fn extract_v4_pair_bf16(
             &o0_row[..GLOBAL_FEAT_DIM],
             &mut o1[..GLOBAL_FEAT_DIM],
         );
-        if !p1_compact_global {
+        if p1_compact {
+            debug_assert!(o1.len() >= V4_P1_COMPACT_DIM);
+            write_extra_econ_scalars_bf16(
+                &slot.state,
+                1,
+                &mut o1[GLOBAL_FEAT_DIM..V4_P1_COMPACT_DIM],
+            );
+        } else {
+            debug_assert!(o1.len() >= V4_OBS_DIM);
             let b0 = GLOBAL_FEAT_DIM;
             let b1 = b0 + BLOON_HIST_DIM;
             let t0 = b1 + BLOON_HIST_DIM;
@@ -8158,8 +8169,19 @@ fn extract_v4_pair_bf16(
             o1[t1..OBS_DIM].copy_from_slice(&o0_row[t0..t1]);
             o1[OBS_DIM..V4_SENT_HIST_OFFSET]
                 .copy_from_slice(&cache.v3_tail_bf16[..V3_MAP_SCALAR_DIM]);
-            o1[s0..s1].copy_from_slice(&o0_row[s1..V4_OBS_DIM]);
-            o1[s1..V4_OBS_DIM].copy_from_slice(&o0_row[s0..s1]);
+            o1[s0..s1].copy_from_slice(&o0_row[s1..V4_BASE_OBS_DIM]);
+            o1[s1..V4_BASE_OBS_DIM].copy_from_slice(&o0_row[s0..s1]);
+            let lf_half = OBS_EXTRA_LEAD_FRAC_DIM / 2;
+            let lf_mid = V4_EXTRA_LEAD_FRAC_START + lf_half;
+            o1[V4_EXTRA_LEAD_FRAC_START..lf_mid]
+                .copy_from_slice(&o0_row[lf_mid..V4_EXTRA_ECON_START]);
+            o1[lf_mid..V4_EXTRA_ECON_START]
+                .copy_from_slice(&o0_row[V4_EXTRA_LEAD_FRAC_START..lf_mid]);
+            write_extra_econ_scalars_bf16(
+                &slot.state,
+                1,
+                &mut o1[V4_EXTRA_ECON_START..V4_OBS_DIM],
+            );
         }
     }
 }
@@ -8853,8 +8875,15 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compute_placement_oracle_py, m)?)?;
     m.add("SIM_PHYSICS_VERSION", SIM_PHYSICS_VERSION)?;
     m.add("OBS_DIM", OBS_DIM)?;
+    m.add("OBS_EXTRA_LEAD_FRAC_DIM", OBS_EXTRA_LEAD_FRAC_DIM)?;
+    m.add("OBS_EXTRA_ECON_DIM", OBS_EXTRA_ECON_DIM)?;
+    m.add("OBS_EXTRA_DIM", OBS_EXTRA_DIM)?;
     m.add("V3_OBS_DIM", V3_OBS_DIM)?;
+    m.add("V4_BASE_OBS_DIM", V4_BASE_OBS_DIM)?;
     m.add("V4_OBS_DIM", V4_OBS_DIM)?;
+    m.add("V4_EXTRA_LEAD_FRAC_START", V4_EXTRA_LEAD_FRAC_START)?;
+    m.add("V4_EXTRA_ECON_START", V4_EXTRA_ECON_START)?;
+    m.add("V4_P1_COMPACT_DIM", V4_P1_COMPACT_DIM)?;
     m.add("V4_SENT_HIST_OFFSET", V4_SENT_HIST_OFFSET)?;
     m.add("BLOON_HIST_DIM", BLOON_HIST_DIM)?;
     m.add("PLAYER_TOWERS_DIM", PLAYER_TOWERS_DIM)?;
@@ -8878,7 +8907,10 @@ fn btdb_env(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("SPATIAL_FINE_CELLS", SPATIAL_FINE_CELLS)?;
     m.add("SPATIAL_FEAT_DIM", SPATIAL_FEAT_DIM)?;
     // V5 Pure-RL Semi-MDP exports
+    m.add("V5_BASE_OBS_DIM", V5_BASE_OBS_DIM)?;
     m.add("V5_OBS_DIM", V5_OBS_DIM)?;
+    m.add("V5_EXTRA_LEAD_FRAC_START", V5_EXTRA_LEAD_FRAC_START)?;
+    m.add("V5_EXTRA_ECON_START", V5_EXTRA_ECON_START)?;
     m.add("V5_PRIV_INTENT_OFFSET", V5_PRIV_INTENT_OFFSET)?;
     m.add("V5_PRIV_INTENT_DIM", V5_PRIV_INTENT_DIM)?;
     m.add("V5_COMBAT_TAIL_OFFSET", V5_COMBAT_TAIL_OFFSET)?;

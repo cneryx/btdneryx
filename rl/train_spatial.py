@@ -51,7 +51,14 @@ from torch.nn.utils.rnn import PackedSequence
 
 import btdb_env
 
-V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                 # 994
+V4_BASE_OBS_DIM = int(getattr(btdb_env, "V4_BASE_OBS_DIM", 994))
+V4_OBS_DIM = int(btdb_env.V4_OBS_DIM)                 # 1066
+V4_EXTRA_LEAD_FRAC_START = int(getattr(btdb_env, "V4_EXTRA_LEAD_FRAC_START", 994))
+V4_EXTRA_ECON_START = int(getattr(btdb_env, "V4_EXTRA_ECON_START", 1058))
+V4_P1_COMPACT_DIM = int(getattr(btdb_env, "V4_P1_COMPACT_DIM", 36))
+OBS_EXTRA_LEAD_FRAC_DIM = int(getattr(btdb_env, "OBS_EXTRA_LEAD_FRAC_DIM", 64))
+OBS_EXTRA_ECON_DIM = int(getattr(btdb_env, "OBS_EXTRA_ECON_DIM", 8))
+OBS_EXTRA_DIM = int(getattr(btdb_env, "OBS_EXTRA_DIM", 72))
 OBS_GLOBAL_DIM = int(getattr(btdb_env, "GLOBAL_FEAT_DIM", 28))
 BLOON_HIST_DIM = int(getattr(btdb_env, "BLOON_HIST_DIM", 96))
 PLAYER_TOWERS_DIM = int(getattr(btdb_env, "PLAYER_TOWERS_DIM", 288))
@@ -214,10 +221,11 @@ def apply_rush_lock_mask_inplace(
 
 def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
     """
-    Exact real-BTDB1 partial-observability mask (zeros every feature NOT visible on screen):
+    Exact real-BTDB1 partial-observability mask for V4 (`1066`-dim):
       - round_all_spawned (3), stall_timer_s (4)
       - opp.cash (16), opp.eco (17), opp.spikes_left (27)
       - opp_towers[0..23] private slots: ability_ready (+8), bank_norm (+10), target_mode (+11)
+      - Keeps ALL 72 screen-legal Priority #3 tail dims `[994..1066)` (`64 lead_frac + 8 econ`) UNMASKED (1.0)!
     """
     m = torch.ones((obs_dim,), dtype=dtype, device=device)
     for idx in (3, 4, 16, 17, 27):
@@ -228,10 +236,6 @@ def build_sim2real_obs_mask(obs_dim: int, device: torch.device, dtype: torch.dty
         for off in (8, 10, 11):
             if base + off < obs_dim:
                 m[base + off] = 0.0
-    if obs_dim >= 1030:
-        for idx in getattr(btdb_env, "V5_SIM2REAL_PRIVILEGED_TAIL_INDICES", (1004, 1005, 1006, 1007, 1008, 1025)):
-            if idx < obs_dim:
-                m[idx] = 0.0
     return m
 
 
@@ -276,12 +280,14 @@ def _make_bit_masks_64(device: torch.device) -> torch.Tensor:
 
 def _make_v4_swap_cols(device: torch.device) -> torch.Tensor:
     """
-    Column permutation `[OBS_GLOBAL_DIM..V4_OBS_DIM)` swapping BOTH P0/P1 AI bloon hists,
-    P0/P1 towers, and P0/P1 Sent bloon hists while keeping the 6 identical map scalars:
-      - [28..124):  P0 AI bloons (96)   <->  [124..220): P1 AI bloons (96)
-      - [220..508): P0 towers (288)     <->  [508..796): P1 towers (288)
-      - [796..802): 6 map geometry scalars (identical)
-      - [802..898): P0 Sent bloons (96) <->  [898..994): P1 Sent bloons (96)
+    Column permutation `[OBS_GLOBAL_DIM..V4_EXTRA_ECON_START)` swapping BOTH P0/P1 AI bloon hists,
+    P0/P1 towers, P0/P1 Sent bloon hists, and P0/P1 32+32 `lead_frac` blocks while keeping the
+    6 identical map scalars:
+      - [28..124):   P0 AI bloons (96)    <->  [124..220):  P1 AI bloons (96)
+      - [220..508):  P0 towers (288)      <->  [508..796):  P1 towers (288)
+      - [796..802):  6 map geometry scalars (identical)
+      - [802..898):  P0 Sent bloons (96)  <->  [898..994):  P1 Sent bloons (96)
+      - [994..1026): P0 lead_frac (32)    <->  [1026..1058): P1 lead_frac (32)
     """
     b0 = OBS_GLOBAL_DIM
     b1 = b0 + BLOON_HIST_DIM
@@ -291,18 +297,43 @@ def _make_v4_swap_cols(device: torch.device) -> torch.Tensor:
     s0 = V4_SENT_HIST_OFFSET
     s1 = s0 + BLOON_HIST_DIM
     s2 = s1 + BLOON_HIST_DIM
-    assert s2 == V4_OBS_DIM, f"Expected V4_OBS_DIM={s2}, got {V4_OBS_DIM}"
+    assert s2 == V4_BASE_OBS_DIM, f"Expected V4_BASE_OBS_DIM={s2}, got {V4_BASE_OBS_DIM}"
+    lf0 = V4_EXTRA_LEAD_FRAC_START
+    lf_half = OBS_EXTRA_LEAD_FRAC_DIM // 2
+    lf1 = lf0 + lf_half
+    lf2 = lf1 + lf_half
+    assert lf2 == V4_EXTRA_ECON_START, f"Expected V4_EXTRA_ECON_START={lf2}, got {V4_EXTRA_ECON_START}"
     cols = (
-        list(range(b1, t0))   # P1 AI bloons -> self AI bloons (96)
-        + list(range(b0, b1)) # P0 AI bloons -> opp AI bloons (96)
-        + list(range(t1, m0)) # P1 towers -> self towers (288)
-        + list(range(t0, t1)) # P0 towers -> opp towers (288)
-        + list(range(m0, s0)) # 6 map scalars (identical)
-        + list(range(s1, s2)) # P1 Sent bloons -> self Sent bloons (96)
-        + list(range(s0, s1)) # P0 Sent bloons -> opp Sent bloons (96)
+        list(range(b1, t0))    # P1 AI bloons -> self AI bloons (96)
+        + list(range(b0, b1))  # P0 AI bloons -> opp AI bloons (96)
+        + list(range(t1, m0))  # P1 towers -> self towers (288)
+        + list(range(t0, t1))  # P0 towers -> opp towers (288)
+        + list(range(m0, s0))  # 6 map scalars (identical)
+        + list(range(s1, s2))  # P1 Sent bloons -> self Sent bloons (96)
+        + list(range(s0, s1))  # P0 Sent bloons -> opp Sent bloons (96)
+        + list(range(lf1, lf2))  # P1 lead_frac (32) -> self lead_frac (32)
+        + list(range(lf0, lf1))  # P0 lead_frac (32) -> opp lead_frac (32)
     )
-    assert len(cols) == V4_OBS_DIM - OBS_GLOBAL_DIM
+    assert len(cols) == V4_EXTRA_ECON_START - OBS_GLOBAL_DIM
     return torch.tensor(cols, dtype=torch.int64, device=device)
+
+
+def reconstruct_v4_p1_from_compact(
+    obs_p0: torch.Tensor,
+    obs_p1_compact: torch.Tensor,
+    swap_cols: torch.Tensor,
+    out: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """
+    CUDA-graph-safe GPU reconstruction of exact `(B, 1066)` P1 V4 obs from `(B, 1066)` P0 obs
+    and `(B, 36)` compact P1 obs (`28 globals + 8 screen-legal econ scalars`).
+    """
+    if out is None:
+        out = torch.empty_like(obs_p0)
+    out[:, :OBS_GLOBAL_DIM].copy_(obs_p1_compact[:, :OBS_GLOBAL_DIM])
+    torch.index_select(obs_p0, 1, swap_cols, out=out[:, OBS_GLOBAL_DIM:V4_EXTRA_ECON_START])
+    out[:, V4_EXTRA_ECON_START:V4_OBS_DIM].copy_(obs_p1_compact[:, OBS_GLOBAL_DIM:V4_P1_COMPACT_DIM])
+    return out
 
 
 def unpack_u64_bits_1200(bits_i64: torch.Tensor, bit_masks_64: torch.Tensor) -> torch.Tensor:
@@ -1146,7 +1177,7 @@ class _PackedSpatialH2DBuffer:
         mid_off, mid_sz = off, n_envs * 8
         off = align16(off + mid_sz)
         if n_ext > 0:
-            o1_off, o1_sz = off, n_ext * OBS_GLOBAL_DIM * 2
+            o1_off, o1_sz = off, n_ext * V4_P1_COMPACT_DIM * 2
             off = align16(off + o1_sz)
             tm1_off, tm1_sz = off, n_ext * SPATIAL_NUM_TYPES
             off = align16(off + tm1_sz)
@@ -1174,8 +1205,8 @@ class _PackedSpatialH2DBuffer:
         self.np_mids = self.h_mids.numpy()
 
         if n_ext > 0:
-            self.h_o1 = self.h_pack[o1_off : o1_off + o1_sz].view(torch.uint16).view(n_ext, OBS_GLOBAL_DIM)
-            self.d_o1 = self.d_pack[o1_off : o1_off + o1_sz].view(torch.bfloat16).view(n_ext, OBS_GLOBAL_DIM)
+            self.h_o1 = self.h_pack[o1_off : o1_off + o1_sz].view(torch.uint16).view(n_ext, V4_P1_COMPACT_DIM)
+            self.d_o1 = self.d_pack[o1_off : o1_off + o1_sz].view(torch.bfloat16).view(n_ext, V4_P1_COMPACT_DIM)
             self.np_o1 = self.h_o1.numpy()
 
             self.h_tm1 = self.h_pack[tm1_off : tm1_off + tm1_sz].view(torch.bool).view(n_ext, SPATIAL_NUM_TYPES)
@@ -1397,10 +1428,9 @@ class _SpatialTrunkRunner:
         self.d_mids_live[:n_p0].copy_(pack.d_mids)
 
         if self.n_ext > 0:
-            o1_g = pack.d_o1 if pack.d_o1.dtype == self.inf_dtype else pack.d_o1.to(self.inf_dtype)
-            self.obs1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g)
+            o1_c = pack.d_o1 if pack.d_o1.dtype == self.inf_dtype else pack.d_o1.to(self.inf_dtype)
             p0_ext = o0 if self.n_ext == n_p0 else o0.index_select(0, self.ext_idx_gpu)
-            torch.index_select(p0_ext, 1, self.swap_cols, out=self.obs1_full[:, OBS_GLOBAL_DIM:])
+            reconstruct_v4_p1_from_compact(p0_ext, o1_c, self.swap_cols, out=self.obs1_full)
 
         if n_sp > 0:
             self.obs_live[:n_p0].copy_(o0)
@@ -4684,11 +4714,9 @@ def run_ppo_training(args: argparse.Namespace) -> None:
                         o0 = pk.d_o0 if pk.d_o0.dtype == amp_dtype else pk.d_o0.to(amp_dtype)
                         keep0 = (1.0 - pk.d_done).to(amp_dtype).view(1, N_h, 1)
                         if dual_sp and tr.n_sp > 0 and tr.sp_env_idx_gpu is not None:
-                            o1_g = pk.d_o1[:tr.n_sp] if pk.d_o1.dtype == amp_dtype else pk.d_o1[:tr.n_sp].to(amp_dtype)
-                            o1_sp = torch.empty((tr.n_sp, V4_OBS_DIM), dtype=amp_dtype, device=device)
-                            o1_sp[:, :OBS_GLOBAL_DIM].copy_(o1_g)
-                            torch.index_select(
-                                o0.index_select(0, tr.sp_env_idx_gpu), 1, swap_cols_v4, out=o1_sp[:, OBS_GLOBAL_DIM:]
+                            o1_c = pk.d_o1[:tr.n_sp] if pk.d_o1.dtype == amp_dtype else pk.d_o1[:tr.n_sp].to(amp_dtype)
+                            o1_sp = reconstruct_v4_p1_from_compact(
+                                o0.index_select(0, tr.sp_env_idx_gpu), o1_c, swap_cols_v4
                             )
                             obs_boot = torch.cat((o0, o1_sp), dim=0)
                             keep_boot = torch.cat((keep0, keep0.index_select(1, tr.sp_env_idx_gpu)), dim=1)

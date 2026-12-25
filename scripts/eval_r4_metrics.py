@@ -50,8 +50,10 @@ from rl.train_spatial import (
     SPATIAL_NUM_TYPES,
     SPATIAL_W,
     V4_OBS_DIM,
+    V4_P1_COMPACT_DIM,
     _make_bit_masks_64,
     _make_v4_swap_cols,
+    reconstruct_v4_p1_from_compact,
     act_spatial_batch,
     apply_sim2real_obs_mask,
     build_sim2real_obs_mask,
@@ -64,6 +66,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
 )
 from scripts.build_fork_archive import load_fork_archive
@@ -349,7 +352,7 @@ def eval_v4_vs_v4_mirror(
 
         obs0 = np.empty((eff_b, V4_OBS_DIM), dtype=np.uint16)
         tm0 = np.empty((eff_b, SPATIAL_NUM_TYPES), dtype=np.bool_)
-        obs1_c = np.empty((eff_b, OBS_GLOBAL_DIM), dtype=np.uint16)
+        obs1_c = np.empty((eff_b, V4_P1_COMPACT_DIM), dtype=np.uint16)
         tm1 = np.empty((eff_b, SPATIAL_NUM_TYPES), dtype=np.bool_)
         mids = np.empty((eff_b,), dtype=np.int64)
         rew = np.empty((eff_b,), dtype=np.float32)
@@ -373,8 +376,7 @@ def eval_v4_vs_v4_mirror(
             for _ in range(max_steps):
                 o0_raw = torch.from_numpy(obs0).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
                 o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-                torch.index_select(o0_raw, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+                reconstruct_v4_p1_from_compact(o0_raw, o1_g28, swap_cols, out=o1_full)
 
                 o0_act = apply_sim2real_obs_mask(o0_raw, s_p0) if s_p0 is not None else o0_raw
                 o1_act = apply_sim2real_obs_mask(o1_full, s_p1) if s_p1 is not None else o1_full
@@ -506,7 +508,7 @@ def eval_v4_vs_dfa_ref_mirror(
                         at_dfa[i], a1_dfa[i], a2_dfa[i] = a, x1, x2
 
                 # Candidate v4 side
-                o_c_u16 = (obs0 if cand_is_p0 else obs1)[:, :V4_OBS_DIM]
+                o_c_u16 = v5_obs_to_v4_obs((obs0 if cand_is_p0 else obs1))
                 o_c_raw = torch.from_numpy(o_c_u16).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
                 o_c_act = apply_sim2real_obs_mask(o_c_raw, s2r_cand) if s2r_cand is not None else o_c_raw
                 env.get_spatial_type_masks_into(cand_pi, v4_tm)
@@ -660,7 +662,7 @@ def eval_heldout_lategame_mirror(
 
             obs0 = np.empty((B, V4_OBS_DIM), dtype=np.uint16)
             tm0 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
-            obs1_c = np.empty((B, OBS_GLOBAL_DIM), dtype=np.uint16)
+            obs1_c = np.empty((B, V4_P1_COMPACT_DIM), dtype=np.uint16)
             tm1 = np.empty((B, SPATIAL_NUM_TYPES), dtype=np.bool_)
             mids = np.empty((B,), dtype=np.int64)
             rew = np.empty((B,), dtype=np.float32)
@@ -683,8 +685,7 @@ def eval_heldout_lategame_mirror(
                     break
                 o0_raw = torch.from_numpy(obs0).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
                 o1_g28 = torch.from_numpy(obs1_c).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                o1_full[:, :OBS_GLOBAL_DIM].copy_(o1_g28)
-                torch.index_select(o0_raw, 1, swap_cols, out=o1_full[:, OBS_GLOBAL_DIM:])
+                reconstruct_v4_p1_from_compact(o0_raw, o1_g28, swap_cols, out=o1_full)
 
                 o0_act = apply_sim2real_obs_mask(o0_raw, s_p0) if s_p0 is not None else o0_raw
                 o1_act = apply_sim2real_obs_mask(o1_full, s_p1) if s_p1 is not None else o1_full

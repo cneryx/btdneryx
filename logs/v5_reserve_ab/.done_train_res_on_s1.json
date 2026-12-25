@@ -1,0 +1,80 @@
+{
+  "name": "res_on_s1",
+  "enable_reserve": true,
+  "disable_reserve": false,
+  "wait1_only": false,
+  "seed": 13101,
+  "seed_tag": "s1",
+  "completed_utc": "2026-12-25T02:49:07Z",
+  "ckpt_path": "checkpoints_v5_reserve_ab/res_on_s1/latest.pt",
+  "ckpt_sha256": "aecd240a7ce8b024888d20470437bfb81fe7e0f5b1eca1ff67b5d16cf002e13b",
+  "log_file": "logs/v5_reserve_ab/res_on_s1.log",
+  "metrics_jsonl": "logs/v5_reserve_ab/res_on_s1_metrics.jsonl",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "updates": 250,
+  "target_updates": 250,
+  "rollout_cap_mult": 3.0,
+  "wall_s": 2556.35,
+  "mean_upd_s": 10.121,
+  "total_awake_decisions": 39222951,
+  "total_macro_frames": 81236754,
+  "total_env_game_ticks": 406663998,
+  "mean_rollout_game_s": 158.71,
+  "last_rollout_game_s": 170.04,
+  "mean_t_act": 359.2,
+  "mean_dt": 2.063,
+  "last_wait_pct": [
+    16.8,
+    9.9,
+    11.6
+  ],
+  "last_train_wr_pct": 49.7,
+  "last_train_avg_r": 10.25,
+  "last_farm_places_upd": 9,
+  "last_reserve_upd": 12564,
+  "last_set_target_upd": 15031,
+  "last_set_ace_upd": 280,
+  "last_lr": 5e-05,
+  "last_v4_pfsp": {
+    "v4_macro_v1": {
+      "games": 10485,
+      "ema_wr_pct": 95.01,
+      "cum_wr_pct": 66.64,
+      "r1_games": 10485,
+      "r1_wr_pct": 66.64,
+      "fork_games": 0,
+      "fork_wr_pct": 0.0,
+      "prob_pct": 25.0
+    },
+    "s2_stage2_unlocked": {
+      "games": 4204,
+      "ema_wr_pct": 100.0,
+      "cum_wr_pct": 88.61,
+      "r1_games": 4204,
+      "r1_wr_pct": 88.61,
+      "fork_games": 0,
+      "fork_wr_pct": 0.0,
+      "prob_pct": 25.0
+    },
+    "exp_v4_vs_v5_3c": {
+      "games": 8420,
+      "ema_wr_pct": 94.46,
+      "cum_wr_pct": 73.97,
+      "r1_games": 8420,
+      "r1_wr_pct": 73.97,
+      "fork_games": 0,
+      "fork_wr_pct": 0.0,
+      "prob_pct": 25.0
+    },
+    "c3_t256_fork25": {
+      "games": 5360,
+      "ema_wr_pct": 99.18,
+      "cum_wr_pct": 78.17,
+      "r1_games": 5360,
+      "r1_wr_pct": 78.17,
+      "fork_games": 0,
+      "fork_wr_pct": 0.0,
+      "prob_pct": 25.0
+    }
+  }
+}

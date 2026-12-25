@@ -65,6 +65,7 @@ from rl.train_v5 import (
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
+    v5_obs_to_v4_obs,
     V5_ORACLE_K_DEFAULT,
 )
 from scripts.eval_step0_calibration import _act_spatial_stateless_vec
@@ -527,7 +528,7 @@ def run_crossover_batch(
                     }
 
         # ---- Opponent action (always frozen V4 neural, sim2real=True, greedy=False) ----
-        o_opp_raw = torch.from_numpy(obs_opp_u16[:, :V4_OBS_DIM]).view(torch.bfloat16).to(
+        o_opp_raw = torch.from_numpy(v5_obs_to_v4_obs(obs_opp_u16)).view(torch.bfloat16).to(
             device, dtype=amp_dtype, non_blocking=True
         )
         o_opp_act = apply_sim2real_obs_mask(o_opp_raw, s2r_mask)
@@ -540,7 +541,7 @@ def run_crossover_batch(
         )
 
         # ---- ALWAYS update student's GRU hidden state on EVERY step ----
-        o_arm_raw = torch.from_numpy(obs_arm_u16[:, :V4_OBS_DIM]).view(torch.bfloat16).to(
+        o_arm_raw = torch.from_numpy(v5_obs_to_v4_obs(obs_arm_u16)).view(torch.bfloat16).to(
             device, dtype=amp_dtype, non_blocking=True
         )
         o_arm_act = apply_sim2real_obs_mask(o_arm_raw, s2r_mask)

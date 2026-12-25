@@ -337,6 +337,39 @@ impl Tower {
         (self.total_invested * cfg.sell_ratio).floor() + self.bank_balance
     }
 
+    /// Screen-legal sell value computed purely from visible `(kind, path1, path2)` invested cost
+    /// (excludes private `bank_balance` so opponent Monkey Banks / BIAs never leak hidden balance).
+    #[inline]
+    pub fn visible_sell_value(&self, cfg: &TowersConfig) -> f32 {
+        (self.total_invested * cfg.sell_ratio).floor()
+    }
+
+    /// Screen-legal expected cash income per round for a Banana Farm based solely on visible `(path1, path2)`.
+    /// Returns `0.0` for non-farm towers.
+    #[inline]
+    pub fn farm_income_per_round(&self, cfg: &TowersConfig) -> f32 {
+        if self.kind != TowerKind::BananaFarm {
+            return 0.0;
+        }
+        let fcfg = &cfg.banana_farm;
+        if self.is_bank() {
+            let p1_idx = (self.path1 as usize).min(2);
+            if self.path2 >= 4 {
+                fcfg.bia_income_by_p1[p1_idx]
+            } else {
+                fcfg.bank_income_by_p1[p1_idx]
+            }
+        } else {
+            let p1_idx = (self.path1 as usize).min(4);
+            let bunches = fcfg.bunches_per_round[p1_idx] as f32;
+            let mut val = fcfg.value_per_bunch[p1_idx];
+            if self.path2 >= 2 {
+                val *= fcfg.valuable_bananas_mult;
+            }
+            bunches * val
+        }
+    }
+
     #[inline]
     pub fn detects_camo(&self) -> bool {
         if self.village_camo {
