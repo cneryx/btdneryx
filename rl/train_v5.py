@@ -430,6 +430,70 @@ def compute_semimdp_gae_bce_masked_jit(
     return ret, adv
 
 
+def compute_semimdp_gae_bce_np(
+    rew: np.ndarray,                 # (T, L) f32
+    done: np.ndarray,                # (T, L) f32
+    awake_in: np.ndarray,            # (T, L) bool
+    dt_arr: np.ndarray,              # (T, L) f32
+    val: np.ndarray,                 # (T, L) f32
+    next_val: np.ndarray,            # (L,) f32
+    valid_grad: Optional[np.ndarray],# (T, L) bool or None
+    gamma: float,
+    gae_lambda: float,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Exact float32 CPU Semi-MDP GAE(lambda) for BCE critic (bit-equivalent to the TorchScript GPU
+    versions, ~20-100x faster by avoiding ~6,600 sequential GPU kernel launches).
+    """
+    T_n, N_n = rew.shape
+    adv = np.zeros((T_n, N_n), dtype=np.float32)
+    ret = np.full((T_n, N_n), 0.5, dtype=np.float32)
+    last_gae = np.zeros((N_n,), dtype=np.float32)
+    nv = np.array(next_val, dtype=np.float32, copy=True)
+    pend_rew = np.zeros((N_n,), dtype=np.float32)
+    pend_done = np.zeros((N_n,), dtype=np.float32)
+    pend_dt = np.zeros((N_n,), dtype=np.float32)
+    use_g = gamma < 1.0
+    g_f = np.float32(gamma)
+    lam_f = np.float32(gae_lambda)
+
+    for t in range(T_n - 1, -1, -1):
+        pend_rew += rew[t]
+        np.maximum(pend_done, done[t], out=pend_done)
+        pend_dt += dt_arr[t]
+        aw_b = awake_in[t]
+        if not aw_b.any():
+            continue
+        dt_eff = np.maximum(pend_dt[aw_b], np.float32(1.0))
+        g_dt = np.power(g_f, dt_eff) if use_g else np.float32(1.0)
+        y_term = np.clip((pend_rew[aw_b] * np.float32(0.1) + np.float32(1.0)) * np.float32(0.5), np.float32(0.0), np.float32(1.0))
+        d_t = pend_done[aw_b]
+        nonterm = np.float32(1.0) - d_t
+        nv_eff = np.float32(0.5) + g_dt * (nv[aw_b] - np.float32(0.5))
+        vt = val[t, aw_b]
+        delta = d_t * y_term + nonterm * nv_eff - vt
+        new_gae = delta + g_dt * lam_f * nonterm * last_gae[aw_b]
+        adv[t, aw_b] = new_gae
+        ret[t, aw_b] = np.clip(new_gae + vt, np.float32(0.0), np.float32(1.0))
+        last_gae[aw_b] = new_gae
+        nv[aw_b] = vt
+        pend_rew[aw_b] = 0.0
+        pend_done[aw_b] = 0.0
+        pend_dt[aw_b] = 0.0
+
+    eff_mask = (awake_in & valid_grad) if valid_grad is not None else awake_in
+    n_eff = int(eff_mask.sum())
+    if n_eff == 0:
+        return ret, np.zeros_like(adv)
+    vals = adv[eff_mask]
+    mean_adv = np.float32(vals.mean(dtype=np.float64))
+    diff = vals - mean_adv
+    var_adv = np.float32(max(float((diff * diff).mean(dtype=np.float64)), 1e-12))
+    adv_out = np.zeros_like(adv)
+    adv_out[eff_mask] = diff / (np.sqrt(var_adv) + np.float32(1e-8))
+    return ret, adv_out
+
+
 _FUSED_GRU_CELL = getattr(torch.ops.aten, "_thnn_fused_gru_cell", None)
 
 
@@ -1593,6 +1657,201 @@ def _act_v4_pool_batch(
     return at_np, ac_np, af_np
 
 
+@torch.no_grad()
+def _v5_oracle_step_static(
+    model: V5DFAGruPolicy,
+    obs_act: torch.Tensor,            # (B, obs_dim) amp_dtype (already sim2real-masked if enabled)
+    obs_priv: Optional[torch.Tensor], # (B, obs_dim) amp_dtype or None (skip critic)
+    tmask: torch.Tensor,              # (B, V5_NUM_TYPES) bool
+    pmask: torch.Tensor,              # (B, 14) int32
+    place_bits: torch.Tensor,         # (B, 3, 2) int64
+    map_ids: torch.Tensor,            # (B,) int64
+    awake_mask: torch.Tensor,         # (B,) bool
+    h: torch.Tensor,                  # (1, B, gru_dim) amp_dtype (updated IN-PLACE)
+    hc: Optional[torch.Tensor],       # (1, B, gru_dim) amp_dtype or None (updated IN-PLACE)
+    z: Optional[torch.Tensor],        # (B, z_dim) amp_dtype or None
+    oracle_static_keys: torch.Tensor, # (M, 3, 128, ptr_dim) amp_dtype
+    oracle_cand_xy: torch.Tensor,     # (M, 3, 128, 2) f32
+    bit_masks_64: torch.Tensor,
+    bit_masks_24: torch.Tensor,
+    compute_logp: bool,
+    amp_dtype: torch.dtype,
+    update_hidden_inplace: bool = True,
+) -> Tuple[
+    torch.Tensor,           # at_g (B,) i64
+    torch.Tensor,           # arg1_g (B,) i64
+    Optional[torch.Tensor], # lp_t (B,) f32
+    Optional[torch.Tensor], # lp_ptr (B,) f32
+    Optional[torch.Tensor], # lp_p1 (B,) f32
+    Optional[torch.Tensor], # val (B,) f32
+    Optional[torch.Tensor], # ptr_bits_sel (B,) i32
+    Optional[torch.Tensor], # place_bits_sel (B, 2) i64
+    torch.Tensor,           # h_new (1, B, gru_dim)
+    torch.Tensor,           # t_logits (B, V5_NUM_TYPES)
+]:
+    """
+    100% static-shape, sync-free, CUDA-Graph-safe V5 `oracle_ptr` step with exact mathematical
+    parity to `act_v5_batch` (including Semi-MDP GRU freezing and masked sampling).
+    """
+    B = obs_act.shape[0]
+    use_cuda = obs_act.is_cuda
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+        t_logits, _, h_cand = model.forward_actor_step(obs_act, h, z=z)
+        if obs_priv is not None and hc is not None:
+            raw_val, hc_cand = model.forward_critic_step(obs_priv, hc, z=z)
+            val = model.value_from_raw(raw_val)
+        else:
+            val = None
+            hc_cand = None
+
+    aw3 = awake_mask.view(1, B, 1)
+    h_new = torch.where(aw3, h_cand, h)
+    if update_hidden_inplace:
+        h.copy_(h_new)
+    if hc is not None and hc_cand is not None:
+        hc_new = torch.where(aw3, hc_cand, hc)
+        if update_hidden_inplace:
+            hc.copy_(hc_new)
+    h_use = h_new.squeeze(0)
+
+    if compute_logp:
+        at_g, lp_t = _masked_sample(t_logits, tmask, greedy=False)
+    else:
+        at_g = _masked_sample_only(t_logits, tmask, greedy=False)
+        lp_t = None
+
+    # Pointer-targeted verbs (6..=19)
+    is_ptr = awake_mask & (at_g >= V5_PTR_TYPE_START) & (at_g < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
+    verbs = (at_g - V5_PTR_TYPE_START).clamp(0, V5_NUM_PTR_TYPES - 1)
+    p_bits = pmask.gather(1, verbs.unsqueeze(1)).squeeze(1)
+    p_mask = unpack_u32_bits_24(p_bits, bit_masks_24)
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+        p_logits = model.tower_ptr_logits(h_use, obs_act, verbs)
+    if compute_logp:
+        slot_act, lp_s = _masked_sample(p_logits, p_mask, greedy=False)
+    else:
+        slot_act = _masked_sample_only(p_logits, p_mask, greedy=False)
+        lp_s = None
+
+    # Oracle placement actions (3..=5)
+    is_pl = awake_mask & (at_g >= 3) & (at_g <= 5)
+    slots = (at_g - 3).clamp(0, 2)
+    pb_sel = place_bits.gather(1, slots.view(B, 1, 1).expand(B, 1, 2)).squeeze(1)
+    cmask = unpack_u64_bits_128(pb_sel, bit_masks_64)
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+        o_logits = model.oracle_place_logits(h_use, obs_act, slots, map_ids, oracle_static_keys, oracle_cand_xy)
+    if compute_logp:
+        c_act, lp1 = _masked_sample(o_logits, cmask, greedy=False)
+    else:
+        c_act = _masked_sample_only(o_logits, cmask, greedy=False)
+        lp1 = None
+
+    z_i64 = torch.zeros_like(at_g)
+    arg1_g = torch.where(is_ptr, slot_act, torch.where(is_pl, c_act, z_i64))
+    if compute_logp:
+        assert lp_s is not None and lp1 is not None
+        z_f32 = torch.zeros_like(lp_s)
+        lp_ptr = torch.where(is_ptr, lp_s, z_f32)
+        lp_p1 = torch.where(is_pl, lp1, z_f32)
+        ptr_bits_sel = torch.where(is_ptr, p_bits, torch.zeros_like(p_bits))
+        place_bits_sel = torch.where(is_pl.unsqueeze(1), pb_sel, torch.zeros_like(pb_sel))
+    else:
+        lp_ptr = lp_p1 = ptr_bits_sel = place_bits_sel = None
+
+    return at_g, arg1_g, lp_t, lp_ptr, lp_p1, val, ptr_bits_sel, place_bits_sel, h_new, t_logits
+
+
+class _V4FineHeadBatcher:
+    """
+    Stacks homogeneous frozen V4 `fine_head` / `tower_emb` / `k_tables` weights so V4 fine
+    placement runs in ONE batched GPU pass instead of a Python loop over M_v4 models.
+    Automatically falls back to exact per-model loop if V4 models have heterogeneous shapes.
+    """
+
+    def __init__(self, v4_models: List[nn.Module], v4_k_tables: List[torch.Tensor], amp_dtype: torch.dtype):
+        self.v4_models = v4_models
+        self.v4_k_tables = v4_k_tables
+        self.amp_dtype = amp_dtype
+        self.can_batch = False
+        if not v4_models:
+            return
+        gds = {int(m.gru_dim) for m in v4_models}
+        ptrs = {int(m.ptr_dim) for m in v4_models}
+        kshapes = {tuple(kt.shape) for kt in v4_k_tables}
+        if len(gds) != 1 or len(ptrs) != 1 or len(kshapes) != 1:
+            return
+        fhs = [getattr(m, "fine_head", None) for m in v4_models]
+        tembs = [getattr(m, "tower_emb", None) for m in v4_models]
+        if any(fh is None or te is None for fh, te in zip(fhs, tembs)):
+            return
+        for fh in fhs:
+            if not (
+                isinstance(fh, nn.Sequential)
+                and len(fh) == 4
+                and isinstance(fh[0], nn.Linear)
+                and isinstance(fh[1], nn.LayerNorm)
+                and isinstance(fh[2], nn.GELU)
+                and isinstance(fh[3], nn.Linear)
+            ):
+                return
+        h_dims = {int(fh[0].out_features) for fh in fhs}
+        in_dims = {int(fh[0].in_features) for fh in fhs}
+        out_dims = {int(fh[3].out_features) for fh in fhs}
+        if len(h_dims) != 1 or len(in_dims) != 1 or len(out_dims) != 1:
+            return
+        self.gd = next(iter(gds))
+        self.fine_h = next(iter(h_dims))
+        self.k_stack = torch.stack(v4_k_tables, dim=0).to(dtype=amp_dtype).contiguous()
+        self.temb_stack = torch.stack([te.weight for te in tembs], dim=0).to(dtype=amp_dtype).contiguous()
+        self.w0_t = torch.stack([fh[0].weight.transpose(0, 1) for fh in fhs], dim=0).to(dtype=amp_dtype).contiguous()
+        self.b0 = torch.stack([fh[0].bias for fh in fhs], dim=0).to(dtype=amp_dtype).contiguous()
+        self.ln_w = torch.stack([fh[1].weight for fh in fhs], dim=0).to(dtype=amp_dtype).contiguous()
+        self.ln_b = torch.stack([fh[1].bias for fh in fhs], dim=0).to(dtype=amp_dtype).contiguous()
+        self.ln_eps = float(fhs[0][1].eps)
+        self.w3_t = torch.stack([fh[3].weight.transpose(0, 1) for fh in fhs], dim=0).to(dtype=amp_dtype).contiguous()
+        self.b3 = torch.stack([fh[3].bias for fh in fhs], dim=0).to(dtype=amp_dtype).contiguous()
+        self.can_batch = True
+
+    @torch.no_grad()
+    def fine_logits(
+        self,
+        h_pl: torch.Tensor,     # (K, max_gd)
+        m_pl: torch.Tensor,     # (K,) int64 model indices
+        mids_pl: torch.Tensor,  # (K,) int64 map ids
+        slots_pl: torch.Tensor, # (K,) int64 tower slots 0..2
+        c_act_pl: torch.Tensor, # (K,) int64 coarse cells
+        m_pl_np: np.ndarray,
+    ) -> torch.Tensor:
+        if self.can_batch:
+            k_ch = self.k_stack[m_pl, mids_pl, slots_pl, c_act_pl]
+            t_e = self.temb_stack[m_pl, slots_pl]
+            inp = torch.cat((h_pl[:, : self.gd], k_ch, t_e), dim=-1).to(self.amp_dtype)
+            h1 = torch.bmm(inp.unsqueeze(1), self.w0_t.index_select(0, m_pl)).squeeze(1) + self.b0.index_select(0, m_pl)
+            h1 = F.layer_norm(h1, (self.fine_h,), eps=self.ln_eps) * self.ln_w.index_select(0, m_pl) + self.ln_b.index_select(0, m_pl)
+            h1 = F.gelu(h1)
+            return torch.bmm(h1.unsqueeze(1), self.w3_t.index_select(0, m_pl)).squeeze(1) + self.b3.index_select(0, m_pl)
+
+        K = h_pl.shape[0]
+        dev = h_pl.device
+        out = torch.zeros((K, 64), dtype=self.amp_dtype, device=dev)
+        use_cuda = dev.type == "cuda"
+        for m_idx, m_v4 in enumerate(self.v4_models):
+            sub = np.flatnonzero(m_pl_np == m_idx)
+            if sub.size == 0:
+                continue
+            sub_t = torch.from_numpy(sub).to(dev)
+            with torch.amp.autocast("cuda", dtype=self.amp_dtype, enabled=use_cuda):
+                fl = m_v4.fine_logits_for_placements(
+                    h_pl.index_select(0, sub_t)[:, : int(m_v4.gru_dim)],
+                    slots_pl.index_select(0, sub_t),
+                    mids_pl.index_select(0, sub_t),
+                    c_act_pl.index_select(0, sub_t),
+                    self.v4_k_tables[m_idx],
+                )
+            out.index_copy_(0, sub_t, fl.to(self.amp_dtype))
+        return out
+
+
 # ---- Main Pure-RL V5 PPO Trainer ----
 
 
@@ -1968,6 +2227,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
     # Whole-episode 2-slot PFSP opponent models
     opp_slots: List[Optional[V5DFAGruPolicy]] = [None, None]
     opp_static_keys: List[Optional[torch.Tensor]] = [None, None]
+    pfsp_slot_tmask_and = torch.ones((2, V5_NUM_TYPES), dtype=torch.bool, device=device)
+    pfsp_slot_z = (
+        torch.zeros((2, model.z_dim), dtype=amp_dtype, device=device)
+        if model.z_dim > 0
+        else None
+    )
     slot_opp_idx = [-1, -1]
     active_pfsp_slot = 0
     pfsp_env_slot = np.zeros((max(1, n_ext),), dtype=np.int64)
@@ -1989,6 +2254,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     m_opp.gru.flatten_parameters()
                     m_opp.critic_gru.flatten_parameters()
                 opp_slots[s_i] = m_opp
+                if place_mode == "oracle_ptr":
+                    with torch.no_grad():
+                        opp_static_keys[s_i] = m_opp.encode_oracle_static_keys(cand_feats_gpu)
 
     def _load_pfsp_into_slot(slot_i: int, league_idx: int) -> None:
         _ensure_opp_slots_allocated()
@@ -1998,7 +2266,35 @@ def run_v5_training(args: argparse.Namespace) -> None:
         slot_opp_idx[slot_i] = league_idx
         if place_mode == "oracle_ptr":
             with torch.no_grad():
-                opp_static_keys[slot_i] = m_opp.encode_oracle_static_keys(cand_feats_gpu)
+                k_new = m_opp.encode_oracle_static_keys(cand_feats_gpu)
+                if opp_static_keys[slot_i] is None:
+                    opp_static_keys[slot_i] = k_new
+                else:
+                    opp_static_keys[slot_i].copy_(k_new)
+        # Update static per-slot mask & z in-place (fixed GPU addresses for CUDA Graphs!)
+        opp_ff = league_forbid_farm[league_idx] if (0 <= league_idx < len(league_forbid_farm)) else False
+        opp_dr = league_disable_reserve[league_idx] if (0 <= league_idx < len(league_disable_reserve)) else False
+        opp_w1 = league_wait1_only[league_idx] if (0 <= league_idx < len(league_wait1_only)) else False
+        tm_row = torch.ones((V5_NUM_TYPES,), dtype=torch.bool, device=device)
+        if opp_ff:
+            tm_row[4] = False
+            tm_row[21] = False
+        if opp_dr:
+            tm_row[18:24] = False
+        if opp_w1:
+            tm_row[1:3] = False
+        pfsp_slot_tmask_and[slot_i].copy_(tm_row)
+        if pfsp_slot_z is not None:
+            opp_z_role = league_z_roles[league_idx] if (0 <= league_idx < len(league_z_roles)) else ""
+            if opp_z_role and opp_z_role in STRATEGY_Z_MAP:
+                vec = STRATEGY_Z_MAP[opp_z_role]
+                z_row = torch.zeros((model.z_dim,), dtype=amp_dtype, device=device)
+                for j in range(min(model.z_dim, len(vec))):
+                    if vec[j] != 0.0:
+                        z_row[j] = vec[j]
+                pfsp_slot_z[slot_i].copy_(z_row)
+            else:
+                pfsp_slot_z[slot_i].zero_()
 
     if n_pfsp > 0 and len(league_sds) > 0:
         _load_pfsp_into_slot(0, len(league_sds) - 1)
@@ -2393,6 +2689,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     place_bits_w = 2 if place_mode == "oracle_ptr" else SPATIAL_WORDS
     buf_obs = torch.empty((T_cap, L, model_obs_dim), dtype=amp_dtype, device=device)
     buf_z = torch.zeros((T_cap, L, model.z_dim), dtype=amp_dtype, device=device) if model.z_dim > 0 else None
+    if buf_z is not None and z_learner is not None and strat_z_mode != "mix":
+        buf_z.copy_(z_learner.unsqueeze(0))
     buf_tmask = torch.empty((T_cap, L, V5_NUM_TYPES), dtype=torch.bool, device=device)
     buf_ptr_bits = torch.zeros((T_cap, L), dtype=torch.int32, device=device)
     buf_place_bits = torch.zeros((T_cap, L, place_bits_w), dtype=torch.int64, device=device)
@@ -2406,19 +2704,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
     buf_lp_p1 = torch.zeros((T_cap, L), dtype=torch.float32, device=device)
     buf_lp_p2 = torch.zeros((T_cap, L), dtype=torch.float32, device=device)
     buf_val = torch.empty((T_cap, L), dtype=torch.float32, device=device)
-    buf_rew = torch.empty((T_cap, L), dtype=torch.float32, device=device)
-    buf_done = torch.empty((T_cap, L), dtype=torch.float32, device=device)
-    buf_awake_in = torch.empty((T_cap, L), dtype=torch.float32, device=device)
-    buf_dt = torch.empty((T_cap, L), dtype=torch.float32, device=device)
     buf_valid_grad = torch.ones((T_cap, L), dtype=torch.float32, device=device)
 
+    # Scalar rollout trajectories stay on CPU (used strictly by fast NumPy GAE & Rust GRU planner!)
+    buf_rew_cpu = np.zeros((T_cap, L), dtype=np.float32)
+    buf_done_f32_cpu = np.zeros((T_cap, L), dtype=np.float32)
+    buf_dt_cpu = np.ones((T_cap, L), dtype=np.float32)
     buf_done_cpu = np.zeros((T_cap, L), dtype=np.bool_)
     buf_prev_done_cpu = np.zeros((T_cap, L), dtype=np.bool_)
     buf_awake_in_cpu = np.ones((T_cap, L), dtype=np.bool_)
     buf_at_cpu = np.zeros((T_cap, L), dtype=np.int64)
     buf_vg_cpu = np.ones((T_cap, L), dtype=np.bool_)
 
-    # Minibatch geometry + preallocated pinned CPU buffers for Rust packed GRU planner
+    # Pinned transfer buffers for fast CPU NumPy GAE <-> GPU PPO
+    val_d2h_pin, val_d2h_np = _pin_np((T_cap, L), torch.float32)
+    nv_d2h_pin, nv_d2h_np = _pin_np((L,), torch.float32)
+    ret_h2d_pin, ret_h2d_np = _pin_np((T_cap, L), torch.float32)
+    adv_h2d_pin, adv_h2d_np = _pin_np((T_cap, L), torch.float32)
+    vg_h2d_pin, vg_h2d_np = _pin_np((T_cap, L), torch.float32)
+    ret_gpu_buf = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+    adv_gpu_buf = torch.empty((T_cap, L), dtype=torch.float32, device=device)
+
+    # Minibatch geometry + preallocated pinned CPU buffers for Rust packed GRU planner & PPO sub-heads
     n_mbs = max(1, min(int(args.minibatches), L))
     while n_mbs > 1 and (L % n_mbs) != 0:
         n_mbs -= 1
@@ -2427,6 +2734,605 @@ def run_v5_training(args: argparse.Namespace) -> None:
     plan_bs_np = np.empty((T_cap,), dtype=np.int64)
     plan_isrc_pin, plan_isrc_np = _pin_np((mb_envs,), torch.int64)
     plan_idst_pin, plan_idst_np = _pin_np((mb_envs,), torch.int64)
+    ppo_ptr_loc_pin, ppo_ptr_loc_np = _pin_np((T_cap * mb_envs,), torch.int64)
+    ppo_pl_loc_pin, ppo_pl_loc_np = _pin_np((T_cap * mb_envs,), torch.int64)
+
+    # ---- Pre-allocate pol_oracle_keys in-place & Optional CUDA-Graph Rollout Engine (`oracle_ptr`) ----
+    pol_oracle_keys = (
+        pol_inf.encode_oracle_static_keys(cand_feats_gpu).detach()
+        if place_mode == "oracle_ptr"
+        else None
+    )
+
+    use_cuda_graphs = use_cuda and (place_mode == "oracle_ptr")
+    cg_state: Optional[dict] = None
+    if use_cuda_graphs:
+        assert pol_oracle_keys is not None
+        B_learn = L if dual_sp else N
+        has_sp_only = (n_sp > 0) and (not dual_sp)
+        h_learn = torch.zeros((1, B_learn, model.gru_dim), dtype=amp_dtype, device=device)
+        hc_learn = torch.zeros((1, B_learn, model.gru_dim), dtype=amp_dtype, device=device)
+        h_sp_only = torch.zeros((1, n_sp, model.gru_dim), dtype=amp_dtype, device=device) if has_sp_only else None
+        h_pfsp = torch.zeros((1, n_pfsp, model.gru_dim), dtype=amp_dtype, device=device) if n_pfsp > 0 else None
+
+        # Static GPU input buffers (copied async from pinned Rust outputs every step)
+        g_obs0_raw = torch.zeros((N_v5, V5_OBS_DIM), dtype=amp_dtype, device=device)
+        g_tm0 = torch.ones((N_v5, V5_NUM_TYPES), dtype=torch.bool, device=device)
+        g_pm0 = torch.zeros((N_v5, V5_NUM_PTR_TYPES), dtype=torch.int32, device=device)
+        g_pb0 = torch.zeros((N_v5, 3, 2), dtype=torch.int64, device=device)
+        g_mi0 = torch.zeros((N_v5,), dtype=torch.int64, device=device)
+        g_aw0_u8 = torch.ones((N_v5,), dtype=torch.uint8, device=device)
+        g_eplk_v5 = torch.zeros((N_v5, 1), dtype=amp_dtype, device=device) if use_rand_lock else None
+        eplk_v5_pin, eplk_v5_np = _pin_np((N_v5, 1), torch.float32) if use_rand_lock else (None, None)
+
+        if use_v4_sparring:
+            g_obs0_v4_raw = torch.zeros((N_v4, V5_OBS_DIM), dtype=amp_dtype, device=device)
+            g_tm0_v4 = torch.ones((N_v4, V5_NUM_TYPES), dtype=torch.bool, device=device)
+            g_pm0_v4 = torch.zeros((N_v4, V5_NUM_PTR_TYPES), dtype=torch.int32, device=device)
+            g_pb0_v4 = torch.zeros((N_v4, 3, 2), dtype=torch.int64, device=device)
+            g_mi0_v4 = torch.zeros((N_v4,), dtype=torch.int64, device=device)
+            g_aw0_v4_u8 = torch.ones((N_v4,), dtype=torch.uint8, device=device)
+            g_obs1_v4_raw = torch.zeros((N_v4, V5_OBS_DIM), dtype=amp_dtype, device=device)
+            g_v4_tm1 = torch.ones((N_v4, v4_spatial_num_types), dtype=torch.bool, device=device)
+            v4_opp_pin, v4_opp_pin_np = _pin_np((N_v4,), torch.int64)
+            v4_opp_pin_np[:] = v4_env_opp
+            g_v4_opp = v4_opp_pin.to(device)
+            g_eplk_v4 = torch.zeros((N_v4, 1), dtype=amp_dtype, device=device) if use_rand_lock else None
+            eplk_v4_pin, eplk_v4_np = _pin_np((N_v4, 1), torch.float32) if use_rand_lock else (None, None)
+            v4_fine_batcher = _V4FineHeadBatcher(v4_models, v4_k_tables, amp_dtype)
+            v4_pl_loc_pin, v4_pl_loc_np = _pin_np((N_v4,), torch.int64)
+            v4_slots_pin, v4_slots_np = _pin_np((N_v4,), torch.int64)
+            v4_cb_pin, v4_cb_pin_np = _pin_np((N_v4, SPATIAL_WORDS), torch.int64)
+            v4_cact_pin, v4_cact_pin_np = _pin_np((N_v4,), torch.int64)
+            v4_fb_pin, v4_fb_pin_np = _pin_np((N_v4,), torch.int64)
+            v4_fact_pin, v4_fact_pin_np = _pin_np((N_v4,), torch.int64)
+        else:
+            g_obs0_v4_raw = g_tm0_v4 = g_pm0_v4 = g_pb0_v4 = g_mi0_v4 = g_aw0_v4_u8 = None
+            g_obs1_v4_raw = g_v4_tm1 = g_v4_opp = v4_opp_pin = v4_opp_pin_np = None
+            g_eplk_v4 = eplk_v4_pin = eplk_v4_np = v4_fine_batcher = None
+            v4_pl_loc_pin = v4_pl_loc_np = v4_slots_pin = v4_slots_np = None
+            v4_cb_pin = v4_cb_pin_np = v4_cact_pin = v4_cact_pin_np = None
+            v4_fb_pin = v4_fb_pin_np = v4_fact_pin = v4_fact_pin_np = None
+
+        if n_ext > 0:
+            g_obs1_comp = torch.zeros((n_ext, V5_P1_COMPACT_DIM), dtype=amp_dtype, device=device)
+            g_tm1 = torch.ones((n_ext, V5_NUM_TYPES), dtype=torch.bool, device=device)
+            g_pm1 = torch.zeros((n_ext, V5_NUM_PTR_TYPES), dtype=torch.int32, device=device)
+            g_pb1 = torch.zeros((n_ext, 3, 2), dtype=torch.int64, device=device)
+            g_aw1_u8 = torch.ones((n_ext,), dtype=torch.uint8, device=device)
+        else:
+            g_obs1_comp = g_tm1 = g_pm1 = g_pb1 = g_aw1_u8 = None
+
+        if n_pfsp > 0:
+            pfsp_slot_pin, pfsp_slot_pin_np = _pin_np((n_pfsp,), torch.int64)
+            pfsp_slot_pin_np[:] = pfsp_env_slot[n_sp : n_sp + n_pfsp]
+            g_pfsp_slot = pfsp_slot_pin.to(device)
+        else:
+            pfsp_slot_pin = pfsp_slot_pin_np = g_pfsp_slot = None
+
+        # Packed action output buffer: [at_learn, a1_learn, (at_sp, a1_sp), (at_pfsp, a1_pfsp), (at_v4)]
+        off_a1_learn = B_learn
+        off_at_sp_only = 2 * B_learn
+        off_a1_sp_only = off_at_sp_only + (n_sp if has_sp_only else 0)
+        off_at_pfsp = off_a1_sp_only + (n_sp if has_sp_only else 0)
+        off_a1_pfsp = off_at_pfsp + n_pfsp
+        off_at_v4 = off_a1_pfsp + n_pfsp
+        pack_len = off_at_v4 + N_v4
+        g_act_pack = torch.zeros((pack_len,), dtype=torch.int64, device=device)
+        act_d2h_pin, act_d2h_np = _pin_np((pack_len,), torch.int64)
+        d2h_event = torch.cuda.Event()
+
+        # Pinned done-reset masks (zero torch.nonzero syncs on episode done!)
+        rst_learn_pin, rst_learn_np = _pin_np((B_learn,), torch.bool)
+        g_rst_learn = torch.zeros((B_learn,), dtype=torch.bool, device=device)
+        rst_sp_pin, rst_sp_np = _pin_np((n_sp,), torch.bool) if has_sp_only else (None, None)
+        g_rst_sp = torch.zeros((n_sp,), dtype=torch.bool, device=device) if has_sp_only else None
+        rst_pfsp_pin, rst_pfsp_np = _pin_np((n_pfsp,), torch.bool) if n_pfsp > 0 else (None, None)
+        g_rst_pfsp = torch.zeros((n_pfsp,), dtype=torch.bool, device=device) if n_pfsp > 0 else None
+        rst_v4_pin, rst_v4_np = _pin_np((N_v4,), torch.bool) if use_v4_sparring else (None, None)
+        g_rst_v4 = torch.zeros((N_v4,), dtype=torch.bool, device=device) if use_v4_sparring else None
+
+        # Pre-allocated static outputs shared between main graph and PFSP graphs
+        g_obs1_act_all = torch.zeros((n_ext, model_obs_dim), dtype=amp_dtype, device=device) if n_ext > 0 else None
+        g_mi1_all = torch.zeros((n_ext,), dtype=torch.int64, device=device) if n_ext > 0 else None
+        g_aw1_all = torch.ones((n_ext,), dtype=torch.bool, device=device) if n_ext > 0 else None
+        g_learn_obs_priv = torch.zeros((B_learn, model_obs_dim), dtype=amp_dtype, device=device)
+        g_learn_obs_act = torch.zeros((B_learn, model_obs_dim), dtype=amp_dtype, device=device)
+        g_learn_tm = torch.ones((B_learn, V5_NUM_TYPES), dtype=torch.bool, device=device)
+        g_learn_mi = torch.zeros((B_learn,), dtype=torch.int64, device=device)
+        g_learn_t_logits = torch.zeros((B_learn, V5_NUM_TYPES), dtype=amp_dtype, device=device)
+        g_learn_lp_t = torch.zeros((B_learn,), dtype=torch.float32, device=device)
+        g_learn_lp_ptr = torch.zeros((B_learn,), dtype=torch.float32, device=device)
+        g_learn_lp_p1 = torch.zeros((B_learn,), dtype=torch.float32, device=device)
+        g_learn_val = torch.zeros((B_learn,), dtype=torch.float32, device=device)
+        g_learn_ptr_bits = torch.zeros((B_learn,), dtype=torch.int32, device=device)
+        g_learn_place_bits = torch.zeros((B_learn, 2), dtype=torch.int64, device=device)
+        g_v4_h_out = torch.zeros((N_v4, h_v4_p1.shape[2]), dtype=amp_dtype, device=device) if (use_v4_sparring and h_v4_p1 is not None) else None
+        g_v4_c_logits = torch.zeros((N_v4, SPATIAL_CELLS), dtype=amp_dtype, device=device) if use_v4_sparring else None
+
+        z_pfsp_fb = (
+            make_strategy_z_tensor(strat_z_mode, n_pfsp, pol_inf.z_dim, device, amp_dtype)
+            if (n_pfsp > 0 and strat_z_mode and strat_z_mode != "mix" and pol_inf.z_dim > 0)
+            else None
+        )
+        z_sp_only = (
+            z_learner.index_select(0, sp_env_t)
+            if (has_sp_only and z_learner is not None and sp_env_t is not None)
+            else None
+        )
+        z_learn_in = z_learner[:B_learn] if z_learner is not None else None
+        v4_any_s2r = any(v4_sim2real_flags) if use_v4_sparring else False
+        v4_orig_nt_masks = [
+            int(getattr(m_v4, "orig_num_types", m_v4.num_types)) < int(m_v4.num_types)
+            for m_v4 in v4_models
+        ]
+        v4_orig_nt_vals = [int(getattr(m_v4, "orig_num_types", m_v4.num_types)) for m_v4 in v4_models]
+
+        graph_pool = torch.cuda.graph_pool_handle()
+
+        @torch.no_grad()
+        def _cg_run_main() -> None:
+            # 1. Reconstruct P1 compact obs on GPU if n_ext > 0
+            obs0_p = torch.cat((g_obs0_raw, g_eplk_v5), dim=1) if g_eplk_v5 is not None else g_obs0_raw
+            if n_ext > 0:
+                assert g_obs1_comp is not None and ext_p1_idx_gpu is not None
+                obs1_base = reconstruct_v5_p1_from_compact(
+                    g_obs0_raw.index_select(0, ext_p1_idx_gpu),
+                    g_obs1_comp,
+                    v4_swap_cols,
+                    tail_swap_cols,
+                )
+                obs1_priv = (
+                    torch.cat((obs1_base, g_eplk_v5.index_select(0, ext_p1_idx_gpu)), dim=1)
+                    if g_eplk_v5 is not None
+                    else obs1_base
+                )
+                g_obs1_act_all.copy_(apply_sim2real_obs_mask(obs1_priv, sim2real_mask))
+                g_mi1_all.copy_(g_mi0.index_select(0, ext_p1_idx_gpu))
+                if not wait1_only:
+                    g_aw1_all.copy_(g_aw1_u8 > 0)
+            else:
+                obs1_priv = None
+
+            # 2. Assemble unified learner batch (B_learn = N_v5 [+ N_v4] [+ n_sp if dual_sp])
+            g_learn_obs_priv[:N_v5].copy_(obs0_p)
+            g_learn_tm[:N_v5].copy_(g_tm0)
+            g_learn_mi[:N_v5].copy_(g_mi0)
+            pm_parts = [g_pm0]
+            pb_parts = [g_pb0]
+            aw_parts = [g_aw0_u8 > 0]
+            if use_v4_sparring:
+                obs0_v4_p = torch.cat((g_obs0_v4_raw, g_eplk_v4), dim=1) if g_eplk_v4 is not None else g_obs0_v4_raw
+                g_learn_obs_priv[N_v5:N].copy_(obs0_v4_p)
+                g_learn_tm[N_v5:N].copy_(g_tm0_v4)
+                g_learn_mi[N_v5:N].copy_(g_mi0_v4)
+                pm_parts.append(g_pm0_v4)
+                pb_parts.append(g_pb0_v4)
+                aw_parts.append(g_aw0_v4_u8 > 0)
+            if dual_sp and n_sp > 0:
+                assert obs1_priv is not None
+                g_learn_obs_priv[N:L].copy_(obs1_priv[:n_sp])
+                g_learn_tm[N:L].copy_(g_tm1[:n_sp])
+                g_learn_mi[N:L].copy_(g_mi1_all[:n_sp])
+                pm_parts.append(g_pm1[:n_sp])
+                pb_parts.append(g_pb1[:n_sp])
+                aw_parts.append(g_aw1_all[:n_sp])
+            if forbid_farm:
+                g_learn_tm[:, 4] = False
+                g_learn_tm[:, 21] = False
+            pm_all_l = pm_parts[0] if len(pm_parts) == 1 else torch.cat(pm_parts, dim=0)
+            pb_all_l = pb_parts[0] if len(pb_parts) == 1 else torch.cat(pb_parts, dim=0)
+            aw_all_l = aw_parts[0] if len(aw_parts) == 1 else torch.cat(aw_parts, dim=0)
+            g_learn_obs_act.copy_(apply_sim2real_obs_mask(g_learn_obs_priv, sim2real_mask))
+
+            # 3. Single batched Learner pol_inf forward + sample
+            at_l, a1_l, lpt_l, lpptr_l, lpp1_l, val_l, ptrb_l, plb_l, _, tlog_l = _v5_oracle_step_static(
+                pol_inf,
+                g_learn_obs_act,
+                g_learn_obs_priv,
+                g_learn_tm,
+                pm_all_l,
+                pb_all_l,
+                g_learn_mi,
+                aw_all_l,
+                h_learn,
+                hc_learn,
+                z_learn_in,
+                pol_oracle_keys,
+                cand_xy_gpu,
+                bit_masks_64,
+                bit_masks_24,
+                compute_logp=True,
+                amp_dtype=amp_dtype,
+            )
+            g_act_pack[:B_learn].copy_(at_l)
+            g_act_pack[off_a1_learn : off_a1_learn + B_learn].copy_(a1_l)
+            g_learn_lp_t.copy_(lpt_l)
+            g_learn_lp_ptr.copy_(lpptr_l)
+            g_learn_lp_p1.copy_(lpp1_l)
+            g_learn_val.copy_(val_l)
+            g_learn_ptr_bits.copy_(ptrb_l)
+            g_learn_place_bits.copy_(plb_l)
+            g_learn_t_logits.copy_(tlog_l.to(amp_dtype))
+
+            # 4. Non-dual SP P1 (if n_sp > 0 and not dual_sp)
+            if has_sp_only:
+                assert h_sp_only is not None
+                tm_sp_in = g_tm1[:n_sp].clone() if forbid_farm else g_tm1[:n_sp]
+                if forbid_farm:
+                    tm_sp_in[:, 4] = False
+                    tm_sp_in[:, 21] = False
+                at_s, a1_s, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
+                    pol_inf,
+                    g_obs1_act_all[:n_sp],
+                    None,
+                    tm_sp_in,
+                    g_pm1[:n_sp],
+                    g_pb1[:n_sp],
+                    g_mi1_all[:n_sp],
+                    g_aw1_all[:n_sp],
+                    h_sp_only,
+                    None,
+                    z_sp_only,
+                    pol_oracle_keys,
+                    cand_xy_gpu,
+                    bit_masks_64,
+                    bit_masks_24,
+                    compute_logp=False,
+                    amp_dtype=amp_dtype,
+                )
+                g_act_pack[off_at_sp_only : off_at_sp_only + n_sp].copy_(at_s)
+                g_act_pack[off_a1_sp_only : off_a1_sp_only + n_sp].copy_(a1_s)
+
+            # 5. Frozen V4 Sparring Pool (all M_v4 models in static CUDA Graph + precomputed coarse logits!)
+            if use_v4_sparring:
+                assert h_v4_p1 is not None and g_v4_h_out is not None and g_v4_c_logits is not None
+                o4_priv = v5_obs_to_v4_obs(g_obs1_v4_raw)
+                o4_masked = apply_v4_s2r_fn(o4_priv, v4_s2r_mask) if v4_any_s2r else o4_priv
+                max_gd_v4 = int(h_v4_p1.shape[2])
+                logits_v4 = torch.zeros((N_v4, v4_spatial_num_types), dtype=amp_dtype, device=device)
+                h_out_v4 = torch.zeros((N_v4, max_gd_v4), dtype=amp_dtype, device=device)
+                h_new_v4 = torch.zeros((1, N_v4, max_gd_v4), dtype=amp_dtype, device=device)
+                tm_v4_eff = g_v4_tm1.clone()
+                with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=True):
+                    for mi_v4, m_v4 in enumerate(v4_models):
+                        gd_v4 = int(m_v4.gru_dim)
+                        obs_m = o4_masked if v4_sim2real_flags[mi_v4] else o4_priv
+                        tl_v4, ho_v4, hn_v4 = m_v4.forward_trunk_step_actor_only(obs_m, h_v4_p1[:, :, :gd_v4])
+                        sel_v4 = g_v4_opp == mi_v4
+                        sel_2d = sel_v4.unsqueeze(1)
+                        logits_v4 = torch.where(sel_2d, tl_v4.to(amp_dtype), logits_v4)
+                        h_out_v4[:, :gd_v4] = torch.where(sel_2d, ho_v4.to(amp_dtype), h_out_v4[:, :gd_v4])
+                        h_new_v4[:, :, :gd_v4] = torch.where(sel_v4.view(1, N_v4, 1), hn_v4.to(amp_dtype), h_new_v4[:, :, :gd_v4])
+                        if v4_orig_nt_masks[mi_v4]:
+                            ont = v4_orig_nt_vals[mi_v4]
+                            tm_v4_eff[:, ont:] = torch.where(sel_2d, torch.zeros_like(tm_v4_eff[:, ont:]), tm_v4_eff[:, ont:])
+                h_v4_p1.copy_(h_new_v4)
+                g_v4_h_out.copy_(h_out_v4)
+                a_t_v4 = _masked_sample_only(logits_v4, tm_v4_eff, greedy=False)
+                g_act_pack[off_at_v4 : off_at_v4 + N_v4].copy_(a_t_v4)
+
+                # Precompute coarse logits inside graph so placement steps need zero model loops!
+                slots_v4 = (a_t_v4 - 1).clamp(0, 2)
+                c_logits_v4 = torch.zeros((N_v4, SPATIAL_CELLS), dtype=amp_dtype, device=device)
+                with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=True):
+                    for mi_v4, m_v4 in enumerate(v4_models):
+                        gd_v4 = int(m_v4.gru_dim)
+                        cl_v4 = m_v4.coarse_logits_for_placements(
+                            h_out_v4[:, :gd_v4], slots_v4, g_mi0_v4, v4_k_tables[mi_v4]
+                        )
+                        c_logits_v4 = torch.where((g_v4_opp == mi_v4).unsqueeze(1), cl_v4.to(amp_dtype), c_logits_v4)
+                g_v4_c_logits.copy_(c_logits_v4)
+
+        def _capture_graph(fn, save_tensors: List[torch.Tensor]) -> torch.cuda.CUDAGraph:
+            saved = [t.clone() for t in save_tensors]
+            cap_s = torch.cuda.Stream()
+            cap_s.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(cap_s):
+                for _ in range(3):
+                    fn()
+            torch.cuda.current_stream().wait_stream(cap_s)
+            gr = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(gr, pool=graph_pool):
+                fn()
+            torch.cuda.current_stream().synchronize()
+            for t, s_val in zip(save_tensors, saved):
+                t.copy_(s_val)
+            return gr
+
+        main_save = [h_learn, hc_learn]
+        if h_sp_only is not None:
+            main_save.append(h_sp_only)
+        if h_v4_p1 is not None:
+            main_save.append(h_v4_p1)
+        g_step_main = _capture_graph(_cg_run_main, main_save)
+
+        g_v4_c_sample: Optional[torch.cuda.CUDAGraph] = None
+        g_v4_f_sample: Optional[torch.cuda.CUDAGraph] = None
+        g_v4_pl_loc: Optional[torch.Tensor] = None
+        g_v4_slots: Optional[torch.Tensor] = None
+        g_v4_cb: Optional[torch.Tensor] = None
+        g_v4_cact: Optional[torch.Tensor] = None
+        g_v4_fb: Optional[torch.Tensor] = None
+        g_v4_fact: Optional[torch.Tensor] = None
+        if use_v4_sparring and v4_fine_batcher is not None and v4_fine_batcher.can_batch:
+            g_v4_pl_loc = torch.zeros((N_v4,), dtype=torch.int64, device=device)
+            g_v4_slots = torch.zeros((N_v4,), dtype=torch.int64, device=device)
+            g_v4_cb = torch.ones((N_v4, SPATIAL_WORDS), dtype=torch.int64, device=device)
+            g_v4_cact = torch.zeros((N_v4,), dtype=torch.int64, device=device)
+            g_v4_fb = torch.ones((N_v4,), dtype=torch.int64, device=device)
+            g_v4_fact = torch.zeros((N_v4,), dtype=torch.int64, device=device)
+
+            @torch.no_grad()
+            def _cg_v4_c_sample() -> None:
+                cm_v4 = unpack_u64_bits_1200(g_v4_cb, bit_masks_64)
+                ca_v4 = _masked_sample_only(g_v4_c_logits.index_select(0, g_v4_pl_loc), cm_v4, greedy=False)
+                g_v4_cact.copy_(ca_v4)
+
+            @torch.no_grad()
+            def _cg_v4_f_sample() -> None:
+                fm_v4 = unpack_v4_fine_fn(g_v4_fb, bit_masks_64)
+                m_pl_v4 = g_v4_opp.index_select(0, g_v4_pl_loc)
+                mi_pl_v4 = g_mi0_v4.index_select(0, g_v4_pl_loc)
+                h_pl_v4 = g_v4_h_out.index_select(0, g_v4_pl_loc)
+                fl_v4 = v4_fine_batcher.fine_logits(h_pl_v4, m_pl_v4, mi_pl_v4, g_v4_slots, g_v4_cact, v4_env_opp)
+                fa_v4 = _masked_sample_only(fl_v4, fm_v4, greedy=False)
+                g_v4_fact.copy_(fa_v4)
+
+            g_v4_c_sample = _capture_graph(_cg_v4_c_sample, [])
+            g_v4_f_sample = _capture_graph(_cg_v4_f_sample, [])
+
+        g_pfsp_s0: Optional[torch.cuda.CUDAGraph] = None
+        g_pfsp_s1: Optional[torch.cuda.CUDAGraph] = None
+        g_pfsp_both: Optional[torch.cuda.CUDAGraph] = None
+        g_pfsp_fb: Optional[torch.cuda.CUDAGraph] = None
+
+        def _ensure_pfsp_graphs_captured() -> None:
+            nonlocal g_pfsp_s0, g_pfsp_s1, g_pfsp_both, g_pfsp_fb
+            if n_pfsp <= 0:
+                return
+            assert h_pfsp is not None
+            if len(league_sds) == 0:
+                if g_pfsp_fb is None:
+                    @torch.no_grad()
+                    def _cg_pfsp_fb() -> None:
+                        tm_fb = g_tm1[n_sp:n_ext].clone() if forbid_farm else g_tm1[n_sp:n_ext]
+                        if forbid_farm:
+                            tm_fb[:, 4] = False
+                            tm_fb[:, 21] = False
+                        at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
+                            pol_inf,
+                            g_obs1_act_all[n_sp:n_ext],
+                            None,
+                            tm_fb,
+                            g_pm1[n_sp:n_ext],
+                            g_pb1[n_sp:n_ext],
+                            g_mi1_all[n_sp:n_ext],
+                            g_aw1_all[n_sp:n_ext],
+                            h_pfsp,
+                            None,
+                            z_pfsp_fb,
+                            pol_oracle_keys,
+                            cand_xy_gpu,
+                            bit_masks_64,
+                            bit_masks_24,
+                            compute_logp=False,
+                            amp_dtype=amp_dtype,
+                        )
+                        g_act_pack[off_at_pfsp : off_at_pfsp + n_pfsp].copy_(at_p)
+                        g_act_pack[off_a1_pfsp : off_a1_pfsp + n_pfsp].copy_(a1_p)
+
+                    g_pfsp_fb = _capture_graph(_cg_pfsp_fb, [h_pfsp])
+                return
+
+            if g_pfsp_s0 is not None:
+                return
+            _ensure_opp_slots_allocated()
+            assert opp_slots[0] is not None and opp_slots[1] is not None
+            assert opp_static_keys[0] is not None and opp_static_keys[1] is not None
+
+            def _make_single_slot_fn(slot_i: int):
+                m_opp = opp_slots[slot_i]
+                ok_opp = opp_static_keys[slot_i]
+                assert m_opp is not None and ok_opp is not None
+
+                @torch.no_grad()
+                def _fn() -> None:
+                    tm_s = g_tm1[n_sp:n_ext] & pfsp_slot_tmask_and[slot_i]
+                    z_s = pfsp_slot_z[slot_i].unsqueeze(0).expand(n_pfsp, -1) if pfsp_slot_z is not None else None
+                    at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
+                        m_opp,
+                        g_obs1_act_all[n_sp:n_ext],
+                        None,
+                        tm_s,
+                        g_pm1[n_sp:n_ext],
+                        g_pb1[n_sp:n_ext],
+                        g_mi1_all[n_sp:n_ext],
+                        g_aw1_all[n_sp:n_ext],
+                        h_pfsp,
+                        None,
+                        z_s,
+                        ok_opp,
+                        cand_xy_gpu,
+                        bit_masks_64,
+                        bit_masks_24,
+                        compute_logp=False,
+                        amp_dtype=amp_dtype,
+                    )
+                    g_act_pack[off_at_pfsp : off_at_pfsp + n_pfsp].copy_(at_p)
+                    g_act_pack[off_a1_pfsp : off_a1_pfsp + n_pfsp].copy_(a1_p)
+
+                return _fn
+
+            @torch.no_grad()
+            def _cg_pfsp_both() -> None:
+                tm_0 = g_tm1[n_sp:n_ext] & pfsp_slot_tmask_and[0]
+                tm_1 = g_tm1[n_sp:n_ext] & pfsp_slot_tmask_and[1]
+                z_0 = pfsp_slot_z[0].unsqueeze(0).expand(n_pfsp, -1) if pfsp_slot_z is not None else None
+                z_1 = pfsp_slot_z[1].unsqueeze(0).expand(n_pfsp, -1) if pfsp_slot_z is not None else None
+                at_0, a1_0, _, _, _, _, _, _, h_0, _ = _v5_oracle_step_static(
+                    opp_slots[0],
+                    g_obs1_act_all[n_sp:n_ext],
+                    None,
+                    tm_0,
+                    g_pm1[n_sp:n_ext],
+                    g_pb1[n_sp:n_ext],
+                    g_mi1_all[n_sp:n_ext],
+                    g_aw1_all[n_sp:n_ext],
+                    h_pfsp,
+                    None,
+                    z_0,
+                    opp_static_keys[0],
+                    cand_xy_gpu,
+                    bit_masks_64,
+                    bit_masks_24,
+                    compute_logp=False,
+                    amp_dtype=amp_dtype,
+                    update_hidden_inplace=False,
+                )
+                at_1, a1_1, _, _, _, _, _, _, h_1, _ = _v5_oracle_step_static(
+                    opp_slots[1],
+                    g_obs1_act_all[n_sp:n_ext],
+                    None,
+                    tm_1,
+                    g_pm1[n_sp:n_ext],
+                    g_pb1[n_sp:n_ext],
+                    g_mi1_all[n_sp:n_ext],
+                    g_aw1_all[n_sp:n_ext],
+                    h_pfsp,
+                    None,
+                    z_1,
+                    opp_static_keys[1],
+                    cand_xy_gpu,
+                    bit_masks_64,
+                    bit_masks_24,
+                    compute_logp=False,
+                    amp_dtype=amp_dtype,
+                    update_hidden_inplace=False,
+                )
+                is_s0 = g_pfsp_slot == 0
+                h_pfsp.copy_(torch.where(is_s0.view(1, n_pfsp, 1), h_0, h_1))
+                g_act_pack[off_at_pfsp : off_at_pfsp + n_pfsp].copy_(torch.where(is_s0, at_0, at_1))
+                g_act_pack[off_a1_pfsp : off_a1_pfsp + n_pfsp].copy_(torch.where(is_s0, a1_0, a1_1))
+
+            g_pfsp_s0 = _capture_graph(_make_single_slot_fn(0), [h_pfsp])
+            g_pfsp_s1 = _capture_graph(_make_single_slot_fn(1), [h_pfsp])
+            g_pfsp_both = _capture_graph(_cg_pfsp_both, [h_pfsp])
+
+        if n_pfsp > 0:
+            _ensure_pfsp_graphs_captured()
+
+        zeros_a2_v5_p0 = np.zeros((N_v5,), dtype=np.int64)
+        zeros_a2_v5_p1 = np.zeros((n_ext,), dtype=np.int64) if n_ext > 0 else None
+        zeros_a2_v4_p0 = np.zeros((N_v4,), dtype=np.int64) if use_v4_sparring else None
+        at1_step_np = np.empty((n_ext,), dtype=np.int64) if n_ext > 0 else None
+        arg11_step_np = np.empty((n_ext,), dtype=np.int64) if n_ext > 0 else None
+        ac1_v4_step_np = np.zeros((N_v4,), dtype=np.int64) if use_v4_sparring else None
+        af1_v4_step_np = np.zeros((N_v4,), dtype=np.int64) if use_v4_sparring else None
+
+        cg_state = {
+            "B_learn": B_learn,
+            "has_sp_only": has_sp_only,
+            "h_learn": h_learn,
+            "hc_learn": hc_learn,
+            "h_sp_only": h_sp_only,
+            "h_pfsp": h_pfsp,
+            "g_obs0_raw": g_obs0_raw,
+            "g_tm0": g_tm0,
+            "g_pm0": g_pm0,
+            "g_pb0": g_pb0,
+            "g_mi0": g_mi0,
+            "g_aw0_u8": g_aw0_u8,
+            "g_eplk_v5": g_eplk_v5,
+            "eplk_v5_pin": eplk_v5_pin,
+            "eplk_v5_np": eplk_v5_np,
+            "g_obs0_v4_raw": g_obs0_v4_raw,
+            "g_tm0_v4": g_tm0_v4,
+            "g_pm0_v4": g_pm0_v4,
+            "g_pb0_v4": g_pb0_v4,
+            "g_mi0_v4": g_mi0_v4,
+            "g_aw0_v4_u8": g_aw0_v4_u8,
+            "g_obs1_v4_raw": g_obs1_v4_raw,
+            "g_v4_tm1": g_v4_tm1,
+            "g_v4_opp": g_v4_opp,
+            "v4_opp_pin": v4_opp_pin,
+            "v4_opp_pin_np": v4_opp_pin_np,
+            "g_eplk_v4": g_eplk_v4,
+            "eplk_v4_pin": eplk_v4_pin,
+            "eplk_v4_np": eplk_v4_np,
+            "v4_fine_batcher": v4_fine_batcher,
+            "v4_pl_loc_pin": v4_pl_loc_pin,
+            "v4_pl_loc_np": v4_pl_loc_np,
+            "v4_slots_pin": v4_slots_pin,
+            "v4_slots_np": v4_slots_np,
+            "v4_cb_pin": v4_cb_pin,
+            "v4_cb_pin_np": v4_cb_pin_np,
+            "v4_cact_pin": v4_cact_pin,
+            "v4_cact_pin_np": v4_cact_pin_np,
+            "v4_fb_pin": v4_fb_pin,
+            "v4_fb_pin_np": v4_fb_pin_np,
+            "v4_fact_pin": v4_fact_pin,
+            "v4_fact_pin_np": v4_fact_pin_np,
+            "g_obs1_comp": g_obs1_comp,
+            "g_tm1": g_tm1,
+            "g_pm1": g_pm1,
+            "g_pb1": g_pb1,
+            "g_aw1_u8": g_aw1_u8,
+            "pfsp_slot_pin": pfsp_slot_pin,
+            "pfsp_slot_pin_np": pfsp_slot_pin_np,
+            "g_pfsp_slot": g_pfsp_slot,
+            "off_a1_learn": off_a1_learn,
+            "off_at_sp_only": off_at_sp_only,
+            "off_a1_sp_only": off_a1_sp_only,
+            "off_at_pfsp": off_at_pfsp,
+            "off_a1_pfsp": off_a1_pfsp,
+            "off_at_v4": off_at_v4,
+            "g_act_pack": g_act_pack,
+            "act_d2h_pin": act_d2h_pin,
+            "act_d2h_np": act_d2h_np,
+            "d2h_event": d2h_event,
+            "rst_learn_pin": rst_learn_pin,
+            "rst_learn_np": rst_learn_np,
+            "g_rst_learn": g_rst_learn,
+            "rst_sp_pin": rst_sp_pin,
+            "rst_sp_np": rst_sp_np,
+            "g_rst_sp": g_rst_sp,
+            "rst_pfsp_pin": rst_pfsp_pin,
+            "rst_pfsp_np": rst_pfsp_np,
+            "g_rst_pfsp": g_rst_pfsp,
+            "rst_v4_pin": rst_v4_pin,
+            "rst_v4_np": rst_v4_np,
+            "g_rst_v4": g_rst_v4,
+            "g_learn_obs_priv": g_learn_obs_priv,
+            "g_learn_obs_act": g_learn_obs_act,
+            "g_learn_tm": g_learn_tm,
+            "g_learn_mi": g_learn_mi,
+            "g_learn_t_logits": g_learn_t_logits,
+            "g_learn_lp_t": g_learn_lp_t,
+            "g_learn_lp_ptr": g_learn_lp_ptr,
+            "g_learn_lp_p1": g_learn_lp_p1,
+            "g_learn_val": g_learn_val,
+            "g_learn_ptr_bits": g_learn_ptr_bits,
+            "g_learn_place_bits": g_learn_place_bits,
+            "g_v4_h_out": g_v4_h_out,
+            "g_v4_c_logits": g_v4_c_logits,
+            "g_v4_c_sample": g_v4_c_sample,
+            "g_v4_f_sample": g_v4_f_sample,
+            "g_v4_pl_loc": g_v4_pl_loc,
+            "g_v4_slots": g_v4_slots,
+            "g_v4_cb": g_v4_cb,
+            "g_v4_cact": g_v4_cact,
+            "g_v4_fb": g_v4_fb,
+            "g_v4_fact": g_v4_fact,
+            "g_step_main": g_step_main,
+            "zeros_a2_v5_p0": zeros_a2_v5_p0,
+            "zeros_a2_v5_p1": zeros_a2_v5_p1,
+            "zeros_a2_v4_p0": zeros_a2_v4_p0,
+            "at1_step_np": at1_step_np,
+            "arg11_step_np": arg11_step_np,
+            "ac1_v4_step_np": ac1_v4_step_np,
+            "af1_v4_step_np": af1_v4_step_np,
+        }
 
     save_dir = Path(args.save_dir)
     save_dir.mkdir(parents=True, exist_ok=True)
@@ -2499,14 +3405,26 @@ def run_v5_training(args: argparse.Namespace) -> None:
             cur_critic_lr = critic_lr_end + (critic_lr_init - critic_lr_end) * f_sched
             cur_ent = float(args.ent_coef_end) + (float(args.ent_coef) - float(args.ent_coef_end)) * (1.0 - prog)
 
-        # Sync FP32 -> BF16 inference mirror & static oracle keys
+        # Sync FP32 -> BF16 inference mirror & static oracle keys (IN-PLACE for CUDA Graph stability!)
         _sync_bf16_copy(model, pol_inf)
         with torch.no_grad():
-            pol_oracle_keys = pol_inf.encode_oracle_static_keys(cand_feats_gpu) if place_mode == "oracle_ptr" else None
+            if place_mode == "oracle_ptr":
+                k_pol_new = pol_inf.encode_oracle_static_keys(cand_feats_gpu)
+                if pol_oracle_keys is None:
+                    pol_oracle_keys = k_pol_new
+                else:
+                    pol_oracle_keys.copy_(k_pol_new)
 
         # Snapshot initial GRU hidden states for this rollout
-        h0_init = torch.cat((h_p0, h_p1[:, :n_sp, :]), dim=1).clone() if (dual_sp and h_p1 is not None) else h_p0.clone()
-        hc0_init = torch.cat((hc_p0, hc_p1_sp), dim=1).clone() if (dual_sp and hc_p1_sp is not None) else hc_p0.clone()
+        if use_cuda_graphs:
+            assert cg_state is not None
+            h0_init = cg_state["h_learn"].clone()
+            hc0_init = cg_state["hc_learn"].clone()
+            if n_pfsp > 0:
+                _ensure_pfsp_graphs_captured()
+        else:
+            h0_init = torch.cat((h_p0, h_p1[:, :n_sp, :]), dim=1).clone() if (dual_sp and h_p1 is not None) else h_p0.clone()
+            hc0_init = torch.cat((hc_p0, hc_p1_sp), dim=1).clone() if (dual_sp and hc_p1_sp is not None) else hc_p0.clone()
 
         # Per-update action telemetry
         upd_act_hist = np.zeros((V5_NUM_TYPES,), dtype=np.int64)
@@ -2522,671 +3440,523 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
         # ---- Rollout Phase (collect T awake decisions per learner; T_cap upper bound) ----
         with torch.no_grad():
-            for t in range(T_cap):
-                if wait1_only:
-                    aw0_in_bool = None
-                    aw0_in_gpu = None
-                else:
-                    aw0_in_bool = aw0_np > 0
-                    aw0_in_gpu = aw0_pin.to(device, non_blocking=use_cuda) > 0
-                ep_lk_v5_g = None
-                if rand_lock_v5 is not None:
-                    cur_r_v5 = _decode_v5_bf16_round(obs0_np)
-                    n_lk_v5 = rand_lock_v5.apply_mask_inplace(
-                        tm0_np,
-                        cur_r_v5,
-                        type_mask_p1=tm1_np if n_ext > 0 else None,
-                        ext_indices=ext_p1_idx if n_ext > 0 else None,
-                    )
-                    upd_rlock_locked_sum += int(n_lk_v5)
-                    upd_rlock_total_sum += int(N_v5)
-                    ep_lk_v5_g = torch.from_numpy(rand_lock_v5.ep_locked_feature(cur_r_v5)).to(
-                        device=device, dtype=amp_dtype, non_blocking=use_cuda
-                    ).unsqueeze(1)
-                obs0_priv_raw_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                obs0_priv_g = (
-                    torch.cat((obs0_priv_raw_g, ep_lk_v5_g), dim=1)
-                    if ep_lk_v5_g is not None
-                    else obs0_priv_raw_g
-                )
-                obs0_act_g = apply_sim2real_obs_mask(obs0_priv_g, sim2real_mask)
-                tm0_g = tm0_pin.to(device, non_blocking=use_cuda)
-                if forbid_farm:
-                    tm0_g[:, 4] = False
-                    tm0_g[:, 21] = False
-                pm0_g = pm0_pin.to(device, non_blocking=use_cuda)
-                pb0_g = pb0_pin.to(device, non_blocking=use_cuda)
-                mi0_g = mids_pin.to(device, non_blocking=use_cuda)
-                z_p0_v5_g = z_learner[:N_v5] if z_learner is not None else None
+            if use_cuda_graphs:
+                assert cg_state is not None
+                _B_learn = cg_state["B_learn"]
+                _has_sp_only = cg_state["has_sp_only"]
+                _h_learn = cg_state["h_learn"]
+                _hc_learn = cg_state["hc_learn"]
+                _h_sp_only = cg_state["h_sp_only"]
+                _h_pfsp = cg_state["h_pfsp"]
+                _g_obs0_raw = cg_state["g_obs0_raw"]
+                _g_tm0 = cg_state["g_tm0"]
+                _g_pm0 = cg_state["g_pm0"]
+                _g_pb0 = cg_state["g_pb0"]
+                _g_mi0 = cg_state["g_mi0"]
+                _g_aw0_u8 = cg_state["g_aw0_u8"]
+                _g_eplk_v5 = cg_state["g_eplk_v5"]
+                _eplk_v5_pin = cg_state["eplk_v5_pin"]
+                _eplk_v5_np = cg_state["eplk_v5_np"]
+                _g_obs0_v4_raw = cg_state["g_obs0_v4_raw"]
+                _g_tm0_v4 = cg_state["g_tm0_v4"]
+                _g_pm0_v4 = cg_state["g_pm0_v4"]
+                _g_pb0_v4 = cg_state["g_pb0_v4"]
+                _g_mi0_v4 = cg_state["g_mi0_v4"]
+                _g_aw0_v4_u8 = cg_state["g_aw0_v4_u8"]
+                _g_obs1_v4_raw = cg_state["g_obs1_v4_raw"]
+                _g_v4_tm1 = cg_state["g_v4_tm1"]
+                _g_v4_opp = cg_state["g_v4_opp"]
+                _v4_opp_pin = cg_state["v4_opp_pin"]
+                _v4_opp_pin_np = cg_state["v4_opp_pin_np"]
+                _g_eplk_v4 = cg_state["g_eplk_v4"]
+                _eplk_v4_pin = cg_state["eplk_v4_pin"]
+                _eplk_v4_np = cg_state["eplk_v4_np"]
+                _v4_fine_batcher = cg_state["v4_fine_batcher"]
+                _v4_pl_loc_pin = cg_state["v4_pl_loc_pin"]
+                _v4_pl_loc_np = cg_state["v4_pl_loc_np"]
+                _v4_slots_pin = cg_state["v4_slots_pin"]
+                _v4_slots_np = cg_state["v4_slots_np"]
+                _v4_cb_pin = cg_state["v4_cb_pin"]
+                _v4_cb_pin_np = cg_state["v4_cb_pin_np"]
+                _v4_cact_pin = cg_state["v4_cact_pin"]
+                _v4_cact_pin_np = cg_state["v4_cact_pin_np"]
+                _v4_fb_pin = cg_state["v4_fb_pin"]
+                _v4_fb_pin_np = cg_state["v4_fb_pin_np"]
+                _v4_fact_pin = cg_state["v4_fact_pin"]
+                _v4_fact_pin_np = cg_state["v4_fact_pin_np"]
+                _g_obs1_comp = cg_state["g_obs1_comp"]
+                _g_tm1 = cg_state["g_tm1"]
+                _g_pm1 = cg_state["g_pm1"]
+                _g_pb1 = cg_state["g_pb1"]
+                _g_aw1_u8 = cg_state["g_aw1_u8"]
+                _pfsp_slot_pin = cg_state["pfsp_slot_pin"]
+                _pfsp_slot_pin_np = cg_state["pfsp_slot_pin_np"]
+                _g_pfsp_slot = cg_state["g_pfsp_slot"]
+                _off_a1_learn = cg_state["off_a1_learn"]
+                _off_at_sp_only = cg_state["off_at_sp_only"]
+                _off_a1_sp_only = cg_state["off_a1_sp_only"]
+                _off_at_pfsp = cg_state["off_at_pfsp"]
+                _off_a1_pfsp = cg_state["off_a1_pfsp"]
+                _off_at_v4 = cg_state["off_at_v4"]
+                _g_act_pack = cg_state["g_act_pack"]
+                _act_d2h_pin = cg_state["act_d2h_pin"]
+                _act_d2h_np = cg_state["act_d2h_np"]
+                _d2h_event = cg_state["d2h_event"]
+                _rst_learn_pin = cg_state["rst_learn_pin"]
+                _rst_learn_np = cg_state["rst_learn_np"]
+                _g_rst_learn = cg_state["g_rst_learn"]
+                _rst_sp_pin = cg_state["rst_sp_pin"]
+                _rst_sp_np = cg_state["rst_sp_np"]
+                _g_rst_sp = cg_state["g_rst_sp"]
+                _rst_pfsp_pin = cg_state["rst_pfsp_pin"]
+                _rst_pfsp_np = cg_state["rst_pfsp_np"]
+                _g_rst_pfsp = cg_state["g_rst_pfsp"]
+                _rst_v4_pin = cg_state["rst_v4_pin"]
+                _rst_v4_np = cg_state["rst_v4_np"]
+                _g_rst_v4 = cg_state["g_rst_v4"]
+                _g_learn_obs_priv = cg_state["g_learn_obs_priv"]
+                _g_learn_obs_act = cg_state["g_learn_obs_act"]
+                _g_learn_tm = cg_state["g_learn_tm"]
+                _g_learn_mi = cg_state["g_learn_mi"]
+                _g_learn_t_logits = cg_state["g_learn_t_logits"]
+                _g_learn_lp_t = cg_state["g_learn_lp_t"]
+                _g_learn_lp_ptr = cg_state["g_learn_lp_ptr"]
+                _g_learn_lp_p1 = cg_state["g_learn_lp_p1"]
+                _g_learn_val = cg_state["g_learn_val"]
+                _g_learn_ptr_bits = cg_state["g_learn_ptr_bits"]
+                _g_learn_place_bits = cg_state["g_learn_place_bits"]
+                _g_v4_h_out = cg_state["g_v4_h_out"]
+                _g_v4_c_logits = cg_state["g_v4_c_logits"]
+                _g_v4_c_sample = cg_state["g_v4_c_sample"]
+                _g_v4_f_sample = cg_state["g_v4_f_sample"]
+                _g_v4_pl_loc = cg_state["g_v4_pl_loc"]
+                _g_v4_slots = cg_state["g_v4_slots"]
+                _g_v4_cb = cg_state["g_v4_cb"]
+                _g_v4_cact = cg_state["g_v4_cact"]
+                _g_v4_fb = cg_state["g_v4_fb"]
+                _g_v4_fact = cg_state["g_v4_fact"]
+                _g_step_main = cg_state["g_step_main"]
+                _zeros_a2_v5_p0 = cg_state["zeros_a2_v5_p0"]
+                _zeros_a2_v5_p1 = cg_state["zeros_a2_v5_p1"]
+                _zeros_a2_v4_p0 = cg_state["zeros_a2_v4_p0"]
+                _at1_step_np = cg_state["at1_step_np"]
+                _arg11_step_np = cg_state["arg11_step_np"]
+                _ac1_v4_step_np = cg_state["ac1_v4_step_np"]
+                _af1_v4_step_np = cg_state["af1_v4_step_np"]
 
-                # Snapshot pre-step hidden states if search root capture is active on this update
-                need_search_pre = (
-                    search_enabled
-                    and search_trigger is not None
-                    and (upd % search_every == 0)
-                    and len(search_root_buf) < int(args.search_roots)
-                )
-                h_p0_v5_pre = h_p0[:, :N_v5, :].clone() if need_search_pre else h_p0[:, :N_v5, :]
-                hc_p0_v5_pre = hc_p0[:, :N_v5, :].clone() if need_search_pre else hc_p0[:, :N_v5, :]
-
-                out0 = act_v5_batch(
-                    model=pol_inf,
-                    env=env,
-                    player_idx=0,
-                    env_indices_np=None,
-                    obs_actor_gpu=obs0_act_g,
-                    obs_priv_gpu=obs0_priv_g,
-                    tmask_gpu=tm0_g,
-                    pmask_gpu=pm0_g,
-                    place_bits_gpu=pb0_g,
-                    map_ids_gpu=mi0_g,
-                    awake_mask_gpu=aw0_in_gpu,
-                    awake_mask_cpu=aw0_in_bool,
-                    h=h_p0_v5_pre,
-                    hc=hc_p0_v5_pre,
-                    bit_masks_64=bit_masks_64,
-                    bit_masks_24=bit_masks_24,
-                    bit_masks_16=bit_masks_16,
-                    oracle_static_keys=pol_oracle_keys,
-                    oracle_cand_xy=cand_xy_gpu,
-                    static_map_grid=static_map_grid_inf,
-                    z_gpu=z_p0_v5_g,
-                    greedy=False,
-                    compute_logp=True,
-                    amp_dtype=amp_dtype,
-                )
-                h_p0[:, :N_v5, :].copy_(out0["h"])
-                hc_p0[:, :N_v5, :].copy_(out0["hc"])
-
-                # Periodic search root collection on consequential ticks (from env_v5)
-                if search_enabled and search_trigger is not None and (upd % search_every == 0) and len(search_root_buf) < int(args.search_roots):
-                    from rl.counterfactual_search import SearchRoot
-
-                    aw0_trig = aw0_in_bool if aw0_in_bool is not None else np.ones((N_v5,), dtype=np.bool_)
-                    hits = search_trigger.select_indices(
-                        obs0_act_g, out0["t_logits"], tm0_g, rnd_np, aw0_trig,
-                        max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
-                    )
-                    for ei, reason in hits:
-                        if burnin_rem[ei] > 0:
-                            continue
-                        ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
-                        has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
-                        search_root_buf.append(
-                            SearchRoot(
-                                snapshot=env.snapshot_env(ei),
-                                h_p0=h_p0_v5_pre[0, ei].detach().float().cpu().clone(),
-                                hc_p0=hc_p0_v5_pre[0, ei].detach().float().cpu().clone(),
-                                h_p1=(h_p1[0, ext_pos_i].detach().float().cpu().clone() if (has_ext_i and h_p1 is not None) else None),
-                                z_p0=(z_p0_v5_g[ei].detach().float().cpu().clone() if z_p0_v5_g is not None else None),
-                                round=int(env.snapshot_env_round(ei)),
-                                map_id=int(mids_np[ei]),
-                                trigger_reason=reason,
-                            )
+                for t in range(T_cap):
+                    # 1. CPU pre-step masks (RandLock + V4 spatial type masks) & async H2D from pinned buffers
+                    if rand_lock_v5 is not None:
+                        cur_r_v5 = _decode_v5_bf16_round(obs0_np)
+                        n_lk_v5 = rand_lock_v5.apply_mask_inplace(
+                            tm0_np,
+                            cur_r_v5,
+                            type_mask_p1=tm1_np if n_ext > 0 else None,
+                            ext_indices=ext_p1_idx if n_ext > 0 else None,
                         )
+                        upd_rlock_locked_sum += int(n_lk_v5)
+                        upd_rlock_total_sum += int(N_v5)
+                        _eplk_v5_np[:, 0] = rand_lock_v5.ep_locked_feature(cur_r_v5)
+                        _g_eplk_v5.copy_(_eplk_v5_pin, non_blocking=True)
 
-                # Record burn-in validity BEFORE decrementing (env_v5 P0)
-                if fork_burnin > 0:
-                    vg0_b = burnin_rem[:N_v5] <= 0
-                    buf_vg_cpu[t, :N_v5] = vg0_b
-                    buf_valid_grad[t, :N_v5].copy_(torch.from_numpy(vg0_b.astype(np.float32)).to(device, non_blocking=use_cuda))
-                    dec0 = (burnin_rem[:N_v5] > 0) if aw0_in_bool is None else (aw0_in_bool & (burnin_rem[:N_v5] > 0))
-                    if dec0.any():
-                        burnin_rem[:N_v5][dec0] -= 1
+                    _g_obs0_raw.copy_(obs0_pin, non_blocking=True)
+                    _g_tm0.copy_(tm0_pin, non_blocking=True)
+                    _g_pm0.copy_(pm0_pin, non_blocking=True)
+                    _g_pb0.copy_(pb0_pin, non_blocking=True)
+                    _g_mi0.copy_(mids_pin, non_blocking=True)
+                    if not wait1_only:
+                        _g_aw0_u8.copy_(aw0_pin, non_blocking=True)
 
-                # Store env_v5 P0 transitions in [0:N_v5]
-                buf_obs[t, :N_v5].copy_(obs0_priv_g)
-                if buf_z is not None and z_p0_v5_g is not None:
-                    buf_z[t, :N_v5].copy_(z_p0_v5_g)
-                buf_tmask[t, :N_v5].copy_(tm0_g)
-                buf_ptr_bits[t, :N_v5].copy_(out0["ptr_bits_sel"])
-                buf_place_bits[t, :N_v5].copy_(out0["place_bits_sel"])
-                if buf_micro_bits is not None:
-                    buf_micro_bits[t, :N_v5].copy_(out0["micro_bits_sel"])
-                buf_mids[t, :N_v5].copy_(mi0_g)
-                buf_at[t, :N_v5].copy_(out0["at"])
-                buf_at_cpu[t, :N_v5] = out0["at_np"]
-                buf_arg1[t, :N_v5].copy_(out0["arg1"])
-                buf_arg2[t, :N_v5].copy_(out0["arg2"])
-                buf_lp_t[t, :N_v5].copy_(out0["lp_t"])
-                buf_lp_ptr[t, :N_v5].copy_(out0["lp_ptr"])
-                buf_lp_p1[t, :N_v5].copy_(out0["lp_p1"])
-                buf_lp_p2[t, :N_v5].copy_(out0["lp_p2"])
-                buf_val[t, :N_v5].copy_(out0["val"])
-                if wait1_only:
-                    buf_awake_in[t, :N_v5].fill_(1.0)
-                    buf_awake_in_cpu[t, :N_v5] = True
-                    a_aw = out0["at_np"]
-                    upd_act_hist += np.bincount(a_aw, minlength=V5_NUM_TYPES)
-                    upd_aw_tokens += int(a_aw.size)
-                    upd_aw_v5_tokens += int(a_aw.size)
-                else:
-                    buf_awake_in[t, :N_v5].copy_(aw0_in_gpu.float())
-                    buf_awake_in_cpu[t, :N_v5] = aw0_in_bool
-                    if aw0_in_bool.any():
-                        a_aw = out0["at_np"][aw0_in_bool]
-                        upd_act_hist += np.bincount(a_aw, minlength=V5_NUM_TYPES)
-                        upd_aw_tokens += int(a_aw.size)
-                        upd_aw_v5_tokens += int(a_aw.size)
-
-                # Optional Mixed V5-vs-V4 Sparring Env (P0 = V5 learner in [N_v5:N], P1 = frozen V4 pool)
-                out0_v4 = None
-                at1_v4_np = ac1_v4_np = af1_v4_np = None
-                aw0_v4_in_bool = None
-                if use_v4_sparring:
-                    assert env_v4 is not None and h_v4_p1 is not None
-                    if wait1_only:
-                        aw0_v4_in_bool = None
-                        aw0_v4_in_gpu = None
-                    else:
-                        aw0_v4_in_bool = aw0_v4_np > 0
-                        aw0_v4_in_gpu = aw0_v4_pin.to(device, non_blocking=use_cuda) > 0
-                    ep_lk_v4_g = None
-                    lock_now_v4 = None
-                    if rand_lock_v4 is not None:
-                        cur_r_v4 = _decode_v5_bf16_round(obs0_v4_np)
-                        lock_now_v4 = rand_lock_v4.is_locked_now(cur_r_v4)
-                        n_lk_v4 = rand_lock_v4.apply_mask_inplace(tm0_v4_np, cur_r_v4)
-                        upd_rlock_locked_sum += int(n_lk_v4)
-                        upd_rlock_total_sum += int(N_v4)
-                        ep_lk_v4_g = torch.from_numpy(lock_now_v4.astype(np.float32)).to(
-                            device=device, dtype=amp_dtype, non_blocking=use_cuda
-                        ).unsqueeze(1)
-                    obs0_v4_priv_raw_g = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                    obs0_v4_priv_g = (
-                        torch.cat((obs0_v4_priv_raw_g, ep_lk_v4_g), dim=1)
-                        if ep_lk_v4_g is not None
-                        else obs0_v4_priv_raw_g
-                    )
-                    obs0_v4_act_g = apply_sim2real_obs_mask(obs0_v4_priv_g, sim2real_mask)
-                    tm0_v4_g = tm0_v4_pin.to(device, non_blocking=use_cuda)
-                    if forbid_farm:
-                        tm0_v4_g[:, 4] = False
-                        tm0_v4_g[:, 21] = False
-                    pm0_v4_g = pm0_v4_pin.to(device, non_blocking=use_cuda)
-                    pb0_v4_g = pb0_v4_pin.to(device, non_blocking=use_cuda)
-                    mi0_v4_g = mids_v4_pin.to(device, non_blocking=use_cuda)
-                    z_p0_v4_g = z_learner[N_v5:N] if z_learner is not None else None
-
-                    out0_v4 = act_v5_batch(
-                        model=pol_inf,
-                        env=env_v4,
-                        player_idx=0,
-                        env_indices_np=None,
-                        obs_actor_gpu=obs0_v4_act_g,
-                        obs_priv_gpu=obs0_v4_priv_g,
-                        tmask_gpu=tm0_v4_g,
-                        pmask_gpu=pm0_v4_g,
-                        place_bits_gpu=pb0_v4_g,
-                        map_ids_gpu=mi0_v4_g,
-                        awake_mask_gpu=aw0_v4_in_gpu,
-                        awake_mask_cpu=aw0_v4_in_bool,
-                        h=h_p0[:, N_v5:N, :],
-                        hc=hc_p0[:, N_v5:N, :],
-                        bit_masks_64=bit_masks_64,
-                        bit_masks_24=bit_masks_24,
-                        bit_masks_16=bit_masks_16,
-                        oracle_static_keys=pol_oracle_keys,
-                        oracle_cand_xy=cand_xy_gpu,
-                        static_map_grid=static_map_grid_inf,
-                        z_gpu=z_p0_v4_g,
-                        greedy=False,
-                        compute_logp=True,
-                        amp_dtype=amp_dtype,
-                    )
-                    h_p0[:, N_v5:N, :].copy_(out0_v4["h"])
-                    hc_p0[:, N_v5:N, :].copy_(out0_v4["hc"])
-
-                    if fork_burnin > 0:
-                        vg_v4_b = burnin_rem[N_v5:N] <= 0
-                        buf_vg_cpu[t, N_v5:N] = vg_v4_b
-                        buf_valid_grad[t, N_v5:N].copy_(torch.from_numpy(vg_v4_b.astype(np.float32)).to(device, non_blocking=use_cuda))
-                        dec_v4 = (burnin_rem[N_v5:N] > 0) if aw0_v4_in_bool is None else (aw0_v4_in_bool & (burnin_rem[N_v5:N] > 0))
-                        if dec_v4.any():
-                            burnin_rem[N_v5:N][dec_v4] -= 1
-
-                    buf_obs[t, N_v5:N].copy_(obs0_v4_priv_g)
-                    if buf_z is not None and z_p0_v4_g is not None:
-                        buf_z[t, N_v5:N].copy_(z_p0_v4_g)
-                    buf_tmask[t, N_v5:N].copy_(tm0_v4_g)
-                    buf_ptr_bits[t, N_v5:N].copy_(out0_v4["ptr_bits_sel"])
-                    buf_place_bits[t, N_v5:N].copy_(out0_v4["place_bits_sel"])
-                    if buf_micro_bits is not None:
-                        buf_micro_bits[t, N_v5:N].copy_(out0_v4["micro_bits_sel"])
-                    buf_mids[t, N_v5:N].copy_(mi0_v4_g)
-                    buf_at[t, N_v5:N].copy_(out0_v4["at"])
-                    buf_at_cpu[t, N_v5:N] = out0_v4["at_np"]
-                    buf_arg1[t, N_v5:N].copy_(out0_v4["arg1"])
-                    buf_arg2[t, N_v5:N].copy_(out0_v4["arg2"])
-                    buf_lp_t[t, N_v5:N].copy_(out0_v4["lp_t"])
-                    buf_lp_ptr[t, N_v5:N].copy_(out0_v4["lp_ptr"])
-                    buf_lp_p1[t, N_v5:N].copy_(out0_v4["lp_p1"])
-                    buf_lp_p2[t, N_v5:N].copy_(out0_v4["lp_p2"])
-                    buf_val[t, N_v5:N].copy_(out0_v4["val"])
-                    if wait1_only:
-                        buf_awake_in[t, N_v5:N].fill_(1.0)
-                        buf_awake_in_cpu[t, N_v5:N] = True
-                        a_aw_v4 = out0_v4["at_np"]
-                        upd_act_hist += np.bincount(a_aw_v4, minlength=V5_NUM_TYPES)
-                        upd_aw_tokens += int(a_aw_v4.size)
-                        upd_aw_v4_tokens += int(a_aw_v4.size)
-                    else:
-                        buf_awake_in[t, N_v5:N].copy_(aw0_v4_in_gpu.float())
-                        buf_awake_in_cpu[t, N_v5:N] = aw0_v4_in_bool
-                        if aw0_v4_in_bool.any():
-                            a_aw_v4 = out0_v4["at_np"][aw0_v4_in_bool]
-                            upd_act_hist += np.bincount(a_aw_v4, minlength=V5_NUM_TYPES)
-                            upd_aw_tokens += int(a_aw_v4.size)
-                            upd_aw_v4_tokens += int(a_aw_v4.size)
-
-                    # Frozen V4 P1 actions across the V4 sparring pool
-                    env_v4.get_spatial_type_masks_into(1, v4_tm1_np)
-                    if lock_now_v4 is not None and v4_rlock_act_idx.size > 0:
-                        rows_v4_lk = np.flatnonzero(lock_now_v4)
-                        if rows_v4_lk.size > 0:
-                            v4_tm1_np[rows_v4_lk[:, None], v4_rlock_act_idx[None, :]] = False
-                    obs1_v4_priv_g = obs1_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                    v4_tm1_g = v4_tm1_pin.to(device, non_blocking=use_cuda)
-                    at1_v4_np, ac1_v4_np, af1_v4_np = _act_v4_pool_batch(
-                        v4_models=v4_models,
-                        v4_k_tables=v4_k_tables,
-                        v4_sim2real_flags=v4_sim2real_flags,
-                        v4_env_opp=v4_env_opp,
-                        env_v4=env_v4,
-                        obs1_v4_priv_gpu=obs1_v4_priv_g,
-                        v4_tm1_gpu=v4_tm1_g,
-                        mids_v4_gpu=mi0_v4_g,
-                        h_v4_p1=h_v4_p1,
-                        v4_s2r_mask=v4_s2r_mask,
-                        bit_masks_64=bit_masks_64,
-                        c_bits_scratch=v4_c_bits_scratch,
-                        f_bits_scratch=v4_f_bits_scratch,
-                        apply_v4_s2r_fn=apply_v4_s2r_fn,
-                        unpack_v4_fine_fn=unpack_v4_fine_fn,
-                        amp_dtype=amp_dtype,
-                    )
-
-                # External P1 actions (Live Self-Play + 2-slot PFSP)
-                at1_np = arg11_np = arg21_np = None
-                aw1_in_sp_bool = None
-                if n_ext > 0:
-                    at1_np = np.zeros((n_ext,), dtype=np.int64)
-                    arg11_np = np.zeros((n_ext,), dtype=np.int64)
-                    arg21_np = np.zeros((n_ext,), dtype=np.int64)
-
-                    obs1_comp_g = obs1_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
-                    obs1_priv_base = reconstruct_v5_p1_from_compact(
-                        obs0_priv_raw_g.index_select(0, ext_p1_idx_gpu),
-                        obs1_comp_g,
-                        v4_swap_cols,
-                        tail_swap_cols,
-                    )
-                    obs1_priv_all = (
-                        torch.cat((obs1_priv_base, ep_lk_v5_g.index_select(0, ext_p1_idx_gpu)), dim=1)
-                        if ep_lk_v5_g is not None
-                        else obs1_priv_base
-                    )
-                    obs1_act_all = apply_sim2real_obs_mask(obs1_priv_all, sim2real_mask)
-                    tm1_all = tm1_pin.to(device, non_blocking=use_cuda)
-                    pm1_all = pm1_pin.to(device, non_blocking=use_cuda)
-                    pb1_all = pb1_pin.to(device, non_blocking=use_cuda)
-                    mi1_all = mi0_g.index_select(0, ext_p1_idx_gpu)
-                    if wait1_only:
-                        aw1_in_all_bool = None
-                        aw1_in_all_gpu = None
-                    else:
-                        aw1_in_all_bool = aw1_np > 0
-                        aw1_in_all_gpu = aw1_pin.to(device, non_blocking=use_cuda) > 0
-
-                    # Self-play slice [0..n_sp)
-                    if n_sp > 0:
-                        aw1_in_sp_bool = None if wait1_only else aw1_in_all_bool[:n_sp]
-                        tm1_sp = tm1_all[:n_sp]
-                        if forbid_farm:
-                            tm1_sp[:, 4] = False
-                            tm1_sp[:, 21] = False
-                        if dual_sp and z_learner is not None:
-                            z_p1_sp = z_learner[N:L]
-                        elif z_learner is not None:
-                            z_p1_sp = z_learner.index_select(0, sp_env_t)
-                        else:
-                            z_p1_sp = None
-                        out1_sp = act_v5_batch(
-                            model=pol_inf,
-                            env=env,
-                            player_idx=1,
-                            env_indices_np=ext_p1_idx[:n_sp],
-                            obs_actor_gpu=obs1_act_all[:n_sp],
-                            obs_priv_gpu=obs1_priv_all[:n_sp] if dual_sp else None,
-                            tmask_gpu=tm1_sp,
-                            pmask_gpu=pm1_all[:n_sp],
-                            place_bits_gpu=pb1_all[:n_sp],
-                            map_ids_gpu=mi1_all[:n_sp],
-                            awake_mask_gpu=None if wait1_only else aw1_in_all_gpu[:n_sp],
-                            awake_mask_cpu=aw1_in_sp_bool,
-                            h=h_p1[:, :n_sp, :],
-                            hc=hc_p1_sp,
-                            bit_masks_64=bit_masks_64,
-                            bit_masks_24=bit_masks_24,
-                            bit_masks_16=bit_masks_16,
-                            oracle_static_keys=pol_oracle_keys,
-                            oracle_cand_xy=cand_xy_gpu,
-                            static_map_grid=static_map_grid_inf,
-                            z_gpu=z_p1_sp,
-                            greedy=False,
-                            compute_logp=dual_sp,
-                            amp_dtype=amp_dtype,
-                        )
-                        h_p1[:, :n_sp, :].copy_(out1_sp["h"])
-                        if dual_sp:
-                            hc_p1_sp = out1_sp["hc"]
-                            if fork_burnin > 0:
-                                vg1_b = burnin_rem[N:L] <= 0
-                                buf_vg_cpu[t, N:L] = vg1_b
-                                buf_valid_grad[t, N:L].copy_(torch.from_numpy(vg1_b.astype(np.float32)).to(device, non_blocking=use_cuda))
-                                dec1 = (burnin_rem[N:L] > 0) if aw1_in_sp_bool is None else (aw1_in_sp_bool & (burnin_rem[N:L] > 0))
-                                if dec1.any():
-                                    burnin_rem[N:L][dec1] -= 1
-                            buf_obs[t, N:L].copy_(obs1_priv_all[:n_sp])
-                            if buf_z is not None and z_p1_sp is not None:
-                                buf_z[t, N:L].copy_(z_p1_sp)
-                            buf_tmask[t, N:L].copy_(tm1_sp)
-                            buf_ptr_bits[t, N:L].copy_(out1_sp["ptr_bits_sel"])
-                            buf_place_bits[t, N:L].copy_(out1_sp["place_bits_sel"])
-                            if buf_micro_bits is not None:
-                                buf_micro_bits[t, N:L].copy_(out1_sp["micro_bits_sel"])
-                            buf_mids[t, N:L].copy_(mi1_all[:n_sp])
-                            buf_at[t, N:L].copy_(out1_sp["at"])
-                            buf_at_cpu[t, N:L] = out1_sp["at_np"]
-                            buf_arg1[t, N:L].copy_(out1_sp["arg1"])
-                            buf_arg2[t, N:L].copy_(out1_sp["arg2"])
-                            buf_lp_t[t, N:L].copy_(out1_sp["lp_t"])
-                            buf_lp_ptr[t, N:L].copy_(out1_sp["lp_ptr"])
-                            buf_lp_p1[t, N:L].copy_(out1_sp["lp_p1"])
-                            buf_lp_p2[t, N:L].copy_(out1_sp["lp_p2"])
-                            buf_val[t, N:L].copy_(out1_sp["val"])
-                            if wait1_only:
-                                buf_awake_in[t, N:L].fill_(1.0)
-                                buf_awake_in_cpu[t, N:L] = True
-                                upd_aw_sp_tokens += int(n_sp)
-                            else:
-                                buf_awake_in[t, N:L].copy_(aw1_in_all_gpu[:n_sp].float())
-                                buf_awake_in_cpu[t, N:L] = aw1_in_sp_bool
-                                upd_aw_sp_tokens += int(aw1_in_sp_bool.sum())
-
-                        at1_np[:n_sp] = out1_sp["at_np"]
-                        arg11_np[:n_sp] = out1_sp["arg1_np"]
-                        arg21_np[:n_sp] = out1_sp["arg2_np"]
-
-                    # PFSP slice [n_sp..n_ext) — falls back to live pol_inf before first cycle snapshot exists
-                    if n_pfsp > 0:
-                        if len(league_sds) == 0:
-                            tm_pf_fb = tm1_all.index_select(0, pfsp_idx_t)
-                            if forbid_farm:
-                                tm_pf_fb[:, 4] = False
-                                tm_pf_fb[:, 21] = False
-                            out_opp = act_v5_batch(
-                                model=pol_inf,
-                                env=env,
-                                player_idx=1,
-                                env_indices_np=ext_p1_idx[pfsp_idx_np],
-                                obs_actor_gpu=obs1_act_all.index_select(0, pfsp_idx_t),
-                                obs_priv_gpu=None,
-                                tmask_gpu=tm_pf_fb,
-                                pmask_gpu=pm1_all.index_select(0, pfsp_idx_t),
-                                place_bits_gpu=pb1_all.index_select(0, pfsp_idx_t),
-                                map_ids_gpu=mi1_all.index_select(0, pfsp_idx_t),
-                                awake_mask_gpu=None if wait1_only else aw1_in_all_gpu.index_select(0, pfsp_idx_t),
-                                awake_mask_cpu=None if wait1_only else aw1_in_all_bool[pfsp_idx_np],
-                                h=h_p1.index_select(1, pfsp_idx_t),
-                                hc=None,
-                                bit_masks_64=bit_masks_64,
-                                bit_masks_24=bit_masks_24,
-                                bit_masks_16=bit_masks_16,
-                                oracle_static_keys=pol_oracle_keys,
-                                oracle_cand_xy=cand_xy_gpu,
-                                static_map_grid=static_map_grid_inf,
-                                z_gpu=(make_strategy_z_tensor(strat_z_mode, int(pfsp_idx_np.size), pol_inf.z_dim, device, amp_dtype) if (strat_z_mode and strat_z_mode != "mix" and pol_inf.z_dim > 0) else None),
-                                greedy=False,
-                                compute_logp=False,
-                                amp_dtype=amp_dtype,
-                            )
-                            h_p1.index_copy_(1, pfsp_idx_t, out_opp["h"])
-                            at1_np[pfsp_idx_np] = out_opp["at_np"]
-                            arg11_np[pfsp_idx_np] = out_opp["arg1_np"]
-                            arg21_np[pfsp_idx_np] = out_opp["arg2_np"]
-                        else:
-                            for s_i in range(2):
-                                opp_m = opp_slots[s_i]
-                                if opp_m is None:
-                                    continue
-                                loc = np.flatnonzero(pfsp_env_slot[n_sp : n_sp + n_pfsp] == s_i)
-                                if loc.size == 0:
-                                    continue
-                                g_idx_np = n_sp + loc
-                                g_idx_t = torch.from_numpy(g_idx_np).to(device, non_blocking=use_cuda)
-                                opp_li = slot_opp_idx[s_i]
-                                opp_z_role = league_z_roles[opp_li] if (0 <= opp_li < len(league_z_roles)) else ""
-                                opp_ff = league_forbid_farm[opp_li] if (0 <= opp_li < len(league_forbid_farm)) else False
-                                opp_dr = league_disable_reserve[opp_li] if (0 <= opp_li < len(league_disable_reserve)) else False
-                                opp_w1 = league_wait1_only[opp_li] if (0 <= opp_li < len(league_wait1_only)) else False
-                                tm_opp_sel = tm1_all.index_select(0, g_idx_t)
-                                if opp_ff:
-                                    tm_opp_sel[:, 4] = False
-                                    tm_opp_sel[:, 21] = False
-                                if opp_dr:
-                                    tm_opp_sel[:, 18:24] = False
-                                if opp_w1:
-                                    tm_opp_sel[:, 1:3] = False
-                                opp_z_g = (
-                                    make_strategy_z_tensor(opp_z_role, int(loc.size), opp_m.z_dim, device, amp_dtype)
-                                    if (opp_z_role and opp_m.z_dim > 0)
-                                    else None
-                                )
-                                out_opp = act_v5_batch(
-                                    model=opp_m,
-                                    env=env,
-                                    player_idx=1,
-                                    env_indices_np=ext_p1_idx[g_idx_np],
-                                    obs_actor_gpu=obs1_act_all.index_select(0, g_idx_t),
-                                    obs_priv_gpu=None,
-                                    tmask_gpu=tm_opp_sel,
-                                    pmask_gpu=pm1_all.index_select(0, g_idx_t),
-                                    place_bits_gpu=pb1_all.index_select(0, g_idx_t),
-                                    map_ids_gpu=mi1_all.index_select(0, g_idx_t),
-                                    awake_mask_gpu=None if wait1_only else aw1_in_all_gpu.index_select(0, g_idx_t),
-                                    awake_mask_cpu=None if wait1_only else aw1_in_all_bool[g_idx_np],
-                                    h=h_p1.index_select(1, g_idx_t),
-                                    hc=None,
-                                    bit_masks_64=bit_masks_64,
-                                    bit_masks_24=bit_masks_24,
-                                    bit_masks_16=bit_masks_16,
-                                    oracle_static_keys=opp_static_keys[s_i],
-                                    oracle_cand_xy=cand_xy_gpu,
-                                    static_map_grid=static_map_grid_inf,
-                                    z_gpu=opp_z_g,
-                                    greedy=False,
-                                    compute_logp=False,
-                                    amp_dtype=amp_dtype,
-                                )
-                                h_p1.index_copy_(1, g_idx_t, out_opp["h"])
-                                at1_np[g_idx_np] = out_opp["at_np"]
-                                arg11_np[g_idx_np] = out_opp["arg1_np"]
-                                arg21_np[g_idx_np] = out_opp["arg2_np"]
-
-                # Determine whether this step closes the rollout (force_wake flushes any cross-boundary sleep!)
-                if wait1_only:
-                    awake_tok_learner += L
-                    is_last_step = (t == T - 1)
-                else:
-                    aw_t_cnt = int(aw0_in_bool.sum()) if aw0_in_bool is not None else N_v5
                     if use_v4_sparring:
-                        aw_t_cnt += int(aw0_v4_in_bool.sum()) if aw0_v4_in_bool is not None else N_v4
-                    if dual_sp and n_sp > 0:
-                        aw_t_cnt += int(aw1_in_sp_bool.sum()) if aw1_in_sp_bool is not None else n_sp
-                    awake_tok_learner += aw_t_cnt
-                    is_last_step = (awake_tok_learner >= target_awake_learner) or (t == T_cap - 1)
-
-                # Step V5 environment (force_wake on final rollout step flushes any cross-boundary sleep!)
-                if use_cuda:
-                    # Ensure all async H2D DMAs from pinned P0/P1 obs/mask/rew buffers complete before Rust overwrites them.
-                    torch.cuda.current_stream().synchronize()
-                env.step_v5_into_bf16(
-                    out0["at_np"], out0["arg1_np"], out0["arg2_np"],
-                    at1_np, arg11_np, arg21_np,
-                    obs0_np, tm0_np, pm0_np,
-                    rew_np, done_np, rnd_np, win_np, aw0_np, dt0_np,
-                    place_mode=place_mode,
-                    cand_bits_p0=cand0_np,
-                    coarse_bits_p0=cb0_np,
-                    obs_p1=obs1_np,
-                    type_mask_p1=tm1_np,
-                    ptr_mask_p1=pm1_np,
-                    cand_bits_p1=cand1_np,
-                    coarse_bits_p1=cb1_np,
-                    awake_p1=aw1_np,
-                    dt_p1=dt1_np,
-                    map_ids=mids_np,
-                    is_forked_out=is_forked_np if fork_enabled else None,
-                    rew_p1=rew1_np,
-                    force_wake=is_last_step,
-                )
-
-                # Store env_v5 P0 outcomes in [0:N_v5]
-                buf_rew[t, :N_v5].copy_(rew_pin.to(device, non_blocking=use_cuda))
-                buf_done[t, :N_v5].copy_(done_pin.to(device, non_blocking=use_cuda))
-                buf_dt[t, :N_v5].copy_(dt0_pin.to(device, dtype=torch.float32, non_blocking=use_cuda))
-                d0_bool = done_np > 0.5
-                buf_done_cpu[t, :N_v5] = d0_bool
-
-                if dual_sp and n_sp > 0:
-                    sp_e = ext_p1_idx[:n_sp]
-                    d_sp = done_np[sp_e]
-                    buf_rew[t, N:L].copy_(rew1_pin[:n_sp].to(device, non_blocking=use_cuda))
-                    buf_done[t, N:L].copy_(torch.from_numpy(d_sp.astype(np.float32)).to(device, non_blocking=use_cuda))
-                    buf_dt[t, N:L].copy_(torch.from_numpy(dt1_np[:n_sp].astype(np.float32)).to(device, non_blocking=use_cuda))
-                    buf_done_cpu[t, N:L] = d_sp > 0.5
-
-                # Reset env_v5 GRU states on done & track episode stats + burn-in + mix-z + PFSP whole-episode drain
-                if d0_bool.any():
-                    if search_trigger is not None:
-                        search_trigger.reset_done(d0_bool)
-                    d0_gpu = torch.from_numpy(d0_bool).to(device, non_blocking=use_cuda)
-                    h_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
-                    hc_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
-
-                    # Set/clear burn-in counter for forked vs standard R1 resets
-                    if fork_burnin > 0:
-                        fk_d = d0_bool & (is_forked_np > 0)
-                        nf_d = d0_bool & (is_forked_np == 0)
-                        burnin_rem[:N_v5][fk_d] = fork_burnin
-                        burnin_rem[:N_v5][nf_d] = 0
-
-                    # Resample strategy z on episode reset when --strategy-z mix
-                    if strat_z_mode == "mix" and z_learner is not None:
-                        d_idx_np = np.flatnonzero(d0_bool)
-                        d_idx_g = torch.from_numpy(d_idx_np).to(device, non_blocking=use_cuda)
-                        z_learner.index_copy_(0, d_idx_g, sample_strategy_z_mix(int(d_idx_np.size), model.z_dim, device, amp_dtype))
-
-                    for ei in np.flatnonzero(d0_bool):
-                        wc = int(win_np[ei])
-                        ep_rnds_w.append(int(rnd_np[ei]))
-                        if wc > 0:
-                            ep_wins_w.append(1.0)
-                            total_ep_wins += 1
-                        elif wc < 0:
-                            ep_wins_w.append(0.0)
-                            total_ep_losses += 1
-                        else:
-                            ep_wins_w.append(0.5)
-                            total_ep_draws += 1
+                        assert env_v4 is not None
+                        lock_now_v4 = None
+                        if rand_lock_v4 is not None:
+                            cur_r_v4 = _decode_v5_bf16_round(obs0_v4_np)
+                            lock_now_v4 = rand_lock_v4.is_locked_now(cur_r_v4)
+                            n_lk_v4 = rand_lock_v4.apply_mask_inplace(tm0_v4_np, cur_r_v4)
+                            upd_rlock_locked_sum += int(n_lk_v4)
+                            upd_rlock_total_sum += int(N_v4)
+                            _eplk_v4_np[:, 0] = lock_now_v4.astype(np.float32)
+                            _g_eplk_v4.copy_(_eplk_v4_pin, non_blocking=True)
+                        env_v4.get_spatial_type_masks_into(1, v4_tm1_np)
+                        if lock_now_v4 is not None and v4_rlock_act_idx.size > 0:
+                            rows_v4_lk = np.flatnonzero(lock_now_v4)
+                            if rows_v4_lk.size > 0:
+                                v4_tm1_np[rows_v4_lk[:, None], v4_rlock_act_idx[None, :]] = False
+                        _g_obs0_v4_raw.copy_(obs0_v4_pin, non_blocking=True)
+                        _g_tm0_v4.copy_(tm0_v4_pin, non_blocking=True)
+                        _g_pm0_v4.copy_(pm0_v4_pin, non_blocking=True)
+                        _g_pb0_v4.copy_(pb0_v4_pin, non_blocking=True)
+                        _g_mi0_v4.copy_(mids_v4_pin, non_blocking=True)
+                        if not wait1_only:
+                            _g_aw0_v4_u8.copy_(aw0_v4_pin, non_blocking=True)
+                        _g_obs1_v4_raw.copy_(obs1_v4_pin, non_blocking=True)
+                        _g_v4_tm1.copy_(v4_tm1_pin, non_blocking=True)
 
                     if n_ext > 0:
-                        d_ext = d0_bool[ext_p1_idx]
-                        if d_ext.any():
-                            d_ext_g = torch.from_numpy(d_ext).to(device, non_blocking=use_cuda)
-                            h_p1[:, d_ext_g, :] = 0.0
-                            if dual_sp and hc_p1_sp is not None:
-                                d_sp_b = d_ext[:n_sp]
-                                d_sp_g = torch.from_numpy(d_sp_b).to(device, non_blocking=use_cuda)
-                                hc_p1_sp[:, d_sp_g, :] = 0.0
-                                if fork_burnin > 0 and d_sp_b.any():
-                                    sp_fk = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] > 0)
-                                    sp_nf = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] == 0)
-                                    burnin_rem[N:L][sp_fk] = fork_burnin
-                                    burnin_rem[N:L][sp_nf] = 0
-                                if strat_z_mode == "mix" and z_learner is not None and d_sp_b.any():
-                                    dsp_idx = N + np.flatnonzero(d_sp_b)
-                                    dsp_g = torch.from_numpy(dsp_idx).to(device, non_blocking=use_cuda)
-                                    z_learner.index_copy_(0, dsp_g, sample_strategy_z_mix(int(dsp_idx.size), model.z_dim, device, amp_dtype))
-                            if n_pfsp > 0:
-                                for loc_i in np.flatnonzero(d_ext[n_sp : n_sp + n_pfsp]):
-                                    ext_pos = n_sp + int(loc_i)
-                                    ei = int(ext_p1_idx[ext_pos])
-                                    sl = int(pfsp_env_slot[ext_pos])
-                                    l_idx = slot_opp_idx[sl]
-                                    if 0 <= l_idx < len(league_games):
-                                        wc = int(win_np[ei])
-                                        sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
-                                        league_games[l_idx] += 1.0
-                                        league_wins[l_idx] += sc_pf
-                                        if env_v5_ep_is_forked[ei]:
-                                            league_games_fork[l_idx] += 1.0
-                                            league_wins_fork[l_idx] += sc_pf
-                                        else:
-                                            league_games_r1[l_idx] += 1.0
-                                            league_wins_r1[l_idx] += sc_pf
-                                    # Whole-episode switch to active PFSP slot on reset!
-                                    pfsp_env_slot[ext_pos] = active_pfsp_slot
-                    # Record whether the newly reset env_v5 episode started from a fork snapshot
-                    if fork_enabled:
-                        env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
-                    else:
-                        env_v5_ep_is_forked[d0_bool] = False
-                    # Resample RandLock per-episode state and sync Rust scripted-bot filter
-                    if rand_lock_v5 is not None:
-                        rand_lock_v5.reset_episodes(np.flatnonzero(d0_bool), upd=upd - 1)
-                        if hasattr(env, "set_rush_lock_per_env"):
-                            env.set_rush_lock_per_env(
-                                rand_lock_v5.ep_locked,
-                                rand_lock_v5.unlock_round.astype(np.uint32),
-                            )
-                        else:
-                            env.set_rush_lock_ep_locked(rand_lock_v5.ep_locked)
+                        _g_obs1_comp.copy_(obs1_pin, non_blocking=True)
+                        _g_tm1.copy_(tm1_pin, non_blocking=True)
+                        _g_pm1.copy_(pm1_pin, non_blocking=True)
+                        _g_pb1.copy_(pb1_pin, non_blocking=True)
+                        if not wait1_only:
+                            _g_aw1_u8.copy_(aw1_pin, non_blocking=True)
 
-                # Step optional mixed V5-vs-V4 sparring env (1 macro frame per step -> exact dt=1.0 accumulated across sleep!)
-                if use_v4_sparring:
-                    assert env_v4 is not None and out0_v4 is not None and h_v4_p1 is not None
-                    env_v4.step_mixed_v4_v5_into_bf16(
-                        True, False,
-                        out0_v4["at_np"], out0_v4["arg1_np"], out0_v4["arg2_np"],
-                        at1_v4_np, ac1_v4_np, af1_v4_np,
-                        obs0_v4_np, tm0_v4_np, pm0_v4_np,
-                        obs1_v4_np, tm1_v4_np, pm1_v4_np,
-                        rew_v4_np, done_v4_np, rnd_v4_np, win_v4_np,
-                        aw0_v4_np, aw1_v4_np,
+                    need_search_pre = (
+                        search_enabled
+                        and search_trigger is not None
+                        and (upd % search_every == 0)
+                        and len(search_root_buf) < int(args.search_roots)
+                    )
+                    if need_search_pre:
+                        h_p0_v5_pre = _h_learn[:, :N_v5, :].clone()
+                        hc_p0_v5_pre = _hc_learn[:, :N_v5, :].clone()
+
+                    # 2. Replay static CUDA Graphs (ALL learners + V4 pool + PFSP opponents, ZERO intermediate syncs!)
+                    _g_step_main.replay()
+                    if n_pfsp > 0:
+                        if len(league_sds) == 0:
+                            assert g_pfsp_fb is not None
+                            g_pfsp_fb.replay()
+                        else:
+                            pf_sl = pfsp_env_slot[n_sp : n_sp + n_pfsp]
+                            if not np.any(pf_sl == 1):
+                                assert g_pfsp_s0 is not None
+                                g_pfsp_s0.replay()
+                            elif not np.any(pf_sl == 0):
+                                assert g_pfsp_s1 is not None
+                                g_pfsp_s1.replay()
+                            else:
+                                assert g_pfsp_both is not None
+                                g_pfsp_both.replay()
+
+                    # 3. Single async D2H of all actions + record event BEFORE GPU rollout buffer copies
+                    #    so GPU buffer copies execute IN PARALLEL while CPU steps Rust!
+                    _act_d2h_pin.copy_(_g_act_pack, non_blocking=True)
+                    _d2h_event.record()
+
+                    buf_obs[t].copy_(_g_learn_obs_priv)
+                    if buf_z is not None and z_learner is not None and strat_z_mode == "mix":
+                        buf_z[t].copy_(z_learner)
+                    buf_tmask[t].copy_(_g_learn_tm)
+                    buf_ptr_bits[t].copy_(_g_learn_ptr_bits)
+                    buf_place_bits[t].copy_(_g_learn_place_bits)
+                    buf_mids[t].copy_(_g_learn_mi)
+                    buf_at[t].copy_(_g_act_pack[:L])
+                    buf_arg1[t].copy_(_g_act_pack[_off_a1_learn : _off_a1_learn + L])
+                    buf_lp_t[t].copy_(_g_learn_lp_t)
+                    buf_lp_ptr[t].copy_(_g_learn_lp_ptr)
+                    buf_lp_p1[t].copy_(_g_learn_lp_p1)
+                    buf_val[t].copy_(_g_learn_val)
+
+                    # CPU bookkeeping while GPU finishes _d2h_event
+                    if wait1_only:
+                        buf_awake_in_cpu[t, :] = True
+                        awake_tok_learner += L
+                        is_last_step = (t == T - 1)
+                        aw0_in_bool = None
+                        aw0_v4_in_bool = None
+                        aw1_in_sp_bool = None
+                    else:
+                        aw0_in_bool = aw0_np > 0
+                        buf_awake_in_cpu[t, :N_v5] = aw0_in_bool
+                        aw_t_cnt = int(aw0_in_bool.sum())
+                        if use_v4_sparring:
+                            aw0_v4_in_bool = aw0_v4_np > 0
+                            buf_awake_in_cpu[t, N_v5:N] = aw0_v4_in_bool
+                            aw_t_cnt += int(aw0_v4_in_bool.sum())
+                        else:
+                            aw0_v4_in_bool = None
+                        if dual_sp and n_sp > 0:
+                            aw1_in_sp_bool = aw1_np[:n_sp] > 0
+                            buf_awake_in_cpu[t, N:L] = aw1_in_sp_bool
+                            aw_t_cnt += int(aw1_in_sp_bool.sum())
+                        else:
+                            aw1_in_sp_bool = None
+                        awake_tok_learner += aw_t_cnt
+                        is_last_step = (awake_tok_learner >= target_awake_learner) or (t == T_cap - 1)
+
+                    if fork_burnin > 0:
+                        vg_all_b = burnin_rem <= 0
+                        buf_vg_cpu[t] = vg_all_b
+                        if wait1_only:
+                            dec_all = burnin_rem > 0
+                        else:
+                            dec_all = buf_awake_in_cpu[t] & (burnin_rem > 0)
+                        if dec_all.any():
+                            burnin_rem[dec_all] -= 1
+
+                    # Wait ONLY for the tiny action D2H (also guarantees Step 1's H2D DMAs completed!)
+                    _d2h_event.synchronize()
+
+                    if need_search_pre:
+                        from rl.counterfactual_search import SearchRoot
+
+                        aw0_trig = aw0_in_bool if aw0_in_bool is not None else np.ones((N_v5,), dtype=np.bool_)
+                        hits = search_trigger.select_indices(
+                            _g_learn_obs_act[:N_v5], _g_learn_t_logits[:N_v5], _g_learn_tm[:N_v5], rnd_np, aw0_trig,
+                            max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
+                        )
+                        for ei, reason in hits:
+                            if burnin_rem[ei] > 0:
+                                continue
+                            ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
+                            has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
+                            h_p1_root = None
+                            if has_ext_i:
+                                if ext_pos_i < n_sp:
+                                    h_p1_root = (_h_learn[0, N + ext_pos_i] if dual_sp else _h_sp_only[0, ext_pos_i]).detach().float().cpu().clone()
+                                elif _h_pfsp is not None:
+                                    h_p1_root = _h_pfsp[0, ext_pos_i - n_sp].detach().float().cpu().clone()
+                            search_root_buf.append(
+                                SearchRoot(
+                                    snapshot=env.snapshot_env(ei),
+                                    h_p0=h_p0_v5_pre[0, ei].detach().float().cpu().clone(),
+                                    hc_p0=hc_p0_v5_pre[0, ei].detach().float().cpu().clone(),
+                                    h_p1=h_p1_root,
+                                    z_p0=(z_learner[ei].detach().float().cpu().clone() if z_learner is not None else None),
+                                    round=int(env.snapshot_env_round(ei)),
+                                    map_id=int(mids_np[ei]),
+                                    trigger_reason=reason,
+                                )
+                            )
+
+                    buf_at_cpu[t] = _act_d2h_np[:L]
+                    at0_v5_np = _act_d2h_np[:N_v5]
+                    arg10_v5_np = _act_d2h_np[_off_a1_learn : _off_a1_learn + N_v5]
+
+                    if n_ext > 0:
+                        if n_sp > 0:
+                            if dual_sp:
+                                _at1_step_np[:n_sp] = _act_d2h_np[N:L]
+                                _arg11_step_np[:n_sp] = _act_d2h_np[_off_a1_learn + N : _off_a1_learn + L]
+                            else:
+                                _at1_step_np[:n_sp] = _act_d2h_np[_off_at_sp_only : _off_at_sp_only + n_sp]
+                                _arg11_step_np[:n_sp] = _act_d2h_np[_off_a1_sp_only : _off_a1_sp_only + n_sp]
+                        if n_pfsp > 0:
+                            _at1_step_np[n_sp:n_ext] = _act_d2h_np[_off_at_pfsp : _off_at_pfsp + n_pfsp]
+                            _arg11_step_np[n_sp:n_ext] = _act_d2h_np[_off_a1_pfsp : _off_a1_pfsp + n_pfsp]
+
+                    # 4. Step V5 Rust environment IMMEDIATELY (100% overlapped with GPU rollout buffer copies!)
+                    env.step_v5_into_bf16(
+                        at0_v5_np, arg10_v5_np, _zeros_a2_v5_p0,
+                        _at1_step_np, _arg11_step_np, _zeros_a2_v5_p1,
+                        obs0_np, tm0_np, pm0_np,
+                        rew_np, done_np, rnd_np, win_np, aw0_np, dt0_np,
                         place_mode=place_mode,
-                        cand_bits_p0=cand0_v4_np,
-                        cand_bits_p1=cand1_v4_np,
-                        coarse_bits_p0=cb0_v4_np,
-                        coarse_bits_p1=cb1_v4_np,
-                        map_ids=mids_v4_np,
+                        cand_bits_p0=cand0_np,
+                        coarse_bits_p0=cb0_np,
+                        obs_p1=obs1_np,
+                        type_mask_p1=tm1_np,
+                        ptr_mask_p1=pm1_np,
+                        cand_bits_p1=cand1_np,
+                        coarse_bits_p1=cb1_np,
+                        awake_p1=aw1_np,
+                        dt_p1=dt1_np,
+                        map_ids=mids_np,
+                        is_forked_out=is_forked_np if fork_enabled else None,
+                        rew_p1=rew1_np,
                         force_wake=is_last_step,
                     )
-                    buf_rew[t, N_v5:N].copy_(rew_v4_pin.to(device, non_blocking=use_cuda))
-                    buf_done[t, N_v5:N].copy_(done_v4_pin.to(device, non_blocking=use_cuda))
-                    buf_dt[t, N_v5:N].fill_(1.0)
-                    d_v4_bool = done_v4_np > 0.5
-                    buf_done_cpu[t, N_v5:N] = d_v4_bool
 
-                    if d_v4_bool.any():
-                        d_v4_gpu = torch.from_numpy(d_v4_bool).to(device, non_blocking=use_cuda)
-                        h_p0[:, N_v5:N, :][:, d_v4_gpu, :] = 0.0
-                        hc_p0[:, N_v5:N, :][:, d_v4_gpu, :] = 0.0
-                        h_v4_p1[:, d_v4_gpu, :] = 0.0
+                    buf_rew_cpu[t, :N_v5] = rew_np
+                    buf_done_f32_cpu[t, :N_v5] = done_np
+                    buf_dt_cpu[t, :N_v5] = dt0_np
+                    d0_bool = done_np > 0.5
+                    buf_done_cpu[t, :N_v5] = d0_bool
+                    if dual_sp and n_sp > 0:
+                        sp_e = ext_p1_idx[:n_sp]
+                        d_sp = done_np[sp_e]
+                        buf_rew_cpu[t, N:L] = rew1_np[:n_sp]
+                        buf_done_f32_cpu[t, N:L] = d_sp
+                        buf_dt_cpu[t, N:L] = dt1_np[:n_sp]
+                        buf_done_cpu[t, N:L] = d_sp > 0.5
+
+                    # 5. Fast CUDA-Graph V4 coarse & fine placement ONLY on active V4 placement envs + step env_v4
+                    d_v4_bool = None
+                    if use_v4_sparring:
+                        at1_v4_np = _act_d2h_np[_off_at_v4 : _off_at_v4 + N_v4]
+                        pl_loc = np.flatnonzero((at1_v4_np >= 1) & (at1_v4_np <= 3))
+                        k_pl = int(pl_loc.size)
+                        if k_pl > 0:
+                            _ac1_v4_step_np.fill(0)
+                            _af1_v4_step_np.fill(0)
+                            _v4_pl_loc_np[:k_pl] = pl_loc
+                            _v4_slots_np[:k_pl] = at1_v4_np[pl_loc] - 1
+                            env_v4.get_spatial_coarse_bits_into(1, pl_loc, _v4_slots_np[:k_pl], _v4_cb_pin_np[:k_pl])
+                            if _g_v4_c_sample is not None and _g_v4_f_sample is not None:
+                                _g_v4_pl_loc[:k_pl].copy_(_v4_pl_loc_pin[:k_pl], non_blocking=True)
+                                _g_v4_slots[:k_pl].copy_(_v4_slots_pin[:k_pl], non_blocking=True)
+                                _g_v4_cb[:k_pl].copy_(_v4_cb_pin[:k_pl], non_blocking=True)
+                                _g_v4_c_sample.replay()
+                                _v4_cact_pin[:k_pl].copy_(_g_v4_cact[:k_pl], non_blocking=True)
+                                torch.cuda.current_stream().synchronize()
+                                c_act_np = _v4_cact_pin_np[:k_pl]
+                                _ac1_v4_step_np[pl_loc] = c_act_np
+
+                                env_v4.get_spatial_fine_bits_into(1, pl_loc, _v4_slots_np[:k_pl], c_act_np, _v4_fb_pin_np[:k_pl])
+                                _g_v4_fb[:k_pl].copy_(_v4_fb_pin[:k_pl], non_blocking=True)
+                                _g_v4_f_sample.replay()
+                                _v4_fact_pin[:k_pl].copy_(_g_v4_fact[:k_pl], non_blocking=True)
+                                torch.cuda.current_stream().synchronize()
+                                _af1_v4_step_np[pl_loc] = _v4_fact_pin_np[:k_pl]
+                            else:
+                                pl_idx_g = _v4_pl_loc_pin[:k_pl].to(device, non_blocking=True)
+                                slots_pl_g = _v4_slots_pin[:k_pl].to(device, non_blocking=True)
+                                cb_g = _v4_cb_pin[:k_pl].to(device, non_blocking=True)
+                                c_mask_pl = unpack_u64_bits_1200(cb_g, bit_masks_64)
+                                c_act_g = _masked_sample_only(_g_v4_c_logits.index_select(0, pl_idx_g), c_mask_pl, greedy=False)
+                                _v4_cact_pin[:k_pl].copy_(c_act_g, non_blocking=True)
+                                torch.cuda.current_stream().synchronize()
+                                c_act_np = _v4_cact_pin_np[:k_pl]
+                                _ac1_v4_step_np[pl_loc] = c_act_np
+
+                                env_v4.get_spatial_fine_bits_into(1, pl_loc, _v4_slots_np[:k_pl], c_act_np, _v4_fb_pin_np[:k_pl])
+                                fb_g = _v4_fb_pin[:k_pl].to(device, non_blocking=True)
+                                f_mask_pl = unpack_v4_fine_fn(fb_g, bit_masks_64)
+                                m_pl_g = _g_v4_opp.index_select(0, pl_idx_g)
+                                mids_pl_g = _g_mi0_v4.index_select(0, pl_idx_g)
+                                h_pl_g = _g_v4_h_out.index_select(0, pl_idx_g)
+                                f_logits_pl = _v4_fine_batcher.fine_logits(
+                                    h_pl_g, m_pl_g, mids_pl_g, slots_pl_g, c_act_g, v4_env_opp[pl_loc]
+                                )
+                                f_act_g = _masked_sample_only(f_logits_pl, f_mask_pl, greedy=False)
+                                _v4_fact_pin[:k_pl].copy_(f_act_g, non_blocking=True)
+                                torch.cuda.current_stream().synchronize()
+                                _af1_v4_step_np[pl_loc] = _v4_fact_pin_np[:k_pl]
+
+                        at0_v4_np = _act_d2h_np[N_v5:N]
+                        arg10_v4_np = _act_d2h_np[_off_a1_learn + N_v5 : _off_a1_learn + N]
+                        env_v4.step_mixed_v4_v5_into_bf16(
+                            True, False,
+                            at0_v4_np, arg10_v4_np, _zeros_a2_v4_p0,
+                            at1_v4_np, _ac1_v4_step_np, _af1_v4_step_np,
+                            obs0_v4_np, tm0_v4_np, pm0_v4_np,
+                            obs1_v4_np, tm1_v4_np, pm1_v4_np,
+                            rew_v4_np, done_v4_np, rnd_v4_np, win_v4_np,
+                            aw0_v4_np, aw1_v4_np,
+                            place_mode=place_mode,
+                            cand_bits_p0=cand0_v4_np,
+                            cand_bits_p1=cand1_v4_np,
+                            coarse_bits_p0=cb0_v4_np,
+                            coarse_bits_p1=cb1_v4_np,
+                            map_ids=mids_v4_np,
+                            force_wake=is_last_step,
+                        )
+                        buf_rew_cpu[t, N_v5:N] = rew_v4_np
+                        buf_done_f32_cpu[t, N_v5:N] = done_v4_np
+                        buf_dt_cpu[t, N_v5:N] = 1.0
+                        d_v4_bool = done_v4_np > 0.5
+                        buf_done_cpu[t, N_v5:N] = d_v4_bool
+
+                    # 6. Sync-free episode-done hidden state resets & stats
+                    any_d0 = bool(d0_bool.any())
+                    any_dv4 = bool(d_v4_bool.any()) if d_v4_bool is not None else False
+                    if any_d0 or any_dv4:
+                        _rst_learn_np.fill(False)
+                        if any_d0:
+                            _rst_learn_np[:N_v5] = d0_bool
+                            if dual_sp and n_sp > 0:
+                                _rst_learn_np[N:L] = d0_bool[ext_p1_idx[:n_sp]]
+                        if any_dv4:
+                            _rst_learn_np[N_v5:N] = d_v4_bool
+                        _g_rst_learn.copy_(_rst_learn_pin, non_blocking=True)
+                        _rst_l3 = _g_rst_learn.view(1, _B_learn, 1)
+                        _h_learn.masked_fill_(_rst_l3, 0.0)
+                        _hc_learn.masked_fill_(_rst_l3, 0.0)
+
+                    if any_d0:
+                        if search_trigger is not None:
+                            search_trigger.reset_done(d0_bool)
+                        if fork_burnin > 0:
+                            fk_d = d0_bool & (is_forked_np > 0)
+                            nf_d = d0_bool & (is_forked_np == 0)
+                            burnin_rem[:N_v5][fk_d] = fork_burnin
+                            burnin_rem[:N_v5][nf_d] = 0
+                        if strat_z_mode == "mix" and z_learner is not None:
+                            d_idx_np = np.flatnonzero(d0_bool)
+                            d_idx_g = torch.from_numpy(d_idx_np).to(device)
+                            z_learner.index_copy_(0, d_idx_g, sample_strategy_z_mix(int(d_idx_np.size), model.z_dim, device, amp_dtype))
+                        for ei in np.flatnonzero(d0_bool):
+                            wc = int(win_np[ei])
+                            ep_rnds_w.append(int(rnd_np[ei]))
+                            if wc > 0:
+                                ep_wins_w.append(1.0)
+                                total_ep_wins += 1
+                            elif wc < 0:
+                                ep_wins_w.append(0.0)
+                                total_ep_losses += 1
+                            else:
+                                ep_wins_w.append(0.5)
+                                total_ep_draws += 1
+
+                        if n_ext > 0:
+                            d_ext = d0_bool[ext_p1_idx]
+                            if d_ext.any():
+                                if _has_sp_only and d_ext[:n_sp].any():
+                                    _rst_sp_np[:] = d_ext[:n_sp]
+                                    _g_rst_sp.copy_(_rst_sp_pin, non_blocking=True)
+                                    _h_sp_only.masked_fill_(_g_rst_sp.view(1, n_sp, 1), 0.0)
+                                if dual_sp and n_sp > 0:
+                                    d_sp_b = d_ext[:n_sp]
+                                    if fork_burnin > 0 and d_sp_b.any():
+                                        sp_fk = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] > 0)
+                                        sp_nf = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] == 0)
+                                        burnin_rem[N:L][sp_fk] = fork_burnin
+                                        burnin_rem[N:L][sp_nf] = 0
+                                    if strat_z_mode == "mix" and z_learner is not None and d_sp_b.any():
+                                        dsp_idx = N + np.flatnonzero(d_sp_b)
+                                        dsp_g = torch.from_numpy(dsp_idx).to(device)
+                                        z_learner.index_copy_(0, dsp_g, sample_strategy_z_mix(int(dsp_idx.size), model.z_dim, device, amp_dtype))
+                                if n_pfsp > 0:
+                                    d_pf_b = d_ext[n_sp : n_sp + n_pfsp]
+                                    if d_pf_b.any():
+                                        _rst_pfsp_np[:] = d_pf_b
+                                        _g_rst_pfsp.copy_(_rst_pfsp_pin, non_blocking=True)
+                                        _h_pfsp.masked_fill_(_g_rst_pfsp.view(1, n_pfsp, 1), 0.0)
+                                        slot_changed = False
+                                        for loc_i in np.flatnonzero(d_pf_b):
+                                            ext_pos = n_sp + int(loc_i)
+                                            ei = int(ext_p1_idx[ext_pos])
+                                            sl = int(pfsp_env_slot[ext_pos])
+                                            l_idx = slot_opp_idx[sl]
+                                            if 0 <= l_idx < len(league_games):
+                                                wc = int(win_np[ei])
+                                                sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
+                                                league_games[l_idx] += 1.0
+                                                league_wins[l_idx] += sc_pf
+                                                if env_v5_ep_is_forked[ei]:
+                                                    league_games_fork[l_idx] += 1.0
+                                                    league_wins_fork[l_idx] += sc_pf
+                                                else:
+                                                    league_games_r1[l_idx] += 1.0
+                                                    league_wins_r1[l_idx] += sc_pf
+                                            if pfsp_env_slot[ext_pos] != active_pfsp_slot:
+                                                pfsp_env_slot[ext_pos] = active_pfsp_slot
+                                                slot_changed = True
+                                        if slot_changed:
+                                            _pfsp_slot_pin_np[:] = pfsp_env_slot[n_sp : n_sp + n_pfsp]
+                                            _g_pfsp_slot.copy_(_pfsp_slot_pin, non_blocking=True)
+                        if fork_enabled:
+                            env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
+                        else:
+                            env_v5_ep_is_forked[d0_bool] = False
+                        if rand_lock_v5 is not None:
+                            rand_lock_v5.reset_episodes(np.flatnonzero(d0_bool), upd=upd - 1)
+                            if hasattr(env, "set_rush_lock_per_env"):
+                                env.set_rush_lock_per_env(
+                                    rand_lock_v5.ep_locked,
+                                    rand_lock_v5.unlock_round.astype(np.uint32),
+                                )
+                            else:
+                                env.set_rush_lock_ep_locked(rand_lock_v5.ep_locked)
+
+                    if any_dv4:
+                        _rst_v4_np[:] = d_v4_bool
+                        _g_rst_v4.copy_(_rst_v4_pin, non_blocking=True)
+                        h_v4_p1.masked_fill_(_g_rst_v4.view(1, N_v4, 1), 0.0)
 
                         is_forked_v4_np.fill(0)
-                        forked_v4_indices: List[int] = []
+                        forked_v4_indices = []
                         M_v4 = len(v4_models)
                         done_v4_idx = np.flatnonzero(d_v4_bool)
                         for ei in done_v4_idx:
@@ -3201,8 +3971,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 total_ep_losses += 1
                             else:
                                 total_ep_draws += 1
-
-                            # EMA PFSP update (with R1 vs fork stratification) + whole-episode opponent resample
                             oi = int(v4_env_opp[ei_i])
                             v4_games[oi] += 1
                             v4_wins[oi] += sc
@@ -3217,7 +3985,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             probs_v4 = _compute_v4_pfsp_probs()
                             v4_env_opp[ei_i] = int(v4_pfsp_rng.choice(M_v4, p=probs_v4))
 
-                            # Apply neural-only fork_prob cleanly on env_v4 episode resets
                             if fork_enabled and fork_snaps_list and (v4_fork_rng.random() < float(args.fork_prob)):
                                 fi = int(v4_fork_rng.integers(0, len(fork_snaps_list)))
                                 env_v4.restore_env(ei_i, fork_snaps_list[fi])
@@ -3228,6 +3995,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 forked_v4_indices.append(ei_i)
                             else:
                                 v4_ep_is_forked[ei_i] = False
+
+                        _v4_opp_pin_np[:] = v4_env_opp
+                        _g_v4_opp.copy_(_v4_opp_pin, non_blocking=True)
 
                         if forked_v4_indices:
                             env_v4.extract_obs_v5_into_bf16(
@@ -3251,16 +4021,759 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             burnin_rem[N_v5:N][nf_v4] = 0
 
                         if strat_z_mode == "mix" and z_learner is not None:
-                            dv4_g = torch.from_numpy(N_v5 + done_v4_idx).to(device, non_blocking=use_cuda)
+                            dv4_g = torch.from_numpy(N_v5 + done_v4_idx).to(device)
                             z_learner.index_copy_(0, dv4_g, sample_strategy_z_mix(int(done_v4_idx.size), model.z_dim, device, amp_dtype))
                         if rand_lock_v4 is not None:
                             rand_lock_v4.reset_episodes(done_v4_idx, upd=upd - 1)
 
-                T_act = t + 1
-                if is_last_step:
-                    break
+                    T_act = t + 1
+                    if is_last_step:
+                        break
+
+                # Compute per-update action telemetry ONCE at end of rollout (exact parity with eager path!)
+                aw_v5_m = buf_awake_in_cpu[:T_act, :N_v5]
+                upd_aw_v5_tokens = int(aw_v5_m.sum())
+                if use_v4_sparring:
+                    aw_v4_m = buf_awake_in_cpu[:T_act, N_v5:N]
+                    upd_aw_v4_tokens = int(aw_v4_m.sum())
+                if dual_sp and n_sp > 0:
+                    upd_aw_sp_tokens = int(buf_awake_in_cpu[:T_act, N:L].sum())
+                aw_p0_all = buf_awake_in_cpu[:T_act, :N]
+                upd_aw_tokens = upd_aw_v5_tokens + upd_aw_v4_tokens
+                if upd_aw_tokens > 0:
+                    upd_act_hist = np.bincount(buf_at_cpu[:T_act, :N][aw_p0_all], minlength=V5_NUM_TYPES)
+            else:
+                for t in range(T_cap):
+                    if wait1_only:
+                        aw0_in_bool = None
+                        aw0_in_gpu = None
+                    else:
+                        aw0_in_bool = aw0_np > 0
+                        aw0_in_gpu = aw0_pin.to(device, non_blocking=use_cuda) > 0
+                    ep_lk_v5_g = None
+                    if rand_lock_v5 is not None:
+                        cur_r_v5 = _decode_v5_bf16_round(obs0_np)
+                        n_lk_v5 = rand_lock_v5.apply_mask_inplace(
+                            tm0_np,
+                            cur_r_v5,
+                            type_mask_p1=tm1_np if n_ext > 0 else None,
+                            ext_indices=ext_p1_idx if n_ext > 0 else None,
+                        )
+                        upd_rlock_locked_sum += int(n_lk_v5)
+                        upd_rlock_total_sum += int(N_v5)
+                        ep_lk_v5_g = torch.from_numpy(rand_lock_v5.ep_locked_feature(cur_r_v5)).to(
+                            device=device, dtype=amp_dtype, non_blocking=use_cuda
+                        ).unsqueeze(1)
+                    obs0_priv_raw_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    obs0_priv_g = (
+                        torch.cat((obs0_priv_raw_g, ep_lk_v5_g), dim=1)
+                        if ep_lk_v5_g is not None
+                        else obs0_priv_raw_g
+                    )
+                    obs0_act_g = apply_sim2real_obs_mask(obs0_priv_g, sim2real_mask)
+                    tm0_g = tm0_pin.to(device, non_blocking=use_cuda)
+                    if forbid_farm:
+                        tm0_g[:, 4] = False
+                        tm0_g[:, 21] = False
+                    pm0_g = pm0_pin.to(device, non_blocking=use_cuda)
+                    pb0_g = pb0_pin.to(device, non_blocking=use_cuda)
+                    mi0_g = mids_pin.to(device, non_blocking=use_cuda)
+                    z_p0_v5_g = z_learner[:N_v5] if z_learner is not None else None
+
+                    # Snapshot pre-step hidden states if search root capture is active on this update
+                    need_search_pre = (
+                        search_enabled
+                        and search_trigger is not None
+                        and (upd % search_every == 0)
+                        and len(search_root_buf) < int(args.search_roots)
+                    )
+                    h_p0_v5_pre = h_p0[:, :N_v5, :].clone() if need_search_pre else h_p0[:, :N_v5, :]
+                    hc_p0_v5_pre = hc_p0[:, :N_v5, :].clone() if need_search_pre else hc_p0[:, :N_v5, :]
+
+                    out0 = act_v5_batch(
+                        model=pol_inf,
+                        env=env,
+                        player_idx=0,
+                        env_indices_np=None,
+                        obs_actor_gpu=obs0_act_g,
+                        obs_priv_gpu=obs0_priv_g,
+                        tmask_gpu=tm0_g,
+                        pmask_gpu=pm0_g,
+                        place_bits_gpu=pb0_g,
+                        map_ids_gpu=mi0_g,
+                        awake_mask_gpu=aw0_in_gpu,
+                        awake_mask_cpu=aw0_in_bool,
+                        h=h_p0_v5_pre,
+                        hc=hc_p0_v5_pre,
+                        bit_masks_64=bit_masks_64,
+                        bit_masks_24=bit_masks_24,
+                        bit_masks_16=bit_masks_16,
+                        oracle_static_keys=pol_oracle_keys,
+                        oracle_cand_xy=cand_xy_gpu,
+                        static_map_grid=static_map_grid_inf,
+                        z_gpu=z_p0_v5_g,
+                        greedy=False,
+                        compute_logp=True,
+                        amp_dtype=amp_dtype,
+                    )
+                    h_p0[:, :N_v5, :].copy_(out0["h"])
+                    hc_p0[:, :N_v5, :].copy_(out0["hc"])
+
+                    # Periodic search root collection on consequential ticks (from env_v5)
+                    if search_enabled and search_trigger is not None and (upd % search_every == 0) and len(search_root_buf) < int(args.search_roots):
+                        from rl.counterfactual_search import SearchRoot
+
+                        aw0_trig = aw0_in_bool if aw0_in_bool is not None else np.ones((N_v5,), dtype=np.bool_)
+                        hits = search_trigger.select_indices(
+                            obs0_act_g, out0["t_logits"], tm0_g, rnd_np, aw0_trig,
+                            max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
+                        )
+                        for ei, reason in hits:
+                            if burnin_rem[ei] > 0:
+                                continue
+                            ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
+                            has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
+                            search_root_buf.append(
+                                SearchRoot(
+                                    snapshot=env.snapshot_env(ei),
+                                    h_p0=h_p0_v5_pre[0, ei].detach().float().cpu().clone(),
+                                    hc_p0=hc_p0_v5_pre[0, ei].detach().float().cpu().clone(),
+                                    h_p1=(h_p1[0, ext_pos_i].detach().float().cpu().clone() if (has_ext_i and h_p1 is not None) else None),
+                                    z_p0=(z_p0_v5_g[ei].detach().float().cpu().clone() if z_p0_v5_g is not None else None),
+                                    round=int(env.snapshot_env_round(ei)),
+                                    map_id=int(mids_np[ei]),
+                                    trigger_reason=reason,
+                                )
+                            )
+
+                    # Record burn-in validity BEFORE decrementing (env_v5 P0)
+                    if fork_burnin > 0:
+                        vg0_b = burnin_rem[:N_v5] <= 0
+                        buf_vg_cpu[t, :N_v5] = vg0_b
+                        dec0 = (burnin_rem[:N_v5] > 0) if aw0_in_bool is None else (aw0_in_bool & (burnin_rem[:N_v5] > 0))
+                        if dec0.any():
+                            burnin_rem[:N_v5][dec0] -= 1
+
+                    # Store env_v5 P0 transitions in [0:N_v5]
+                    buf_obs[t, :N_v5].copy_(obs0_priv_g)
+                    if buf_z is not None and z_p0_v5_g is not None:
+                        buf_z[t, :N_v5].copy_(z_p0_v5_g)
+                    buf_tmask[t, :N_v5].copy_(tm0_g)
+                    buf_ptr_bits[t, :N_v5].copy_(out0["ptr_bits_sel"])
+                    buf_place_bits[t, :N_v5].copy_(out0["place_bits_sel"])
+                    if buf_micro_bits is not None:
+                        buf_micro_bits[t, :N_v5].copy_(out0["micro_bits_sel"])
+                    buf_mids[t, :N_v5].copy_(mi0_g)
+                    buf_at[t, :N_v5].copy_(out0["at"])
+                    buf_at_cpu[t, :N_v5] = out0["at_np"]
+                    buf_arg1[t, :N_v5].copy_(out0["arg1"])
+                    buf_arg2[t, :N_v5].copy_(out0["arg2"])
+                    buf_lp_t[t, :N_v5].copy_(out0["lp_t"])
+                    buf_lp_ptr[t, :N_v5].copy_(out0["lp_ptr"])
+                    buf_lp_p1[t, :N_v5].copy_(out0["lp_p1"])
+                    buf_lp_p2[t, :N_v5].copy_(out0["lp_p2"])
+                    buf_val[t, :N_v5].copy_(out0["val"])
+                    if wait1_only:
+                        buf_awake_in_cpu[t, :N_v5] = True
+                        a_aw = out0["at_np"]
+                        upd_act_hist += np.bincount(a_aw, minlength=V5_NUM_TYPES)
+                        upd_aw_tokens += int(a_aw.size)
+                        upd_aw_v5_tokens += int(a_aw.size)
+                    else:
+                        buf_awake_in_cpu[t, :N_v5] = aw0_in_bool
+                        if aw0_in_bool.any():
+                            a_aw = out0["at_np"][aw0_in_bool]
+                            upd_act_hist += np.bincount(a_aw, minlength=V5_NUM_TYPES)
+                            upd_aw_tokens += int(a_aw.size)
+                            upd_aw_v5_tokens += int(a_aw.size)
+
+                    # Optional Mixed V5-vs-V4 Sparring Env (P0 = V5 learner in [N_v5:N], P1 = frozen V4 pool)
+                    out0_v4 = None
+                    at1_v4_np = ac1_v4_np = af1_v4_np = None
+                    aw0_v4_in_bool = None
+                    if use_v4_sparring:
+                        assert env_v4 is not None and h_v4_p1 is not None
+                        if wait1_only:
+                            aw0_v4_in_bool = None
+                            aw0_v4_in_gpu = None
+                        else:
+                            aw0_v4_in_bool = aw0_v4_np > 0
+                            aw0_v4_in_gpu = aw0_v4_pin.to(device, non_blocking=use_cuda) > 0
+                        ep_lk_v4_g = None
+                        lock_now_v4 = None
+                        if rand_lock_v4 is not None:
+                            cur_r_v4 = _decode_v5_bf16_round(obs0_v4_np)
+                            lock_now_v4 = rand_lock_v4.is_locked_now(cur_r_v4)
+                            n_lk_v4 = rand_lock_v4.apply_mask_inplace(tm0_v4_np, cur_r_v4)
+                            upd_rlock_locked_sum += int(n_lk_v4)
+                            upd_rlock_total_sum += int(N_v4)
+                            ep_lk_v4_g = torch.from_numpy(lock_now_v4.astype(np.float32)).to(
+                                device=device, dtype=amp_dtype, non_blocking=use_cuda
+                            ).unsqueeze(1)
+                        obs0_v4_priv_raw_g = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                        obs0_v4_priv_g = (
+                            torch.cat((obs0_v4_priv_raw_g, ep_lk_v4_g), dim=1)
+                            if ep_lk_v4_g is not None
+                            else obs0_v4_priv_raw_g
+                        )
+                        obs0_v4_act_g = apply_sim2real_obs_mask(obs0_v4_priv_g, sim2real_mask)
+                        tm0_v4_g = tm0_v4_pin.to(device, non_blocking=use_cuda)
+                        if forbid_farm:
+                            tm0_v4_g[:, 4] = False
+                            tm0_v4_g[:, 21] = False
+                        pm0_v4_g = pm0_v4_pin.to(device, non_blocking=use_cuda)
+                        pb0_v4_g = pb0_v4_pin.to(device, non_blocking=use_cuda)
+                        mi0_v4_g = mids_v4_pin.to(device, non_blocking=use_cuda)
+                        z_p0_v4_g = z_learner[N_v5:N] if z_learner is not None else None
+
+                        out0_v4 = act_v5_batch(
+                            model=pol_inf,
+                            env=env_v4,
+                            player_idx=0,
+                            env_indices_np=None,
+                            obs_actor_gpu=obs0_v4_act_g,
+                            obs_priv_gpu=obs0_v4_priv_g,
+                            tmask_gpu=tm0_v4_g,
+                            pmask_gpu=pm0_v4_g,
+                            place_bits_gpu=pb0_v4_g,
+                            map_ids_gpu=mi0_v4_g,
+                            awake_mask_gpu=aw0_v4_in_gpu,
+                            awake_mask_cpu=aw0_v4_in_bool,
+                            h=h_p0[:, N_v5:N, :],
+                            hc=hc_p0[:, N_v5:N, :],
+                            bit_masks_64=bit_masks_64,
+                            bit_masks_24=bit_masks_24,
+                            bit_masks_16=bit_masks_16,
+                            oracle_static_keys=pol_oracle_keys,
+                            oracle_cand_xy=cand_xy_gpu,
+                            static_map_grid=static_map_grid_inf,
+                            z_gpu=z_p0_v4_g,
+                            greedy=False,
+                            compute_logp=True,
+                            amp_dtype=amp_dtype,
+                        )
+                        h_p0[:, N_v5:N, :].copy_(out0_v4["h"])
+                        hc_p0[:, N_v5:N, :].copy_(out0_v4["hc"])
+
+                        if fork_burnin > 0:
+                            vg_v4_b = burnin_rem[N_v5:N] <= 0
+                            buf_vg_cpu[t, N_v5:N] = vg_v4_b
+                            dec_v4 = (burnin_rem[N_v5:N] > 0) if aw0_v4_in_bool is None else (aw0_v4_in_bool & (burnin_rem[N_v5:N] > 0))
+                            if dec_v4.any():
+                                burnin_rem[N_v5:N][dec_v4] -= 1
+
+                        buf_obs[t, N_v5:N].copy_(obs0_v4_priv_g)
+                        if buf_z is not None and z_p0_v4_g is not None:
+                            buf_z[t, N_v5:N].copy_(z_p0_v4_g)
+                        buf_tmask[t, N_v5:N].copy_(tm0_v4_g)
+                        buf_ptr_bits[t, N_v5:N].copy_(out0_v4["ptr_bits_sel"])
+                        buf_place_bits[t, N_v5:N].copy_(out0_v4["place_bits_sel"])
+                        if buf_micro_bits is not None:
+                            buf_micro_bits[t, N_v5:N].copy_(out0_v4["micro_bits_sel"])
+                        buf_mids[t, N_v5:N].copy_(mi0_v4_g)
+                        buf_at[t, N_v5:N].copy_(out0_v4["at"])
+                        buf_at_cpu[t, N_v5:N] = out0_v4["at_np"]
+                        buf_arg1[t, N_v5:N].copy_(out0_v4["arg1"])
+                        buf_arg2[t, N_v5:N].copy_(out0_v4["arg2"])
+                        buf_lp_t[t, N_v5:N].copy_(out0_v4["lp_t"])
+                        buf_lp_ptr[t, N_v5:N].copy_(out0_v4["lp_ptr"])
+                        buf_lp_p1[t, N_v5:N].copy_(out0_v4["lp_p1"])
+                        buf_lp_p2[t, N_v5:N].copy_(out0_v4["lp_p2"])
+                        buf_val[t, N_v5:N].copy_(out0_v4["val"])
+                        if wait1_only:
+                            buf_awake_in_cpu[t, N_v5:N] = True
+                            a_aw_v4 = out0_v4["at_np"]
+                            upd_act_hist += np.bincount(a_aw_v4, minlength=V5_NUM_TYPES)
+                            upd_aw_tokens += int(a_aw_v4.size)
+                            upd_aw_v4_tokens += int(a_aw_v4.size)
+                        else:
+                            buf_awake_in_cpu[t, N_v5:N] = aw0_v4_in_bool
+                            if aw0_v4_in_bool.any():
+                                a_aw_v4 = out0_v4["at_np"][aw0_v4_in_bool]
+                                upd_act_hist += np.bincount(a_aw_v4, minlength=V5_NUM_TYPES)
+                                upd_aw_tokens += int(a_aw_v4.size)
+                                upd_aw_v4_tokens += int(a_aw_v4.size)
+
+                        # Frozen V4 P1 actions across the V4 sparring pool
+                        env_v4.get_spatial_type_masks_into(1, v4_tm1_np)
+                        if lock_now_v4 is not None and v4_rlock_act_idx.size > 0:
+                            rows_v4_lk = np.flatnonzero(lock_now_v4)
+                            if rows_v4_lk.size > 0:
+                                v4_tm1_np[rows_v4_lk[:, None], v4_rlock_act_idx[None, :]] = False
+                        obs1_v4_priv_g = obs1_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                        v4_tm1_g = v4_tm1_pin.to(device, non_blocking=use_cuda)
+                        at1_v4_np, ac1_v4_np, af1_v4_np = _act_v4_pool_batch(
+                            v4_models=v4_models,
+                            v4_k_tables=v4_k_tables,
+                            v4_sim2real_flags=v4_sim2real_flags,
+                            v4_env_opp=v4_env_opp,
+                            env_v4=env_v4,
+                            obs1_v4_priv_gpu=obs1_v4_priv_g,
+                            v4_tm1_gpu=v4_tm1_g,
+                            mids_v4_gpu=mi0_v4_g,
+                            h_v4_p1=h_v4_p1,
+                            v4_s2r_mask=v4_s2r_mask,
+                            bit_masks_64=bit_masks_64,
+                            c_bits_scratch=v4_c_bits_scratch,
+                            f_bits_scratch=v4_f_bits_scratch,
+                            apply_v4_s2r_fn=apply_v4_s2r_fn,
+                            unpack_v4_fine_fn=unpack_v4_fine_fn,
+                            amp_dtype=amp_dtype,
+                        )
+
+                    # External P1 actions (Live Self-Play + 2-slot PFSP)
+                    at1_np = arg11_np = arg21_np = None
+                    aw1_in_sp_bool = None
+                    if n_ext > 0:
+                        at1_np = np.zeros((n_ext,), dtype=np.int64)
+                        arg11_np = np.zeros((n_ext,), dtype=np.int64)
+                        arg21_np = np.zeros((n_ext,), dtype=np.int64)
+
+                        obs1_comp_g = obs1_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                        obs1_priv_base = reconstruct_v5_p1_from_compact(
+                            obs0_priv_raw_g.index_select(0, ext_p1_idx_gpu),
+                            obs1_comp_g,
+                            v4_swap_cols,
+                            tail_swap_cols,
+                        )
+                        obs1_priv_all = (
+                            torch.cat((obs1_priv_base, ep_lk_v5_g.index_select(0, ext_p1_idx_gpu)), dim=1)
+                            if ep_lk_v5_g is not None
+                            else obs1_priv_base
+                        )
+                        obs1_act_all = apply_sim2real_obs_mask(obs1_priv_all, sim2real_mask)
+                        tm1_all = tm1_pin.to(device, non_blocking=use_cuda)
+                        pm1_all = pm1_pin.to(device, non_blocking=use_cuda)
+                        pb1_all = pb1_pin.to(device, non_blocking=use_cuda)
+                        mi1_all = mi0_g.index_select(0, ext_p1_idx_gpu)
+                        if wait1_only:
+                            aw1_in_all_bool = None
+                            aw1_in_all_gpu = None
+                        else:
+                            aw1_in_all_bool = aw1_np > 0
+                            aw1_in_all_gpu = aw1_pin.to(device, non_blocking=use_cuda) > 0
+
+                        # Self-play slice [0..n_sp)
+                        if n_sp > 0:
+                            aw1_in_sp_bool = None if wait1_only else aw1_in_all_bool[:n_sp]
+                            tm1_sp = tm1_all[:n_sp]
+                            if forbid_farm:
+                                tm1_sp[:, 4] = False
+                                tm1_sp[:, 21] = False
+                            if dual_sp and z_learner is not None:
+                                z_p1_sp = z_learner[N:L]
+                            elif z_learner is not None:
+                                z_p1_sp = z_learner.index_select(0, sp_env_t)
+                            else:
+                                z_p1_sp = None
+                            out1_sp = act_v5_batch(
+                                model=pol_inf,
+                                env=env,
+                                player_idx=1,
+                                env_indices_np=ext_p1_idx[:n_sp],
+                                obs_actor_gpu=obs1_act_all[:n_sp],
+                                obs_priv_gpu=obs1_priv_all[:n_sp] if dual_sp else None,
+                                tmask_gpu=tm1_sp,
+                                pmask_gpu=pm1_all[:n_sp],
+                                place_bits_gpu=pb1_all[:n_sp],
+                                map_ids_gpu=mi1_all[:n_sp],
+                                awake_mask_gpu=None if wait1_only else aw1_in_all_gpu[:n_sp],
+                                awake_mask_cpu=aw1_in_sp_bool,
+                                h=h_p1[:, :n_sp, :],
+                                hc=hc_p1_sp,
+                                bit_masks_64=bit_masks_64,
+                                bit_masks_24=bit_masks_24,
+                                bit_masks_16=bit_masks_16,
+                                oracle_static_keys=pol_oracle_keys,
+                                oracle_cand_xy=cand_xy_gpu,
+                                static_map_grid=static_map_grid_inf,
+                                z_gpu=z_p1_sp,
+                                greedy=False,
+                                compute_logp=dual_sp,
+                                amp_dtype=amp_dtype,
+                            )
+                            h_p1[:, :n_sp, :].copy_(out1_sp["h"])
+                            if dual_sp:
+                                hc_p1_sp = out1_sp["hc"]
+                                if fork_burnin > 0:
+                                    vg1_b = burnin_rem[N:L] <= 0
+                                    buf_vg_cpu[t, N:L] = vg1_b
+                                    dec1 = (burnin_rem[N:L] > 0) if aw1_in_sp_bool is None else (aw1_in_sp_bool & (burnin_rem[N:L] > 0))
+                                    if dec1.any():
+                                        burnin_rem[N:L][dec1] -= 1
+                                buf_obs[t, N:L].copy_(obs1_priv_all[:n_sp])
+                                if buf_z is not None and z_p1_sp is not None:
+                                    buf_z[t, N:L].copy_(z_p1_sp)
+                                buf_tmask[t, N:L].copy_(tm1_sp)
+                                buf_ptr_bits[t, N:L].copy_(out1_sp["ptr_bits_sel"])
+                                buf_place_bits[t, N:L].copy_(out1_sp["place_bits_sel"])
+                                if buf_micro_bits is not None:
+                                    buf_micro_bits[t, N:L].copy_(out1_sp["micro_bits_sel"])
+                                buf_mids[t, N:L].copy_(mi1_all[:n_sp])
+                                buf_at[t, N:L].copy_(out1_sp["at"])
+                                buf_at_cpu[t, N:L] = out1_sp["at_np"]
+                                buf_arg1[t, N:L].copy_(out1_sp["arg1"])
+                                buf_arg2[t, N:L].copy_(out1_sp["arg2"])
+                                buf_lp_t[t, N:L].copy_(out1_sp["lp_t"])
+                                buf_lp_ptr[t, N:L].copy_(out1_sp["lp_ptr"])
+                                buf_lp_p1[t, N:L].copy_(out1_sp["lp_p1"])
+                                buf_lp_p2[t, N:L].copy_(out1_sp["lp_p2"])
+                                buf_val[t, N:L].copy_(out1_sp["val"])
+                                if wait1_only:
+                                    buf_awake_in_cpu[t, N:L] = True
+                                    upd_aw_sp_tokens += int(n_sp)
+                                else:
+                                    buf_awake_in_cpu[t, N:L] = aw1_in_sp_bool
+                                    upd_aw_sp_tokens += int(aw1_in_sp_bool.sum())
+
+                            at1_np[:n_sp] = out1_sp["at_np"]
+                            arg11_np[:n_sp] = out1_sp["arg1_np"]
+                            arg21_np[:n_sp] = out1_sp["arg2_np"]
+
+                        # PFSP slice [n_sp..n_ext) — falls back to live pol_inf before first cycle snapshot exists
+                        if n_pfsp > 0:
+                            if len(league_sds) == 0:
+                                tm_pf_fb = tm1_all.index_select(0, pfsp_idx_t)
+                                if forbid_farm:
+                                    tm_pf_fb[:, 4] = False
+                                    tm_pf_fb[:, 21] = False
+                                out_opp = act_v5_batch(
+                                    model=pol_inf,
+                                    env=env,
+                                    player_idx=1,
+                                    env_indices_np=ext_p1_idx[pfsp_idx_np],
+                                    obs_actor_gpu=obs1_act_all.index_select(0, pfsp_idx_t),
+                                    obs_priv_gpu=None,
+                                    tmask_gpu=tm_pf_fb,
+                                    pmask_gpu=pm1_all.index_select(0, pfsp_idx_t),
+                                    place_bits_gpu=pb1_all.index_select(0, pfsp_idx_t),
+                                    map_ids_gpu=mi1_all.index_select(0, pfsp_idx_t),
+                                    awake_mask_gpu=None if wait1_only else aw1_in_all_gpu.index_select(0, pfsp_idx_t),
+                                    awake_mask_cpu=None if wait1_only else aw1_in_all_bool[pfsp_idx_np],
+                                    h=h_p1.index_select(1, pfsp_idx_t),
+                                    hc=None,
+                                    bit_masks_64=bit_masks_64,
+                                    bit_masks_24=bit_masks_24,
+                                    bit_masks_16=bit_masks_16,
+                                    oracle_static_keys=pol_oracle_keys,
+                                    oracle_cand_xy=cand_xy_gpu,
+                                    static_map_grid=static_map_grid_inf,
+                                    z_gpu=(make_strategy_z_tensor(strat_z_mode, int(pfsp_idx_np.size), pol_inf.z_dim, device, amp_dtype) if (strat_z_mode and strat_z_mode != "mix" and pol_inf.z_dim > 0) else None),
+                                    greedy=False,
+                                    compute_logp=False,
+                                    amp_dtype=amp_dtype,
+                                )
+                                h_p1.index_copy_(1, pfsp_idx_t, out_opp["h"])
+                                at1_np[pfsp_idx_np] = out_opp["at_np"]
+                                arg11_np[pfsp_idx_np] = out_opp["arg1_np"]
+                                arg21_np[pfsp_idx_np] = out_opp["arg2_np"]
+                            else:
+                                for s_i in range(2):
+                                    opp_m = opp_slots[s_i]
+                                    if opp_m is None:
+                                        continue
+                                    loc = np.flatnonzero(pfsp_env_slot[n_sp : n_sp + n_pfsp] == s_i)
+                                    if loc.size == 0:
+                                        continue
+                                    g_idx_np = n_sp + loc
+                                    g_idx_t = torch.from_numpy(g_idx_np).to(device, non_blocking=use_cuda)
+                                    opp_li = slot_opp_idx[s_i]
+                                    opp_z_role = league_z_roles[opp_li] if (0 <= opp_li < len(league_z_roles)) else ""
+                                    opp_ff = league_forbid_farm[opp_li] if (0 <= opp_li < len(league_forbid_farm)) else False
+                                    opp_dr = league_disable_reserve[opp_li] if (0 <= opp_li < len(league_disable_reserve)) else False
+                                    opp_w1 = league_wait1_only[opp_li] if (0 <= opp_li < len(league_wait1_only)) else False
+                                    tm_opp_sel = tm1_all.index_select(0, g_idx_t)
+                                    if opp_ff:
+                                        tm_opp_sel[:, 4] = False
+                                        tm_opp_sel[:, 21] = False
+                                    if opp_dr:
+                                        tm_opp_sel[:, 18:24] = False
+                                    if opp_w1:
+                                        tm_opp_sel[:, 1:3] = False
+                                    opp_z_g = (
+                                        make_strategy_z_tensor(opp_z_role, int(loc.size), opp_m.z_dim, device, amp_dtype)
+                                        if (opp_z_role and opp_m.z_dim > 0)
+                                        else None
+                                    )
+                                    out_opp = act_v5_batch(
+                                        model=opp_m,
+                                        env=env,
+                                        player_idx=1,
+                                        env_indices_np=ext_p1_idx[g_idx_np],
+                                        obs_actor_gpu=obs1_act_all.index_select(0, g_idx_t),
+                                        obs_priv_gpu=None,
+                                        tmask_gpu=tm_opp_sel,
+                                        pmask_gpu=pm1_all.index_select(0, g_idx_t),
+                                        place_bits_gpu=pb1_all.index_select(0, g_idx_t),
+                                        map_ids_gpu=mi1_all.index_select(0, g_idx_t),
+                                        awake_mask_gpu=None if wait1_only else aw1_in_all_gpu.index_select(0, g_idx_t),
+                                        awake_mask_cpu=None if wait1_only else aw1_in_all_bool[g_idx_np],
+                                        h=h_p1.index_select(1, g_idx_t),
+                                        hc=None,
+                                        bit_masks_64=bit_masks_64,
+                                        bit_masks_24=bit_masks_24,
+                                        bit_masks_16=bit_masks_16,
+                                        oracle_static_keys=opp_static_keys[s_i],
+                                        oracle_cand_xy=cand_xy_gpu,
+                                        static_map_grid=static_map_grid_inf,
+                                        z_gpu=opp_z_g,
+                                        greedy=False,
+                                        compute_logp=False,
+                                        amp_dtype=amp_dtype,
+                                    )
+                                    h_p1.index_copy_(1, g_idx_t, out_opp["h"])
+                                    at1_np[g_idx_np] = out_opp["at_np"]
+                                    arg11_np[g_idx_np] = out_opp["arg1_np"]
+                                    arg21_np[g_idx_np] = out_opp["arg2_np"]
+
+                    # Determine whether this step closes the rollout (force_wake flushes any cross-boundary sleep!)
+                    if wait1_only:
+                        awake_tok_learner += L
+                        is_last_step = (t == T - 1)
+                    else:
+                        aw_t_cnt = int(aw0_in_bool.sum()) if aw0_in_bool is not None else N_v5
+                        if use_v4_sparring:
+                            aw_t_cnt += int(aw0_v4_in_bool.sum()) if aw0_v4_in_bool is not None else N_v4
+                        if dual_sp and n_sp > 0:
+                            aw_t_cnt += int(aw1_in_sp_bool.sum()) if aw1_in_sp_bool is not None else n_sp
+                        awake_tok_learner += aw_t_cnt
+                        is_last_step = (awake_tok_learner >= target_awake_learner) or (t == T_cap - 1)
+
+                    # Step V5 environment (force_wake on final rollout step flushes any cross-boundary sleep!)
+                    if use_cuda:
+                        # Ensure all async H2D DMAs from pinned P0/P1 obs/mask/rew buffers complete before Rust overwrites them.
+                        torch.cuda.current_stream().synchronize()
+                    env.step_v5_into_bf16(
+                        out0["at_np"], out0["arg1_np"], out0["arg2_np"],
+                        at1_np, arg11_np, arg21_np,
+                        obs0_np, tm0_np, pm0_np,
+                        rew_np, done_np, rnd_np, win_np, aw0_np, dt0_np,
+                        place_mode=place_mode,
+                        cand_bits_p0=cand0_np,
+                        coarse_bits_p0=cb0_np,
+                        obs_p1=obs1_np,
+                        type_mask_p1=tm1_np,
+                        ptr_mask_p1=pm1_np,
+                        cand_bits_p1=cand1_np,
+                        coarse_bits_p1=cb1_np,
+                        awake_p1=aw1_np,
+                        dt_p1=dt1_np,
+                        map_ids=mids_np,
+                        is_forked_out=is_forked_np if fork_enabled else None,
+                        rew_p1=rew1_np,
+                        force_wake=is_last_step,
+                    )
+
+                    # Store env_v5 P0 outcomes in [0:N_v5]
+                    buf_rew_cpu[t, :N_v5] = rew_np
+                    buf_done_f32_cpu[t, :N_v5] = done_np
+                    buf_dt_cpu[t, :N_v5] = dt0_np
+                    d0_bool = done_np > 0.5
+                    buf_done_cpu[t, :N_v5] = d0_bool
+
+                    if dual_sp and n_sp > 0:
+                        sp_e = ext_p1_idx[:n_sp]
+                        d_sp = done_np[sp_e]
+                        buf_rew_cpu[t, N:L] = rew1_np[:n_sp]
+                        buf_done_f32_cpu[t, N:L] = d_sp
+                        buf_dt_cpu[t, N:L] = dt1_np[:n_sp]
+                        buf_done_cpu[t, N:L] = d_sp > 0.5
+
+                    # Reset env_v5 GRU states on done & track episode stats + burn-in + mix-z + PFSP whole-episode drain
+                    if d0_bool.any():
+                        if search_trigger is not None:
+                            search_trigger.reset_done(d0_bool)
+                        d0_gpu = torch.from_numpy(d0_bool).to(device, non_blocking=use_cuda)
+                        h_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
+                        hc_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
+
+                        # Set/clear burn-in counter for forked vs standard R1 resets
+                        if fork_burnin > 0:
+                            fk_d = d0_bool & (is_forked_np > 0)
+                            nf_d = d0_bool & (is_forked_np == 0)
+                            burnin_rem[:N_v5][fk_d] = fork_burnin
+                            burnin_rem[:N_v5][nf_d] = 0
+
+                        # Resample strategy z on episode reset when --strategy-z mix
+                        if strat_z_mode == "mix" and z_learner is not None:
+                            d_idx_np = np.flatnonzero(d0_bool)
+                            d_idx_g = torch.from_numpy(d_idx_np).to(device, non_blocking=use_cuda)
+                            z_learner.index_copy_(0, d_idx_g, sample_strategy_z_mix(int(d_idx_np.size), model.z_dim, device, amp_dtype))
+
+                        for ei in np.flatnonzero(d0_bool):
+                            wc = int(win_np[ei])
+                            ep_rnds_w.append(int(rnd_np[ei]))
+                            if wc > 0:
+                                ep_wins_w.append(1.0)
+                                total_ep_wins += 1
+                            elif wc < 0:
+                                ep_wins_w.append(0.0)
+                                total_ep_losses += 1
+                            else:
+                                ep_wins_w.append(0.5)
+                                total_ep_draws += 1
+
+                        if n_ext > 0:
+                            d_ext = d0_bool[ext_p1_idx]
+                            if d_ext.any():
+                                d_ext_g = torch.from_numpy(d_ext).to(device, non_blocking=use_cuda)
+                                h_p1[:, d_ext_g, :] = 0.0
+                                if dual_sp and hc_p1_sp is not None:
+                                    d_sp_b = d_ext[:n_sp]
+                                    d_sp_g = torch.from_numpy(d_sp_b).to(device, non_blocking=use_cuda)
+                                    hc_p1_sp[:, d_sp_g, :] = 0.0
+                                    if fork_burnin > 0 and d_sp_b.any():
+                                        sp_fk = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] > 0)
+                                        sp_nf = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] == 0)
+                                        burnin_rem[N:L][sp_fk] = fork_burnin
+                                        burnin_rem[N:L][sp_nf] = 0
+                                    if strat_z_mode == "mix" and z_learner is not None and d_sp_b.any():
+                                        dsp_idx = N + np.flatnonzero(d_sp_b)
+                                        dsp_g = torch.from_numpy(dsp_idx).to(device, non_blocking=use_cuda)
+                                        z_learner.index_copy_(0, dsp_g, sample_strategy_z_mix(int(dsp_idx.size), model.z_dim, device, amp_dtype))
+                                if n_pfsp > 0:
+                                    for loc_i in np.flatnonzero(d_ext[n_sp : n_sp + n_pfsp]):
+                                        ext_pos = n_sp + int(loc_i)
+                                        ei = int(ext_p1_idx[ext_pos])
+                                        sl = int(pfsp_env_slot[ext_pos])
+                                        l_idx = slot_opp_idx[sl]
+                                        if 0 <= l_idx < len(league_games):
+                                            wc = int(win_np[ei])
+                                            sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
+                                            league_games[l_idx] += 1.0
+                                            league_wins[l_idx] += sc_pf
+                                            if env_v5_ep_is_forked[ei]:
+                                                league_games_fork[l_idx] += 1.0
+                                                league_wins_fork[l_idx] += sc_pf
+                                            else:
+                                                league_games_r1[l_idx] += 1.0
+                                                league_wins_r1[l_idx] += sc_pf
+                                        # Whole-episode switch to active PFSP slot on reset!
+                                        pfsp_env_slot[ext_pos] = active_pfsp_slot
+                        # Record whether the newly reset env_v5 episode started from a fork snapshot
+                        if fork_enabled:
+                            env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
+                        else:
+                            env_v5_ep_is_forked[d0_bool] = False
+                        # Resample RandLock per-episode state and sync Rust scripted-bot filter
+                        if rand_lock_v5 is not None:
+                            rand_lock_v5.reset_episodes(np.flatnonzero(d0_bool), upd=upd - 1)
+                            if hasattr(env, "set_rush_lock_per_env"):
+                                env.set_rush_lock_per_env(
+                                    rand_lock_v5.ep_locked,
+                                    rand_lock_v5.unlock_round.astype(np.uint32),
+                                )
+                            else:
+                                env.set_rush_lock_ep_locked(rand_lock_v5.ep_locked)
+
+                    # Step optional mixed V5-vs-V4 sparring env (1 macro frame per step -> exact dt=1.0 accumulated across sleep!)
+                    if use_v4_sparring:
+                        assert env_v4 is not None and out0_v4 is not None and h_v4_p1 is not None
+                        env_v4.step_mixed_v4_v5_into_bf16(
+                            True, False,
+                            out0_v4["at_np"], out0_v4["arg1_np"], out0_v4["arg2_np"],
+                            at1_v4_np, ac1_v4_np, af1_v4_np,
+                            obs0_v4_np, tm0_v4_np, pm0_v4_np,
+                            obs1_v4_np, tm1_v4_np, pm1_v4_np,
+                            rew_v4_np, done_v4_np, rnd_v4_np, win_v4_np,
+                            aw0_v4_np, aw1_v4_np,
+                            place_mode=place_mode,
+                            cand_bits_p0=cand0_v4_np,
+                            cand_bits_p1=cand1_v4_np,
+                            coarse_bits_p0=cb0_v4_np,
+                            coarse_bits_p1=cb1_v4_np,
+                            map_ids=mids_v4_np,
+                            force_wake=is_last_step,
+                        )
+                        buf_rew_cpu[t, N_v5:N] = rew_v4_np
+                        buf_done_f32_cpu[t, N_v5:N] = done_v4_np
+                        buf_dt_cpu[t, N_v5:N] = 1.0
+                        d_v4_bool = done_v4_np > 0.5
+                        buf_done_cpu[t, N_v5:N] = d_v4_bool
+
+                        if d_v4_bool.any():
+                            d_v4_gpu = torch.from_numpy(d_v4_bool).to(device, non_blocking=use_cuda)
+                            h_p0[:, N_v5:N, :][:, d_v4_gpu, :] = 0.0
+                            hc_p0[:, N_v5:N, :][:, d_v4_gpu, :] = 0.0
+                            h_v4_p1[:, d_v4_gpu, :] = 0.0
+
+                            is_forked_v4_np.fill(0)
+                            forked_v4_indices: List[int] = []
+                            M_v4 = len(v4_models)
+                            done_v4_idx = np.flatnonzero(d_v4_bool)
+                            for ei in done_v4_idx:
+                                ei_i = int(ei)
+                                wc = int(win_v4_np[ei_i])
+                                ep_rnds_w.append(int(rnd_v4_np[ei_i]))
+                                sc = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
+                                ep_wins_w.append(sc)
+                                if wc > 0:
+                                    total_ep_wins += 1
+                                elif wc < 0:
+                                    total_ep_losses += 1
+                                else:
+                                    total_ep_draws += 1
+
+                                # EMA PFSP update (with R1 vs fork stratification) + whole-episode opponent resample
+                                oi = int(v4_env_opp[ei_i])
+                                v4_games[oi] += 1
+                                v4_wins[oi] += sc
+                                if v4_ep_is_forked[ei_i]:
+                                    v4_games_fork[oi] += 1
+                                    v4_wins_fork[oi] += sc
+                                else:
+                                    v4_games_r1[oi] += 1
+                                    v4_wins_r1[oi] += sc
+                                eff_a = max(v4_pfsp_ema_alpha, 1.0 / (float(v4_games[oi]) + 10.0))
+                                v4_ema_wr[oi] = (1.0 - eff_a) * v4_ema_wr[oi] + eff_a * sc
+                                probs_v4 = _compute_v4_pfsp_probs()
+                                v4_env_opp[ei_i] = int(v4_pfsp_rng.choice(M_v4, p=probs_v4))
+
+                                # Apply neural-only fork_prob cleanly on env_v4 episode resets
+                                if fork_enabled and fork_snaps_list and (v4_fork_rng.random() < float(args.fork_prob)):
+                                    fi = int(v4_fork_rng.integers(0, len(fork_snaps_list)))
+                                    env_v4.restore_env(ei_i, fork_snaps_list[fi])
+                                    is_forked_v4_np[ei_i] = 1
+                                    v4_ep_is_forked[ei_i] = True
+                                    aw0_v4_np[ei_i] = 1
+                                    aw1_v4_np[ei_i] = 1
+                                    forked_v4_indices.append(ei_i)
+                                else:
+                                    v4_ep_is_forked[ei_i] = False
+
+                            if forked_v4_indices:
+                                env_v4.extract_obs_v5_into_bf16(
+                                    obs0_v4_np, tm0_v4_np, pm0_v4_np,
+                                    place_mode=place_mode,
+                                    cand_bits_p0=cand0_v4_np,
+                                    coarse_bits_p0=cb0_v4_np,
+                                    obs_p1=obs1_v4_np,
+                                    type_mask_p1=tm1_v4_np,
+                                    ptr_mask_p1=pm1_v4_np,
+                                    cand_bits_p1=cand1_v4_np,
+                                    coarse_bits_p1=cb1_v4_np,
+                                    map_ids=mids_v4_np,
+                                    indices=np.asarray(forked_v4_indices, dtype=np.int64),
+                                )
+
+                            if fork_burnin > 0:
+                                fk_v4 = d_v4_bool & (is_forked_v4_np > 0)
+                                nf_v4 = d_v4_bool & (is_forked_v4_np == 0)
+                                burnin_rem[N_v5:N][fk_v4] = fork_burnin
+                                burnin_rem[N_v5:N][nf_v4] = 0
+
+                            if strat_z_mode == "mix" and z_learner is not None:
+                                dv4_g = torch.from_numpy(N_v5 + done_v4_idx).to(device, non_blocking=use_cuda)
+                                z_learner.index_copy_(0, dv4_g, sample_strategy_z_mix(int(done_v4_idx.size), model.z_dim, device, amp_dtype))
+                            if rand_lock_v4 is not None:
+                                rand_lock_v4.reset_episodes(done_v4_idx, upd=upd - 1)
+
+                    T_act = t + 1
+                    if is_last_step:
+                        break
 
             # Bootstrap next_val at s_{T_act} using unmasked privileged critic (compact P1 recon!)
+            hc_boot = cg_state["hc_learn"] if use_cuda_graphs else None
             obs0_T_raw = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
             ep_lk_T_v5 = (
                 torch.from_numpy(rand_lock_v5.ep_locked_feature(_decode_v5_bf16_round(obs0_np))).to(
@@ -3272,7 +4785,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
             obs0_T = torch.cat((obs0_T_raw, ep_lk_T_v5), dim=1) if ep_lk_T_v5 is not None else obs0_T_raw
             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                 raw_nv0_v5, _ = pol_inf.forward_critic_step(
-                    obs0_T, hc_p0[:, :N_v5, :], z=(z_learner[:N_v5] if z_learner is not None else None)
+                    obs0_T,
+                    (hc_boot[:, :N_v5, :] if hc_boot is not None else hc_p0[:, :N_v5, :]),
+                    z=(z_learner[:N_v5] if z_learner is not None else None),
                 )
                 nv0_v5 = pol_inf.value_from_raw(raw_nv0_v5)
                 if use_v4_sparring:
@@ -3285,13 +4800,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     else:
                         obs0_v4_T = obs0_v4_T_raw
                     raw_nv0_v4, _ = pol_inf.forward_critic_step(
-                        obs0_v4_T, hc_p0[:, N_v5:N, :], z=(z_learner[N_v5:N] if z_learner is not None else None)
+                        obs0_v4_T,
+                        (hc_boot[:, N_v5:N, :] if hc_boot is not None else hc_p0[:, N_v5:N, :]),
+                        z=(z_learner[N_v5:N] if z_learner is not None else None),
                     )
                     nv0_v4 = pol_inf.value_from_raw(raw_nv0_v4)
                     nv0 = torch.cat((nv0_v5, nv0_v4), dim=0)
                 else:
                     nv0 = nv0_v5
-                if dual_sp and n_sp > 0 and hc_p1_sp is not None:
+                if dual_sp and n_sp > 0 and (hc_boot is not None or hc_p1_sp is not None):
                     obs1_comp_T = obs1_pin[:n_sp].to(device, dtype=amp_dtype, non_blocking=use_cuda)
                     obs1_T_base = reconstruct_v5_p1_from_compact(
                         obs0_T_raw.index_select(0, sp_env_t),
@@ -3304,26 +4821,45 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if ep_lk_T_v5 is not None
                         else obs1_T_base
                     )
-                    raw_nv1, _ = pol_inf.forward_critic_step(obs1_T, hc_p1_sp, z=(z_learner[N:L] if z_learner is not None else None))
+                    raw_nv1, _ = pol_inf.forward_critic_step(
+                        obs1_T,
+                        (hc_boot[:, N:L, :] if hc_boot is not None else hc_p1_sp),
+                        z=(z_learner[N:L] if z_learner is not None else None),
+                    )
                     nv1 = pol_inf.value_from_raw(raw_nv1)
                     next_val = torch.cat((nv0, nv1), dim=0)
                 else:
                     next_val = nv0
 
+            # Fast exact float32 CPU Semi-MDP GAE (avoids ~6,600 sequential GPU kernel launches!)
+            val_d2h_pin[:T_act].copy_(buf_val[:T_act], non_blocking=use_cuda)
+            nv_d2h_pin.copy_(next_val, non_blocking=use_cuda)
+            if use_cuda:
+                torch.cuda.current_stream().synchronize()
+            ret_np, adv_np = compute_semimdp_gae_bce_np(
+                buf_rew_cpu[:T_act],
+                buf_done_f32_cpu[:T_act],
+                buf_awake_in_cpu[:T_act],
+                buf_dt_cpu[:T_act],
+                val_d2h_np[:T_act],
+                nv_d2h_np,
+                (buf_vg_cpu[:T_act] if fork_burnin > 0 else None),
+                float(args.gamma),
+                float(args.gae_lambda),
+            )
+            ret_h2d_np[:T_act] = ret_np
+            adv_h2d_np[:T_act] = adv_np
+            ret = ret_gpu_buf[:T_act]
+            adv = adv_gpu_buf[:T_act]
+            ret.copy_(ret_h2d_pin[:T_act], non_blocking=use_cuda)
+            adv.copy_(adv_h2d_pin[:T_act], non_blocking=use_cuda)
             if fork_burnin > 0:
-                ret, adv = compute_semimdp_gae_bce_masked_jit(
-                    buf_rew[:T_act], buf_done[:T_act], buf_awake_in[:T_act], buf_dt[:T_act], buf_val[:T_act], next_val, buf_valid_grad[:T_act],
-                    float(args.gamma), float(args.gae_lambda),
-                )
-            else:
-                ret, adv = compute_semimdp_gae_bce_jit(
-                    buf_rew[:T_act], buf_done[:T_act], buf_awake_in[:T_act], buf_dt[:T_act], buf_val[:T_act], next_val,
-                    float(args.gamma), float(args.gae_lambda),
-                )
+                vg_h2d_np[:T_act] = buf_vg_cpu[:T_act]
+                buf_valid_grad[:T_act].copy_(vg_h2d_pin[:T_act], non_blocking=use_cuda)
 
             upd_awake_learner = int(buf_awake_in_cpu[:T_act].sum())
-            upd_macro_frames = int(buf_dt[:T_act].sum().item())
-            upd_env_macro_frames = int(buf_dt[:T_act, :N].sum().item())
+            upd_macro_frames = int(buf_dt_cpu[:T_act].sum(dtype=np.float64))
+            upd_env_macro_frames = int(buf_dt_cpu[:T_act, :N].sum(dtype=np.float64))
             mean_rollout_game_s = (float(upd_macro_frames) / float(max(L, 1))) * (float(args.frame_skip) / tick_hz_v5)
             mean_dt_per_dec = float(upd_macro_frames) / float(max(upd_awake_learner, 1))
 
@@ -3389,10 +4925,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     continue
 
                 f_src_np = plan_flat_np[:total_tok]
-                f_idx = plan_flat_pin[:total_tok].to(device)
+                f_idx = plan_flat_pin[:total_tok].to(device, non_blocking=use_cuda)
                 bs_cpu = torch.from_numpy(plan_bs_np[:max_len].copy())
-                isrc_t = plan_isrc_pin[:n_init].to(device) if n_init > 0 else None
-                idst_t = plan_idst_pin[:n_init].to(device) if n_init > 0 else None
+                isrc_t = plan_isrc_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
+                idst_t = plan_idst_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
 
                 # Precompute pointer & placement token indices on CPU (ZERO torch.nonzero GPU syncs!)
                 at_mb_cpu = at_cpu_flat[f_src_np]
@@ -3487,7 +5023,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                 # Head 2: 24-Slot Tower Pointer (types 6..=19)
                 if ptr_loc_np.size > 0:
-                    ptr_loc = torch.from_numpy(ptr_loc_np).to(device, non_blocking=use_cuda)
+                    n_ptr_mb = int(ptr_loc_np.size)
+                    ppo_ptr_loc_np[:n_ptr_mb] = ptr_loc_np
+                    ptr_loc = ppo_ptr_loc_pin[:n_ptr_mb].to(device, non_blocking=use_cuda)
                     f_ptr = f_idx.index_select(0, ptr_loc)
                     verbs = at_p.index_select(0, ptr_loc) - V5_PTR_TYPE_START
                     a1_ptr = a1_flat.index_select(0, f_ptr)
@@ -3512,7 +5050,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                 # Head 3 (+ Head 4): Placement (`oracle_ptr` OR `resunet_micro`)
                 if pl_loc_np.size > 0:
-                    pl_loc = torch.from_numpy(pl_loc_np).to(device, non_blocking=use_cuda)
+                    n_pl_mb = int(pl_loc_np.size)
+                    ppo_pl_loc_np[:n_pl_mb] = pl_loc_np
+                    pl_loc = ppo_pl_loc_pin[:n_pl_mb].to(device, non_blocking=use_cuda)
                     f_pl = f_idx.index_select(0, pl_loc)
                     slots = at_p.index_select(0, pl_loc) - 3
                     mids_s = mi_flat.index_select(0, f_pl)

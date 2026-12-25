@@ -57,15 +57,21 @@ def _utc_now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _get_sim_provenance(data_dir: str, map_path: str) -> Tuple[str, str]:
+def _get_sim_provenance(data_dir: str, map_path: str, arch: str = "v5") -> Tuple[str, str]:
+    arch_norm = str(arch).strip().lower()
+    if arch_norm not in ("v5", "v4"):
+        raise ValueError(f"Unsupported arch for _get_sim_provenance: {arch!r} (expected 'v5' or 'v4')")
     try:
         import btdb_env  # type: ignore
 
         sim_h = str(btdb_env.sim_hash(data_dir, [map_path]))
-        mask_v = str(getattr(btdb_env, "V4_MASK_VERSION", "v5-mask-default"))
+        if arch_norm == "v5":
+            mask_v = str(getattr(btdb_env, "V5_MASK_VERSION", "v5-mask-default"))
+        else:
+            mask_v = str(getattr(btdb_env, "V4_MASK_VERSION", "v4-mask-default"))
         return sim_h, mask_v
     except Exception:
-        return "dry-run-sim-hash", "dry-run-mask-version"
+        return "dry-run-sim-hash", f"dry-run-{arch_norm}-mask-version"
 
 
 def _assert_no_baked_in_training_pool(paths: Sequence[Path], context: str) -> None:
@@ -483,6 +489,86 @@ def _sync_league_dir(league_dir: Path, population: Sequence[Dict[str, Any]], *, 
     return paths_map
 
 
+def select_main_init_member(
+    population: Sequence[Dict[str, Any]],
+    nash_res: Any,
+    h2h_matrix: Any,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    Selects the best checkpoint to initialize the next generation's main policies:
+      1. Prefer members with `role == "main"` (if any exist in `population`);
+         otherwise fall back to `role == "anchor"` (or `is_anchor=True`);
+         otherwise fall back to the full `population`.
+      2. Among the preferred candidates, select the member with:
+         - highest Nash weight (ties within 1e-9 broken below),
+         - highest off-diagonal mean WR vs the current pool (`h2h_matrix`),
+         - newest `generation`,
+         - lexicographically first `name` (deterministic tie-break).
+
+    Note: The selected initializer is ONLY for warm-starting the main network
+    weights; training still runs *against* the full Gen `g` Nash mixture.
+    """
+    k = len(population)
+    if k == 0:
+        raise ValueError("Cannot select main initializer from an empty population")
+
+    weights_raw = nash_res.weights if hasattr(nash_res, "weights") else nash_res
+    weights = np.asarray(weights_raw, dtype=np.float64).reshape(-1)
+    if weights.shape[0] != k:
+        raise ValueError(f"nash weights length {weights.shape[0]} != population size {k}")
+
+    M = np.asarray(h2h_matrix, dtype=np.float64)
+    if M.shape != (k, k):
+        raise ValueError(f"h2h_matrix shape {M.shape} != ({k}, {k})")
+
+    main_indices = [i for i, e in enumerate(population) if str(e.get("role", "")).strip().lower() == "main"]
+    if main_indices:
+        cand_indices = main_indices
+        cand_pool_tag = "main"
+    else:
+        anchor_indices = [
+            i
+            for i, e in enumerate(population)
+            if str(e.get("role", "")).strip().lower() == "anchor" or bool(e.get("is_anchor", False))
+        ]
+        if anchor_indices:
+            cand_indices = anchor_indices
+            cand_pool_tag = "anchor"
+        else:
+            cand_indices = list(range(k))
+            cand_pool_tag = "all"
+
+    mean_wrs: Dict[int, float] = {}
+    for i in cand_indices:
+        if k > 1:
+            mean_wrs[i] = float((float(np.sum(M[i])) - float(M[i, i])) / float(k - 1))
+        else:
+            mean_wrs[i] = 0.5
+
+    def _rank_key(idx: int) -> Tuple[float, float, int, str]:
+        entry = population[idx]
+        w_val = round(float(weights[idx]), 9)
+        wr_val = round(float(mean_wrs[idx]), 9)
+        gen_val = int(entry.get("generation", 0))
+        name_val = str(entry.get("name", ""))
+        return (-w_val, -wr_val, -gen_val, name_val)
+
+    best_idx = min(cand_indices, key=_rank_key)
+    chosen = population[best_idx]
+    info: Dict[str, Any] = {
+        "index": int(best_idx),
+        "name": str(chosen.get("name", "")),
+        "path": str(chosen.get("path", "")),
+        "role": str(chosen.get("role", "member")),
+        "generation": int(chosen.get("generation", 0)),
+        "nash_weight": round(float(weights[best_idx]), 6),
+        "mean_wr_vs_pool": round(float(mean_wrs[best_idx]), 6),
+        "candidate_pool": cand_pool_tag,
+        "num_candidates": len(cand_indices),
+    }
+    return chosen, info
+
+
 def _select_cross_basin_init(population: Sequence[Dict[str, Any]], nash_weights: np.ndarray, exclude_name: str) -> Dict[str, Any]:
     """Selects a distinct cross-basin initializer (highest-Nash non-self member, falling back to earliest anchor)."""
     cands = [(float(w), i, e) for i, (e, w) in enumerate(zip(population, nash_weights.tolist())) if e["name"] != exclude_name]
@@ -681,7 +767,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
     work_dir = Path(args.work_dir)
     log_dir = Path(args.log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
-    sim_hash, mask_version = _get_sim_provenance(args.data_dir, args.map_path)
+    sim_hash, mask_version = _get_sim_provenance(args.data_dir, args.map_path, arch=args.arch)
     allow_hash_mismatch = not bool(getattr(args, "no_allow_hash_mismatch", False))
 
     if args.arch == "v4":
@@ -823,8 +909,16 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         # ------------------------------------------------------------------
         # Step 2: Main Best-Response Training (multi-seed, mode=23, shaping=0)
         # ------------------------------------------------------------------
-        best_idx = int(np.argmax(nash_res.weights))
-        main_init_ckpt = population[best_idx]["path"]
+        main_init_member, main_init_info = select_main_init_member(population, nash_res, M)
+        main_init_ckpt = main_init_member["path"]
+        _log(
+            log_dir,
+            f"[Gen {g}] Selected main_init_ckpt={main_init_info['name']} "
+            f"(role={main_init_info['role']}, pool={main_init_info['candidate_pool']}, "
+            f"nash_w={100.0 * main_init_info['nash_weight']:.2f}%, "
+            f"mean_wr_vs_pool={100.0 * main_init_info['mean_wr_vs_pool']:.2f}%) "
+            f"-> training against full Gen {g} Nash mixture ({payoff_json_path.name})",
+        )
         trained_mains: List[Dict[str, Any]] = []
         ckpt_fname = "latest.pt" if args.arch == "v5" else "spatial_latest.pt"
 
@@ -876,7 +970,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 {
                     "name": main_name,
                     "path": str(main_ckpt),
-                    "sha256": f"dryrun_sha_{main_name}" if args.dry_run else sha256_file(main_ckpt),
+                    "sha256": sha256_file(main_ckpt) if (not args.dry_run or main_ckpt.exists()) else f"dryrun_sha_{main_name}",
                     "generation": g,
                     "is_anchor": False,
                     "role": "main",
@@ -972,7 +1066,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 _run_subprocess_stage(
                     log_dir, ev_stage, cmd_ev, sim_hash=sim_hash, dry_run=args.dry_run, force=args.force, recorded_cmds=recorded_cmds
                 )
-                if args.dry_run:
+                if args.dry_run and not ev_json.exists():
                     p_win = max(0.35, min(0.85, 0.66 - 0.04 * g + (0.03 if basin_tag == "cross" else 0.0)))
                     s_vec = dry_rng.choice([0.0, 0.5, 1.0], size=40, p=[1.0 - p_win, 0.0, p_win]).tolist()
                     sc_val = float(np.mean(s_vec))
@@ -1008,7 +1102,9 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                         "net_max_20": float(cell_e.get("net_max_20", 0.0)),
                     }
 
-            if args.dry_run:
+            exp_metrics_jsonl = exp_save_dir / "train_metrics.jsonl"
+            hygiene_src = exp_metrics_jsonl if (args.arch == "v5" and exp_metrics_jsonl.exists()) else exp_log
+            if args.dry_run and not hygiene_src.exists():
                 hygiene = check_exploiter_hygiene(
                     [
                         {"upd": 50, "wr_pct": 25.0, "avg_r": 14.0, "ep": 100},
@@ -1018,8 +1114,6 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                     ]
                 )
             else:
-                exp_metrics_jsonl = exp_save_dir / "train_metrics.jsonl"
-                hygiene_src = exp_metrics_jsonl if (args.arch == "v5" and exp_metrics_jsonl.exists()) else exp_log
                 hygiene = check_exploiter_hygiene(hygiene_src)
 
             nash_w_map = {nm: float(w) for nm, w in zip(post_main_names, nash_post_main.weights.tolist())}
@@ -1036,20 +1130,29 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
 
             admit = bool(mix_eval["should_admit"] and hygiene["healthy"])
             if admit:
-                exp_sha = f"dryrun_sha_{exp_name}" if args.dry_run else sha256_file(exp_ckpt)
+                exp_sha = sha256_file(exp_ckpt) if (not args.dry_run or exp_ckpt.exists()) else f"dryrun_sha_{exp_name}"
+                cache_dirty = False
                 for mem in population:
                     if mem["name"] in per_member_cells:
-                        cache.put_symmetric_pair(
-                            exp_sha,
-                            mem["sha256"],
-                            sim_hash,
-                            mask_version,
-                            args.eval_games,
-                            seed_start,
-                            seed_end,
-                            per_member_cells[mem["name"]],
+                        already_cached = (
+                            not args.force
+                            and cache.has(exp_sha, mem["sha256"], sim_hash, mask_version, args.eval_games, seed_start, seed_end)
+                            and cache.has(mem["sha256"], exp_sha, sim_hash, mask_version, args.eval_games, seed_start, seed_end)
                         )
-                cache.save()
+                        if not already_cached:
+                            cache.put_symmetric_pair(
+                                exp_sha,
+                                mem["sha256"],
+                                sim_hash,
+                                mask_version,
+                                args.eval_games,
+                                seed_start,
+                                seed_end,
+                                per_member_cells[mem["name"]],
+                            )
+                            cache_dirty = True
+                if cache_dirty:
+                    cache.save()
                 admitted_exploiters.append(
                     {
                         "name": exp_name,
@@ -1141,6 +1244,9 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "generation": g,
                 "cache_hits": int(cache_hits + pm_hits),
                 "cache_misses": int(cache_misses + pm_misses),
+                "pre_cache_hits": int(cache_hits),
+                "pre_cache_misses": int(cache_misses),
+                "main_init": main_init_info,
                 "payoff_json": str(payoff_json_path),
                 "post_main_payoff_json": str(post_main_payoff_json),
                 "population_start": pop_start_snapshot,

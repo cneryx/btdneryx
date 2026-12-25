@@ -608,9 +608,10 @@ class PayoffMatrixCache:
             w = int(record_ab.get("l", 0))
             d = int(record_ab.get("d", 0))
             l = int(record_ab.get("w", 0))
-            sc = 1.0 - float(record_ab.get("score", (w + 0.5 * d) / max(w + d + l, 1)))
-            lo = 1.0 - float(record_ab.get("ci_hi", 1.0))
-            hi = 1.0 - float(record_ab.get("ci_lo", 0.0))
+            p_ba, lo_w, hi_w = wilson_ci(w + 0.5 * d, max(w + d + l, 1))
+            sc = (1.0 - float(record_ab["score"])) if "score" in record_ab else p_ba
+            lo = (1.0 - float(record_ab["ci_hi"])) if "ci_hi" in record_ab else lo_w
+            hi = (1.0 - float(record_ab["ci_lo"])) if "ci_lo" in record_ab else hi_w
             ba: Dict[str, Any] = {
                 "w": w,
                 "d": d,
@@ -693,6 +694,48 @@ class PayoffMatrixCache:
         if auto_save and drop:
             self.save()
         return len(drop)
+
+    def migrate_mask_version(
+        self,
+        old_mask_version: str,
+        new_mask_version: str,
+        *,
+        auto_save: bool = False,
+    ) -> int:
+        """
+        Migrates cached entries matching `old_mask_version` in place to `new_mask_version`,
+        rebuilding canonical keys without losing any H2H cells.
+        Returns the number of migrated directed entries.
+        """
+        old_mv = str(old_mask_version).strip()
+        new_mv = str(new_mask_version).strip()
+        if old_mv == new_mv:
+            return 0
+        new_entries: Dict[str, Dict[str, Any]] = {}
+        migrated = 0
+        for key, rec in self.entries.items():
+            rec_mv = str(rec.get("mask_version", "")).strip()
+            parts = key.split("|")
+            if rec_mv == old_mv or (len(parts) == 7 and parts[3] == old_mv):
+                updated = dict(rec)
+                updated["mask_version"] = new_mv
+                new_key = self.make_key(
+                    str(updated.get("row_sha256", parts[0])),
+                    str(updated.get("col_sha256", parts[1])),
+                    str(updated.get("sim_hash", parts[2])),
+                    new_mv,
+                    int(updated.get("games", int(parts[4]))),
+                    int(updated.get("seed_start", int(parts[5]))),
+                    int(updated.get("seed_end", int(parts[6]))),
+                )
+                new_entries[new_key] = updated
+                migrated += 1
+            else:
+                new_entries[key] = rec
+        self.entries = new_entries
+        if auto_save and migrated > 0:
+            self.save()
+        return migrated
 
 
 # =============================================================================
@@ -1129,6 +1172,7 @@ def check_exploiter_hygiene(
             "peak_wr_pct": 0.0,
             "peak_wr_upd": None,
             "final_wr_pct": 0.0,
+            "tail5_mean_wr_pct": 0.0,
             "final_upd": None,
             "healthy": False,
             "flags": ["empty_log"],
@@ -1170,6 +1214,7 @@ def check_exploiter_hygiene(
     # 3. avgR < 10 flag (checked on final window median & final point)
     tail_pts = pts[-min(5, len(pts)) :]
     tail_avg_r = float(np.median([float(pt["avg_r"]) for pt in tail_pts]))
+    tail_mean_wr = float(np.mean([float(pt["wr_pct"]) for pt in tail_pts]))
     final_avg_r = float(pts[-1]["avg_r"])
     low_avg_r_flag = bool(tail_avg_r < float(min_avg_r) or final_avg_r < float(min_avg_r))
 
@@ -1214,6 +1259,7 @@ def check_exploiter_hygiene(
         "peak_wr_pct": round(peak_wr, 3),
         "peak_wr_upd": peak_upd,
         "final_wr_pct": round(final_wr, 3),
+        "tail5_mean_wr_pct": round(tail_mean_wr, 3),
         "final_upd": final_upd,
         "healthy": bool((not u100_discard) and (not low_avg_r_flag)),
         "flags": flags,

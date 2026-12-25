@@ -50,7 +50,12 @@ from rl.train_v5 import (
     run_v5_training,
     save_v5_checkpoint,
 )
-from scripts.run_nash_psro import parse_args as psro_parse_args, run_orchestrator
+from scripts.run_nash_psro import (
+    _get_sim_provenance,
+    parse_args as psro_parse_args,
+    run_orchestrator,
+    select_main_init_member,
+)
 
 
 # =============================================================================
@@ -347,6 +352,9 @@ def test_payoff_cache_pruning_mixture_eval_and_hygiene() -> None:
         M, wdl, _ = cache2.build_matrix(shas, sim_h, mask_v, 400, 1001, 1200)
         assert M.shape == (3, 3)
         assert np.allclose(M + M.T, 1.0, atol=1e-9)
+        assert abs(M[0, 1] - (240 + 10) / 400.0) < 1e-6, M
+        assert abs(M[0, 2] - 120 / 400.0) < 1e-6, M
+        assert abs(M[1, 2] - 300 / 400.0) < 1e-6, M
         assert wdl[(0, 1)] == (240, 20, 140)
 
         dropped = cache2.invalidate_mismatched_sim_hash("simhash_v2")
@@ -959,6 +967,333 @@ def test_r8_rand_lock_rust_per_env_and_1103_ckpt_eval_compat() -> None:
         assert (v_drop - v_exp).abs().max().item() == 0.0
 
 
+# =============================================================================
+# 7. R9 Regression Tests: Main Initializer, V5 Mask Provenance & Gen 3-4 Resume
+# =============================================================================
+
+
+def test_r9_select_main_init_member_and_mask_provenance() -> None:
+    # 1. _get_sim_provenance returns arch-specific mask version
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    sim_v5, mask_v5 = _get_sim_provenance(data_abs, map_abs, arch="v5")
+    sim_v4, mask_v4 = _get_sim_provenance(data_abs, map_abs, arch="v4")
+    assert sim_v5 == sim_v4 == str(btdb_env.sim_hash(data_abs, [map_abs]))
+    assert mask_v5 == str(btdb_env.V5_MASK_VERSION)
+    assert mask_v4 == str(btdb_env.V4_MASK_VERSION)
+    assert mask_v5 != mask_v4
+
+    # 2. Gen-2-like payoff where brittle exp_g2_cross dominates Nash (0.57) and mains have 0.0
+    #    -> prefers role == "main" and breaks all-0.0 tie by highest mean WR vs pool -> v5_psro_g2_s1
+    pop = [
+        {"name": "v5_3b_search", "path": "p/3b.pt", "role": "anchor", "is_anchor": True, "generation": 0},
+        {"name": "exp_g1_self", "path": "p/e1.pt", "role": "exploiter_self", "is_anchor": False, "generation": 1},
+        {"name": "v5_psro_g2_s1", "path": "p/g2_s1.pt", "role": "main", "is_anchor": False, "generation": 2},
+        {"name": "v5_psro_g2_s2", "path": "p/g2_s2.pt", "role": "main", "is_anchor": False, "generation": 2},
+        {"name": "exp_g2_self", "path": "p/e2s.pt", "role": "exploiter_self", "is_anchor": False, "generation": 2},
+        {"name": "exp_g2_cross", "path": "p/e2c.pt", "role": "exploiter_cross", "is_anchor": False, "generation": 2},
+    ]
+    # Construct antisymmetric H2H matrix where g2_s1 has higher mean WR than g2_s2
+    M = np.full((6, 6), 0.5, dtype=np.float64)
+    pairs = {
+        (0, 1): 0.10, (0, 2): 0.05, (0, 3): 0.12, (0, 4): 0.08, (0, 5): 0.65,
+        (1, 2): 0.06, (1, 3): 0.08, (1, 4): 0.12, (1, 5): 0.68,
+        (2, 3): 0.56, (2, 4): 0.45, (2, 5): 0.05,
+        (3, 4): 0.40, (3, 5): 0.04,
+        (4, 5): 0.39,
+    }
+    for (i, j), v in pairs.items():
+        M[i, j] = v
+        M[j, i] = 1.0 - v
+    w_gen2 = np.array([0.0, 0.16, 0.0, 0.0, 0.27, 0.57], dtype=np.float64)
+    chosen, info = select_main_init_member(pop, w_gen2, M)
+    assert chosen["name"] == "v5_psro_g2_s1", info
+    assert info["role"] == "main" and info["candidate_pool"] == "main"
+    assert info["nash_weight"] == 0.0
+    assert abs(info["mean_wr_vs_pool"] - 0.59) < 1e-6, info
+
+    # 3. Positive Nash weight among mains beats higher mean WR main with 0.0 Nash weight
+    w_main_pos = np.array([0.0, 0.0, 0.0, 0.25, 0.25, 0.50], dtype=np.float64)
+    chosen_pos, info_pos = select_main_init_member(pop, w_main_pos, M)
+    assert chosen_pos["name"] == "v5_psro_g2_s2", info_pos
+    assert abs(info_pos["nash_weight"] - 0.25) < 1e-6
+
+    # 4. Fallback to anchor when no mains exist; fallback to all when no anchors/mains exist
+    anchors_only = [
+        {"name": "anc_a", "path": "a.pt", "role": "anchor", "is_anchor": True, "generation": 0},
+        {"name": "anc_b", "path": "b.pt", "role": "anchor", "is_anchor": True, "generation": 0},
+        {"name": "exp_0", "path": "e.pt", "role": "exploiter_self", "is_anchor": False, "generation": 1},
+    ]
+    M3 = np.array([[0.5, 0.3, 0.2], [0.7, 0.5, 0.4], [0.8, 0.6, 0.5]], dtype=np.float64)
+    chosen_anc, info_anc = select_main_init_member(anchors_only, np.array([0.0, 0.0, 1.0]), M3)
+    assert chosen_anc["name"] == "anc_b" and info_anc["candidate_pool"] == "anchor", info_anc
+
+    exps_only = [
+        {"name": "exp_a", "path": "a.pt", "role": "exploiter_self", "generation": 1},
+        {"name": "exp_b", "path": "b.pt", "role": "exploiter_cross", "generation": 2},
+    ]
+    M2 = np.array([[0.5, 0.4], [0.6, 0.5]], dtype=np.float64)
+    chosen_exp, info_exp = select_main_init_member(exps_only, np.array([0.3, 0.7]), M2)
+    assert chosen_exp["name"] == "exp_b" and info_exp["candidate_pool"] == "all", info_exp
+
+    # 5. Deterministic tie-break on exact equal Nash weight and mean WR: newest generation, then label
+    tie_pop = [
+        {"name": "m_g1_a", "path": "a.pt", "role": "main", "generation": 1},
+        {"name": "m_g2_b", "path": "b.pt", "role": "main", "generation": 2},
+        {"name": "m_g2_a", "path": "c.pt", "role": "main", "generation": 2},
+    ]
+    M_tie = np.full((3, 3), 0.5, dtype=np.float64)
+    chosen_tie, _ = select_main_init_member(tie_pop, np.array([0.0, 0.0, 0.0]), M_tie)
+    assert chosen_tie["name"] == "m_g2_a"
+
+    # 6. Verify against actual migrated logs/v5_nash_psro_r8/payoff_gen2_end.json if present
+    p2_path = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "payoff_gen2_end.json"
+    sc_path = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "scorecard.json"
+    if p2_path.exists() and sc_path.exists():
+        p2 = json.loads(p2_path.read_text(encoding="utf-8"))
+        sc = json.loads(sc_path.read_text(encoding="utf-8"))
+        assert p2["env"]["mask_version"] == str(btdb_env.V5_MASK_VERSION)
+        assert sc["env"]["mask_version"] == str(btdb_env.V5_MASK_VERSION)
+        real_pop = sc["final_population"]
+        names_r = [e["name"] for e in real_pop]
+        k_r = len(names_r)
+        M_r = np.full((k_r, k_r), 0.5, dtype=np.float64)
+        for i in range(k_r):
+            for j in range(k_r):
+                if i != j:
+                    M_r[i, j] = float(p2["h2h"]["matrix"][names_r[i]][names_r[j]]["wr_pct"]) / 100.0
+        w_r = np.array([float(p2["h2h"]["nash"]["weights"][nm]) for nm in names_r], dtype=np.float64)
+        chosen_r, info_r = select_main_init_member(real_pop, w_r, M_r)
+        assert chosen_r["role"] == "main" and chosen_r["name"] != "exp_g2_cross", info_r
+        # Exact off-diagonal mean WR in real Gen 2 End: g2_s2 (75.99%) > g2_s1 (71.58%)
+        assert chosen_r["name"] == "v5_psro_g2_s2", info_r
+        assert abs(info_r["mean_wr_vs_pool"] - 0.759861) < 1e-4, info_r
+
+
+def test_r9_resume_gen3_4_cache_migration_and_45_hits() -> None:
+    from rl.nash_psro import sha256_file
+
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    sim_h, mask_v5 = _get_sim_provenance(data_abs, map_abs, arch="v5")
+    mask_v4 = str(btdb_env.V4_MASK_VERSION)
+    assert mask_v5 == str(btdb_env.V5_MASK_VERSION)
+
+    # Check tail5_mean_wr_pct in check_exploiter_hygiene
+    h_tail = check_exploiter_hygiene(
+        [
+            {"upd": 100, "wr_pct": 50.0, "avg_r": 12.0, "ep": 200},
+            {"upd": 610, "wr_pct": 98.0, "avg_r": 12.0, "ep": 200},
+            {"upd": 620, "wr_pct": 99.0, "avg_r": 12.0, "ep": 200},
+            {"upd": 630, "wr_pct": 99.0, "avg_r": 12.0, "ep": 200},
+            {"upd": 640, "wr_pct": 98.0, "avg_r": 12.0, "ep": 200},
+            {"upd": 650, "wr_pct": 36.0, "avg_r": 12.0, "ep": 200},
+        ]
+    )
+    assert abs(h_tail["tail5_mean_wr_pct"] - 86.0) < 1e-6 and h_tail["final_wr_pct"] == 36.0
+
+    # Build a synthetic 2-gen 10-member completed PSRO run in a temp dir,
+    # populate its 45-pair cache with legacy V4_MASK_VERSION, migrate it in place to V5_MASK_VERSION,
+    # and resume with `--generations 4 --dry-run` -> verify 45/45 cache hits (0 misses for Gen 1-2 & Gen 3 pre)
+    # and Gen 3 `main_init_ckpt == v5_psro_g2_s1`!
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        work_dir = td_p / "work"
+        log_dir = td_p / "logs"
+        seed_dir = work_dir / "seed_v5_pool"
+        seed_dir.mkdir(parents=True)
+        markers_dir = log_dir / "markers"
+        markers_dir.mkdir(parents=True)
+        exp_evals_dir = log_dir / "exp_evals"
+        exp_evals_dir.mkdir(parents=True)
+
+        # Create the 10 population checkpoint files + exp_g1_cross (not admitted)
+        member_specs = [
+            ("v5_3b_search", seed_dir / "v5_3b_search.pt"),
+            ("v5_3c_sparring", seed_dir / "v5_3c_sparring.pt"),
+            ("v5_multiwait", seed_dir / "v5_multiwait.pt"),
+            ("v5_psro_g1_s1", work_dir / "v5_psro_g1_s1" / "latest.pt"),
+            ("v5_psro_g1_s2", work_dir / "v5_psro_g1_s2" / "latest.pt"),
+            ("exp_g1_self", work_dir / "exp_g1_self" / "latest.pt"),
+            ("v5_psro_g2_s1", work_dir / "v5_psro_g2_s1" / "latest.pt"),
+            ("v5_psro_g2_s2", work_dir / "v5_psro_g2_s2" / "latest.pt"),
+            ("exp_g2_self", work_dir / "exp_g2_self" / "latest.pt"),
+            ("exp_g2_cross", work_dir / "exp_g2_cross" / "latest.pt"),
+        ]
+        shas_by_name = {}
+        for idx, (nm, fp) in enumerate(member_specs):
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_bytes(f"ckpt_bytes_{idx}_{nm}".encode("utf-8"))
+            shas_by_name[nm] = sha256_file(fp)
+        exp_g1_cross_ckpt = work_dir / "exp_g1_cross" / "latest.pt"
+        exp_g1_cross_ckpt.parent.mkdir(parents=True, exist_ok=True)
+        exp_g1_cross_ckpt.write_bytes(b"ckpt_bytes_exp_g1_cross")
+
+        # Write clean train_metrics.jsonl for all 4 Gen 1-2 exploiters
+        for ex_nm in ("exp_g1_self", "exp_g1_cross", "exp_g2_self", "exp_g2_cross"):
+            (work_dir / ex_nm / "train_metrics.jsonl").write_text(
+                "\n".join(
+                    [
+                        json.dumps({"update": 100, "wr_pct": 55.0, "avg_round": 13.0, "ep_window": 200}),
+                        json.dumps({"update": 650, "wr_pct": 85.0, "avg_round": 13.2, "ep_window": 200}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+        # Build a 10x10 payoff matrix where:
+        #   - Gen 1 post-main Nash = 100% g1_s1; exp_g1_self beats g1_s1 (90%), exp_g1_cross loses (40%)
+        #   - Gen 2 post-main Nash = 100% g2_s1; exp_g2_self beats g2_s1 (78%), exp_g2_cross beats g2_s1 (98%)
+        #   - Gen 2 End Nash has RPS cycle among exp_g1_self / exp_g2_self / exp_g2_cross (~0.57 on exp_g2_cross)
+        #   - Among mains (all 0.0 Nash weight), v5_psro_g2_s1 has the HIGHEST mean WR vs the 10-member pool!
+        names10 = [nm for nm, _ in member_specs]
+        idx_of = {nm: i for i, nm in enumerate(names10)}
+        M10 = np.full((10, 10), 0.5, dtype=np.float64)
+
+        def _set_wr(a: str, b: str, wr_ab: float) -> None:
+            ia, ib = idx_of[a], idx_of[b]
+            M10[ia, ib] = wr_ab
+            M10[ib, ia] = 1.0 - wr_ab
+
+        # Anchors
+        _set_wr("v5_3c_sparring", "v5_3b_search", 0.67)
+        _set_wr("v5_3c_sparring", "v5_multiwait", 0.69)
+        _set_wr("v5_3b_search", "v5_multiwait", 0.57)
+        # Gen 1 mains beat anchors; g1_s1 > g1_s2
+        for anc in ("v5_3b_search", "v5_3c_sparring", "v5_multiwait"):
+            _set_wr("v5_psro_g1_s1", anc, 0.75)
+            _set_wr("v5_psro_g1_s2", anc, 0.65)
+        _set_wr("v5_psro_g1_s1", "v5_psro_g1_s2", 0.63)
+        # exp_g1_self beats all 5 prior members
+        for prev in names10[:5]:
+            _set_wr("exp_g1_self", prev, 0.90)
+        # Gen 2 mains beat all 6 prior members; g2_s1 beats g2_s2 (0.58)
+        for prev in names10[:6]:
+            _set_wr("v5_psro_g2_s1", prev, 0.95)
+            _set_wr("v5_psro_g2_s2", prev, 0.90)
+        _set_wr("v5_psro_g2_s1", "v5_psro_g2_s2", 0.58)
+        # exp_g2_self beats all 8 prior members (stronger vs g2_s2 so g2_s1 keeps higher mean WR!)
+        for prev in names10[:6]:
+            _set_wr("exp_g2_self", prev, 0.88)
+        _set_wr("exp_g2_self", "v5_psro_g2_s1", 0.62)
+        _set_wr("exp_g2_self", "v5_psro_g2_s2", 0.85)
+        # exp_g2_cross creates RPS cycle: beats g2_s1/g2_s2/exp_g2_self, loses to exp_g1_self/3b/multiwait
+        _set_wr("exp_g2_cross", "v5_3b_search", 0.36)
+        _set_wr("exp_g2_cross", "v5_3c_sparring", 0.75)
+        _set_wr("exp_g2_cross", "v5_multiwait", 0.24)
+        _set_wr("exp_g2_cross", "v5_psro_g1_s1", 0.86)
+        _set_wr("exp_g2_cross", "v5_psro_g1_s2", 0.63)
+        _set_wr("exp_g2_cross", "exp_g1_self", 0.32)
+        _set_wr("exp_g2_cross", "v5_psro_g2_s1", 0.98)
+        _set_wr("exp_g2_cross", "v5_psro_g2_s2", 0.95)
+        _set_wr("exp_g2_cross", "exp_g2_self", 0.61)
+
+        # Populate all 45 pairs into cache under LEGACY mask_v4, then migrate to mask_v5!
+        cache_p = log_dir / "payoff_matrix.json"
+        cache = PayoffMatrixCache(cache_p)
+        games = 400
+        seed_start, seed_end = 110001, 110200
+        for i in range(10):
+            for j in range(i + 1, 10):
+                wr = float(M10[i, j])
+                w = int(round(wr * games))
+                cache.put_symmetric_pair(
+                    shas_by_name[names10[i]],
+                    shas_by_name[names10[j]],
+                    sim_h,
+                    mask_v4,
+                    games,
+                    seed_start,
+                    seed_end,
+                    {"w": w, "d": 0, "l": games - w, "avg_r": 13.0, "r20_pct": 0.0, "upg_farm_p1": 0.0, "net_max_20": 0.0},
+                )
+        cache.save()
+
+        shas10 = [shas_by_name[nm] for nm in names10]
+        assert len(cache.missing_pairs(shas10, sim_h, mask_v5, games, seed_start, seed_end)) == 45
+        migrated = cache.migrate_mask_version(mask_v4, mask_v5, auto_save=True)
+        assert migrated == 90
+        cache_check = PayoffMatrixCache(cache_p)
+        assert len(cache_check.missing_pairs(shas10, sim_h, mask_v5, games, seed_start, seed_end)) == 0
+        assert mask_v4 not in cache_p.read_text(encoding="utf-8")
+
+        # Helper to write a .done_ marker and exp_eval JSON
+        def _mark(stage: str) -> None:
+            (markers_dir / f".done_{stage}.json").write_text(json.dumps({"stage": stage}), encoding="utf-8")
+
+        def _write_exp_eval(stage: str, wr_pct: float) -> None:
+            _mark(stage)
+            aw = int(round((wr_pct / 100.0) * games))
+            payload = {
+                "h2h": {
+                    "pairs": [
+                        {
+                            "a_wins": aw,
+                            "draws": 0,
+                            "b_wins": games - aw,
+                            "wr_pct": wr_pct,
+                            "ci_lo_pct": max(0.0, wr_pct - 4.0),
+                            "ci_hi_pct": min(100.0, wr_pct + 4.0),
+                            "avg_round": 12.5,
+                        }
+                    ]
+                }
+            }
+            (exp_evals_dir / f"{stage}.json").write_text(json.dumps(payload), encoding="utf-8")
+
+        # Mark all Gen 1 and Gen 2 training/canary/exp_eval stages as completed
+        for st in (
+            "g1_train_v5_psro_g1_s1", "g1_train_v5_psro_g1_s2",
+            "g1_train_exp_g1_self", "g1_train_exp_g1_cross", "g1_canary_baked_w",
+            "g2_train_v5_psro_g2_s1", "g2_train_v5_psro_g2_s2",
+            "g2_train_exp_g2_self", "g2_train_exp_g2_cross", "g2_canary_baked_w",
+        ):
+            _mark(st)
+        for mem in names10[:5]:
+            _write_exp_eval(f"g1_exp_eval_exp_g1_self_vs_{mem}", 100.0 * float(M10[idx_of["exp_g1_self"], idx_of[mem]]))
+            _write_exp_eval(f"g1_exp_eval_exp_g1_cross_vs_{mem}", 40.0)
+        for mem in names10[:8]:
+            _write_exp_eval(f"g2_exp_eval_exp_g2_self_vs_{mem}", 100.0 * float(M10[idx_of["exp_g2_self"], idx_of[mem]]))
+            _write_exp_eval(f"g2_exp_eval_exp_g2_cross_vs_{mem}", 100.0 * float(M10[idx_of["exp_g2_cross"], idx_of[mem]]))
+
+        # Resume with --generations 4 --dry-run!
+        rep = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "4",
+                    "--updates-per-gen", "1000",
+                    "--seeds", "101", "202",
+                    "--enable-multi-wait",
+                    "--rollout-steps", "256",
+                    "--gae-lambda", "0.998",
+                    "--seed-pool-dir", str(seed_dir),
+                    "--eval-games", "400",
+                    "--search-every", "0",
+                    "--work-dir", str(work_dir),
+                    "--log-dir", str(log_dir),
+                    "--dry-run",
+                ]
+            )
+        )
+        assert rep["env"]["mask_version"] == mask_v5
+        g1, g2, g3, _ = rep["generations"]
+        # Zero re-runs & zero cache misses for Gen 1, Gen 2, and Gen 3 pre-main (45/45 hits!)
+        g1_g2_cmds = [c for c in rep["commands"] if c["stage"].startswith("g1_") or c["stage"].startswith("g2_")]
+        assert all(c["skipped"] for c in g1_g2_cmds), [c["stage"] for c in g1_g2_cmds if not c["skipped"]]
+        assert g1["cache_misses"] == 0 and g2["cache_misses"] == 0
+        assert g3["pre_cache_hits"] == 45 and g3["pre_cache_misses"] == 0
+        assert [e["name"] for e in g3["population_start"]] == names10
+        assert g3["nash"]["weights"]["exp_g2_cross"] > 0.45
+        assert g3["nash"]["weights"]["v5_psro_g2_s1"] == 0.0
+        # Gen 3 main initializer MUST be v5_psro_g2_s1 (NOT exp_g2_cross!)
+        assert g3["main_init"]["name"] == "v5_psro_g2_s1", g3["main_init"]
+        g3_s1_cmd = next(c["cmd"] for c in rep["commands"] if c["stage"] == "g3_train_v5_psro_g3_s1")
+        assert Path(g3_s1_cmd[g3_s1_cmd.index("--init-ckpt") + 1]) == work_dir / "v5_psro_g2_s1" / "latest.pt"
+        assert g3_s1_cmd[g3_s1_cmd.index("--payoff-json") + 1].endswith("payoff_gen3.json")
+
+
 if __name__ == "__main__":
     test_exact_nash_rps_dominant_cyclic_and_step3()
     print("[PASS] test_exact_nash_rps_dominant_cyclic_and_step3")
@@ -978,4 +1313,8 @@ if __name__ == "__main__":
     print("[PASS] test_r8_bug4_step3_ordering_includes_trained_mains_before_exploiters")
     test_r8_rand_lock_rust_per_env_and_1103_ckpt_eval_compat()
     print("[PASS] test_r8_rand_lock_rust_per_env_and_1103_ckpt_eval_compat")
+    test_r9_select_main_init_member_and_mask_provenance()
+    print("[PASS] test_r9_select_main_init_member_and_mask_provenance")
+    test_r9_resume_gen3_4_cache_migration_and_45_hits()
+    print("[PASS] test_r9_resume_gen3_4_cache_migration_and_45_hits")
     print("ALL NASH-PSRO & RANDLOCK CPU TESTS PASSED.")

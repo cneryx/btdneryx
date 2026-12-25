@@ -3,13 +3,13 @@
   "schema": "v5_nash_payoff_v1",
   "env": {
     "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
-    "mask_version": "v4-mask-2026.5-ace2s-24sends"
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends"
   },
   "meta": {
     "generation": 1,
     "phase": "post_main",
     "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
-    "mask_version": "v4-mask-2026.5-ace2s-24sends",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
     "games_per_pair": 400,
     "solver": "simplex_lp",
     "paths": {
