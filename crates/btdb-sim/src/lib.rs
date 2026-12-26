@@ -57,12 +57,12 @@ pub use tower::{AceFlightPath, TargetMode, TowerKind};
 pub use v5_mdp::{
     apply_v5_rl_toggle_cooldowns, compute_v5_masks_into, compute_v5_masks_into_ext,
     decode_v5_action, extract_observation_v5_into, extract_v5_pair_bf16, fine64_to_micro16,
-    round_send_mask_and_costs, step_v5_one_macro_frame, step_v5_one_macro_frame_rl,
-    validate_intent_and_cost, write_v5_private_intent_bf16, write_v5_private_intent_f32,
-    ReserveTarget, V5Action, V5PlaceMode, V5PlayerMdpState, V5_ACE_PATH_MASK_COOLDOWN_S,
-    V5_ACTION_NAMES, V5_MASK_VERSION, V5_MICRO_CELLS, V5_NUM_PTR_TYPES, V5_NUM_SENDS,
-    V5_NUM_TYPES, V5_PLACE_TYPES, V5_PTR_TYPE_START, V5_SEND_TYPE_START,
-    V5_SIM2REAL_PRIVILEGED_TAIL_INDICES, V5_TARGET_TOGGLE_MASK_COOLDOWN_S,
+    has_v5_wait_emergency, round_send_mask_and_costs, step_v5_one_macro_frame,
+    step_v5_one_macro_frame_rl, validate_intent_and_cost, write_v5_private_intent_bf16,
+    write_v5_private_intent_f32, ReserveTarget, V5Action, V5PlaceMode, V5PlayerMdpState,
+    V5_ACE_PATH_MASK_COOLDOWN_S, V5_ACTION_NAMES, V5_MASK_VERSION, V5_MICRO_CELLS,
+    V5_NUM_PTR_TYPES, V5_NUM_SENDS, V5_NUM_TYPES, V5_PLACE_TYPES, V5_PTR_TYPE_START,
+    V5_SEND_TYPE_START, V5_SIM2REAL_PRIVILEGED_TAIL_INDICES, V5_TARGET_TOGGLE_MASK_COOLDOWN_S,
 };
 
 #[cfg(test)]
@@ -2964,6 +2964,13 @@ mod tests {
         let h2 = compute_sim_hash_for_dir(&data_dir, None).expect("sim_hash 2");
         assert_eq!(h1.len(), 64, "SHA-256 hex digest must be 64 chars");
         assert_eq!(h1, h2, "sim_hash must be deterministic");
+        assert_eq!(
+            h1,
+            "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+            "Canonical Offside sim_hash must remain bit-identical across zero-sim-hash RL/bot upgrades"
+        );
+        assert_eq!(V5_OBS_DIM, 1102, "V5_OBS_DIM must stay 1102");
+        assert_eq!(V4_OBS_DIM, 1066, "V4_OBS_DIM must stay 1066");
 
         // Mutating BIA eco or map target_rbs must change the hash
         let (cfg, map) = load_test_env();
@@ -4102,6 +4109,68 @@ mod tests {
         assert!(
             st.players[0].lives > 0,
             "DfaReferenceBot must survive the Bloon-Boosted R13 Regrow Rainbow rush! lives={}, round={}",
+            st.players[0].lives,
+            st.round
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_survives_r13_13x_bloon_boosted_grouped_rainbows() {
+        let (cfg, map) = load_test_env();
+        let cache_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut bot0 = bots::DfaReferenceBot::new();
+        let mut bot1 = bots::DfaReferenceBot::new();
+        let mut act0 = Vec::new();
+        let mut act1 = Vec::new();
+        let mut max_plantations_p0 = 0usize;
+        let mut r13_flood_injected = false;
+        let grouped_rbw_idx = cfg
+            .bot_sends
+            .grouped_rainbows
+            .expect("GroupedRainbows send exists");
+
+        // Run mirror up to R15 at exact 6-tick macro cadence (3.33 Hz) and inject a massive
+        // non-regrow 13x GroupedRainbows (~41 Rainbows, ~1,927 RBE) + Bloon Boost flood at R13.0!
+        for tick in 0..8000 {
+            if st.is_done() || st.round >= 15 {
+                break;
+            }
+            if tick % 6 == 0 {
+                bot0.decide_into_with_oracle(&st, 0, Some(&oracle), &mut act0);
+                bot1.decide_into_with_oracle(&st, 1, Some(&oracle), &mut act1);
+                if st.round == 13 && !r13_flood_injected && st.round_elapsed_s >= 0.5 {
+                    r13_flood_injected = true;
+                    st.players[1].cash += 12000.0;
+                    let _ = st.apply_action(1, Action::BloonBoost);
+                    for _ in 0..13 {
+                        st.players[1].send_cooldowns[grouped_rbw_idx] = 0.0;
+                        let _ = st.apply_action(1, Action::SendBloon { send_idx: grouped_rbw_idx });
+                    }
+                }
+                st.step(&act0, &act1);
+            } else {
+                st.step(&[], &[]);
+            }
+            let n_plant = st.players[0]
+                .towers
+                .iter()
+                .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
+                .count();
+            if n_plant > max_plantations_p0 {
+                max_plantations_p0 = n_plant;
+            }
+        }
+        assert!(r13_flood_injected, "Match must reach R13 to test 13x GroupedRainbows flood");
+        assert!(
+            max_plantations_p0 >= 2,
+            "DfaReferenceBot must build >= 2x 2-0+ Plantations before R13, got {max_plantations_p0}"
+        );
+        assert!(
+            st.players[0].lives > 0,
+            "DfaReferenceBot must survive Bloon-Boosted R13 13x GroupedRainbows flood! lives={}, round={}",
             st.players[0].lives,
             st.round
         );

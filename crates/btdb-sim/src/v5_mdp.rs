@@ -789,6 +789,53 @@ pub fn compute_v5_masks_into_ext(
     }
 }
 
+/// Returns `true` when player `player_idx` faces an immediate live emergency:
+/// either any live MOAB-class bloon on own track (`moab_hp > 0.0`) OR severe late-track
+/// sent pressure (`sent_rbe_55 > 120.0`). Used to force `wait_rem = 1` / immediate wake
+/// from `Wait4`/`Wait12` sleep so V5 policies never freeze through GZ/SMFC emergencies.
+#[inline]
+pub fn has_v5_wait_emergency(state: &MatchState, player_idx: usize) -> bool {
+    let p = &state.players[player_idx];
+    if p.bloons.is_empty() {
+        return false;
+    }
+    let bcfg = &state.config.bloons;
+    let map = &state.map;
+    let single_lane = map.single_lane;
+    let same_paths = map.same_paths;
+    let inv_ai_len = 1.0 / map.ai_path.total_length.max(1.0);
+    let inv_sent_len = if same_paths {
+        inv_ai_len
+    } else {
+        1.0 / map.sent_path.total_length.max(1.0)
+    };
+    let mut sent_rbe_55 = 0.0_f32;
+    for b in &p.bloons {
+        let k = b.kind as usize;
+        if bcfg.is_moab[k] && b.hp > 0 {
+            return true;
+        }
+        if b.is_sent {
+            let inv_len = if single_lane {
+                if same_paths {
+                    inv_ai_len
+                } else {
+                    inv_sent_len
+                }
+            } else {
+                1.0 / map.path_for_lane(true, b.lane_idx).total_length.max(1.0)
+            };
+            if b.dist * inv_len >= 0.55 {
+                sent_rbe_55 += bcfg.rbe[k] as f32;
+                if sent_rbe_55 > 120.0 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Decodes a V5 action for an awake player, updates `mdp.wait_rem` & `mdp.reserved_intent`,
 /// and returns the immediate `Action` to execute on tick 0 of this macro frame.
 pub fn decode_v5_action(
@@ -807,11 +854,11 @@ pub fn decode_v5_action(
             Action::Noop
         }
         1 => {
-            mdp.wait_rem = 4;
+            mdp.wait_rem = if has_v5_wait_emergency(state, player_idx) { 1 } else { 4 };
             Action::Noop
         }
         2 => {
-            mdp.wait_rem = 12;
+            mdp.wait_rem = if has_v5_wait_emergency(state, player_idx) { 1 } else { 12 };
             Action::Noop
         }
         3..=5 => {
@@ -1162,7 +1209,8 @@ pub fn step_v5_one_macro_frame_rl(
             || life_lost
             || opp_bb_activated
             || new_sent_spawned
-            || intent_wake[pi];
+            || intent_wake[pi]
+            || has_v5_wait_emergency(state, pi);
     }
     woke
 }
@@ -1479,5 +1527,84 @@ mod tests {
         step_v5_one_macro_frame_rl(&mut st, &mut mdp, Action::Noop, &[], 6, 10000, false, &mut scratch);
         compute_v5_masks_into(&st, 0, &mut mdp[0], V5PlaceMode::ResUNetMicro, 0, None, Some(&lc), s_mask, &s_costs, &mut tmask, &mut pmask);
         assert_ne!(pmask[7] | pmask[9], 0, "SetAce* must unlock after >= 2.0s");
+    }
+
+    #[test]
+    fn v5_wait12_wakes_immediately_on_live_moab_or_late_sent_pressure() {
+        let (cfg, map) = load_env();
+        let mut scratch = SpatialScratch::new();
+
+        // 1. Calm board -> Wait12 sleeps for 12 frames and does NOT falsely wake on empty track
+        let mut st_calm = MatchState::new_at_round(cfg.clone(), map.clone(), 18);
+        st_calm.pregame_remaining_s = 100.0;
+        let mut mdp = [V5PlayerMdpState::new(); 2];
+        decode_v5_action(
+            &st_calm, 0, V5Action { action_type: 2, arg1: 0, arg2: 0 },
+            &mut mdp[0], V5PlaceMode::ResUNetMicro, None,
+        );
+        assert_eq!(mdp[0].wait_rem, 12, "Wait12 on calm track should set wait_rem = 12");
+        let woke_calm = step_v5_one_macro_frame(&mut st_calm, &mut mdp, Action::Noop, &[], 6, 10000, &mut scratch);
+        assert!(!woke_calm[0], "Calm track should not trigger emergency wake");
+
+        // 2. Live MOAB on own track -> Wait12 & Wait4 force wait_rem = 1 AND step wakes immediately!
+        let mut st_moab = MatchState::new_at_round(cfg.clone(), map.clone(), 18);
+        st_moab.pregame_remaining_s = 100.0;
+        let bid = st_moab.players[0].alloc_id();
+        let moab = crate::bloon::Bloon::spawn(
+            bid, crate::config::BloonKind::Moab, crate::config::BloonKind::Moab,
+            100.0, true, false, false, 18, &cfg.bloons, &map,
+        );
+        st_moab.players[0].bloons.push(moab);
+        assert!(has_v5_wait_emergency(&st_moab, 0));
+
+        let mut mdp_m = [V5PlayerMdpState::new(); 2];
+        decode_v5_action(
+            &st_moab, 0, V5Action { action_type: 2, arg1: 0, arg2: 0 },
+            &mut mdp_m[0], V5PlaceMode::ResUNetMicro, None,
+        );
+        assert_eq!(mdp_m[0].wait_rem, 1, "Wait12 must clamp wait_rem = 1 when live MOAB is on track");
+        decode_v5_action(
+            &st_moab, 0, V5Action { action_type: 1, arg1: 0, arg2: 0 },
+            &mut mdp_m[0], V5PlaceMode::ResUNetMicro, None,
+        );
+        assert_eq!(mdp_m[0].wait_rem, 1, "Wait4 must clamp wait_rem = 1 when live MOAB is on track");
+        mdp_m[0].wait_rem = 12; // Simulate MOAB spawning mid-sleep
+        let woke_moab = step_v5_one_macro_frame(&mut st_moab, &mut mdp_m, Action::Noop, &[], 6, 10000, &mut scratch);
+        assert!(woke_moab[0], "Sleeping Wait12 must wake immediately when live MOAB is on track");
+
+        // 3. Sent bloons > 120 RBE: early track (< 0.55) does NOT wake; crossing >= 0.55 wakes immediately!
+        let mut st_sent = MatchState::new_at_round(cfg.clone(), map.clone(), 13);
+        st_sent.pregame_remaining_s = 100.0;
+        let sent_len = map.sent_path.total_length;
+        // 3 Rainbows = 3 * 47 = 141 RBE > 120.0
+        for i in 0..3 {
+            let id = st_sent.players[0].alloc_id();
+            let b = crate::bloon::Bloon::spawn(
+                id, crate::config::BloonKind::Rainbow, crate::config::BloonKind::Rainbow,
+                sent_len * 0.15 + (i as f32) * 4.0, true, false, false, 13, &cfg.bloons, &map,
+            );
+            st_sent.players[0].bloons.push(b);
+        }
+        assert!(!has_v5_wait_emergency(&st_sent, 0), "Early-track sent bloons (< 0.55) should not trigger sent_rbe_55 wake");
+        let mut mdp_s = [V5PlayerMdpState::new(); 2];
+        decode_v5_action(
+            &st_sent, 0, V5Action { action_type: 2, arg1: 0, arg2: 0 },
+            &mut mdp_s[0], V5PlaceMode::ResUNetMicro, None,
+        );
+        assert_eq!(mdp_s[0].wait_rem, 12);
+
+        // Advance those 3 sent Rainbows past frac = 0.55 -> sent_rbe_55 = 141 > 120.0 -> immediate wake!
+        for b in &mut st_sent.players[0].bloons {
+            b.dist = sent_len * 0.58;
+        }
+        assert!(has_v5_wait_emergency(&st_sent, 0), "sent_rbe_55 > 120.0 must trigger wait emergency");
+        decode_v5_action(
+            &st_sent, 0, V5Action { action_type: 2, arg1: 0, arg2: 0 },
+            &mut mdp_s[0], V5PlaceMode::ResUNetMicro, None,
+        );
+        assert_eq!(mdp_s[0].wait_rem, 1, "Wait12 must force wait_rem = 1 when sent_rbe_55 > 120.0");
+        mdp_s[0].wait_rem = 12;
+        let woke_sent = step_v5_one_macro_frame(&mut st_sent, &mut mdp_s, Action::Noop, &[], 6, 10000, &mut scratch);
+        assert!(woke_sent[0], "Sleeping Wait12 must wake immediately when sent_rbe_55 > 120.0");
     }
 }

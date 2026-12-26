@@ -11,7 +11,8 @@ use btdb_sim::{
     extract_observation_into_bf16_cached, extract_observation_v3_into,
     extract_observation_v4_into, extract_observation_v4_into_bf16_cached,
     extract_observations_both_into, extract_observations_both_into_bf16, extract_v5_pair_bf16,
-    fine64_to_micro16, step_v5_one_macro_frame_rl, write_extra_econ_scalars_bf16, AceFlightPath,
+    fine64_to_micro16, has_v5_wait_emergency, step_v5_one_macro_frame_rl,
+    write_extra_econ_scalars_bf16, AceFlightPath,
     Action, BattleMap, GameConfig, LiveCoarseMasks, MapConfig, MatchState, MatchStateSnapshot,
     OffsideMap, PlacementOracleConfig, ReplayFile, RoleOracleResult, SpatialScratch, TacticalZones,
     TargetMode, TowerKind, V5Action, V5OracleCandidates, V5PlaceMode, V5PlayerMdpState, Winner,
@@ -2033,6 +2034,23 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     9 => if (blk & 1) == 0 { 9 } else { 12 },                     //  1/32 Hard Meta (NFM/HFI)
                     30 => if (blk & 1) == 0 { 12 } else { 9 },                    //  1/32 Hard Meta (HFI/NFM)
                     _ => 0,                                                       // 20/32 External Neural
+                }
+            }
+            28 => {
+                // R14 High-External Offside-Specialist Bot Anchor (81.25% External Neural + 18.75% Hard Bot Anchor):
+                //   - 26/32 (81.250%): External neural policies (0) — 416/512 envs (+30% neural PFSP slots vs mode=27!)
+                //   -  4/32 (12.500%): Native DfaReferenceBot (22) — slots 2, 11, 18, 27 (2 even, 2 odd)
+                //   -  1/32 ( 3.125%): ProFarmBot (5) — slot 6 (even)
+                //   -  1/32 ( 3.125%): Rotating Hard Meta Bot (NFM=9 / HFI=12 / TFW=7) — slot 23 (odd)
+                // Exact 3-even / 3-odd bot-slot parity preserves uniform modulo distribution across M=30 map pools!
+                const META_ROT: [u8; 3] = [9, 12, 7];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    2 | 11 | 18 | 27 => 22,                                       //  4/32 DfaReferenceBot
+                    6 => 5,                                                       //  1/32 ProFarmBot
+                    23 => META_ROT[blk % META_ROT.len()],                         //  1/32 NFM / HFI / TFW
+                    _ => 0,                                                       // 26/32 External Neural
                 }
             }
             other => other,
@@ -7151,7 +7169,8 @@ impl VecOffsideEnv {
                                 || slot.state.players[pi].lives < lives_before[pi]
                                 || (!opp_bb_before[pi] && slot.state.players[1 - pi].bloon_boost_active_s > 0.0)
                                 || slot.state.players[pi].sent_groups_spawned != sent_before[pi]
-                                || intent_wake[pi];
+                                || intent_wake[pi]
+                                || has_v5_wait_emergency(&slot.state, pi);
                             if woke {
                                 slot.v5_mdp[pi].wait_rem = 0;
                             }
@@ -9357,5 +9376,46 @@ mod tests {
         slot_b.filter_bot_rush_lock_actions();
         assert_eq!(slot_b.bot_act_buf.len(), 1, "Slot B still locked until R24 > R18");
         assert!(matches!(slot_b.bot_act_buf[0], Action::SendBloon { send_idx } if send_idx == red_idx));
+    }
+
+    #[test]
+    fn mode28_high_external_anchor_slot_distribution_and_parity() {
+        let modes28 = assign_modes(512, 28);
+        assert_eq!(modes28.len(), 512);
+        let n_ext = modes28.iter().filter(|&&m| m == 0).count();
+        let n_dfaref = modes28.iter().filter(|&&m| m == 22).count();
+        let n_profarm = modes28.iter().filter(|&&m| m == 5).count();
+        let n_nfm = modes28.iter().filter(|&&m| m == 9).count();
+        let n_hfi = modes28.iter().filter(|&&m| m == 12).count();
+        let n_tfw = modes28.iter().filter(|&&m| m == 7).count();
+        assert_eq!(n_ext, 416, "mode=28 must allocate 26/32 = 416/512 external neural slots");
+        assert_eq!(n_dfaref, 64, "mode=28 must allocate 4/32 = 64/512 DfaReferenceBot slots");
+        assert_eq!(n_profarm, 16, "mode=28 must allocate 1/32 = 16/512 ProFarmBot slots");
+        assert_eq!(n_nfm + n_hfi + n_tfw, 16, "mode=28 must allocate 1/32 = 16/512 rotating Meta slots");
+        assert_eq!((n_nfm, n_hfi, n_tfw), (6, 5, 5));
+
+        // Exact 3-even / 3-odd bot-slot parity per 32-env block (for M=30 map pools!)
+        let mut even_bots = 0usize;
+        let mut odd_bots = 0usize;
+        for (i, &m) in modes28[..32].iter().enumerate() {
+            if m != 0 {
+                if i % 2 == 0 { even_bots += 1; } else { odd_bots += 1; }
+            }
+        }
+        assert_eq!((even_bots, odd_bots), (3, 3), "mode=28 must have exact 3-even/3-odd bot-slot parity");
+        assert_eq!(modes28[2], 22);
+        assert_eq!(modes28[11], 22);
+        assert_eq!(modes28[18], 22);
+        assert_eq!(modes28[27], 22);
+        assert_eq!(modes28[6], 5);
+        assert_eq!(modes28[23], 9);
+        assert_eq!(modes28[32 + 23], 12);
+        assert_eq!(modes28[64 + 23], 7);
+
+        // Verify mode=27 remains unchanged (320/512 external)
+        let modes27 = assign_modes(512, 27);
+        assert_eq!(modes27.iter().filter(|&&m| m == 0).count(), 320);
+        assert_eq!(V5_OBS_DIM, 1102);
+        assert_eq!(V4_OBS_DIM, 1066);
     }
 }

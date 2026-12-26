@@ -1277,12 +1277,12 @@ impl ProFarmBot {
                         }
                     }
                 } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                    let ace_spots = [(200.0, 240.0), (435.0, 465.0), (135.0, 145.0), (430.0, 120.0)];
-                    for &(ax, ay) in &ace_spots {
-                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
-                            actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
-                            return;
-                        }
+                    const OFFSIDE_ACE_SPOTS: [(f32, f32); 4] = [
+                        (200.0, 240.0), (435.0, 465.0), (135.0, 145.0), (430.0, 120.0),
+                    ];
+                    if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &OFFSIDE_ACE_SPOTS) {
+                        actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                        return;
                     }
                 } else if sell_cheapest_farm(actions) {
                     return;
@@ -1332,17 +1332,20 @@ impl ProFarmBot {
         // Pre-place full 7 Fan Club Dart Monkeys (exact BTDB1 v6.23 smfc_max_targets = 7!) on R16+ on high-coverage spots
         let fan_darts = darts.iter().filter(|&&di| p.towers[di].path1 < 3).count();
         if state.round >= 16 && fan_darts < 7 && p.cash >= cfg.towers.dart_monkey.base_cost + 400.0 {
-            let fan_spots = [
+            const OFFSIDE_FAN_SPOTS: [(f32, f32); 8] = [
                 (294.0, 256.0), (238.0, 316.0), (348.0, 384.0), (358.0, 260.0),
                 (268.0, 474.0), (344.0, 190.0), (170.0, 454.0), (354.0, 520.0),
             ];
-            let f_start = fan_darts % fan_spots.len();
-            for k in 0..fan_spots.len() {
-                let (px, py) = fan_spots[(f_start + k) % fan_spots.len()];
-                if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, px, py) {
-                    actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
-                    return;
-                }
+            if let Some((x, y)) = pick_offside_or_spatial_dart_spot(
+                state,
+                player_idx,
+                &OFFSIDE_FAN_SPOTS,
+                fan_darts,
+                false,
+                24.0,
+            ) {
+                actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                return;
             }
         }
 
@@ -1376,7 +1379,7 @@ impl ProFarmBot {
         if want_ods {
             if aces.is_empty() {
                 if p.cash >= cfg.towers.monkey_ace.base_cost {
-                    if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, 200.0, 240.0) {
+                    if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &[(200.0, 240.0)]) {
                         actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                         return;
                     }
@@ -1413,7 +1416,7 @@ impl ProFarmBot {
                         }
                     }
                 } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                    if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, 435.0, 465.0) {
+                    if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &[(435.0, 465.0)]) {
                         actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                         return;
                     }
@@ -1429,7 +1432,7 @@ impl ProFarmBot {
                         }
                     }
                 } else if aces.len() < 2 && p.cash >= cfg.towers.monkey_ace.base_cost + 2000.0 {
-                    if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, 135.0, 145.0) {
+                    if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &[(135.0, 145.0)]) {
                         actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                         return;
                     }
@@ -2013,6 +2016,99 @@ fn pick_spatial_farm_spot(state: &MatchState, player_idx: usize) -> Option<(f32,
         }
     }
     best_pos
+}
+
+/// Picks a high-coverage map-agnostic Monkey Ace spot from `tactical_zones` / `SpatialGrid`.
+fn pick_spatial_ace_spot(state: &MatchState, player_idx: usize) -> Option<(f32, f32)> {
+    let map = &state.map;
+    let p = &state.players[player_idx];
+    let cfg = &state.config;
+    let tz = &map.tactical_zones;
+    for i in 0..crate::map::NUM_ACE_ZONES {
+        if tz.ace_valid[i] {
+            let [x, y] = tz.ace_zones[i];
+            if p.can_place_tower(TowerKind::MonkeyAce, x, y, map, cfg) {
+                return Some((x, y));
+            }
+        }
+    }
+    let sg = &map.spatial_grid;
+    let live = sg.compute_coarse_masks(&p.towers, &cfg.towers);
+    let amask = &live.coarse[2];
+    let mut best_pos: Option<(f32, f32)> = None;
+    let mut best_score = f32::NEG_INFINITY;
+    for w in 0..crate::map::SPATIAL_WORDS {
+        let mut bits = amask[w];
+        while bits != 0 {
+            let tz_i = bits.trailing_zeros() as usize;
+            let idx = (w << 6) + tz_i;
+            bits &= bits - 1;
+            if idx >= crate::map::SPATIAL_CELLS {
+                break;
+            }
+            let f = sg.cell_feats[idx];
+            let score = f[5] + 0.5 * f[4] - 0.3 * f[3];
+            if score <= best_score {
+                continue;
+            }
+            let fbits = sg.fine_mask_for_cell(2, idx, &p.towers, &cfg.towers);
+            if fbits == 0 {
+                continue;
+            }
+            let sub = fbits.trailing_zeros() as usize;
+            let [ax, ay] = sg.cell_sub_to_xy(idx, sub);
+            best_score = score;
+            best_pos = Some((ax, ay));
+        }
+    }
+    best_pos.or_else(|| {
+        find_best_spot(
+            state,
+            player_idx,
+            TowerKind::MonkeyAce,
+            0.5 * map.width,
+            0.5 * map.height,
+        )
+    })
+}
+
+/// Guards hardcoded Offside Monkey Ace coordinates with `map.slug == "offside"` and falls back
+/// to map-agnostic `pick_spatial_ace_spot` on all non-Offside maps.
+fn pick_offside_or_spatial_ace_spot(
+    state: &MatchState,
+    player_idx: usize,
+    offside_pts: &[(f32, f32)],
+) -> Option<(f32, f32)> {
+    if state.map.slug == "offside" {
+        for &(ax, ay) in offside_pts {
+            if let Some(pos) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
+                return Some(pos);
+            }
+        }
+    }
+    pick_spatial_ace_spot(state, player_idx)
+}
+
+/// Guards hardcoded Offside Dart Monkey coordinates with `map.slug == "offside"` and falls back
+/// to map-agnostic `pick_spatial_dart_spot` on all non-Offside maps.
+fn pick_offside_or_spatial_dart_spot(
+    state: &MatchState,
+    player_idx: usize,
+    offside_pts: &[(f32, f32)],
+    start_idx: usize,
+    prefer_straight: bool,
+    min_sep_px: f32,
+) -> Option<(f32, f32)> {
+    if state.map.slug == "offside" && !offside_pts.is_empty() {
+        let s = start_idx % offside_pts.len();
+        for k in 0..offside_pts.len() {
+            let (dx, dy) = offside_pts[(s + k) % offside_pts.len()];
+            if let Some(pos) = find_best_spot(state, player_idx, TowerKind::DartMonkey, dx, dy) {
+                return Some(pos);
+            }
+        }
+    }
+    pick_spatial_dart_spot(state, player_idx, prefer_straight, min_sep_px)
 }
 
 /// Ultra-Greedy Minimum-Cost Exploiter Bot (Mode 19, calibrated for authentic BTDB1 v6.24 hitboxes):
@@ -2738,11 +2834,12 @@ impl GrandmasterDfaBot {
                         }
                     }
                 } else if p.cash >= gz_full_cost {
-                    for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
-                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
-                            actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
-                            return;
-                        }
+                    const OFFSIDE_GM_ACES: [(f32, f32); 4] = [
+                        (252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0),
+                    ];
+                    if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &OFFSIDE_GM_ACES) {
+                        actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                        return;
                     }
                 } else if let Some(&ai) = aces.iter().find(|&&ai| p.towers[ai].path2 == 4 && p.towers[ai].ability_cooldown > 3.0) {
                     let gz_sell = p.towers[ai].total_invested * cfg.towers.sell_ratio;
@@ -2941,11 +3038,12 @@ impl GrandmasterDfaBot {
                             }
                         }
                     } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                        for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
-                            if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
-                                actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
-                                return;
-                            }
+                        const OFFSIDE_GM_ACES: [(f32, f32); 4] = [
+                            (252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0),
+                        ];
+                        if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &OFFSIDE_GM_ACES) {
+                            actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                            return;
                         }
                     } else if !farms.is_empty() {
                         if let Some(&fi) = farms.iter().min_by(|&&x, &&y| p.towers[x].total_invested.total_cmp(&p.towers[y].total_invested)) {
@@ -2963,11 +3061,19 @@ impl GrandmasterDfaBot {
                             }
                         }
                     } else if p.cash >= cfg.towers.dart_monkey.base_cost {
-                        for &(dx, dy) in &[(294.0, 256.0), (238.0, 316.0), (268.0, 474.0), (170.0, 454.0), (354.0, 520.0)] {
-                            if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::DartMonkey, dx, dy) {
-                                actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
-                                return;
-                            }
+                        const OFFSIDE_GM_DARTS: [(f32, f32); 5] = [
+                            (294.0, 256.0), (238.0, 316.0), (268.0, 474.0), (170.0, 454.0), (354.0, 520.0),
+                        ];
+                        if let Some((x, y)) = pick_offside_or_spatial_dart_spot(
+                            state,
+                            player_idx,
+                            &OFFSIDE_GM_DARTS,
+                            0,
+                            false,
+                            24.0,
+                        ) {
+                            actions.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                            return;
                         }
                     }
                 }
@@ -3144,11 +3250,12 @@ impl GrandmasterDfaBot {
                         }
                     }
                 } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                    for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
-                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
-                            actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
-                            return;
-                        }
+                    const OFFSIDE_GM_ACES: [(f32, f32); 4] = [
+                        (252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0),
+                    ];
+                    if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &OFFSIDE_GM_ACES) {
+                        actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                        return;
                     }
                 }
             }
@@ -3163,11 +3270,12 @@ impl GrandmasterDfaBot {
                         }
                     }
                 } else if p.cash >= cfg.towers.monkey_ace.base_cost {
-                    for &(ax, ay) in &[(252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0)] {
-                        if let Some((x, y)) = find_best_spot(state, player_idx, TowerKind::MonkeyAce, ax, ay) {
-                            actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
-                            return;
-                        }
+                    const OFFSIDE_GM_ACES: [(f32, f32); 4] = [
+                        (252.0, 472.0), (252.0, 496.0), (240.0, 320.0), (200.0, 240.0),
+                    ];
+                    if let Some((x, y)) = pick_offside_or_spatial_ace_spot(state, player_idx, &OFFSIDE_GM_ACES) {
+                        actions.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
+                        return;
                     }
                 }
             }
@@ -4866,6 +4974,12 @@ struct DfaRefBloonStats {
     rbe_55: f32,
     rbe_65: f32,
     rbe_75: f32,
+    non_moab_rbe: f32,
+    non_moab_rbe_40: f32,
+    non_moab_rbe_45: f32,
+    non_moab_rbe_55: f32,
+    non_moab_rbe_65: f32,
+    max_non_moab_frac: f32,
     max_frac: f32,
     max_layer: i32,
     max_layer_35: i32,
@@ -4874,6 +4988,11 @@ struct DfaRefBloonStats {
     has_lead: bool,
     moab_hp: f32,
     max_moab_frac: f32,
+    non_zomg_moab_hp: f32,
+    max_non_zomg_moab_frac: f32,
+    damaged_zomg_hp: f32,
+    max_damaged_zomg_frac: f32,
+    zomg_max_frac: f32,
 }
 
 impl DfaRefBloonStats {
@@ -5076,56 +5195,7 @@ impl DfaReferenceBot {
     }
 
     fn pick_spatial_ace_spot(state: &MatchState, player_idx: usize) -> Option<(f32, f32)> {
-        let map = &state.map;
-        let p = &state.players[player_idx];
-        let cfg = &state.config;
-        let tz = &map.tactical_zones;
-        for i in 0..crate::map::NUM_ACE_ZONES {
-            if tz.ace_valid[i] {
-                let [x, y] = tz.ace_zones[i];
-                if p.can_place_tower(TowerKind::MonkeyAce, x, y, map, cfg) {
-                    return Some((x, y));
-                }
-            }
-        }
-        let sg = &map.spatial_grid;
-        let live = sg.compute_coarse_masks(&p.towers, &cfg.towers);
-        let amask = &live.coarse[2];
-        let mut best_pos: Option<(f32, f32)> = None;
-        let mut best_score = f32::NEG_INFINITY;
-        for w in 0..crate::map::SPATIAL_WORDS {
-            let mut bits = amask[w];
-            while bits != 0 {
-                let tz_i = bits.trailing_zeros() as usize;
-                let idx = (w << 6) + tz_i;
-                bits &= bits - 1;
-                if idx >= crate::map::SPATIAL_CELLS {
-                    break;
-                }
-                let f = sg.cell_feats[idx];
-                let score = f[5] + 0.5 * f[4] - 0.3 * f[3];
-                if score <= best_score {
-                    continue;
-                }
-                let fbits = sg.fine_mask_for_cell(2, idx, &p.towers, &cfg.towers);
-                if fbits == 0 {
-                    continue;
-                }
-                let sub = fbits.trailing_zeros() as usize;
-                let [ax, ay] = sg.cell_sub_to_xy(idx, sub);
-                best_score = score;
-                best_pos = Some((ax, ay));
-            }
-        }
-        best_pos.or_else(|| {
-            find_best_spot(
-                state,
-                player_idx,
-                TowerKind::MonkeyAce,
-                0.5 * map.width,
-                0.5 * map.height,
-            )
-        })
+        pick_spatial_ace_spot(state, player_idx)
     }
 
     fn pick_spot(
@@ -5415,11 +5485,55 @@ impl DfaReferenceBot {
                 if frac > st_ref.max_moab_frac {
                     st_ref.max_moab_frac = frac;
                 }
+                if matches!(b.kind, BloonKind::Zomg) {
+                    if frac > st_ref.zomg_max_frac {
+                        st_ref.zomg_max_frac = frac;
+                    }
+                    if b.hp <= 400 {
+                        st_ref.damaged_zomg_hp += b.hp as f32;
+                        if frac > st_ref.max_damaged_zomg_frac {
+                            st_ref.max_damaged_zomg_frac = frac;
+                        }
+                    }
+                } else {
+                    st_ref.non_zomg_moab_hp += b.hp as f32;
+                    if frac > st_ref.max_non_zomg_moab_frac {
+                        st_ref.max_non_zomg_moab_frac = frac;
+                    }
+                }
+            } else {
+                st_ref.non_moab_rbe += rbe;
+                if frac > st_ref.max_non_moab_frac {
+                    st_ref.max_non_moab_frac = frac;
+                }
+                if frac >= 0.40 {
+                    st_ref.non_moab_rbe_40 += rbe;
+                }
+                if frac >= 0.45 {
+                    st_ref.non_moab_rbe_45 += rbe;
+                }
+                if frac >= 0.55 {
+                    st_ref.non_moab_rbe_55 += rbe;
+                }
+                if frac >= 0.65 {
+                    st_ref.non_moab_rbe_65 += rbe;
+                }
             }
         }
 
         let total_moab_hp = ai.moab_hp + sent.moab_hp;
         let max_moab_frac = ai.max_moab_frac.max(sent.max_moab_frac);
+        let total_non_zomg_moab_hp = ai.non_zomg_moab_hp + sent.non_zomg_moab_hp;
+        let max_non_zomg_moab_frac = ai.max_non_zomg_moab_frac.max(sent.max_non_zomg_moab_frac);
+        let total_zomg_max_frac = ai.zomg_max_frac.max(sent.zomg_max_frac);
+        let camo_upg_cost_20 = tcfg.dart_monkey.path1_costs[0] + tcfg.dart_monkey.path1_costs[1];
+        let camo_cost_for = |p1: u8| -> f32 {
+            match p1 {
+                0 => tcfg.dart_monkey.path1_costs[0] + tcfg.dart_monkey.path1_costs[1],
+                1 => tcfg.dart_monkey.path1_costs[1],
+                _ => 0.0,
+            }
+        };
         let early_pink_pressure = rnd <= 9 && (sent.max_layer >= 4 || sent.rbe >= 18.0);
         let lead_pressure = sent.has_lead || (rnd >= 11 && sent.max_layer >= 7 && sent.rbe >= 35.0);
         let r11_12_core_online = (n_juggs_t4 >= 2 && (n_trips + n_smfcs) >= 2)
@@ -5505,28 +5619,30 @@ impl DfaReferenceBot {
                     || sent.rbe >= 600.0 * rbs_scale
             };
         let massive_r13_flood = massive_r11_12_zebra || massive_r13_17_flood;
-        let moab_lethal = (sent.moab_hp >= 350.0 && sent.max_moab_frac >= 0.35)
-            || (sent.moab_hp >= 120.0 && sent.max_moab_frac >= 0.55)
-            || (sent.moab_hp >= 120.0
-                && sent.max_moab_frac >= 0.40
+        let moab_lethal = (sent.non_zomg_moab_hp >= 350.0 && sent.max_non_zomg_moab_frac >= 0.35)
+            || (sent.non_zomg_moab_hp >= 120.0 && sent.max_non_zomg_moab_frac >= 0.55)
+            || (sent.non_zomg_moab_hp >= 120.0
+                && sent.max_non_zomg_moab_frac >= 0.40
                 && !smfc_active_now
                 && ready_smfc.is_none())
-            || (total_moab_hp >= 550.0 && max_moab_frac >= 0.42);
-        let bloon_lethal = (sent.max_layer_35 >= 10 && sent.rbe_40 >= 180.0)
-            || (sent.max_layer_35 >= 8 && sent.rbe_40 >= 260.0 && !smfc_active_now)
+            || (total_non_zomg_moab_hp >= 550.0 && max_non_zomg_moab_frac >= 0.42)
+            || (sent.damaged_zomg_hp > 0.0 && sent.max_damaged_zomg_frac >= 0.40)
+            || total_zomg_max_frac >= 0.65;
+        let bloon_lethal = (sent.max_layer_35 >= 10 && sent.non_moab_rbe_40 >= 180.0)
+            || (sent.max_layer_35 >= 8 && sent.non_moab_rbe_40 >= 260.0 && !smfc_active_now)
             || (sent.has_regrow
                 && sent.max_layer >= 8
-                && sent.rbe >= 280.0
-                && sent.max_frac >= 0.40
+                && sent.non_moab_rbe >= 280.0
+                && sent.max_non_moab_frac >= 0.40
                 && !smfc_active_now)
-            || (sent.rbe_45 >= 260.0 && rnd >= 18)
-            || (sent.rbe_45 >= 320.0 && rnd >= 13 && !smfc_active_now)
-            || (sent.rbe_55 >= 140.0 && rnd >= 18)
-            || (sent.rbe_55 >= 180.0 && rnd >= 13)
-            || (sent.rbe_65 >= 110.0 && rnd >= 13)
-            || (ai.rbe_40 >= 180.0 && rnd >= 25)
-            || (ai.rbe_55 >= 260.0 && !smfc_active_now && ready_smfc.is_none())
-            || (ai.max_frac >= 0.78 && ai.rbe >= 160.0 && !smfc_active_now && ready_smfc.is_none());
+            || (sent.non_moab_rbe_45 >= 260.0 && rnd >= 18)
+            || (sent.non_moab_rbe_45 >= 320.0 && rnd >= 13 && !smfc_active_now)
+            || (sent.non_moab_rbe_55 >= 140.0 && rnd >= 18)
+            || (sent.non_moab_rbe_55 >= 180.0 && rnd >= 13)
+            || (sent.non_moab_rbe_65 >= 110.0 && rnd >= 13)
+            || (ai.non_moab_rbe_40 >= 180.0 && rnd >= 25)
+            || (ai.non_moab_rbe_55 >= 260.0 && !smfc_active_now && ready_smfc.is_none())
+            || (ai.max_non_moab_frac >= 0.78 && ai.non_moab_rbe >= 160.0 && !smfc_active_now && ready_smfc.is_none());
         let extreme_rush = moab_lethal || bloon_lethal;
 
         // =====================================================================
@@ -5534,15 +5650,19 @@ impl DfaReferenceBot {
         // =====================================================================
 
         // 1a. Trigger ready Ground Zero immediately on real threat
+        // Do NOT waste a $4,340 GZ nuke (400 dmg) on an intact 4,000 HP ZOMG shell at frac=0.25..0.55;
+        // let SMFC/ODS crack the ZOMG shell first, then nuke the BFB/MOAB/Ceramic insides (or damaged ZOMG <= 400 HP)!
         if let Some(gz) = ready_gz {
-            let gz_trigger = (sent.rbe >= 300.0 && sent.max_frac >= 0.30)
-                || sent.rbe_45 >= 150.0
-                || (sent.rbe_65 >= 80.0 && rnd >= 13)
-                || (sent.moab_hp >= 350.0 && sent.max_moab_frac >= 0.25)
-                || (sent.moab_hp >= 120.0 && sent.max_moab_frac >= 0.30 && !smfc_active_now)
-                || (total_moab_hp >= 350.0 && max_moab_frac >= 0.35)
-                || ai.rbe_55 >= 180.0
-                || (ai.max_frac >= 0.72 && ai.rbe >= 90.0);
+            let gz_trigger = (sent.non_moab_rbe >= 300.0 && sent.max_non_moab_frac >= 0.30)
+                || sent.non_moab_rbe_45 >= 150.0
+                || (sent.non_moab_rbe_65 >= 80.0 && rnd >= 13)
+                || (sent.non_zomg_moab_hp >= 350.0 && sent.max_non_zomg_moab_frac >= 0.25)
+                || (sent.non_zomg_moab_hp >= 120.0 && sent.max_non_zomg_moab_frac >= 0.30 && !smfc_active_now)
+                || (total_non_zomg_moab_hp >= 350.0 && max_non_zomg_moab_frac >= 0.35)
+                || (sent.damaged_zomg_hp > 0.0 && sent.max_damaged_zomg_frac >= 0.35)
+                || total_zomg_max_frac >= 0.65
+                || ai.non_moab_rbe_55 >= 180.0
+                || (ai.max_non_moab_frac >= 0.72 && ai.non_moab_rbe >= 90.0);
             if gz_trigger {
                 out.push(Action::ActivateAbility { tower_id: gz.id });
                 return;
@@ -5561,11 +5681,40 @@ impl DfaReferenceBot {
                     || ai.rbe_45 >= 160.0
                     || ai.rbe >= 350.0;
                 if smfc_trigger {
+                    let mut sim_cash_1b = cash;
+                    // When Camo bloons are on track, upgrade non-Camo fan darts (including SMFC itself!)
+                    // to 2-x Enhanced Eyesight in the same tick so SMFC never fires blind 0-0 darts!
+                    if sent.has_camo {
+                        let mut non_camo_fans: Vec<DfaRefTowerInfo> = darts
+                            .iter()
+                            .copied()
+                            .filter(|d| d.p1 < 2)
+                            .collect();
+                        non_camo_fans.sort_by(|a, b| {
+                            b.p2.cmp(&a.p2)
+                                .then_with(|| b.p1.cmp(&a.p1))
+                                .then_with(|| a.slot_key.cmp(&b.slot_key))
+                        });
+                        for d in non_camo_fans {
+                            let need = camo_cost_for(d.p1);
+                            if sim_cash_1b + 1e-4 >= need {
+                                for _ in d.p1..2 {
+                                    out.push(Action::Upgrade { tower_id: d.id, path: 0 });
+                                }
+                                sim_cash_1b -= need;
+                            }
+                        }
+                    }
+                    let pad_unit_cost = if sent.has_camo {
+                        dart_base + camo_upg_cost_20
+                    } else {
+                        dart_base
+                    };
                     let can_pad_darts = (n_non_jugg_darts < 6 && max_moab_frac < 0.32 && sent.max_frac < 0.48)
                         || (n_non_jugg_darts < 4 && max_moab_frac < 0.42 && sent.max_frac < 0.58)
                         || (n_non_jugg_darts <= 2 && max_moab_frac < 0.50 && sent.max_frac < 0.68);
                     if can_pad_darts && total_towers < 21 {
-                        if cash_eps >= dart_base {
+                        if sim_cash_1b + 1e-4 >= pad_unit_cost {
                             if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartSmfc) {
                                 out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                                 return;
@@ -5740,7 +5889,10 @@ impl DfaReferenceBot {
         // PRIORITY 2: EMERGENCY GZ ($17k SCREEN-WIPE) & BUY/RESELL-SMFC
         // =====================================================================
 
-        // 2a. Emergency Buy-Nuke-Sell Ground Zero FIRST when threat is screen-wipe lethal
+        // 2a. Emergency Buy-Nuke-Sell Ground Zero FIRST when threat is screen-wipe lethal — ATOMIC!
+        // Mirrors 2b's atomic multi-action sequence:
+        //   - Existing eligible Ace: Sell needed assets + UpgradeP2×(4-p2) + ActivateAbility in 1 tick (0.00s)!
+        //   - Fresh Ace: Sell needed assets + PlaceAce in tick T, then 4×UpgradeP2 + ActivateAbility in tick T+1 (0.30s)!
         if extreme_rush && ready_gz.is_none() {
             let tgt_ace = aces
                 .iter()
@@ -5762,49 +5914,88 @@ impl DfaReferenceBot {
                 .map(|d| d.sell_val)
                 .sum();
             let liquid = cash + cd_gz_sell + farm_sell;
-            let desperate = sent.max_frac >= 0.55
-                || max_moab_frac >= 0.50
-                || sent.rbe_55 >= 160.0
-                || (ai.max_frac >= 0.75 && ai.rbe >= 160.0)
-                || (ai.rbe_40 >= 180.0 && rnd >= 25);
+            let desperate = sent.max_non_moab_frac >= 0.55
+                || max_non_zomg_moab_frac >= 0.50
+                || total_zomg_max_frac >= 0.65
+                || sent.non_moab_rbe_55 >= 160.0
+                || (ai.max_non_moab_frac >= 0.75 && ai.non_moab_rbe >= 160.0)
+                || (ai.non_moab_rbe_40 >= 180.0 && rnd >= 25);
 
             if liquid >= gz_rem_cost - 1.0
                 || (desperate && (liquid + cd_smfc_sell + spare_dart_sell) >= gz_rem_cost - 1.0)
             {
-                if let Some(ta) = tgt_ace {
-                    if let Some(act) = try_upgrade(ta.idx, 1) {
-                        out.push(act);
-                        return;
-                    }
-                } else if total_towers < max_slots && cash_eps >= ace_base {
-                    if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::AceOds) {
-                        out.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
-                        return;
-                    }
+                let mut sell_candidates: Vec<(DfaRefTowerInfo, bool)> = Vec::new();
+                for a in aces.iter().copied().filter(|a| a.p2 >= 4 && !a.ab_ready) {
+                    sell_candidates.push((a, true));
                 }
-                if let Some(cg) = first_cd_gz {
-                    out.push(Action::Sell { tower_id: cg.id });
-                    return;
-                }
-                if let Some(cf) = cheapest_farm(&farms) {
-                    out.push(Action::Sell { tower_id: cf.id });
-                    return;
+                let mut sorted_farms = farms.clone();
+                sorted_farms.sort_by(|a, b| {
+                    a.p1.cmp(&b.p1)
+                        .then_with(|| a.p2.cmp(&b.p2))
+                        .then_with(|| a.slot_key.cmp(&b.slot_key))
+                });
+                for f in sorted_farms {
+                    sell_candidates.push((f, false));
                 }
                 if desperate {
-                    if let Some(cs) = first_cd_smfc {
-                        out.push(Action::Sell { tower_id: cs.id });
+                    for cs in darts.iter().copied().filter(|d| d.p2 >= 4 && !d.ab_ready) {
+                        sell_candidates.push((cs, false));
+                    }
+                    let mut spare_darts: Vec<DfaRefTowerInfo> = darts
+                        .iter()
+                        .copied()
+                        .filter(|d| d.p2 < 4 && d.p1 < 4)
+                        .collect();
+                    spare_darts.sort_by(|a, b| {
+                        a.sell_val
+                            .total_cmp(&b.sell_val)
+                            .then_with(|| a.slot_key.cmp(&b.slot_key))
+                    });
+                    for d in spare_darts {
+                        sell_candidates.push((d, false));
+                    }
+                }
+
+                let need_slot = tgt_ace.is_none();
+                let mut sim_cash = cash;
+                let mut rem_towers = total_towers;
+                let mut planned_sells: Vec<u32> = Vec::new();
+                let mut sold_cd_gz_xy: Option<(f32, f32)> = None;
+                for (tw_s, is_cd_gz) in sell_candidates {
+                    let cash_ok = sim_cash >= gz_rem_cost - 1.0;
+                    let slot_ok = !need_slot || rem_towers < max_slots;
+                    if cash_ok && slot_ok {
+                        break;
+                    }
+                    planned_sells.push(tw_s.id);
+                    if is_cd_gz && sold_cd_gz_xy.is_none() {
+                        let tw = &p.towers[tw_s.idx];
+                        sold_cd_gz_xy = Some((tw.x, tw.y));
+                    }
+                    sim_cash += tw_s.sell_val;
+                    rem_towers = rem_towers.saturating_sub(1);
+                }
+
+                if let Some(ta) = tgt_ace {
+                    if sim_cash >= gz_rem_cost - 1.0 {
+                        for tid in planned_sells {
+                            out.push(Action::Sell { tower_id: tid });
+                        }
+                        for _ in ta.p2..4 {
+                            out.push(Action::Upgrade { tower_id: ta.id, path: 1 });
+                        }
+                        out.push(Action::ActivateAbility { tower_id: ta.id });
                         return;
                     }
-                    if let Some(cd) = darts
-                        .iter()
-                        .filter(|d| d.p2 < 4 && d.p1 < 4)
-                        .min_by(|a, b| {
-                            a.sell_val
-                                .total_cmp(&b.sell_val)
-                                .then_with(|| a.slot_key.cmp(&b.slot_key))
-                        })
-                    {
-                        out.push(Action::Sell { tower_id: cd.id });
+                } else if sim_cash >= gz_rem_cost - 1.0 && rem_towers < max_slots {
+                    let ace_spot = self
+                        .pick_spot(state, player_idx, oracle, DfaRefRole::AceOds)
+                        .or(sold_cd_gz_xy);
+                    if let Some((x, y)) = ace_spot {
+                        for tid in planned_sells {
+                            out.push(Action::Sell { tower_id: tid });
+                        }
+                        out.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                         return;
                     }
                 }
@@ -5953,16 +6144,55 @@ impl DfaReferenceBot {
                 if let Some(act) = try_upgrade(best_t.idx, 1) {
                     out.push(act);
                     if massive_r13_flood {
-                        let rem_cash = cash - smfc_cost;
+                        let mut rem_cash = cash - smfc_cost;
                         let mut cur_fan = n_non_jugg_darts;
-                        let can_buy = ((rem_cash / dart_base).floor().max(0.0) as usize)
+                        let mut camo_fans = darts.iter().filter(|d| d.p1 < 3 && d.p1 >= 2).count();
+                        if sent.has_camo {
+                            let mut non_camo_fans: Vec<DfaRefTowerInfo> = darts
+                                .iter()
+                                .copied()
+                                .filter(|d| d.p1 < 2)
+                                .collect();
+                            non_camo_fans.sort_by(|a, b| {
+                                (b.id == best_t.id)
+                                    .cmp(&(a.id == best_t.id))
+                                    .then_with(|| b.p2.cmp(&a.p2))
+                                    .then_with(|| b.p1.cmp(&a.p1))
+                                    .then_with(|| a.slot_key.cmp(&b.slot_key))
+                            });
+                            for d in non_camo_fans {
+                                let need = camo_cost_for(d.p1);
+                                if rem_cash + 1e-4 >= need {
+                                    for _ in d.p1..2 {
+                                        out.push(Action::Upgrade { tower_id: d.id, path: 0 });
+                                    }
+                                    rem_cash -= need;
+                                    camo_fans += 1;
+                                }
+                            }
+                        }
+                        let per_dart_cost = if sent.has_camo {
+                            dart_base + camo_upg_cost_20
+                        } else {
+                            dart_base
+                        };
+                        let can_buy = ((rem_cash / per_dart_cost).floor().max(0.0) as usize)
                             .min(7usize.saturating_sub(cur_fan))
                             .min(max_slots.saturating_sub(total_towers + 1));
+                        let mut placed_new = 0usize;
                         for (dx, dy) in self.pick_extra_smfc_spots(state, player_idx, oracle, can_buy) {
                             out.push(Action::Place { kind: TowerKind::DartMonkey, x: dx, y: dy });
                             cur_fan += 1;
+                            placed_new += 1;
                         }
-                        if cur_fan >= 4 || sent.max_frac >= 0.45 {
+                        // If Camo bloons are active and we just dropped fresh 0-0 fan darts while bloons are still
+                        // early (< 0.45), defer SMFC activation by 1 tick (0.30s) so 1b upgrades them to 2-0 Camo FIRST!
+                        let defer_for_camo_upg = sent.has_camo
+                            && placed_new > 0
+                            && sent.max_frac < 0.45
+                            && max_moab_frac < 0.35;
+                        let ready_fans = if sent.has_camo { camo_fans } else { cur_fan };
+                        if !defer_for_camo_upg && (ready_fans >= 4 || sent.max_frac >= 0.45) {
                             out.push(Action::ActivateAbility { tower_id: best_t.id });
                         }
                     }
@@ -6104,9 +6334,24 @@ impl DfaReferenceBot {
                             }
                         }
                         let mut planned_sells: Vec<u32> = Vec::with_capacity(sell_seq.len());
+                        let per_pad_dart_cost = if sent.has_camo {
+                            dart_base + camo_upg_cost_20
+                        } else {
+                            dart_base
+                        };
+                        let existing_camo_need: f32 = if sent.has_camo {
+                            darts
+                                .iter()
+                                .filter(|d| d.p1 < 2)
+                                .map(|d| camo_cost_for(d.p1))
+                                .sum()
+                        } else {
+                            0.0
+                        };
                         for (tw_s, is_fan_dart, is_jugg_t4, is_lead_ace) in sell_seq {
                             let desired_pad = 6usize.saturating_sub(rem_fan_darts);
-                            let target_cash = smfc_cost + dart_base * (desired_pad as f32);
+                            let target_cash =
+                                smfc_cost + existing_camo_need + per_pad_dart_cost * (desired_pad as f32);
                             if sim_cash >= target_cash - 1.0 {
                                 break;
                             }
@@ -6141,8 +6386,35 @@ impl DfaReferenceBot {
                             }
                         }
                         if sim_cash >= smfc_cost - 1.0 {
-                            let rem_cash_after = sim_cash - smfc_cost;
-                            let can_buy_darts = ((rem_cash_after / dart_base).floor().max(0.0) as usize)
+                            let mut rem_cash_after = sim_cash - smfc_cost;
+                            let mut camo_upgs_planned: Vec<(u32, u8)> = Vec::new();
+                            let mut camo_fan_darts = darts
+                                .iter()
+                                .filter(|d| d.p1 < 3 && d.p1 >= 2 && !planned_sells.contains(&d.id))
+                                .count();
+                            if sent.has_camo {
+                                let mut surv_non_camo: Vec<DfaRefTowerInfo> = darts
+                                    .iter()
+                                    .copied()
+                                    .filter(|d| d.p1 < 2 && !planned_sells.contains(&d.id))
+                                    .collect();
+                                surv_non_camo.sort_by(|a, b| {
+                                    (b.id == best_t.id)
+                                        .cmp(&(a.id == best_t.id))
+                                        .then_with(|| b.p2.cmp(&a.p2))
+                                        .then_with(|| b.p1.cmp(&a.p1))
+                                        .then_with(|| a.slot_key.cmp(&b.slot_key))
+                                });
+                                for d in surv_non_camo {
+                                    let need = camo_cost_for(d.p1);
+                                    if rem_cash_after + 1e-4 >= need {
+                                        camo_upgs_planned.push((d.id, 2 - d.p1));
+                                        rem_cash_after -= need;
+                                        camo_fan_darts += 1;
+                                    }
+                                }
+                            }
+                            let can_buy_darts = ((rem_cash_after / per_pad_dart_cost).floor().max(0.0) as usize)
                                 .min(7usize.saturating_sub(rem_fan_darts))
                                 .min(max_slots.saturating_sub(rem_towers + 1));
                             let final_fan_darts = rem_fan_darts + can_buy_darts;
@@ -6158,14 +6430,28 @@ impl DfaReferenceBot {
                                 out.push(Action::Sell { tower_id: tid });
                             }
                             out.push(Action::Upgrade { tower_id: best_t.id, path: 1 });
+                            for (tid, steps) in camo_upgs_planned {
+                                for _ in 0..steps {
+                                    out.push(Action::Upgrade { tower_id: tid, path: 0 });
+                                }
+                            }
+                            let mut placed_new = 0usize;
                             for (dx, dy) in self.pick_extra_smfc_spots(state, player_idx, oracle, can_buy_darts) {
                                 out.push(Action::Place { kind: TowerKind::DartMonkey, x: dx, y: dy });
                                 rem_fan_darts += 1;
+                                placed_new += 1;
                             }
                             if can_tb && !tb_active {
                                 out.push(Action::TowerBoost);
                             }
-                            if rem_fan_darts >= 3 || sent.max_frac >= 0.60 || max_moab_frac >= 0.35 {
+                            let defer_for_camo_upg = sent.has_camo
+                                && placed_new > 0
+                                && sent.max_frac < 0.45
+                                && max_moab_frac < 0.35;
+                            let ready_fans = if sent.has_camo { camo_fan_darts } else { rem_fan_darts };
+                            if !defer_for_camo_upg
+                                && (ready_fans >= 3 || sent.max_frac >= 0.60 || max_moab_frac >= 0.35)
+                            {
                                 out.push(Action::ActivateAbility { tower_id: best_t.id });
                             }
                         }
@@ -6786,6 +7072,16 @@ impl DfaReferenceBot {
                         }
                     }
                 }
+                // When live Camo bloons are on track with SMFC on board, immediately promote
+                // 0-0 / 1-0 fan darts to 2-0 Enhanced Eyesight right here in Priority 3d!
+                if (sent.has_camo || ai.has_camo) && n_smfcs >= 1 {
+                    for d in darts.iter().filter(|d| d.p1 < 2) {
+                        if let Some(act) = try_upgrade(d.idx, 0) {
+                            out.push(act);
+                            return;
+                        }
+                    }
+                }
             }
         }
 
@@ -6938,10 +7234,31 @@ impl DfaReferenceBot {
         }
         // Short-map vs 0-farm rusher with armed cooldown SMFC + >= 1 backup Trip Dart:
         // Strictly float exact SMFC resell cash (+ $80 margin) so 2b NEVER has to sell a fan dart!
-        // Spend only surplus cash ABOVE smfc_exact_buf on 2-3 camo upgrade (cuts future resell $812 -> $612),
-        // fan darts, and Plantations (R14-R16)!
+        // Spend only surplus cash ABOVE smfc_exact_buf on 2-3 camo upgrade, fan darts, Plantations,
+        // AND fall through to Priority 3e-4 with `spend_cash = (cash - smfc_exact_buf).max(0.0)` so
+        // Jugg #2, ODS Ace, 3-0 Republics, and 4-0 BRFs are NEVER deadlocked across R13-R19!
+        let smfc_reserve_buf = if keep_smfc_resell_buf && n_trips >= 1 {
+            smfc_exact_buf
+        } else {
+            0.0
+        };
+        let spend_cash = (cash - smfc_reserve_buf).max(0.0);
+        let spend_cash_eps = spend_cash + 1e-4;
+        let try_upgrade_spend = |tw_idx: usize, path: u8| -> Option<Action> {
+            let tw = &p.towers[tw_idx];
+            let cost = tw.upgrade_cost(path, tcfg)?;
+            if spend_cash_eps >= cost {
+                Some(Action::Upgrade {
+                    tower_id: tw.id,
+                    path,
+                })
+            } else {
+                None
+            }
+        };
+
         if keep_smfc_resell_buf && n_trips >= 1 {
-            let surplus = cash - smfc_exact_buf;
+            let surplus = spend_cash;
             // (a) Upgrade backup Trip Dart to 2-3 with surplus cash (cuts future SMFC resell cost $812 -> $612!)
             for d in darts.iter().filter(|d| d.p2 == 3 && d.p1 < 2) {
                 if let Some(c) = p.towers[d.idx].upgrade_cost(0, tcfg) {
@@ -6983,20 +7300,17 @@ impl DfaReferenceBot {
                     }
                 }
             }
-            if rnd < self.close_round {
-                return;
-            }
         }
         let has_j3_for_jugg2 = n_juggs_t4 == 1 && darts.iter().any(|d| d.p1 == 3 && d.p2 <= 2);
         let can_finish_jugg2_cash = has_j3_for_jugg2
-            && cash_eps >= tcfg.dart_monkey.path1_costs[3];
+            && spend_cash_eps >= tcfg.dart_monkey.path1_costs[3];
         let need_jugg2 = (lead_pressure
             || heavy_rush
             || (rnd >= 11 && n_plant_plus >= 2)
-            || (rnd >= 13 && n_juggs_t4 < 2 && cash >= 1900.0)
+            || (rnd >= 13 && n_juggs_t4 < 2 && spend_cash >= 1900.0)
             || (n_smfcs >= 1 && !opp_has_farms && n_trips >= 1 && n_non_jugg_darts >= 4))
             && n_juggs_t4 < 2
-            && (!(r13_active_rainbow_rush && n_juggs_t4 >= 1) || can_finish_jugg2_cash || (rnd == 13 && has_j3_for_jugg2 && cash >= 1100.0))
+            && (!(r13_active_rainbow_rush && n_juggs_t4 >= 1) || can_finish_jugg2_cash || (rnd == 13 && has_j3_for_jugg2 && spend_cash >= 1100.0))
             && !preserve_smfc_resell_buf;
         if need_jugg2 {
             if let Some(j) = darts
@@ -7010,7 +7324,7 @@ impl DfaReferenceBot {
                         .then_with(|| b.slot_key.cmp(&a.slot_key))
                 })
             {
-                if let Some(act) = try_upgrade(j.idx, 0) {
+                if let Some(act) = try_upgrade_spend(j.idx, 0) {
                     out.push(act);
                     return;
                 }
@@ -7019,7 +7333,7 @@ impl DfaReferenceBot {
                 if sent.has_lead
                     && n_juggs_t4 == 1
                     && aces.is_empty()
-                    && cash_eps >= ace_base + tcfg.monkey_ace.path2_costs[0]
+                    && spend_cash_eps >= ace_base + tcfg.monkey_ace.path2_costs[0]
                     && total_towers < max_slots
                 {
                     if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::AceOds) {
@@ -7037,7 +7351,7 @@ impl DfaReferenceBot {
                     return;
                 }
             } else if total_towers < max_slots {
-                if cash_eps >= dart_base {
+                if spend_cash_eps >= dart_base {
                     if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartJuggExit) {
                         out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                         return;
@@ -7064,7 +7378,7 @@ impl DfaReferenceBot {
             && aces.is_empty()
             && !preserve_smfc_resell_buf;
         if need_pineapple_ace && total_towers < max_slots {
-            if cash_eps >= ace_base {
+            if spend_cash_eps >= ace_base {
                 if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::AceOds) {
                     out.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                     return;
@@ -7084,7 +7398,7 @@ impl DfaReferenceBot {
         // Immediately upgrade any 0-0 Ace to 0-1 Pineapple Present
         for a in &aces {
             if a.p2 == 0 {
-                if let Some(act) = try_upgrade(a.idx, 1) {
+                if let Some(act) = try_upgrade_spend(a.idx, 1) {
                     out.push(act);
                 }
                 return;
@@ -7123,23 +7437,15 @@ impl DfaReferenceBot {
             }
         }
 
-        // Populate up to 7 non-Jugg Darts once SMFC is on board
-        // When keeping an armed cooldown SMFC on a short map vs a 0-farm rusher, reserve $850 resell cash
-        // once we already have >= 4 fan darts so 2b can always $612 buy-and-resell instantly!
+        // Populate up to 7 non-Jugg Darts once SMFC is on board (respecting `spend_cash_eps` above smfc_exact_buf!)
         if n_smfcs >= 1 && n_non_jugg_darts < 7 && total_towers < 21 {
-            let dart_pad_need = dart_base
-                + if keep_smfc_resell_buf && n_non_jugg_darts >= 4 {
-                    850.0
-                } else {
-                    0.0
-                };
-            if cash_eps >= dart_pad_need {
+            if spend_cash_eps >= dart_base {
                 if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartSmfc) {
                     out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                     return;
                 }
             }
-            if rnd >= 17 && cash < dart_base {
+            if rnd >= 17 && spend_cash < dart_base {
                 return;
             }
         }
@@ -7156,7 +7462,7 @@ impl DfaReferenceBot {
                         .then_with(|| b.slot_key.cmp(&a.slot_key))
                 })
             {
-                if let Some(act) = try_upgrade(d.idx, 1) {
+                if let Some(act) = try_upgrade_spend(d.idx, 1) {
                     out.push(act);
                     return;
                 }
@@ -7175,7 +7481,7 @@ impl DfaReferenceBot {
                 .filter(|d| d.p1 < 3 && d.p2 < 3)
                 .max_by(|a, b| a.p2.cmp(&b.p2).then_with(|| b.slot_key.cmp(&a.slot_key)))
             {
-                if let Some(act) = try_upgrade(d.idx, 1) {
+                if let Some(act) = try_upgrade_spend(d.idx, 1) {
                     out.push(act);
                     return;
                 }
@@ -7186,7 +7492,7 @@ impl DfaReferenceBot {
                     }
                 }
                 return;
-            } else if cash_eps >= dart_base {
+            } else if spend_cash_eps >= dart_base {
                 let n_exit_trips = darts.iter().filter(|d| d.p1 < 3 && d.sent_frac >= 0.75).count();
                 let role = if n_exit_trips < 2 {
                     DfaRefRole::DartTripExit
@@ -7222,7 +7528,7 @@ impl DfaReferenceBot {
                 .filter(|d| d.p1 < 3 && d.p2 < 3)
                 .max_by(|a, b| a.p2.cmp(&b.p2).then_with(|| b.slot_key.cmp(&a.slot_key)))
             {
-                if let Some(act) = try_upgrade(d.idx, 1) {
+                if let Some(act) = try_upgrade_spend(d.idx, 1) {
                     out.push(act);
                     return;
                 }
@@ -7233,7 +7539,7 @@ impl DfaReferenceBot {
                     }
                 }
                 return;
-            } else if cash_eps >= dart_base {
+            } else if spend_cash_eps >= dart_base {
                 if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartTripExit) {
                     out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                 }
@@ -7268,7 +7574,7 @@ impl DfaReferenceBot {
                 .filter(|a| a.p2 < 3)
                 .max_by(|a, b| a.p2.cmp(&b.p2).then_with(|| b.slot_key.cmp(&a.slot_key)))
             {
-                if let Some(act) = try_upgrade(a.idx, 1) {
+                if let Some(act) = try_upgrade_spend(a.idx, 1) {
                     out.push(act);
                     return;
                 }
@@ -7286,7 +7592,7 @@ impl DfaReferenceBot {
                     return;
                 }
             } else if total_towers < max_slots {
-                if cash_eps >= ace_base {
+                if spend_cash_eps >= ace_base {
                     if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::AceOds) {
                         out.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                         return;
@@ -7307,7 +7613,7 @@ impl DfaReferenceBot {
         // Crosspath ODS Ace to 1-3 (Rapid Fire)
         for a in aces.iter().filter(|a| a.p2 == 3) {
             if a.p1 < 1 && (rnd <= 16 || n_smfcs >= 1) {
-                if let Some(act) = try_upgrade(a.idx, 0) {
+                if let Some(act) = try_upgrade_spend(a.idx, 0) {
                     out.push(act);
                     return;
                 }
@@ -7322,7 +7628,7 @@ impl DfaReferenceBot {
             if rnd >= 20 || n_brf >= 1 || sent.has_camo || ai.has_camo {
                 for d in darts.iter().filter(|d| d.p1 < 3) {
                     if d.p1 < 2 {
-                        if let Some(act) = try_upgrade(d.idx, 0) {
+                        if let Some(act) = try_upgrade_spend(d.idx, 0) {
                             out.push(act);
                             return;
                         }
@@ -7332,7 +7638,7 @@ impl DfaReferenceBot {
             if n_brf >= 2 {
                 for d in darts.iter().filter(|d| d.p1 < 3) {
                     if d.p2 < 3 {
-                        if let Some(act) = try_upgrade(d.idx, 1) {
+                        if let Some(act) = try_upgrade_spend(d.idx, 1) {
                             out.push(act);
                             return;
                         }
@@ -7344,7 +7650,7 @@ impl DfaReferenceBot {
         // Prioritize upgrading 3-0 Republics -> 4-0 BRFs BEFORE proactive GZs
         if let Some(f30) = first_farm_30 {
             if n_brf < 4 && !extreme_rush && rnd < self.close_round {
-                if let Some(act) = try_upgrade(f30.idx, 0) {
+                if let Some(act) = try_upgrade_spend(f30.idx, 0) {
                     out.push(act);
                     return;
                 }
@@ -7367,14 +7673,14 @@ impl DfaReferenceBot {
                 .filter(|a| a.p2 < 4)
                 .max_by(|a, b| a.p2.cmp(&b.p2).then_with(|| b.slot_key.cmp(&a.slot_key)))
             {
-                if let Some(act) = try_upgrade(a.idx, 1) {
+                if let Some(act) = try_upgrade_spend(a.idx, 1) {
                     out.push(act);
                     return;
                 }
                 if total_moab_hp >= 550.0 || rnd >= 26 {
                     return;
                 }
-            } else if total_towers < 22 && cash_eps >= ace_base {
+            } else if total_towers < 22 && spend_cash_eps >= ace_base {
                 if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::AceOds) {
                     out.push(Action::Place { kind: TowerKind::MonkeyAce, x, y });
                     return;
@@ -7395,7 +7701,7 @@ impl DfaReferenceBot {
 
         // 4a. Immediately crosspath any 4-0 BRF to 4-2 Valuable Bananas
         if let Some(f40) = best_farm_40 {
-            if let Some(act) = try_upgrade(f40.idx, 1) {
+            if let Some(act) = try_upgrade_spend(f40.idx, 1) {
                 out.push(act);
                 return;
             }
@@ -7408,7 +7714,7 @@ impl DfaReferenceBot {
         let closing_now = rnd >= self.close_round && n_smfcs >= 1;
         if let Some(f00) = first_farm_00 {
             if !closing_now {
-                if let Some(act) = try_upgrade(f00.idx, 0) {
+                if let Some(act) = try_upgrade_spend(f00.idx, 0) {
                     out.push(act);
                 }
                 return;
@@ -7416,7 +7722,7 @@ impl DfaReferenceBot {
         }
         if let Some(f10) = first_farm_10 {
             if !closing_now {
-                if let Some(act) = try_upgrade(f10.idx, 0) {
+                if let Some(act) = try_upgrade_spend(f10.idx, 0) {
                     out.push(act);
                 }
                 return;
@@ -7432,8 +7738,7 @@ impl DfaReferenceBot {
             && !ready_to_close
             && rnd < 19
         {
-            let farm_need = farm_base + if keep_smfc_resell_buf { 850.0 } else { 0.0 };
-            if cash_eps >= farm_need {
+            if spend_cash_eps >= farm_base {
                 if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::FarmPack) {
                     out.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
                 }
@@ -7444,7 +7749,7 @@ impl DfaReferenceBot {
         // 4d. Upgrade 2-0 Plantations -> 3-0 Republics
         if let Some(f20) = first_farm_20 {
             if !heavy_rush && !ready_to_close {
-                if let Some(act) = try_upgrade(f20.idx, 0) {
+                if let Some(act) = try_upgrade_spend(f20.idx, 0) {
                     out.push(act);
                     return;
                 }
@@ -7457,7 +7762,7 @@ impl DfaReferenceBot {
         // 4e. Upgrade 3-0 Republics -> 4-0 BRFs
         if let Some(f30) = first_farm_30 {
             if !heavy_rush && !ready_to_close {
-                if let Some(act) = try_upgrade(f30.idx, 0) {
+                if let Some(act) = try_upgrade_spend(f30.idx, 0) {
                     out.push(act);
                     return;
                 }
@@ -7473,7 +7778,7 @@ impl DfaReferenceBot {
             && !heavy_rush
             && !ready_to_close
             && rnd < 30
-            && cash_eps >= farm_base
+            && spend_cash_eps >= farm_base
         {
             if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::FarmPack) {
                 out.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
@@ -7554,12 +7859,21 @@ impl DfaReferenceBot {
                     out.push(Action::SendBloon { send_idx: s });
                     return;
                 }
-            } else if let Some(s) = can_send(bs.fc_moab, 1500.0)
-                .or_else(|| can_send(bs.bfb, 2500.0))
-                .or_else(|| can_send(bs.moab, 1500.0))
-            {
-                out.push(Action::SendBloon { send_idx: s });
-                return;
+            } else {
+                // On R20-R21, prioritize Bfb ($2,500) ahead of fc_moab ($1,500) and hold cash
+                // while Bfb is off cooldown so fc_moab never starves Bfb sends!
+                let bfb_ready = bs.bfb.map_or(false, |idx| {
+                    cfg.sends[idx].is_available(rnd) && p.send_cooldowns[idx] <= 0.0
+                });
+                let chosen = if bfb_ready {
+                    can_send(bs.bfb, 2500.0)
+                } else {
+                    can_send(bs.fc_moab, 1500.0).or_else(|| can_send(bs.moab, 1500.0))
+                };
+                if let Some(s) = chosen {
+                    out.push(Action::SendBloon { send_idx: s });
+                    return;
+                }
             }
 
             if can_bb && !bb_active && avail >= 1200.0 {
@@ -7969,5 +8283,491 @@ mod tests {
             st.players[0].lives,
             st.round
         );
+    }
+
+    #[test]
+    fn dfa_reference_bot_keep_smfc_resell_buf_scales_without_deadlock() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data configs"));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        // Short map (Offside) vs 0-farm opponent at R15 with an armed cooldown SMFC + 2-3 Trip + 4 fan darts + 1 Jugg + 2x 2-0 Plantations
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 15);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[1].towers.clear();
+        // Give P1 solid non-farm defense (0 farms!) so `!opp_has_farms` holds without triggering 2d naked-opp counter-rush!
+        st.players[1].cash = 25_000.0;
+        for &(px, py) in &[(294.0, 256.0), (238.0, 316.0), (348.0, 384.0), (242.0, 434.0)] {
+            let sp = find_best_spot(&st, 1, TowerKind::DartMonkey, px, py).expect("p1 dart spot");
+            assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            let tid = st.players[1].towers.last().unwrap().id;
+            for path in [0, 0, 1, 1, 1] {
+                let _ = st.apply_action(1, Action::Upgrade { tower_id: tid, path });
+            }
+        }
+        st.players[0].cash = 25_000.0;
+
+        // Place 1x 2-4 cooldown SMFC, 1x 2-3 Trip, 4x 0-0 fan darts, 1x 4-2 Jugg
+        let mut dart_ids = Vec::new();
+        for &(px, py) in &[
+            (294.0, 256.0), (238.0, 316.0), (268.0, 474.0), (170.0, 454.0),
+            (354.0, 520.0), (348.0, 384.0), (242.0, 434.0),
+        ] {
+            let sp = find_best_spot(&st, 0, TowerKind::DartMonkey, px, py).expect("dart spot");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dart_ids.push(st.players[0].towers.last().unwrap().id);
+        }
+        // dart_ids[0] -> 2-4 SMFC on cooldown
+        for path in [0, 0, 1, 1, 1, 1] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: dart_ids[0], path }), ActionResult::Applied);
+        }
+        st.players[0].towers[0].ability_cooldown = 40.0;
+        st.players[0].towers[0].smfc_remaining_s = 0.0;
+        // dart_ids[1] -> 2-3 backup Trip Dart
+        for path in [0, 0, 1, 1, 1] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: dart_ids[1], path }), ActionResult::Applied);
+        }
+        // dart_ids[6] -> 4-2 Jugg #1 (on Strong)
+        for path in [0, 0, 0, 0, 1, 1] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: dart_ids[6], path }), ActionResult::Applied);
+        }
+        assert_eq!(st.apply_action(0, Action::SetTarget { tower_id: dart_ids[6], mode: TargetMode::Strong }), ActionResult::Applied);
+        // 2x 2-0 Plantations
+        for &(fx, fy) in &[(74.0, 82.0), (144.0, 82.0)] {
+            let sp = find_best_spot(&st, 0, TowerKind::BananaFarm, fx, fy).expect("farm spot");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            let fid = st.players[0].towers.last().unwrap().id;
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: fid, path: 0 }), ActionResult::Applied);
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: fid, path: 0 }), ActionResult::Applied);
+        }
+
+        let smfc_sell = st.players[0].towers[0].total_invested * cfg.towers.sell_ratio;
+        let smfc_exact_buf = (cfg.towers.dart_monkey.path2_costs[3] - smfc_sell + 80.0).max(700.0);
+        st.players[0].cash = 24_000.0;
+
+        let mut bot = DfaReferenceBot::new();
+        let mut acts = Vec::new();
+        let mut min_cash_seen = st.players[0].cash;
+        for step in 0..240 {
+            if step % 6 == 0 {
+                // Keep SMFC on cooldown so keep_smfc_resell_buf stays active throughout test!
+                if let Some(t) = st.players[0].towers.iter_mut().find(|t| t.kind == TowerKind::DartMonkey && t.path2 == 4) {
+                    t.ability_cooldown = 35.0;
+                }
+                bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+                st.step(&acts, &[]);
+                min_cash_seen = min_cash_seen.min(st.players[0].cash);
+            } else {
+                st.step(&[], &[]);
+            }
+        }
+
+        let n_juggs = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::DartMonkey && t.path1 >= 4).count();
+        let n_aces = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::MonkeyAce).count();
+        let n_reps = st.players[0].towers.iter().filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 3).count();
+        assert!(
+            n_juggs >= 2,
+            "DfaReferenceBot must build Jugg #2 with surplus cash above smfc_exact_buf, got n_juggs={n_juggs}, n_aces={n_aces}, n_reps={n_reps}"
+        );
+        assert!(
+            n_aces >= 1,
+            "DfaReferenceBot must build ODS/Pineapple Ace with surplus cash above smfc_exact_buf, got n_aces={n_aces}"
+        );
+        assert!(
+            n_reps >= 1,
+            "DfaReferenceBot must upgrade 2-0 Plantations to 3-0 Republics with surplus cash above smfc_exact_buf, got n_reps={n_reps}"
+        );
+        assert!(
+            min_cash_seen + 1e-2 >= smfc_exact_buf - 1.0,
+            "DfaReferenceBot must preserve smfc_exact_buf ({smfc_exact_buf:.1}) while scaling, dipped to {min_cash_seen:.1}"
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_upgrades_fan_darts_to_camo_on_r15_camo_regrow_rainbows() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data configs"));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 15);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[0].cash = 15_000.0;
+        st.players[0].tower_boosts_left = 0; // Focus directly on SMFC + Camo fan-dart response!
+
+        // Place 1x 4-2 Jugg (Strong), 1x 2-3 Trip, and 3x 0-0 blind fan darts
+        let mut ids = Vec::new();
+        for &(px, py) in &[(348.0, 384.0), (294.0, 256.0), (238.0, 316.0), (268.0, 474.0), (170.0, 454.0)] {
+            let sp = find_best_spot(&st, 0, TowerKind::DartMonkey, px, py).expect("dart spot");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            ids.push(st.players[0].towers.last().unwrap().id);
+        }
+        for path in [0, 0, 0, 0, 1, 1] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: ids[0], path }), ActionResult::Applied);
+        }
+        assert_eq!(st.apply_action(0, Action::SetTarget { tower_id: ids[0], mode: TargetMode::Strong }), ActionResult::Applied);
+        for path in [0, 0, 1, 1, 1] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: ids[1], path }), ActionResult::Applied);
+        }
+        st.players[0].cash = 11_000.0;
+
+        // Spawn 16 Camo Regrow Rainbows at frac=0.22 (RBE = 752 -> triggers 2c massive_r13_flood!)
+        let sent_len = map.sent_path.total_length;
+        for i in 0..16 {
+            let bid = st.players[0].alloc_id();
+            let b = Bloon::spawn(
+                bid, BloonKind::Rainbow, BloonKind::Rainbow,
+                sent_len * 0.22 + (i as f32) * 3.0, true, true, true, 15, &cfg.bloons, &map,
+            );
+            st.players[0].bloons.push(b);
+        }
+
+        let mut bot = DfaReferenceBot::new();
+        let mut acts = Vec::new();
+        for step in 0..24 {
+            if step % 6 == 0 {
+                bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+                st.step(&acts, &[]);
+            } else {
+                st.step(&[], &[]);
+            }
+        }
+
+        let camo_fan_darts = st.players[0]
+            .towers
+            .iter()
+            .filter(|t| t.kind == TowerKind::DartMonkey && t.path1 < 3 && t.detects_camo())
+            .count();
+        let has_smfc = st.players[0]
+            .towers
+            .iter()
+            .any(|t| t.kind == TowerKind::DartMonkey && t.path2 == 4);
+        assert!(has_smfc, "DfaReferenceBot must buy SMFC against massive R15 Camo Regrow Rainbow rush");
+        assert!(
+            camo_fan_darts >= 4,
+            "DfaReferenceBot must upgrade fan darts to 2-0 Camo when sent.has_camo is true! got camo_fan_darts={camo_fan_darts}"
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_gz_skips_intact_zomg_and_atomically_nukes_bfb_flood() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data configs"));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        // Part A: Ready GZ must NOT fire on an intact 4,000 HP ZOMG at frac=0.30!
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 22);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[0].cash = 30_000.0;
+        let ace_sp = find_best_spot(&st, 0, TowerKind::MonkeyAce, 200.0, 240.0).expect("ace spot");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp.0, y: ace_sp.1 }), ActionResult::Applied);
+        let ace_id = st.players[0].towers[0].id;
+        for _ in 0..4 {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: ace_id, path: 1 }), ActionResult::Applied);
+        }
+        let sent_len = map.sent_path.total_length;
+        let zid = st.players[0].alloc_id();
+        let zomg = Bloon::spawn(
+            zid, BloonKind::Zomg, BloonKind::Zomg, sent_len * 0.30, true, false, false, 22, &cfg.bloons, &map,
+        );
+        st.players[0].bloons.push(zomg);
+
+        let mut bot = DfaReferenceBot::new();
+        let mut acts = Vec::new();
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            !acts.iter().any(|a| matches!(a, Action::ActivateAbility { tower_id } if *tower_id == ace_id)),
+            "Ready GZ must NOT waste a $4,340 nuke on an intact 4,000 HP ZOMG at frac=0.30! acts={acts:?}"
+        );
+
+        // Part B: Once ZOMG cracks into BFB insides (700 HP BFB at frac=0.35), ready GZ fires immediately!
+        let bfb_id = st.players[0].alloc_id();
+        let bfb = Bloon::spawn(
+            bfb_id, BloonKind::Bfb, BloonKind::Bfb, sent_len * 0.35, true, false, false, 22, &cfg.bloons, &map,
+        );
+        st.players[0].bloons.push(bfb);
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            acts.iter().any(|a| matches!(a, Action::ActivateAbility { tower_id } if *tower_id == ace_id)),
+            "Ready GZ must immediately nuke BFB insides at frac=0.35! acts={acts:?}"
+        );
+
+        // Part C: Atomic 2a Emergency Buy-Nuke from existing 0-3 ODS Ace + Farm liquidation in ONE single tick!
+        let mut st2 = MatchState::new_at_round(cfg.clone(), map.clone(), 22);
+        st2.pregame_remaining_s = 0.0;
+        st2.players[0].towers.clear();
+        st2.players[0].cash = 35_000.0;
+        st2.players[0].tower_boosts_left = 0; // Test 2a directly without 1d TB taking tick 0
+        assert_eq!(st2.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp.0, y: ace_sp.1 }), ActionResult::Applied);
+        let ods_id = st2.players[0].towers[0].id;
+        for _ in 0..3 {
+            assert_eq!(st2.apply_action(0, Action::Upgrade { tower_id: ods_id, path: 1 }), ActionResult::Applied);
+        }
+        assert_eq!(st2.apply_action(0, Action::SetAcePath { tower_id: ods_id, path: AceFlightPath::FigureEight }), ActionResult::Applied);
+        // Place a 4-0 BRF ($14,960 sell value) and leave $2,500 cash ($17,460 >= $17,000) ->
+        // must atomically sell BRF + Upgrade 0-3->0-4 + ActivateAbility in 1 tick!
+        let f_sp = find_best_spot(&st2, 0, TowerKind::BananaFarm, 74.0, 82.0).expect("farm spot");
+        assert_eq!(st2.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: f_sp.0, y: f_sp.1 }), ActionResult::Applied);
+        let brf_id = st2.players[0].towers.last().unwrap().id;
+        for _ in 0..4 {
+            assert_eq!(st2.apply_action(0, Action::Upgrade { tower_id: brf_id, path: 0 }), ActionResult::Applied);
+        }
+        st2.players[0].cash = 2_500.0;
+        let bid2 = st2.players[0].alloc_id();
+        let bfb2 = Bloon::spawn(
+            bid2, BloonKind::Bfb, BloonKind::Bfb, sent_len * 0.42, true, false, false, 22, &cfg.bloons, &map,
+        );
+        st2.players[0].bloons.push(bfb2);
+
+        bot.decide_into_with_oracle(&st2, 0, Some(&oracle), &mut acts);
+        assert!(
+            acts.iter().any(|a| matches!(a, Action::Sell { tower_id } if *tower_id == brf_id))
+                && acts.iter().any(|a| matches!(a, Action::Upgrade { tower_id, path: 1 } if *tower_id == ods_id))
+                && acts.iter().any(|a| matches!(a, Action::ActivateAbility { tower_id } if *tower_id == ods_id)),
+            "2a Emergency GZ must atomically Sell + Upgrade to 0-4 + ActivateAbility in 1 tick! acts={acts:?}"
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_sends_bfb_ahead_of_fc_moab_on_r20() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load data configs"));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let bfb_idx = cfg.bot_sends.bfb.expect("Bfb send exists");
+        let fc_moab_idx = cfg.bot_sends.fc_moab.expect("FastCooldownMoab send exists");
+
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 20);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[0].cash = 50_000.0;
+        st.players[0].bloon_boosts_left = 0; // Skip BB so Priority 5 sends immediately!
+
+        // Build full defense so Priorities 1-4 are satisfied: 2x 4-2 Jugg (Strong), 1x 2-4 ready SMFC, 1x 2-3 Trip, 5x 2-0 fan darts, 1x 1-3 ODS Ace
+        let dart_spots = [
+            (294.0, 256.0), (238.0, 316.0), (268.0, 474.0), (170.0, 454.0),
+            (354.0, 520.0), (348.0, 384.0), (242.0, 434.0), (124.0, 525.0), (102.0, 432.0),
+        ];
+        let mut dids = Vec::new();
+        for &(px, py) in &dart_spots {
+            let sp = find_best_spot(&st, 0, TowerKind::DartMonkey, px, py).expect("dart spot");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dids.push(st.players[0].towers.last().unwrap().id);
+        }
+        // 2-4 SMFC (ready)
+        for path in [0, 0, 1, 1, 1, 1] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: dids[0], path }), ActionResult::Applied);
+        }
+        // 2-3 Trip
+        for path in [0, 0, 1, 1, 1] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: dids[1], path }), ActionResult::Applied);
+        }
+        // 5x 2-0 fan darts
+        for &id in &dids[2..7] {
+            for path in [0, 0] {
+                assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: id, path }), ActionResult::Applied);
+            }
+        }
+        // 2x 4-2 Juggs on Strong
+        for &id in &dids[7..9] {
+            for path in [0, 0, 0, 0, 1, 1] {
+                assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: id, path }), ActionResult::Applied);
+            }
+            assert_eq!(st.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Strong }), ActionResult::Applied);
+        }
+        let ace_sp = find_best_spot(&st, 0, TowerKind::MonkeyAce, 200.0, 240.0).expect("ace spot");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp.0, y: ace_sp.1 }), ActionResult::Applied);
+        let aid = st.players[0].towers.last().unwrap().id;
+        for path in [1, 1, 1, 0] {
+            assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: aid, path }), ActionResult::Applied);
+        }
+        assert_eq!(st.apply_action(0, Action::SetAcePath { tower_id: aid, path: AceFlightPath::FigureEight }), ActionResult::Applied);
+
+        // Case 1: $3,500 cash at R20 -> MUST send Bfb ($2,500), NOT fc_moab ($1,500)!
+        st.players[0].cash = 3_500.0;
+        let mut bot = DfaReferenceBot::new();
+        let mut acts = Vec::new();
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert_eq!(
+            acts,
+            vec![Action::SendBloon { send_idx: bfb_idx }],
+            "DfaReferenceBot must send Bfb ($2,500) on R20 ahead of fc_moab!"
+        );
+
+        // Case 2: $1,800 cash at R20 while Bfb is off cooldown -> must NOT drain cash on fc_moab!
+        st.players[0].cash = 1_800.0;
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            !acts.iter().any(|a| matches!(a, Action::SendBloon { send_idx } if *send_idx == fc_moab_idx)),
+            "DfaReferenceBot must save for off-cooldown Bfb instead of draining $1,500 on fc_moab! acts={acts:?}"
+        );
+
+        // Case 3: Once Bfb is on cooldown, $1,800 cash sends fc_moab!
+        st.players[0].send_cooldowns[bfb_idx] = 8.0;
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert_eq!(
+            acts,
+            vec![Action::SendBloon { send_idx: fc_moab_idx }],
+            "While Bfb is on cooldown on R20, DfaReferenceBot should follow up with fc_moab!"
+        );
+    }
+
+    #[test]
+    fn grandmaster_and_profarm_use_spatial_coords_on_ood_maps() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        for slug in ["battle_park", "bloon_circles", "marsh"] {
+            let mut mcfg = GameConfig::load_from_dir(&data_dir).expect("load data configs");
+            mcfg.map = crate::config::MapConfig::load_from_file(data_dir.join(format!("maps/{slug}.toml")))
+                .expect("load map config");
+            let cfg = Arc::new(mcfg);
+            let map = Arc::new(OffsideMap::from_config_with_radii(
+                &cfg.map,
+                cfg.towers.dart_monkey.footprint_radius,
+                cfg.towers.monkey_ace.footprint_radius,
+                cfg.towers.banana_farm.footprint_radius,
+            ));
+
+            // 1. ProFarmBot at R19 with core board + ample cash places spatial Aces & Fan Darts cleanly
+            let mut st_pf = MatchState::new_at_round(cfg.clone(), map.clone(), 19);
+            st_pf.pregame_remaining_s = 0.0;
+            st_pf.players[0].cash = 60_000.0;
+            // Seed 2 Juggs + 3 Camo Trips + 2 Farms so ProFarmBot enters R16+ Fan Dart & R17+/R19+ Ace branches immediately
+            for i in 0..5 {
+                let sp = pick_spatial_dart_spot(&st_pf, 0, i < 2, 28.0).expect("seed dart");
+                assert_eq!(st_pf.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+                let tid = st_pf.players[0].towers.last().unwrap().id;
+                if i < 2 {
+                    for p_i in [0, 0, 0, 0, 1, 1] { let _ = st_pf.apply_action(0, Action::Upgrade { tower_id: tid, path: p_i }); }
+                } else {
+                    for p_i in [0, 0, 1, 1, 1] { let _ = st_pf.apply_action(0, Action::Upgrade { tower_id: tid, path: p_i }); }
+                }
+            }
+            for _ in 0..2 {
+                let fp = pick_spatial_farm_spot(&st_pf, 0).expect("seed farm");
+                assert_eq!(st_pf.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: fp.0, y: fp.1 }), ActionResult::Applied);
+                let fid = st_pf.players[0].towers.last().unwrap().id;
+                for _ in 0..3 { let _ = st_pf.apply_action(0, Action::Upgrade { tower_id: fid, path: 0 }); }
+            }
+            st_pf.players[0].cash = 50_000.0;
+            let expected_ace_spot = pick_spatial_ace_spot(&st_pf, 0).expect("expected spatial ace");
+
+            let mut pf = ProFarmBot::new();
+            let mut acts = Vec::new();
+            let mut first_pf_ace: Option<(f32, f32)> = None;
+            let mut placed_fan_darts = 0usize;
+            for step in 0..400 {
+                if step % 6 == 0 {
+                    pf.decide_into(&st_pf, 0, &mut acts);
+                    for a in &acts {
+                        if let Action::Place { kind: TowerKind::MonkeyAce, x, y } = *a {
+                            assert!(
+                                st_pf.players[0].can_place_tower(TowerKind::MonkeyAce, x, y, &map, &cfg),
+                                "ProFarmBot Ace placement on {slug} must be strictly legal: ({x}, {y})"
+                            );
+                            if first_pf_ace.is_none() {
+                                first_pf_ace = Some((x, y));
+                            }
+                        }
+                        if let Action::Place { kind: TowerKind::DartMonkey, x, y } = *a {
+                            assert!(
+                                st_pf.players[0].can_place_tower(TowerKind::DartMonkey, x, y, &map, &cfg),
+                                "ProFarmBot Dart placement on {slug} must be strictly legal: ({x}, {y})"
+                            );
+                            placed_fan_darts += 1;
+                        }
+                    }
+                    st_pf.step(&acts, &[]);
+                } else {
+                    st_pf.step(&[], &[]);
+                }
+            }
+            assert!(
+                first_pf_ace.is_some() && placed_fan_darts >= 3,
+                "ProFarmBot must place spatial Ace ({first_pf_ace:?}) & Fan Darts ({placed_fan_darts}) on {slug}"
+            );
+            assert_eq!(
+                first_pf_ace.unwrap(),
+                expected_ace_spot,
+                "ProFarmBot Ace on OOD map {slug} must use pick_spatial_ace_spot, not hardcoded Offside coords!"
+            );
+
+            // 2. GrandmasterDfaBot at R18 with core board + ample cash places spatial ODS/GZ Aces cleanly
+            let mut st_gm = MatchState::new_at_round(cfg.clone(), map.clone(), 18);
+            st_gm.pregame_remaining_s = 0.0;
+            st_gm.players[0].cash = 60_000.0;
+            for i in 0..5 {
+                let sp = pick_spatial_dart_spot(&st_gm, 0, i < 2, 28.0).expect("seed dart");
+                assert_eq!(st_gm.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+                let tid = st_gm.players[0].towers.last().unwrap().id;
+                if i < 2 {
+                    for p_i in [0, 0, 0, 0] { let _ = st_gm.apply_action(0, Action::Upgrade { tower_id: tid, path: p_i }); }
+                } else {
+                    for p_i in [0, 0, 1, 1, 1] { let _ = st_gm.apply_action(0, Action::Upgrade { tower_id: tid, path: p_i }); }
+                }
+            }
+            for _ in 0..2 {
+                let fp = pick_spatial_farm_spot(&st_gm, 0).expect("seed farm");
+                assert_eq!(st_gm.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: fp.0, y: fp.1 }), ActionResult::Applied);
+            }
+            st_gm.players[0].cash = 50_000.0;
+            let expected_gm_ace = pick_spatial_ace_spot(&st_gm, 0).expect("expected spatial ace");
+
+            let mut gm = GrandmasterDfaBot::new();
+            let mut first_gm_ace: Option<(f32, f32)> = None;
+            for step in 0..200 {
+                if step % 6 == 0 {
+                    gm.decide_into(&st_gm, 0, &mut acts);
+                    for a in &acts {
+                        if let Action::Place { kind: TowerKind::MonkeyAce, x, y } = *a {
+                            assert!(
+                                st_gm.players[0].can_place_tower(TowerKind::MonkeyAce, x, y, &map, &cfg),
+                                "GrandmasterDfaBot Ace placement on {slug} must be strictly legal: ({x}, {y})"
+                            );
+                            if first_gm_ace.is_none() {
+                                first_gm_ace = Some((x, y));
+                            }
+                        }
+                    }
+                    st_gm.step(&acts, &[]);
+                } else {
+                    st_gm.step(&[], &[]);
+                }
+            }
+            assert_eq!(
+                first_gm_ace,
+                Some(expected_gm_ace),
+                "GrandmasterDfaBot Ace on OOD map {slug} must use pick_spatial_ace_spot, not hardcoded Offside coords!"
+            );
+        }
     }
 }
