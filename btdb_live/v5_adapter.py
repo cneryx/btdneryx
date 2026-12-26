@@ -129,6 +129,60 @@ _WAIT_TYPE_TO_TICKS: Dict[int, int] = {
 }
 
 
+def _polyline_point_at_frac(wp: np.ndarray, frac: float) -> Tuple[float, float]:
+    """Sample `(x, y)` at arc-length fraction `frac in [0, 1]` along a `(N, 2)` polyline."""
+    arr = np.asarray(wp, dtype=np.float32)
+    if arr.ndim != 2 or arr.shape[0] == 0 or arr.shape[1] < 2:
+        raise ValueError(f"Invalid track polyline shape: {arr.shape}")
+    if arr.shape[0] == 1:
+        return float(arr[0, 0]), float(arr[0, 1])
+    diffs = np.diff(arr[:, :2], axis=0)
+    segs = np.sqrt((diffs * diffs).sum(axis=1))
+    cum = np.concatenate(([0.0], np.cumsum(segs)))
+    total = float(cum[-1])
+    if total <= 1e-6:
+        return float(arr[0, 0]), float(arr[0, 1])
+    target = max(0.0, min(1.0, float(frac))) * total
+    idx = int(np.searchsorted(cum, target, side="right")) - 1
+    idx = max(0, min(len(segs) - 1, idx))
+    seg_len = max(float(segs[idx]), 1e-6)
+    t = (target - float(cum[idx])) / seg_len
+    pt = arr[idx, :2] + (arr[idx + 1, :2] - arr[idx, :2]) * t
+    return float(pt[0]), float(pt[1])
+
+
+def sample_spike_xy(
+    act_type: int,
+    map_profile: Any,
+    specs: LiveGameSpecs,
+) -> Tuple[float, float, float]:
+    """
+    Resolve canonical `(x, y, track_frac)` for V5 road-spike actions:
+      - `act_type == 26` (`PlaceSpikesSentExit`): samples `frac=0.94` on `map_profile.sent_paths[0]`
+        (falling back safely to `map_profile.ai_paths[0]` via `point_at_frac` only if `sent_paths` is empty).
+      - `act_type == 27` (`PlaceSpikesAiExit`): samples `frac=0.65` on `map_profile.ai_paths[0]`.
+    Coordinates are clamped to `[0, MAP_WIDTH] x [0, MAP_HEIGHT]`.
+    """
+    is_sent_exit = int(act_type) == 26
+    frac = 0.94 if is_sent_exit else 0.65
+    if map_profile is not None:
+        if is_sent_exit:
+            sent_paths = getattr(map_profile, "sent_paths", None)
+            if sent_paths:
+                wp = np.asarray(sent_paths[0], dtype=np.float32)
+                if wp.ndim == 2 and wp.shape[0] > 0:
+                    sx, sy = _polyline_point_at_frac(wp, frac)
+                    sx = float(np.clip(sx, 0.0, float(MAP_WIDTH)))
+                    sy = float(np.clip(sy, 0.0, float(MAP_HEIGHT)))
+                    return sx, sy, frac
+        sx, sy = map_profile.point_at_frac(frac)
+    else:
+        sx, sy = specs.point_at_frac(frac)
+    sx = float(np.clip(sx, 0.0, float(MAP_WIDTH)))
+    sy = float(np.clip(sy, 0.0, float(MAP_HEIGHT)))
+    return sx, sy, frac
+
+
 @dataclass(frozen=True)
 class V5ReserveIntent:
     """Active Purchase Intent held by the player when reserve actions are enabled."""
@@ -1505,11 +1559,7 @@ class V5LiveAgent:
         # 26..27: Spikes (SentExit / AiExit)
         if act_type in (26, 27):
             dec.spikes = "sent_exit" if act_type == 26 else "ai_exit"
-            frac = 0.94 if act_type == 26 else 0.65
-            if map_profile is not None:
-                sx, sy = map_profile.point_at_frac(frac)
-            else:
-                sx, sy = self.specs.point_at_frac(frac)
+            sx, sy, _frac = sample_spike_xy(act_type, map_profile, self.specs)
             dec.tower_xy = (float(sx), float(sy))
             return dec
 
@@ -1840,9 +1890,8 @@ class V5LiveAgent:
 
         # Spikes (26..27)
         if decoded.act_type in (26, 27) and tracker.spikes_left > 0:
-            frac = 0.94 if decoded.act_type == 26 else 0.65
             mprof = map_profile if map_profile is not None else tracker.map_profile
-            sx, sy = mprof.point_at_frac(frac) if mprof is not None else tracker.specs.point_at_frac(frac)
+            sx, sy, frac = sample_spike_xy(decoded.act_type, mprof, tracker.specs)
             tracker.spikes_left -= 1
             tracker.active_spike_pierce = min(60.0, tracker.active_spike_pierce + 20.0)
             tracker.spike_piles_xyr.append((sx, sy, tracker.round_num))

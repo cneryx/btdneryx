@@ -83,6 +83,23 @@ PRIVATE_SEND_UI_UV: List[Tuple[float, float]] = [
 CAMO_MOD_UV = (0.838, 0.875)
 REGROW_MOD_UV = (0.838, 0.950)
 
+# Special-case live BTDB1 Private Battle send-bar page/slot overrides for sends appended after
+# index 22 (keeping checkpoint send indices 0..22 invariant).
+# `send_idx=23` (`GroupedRainbows`, unlocked R13, camo=False, regrow=False) shares the exact
+# Page 1 Slot 6 base button as `RegrowRainbows` (`send_idx=14`), clicked with no modifier toggles.
+SEND_UI_PAGE_SLOT_OVERRIDES: Dict[int, Tuple[int, int]] = {
+    23: (1, 6),
+}
+
+
+def resolve_send_ui_page_slot(send_idx: int) -> Tuple[int, int]:
+    """Return `(target_page, slot_idx)` in the BTDB1 Private Battle send bar for `send_idx` (0..23)."""
+    idx = int(send_idx)
+    if idx in SEND_UI_PAGE_SLOT_OVERRIDES:
+        return SEND_UI_PAGE_SLOT_OVERRIDES[idx]
+    n_slots = len(PRIVATE_SEND_UI_UV)
+    return min(2, idx // n_slots), idx % n_slots
+
 
 class KillSwitchTriggered(Exception):
     """Raised immediately when user presses F9 or moves mouse to top-left corner."""
@@ -423,7 +440,7 @@ class LiveExecutor:
             # (mirrors horizontally onto bottom-left when playing on right side!)
             spec = plan["spec"]
             send_idx = int(plan["send_idx"])
-            target_page = min(2, send_idx // 8)
+            target_page, slot_idx = resolve_send_ui_page_slot(send_idx)
             while self._send_page < target_page:
                 self._click_uv(rect, UI_UV["send_next"], mirror_on_right=True)
                 time.sleep(0.16)
@@ -436,7 +453,7 @@ class LiveExecutor:
                 self._click_uv(rect, CAMO_MOD_UV, mirror_on_right=True)
             if spec.regrow:
                 self._click_uv(rect, REGROW_MOD_UV, mirror_on_right=True)
-            uv = PRIVATE_SEND_UI_UV[send_idx % len(PRIVATE_SEND_UI_UV)]
+            uv = PRIVATE_SEND_UI_UV[slot_idx]
             self._click_uv(rect, uv, mirror_on_right=True)
             if spec.camo:
                 self._click_uv(rect, CAMO_MOD_UV, mirror_on_right=True)
