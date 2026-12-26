@@ -894,12 +894,13 @@ def _init_population(args: argparse.Namespace) -> List[Dict[str, Any]]:
         _assert_no_baked_in_training_pool([ic], "--init-ckpt")
         if ic.exists():
             nm = ic.parent.name if ic.stem in ("latest", "spatial_latest") else ic.stem
-            if all(e["name"] != nm for e in pop):
+            ic_sha = sha256_file(ic)
+            if all(e["name"] != nm and e["sha256"] != ic_sha for e in pop):
                 pop.append(
                     {
                         "name": nm,
                         "path": str(ic),
-                        "sha256": sha256_file(ic),
+                        "sha256": ic_sha,
                         "generation": 0,
                         "is_anchor": True,
                         "role": "anchor",
