@@ -1,0 +1,41 @@
+{
+  "timestamp_utc": "2026-12-26T00:36:41Z",
+  "elapsed_s": 16.2,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "v5": {
+    "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+    "label": "latest",
+    "spatial_arch": "oracle_ptr",
+    "update": 1000,
+    "strategy_z": "zero",
+    "forbid_farm": false,
+    "disable_reserve": true,
+    "wait1_only": false
+  },
+  "games_per_pair": 400,
+  "sim2real": true,
+  "greedy": false,
+  "matches": [
+    {
+      "v4_label": "checkpoints_step0/v4_bc_weighted_baked",
+      "v4_path": "checkpoints_step0\\v4_bc_weighted_baked.pt",
+      "v4_update": 220,
+      "completed": 400,
+      "v5_wins": 386,
+      "draws": 0,
+      "v4_wins": 14,
+      "v5_wr_pct": 96.5,
+      "ci_lo_pct": 94.211,
+      "ci_hi_pct": 97.904,
+      "v5_as_p0_wr_pct": 98.0,
+      "v5_as_p1_wr_pct": 95.0,
+      "seat_skew_pp": 3.0,
+      "seat_skew_z": 1.632,
+      "avg_round": 12.45,
+      "r18_pct": 2.0,
+      "r25_pct": 0.0,
+      "v5_farm_pct": 0.0,
+      "v4_farm_pct": 100.0
+    }
+  ]
+}

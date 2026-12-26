@@ -1,12 +1,12 @@
 {
-  "timestamp_utc": "2026-12-25T20:53:26Z",
+  "timestamp_utc": "2026-12-26T00:36:55Z",
   "env": {
     "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
     "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends"
   },
   "config": {
     "arch": "v5",
-    "generations": 2,
+    "generations": 4,
     "updates_per_gen": 1000,
     "exploiter_updates": 650,
     "exploiter_target_transitions": 85196800,
@@ -29,8 +29,21 @@
   "generations": [
     {
       "generation": 1,
-      "cache_hits": 6,
-      "cache_misses": 7,
+      "cache_hits": 13,
+      "cache_misses": 0,
+      "pre_cache_hits": 3,
+      "pre_cache_misses": 0,
+      "main_init": {
+        "index": 1,
+        "name": "v5_3c_sparring",
+        "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "role": "anchor",
+        "generation": 0,
+        "nash_weight": 1.0,
+        "mean_wr_vs_pool": 0.681875,
+        "candidate_pool": "anchor",
+        "num_candidates": 3
+      },
       "payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen1.json",
       "post_main_payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen1_post_main.json",
       "population_start": [
@@ -287,6 +300,7 @@
             "peak_wr_pct": 86.2,
             "peak_wr_upd": 650,
             "final_wr_pct": 86.2,
+            "tail5_mean_wr_pct": 77.34,
             "final_upd": 650,
             "healthy": true,
             "flags": [
@@ -373,6 +387,7 @@
             "peak_wr_pct": 70.1,
             "peak_wr_upd": 640,
             "final_wr_pct": 43.1,
+            "tail5_mean_wr_pct": 53.08,
             "final_upd": 650,
             "healthy": true,
             "flags": []
@@ -444,8 +459,21 @@
     },
     {
       "generation": 2,
-      "cache_hits": 30,
-      "cache_misses": 13,
+      "cache_hits": 43,
+      "cache_misses": 0,
+      "pre_cache_hits": 15,
+      "pre_cache_misses": 0,
+      "main_init": {
+        "index": 3,
+        "name": "v5_psro_g1_s1",
+        "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+        "role": "main",
+        "generation": 1,
+        "nash_weight": 0.0,
+        "mean_wr_vs_pool": 0.576,
+        "candidate_pool": "main",
+        "num_candidates": 2
+      },
       "payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen2.json",
       "post_main_payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen2_post_main.json",
       "population_start": [
@@ -814,6 +842,7 @@
             "peak_wr_pct": 94.8,
             "peak_wr_upd": 310,
             "final_wr_pct": 51.3,
+            "tail5_mean_wr_pct": 74.46,
             "final_upd": 650,
             "healthy": true,
             "flags": []
@@ -916,6 +945,7 @@
             "peak_wr_pct": 99.6,
             "peak_wr_upd": 480,
             "final_wr_pct": 35.8,
+            "tail5_mean_wr_pct": 86.08,
             "final_upd": 650,
             "healthy": true,
             "flags": []
@@ -1003,6 +1033,1669 @@
       ],
       "pruned": [],
       "population_end_size": 10
+    },
+    {
+      "generation": 3,
+      "cache_hits": 90,
+      "cache_misses": 21,
+      "pre_cache_hits": 45,
+      "pre_cache_misses": 0,
+      "main_init": {
+        "index": 7,
+        "name": "v5_psro_g2_s2",
+        "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "role": "main",
+        "generation": 2,
+        "nash_weight": 0.0,
+        "mean_wr_vs_pool": 0.759861,
+        "candidate_pool": "main",
+        "num_candidates": 4
+      },
+      "payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen3.json",
+      "post_main_payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen3_post_main.json",
+      "population_start": [
+        {
+          "name": "v5_3b_search",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+          "sha256": "0901a532a0a12c95a015d1891490c7a50ccace8c60eac40c9e549ad1456383fc",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_3c_sparring",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+          "sha256": "841c02fb2862bf0f94131fb5e204aec1f2db6b7cc5ee57fd124be6af3bbdfbb3",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_multiwait",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+          "sha256": "6d2f7f9d35f05ff09966efab318556ee26fc75affd0be85d9fbb0f8c112e9d63",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_psro_g1_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+          "sha256": "0c69434f76fb1c8d986a4c6d8fe24501eea4addbd4b5a55bb68417542fb07bf2",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 201
+        },
+        {
+          "name": "v5_psro_g1_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+          "sha256": "9a180267e2ec84ca91de48c51d0e375a3a6ac17cf1a529a4baa6dd9bd5ca5027",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 302
+        },
+        {
+          "name": "exp_g1_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+          "sha256": "8b6eb701d09d4a917c38ed756d5cda4bad48c319bd8a06152915caceca34362c",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "v5_psro_g2_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+          "sha256": "2448688cfbd1f48d3257106f9967ca2126d48693b8a6cb37aff80ff6431d7c01",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 301
+        },
+        {
+          "name": "v5_psro_g2_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+          "sha256": "e97fe6242c709b0689ea115f5fa1ff61ed5d2645a5356c6f5df8b8c82ee38316",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 402
+        },
+        {
+          "name": "exp_g2_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+          "sha256": "64c3c1cc87edd0f5411e080c9d01468acd633344e03b2fcc5f2bd2ca695d698c",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "exp_g2_cross",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+          "sha256": "629428625a91478e425eb55b5b00c4f468321e7765a300d730fb53477c7779f9",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_cross"
+        }
+      ],
+      "population_post_main": [
+        {
+          "name": "v5_3b_search",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+          "sha256": "0901a532a0a12c95a015d1891490c7a50ccace8c60eac40c9e549ad1456383fc",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_3c_sparring",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+          "sha256": "841c02fb2862bf0f94131fb5e204aec1f2db6b7cc5ee57fd124be6af3bbdfbb3",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_multiwait",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+          "sha256": "6d2f7f9d35f05ff09966efab318556ee26fc75affd0be85d9fbb0f8c112e9d63",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_psro_g1_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+          "sha256": "0c69434f76fb1c8d986a4c6d8fe24501eea4addbd4b5a55bb68417542fb07bf2",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 201
+        },
+        {
+          "name": "v5_psro_g1_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+          "sha256": "9a180267e2ec84ca91de48c51d0e375a3a6ac17cf1a529a4baa6dd9bd5ca5027",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 302
+        },
+        {
+          "name": "exp_g1_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+          "sha256": "8b6eb701d09d4a917c38ed756d5cda4bad48c319bd8a06152915caceca34362c",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "v5_psro_g2_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+          "sha256": "2448688cfbd1f48d3257106f9967ca2126d48693b8a6cb37aff80ff6431d7c01",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 301
+        },
+        {
+          "name": "v5_psro_g2_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+          "sha256": "e97fe6242c709b0689ea115f5fa1ff61ed5d2645a5356c6f5df8b8c82ee38316",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 402
+        },
+        {
+          "name": "exp_g2_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+          "sha256": "64c3c1cc87edd0f5411e080c9d01468acd633344e03b2fcc5f2bd2ca695d698c",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "exp_g2_cross",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+          "sha256": "629428625a91478e425eb55b5b00c4f468321e7765a300d730fb53477c7779f9",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_cross"
+        },
+        {
+          "name": "v5_psro_g3_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+          "sha256": "2583270f887f9b85a2a16794ad6ef28d19749747f474915a157f0cf4305bb506",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 401
+        },
+        {
+          "name": "v5_psro_g3_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+          "sha256": "e996c90fe3e0d7c65380790e857fadf0ea4f275e13706590613e343e5234c3f7",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 502
+        }
+      ],
+      "nash": {
+        "solver": "simplex_lp",
+        "game_value": 0.5,
+        "exploitability": 0.0,
+        "weights": {
+          "v5_3b_search": 0.0,
+          "v5_3c_sparring": 0.0,
+          "v5_multiwait": 0.0,
+          "v5_psro_g1_s1": 0.0,
+          "v5_psro_g1_s2": 0.0,
+          "exp_g1_self": 0.163569,
+          "v5_psro_g2_s1": 0.0,
+          "v5_psro_g2_s2": 0.0,
+          "exp_g2_self": 0.267658,
+          "exp_g2_cross": 0.568773
+        },
+        "ev_vs_nash": {
+          "v5_3b_search": 0.403736,
+          "v5_3c_sparring": 0.20474,
+          "v5_multiwait": 0.466896,
+          "v5_psro_g1_s1": 0.122314,
+          "v5_psro_g1_s2": 0.271836,
+          "exp_g1_self": 0.5,
+          "v5_psro_g2_s1": 0.221766,
+          "v5_psro_g2_s2": 0.378513,
+          "exp_g2_self": 0.5,
+          "exp_g2_cross": 0.5
+        },
+        "bootstrap_ci": {
+          "n_boot": 1000,
+          "seed": 110004,
+          "weights_ci95": {
+            "v5_3b_search": [
+              0.0,
+              0.0
+            ],
+            "v5_3c_sparring": [
+              0.0,
+              0.0
+            ],
+            "v5_multiwait": [
+              0.0,
+              0.119647
+            ],
+            "v5_psro_g1_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g1_self": [
+              0.0,
+              0.219791
+            ],
+            "v5_psro_g2_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_self": [
+              0.216777,
+              0.369057
+            ],
+            "exp_g2_cross": [
+              0.506749,
+              0.613288
+            ]
+          },
+          "exploitability_ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nash_post_main": {
+        "solver": "simplex_lp",
+        "game_value": 0.5,
+        "exploitability": 0.0,
+        "weights": {
+          "v5_3b_search": 0.0,
+          "v5_3c_sparring": 0.0,
+          "v5_multiwait": 0.0,
+          "v5_psro_g1_s1": 0.0,
+          "v5_psro_g1_s2": 0.0,
+          "exp_g1_self": 0.0,
+          "v5_psro_g2_s1": 0.0,
+          "v5_psro_g2_s2": 0.0,
+          "exp_g2_self": 0.0,
+          "exp_g2_cross": 0.0,
+          "v5_psro_g3_s1": 1.0,
+          "v5_psro_g3_s2": 0.0
+        },
+        "ev_vs_nash": {
+          "v5_3b_search": 0.115,
+          "v5_3c_sparring": 0.1175,
+          "v5_multiwait": 0.09,
+          "v5_psro_g1_s1": 0.09,
+          "v5_psro_g1_s2": 0.095,
+          "exp_g1_self": 0.14,
+          "v5_psro_g2_s1": 0.295,
+          "v5_psro_g2_s2": 0.37,
+          "exp_g2_self": 0.14,
+          "exp_g2_cross": 0.02875,
+          "v5_psro_g3_s1": 0.5,
+          "v5_psro_g3_s2": 0.44375
+        },
+        "bootstrap_ci": {
+          "n_boot": 1000,
+          "seed": 120004,
+          "weights_ci95": {
+            "v5_3b_search": [
+              0.0,
+              0.0
+            ],
+            "v5_3c_sparring": [
+              0.0,
+              0.0
+            ],
+            "v5_multiwait": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g1_self": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_self": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_cross": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s1": [
+              1.0,
+              1.0
+            ],
+            "v5_psro_g3_s2": [
+              0.0,
+              0.0
+            ]
+          },
+          "exploitability_ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nash_end": {
+        "solver": "simplex_lp",
+        "game_value": 0.5,
+        "exploitability": 0.0,
+        "weights": {
+          "v5_3b_search": 0.0,
+          "v5_3c_sparring": 0.0,
+          "v5_multiwait": 0.0,
+          "v5_psro_g1_s1": 0.0,
+          "v5_psro_g1_s2": 0.0,
+          "exp_g1_self": 0.0,
+          "v5_psro_g2_s1": 0.0,
+          "v5_psro_g2_s2": 0.0,
+          "exp_g2_self": 0.0,
+          "exp_g2_cross": 0.0,
+          "v5_psro_g3_s1": 0.0,
+          "v5_psro_g3_s2": 0.0,
+          "exp_g3_self": 1.0
+        },
+        "ev_vs_nash": {
+          "v5_3b_search": 0.1325,
+          "v5_3c_sparring": 0.0825,
+          "v5_multiwait": 0.1025,
+          "v5_psro_g1_s1": 0.17625,
+          "v5_psro_g1_s2": 0.12375,
+          "exp_g1_self": 0.17125,
+          "v5_psro_g2_s1": 0.2425,
+          "v5_psro_g2_s2": 0.22625,
+          "exp_g2_self": 0.29375,
+          "exp_g2_cross": 0.11875,
+          "v5_psro_g3_s1": 0.2375,
+          "v5_psro_g3_s2": 0.27,
+          "exp_g3_self": 0.5
+        },
+        "bootstrap_ci": {
+          "n_boot": 1000,
+          "seed": 130004,
+          "weights_ci95": {
+            "v5_3b_search": [
+              0.0,
+              0.0
+            ],
+            "v5_3c_sparring": [
+              0.0,
+              0.0
+            ],
+            "v5_multiwait": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g1_self": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_self": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_cross": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g3_self": [
+              1.0,
+              1.0
+            ]
+          },
+          "exploitability_ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "mains_trained": [
+        {
+          "name": "v5_psro_g3_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+          "sha256": "2583270f887f9b85a2a16794ad6ef28d19749747f474915a157f0cf4305bb506",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 401
+        },
+        {
+          "name": "v5_psro_g3_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+          "sha256": "e996c90fe3e0d7c65380790e857fadf0ea4f275e13706590613e343e5234c3f7",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 502
+        }
+      ],
+      "exploiters": [
+        {
+          "name": "exp_g3_self",
+          "basin": "self",
+          "init_from": "v5_psro_g3_s1",
+          "ckpt": "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+          "admitted": true,
+          "hygiene": {
+            "num_points": 65,
+            "u100_wr_pct": 52.6,
+            "u100_upd": 100,
+            "u100_discard": false,
+            "low_avg_r_flag": false,
+            "final_avg_r": 12.16,
+            "tail_median_avg_r": 12.4,
+            "sharp_climb_extend": false,
+            "last_window_delta_pp": 5.6,
+            "last_window_span_updates": 50,
+            "upd_to_90_pct": null,
+            "sustained2_upd_to_90_pct": null,
+            "peak_wr_pct": 88.4,
+            "peak_wr_upd": 130,
+            "final_wr_pct": 79.6,
+            "tail5_mean_wr_pct": 76.44,
+            "final_upd": 650,
+            "healthy": true,
+            "flags": []
+          },
+          "mixture_eval": {
+            "mixture_score": 0.7625,
+            "mixture_wr_pct": 76.25,
+            "ci_lo": null,
+            "ci_hi": null,
+            "ci_lo_pct": null,
+            "ci_hi_pct": null,
+            "n_seeds_paired": 0,
+            "n_boot": 0,
+            "worst_member": "v5_3c_sparring",
+            "worst_member_score": 0.9175,
+            "worst_member_wr_pct": 91.75,
+            "worst_support_member": "v5_psro_g3_s1",
+            "worst_support_wr_pct": 76.25,
+            "best_defended_member": "exp_g2_self",
+            "best_defended_wr_pct": 70.625,
+            "per_member": {
+              "v5_3b_search": {
+                "score": 0.8675,
+                "wr_pct": 86.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_3c_sparring": {
+                "score": 0.9175,
+                "wr_pct": 91.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_multiwait": {
+                "score": 0.8975,
+                "wr_pct": 89.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g1_s1": {
+                "score": 0.82375,
+                "wr_pct": 82.375,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g1_s2": {
+                "score": 0.87625,
+                "wr_pct": 87.625,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g1_self": {
+                "score": 0.82875,
+                "wr_pct": 82.875,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s1": {
+                "score": 0.7575,
+                "wr_pct": 75.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s2": {
+                "score": 0.77375,
+                "wr_pct": 77.375,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_self": {
+                "score": 0.70625,
+                "wr_pct": 70.625,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_cross": {
+                "score": 0.88125,
+                "wr_pct": 88.125,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s1": {
+                "score": 0.7625,
+                "wr_pct": 76.25,
+                "nash_weight": 1.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s2": {
+                "score": 0.73,
+                "wr_pct": 73.0,
+                "nash_weight": 0.0,
+                "ci95": null
+              }
+            },
+            "passes_gate": false,
+            "passes_stretch": false,
+            "should_admit": true,
+            "thresholds": {
+              "gate": 0.75,
+              "stretch": 0.65,
+              "admit": 0.55
+            }
+          }
+        },
+        {
+          "name": "exp_g3_cross",
+          "basin": "cross",
+          "init_from": "v5_3b_search",
+          "ckpt": "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+          "admitted": false,
+          "hygiene": {
+            "num_points": 65,
+            "u100_wr_pct": 10.8,
+            "u100_upd": 100,
+            "u100_discard": false,
+            "low_avg_r_flag": false,
+            "final_avg_r": 12.03,
+            "tail_median_avg_r": 12.01,
+            "sharp_climb_extend": false,
+            "last_window_delta_pp": -7.0,
+            "last_window_span_updates": 50,
+            "upd_to_90_pct": null,
+            "sustained2_upd_to_90_pct": null,
+            "peak_wr_pct": 51.5,
+            "peak_wr_upd": 640,
+            "final_wr_pct": 29.1,
+            "tail5_mean_wr_pct": 36.14,
+            "final_upd": 650,
+            "healthy": true,
+            "flags": []
+          },
+          "mixture_eval": {
+            "mixture_score": 0.27,
+            "mixture_wr_pct": 27.0,
+            "ci_lo": null,
+            "ci_hi": null,
+            "ci_lo_pct": null,
+            "ci_hi_pct": null,
+            "n_seeds_paired": 0,
+            "n_boot": 0,
+            "worst_member": "v5_multiwait",
+            "worst_member_score": 0.675,
+            "worst_member_wr_pct": 67.5,
+            "worst_support_member": "v5_psro_g3_s1",
+            "worst_support_wr_pct": 27.0,
+            "best_defended_member": "exp_g2_self",
+            "best_defended_wr_pct": 16.875,
+            "per_member": {
+              "v5_3b_search": {
+                "score": 0.605,
+                "wr_pct": 60.5,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_3c_sparring": {
+                "score": 0.39375,
+                "wr_pct": 39.375,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_multiwait": {
+                "score": 0.675,
+                "wr_pct": 67.5,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g1_s1": {
+                "score": 0.37125,
+                "wr_pct": 37.125,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g1_s2": {
+                "score": 0.44875,
+                "wr_pct": 44.875,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g1_self": {
+                "score": 0.22,
+                "wr_pct": 22.0,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s1": {
+                "score": 0.2275,
+                "wr_pct": 22.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s2": {
+                "score": 0.2475,
+                "wr_pct": 24.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_self": {
+                "score": 0.16875,
+                "wr_pct": 16.875,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_cross": {
+                "score": 0.50125,
+                "wr_pct": 50.125,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s1": {
+                "score": 0.27,
+                "wr_pct": 27.0,
+                "nash_weight": 1.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s2": {
+                "score": 0.31,
+                "wr_pct": 31.0,
+                "nash_weight": 0.0,
+                "ci95": null
+              }
+            },
+            "passes_gate": true,
+            "passes_stretch": true,
+            "should_admit": false,
+            "thresholds": {
+              "gate": 0.75,
+              "stretch": 0.65,
+              "admit": 0.55
+            }
+          }
+        }
+      ],
+      "admitted_exploiters": [
+        "exp_g3_self"
+      ],
+      "pruned": [
+        {
+          "name": "v5_psro_g1_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+          "sha256": "0c69434f76fb1c8d986a4c6d8fe24501eea4addbd4b5a55bb68417542fb07bf2",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 201
+        }
+      ],
+      "population_end_size": 12
+    },
+    {
+      "generation": 4,
+      "cache_hits": 132,
+      "cache_misses": 25,
+      "pre_cache_hits": 66,
+      "pre_cache_misses": 0,
+      "main_init": {
+        "index": 9,
+        "name": "v5_psro_g3_s1",
+        "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "role": "main",
+        "generation": 3,
+        "nash_weight": 0.0,
+        "mean_wr_vs_pool": 0.763864,
+        "candidate_pool": "main",
+        "num_candidates": 5
+      },
+      "payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen4.json",
+      "post_main_payoff_json": "logs\\v5_nash_psro_r8\\payoff_gen4_post_main.json",
+      "population_start": [
+        {
+          "name": "v5_3b_search",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+          "sha256": "0901a532a0a12c95a015d1891490c7a50ccace8c60eac40c9e549ad1456383fc",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_3c_sparring",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+          "sha256": "841c02fb2862bf0f94131fb5e204aec1f2db6b7cc5ee57fd124be6af3bbdfbb3",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_multiwait",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+          "sha256": "6d2f7f9d35f05ff09966efab318556ee26fc75affd0be85d9fbb0f8c112e9d63",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_psro_g1_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+          "sha256": "9a180267e2ec84ca91de48c51d0e375a3a6ac17cf1a529a4baa6dd9bd5ca5027",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 302
+        },
+        {
+          "name": "exp_g1_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+          "sha256": "8b6eb701d09d4a917c38ed756d5cda4bad48c319bd8a06152915caceca34362c",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "v5_psro_g2_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+          "sha256": "2448688cfbd1f48d3257106f9967ca2126d48693b8a6cb37aff80ff6431d7c01",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 301
+        },
+        {
+          "name": "v5_psro_g2_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+          "sha256": "e97fe6242c709b0689ea115f5fa1ff61ed5d2645a5356c6f5df8b8c82ee38316",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 402
+        },
+        {
+          "name": "exp_g2_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+          "sha256": "64c3c1cc87edd0f5411e080c9d01468acd633344e03b2fcc5f2bd2ca695d698c",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "exp_g2_cross",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+          "sha256": "629428625a91478e425eb55b5b00c4f468321e7765a300d730fb53477c7779f9",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_cross"
+        },
+        {
+          "name": "v5_psro_g3_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+          "sha256": "2583270f887f9b85a2a16794ad6ef28d19749747f474915a157f0cf4305bb506",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 401
+        },
+        {
+          "name": "v5_psro_g3_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+          "sha256": "e996c90fe3e0d7c65380790e857fadf0ea4f275e13706590613e343e5234c3f7",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 502
+        },
+        {
+          "name": "exp_g3_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+          "sha256": "f3f676cd999581a145b07996a123e53966628909e3437293d14679b5f09ee017",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        }
+      ],
+      "population_post_main": [
+        {
+          "name": "v5_3b_search",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+          "sha256": "0901a532a0a12c95a015d1891490c7a50ccace8c60eac40c9e549ad1456383fc",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_3c_sparring",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+          "sha256": "841c02fb2862bf0f94131fb5e204aec1f2db6b7cc5ee57fd124be6af3bbdfbb3",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_multiwait",
+          "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+          "sha256": "6d2f7f9d35f05ff09966efab318556ee26fc75affd0be85d9fbb0f8c112e9d63",
+          "generation": 0,
+          "is_anchor": true,
+          "role": "anchor"
+        },
+        {
+          "name": "v5_psro_g1_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+          "sha256": "9a180267e2ec84ca91de48c51d0e375a3a6ac17cf1a529a4baa6dd9bd5ca5027",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 302
+        },
+        {
+          "name": "exp_g1_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+          "sha256": "8b6eb701d09d4a917c38ed756d5cda4bad48c319bd8a06152915caceca34362c",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "v5_psro_g2_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+          "sha256": "2448688cfbd1f48d3257106f9967ca2126d48693b8a6cb37aff80ff6431d7c01",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 301
+        },
+        {
+          "name": "v5_psro_g2_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+          "sha256": "e97fe6242c709b0689ea115f5fa1ff61ed5d2645a5356c6f5df8b8c82ee38316",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 402
+        },
+        {
+          "name": "exp_g2_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+          "sha256": "64c3c1cc87edd0f5411e080c9d01468acd633344e03b2fcc5f2bd2ca695d698c",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "exp_g2_cross",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+          "sha256": "629428625a91478e425eb55b5b00c4f468321e7765a300d730fb53477c7779f9",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "exploiter_cross"
+        },
+        {
+          "name": "v5_psro_g3_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+          "sha256": "2583270f887f9b85a2a16794ad6ef28d19749747f474915a157f0cf4305bb506",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 401
+        },
+        {
+          "name": "v5_psro_g3_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+          "sha256": "e996c90fe3e0d7c65380790e857fadf0ea4f275e13706590613e343e5234c3f7",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 502
+        },
+        {
+          "name": "exp_g3_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+          "sha256": "f3f676cd999581a145b07996a123e53966628909e3437293d14679b5f09ee017",
+          "generation": 3,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "v5_psro_g4_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+          "sha256": "40429e250396352b5ef3f84bde3b25e0bfa40ed32d827560e43c69f90ec28b0e",
+          "generation": 4,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 501
+        },
+        {
+          "name": "v5_psro_g4_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+          "sha256": "c4c45cd49b63bd9a3c1a7323fd4180c696e200d0d6294e7a361734cf44a76e5c",
+          "generation": 4,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 602
+        }
+      ],
+      "nash": {
+        "solver": "simplex_lp",
+        "game_value": 0.5,
+        "exploitability": 0.0,
+        "weights": {
+          "v5_3b_search": 0.0,
+          "v5_3c_sparring": 0.0,
+          "v5_multiwait": 0.0,
+          "v5_psro_g1_s2": 0.0,
+          "exp_g1_self": 0.0,
+          "v5_psro_g2_s1": 0.0,
+          "v5_psro_g2_s2": 0.0,
+          "exp_g2_self": 0.0,
+          "exp_g2_cross": 0.0,
+          "v5_psro_g3_s1": 0.0,
+          "v5_psro_g3_s2": 0.0,
+          "exp_g3_self": 1.0
+        },
+        "ev_vs_nash": {
+          "v5_3b_search": 0.1325,
+          "v5_3c_sparring": 0.0825,
+          "v5_multiwait": 0.1025,
+          "v5_psro_g1_s2": 0.12375,
+          "exp_g1_self": 0.17125,
+          "v5_psro_g2_s1": 0.2425,
+          "v5_psro_g2_s2": 0.22625,
+          "exp_g2_self": 0.29375,
+          "exp_g2_cross": 0.11875,
+          "v5_psro_g3_s1": 0.2375,
+          "v5_psro_g3_s2": 0.27,
+          "exp_g3_self": 0.5
+        },
+        "bootstrap_ci": {
+          "n_boot": 1000,
+          "seed": 110005,
+          "weights_ci95": {
+            "v5_3b_search": [
+              0.0,
+              0.0
+            ],
+            "v5_3c_sparring": [
+              0.0,
+              0.0
+            ],
+            "v5_multiwait": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g1_self": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_self": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_cross": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g3_self": [
+              1.0,
+              1.0
+            ]
+          },
+          "exploitability_ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nash_post_main": {
+        "solver": "simplex_lp",
+        "game_value": 0.5,
+        "exploitability": 0.0,
+        "weights": {
+          "v5_3b_search": 0.0,
+          "v5_3c_sparring": 0.0,
+          "v5_multiwait": 0.0,
+          "v5_psro_g1_s2": 0.0,
+          "exp_g1_self": 0.0,
+          "v5_psro_g2_s1": 0.0,
+          "v5_psro_g2_s2": 0.0,
+          "exp_g2_self": 0.0,
+          "exp_g2_cross": 0.0,
+          "v5_psro_g3_s1": 0.0,
+          "v5_psro_g3_s2": 0.0,
+          "exp_g3_self": 0.0,
+          "v5_psro_g4_s1": 0.0,
+          "v5_psro_g4_s2": 1.0
+        },
+        "ev_vs_nash": {
+          "v5_3b_search": 0.1375,
+          "v5_3c_sparring": 0.225,
+          "v5_multiwait": 0.15875,
+          "v5_psro_g1_s2": 0.2875,
+          "exp_g1_self": 0.21875,
+          "v5_psro_g2_s1": 0.25125,
+          "v5_psro_g2_s2": 0.32125,
+          "exp_g2_self": 0.3325,
+          "exp_g2_cross": 0.0725,
+          "v5_psro_g3_s1": 0.48125,
+          "v5_psro_g3_s2": 0.40375,
+          "exp_g3_self": 0.2325,
+          "v5_psro_g4_s1": 0.4675,
+          "v5_psro_g4_s2": 0.5
+        },
+        "bootstrap_ci": {
+          "n_boot": 1000,
+          "seed": 120005,
+          "weights_ci95": {
+            "v5_3b_search": [
+              0.0,
+              0.0
+            ],
+            "v5_3c_sparring": [
+              0.0,
+              0.0
+            ],
+            "v5_multiwait": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g1_self": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_self": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_cross": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s1": [
+              0.0,
+              0.267518
+            ],
+            "v5_psro_g3_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g3_self": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g4_s1": [
+              0.0,
+              1.0
+            ],
+            "v5_psro_g4_s2": [
+              0.0,
+              1.0
+            ]
+          },
+          "exploitability_ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "nash_end": {
+        "solver": "simplex_lp",
+        "game_value": 0.5,
+        "exploitability": 0.0,
+        "weights": {
+          "v5_3b_search": 0.0,
+          "v5_3c_sparring": 0.0,
+          "v5_multiwait": 0.0,
+          "v5_psro_g1_s2": 0.0,
+          "exp_g1_self": 0.0,
+          "v5_psro_g2_s1": 0.0,
+          "v5_psro_g2_s2": 0.0,
+          "exp_g2_self": 0.0,
+          "exp_g2_cross": 0.0,
+          "v5_psro_g3_s1": 0.0,
+          "v5_psro_g3_s2": 0.0,
+          "exp_g3_self": 0.0,
+          "v5_psro_g4_s1": 0.0,
+          "v5_psro_g4_s2": 0.0,
+          "exp_g4_self": 1.0,
+          "exp_g4_cross": 0.0
+        },
+        "ev_vs_nash": {
+          "v5_3b_search": 0.1275,
+          "v5_3c_sparring": 0.2625,
+          "v5_multiwait": 0.165,
+          "v5_psro_g1_s2": 0.26875,
+          "exp_g1_self": 0.27875,
+          "v5_psro_g2_s1": 0.12375,
+          "v5_psro_g2_s2": 0.26875,
+          "exp_g2_self": 0.17625,
+          "exp_g2_cross": 0.4025,
+          "v5_psro_g3_s1": 0.29,
+          "v5_psro_g3_s2": 0.345,
+          "exp_g3_self": 0.33625,
+          "v5_psro_g4_s1": 0.3525,
+          "v5_psro_g4_s2": 0.23375,
+          "exp_g4_self": 0.5,
+          "exp_g4_cross": 0.4175
+        },
+        "bootstrap_ci": {
+          "n_boot": 1000,
+          "seed": 130005,
+          "weights_ci95": {
+            "v5_3b_search": [
+              0.0,
+              0.0
+            ],
+            "v5_3c_sparring": [
+              0.0,
+              0.0
+            ],
+            "v5_multiwait": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g1_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g1_self": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g2_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_self": [
+              0.0,
+              0.0
+            ],
+            "exp_g2_cross": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g3_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g3_self": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g4_s1": [
+              0.0,
+              0.0
+            ],
+            "v5_psro_g4_s2": [
+              0.0,
+              0.0
+            ],
+            "exp_g4_self": [
+              1.0,
+              1.0
+            ],
+            "exp_g4_cross": [
+              0.0,
+              0.0
+            ]
+          },
+          "exploitability_ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "mains_trained": [
+        {
+          "name": "v5_psro_g4_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+          "sha256": "40429e250396352b5ef3f84bde3b25e0bfa40ed32d827560e43c69f90ec28b0e",
+          "generation": 4,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 501
+        },
+        {
+          "name": "v5_psro_g4_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+          "sha256": "c4c45cd49b63bd9a3c1a7323fd4180c696e200d0d6294e7a361734cf44a76e5c",
+          "generation": 4,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 602
+        }
+      ],
+      "exploiters": [
+        {
+          "name": "exp_g4_self",
+          "basin": "self",
+          "init_from": "v5_psro_g4_s1",
+          "ckpt": "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+          "admitted": true,
+          "hygiene": {
+            "num_points": 65,
+            "u100_wr_pct": 58.0,
+            "u100_upd": 100,
+            "u100_discard": false,
+            "low_avg_r_flag": false,
+            "final_avg_r": 11.85,
+            "tail_median_avg_r": 11.84,
+            "sharp_climb_extend": false,
+            "last_window_delta_pp": 1.1,
+            "last_window_span_updates": 50,
+            "upd_to_90_pct": null,
+            "sustained2_upd_to_90_pct": null,
+            "peak_wr_pct": 81.2,
+            "peak_wr_upd": 570,
+            "final_wr_pct": 75.7,
+            "tail5_mean_wr_pct": 73.76,
+            "final_upd": 650,
+            "healthy": true,
+            "flags": []
+          },
+          "mixture_eval": {
+            "mixture_score": 0.76625,
+            "mixture_wr_pct": 76.625,
+            "ci_lo": null,
+            "ci_hi": null,
+            "ci_lo_pct": null,
+            "ci_hi_pct": null,
+            "n_seeds_paired": 0,
+            "n_boot": 0,
+            "worst_member": "v5_psro_g2_s1",
+            "worst_member_score": 0.87625,
+            "worst_member_wr_pct": 87.625,
+            "worst_support_member": "v5_psro_g4_s2",
+            "worst_support_wr_pct": 76.625,
+            "best_defended_member": "exp_g2_cross",
+            "best_defended_wr_pct": 59.75,
+            "per_member": {
+              "v5_3b_search": {
+                "score": 0.8725,
+                "wr_pct": 87.25,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_3c_sparring": {
+                "score": 0.7375,
+                "wr_pct": 73.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_multiwait": {
+                "score": 0.835,
+                "wr_pct": 83.5,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g1_s2": {
+                "score": 0.73125,
+                "wr_pct": 73.125,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g1_self": {
+                "score": 0.72125,
+                "wr_pct": 72.125,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s1": {
+                "score": 0.87625,
+                "wr_pct": 87.625,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s2": {
+                "score": 0.73125,
+                "wr_pct": 73.125,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_self": {
+                "score": 0.82375,
+                "wr_pct": 82.375,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_cross": {
+                "score": 0.5975,
+                "wr_pct": 59.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s1": {
+                "score": 0.71,
+                "wr_pct": 71.0,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s2": {
+                "score": 0.655,
+                "wr_pct": 65.5,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g3_self": {
+                "score": 0.66375,
+                "wr_pct": 66.375,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g4_s1": {
+                "score": 0.6475,
+                "wr_pct": 64.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g4_s2": {
+                "score": 0.76625,
+                "wr_pct": 76.625,
+                "nash_weight": 1.0,
+                "ci95": null
+              }
+            },
+            "passes_gate": false,
+            "passes_stretch": false,
+            "should_admit": true,
+            "thresholds": {
+              "gate": 0.75,
+              "stretch": 0.65,
+              "admit": 0.55
+            }
+          }
+        },
+        {
+          "name": "exp_g4_cross",
+          "basin": "cross",
+          "init_from": "v5_psro_g4_s2",
+          "ckpt": "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+          "admitted": true,
+          "hygiene": {
+            "num_points": 65,
+            "u100_wr_pct": 59.1,
+            "u100_upd": 100,
+            "u100_discard": false,
+            "low_avg_r_flag": false,
+            "final_avg_r": 12.07,
+            "tail_median_avg_r": 11.75,
+            "sharp_climb_extend": false,
+            "last_window_delta_pp": -18.8,
+            "last_window_span_updates": 50,
+            "upd_to_90_pct": 20,
+            "sustained2_upd_to_90_pct": null,
+            "peak_wr_pct": 92.0,
+            "peak_wr_upd": 20,
+            "final_wr_pct": 58.2,
+            "tail5_mean_wr_pct": 71.28,
+            "final_upd": 650,
+            "healthy": true,
+            "flags": []
+          },
+          "mixture_eval": {
+            "mixture_score": 0.7425,
+            "mixture_wr_pct": 74.25,
+            "ci_lo": null,
+            "ci_hi": null,
+            "ci_lo_pct": null,
+            "ci_hi_pct": null,
+            "n_seeds_paired": 0,
+            "n_boot": 0,
+            "worst_member": "exp_g2_cross",
+            "worst_member_score": 0.86875,
+            "worst_member_wr_pct": 86.875,
+            "worst_support_member": "v5_psro_g4_s2",
+            "worst_support_wr_pct": 74.25,
+            "best_defended_member": "v5_psro_g3_s2",
+            "best_defended_wr_pct": 58.25,
+            "per_member": {
+              "v5_3b_search": {
+                "score": 0.81625,
+                "wr_pct": 81.625,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_3c_sparring": {
+                "score": 0.71,
+                "wr_pct": 71.0,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_multiwait": {
+                "score": 0.8175,
+                "wr_pct": 81.75,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g1_s2": {
+                "score": 0.60375,
+                "wr_pct": 60.375,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g1_self": {
+                "score": 0.6525,
+                "wr_pct": 65.25,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s1": {
+                "score": 0.8425,
+                "wr_pct": 84.25,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g2_s2": {
+                "score": 0.7025,
+                "wr_pct": 70.25,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_self": {
+                "score": 0.845,
+                "wr_pct": 84.5,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g2_cross": {
+                "score": 0.86875,
+                "wr_pct": 86.875,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s1": {
+                "score": 0.65625,
+                "wr_pct": 65.625,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g3_s2": {
+                "score": 0.5825,
+                "wr_pct": 58.25,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "exp_g3_self": {
+                "score": 0.58625,
+                "wr_pct": 58.625,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g4_s1": {
+                "score": 0.6825,
+                "wr_pct": 68.25,
+                "nash_weight": 0.0,
+                "ci95": null
+              },
+              "v5_psro_g4_s2": {
+                "score": 0.7425,
+                "wr_pct": 74.25,
+                "nash_weight": 1.0,
+                "ci95": null
+              }
+            },
+            "passes_gate": true,
+            "passes_stretch": false,
+            "should_admit": true,
+            "thresholds": {
+              "gate": 0.75,
+              "stretch": 0.65,
+              "admit": 0.55
+            }
+          }
+        }
+      ],
+      "admitted_exploiters": [
+        "exp_g4_self",
+        "exp_g4_cross"
+      ],
+      "pruned": [
+        {
+          "name": "v5_psro_g1_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+          "sha256": "9a180267e2ec84ca91de48c51d0e375a3a6ac17cf1a529a4baa6dd9bd5ca5027",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 302
+        },
+        {
+          "name": "exp_g1_self",
+          "path": "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+          "sha256": "8b6eb701d09d4a917c38ed756d5cda4bad48c319bd8a06152915caceca34362c",
+          "generation": 1,
+          "is_anchor": false,
+          "role": "exploiter_self"
+        },
+        {
+          "name": "v5_psro_g2_s1",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+          "sha256": "2448688cfbd1f48d3257106f9967ca2126d48693b8a6cb37aff80ff6431d7c01",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 301
+        },
+        {
+          "name": "v5_psro_g2_s2",
+          "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+          "sha256": "e97fe6242c709b0689ea115f5fa1ff61ed5d2645a5356c6f5df8b8c82ee38316",
+          "generation": 2,
+          "is_anchor": false,
+          "role": "main",
+          "seed": 402
+        }
+      ],
+      "population_end_size": 12
     }
   ],
   "final_population": [
@@ -1031,50 +2724,6 @@
       "role": "anchor"
     },
     {
-      "name": "v5_psro_g1_s1",
-      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
-      "sha256": "0c69434f76fb1c8d986a4c6d8fe24501eea4addbd4b5a55bb68417542fb07bf2",
-      "generation": 1,
-      "is_anchor": false,
-      "role": "main",
-      "seed": 201
-    },
-    {
-      "name": "v5_psro_g1_s2",
-      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
-      "sha256": "9a180267e2ec84ca91de48c51d0e375a3a6ac17cf1a529a4baa6dd9bd5ca5027",
-      "generation": 1,
-      "is_anchor": false,
-      "role": "main",
-      "seed": 302
-    },
-    {
-      "name": "exp_g1_self",
-      "path": "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
-      "sha256": "8b6eb701d09d4a917c38ed756d5cda4bad48c319bd8a06152915caceca34362c",
-      "generation": 1,
-      "is_anchor": false,
-      "role": "exploiter_self"
-    },
-    {
-      "name": "v5_psro_g2_s1",
-      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-      "sha256": "2448688cfbd1f48d3257106f9967ca2126d48693b8a6cb37aff80ff6431d7c01",
-      "generation": 2,
-      "is_anchor": false,
-      "role": "main",
-      "seed": 301
-    },
-    {
-      "name": "v5_psro_g2_s2",
-      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-      "sha256": "e97fe6242c709b0689ea115f5fa1ff61ed5d2645a5356c6f5df8b8c82ee38316",
-      "generation": 2,
-      "is_anchor": false,
-      "role": "main",
-      "seed": 402
-    },
-    {
       "name": "exp_g2_self",
       "path": "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
       "sha256": "64c3c1cc87edd0f5411e080c9d01468acd633344e03b2fcc5f2bd2ca695d698c",
@@ -1087,6 +2736,66 @@
       "path": "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
       "sha256": "629428625a91478e425eb55b5b00c4f468321e7765a300d730fb53477c7779f9",
       "generation": 2,
+      "is_anchor": false,
+      "role": "exploiter_cross"
+    },
+    {
+      "name": "v5_psro_g3_s1",
+      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+      "sha256": "2583270f887f9b85a2a16794ad6ef28d19749747f474915a157f0cf4305bb506",
+      "generation": 3,
+      "is_anchor": false,
+      "role": "main",
+      "seed": 401
+    },
+    {
+      "name": "v5_psro_g3_s2",
+      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+      "sha256": "e996c90fe3e0d7c65380790e857fadf0ea4f275e13706590613e343e5234c3f7",
+      "generation": 3,
+      "is_anchor": false,
+      "role": "main",
+      "seed": 502
+    },
+    {
+      "name": "exp_g3_self",
+      "path": "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+      "sha256": "f3f676cd999581a145b07996a123e53966628909e3437293d14679b5f09ee017",
+      "generation": 3,
+      "is_anchor": false,
+      "role": "exploiter_self"
+    },
+    {
+      "name": "v5_psro_g4_s1",
+      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+      "sha256": "40429e250396352b5ef3f84bde3b25e0bfa40ed32d827560e43c69f90ec28b0e",
+      "generation": 4,
+      "is_anchor": false,
+      "role": "main",
+      "seed": 501
+    },
+    {
+      "name": "v5_psro_g4_s2",
+      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+      "sha256": "c4c45cd49b63bd9a3c1a7323fd4180c696e200d0d6294e7a361734cf44a76e5c",
+      "generation": 4,
+      "is_anchor": false,
+      "role": "main",
+      "seed": 602
+    },
+    {
+      "name": "exp_g4_self",
+      "path": "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+      "sha256": "fb26077f4bce096ad51ce06e3482aaa48524336439e3c097cfdfff7a05716383",
+      "generation": 4,
+      "is_anchor": false,
+      "role": "exploiter_self"
+    },
+    {
+      "name": "exp_g4_cross",
+      "path": "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+      "sha256": "77c43c08747cea1eaf507a9a6a28d64e97b124c55dcaf159756aa5306635fe2b",
+      "generation": 4,
       "is_anchor": false,
       "role": "exploiter_cross"
     }
@@ -1179,7 +2888,7 @@
         "--fork-burnin",
         "12"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_train_v5_psro_g1_s2",
@@ -1268,196 +2977,7 @@
         "--fork-burnin",
         "12"
       ],
-      "skipped": false
-    },
-    {
-      "stage": "g1_post_main_eval_v5_3b_search_vs_v5_psro_g1_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "120112",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3b_search_vs_v5_psro_g1_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3b_search_vs_v5_psro_g1_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g1_post_main_eval_v5_3b_search_vs_v5_psro_g1_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "120149",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3b_search_vs_v5_psro_g1_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3b_search_vs_v5_psro_g1_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g1_post_main_eval_v5_3c_sparring_vs_v5_psro_g1_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "121121",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3c_sparring_vs_v5_psro_g1_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3c_sparring_vs_v5_psro_g1_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g1_post_main_eval_v5_3c_sparring_vs_v5_psro_g1_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "121158",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3c_sparring_vs_v5_psro_g1_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_3c_sparring_vs_v5_psro_g1_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g1_post_main_eval_v5_multiwait_vs_v5_psro_g1_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "122130",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_multiwait_vs_v5_psro_g1_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_multiwait_vs_v5_psro_g1_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g1_post_main_eval_v5_multiwait_vs_v5_psro_g1_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "122167",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_multiwait_vs_v5_psro_g1_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_multiwait_vs_v5_psro_g1_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g1_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g1_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "123176",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g1_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g1_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g1_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_train_exp_g1_self",
@@ -1539,7 +3059,7 @@
         "--rollout-cap-mult",
         "4.0"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_self_vs_v5_3b_search",
@@ -1566,7 +3086,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_self_vs_v5_3b_search.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_self_vs_v5_3c_sparring",
@@ -1593,7 +3113,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_self_vs_v5_3c_sparring.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_self_vs_v5_multiwait",
@@ -1620,7 +3140,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_self_vs_v5_multiwait.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_self_vs_v5_psro_g1_s1",
@@ -1647,7 +3167,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_self_vs_v5_psro_g1_s1.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_self_vs_v5_psro_g1_s2",
@@ -1674,7 +3194,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_self_vs_v5_psro_g1_s2.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_train_exp_g1_cross",
@@ -1756,7 +3276,7 @@
         "--rollout-cap-mult",
         "4.0"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_cross_vs_v5_3b_search",
@@ -1783,7 +3303,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_cross_vs_v5_3b_search.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_cross_vs_v5_3c_sparring",
@@ -1810,7 +3330,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_cross_vs_v5_3c_sparring.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_cross_vs_v5_multiwait",
@@ -1837,7 +3357,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_cross_vs_v5_multiwait.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_cross_vs_v5_psro_g1_s1",
@@ -1864,7 +3384,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_cross_vs_v5_psro_g1_s1.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_exp_eval_exp_g1_cross_vs_v5_psro_g1_s2",
@@ -1891,7 +3411,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g1_exp_eval_exp_g1_cross_vs_v5_psro_g1_s2.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g1_canary_baked_w",
@@ -1917,7 +3437,7 @@
         "--out-md",
         "logs\\v5_nash_psro_r8\\canary\\g1_canary_baked_w.md"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_train_v5_psro_g2_s1",
@@ -1989,7 +3509,7 @@
         "301",
         "--allow-hash-mismatch",
         "--init-ckpt",
-        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
         "--disable-reserve",
         "--enable-multi-wait",
         "--rollout-cap-mult",
@@ -2006,7 +3526,7 @@
         "--fork-burnin",
         "12"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_train_v5_psro_g2_s2",
@@ -2078,7 +3598,7 @@
         "402",
         "--allow-hash-mismatch",
         "--init-ckpt",
-        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
         "--disable-reserve",
         "--enable-multi-wait",
         "--rollout-cap-mult",
@@ -2095,358 +3615,7 @@
         "--fork-burnin",
         "12"
       ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_3b_search_vs_v5_psro_g2_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "120223",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3b_search_vs_v5_psro_g2_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3b_search_vs_v5_psro_g2_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_3b_search_vs_v5_psro_g2_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "120260",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3b_search_vs_v5_psro_g2_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3b_search_vs_v5_psro_g2_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "121232",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "121269",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_multiwait_vs_v5_psro_g2_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "122241",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_multiwait_vs_v5_psro_g2_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_multiwait_vs_v5_psro_g2_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_multiwait_vs_v5_psro_g2_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "122278",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_multiwait_vs_v5_psro_g2_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_multiwait_vs_v5_psro_g2_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g2_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "123250",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g2_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g2_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g2_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "123287",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g2_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g2_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g2_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "124259",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g2_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g2_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g2_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "124296",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g2_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g2_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_exp_g1_self_vs_v5_psro_g2_s1",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "125268",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_exp_g1_self_vs_v5_psro_g2_s1.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_exp_g1_self_vs_v5_psro_g2_s1.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_exp_g1_self_vs_v5_psro_g2_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "125305",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_exp_g1_self_vs_v5_psro_g2_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_exp_g1_self_vs_v5_psro_g2_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
-    },
-    {
-      "stage": "g2_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g2_s2",
-      "cmd": [
-        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
-        "scripts/eval_v5_scoreboard.py",
-        "--ckpts",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
-        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
-        "--games",
-        "400",
-        "--h2h",
-        "--skip-bots",
-        "--sim2real",
-        "--seed",
-        "126314",
-        "--data-dir",
-        "data",
-        "--map-path",
-        "data/maps/offside.toml",
-        "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g2_s2.json",
-        "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g2_s2.md",
-        "--allow-hash-mismatch"
-      ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_train_exp_g2_self",
@@ -2528,7 +3697,7 @@
         "--rollout-cap-mult",
         "4.0"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_v5_3b_search",
@@ -2555,7 +3724,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_v5_3b_search.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_v5_3c_sparring",
@@ -2582,7 +3751,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_v5_3c_sparring.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_v5_multiwait",
@@ -2609,7 +3778,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_v5_multiwait.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_v5_psro_g1_s1",
@@ -2636,7 +3805,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_v5_psro_g1_s1.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_v5_psro_g1_s2",
@@ -2663,7 +3832,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_v5_psro_g1_s2.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_exp_g1_self",
@@ -2690,7 +3859,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_exp_g1_self.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_v5_psro_g2_s1",
@@ -2717,7 +3886,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_v5_psro_g2_s1.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_self_vs_v5_psro_g2_s2",
@@ -2744,7 +3913,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_self_vs_v5_psro_g2_s2.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_train_exp_g2_cross",
@@ -2826,7 +3995,7 @@
         "--rollout-cap-mult",
         "4.0"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_v5_3b_search",
@@ -2853,7 +4022,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_v5_3b_search.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_v5_3c_sparring",
@@ -2880,7 +4049,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_v5_3c_sparring.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_v5_multiwait",
@@ -2907,7 +4076,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_v5_multiwait.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_v5_psro_g1_s1",
@@ -2934,7 +4103,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_v5_psro_g1_s1.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_v5_psro_g1_s2",
@@ -2961,7 +4130,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_v5_psro_g1_s2.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_exp_g1_self",
@@ -2988,7 +4157,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_exp_g1_self.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_v5_psro_g2_s1",
@@ -3015,7 +4184,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_v5_psro_g2_s1.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_exp_eval_exp_g2_cross_vs_v5_psro_g2_s2",
@@ -3042,7 +4211,7 @@
         "logs\\v5_nash_psro_r8\\exp_evals\\g2_exp_eval_exp_g2_cross_vs_v5_psro_g2_s2.md",
         "--allow-hash-mismatch"
       ],
-      "skipped": false
+      "skipped": true
     },
     {
       "stage": "g2_canary_baked_w",
@@ -3068,15 +4237,1085 @@
         "--out-md",
         "logs\\v5_nash_psro_r8\\canary\\g2_canary_baked_w.md"
       ],
+      "skipped": true
+    },
+    {
+      "stage": "g3_train_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen3_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\v5_psro_g3_s1.log",
+        "--run-name",
+        "v5_psro_g3_s1",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "1000",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "23",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen3.json",
+        "--league-frac",
+        "0.60",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.0025",
+        "--ent-coef-end",
+        "0.0004",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "2.5e-5",
+        "--critic-lr",
+        "5e-4",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "401",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0",
+        "--v4-league-dir",
+        "checkpoints_v5_nash_psro_r8/v4_sparring_pool",
+        "--v4-league-frac",
+        "0.1500",
+        "--v4-allow-hash-mismatch",
+        "--fork-archive",
+        "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+        "--fork-prob",
+        "0.150",
+        "--fork-burnin",
+        "12"
+      ],
       "skipped": false
     },
     {
-      "stage": "g2_end_eval_exp_g2_self_vs_exp_g2_cross",
+      "stage": "g3_train_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen3_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\v5_psro_g3_s2.log",
+        "--run-name",
+        "v5_psro_g3_s2",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "1000",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "23",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen3.json",
+        "--league-frac",
+        "0.60",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.0025",
+        "--ent-coef-end",
+        "0.0004",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "2.5e-5",
+        "--critic-lr",
+        "5e-4",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "502",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0",
+        "--v4-league-dir",
+        "checkpoints_v5_nash_psro_r8/v4_sparring_pool",
+        "--v4-league-frac",
+        "0.1500",
+        "--v4-allow-hash-mismatch",
+        "--fork-archive",
+        "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+        "--fork-prob",
+        "0.150",
+        "--fork-burnin",
+        "12"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_3b_search_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "120371",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3b_search_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3b_search_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_3b_search_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "120408",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3b_search_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3b_search_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_3c_sparring_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "121380",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3c_sparring_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3c_sparring_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_3c_sparring_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "121417",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3c_sparring_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_3c_sparring_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_multiwait_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "122389",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_multiwait_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_multiwait_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_multiwait_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "122426",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_multiwait_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_multiwait_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "123398",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "123435",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s1_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "124407",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "124444",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_exp_g1_self_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "125416",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g1_self_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g1_self_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_exp_g1_self_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "125453",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g1_self_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g1_self_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "126425",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "126462",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "127434",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "127471",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_exp_g2_self_vs_v5_psro_g3_s1",
       "cmd": [
         "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
         "scripts/eval_v5_scoreboard.py",
         "--ckpts",
         "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "128443",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_self_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_self_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_exp_g2_self_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "128480",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_self_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_self_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_exp_g2_cross_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "129452",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_cross_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_cross_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_exp_g2_cross_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "129489",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_cross_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_exp_g2_cross_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "130498",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g3_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_train_exp_g3_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen3_post_main_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\exp_g3_self.log",
+        "--run-name",
+        "exp_g3_self",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "650",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "0",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen3_post_main.json",
+        "--league-frac",
+        "1.0",
+        "--pfsp-switch-every",
+        "1",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.004",
+        "--ent-coef-end",
+        "0.0005",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "3.0e-5",
+        "--critic-lr",
+        "5e-4",
+        "--critic-warmup-updates",
+        "15",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "10131",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_3b_search",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163001",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_3b_search.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_3b_search.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_3c_sparring",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163018",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_3c_sparring.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_3c_sparring.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_multiwait",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163035",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_multiwait.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_multiwait.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_psro_g1_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163052",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g1_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g1_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_psro_g1_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163069",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g1_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g1_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_exp_g1_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163086",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_exp_g1_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_exp_g1_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_psro_g2_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163103",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g2_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g2_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_psro_g2_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163120",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g2_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g2_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_exp_g2_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163137",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_exp_g2_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_exp_g2_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_exp_g2_cross",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
         "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
         "--games",
         "400",
@@ -3084,15 +5323,2327 @@
         "--skip-bots",
         "--sim2real",
         "--seed",
-        "138406",
+        "163154",
         "--data-dir",
         "data",
         "--map-path",
         "data/maps/offside.toml",
         "--out-json",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_end_eval_exp_g2_self_vs_exp_g2_cross.json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_exp_g2_cross.json",
         "--out-md",
-        "logs\\v5_nash_psro_r8\\pair_evals\\g2_end_eval_exp_g2_self_vs_exp_g2_cross.md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_exp_g2_cross.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163171",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_self_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163188",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_self_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_train_exp_g3_cross",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen3_post_main_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\exp_g3_cross.log",
+        "--run-name",
+        "exp_g3_cross",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "650",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "0",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen3_post_main.json",
+        "--league-frac",
+        "1.0",
+        "--pfsp-switch-every",
+        "1",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.004",
+        "--ent-coef-end",
+        "0.0005",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "3.0e-5",
+        "--critic-lr",
+        "5e-4",
+        "--critic-warmup-updates",
+        "15",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "20232",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_3b_search",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163001",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_3b_search.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_3b_search.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_3c_sparring",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163018",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_3c_sparring.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_3c_sparring.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_multiwait",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163035",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_multiwait.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_multiwait.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_psro_g1_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163052",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g1_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g1_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_psro_g1_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163069",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g1_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g1_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_exp_g1_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163086",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_exp_g1_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_exp_g1_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_psro_g2_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163103",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g2_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g2_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_psro_g2_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163120",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g2_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g2_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_exp_g2_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163137",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_exp_g2_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_exp_g2_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_exp_g2_cross",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163154",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_exp_g2_cross.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_exp_g2_cross.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163171",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_exp_eval_exp_g3_cross_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "163188",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g3_canary_baked_w",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v4_vs_v5_h2h.py",
+        "--v5-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--v4-ckpts",
+        "checkpoints_step0/v4_bc_weighted_baked.pt",
+        "--games",
+        "400",
+        "--sim2real",
+        "--allow-hash-mismatch",
+        "--seed",
+        "200004",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\canary\\g3_canary_baked_w.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\canary\\g3_canary_baked_w.md"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_train_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen4_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\v5_psro_g4_s1.log",
+        "--run-name",
+        "v5_psro_g4_s1",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "1000",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "23",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen4.json",
+        "--league-frac",
+        "0.60",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.0025",
+        "--ent-coef-end",
+        "0.0004",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "2.5e-5",
+        "--critic-lr",
+        "5e-4",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "501",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0",
+        "--v4-league-dir",
+        "checkpoints_v5_nash_psro_r8/v4_sparring_pool",
+        "--v4-league-frac",
+        "0.1500",
+        "--v4-allow-hash-mismatch",
+        "--fork-archive",
+        "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+        "--fork-prob",
+        "0.150",
+        "--fork-burnin",
+        "12"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_train_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen4_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\v5_psro_g4_s2.log",
+        "--run-name",
+        "v5_psro_g4_s2",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "1000",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "23",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen4.json",
+        "--league-frac",
+        "0.60",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.0025",
+        "--ent-coef-end",
+        "0.0004",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "2.5e-5",
+        "--critic-lr",
+        "5e-4",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "602",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0",
+        "--v4-league-dir",
+        "checkpoints_v5_nash_psro_r8/v4_sparring_pool",
+        "--v4-league-frac",
+        "0.1500",
+        "--v4-allow-hash-mismatch",
+        "--fork-archive",
+        "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+        "--fork-prob",
+        "0.150",
+        "--fork-burnin",
+        "12"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_3b_search_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "120445",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3b_search_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3b_search_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_3b_search_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "120482",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3b_search_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3b_search_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_3c_sparring_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "121454",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3c_sparring_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3c_sparring_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_3c_sparring_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "121491",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3c_sparring_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_3c_sparring_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_multiwait_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "122463",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_multiwait_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_multiwait_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_multiwait_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "122500",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_multiwait_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_multiwait_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "123472",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "123509",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g1_s2_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g1_self_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "124481",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g1_self_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g1_self_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g1_self_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "124518",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g1_self_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g1_self_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "125490",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "125527",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s1_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "126499",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "126536",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g2_s2_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g2_self_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "127508",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_self_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_self_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g2_self_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "127545",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_self_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_self_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g2_cross_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "128517",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_cross_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_cross_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g2_cross_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "128554",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_cross_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g2_cross_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "129526",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "129563",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s1_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g3_s2_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "130535",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s2_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s2_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g3_s2_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "130572",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s2_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g3_s2_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g3_self_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "131544",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g3_self_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g3_self_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_exp_g3_self_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "131581",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g3_self_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_exp_g3_self_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_post_main_eval_v5_psro_g4_s1_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "132590",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g4_s1_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_post_main_eval_v5_psro_g4_s1_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_train_exp_g4_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen4_post_main_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\exp_g4_self.log",
+        "--run-name",
+        "exp_g4_self",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "650",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "0",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen4_post_main.json",
+        "--league-frac",
+        "1.0",
+        "--pfsp-switch-every",
+        "1",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.004",
+        "--ent-coef-end",
+        "0.0005",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "3.0e-5",
+        "--critic-lr",
+        "5e-4",
+        "--critic-warmup-updates",
+        "15",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "10141",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_3b_search",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164001",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_3b_search.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_3b_search.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_3c_sparring",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164018",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_3c_sparring.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_3c_sparring.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_multiwait",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164035",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_multiwait.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_multiwait.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_psro_g1_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164052",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g1_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g1_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_exp_g1_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164069",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g1_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g1_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_psro_g2_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164086",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g2_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g2_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_psro_g2_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164103",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g2_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g2_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_exp_g2_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164120",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g2_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g2_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_exp_g2_cross",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164137",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g2_cross.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g2_cross.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164154",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164171",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_exp_g3_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164188",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g3_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_exp_g3_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164205",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_self_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164222",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_self_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_train_exp_g4_cross",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "rl/train_v5.py",
+        "--data-dir",
+        "data",
+        "--map-paths",
+        "data/maps/offside.toml",
+        "--spatial-arch",
+        "oracle_ptr",
+        "--save-dir",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross",
+        "--league-dir",
+        "checkpoints_v5_nash_psro_r8\\gen4_post_main_league",
+        "--log-jsonl",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\train_metrics.jsonl",
+        "--log-file",
+        "logs\\v5_nash_psro_r8\\exp_g4_cross.log",
+        "--run-name",
+        "exp_g4_cross",
+        "--num-envs",
+        "512",
+        "--rollout-steps",
+        "256",
+        "--updates",
+        "650",
+        "--minibatches",
+        "8",
+        "--ppo-epochs",
+        "2",
+        "--mode",
+        "0",
+        "--sim2real",
+        "--gamma",
+        "1.0",
+        "--gae-lambda",
+        "0.998",
+        "--shaping",
+        "0.0",
+        "--pfsp-mode",
+        "nash",
+        "--payoff-json",
+        "logs\\v5_nash_psro_r8\\payoff_gen4_post_main.json",
+        "--league-frac",
+        "1.0",
+        "--pfsp-switch-every",
+        "1",
+        "--search-every",
+        "0",
+        "--ent-coef",
+        "0.004",
+        "--ent-coef-end",
+        "0.0005",
+        "--sub-ent-mult",
+        "0.05",
+        "--lr",
+        "2.0e-4",
+        "--lr-end",
+        "3.0e-5",
+        "--critic-lr",
+        "5e-4",
+        "--critic-warmup-updates",
+        "15",
+        "--target-kl",
+        "0.02",
+        "--log-every",
+        "10",
+        "--save-every",
+        "100",
+        "--seed",
+        "20242",
+        "--allow-hash-mismatch",
+        "--init-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--disable-reserve",
+        "--enable-multi-wait",
+        "--rollout-cap-mult",
+        "4.0"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_3b_search",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164001",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_3b_search.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_3b_search.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_3c_sparring",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164018",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_3c_sparring.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_3c_sparring.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_multiwait",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164035",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_multiwait.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_multiwait.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_psro_g1_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g1_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164052",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g1_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g1_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_exp_g1_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g1_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164069",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g1_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g1_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_psro_g2_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164086",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g2_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g2_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_psro_g2_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164103",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g2_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g2_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_exp_g2_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164120",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g2_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g2_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_exp_g2_cross",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g2_cross\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164137",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g2_cross.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g2_cross.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_psro_g3_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164154",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g3_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g3_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_psro_g3_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g3_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164171",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g3_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g3_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_exp_g3_self",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g3_self\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164188",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g3_self.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_exp_g3_self.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_psro_g4_s1",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164205",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g4_s1.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g4_s1.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_exp_eval_exp_g4_cross_vs_v5_psro_g4_s2",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "164222",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g4_s2.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_psro_g4_s2.md",
+        "--allow-hash-mismatch"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_canary_baked_w",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v4_vs_v5_h2h.py",
+        "--v5-ckpt",
+        "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+        "--v4-ckpts",
+        "checkpoints_step0/v4_bc_weighted_baked.pt",
+        "--games",
+        "400",
+        "--sim2real",
+        "--allow-hash-mismatch",
+        "--seed",
+        "200005",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\canary\\g4_canary_baked_w.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\canary\\g4_canary_baked_w.md"
+      ],
+      "skipped": false
+    },
+    {
+      "stage": "g4_end_eval_exp_g4_self_vs_exp_g4_cross",
+      "cmd": [
+        "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+        "scripts/eval_v5_scoreboard.py",
+        "--ckpts",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+        "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+        "--games",
+        "400",
+        "--h2h",
+        "--skip-bots",
+        "--sim2real",
+        "--seed",
+        "144682",
+        "--data-dir",
+        "data",
+        "--map-path",
+        "data/maps/offside.toml",
+        "--out-json",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_end_eval_exp_g4_self_vs_exp_g4_cross.json",
+        "--out-md",
+        "logs\\v5_nash_psro_r8\\pair_evals\\g4_end_eval_exp_g4_self_vs_exp_g4_cross.md",
         "--allow-hash-mismatch"
       ],
       "skipped": false
