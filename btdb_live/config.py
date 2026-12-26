@@ -39,12 +39,81 @@ V4_BASE_OBS_DIM = 994
 V4_EXTRA_LEAD_FRAC_START = V4_BASE_OBS_DIM
 V4_EXTRA_ECON_START = V4_EXTRA_LEAD_FRAC_START + OBS_EXTRA_LEAD_FRAC_DIM
 V4_OBS_DIM = V4_BASE_OBS_DIM + OBS_EXTRA_DIM  # 1066
+V5_PRIV_INTENT_OFFSET = V4_BASE_OBS_DIM       # 994
+V5_PRIV_INTENT_DIM = 10
+V5_COMBAT_TAIL_OFFSET = V5_PRIV_INTENT_OFFSET + V5_PRIV_INTENT_DIM  # 1004
+V5_COMBAT_PLAYER_DIM = 13
 V5_BASE_OBS_DIM = 1030
 V5_EXTRA_LEAD_FRAC_START = V5_BASE_OBS_DIM
 V5_EXTRA_ECON_START = V5_EXTRA_LEAD_FRAC_START + OBS_EXTRA_LEAD_FRAC_DIM
 OBS_EXTRA_LEAD_FRAC_START = V5_EXTRA_LEAD_FRAC_START  # 1030
 OBS_EXTRA_ECON_START = V5_EXTRA_ECON_START            # 1094
 V5_OBS_DIM = V5_BASE_OBS_DIM + OBS_EXTRA_DIM          # 1102
+V5_NUM_TYPES = 52
+V5_PTR_TYPE_START = 6
+V5_NUM_PTR_TYPES = 14
+V5_PLACE_TYPES: Tuple[int, int, int] = (3, 4, 5)
+V5_SEND_TYPE_START = 28
+V5_NUM_SENDS = 24
+V5_ORACLE_K = 128
+V5_ORACLE_FEAT_DIM = 17
+V5_TARGET_TOGGLE_MASK_COOLDOWN_S = 1.5
+V5_ACE_PATH_MASK_COOLDOWN_S = 2.0
+V5_SIM2REAL_PRIVILEGED_TAIL_INDICES: Tuple[int, ...] = (1004, 1005, 1006, 1007, 1008, 1025)
+V5_ACTION_NAMES: Tuple[str, ...] = (
+    "Wait1",
+    "Wait4",
+    "Wait12",
+    "PlaceDart",
+    "PlaceFarm",
+    "PlaceAce",
+    "UpgradeP1",
+    "UpgradeP2",
+    "Sell",
+    "SetTargetFirst",
+    "SetTargetLast",
+    "SetTargetStrong",
+    "SetTargetClose",
+    "SetAceCircle",
+    "SetAceFigInf",
+    "SetAceFig8",
+    "Ability",
+    "CollectBank",
+    "ReserveUpgradeP1",
+    "ReserveUpgradeP2",
+    "ReservePlaceDart",
+    "ReservePlaceFarm",
+    "ReservePlaceAce",
+    "CancelReserve",
+    "TowerBoost",
+    "BloonBoost",
+    "PlaceSpikesSentExit",
+    "PlaceSpikesAiExit",
+    "SendGroupedReds",
+    "SendSpacedBlues",
+    "SendGroupedBlues",
+    "SendSpacedPinks",
+    "SendGroupedGreens",
+    "SendSpacedBlacks",
+    "SendGroupedYellows",
+    "SendSpacedWhites",
+    "SendGroupedPinks",
+    "SendSpacedLeads",
+    "SendGroupedWhites",
+    "SendGroupedBlacks",
+    "SendCamoLeads",
+    "SendGroupedZebras",
+    "SendRegrowRainbows",
+    "SendCamoRegrowRainbows",
+    "SendFastCooldownCeramic",
+    "SendMoab",
+    "SendFastCooldownMoab",
+    "SendBfb",
+    "SendFastCooldownBfb",
+    "SendZomg",
+    "SendFastCooldownZomg",
+    "SendGroupedRainbows",
+)
 DECISION_HZ = 4.0
 DECISION_DT = 1.0 / DECISION_HZ
 
@@ -250,6 +319,11 @@ class LiveGameSpecs:
     farm_valuable_mult: float = 1.50
     farm_bank_income_by_p1: Tuple[float, ...] = (675.0, 735.0, 945.0)
     farm_bia_income_by_p1: Tuple[float, ...] = (1500.0, 1560.0, 1770.0)
+    all_sends: List[SendSpec] = None  # Full 24-send V5 table (including send #24 GroupedRainbows)
+
+    def __post_init__(self) -> None:
+        if self.all_sends is None:
+            self.all_sends = list(self.sends)
 
     def point_at_frac(self, frac: float) -> Tuple[float, float]:
         """Return Offside (x, y) at arc-length fraction in [0, 1]."""
@@ -325,7 +399,7 @@ def load_specs() -> LiveGameSpecs:
         path2_costs=tuple(float(x) for x in t["monkey_ace"]["path2_costs"]),
     )
 
-    sends = [
+    all_sends = [
         SendSpec(
             name=str(item["name"]),
             bloon=str(item["bloon"]),
@@ -339,8 +413,9 @@ def load_specs() -> LiveGameSpecs:
             spacing_s=float(item["spacing_s"]),
             cooldown_s=float(item["cooldown_s"]),
         )
-        for item in s["sends"][:NUM_SENDS]
+        for item in s["sends"]
     ]
+    sends = all_sends[:NUM_SENDS]
 
     pts = np.array(m["ai_path"], dtype=np.float32)
     seg_starts = pts[:-1]
@@ -379,6 +454,7 @@ def load_specs() -> LiveGameSpecs:
         farm_valuable_mult=float(t["banana_farm"]["valuable_bananas_mult"]),
         farm_bank_income_by_p1=tuple(float(x) for x in t["banana_farm"]["bank_income_by_p1"]),
         farm_bia_income_by_p1=tuple(float(x) for x in t["banana_farm"]["bia_income_by_p1"]),
+        all_sends=all_sends,
     )
 
 

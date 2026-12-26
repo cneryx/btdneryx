@@ -59,6 +59,7 @@ class TrackedTower:
     ace_path_cd: float = 0.0
     placed_round: int = 1
     placed_time: float = 0.0
+    obs_slot: int = -1     # Stable 0..23 V5 tower slot (-1 = unassigned)
 
     def is_bank(self) -> bool:
         return self.kind == KIND_FARM and self.path2 >= 3
@@ -176,10 +177,14 @@ class LiveStateTracker:
         self.active_spike_pierce: float = 0.0
 
         self.opp_tower_boosts_left: int = 0 if self.old_school else 3
+        self.opp_tower_boost_active_s: float = 0.0
         self.opp_bloon_boosts_left: int = 0 if self.old_school else 3
-        self.send_cooldowns: List[float] = [0.0] * max(NUM_SENDS, len(self.specs.sends))
+        self.opp_bloon_boost_active_s: float = 0.0
+        n_sends_total = max(NUM_SENDS, len(self.specs.sends), len(getattr(self.specs, "all_sends", self.specs.sends)))
+        self.send_cooldowns: List[float] = [0.0] * n_sends_total
         self.send_queue: List[float] = []  # Shared 5-slot FIFO load_remaining_s queue matching btdb-sim
         self.target_toggle_cd_s: float = 0.0
+        self.ace_path_toggle_cd_s: float = 0.0
         self.sell_cd_s: float = 0.0
 
         self.towers: List[TrackedTower] = []
@@ -217,9 +222,12 @@ class LiveStateTracker:
         self.tower_boost_cd_s = max(0.0, self.tower_boost_cd_s - dt)
         self.bloon_boost_active_s = max(0.0, self.bloon_boost_active_s - dt)
         self.bloon_boost_cd_s = max(0.0, self.bloon_boost_cd_s - dt)
+        self.opp_tower_boost_active_s = max(0.0, self.opp_tower_boost_active_s - dt)
+        self.opp_bloon_boost_active_s = max(0.0, self.opp_bloon_boost_active_s - dt)
         self.target_toggle_cd_s = max(0.0, self.target_toggle_cd_s - dt)
+        self.ace_path_toggle_cd_s = max(0.0, self.ace_path_toggle_cd_s - dt)
         self.sell_cd_s = max(0.0, self.sell_cd_s - dt)
-        for i in range(NUM_SENDS):
+        for i in range(len(self.send_cooldowns)):
             if self.send_cooldowns[i] > 0.0:
                 self.send_cooldowns[i] = max(0.0, self.send_cooldowns[i] - dt)
         rem_q = dt

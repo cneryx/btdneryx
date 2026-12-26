@@ -376,7 +376,8 @@ class LiveExecutor:
         if ptype == "cycle_ace":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
             time.sleep(0.040)
-            self._send_key(VK_CODES["tab"])
+            for _ in range(int(plan.get("tabs", 1))):
+                self._send_key(VK_CODES["tab"])
             self._deselect(rect)
             return True
 
