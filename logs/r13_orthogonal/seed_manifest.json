@@ -1,0 +1,97 @@
+{
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+  "dfa_ref_sha": "rust_bot:dfa_ref_r13_4bugfix:1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "seeds": [
+    {
+      "name": "r12_s2",
+      "role": "main",
+      "source": "checkpoints_r12_qre_psro/psro/v5_psro_g1_s2/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\r12_s2.pt",
+      "sha256": "7fa76c3b3b3ba4c51a5f63c06f971d2e2449649be6826192ec410f303aadc778",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "r12_s1",
+      "role": "main",
+      "source": "checkpoints_r12_qre_psro/psro/v5_psro_g1_s1/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\r12_s1.pt",
+      "sha256": "7399706c9c1fe3bb4c235b48ed0876c8422519093fa04b2dcaf1ab0bcaa4c952",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "r11_g2_s2",
+      "role": "main",
+      "source": "checkpoints_r11_qre_psro/v5_psro_g2_s2/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\r11_g2_s2.pt",
+      "sha256": "b0b4f3c59b1a0f5e9933843c37dcea5ee24588f3d02a58432be816aef045897e",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "r11_g1_s1",
+      "role": "main",
+      "source": "checkpoints_r11_qre_psro/v5_psro_g1_s1/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\r11_g1_s1.pt",
+      "sha256": "51d503e322a7eb41f18bb01176be02ebc1b65995dcd5c78ee624578451af45bd",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "r11_g1_s2",
+      "role": "main",
+      "source": "checkpoints_r11_qre_psro/v5_psro_g1_s2/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\r11_g1_s2.pt",
+      "sha256": "a8849c6124039735485b8bfa0751fa01f0c97ce8ac73e8f40f9e999cc92a13f3",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "exp_r12_cross",
+      "role": "exploiter",
+      "source": "checkpoints_r12_qre_psro/psro/exp_g1_cross/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\exp_r12_cross.pt",
+      "sha256": "9f3138308912ae61b0affc63166560eb87f37a82488a7b5f84f287b40afe9c57",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "exp_r12_self",
+      "role": "exploiter",
+      "source": "checkpoints_r12_qre_psro/psro/exp_g1_self/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\exp_r12_self.pt",
+      "sha256": "013073324624748572d8b88b91f3fa6fbf12ca2eae988f4b2a6cedc9e7e5357c",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "exp_g2end_cross",
+      "role": "exploiter",
+      "source": "checkpoints_r12_qre_psro/exp_g2end_cross/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\exp_g2end_cross.pt",
+      "sha256": "b4bc5dec125a7d7a1e11fb6e3cf3e654cf2099ef1cc35d643ae63ce66c081018",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "exp_g2end_self",
+      "role": "exploiter",
+      "source": "checkpoints_r12_qre_psro/exp_g2end_self/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\exp_g2end_self.pt",
+      "sha256": "21d8be696dc8e2f06bb4a0f6fe1e81d28509044cccfe000fff99933d32834761",
+      "generation": 0,
+      "is_fixed_bot": false
+    },
+    {
+      "name": "exp_r11_g2_self",
+      "role": "exploiter",
+      "source": "checkpoints_r11_qre_psro/exp_g2_self/latest.pt",
+      "path": "checkpoints_r13_orthogonal\\seed_pool\\exp_r11_g2_self.pt",
+      "sha256": "d0b61dcac34eec3798f2577d756aebca6ce960fed1ab35e8fe9c51a64044ee33",
+      "generation": 0,
+      "is_fixed_bot": false
+    }
+  ]
+}

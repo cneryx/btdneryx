@@ -1,0 +1,50 @@
+{
+  "total_elapsed_s": 5235.9,
+  "runs": {
+    "r13_s1_gen": {
+      "name": "r13_s1_gen",
+      "seed": 1701,
+      "init_ckpt": "checkpoints_r13_orthogonal/seed_pool/r12_s2.pt",
+      "elapsed_s": 2020.8,
+      "provenance": [
+        "[PROVENANCE] sim_hash=99e49014981c6b40f918b26bf55cbcfdc30bd618305559a198957cc229ff2570 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+      ],
+      "pfsp_lines": [
+        "[V5-PFSP] Startup slots: slot0=exp_r12_cross(36.3%, envs=151), slot1=exp_g2end_cross(23.8%, envs=99)",
+        "[V5-PFSP] Initial league probs (nash): r11_g1_s1(z=zero):1.0%, r12_s1(z=zero):3.1%, exp_g2end_cross(z=zero):23.8%, exp_g2end_self(z=zero):5.4%, exp_r11_g2_self(z=zero):6.3%, r11_g1_s2(z=zero):1.0%, r11_g2_s2(z=zero):1.0%, r12_s2(z=zero):4.1%, exp_r12_cross(z=zero):36.3%, exp_r12_self(z=zero):18.2%"
+      ],
+      "last_update_line": "[U 1000/1000] WR= 86.4% (n=500) R=16.1 | pg=+0.0002 vf=0.1920 kl=0.0003 | H(t/ptr/p1/p2)=1.39/0.13/1.17/0.00 | W(1/4/12)=9/25/11% T=330 gs=193.3s dt_m=2.51 awSrc(v5/v4/sp)=96/4/0% FkP=0.15 | F=83 Res=0 Tgt=17875 Ace=108 | mb=16 dt=1.94s tot=2011.6s",
+      "latest_pt": "checkpoints_r13_orthogonal\\r13_s1_gen\\latest.pt"
+    },
+    "r13_s2_jugg": {
+      "name": "r13_s2_jugg",
+      "seed": 1702,
+      "init_ckpt": "checkpoints_r13_orthogonal/seed_pool/exp_g2end_cross.pt",
+      "elapsed_s": 1604.6,
+      "provenance": [
+        "[PROVENANCE] sim_hash=16fb5e6436ac9937741e9d50c781a116a18fb7da1275881bc950ed239b54ce42 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+      ],
+      "pfsp_lines": [
+        "[V5-PFSP] Startup slots: slot0=exp_r12_cross(36.3%, envs=174), slot1=exp_g2end_cross(23.8%, envs=114)",
+        "[V5-PFSP] Initial league probs (nash): r11_g1_s1(z=zero):1.0%, r12_s1(z=zero):3.1%, exp_g2end_cross(z=zero):23.8%, exp_g2end_self(z=zero):5.4%, exp_r11_g2_self(z=zero):6.3%, r11_g1_s2(z=zero):1.0%, r11_g2_s2(z=zero):1.0%, r12_s2(z=zero):4.1%, exp_r12_cross(z=zero):36.3%, exp_r12_self(z=zero):18.2%"
+      ],
+      "last_update_line": "[U 1000/1000] WR= 79.5% (n=500) R=15.8 | pg=-0.0030 vf=0.3650 kl=0.0003 | H(t/ptr/p1/p2)=1.60/0.28/1.43/0.00 | W(1/4/12)=10/15/22% T=332 gs=231.6s dt_m=3.01 FkP=0.05 | F=0 Res=0 Tgt=14929 Ace=22 | mb=16 dt=1.59s tot=1597.0s",
+      "latest_pt": "checkpoints_r13_orthogonal\\r13_s2_jugg\\latest.pt"
+    },
+    "r13_s3_tempo": {
+      "name": "r13_s3_tempo",
+      "seed": 1703,
+      "init_ckpt": "checkpoints_r13_orthogonal/seed_pool/exp_r12_self.pt",
+      "elapsed_s": 1610.5,
+      "provenance": [
+        "[PROVENANCE] sim_hash=16fb5e6436ac9937741e9d50c781a116a18fb7da1275881bc950ed239b54ce42 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+      ],
+      "pfsp_lines": [
+        "[V5-PFSP] Startup slots: slot0=exp_r12_cross(36.3%, envs=174), slot1=exp_g2end_cross(23.8%, envs=114)",
+        "[V5-PFSP] Initial league probs (nash): r11_g1_s1(z=zero):1.0%, r12_s1(z=zero):3.1%, exp_g2end_cross(z=zero):23.8%, exp_g2end_self(z=zero):5.4%, exp_r11_g2_self(z=zero):6.3%, r11_g1_s2(z=zero):1.0%, r11_g2_s2(z=zero):1.0%, r12_s2(z=zero):4.1%, exp_r12_cross(z=zero):36.3%, exp_r12_self(z=zero):18.2%"
+      ],
+      "last_update_line": "[U 1000/1000] WR= 93.5% (n=500) R=14.1 | pg=-0.0040 vf=0.1053 kl=0.0001 | H(t/ptr/p1/p2)=1.33/0.25/0.93/0.00 | W(1/4/12)=16/13/16% T=315 gs=209.0s dt_m=2.71 FkP=0.05 | F=2 Res=0 Tgt=23967 Ace=134 | mb=16 dt=1.53s tot=1599.5s",
+      "latest_pt": "checkpoints_r13_orthogonal\\r13_s3_tempo\\latest.pt"
+    }
+  }
+}
