@@ -63,6 +63,7 @@ from rl.train_v5 import (
     parse_args as v5_parse_args,
     run_v5_training,
     save_v5_checkpoint,
+    select_startup_pfsp_slots,
 )
 from scripts.run_nash_psro import (
     _get_sim_provenance,
@@ -2406,6 +2407,329 @@ def test_r12_orchestrator_four_bug_fixes() -> None:
         assert all(ec[ec.index("--payoff-json") + 1].endswith("payoff_gen1_post_main_neural.json") for ec in exp_cmds_g)
 
 
+# =============================================================================
+# 11. R13 Stage 0 Regression Tests: 3 Critical Pipeline Bug Fixes
+# =============================================================================
+
+
+def test_r13_startup_pfsp_slot_sampling_avoids_dead_last_ckpt() -> None:
+    import contextlib
+    import io
+
+    # 1. Direct helper test: target_a (55%), target_b (45%), v3_s1_u300 (0.00%, sorted LAST)
+    raw_w = np.array([0.55, 0.45, 0.0], dtype=np.float64)
+    probs = compute_pfsp_probs_with_mix(raw_w, floor=0.005, uniform_mix=0.05)
+    for sd in range(10):
+        s0, s1 = select_startup_pfsp_slots(probs, rng=np.random.default_rng(sd))
+        assert (s0, s1) == (0, 1), f"Expected top-2 (0, 1) avoiding dead idx 2, got ({s0}, {s1})"
+
+    # Uniform tie-break test: distinct slots across seeds
+    uni = np.array([0.25, 0.25, 0.25, 0.25], dtype=np.float64)
+    seen_pairs = set()
+    for sd in range(20):
+        s0, s1 = select_startup_pfsp_slots(uni, rng=np.random.default_rng(sd))
+        assert s0 != s1 and 0 <= s0 < 4 and 0 <= s1 < 4
+        seen_pairs.add((s0, s1))
+    assert len(seen_pairs) > 1, "Uniform startup slot tie-breaking should vary across seeds"
+
+    # 2. End-to-end CPU run_v5_training test: v3_s1_u300 sorts LAST with 0.00% Nash weight,
+    #    target_a=55% / target_b=45% -> Update 1 MUST NOT play v3_s1_u300!
+    sim_h = str(btdb_env.sim_hash("data", ["data/maps/offside.toml"]))
+    names = ["target_a", "target_b", "v3_s1_u300"]
+    M = np.array(
+        [
+            [0.50, 0.52, 0.99],
+            [0.48, 0.50, 0.99],
+            [0.01, 0.01, 0.50],
+        ],
+        dtype=np.float64,
+    )
+    nash_w = np.array([0.55, 0.45, 0.0], dtype=np.float64)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        league_dir = td_p / "league"
+        league_dir.mkdir()
+        init_ckpt = td_p / "init.pt"
+
+        m_mini = V5DFAGruPolicy(
+            obs_dim=V5_OBS_DIM,
+            num_types=V5_NUM_TYPES,
+            spatial_arch="oracle_ptr",
+            z_dim=4,
+            hidden=64,
+            gru_dim=32,
+            ptr_dim=16,
+        )
+        opt_a = torch.optim.AdamW(m_mini.parameters(), lr=1e-3)
+        opt_c = torch.optim.AdamW(m_mini.parameters(), lr=1e-3)
+        extra_meta = {
+            "sim2real": True,
+            "disable_reserve": True,
+            "wait1_only": True,
+            "strategy_z": "zero",
+            "forbid_farm": False,
+        }
+        save_v5_checkpoint(str(init_ckpt), m_mini, opt_a, opt_c, 1, 0, sim_h, extra=extra_meta)
+        paths_map = {}
+        for nm in names:
+            p_ck = league_dir / f"{nm}.pt"
+            save_v5_checkpoint(str(p_ck), m_mini, opt_a, opt_c, 1, 0, sim_h, extra=extra_meta)
+            paths_map[nm] = str(p_ck)
+
+        payoff_path = td_p / "payoff_r13.json"
+        export_v5_payoff_json(
+            payoff_path,
+            names,
+            nash_w,
+            M,
+            meta={"sim_hash": sim_h, "paths": paths_map, "solver": "test_r13"},
+        )
+
+        save_dir_r13 = td_p / "run_r13"
+        jsonl_r13 = save_dir_r13 / "metrics.jsonl"
+        data_abs = str(REPO_ROOT / "data")
+        map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+        args_r13 = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--init-ckpt", str(init_ckpt),
+                "--save-dir", str(save_dir_r13),
+                "--log-jsonl", str(jsonl_r13),
+                "--league-dir", str(league_dir),
+                "--league-frac", "1.0",
+                "--pfsp-mode", "nash",
+                "--payoff-json", str(payoff_path),
+                "--num-envs", "8",
+                "--rollout-steps", "48",
+                "--max-ticks", "240",
+                "--frame-skip", "6",
+                "--updates", "1",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "0",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "1",
+                "--seed", "303",
+            ]
+        )
+        stdout_buf = io.StringIO()
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(td_p)
+            with contextlib.redirect_stdout(stdout_buf):
+                run_v5_training(args_r13)
+        finally:
+            os.chdir(prev_cwd)
+
+        out_txt = stdout_buf.getvalue()
+        assert "[V5-PFSP] Startup slots: slot0=target_a(" in out_txt, out_txt
+        assert "slot1=target_b(" in out_txt, out_txt
+        assert "slot0=v3_s1_u300" not in out_txt and "slot1=v3_s1_u300" not in out_txt, out_txt
+
+        rows = [json.loads(ln) for ln in jsonl_r13.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 1 and "v5_pfsp" in rows[0]
+        pf = rows[0]["v5_pfsp"]
+        assert int(pf["v3_s1_u300"]["games"]) == 0, f"Update 1 must NOT play dead v3_s1_u300: {pf}"
+        assert int(pf["target_a"]["games"]) > 0 and int(pf["target_b"]["games"]) > 0, (
+            f"Update 1 must play BOTH target_a and target_b from 50/50 split: {pf}"
+        )
+
+
+def test_r13_exploiter_hygiene_ignores_warmup_updates() -> None:
+    # 1. Warmup spike U1=98% followed by U20=40% -> U100=60% must report upd_to_90_pct=None!
+    h_warm = check_exploiter_hygiene(
+        [
+            {"upd": 1, "wr_pct": 98.0, "avg_r": 14.0, "ep": 100},
+            {"upd": 10, "wr_pct": 94.0, "avg_r": 14.5, "ep": 100},
+            {"upd": 20, "wr_pct": 40.0, "avg_r": 15.0, "ep": 100},
+            {"upd": 60, "wr_pct": 52.0, "avg_r": 15.2, "ep": 100},
+            {"upd": 80, "wr_pct": 56.0, "avg_r": 15.4, "ep": 100},
+            {"upd": 90, "wr_pct": 58.0, "avg_r": 15.5, "ep": 100},
+            {"upd": 100, "wr_pct": 60.0, "avg_r": 15.6, "ep": 100},
+        ]
+    )
+    assert h_warm["upd_to_90_pct"] is None, h_warm
+    assert h_warm["sustained2_upd_to_90_pct"] is None, h_warm
+    assert h_warm["peak_wr_upd"] == 100, h_warm
+    assert abs(h_warm["peak_wr_pct"] - 60.0) < 1e-6, h_warm
+    # Final 5 points: 40, 52, 56, 58, 60 -> mean = 53.2
+    assert abs(h_warm["tail5_mean_wr_pct"] - 53.2) < 1e-6, h_warm
+
+    # 2. Genuine post-warmup 90%+ breakthrough still reported accurately
+    h_post = check_exploiter_hygiene(
+        [
+            {"upd": 1, "wr_pct": 98.0, "avg_r": 14.0, "ep": 100},
+            {"upd": 20, "wr_pct": 40.0, "avg_r": 15.0, "ep": 100},
+            {"upd": 100, "wr_pct": 60.0, "avg_r": 15.5, "ep": 100},
+            {"upd": 200, "wr_pct": 91.0, "avg_r": 16.0, "ep": 100},
+            {"upd": 210, "wr_pct": 93.5, "avg_r": 16.2, "ep": 100},
+        ]
+    )
+    assert h_post["upd_to_90_pct"] == 200, h_post
+    assert h_post["sustained2_upd_to_90_pct"] == 210, h_post
+    assert h_post["peak_wr_upd"] == 210, h_post
+    assert abs(h_post["peak_wr_pct"] - 93.5) < 1e-6, h_post
+
+    # 3. Safe fallback when ALL logged points are <= skip_warmup_updates (tiny unit tests)
+    h_tiny = check_exploiter_hygiene(
+        [
+            {"upd": 1, "wr_pct": 95.0, "avg_r": 14.0, "ep": 100},
+            {"upd": 5, "wr_pct": 96.0, "avg_r": 14.2, "ep": 100},
+        ]
+    )
+    assert h_tiny["upd_to_90_pct"] == 1, h_tiny
+    assert h_tiny["sustained2_upd_to_90_pct"] == 5, h_tiny
+    assert h_tiny["peak_wr_upd"] == 5, h_tiny
+
+
+def test_r13_prune_population_deploy_minimax_and_exploiter_cap_and_pfsp_switch_every() -> None:
+    # 1. R12 failure-mode reproduction:
+    #    r11_v5_psro_g2_s2 has 43.8% in deploy_minimax but only 0.007% in nash_end,
+    #    while 8 exploiters all have nash_end >= 0.05!
+    entries = [
+        make_dfa_ref_entry("r13_sim"),
+        {"name": "v3_s1_u300", "generation": 0, "is_anchor": True, "role": "anchor", "mean_wr_vs_latest_gen": 0.12},
+        {"name": "r11_v5_psro_g1_s1", "generation": 1, "is_anchor": False, "role": "main", "mean_wr_vs_latest_gen": 0.45},
+        {"name": "r11_v5_psro_g2_s2", "generation": 2, "is_anchor": False, "role": "main", "mean_wr_vs_latest_gen": 0.48},
+        {"name": "v5_psro_g3_s1", "generation": 3, "is_anchor": False, "role": "main", "mean_wr_vs_latest_gen": 0.52},
+        {"name": "v5_psro_g3_s2", "generation": 3, "is_anchor": False, "role": "main", "mean_wr_vs_latest_gen": 0.50},
+        {"name": "exp_g1_self", "generation": 1, "is_anchor": False, "role": "exploiter_self"},
+        {"name": "exp_g1_cross", "generation": 1, "is_anchor": False, "role": "exploiter_cross"},
+        {"name": "exp_g2_self", "generation": 2, "is_anchor": False, "role": "exploiter_self"},
+        {"name": "exp_g2_cross", "generation": 2, "is_anchor": False, "role": "exploiter_cross"},
+        {"name": "exp_g2_extra1", "generation": 2, "is_anchor": False, "role": "exploiter_self"},
+        {"name": "exp_g2_extra2", "generation": 2, "is_anchor": False, "role": "exploiter_cross"},
+        {"name": "exp_g3_self", "generation": 3, "is_anchor": False, "role": "exploiter_self"},
+        {"name": "exp_g3_cross", "generation": 3, "is_anchor": False, "role": "exploiter_cross"},
+    ]
+    nash_end_w = {
+        DFA_REF_MEMBER_NAME: 0.0,
+        "v3_s1_u300": 0.0,
+        "r11_v5_psro_g1_s1": 0.0001,
+        "r11_v5_psro_g2_s2": 0.00007,
+        "v5_psro_g3_s1": 0.02,
+        "v5_psro_g3_s2": 0.02,
+        "exp_g1_self": 0.06,
+        "exp_g1_cross": 0.07,
+        "exp_g2_self": 0.11,
+        "exp_g2_cross": 0.12,
+        "exp_g2_extra1": 0.13,
+        "exp_g2_extra2": 0.14,
+        "exp_g3_self": 0.16,
+        "exp_g3_cross": 0.17,
+    }
+    deploy_minimax_w = {
+        "r11_v5_psro_g2_s2": 0.438,
+        "v5_psro_g3_s1": 0.562,
+    }
+
+    kept, pruned = prune_population(
+        entries,
+        nash_end_w,
+        max_size=12,
+        min_nash=0.01,
+        unpin_dead_anchors=True,
+        deploy_minimax_weights=deploy_minimax_w,
+        min_mains=6,
+        max_exploiters=6,
+    )
+    kept_names = {e["name"] for e in kept}
+    pruned_names = {e["name"] for e in pruned}
+    kept_exploiters = [e for e in kept if str(e.get("role", "")).startswith("exploiter")]
+    kept_mains = [e for e in kept if e.get("role") == "main"]
+
+    assert len(kept) == 12 and len(pruned) == 2, (len(kept), pruned_names)
+    assert "r11_v5_psro_g2_s2" in kept_names, f"deploy_minimax co-defender wrongly evicted! pruned={pruned_names}"
+    assert "r11_v5_psro_g1_s1" in kept_names, f"vetted main wrongly evicted! pruned={pruned_names}"
+    assert len(kept_mains) == 4, kept_mains
+    assert len(kept_exploiters) <= 6, f"Exploiter cap violated: {len(kept_exploiters)}"
+    assert {"exp_g1_self", "exp_g1_cross"} == pruned_names, f"Expected 2 weakest older exploiters evicted, got {pruned_names}"
+    assert DFA_REF_MEMBER_NAME in kept_names
+
+    # 2. Vetted mains floor test: 6 mains + 6 exploiters (all with high nash_w) + dfa_ref + 1 live anchor = 14 -> max_size=12
+    #    Exploiters MUST be demoted so all 6 vetted mains are retained!
+    entries_6m = [
+        make_dfa_ref_entry("r13_sim"),
+        {"name": "live_anchor", "generation": 0, "is_anchor": True, "role": "anchor", "mean_wr_vs_latest_gen": 0.50},
+        {"name": "main_g1_s1", "generation": 1, "is_anchor": False, "role": "main"},
+        {"name": "main_g1_s2", "generation": 1, "is_anchor": False, "role": "main"},
+        {"name": "main_g2_s1", "generation": 2, "is_anchor": False, "role": "main"},
+        {"name": "main_g2_s2", "generation": 2, "is_anchor": False, "role": "main"},
+        {"name": "main_g3_s1", "generation": 3, "is_anchor": False, "role": "main"},
+        {"name": "main_g3_s2", "generation": 3, "is_anchor": False, "role": "main"},
+        {"name": "exp_g1_a", "generation": 1, "is_anchor": False, "role": "exploiter_self"},
+        {"name": "exp_g1_b", "generation": 1, "is_anchor": False, "role": "exploiter_cross"},
+        {"name": "exp_g2_a", "generation": 2, "is_anchor": False, "role": "exploiter_self"},
+        {"name": "exp_g2_b", "generation": 2, "is_anchor": False, "role": "exploiter_cross"},
+        {"name": "exp_g3_a", "generation": 3, "is_anchor": False, "role": "exploiter_self"},
+        {"name": "exp_g3_b", "generation": 3, "is_anchor": False, "role": "exploiter_cross"},
+    ]
+    w_6m = {e["name"]: (0.15 if str(e.get("role", "")).startswith("exploiter") else 0.0) for e in entries_6m}
+    kept_6m, pruned_6m = prune_population(
+        entries_6m,
+        w_6m,
+        max_size=12,
+        min_nash=0.01,
+        unpin_dead_anchors=True,
+        min_mains=6,
+        max_exploiters=6,
+    )
+    assert len(kept_6m) == 12 and len(pruned_6m) == 2
+    assert sum(1 for e in kept_6m if e.get("role") == "main") == 6, kept_6m
+    assert sum(1 for e in kept_6m if str(e.get("role", "")).startswith("exploiter")) == 4, kept_6m
+    assert all(str(e.get("role", "")).startswith("exploiter") for e in pruned_6m), pruned_6m
+
+    # 3. Verify run_nash_psro.py passes --pfsp-switch-every (default 1 and custom) into main trainers
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        rep_def = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "1",
+                    "--updates-per-gen", "100",
+                    "--seeds", "701", "702",
+                    "--work-dir", str(td_p / "w_def"),
+                    "--log-dir", str(td_p / "l_def"),
+                    "--dry-run",
+                ]
+            )
+        )
+        assert rep_def["config"]["pfsp_switch_every"] == 1
+        main_cmds_def = [c["cmd"] for c in rep_def["commands"] if "_train_v5_psro_" in c["stage"]]
+        assert len(main_cmds_def) == 2
+        for mc in main_cmds_def:
+            assert "--pfsp-switch-every" in mc and mc[mc.index("--pfsp-switch-every") + 1] == "1"
+
+        rep_cus = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "1",
+                    "--updates-per-gen", "100",
+                    "--seeds", "701", "702",
+                    "--pfsp-switch-every", "3",
+                    "--work-dir", str(td_p / "w_cus"),
+                    "--log-dir", str(td_p / "l_cus"),
+                    "--dry-run",
+                ]
+            )
+        )
+        assert rep_cus["config"]["pfsp_switch_every"] == 3
+        main_cmds_cus = [c["cmd"] for c in rep_cus["commands"] if "_train_v5_psro_" in c["stage"]]
+        for mc in main_cmds_cus:
+            assert mc[mc.index("--pfsp-switch-every") + 1] == "3"
+
+
 if __name__ == "__main__":
     test_exact_nash_rps_dominant_cyclic_and_step3()
     print("[PASS] test_exact_nash_rps_dominant_cyclic_and_step3")
@@ -2445,4 +2769,10 @@ if __name__ == "__main__":
     print("[PASS] test_r12_restricted_minimax_deploy_on_r11_gen2_end")
     test_r12_orchestrator_four_bug_fixes()
     print("[PASS] test_r12_orchestrator_four_bug_fixes")
+    test_r13_startup_pfsp_slot_sampling_avoids_dead_last_ckpt()
+    print("[PASS] test_r13_startup_pfsp_slot_sampling_avoids_dead_last_ckpt")
+    test_r13_exploiter_hygiene_ignores_warmup_updates()
+    print("[PASS] test_r13_exploiter_hygiene_ignores_warmup_updates")
+    test_r13_prune_population_deploy_minimax_and_exploiter_cap_and_pfsp_switch_every()
+    print("[PASS] test_r13_prune_population_deploy_minimax_and_exploiter_cap_and_pfsp_switch_every")
     print("ALL NASH-PSRO & RANDLOCK CPU TESTS PASSED.")

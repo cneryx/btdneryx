@@ -161,6 +161,7 @@ def _build_main_train_cmd(
     rand_lock_max_round: int = 26,
     rand_lock_schedule: str = "cosine",
     league_frac: float = 0.60,
+    pfsp_switch_every: int = 1,
     no_dual_selfplay: bool = False,
     type_explore_eps: float = 0.0,
     type_explore_eps_end: float = -1.0,
@@ -198,6 +199,7 @@ def _build_main_train_cmd(
             "--pfsp-mode", "nash",
             "--payoff-json", str(payoff_json),
             "--league-frac", f"{float(league_frac):.2f}",
+            "--pfsp-switch-every", str(int(pfsp_switch_every)),
             "--search-every", "0",
             "--ent-coef", "0.0025",
             "--ent-coef-end", "0.0004",
@@ -265,6 +267,7 @@ def _build_main_train_cmd(
         "--mode", str(int(mode)),
         "--league-dir", str(league_dir),
         "--league-frac", f"{float(league_frac):.2f}",
+        "--pfsp-switch-every", str(int(pfsp_switch_every)),
         "--pfsp-ema-alpha", "0.02",
         "--num-envs", str(num_envs),
         "--rollout-steps", str(rollout_steps),
@@ -1093,6 +1096,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     )
     p.add_argument("--qre-tau", type=float, default=0.05, help="QRE temperature tau when --meta-solver qre (default: 0.05)")
     p.add_argument("--league-frac", type=float, default=0.60, help="Fraction of main training envs vs population league (default: 0.60)")
+    p.add_argument("--pfsp-switch-every", type=int, default=1, help="PFSP opponent rotation interval in updates passed to main trainers (default: 1)")
     p.add_argument("--no-dual-selfplay", action="store_true", help="Pass --no-dual-selfplay to V5 main trainers")
     p.add_argument(
         "--distinct-seed-inits",
@@ -1515,6 +1519,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 rand_lock_max_round=int(getattr(args, "rand_lock_max_round", 26)),
                 rand_lock_schedule=str(getattr(args, "rand_lock_schedule", "cosine")),
                 league_frac=float(getattr(args, "league_frac", 0.60)),
+                pfsp_switch_every=int(getattr(args, "pfsp_switch_every", 1)),
                 no_dual_selfplay=bool(getattr(args, "no_dual_selfplay", False)),
                 type_explore_eps=float(getattr(args, "type_explore_eps", 0.0)),
                 type_explore_eps_end=float(getattr(args, "type_explore_eps_end", -1.0)),
@@ -1849,16 +1854,6 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             M_end_cur = M_post_main
             end_names_cur = post_main_names
 
-        kept, pruned = prune_population(
-            population,
-            weight_map_cur,
-            max_size=int(args.max_pop_size),
-            min_nash=float(args.min_nash_weight),
-            payoff_matrix=M_end_cur,
-            unpin_dead_anchors=bool(getattr(args, "unpin_dead_anchors", True)),
-        )
-        population = kept
-
         dm_pm_ser = (
             _serialize_deploy_minimax(dual_post_main["deploy_minimax"], post_main_names)
             if dual_post_main.get("deploy_minimax") is not None
@@ -1869,6 +1864,27 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             if dual_end.get("deploy_minimax") is not None
             else None
         )
+        deploy_minimax_union: Dict[str, float] = {}
+        for dm_ser in (dm_pm_ser, dm_end_ser):
+            if dm_ser is not None and isinstance(dm_ser.get("weights"), Mapping):
+                for nm_dm, w_dm in dm_ser["weights"].items():
+                    w_f = float(w_dm)
+                    if w_f > deploy_minimax_union.get(str(nm_dm), 0.0):
+                        deploy_minimax_union[str(nm_dm)] = w_f
+
+        max_pop_sz = int(args.max_pop_size)
+        kept, pruned = prune_population(
+            population,
+            weight_map_cur,
+            max_size=max_pop_sz,
+            min_nash=float(args.min_nash_weight),
+            payoff_matrix=M_end_cur,
+            unpin_dead_anchors=bool(getattr(args, "unpin_dead_anchors", True)),
+            deploy_minimax_weights=deploy_minimax_union,
+            min_mains=min(6, max_pop_sz // 2),
+            max_exploiters=max(4, max_pop_sz // 2),
+        )
+        population = kept
 
         gen_reports.append(
             {
@@ -1932,6 +1948,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             "meta_solver": str(getattr(args, "meta_solver", "nash")),
             "qre_tau": float(getattr(args, "qre_tau", 0.05)),
             "league_frac": float(getattr(args, "league_frac", 0.60)),
+            "pfsp_switch_every": int(getattr(args, "pfsp_switch_every", 1)),
             "no_dual_selfplay": bool(getattr(args, "no_dual_selfplay", False)),
             "distinct_seed_inits": bool(getattr(args, "distinct_seed_inits", False)),
             "dfa_ref_anchor": bool(use_dfa_ref_anchor),

@@ -1359,18 +1359,29 @@ def prune_population(
     unpin_dead_anchors: bool = False,
     dead_anchor_max_nash: float = 0.001,
     dead_anchor_max_wr_vs_latest: float = 0.35,
+    deploy_minimax_weights: Optional[Mapping[str, float]] = None,
+    min_deploy_weight: float = 0.01,
+    min_mains: int = 6,
+    max_exploiters: Optional[int] = 6,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Prunes a PSRO population down to `max_size` while strictly preserving:
-      1. Every strategy with `nash_weight >= min_nash` (NEVER FIFO-deletes Nash support!)
-      2. Every fixed bot anchor (`dfa_ref` / `is_fixed_bot_member`) permanently, and every
+      1. Every strategy with `deploy_minimax_weights.get(name, 0.0) >= min_deploy_weight`
+         (NEVER evicts active `deploy_minimax` co-defenders!)
+      2. Every strategy with `nash_weight >= min_nash` (subject to `max_exploiters` cap so
+         exploiters can NEVER crowd out vetted `role == "main"` defenders!)
+      3. Every fixed bot anchor (`dfa_ref` / `is_fixed_bot_member`) permanently, and every
          anchor benchmark (`entry.get("is_anchor", False)` or `entry.get("role") == "anchor"`)
          UNLESS `unpin_dead_anchors=True` AND it is a non-`dfa_ref` Gen-0 anchor with
-         `nash_weight < dead_anchor_max_nash` AND `mean_wr_vs_latest_gen < dead_anchor_max_wr_vs_latest`
-      3. Every entry from the latest generation (`entry.get("generation") == max_gen`)
+         `nash_weight < dead_anchor_max_nash`, not in `deploy_minimax` support, AND
+         `mean_wr_vs_latest_gen < dead_anchor_max_wr_vs_latest`
+      4. Every entry from the latest generation (`entry.get("generation") == max_gen`,
+         subject to `max_exploiters` only if latest gen itself exceeds the cap)
+      5. At least `min(min_mains, max_size // 2)` vetted `role == "main"` defenders (whenever
+         enough mains exist), demoting non-latest/non-deploy-support exploiters first if needed.
 
-    If the union of protected strategies already exceeds `max_size`, all protected
-    strategies are retained (safety invariant: Nash support & pinned anchors are never dropped).
+    If the union of hard-protected strategies already exceeds `max_size`, all hard-protected
+    strategies are retained (safety invariant: Nash/deploy support & pinned anchors are never dropped).
     Returns `(kept_entries, pruned_entries)` preserving original relative order.
     """
     n = len(entries)
@@ -1384,6 +1395,11 @@ def prune_population(
         w_list = [float(x) for x in nash_weights]
         if len(w_list) != n:
             raise ValueError(f"nash_weights length {len(w_list)} != entries length {n}")
+
+    if deploy_minimax_weights is not None:
+        dm_w_list = [float(deploy_minimax_weights.get(str(e.get("name", "")), 0.0)) for e in items]
+    else:
+        dm_w_list = [0.0] * n
 
     gens = [int(e.get("generation", 0)) for e in items]
     max_gen = max(gens)
@@ -1405,45 +1421,109 @@ def prune_population(
         else:
             mean_wr_vs_latest[i] = None
 
-    protected_idx: set[int] = set()
-    for i, (e, w) in enumerate(zip(items, w_list)):
-        is_fixed_bot = is_fixed_bot_member(e) or str(e.get("name", "")).strip().lower() == DFA_REF_MEMBER_NAME
-        is_anchor = bool(e.get("is_anchor", False)) or str(e.get("role", "")).lower() == "anchor"
-        gen_i = int(e.get("generation", 0))
-        is_latest = gen_i == max_gen
-        in_support = float(w) >= float(min_nash)
+    is_fixed_bot_arr: List[bool] = []
+    is_anchor_arr: List[bool] = []
+    is_exploiter_arr: List[bool] = []
+    is_main_arr: List[bool] = []
+    is_latest_arr: List[bool] = []
+    in_deploy_arr: List[bool] = []
+    in_nash_arr: List[bool] = []
 
+    for i, (e, w, dmw) in enumerate(zip(items, w_list, dm_w_list)):
+        role_l = str(e.get("role", "")).strip().lower()
+        fb = is_fixed_bot_member(e) or str(e.get("name", "")).strip().lower() == DFA_REF_MEMBER_NAME
+        is_fixed_bot_arr.append(fb)
+        is_anchor_arr.append(bool(e.get("is_anchor", False)) or role_l == "anchor")
+        is_exploiter_arr.append((not fb) and role_l.startswith("exploiter"))
+        is_main_arr.append((not fb) and role_l == "main")
+        is_latest_arr.append(gens[i] == max_gen)
+        in_deploy_arr.append(float(dmw) >= float(min_deploy_weight))
+        in_nash_arr.append(float(w) >= float(min_nash))
+
+    def _rank_key(idx: int) -> Tuple[float, float, int, float, float, int]:
+        return (
+            dm_w_list[idx],
+            w_list[idx],
+            gens[idx],
+            float(mean_wr_vs_latest[idx]) if mean_wr_vs_latest[idx] is not None else float(items[idx].get("ev_vs_nash", 0.5)),
+            float(items[idx].get("ev_vs_nash", 0.5)),
+            idx,
+        )
+
+    # Enforce hard exploiter cap so exploiters can never crowd out vetted `role == "main"` defenders
+    capped_out_exploiters: set[int] = set()
+    if max_exploiters is not None:
+        eff_max_exp = max(0, int(max_exploiters))
+        all_exp = [i for i in range(n) if is_exploiter_arr[i]]
+        if len(all_exp) > eff_max_exp:
+            all_exp.sort(
+                key=lambda idx: (
+                    1 if in_deploy_arr[idx] else 0,
+                    1 if is_latest_arr[idx] else 0,
+                    *_rank_key(idx),
+                ),
+                reverse=True,
+            )
+            capped_out_exploiters = set(all_exp[eff_max_exp:])
+
+    protected_idx: set[int] = set()
+    for i in range(n):
+        if i in capped_out_exploiters:
+            continue
         is_dead_gen0_anchor = False
         if (
             unpin_dead_anchors
-            and is_anchor
-            and (not is_fixed_bot)
-            and gen_i == 0
+            and is_anchor_arr[i]
+            and (not is_fixed_bot_arr[i])
+            and (not in_deploy_arr[i])
+            and gens[i] == 0
             and max_gen > 0
-            and float(w) < float(dead_anchor_max_nash)
+            and float(w_list[i]) < float(dead_anchor_max_nash)
         ):
             wr_lat = mean_wr_vs_latest.get(i)
             if wr_lat is not None and wr_lat < float(dead_anchor_max_wr_vs_latest):
                 is_dead_gen0_anchor = True
 
-        if is_fixed_bot or is_latest or in_support or (is_anchor and not is_dead_gen0_anchor):
+        if (
+            is_fixed_bot_arr[i]
+            or in_deploy_arr[i]
+            or is_latest_arr[i]
+            or in_nash_arr[i]
+            or (is_anchor_arr[i] and not is_dead_gen0_anchor)
+        ):
             protected_idx.add(i)
 
-    if n <= max_size or len(protected_idx) >= max_size:
-        keep_set = set(range(n)) if n <= max_size else protected_idx
+    # Enforce vetted main defender floor (scaled cleanly to max_size so small max_size tests stay compatible)
+    eff_min_mains = min(max(0, int(min_mains)), max(0, int(max_size) // 2))
+    prot_mains = [i for i in protected_idx if is_main_arr[i]]
+    if len(prot_mains) < eff_min_mains:
+        rem_mains = [i for i in range(n) if is_main_arr[i] and i not in protected_idx]
+        rem_mains.sort(key=_rank_key, reverse=True)
+        need_mains = rem_mains[: max(0, eff_min_mains - len(prot_mains))]
+        if need_mains:
+            overflow = (len(protected_idx) + len(need_mains)) - int(max_size)
+            if overflow > 0:
+                demotable_exp = [
+                    i
+                    for i in protected_idx
+                    if is_exploiter_arr[i] and (not is_latest_arr[i]) and (not in_deploy_arr[i])
+                ]
+                demotable_exp.sort(key=_rank_key)  # weakest exploiters demoted first
+                for exp_i in demotable_exp[:overflow]:
+                    protected_idx.remove(exp_i)
+            budget = max(0, int(max_size) - len(protected_idx))
+            for m_i in need_mains[:budget]:
+                protected_idx.add(m_i)
+
+    eligible = [i for i in range(n) if i not in capped_out_exploiters]
+    if len(eligible) <= max_size:
+        keep_set = set(eligible)
+    elif len(protected_idx) >= max_size:
+        keep_set = set(protected_idx)
     else:
-        # Rank expendable candidates by (nash_weight DESC, generation DESC, mean_wr_vs_latest DESC, ev_vs_nash DESC, index DESC)
-        expendable = [i for i in range(n) if i not in protected_idx]
-        expendable.sort(
-            key=lambda i: (
-                w_list[i],
-                int(items[i].get("generation", 0)),
-                float(mean_wr_vs_latest[i]) if mean_wr_vs_latest[i] is not None else float(items[i].get("ev_vs_nash", 0.5)),
-                float(items[i].get("ev_vs_nash", 0.5)),
-                i,
-            ),
-            reverse=True,
-        )
+        # Rank expendable candidates by (deploy_minimax_w DESC, nash_weight DESC, generation DESC, mean_wr_vs_latest DESC, ev_vs_nash DESC, index DESC)
+        expendable = [i for i in eligible if i not in protected_idx]
+        expendable.sort(key=_rank_key, reverse=True)
         slots_left = max(0, int(max_size) - len(protected_idx))
         keep_set = set(protected_idx) | set(expendable[:slots_left])
 
@@ -1668,13 +1748,16 @@ def check_exploiter_hygiene(
     sharp_climb_delta_pp: float = 15.0,
     target_wr_pct: float = 90.0,
     min_ep_for_valid: int = 10,
+    skip_warmup_updates: int = 15,
 ) -> Dict[str, Any]:
     """
     Enforces R7 Exploiter Hygiene checks on a training curve / log:
       1. `< 5%` WR at U100 discard flag (`u100_discard`)
       2. `avgR < 10` degenerate-round flag (`low_avg_r_flag`)
       3. Sharp-climb extension check over the last 50 updates (`sharp_climb_extend`)
-      4. Exact `upd_to_90%` (first update and 2-consecutive sustained update) extraction.
+      4. Exact `upd_to_90%` (first update and 2-consecutive sustained update) extraction,
+         ignoring critic-warmup updates `upd <= skip_warmup_updates` (falling back to all
+         points if every logged point is `<= skip_warmup_updates`).
     """
     raw_pts = _parse_train_log_points(train_log_metrics)
     pts = [p for p in raw_pts if int(p.get("ep", 100)) >= int(min_ep_for_valid)]
@@ -1698,13 +1781,15 @@ def check_exploiter_hygiene(
             "flags": ["empty_log"],
         }
 
-    # 1. Exact upd_to_90% & peak WR
+    # 1. Exact upd_to_90% & peak WR (ignoring critic-warmup updates upd <= skip_warmup_updates)
+    post_warmup_pts = [pt for pt in pts if int(pt["upd"]) > int(skip_warmup_updates)]
+    metric_pts = post_warmup_pts if post_warmup_pts else pts
     upd_to_90: Optional[int] = None
     sustained2_to_90: Optional[int] = None
     consec_90 = 0
     peak_wr = -1.0
     peak_upd: Optional[int] = None
-    for pt in pts:
+    for pt in metric_pts:
         wr = float(pt["wr_pct"])
         u = int(pt["upd"])
         if wr > peak_wr:

@@ -1881,6 +1881,30 @@ def compute_pfsp_probs_with_mix(
     return p / float(p.sum())
 
 
+def select_startup_pfsp_slots(
+    probs: np.ndarray,
+    rng: Optional[np.random.Generator] = None,
+) -> Tuple[int, int]:
+    """
+    Select initial `(slot0, slot1)` league opponent indices directly from target PFSP/Nash
+    probabilities so Update 1 immediately plays the true target mixture instead of a
+    hardcoded `league_sds[-1]` checkpoint.
+
+    Picks the top-2 highest-probability opponents, breaking exact probability ties via `rng`
+    so uniform / equal-weight distributions remain unbiased across seeds.
+    """
+    p = np.asarray(probs, dtype=np.float64).reshape(-1)
+    m = int(p.size)
+    if m <= 0:
+        raise ValueError("probs must be non-empty")
+    if m == 1:
+        return 0, 0
+    gen = rng if rng is not None else np.random.default_rng(0)
+    tie_jitter = gen.random(m)
+    order = sorted(range(m), key=lambda i: (round(float(p[i]), 9), float(tie_jitter[i])), reverse=True)
+    return int(order[0]), int(order[1])
+
+
 def _natural_ckpt_key(path_str: str) -> Tuple[int, str]:
     m = re.search(r"(\d+)(?!.*\d)", Path(path_str).stem)
     return (int(m.group(1)) if m else -1, path_str)
@@ -2699,10 +2723,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
             else:
                 pfsp_slot_z[slot_i].zero_()
 
-    if n_pfsp > 0 and len(league_sds) > 0:
-        _load_pfsp_into_slot(0, len(league_sds) - 1)
-        _load_pfsp_into_slot(1, max(0, len(league_sds) - 2))
-
     # Optional payoff-matrix JSON (from eval_v5_scoreboard.py --h2h --out-json ...) for PFSP weighting
     payoff_wr_by_name: Dict[str, float] = {}
     payoff_nash_by_name: Dict[str, float] = {}
@@ -2821,6 +2841,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
             else:
                 weights[i] = (1.0 - wr) ** 2
         return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
+
+    pfsp_rng = np.random.default_rng(int(args.seed) + 31337)
+    if n_pfsp > 0 and len(league_sds) > 0:
+        p_start = _compute_pfsp_probs()
+        s0_idx, s1_idx = select_startup_pfsp_slots(p_start, rng=pfsp_rng)
+        _load_pfsp_into_slot(0, s0_idx)
+        _load_pfsp_into_slot(1, s1_idx)
+        pfsp_env_slot[n_sp : n_sp + n_pfsp] = 0
+        n_s1_init = 0
+        if s0_idx != s1_idx and n_pfsp >= 2:
+            p0_w = float(p_start[s0_idx])
+            p1_w = float(p_start[s1_idx])
+            n_s1_init = int(round(n_pfsp * (p1_w / max(p0_w + p1_w, 1e-12))))
+            n_s1_init = min(n_pfsp - 1, max(0, n_s1_init))
+            if n_s1_init > 0:
+                pfsp_env_slot[n_sp + (n_pfsp - n_s1_init) : n_sp + n_pfsp] = 1
+        n_s0_init = n_pfsp - n_s1_init
+        print(
+            f"[V5-PFSP] Startup slots: slot0={league_names[s0_idx]}({100.0 * float(p_start[s0_idx]):.1f}%, envs={n_s0_init}), "
+            f"slot1={league_names[s1_idx]}({100.0 * float(p_start[s1_idx]):.1f}%, envs={n_s1_init})",
+            flush=True,
+        )
 
     def _maybe_rotate_pfsp() -> None:
         nonlocal active_pfsp_slot
