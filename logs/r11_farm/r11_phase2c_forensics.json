@@ -1,0 +1,114 @@
+{
+  "v3_s1_u150": {
+    "n_farm": 50,
+    "wr_farm": 96.0,
+    "n_nofarm": 150,
+    "wr_nofarm": 95.3,
+    "delta_pp": 0.7,
+    "eco_r12_mean": 386.8,
+    "top_r10_sends": [
+      [
+        "R13_SendSpacedLeads",
+        8.4
+      ],
+      [
+        "R13_SendGroupedRainbows",
+        6.3
+      ],
+      [
+        "R11_SendGroupedZebras",
+        4.64
+      ],
+      [
+        "R12_SendGroupedZebras",
+        1.79
+      ],
+      [
+        "R14_SendSpacedLeads",
+        0.78
+      ],
+      [
+        "R10_SendSpacedBlues",
+        0.7
+      ],
+      [
+        "R11_SendSpacedBlues",
+        0.53
+      ],
+      [
+        "R10_SendSpacedLeads",
+        0.47
+      ],
+      [
+        "R10_SendSpacedBlacks",
+        0.47
+      ],
+      [
+        "R10_SendGroupedReds",
+        0.46
+      ]
+    ],
+    "end_round_hist": {
+      "11": 1,
+      "13": 12,
+      "14": 182,
+      "15": 2,
+      "16": 2,
+      "19": 1
+    }
+  },
+  "v3_s1_u300": {
+    "n_farm": 11,
+    "wr_farm": 100.0,
+    "n_nofarm": 189,
+    "wr_nofarm": 99.5,
+    "delta_pp": 0.5,
+    "eco_r12_mean": 379.1,
+    "top_r10_sends": [
+      [
+        "R13_SendSpacedLeads",
+        8.74
+      ],
+      [
+        "R13_SendGroupedRainbows",
+        6.71
+      ],
+      [
+        "R11_SendGroupedZebras",
+        5.93
+      ],
+      [
+        "R12_SendGroupedZebras",
+        1.12
+      ],
+      [
+        "R14_SendSpacedLeads",
+        1.05
+      ],
+      [
+        "R10_SendSpacedBlues",
+        0.92
+      ],
+      [
+        "R10_SendGroupedReds",
+        0.47
+      ],
+      [
+        "R10_SendGroupedYellows",
+        0.41
+      ],
+      [
+        "R11_SendSpacedBlues",
+        0.38
+      ],
+      [
+        "R10_SendGroupedBlues",
+        0.3
+      ]
+    ],
+    "end_round_hist": {
+      "13": 5,
+      "14": 195
+    }
+  }
+}

@@ -5173,6 +5173,42 @@ impl DfaReferenceBot {
         }
     }
 
+    fn pick_extra_smfc_spots(
+        &self,
+        state: &MatchState,
+        player_idx: usize,
+        oracle: Option<&V5OracleCandidates>,
+        max_count: usize,
+    ) -> Vec<(f32, f32)> {
+        let mut spots = Vec::with_capacity(max_count);
+        if max_count == 0 {
+            return spots;
+        }
+        let p = &state.players[player_idx];
+        let map = &state.map;
+        let cfg = &state.config;
+        let min_dist_sq = (2.0 * cfg.towers.dart_monkey.footprint_radius + 2.0).powi(2);
+        if let Some(orc) = oracle {
+            let xy = &orc.cand_xy[0];
+            for &idx in &self.order_dart_smfc {
+                let [x, y] = xy[idx];
+                if !p.can_place_tower(TowerKind::DartMonkey, x, y, map, cfg) {
+                    continue;
+                }
+                if spots.iter().any(|&(px, py): &(f32, f32)| (x - px) * (x - px) + (y - py) * (y - py) < min_dist_sq) {
+                    continue;
+                }
+                spots.push((x, y));
+                if spots.len() >= max_count {
+                    break;
+                }
+            }
+        } else if let Some(sp) = pick_spatial_dart_spot(state, player_idx, false, 24.0) {
+            spots.push(sp);
+        }
+        spots
+    }
+
     pub fn decide_into(
         &mut self,
         state: &MatchState,
@@ -5397,6 +5433,12 @@ impl DfaReferenceBot {
             || (sent.max_layer >= 9 && sent.rbe >= 130.0)
             || (sent.max_layer >= 10 && sent.rbe >= 90.0)
             || (sent.moab_hp > 50.0);
+        // R13-R17 massive non-MOAB Rainbow flood (e.g. 9-13x Bloon-Boosted GroupedRainbows = 1,400-1,927 RBE):
+        // strictly >= 420 RBE Rainbows+ so R1-R12, R18+ MOABs, and normal Zebra waves stay untouched!
+        let massive_r13_flood = rnd >= 13
+            && rnd <= 17
+            && sent.moab_hp < 50.0
+            && ((sent.max_layer >= 9 && sent.rbe >= 420.0) || sent.rbe >= 620.0);
         let moab_lethal = (sent.moab_hp >= 350.0 && sent.max_moab_frac >= 0.35)
             || (sent.moab_hp >= 120.0 && sent.max_moab_frac >= 0.55)
             || (sent.moab_hp >= 120.0
@@ -5732,9 +5774,9 @@ impl DfaReferenceBot {
             }
         }
 
-        // 2c. Emergency Buy-SMFC on live MOAB / heavy Ceramic rush if SMFC isn't built yet
+        // 2c. Emergency Buy-SMFC on live MOAB / heavy Ceramic / massive R13+ flood if SMFC isn't built yet
         // Sell ODS Ace & farms BEFORE Fan Club Trip Darts so SMFC activates with a 5-7 dart fan club!
-        if smfc_sent_threat && n_smfcs == 0 && n_trips >= 1 {
+        if (smfc_sent_threat || massive_r13_flood) && n_smfcs == 0 && n_trips >= 1 {
             if let Some(best_t) = darts
                 .iter()
                 .filter(|d| d.p2 == 3)
@@ -5748,17 +5790,41 @@ impl DfaReferenceBot {
             {
                 if let Some(act) = try_upgrade(best_t.idx, 1) {
                     out.push(act);
+                    if massive_r13_flood {
+                        let rem_cash = cash - smfc_cost;
+                        let mut cur_fan = n_non_jugg_darts;
+                        let can_buy = ((rem_cash / dart_base).floor().max(0.0) as usize)
+                            .min(7usize.saturating_sub(cur_fan))
+                            .min(max_slots.saturating_sub(total_towers + 1));
+                        for (dx, dy) in self.pick_extra_smfc_spots(state, player_idx, oracle, can_buy) {
+                            out.push(Action::Place { kind: TowerKind::DartMonkey, x: dx, y: dy });
+                            cur_fan += 1;
+                        }
+                        if cur_fan >= 4 || sent.max_frac >= 0.45 {
+                            out.push(Action::ActivateAbility { tower_id: best_t.id });
+                        }
+                    }
                     return;
                 }
                 let live_moab = sent.moab_hp >= 50.0;
+                let urgent_smfc = live_moab || massive_r13_flood;
                 let farm_sell: f32 = farms.iter().map(|f| f.sell_val).sum();
                 let cd_gz_sell: f32 = aces.iter().filter(|a| a.p2 >= 4 && !a.ab_ready).map(|a| a.sell_val).sum();
-                let ods_ace_sell: f32 = if live_moab {
+                let ods_ace_sell: f32 = if urgent_smfc {
                     aces.iter().filter(|a| a.p2 < 4).map(|a| a.sell_val).sum()
                 } else {
                     0.0
                 };
-                let spare_jugg_sell: f32 = if live_moab && n_juggs_t4 >= 2 {
+                let inc_jugg_sell: f32 = if massive_r13_flood {
+                    darts.iter().filter(|d| d.p1 >= 1 && d.p1 < 4 && d.p2 <= 2).map(|d| d.sell_val).sum()
+                } else {
+                    0.0
+                };
+                let spare_jugg_sell: f32 = if massive_r13_flood && !sent.has_lead {
+                    // Last-resort: if we already liquidated farms pre-R13, selling all Juggs on a massive
+                    // non-Lead R13-R17 Rainbow flood guarantees $8,000 SMFC + 6-7 dart Fan Club survival!
+                    darts.iter().filter(|d| d.p1 >= 4).map(|d| d.sell_val).sum()
+                } else if urgent_smfc && n_juggs_t4 >= 2 {
                     darts
                         .iter()
                         .filter(|d| d.p1 >= 4)
@@ -5778,9 +5844,84 @@ impl DfaReferenceBot {
                     .filter(|d| d.p2 == 3 && d.id != best_t.id)
                     .map(|d| d.sell_val)
                     .sum();
-                if (cash + farm_sell + cd_gz_sell + ods_ace_sell + spare_jugg_sell + extra_dart_sell + extra_trips_sell)
+                if (cash + farm_sell + cd_gz_sell + ods_ace_sell + inc_jugg_sell + spare_jugg_sell + extra_dart_sell + extra_trips_sell)
                     >= smfc_cost - 1.0
                 {
+                    if massive_r13_flood {
+                        let mut sim_cash = cash;
+                        let mut rem_fan_darts = n_non_jugg_darts;
+                        let mut rem_towers = total_towers;
+                        let mut sell_seq: Vec<(DfaRefTowerInfo, bool, bool)> = Vec::new();
+                        if let Some(cg) = first_cd_gz { sell_seq.push((cg, false, false)); }
+                        let mut non_gz_aces: Vec<DfaRefTowerInfo> = aces.iter().copied().filter(|a| a.p2 < 4).collect();
+                        non_gz_aces.sort_by(|a, b| b.sell_val.total_cmp(&a.sell_val).then_with(|| a.slot_key.cmp(&b.slot_key)));
+                        for tw in non_gz_aces { sell_seq.push((tw, false, false)); }
+                        let mut sorted_farms = farms.clone();
+                        sorted_farms.sort_by(|a, b| a.p1.cmp(&b.p1).then_with(|| a.p2.cmp(&b.p2)).then_with(|| a.slot_key.cmp(&b.slot_key)));
+                        for tw in sorted_farms { sell_seq.push((tw, false, false)); }
+                        let mut inc_juggs: Vec<DfaRefTowerInfo> = darts.iter().copied().filter(|d| d.p1 >= 1 && d.p1 < 4 && d.p2 <= 2).collect();
+                        inc_juggs.sort_by(|a, b| b.sell_val.total_cmp(&a.sell_val).then_with(|| a.slot_key.cmp(&b.slot_key)));
+                        for tw in inc_juggs { sell_seq.push((tw, false, false)); }
+                        let mut juggs_t4: Vec<DfaRefTowerInfo> = darts.iter().copied().filter(|d| d.p1 >= 4).collect();
+                        juggs_t4.sort_by(|a, b| a.is_exit.cmp(&b.is_exit).then_with(|| a.slot_key.cmp(&b.slot_key)));
+                        let keep_one_jugg = sent.has_lead;
+                        // Sell spare Juggs before fan darts, and the LAST Jugg strictly as absolute last resort (if !sent.has_lead)!
+                        for (ji, tw) in juggs_t4.iter().copied().enumerate() {
+                            if ji + 1 < juggs_t4.len() {
+                                sell_seq.push((tw, false, false));
+                            } else if !keep_one_jugg {
+                                // pushed at the very end below as last_resort=true!
+                            }
+                        }
+                        let mut ex_darts: Vec<DfaRefTowerInfo> = darts.iter().copied().filter(|d| d.p1 < 3 && d.p2 < 3).collect();
+                        ex_darts.sort_by(|a, b| a.sell_val.total_cmp(&b.sell_val).then_with(|| a.slot_key.cmp(&b.slot_key)));
+                        for tw in ex_darts { sell_seq.push((tw, true, false)); }
+                        let mut ex_trips: Vec<DfaRefTowerInfo> = darts.iter().copied().filter(|d| d.p2 == 3 && d.id != best_t.id).collect();
+                        ex_trips.sort_by(|a, b| a.is_exit.cmp(&b.is_exit).then_with(|| a.sell_val.total_cmp(&b.sell_val)).then_with(|| a.slot_key.cmp(&b.slot_key)));
+                        for tw in ex_trips { sell_seq.push((tw, true, false)); }
+                        if !keep_one_jugg {
+                            if let Some(&last_j) = juggs_t4.last() {
+                                sell_seq.push((last_j, false, true));
+                            }
+                        }
+                        for (tw_s, is_fan_dart, is_last_jugg) in sell_seq {
+                            let desired_pad = 6usize.saturating_sub(rem_fan_darts);
+                            let target_cash = smfc_cost + dart_base * (desired_pad as f32);
+                            if sim_cash >= target_cash - 1.0 {
+                                break;
+                            }
+                            if is_last_jugg && sim_cash >= smfc_cost - 1.0 {
+                                break;
+                            }
+                            if is_fan_dart && sim_cash >= smfc_cost - 1.0 && (sent.has_camo || rem_fan_darts >= 5) {
+                                break;
+                            }
+                            out.push(Action::Sell { tower_id: tw_s.id });
+                            sim_cash += tw_s.sell_val;
+                            rem_towers = rem_towers.saturating_sub(1);
+                            if is_fan_dart {
+                                rem_fan_darts = rem_fan_darts.saturating_sub(1);
+                            }
+                        }
+                        if sim_cash >= smfc_cost - 1.0 {
+                            out.push(Action::Upgrade { tower_id: best_t.id, path: 1 });
+                            sim_cash -= smfc_cost;
+                            let can_buy_darts = ((sim_cash / dart_base).floor().max(0.0) as usize)
+                                .min(7usize.saturating_sub(rem_fan_darts))
+                                .min(max_slots.saturating_sub(rem_towers + 1));
+                            for (dx, dy) in self.pick_extra_smfc_spots(state, player_idx, oracle, can_buy_darts) {
+                                out.push(Action::Place { kind: TowerKind::DartMonkey, x: dx, y: dy });
+                                rem_fan_darts += 1;
+                            }
+                            if can_tb && !tb_active {
+                                out.push(Action::TowerBoost);
+                            }
+                            if rem_fan_darts >= 4 || sent.max_frac >= 0.45 {
+                                out.push(Action::ActivateAbility { tower_id: best_t.id });
+                            }
+                        }
+                        return;
+                    }
                     if let Some(cg) = first_cd_gz {
                         out.push(Action::Sell { tower_id: cg.id });
                         return;
@@ -5832,6 +5973,120 @@ impl DfaReferenceBot {
                         })
                     {
                         out.push(Action::Sell { tower_id: et.id });
+                        return;
+                    }
+                }
+            }
+        }
+
+        // 2c-bis. Authentic BTDB1 Post-R13 Cooldown SMFC Sell-Back (R13-R16):
+        // After an emergency R13 SMFC wipes the flood and wears off, sitting on a 40s-cooldown $8,000 SMFC
+        // with 0 farms or 0 Juggs starves defense & economy against R14-R15 Wave 2! Selling it (+$7,712 cash!)
+        // instantly funds 4-2 Jugg + 2-3 Trips + Plantations (and/or lethal counter-rush vs naked boards!).
+        if rnd >= 13
+            && rnd <= 16
+            && !smfc_active_now
+            && !massive_r13_flood
+            && !smfc_sent_threat
+            && sent.rbe < 140.0
+            && (farms.len() < 2 || n_juggs_t4 == 0)
+        {
+            if let Some(cs) = first_cd_smfc {
+                out.push(Action::Sell { tower_id: cs.id });
+                return;
+            }
+        }
+
+        // 2d. Post-Defense Lethal Counter-Rush STRICTLY vs Sold-Out / Thin-Board Opponent (R13-R17)
+        // Runs ONLY AFTER SMFC/GZ defense (2a-2c) & cooldown SMFC cash-out (2c-bis), when we are safe or SMFC is active!
+        if !in_pregame
+            && rnd >= 13
+            && rnd < self.close_round
+            && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
+            && (smfc_active_now || ready_smfc.is_some() || (!massive_r13_flood && !smfc_sent_threat && sent.rbe < 180.0))
+        {
+            let opp_def_cnt = opp.towers.iter().filter(|t| t.kind != TowerKind::BananaFarm).count();
+            let opp_def_val: f32 = opp
+                .towers
+                .iter()
+                .filter(|t| t.kind != TowerKind::BananaFarm)
+                .map(|t| t.total_invested)
+                .sum();
+            let opp_has_camo = opp.towers.iter().any(|t| t.detects_camo());
+            let opp_has_smfc = opp
+                .towers
+                .iter()
+                .any(|t| t.kind == TowerKind::DartMonkey && t.path2 >= 4);
+            let opp_farms = opp.towers.iter().filter(|t| t.kind == TowerKind::BananaFarm).count();
+            let opp_aces = opp.towers.iter().filter(|t| t.kind == TowerKind::MonkeyAce).count();
+            // Punish sold-out R13 all-out opponents AND 0-farm rushers (matching ProFarmBot's authentic R13-R17
+            // Bloon-Boosted Camo Regrow Rainbow punish — never fires in DFA farming mirrors where opp_farms > 0!)
+            let opp_naked = !opp_has_smfc
+                && ((opp_def_cnt <= 1 && opp.cash < 2200.0)
+                    || (opp_def_cnt <= 2 && opp_def_val < 5200.0 && opp.cash < 1500.0)
+                    || (opp_farms == 0
+                        && opp_aces == 0
+                        && (cash >= 3600.0 || (n_plant_plus >= 2 && cash >= 2600.0))
+                        && (n_juggs_t4 >= 1 || cash >= 4800.0)));
+            if opp_naked {
+                let bs = &cfg.bot_sends;
+                let avail_cr = |opt: Option<usize>| -> Option<usize> {
+                    let idx = opt?;
+                    let spec = &cfg.sends[idx];
+                    if spec.is_available(rnd) && p.send_cooldowns[idx] <= 0.0 {
+                        Some(idx)
+                    } else {
+                        None
+                    }
+                };
+                let mut candidates: Vec<usize> = Vec::with_capacity(4);
+                let order = if !opp_has_camo {
+                    [bs.camo_regrow_rainbows, bs.regrow_rainbows, bs.grouped_rainbows, bs.grouped_zebras]
+                } else if opp_def_cnt <= 1 {
+                    [bs.grouped_rainbows, bs.regrow_rainbows, bs.grouped_zebras, bs.grouped_pinks]
+                } else {
+                    [bs.camo_regrow_rainbows, bs.regrow_rainbows, bs.grouped_rainbows, bs.grouped_zebras]
+                };
+                for opt in order {
+                    if let Some(idx) = avail_cr(opt) {
+                        if !candidates.contains(&idx) {
+                            candidates.push(idx);
+                        }
+                    }
+                }
+                if !candidates.is_empty() {
+                    // Reserve $1,900 if we don't have a 4-0 Jugg yet (unless opponent has <= 1 tower — instant KO!)
+                    let reserve = if n_juggs_t4 == 0 && opp_def_cnt >= 2 { 1900.0 } else { 0.0 };
+                    let min_cost = cfg.sends[candidates[0]].cost;
+                    let mut sim_cash = (cash - reserve).max(0.0);
+                    // Only liquidate Ace/Farm if our track is calm (< 100 RBE) and opponent has <= 1 tower!
+                    if sim_cash < min_cost + 500.0 && sent.rbe < 100.0 && opp_def_cnt <= 1 && lives >= 40.0 {
+                        if let Some(oa) = aces.iter().find(|a| a.p2 < 4) {
+                            out.push(Action::Sell { tower_id: oa.id });
+                            sim_cash += oa.sell_val;
+                        } else if let Some(cf) = cheapest_farm(&farms) {
+                            out.push(Action::Sell { tower_id: cf.id });
+                            sim_cash += cf.sell_val;
+                        }
+                    }
+                    let mut sent_any = false;
+                    let mut q_len = opp.incoming_sends.len();
+                    for idx in candidates {
+                        if q_len >= crate::state::MAX_SEND_QUEUE {
+                            break;
+                        }
+                        let c = cfg.sends[idx].cost;
+                        if sim_cash + 1e-4 >= c {
+                            if !sent_any && can_bb && !bb_active {
+                                out.push(Action::BloonBoost);
+                            }
+                            out.push(Action::SendBloon { send_idx: idx });
+                            sim_cash -= c;
+                            q_len += 1;
+                            sent_any = true;
+                        }
+                    }
+                    if sent_any {
                         return;
                     }
                 }
@@ -5980,6 +6235,39 @@ impl DfaReferenceBot {
                         return;
                     }
                 }
+            }
+        }
+
+        // Finish 2nd 2-0 Plantation on R9-R12 breather BEFORE optional Jugg #2 (keeps Bot Max 2-0+ >= 1.95/g!)
+        // Once Jugg #1 (4-2) + 2x Trip Darts are online, light R10-R12 Spaced Leads are already covered cleanly!
+        if rnd >= 9
+            && rnd <= 12
+            && n_plant_plus < 2
+            && n_juggs_t4 >= 1
+            && (n_trips + n_smfcs) >= 2
+            && lives >= 100.0
+            && !heavy_rush
+            && !extreme_rush
+            && !r13_zebra_rush
+            && sent.rbe < 90.0
+        {
+            if let Some(f10) = first_farm_10 {
+                if let Some(act) = try_upgrade(f10.idx, 0) {
+                    out.push(act);
+                }
+                return;
+            } else if let Some(f00) = first_farm_00 {
+                if let Some(act) = try_upgrade(f00.idx, 0) {
+                    out.push(act);
+                }
+                return;
+            } else if farms.len() < 2 && total_towers < max_slots {
+                if cash_eps >= farm_base {
+                    if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::FarmPack) {
+                        out.push(Action::Place { kind: TowerKind::BananaFarm, x, y });
+                    }
+                }
+                return;
             }
         }
 

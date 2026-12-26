@@ -1,0 +1,72 @@
+{
+  "v5_macro_farm_v3_s1/ckpt_u150": {
+    "bucket_a_20": {
+      "games": 128,
+      "wr_pct": 95.3,
+      "avg_r": 14.38,
+      "max_10_plus": 1.0,
+      "max_20_plus": 1.0,
+      "max_30_plus": 0.11,
+      "sold_f": 1.1,
+      "farm_p1": 0.15,
+      "farm_p2": 0.96
+    },
+    "bucket_b_10": {
+      "games": 128,
+      "wr_pct": 96.1,
+      "avg_r": 13.39,
+      "max_10_plus": 1.02,
+      "max_20_plus": 0.84,
+      "max_30_plus": 0.03,
+      "sold_f": 1.09,
+      "farm_p1": 0.9,
+      "farm_p2": 0.83
+    },
+    "bucket_c_00": {
+      "games": 128,
+      "wr_pct": 93.0,
+      "avg_r": 14.17,
+      "max_10_plus": 0.95,
+      "max_20_plus": 0.77,
+      "max_30_plus": 0.02,
+      "sold_f": 1.16,
+      "farm_p1": 1.76,
+      "farm_p2": 1.08
+    }
+  },
+  "v5_macro_farm_v3_s1/ckpt_u300": {
+    "bucket_a_20": {
+      "games": 128,
+      "wr_pct": 98.4,
+      "avg_r": 13.88,
+      "max_10_plus": 1.0,
+      "max_20_plus": 1.0,
+      "max_30_plus": 0.24,
+      "sold_f": 0.93,
+      "farm_p1": 0.24,
+      "farm_p2": 0.89
+    },
+    "bucket_b_10": {
+      "games": 128,
+      "wr_pct": 98.4,
+      "avg_r": 13.32,
+      "max_10_plus": 1.02,
+      "max_20_plus": 0.97,
+      "max_30_plus": 0.12,
+      "sold_f": 0.89,
+      "farm_p1": 1.12,
+      "farm_p2": 0.9
+    },
+    "bucket_c_00": {
+      "games": 128,
+      "wr_pct": 96.1,
+      "avg_r": 14.15,
+      "max_10_plus": 0.94,
+      "max_20_plus": 0.88,
+      "max_30_plus": 0.1,
+      "sold_f": 0.99,
+      "farm_p1": 1.92,
+      "farm_p2": 0.98
+    }
+  }
+}

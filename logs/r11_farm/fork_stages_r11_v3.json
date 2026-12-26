@@ -1,0 +1,63 @@
+{
+  "stages": [
+    {
+      "name": "stage3a_r1_2_00",
+      "start_upd": 0,
+      "end_upd": 150,
+      "schedule": "linear",
+      "archives": [
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_c_r1_2_00_train.btdbarch",
+          "weight": 0.75
+        },
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_b_r3_4_10_train.btdbarch",
+          "weight": 0.25
+        }
+      ],
+      "prob_start": 0.55,
+      "prob_end": 0.35,
+      "type_explore_eps_start": 0.03,
+      "type_explore_eps_end": 0.02,
+      "ent_coef_start": 0.004,
+      "ent_coef_end": 0.003,
+      "rev_kl_coef_start": 0.0015,
+      "rev_kl_coef_end": 0.00125
+    },
+    {
+      "name": "stage3b_r1_2_00_anneal",
+      "start_upd": 150,
+      "end_upd": 300,
+      "schedule": "linear",
+      "archives": [
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_c_r1_2_00_train.btdbarch",
+          "weight": 1.0
+        }
+      ],
+      "prob_start": 0.30,
+      "prob_end": 0.15,
+      "type_explore_eps_start": 0.02,
+      "type_explore_eps_end": 0.01,
+      "ent_coef_start": 0.003,
+      "ent_coef_end": 0.002,
+      "rev_kl_coef_start": 0.00125,
+      "rev_kl_coef_end": 0.0010
+    },
+    {
+      "name": "stage4_pure_r1_end",
+      "start_upd": 300,
+      "end_upd": 900,
+      "schedule": "linear",
+      "archives": [],
+      "prob_start": 0.0,
+      "prob_end": 0.0,
+      "type_explore_eps_start": 0.0,
+      "type_explore_eps_end": 0.0,
+      "ent_coef_start": 0.002,
+      "ent_coef_end": 0.0004,
+      "rev_kl_coef_start": 0.0,
+      "rev_kl_coef_end": 0.0
+    }
+  ]
+}

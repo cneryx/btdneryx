@@ -1,0 +1,29 @@
+{
+  "v2_s1_u700": {
+    "bot_w": 93,
+    "draws": 0,
+    "bot_l": 7,
+    "bot_wr": 93.0,
+    "avg_r": 13.99,
+    "r20_pct": 0.0,
+    "bot_max_20": 1.91
+  },
+  "exp_g4_self": {
+    "bot_w": 97,
+    "draws": 0,
+    "bot_l": 3,
+    "bot_wr": 97.0,
+    "avg_r": 13.52,
+    "r20_pct": 0.0,
+    "bot_max_20": 2.0
+  },
+  "s1_u700": {
+    "bot_w": 72,
+    "draws": 0,
+    "bot_l": 28,
+    "bot_wr": 72.0,
+    "avg_r": 17.47,
+    "r20_pct": 19.0,
+    "bot_max_20": 1.95
+  }
+}

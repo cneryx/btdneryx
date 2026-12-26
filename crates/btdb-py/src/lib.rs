@@ -1029,7 +1029,10 @@ impl EnvSlot {
         include_bots: bool,
     ) {
         // Neural-only fork guard unless caller explicitly opted into bot forking via `include_bots=True`.
-        if !include_bots && !matches!(self.opponent, OpponentKind::ExternalPolicy) {
+        // Never fork DFA-vs-DFA snapshots into non-DFA ScriptedMeta (NFM/HFI/etc.) slots!
+        if (!include_bots && !matches!(self.opponent, OpponentKind::ExternalPolicy))
+            || matches!(self.opponent, OpponentKind::ScriptedMeta(_))
+        {
             return;
         }
         if self.map_idx != target_map_idx {
@@ -2013,20 +2016,22 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 22
             }
             27 => {
-                // Multi-basin PSRO league mix:
+                // Multi-basin R13-hardened PSRO league mix:
                 //   - 20/32 (62.50%): External neural policies (0)
-                //   -  6/32 (18.75%): Native DfaReferenceBot (22)
-                //   -  3/32 ( 9.375%): GrandmasterDfaBot (21)
-                //   -  3/32 ( 9.375%): Hard Meta Bots cycling NFM(9) / HFI(12) / TFW(7)
-                const HARD_META: [u8; 3] = [9, 12, 7];
+                //   -  6/32 (18.75%): Native DfaReferenceBot (22, R13+R18 hardened!)
+                //   -  2/32 ( 6.25%): ProFarmBot (5, R13-fixed!)
+                //   -  1/32 ( 3.125%): FarmAllOutBot (17)
+                //   -  1/32 ( 3.125%): GrandmasterDfaBot (21, counter-rush fixed!)
+                //   -  2/32 ( 6.25%): Hard Meta Bots alternating NFM(9) / HFI(12)
                 let slot = i % 32;
                 let blk = i / 32;
                 match slot {
                     1 | 6 | 11 | 17 | 22 | 27 => 22,                              //  6/32 DfaReferenceBot
-                    3 | 14 | 25 => 21,                                            //  3/32 GrandmasterDfaBot
-                    9 => HARD_META[(blk * 3 + 0) % HARD_META.len()],              //  1/32 Hard Meta A
-                    19 => HARD_META[(blk * 3 + 1) % HARD_META.len()],             //  1/32 Hard Meta B
-                    30 => HARD_META[(blk * 3 + 2) % HARD_META.len()],             //  1/32 Hard Meta C
+                    3 | 19 => 5,                                                  //  2/32 ProFarmBot
+                    14 => 17,                                                     //  1/32 FarmAllOutBot
+                    25 => 21,                                                     //  1/32 GrandmasterDfaBot
+                    9 => if (blk & 1) == 0 { 9 } else { 12 },                     //  1/32 Hard Meta (NFM/HFI)
+                    30 => if (blk & 1) == 0 { 12 } else { 9 },                    //  1/32 Hard Meta (HFI/NFM)
                     _ => 0,                                                       // 20/32 External Neural
                 }
             }
@@ -7705,7 +7710,9 @@ impl EnvSlot {
                 Winner::Player1 => { r0 -= 10.0; win_code = -1; }
                 Winner::Draw => {}
             }
-            if (is_external || fork_include_bots) && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+            let allow_fork_slot = is_external
+                || (fork_include_bots && !matches!(self.opponent, OpponentKind::ScriptedMeta(_)));
+            if allow_fork_slot && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
                 let fi = (self.next_rand_u64() as usize) % fork_archive.len();
                 self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode, fork_include_bots);
                 is_forked = 1;
@@ -7959,7 +7966,9 @@ impl EnvSlot {
                 r1_out = term1;
                 awake0 = 1;
             }
-            if (is_external || fork_include_bots) && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+            let allow_fork_slot = is_external
+                || (fork_include_bots && !matches!(self.opponent, OpponentKind::ScriptedMeta(_)));
+            if allow_fork_slot && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
                 let fi = (self.next_rand_u64() as usize) % fork_archive.len();
                 self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode, fork_include_bots);
                 is_forked = 1;

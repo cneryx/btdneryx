@@ -1,0 +1,144 @@
+{
+  "ckpt": "checkpoints_r11_farm\\v5_macro_farm_v3_s1\\ckpt_u300.pt",
+  "h2h_400g": {
+    "exp_g4_self": {
+      "score_pct": 96.75,
+      "wdl": "387-0-13",
+      "avg_round": 11.95
+    },
+    "v5_psro_g4_s1": {
+      "score_pct": 96.62,
+      "wdl": "386-1-13",
+      "avg_round": 11.95
+    },
+    "v5_psro_g4_s2": {
+      "score_pct": 96.5,
+      "wdl": "386-0-14",
+      "avg_round": 11.96
+    },
+    "v5_randlock_anchor": {
+      "score_pct": 97.0,
+      "wdl": "388-0-12",
+      "avg_round": 11.84
+    },
+    "s1_u700": {
+      "score_pct": 93.25,
+      "wdl": "373-0-27",
+      "avg_round": 12.29
+    },
+    "v2_s1_u700": {
+      "score_pct": 85.75,
+      "wdl": "343-0-57",
+      "avg_round": 12.79
+    }
+  },
+  "forks_r16_28": {
+    "v5_randlock_anchor": {
+      "games": 400,
+      "wdl": "89-1-310",
+      "score_pct": 22.38,
+      "ci95": [
+        18.38,
+        26.75
+      ],
+      "avg_round": 23.36,
+      "smfc_per_g": 1.93,
+      "gz_per_g": 0.05
+    },
+    "c3_t256_fork25": {
+      "games": 400,
+      "wdl": "143-1-256",
+      "score_pct": 35.88,
+      "ci95": [
+        31.0,
+        40.75
+      ],
+      "avg_round": 23.11,
+      "smfc_per_g": 1.71,
+      "gz_per_g": 0.07
+    }
+  },
+  "ood9": {
+    "gm_pooled_pct": 72.56,
+    "gm_wdl": "326-1-123",
+    "pf_pooled_pct": 58.56,
+    "pf_wdl": "263-1-186",
+    "combined_ood9_pct": 65.56,
+    "combined_wdl": "589-2-309",
+    "per_map": {
+      "indoor_pools": {
+        "gm_score": 96.0,
+        "gm_wdl": "48-0-2",
+        "gm_avg_r": 12.68,
+        "pf_score": 68.0,
+        "pf_wdl": "34-0-16",
+        "pf_avg_r": 11.32
+      },
+      "off_piste": {
+        "gm_score": 100.0,
+        "gm_wdl": "50-0-0",
+        "gm_avg_r": 12.6,
+        "pf_score": 88.0,
+        "pf_wdl": "44-0-6",
+        "pf_avg_r": 11.48
+      },
+      "zen_garden": {
+        "gm_score": 100.0,
+        "gm_wdl": "50-0-0",
+        "gm_avg_r": 12.52,
+        "pf_score": 94.0,
+        "pf_wdl": "47-0-3",
+        "pf_avg_r": 12.0
+      },
+      "mountain_pass": {
+        "gm_score": 79.0,
+        "gm_wdl": "39-1-10",
+        "gm_avg_r": 12.9,
+        "pf_score": 82.0,
+        "pf_wdl": "41-0-9",
+        "pf_avg_r": 12.84
+      },
+      "hydro_dam": {
+        "gm_score": 92.0,
+        "gm_wdl": "46-0-4",
+        "gm_avg_r": 13.3,
+        "pf_score": 71.0,
+        "pf_wdl": "35-1-14",
+        "pf_avg_r": 12.78
+      },
+      "shipwreck": {
+        "gm_score": 96.0,
+        "gm_wdl": "48-0-2",
+        "gm_avg_r": 13.0,
+        "pf_score": 74.0,
+        "pf_wdl": "37-0-13",
+        "pf_avg_r": 12.86
+      },
+      "yin_yang": {
+        "gm_score": 54.0,
+        "gm_wdl": "27-0-23",
+        "gm_avg_r": 13.54,
+        "pf_score": 40.0,
+        "pf_wdl": "20-0-30",
+        "pf_avg_r": 13.16
+      },
+      "battle_river": {
+        "gm_score": 36.0,
+        "gm_wdl": "18-0-32",
+        "gm_avg_r": 13.3,
+        "pf_score": 10.0,
+        "pf_wdl": "5-0-45",
+        "pf_avg_r": 13.16
+      },
+      "bloon_circles": {
+        "gm_score": 0.0,
+        "gm_wdl": "0-0-50",
+        "gm_avg_r": 14.38,
+        "pf_score": 0.0,
+        "pf_wdl": "0-0-50",
+        "pf_avg_r": 13.3
+      }
+    }
+  },
+  "elapsed_s": 103.7
+}

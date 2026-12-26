@@ -1164,6 +1164,8 @@ class ForkStageScheduler:
             eps_e = raw.get("type_explore_eps_end", eps_s)
             ent_s = raw.get("ent_coef_start", raw.get("ent_coef"))
             ent_e = raw.get("ent_coef_end", ent_s)
+            rkl_s = raw.get("rev_kl_coef_start", raw.get("rev_kl_coef"))
+            rkl_e = raw.get("rev_kl_coef_end", rkl_s)
             lrm_s = raw.get("lr_mult_start", raw.get("lr_mult"))
             lrm_e = raw.get("lr_mult_end", lrm_s)
             self.stages.append(
@@ -1180,6 +1182,8 @@ class ForkStageScheduler:
                     "type_explore_eps_end": (None if eps_e is None else max(0.0, min(1.0, float(eps_e)))),
                     "ent_coef_start": (None if ent_s is None else float(ent_s)),
                     "ent_coef_end": (None if ent_e is None else float(ent_e)),
+                    "rev_kl_coef_start": (None if rkl_s is None else max(0.0, float(rkl_s))),
+                    "rev_kl_coef_end": (None if rkl_e is None else max(0.0, float(rkl_e))),
                     "lr_mult_start": (None if lrm_s is None else float(lrm_s)),
                     "lr_mult_end": (None if lrm_e is None else float(lrm_e)),
                 }
@@ -1305,6 +1309,11 @@ class ForkStageScheduler:
             if chosen["ent_coef_start"] is None
             else _interp_stage_val(chosen["ent_coef_start"], chosen["ent_coef_end"], frac, sched)
         )
+        rkl_val = (
+            None
+            if chosen["rev_kl_coef_start"] is None
+            else max(0.0, _interp_stage_val(chosen["rev_kl_coef_start"], chosen["rev_kl_coef_end"], frac, sched))
+        )
         lrm_val = (
             None
             if chosen["lr_mult_start"] is None
@@ -1317,6 +1326,7 @@ class ForkStageScheduler:
             "fork_prob": float(fork_p),
             "type_explore_eps": eps_val,
             "ent_coef": ent_val,
+            "rev_kl_coef": rkl_val,
             "lr_mult": lrm_val,
             "archives": list(chosen["archives"]),
         }
@@ -3824,43 +3834,56 @@ def run_v5_training(args: argparse.Namespace) -> None:
             else 0.0
         )
 
+        cur_rev_kl_coef = max(0.0, float(getattr(args, "rev_kl_coef", 0.0)))
+
         # Hot-swappable Multi-Stage Fork Ladder / Smooth Fork Annealing (zero AdamW/Critic reset, zero CG re-capture!)
         if fork_stages_sched is not None:
-            st_now = fork_stages_sched.resolve(u_idx - 1)
+            st_now = fork_stages_sched.resolve(upd - 1)
             cur_fork_prob = float(st_now["fork_prob"])
             st_idx_now = int(st_now["stage_idx"])
-            if (st_idx_now != last_applied_fork_stage_idx) or (abs(cur_fork_prob - last_applied_fork_prob) > 1e-6):
+            if st_idx_now != last_applied_fork_stage_idx:
                 active_snaps = fork_stages_sched.get_stage_snaps(st_idx_now)
                 fork_snaps_list = active_snaps
                 _set_env_fork_archive_compat(env, active_snaps, cur_fork_prob, include_bots=fork_include_bots)
                 cur_v4_fork_prob = cur_fork_prob
-                if st_idx_now != last_applied_fork_stage_idx:
-                    print(
-                        f"[V5-FORK-STAGE] U{upd} -> stage {st_idx_now} ({st_now['stage_name']}) "
-                        f"snaps={len(active_snaps)} prob={cur_fork_prob:.3f}",
-                        flush=True,
-                    )
+                print(
+                    f"[V5-FORK-STAGE] U{upd} -> stage {st_idx_now} ({st_now['stage_name']}) "
+                    f"snaps={len(active_snaps)} prob={cur_fork_prob:.3f}",
+                    flush=True,
+                )
                 last_applied_fork_stage_idx = st_idx_now
+                last_applied_fork_prob = cur_fork_prob
+            elif abs(cur_fork_prob - last_applied_fork_prob) > 1e-6:
+                if hasattr(env, "set_fork_prob"):
+                    env.set_fork_prob(float(cur_fork_prob))
+                else:
+                    _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+                cur_v4_fork_prob = cur_fork_prob
                 last_applied_fork_prob = cur_fork_prob
             if st_now["type_explore_eps"] is not None:
                 cur_type_explore_eps = float(st_now["type_explore_eps"])
             if st_now["ent_coef"] is not None:
                 cur_ent = float(st_now["ent_coef"])
+            if st_now.get("rev_kl_coef") is not None:
+                cur_rev_kl_coef = max(0.0, float(st_now["rev_kl_coef"]))
             if st_now["lr_mult"] is not None:
                 cur_lr *= float(st_now["lr_mult"])
                 cur_critic_lr *= float(st_now["lr_mult"])
         elif fork_enabled:
             cur_fork_prob = compute_fork_prob(
-                u_idx - 1,
+                upd - 1,
                 fork_prob_start,
                 fork_prob_end,
                 fork_anneal_start,
                 fork_anneal_end,
-                n_updates,
+                start_upd + n_updates,
                 fork_schedule,
             )
             if abs(cur_fork_prob - last_applied_fork_prob) > 1e-6:
-                _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+                if hasattr(env, "set_fork_prob"):
+                    env.set_fork_prob(float(cur_fork_prob))
+                else:
+                    _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
                 cur_v4_fork_prob = cur_fork_prob
                 last_applied_fork_prob = cur_fork_prob
 
@@ -5366,6 +5389,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         m_ent_p1_t = torch.zeros((), dtype=torch.float32, device=device)
         m_ent_p2_t = torch.zeros((), dtype=torch.float32, device=device)
         m_kl_t = torch.zeros((), dtype=torch.float32, device=device)
+        m_rkl_t = torch.zeros((), dtype=torch.float32, device=device)
         n_mb_ran = 0
         stop_kl = False
 
@@ -5491,6 +5515,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 pg_loss = pg_t
                 ent_bonus = ent_t_mean
 
+                # Optional symmetric Reverse-KL (log-barrier) floor over ALL legal action types (zero NaN via torch.where!)
+                rev_kl_t_mean = None
+                if cur_rev_kl_coef > 0.0:
+                    lp_raw_t = F.log_softmax(t_logits.float().masked_fill(~tm_p, -1e9), dim=-1)
+                    safe_lp_t = torch.where(tm_p, lp_raw_t, torch.zeros_like(lp_raw_t))
+                    rev_kl_per = -(safe_lp_t.sum(dim=-1) / tm_p.sum(dim=-1).clamp_min(1.0))
+                    if vg_p is not None:
+                        rev_kl_t_mean = (rev_kl_per * vg_p).sum() / n_vg
+                    else:
+                        rev_kl_t_mean = rev_kl_per.mean()
+
                 # Head 2: 24-Slot Tower Pointer (types 6..=19)
                 if ptr_loc_np.size > 0:
                     n_ptr_mb = int(ptr_loc_np.size)
@@ -5598,6 +5633,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     vf_loss = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0))
 
                 actor_loss = pg_loss - cur_ent * ent_bonus
+                if rev_kl_t_mean is not None:
+                    actor_loss = actor_loss + cur_rev_kl_coef * rev_kl_t_mean
+                    m_rkl_t = m_rkl_t + rev_kl_t_mean.detach()
                 (actor_loss + float(args.vf_coef) * vf_loss).backward()
                 torch.nn.utils.clip_grad_norm_(actor_params, float(args.max_grad_norm))
                 torch.nn.utils.clip_grad_norm_(critic_params, float(args.max_grad_norm))
@@ -5767,12 +5805,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
             rlock_str = f" RLockP={cur_rlock_p:.2f}({100.0*rlock_act_frac:.0f}%)" if rand_lock_v5 is not None else ""
             fk_str = f" FkP={cur_fork_prob:.2f}" if fork_enabled else ""
             eps_str = f" Eps={cur_type_explore_eps:.4f}" if type_explore_eps_enabled else ""
+            rkl_str = f" RKL={cur_rev_kl_coef:.4f}({float(m_rkl_t.item())*inv_mb:.2f})" if cur_rev_kl_coef > 0.0 else ""
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str}{rkl_str} | "
                 f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
@@ -6086,6 +6125,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--fork-include-bots", action="store_true", help="Pass include_bots=True to env.set_fork_archive so bot-mode slots fork too")
     p.add_argument("--fork-stages-json", default="", help="Optional JSON file specifying hot-swappable multi-stage reverse-curriculum fork stages")
     p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in awake steps with zero loss/grad after fork")
+    p.add_argument("--rev-kl-coef", type=float, default=0.0, help="Symmetric Reverse-KL (log-barrier) floor coefficient on Head 1 legal action types (default: 0.0)")
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
     p.add_argument("--disable-reserve", action="store_true", default=True, help="Mask out V5 Reserve actions 18..=23 (default: True)")

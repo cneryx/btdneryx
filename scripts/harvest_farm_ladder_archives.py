@@ -8,8 +8,8 @@ training map pool (`offside`, `battle_sands`, `water_hazard`, `roadblock`, `conc
   - Bucket A (`bucket_a_r5_7_20`, R5-R7, 2-0 Plantation live):
       P0 has >= 1 2-0+ Farm, cash in [$400, $1,200], round in [5, 7].
   - Bucket B (`bucket_b_r3_4_10`, R3-R4, 1-0 Farm live):
-      P0 has >= 1 1-0 Farm (0 2-0+ Farms), cash in [$650, $950], round in [3, 4]
-      (5-8s cash runway BEFORE $1,200 2-0 Plantation so --fork-burnin 4 never masks it!).
+      P0 has >= 1 1-0 Farm (0 2-0+ Farms), cash in [$1,050, $1,350], round in [3, 4]
+      (5-8s cash runway BEFORE $1,500 2-0 Plantation so --fork-burnin 4 never masks it!).
   - Bucket C (`bucket_c_r1_2_00`, R1-R2, 0-0 Farm live):
       P0 has >= 1 0-0 Farm (0 1-0+ Farms), cash in [$100, $250], round in [1, 2]
       (5-8s cash runway BEFORE $400 1-0 Farm so --fork-burnin 4 never masks it!).
@@ -128,7 +128,7 @@ def classify_farm_ladder_bucket(obs_row_f32: np.ndarray, round_override: Optiona
     """
     Classifies a P0 observation row into one of the 3 Reverse-Curriculum Farm Ladder buckets:
       - `bucket_a_r5_7_20`: R5-R7, >= 1 2-0+ Farm, cash in [$400, $1,200]
-      - `bucket_b_r3_4_10`: R3-R4, >= 1 1-0 Farm, 0 2-0+ Farms, cash in [$650, $950]
+      - `bucket_b_r3_4_10`: R3-R4, >= 1 1-0 Farm, 0 2-0+ Farms, cash in [$1,050, $1,350]
       - `bucket_c_r1_2_00`: R1-R2, >= 1 0-0 Farm, 0 1-0+ Farms, cash in [$100, $250]
     """
     st = extract_p0_farm_state(obs_row_f32)
@@ -141,7 +141,7 @@ def classify_farm_ladder_bucket(obs_row_f32: np.ndarray, round_override: Optiona
 
     if 5 <= r <= 7 and n20 >= 1 and 400.0 <= cash <= 1200.0:
         return "bucket_a_r5_7_20", st
-    if 3 <= r <= 4 and n10 >= 1 and n20 == 0 and 650.0 <= cash <= 950.0:
+    if 3 <= r <= 5 and n10 >= 1 and n20 == 0 and 1050.0 <= cash <= 1350.0:
         return "bucket_b_r3_4_10", st
     if 1 <= r <= 2 and n00 >= 1 and n10 == 0 and n20 == 0 and 100.0 <= cash <= 250.0:
         return "bucket_c_r1_2_00", st

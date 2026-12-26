@@ -410,6 +410,7 @@ def eval_vs_dfa_ref(
 
     return {
         "map": Path(map_path).stem,
+        "seat": "P0",
         "games": total,
         "wins": wins,
         "draws": draws,
@@ -484,7 +485,7 @@ def main() -> int:
             )
             ck_res["maps"][r["map"]] = r
             print(
-                f"  {r['map']:15s} ({r['games']:3d}g): W-D-L={r['wins']}-{r['draws']}-{r['losses']} "
+                f"  {r['map']:15s} ({r['games']:3d}g, seat=P0): W-D-L={r['wins']}-{r['draws']}-{r['losses']} "
                 f"Score={100*r['score']:5.1f}% [{100*r['ci95_lo']:4.1f},{100*r['ci95_hi']:4.1f}] | "
                 f"AvgR={r['avg_round']:4.1f} R18+={r['r18_pct']:4.1f}% R20+={r['r20_pct']:4.1f}% | "
                 f"Farm%={r['farm_pct']:5.1f}% MaxF={r['max_farms']:.2f} UpgFP1={r['upg_farm_p1']:.2f} "

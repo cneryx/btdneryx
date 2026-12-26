@@ -111,7 +111,7 @@ def forensics_vs_dfa_ref(
     fin = np.zeros(n_games, dtype=bool)
 
     max_cash_r1_8 = np.zeros(n_games, dtype=np.float32)
-    ever_1200_with_10farm = np.zeros(n_games, dtype=bool)
+    ever_1500_with_10farm = np.zeros(n_games, dtype=bool)
     legal_upg_20_steps = 0
     chosen_upg_20_steps = 0
     eco_at_r10 = np.full(n_games, np.nan, dtype=np.float32)
@@ -135,7 +135,7 @@ def forensics_vs_dfa_ref(
             op_f = op.float().cpu().numpy()
             r_vec = np.rint(op_f[:, 0] * 40.0).astype(np.int32)
             cash_vec = np.expm1(np.maximum(0.0, op_f[:, 7]) * 12.0)
-            eco_vec = np.expm1(np.maximum(0.0, op_f[:, 8]) * 9.0)
+            eco_vec = np.maximum(0.0, op_f[:, 8]) * 3000.0
             tw = op_f[:, 220:508].reshape(n_games, 24, 12)
             isf = (tw[..., 0] > 0.5) & (tw[..., 2] > 0.5)
             p1 = np.rint(tw[..., 6] * 4.0).astype(np.int32)
@@ -144,9 +144,11 @@ def forensics_vs_dfa_ref(
             r18 = act & (r_vec <= 8)
             np.maximum(max_cash_r1_8, np.where(r18, cash_vec, 0.0), out=max_cash_r1_8)
 
-            has_10 = (isf & (p1 == 1)).any(axis=1)
-            can_20 = act & (aw > 0) & has_10 & (cash_vec >= 1200.0) & tm[:, 6]
-            ever_1200_with_10farm |= can_20
+            # Check actual 1-0 farm slot bit in pm[:, 0] (UpgradePath1 ptr mask) & exact $1,500 Plantation cost
+            slot_bits_p1 = ((pm[:, 0:1] >> np.arange(24, dtype=np.uint32)[None, :]) & 1).astype(bool)
+            has_legal_10_slot = (isf & (p1 == 1) & slot_bits_p1).any(axis=1)
+            can_20 = act & (aw > 0) & has_legal_10_slot & (cash_vec >= 1500.0) & tm[:, 6]
+            ever_1500_with_10farm |= can_20
             legal_upg_20_steps += int(can_20.sum())
 
             need_r10 = act & (r_vec >= 10) & np.isnan(eco_at_r10)
@@ -209,7 +211,7 @@ def forensics_vs_dfa_ref(
         "wr_pct": round(100.0 * float(wins.mean()), 1),
         "avg_r": round(float(end_r.mean()), 2),
         "max_cash_r1_8_mean": round(float(max_cash_r1_8.mean()), 1),
-        "pct_games_cash1200_with_10farm": round(100.0 * float(ever_1200_with_10farm.mean()), 1),
+        "pct_games_cash1500_with_10farm": round(100.0 * float(ever_1500_with_10farm.mean()), 1),
         "legal_upg_20_steps": int(legal_upg_20_steps),
         "chosen_upg_20_steps": int(chosen_upg_20_steps),
         "eco_at_r10": round(float(np.nanmean(eco_at_r10)), 1),
