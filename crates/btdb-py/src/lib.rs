@@ -1,6 +1,6 @@
 use btdb_sim::bots::{
-    find_best_spot, Bot, DfaStandardBot, FarmAllOutBot, GrandmasterDfaBot, GreedyExploiterBot,
-    MetaLoadout, MetaLoadoutBot, ProFarmBot,
+    find_best_spot, Bot, DfaReferenceBot, DfaStandardBot, FarmAllOutBot, GrandmasterDfaBot,
+    GreedyExploiterBot, MetaLoadout, MetaLoadoutBot, ProFarmBot,
 };
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
@@ -775,6 +775,7 @@ enum OpponentKind {
     ScriptedFarmAllOut(FarmAllOutBot),
     ScriptedGreedy(GreedyExploiterBot),
     ScriptedGrandmaster(GrandmasterDfaBot),
+    ScriptedDfaRef(DfaReferenceBot),
     ScriptedMeta(MetaLoadoutBot),
 }
 
@@ -837,6 +838,7 @@ impl EnvSlot {
             17 => OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(slot_seed)),
             19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(slot_seed)),
             21 => OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(slot_seed)),
+            22 => OpponentKind::ScriptedDfaRef(DfaReferenceBot::new()),
             _ => OpponentKind::ExternalPolicy,
         };
         let mut z = slot_seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -970,6 +972,7 @@ impl EnvSlot {
             (17, OpponentKind::ScriptedFarmAllOut(bot)) => bot.reset(),
             (19, OpponentKind::ScriptedGreedy(bot)) => bot.reset(),
             (21, OpponentKind::ScriptedGrandmaster(bot)) => bot.reset(),
+            (22, OpponentKind::ScriptedDfaRef(bot)) => bot.reset(),
             (1, _) => self.opponent = OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
             (2, _) => self.opponent = OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
             (5, _) => self.opponent = OpponentKind::ScriptedProFarm(ProFarmBot::new()),
@@ -985,6 +988,7 @@ impl EnvSlot {
             (17, _) => self.opponent = OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new_with_seed(self.rng_state)),
             (19, _) => self.opponent = OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(self.rng_state)),
             (21, _) => self.opponent = OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(self.rng_state)),
+            (22, _) => self.opponent = OpponentKind::ScriptedDfaRef(DfaReferenceBot::new()),
             (_, OpponentKind::ExternalPolicy) => {}
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
@@ -1022,9 +1026,10 @@ impl EnvSlot {
         target_map_idx: usize,
         map_pool: &[MapEntry],
         mode: u8,
+        include_bots: bool,
     ) {
-        // Neural-only fork guard: scripted bot slots MUST NEVER fork!
-        if !matches!(self.opponent, OpponentKind::ExternalPolicy) {
+        // Neural-only fork guard unless caller explicitly opted into bot forking via `include_bots=True`.
+        if !include_bots && !matches!(self.opponent, OpponentKind::ExternalPolicy) {
             return;
         }
         if self.map_idx != target_map_idx {
@@ -1172,6 +1177,9 @@ impl EnvSlot {
                         OpponentKind::ScriptedGrandmaster(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
+                        OpponentKind::ScriptedDfaRef(bot) => {
+                            bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                        }
                         OpponentKind::ScriptedMeta(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
@@ -1257,7 +1265,8 @@ impl EnvSlot {
                 OpponentKind::ScriptedProFarm(_)
                 | OpponentKind::ScriptedFarmAllOut(_)
                 | OpponentKind::ScriptedGreedy(_)
-                | OpponentKind::ScriptedGrandmaster(_) => 12,
+                | OpponentKind::ScriptedGrandmaster(_)
+                | OpponentKind::ScriptedDfaRef(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -1785,6 +1794,7 @@ pub struct VecOffsideEnv {
     fork_archive: Vec<MatchStateSnapshot>,
     fork_archive_maps: Vec<usize>,
     fork_prob: f32,
+    fork_include_bots: bool,
     /// When true, V5 Purchase Intent Reserve actions (18..=23, ptr_masks[12..=13]) are masked out.
     disable_reserve: bool,
     /// When true, V5 multi-step Wait4/Wait12 (types 1..=2) are masked out (V5-min Wait1-only mode).
@@ -1996,6 +2006,28 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     1 => 19,                                                      // 8/32 GreedyExploiterBot
                     2 => if (slot & 4) == 0 { 5 } else { 17 },                    // 4/32 ProFarm + 4/32 FAO
                     _ => WEIGHTED_META[(blk * 8 + (slot >> 2)) % WEIGHTED_META.len()], // 8/32 Hard Meta
+                }
+            }
+            26 => {
+                // Standalone native Rust DfaReferenceBot (100% bot_id=22, map-agnostic Oracle-powered!)
+                22
+            }
+            27 => {
+                // Multi-basin PSRO league mix:
+                //   - 20/32 (62.50%): External neural policies (0)
+                //   -  6/32 (18.75%): Native DfaReferenceBot (22)
+                //   -  3/32 ( 9.375%): GrandmasterDfaBot (21)
+                //   -  3/32 ( 9.375%): Hard Meta Bots cycling NFM(9) / HFI(12) / TFW(7)
+                const HARD_META: [u8; 3] = [9, 12, 7];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    1 | 6 | 11 | 17 | 22 | 27 => 22,                              //  6/32 DfaReferenceBot
+                    3 | 14 | 25 => 21,                                            //  3/32 GrandmasterDfaBot
+                    9 => HARD_META[(blk * 3 + 0) % HARD_META.len()],              //  1/32 Hard Meta A
+                    19 => HARD_META[(blk * 3 + 1) % HARD_META.len()],             //  1/32 Hard Meta B
+                    30 => HARD_META[(blk * 3 + 2) % HARD_META.len()],             //  1/32 Hard Meta C
+                    _ => 0,                                                       // 20/32 External Neural
                 }
             }
             other => other,
@@ -2228,6 +2260,7 @@ impl VecOffsideEnv {
             fork_archive: Vec::new(),
             fork_archive_maps: Vec::new(),
             fork_prob: 0.0,
+            fork_include_bots: false,
             disable_reserve: false,
             wait1_only: false,
             rush_lock_until_round: 0,
@@ -2505,9 +2538,17 @@ impl VecOffsideEnv {
     }
 
     /// Configures an in-memory replay-forked snapshot archive on this vectorized env.
-    /// Inside `step_v5_into_bf16`, when an episode terminates (`done == true`), with probability
-    /// `fork_prob` the slot is restored to a uniformly random archive snapshot instead of R1.
-    pub fn set_fork_archive(&mut self, snaps: Vec<PyRef<'_, EnvSnapshot>>, fork_prob: f32) -> PyResult<()> {
+    /// Inside `step_v5_into_bf16` / `step_spatial_into_bf16`, when an episode terminates (`done == true`),
+    /// with probability `fork_prob` the slot is restored to a uniformly random archive snapshot instead of R1.
+    /// By default (`include_bots = false`), only ExternalPolicy (neural) slots fork; set `include_bots = true`
+    /// to also fork scripted bot slots (cleanly resetting bot internal state after snapshot restore).
+    #[pyo3(signature = (snaps, fork_prob, include_bots = false))]
+    pub fn set_fork_archive(
+        &mut self,
+        snaps: Vec<PyRef<'_, EnvSnapshot>>,
+        fork_prob: f32,
+        include_bots: bool,
+    ) -> PyResult<()> {
         let mut states = Vec::with_capacity(snaps.len());
         let mut maps = Vec::with_capacity(snaps.len());
         for snap in &snaps {
@@ -2533,7 +2574,21 @@ impl VecOffsideEnv {
         } else {
             fork_prob.clamp(0.0, 1.0)
         };
+        self.fork_include_bots = include_bots;
         Ok(())
+    }
+
+    /// Updates `fork_prob` (and optionally `include_bots`) without reloading the snapshot archive.
+    #[pyo3(signature = (fork_prob, include_bots = None))]
+    pub fn set_fork_prob(&mut self, fork_prob: f32, include_bots: Option<bool>) {
+        self.fork_prob = if self.fork_archive.is_empty() {
+            0.0
+        } else {
+            fork_prob.clamp(0.0, 1.0)
+        };
+        if let Some(inc) = include_bots {
+            self.fork_include_bots = inc;
+        }
     }
 
     /// Clears the replay-forked state archive and disables episode-end forking.
@@ -2541,12 +2596,19 @@ impl VecOffsideEnv {
         self.fork_archive.clear();
         self.fork_archive_maps.clear();
         self.fork_prob = 0.0;
+        self.fork_include_bots = false;
     }
 
     /// Number of snapshots currently loaded in the fork archive.
     #[getter]
     pub fn fork_archive_len(&self) -> usize {
         self.fork_archive.len()
+    }
+
+    /// Whether scripted bot slots are also eligible for fork snapshot restores.
+    #[getter]
+    pub fn fork_include_bots(&self) -> bool {
+        self.fork_include_bots
     }
 
     /// Rayon-parallel clone of `B = snaps.len()` root snapshots into `B * group_size` consecutive
@@ -5170,15 +5232,21 @@ impl VecOffsideEnv {
             None => (false, SendMutPtr(std::ptr::null_mut())),
         };
 
+        if self.env_modes.contains(&22) {
+            self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
+        }
+
         let n_heavy = self.partition_exec_order();
         let frame_skip = self.frame_skip;
         let max_ticks = self.max_ticks;
         let shaping = self.shaping_weight;
         let cfg = &self.config;
         let map_pool = &self.map_pool;
+        let v5_oracles = &self.v5_oracles;
         let fork_archive = &self.fork_archive;
         let fork_archive_maps = &self.fork_archive_maps;
         let fork_prob = self.fork_prob;
+        let fork_include_bots = self.fork_include_bots;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -5250,9 +5318,11 @@ impl VecOffsideEnv {
                                 shaping,
                                 cfg,
                                 map_pool,
+                                v5_oracles,
                                 fork_archive,
                                 fork_archive_maps,
                                 fork_prob,
+                                fork_include_bots,
                                 scratch,
                             );
 
@@ -5432,6 +5502,7 @@ impl VecOffsideEnv {
             17 => OpponentKind::ScriptedFarmAllOut(FarmAllOutBot::new()),
             19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new()),
             21 => OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new()),
+            22 | 26 => OpponentKind::ScriptedDfaRef(DfaReferenceBot::new()),
             _ => OpponentKind::ScriptedProFarm(ProFarmBot::new()),
         };
         let opp_name = match &opp {
@@ -5441,6 +5512,7 @@ impl VecOffsideEnv {
             OpponentKind::ScriptedFarmAllOut(_) => "FarmAllOutBot",
             OpponentKind::ScriptedGreedy(_) => "GreedyExploiterBot",
             OpponentKind::ScriptedGrandmaster(_) => "GrandmasterDfaBot",
+            OpponentKind::ScriptedDfaRef(_) => "DfaReferenceBot",
             OpponentKind::ScriptedMeta(b) => b.name(),
             OpponentKind::ExternalPolicy => "External",
         };
@@ -5504,6 +5576,12 @@ impl VecOffsideEnv {
                     OpponentKind::ScriptedFarmAllOut(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ScriptedGreedy(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ScriptedGrandmaster(b) => b.decide_into(&st, 1, &mut bot_buf),
+                    OpponentKind::ScriptedDfaRef(b) => b.decide_into_with_oracle(
+                        &st,
+                        1,
+                        self.v5_oracles.get(map_index % self.map_pool.len()).and_then(|o| o.as_ref()),
+                        &mut bot_buf,
+                    ),
                     OpponentKind::ScriptedMeta(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ExternalPolicy => bot_buf.clear(),
                 }
@@ -5850,7 +5928,7 @@ impl VecOffsideEnv {
     ) -> PyResult<usize> {
         let pmode = V5PlaceMode::from_str_mode(place_mode)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        if pmode == V5PlaceMode::OraclePtr {
+        if pmode == V5PlaceMode::OraclePtr || self.env_modes.contains(&22) {
             self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
         }
 
@@ -6154,6 +6232,7 @@ impl VecOffsideEnv {
         let fork_archive = &self.fork_archive;
         let fork_archive_maps = &self.fork_archive_maps;
         let fork_prob = self.fork_prob;
+        let fork_include_bots = self.fork_include_bots;
         let disable_reserve = self.disable_reserve;
         let wait1_only = self.wait1_only;
         let modes = &self.env_modes;
@@ -6244,6 +6323,7 @@ impl VecOffsideEnv {
                                     fork_archive,
                                     fork_archive_maps,
                                     fork_prob,
+                                    fork_include_bots,
                                     force_wake,
                                     scratch,
                                 );
@@ -6730,7 +6810,7 @@ impl VecOffsideEnv {
     ) -> PyResult<usize> {
         let pmode = V5PlaceMode::from_str_mode(place_mode)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        if pmode == V5PlaceMode::OraclePtr {
+        if pmode == V5PlaceMode::OraclePtr || self.env_modes.contains(&22) {
             self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
         }
         let n = self.envs.len();
@@ -7180,7 +7260,7 @@ impl VecOffsideEnv {
     ) -> PyResult<()> {
         let pmode = V5PlaceMode::from_str_mode(place_mode)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        if pmode == V5PlaceMode::OraclePtr {
+        if pmode == V5PlaceMode::OraclePtr || self.env_modes.contains(&22) {
             self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
         }
 
@@ -7514,12 +7594,15 @@ impl EnvSlot {
         shaping: f32,
         cfg: &GameConfig,
         map_pool: &[MapEntry],
+        v5_oracles: &[Option<V5OracleCandidates>],
         fork_archive: &[MatchStateSnapshot],
         fork_archive_maps: &[usize],
         fork_prob: f32,
+        fork_include_bots: bool,
         scratch: &mut SpatialScratch,
     ) -> (f32, bool, i32, i32, u16, u8) {
         let cache = &map_pool[self.map_idx].cache;
+        let oracle_opt = v5_oracles.get(self.map_idx).and_then(|o| o.as_ref());
         let act0 = decode_spatial_action(
             &self.state,
             0,
@@ -7589,6 +7672,7 @@ impl EnvSlot {
                         OpponentKind::ScriptedFarmAllOut(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ScriptedGreedy(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ScriptedGrandmaster(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
+                        OpponentKind::ScriptedDfaRef(bot) => bot.decide_into_with_oracle(&self.state, 1, oracle_opt, &mut self.bot_act_buf),
                         OpponentKind::ScriptedMeta(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ExternalPolicy => {}
                     }
@@ -7621,9 +7705,9 @@ impl EnvSlot {
                 Winner::Player1 => { r0 -= 10.0; win_code = -1; }
                 Winner::Draw => {}
             }
-            if is_external && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+            if (is_external || fork_include_bots) && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
                 let fi = (self.next_rand_u64() as usize) % fork_archive.len();
-                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode);
+                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode, fork_include_bots);
                 is_forked = 1;
                 work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
                     .min(u16::MAX as usize) as u16;
@@ -7661,7 +7745,8 @@ impl EnvSlot {
                 OpponentKind::ScriptedProFarm(_)
                 | OpponentKind::ScriptedFarmAllOut(_)
                 | OpponentKind::ScriptedGreedy(_)
-                | OpponentKind::ScriptedGrandmaster(_) => 12,
+                | OpponentKind::ScriptedGrandmaster(_)
+                | OpponentKind::ScriptedDfaRef(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -7695,6 +7780,7 @@ impl EnvSlot {
         fork_archive: &[MatchStateSnapshot],
         fork_archive_maps: &[usize],
         fork_prob: f32,
+        fork_include_bots: bool,
         force_wake: bool,
         scratch: &mut SpatialScratch,
     ) -> (f32, f32, bool, i32, i32, u8, u8, u8, u8, u16, u8) {
@@ -7731,6 +7817,9 @@ impl EnvSlot {
                     }
                     OpponentKind::ScriptedGrandmaster(bot) => {
                         bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ScriptedDfaRef(bot) => {
+                        bot.decide_into_with_oracle(&self.state, 1, oracle_opt, &mut self.bot_act_buf);
                     }
                     OpponentKind::ScriptedMeta(bot) => {
                         bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
@@ -7870,9 +7959,9 @@ impl EnvSlot {
                 r1_out = term1;
                 awake0 = 1;
             }
-            if is_external && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
+            if (is_external || fork_include_bots) && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
                 let fi = (self.next_rand_u64() as usize) % fork_archive.len();
-                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode);
+                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode, fork_include_bots);
                 is_forked = 1;
                 work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
                     .min(u16::MAX as usize) as u16;
@@ -7913,7 +8002,8 @@ impl EnvSlot {
                 OpponentKind::ScriptedProFarm(_)
                 | OpponentKind::ScriptedFarmAllOut(_)
                 | OpponentKind::ScriptedGreedy(_)
-                | OpponentKind::ScriptedGrandmaster(_) => 12,
+                | OpponentKind::ScriptedGrandmaster(_)
+                | OpponentKind::ScriptedDfaRef(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -9029,7 +9119,7 @@ mod tests {
         let (cfg, map_pool) = load_py_test_fixtures();
         assert!((cfg.towers.monkey_ace.path_switch_cooldown_s - 0.20).abs() < 1e-4);
 
-        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 10, 12345);
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 12345, 0, 10);
         slot.state.pregame_remaining_s = 0.0;
         slot.state.players[0].cash = 50_000.0;
         let spot = find_best_spot(&slot.state, 0, TowerKind::MonkeyAce, 200.0, 240.0).expect("ace spot");
@@ -9045,7 +9135,7 @@ mod tests {
         // Execute CycleAcePath (action_type = 13) for 1 macro step (frame_skip = 6 -> 0.30s)
         let mut scratch = SpatialScratch::new();
         slot.step_slot_spatial(
-            (13, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+            (13, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
         );
         // After 0.30s: sim t.ace_path_cd_s (0.20s) has already expired, BUT V4 RL mask cooldown (2.0s) keeps mask[13] == false!
         assert_eq!(slot.state.players[0].towers[0].ace_path_cd_s, 0.0);
@@ -9056,7 +9146,7 @@ mod tests {
         // Advance 5 more macro steps (total 1.80s < 2.0s): still masked!
         for _ in 0..5 {
             slot.step_slot_spatial(
-                (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+                (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
             );
         }
         write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
@@ -9064,7 +9154,7 @@ mod tests {
 
         // Advance 1 more macro step (total 2.10s >= 2.0s): legal again!
         slot.step_slot_spatial(
-            (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+            (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
         );
         write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
         assert!(tmask[13], "CycleAcePath must unlock after >= 2.0s");
@@ -9077,7 +9167,7 @@ mod tests {
         assert_eq!(NUM_ACTIONS, 64);
         assert_eq!(NUM_SENDS, 24);
 
-        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 13, 777);
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 777, 0, 13);
         slot.state.pregame_remaining_s = 0.0;
         slot.state.players[0].cash = 600.0; // Enough for $550 GroupedRainbows, NOT $990 RegrowRainbows
         let mut tmask = [false; SPATIAL_NUM_TYPES];
@@ -9098,36 +9188,45 @@ mod tests {
         let archive_maps = vec![0usize];
         let mut scratch = SpatialScratch::new();
 
-        // 1. Scripted bot slot (mode=5 ProFarm): MUST NEVER fork even with fork_prob=1.0!
-        let mut bot_slot = EnvSlot::new(cfg.clone(), &map_pool, 5, 1, 999);
+        // 1. Scripted bot slot (mode=5 ProFarm): MUST NEVER fork when fork_include_bots=false!
+        let mut bot_slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 999, 5, 1);
         bot_slot.state.players[0].lives = 0; // force immediate termination
         let (_, done, _, _, _, is_forked) = bot_slot.step_slot_spatial(
-            (0, 0, 0), (0, 0, 0), 5, 1, 20000, 0.0, &cfg, &map_pool, &archive, &archive_maps, 1.0, &mut scratch,
+            (0, 0, 0), (0, 0, 0), 5, 1, 20000, 0.0, &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, &mut scratch,
         );
         assert!(done);
-        assert_eq!(is_forked, 0, "Scripted bot slot must NEVER fork in step_slot_spatial");
+        assert_eq!(is_forked, 0, "Scripted bot slot must NEVER fork when include_bots=false");
         assert_eq!(bot_slot.state.round, 1, "Scripted bot slot must reset to R1, not R17");
 
-        // Direct restore_from_fork_state call on scripted slot is also a no-op
-        bot_slot.restore_from_fork_state(&archive[0], 0, &map_pool, 5);
-        assert_eq!(bot_slot.state.round, 1, "restore_from_fork_state must guard scripted bot slots");
+        // Direct restore_from_fork_state call on scripted slot is also a no-op when include_bots=false
+        bot_slot.restore_from_fork_state(&archive[0], 0, &map_pool, 5, false);
+        assert_eq!(bot_slot.state.round, 1, "restore_from_fork_state must guard scripted bot slots when include_bots=false");
 
-        // Also check step_slot_v5 on scripted bot slot
-        let mut bot_v5 = EnvSlot::new(cfg.clone(), &map_pool, 5, 1, 999);
+        // Also check step_slot_v5 on scripted bot slot (include_bots=false vs include_bots=true)
+        let mut bot_v5 = EnvSlot::new(cfg.clone(), &map_pool, 0, 999, 22, 1);
         bot_v5.state.players[0].lives = 0;
         let (_, _, done_v5, _, _, _, _, _, _, _, is_forked_v5) = bot_v5.step_slot_v5(
-            V5Action::default(), V5Action::default(), V5PlaceMode::OraclePtr, 5, 1, 20000, 0.0,
-            &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, &mut scratch,
+            V5Action::default(), V5Action::default(), V5PlaceMode::OraclePtr, 22, 1, 20000, 0.0,
+            &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, false, &mut scratch,
         );
         assert!(done_v5);
-        assert_eq!(is_forked_v5, 0, "Scripted bot slot must NEVER fork in step_slot_v5");
+        assert_eq!(is_forked_v5, 0, "ScriptedDfaRef slot must not fork when include_bots=false");
         assert_eq!(bot_v5.state.round, 1);
 
+        bot_v5.state.players[0].lives = 0;
+        let (_, _, done_v5_inc, _, _, _, _, _, _, _, is_forked_v5_inc) = bot_v5.step_slot_v5(
+            V5Action::default(), V5Action::default(), V5PlaceMode::OraclePtr, 22, 1, 20000, 0.0,
+            &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, true, false, &mut scratch,
+        );
+        assert!(done_v5_inc);
+        assert_eq!(is_forked_v5_inc, 1, "ScriptedDfaRef slot MUST fork when include_bots=true");
+        assert_eq!(bot_v5.state.round, 17);
+
         // 2. Neural external slot (mode=0): MUST fork cleanly with fork_prob=1.0!
-        let mut neural_slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 1, 999);
+        let mut neural_slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 999, 0, 1);
         neural_slot.state.players[0].lives = 0;
         let (_, done_n, _, _, _, is_forked_n) = neural_slot.step_slot_spatial(
-            (0, 0, 0), (0, 0, 0), 0, 1, 20000, 0.0, &cfg, &map_pool, &archive, &archive_maps, 1.0, &mut scratch,
+            (0, 0, 0), (0, 0, 0), 0, 1, 20000, 0.0, &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, &mut scratch,
         );
         assert!(done_n);
         assert_eq!(is_forked_n, 1, "Neural external slot must fork when fork_prob=1.0");
@@ -9137,7 +9236,7 @@ mod tests {
     #[test]
     fn v5_step_slot_enforces_toggle_cooldowns_and_post_step_parity() {
         let (cfg, map_pool) = load_py_test_fixtures();
-        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 12, 4242);
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 4242, 0, 12);
         slot.state.pregame_remaining_s = 0.0;
         slot.state.players[0].cash = 50_000.0;
         let dspot = find_best_spot(&slot.state, 0, TowerKind::DartMonkey, 294.0, 256.0).expect("dart");
@@ -9153,19 +9252,19 @@ mod tests {
             V5Action { action_type: 11, arg1: dart_slot, arg2: 0 },
             V5Action::default(),
             V5PlaceMode::ResUNetMicro,
-            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, false, &mut scratch,
         );
         // Post-step apply_rl_toggle_cooldowns: after 1 macro step (6 ticks = 0.30s), 1.5 - 0.30 = 1.20s
         let cd_after_1 = slot.state.players[0].target_toggle_cd_s;
         assert!((cd_after_1 - 1.20).abs() < 1e-4, "Expected ~1.20s after 1 macro step, got {cd_after_1}");
 
         // Compare with V4 step_slot_spatial ToggleDartTarget (type=44) for exact post-step f32 parity!
-        let mut slot_v4 = EnvSlot::new(cfg.clone(), &map_pool, 0, 12, 4242);
+        let mut slot_v4 = EnvSlot::new(cfg.clone(), &map_pool, 0, 4242, 0, 12);
         slot_v4.state.pregame_remaining_s = 0.0;
         slot_v4.state.players[0].cash = 50_000.0;
         assert_eq!(slot_v4.state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: dspot.0, y: dspot.1 }), btdb_sim::ActionResult::Applied);
         slot_v4.step_slot_spatial(
-            (44, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[], &[], 0.0, &mut scratch,
+            (44, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
         );
         assert_eq!(
             slot.state.players[0].target_toggle_cd_s.to_bits(),
@@ -9178,7 +9277,7 @@ mod tests {
             V5Action { action_type: 14, arg1: ace_slot, arg2: 0 },
             V5Action::default(),
             V5PlaceMode::ResUNetMicro,
-            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, false, &mut scratch,
         );
         assert!((slot.state.players[0].ace_path_toggle_cd_s - 1.70).abs() < 1e-4);
         let mut tmask = [false; V5_NUM_TYPES];
@@ -9195,7 +9294,7 @@ mod tests {
         let red_idx = cfg.send_index_by_name("GroupedReds").expect("GroupedReds");
         let mask = (1u64 << zebra_idx) | (1u64 << rbw_idx);
 
-        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 13, 17);
+        let mut slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 17, 0, 13);
         slot.bot_rush_lock_until_round = 18;
         slot.bot_rush_lock_send_mask = mask;
         slot.bot_act_buf = vec![

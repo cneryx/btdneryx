@@ -36,12 +36,16 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from rl.nash_psro import (
+    DFA_REF_MEMBER_NAME,
     PayoffMatrixCache,
     check_exploiter_hygiene,
     evaluate_exploiter_vs_nash_mixture,
     export_v5_payoff_json,
+    is_fixed_bot_member,
+    make_dfa_ref_entry,
     prune_population,
     sha256_file,
+    solve_dual_view_equilibrium,
     solve_qre_equilibrium,
     solve_symmetric_nash,
 )
@@ -58,14 +62,15 @@ def _utc_now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _get_sim_provenance(data_dir: str, map_path: str, arch: str = "v5") -> Tuple[str, str]:
+def _get_sim_provenance(data_dir: str, map_path: Any, arch: str = "v5") -> Tuple[str, str]:
     arch_norm = str(arch).strip().lower()
     if arch_norm not in ("v5", "v4"):
         raise ValueError(f"Unsupported arch for _get_sim_provenance: {arch!r} (expected 'v5' or 'v4')")
+    map_list = [map_path] if isinstance(map_path, (str, Path)) else [str(m) for m in map_path]
     try:
         import btdb_env  # type: ignore
 
-        sim_h = str(btdb_env.sim_hash(data_dir, [map_path]))
+        sim_h = str(btdb_env.sim_hash(data_dir, [str(m) for m in map_list]))
         if arch_norm == "v5":
             mask_v = str(getattr(btdb_env, "V5_MASK_VERSION", "v5-mask-default"))
         else:
@@ -141,7 +146,10 @@ def _build_main_train_cmd(
     fork_archive: str,
     fork_prob: float,
     data_dir: str,
-    map_path: str,
+    map_path: str = "",
+    map_paths: Optional[Sequence[str]] = None,
+    mode: int = 23,
+    actor_adam_eps: float = 1e-5,
     allow_hash_mismatch: bool = True,
     rand_lock: bool = False,
     rand_lock_anneal_start: int = 0,
@@ -158,15 +166,16 @@ def _build_main_train_cmd(
 ) -> List[str]:
     """
     Constructs pure-RL Best-Response main training CLI command:
-      - `--mode 23`, `--shaping 0.0`, `--sim2real`, `--gamma 1.0`
+      - `--mode 23` (or `--mode 27` for DfaReferenceBot-backed league sparring), `--shaping 0.0`, `--sim2real`, `--gamma 1.0`
       - aligned `--updates` with ZERO `--max-wall-seconds` cutoff
       - `--search-every 0` strictly for V5
     """
+    eff_maps = [str(m) for m in map_paths] if map_paths else [str(map_path)]
     if arch == "v5":
         cmd = [
             py, "rl/train_v5.py",
             "--data-dir", data_dir,
-            "--map-paths", map_path,
+            "--map-paths", *eff_maps,
             "--spatial-arch", "oracle_ptr",
             "--save-dir", str(save_dir),
             "--league-dir", str(league_dir),
@@ -178,7 +187,7 @@ def _build_main_train_cmd(
             "--updates", str(updates),
             "--minibatches", "8",
             "--ppo-epochs", "2",
-            "--mode", "23",
+            "--mode", str(int(mode)),
             "--sim2real",
             "--gamma", "1.0",
             "--gae-lambda", f"{gae_lambda:.6g}",
@@ -193,6 +202,7 @@ def _build_main_train_cmd(
             "--lr", "2.0e-4",
             "--lr-end", "2.5e-5",
             "--critic-lr", "5e-4",
+            "--actor-adam-eps", f"{float(actor_adam_eps):g}",
             "--target-kl", "0.02",
             "--log-every", "10",
             "--save-every", "100",
@@ -243,11 +253,11 @@ def _build_main_train_cmd(
     cmd = [
         py, "rl/train_spatial.py",
         "--data-dir", data_dir,
-        "--map-paths", map_path,
+        "--map-paths", *eff_maps,
         "--critic-arch", "separate_gru",
         "--vf-loss", "bce",
         "--sim2real",
-        "--mode", "23",
+        "--mode", str(int(mode)),
         "--league-dir", str(league_dir),
         "--league-frac", f"{float(league_frac):.2f}",
         "--pfsp-ema-alpha", "0.02",
@@ -303,17 +313,20 @@ def _build_exploiter_train_cmd(
     enable_reserve: bool,
     enable_multi_wait: bool,
     data_dir: str,
-    map_path: str,
+    map_path: str = "",
+    map_paths: Optional[Sequence[str]] = None,
+    actor_adam_eps: float = 1e-5,
     allow_hash_mismatch: bool = True,
 ) -> List[str]:
     """
     Constructs a fresh 85.2M-transition exploiter trained against the population Nash mixture.
     """
+    eff_maps = [str(m) for m in map_paths] if map_paths else [str(map_path)]
     if arch == "v5":
         cmd = [
             py, "rl/train_v5.py",
             "--data-dir", data_dir,
-            "--map-paths", map_path,
+            "--map-paths", *eff_maps,
             "--spatial-arch", "oracle_ptr",
             "--save-dir", str(save_dir),
             "--league-dir", str(target_league_dir),
@@ -341,6 +354,7 @@ def _build_exploiter_train_cmd(
             "--lr", "2.0e-4",
             "--lr-end", "3.0e-5",
             "--critic-lr", "5e-4",
+            "--actor-adam-eps", f"{float(actor_adam_eps):g}",
             "--critic-warmup-updates", "15",
             "--target-kl", "0.02",
             "--log-every", "10",
@@ -364,7 +378,7 @@ def _build_exploiter_train_cmd(
     cmd = [
         py, "rl/train_spatial.py",
         "--data-dir", data_dir,
-        "--map-paths", map_path,
+        "--map-paths", *eff_maps,
         "--critic-arch", "separate_gru",
         "--vf-loss", "bce",
         "--sim2real",
@@ -439,6 +453,36 @@ def _build_pair_eval_cmd(
     return cmd
 
 
+def _build_dfa_ref_eval_cmd(
+    py: str,
+    *,
+    ckpt: Path,
+    out_json: Path,
+    out_md: Path,
+    games: int,
+    seed: int,
+    data_dir: str,
+    map_path: str,
+    allow_hash_mismatch: bool = True,
+) -> List[str]:
+    """Evaluates a single V5 neural checkpoint against native Rust DfaReferenceBot (mode=26)."""
+    cmd = [
+        py, "scripts/eval_v5_scoreboard.py",
+        "--ckpts", str(ckpt),
+        "--dfa-ref-only",
+        "--games", str(games),
+        "--sim2real",
+        "--seed", str(seed),
+        "--data-dir", data_dir,
+        "--map-path", map_path,
+        "--out-json", str(out_json),
+        "--out-md", str(out_md),
+    ]
+    if allow_hash_mismatch:
+        cmd.append("--allow-hash-mismatch")
+    return cmd
+
+
 def _run_subprocess_stage(
     log_dir: Path,
     stage: str,
@@ -481,23 +525,24 @@ def _run_subprocess_stage(
 
 def _sync_league_dir(league_dir: Path, population: Sequence[Dict[str, Any]], *, dry_run: bool) -> Dict[str, str]:
     """
-    Synchronizes `league_dir` so it contains ONLY active population checkpoints
+    Synchronizes `league_dir` so it contains ONLY active neural population checkpoints
     named `<entry['name']>.pt`, guaranteeing 100% exact stem matching with
-    `payoff_gen{g}.json`.
+    `payoff_gen{g}.json` (fixed Rust bot anchors like `dfa_ref` are excluded from `.pt` sync).
     """
-    _assert_no_baked_in_training_pool([Path(e["path"]) for e in population], "population_league_dir")
+    neural_pop = [e for e in population if not is_fixed_bot_member(e)]
+    _assert_no_baked_in_training_pool([Path(e["path"]) for e in neural_pop], "population_league_dir")
     paths_map: Dict[str, str] = {}
     if dry_run:
-        for e in population:
+        for e in neural_pop:
             paths_map[e["name"]] = str(league_dir / f"{e['name']}.pt")
         return paths_map
 
     league_dir.mkdir(parents=True, exist_ok=True)
-    expected_files = {f"{e['name']}.pt" for e in population}
+    expected_files = {f"{e['name']}.pt" for e in neural_pop}
     for stray in league_dir.glob("*.pt"):
         if stray.name not in expected_files:
             stray.unlink()
-    for e in population:
+    for e in neural_pop:
         src = Path(e["path"])
         dst = league_dir / f"{e['name']}.pt"
         if not dst.exists() or sha256_file(dst) != e["sha256"]:
@@ -538,21 +583,25 @@ def select_main_init_member(
     if M.shape != (k, k):
         raise ValueError(f"h2h_matrix shape {M.shape} != ({k}, {k})")
 
-    main_indices = [i for i, e in enumerate(population) if str(e.get("role", "")).strip().lower() == "main"]
+    neural_indices = [i for i, e in enumerate(population) if not is_fixed_bot_member(e)]
+    if not neural_indices:
+        raise ValueError("Cannot select main initializer: population contains no neural checkpoints")
+
+    main_indices = [i for i in neural_indices if str(population[i].get("role", "")).strip().lower() == "main"]
     if main_indices:
         cand_indices = main_indices
         cand_pool_tag = "main"
     else:
         anchor_indices = [
             i
-            for i, e in enumerate(population)
-            if str(e.get("role", "")).strip().lower() == "anchor" or bool(e.get("is_anchor", False))
+            for i in neural_indices
+            if str(population[i].get("role", "")).strip().lower() == "anchor" or bool(population[i].get("is_anchor", False))
         ]
         if anchor_indices:
             cand_indices = anchor_indices
             cand_pool_tag = "anchor"
         else:
-            cand_indices = list(range(k))
+            cand_indices = neural_indices
             cand_pool_tag = "all"
 
     mean_wrs: Dict[int, float] = {}
@@ -635,7 +684,7 @@ def select_seed_init_members(
     used_indices = {int(s1_info["index"])}
 
     for _ in range(1, n_s):
-        remaining = [i for i in range(k) if i not in used_indices]
+        remaining = [i for i in range(k) if i not in used_indices and not is_fixed_bot_member(population[i])]
         if not remaining:
             chosen_list.append((s1_member, dict(s1_info)))
             continue
@@ -712,7 +761,7 @@ def _select_cross_basin_init(
     earlier_cands = [
         (float(w), i, e)
         for i, (e, w) in enumerate(zip(population, w_list))
-        if e["name"] != exclude_name and int(e.get("generation", 0)) < eff_gen
+        if (not is_fixed_bot_member(e)) and e["name"] != exclude_name and int(e.get("generation", 0)) < eff_gen
     ]
     if earlier_cands:
         earlier_cands.sort(
@@ -725,7 +774,8 @@ def _select_cross_basin_init(
     anchor_cands = [
         (float(w), i, e)
         for i, (e, w) in enumerate(zip(population, w_list))
-        if e["name"] != exclude_name
+        if (not is_fixed_bot_member(e))
+        and e["name"] != exclude_name
         and (bool(e.get("is_anchor", False)) or str(e.get("role", "")).strip().lower() == "anchor")
     ]
     if anchor_cands:
@@ -738,7 +788,7 @@ def _select_cross_basin_init(
     any_cands = [
         (float(w), i, e)
         for i, (e, w) in enumerate(zip(population, w_list))
-        if e["name"] != exclude_name
+        if (not is_fixed_bot_member(e)) and e["name"] != exclude_name
     ]
     if any_cands:
         any_cands.sort(
@@ -746,7 +796,8 @@ def _select_cross_basin_init(
             reverse=True,
         )
         return any_cands[0][2]
-    return population[0]
+    neural_any = [e for e in population if not is_fixed_bot_member(e)]
+    return neural_any[0] if neural_any else population[0]
 
 
 def _render_scorecard_md(report: Dict[str, Any]) -> str:
@@ -901,6 +952,25 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--min-nash-weight", type=float, default=0.01)
     p.add_argument("--data-dir", default="data")
     p.add_argument("--map-path", default="data/maps/offside.toml")
+    p.add_argument(
+        "--map-paths",
+        nargs="+",
+        default=None,
+        help="Optional multi-map training pool passed to train_v5.py --map-paths (overrides --map-path; evals default to map_paths[0])",
+    )
+    p.add_argument(
+        "--eval-map-paths",
+        nargs="+",
+        default=None,
+        help="Optional map path(s) for H2H matrix & canary evals (default: [map_paths[0]])",
+    )
+    p.add_argument(
+        "--dfa-ref-anchor",
+        action="store_true",
+        help="Include native Rust DfaReferenceBot (name='dfa_ref', role='fixed_bot_anchor') in PSRO population with dual-view equilibria",
+    )
+    p.add_argument("--mode", type=int, default=23, help="Main training opponent mode passthrough (default: 23; 27 for DfaReferenceBot-backed league)")
+    p.add_argument("--actor-adam-eps", type=float, default=1e-5, help="Optional --actor-adam-eps passthrough to V5 trainers (default: 1e-5)")
     p.add_argument("--work-dir", default="checkpoints_nash_psro")
     p.add_argument("--log-dir", default="logs/nash_psro")
     p.add_argument(
@@ -951,12 +1021,20 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         sp_path = Path(args.v4_sparring_dir)
         _assert_no_baked_in_training_pool([sp_path], "--v4-sparring-dir")
         _assert_dir_no_baked(sp_path, "--v4-sparring-dir")
+    use_dfa_ref_anchor = bool(getattr(args, "dfa_ref_anchor", False))
+    if use_dfa_ref_anchor and args.arch != "v5":
+        raise ValueError("--dfa-ref-anchor requires --arch v5")
 
     py = sys.executable
     work_dir = Path(args.work_dir)
     log_dir = Path(args.log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
-    sim_hash, mask_version = _get_sim_provenance(args.data_dir, args.map_path, arch=args.arch)
+    train_map_paths = [str(m) for m in args.map_paths] if getattr(args, "map_paths", None) else [str(args.map_path)]
+    eval_map_paths = [str(m) for m in args.eval_map_paths] if getattr(args, "eval_map_paths", None) else [train_map_paths[0]]
+    eval_map_path_str = ",".join(eval_map_paths)
+    train_mode = int(getattr(args, "mode", 23))
+    actor_adam_eps = float(getattr(args, "actor_adam_eps", 1e-5))
+    sim_hash, mask_version = _get_sim_provenance(args.data_dir, eval_map_paths, arch=args.arch)
     allow_hash_mismatch = not bool(getattr(args, "no_allow_hash_mismatch", False))
 
     if args.arch == "v4":
@@ -968,6 +1046,8 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
 
     cache = PayoffMatrixCache(log_dir / "payoff_matrix.json")
     population = _init_population(args)
+    if use_dfa_ref_anchor and all(e["name"] != DFA_REF_MEMBER_NAME for e in population):
+        population.append(make_dfa_ref_entry(sim_hash))
     recorded_cmds: List[Dict[str, Any]] = []
     gen_reports: List[Dict[str, Any]] = []
 
@@ -989,7 +1069,8 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         league_dir_out: Path,
         payoff_json_out: Path,
         boot_seed_offset: int,
-    ) -> Tuple[Any, np.ndarray, int, int, List[str]]:
+        neural_payoff_json_out: Optional[Path] = None,
+    ) -> Tuple[Any, np.ndarray, int, int, List[str], Dict[str, Any]]:
         shas = [e["sha256"] for e in pop_list]
         names = [e["name"] for e in pop_list]
         missing = cache.missing_pairs(shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end)
@@ -997,6 +1078,65 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         hits = tot_pairs - len(missing)
 
         for i, j in missing:
+            bot_i = is_fixed_bot_member(pop_list[i])
+            bot_j = is_fixed_bot_member(pop_list[j])
+            if bot_i and bot_j:
+                cache.put_symmetric_pair(
+                    shas[i], shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
+                    {"w": args.eval_games // 2, "d": 0, "l": args.eval_games - args.eval_games // 2, "avg_r": 20.0, "r20_pct": 50.0, "upg_farm_p1": 0.0, "net_max_20": 0.0},
+                )
+                continue
+            if bot_i or bot_j:
+                n_idx, b_idx = (j, i) if bot_i else (i, j)
+                pair_stage = f"g{g_num}_{phase_tag}_eval_{names[n_idx]}_vs_{names[b_idx]}"
+                pair_json = log_dir / "pair_evals" / f"{pair_stage}.json"
+                pair_md = log_dir / "pair_evals" / f"{pair_stage}.md"
+                cmd_eval = _build_dfa_ref_eval_cmd(
+                    py,
+                    ckpt=Path(pop_list[n_idx]["path"]),
+                    out_json=pair_json,
+                    out_md=pair_md,
+                    games=args.eval_games,
+                    seed=seed_start + boot_seed_offset + n_idx * 1009 + b_idx * 37,
+                    data_dir=args.data_dir,
+                    map_path=eval_map_path_str,
+                    allow_hash_mismatch=allow_hash_mismatch,
+                )
+                _run_subprocess_stage(
+                    log_dir, pair_stage, cmd_eval, sim_hash=sim_hash, dry_run=args.dry_run, force=args.force, recorded_cmds=recorded_cmds
+                )
+                if args.dry_run:
+                    base = max(0.15, min(0.55, 0.34 + 0.08 * np.sin((n_idx + 1) * 1.3 + 0.25 * g_num)))
+                    w = int(round(base * args.eval_games))
+                    d = 0
+                    l = int(args.eval_games) - w
+                    cache.put_symmetric_pair(
+                        shas[n_idx], shas[b_idx], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
+                        {"w": w, "d": d, "l": l, "avg_r": 16.0, "r20_pct": 25.0, "upg_farm_p1": 0.5, "net_max_20": 0.1},
+                    )
+                else:
+                    res_j = json.loads(pair_json.read_text(encoding="utf-8"))
+                    ck_list = res_j.get("checkpoints") or []
+                    bot_cell = ((ck_list[0].get("bots") or {}).get("DfaReferenceBot")) if ck_list else None
+                    if not bot_cell:
+                        raise RuntimeError(f"Expected DfaReferenceBot result in {pair_json}")
+                    cache.put_symmetric_pair(
+                        shas[n_idx], shas[b_idx], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
+                        {
+                            "w": int(bot_cell["wins"]),
+                            "d": int(bot_cell["draws"]),
+                            "l": int(bot_cell["losses"]),
+                            "score": float(bot_cell["wr_pct"]) / 100.0,
+                            "ci_lo": float(bot_cell.get("paired_ci_lo_pct", bot_cell["ci_lo_pct"])) / 100.0,
+                            "ci_hi": float(bot_cell.get("paired_ci_hi_pct", bot_cell["ci_hi_pct"])) / 100.0,
+                            "avg_r": float(bot_cell.get("avg_round", 0.0)),
+                            "r20_pct": float(bot_cell.get("r20_pct", bot_cell.get("r18_pct", 0.0))),
+                            "upg_farm_p1": float(bot_cell.get("upg_farm_p1", 0.0)),
+                            "net_max_20": float(bot_cell.get("net_max_20", 0.0)),
+                        },
+                    )
+                continue
+
             pair_stage = f"g{g_num}_{phase_tag}_eval_{names[i]}_vs_{names[j]}"
             pair_json = log_dir / "pair_evals" / f"{pair_stage}.json"
             pair_md = log_dir / "pair_evals" / f"{pair_stage}.md"
@@ -1010,7 +1150,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 games=args.eval_games,
                 seed=seed_start + boot_seed_offset + i * 1009 + j * 37,
                 data_dir=args.data_dir,
-                map_path=args.map_path,
+                map_path=eval_map_path_str,
                 allow_hash_mismatch=allow_hash_mismatch,
             )
             _run_subprocess_stage(
@@ -1051,21 +1191,26 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         M_mat, pair_wdl, pair_seeds = cache.build_matrix(
             shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end
         )
-        exact_nash_sol = solve_symmetric_nash(
+        meta_solver_mode = str(getattr(args, "meta_solver", "nash")).strip().lower()
+        qre_tau_val = float(getattr(args, "qre_tau", 0.05))
+        dual = solve_dual_view_equilibrium(
+            pop_list,
             M_mat,
+            meta_solver=meta_solver_mode,
+            qre_tau=qre_tau_val,
             n_boot=200 if args.dry_run else 1000,
             seed=seed_start + g_num + boot_seed_offset,
             pair_wdl=pair_wdl,
             pair_seed_scores=pair_seeds if pair_seeds else None,
         )
-        meta_solver_mode = str(getattr(args, "meta_solver", "nash")).strip().lower()
-        qre_tau_val = float(getattr(args, "qre_tau", 0.05))
-        if meta_solver_mode == "qre":
-            meta_sol = solve_qre_equilibrium(M_mat, tau=qre_tau_val)
-            exact_lp_dict = exact_nash_sol.to_dict(names)
-        else:
-            meta_sol = exact_nash_sol
-            exact_lp_dict = None
+        meta_sol = dual["train_meta"]
+        exact_nash_sol = dual["exact_nash_lp"]
+        exact_lp_dict = exact_nash_sol.to_dict(names) if meta_solver_mode == "qre" else None
+        neural_only_qre_dict = (
+            dual["deploy_qre"].to_dict(dual["deploy_qre_names"])
+            if dual["has_fixed_bot"]
+            else None
+        )
         p_map = _sync_league_dir(league_dir_out, pop_list, dry_run=args.dry_run)
         export_v5_payoff_json(
             payoff_json_out,
@@ -1081,12 +1226,38 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "solver": meta_sol.solver,
                 "paths": p_map,
                 "bootstrap_ci": exact_nash_sol.to_dict(names).get("bootstrap_ci"),
+                "has_fixed_bot_anchor": bool(dual["has_fixed_bot"]),
             },
             meta_solver=meta_solver_mode,
             qre_tau=qre_tau_val if meta_solver_mode == "qre" else None,
             exact_nash_lp=exact_lp_dict,
+            neural_only_qre=neural_only_qre_dict,
         )
-        return meta_sol, M_mat, hits, len(missing), names
+        if neural_payoff_json_out is not None:
+            dep_sol = dual["deploy_qre"]
+            dep_names = dual["deploy_qre_names"]
+            dep_lp = dual["deploy_exact_nash_lp"]
+            export_v5_payoff_json(
+                neural_payoff_json_out,
+                dep_names,
+                dep_sol.weights,
+                dual["neural_matrix"],
+                meta={
+                    "generation": g_num,
+                    "phase": f"{phase_tag}_neural",
+                    "sim_hash": sim_hash,
+                    "mask_version": mask_version,
+                    "games_per_pair": args.eval_games,
+                    "solver": dep_sol.solver,
+                    "paths": p_map,
+                    "bootstrap_ci": dep_lp.to_dict(dep_names).get("bootstrap_ci"),
+                    "view": "neural_only_deploy",
+                },
+                meta_solver=meta_solver_mode,
+                qre_tau=qre_tau_val if meta_solver_mode == "qre" else None,
+                exact_nash_lp=(dep_lp.to_dict(dep_names) if meta_solver_mode == "qre" else None),
+            )
+        return meta_sol, M_mat, hits, len(missing), names, dual
 
     for g in range(1, int(args.generations) + 1):
         _log(log_dir, f"=== Generation {g}/{args.generations} (pop={len(population)}) ===")
@@ -1097,7 +1268,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         # ------------------------------------------------------------------
         gen_league_dir = work_dir / f"gen{g}_league"
         payoff_json_path = log_dir / f"payoff_gen{g}.json"
-        nash_res, M, cache_hits, cache_misses, member_names = _eval_and_solve_population(
+        nash_res, M, cache_hits, cache_misses, member_names, dual_pre = _eval_and_solve_population(
             population,
             g_num=g,
             phase_tag="pre",
@@ -1162,7 +1333,9 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 fork_archive=str(args.fork_archive),
                 fork_prob=float(args.fork_prob),
                 data_dir=args.data_dir,
-                map_path=args.map_path,
+                map_paths=train_map_paths,
+                mode=train_mode,
+                actor_adam_eps=actor_adam_eps,
                 allow_hash_mismatch=allow_hash_mismatch,
                 rand_lock=bool(getattr(args, "rand_lock", False)),
                 rand_lock_anneal_start=int(getattr(args, "rand_lock_anneal_start", 0)),
@@ -1205,14 +1378,23 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         population.extend(trained_mains)
         post_main_league_dir = work_dir / f"gen{g}_post_main_league"
         post_main_payoff_json = log_dir / f"payoff_gen{g}_post_main.json"
-        nash_post_main, _, pm_hits, pm_misses, post_main_names = _eval_and_solve_population(
+        post_main_neural_payoff_json = (
+            log_dir / f"payoff_gen{g}_post_main_neural.json" if use_dfa_ref_anchor else None
+        )
+        nash_post_main, _, pm_hits, pm_misses, post_main_names, dual_post_main = _eval_and_solve_population(
             population,
             g_num=g,
             phase_tag="post_main",
             league_dir_out=post_main_league_dir,
             payoff_json_out=post_main_payoff_json,
             boot_seed_offset=10000,
+            neural_payoff_json_out=post_main_neural_payoff_json,
         )
+        exp_target_payoff_json = (
+            post_main_neural_payoff_json if post_main_neural_payoff_json is not None else post_main_payoff_json
+        )
+        exp_target_pop = [m for m in population if not is_fixed_bot_member(m)]
+        exp_target_weights_map = dict(dual_post_main["deploy_qre_weights"])
 
         primary_main = trained_mains[0]
         cross_init = _select_cross_basin_init(
@@ -1224,7 +1406,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
 
         # ------------------------------------------------------------------
         # Step 3: 2 Fresh 85.2M Exploiters (1 self-seeded, 1 cross-basin)
-        #         trained & scored vs UPDATED Post-Main Population Nash Mixture
+        #         trained & scored vs UPDATED Post-Main NEURAL-ONLY Mixture
         # ------------------------------------------------------------------
         exploiter_specs = [
             ("self", f"exp_g{g}_self", primary_main["path"], primary_main["name"], int(args.seeds[0]) + 10000 + g * 10),
@@ -1242,7 +1424,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 arch=args.arch,
                 init_ckpt=exp_init_path,
                 target_league_dir=post_main_league_dir,
-                payoff_json=post_main_payoff_json,
+                payoff_json=exp_target_payoff_json,
                 save_dir=exp_save_dir,
                 log_file=exp_log,
                 run_name=exp_name,
@@ -1254,7 +1436,8 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 enable_reserve=bool(args.enable_reserve),
                 enable_multi_wait=bool(args.enable_multi_wait),
                 data_dir=args.data_dir,
-                map_path=args.map_path,
+                map_paths=train_map_paths,
+                actor_adam_eps=actor_adam_eps,
                 allow_hash_mismatch=allow_hash_mismatch,
             )
             _run_subprocess_stage(
@@ -1267,11 +1450,11 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 recorded_cmds=recorded_cmds,
             )
 
-            # Evaluate exploiter against every member of the UPDATED Nash population (including trained_mains!)
+            # Evaluate exploiter ONLY against strictly neural members (NEVER polluted by fixed_bot_anchor!)
             per_member_scores: Dict[str, float] = {}
             per_member_cells: Dict[str, Dict[str, Any]] = {}
             seed_scores_by_member: Dict[str, List[float]] = {}
-            for m_idx, mem in enumerate(population):
+            for m_idx, mem in enumerate(exp_target_pop):
                 ev_stage = f"g{g}_exp_eval_{exp_name}_vs_{mem['name']}"
                 ev_json = log_dir / "exp_evals" / f"{ev_stage}.json"
                 ev_md = log_dir / "exp_evals" / f"{ev_stage}.md"
@@ -1285,7 +1468,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                     games=args.eval_games,
                     seed=seed_start + 50000 + g * 1000 + m_idx * 17,
                     data_dir=args.data_dir,
-                    map_path=args.map_path,
+                    map_path=eval_map_path_str,
                     allow_hash_mismatch=allow_hash_mismatch,
                 )
                 _run_subprocess_stage(
@@ -1341,10 +1524,9 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             else:
                 hygiene = check_exploiter_hygiene(hygiene_src)
 
-            nash_w_map = {nm: float(w) for nm, w in zip(post_main_names, nash_post_main.weights.tolist())}
             mix_eval = evaluate_exploiter_vs_nash_mixture(
                 per_member_scores,
-                nash_w_map,
+                exp_target_weights_map,
                 seed_scores_by_member=seed_scores_by_member if seed_scores_by_member else None,
                 n_boot=200 if args.dry_run else 5000,
                 seed=exp_seed,
@@ -1357,7 +1539,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             if admit:
                 exp_sha = sha256_file(exp_ckpt) if (not args.dry_run or exp_ckpt.exists()) else f"dryrun_sha_{exp_name}"
                 cache_dirty = False
-                for mem in population:
+                for mem in exp_target_pop:
                     if mem["name"] in per_member_cells:
                         already_cached = (
                             not args.force
@@ -1414,7 +1596,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             games=args.eval_games,
             seed=seed_start + 90000 + g,
             data_dir=args.data_dir,
-            map_path=args.map_path,
+            map_path=eval_map_path_str,
             allow_hash_mismatch=allow_hash_mismatch,
         )
         if args.arch == "v5":
@@ -1427,7 +1609,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "--allow-hash-mismatch",
                 "--seed", str(seed_start + 90000 + g),
                 "--data-dir", args.data_dir,
-                "--map-path", args.map_path,
+                "--map-path", eval_map_path_str,
                 "--out-json", str(log_dir / "canary" / f"{canary_stage}.json"),
                 "--out-md", str(log_dir / "canary" / f"{canary_stage}.md"),
             ]
@@ -1442,7 +1624,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             population.extend(admitted_exploiters)
             end_league_dir = work_dir / f"gen{g}_end_league"
             end_payoff_json = log_dir / f"payoff_gen{g}_end.json"
-            nash_end, _, _, _, end_names = _eval_and_solve_population(
+            nash_end, _, _, _, end_names, dual_end = _eval_and_solve_population(
                 population,
                 g_num=g,
                 phase_tag="end",
@@ -1455,6 +1637,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         else:
             weight_map_cur = {nm: float(w) for nm, w in zip(post_main_names, nash_post_main.weights.tolist())}
             nash_end_dict = nash_post_main.to_dict(post_main_names)
+            dual_end = dual_post_main
 
         kept, pruned = prune_population(
             population,
@@ -1475,11 +1658,14 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "seed_inits": seed_init_infos,
                 "payoff_json": str(payoff_json_path),
                 "post_main_payoff_json": str(post_main_payoff_json),
+                "post_main_neural_payoff_json": str(post_main_neural_payoff_json) if post_main_neural_payoff_json else "",
                 "population_start": pop_start_snapshot,
                 "population_post_main": [dict(e) for e in (pop_start_snapshot + trained_mains)],
                 "nash": nash_res.to_dict(member_names),
                 "nash_post_main": nash_post_main.to_dict(post_main_names),
+                "deploy_qre_post_main": dual_post_main["deploy_qre"].to_dict(dual_post_main["deploy_qre_names"]),
                 "nash_end": nash_end_dict,
+                "deploy_qre_end": dual_end["deploy_qre"].to_dict(dual_end["deploy_qre_names"]),
                 "mains_trained": trained_mains,
                 "exploiters": exploiter_reports,
                 "admitted_exploiters": [e["name"] for e in admitted_exploiters],
@@ -1516,6 +1702,11 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             "league_frac": float(getattr(args, "league_frac", 0.60)),
             "no_dual_selfplay": bool(getattr(args, "no_dual_selfplay", False)),
             "distinct_seed_inits": bool(getattr(args, "distinct_seed_inits", False)),
+            "dfa_ref_anchor": bool(use_dfa_ref_anchor),
+            "mode": int(train_mode),
+            "actor_adam_eps": float(actor_adam_eps),
+            "map_paths": list(train_map_paths),
+            "eval_map_paths": list(eval_map_paths),
             "dry_run": bool(args.dry_run),
         },
         "generations": gen_reports,

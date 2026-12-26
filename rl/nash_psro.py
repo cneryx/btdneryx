@@ -568,6 +568,122 @@ def solve_qre_equilibrium(
     )
 
 
+DFA_REF_MEMBER_NAME = "dfa_ref"
+DFA_REF_ROLE = "fixed_bot_anchor"
+
+
+def make_dfa_ref_entry(sim_hash: str) -> Dict[str, Any]:
+    """Builds the canonical PSRO population entry for native Rust `DfaReferenceBot`."""
+    return {
+        "name": DFA_REF_MEMBER_NAME,
+        "path": "",
+        "sha256": f"rust_bot:dfa_ref_v1:{str(sim_hash).strip()}",
+        "generation": 0,
+        "is_anchor": True,
+        "role": DFA_REF_ROLE,
+        "is_fixed_bot": True,
+    }
+
+
+def is_fixed_bot_member(entry: Mapping[str, Any]) -> bool:
+    """Returns True iff a population entry is a non-neural fixed Rust bot anchor (e.g. `dfa_ref`)."""
+    return bool(entry.get("is_fixed_bot", False)) or (
+        str(entry.get("role", "")).strip().lower() == DFA_REF_ROLE
+    )
+
+
+def solve_dual_view_equilibrium(
+    population: Sequence[Mapping[str, Any]],
+    payoff_matrix: Any,
+    *,
+    meta_solver: str = "qre",
+    qre_tau: float = 0.05,
+    n_boot: int = 0,
+    seed: int = 0,
+    pair_wdl: Optional[Union[Mapping[Tuple[int, int], Tuple[int, int, int]], np.ndarray]] = None,
+    pair_seed_scores: Optional[Mapping[Tuple[int, int], Sequence[float]]] = None,
+) -> Dict[str, Any]:
+    """
+    Computes Dual Equilibrium Views over `population` & `payoff_matrix`:
+      1. `train_meta` (Full Matrix WITH any `fixed_bot_anchor` like `dfa_ref`):
+         Used for main training (`--pfsp-mode nash`) and population ranking —
+         breaks single-rusher dominance immediately.
+      2. `deploy_qre` (Strictly Neural-Only Submatrix WITHOUT any `fixed_bot_anchor`):
+         Used EXCLUSIVELY for Step 3 fresh 85.2M exploiter training & deployable
+         exploitability reporting so exploitability is NEVER polluted by a scripted bot.
+    """
+    M = _validate_and_symmetrize_payoff(payoff_matrix)
+    k = M.shape[0]
+    if len(population) != k:
+        raise ValueError(f"population length {len(population)} != payoff_matrix size {k}")
+    names = [str(e["name"]) for e in population]
+    ms = str(meta_solver).strip().lower()
+    if ms not in ("nash", "qre"):
+        raise ValueError(f"Unsupported meta_solver={meta_solver!r} (expected 'nash' or 'qre')")
+
+    full_lp = solve_symmetric_nash(
+        M,
+        n_boot=int(n_boot),
+        seed=int(seed),
+        pair_wdl=pair_wdl,
+        pair_seed_scores=pair_seed_scores,
+    )
+    train_meta = solve_qre_equilibrium(M, tau=float(qre_tau)) if ms == "qre" else full_lp
+
+    neural_indices = [i for i, e in enumerate(population) if not is_fixed_bot_member(e)]
+    has_fixed_bot = len(neural_indices) < k
+    neural_names = [names[i] for i in neural_indices]
+    M_neural = M[np.ix_(neural_indices, neural_indices)] if neural_indices else np.empty((0, 0), dtype=np.float64)
+
+    if not has_fixed_bot:
+        deploy_lp = full_lp
+        deploy_meta = train_meta
+    else:
+        sub_wdl: Optional[Dict[Tuple[int, int], Tuple[int, int, int]]] = None
+        if pair_wdl is not None and not isinstance(pair_wdl, np.ndarray):
+            sub_wdl = {}
+            for ni, oi in enumerate(neural_indices):
+                for nj in range(ni + 1, len(neural_indices)):
+                    oj = neural_indices[nj]
+                    if (oi, oj) in pair_wdl:
+                        sub_wdl[(ni, nj)] = pair_wdl[(oi, oj)]
+                    elif (oj, oi) in pair_wdl:
+                        t = pair_wdl[(oj, oi)]
+                        sub_wdl[(ni, nj)] = (t[2], t[1], t[0])
+        sub_seeds: Optional[Dict[Tuple[int, int], Sequence[float]]] = None
+        if pair_seed_scores is not None:
+            sub_seeds = {}
+            for ni, oi in enumerate(neural_indices):
+                for nj in range(ni + 1, len(neural_indices)):
+                    oj = neural_indices[nj]
+                    if (oi, oj) in pair_seed_scores:
+                        sub_seeds[(ni, nj)] = pair_seed_scores[(oi, oj)]
+                    elif (oj, oi) in pair_seed_scores:
+                        sub_seeds[(ni, nj)] = 1.0 - np.asarray(pair_seed_scores[(oj, oi)], dtype=np.float64)
+        deploy_lp = solve_symmetric_nash(
+            M_neural,
+            n_boot=int(n_boot),
+            seed=int(seed) + 997,
+            pair_wdl=sub_wdl if sub_wdl else None,
+            pair_seed_scores=sub_seeds if sub_seeds else None,
+        )
+        deploy_meta = solve_qre_equilibrium(M_neural, tau=float(qre_tau)) if ms == "qre" else deploy_lp
+
+    return {
+        "has_fixed_bot": has_fixed_bot,
+        "train_meta": train_meta,
+        "train_meta_names": names,
+        "train_meta_weights": {nm: float(w) for nm, w in zip(names, train_meta.weights.tolist())},
+        "exact_nash_lp": full_lp,
+        "deploy_qre": deploy_meta,
+        "deploy_qre_names": neural_names,
+        "deploy_qre_weights": {nm: float(w) for nm, w in zip(neural_names, deploy_meta.weights.tolist())},
+        "deploy_exact_nash_lp": deploy_lp,
+        "neural_indices": neural_indices,
+        "neural_matrix": M_neural,
+    }
+
+
 # =============================================================================
 # 2. Incremental Payoff Matrix Cache (`payoff_matrix.json`)
 # =============================================================================
@@ -890,6 +1006,7 @@ def export_v5_payoff_json(
     meta_solver: str = "nash",
     qre_tau: Optional[float] = None,
     exact_nash_lp: Optional[Mapping[str, Any]] = None,
+    neural_only_qre: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Exports a payoff JSON file 100% schema-compatible with:
@@ -994,6 +1111,8 @@ def export_v5_payoff_json(
             meta_out["exact_nash_lp"] = dict(exact_nash_lp)
         elif "exact_nash_lp" not in meta_out:
             meta_out["exact_nash_lp"] = solve_symmetric_nash(M, n_boot=0).to_dict(labels)
+    if neural_only_qre is not None:
+        meta_out["neural_only_qre"] = dict(neural_only_qre)
 
     payload: Dict[str, Any] = {
         "timestamp_utc": _utc_now(),

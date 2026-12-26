@@ -27,12 +27,16 @@ if str(REPO_ROOT) not in sys.path:
 
 import btdb_env
 from rl.nash_psro import (
+    DFA_REF_MEMBER_NAME,
     REQUIRED_CACHE_FIELDS,
     PayoffMatrixCache,
     check_exploiter_hygiene,
     evaluate_exploiter_vs_nash_mixture,
     export_v5_payoff_json,
+    is_fixed_bot_member,
+    make_dfa_ref_entry,
     prune_population,
+    solve_dual_view_equilibrium,
     solve_qre_equilibrium,
     solve_symmetric_nash,
 )
@@ -43,13 +47,16 @@ from rl.rand_lock import (
     resolve_rand_lock_action_indices,
 )
 from rl.train_v5 import (
+    ForkStageScheduler,
     V5_NUM_TYPES,
     V5_OBS_DIM,
     V5DFAGruPolicy,
     _masked_logp_and_ent,
     _masked_mixed_log_probs,
     _masked_sample,
+    _set_env_fork_archive_compat,
     _v5_oracle_step_static,
+    compute_fork_prob,
     compute_pfsp_probs_with_mix,
     compute_type_explore_eps,
     parse_args as v5_parse_args,
@@ -1683,6 +1690,421 @@ def test_r10_v5_type_explore_eps_math_and_cpu_training() -> None:
         assert all(np.isfinite(r["pg_loss"]) and np.isfinite(r["kl"]) for r in rows)
 
 
+# =============================================================================
+# 9. Phase 1 Tests: Dual-View DFARef Anchor, Fork Ladder, Actor Eps & Multi-Map
+# =============================================================================
+
+
+def test_phase1_dual_view_dfa_ref_anchor_equilibrium() -> None:
+    p_end = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "payoff_gen4_end.json"
+    assert p_end.exists(), "Missing Gen 4 end payoff JSON"
+    names_neural, W_neural, _ = _load_payoff_matrix_from_json(p_end)
+    k_n = len(names_neural)
+
+    # Confirm baseline neural-only LP collapses 100% onto exp_g4_self (and QRE ~69.9%)
+    lp_base = solve_symmetric_nash(W_neural, n_boot=0)
+    qre_base = solve_qre_equilibrium(W_neural, tau=0.05)
+    idx_self = names_neural.index("exp_g4_self")
+    assert lp_base.weights[idx_self] > 0.99, lp_base.weights
+    assert qre_base.weights[idx_self] > 0.65, qre_base.weights
+
+    # Augment population with native Rust DfaReferenceBot anchor (`dfa_ref`)
+    pop_full = [
+        {
+            "name": nm,
+            "path": f"ckpt/{nm}.pt",
+            "sha256": f"sha_{nm}",
+            "generation": 4 if "g4" in nm else (3 if "g3" in nm else 0),
+            "is_anchor": ("g" not in nm),
+            "role": "exploiter_self" if nm.startswith("exp_") else ("main" if "psro_g" in nm else "anchor"),
+        }
+        for nm in names_neural
+    ]
+    dfa_entry = make_dfa_ref_entry("simhash_test_123")
+    assert dfa_entry["name"] == DFA_REF_MEMBER_NAME
+    assert dfa_entry["role"] == "fixed_bot_anchor"
+    assert dfa_entry["is_anchor"] is True
+    assert dfa_entry["sha256"] == "rust_bot:dfa_ref_v1:simhash_test_123"
+    assert is_fixed_bot_member(dfa_entry) is True
+    pop_full.append(dfa_entry)
+
+    # Build (k_n + 1) x (k_n + 1) matrix where dfa_ref crushes pure rusher exp_g4_self (neural WR=18%)
+    # while more macro/balanced policies fare better vs dfa_ref (neural WR=30-45%)
+    W_full = np.full((k_n + 1, k_n + 1), 0.5, dtype=np.float64)
+    W_full[:k_n, :k_n] = W_neural
+    for i, nm in enumerate(names_neural):
+        if nm == "exp_g4_self":
+            wr_vs_bot = 0.18
+        elif nm == "exp_g4_cross":
+            wr_vs_bot = 0.32
+        elif nm.startswith("v5_psro_g4_"):
+            wr_vs_bot = 0.42
+        else:
+            wr_vs_bot = 0.28
+        W_full[i, k_n] = wr_vs_bot
+        W_full[k_n, i] = 1.0 - wr_vs_bot
+
+    dual = solve_dual_view_equilibrium(pop_full, W_full, meta_solver="qre", qre_tau=0.05)
+    assert dual["has_fixed_bot"] is True
+    assert DFA_REF_MEMBER_NAME in dual["train_meta_weights"]
+    assert dual["train_meta_weights"][DFA_REF_MEMBER_NAME] > 0.40, dual["train_meta_weights"]
+    # Single-rusher exp_g4_self dominance MUST drop sharply (from 100% LP / 70% QRE -> <= 25%)!
+    assert dual["train_meta_weights"]["exp_g4_self"] < 0.25, dual["train_meta_weights"]
+
+    # Deployable neural-only QRE view MUST completely exclude dfa_ref and match exact neural-only QRE!
+    assert DFA_REF_MEMBER_NAME not in dual["deploy_qre_weights"]
+    assert dual["deploy_qre_names"] == names_neural
+    assert abs(sum(dual["deploy_qre_weights"].values()) - 1.0) < 1e-9
+    for i, nm in enumerate(names_neural):
+        assert abs(dual["deploy_qre_weights"][nm] - float(qre_base.weights[i])) < 1e-8
+
+    # Initializer selectors MUST NEVER return dfa_ref even when dfa_ref has highest weight!
+    chosen_main, _ = select_main_init_member(pop_full, dual["train_meta"], W_full)
+    assert not is_fixed_bot_member(chosen_main)
+    chosen_seeds = select_seed_init_members(pop_full, dual["train_meta"], W_full, num_seeds=2, distinct_seed_inits=True)
+    assert all(not is_fixed_bot_member(m) for m, _ in chosen_seeds)
+    chosen_cross = _select_cross_basin_init(pop_full, dual["train_meta"].weights, exclude_name="v5_psro_g4_s1", current_gen=4)
+    assert not is_fixed_bot_member(chosen_cross)
+
+
+def test_phase1_fork_stage_scheduler_and_actor_adam_eps() -> None:
+    # 1. compute_fork_prob linear & cosine schedules
+    assert compute_fork_prob(0, 0.75, -1.0, 0, 100, 200, "linear") == 0.75
+    assert compute_fork_prob(150, 0.75, -1.0, 0, 100, 200, "linear") == 0.75
+    assert abs(compute_fork_prob(0, 0.8, 0.0, 0, 100, 200, "linear") - 0.8) < 1e-12
+    assert abs(compute_fork_prob(50, 0.8, 0.0, 0, 100, 200, "linear") - 0.4) < 1e-12
+    assert abs(compute_fork_prob(100, 0.8, 0.0, 0, 100, 200, "linear") - 0.0) < 1e-12
+    assert abs(compute_fork_prob(50, 0.8, 0.0, 0, 100, 200, "cosine") - 0.4) < 1e-12
+    assert abs(compute_fork_prob(25, 0.8, 0.0, 0, 100, 200, "cosine") - 0.8 * (0.5 * (1.0 + np.cos(np.pi * 0.25)))) < 1e-9
+
+    # 2. _set_env_fork_archive_compat handles both include_bots-capable & legacy envs + clear_fork_archive
+    class _NewEnv:
+        def __init__(self):
+            self.calls = []
+        def set_fork_archive(self, snaps, prob, include_bots=False):
+            self.calls.append(("set", len(snaps), prob, include_bots))
+        def clear_fork_archive(self):
+            self.calls.append(("clear",))
+
+    class _LegacyEnv:
+        def __init__(self):
+            self.calls = []
+        def set_fork_archive(self, snaps, prob):
+            self.calls.append(("set_legacy", len(snaps), prob))
+        def clear_fork_archive(self):
+            self.calls.append(("clear",))
+
+    ne = _NewEnv()
+    _set_env_fork_archive_compat(ne, [1, 2, 3], 0.75, include_bots=True)
+    _set_env_fork_archive_compat(ne, [1, 2, 3], 0.0, include_bots=True)
+    assert ne.calls == [("set", 3, 0.75, True), ("clear",)], ne.calls
+
+    le = _LegacyEnv()
+    _set_env_fork_archive_compat(le, [1, 2], 0.5, include_bots=True)
+    _set_env_fork_archive_compat(le, [], 0.5, include_bots=True)
+    assert le.calls == [("set_legacy", 2, 0.5), ("clear",)], le.calls
+
+    # 3. ForkStageScheduler unit tests + weighted archive preloading
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        a_path = td_p / "a.btdbarch"
+        b_path = td_p / "b.btdbarch"
+        stages_path = td_p / "stages.json"
+        stages_cfg = [
+            {
+                "name": "bucket_a",
+                "start_upd": 0,
+                "end_upd": 200,
+                "archives": [{"path": str(a_path), "weight": 1.0}],
+                "prob_start": 0.75,
+                "prob_end": 0.75,
+                "type_explore_eps_start": 0.02,
+                "type_explore_eps_end": 0.01,
+                "ent_coef_start": 0.020,
+                "ent_coef_end": 0.010,
+                "lr_mult": 1.5,
+            },
+            {
+                "name": "mix_ab",
+                "start_upd": 200,
+                "end_upd": 400,
+                "archives": [{"path": str(a_path), "weight": 0.7}, {"path": str(b_path), "weight": 0.3}],
+                "prob_start": 0.75,
+                "prob_end": 0.0,
+                "type_explore_eps_start": 0.01,
+                "type_explore_eps_end": 0.0,
+                "ent_coef_start": 0.010,
+                "ent_coef_end": 0.005,
+                "lr_mult": 1.0,
+            },
+        ]
+        stages_path.write_text(json.dumps(stages_cfg), encoding="utf-8")
+        sched = ForkStageScheduler.from_json(stages_path)
+        assert sched.any_type_explore_eps() is True
+
+        load_calls = []
+
+        def _fake_loader(p: str):
+            load_calls.append(Path(p).name)
+            tag = Path(p).stem
+            return [f"{tag}_{i}" for i in range(100)]
+
+        counts = sched.preload_archives(_fake_loader, rng_seed=7)
+        # Each unique file loaded strictly ONCE!
+        assert sorted(load_calls) == ["a.btdbarch", "b.btdbarch"], load_calls
+        assert counts[0] == 100
+        # Stage 1 mixes 70% A / 30% B
+        s1_snaps = sched.get_stage_snaps(1)
+        a_share = sum(1 for x in s1_snaps if x.startswith("a_")) / float(len(s1_snaps))
+        assert abs(a_share - 0.70) < 0.02, f"Expected ~70% A share, got {a_share:.3f}"
+
+        r0 = sched.resolve(0)
+        assert r0["stage_idx"] == 0 and abs(r0["fork_prob"] - 0.75) < 1e-9
+        assert abs(r0["type_explore_eps"] - 0.02) < 1e-9
+        assert abs(r0["ent_coef"] - 0.020) < 1e-9
+        assert abs(r0["lr_mult"] - 1.5) < 1e-9
+
+        r100 = sched.resolve(100)
+        assert r100["stage_idx"] == 0 and abs(r100["type_explore_eps"] - 0.015) < 1e-9
+        assert abs(r100["ent_coef"] - 0.015) < 1e-9
+
+        r300 = sched.resolve(300)
+        assert r300["stage_idx"] == 1 and abs(r300["fork_prob"] - 0.375) < 1e-9
+        assert abs(r300["lr_mult"] - 1.0) < 1e-9
+
+        r450 = sched.resolve(450)
+        assert r450["stage_idx"] == 1 and abs(r450["fork_prob"] - 0.0) < 1e-9
+
+        # 4. End-to-end 2-update CPU smoke test with --actor-adam-eps 1e-7 & --fork-stages-json
+        from scripts.build_fork_archive import save_fork_archive
+
+        data_abs = str(REPO_ROOT / "data")
+        map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+        sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+        env_tmp = btdb_env.VecOffsideEnv(data_abs, 4, 6, 20000, 21, 0.0, False, [map_abs], 0, True, False, 17)
+        snap_bytes = bytes(env_tmp.snapshot_env(0).to_bytes())
+        arch_real = td_p / "mini.btdbarch"
+        save_fork_archive(arch_real, [(snap_bytes, 1, "test_snap")] * 4, sim_h, V5_OBS_DIM, [map_abs])
+
+        st_cpu = td_p / "stages_cpu.json"
+        st_cpu.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "s0_fork_on",
+                        "start_upd": 0,
+                        "end_upd": 1,
+                        "archives": [{"path": str(arch_real), "weight": 1.0}],
+                        "prob_start": 0.75,
+                        "prob_end": 0.75,
+                        "ent_coef_start": 0.02,
+                        "ent_coef_end": 0.02,
+                    },
+                    {
+                        "name": "s1_fork_off",
+                        "start_upd": 1,
+                        "end_upd": 2,
+                        "archives": [{"path": str(arch_real), "weight": 1.0}],
+                        "prob_start": 0.0,
+                        "prob_end": 0.0,
+                        "ent_coef_start": 0.01,
+                        "ent_coef_end": 0.01,
+                    },
+                ]
+            ),
+            encoding="utf-8",
+        )
+        save_dir = td_p / "ladder_run"
+        jsonl_p = save_dir / "train_metrics.jsonl"
+        args_lad = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--save-dir", str(save_dir),
+                "--log-jsonl", str(jsonl_p),
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "2",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "23",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "2",
+                "--actor-adam-eps", "1e-7",
+                "--fork-stages-json", str(st_cpu),
+                "--fork-burnin", "2",
+                "--fork-include-bots",
+                "--seed", "515",
+            ]
+        )
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(td_p)
+            run_v5_training(args_lad)
+        finally:
+            os.chdir(prev_cwd)
+
+        rows = [json.loads(ln) for ln in jsonl_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 2
+        assert abs(rows[0]["fork_prob"] - 0.75) < 1e-6 and rows[0]["fork_stage"] == 0
+        assert abs(rows[1]["fork_prob"] - 0.0) < 1e-6 and rows[1]["fork_stage"] == 1
+
+        ck = torch.load(str(save_dir / "latest.pt"), map_location="cpu", weights_only=False)
+        assert abs(float(ck["opt_actor"]["param_groups"][0]["eps"]) - 1e-7) < 1e-12
+        assert abs(float(ck["opt_critic"]["param_groups"][0]["eps"]) - 1e-5) < 1e-12
+
+
+def test_phase1_run_nash_psro_multimap_mode27_dfa_ref_anchor_and_harvester() -> None:
+    from scripts.eval_v5_scoreboard import parse_args as eval_parse_args
+    from scripts.harvest_farm_ladder_archives import (
+        ALL_TRAIN_MAPS,
+        FORBIDDEN_OOD_EVAL_MAPS,
+        assert_zero_leakage_maps,
+        classify_farm_ladder_bucket,
+        episode_split_records,
+    )
+
+    # 1. Zero-leakage map pool guard & Farm Ladder bucket classifier checks
+    assert_zero_leakage_maps(ALL_TRAIN_MAPS)
+    assert len(ALL_TRAIN_MAPS) == 7
+    rejected_leak = False
+    try:
+        assert_zero_leakage_maps(["data/maps/offside.toml", "data/maps/indoor_pools.toml"])
+    except ValueError:
+        rejected_leak = True
+    assert rejected_leak, "Must reject Part A4 OOD eval map leakage!"
+
+    # Verify bucket predicates with synthetic obs rows
+    def _make_obs(round_i: int, cash: float, farms_p1: list) -> np.ndarray:
+        obs = np.zeros((V5_OBS_DIM,), dtype=np.float32)
+        obs[0] = float(round_i) / 40.0
+        obs[7] = float(np.log(cash + 1.0)) / 12.0
+        for s_i, p1 in enumerate(farms_p1):
+            base = 220 + s_i * 12
+            obs[base + 0] = 1.0  # present
+            obs[base + 2] = 1.0  # Farm one-hot
+            obs[base + 6] = float(p1) / 4.0
+        return obs
+
+    assert classify_farm_ladder_bucket(_make_obs(6, 800.0, [2]))[0] == "bucket_a_r5_7_20"
+    assert classify_farm_ladder_bucket(_make_obs(3, 750.0, [1]))[0] == "bucket_b_r3_4_10"
+    assert classify_farm_ladder_bucket(_make_obs(4, 750.0, [1, 2]))[0] is None  # has 2-0 already
+    assert classify_farm_ladder_bucket(_make_obs(1, 180.0, [0]))[0] == "bucket_c_r1_2_00"
+    assert classify_farm_ladder_bucket(_make_obs(2, 350.0, [0]))[0] is None  # cash outside [100, 250]
+
+    # Episode-split disjointness check
+    fake_recs = {
+        "bucket_a_r5_7_20": [{"episode_id": e, "bytes": b"x"} for e in range(1, 21)],
+        "bucket_b_r3_4_10": [{"episode_id": e, "bytes": b"x"} for e in range(1, 21)],
+        "bucket_c_r1_2_00": [{"episode_id": e, "bytes": b"x"} for e in range(1, 21)],
+    }
+    tr_s, va_s = episode_split_records(fake_recs, val_frac=0.2, seed=42)
+    tr_ids = {r["episode_id"] for v in tr_s.values() for r in v}
+    va_ids = {r["episode_id"] for v in va_s.values() for r in v}
+    assert tr_ids.isdisjoint(va_ids) and len(va_ids) == 4 and len(tr_ids) == 16
+
+    # 2. eval_v5_scoreboard CLI flags --include-dfa-ref & --dfa-ref-only
+    ev_a = eval_parse_args(["--ckpts", "a.pt", "--dfa-ref-only", "--games", "400"])
+    assert ev_a.dfa_ref_only is True and ev_a.include_dfa_ref is False
+    ev_b = eval_parse_args(["--ckpts", "a.pt", "--include-dfa-ref"])
+    assert ev_b.include_dfa_ref is True and ev_b.dfa_ref_only is False
+
+    # 3. Full scripts/run_nash_psro.py --dry-run with --map-paths, --mode 27, --dfa-ref-anchor, --actor-adam-eps 1e-7
+    train_maps = list(ALL_TRAIN_MAPS)
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        wdir = td_p / "work_dfa"
+        ldir = td_p / "logs_dfa"
+        rep = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "1",
+                    "--updates-per-gen", "200",
+                    "--seeds", "701", "702",
+                    "--meta-solver", "qre",
+                    "--qre-tau", "0.05",
+                    "--map-paths", *train_maps,
+                    "--mode", "27",
+                    "--actor-adam-eps", "1e-7",
+                    "--dfa-ref-anchor",
+                    "--work-dir", str(wdir),
+                    "--log-dir", str(ldir),
+                    "--dry-run",
+                ]
+            )
+        )
+        assert rep["config"]["dfa_ref_anchor"] is True
+        assert rep["config"]["mode"] == 27
+        assert abs(rep["config"]["actor_adam_eps"] - 1e-7) < 1e-12
+        assert rep["config"]["map_paths"] == train_maps
+        assert rep["config"]["eval_map_paths"] == [train_maps[0]]
+
+        # payoff_gen1.json has dfa_ref in h2h.nash.weights AND neural_only_qre without dfa_ref in meta!
+        p_g1 = json.loads((ldir / "payoff_gen1.json").read_text(encoding="utf-8"))
+        assert DFA_REF_MEMBER_NAME in p_g1["h2h"]["nash"]["weights"]
+        assert "neural_only_qre" in p_g1["meta"]
+        assert DFA_REF_MEMBER_NAME not in p_g1["meta"]["neural_only_qre"]["weights"]
+
+        # payoff_gen1_post_main_neural.json MUST exist and strictly exclude dfa_ref!
+        p_pm_n_path = ldir / "payoff_gen1_post_main_neural.json"
+        assert p_pm_n_path.exists()
+        p_pm_n = json.loads(p_pm_n_path.read_text(encoding="utf-8"))
+        assert DFA_REF_MEMBER_NAME not in p_pm_n["h2h"]["nash"]["weights"]
+        assert {"v5_psro_g1_s1", "v5_psro_g1_s2"}.issubset(set(p_pm_n["h2h"]["nash"]["weights"].keys()))
+
+        # Main train commands MUST pass all 7 --map-paths, --mode 27, --actor-adam-eps 1e-07
+        main_cmds = [c["cmd"] for c in rep["commands"] if c["stage"].startswith("g1_train_v5_psro_")]
+        assert len(main_cmds) == 2
+        for mc in main_cmds:
+            mp_i = mc.index("--map-paths")
+            assert mc[mp_i + 1 : mp_i + 1 + len(train_maps)] == train_maps
+            assert mc[mc.index("--mode") + 1] == "27"
+            assert abs(float(mc[mc.index("--actor-adam-eps") + 1]) - 1e-7) < 1e-12
+            assert mc[mc.index("--payoff-json") + 1].endswith("payoff_gen1.json")
+
+        # Exploiter train commands MUST target payoff_gen1_post_main_neural.json (NO dfa_ref!)
+        exp_cmds = [c["cmd"] for c in rep["commands"] if c["stage"].startswith("g1_train_exp_")]
+        assert len(exp_cmds) == 2
+        for ec in exp_cmds:
+            assert ec[ec.index("--payoff-json") + 1].endswith("payoff_gen1_post_main_neural.json")
+
+        # Exploiter H2H evals MUST NEVER evaluate against dfa_ref!
+        exp_eval_stages = [c["stage"] for c in rep["commands"] if c["stage"].startswith("g1_exp_eval_")]
+        assert len(exp_eval_stages) > 0
+        assert all(DFA_REF_MEMBER_NAME not in st for st in exp_eval_stages), exp_eval_stages
+        for ex in rep["generations"][0]["exploiters"]:
+            assert DFA_REF_MEMBER_NAME not in ex["mixture_eval"]["per_member"]
+
+        # Population evals against dfa_ref MUST invoke eval_v5_scoreboard.py --dfa-ref-only on Offside!
+        dfa_eval_cmds = [
+            c["cmd"] for c in rep["commands"] if "_vs_dfa_ref" in c["stage"]
+        ]
+        assert len(dfa_eval_cmds) >= 5  # 3 anchors + 2 mains
+        for dc in dfa_eval_cmds:
+            assert "scripts/eval_v5_scoreboard.py" in dc
+            assert "--dfa-ref-only" in dc
+            assert dc[dc.index("--map-path") + 1] == train_maps[0]
+
+        # py_compile all Phase 1 files
+        for rel in (
+            "rl/train_v5.py",
+            "rl/nash_psro.py",
+            "scripts/run_nash_psro.py",
+            "scripts/eval_v5_scoreboard.py",
+            "scripts/harvest_farm_ladder_archives.py",
+            "tests/test_nash_psro_and_randlock.py",
+        ):
+            py_compile.compile(str(REPO_ROOT / rel), doraise=True)
+
+
 if __name__ == "__main__":
     test_exact_nash_rps_dominant_cyclic_and_step3()
     print("[PASS] test_exact_nash_rps_dominant_cyclic_and_step3")
@@ -1712,4 +2134,10 @@ if __name__ == "__main__":
     print("[PASS] test_r10_cross_basin_init_fix_and_distinct_seed_inits_and_psro_flags")
     test_r10_v5_type_explore_eps_math_and_cpu_training()
     print("[PASS] test_r10_v5_type_explore_eps_math_and_cpu_training")
+    test_phase1_dual_view_dfa_ref_anchor_equilibrium()
+    print("[PASS] test_phase1_dual_view_dfa_ref_anchor_equilibrium")
+    test_phase1_fork_stage_scheduler_and_actor_adam_eps()
+    print("[PASS] test_phase1_fork_stage_scheduler_and_actor_adam_eps")
+    test_phase1_run_nash_psro_multimap_mode27_dfa_ref_anchor_and_harvester()
+    print("[PASS] test_phase1_run_nash_psro_multimap_mode27_dfa_ref_anchor_and_harvester")
     print("ALL NASH-PSRO & RANDLOCK CPU TESTS PASSED.")

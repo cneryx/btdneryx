@@ -31,7 +31,7 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -1055,6 +1055,271 @@ def compute_type_explore_eps(
         return ee
     frac = float(upd_step - a_start) / float(max(1, a_end - a_start))
     return max(0.0, min(1.0, es + (ee - es) * frac))
+
+
+def compute_fork_prob(
+    upd_step: int,
+    prob_start: float,
+    prob_end: float,
+    anneal_start: int,
+    anneal_end: int,
+    total_updates: int,
+    schedule: str = "linear",
+) -> float:
+    """Smooth linear/cosine annealing schedule for replay-fork probability."""
+    ps = max(0.0, min(1.0, float(prob_start)))
+    if float(prob_end) < 0.0:
+        return ps
+    pe = max(0.0, min(1.0, float(prob_end)))
+    a_start = max(0, int(anneal_start))
+    a_end = int(total_updates) if int(anneal_end) <= 0 else int(anneal_end)
+    if upd_step <= a_start:
+        return ps
+    if upd_step >= a_end:
+        return pe
+    frac = float(upd_step - a_start) / float(max(1, a_end - a_start))
+    sched = str(schedule).strip().lower()
+    t = (0.5 * (1.0 - math.cos(math.pi * frac))) if sched == "cosine" else frac
+    return max(0.0, min(1.0, ps + (pe - ps) * t))
+
+
+_FORK_INCLUDE_BOTS_WARNED = False
+
+
+def _set_env_fork_archive_compat(
+    env: Any,
+    snaps: Sequence[Any],
+    prob: float,
+    *,
+    include_bots: bool = False,
+) -> None:
+    """
+    Sets or clears `env`'s replay-fork archive safely across both pre- and post-rebuild
+    Rust `btdb_env` signatures (`include_bots` kwarg fallback).
+    """
+    global _FORK_INCLUDE_BOTS_WARNED
+    p_val = max(0.0, min(1.0, float(prob)))
+    if p_val <= 0.0 or len(snaps) == 0:
+        if hasattr(env, "clear_fork_archive"):
+            env.clear_fork_archive()
+        else:
+            env.set_fork_archive([], 0.0)
+        return
+    snaps_list = list(snaps)
+    if include_bots:
+        try:
+            env.set_fork_archive(snaps_list, p_val, include_bots=True)
+            return
+        except TypeError:
+            if not _FORK_INCLUDE_BOTS_WARNED:
+                _FORK_INCLUDE_BOTS_WARNED = True
+                print(
+                    "[WARN][V5-FORK] btdb_env.VecOffsideEnv.set_fork_archive does not yet accept "
+                    "include_bots=True; falling back to default set_fork_archive(snaps, prob).",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    env.set_fork_archive(snaps_list, p_val)
+
+
+def _interp_stage_val(v_start: float, v_end: float, frac: float, schedule: str = "linear") -> float:
+    f = max(0.0, min(1.0, float(frac)))
+    t = (0.5 * (1.0 - math.cos(math.pi * f))) if str(schedule).strip().lower() == "cosine" else f
+    return float(v_start) + (float(v_end) - float(v_start)) * t
+
+
+class ForkStageScheduler:
+    """
+    Hot-swappable multi-stage Reverse-Curriculum fork scheduler (`--fork-stages-json`).
+    Pre-caches all archive snapshots at startup so per-update stage transitions run in < 1 ms
+    with zero AdamW/Critic reset and zero CUDA-Graph re-capture.
+    """
+
+    def __init__(
+        self,
+        stages_cfg: Sequence[Mapping[str, Any]],
+        *,
+        default_schedule: str = "linear",
+    ) -> None:
+        if not stages_cfg:
+            raise ValueError("ForkStageScheduler requires a non-empty list of stages")
+        self.default_schedule = str(default_schedule).strip().lower() or "linear"
+        self.stages: List[Dict[str, Any]] = []
+        for idx, raw in enumerate(stages_cfg):
+            st_u = int(raw["start_upd"])
+            en_u = int(raw["end_upd"])
+            if en_u < st_u:
+                raise ValueError(f"Stage {idx} has end_upd={en_u} < start_upd={st_u}")
+            prob_s = max(0.0, min(1.0, float(raw.get("prob_start", raw.get("prob", 0.0)))))
+            prob_e = max(0.0, min(1.0, float(raw.get("prob_end", prob_s))))
+            arch_specs: List[Dict[str, Any]] = []
+            for a in raw.get("archives") or []:
+                if isinstance(a, str):
+                    arch_specs.append({"path": a, "weight": 1.0})
+                else:
+                    w_val = float(a.get("weight", 1.0))
+                    if w_val > 0.0:
+                        arch_specs.append({"path": str(a["path"]), "weight": w_val})
+            eps_s = raw.get("type_explore_eps_start", raw.get("type_explore_eps"))
+            eps_e = raw.get("type_explore_eps_end", eps_s)
+            ent_s = raw.get("ent_coef_start", raw.get("ent_coef"))
+            ent_e = raw.get("ent_coef_end", ent_s)
+            lrm_s = raw.get("lr_mult_start", raw.get("lr_mult"))
+            lrm_e = raw.get("lr_mult_end", lrm_s)
+            self.stages.append(
+                {
+                    "stage_idx": idx,
+                    "name": str(raw.get("name", f"stage_{idx}")),
+                    "start_upd": st_u,
+                    "end_upd": en_u,
+                    "schedule": str(raw.get("schedule", self.default_schedule)).strip().lower(),
+                    "archives": arch_specs,
+                    "prob_start": prob_s,
+                    "prob_end": prob_e,
+                    "type_explore_eps_start": (None if eps_s is None else max(0.0, min(1.0, float(eps_s)))),
+                    "type_explore_eps_end": (None if eps_e is None else max(0.0, min(1.0, float(eps_e)))),
+                    "ent_coef_start": (None if ent_s is None else float(ent_s)),
+                    "ent_coef_end": (None if ent_e is None else float(ent_e)),
+                    "lr_mult_start": (None if lrm_s is None else float(lrm_s)),
+                    "lr_mult_end": (None if lrm_e is None else float(lrm_e)),
+                }
+            )
+        self.stages.sort(key=lambda s: (s["start_upd"], s["end_upd"]))
+        for idx, s in enumerate(self.stages):
+            s["stage_idx"] = idx
+        self.archive_cache: Dict[str, List[Any]] = {}
+        self.stage_snaps: Dict[int, List[Any]] = {i: [] for i in range(len(self.stages))}
+
+    @classmethod
+    def from_json(cls, path: Union[str, Path], *, default_schedule: str = "linear") -> "ForkStageScheduler":
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and "stages" in raw:
+            raw = raw["stages"]
+        if not isinstance(raw, list):
+            raise ValueError(f"Expected JSON list (or dict with 'stages' list) in {path}")
+        return cls(raw, default_schedule=default_schedule)
+
+    def any_type_explore_eps(self) -> bool:
+        for s in self.stages:
+            if (s["type_explore_eps_start"] is not None and s["type_explore_eps_start"] > 0.0) or (
+                s["type_explore_eps_end"] is not None and s["type_explore_eps_end"] > 0.0
+            ):
+                return True
+        return False
+
+    def preload_archives(self, loader_fn: Any, *, rng_seed: int = 0) -> Dict[int, int]:
+        """Loads each unique archive path once and builds weighted per-stage snapshot pools."""
+        rng = np.random.default_rng(int(rng_seed))
+        for s in self.stages:
+            for a in s["archives"]:
+                p_key = str(Path(a["path"]).resolve())
+                if p_key not in self.archive_cache:
+                    snaps = list(loader_fn(a["path"]))
+                    self.archive_cache[p_key] = snaps
+
+        counts: Dict[int, int] = {}
+        for s in self.stages:
+            st_idx = int(s["stage_idx"])
+            specs = [a for a in s["archives"] if float(a["weight"]) > 0.0]
+            if not specs:
+                self.stage_snaps[st_idx] = []
+                counts[st_idx] = 0
+                continue
+            if len(specs) == 1:
+                p_key = str(Path(specs[0]["path"]).resolve())
+                self.stage_snaps[st_idx] = list(self.archive_cache[p_key])
+                counts[st_idx] = len(self.stage_snaps[st_idx])
+                continue
+
+            weights = np.array([float(a["weight"]) for a in specs], dtype=np.float64)
+            probs = weights / float(weights.sum())
+            pools = [self.archive_cache[str(Path(a["path"]).resolve())] for a in specs]
+            non_empty = [(p, pl) for p, pl in zip(probs.tolist(), pools) if len(pl) > 0]
+            if not non_empty:
+                self.stage_snaps[st_idx] = []
+                counts[st_idx] = 0
+                continue
+            p_vec = np.array([x[0] for x in non_empty], dtype=np.float64)
+            p_vec /= float(p_vec.sum())
+            pl_list = [x[1] for x in non_empty]
+            raw_tot = max(int(math.ceil(len(pl) / max(pv, 1e-6))) for pv, pl in zip(p_vec.tolist(), pl_list))
+            target_tot = min(max(sum(len(pl) for pl in pl_list), 1024), min(raw_tot, 8192))
+            combined: List[Any] = []
+            for pv, pl in zip(p_vec.tolist(), pl_list):
+                cnt = max(1, int(round(target_tot * pv)))
+                n_pl = len(pl)
+                full_reps = cnt // n_pl
+                rem = cnt % n_pl
+                for _ in range(full_reps):
+                    combined.extend(pl)
+                if rem > 0:
+                    idx_sel = rng.choice(n_pl, size=rem, replace=False)
+                    combined.extend(pl[int(i)] for i in idx_sel)
+            perm = rng.permutation(len(combined))
+            self.stage_snaps[st_idx] = [combined[int(i)] for i in perm]
+            counts[st_idx] = len(self.stage_snaps[st_idx])
+        return counts
+
+    def get_stage_snaps(self, stage_idx: int) -> List[Any]:
+        return self.stage_snaps.get(int(stage_idx), [])
+
+    def resolve(self, upd_step: int) -> Dict[str, Any]:
+        u = int(upd_step)
+        chosen: Optional[Dict[str, Any]] = None
+        frac = 0.0
+        for s in self.stages:
+            if s["start_upd"] <= u < s["end_upd"]:
+                chosen = s
+                span = max(1, s["end_upd"] - s["start_upd"])
+                frac = float(u - s["start_upd"]) / float(span)
+                break
+        if chosen is None:
+            if u < self.stages[0]["start_upd"]:
+                chosen = self.stages[0]
+                frac = 0.0
+            else:
+                earlier = [s for s in self.stages if s["start_upd"] <= u]
+                chosen = earlier[-1] if earlier else self.stages[-1]
+                frac = 1.0
+
+        sched = chosen["schedule"]
+        fork_p = max(0.0, min(1.0, _interp_stage_val(chosen["prob_start"], chosen["prob_end"], frac, sched)))
+        eps_val = (
+            None
+            if chosen["type_explore_eps_start"] is None
+            else max(
+                0.0,
+                min(
+                    1.0,
+                    _interp_stage_val(
+                        chosen["type_explore_eps_start"],
+                        chosen["type_explore_eps_end"],
+                        frac,
+                        sched,
+                    ),
+                ),
+            )
+        )
+        ent_val = (
+            None
+            if chosen["ent_coef_start"] is None
+            else _interp_stage_val(chosen["ent_coef_start"], chosen["ent_coef_end"], frac, sched)
+        )
+        lrm_val = (
+            None
+            if chosen["lr_mult_start"] is None
+            else _interp_stage_val(chosen["lr_mult_start"], chosen["lr_mult_end"], frac, sched)
+        )
+        return {
+            "stage_idx": int(chosen["stage_idx"]),
+            "stage_name": str(chosen["name"]),
+            "frac": float(frac),
+            "fork_prob": float(fork_p),
+            "type_explore_eps": eps_val,
+            "ent_coef": ent_val,
+            "lr_mult": lrm_val,
+            "archives": list(chosen["archives"]),
+        }
 
 
 def _masked_mixed_log_probs(
@@ -2110,11 +2375,59 @@ def run_v5_training(args: argparse.Namespace) -> None:
             return np.empty((0,), dtype=np.float64)
         return compute_pfsp_probs_with_mix((1.0 - v4_ema_wr) ** 2, floor=0.005, uniform_mix=0.05)
 
-    # Optional stratified replay-fork archive (hard sim_hash check on load!)
-    fork_enabled = bool(args.fork_archive) and float(args.fork_prob) > 0.0
+    # Optional stratified replay-fork archive & hot-swappable multi-stage fork ladder
+    fork_stages_json = str(getattr(args, "fork_stages_json", "") or "").strip()
+    fork_schedule = str(getattr(args, "fork_schedule", "linear")).strip().lower()
+    fork_include_bots = bool(getattr(args, "fork_include_bots", False))
+    fork_prob_start = max(0.0, min(1.0, float(args.fork_prob)))
+    fork_prob_end = float(getattr(args, "fork_prob_end", -1.0))
+    fork_anneal_start = int(getattr(args, "fork_anneal_start", 0))
+    fork_anneal_end = int(getattr(args, "fork_anneal_end", 0))
+    fork_stages_sched: Optional[ForkStageScheduler] = (
+        ForkStageScheduler.from_json(fork_stages_json, default_schedule=fork_schedule)
+        if fork_stages_json
+        else None
+    )
+    fork_enabled = bool(args.fork_archive) or (fork_stages_sched is not None)
     fork_burnin = int(args.fork_burnin) if fork_enabled else 0
     fork_snaps_list: List[object] = []
-    if args.fork_archive:
+    cur_fork_prob = 0.0
+    cur_v4_fork_prob = 0.0
+    last_applied_fork_stage_idx = -1
+    last_applied_fork_prob = -1.0
+    if fork_stages_sched is not None:
+        from scripts.build_fork_archive import load_fork_archive
+
+        def _load_stage_archive(arch_p: str) -> List[Any]:
+            snaps_s, hdr_s = load_fork_archive(
+                arch_p,
+                expected_sim_hash=(None if allow_hash_mismatch else sim_hash_val),
+            )
+            if allow_hash_mismatch and str(hdr_s.get("sim_hash", "")) != str(sim_hash_val):
+                print(
+                    f"[WARN] Fork archive sim_hash mismatch for {arch_p}: "
+                    f"archive='{hdr_s.get('sim_hash', '')}' != env='{sim_hash_val}' (--allow-hash-mismatch enabled)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            return list(snaps_s)
+
+        stage_counts = fork_stages_sched.preload_archives(_load_stage_archive, rng_seed=int(args.seed) + 919)
+        st0 = fork_stages_sched.resolve(0)
+        cur_fork_prob = float(st0["fork_prob"])
+        cur_v4_fork_prob = cur_fork_prob
+        last_applied_fork_stage_idx = int(st0["stage_idx"])
+        last_applied_fork_prob = cur_fork_prob
+        fork_snaps_list = fork_stages_sched.get_stage_snaps(last_applied_fork_stage_idx)
+        _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+        print(
+            f"[V5-FORK-LADDER] Loaded {len(fork_stages_sched.stages)} stages from {fork_stages_json} "
+            f"(cached_files={len(fork_stages_sched.archive_cache)}, stage_snaps={stage_counts}, "
+            f"init_stage={last_applied_fork_stage_idx}, init_prob={cur_fork_prob:.2f}, "
+            f"burnin={fork_burnin}, include_bots={fork_include_bots})",
+            flush=True,
+        )
+    elif args.fork_archive:
         from scripts.build_fork_archive import load_fork_archive
 
         fork_snaps, fork_hdr = load_fork_archive(
@@ -2129,10 +2442,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 flush=True,
             )
         fork_snaps_list = list(fork_snaps)
-        env.set_fork_archive(fork_snaps, float(args.fork_prob))
+        cur_fork_prob = compute_fork_prob(
+            0, fork_prob_start, fork_prob_end, fork_anneal_start, fork_anneal_end, int(args.updates), fork_schedule
+        )
+        cur_v4_fork_prob = cur_fork_prob
+        last_applied_fork_prob = cur_fork_prob
+        _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
         print(
             f"[V5-FORK] Loaded {len(fork_snaps)} snaps from {args.fork_archive} "
-            f"(prob={float(args.fork_prob):.2f}, burnin={fork_burnin}, v4_forks={use_v4_sparring}, buckets={fork_hdr.get('buckets', {})})",
+            f"(prob={cur_fork_prob:.2f}->{fork_prob_end if fork_prob_end >= 0.0 else cur_fork_prob:.2f}, "
+            f"sched={fork_schedule}, include_bots={fork_include_bots}, burnin={fork_burnin}, "
+            f"v4_forks={use_v4_sparring}, buckets={fork_hdr.get('buckets', {})})",
             flush=True,
         )
 
@@ -2199,18 +2519,23 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
     # Separate Actor & Critic AdamW optimizers
     critic_lr_init = float(args.critic_lr) if args.critic_lr > 0.0 else max(float(args.lr), 5e-4)
+    actor_adam_eps = float(getattr(args, "actor_adam_eps", 1e-5))
     actor_groups, actor_params = _make_adamw_groups(model, select_critic=False, lr=float(args.lr), weight_decay=float(args.weight_decay))
     critic_groups, critic_params = _make_adamw_groups(model, select_critic=True, lr=critic_lr_init, weight_decay=float(args.weight_decay))
-    adam_kwargs = {"eps": 1e-5}
+    actor_adam_kwargs: Dict[str, Any] = {"eps": actor_adam_eps}
+    critic_adam_kwargs: Dict[str, Any] = {"eps": 1e-5}
     if use_cuda:
-        adam_kwargs["fused"] = True
-    opt_actor = torch.optim.AdamW(actor_groups, **adam_kwargs)
-    opt_critic = torch.optim.AdamW(critic_groups, **adam_kwargs)
+        actor_adam_kwargs["fused"] = True
+        critic_adam_kwargs["fused"] = True
+    opt_actor = torch.optim.AdamW(actor_groups, **actor_adam_kwargs)
+    opt_critic = torch.optim.AdamW(critic_groups, **critic_adam_kwargs)
 
     if args.resume and init_ckpt_dict is not None:
         if int(init_ckpt_dict.get("obs_dim", model_obs_dim)) == model_obs_dim:
             if "opt_actor" in init_ckpt_dict:
                 opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
+                for pg in opt_actor.param_groups:
+                    pg["eps"] = actor_adam_eps
             if "opt_critic" in init_ckpt_dict:
                 opt_critic.load_state_dict(init_ckpt_dict["opt_critic"])
         else:
@@ -2817,7 +3142,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     type_explore_eps_end = float(getattr(args, "type_explore_eps_end", -1.0))
     type_explore_eps_anneal_start = int(getattr(args, "type_explore_eps_anneal_start", 0))
     type_explore_eps_anneal_end = int(getattr(args, "type_explore_eps_anneal_end", 0))
-    type_explore_eps_enabled = (type_explore_eps_start > 0.0) or (type_explore_eps_end > 0.0)
+    type_explore_eps_enabled = (
+        (type_explore_eps_start > 0.0)
+        or (type_explore_eps_end > 0.0)
+        or (fork_stages_sched is not None and fork_stages_sched.any_type_explore_eps())
+    )
     cur_type_explore_eps_t = torch.zeros((), dtype=torch.float32, device=device)
 
     use_cuda_graphs = use_cuda and (place_mode == "oracle_ptr")
@@ -3494,6 +3823,47 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if type_explore_eps_enabled
             else 0.0
         )
+
+        # Hot-swappable Multi-Stage Fork Ladder / Smooth Fork Annealing (zero AdamW/Critic reset, zero CG re-capture!)
+        if fork_stages_sched is not None:
+            st_now = fork_stages_sched.resolve(u_idx - 1)
+            cur_fork_prob = float(st_now["fork_prob"])
+            st_idx_now = int(st_now["stage_idx"])
+            if (st_idx_now != last_applied_fork_stage_idx) or (abs(cur_fork_prob - last_applied_fork_prob) > 1e-6):
+                active_snaps = fork_stages_sched.get_stage_snaps(st_idx_now)
+                fork_snaps_list = active_snaps
+                _set_env_fork_archive_compat(env, active_snaps, cur_fork_prob, include_bots=fork_include_bots)
+                cur_v4_fork_prob = cur_fork_prob
+                if st_idx_now != last_applied_fork_stage_idx:
+                    print(
+                        f"[V5-FORK-STAGE] U{upd} -> stage {st_idx_now} ({st_now['stage_name']}) "
+                        f"snaps={len(active_snaps)} prob={cur_fork_prob:.3f}",
+                        flush=True,
+                    )
+                last_applied_fork_stage_idx = st_idx_now
+                last_applied_fork_prob = cur_fork_prob
+            if st_now["type_explore_eps"] is not None:
+                cur_type_explore_eps = float(st_now["type_explore_eps"])
+            if st_now["ent_coef"] is not None:
+                cur_ent = float(st_now["ent_coef"])
+            if st_now["lr_mult"] is not None:
+                cur_lr *= float(st_now["lr_mult"])
+                cur_critic_lr *= float(st_now["lr_mult"])
+        elif fork_enabled:
+            cur_fork_prob = compute_fork_prob(
+                u_idx - 1,
+                fork_prob_start,
+                fork_prob_end,
+                fork_anneal_start,
+                fork_anneal_end,
+                n_updates,
+                fork_schedule,
+            )
+            if abs(cur_fork_prob - last_applied_fork_prob) > 1e-6:
+                _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+                cur_v4_fork_prob = cur_fork_prob
+                last_applied_fork_prob = cur_fork_prob
+
         if type_explore_eps_enabled:
             cur_type_explore_eps_t.fill_(cur_type_explore_eps)
 
@@ -4077,7 +4447,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             probs_v4 = _compute_v4_pfsp_probs()
                             v4_env_opp[ei_i] = int(v4_pfsp_rng.choice(M_v4, p=probs_v4))
 
-                            if fork_enabled and fork_snaps_list and (v4_fork_rng.random() < float(args.fork_prob)):
+                            if fork_enabled and cur_v4_fork_prob > 0.0 and fork_snaps_list and (v4_fork_rng.random() < cur_v4_fork_prob):
                                 fi = int(v4_fork_rng.integers(0, len(fork_snaps_list)))
                                 env_v4.restore_env(ei_i, fork_snaps_list[fi])
                                 is_forked_v4_np[ei_i] = 1
@@ -4825,7 +5195,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 v4_env_opp[ei_i] = int(v4_pfsp_rng.choice(M_v4, p=probs_v4))
 
                                 # Apply neural-only fork_prob cleanly on env_v4 episode resets
-                                if fork_enabled and fork_snaps_list and (v4_fork_rng.random() < float(args.fork_prob)):
+                                if fork_enabled and cur_v4_fork_prob > 0.0 and fork_snaps_list and (v4_fork_rng.random() < cur_v4_fork_prob):
                                     fi = int(v4_fork_rng.integers(0, len(fork_snaps_list)))
                                     env_v4.restore_env(ei_i, fork_snaps_list[fi])
                                     is_forked_v4_np[ei_i] = 1
@@ -5395,13 +5765,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 else 0.0
             )
             rlock_str = f" RLockP={cur_rlock_p:.2f}({100.0*rlock_act_frac:.0f}%)" if rand_lock_v5 is not None else ""
+            fk_str = f" FkP={cur_fork_prob:.2f}" if fork_enabled else ""
             eps_str = f" Eps={cur_type_explore_eps:.4f}" if type_explore_eps_enabled else ""
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{eps_str} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str} | "
                 f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
@@ -5498,6 +5869,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if rand_lock_v5 is not None:
                 rec["rand_lock_prob"] = round(float(cur_rlock_p), 4)
                 rec["rand_lock_active_frac"] = round(float(rlock_act_frac), 4)
+            if fork_enabled:
+                rec["fork_prob"] = round(float(cur_fork_prob), 4)
+                if fork_stages_sched is not None:
+                    rec["fork_stage"] = int(last_applied_fork_stage_idx)
             if type_explore_eps_enabled:
                 rec["type_explore_eps"] = round(float(cur_type_explore_eps), 6)
             with open(log_jsonl, "a", encoding="utf-8") as fj:
@@ -5658,6 +6033,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--lr-end", type=float, default=1e-4)
     p.add_argument("--critic-lr", type=float, default=-1.0)
+    p.add_argument("--actor-adam-eps", type=float, default=1e-5, help="AdamW epsilon for actor optimizer only (critic stays 1e-5)")
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--lr-schedule", choices=("cosine", "linear"), default="cosine")
     p.add_argument("--critic-warmup-updates", type=int, default=0)
@@ -5703,6 +6079,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     # Step 2 hooks: Fork Archive + Burn-in, Strategy-Z + Forbid-Farm, Payoff-Matrix PFSP, Periodic Search
     p.add_argument("--fork-archive", default="", help="Path to stratified .btdbarch replay-fork archive")
     p.add_argument("--fork-prob", type=float, default=0.0, help="Probability of forking from archive on episode end (default: 0.0)")
+    p.add_argument("--fork-prob-end", type=float, default=-1.0, help="Final fork probability when annealing (<0 keeps constant at --fork-prob)")
+    p.add_argument("--fork-anneal-start", type=int, default=0, help="Update index where --fork-prob annealing starts (default: 0)")
+    p.add_argument("--fork-anneal-end", type=int, default=0, help="Update index where --fork-prob reaches end (<=0 means --updates)")
+    p.add_argument("--fork-schedule", choices=("linear", "cosine"), default="linear", help="Fork annealing schedule (default: linear)")
+    p.add_argument("--fork-include-bots", action="store_true", help="Pass include_bots=True to env.set_fork_archive so bot-mode slots fork too")
+    p.add_argument("--fork-stages-json", default="", help="Optional JSON file specifying hot-swappable multi-stage reverse-curriculum fork stages")
     p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in awake steps with zero loss/grad after fork")
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")

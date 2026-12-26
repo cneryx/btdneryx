@@ -61,6 +61,9 @@ BOT_MODE_REGISTRY: Dict[str, Tuple[str, int]] = {
     "bfw": ("BFW", 8),
     "bfs": ("BFS", 13),
     "hiv": ("HIV", 15),
+    "dfaref": ("DfaReferenceBot", 26),
+    "dfa_ref": ("DfaReferenceBot", 26),
+    "dfareferencebot": ("DfaReferenceBot", 26),
 }
 
 # Exact tower footprint radii matching data/towers.toml (Dart, Farm, Ace)
@@ -522,18 +525,34 @@ def _summarize_v5_bot_telemetry(
     action_hist: np.ndarray,
     total_awake_steps: int,
     action_names: Sequence[str],
+    game_scores: Optional[Sequence[float]] = None,
+    boot_seed: int = 0,
 ) -> Dict[str, Any]:
     completed = wins + draws + losses
     wr, lo, hi = wilson_ci(wins + 0.5 * draws, completed)
     r_arr = np.asarray(rounds_list, dtype=np.float64) if rounds_list else np.zeros(1, dtype=np.float64)
 
+    # Paired/bootstrap 95% CI over per-game scores (pairs adjacent games when N >= 2 for mirrored variance stability)
+    if game_scores is not None and len(game_scores) >= 2:
+        sc_arr = np.asarray(game_scores, dtype=np.float64)
+        n_pairs = sc_arr.size // 2
+        paired_arr = 0.5 * (sc_arr[: 2 * n_pairs : 2] + sc_arr[1 : 2 * n_pairs : 2]) if n_pairs >= 2 else sc_arr
+        rng_b = np.random.default_rng(int(boot_seed) & 0xFFFFFFFF)
+        idx_b = rng_b.integers(0, paired_arr.size, size=(2000, paired_arr.size))
+        b_means = paired_arr[idx_b].mean(axis=1)
+        paired_lo = float(np.percentile(b_means, 2.5))
+        paired_hi = float(np.percentile(b_means, 97.5))
+    else:
+        paired_lo, paired_hi = lo, hi
+
     def _mean(key: str) -> float:
-        vals = game_stats[key]
+        vals = game_stats.get(key) or []
         return float(np.mean(vals)) if vals else 0.0
 
     farm_games = sum(1 for x in game_stats["max_farms"] if x >= 1.0)
     pct_games_with_farm = 100.0 * farm_games / max(completed, 1)
     r18_pct = 100.0 * float(np.sum(r_arr >= 18.0)) / max(completed, 1) if completed > 0 else 0.0
+    r20_pct = 100.0 * float(np.sum(r_arr >= 20.0)) / max(completed, 1) if completed > 0 else 0.0
     r25_pct = 100.0 * float(np.sum(r_arr >= 25.0)) / max(completed, 1) if completed > 0 else 0.0
 
     denom_steps = max(total_awake_steps, 1)
@@ -547,6 +566,9 @@ def _summarize_v5_bot_telemetry(
             name = action_names[idx] if idx < len(action_names) else f"Act_{idx}"
             act_dict[name] = int(cnt)
 
+    avg_upg_fp1 = round(_mean("upg_farm_p1"), 3)
+    avg_max_20 = round(_mean("max_20"), 3)
+
     return {
         "completed": int(completed),
         "wins": int(wins),
@@ -555,13 +577,20 @@ def _summarize_v5_bot_telemetry(
         "wr_pct": round(100.0 * wr, 3),
         "ci_lo_pct": round(100.0 * lo, 3),
         "ci_hi_pct": round(100.0 * hi, 3),
+        "paired_ci_lo_pct": round(100.0 * paired_lo, 3),
+        "paired_ci_hi_pct": round(100.0 * paired_hi, 3),
         "avg_round": round(float(np.mean(r_arr)) if completed > 0 else 0.0, 3),
         "median_round": round(float(np.median(r_arr)) if completed > 0 else 0.0, 2),
         "max_round": int(np.max(r_arr)) if completed > 0 else 0,
         "r18_pct": round(r18_pct, 2),
+        "r20_pct": round(r20_pct, 2),
         "r25_pct": round(r25_pct, 2),
         "pct_games_with_farm": round(pct_games_with_farm, 2),
         "avg_max_farms": round(_mean("max_farms"), 3),
+        "avg_upg_farm_p1": avg_upg_fp1,
+        "upg_farm_p1": avg_upg_fp1,
+        "avg_max_20": avg_max_20,
+        "net_max_20": avg_max_20,
         "avg_farm_places": round(_mean("farm_places"), 3),
         "avg_dart_places": round(_mean("dart_places"), 3),
         "avg_ace_places": round(_mean("ace_places"), 3),
@@ -653,8 +682,9 @@ def evaluate_v5_vs_bot(
 
     wins = draws = losses = 0
     rounds_list: List[int] = []
+    game_scores: List[float] = []
     stat_keys = (
-        "max_farms", "farm_places", "dart_places", "ace_places", "sends", "boosts",
+        "max_farms", "upg_farm_p1", "max_20", "farm_places", "dart_places", "ace_places", "sends", "boosts",
         "reserves", "cancel_reserves", "set_target", "set_ace", "abilities", "spikes", "sells",
     )
     game_stats: Dict[str, List[float]] = {k: [] for k in stat_keys}
@@ -662,6 +692,7 @@ def evaluate_v5_vs_bot(
     total_awake_steps = 0
     max_steps = (max_ticks // max(frame_skip, 1)) + 16
     remaining = int(n_games)
+    v5_is_send = np.asarray([str(nm).startswith("Send") for nm in V5_ACTION_NAMES], dtype=np.bool_)
 
     with torch.no_grad():
         while remaining > 0:
@@ -681,6 +712,9 @@ def evaluate_v5_vs_bot(
                 finished[take:] = True
 
             counters = {k: np.zeros(eff_batch, dtype=np.int32) for k in stat_keys}
+            prev_is_farm = np.zeros((eff_batch, NUM_TOWER_SLOTS), dtype=bool)
+            prev_p1 = np.zeros((eff_batch, NUM_TOWER_SLOTS), dtype=np.int32)
+            has_prev_step = np.zeros(eff_batch, dtype=bool)
 
             for _ in range(max_steps):
                 obs_priv_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
@@ -696,11 +730,23 @@ def evaluate_v5_vs_bot(
                 aw_bool = aw_np > 0
                 aw_g = torch.from_numpy(aw_bool).to(device, non_blocking=True)
 
-                # Track exact live simultaneous Farms from obs[:, 220:508]
-                tw = obs_priv_g[:, OWN_TOWERS_START:OWN_TOWERS_END].view(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
-                cur_farms_live = ((tw[..., 0] > 0.5) & (tw[..., 2] > 0.5)).sum(dim=-1).cpu().numpy().astype(np.int32)
+                # Track exact live simultaneous Farms, 2-0+ Plantations & Farm P1 upgrades from obs[:, 220:508]
+                tw = obs_priv_g[:, OWN_TOWERS_START:OWN_TOWERS_END].view(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM).float()
+                cur_is_farm = ((tw[..., 0] > 0.5) & (tw[..., 2] > 0.5)).cpu().numpy()
+                cur_p1 = torch.round(tw[..., 6] * 4.0).to(torch.int32).cpu().numpy()
+                cur_farms_live = cur_is_farm.sum(axis=1).astype(np.int32)
+                cur_f20_live = (cur_is_farm & (cur_p1 >= 2)).sum(axis=1).astype(np.int32)
                 active_env = ~finished
                 np.maximum(counters["max_farms"], cur_farms_live * active_env, out=counters["max_farms"])
+                np.maximum(counters["max_20"], cur_f20_live * active_env, out=counters["max_20"])
+                same_live = active_env & has_prev_step
+                if same_live.any():
+                    s_idx = np.flatnonzero(same_live)
+                    delta_fp1 = np.maximum(0, cur_p1[s_idx] - prev_p1[s_idx]) * (prev_is_farm[s_idx] & cur_is_farm[s_idx])
+                    counters["upg_farm_p1"][s_idx] += delta_fp1.sum(axis=1).astype(np.int32)
+                prev_is_farm = cur_is_farm
+                prev_p1 = cur_p1
+                has_prev_step |= active_env
 
                 out = act_v5_batch(
                     model=model,
@@ -729,8 +775,10 @@ def evaluate_v5_vs_bot(
                 )
                 h = out["h"]
                 at_np = out["at_np"]
+                arg1_np = out["arg1_np"]
 
                 active_aw = active_env & aw_bool
+                direct_ufp1_step = np.zeros(eff_batch, dtype=np.int32)
                 if active_aw.any():
                     a_act = at_np[active_aw]
                     total_awake_steps += int(a_act.size)
@@ -747,10 +795,11 @@ def evaluate_v5_vs_bot(
                     counters["cancel_reserves"] += (active_aw & (at_np == 23))
                     counters["boosts"] += (active_aw & ((at_np == 24) | (at_np == 25)))
                     counters["spikes"] += (active_aw & ((at_np == 26) | (at_np == 27)))
-                    v5_is_send = np.asarray(
-                        [str(nm).startswith("Send") for nm in V5_ACTION_NAMES], dtype=np.bool_
-                    )
                     counters["sends"] += (active_aw & v5_is_send[at_np])
+                    u1_idx = np.flatnonzero(active_aw & (at_np == 6))
+                    if u1_idx.size > 0:
+                        sl_u1 = np.clip(arg1_np[u1_idx], 0, NUM_TOWER_SLOTS - 1)
+                        direct_ufp1_step[u1_idx[cur_is_farm[u1_idx, sl_u1]]] = 1
 
                 env.step_v5_into_bf16(
                     at_np, out["arg1_np"], out["arg2_np"],
@@ -768,15 +817,21 @@ def evaluate_v5_vs_bot(
                     just_done = done_mask & (~finished)
                     if just_done.any():
                         for i in np.flatnonzero(just_done):
+                            if direct_ufp1_step[i] > 0:
+                                counters["upg_farm_p1"][i] += direct_ufp1_step[i]
                             finished[i] = True
+                            has_prev_step[i] = False
                             rounds_list.append(int(rnd_np[i]))
                             wc = int(win_np[i])
                             if wc > 0:
                                 wins += 1
+                                game_scores.append(1.0)
                             elif wc < 0:
                                 losses += 1
+                                game_scores.append(0.0)
                             else:
                                 draws += 1
+                                game_scores.append(0.5)
                             for k in stat_keys:
                                 game_stats[k].append(float(counters[k][i]))
                     h[:, torch.from_numpy(done_mask).to(device), :] = 0.0
@@ -787,7 +842,8 @@ def evaluate_v5_vs_bot(
             remaining -= take
 
     return _summarize_v5_bot_telemetry(
-        wins, draws, losses, rounds_list, game_stats, action_hist, total_awake_steps, V5_ACTION_NAMES
+        wins, draws, losses, rounds_list, game_stats, action_hist, total_awake_steps, V5_ACTION_NAMES,
+        game_scores=game_scores, boot_seed=int(seed) + int(bot_mode) * 131,
     )
 
 
@@ -1150,9 +1206,12 @@ def _aggregate_v5_bot_results(per_bot: Dict[str, Dict[str, Any]]) -> Dict[str, A
         "pooled_ci_hi_pct": round(100.0 * pooled_hi, 3),
         "macro_avg_round": round(_m("avg_round"), 3),
         "macro_r18_pct": round(_m("r18_pct"), 2),
+        "macro_r20_pct": round(_m("r20_pct"), 2),
         "macro_r25_pct": round(_m("r25_pct"), 2),
         "macro_pct_games_with_farm": round(_m("pct_games_with_farm"), 2),
         "macro_avg_max_farms": round(_m("avg_max_farms"), 3),
+        "macro_avg_upg_farm_p1": round(_m("upg_farm_p1"), 3),
+        "macro_avg_max_20": round(_m("net_max_20"), 3),
         "macro_avg_dart_places": round(_m("avg_dart_places"), 3),
         "macro_avg_ace_places": round(_m("avg_ace_places"), 3),
         "macro_avg_sends": round(_m("avg_sends"), 3),
@@ -1200,31 +1259,34 @@ def render_v5_markdown(report: Dict[str, Any]) -> str:
             lines.append("")
             continue
         lines.append(
-            "| Opponent | N | WR% [95% Wilson CI] | Avg R | R18+% | R25+% | Farm% | MaxF | W(1/4/12)% | Res | Tgt | AceM | Dart/Ace | Sends | Boosts |"
+            "| Opponent | N (W-D-L) | WR% [95% CI] | Avg R | R18+% | R20+% | MaxF | UpgFP1 | Max20+ | W(1/4/12)% | Res | Tgt | AceM | Dart/Ace | Sends | Boosts |"
         )
         lines.append(
-            "| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | :---: | ---: | ---: |"
+            "| :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | :---: | ---: | ---: |"
         )
         for bname, r in bots.items():
-            ci_str = f"**{r['wr_pct']:5.1f}%** [{r['ci_lo_pct']:4.1f}%, {r['ci_hi_pct']:4.1f}%]"
+            ci_str = f"**{r['wr_pct']:5.1f}%** [{r.get('paired_ci_lo_pct', r['ci_lo_pct']):4.1f}%, {r.get('paired_ci_hi_pct', r['ci_hi_pct']):4.1f}%]"
+            wdl_str = f"{r['completed']} ({r['wins']}-{r['draws']}-{r['losses']})"
             w_str = f"{r['wait1_pct']:.0f}/{r['wait4_pct']:.0f}/{r['wait12_pct']:.0f}"
             da_str = f"{r['avg_dart_places']:.1f}/{r['avg_ace_places']:.1f}"
             lines.append(
-                f"| {bname} | {r['completed']} | {ci_str} | {r['avg_round']:.1f} | "
-                f"{r['r18_pct']:.1f}% | {r['r25_pct']:.1f}% | {r['pct_games_with_farm']:.1f}% | "
-                f"{r['avg_max_farms']:.2f} | {w_str} | {r['avg_reserves']:.1f} | "
+                f"| {bname} | {wdl_str} | {ci_str} | {r['avg_round']:.1f} | "
+                f"{r['r18_pct']:.1f}% | {r.get('r20_pct', 0.0):.1f}% | "
+                f"{r['avg_max_farms']:.2f} | {r.get('upg_farm_p1', 0.0):.2f} | {r.get('net_max_20', 0.0):.2f} | "
+                f"{w_str} | {r['avg_reserves']:.1f} | "
                 f"{r['avg_set_target']:.1f} | {r['avg_set_ace']:.1f} | {da_str} | "
                 f"{r['avg_sends']:.1f} | {r['avg_boosts']:.2f} |"
             )
         if agg:
             ci_str = f"**{agg['pooled_wr_pct']:5.1f}%** [{agg['pooled_ci_lo_pct']:4.1f}%, {agg['pooled_ci_hi_pct']:4.1f}%]"
+            wdl_str = f"{agg['completed']} ({agg['wins']}-{agg['draws']}-{agg['losses']})"
             w_str = f"{agg['macro_wait1_pct']:.0f}/{agg['macro_wait4_pct']:.0f}/{agg['macro_wait12_pct']:.0f}"
             da_str = f"{agg['macro_avg_dart_places']:.1f}/{agg['macro_avg_ace_places']:.1f}"
             lines.append(
-                f"| **ALL (Macro {agg['macro_wr_pct']:.1f}%)** | {agg['completed']} | {ci_str} | "
-                f"{agg['macro_avg_round']:.1f} | {agg['macro_r18_pct']:.1f}% | {agg['macro_r25_pct']:.1f}% | "
-                f"{agg['macro_pct_games_with_farm']:.1f}% | {agg['macro_avg_max_farms']:.2f} | {w_str} | "
-                f"{agg['macro_avg_reserves']:.1f} | {agg['macro_avg_set_target']:.1f} | {agg['macro_avg_set_ace']:.1f} | "
+                f"| **ALL (Macro {agg['macro_wr_pct']:.1f}%)** | {wdl_str} | {ci_str} | "
+                f"{agg['macro_avg_round']:.1f} | {agg['macro_r18_pct']:.1f}% | {agg.get('macro_r20_pct', 0.0):.1f}% | "
+                f"{agg['macro_avg_max_farms']:.2f} | {agg.get('macro_avg_upg_farm_p1', 0.0):.2f} | {agg.get('macro_avg_max_20', 0.0):.2f} | "
+                f"{w_str} | {agg['macro_avg_reserves']:.1f} | {agg['macro_avg_set_target']:.1f} | {agg['macro_avg_set_ace']:.1f} | "
                 f"{da_str} | {agg['macro_avg_sends']:.1f} | {agg['macro_avg_boosts']:.2f} |"
             )
         lines.append("")
@@ -1311,6 +1373,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--games", type=int, default=400, help="Games per bot per checkpoint (default: 400)")
     p.add_argument("--batch-size", type=int, default=256, help="Concurrent VecOffsideEnv batch size (default: 256)")
     p.add_argument("--bots", type=str, default=",".join(DEFAULT_BOT_POOL))
+    p.add_argument("--include-dfa-ref", action="store_true", help="Include native Rust DfaReferenceBot (mode=26 / bot=22) in bot suite")
+    p.add_argument("--dfa-ref-only", action="store_true", help="Evaluate strictly against native Rust DfaReferenceBot (mode=26 / bot=22)")
     p.add_argument("--h2h", action="store_true", help="Run mirror-balanced pairwise H2H payoff matrix")
     p.add_argument("--h2h-games", type=int, default=0, help="Games per H2H pair (default: --games)")
     p.add_argument("--skip-bots", action="store_true", help="Skip scripted bot suite")
@@ -1341,7 +1405,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise SystemExit(f"Error: checkpoint not found: {p}")
         ckpt_specs.append((p, z_role))
 
-    bots = [] if args.skip_bots else resolve_bots(args.bots)
+    if args.dfa_ref_only:
+        bots = [("DfaReferenceBot", 26)]
+    else:
+        bots = [] if args.skip_bots else resolve_bots(args.bots)
+        if args.include_dfa_ref and all(lbl != "DfaReferenceBot" for lbl, _ in bots):
+            bots.append(("DfaReferenceBot", 26))
     map_paths = [m.strip() for m in args.map_path.split(",") if m.strip()]
 
     import torch
@@ -1414,8 +1483,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 per_bot[bname] = res
                 print(
-                    f"  -> {bname:12s}: {res['wr_pct']:5.1f}% [{res['ci_lo_pct']:4.1f}%, {res['ci_hi_pct']:4.1f}%] "
-                    f"| R={res['avg_round']:.1f} | Farm={res['pct_games_with_farm']:.0f}% (max {res['avg_max_farms']:.2f}) "
+                    f"  -> {bname:15s}: {res['wins']}-{res['draws']}-{res['losses']} | "
+                    f"{res['wr_pct']:5.1f}% [{res['paired_ci_lo_pct']:4.1f}%, {res['paired_ci_hi_pct']:4.1f}%] "
+                    f"| AvgR={res['avg_round']:.1f} R18+={res['r18_pct']:.1f}% R20+={res['r20_pct']:.1f}% "
+                    f"| MaxF={res['avg_max_farms']:.2f} UpgFP1={res['upg_farm_p1']:.2f} Max20+={res['net_max_20']:.2f} "
                     f"| W={res['wait1_pct']:.0f}/{res['wait4_pct']:.0f}/{res['wait12_pct']:.0f}% "
                     f"| Res={res['avg_reserves']:.1f} Tgt={res['avg_set_target']:.1f} AceM={res['avg_set_ace']:.1f}",
                     file=sys.stderr,

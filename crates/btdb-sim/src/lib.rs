@@ -4044,4 +4044,156 @@ mod tests {
             "V5 P1 compact econ scalars mismatch"
         );
     }
+
+    #[test]
+    fn dfa_reference_bot_builds_plantations_and_survives_r13_rainbows() {
+        let (cfg, map) = load_test_env();
+        let cache_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut bot0 = bots::DfaReferenceBot::new();
+        let mut bot1 = bots::DfaReferenceBot::new();
+        let mut act0 = Vec::new();
+        let mut act1 = Vec::new();
+        let mut max_plantations_p0 = 0usize;
+        let mut r13_rush_injected = false;
+        let regrow_rbw_idx = cfg
+            .bot_sends
+            .regrow_rainbows
+            .expect("RegrowRainbows send exists");
+
+        // Run mirror up to R15 at exact 6-tick macro cadence (3.33 Hz) and inject an R13 Regrow Rainbow rush!
+        for tick in 0..8000 {
+            if st.is_done() || st.round >= 15 {
+                break;
+            }
+            if tick % 6 == 0 {
+                bot0.decide_into_with_oracle(&st, 0, Some(&oracle), &mut act0);
+                bot1.decide_into_with_oracle(&st, 1, Some(&oracle), &mut act1);
+                if st.round == 13 && !r13_rush_injected && st.round_elapsed_s >= 1.0 {
+                    r13_rush_injected = true;
+                    // Inject a realistic 5-set ($4,950) Regrow Rainbow rush + Bloon Boost from P1 onto P0
+                    st.players[1].cash += 6000.0;
+                    let _ = st.apply_action(1, Action::BloonBoost);
+                    for _ in 0..5 {
+                        st.players[1].send_cooldowns[regrow_rbw_idx] = 0.0;
+                        let _ = st.apply_action(1, Action::SendBloon { send_idx: regrow_rbw_idx });
+                    }
+                }
+                st.step(&act0, &act1);
+            } else {
+                st.step(&[], &[]);
+            }
+            let n_plant = st.players[0]
+                .towers
+                .iter()
+                .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
+                .count();
+            if n_plant > max_plantations_p0 {
+                max_plantations_p0 = n_plant;
+            }
+        }
+        assert!(r13_rush_injected, "Match must reach R13 to test R13 Rainbow survival");
+        assert!(
+            max_plantations_p0 >= 2,
+            "DfaReferenceBot must build >= 2x 2-0+ Plantations by R13-R14, got {max_plantations_p0}"
+        );
+        assert!(
+            st.players[0].lives > 0,
+            "DfaReferenceBot must survive the Bloon-Boosted R13 Regrow Rainbow rush! lives={}, round={}",
+            st.players[0].lives,
+            st.round
+        );
+    }
+
+    #[test]
+    fn pro_farm_bot_buys_emergency_r13_smfc_even_under_active_tower_boost() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 13);
+        st.pregame_remaining_s = 0.0;
+        st.tick = 100;
+        st.players[0].towers.clear();
+        st.players[0].cash = 50_000.0;
+        // Realistic R13 ProFarmBot defense: 5x 2-3 Trip Darts + 3x 4-2 Juggs
+        let spots = [
+            (294.0, 256.0), (238.0, 316.0), (268.0, 474.0), (170.0, 454.0), (354.0, 520.0),
+            (348.0, 384.0), (242.0, 434.0), (124.0, 525.0),
+        ];
+        let mut trip_ids = Vec::new();
+        for (i, &(px, py)) in spots.iter().enumerate() {
+            let spot = bots::find_best_spot(&st, 0, TowerKind::DartMonkey, px, py).unwrap();
+            assert_eq!(
+                st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: spot.0, y: spot.1 }),
+                ActionResult::Applied
+            );
+            let tid = st.players[0].towers.last().unwrap().id;
+            if i < 5 {
+                for _ in 0..2 {
+                    assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: tid, path: 0 }), ActionResult::Applied);
+                }
+                for _ in 0..3 {
+                    assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: tid, path: 1 }), ActionResult::Applied);
+                }
+                trip_ids.push(tid);
+            } else {
+                for _ in 0..4 {
+                    assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: tid, path: 0 }), ActionResult::Applied);
+                }
+                for _ in 0..2 {
+                    assert_eq!(st.apply_action(0, Action::Upgrade { tower_id: tid, path: 1 }), ActionResult::Applied);
+                }
+            }
+        }
+        st.players[1].towers = st.players[0].towers.clone();
+        st.players[0].cash = 8500.0;
+        st.players[0].tower_boost_active_s = 8.0; // Tower Boost is actively running!
+        st.players[0].tower_boost_cooldown_s = 30.0;
+        // Spawn a heavy R13 Regrow Rainbow rush past frac=0.45
+        let dist = map.sent_path.total_length * 0.48;
+        for _ in 0..10 {
+            let id = st.players[0].alloc_id();
+            st.players[0].bloons.push(bloon::Bloon::spawn(
+                id, BloonKind::Rainbow, BloonKind::Rainbow, dist,
+                false, true, true, 13, &cfg.bloons, &map,
+            ));
+        }
+
+        let mut bot = bots::ProFarmBot::new();
+        let mut actions = Vec::new();
+        bot.decide_into(&st, 0, &mut actions);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::Upgrade { tower_id, path: 1 } if trip_ids.contains(tower_id))),
+            "ProFarmBot must upgrade Trip Dart to emergency SMFC even while Tower Boost is active! got {actions:?}"
+        );
+    }
+
+    #[test]
+    fn grandmaster_bot_counter_rushes_naked_r13_opponent() {
+        let (cfg, map) = load_test_env();
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 13);
+        st.pregame_remaining_s = 0.0;
+        st.tick = 100;
+        st.players[0].cash = 2500.0;
+        // P0 has normal defense + incoming R13 rush at frac=0.35 (not yet lethal leak > 0.72)
+        let dist = map.sent_path.total_length * 0.35;
+        for _ in 0..4 {
+            let id = st.players[0].alloc_id();
+            st.players[0].bloons.push(bloon::Bloon::spawn(
+                id, BloonKind::Rainbow, BloonKind::Rainbow, dist,
+                false, true, true, 13, &cfg.bloons, &map,
+            ));
+        }
+        // P1 sold all defense into the all-out (0 towers => defense sell value $0 < $4,000!)
+        st.players[1].towers.clear();
+        assert!(st.players[1].towers.is_empty());
+
+        let mut gm = bots::GrandmasterDfaBot::new();
+        let mut actions = Vec::new();
+        gm.decide_into(&st, 0, &mut actions);
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::SendBloon { .. })),
+            "GrandmasterDfaBot must counter-rush naked R13 opponent instead of returning early! got {actions:?}"
+        );
+    }
 }
