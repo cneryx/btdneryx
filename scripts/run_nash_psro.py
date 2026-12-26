@@ -942,15 +942,27 @@ def _init_population(args: argparse.Namespace) -> List[Dict[str, Any]]:
     if args.seed_pool_dir and Path(args.seed_pool_dir).exists():
         pool_dir = Path(args.seed_pool_dir)
         _assert_dir_no_baked(pool_dir, "--seed-pool-dir")
+        manifest: Dict[str, Any] = {}
+        manifest_path = pool_dir / "seed_manifest.json"
+        if manifest_path.exists():
+            raw_m = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(raw_m, Mapping):
+                manifest = dict(raw_m.get("members", raw_m))
         for fp in sorted(pool_dir.glob("*.pt")):
+            meta_ov = manifest.get(fp.stem, {})
+            if not isinstance(meta_ov, Mapping):
+                meta_ov = {}
+            role = str(meta_ov.get("role", "anchor")).strip()
+            is_anchor = bool(meta_ov.get("is_anchor", role.lower() == "anchor"))
+            gen_val = int(meta_ov.get("generation", 0))
             pop.append(
                 {
                     "name": fp.stem,
                     "path": str(fp),
                     "sha256": sha256_file(fp),
-                    "generation": 0,
-                    "is_anchor": True,
-                    "role": "anchor",
+                    "generation": gen_val,
+                    "is_anchor": is_anchor,
+                    "role": role,
                 }
             )
     if args.init_ckpt:
