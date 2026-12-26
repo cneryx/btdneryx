@@ -1,0 +1,225 @@
+{
+  "checkpoints": {
+    "v5_psro_g4_s1/latest": {
+      "path": "checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+      "update": 1000,
+      "bias": {
+        "bias_place_farm": -0.07129,
+        "rank_place_farm": 49,
+        "num_types": 52,
+        "bias_min": -0.10254,
+        "bias_max": 0.1377
+      },
+      "maps": {
+        "offside": {
+          "map": "offside",
+          "games": 200,
+          "wins": 106,
+          "draws": 0,
+          "losses": 94,
+          "score": 0.53,
+          "ci95_lo": 0.46,
+          "ci95_hi": 0.6,
+          "avg_round": 14.95,
+          "r18_pct": 24.0,
+          "r20_pct": 7.5,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 4079
+        },
+        "concrete_alley": {
+          "map": "concrete_alley",
+          "games": 100,
+          "wins": 34,
+          "draws": 1,
+          "losses": 65,
+          "score": 0.345,
+          "ci95_lo": 0.25,
+          "ci95_hi": 0.435,
+          "avg_round": 16.56,
+          "r18_pct": 42.0,
+          "r20_pct": 18.0,
+          "farm_pct": 4.0,
+          "max_farms": 0.04,
+          "upg_farm_p1": 0.02,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 146
+        }
+      }
+    },
+    "v5_macro_farm_v2_s1/ckpt_u200": {
+      "path": "checkpoints_r11_farm\\v5_macro_farm_v2_s1\\ckpt_u200.pt",
+      "update": 200,
+      "bias": {
+        "bias_place_farm": -0.0835,
+        "rank_place_farm": 50,
+        "num_types": 52,
+        "bias_min": -0.11279,
+        "bias_max": 0.12598
+      },
+      "maps": {
+        "offside": {
+          "map": "offside",
+          "games": 200,
+          "wins": 191,
+          "draws": 0,
+          "losses": 9,
+          "score": 0.955,
+          "ci95_lo": 0.925,
+          "ci95_hi": 0.98,
+          "avg_round": 13.15,
+          "r18_pct": 1.5,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 6934
+        },
+        "concrete_alley": {
+          "map": "concrete_alley",
+          "games": 100,
+          "wins": 76,
+          "draws": 0,
+          "losses": 24,
+          "score": 0.76,
+          "ci95_lo": 0.67,
+          "ci95_hi": 0.84,
+          "avg_round": 13.58,
+          "r18_pct": 4.0,
+          "r20_pct": 2.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 2569
+        }
+      }
+    },
+    "v5_macro_farm_v2_s1/ckpt_u400": {
+      "path": "checkpoints_r11_farm\\v5_macro_farm_v2_s1\\ckpt_u400.pt",
+      "update": 400,
+      "bias": {
+        "bias_place_farm": -0.09717,
+        "rank_place_farm": 50,
+        "num_types": 52,
+        "bias_min": -0.11768,
+        "bias_max": 0.13086
+      },
+      "maps": {
+        "offside": {
+          "map": "offside",
+          "games": 200,
+          "wins": 200,
+          "draws": 0,
+          "losses": 0,
+          "score": 1.0,
+          "ci95_lo": 1.0,
+          "ci95_hi": 1.0,
+          "avg_round": 12.99,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 7060
+        },
+        "concrete_alley": {
+          "map": "concrete_alley",
+          "games": 100,
+          "wins": 96,
+          "draws": 0,
+          "losses": 4,
+          "score": 0.96,
+          "ci95_lo": 0.92,
+          "ci95_hi": 0.99,
+          "avg_round": 13.09,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 3557
+        }
+      }
+    },
+    "v5_macro_farm_v2_s1/ckpt_u700": {
+      "path": "checkpoints_r11_farm\\v5_macro_farm_v2_s1\\ckpt_u700.pt",
+      "update": 700,
+      "bias": {
+        "bias_place_farm": -0.10547,
+        "rank_place_farm": 51,
+        "num_types": 52,
+        "bias_min": -0.12402,
+        "bias_max": 0.14453
+      },
+      "maps": {
+        "offside": {
+          "map": "offside",
+          "games": 200,
+          "wins": 200,
+          "draws": 0,
+          "losses": 0,
+          "score": 1.0,
+          "ci95_lo": 1.0,
+          "ci95_hi": 1.0,
+          "avg_round": 13.0,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 8264
+        },
+        "concrete_alley": {
+          "map": "concrete_alley",
+          "games": 100,
+          "wins": 97,
+          "draws": 0,
+          "losses": 3,
+          "score": 0.97,
+          "ci95_lo": 0.93,
+          "ci95_hi": 1.0,
+          "avg_round": 13.03,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 3263
+        }
+      }
+    }
+  },
+  "elapsed_s": 28.45
+}

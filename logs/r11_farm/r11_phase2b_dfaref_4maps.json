@@ -1,0 +1,102 @@
+{
+  "checkpoints": {
+    "v5_macro_farm_v2_s1/ckpt_u700": {
+      "path": "checkpoints_r11_farm\\v5_macro_farm_v2_s1\\ckpt_u700.pt",
+      "update": 700,
+      "bias": {
+        "bias_place_farm": -0.10547,
+        "rank_place_farm": 51,
+        "num_types": 52,
+        "bias_min": -0.12402,
+        "bias_max": 0.14453
+      },
+      "maps": {
+        "offside": {
+          "map": "offside",
+          "games": 400,
+          "wins": 400,
+          "draws": 0,
+          "losses": 0,
+          "score": 1.0,
+          "ci95_lo": 1.0,
+          "ci95_hi": 1.0,
+          "avg_round": 13.0,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 16415
+        },
+        "concrete_alley": {
+          "map": "concrete_alley",
+          "games": 100,
+          "wins": 99,
+          "draws": 0,
+          "losses": 1,
+          "score": 0.99,
+          "ci95_lo": 0.97,
+          "ci95_hi": 1.0,
+          "avg_round": 13.02,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 3470
+        },
+        "water_hazard": {
+          "map": "water_hazard",
+          "games": 100,
+          "wins": 82,
+          "draws": 0,
+          "losses": 18,
+          "score": 0.82,
+          "ci95_lo": 0.74,
+          "ci95_hi": 0.89,
+          "avg_round": 13.42,
+          "r18_pct": 5.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 1313
+        },
+        "battle_park": {
+          "map": "battle_park",
+          "games": 100,
+          "wins": 84,
+          "draws": 0,
+          "losses": 16,
+          "score": 0.84,
+          "ci95_lo": 0.77,
+          "ci95_hi": 0.91,
+          "avg_round": 13.21,
+          "r18_pct": 0.0,
+          "r20_pct": 0.0,
+          "farm_pct": 0.0,
+          "max_farms": 0.0,
+          "upg_farm_p1": 0.0,
+          "max_20_plus": 0.0,
+          "max_30_plus": 0.0,
+          "p_place_farm_r1_4": 0.0,
+          "emp_place_farm_r1_4": 0.0,
+          "pf_legal_steps_r1_4": 4155
+        }
+      }
+    }
+  },
+  "elapsed_s": 13.77
+}
