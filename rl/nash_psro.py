@@ -684,6 +684,208 @@ def solve_dual_view_equilibrium(
     }
 
 
+def _solve_asymmetric_minimax_mw(M_AS: np.ndarray, n_iters: int = 30000) -> np.ndarray:
+    """
+    Two-player Regret Matching+ fallback for asymmetric minimax:
+      min_{p in Delta(S)} max_{a in A} (M_AS @ p)_a
+    """
+    na, ns = M_AS.shape
+    reg_p = np.zeros((ns,), dtype=np.float64)
+    reg_q = np.zeros((na,), dtype=np.float64)
+    avg_p = np.zeros((ns,), dtype=np.float64)
+    p = np.full((ns,), 1.0 / float(ns), dtype=np.float64)
+    q = np.full((na,), 1.0 / float(na), dtype=np.float64)
+    for it in range(1, int(n_iters) + 1):
+        # Defender p minimizes loss_p = q @ M_AS -> utility = -loss_p
+        u_p = -(q @ M_AS)
+        val_p = float(p @ u_p)
+        reg_p = np.maximum(0.0, reg_p + (u_p - val_p))
+        sp = float(reg_p.sum())
+        p = (reg_p / sp) if sp > 1e-12 else np.full((ns,), 1.0 / float(ns), dtype=np.float64)
+
+        # Attacker q maximizes u_q = M_AS @ p
+        u_q = M_AS @ p
+        val_q = float(q @ u_q)
+        reg_q = np.maximum(0.0, reg_q + (u_q - val_q))
+        sq = float(reg_q.sum())
+        q = (reg_q / sq) if sq > 1e-12 else np.full((na,), 1.0 / float(na), dtype=np.float64)
+
+        avg_p += float(it) * p
+    avg_p = np.clip(avg_p, 0.0, None)
+    s_avg = float(avg_p.sum())
+    return (avg_p / s_avg) if s_avg > 0.0 else np.full((ns,), 1.0 / float(ns), dtype=np.float64)
+
+
+def solve_restricted_minimax_deploy(
+    payoff_matrix: np.ndarray,
+    eligible_indices: Sequence[int],
+    attacker_indices: Optional[Sequence[int]] = None,
+    *,
+    names: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Solves the Asymmetric Restricted-Support Minimax Deployment LP:
+      min_{p in Delta(S), t}  t
+      subject to  M_{A, S} p <= t * 1
+    where `S = eligible_indices` (vetted generalist defenders) and
+    `A = attacker_indices` (e.g. ALL neural policies including unrestricted `--mode 0` exploiters).
+
+    Uses the exact Charnes-Cooper transformation (`B = M_{A,S} + shift >= 1`, `y = p / (t + shift)`):
+      min_{y >= 0, s >= 0} -1^T y  subject to  B y + s = 1
+    solved via pure-NumPy Two-Phase Simplex (`_simplex_min_lp`), with Regret Matching+ fallback.
+    """
+    M = _validate_and_symmetrize_payoff(payoff_matrix)
+    k = M.shape[0]
+    if k == 0:
+        raise ValueError("payoff_matrix must be non-empty")
+
+    S = list(dict.fromkeys(int(i) for i in eligible_indices))
+    if not S:
+        raise ValueError("eligible_indices must be non-empty")
+    for idx in S:
+        if idx < 0 or idx >= k:
+            raise ValueError(f"eligible index {idx} out of bounds for matrix size {k}")
+
+    if attacker_indices is None:
+        A = list(range(k))
+    else:
+        A = list(dict.fromkeys(int(i) for i in attacker_indices))
+        if not A:
+            raise ValueError("attacker_indices must be non-empty")
+        for idx in A:
+            if idx < 0 or idx >= k:
+                raise ValueError(f"attacker index {idx} out of bounds for matrix size {k}")
+
+    M_AS = M[np.ix_(A, S)]
+    na, ns = M_AS.shape
+
+    if ns == 1:
+        p_sub = np.ones((1,), dtype=np.float64)
+        solver_name = "trivial"
+    else:
+        shift = 1.0 + max(0.0, float(-np.min(M_AS)))
+        B = M_AS + shift  # strictly >= 1.0
+        c_lp = np.concatenate((-np.ones((ns,), dtype=np.float64), np.zeros((na,), dtype=np.float64)))
+        A_eq = np.concatenate((B, np.eye(na, dtype=np.float64)), axis=1)
+        b_eq = np.ones((na,), dtype=np.float64)
+        sol = _simplex_min_lp(c_lp, A_eq, b_eq)
+        if sol is not None and float(np.sum(np.clip(sol[:ns], 0.0, None))) > 1e-12:
+            y = np.clip(sol[:ns], 0.0, None)
+            y = np.where(y < 1e-12, 0.0, y)
+            ysum = float(np.sum(y))
+            p_sub = (y / ysum) if ysum > 0.0 else np.full((ns,), 1.0 / float(ns), dtype=np.float64)
+            solver_name = "simplex_lp"
+        else:
+            p_sub = _solve_asymmetric_minimax_mw(M_AS)
+            p_sub = np.where(p_sub < 1e-12, 0.0, p_sub)
+            ps = float(np.sum(p_sub))
+            p_sub = (p_sub / ps) if ps > 0.0 else np.full((ns,), 1.0 / float(ns), dtype=np.float64)
+            solver_name = "multiplicative_weights"
+
+    weights = np.zeros((k,), dtype=np.float64)
+    for local_i, global_i in enumerate(S):
+        weights[global_i] = float(p_sub[local_i])
+
+    att_wrs = M_AS @ p_sub
+    worst_local = int(np.argmax(att_wrs))
+    worst_attacker_idx = int(A[worst_local])
+    minimax_attacker_wr = float(att_wrs[worst_local])
+    s2 = float(np.sum(np.square(p_sub, dtype=np.float64)))
+    eff_support = (1.0 / s2) if s2 > 0.0 else 0.0
+
+    out: Dict[str, Any] = {
+        "weights": weights,
+        "minimax_attacker_wr": minimax_attacker_wr,
+        "worst_attacker_idx": worst_attacker_idx,
+        "eff_support": eff_support,
+        "eligible_indices": list(S),
+        "attacker_indices": list(A),
+        "attacker_wrs": att_wrs,
+        "attacker_wr_by_idx": {int(a_i): float(wr) for a_i, wr in zip(A, att_wrs.tolist())},
+        "solver": solver_name,
+    }
+    if names is not None:
+        labels = [str(nm) for nm in names]
+        if len(labels) != k:
+            raise ValueError(f"Expected {k} strategy names, got {len(labels)}")
+        out["weights_by_name"] = {labels[i]: float(weights[i]) for i in range(k)}
+        out["attacker_wr_by_name"] = {labels[a_i]: float(wr) for a_i, wr in zip(A, att_wrs.tolist())}
+        out["worst_attacker_name"] = labels[worst_attacker_idx]
+        out["eligible_names"] = [labels[i] for i in S]
+        out["attacker_names"] = [labels[i] for i in A]
+    return out
+
+
+def _serialize_deploy_minimax(
+    dm: Mapping[str, Any],
+    names: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Converts a `solve_restricted_minimax_deploy` dict into a JSON-safe payload for `meta.deploy_minimax`."""
+    raw_w = dm.get("weights")
+    if isinstance(raw_w, Mapping):
+        weights_out: Any = {str(k_w): round(float(v_w), 8) for k_w, v_w in raw_w.items()}
+    else:
+        w_arr = np.asarray(raw_w, dtype=np.float64).reshape(-1)
+        if "weights_by_name" in dm and isinstance(dm["weights_by_name"], Mapping):
+            weights_out = {str(k_w): round(float(v_w), 8) for k_w, v_w in dm["weights_by_name"].items()}
+        elif names is not None and len(names) == int(w_arr.shape[0]):
+            weights_out = {str(lb): round(float(w), 8) for lb, w in zip(names, w_arr.tolist())}
+        else:
+            weights_out = [round(float(w), 8) for w in w_arr.tolist()]
+
+    eligible_indices = [int(i) for i in dm.get("eligible_indices", [])]
+    attacker_indices = [int(i) for i in dm.get("attacker_indices", [])]
+    minimax_wr = float(dm.get("minimax_attacker_wr", 0.5))
+    worst_idx = int(dm.get("worst_attacker_idx", 0))
+    eff_sup = float(dm.get("eff_support", 0.0))
+
+    out: Dict[str, Any] = {
+        "solver": str(dm.get("solver", "simplex_lp")),
+        "minimax_attacker_wr": round(minimax_wr, 6),
+        "minimax_attacker_wr_pct": round(100.0 * minimax_wr, 4),
+        "worst_attacker_idx": worst_idx,
+        "eff_support": round(eff_sup, 6),
+        "eligible_indices": eligible_indices,
+        "attacker_indices": attacker_indices,
+        "weights": weights_out,
+    }
+
+    if "worst_attacker_name" in dm:
+        out["worst_attacker_name"] = str(dm["worst_attacker_name"])
+    elif names is not None and 0 <= worst_idx < len(names):
+        out["worst_attacker_name"] = str(names[worst_idx])
+
+    if "eligible_names" in dm:
+        out["eligible_names"] = [str(x) for x in dm["eligible_names"]]
+    elif names is not None and all(0 <= i < len(names) for i in eligible_indices):
+        out["eligible_names"] = [str(names[i]) for i in eligible_indices]
+
+    if "attacker_names" in dm:
+        out["attacker_names"] = [str(x) for x in dm["attacker_names"]]
+    elif names is not None and all(0 <= i < len(names) for i in attacker_indices):
+        out["attacker_names"] = [str(names[i]) for i in attacker_indices]
+
+    if "attacker_wr_by_name" in dm and isinstance(dm["attacker_wr_by_name"], Mapping):
+        out["attacker_wr_vs_deploy"] = {
+            str(k_a): round(float(v_a), 6) for k_a, v_a in dm["attacker_wr_by_name"].items()
+        }
+    elif "attacker_wr_vs_deploy" in dm and isinstance(dm["attacker_wr_vs_deploy"], Mapping):
+        out["attacker_wr_vs_deploy"] = {
+            str(k_a): round(float(v_a), 6) for k_a, v_a in dm["attacker_wr_vs_deploy"].items()
+        }
+    elif "attacker_wrs" in dm:
+        a_wrs = np.asarray(dm["attacker_wrs"], dtype=np.float64).reshape(-1)
+        if names is not None and all(0 <= i < len(names) for i in attacker_indices) and len(attacker_indices) == a_wrs.shape[0]:
+            out["attacker_wr_vs_deploy"] = {
+                str(names[i]): round(float(wr), 6) for i, wr in zip(attacker_indices, a_wrs.tolist())
+            }
+        else:
+            out["attacker_wr_vs_deploy"] = {
+                str(i): round(float(wr), 6) for i, wr in zip(attacker_indices, a_wrs.tolist())
+            }
+    return out
+
+
 # =============================================================================
 # 2. Incremental Payoff Matrix Cache (`payoff_matrix.json`)
 # =============================================================================
@@ -1007,6 +1209,7 @@ def export_v5_payoff_json(
     qre_tau: Optional[float] = None,
     exact_nash_lp: Optional[Mapping[str, Any]] = None,
     neural_only_qre: Optional[Mapping[str, Any]] = None,
+    deploy_minimax: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Exports a payoff JSON file 100% schema-compatible with:
@@ -1113,6 +1316,8 @@ def export_v5_payoff_json(
             meta_out["exact_nash_lp"] = solve_symmetric_nash(M, n_boot=0).to_dict(labels)
     if neural_only_qre is not None:
         meta_out["neural_only_qre"] = dict(neural_only_qre)
+    if deploy_minimax is not None:
+        meta_out["deploy_minimax"] = _serialize_deploy_minimax(deploy_minimax, labels)
 
     payload: Dict[str, Any] = {
         "timestamp_utc": _utc_now(),
@@ -1149,15 +1354,23 @@ def prune_population(
     nash_weights: Union[Sequence[float], Mapping[str, float]],
     max_size: int = 12,
     min_nash: float = 0.01,
+    *,
+    payoff_matrix: Optional[Any] = None,
+    unpin_dead_anchors: bool = False,
+    dead_anchor_max_nash: float = 0.001,
+    dead_anchor_max_wr_vs_latest: float = 0.35,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Prunes a PSRO population down to `max_size` while strictly preserving:
       1. Every strategy with `nash_weight >= min_nash` (NEVER FIFO-deletes Nash support!)
-      2. Every anchor benchmark (`entry.get("is_anchor", False)` or `entry.get("role") == "anchor"`)
+      2. Every fixed bot anchor (`dfa_ref` / `is_fixed_bot_member`) permanently, and every
+         anchor benchmark (`entry.get("is_anchor", False)` or `entry.get("role") == "anchor"`)
+         UNLESS `unpin_dead_anchors=True` AND it is a non-`dfa_ref` Gen-0 anchor with
+         `nash_weight < dead_anchor_max_nash` AND `mean_wr_vs_latest_gen < dead_anchor_max_wr_vs_latest`
       3. Every entry from the latest generation (`entry.get("generation") == max_gen`)
 
     If the union of protected strategies already exceeds `max_size`, all protected
-    strategies are retained (safety invariant: Nash support & anchors are never dropped).
+    strategies are retained (safety invariant: Nash support & pinned anchors are never dropped).
     Returns `(kept_entries, pruned_entries)` preserving original relative order.
     """
     n = len(entries)
@@ -1174,24 +1387,58 @@ def prune_population(
 
     gens = [int(e.get("generation", 0)) for e in items]
     max_gen = max(gens)
+    latest_indices = [j for j, g_j in enumerate(gens) if g_j == max_gen]
+
+    M_arr: Optional[np.ndarray] = None
+    if payoff_matrix is not None:
+        M_cand = np.asarray(payoff_matrix, dtype=np.float64)
+        if M_cand.shape == (n, n):
+            M_arr = M_cand
+
+    mean_wr_vs_latest: Dict[int, Optional[float]] = {}
+    for i, e in enumerate(items):
+        if max_gen > 0 and M_arr is not None:
+            opp_latest = [j for j in latest_indices if j != i]
+            mean_wr_vs_latest[i] = float(np.mean([M_arr[i, j] for j in opp_latest])) if opp_latest else None
+        elif "mean_wr_vs_latest_gen" in e and e["mean_wr_vs_latest_gen"] is not None:
+            mean_wr_vs_latest[i] = float(e["mean_wr_vs_latest_gen"])
+        else:
+            mean_wr_vs_latest[i] = None
 
     protected_idx: set[int] = set()
     for i, (e, w) in enumerate(zip(items, w_list)):
+        is_fixed_bot = is_fixed_bot_member(e) or str(e.get("name", "")).strip().lower() == DFA_REF_MEMBER_NAME
         is_anchor = bool(e.get("is_anchor", False)) or str(e.get("role", "")).lower() == "anchor"
-        is_latest = int(e.get("generation", 0)) == max_gen
+        gen_i = int(e.get("generation", 0))
+        is_latest = gen_i == max_gen
         in_support = float(w) >= float(min_nash)
-        if is_anchor or is_latest or in_support:
+
+        is_dead_gen0_anchor = False
+        if (
+            unpin_dead_anchors
+            and is_anchor
+            and (not is_fixed_bot)
+            and gen_i == 0
+            and max_gen > 0
+            and float(w) < float(dead_anchor_max_nash)
+        ):
+            wr_lat = mean_wr_vs_latest.get(i)
+            if wr_lat is not None and wr_lat < float(dead_anchor_max_wr_vs_latest):
+                is_dead_gen0_anchor = True
+
+        if is_fixed_bot or is_latest or in_support or (is_anchor and not is_dead_gen0_anchor):
             protected_idx.add(i)
 
     if n <= max_size or len(protected_idx) >= max_size:
         keep_set = set(range(n)) if n <= max_size else protected_idx
     else:
-        # Rank expendable candidates by (nash_weight DESC, generation DESC, ev_vs_nash DESC, index DESC)
+        # Rank expendable candidates by (nash_weight DESC, generation DESC, mean_wr_vs_latest DESC, ev_vs_nash DESC, index DESC)
         expendable = [i for i in range(n) if i not in protected_idx]
         expendable.sort(
             key=lambda i: (
                 w_list[i],
                 int(items[i].get("generation", 0)),
+                float(mean_wr_vs_latest[i]) if mean_wr_vs_latest[i] is not None else float(items[i].get("ev_vs_nash", 0.5)),
                 float(items[i].get("ev_vs_nash", 0.5)),
                 i,
             ),

@@ -27,7 +27,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -38,6 +38,7 @@ if str(REPO_ROOT) not in sys.path:
 from rl.nash_psro import (
     DFA_REF_MEMBER_NAME,
     PayoffMatrixCache,
+    _serialize_deploy_minimax,
     check_exploiter_hygiene,
     evaluate_exploiter_vs_nash_mixture,
     export_v5_payoff_json,
@@ -47,6 +48,7 @@ from rl.nash_psro import (
     sha256_file,
     solve_dual_view_equilibrium,
     solve_qre_equilibrium,
+    solve_restricted_minimax_deploy,
     solve_symmetric_nash,
 )
 
@@ -151,6 +153,7 @@ def _build_main_train_cmd(
     mode: int = 23,
     actor_adam_eps: float = 1e-5,
     allow_hash_mismatch: bool = True,
+    fork_include_bots: bool = False,
     rand_lock: bool = False,
     rand_lock_anneal_start: int = 0,
     rand_lock_anneal_end: int = -1,
@@ -228,6 +231,8 @@ def _build_main_train_cmd(
             ])
         if fork_archive and fork_prob > 0.0:
             cmd.extend(["--fork-archive", fork_archive, "--fork-prob", f"{fork_prob:.3f}", "--fork-burnin", "12"])
+        if fork_include_bots:
+            cmd.append("--fork-include-bots")
         if rand_lock:
             cmd.extend([
                 "--rand-lock",
@@ -551,6 +556,63 @@ def _sync_league_dir(league_dir: Path, population: Sequence[Dict[str, Any]], *, 
     return paths_map
 
 
+def _extract_weight_array(weights_or_res: Any) -> np.ndarray:
+    if hasattr(weights_or_res, "weights"):
+        raw = weights_or_res.weights
+    elif isinstance(weights_or_res, Mapping) and "weights" in weights_or_res:
+        raw = weights_or_res["weights"]
+    else:
+        raw = weights_or_res
+    return np.asarray(raw, dtype=np.float64).reshape(-1)
+
+
+def select_primary_main(
+    trained_mains: Sequence[Dict[str, Any]],
+    population: Sequence[Dict[str, Any]],
+    nash_post_main: Any,
+    h2h_post_main: Any,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    Selects the strongest main trained in the current generation (`trained_mains`)
+    using post-main meta-game weights, breaking ties by highest off-diagonal mean WR
+    vs the post-main population (then deterministic name).
+    Used for both `exp_g{g}_self` initialization and `g{g}_canary_baked_w`.
+    """
+    if not trained_mains:
+        raise ValueError("Cannot select primary_main from empty trained_mains")
+    k = len(population)
+    weights = _extract_weight_array(nash_post_main)
+    if weights.shape[0] != k:
+        raise ValueError(f"nash_post_main weights length {weights.shape[0]} != population size {k}")
+    M = np.asarray(h2h_post_main, dtype=np.float64)
+    if M.shape != (k, k):
+        raise ValueError(f"h2h_post_main shape {M.shape} != ({k}, {k})")
+
+    name_to_idx = {str(e.get("name", "")): i for i, e in enumerate(population)}
+    scored: List[Tuple[Tuple[float, float, str], Dict[str, Any], Dict[str, Any]]] = []
+    for m in trained_mains:
+        nm = str(m.get("name", ""))
+        if nm not in name_to_idx:
+            raise KeyError(f"trained_main '{nm}' not found in post-main population")
+        idx = name_to_idx[nm]
+        w_val = float(weights[idx])
+        mean_wr = float((float(np.sum(M[idx])) - float(M[idx, idx])) / float(k - 1)) if k > 1 else 0.5
+        key = (-round(w_val, 9), -round(mean_wr, 9), nm)
+        info = {
+            "index": int(idx),
+            "name": nm,
+            "path": str(m.get("path", "")),
+            "generation": int(m.get("generation", 0)),
+            "post_main_weight": round(w_val, 6),
+            "mean_wr_vs_pool": round(mean_wr, 6),
+        }
+        scored.append((key, m, info))
+
+    scored.sort(key=lambda t: t[0])
+    _, best_main, best_info = scored[0]
+    return best_main, best_info
+
+
 def select_main_init_member(
     population: Sequence[Dict[str, Any]],
     nash_res: Any,
@@ -574,8 +636,7 @@ def select_main_init_member(
     if k == 0:
         raise ValueError("Cannot select main initializer from an empty population")
 
-    weights_raw = nash_res.weights if hasattr(nash_res, "weights") else nash_res
-    weights = np.asarray(weights_raw, dtype=np.float64).reshape(-1)
+    weights = _extract_weight_array(nash_res)
     if weights.shape[0] != k:
         raise ValueError(f"nash weights length {weights.shape[0]} != population size {k}")
 
@@ -642,26 +703,31 @@ def select_seed_init_members(
     num_seeds: int,
     *,
     distinct_seed_inits: bool = False,
+    deploy_minimax: Optional[Mapping[str, Any]] = None,
     min_non_brittle_mean_wr: float = 0.50,
     min_non_brittle_worst_wr: float = 0.25,
 ) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """
     Selects initializer checkpoints for each main training seed:
+      - STRICTLY FORBIDS initializing `role == "main"` seeds from `role.startswith("exploiter")`
+        (whenever any non-exploiter neural member exists) so brittle `--mode 0` exploiters
+        never contaminate main seeds' late-game / OOD generalization basins.
+      - When `deploy_minimax` is supplied, ranks vetted non-exploiter members by
+        `deploy_minimax["weights"]` (else `nash_res`), breaking ties by highest mean WR
+        vs pool -> newest generation -> deterministic name.
       - When `distinct_seed_inits=False` (default): every seed uses `select_main_init_member`.
-      - When `distinct_seed_inits=True`:
-          * `s1` uses `select_main_init_member` (top main).
-          * `s2+` pick the highest-ranked distinct member from non-brittle exploiters
-            (`mean_wr_vs_pool >= 0.50` and `min_wr_vs_pool >= 0.25`) or runner-up mains,
-            falling back to remaining distinct anchors / members if none qualify.
+      - When `distinct_seed_inits=True`: picks top-K distinct vetted non-exploiter members
+        (`role == "main"` first, falling back to non-bot anchors; never exploiters).
     """
+    _ = (min_non_brittle_mean_wr, min_non_brittle_worst_wr)
     n_s = max(1, int(num_seeds))
-    s1_member, s1_info = select_main_init_member(population, nash_res, h2h_matrix)
+    rank_source = deploy_minimax if (deploy_minimax is not None and "weights" in deploy_minimax) else nash_res
+    s1_member, s1_info = select_main_init_member(population, rank_source, h2h_matrix)
     if not distinct_seed_inits or n_s == 1 or len(population) <= 1:
         return [(s1_member, dict(s1_info)) for _ in range(n_s)]
 
     k = len(population)
-    weights_raw = nash_res.weights if hasattr(nash_res, "weights") else nash_res
-    weights = np.asarray(weights_raw, dtype=np.float64).reshape(-1)
+    weights = _extract_weight_array(rank_source)
     M = np.asarray(h2h_matrix, dtype=np.float64)
 
     mean_wrs: Dict[int, float] = {}
@@ -684,26 +750,24 @@ def select_seed_init_members(
     used_indices = {int(s1_info["index"])}
 
     for _ in range(1, n_s):
-        remaining = [i for i in range(k) if i not in used_indices and not is_fixed_bot_member(population[i])]
+        # Strictly exclude fixed bots AND all role.startswith("exploiter") members!
+        remaining = [
+            i
+            for i in range(k)
+            if i not in used_indices
+            and (not is_fixed_bot_member(population[i]))
+            and (not str(population[i].get("role", "")).strip().lower().startswith("exploiter"))
+        ]
         if not remaining:
             chosen_list.append((s1_member, dict(s1_info)))
             continue
 
-        # Preferred pool for s2+: non-brittle exploiters OR runner-up mains
-        preferred = []
-        for i in remaining:
-            role_i = str(population[i].get("role", "")).strip().lower()
-            if role_i == "main":
-                preferred.append(i)
-            elif role_i.startswith("exploiter") and (
-                mean_wrs[i] >= float(min_non_brittle_mean_wr)
-                and min_wrs[i] >= float(min_non_brittle_worst_wr)
-            ):
-                preferred.append(i)
-
-        if preferred:
-            cand_pool = preferred
-            pool_tag = "non_brittle_exploiter_or_main"
+        mains_rem = [
+            i for i in remaining if str(population[i].get("role", "")).strip().lower() == "main"
+        ]
+        if mains_rem:
+            cand_pool = mains_rem
+            pool_tag = "main"
         else:
             anchors_rem = [
                 i
@@ -716,7 +780,7 @@ def select_seed_init_members(
                 pool_tag = "anchor_fallback"
             else:
                 cand_pool = remaining
-                pool_tag = "all_fallback"
+                pool_tag = "non_exploiter_fallback"
 
         best_i = min(cand_pool, key=_rank_key)
         used_indices.add(best_i)
@@ -946,11 +1010,35 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--seed-pool-dir", default="")
     p.add_argument("--fork-archive", default="")
     p.add_argument("--fork-prob", type=float, default=0.25)
+    p.add_argument(
+        "--fork-include-bots",
+        action="store_true",
+        help="Pass --fork-include-bots to V5 main trainers so bot-mode slots (e.g. DfaRef) participate in late-game forks",
+    )
     p.add_argument("--baked-w-ckpt", default="checkpoints_step0/v4_bc_weighted_baked.pt", help="Held-out benchmark-only canary")
     p.add_argument("--eval-games", type=int, default=400)
     p.add_argument("--eval-seed-start", type=int, default=110001)
     p.add_argument("--max-pop-size", type=int, default=12)
     p.add_argument("--min-nash-weight", type=float, default=0.01)
+    p.add_argument(
+        "--unpin-dead-anchors",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Allow pruning non-dfa_ref Gen-0 anchors with nash_weight < 0.001 and mean_wr_vs_latest_gen < 0.35 when population > max_pop_size (default: True)",
+    )
+    p.add_argument(
+        "--attack-deploy-minimax",
+        "--deploy-minimax-attack",
+        dest="attack_deploy_minimax",
+        action="store_true",
+        help="When deploy_minimax.eff_support >= 1.8, Step 3 exploiters attack deploy_minimax directly",
+    )
+    p.add_argument(
+        "--deploy-minimax-min-eff-support",
+        type=float,
+        default=1.8,
+        help="Minimum deploy_minimax eff_support required to switch Step 3 exploiters to deploy_minimax (default: 1.8)",
+    )
     p.add_argument("--data-dir", default="data")
     p.add_argument("--map-path", default="data/maps/offside.toml")
     p.add_argument(
@@ -997,7 +1085,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument(
         "--distinct-seed-inits",
         action="store_true",
-        help="Initialize s1 from top main and s2+ from top non-brittle exploiter / runner-up main",
+        help="Initialize s1..sK from top-K distinct vetted non-exploiter members (mains first, anchors fallback; forbids exploiters)",
     )
     p.add_argument("--type-explore-eps", type=float, default=0.0, help="Optional pure-RL --type-explore-eps passthrough to V5 main trainers")
     p.add_argument("--type-explore-eps-end", type=float, default=-1.0)
@@ -1071,6 +1159,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         payoff_json_out: Path,
         boot_seed_offset: int,
         neural_payoff_json_out: Optional[Path] = None,
+        deploy_minimax_payoff_json_out: Optional[Path] = None,
     ) -> Tuple[Any, np.ndarray, int, int, List[str], Dict[str, Any]]:
         shas = [e["sha256"] for e in pop_list]
         names = [e["name"] for e in pop_list]
@@ -1212,6 +1301,35 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             if dual["has_fixed_bot"]
             else None
         )
+
+        # Asymmetric Restricted-Support Minimax Deploy:
+        #   eligible = vetted generalist mains (fallback to non-exploiter neural anchors pre-Gen-1)
+        #   attackers = ALL neural policies (including all unrestricted --mode 0 exploiters)
+        neural_indices = list(dual["neural_indices"])
+        main_neural_indices = [
+            i for i in neural_indices if str(pop_list[i].get("role", "")).strip().lower() == "main"
+        ]
+        non_exp_neural_indices = [
+            i
+            for i in neural_indices
+            if not str(pop_list[i].get("role", "")).strip().lower().startswith("exploiter")
+        ]
+        eligible_dm_indices = (
+            main_neural_indices
+            if main_neural_indices
+            else (non_exp_neural_indices if non_exp_neural_indices else neural_indices)
+        )
+        dm_full: Optional[Dict[str, Any]] = None
+        if eligible_dm_indices and neural_indices:
+            dm_full = solve_restricted_minimax_deploy(
+                M_mat,
+                eligible_indices=eligible_dm_indices,
+                attacker_indices=neural_indices,
+                names=names,
+            )
+        dual["deploy_minimax"] = dm_full
+        dual["deploy_minimax_has_mains"] = bool(main_neural_indices)
+
         p_map = _sync_league_dir(league_dir_out, pop_list, dry_run=args.dry_run)
         export_v5_payoff_json(
             payoff_json_out,
@@ -1233,6 +1351,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             qre_tau=qre_tau_val if meta_solver_mode == "qre" else None,
             exact_nash_lp=exact_lp_dict,
             neural_only_qre=neural_only_qre_dict,
+            deploy_minimax=dm_full,
         )
         if neural_payoff_json_out is not None:
             dep_sol = dual["deploy_qre"]
@@ -1257,6 +1376,36 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 meta_solver=meta_solver_mode,
                 qre_tau=qre_tau_val if meta_solver_mode == "qre" else None,
                 exact_nash_lp=(dep_lp.to_dict(dep_names) if meta_solver_mode == "qre" else None),
+                deploy_minimax=dm_full,
+            )
+        if deploy_minimax_payoff_json_out is not None and dm_full is not None and neural_indices:
+            dep_names = dual["deploy_qre_names"]
+            M_n = dual["neural_matrix"]
+            full_to_neural = {orig_i: ni for ni, orig_i in enumerate(neural_indices)}
+            dm_neural_elig = [full_to_neural[i] for i in eligible_dm_indices if i in full_to_neural]
+            dm_neural = solve_restricted_minimax_deploy(
+                M_n,
+                eligible_indices=dm_neural_elig,
+                attacker_indices=list(range(len(dep_names))),
+                names=dep_names,
+            )
+            dual["deploy_minimax_neural"] = dm_neural
+            export_v5_payoff_json(
+                deploy_minimax_payoff_json_out,
+                dep_names,
+                dm_neural["weights"],
+                M_n,
+                meta={
+                    "generation": g_num,
+                    "phase": f"{phase_tag}_deploy_minimax",
+                    "sim_hash": sim_hash,
+                    "mask_version": mask_version,
+                    "games_per_pair": args.eval_games,
+                    "solver": f"deploy_minimax_{dm_neural['solver']}",
+                    "paths": p_map,
+                    "view": "deploy_minimax",
+                },
+                deploy_minimax=dm_neural,
             )
         return meta_sol, M_mat, hits, len(missing), names, dual
 
@@ -1281,12 +1430,20 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         # ------------------------------------------------------------------
         # Step 2: Main Best-Response Training (multi-seed, mode=23, shaping=0)
         # ------------------------------------------------------------------
+        use_dm_for_seed_init = (
+            bool(dual_pre.get("deploy_minimax_has_mains"))
+            and (
+                bool(getattr(args, "distinct_seed_inits", False))
+                or bool(getattr(args, "attack_deploy_minimax", False))
+            )
+        )
         seed_init_pairs = select_seed_init_members(
             population,
             nash_res,
             M,
             len(args.seeds),
             distinct_seed_inits=bool(getattr(args, "distinct_seed_inits", False)),
+            deploy_minimax=(dual_pre.get("deploy_minimax") if use_dm_for_seed_init else None),
         )
         main_init_member, main_init_info = seed_init_pairs[0]
         seed_init_infos = [info for _, info in seed_init_pairs]
@@ -1333,6 +1490,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 v4_league_frac=float(args.v4_league_frac),
                 fork_archive=str(args.fork_archive),
                 fork_prob=float(args.fork_prob),
+                fork_include_bots=bool(getattr(args, "fork_include_bots", False)),
                 data_dir=args.data_dir,
                 map_paths=train_map_paths,
                 mode=train_mode,
@@ -1382,7 +1540,8 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         post_main_neural_payoff_json = (
             log_dir / f"payoff_gen{g}_post_main_neural.json" if use_dfa_ref_anchor else None
         )
-        nash_post_main, _, pm_hits, pm_misses, post_main_names, dual_post_main = _eval_and_solve_population(
+        post_main_deploy_minimax_json = log_dir / f"payoff_gen{g}_post_main_deploy_minimax.json"
+        nash_post_main, M_post_main, pm_hits, pm_misses, post_main_names, dual_post_main = _eval_and_solve_population(
             population,
             g_num=g,
             phase_tag="post_main",
@@ -1390,14 +1549,47 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             payoff_json_out=post_main_payoff_json,
             boot_seed_offset=10000,
             neural_payoff_json_out=post_main_neural_payoff_json,
-        )
-        exp_target_payoff_json = (
-            post_main_neural_payoff_json if post_main_neural_payoff_json is not None else post_main_payoff_json
+            deploy_minimax_payoff_json_out=post_main_deploy_minimax_json,
         )
         exp_target_pop = [m for m in population if not is_fixed_bot_member(m)]
-        exp_target_weights_map = dict(dual_post_main["deploy_qre_weights"])
+        dm_pm = dual_post_main.get("deploy_minimax")
+        dm_min_eff = float(getattr(args, "deploy_minimax_min_eff_support", 1.8))
+        use_dm_attack = (
+            bool(getattr(args, "attack_deploy_minimax", False))
+            and dm_pm is not None
+            and float(dm_pm["eff_support"]) >= dm_min_eff
+            and post_main_deploy_minimax_json.exists()
+        )
+        if use_dm_attack:
+            exp_target_payoff_json = post_main_deploy_minimax_json
+            exp_target_weights_map = {
+                post_main_names[i]: float(dm_pm["weights"][i]) for i in dual_post_main["neural_indices"]
+            }
+            exp_target_mode = "deploy_minimax"
+            _log(
+                log_dir,
+                f"[Gen {g}] Step 3 exploiters attacking deploy_minimax "
+                f"(eff_support={float(dm_pm['eff_support']):.3f} >= {dm_min_eff:.2f}, "
+                f"minimax_attacker_wr={100.0 * float(dm_pm['minimax_attacker_wr']):.2f}%) "
+                f"-> {post_main_deploy_minimax_json.name}",
+            )
+        else:
+            exp_target_payoff_json = (
+                post_main_neural_payoff_json if post_main_neural_payoff_json is not None else post_main_payoff_json
+            )
+            exp_target_weights_map = dict(dual_post_main["deploy_qre_weights"])
+            exp_target_mode = "deploy_qre"
 
-        primary_main = trained_mains[0]
+        primary_main, primary_main_info = select_primary_main(
+            trained_mains, population, nash_post_main, M_post_main
+        )
+        _log(
+            log_dir,
+            f"[Gen {g}] Selected primary_main={primary_main_info['name']} "
+            f"(post_main_w={100.0 * primary_main_info['post_main_weight']:.2f}%, "
+            f"mean_wr_vs_pool={100.0 * primary_main_info['mean_wr_vs_pool']:.2f}%) "
+            f"for exp_g{g}_self & canary",
+        )
         cross_init = _select_cross_basin_init(
             population,
             nash_post_main.weights,
@@ -1407,7 +1599,8 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
 
         # ------------------------------------------------------------------
         # Step 3: 2 Fresh 85.2M Exploiters (1 self-seeded, 1 cross-basin)
-        #         trained & scored vs UPDATED Post-Main NEURAL-ONLY Mixture
+        #         trained on pure eval_map_paths (Offside) & scored vs
+        #         UPDATED Post-Main NEURAL-ONLY / deploy_minimax Mixture
         # ------------------------------------------------------------------
         exploiter_specs = [
             ("self", f"exp_g{g}_self", primary_main["path"], primary_main["name"], int(args.seeds[0]) + 10000 + g * 10),
@@ -1437,7 +1630,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 enable_reserve=bool(args.enable_reserve),
                 enable_multi_wait=bool(args.enable_multi_wait),
                 data_dir=args.data_dir,
-                map_paths=train_map_paths,
+                map_paths=eval_map_paths,
                 actor_adam_eps=actor_adam_eps,
                 allow_hash_mismatch=allow_hash_mismatch,
             )
@@ -1625,7 +1818,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             population.extend(admitted_exploiters)
             end_league_dir = work_dir / f"gen{g}_end_league"
             end_payoff_json = log_dir / f"payoff_gen{g}_end.json"
-            nash_end, _, _, _, end_names, dual_end = _eval_and_solve_population(
+            nash_end, M_end, _, _, end_names, dual_end = _eval_and_solve_population(
                 population,
                 g_num=g,
                 phase_tag="end",
@@ -1635,18 +1828,35 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             )
             weight_map_cur = {nm: float(w) for nm, w in zip(end_names, nash_end.weights.tolist())}
             nash_end_dict = nash_end.to_dict(end_names)
+            M_end_cur = M_end
+            end_names_cur = end_names
         else:
             weight_map_cur = {nm: float(w) for nm, w in zip(post_main_names, nash_post_main.weights.tolist())}
             nash_end_dict = nash_post_main.to_dict(post_main_names)
             dual_end = dual_post_main
+            M_end_cur = M_post_main
+            end_names_cur = post_main_names
 
         kept, pruned = prune_population(
             population,
             weight_map_cur,
             max_size=int(args.max_pop_size),
             min_nash=float(args.min_nash_weight),
+            payoff_matrix=M_end_cur,
+            unpin_dead_anchors=bool(getattr(args, "unpin_dead_anchors", True)),
         )
         population = kept
+
+        dm_pm_ser = (
+            _serialize_deploy_minimax(dual_post_main["deploy_minimax"], post_main_names)
+            if dual_post_main.get("deploy_minimax") is not None
+            else None
+        )
+        dm_end_ser = (
+            _serialize_deploy_minimax(dual_end["deploy_minimax"], end_names_cur)
+            if dual_end.get("deploy_minimax") is not None
+            else None
+        )
 
         gen_reports.append(
             {
@@ -1657,16 +1867,21 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "pre_cache_misses": int(cache_misses),
                 "main_init": main_init_info,
                 "seed_inits": seed_init_infos,
+                "primary_main": primary_main_info,
+                "exploiter_target_mode": exp_target_mode,
                 "payoff_json": str(payoff_json_path),
                 "post_main_payoff_json": str(post_main_payoff_json),
                 "post_main_neural_payoff_json": str(post_main_neural_payoff_json) if post_main_neural_payoff_json else "",
+                "post_main_deploy_minimax_payoff_json": str(post_main_deploy_minimax_json),
                 "population_start": pop_start_snapshot,
                 "population_post_main": [dict(e) for e in (pop_start_snapshot + trained_mains)],
                 "nash": nash_res.to_dict(member_names),
                 "nash_post_main": nash_post_main.to_dict(post_main_names),
                 "deploy_qre_post_main": dual_post_main["deploy_qre"].to_dict(dual_post_main["deploy_qre_names"]),
+                "deploy_minimax_post_main": dm_pm_ser,
                 "nash_end": nash_end_dict,
                 "deploy_qre_end": dual_end["deploy_qre"].to_dict(dual_end["deploy_qre_names"]),
+                "deploy_minimax_end": dm_end_ser,
                 "mains_trained": trained_mains,
                 "exploiters": exploiter_reports,
                 "admitted_exploiters": [e["name"] for e in admitted_exploiters],
@@ -1698,6 +1913,10 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             "baked_w_ckpt": str(args.baked_w_ckpt),
             "max_pop_size": int(args.max_pop_size),
             "min_nash_weight": float(args.min_nash_weight),
+            "unpin_dead_anchors": bool(getattr(args, "unpin_dead_anchors", True)),
+            "attack_deploy_minimax": bool(getattr(args, "attack_deploy_minimax", False)),
+            "deploy_minimax_min_eff_support": float(getattr(args, "deploy_minimax_min_eff_support", 1.8)),
+            "fork_include_bots": bool(getattr(args, "fork_include_bots", False)),
             "meta_solver": str(getattr(args, "meta_solver", "nash")),
             "qre_tau": float(getattr(args, "qre_tau", 0.05)),
             "league_frac": float(getattr(args, "league_frac", 0.60)),

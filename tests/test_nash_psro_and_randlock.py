@@ -38,6 +38,7 @@ from rl.nash_psro import (
     prune_population,
     solve_dual_view_equilibrium,
     solve_qre_equilibrium,
+    solve_restricted_minimax_deploy,
     solve_symmetric_nash,
 )
 from rl.rand_lock import (
@@ -69,6 +70,7 @@ from scripts.run_nash_psro import (
     parse_args as psro_parse_args,
     run_orchestrator,
     select_main_init_member,
+    select_primary_main,
     select_seed_init_members,
 )
 
@@ -1471,7 +1473,7 @@ def test_r10_cross_basin_init_fix_and_distinct_seed_inits_and_psro_flags() -> No
     assert cross_lp["name"] != "v5_psro_g4_s2" and int(cross_lp["generation"]) < 4, cross_lp
 
     # 2. select_seed_init_members with --distinct-seed-inits on real Gen 4 end:
-    #    s1 = top main (v5_psro_g4_s1), s2 = top non-brittle exploiter (exp_g4_self)
+    #    R12 Bug C: strictly forbids role.startswith("exploiter") -> picks top-2 mains (g4_s1, g3_s2), NOT exp_g4_self!
     p_end = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "payoff_gen4_end.json"
     names_end, W_end, _ = _load_payoff_matrix_from_json(p_end)
     q_end = solve_qre_equilibrium(W_end, tau=0.05)
@@ -1490,7 +1492,8 @@ def test_r10_cross_basin_init_fix_and_distinct_seed_inits_and_psro_flags() -> No
 
     dist_inits = select_seed_init_members(pop_g4_end, q_end, W_end, num_seeds=2, distinct_seed_inits=True)
     assert dist_inits[0][0]["name"] == "v5_psro_g4_s1", dist_inits[0][1]
-    assert dist_inits[1][0]["name"] == "exp_g4_self", dist_inits[1][1]
+    assert dist_inits[1][0]["name"] == "v5_psro_g3_s2", dist_inits[1][1]
+    assert all(not m["role"].startswith("exploiter") for m, _ in dist_inits), dist_inits
 
     # 3. End-to-end dry-run with --meta-solver qre, --league-frac 0.75, --no-dual-selfplay, --distinct-seed-inits
     with tempfile.TemporaryDirectory() as td:
@@ -1994,8 +1997,8 @@ def test_phase1_run_nash_psro_multimap_mode27_dfa_ref_anchor_and_harvester() -> 
         return obs
 
     assert classify_farm_ladder_bucket(_make_obs(6, 800.0, [2]))[0] == "bucket_a_r5_7_20"
-    assert classify_farm_ladder_bucket(_make_obs(3, 750.0, [1]))[0] == "bucket_b_r3_4_10"
-    assert classify_farm_ladder_bucket(_make_obs(4, 750.0, [1, 2]))[0] is None  # has 2-0 already
+    assert classify_farm_ladder_bucket(_make_obs(3, 1200.0, [1]))[0] == "bucket_b_r3_4_10"
+    assert classify_farm_ladder_bucket(_make_obs(4, 1200.0, [1, 2]))[0] is None  # has 2-0 already
     assert classify_farm_ladder_bucket(_make_obs(1, 180.0, [0]))[0] == "bucket_c_r1_2_00"
     assert classify_farm_ladder_bucket(_make_obs(2, 350.0, [0]))[0] is None  # cash outside [100, 250]
 
@@ -2105,6 +2108,304 @@ def test_phase1_run_nash_psro_multimap_mode27_dfa_ref_anchor_and_harvester() -> 
             py_compile.compile(str(REPO_ROOT / rel), doraise=True)
 
 
+# =============================================================================
+# 10. R12 Stage 0 Tests: Asymmetric `deploy_minimax` + 4 Orchestrator Fixes
+# =============================================================================
+
+
+def _build_r11_pop_from_labels(labels: list) -> list:
+    pop = []
+    for nm in labels:
+        if nm == DFA_REF_MEMBER_NAME:
+            pop.append(make_dfa_ref_entry("r11_test_simhash"))
+        elif nm in ("v5_psro_g1_s1", "v5_psro_g1_s2"):
+            pop.append({"name": nm, "path": f"ckpt/{nm}.pt", "sha256": f"sha_{nm}", "generation": 1, "is_anchor": False, "role": "main"})
+        elif nm in ("v5_psro_g2_s1", "v5_psro_g2_s2"):
+            pop.append({"name": nm, "path": f"ckpt/{nm}.pt", "sha256": f"sha_{nm}", "generation": 2, "is_anchor": False, "role": "main"})
+        elif nm in ("exp_g1_self", "exp_g1_cross"):
+            role = "exploiter_self" if nm.endswith("_self") else "exploiter_cross"
+            pop.append({"name": nm, "path": f"ckpt/{nm}.pt", "sha256": f"sha_{nm}", "generation": 1, "is_anchor": False, "role": role})
+        elif nm in ("exp_g2_self", "exp_g2_cross"):
+            role = "exploiter_self" if nm.endswith("_self") else "exploiter_cross"
+            pop.append({"name": nm, "path": f"ckpt/{nm}.pt", "sha256": f"sha_{nm}", "generation": 2, "is_anchor": False, "role": role})
+        else:
+            pop.append({"name": nm, "path": f"ckpt/{nm}.pt", "sha256": f"sha_{nm}", "generation": 0, "is_anchor": True, "role": "anchor"})
+    return pop
+
+
+def test_r12_restricted_minimax_deploy_on_r11_gen2_end() -> None:
+    p_g2_end = REPO_ROOT / "logs" / "r11_qre_psro" / "payoff_gen2_end.json"
+    assert p_g2_end.exists(), f"Missing R11 gen2_end payoff JSON: {p_g2_end}"
+    labels, M, _ = _load_payoff_matrix_from_json(p_g2_end)
+    pop = _build_r11_pop_from_labels(labels)
+
+    mains_idx = [i for i, e in enumerate(pop) if e["role"] == "main"]
+    neural_idx = [i for i, e in enumerate(pop) if not is_fixed_bot_member(e)]
+    assert len(mains_idx) == 4 and len(neural_idx) == 13
+
+    dm = solve_restricted_minimax_deploy(
+        M,
+        eligible_indices=mains_idx,
+        attacker_indices=neural_idx,
+        names=labels,
+    )
+    assert dm["solver"] == "simplex_lp"
+    assert dm["weights"].shape == (len(labels),)
+    assert abs(float(np.sum(dm["weights"])) - 1.0) < 1e-10
+    assert np.all(dm["weights"] >= 0.0)
+
+    # Exact verification on logs/r11_qre_psro/payoff_gen2_end.json:
+    #   ~51.4% v5_psro_g1_s1 + ~48.6% v5_psro_g2_s2, eff_support ≈ 2.00, minimax_attacker_wr ≈ 69.51%
+    w_by_name = dm["weights_by_name"]
+    assert abs(w_by_name["v5_psro_g1_s1"] - 0.51354839) < 5e-4, w_by_name
+    assert abs(w_by_name["v5_psro_g2_s2"] - 0.48645161) < 5e-4, w_by_name
+    assert w_by_name["v5_psro_g1_s2"] < 1e-9, w_by_name
+    assert w_by_name["v5_psro_g2_s1"] < 1e-9, w_by_name
+    assert w_by_name[DFA_REF_MEMBER_NAME] == 0.0
+
+    # Strictly 0.0% weight on ALL 4 brittle exploiters and all non-eligible members!
+    for exp_nm in ("exp_g1_self", "exp_g1_cross", "exp_g2_self", "exp_g2_cross"):
+        assert w_by_name[exp_nm] == 0.0, f"Exploiter {exp_nm} must have 0.0% deploy_minimax weight!"
+    for i in range(len(labels)):
+        if i not in mains_idx:
+            assert dm["weights"][i] == 0.0
+
+    assert abs(dm["eff_support"] - 1.998533) < 1e-3, dm["eff_support"]
+    assert abs(dm["minimax_attacker_wr"] - 0.695148) < 5e-4, dm["minimax_attacker_wr"]
+    assert dm["worst_attacker_idx"] in neural_idx
+    assert abs(dm["attacker_wr_by_idx"][dm["worst_attacker_idx"]] - dm["minimax_attacker_wr"]) < 1e-10
+    assert np.all(dm["attacker_wrs"] <= dm["minimax_attacker_wr"] + 1e-9)
+
+    # Verify export_v5_payoff_json wires meta.deploy_minimax cleanly
+    with tempfile.TemporaryDirectory() as td:
+        out_p = Path(td) / "payoff_dm.json"
+        payload = export_v5_payoff_json(
+            out_p,
+            labels,
+            dm["weights"],
+            M,
+            meta={"solver": "deploy_minimax_test"},
+            deploy_minimax=dm,
+        )
+        reloaded = json.loads(out_p.read_text(encoding="utf-8"))
+        assert "deploy_minimax" in reloaded["meta"]
+        mdm = reloaded["meta"]["deploy_minimax"]
+        assert abs(mdm["weights"]["v5_psro_g1_s1"] - 0.51354839) < 5e-4
+        assert abs(mdm["weights"]["v5_psro_g2_s2"] - 0.48645161) < 5e-4
+        assert abs(mdm["eff_support"] - 1.998533) < 1e-3
+        assert abs(mdm["minimax_attacker_wr"] - 0.695148) < 5e-4
+        assert "exp_g2_cross" in mdm["attacker_wr_vs_deploy"]
+        assert payload["meta"]["deploy_minimax"] == mdm
+
+    # Verify edge cases: single eligible defender -> trivial; all neural eligible -> recovers exact 0.5 LP Nash
+    dm_1 = solve_restricted_minimax_deploy(M, eligible_indices=[labels.index("v5_psro_g2_s2")], attacker_indices=neural_idx)
+    assert dm_1["solver"] == "trivial" and dm_1["eff_support"] == 1.0
+    dm_all = solve_restricted_minimax_deploy(M, eligible_indices=neural_idx, attacker_indices=neural_idx)
+    assert abs(dm_all["minimax_attacker_wr"] - 0.5) < 1e-6
+
+
+def test_r12_orchestrator_four_bug_fixes() -> None:
+    p_g2_end = REPO_ROOT / "logs" / "r11_qre_psro" / "payoff_gen2_end.json"
+    p_g2_pm = REPO_ROOT / "logs" / "r11_qre_psro" / "payoff_gen2_post_main.json"
+    assert p_g2_end.exists() and p_g2_pm.exists()
+
+    # ------------------------------------------------------------------
+    # Bug A: select_primary_main picks highest post-main weight g2_s2 (NOT g2_s1!)
+    # ------------------------------------------------------------------
+    labels_pm, M_pm, _ = _load_payoff_matrix_from_json(p_g2_pm)
+    pop_pm = _build_r11_pop_from_labels(labels_pm)
+    qre_pm = solve_qre_equilibrium(M_pm, tau=0.05)
+    trained_g2 = [e for e in pop_pm if e["name"] in ("v5_psro_g2_s1", "v5_psro_g2_s2")]
+    # Put weaker g2_s1 FIRST to prove it does NOT blindly take trained_mains[0]!
+    trained_g2.sort(key=lambda e: e["name"])
+    assert trained_g2[0]["name"] == "v5_psro_g2_s1" and trained_g2[1]["name"] == "v5_psro_g2_s2"
+    prim_pm, prim_info = select_primary_main(trained_g2, pop_pm, qre_pm, M_pm)
+    assert prim_pm["name"] == "v5_psro_g2_s2", prim_info
+    assert prim_info["post_main_weight"] > 0.90, prim_info
+
+    # Tie-break test on equal post-main weights -> picks higher mean WR vs pool (g2_s2!)
+    equal_w = np.full((len(pop_pm),), 1.0 / len(pop_pm), dtype=np.float64)
+    prim_tie, prim_tie_info = select_primary_main(trained_g2, pop_pm, equal_w, M_pm)
+    assert prim_tie["name"] == "v5_psro_g2_s2", prim_tie_info
+
+    # ------------------------------------------------------------------
+    # Bug C: select_seed_init_members forbids exploiters & picks g2_s2 + g1_s1 for Gen 3
+    # ------------------------------------------------------------------
+    labels_end, M_end, _ = _load_payoff_matrix_from_json(p_g2_end)
+    pop_end = _build_r11_pop_from_labels(labels_end)
+    qre_end = solve_qre_equilibrium(M_end, tau=0.05)
+    mains_end_idx = [i for i, e in enumerate(pop_end) if e["role"] == "main"]
+    neural_end_idx = [i for i, e in enumerate(pop_end) if not is_fixed_bot_member(e)]
+    dm_end = solve_restricted_minimax_deploy(M_end, mains_end_idx, neural_end_idx, names=labels_end)
+
+    # With deploy_minimax weights (as wired into run_nash_psro.py): picks exact {g1_s1, g2_s2}!
+    inits_dm = select_seed_init_members(
+        pop_end, qre_end, M_end, num_seeds=2, distinct_seed_inits=True, deploy_minimax=dm_end
+    )
+    chosen_names_dm = {m["name"] for m, _ in inits_dm}
+    assert chosen_names_dm == {"v5_psro_g1_s1", "v5_psro_g2_s2"}, inits_dm
+    assert all(not m["role"].startswith("exploiter") for m, _ in inits_dm)
+
+    # Even with raw QRE weights (where exp_g2_cross has 43.6%!), MUST NEVER pick any exploiter!
+    inits_qre = select_seed_init_members(pop_end, qre_end, M_end, num_seeds=2, distinct_seed_inits=True)
+    assert all(not m["role"].startswith("exploiter") for m, _ in inits_qre), inits_qre
+    assert all(m["role"] == "main" for m, _ in inits_qre), inits_qre
+
+    # Edge case: only 1 main + 2 dominant exploiters (no anchors) -> s2 reuses main, NEVER exploiter!
+    pop_1m = [
+        {"name": "main_only", "path": "m.pt", "role": "main", "generation": 1},
+        {"name": "exp_dom1", "path": "e1.pt", "role": "exploiter_self", "generation": 1},
+        {"name": "exp_dom2", "path": "e2.pt", "role": "exploiter_cross", "generation": 1},
+    ]
+    M_1m = np.array([[0.5, 0.2, 0.2], [0.8, 0.5, 0.5], [0.8, 0.5, 0.5]], dtype=np.float64)
+    inits_1m = select_seed_init_members(pop_1m, np.array([0.0, 0.5, 0.5]), M_1m, num_seeds=2, distinct_seed_inits=True)
+    assert [m["name"] for m, _ in inits_1m] == ["main_only", "main_only"], inits_1m
+
+    # ------------------------------------------------------------------
+    # Bug D1: Dead Gen-0 anchors prune cleanly while keeping dfa_ref permanently pinned
+    # ------------------------------------------------------------------
+    qre_w_map = {nm: float(w) for nm, w in zip(labels_end, qre_end.weights.tolist())}
+    kept_unpin, pruned_unpin = prune_population(
+        pop_end,
+        qre_w_map,
+        max_size=12,
+        min_nash=0.01,
+        payoff_matrix=M_end,
+        unpin_dead_anchors=True,
+    )
+    kept_names = {e["name"] for e in kept_unpin}
+    pruned_names = {e["name"] for e in pruned_unpin}
+    assert len(kept_unpin) == 12 and len(pruned_unpin) == 2, (len(kept_unpin), pruned_names)
+    # dfa_ref MUST remain permanently pinned despite low weight & low WR vs latest gen!
+    assert DFA_REF_MEMBER_NAME in kept_names
+    # Only dead non-dfa_ref Gen-0 anchors were pruned!
+    for p_e in pruned_unpin:
+        assert p_e["generation"] == 0 and p_e["is_anchor"] is True and p_e["name"] != DFA_REF_MEMBER_NAME
+
+    # Live Gen-0 anchor (mean WR vs latest >= 0.35) MUST NOT be unpinned!
+    M_live = M_end.copy()
+    v3_i = labels_end.index("v3_s1_u300")
+    for j, e in enumerate(pop_end):
+        if e["generation"] == 2:
+            M_live[v3_i, j] = 0.60
+            M_live[j, v3_i] = 0.40
+    kept_live, pruned_live = prune_population(
+        pop_end,
+        qre_w_map,
+        max_size=10,
+        min_nash=0.01,
+        payoff_matrix=M_live,
+        unpin_dead_anchors=True,
+    )
+    kept_live_names = {e["name"] for e in kept_live}
+    assert "v3_s1_u300" in kept_live_names, "Live Gen-0 anchor (>=35% WR vs latest gen) must stay pinned!"
+    assert DFA_REF_MEMBER_NAME in kept_live_names, "dfa_ref must stay permanently pinned!"
+    assert len(kept_live) == 10 and len(pruned_live) == 4
+
+    # ------------------------------------------------------------------
+    # Bug B + Bug D2 + Bug D3: End-to-end orchestrator dry-run verification
+    # ------------------------------------------------------------------
+    from scripts.harvest_farm_ladder_archives import ALL_TRAIN_MAPS
+
+    train_maps = list(ALL_TRAIN_MAPS)
+    assert len(train_maps) == 7 and train_maps[0] == "data/maps/offside.toml"
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        rep = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "2",
+                    "--updates-per-gen", "100",
+                    "--seeds", "701", "702",
+                    "--meta-solver", "qre",
+                    "--qre-tau", "0.05",
+                    "--map-paths", *train_maps,
+                    "--eval-map-paths", "data/maps/offside.toml",
+                    "--mode", "27",
+                    "--dfa-ref-anchor",
+                    "--distinct-seed-inits",
+                    "--fork-archive", "data/forks/dummy.btdbarch",
+                    "--fork-prob", "0.25",
+                    "--fork-include-bots",
+                    "--unpin-dead-anchors",
+                    "--attack-deploy-minimax",
+                    "--deploy-minimax-min-eff-support", "1.0",
+                    "--work-dir", str(td_p / "w_r12"),
+                    "--log-dir", str(td_p / "l_r12"),
+                    "--dry-run",
+                ]
+            )
+        )
+        l_dir = td_p / "l_r12"
+        assert rep["config"]["fork_include_bots"] is True
+        assert rep["config"]["unpin_dead_anchors"] is True
+        assert rep["config"]["attack_deploy_minimax"] is True
+
+        # Bug D2: main train commands pass all 7 multi-map --map-paths AND --fork-include-bots!
+        main_cmds = [c["cmd"] for c in rep["commands"] if "_train_v5_psro_" in c["stage"]]
+        assert len(main_cmds) == 4
+        for mc in main_cmds:
+            mp_i = mc.index("--map-paths")
+            assert mc[mp_i + 1 : mp_i + 1 + len(train_maps)] == train_maps
+            assert "--fork-include-bots" in mc
+
+        # Bug B: Step 3 --mode 0 exploiters MUST train ONLY on eval_map_paths (pure Offside), NOT 7-map train_map_paths!
+        exp_cmds = [c["cmd"] for c in rep["commands"] if "_train_exp_" in c["stage"]]
+        assert len(exp_cmds) == 4
+        for ec in exp_cmds:
+            mp_i = ec.index("--map-paths")
+            # Next token after --map-paths is data/maps/offside.toml, followed immediately by next flag (--spatial-arch)
+            assert ec[mp_i + 1] == "data/maps/offside.toml"
+            assert ec[mp_i + 2].startswith("--"), f"Exploiter leaked multi-map train_map_paths: {ec[mp_i:mp_i+5]}"
+            # Bug D3: --attack-deploy-minimax targets payoff_gen{g}_post_main_deploy_minimax.json!
+            assert ec[ec.index("--payoff-json") + 1].endswith("_post_main_deploy_minimax.json")
+
+        # Bug D3: payoff_gen{g}_post_main_deploy_minimax.json AND meta.deploy_minimax in payoff_gen{g}_end.json exist!
+        for g_i in (1, 2):
+            dm_p = l_dir / f"payoff_gen{g_i}_post_main_deploy_minimax.json"
+            assert dm_p.exists(), f"Missing {dm_p}"
+            dm_j = json.loads(dm_p.read_text(encoding="utf-8"))
+            assert dm_j["meta"]["view"] == "deploy_minimax"
+            assert "deploy_minimax" in dm_j["meta"]
+            assert DFA_REF_MEMBER_NAME not in dm_j["h2h"]["nash"]["weights"]
+            assert rep["generations"][g_i - 1]["exploiter_target_mode"] == "deploy_minimax"
+
+            end_p = l_dir / f"payoff_gen{g_i}_end.json"
+            if end_p.exists():
+                end_j = json.loads(end_p.read_text(encoding="utf-8"))
+                assert "deploy_minimax" in end_j["meta"]
+
+            # Bug A: canary_baked_w and exp_g{g}_self both use the chosen primary_main!
+            prim_name = rep["generations"][g_i - 1]["primary_main"]["name"]
+            canary_cmd = next(c["cmd"] for c in rep["commands"] if c["stage"] == f"g{g_i}_canary_baked_w")
+            assert prim_name in canary_cmd[canary_cmd.index("--v5-ckpt") + 1]
+            exp_self = next(ex for ex in rep["generations"][g_i - 1]["exploiters"] if ex["basin"] == "self")
+            assert exp_self["init_from"] == prim_name
+
+        # Verify eff_support threshold gating: when threshold > eff_support, stays on deploy_qre!
+        rep_gated = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "1",
+                    "--updates-per-gen", "100",
+                    "--seeds", "701", "702",
+                    "--meta-solver", "qre",
+                    "--dfa-ref-anchor",
+                    "--attack-deploy-minimax",
+                    "--deploy-minimax-min-eff-support", "9.9",
+                    "--work-dir", str(td_p / "w_r12_gated"),
+                    "--log-dir", str(td_p / "l_r12_gated"),
+                    "--dry-run",
+                ]
+            )
+        )
+        assert rep_gated["generations"][0]["exploiter_target_mode"] == "deploy_qre"
+        exp_cmds_g = [c["cmd"] for c in rep_gated["commands"] if "_train_exp_" in c["stage"]]
+        assert all(ec[ec.index("--payoff-json") + 1].endswith("payoff_gen1_post_main_neural.json") for ec in exp_cmds_g)
+
+
 if __name__ == "__main__":
     test_exact_nash_rps_dominant_cyclic_and_step3()
     print("[PASS] test_exact_nash_rps_dominant_cyclic_and_step3")
@@ -2140,4 +2441,8 @@ if __name__ == "__main__":
     print("[PASS] test_phase1_fork_stage_scheduler_and_actor_adam_eps")
     test_phase1_run_nash_psro_multimap_mode27_dfa_ref_anchor_and_harvester()
     print("[PASS] test_phase1_run_nash_psro_multimap_mode27_dfa_ref_anchor_and_harvester")
+    test_r12_restricted_minimax_deploy_on_r11_gen2_end()
+    print("[PASS] test_r12_restricted_minimax_deploy_on_r11_gen2_end")
+    test_r12_orchestrator_four_bug_fixes()
+    print("[PASS] test_r12_orchestrator_four_bug_fixes")
     print("ALL NASH-PSRO & RANDLOCK CPU TESTS PASSED.")
