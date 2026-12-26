@@ -1,0 +1,301 @@
+{
+  "forensics": {
+    "s1_u700": {
+      "offside": {
+        "map": "offside",
+        "wr_pct": 96.9,
+        "avg_r": 18.06,
+        "max_cash_r1_8_mean": 2545.2,
+        "pct_games_cash1200_with_10farm": 7.8,
+        "legal_upg_20_steps": 62,
+        "chosen_upg_20_steps": 0,
+        "eco_at_r10": 1.9,
+        "eco_at_r15": 4.0,
+        "eco_sends_r1_8": 55.6,
+        "farm_places": 3.36,
+        "farm_sells": 3.36,
+        "farm_upg_p1": 0.52,
+        "farm_upg_p2": 1.48,
+        "moab_sends": 1.55,
+        "bfb_sends": 0.0,
+        "grbw_sends": 6.33,
+        "gzeb_sends": 8.73
+      },
+      "concrete_alley": {
+        "map": "concrete_alley",
+        "wr_pct": 54.7,
+        "avg_r": 19.3,
+        "max_cash_r1_8_mean": 2612.5,
+        "pct_games_cash1200_with_10farm": 9.4,
+        "legal_upg_20_steps": 47,
+        "chosen_upg_20_steps": 1,
+        "eco_at_r10": 1.9,
+        "eco_at_r15": 3.8,
+        "eco_sends_r1_8": 58.2,
+        "farm_places": 2.61,
+        "farm_sells": 2.59,
+        "farm_upg_p1": 0.41,
+        "farm_upg_p2": 1.19,
+        "moab_sends": 2.84,
+        "bfb_sends": 0.02,
+        "grbw_sends": 7.72,
+        "gzeb_sends": 6.47
+      }
+    },
+    "s1_fb_u700": {
+      "offside": {
+        "map": "offside",
+        "wr_pct": 89.1,
+        "avg_r": 17.95,
+        "max_cash_r1_8_mean": 1887.1,
+        "pct_games_cash1200_with_10farm": 0.0,
+        "legal_upg_20_steps": 0,
+        "chosen_upg_20_steps": 0,
+        "eco_at_r10": 1.9,
+        "eco_at_r15": 4.5,
+        "eco_sends_r1_8": 59.4,
+        "farm_places": 3.0,
+        "farm_sells": 2.91,
+        "farm_upg_p1": 0.05,
+        "farm_upg_p2": 0.44,
+        "moab_sends": 1.44,
+        "bfb_sends": 0.0,
+        "grbw_sends": 4.69,
+        "gzeb_sends": 14.09
+      },
+      "concrete_alley": {
+        "map": "concrete_alley",
+        "wr_pct": 95.3,
+        "avg_r": 18.41,
+        "max_cash_r1_8_mean": 1840.1,
+        "pct_games_cash1200_with_10farm": 4.7,
+        "legal_upg_20_steps": 29,
+        "chosen_upg_20_steps": 0,
+        "eco_at_r10": 1.9,
+        "eco_at_r15": 4.5,
+        "eco_sends_r1_8": 59.4,
+        "farm_places": 2.42,
+        "farm_sells": 2.36,
+        "farm_upg_p1": 0.06,
+        "farm_upg_p2": 0.39,
+        "moab_sends": 2.06,
+        "bfb_sends": 0.0,
+        "grbw_sends": 5.23,
+        "gzeb_sends": 13.59
+      }
+    }
+  },
+  "ood9": {
+    "s1_u700": {
+      "gm_pooled_pct": 54.56,
+      "gm_wdl": "245-1-204",
+      "pf_pooled_pct": 20.67,
+      "pf_wdl": "93-0-357",
+      "combined_ood9_pct": 37.61,
+      "combined_wdl": "338-1-561",
+      "per_map": {
+        "indoor_pools": {
+          "gm_score": 22.0,
+          "gm_wdl": "11-0-39",
+          "gm_avg_r": 10.96,
+          "pf_score": 4.0,
+          "pf_wdl": "2-0-48",
+          "pf_avg_r": 10.34
+        },
+        "off_piste": {
+          "gm_score": 78.0,
+          "gm_wdl": "39-0-11",
+          "gm_avg_r": 11.82,
+          "pf_score": 28.0,
+          "pf_wdl": "14-0-36",
+          "pf_avg_r": 10.92
+        },
+        "zen_garden": {
+          "gm_score": 92.0,
+          "gm_wdl": "46-0-4",
+          "gm_avg_r": 13.06,
+          "pf_score": 40.0,
+          "pf_wdl": "20-0-30",
+          "pf_avg_r": 11.78
+        },
+        "mountain_pass": {
+          "gm_score": 96.0,
+          "gm_wdl": "48-0-2",
+          "gm_avg_r": 14.84,
+          "pf_score": 48.0,
+          "pf_wdl": "24-0-26",
+          "pf_avg_r": 13.98
+        },
+        "hydro_dam": {
+          "gm_score": 57.0,
+          "gm_wdl": "28-1-21",
+          "gm_avg_r": 15.22,
+          "pf_score": 2.0,
+          "pf_wdl": "1-0-49",
+          "pf_avg_r": 12.18
+        },
+        "shipwreck": {
+          "gm_score": 76.0,
+          "gm_wdl": "38-0-12",
+          "gm_avg_r": 16.56,
+          "pf_score": 48.0,
+          "pf_wdl": "24-0-26",
+          "pf_avg_r": 15.78
+        },
+        "yin_yang": {
+          "gm_score": 38.0,
+          "gm_wdl": "19-0-31",
+          "gm_avg_r": 16.0,
+          "pf_score": 16.0,
+          "pf_wdl": "8-0-42",
+          "pf_avg_r": 13.44
+        },
+        "battle_river": {
+          "gm_score": 32.0,
+          "gm_wdl": "16-0-34",
+          "gm_avg_r": 17.16,
+          "pf_score": 0.0,
+          "pf_wdl": "0-0-50",
+          "pf_avg_r": 15.62
+        },
+        "bloon_circles": {
+          "gm_score": 0.0,
+          "gm_wdl": "0-0-50",
+          "gm_avg_r": 17.44,
+          "pf_score": 0.0,
+          "pf_wdl": "0-0-50",
+          "pf_avg_r": 14.68
+        }
+      }
+    },
+    "s1_fb_u700": {
+      "gm_pooled_pct": 17.33,
+      "gm_wdl": "78-0-372",
+      "pf_pooled_pct": 2.44,
+      "pf_wdl": "11-0-439",
+      "combined_ood9_pct": 9.89,
+      "combined_wdl": "89-0-811",
+      "per_map": {
+        "indoor_pools": {
+          "gm_score": 0.0,
+          "gm_wdl": "0-0-50",
+          "gm_avg_r": 10.08,
+          "pf_score": 0.0,
+          "pf_wdl": "0-0-50",
+          "pf_avg_r": 10.0
+        },
+        "off_piste": {
+          "gm_score": 32.0,
+          "gm_wdl": "16-0-34",
+          "gm_avg_r": 10.84,
+          "pf_score": 0.0,
+          "pf_wdl": "0-0-50",
+          "pf_avg_r": 10.0
+        },
+        "zen_garden": {
+          "gm_score": 26.0,
+          "gm_wdl": "13-0-37",
+          "gm_avg_r": 10.9,
+          "pf_score": 0.0,
+          "pf_wdl": "0-0-50",
+          "pf_avg_r": 10.02
+        },
+        "mountain_pass": {
+          "gm_score": 18.0,
+          "gm_wdl": "9-0-41",
+          "gm_avg_r": 11.96,
+          "pf_score": 0.0,
+          "pf_wdl": "0-0-50",
+          "pf_avg_r": 10.0
+        },
+        "hydro_dam": {
+          "gm_score": 32.0,
+          "gm_wdl": "16-0-34",
+          "gm_avg_r": 14.66,
+          "pf_score": 4.0,
+          "pf_wdl": "2-0-48",
+          "pf_avg_r": 10.72
+        },
+        "shipwreck": {
+          "gm_score": 34.0,
+          "gm_wdl": "17-0-33",
+          "gm_avg_r": 14.02,
+          "pf_score": 10.0,
+          "pf_wdl": "5-0-45",
+          "pf_avg_r": 11.78
+        },
+        "yin_yang": {
+          "gm_score": 8.0,
+          "gm_wdl": "4-0-46",
+          "gm_avg_r": 13.68,
+          "pf_score": 2.0,
+          "pf_wdl": "1-0-49",
+          "pf_avg_r": 10.58
+        },
+        "battle_river": {
+          "gm_score": 6.0,
+          "gm_wdl": "3-0-47",
+          "gm_avg_r": 15.4,
+          "pf_score": 6.0,
+          "pf_wdl": "3-0-47",
+          "pf_avg_r": 12.14
+        },
+        "bloon_circles": {
+          "gm_score": 0.0,
+          "gm_wdl": "0-0-50",
+          "gm_avg_r": 17.24,
+          "pf_score": 0.0,
+          "pf_wdl": "0-0-50",
+          "pf_avg_r": 11.88
+        }
+      }
+    }
+  },
+  "h2h_offside": {
+    "s1_u700": {
+      "v5_psro_g4_s1": {
+        "a_score_pct": 100.0,
+        "wdl": "200-0-0",
+        "avg_round": 9.53
+      },
+      "v5_psro_g4_s2": {
+        "a_score_pct": 98.5,
+        "wdl": "197-0-3",
+        "avg_round": 9.35
+      },
+      "exp_g4_self": {
+        "a_score_pct": 96.0,
+        "wdl": "192-0-8",
+        "avg_round": 10.96
+      },
+      "v5_randlock_anchor": {
+        "a_score_pct": 96.5,
+        "wdl": "193-0-7",
+        "avg_round": 9.17
+      }
+    },
+    "s1_fb_u700": {
+      "v5_psro_g4_s1": {
+        "a_score_pct": 96.0,
+        "wdl": "192-0-8",
+        "avg_round": 9.45
+      },
+      "v5_psro_g4_s2": {
+        "a_score_pct": 97.5,
+        "wdl": "195-0-5",
+        "avg_round": 9.36
+      },
+      "exp_g4_self": {
+        "a_score_pct": 88.0,
+        "wdl": "176-0-24",
+        "avg_round": 11.13
+      },
+      "v5_randlock_anchor": {
+        "a_score_pct": 89.0,
+        "wdl": "178-0-22",
+        "avg_round": 9.18
+      }
+    }
+  },
+  "elapsed_s": 153.5
+}
