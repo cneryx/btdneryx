@@ -33,6 +33,7 @@ from rl.nash_psro import (
     evaluate_exploiter_vs_nash_mixture,
     export_v5_payoff_json,
     prune_population,
+    solve_qre_equilibrium,
     solve_symmetric_nash,
 )
 from rl.rand_lock import (
@@ -45,16 +46,23 @@ from rl.train_v5 import (
     V5_NUM_TYPES,
     V5_OBS_DIM,
     V5DFAGruPolicy,
+    _masked_logp_and_ent,
+    _masked_mixed_log_probs,
+    _masked_sample,
+    _v5_oracle_step_static,
     compute_pfsp_probs_with_mix,
+    compute_type_explore_eps,
     parse_args as v5_parse_args,
     run_v5_training,
     save_v5_checkpoint,
 )
 from scripts.run_nash_psro import (
     _get_sim_provenance,
+    _select_cross_basin_init,
     parse_args as psro_parse_args,
     run_orchestrator,
     select_main_init_member,
+    select_seed_init_members,
 )
 
 
@@ -1054,7 +1062,11 @@ def test_r9_select_main_init_member_and_mask_provenance() -> None:
         sc = json.loads(sc_path.read_text(encoding="utf-8"))
         assert p2["env"]["mask_version"] == str(btdb_env.V5_MASK_VERSION)
         assert sc["env"]["mask_version"] == str(btdb_env.V5_MASK_VERSION)
-        real_pop = sc["final_population"]
+        # Use Gen 2 end population matching payoff_gen2_end.json even after Gen 3-4+ complete
+        if len(sc.get("generations", [])) >= 3:
+            real_pop = sc["generations"][2]["population_start"]
+        else:
+            real_pop = sc["final_population"]
         names_r = [e["name"] for e in real_pop]
         k_r = len(names_r)
         M_r = np.full((k_r, k_r), 0.5, dtype=np.float64)
@@ -1294,6 +1306,383 @@ def test_r9_resume_gen3_4_cache_migration_and_45_hits() -> None:
         assert g3_s1_cmd[g3_s1_cmd.index("--payoff-json") + 1].endswith("payoff_gen3.json")
 
 
+# =============================================================================
+# 8. R10 Tests: QRE Equilibrium, Cross-Basin Fix, Distinct Seed Inits & Pure-RL Eps
+# =============================================================================
+
+
+def _load_payoff_matrix_from_json(path: Path):
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    names = [c["meta"]["label"] for c in raw["checkpoints"]]
+    mat = raw["h2h"]["matrix"]
+    k = len(names)
+    W = np.full((k, k), 0.5, dtype=np.float64)
+    for i in range(k):
+        for j in range(k):
+            if i != j:
+                W[i, j] = float(mat[names[i]][names[j]]["wr_pct"]) / 100.0
+    return names, W, raw
+
+
+def test_r10_qre_equilibrium_convergence_symmetry_monotonicity_and_export() -> None:
+    # 1. RPS symmetry: exact [1/3, 1/3, 1/3] for every tau > 0
+    rps = np.array(
+        [
+            [0.5, 0.0, 1.0],
+            [1.0, 0.5, 0.0],
+            [0.0, 1.0, 0.5],
+        ],
+        dtype=np.float64,
+    )
+    for tau in (0.005, 0.05, 0.25, 1.0):
+        q = solve_qre_equilibrium(rps, tau=tau)
+        assert np.allclose(q.weights, np.full(3, 1.0 / 3.0), atol=1e-10), q
+        assert q.fixed_point_residual is not None and q.fixed_point_residual < 1e-8
+        assert q.eff_support is not None and abs(q.eff_support - 3.0) < 1e-9
+        assert q.exploitability < 1e-10
+
+    # 2. Permutation equivariance on asymmetric 4x4 cyclic matrix
+    a, b, c = 0.1, 0.3, 0.6
+    A4 = np.array(
+        [
+            [0.0, a, -b, 0.4],
+            [-a, 0.0, c, 0.5],
+            [b, -c, 0.0, 0.2],
+            [-0.4, -0.5, -0.2, 0.0],
+        ],
+        dtype=np.float64,
+    )
+    W4 = 0.5 * (A4 + 1.0)
+    q4 = solve_qre_equilibrium(W4, tau=0.05)
+    perm = [2, 0, 3, 1]
+    W4_perm = W4[np.ix_(perm, perm)]
+    q4_perm = solve_qre_equilibrium(W4_perm, tau=0.05)
+    assert np.allclose(q4_perm.weights, q4.weights[perm], atol=1e-9)
+    assert q4.fixed_point_residual is not None and q4.fixed_point_residual < 1e-8
+
+    # 3. Verify on real Gen 4 payoff JSONs (`payoff_gen4_post_main.json` & `payoff_gen4_end.json`)
+    p_pm = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "payoff_gen4_post_main.json"
+    p_end = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "payoff_gen4_end.json"
+    assert p_pm.exists() and p_end.exists(), "Missing Gen 4 payoff JSONs for QRE verification"
+
+    names_pm, W_pm, _ = _load_payoff_matrix_from_json(p_pm)
+    q_pm = solve_qre_equilibrium(W_pm, tau=0.05)
+    assert q_pm.fixed_point_residual is not None and q_pm.fixed_point_residual < 1e-8
+    assert q_pm.eff_support is not None and q_pm.eff_support > 2.0, q_pm.eff_support
+    w_pm = dict(zip(names_pm, q_pm.weights.tolist()))
+    assert abs(100.0 * w_pm["v5_psro_g4_s2"] - 48.18) < 0.25, w_pm
+    assert abs(100.0 * w_pm["v5_psro_g4_s1"] - 36.87) < 0.25, w_pm
+    assert abs(100.0 * w_pm["v5_psro_g3_s1"] - 8.31) < 0.25, w_pm
+    assert abs(100.0 * w_pm["v5_psro_g3_s2"] - 3.89) < 0.25, w_pm
+
+    names_end, W_end, _ = _load_payoff_matrix_from_json(p_end)
+    q_end = solve_qre_equilibrium(W_end, tau=0.05)
+    assert q_end.fixed_point_residual is not None and q_end.fixed_point_residual < 1e-8
+    w_end = dict(zip(names_end, q_end.weights.tolist()))
+    assert abs(100.0 * w_end["exp_g4_self"] - 69.86) < 0.25, w_end
+    assert abs(100.0 * w_end["exp_g4_cross"] - 16.24) < 0.25, w_end
+    # Exact Nash LP collapses to eff_support == 1.0 on Gen 4 end, while QRE restores multi-strategy support
+    lp_end = solve_symmetric_nash(W_end, n_boot=0)
+    assert lp_end.eff_support is not None and lp_end.eff_support < 1.01
+    assert q_end.eff_support is not None and q_end.eff_support > 1.9
+    q_end_06 = solve_qre_equilibrium(W_end, tau=0.06)
+    assert q_end_06.eff_support is not None and q_end_06.eff_support > 2.0
+
+    # 4. Monotonicity of eff_support as tau varies on BOTH Gen 4 matrices
+    taus = (0.01, 0.03, 0.05, 0.06, 0.10, 0.25, 1.0)
+    for tag, W_mat in (("post_main", W_pm), ("end", W_end)):
+        effs = []
+        for tau in taus:
+            qr = solve_qre_equilibrium(W_mat, tau=tau)
+            assert qr.fixed_point_residual is not None and qr.fixed_point_residual < 1e-8
+            assert abs(float(qr.weights.sum()) - 1.0) < 1e-10
+            assert np.all(qr.weights >= 0.0)
+            assert np.allclose(qr.ev_vs_nash, W_mat @ qr.weights, atol=1e-10)
+            effs.append(float(qr.eff_support))
+        for a_e, b_e in zip(effs[:-1], effs[1:]):
+            assert b_e >= a_e - 1e-9, f"Non-monotonic eff_support on {tag}: {effs}"
+        assert effs[-1] > effs[0] + 5.0, f"Expected broad support at large tau on {tag}: {effs}"
+
+    # 5. export_v5_payoff_json with meta_solver="qre" writes QRE weights to h2h.nash.weights
+    #    and preserves exact Nash LP in meta.exact_nash_lp
+    with tempfile.TemporaryDirectory() as td:
+        out_p = Path(td) / "payoff_qre.json"
+        payload = export_v5_payoff_json(
+            out_p,
+            names_end,
+            q_end.weights,
+            W_end,
+            meta={"solver": q_end.solver},
+            meta_solver="qre",
+            qre_tau=0.05,
+            exact_nash_lp=lp_end.to_dict(names_end),
+        )
+        assert payload["meta"]["meta_solver"] == "qre"
+        assert payload["meta"]["qre_tau"] == 0.05
+        assert "exact_nash_lp" in payload["meta"]
+        assert abs(payload["meta"]["exact_nash_lp"]["weights"]["exp_g4_self"] - 1.0) < 1e-6
+        assert abs(payload["h2h"]["nash"]["weights"]["exp_g4_self"] - q_end.weights[names_end.index("exp_g4_self")]) < 1e-6
+        assert abs(payload["h2h"]["nash"]["weights"]["exp_g4_cross"] - q_end.weights[names_end.index("exp_g4_cross")]) < 1e-6
+
+
+def test_r10_cross_basin_init_fix_and_distinct_seed_inits_and_psro_flags() -> None:
+    # 1. _select_cross_basin_init strictly enforces generation < current_gen (never returns g4_s2 when gen == 4!)
+    p_pm = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "payoff_gen4_post_main.json"
+    names_pm, W_pm, _ = _load_payoff_matrix_from_json(p_pm)
+    q_pm = solve_qre_equilibrium(W_pm, tau=0.05)
+
+    def _infer_gen(nm: str) -> int:
+        for g_i in (4, 3, 2, 1):
+            if f"_g{g_i}_" in nm or f"_g{g_i}" in nm:
+                return g_i
+        return 0
+
+    pop_g4_pm = [
+        {
+            "name": nm,
+            "path": f"ckpt/{nm}.pt",
+            "generation": _infer_gen(nm),
+            "is_anchor": (_infer_gen(nm) == 0),
+            "role": "anchor" if _infer_gen(nm) == 0 else ("exploiter_self" if nm.startswith("exp_") else "main"),
+        }
+        for nm in names_pm
+    ]
+    # Explicit current_gen=4 -> MUST skip v5_psro_g4_s2 (gen 4, 48.2% QRE!) and pick v5_psro_g3_s1 (gen 3, 8.3% QRE!)
+    cross_qre = _select_cross_basin_init(pop_g4_pm, q_pm.weights, exclude_name="v5_psro_g4_s1", current_gen=4)
+    assert cross_qre["name"] != "v5_psro_g4_s2", cross_qre
+    assert int(cross_qre["generation"]) < 4, cross_qre
+    assert cross_qre["name"] == "v5_psro_g3_s1", cross_qre
+
+    # Also verify inferred current_gen (current_gen=None) still forbids twin seed g4_s2
+    cross_inf = _select_cross_basin_init(pop_g4_pm, q_pm.weights, exclude_name="v5_psro_g4_s1")
+    assert cross_inf["name"] == "v5_psro_g3_s1" and int(cross_inf["generation"]) < 4
+
+    # Even when exact Nash LP puts 100% weight on g4_s2 and 0% on all earlier gens -> MUST NOT pick g4_s2!
+    w_only_g4_s2 = np.zeros(len(pop_g4_pm), dtype=np.float64)
+    w_only_g4_s2[names_pm.index("v5_psro_g4_s2")] = 1.0
+    cross_lp = _select_cross_basin_init(pop_g4_pm, w_only_g4_s2, exclude_name="v5_psro_g4_s1", current_gen=4)
+    assert cross_lp["name"] != "v5_psro_g4_s2" and int(cross_lp["generation"]) < 4, cross_lp
+
+    # 2. select_seed_init_members with --distinct-seed-inits on real Gen 4 end:
+    #    s1 = top main (v5_psro_g4_s1), s2 = top non-brittle exploiter (exp_g4_self)
+    p_end = REPO_ROOT / "logs" / "v5_nash_psro_r8" / "payoff_gen4_end.json"
+    names_end, W_end, _ = _load_payoff_matrix_from_json(p_end)
+    q_end = solve_qre_equilibrium(W_end, tau=0.05)
+    pop_g4_end = [
+        {
+            "name": nm,
+            "path": f"ckpt/{nm}.pt",
+            "generation": _infer_gen(nm),
+            "is_anchor": (_infer_gen(nm) == 0),
+            "role": "anchor" if _infer_gen(nm) == 0 else ("exploiter_self" if nm.startswith("exp_") else "main"),
+        }
+        for nm in names_end
+    ]
+    same_inits = select_seed_init_members(pop_g4_end, q_end, W_end, num_seeds=2, distinct_seed_inits=False)
+    assert same_inits[0][0]["name"] == same_inits[1][0]["name"] == "v5_psro_g4_s1"
+
+    dist_inits = select_seed_init_members(pop_g4_end, q_end, W_end, num_seeds=2, distinct_seed_inits=True)
+    assert dist_inits[0][0]["name"] == "v5_psro_g4_s1", dist_inits[0][1]
+    assert dist_inits[1][0]["name"] == "exp_g4_self", dist_inits[1][1]
+
+    # 3. End-to-end dry-run with --meta-solver qre, --league-frac 0.75, --no-dual-selfplay, --distinct-seed-inits
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        rep = run_orchestrator(
+            psro_parse_args(
+                [
+                    "--arch", "v5",
+                    "--generations", "2",
+                    "--updates-per-gen", "100",
+                    "--seeds", "701", "702",
+                    "--meta-solver", "qre",
+                    "--qre-tau", "0.05",
+                    "--league-frac", "0.75",
+                    "--no-dual-selfplay",
+                    "--distinct-seed-inits",
+                    "--type-explore-eps", "0.03",
+                    "--type-explore-eps-end", "0.0",
+                    "--work-dir", str(td_p / "w"),
+                    "--log-dir", str(td_p / "l"),
+                    "--dry-run",
+                ]
+            )
+        )
+        assert rep["config"]["meta_solver"] == "qre"
+        assert rep["config"]["qre_tau"] == 0.05
+        assert rep["config"]["league_frac"] == 0.75
+        assert rep["config"]["no_dual_selfplay"] is True
+        assert rep["config"]["distinct_seed_inits"] is True
+
+        pj1 = json.loads((td_p / "l" / "payoff_gen1.json").read_text(encoding="utf-8"))
+        assert pj1["meta"]["meta_solver"] == "qre"
+        assert "exact_nash_lp" in pj1["meta"]
+        assert pj1["h2h"]["nash"]["solver"] == "qre_tau0.05"
+
+        main_cmds = [c["cmd"] for c in rep["commands"] if c["stage"].startswith("g1_train_v5_psro_")]
+        assert len(main_cmds) == 2
+        for mc in main_cmds:
+            assert mc[mc.index("--league-frac") + 1] == "0.75"
+            assert "--no-dual-selfplay" in mc
+            assert mc[mc.index("--type-explore-eps") + 1] == "0.03"
+            assert mc[mc.index("--type-explore-eps-end") + 1] == "0"
+        # Distinct seed inits on Gen 1 anchors -> s1 and s2 initialize from distinct checkpoints!
+        assert main_cmds[0][main_cmds[0].index("--init-ckpt") + 1] != main_cmds[1][main_cmds[1].index("--init-ckpt") + 1]
+
+        # Cross-basin exploiter in Gen 1 & Gen 2 MUST initialize from strictly earlier generation!
+        g2_exp_cross = next(ex for ex in rep["generations"][1]["exploiters"] if ex["basin"] == "cross")
+        assert not g2_exp_cross["init_from"].startswith("v5_psro_g2_"), g2_exp_cross
+
+
+def test_r10_v5_type_explore_eps_math_and_cpu_training() -> None:
+    # 1. Schedule helper tests
+    assert compute_type_explore_eps(0, 0.03, -1.0, 0, 0, 1000) == 0.03
+    assert compute_type_explore_eps(999, 0.03, -1.0, 0, 0, 1000) == 0.03
+    assert abs(compute_type_explore_eps(0, 0.03, 0.0, 0, 0, 1000) - 0.03) < 1e-12
+    assert abs(compute_type_explore_eps(500, 0.03, 0.0, 0, 0, 1000) - 0.015) < 1e-12
+    assert abs(compute_type_explore_eps(1000, 0.03, 0.0, 0, 0, 1000) - 0.0) < 1e-12
+    assert abs(compute_type_explore_eps(100, 0.04, 0.01, 200, 500, 1000) - 0.04) < 1e-12
+    assert abs(compute_type_explore_eps(350, 0.04, 0.01, 200, 500, 1000) - 0.025) < 1e-12
+    assert abs(compute_type_explore_eps(600, 0.04, 0.01, 200, 500, 1000) - 0.01) < 1e-12
+
+    # 2. Exact 0.00e+00 parity when cur_eps == 0.0 (None, float 0.0, and 0-D tensor 0.0)
+    torch.manual_seed(777)
+    B = 16
+    logits = torch.randn(B, V5_NUM_TYPES, dtype=torch.float32)
+    mask = torch.zeros(B, V5_NUM_TYPES, dtype=torch.bool)
+    mask[:, 0] = True   # Wait1
+    mask[:, 3] = True   # PlaceDart
+    mask[:, 4] = True   # PlaceFarm
+    mask[:, 5] = True   # PlaceAce
+    mask[:, 28:36] = True  # 8 sends -> total 12 legal actions
+    num_legal = 12
+    # Dead PlaceFarm logit (-12.85 nats below Wait1=0.0)
+    logits[:, 0] = 0.0
+    logits[:, 4] = -12.85
+
+    lp_none, lp_raw_none, sl_none = _masked_mixed_log_probs(logits, mask, explore_eps=None)
+    lp_f0, lp_raw_f0, sl_f0 = _masked_mixed_log_probs(logits, mask, explore_eps=0.0)
+    lp_t0, lp_raw_t0, sl_t0 = _masked_mixed_log_probs(logits, mask, explore_eps=torch.zeros((), dtype=torch.float32))
+    assert (lp_none - lp_f0).abs().max().item() == 0.0
+    assert (lp_none - lp_t0).abs().max().item() == 0.0
+    assert (lp_raw_none - lp_raw_t0).abs().max().item() == 0.0
+    assert (sl_none - sl_t0).abs().max().item() == 0.0
+
+    act_check = torch.full((B,), 4, dtype=torch.int64)
+    old_lp0, ent0 = _masked_logp_and_ent(logits, mask, act_check, explore_eps=None)
+    new_lp0_f, ent0_f = _masked_logp_and_ent(logits, mask, act_check, explore_eps=0.0)
+    new_lp0_t, ent0_t = _masked_logp_and_ent(logits, mask, act_check, explore_eps=torch.tensor(0.0))
+    assert (old_lp0 - new_lp0_f).abs().max().item() == 0.0
+    assert (old_lp0 - new_lp0_t).abs().max().item() == 0.0
+    assert (ent0 - ent0_t).abs().max().item() == 0.0
+
+    # 3. cur_eps = 0.03 lifts -12.85-nat dead PlaceFarm logit to P(PlaceFarm | legal) >= 0.03 / num_legal
+    #    with strictly 0 probability on illegal actions and exact PPO new_logp - old_logp == 0.0 on epoch 0!
+    eps = 0.03
+    eps_t = torch.tensor(eps, dtype=torch.float32)
+    lp_mix_f, _, _ = _masked_mixed_log_probs(logits, mask, explore_eps=eps)
+    lp_mix_t, _, _ = _masked_mixed_log_probs(logits, mask, explore_eps=eps_t)
+    assert (lp_mix_f - lp_mix_t).abs().max().item() == 0.0
+
+    probs_mix = lp_mix_t.exp()
+    probs_raw = lp_raw_none.exp()
+    # Dead PlaceFarm raw prob is tiny (~2e-6), mixed prob must be >= eps / num_legal
+    assert float(probs_raw[:, 4].max().item()) < 1e-4
+    min_floor = eps / float(num_legal)
+    expected_farm_p = (1.0 - eps) * probs_raw[:, 4] + min_floor
+    assert torch.all(probs_mix[:, 4] >= min_floor - 1e-7)
+    assert (probs_mix[:, 4] - expected_farm_p).abs().max().item() < 1e-6
+    # Illegal actions strictly 0 probability, legal probs sum to 1.0
+    assert probs_mix[~mask].abs().max().item() == 0.0
+    assert (probs_mix.sum(dim=-1) - 1.0).abs().max().item() < 1e-5
+
+    # Sample via _masked_sample (both float and 0-D tensor) and verify epoch-0 PPO new_logp - old_logp == 0.0!
+    torch.manual_seed(123)
+    act_s, old_lp_s = _masked_sample(logits, mask, greedy=False, explore_eps=eps_t)
+    assert bool(mask.gather(1, act_s.unsqueeze(1)).all().item())
+    new_lp_s, _ = _masked_logp_and_ent(logits, mask, act_s, explore_eps=eps)
+    diff_lp = (new_lp_s - old_lp_s).abs().max().item()
+    assert diff_lp == 0.0, f"Expected exact 0.0 epoch-0 logp diff, got {diff_lp}"
+
+    # Verify _v5_oracle_step_static (CUDA-Graph static-shape path) on CPU with 0-D tensor eps_t!
+    m_mini = V5DFAGruPolicy(
+        obs_dim=V5_OBS_DIM,
+        num_types=V5_NUM_TYPES,
+        spatial_arch="oracle_ptr",
+        z_dim=0,
+        hidden=64,
+        gru_dim=32,
+        ptr_dim=16,
+    )
+    m_mini.eval()
+    obs_cpu = torch.randn(B, V5_OBS_DIM, dtype=torch.float32)
+    pmask_cpu = torch.zeros(B, 14, dtype=torch.int32)
+    pbits_cpu = torch.ones(B, 3, 2, dtype=torch.int64)
+    mids_cpu = torch.zeros(B, dtype=torch.int64)
+    aw_cpu = torch.ones(B, dtype=torch.bool)
+    h_cpu = m_mini.init_hidden(B, torch.device("cpu"), dtype=torch.float32)
+    hc_cpu = m_mini.init_critic_hidden(B, torch.device("cpu"), dtype=torch.float32)
+    static_keys = torch.randn(1, 3, 128, 16, dtype=torch.float32)
+    cand_xy = torch.zeros(1, 3, 128, 2, dtype=torch.float32)
+    bm64 = (torch.ones(64, dtype=torch.int64) << torch.arange(64, dtype=torch.int64))
+    bm24 = (torch.ones(24, dtype=torch.int32) << torch.arange(24, dtype=torch.int32))
+    at_st, _, lpt_st, _, _, _, _, _, _, tlog_st = _v5_oracle_step_static(
+        m_mini, obs_cpu, obs_cpu, mask, pmask_cpu, pbits_cpu, mids_cpu, aw_cpu,
+        h_cpu, hc_cpu, None, static_keys, cand_xy, bm64, bm24,
+        compute_logp=True, amp_dtype=torch.float32, type_explore_eps=eps_t,
+    )
+    assert lpt_st is not None
+    new_lp_st, _ = _masked_logp_and_ent(tlog_st, mask, at_st, explore_eps=eps)
+    assert (new_lp_st - lpt_st).abs().max().item() == 0.0
+
+    # 4. End-to-end 2-update CPU training smoke test with annealing --type-explore-eps
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        save_dir = td_p / "eps_run"
+        jsonl_p = save_dir / "train_metrics.jsonl"
+        args_eps = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--save-dir", str(save_dir),
+                "--log-jsonl", str(jsonl_p),
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "2",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "23",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "2",
+                "--type-explore-eps", "0.03",
+                "--type-explore-eps-end", "0.01",
+                "--type-explore-eps-anneal-start", "0",
+                "--type-explore-eps-anneal-end", "2",
+                "--seed", "404",
+            ]
+        )
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(td_p)
+            run_v5_training(args_eps)
+        finally:
+            os.chdir(prev_cwd)
+        rows = [json.loads(ln) for ln in jsonl_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 2
+        assert abs(rows[0]["type_explore_eps"] - 0.03) < 1e-6
+        assert abs(rows[1]["type_explore_eps"] - 0.02) < 1e-6
+        assert all(np.isfinite(r["pg_loss"]) and np.isfinite(r["kl"]) for r in rows)
+
+
 if __name__ == "__main__":
     test_exact_nash_rps_dominant_cyclic_and_step3()
     print("[PASS] test_exact_nash_rps_dominant_cyclic_and_step3")
@@ -1317,4 +1706,10 @@ if __name__ == "__main__":
     print("[PASS] test_r9_select_main_init_member_and_mask_provenance")
     test_r9_resume_gen3_4_cache_migration_and_45_hits()
     print("[PASS] test_r9_resume_gen3_4_cache_migration_and_45_hits")
+    test_r10_qre_equilibrium_convergence_symmetry_monotonicity_and_export()
+    print("[PASS] test_r10_qre_equilibrium_convergence_symmetry_monotonicity_and_export")
+    test_r10_cross_basin_init_fix_and_distinct_seed_inits_and_psro_flags()
+    print("[PASS] test_r10_cross_basin_init_fix_and_distinct_seed_inits_and_psro_flags")
+    test_r10_v5_type_explore_eps_math_and_cpu_training()
+    print("[PASS] test_r10_v5_type_explore_eps_math_and_cpu_training")
     print("ALL NASH-PSRO & RANDLOCK CPU TESTS PASSED.")

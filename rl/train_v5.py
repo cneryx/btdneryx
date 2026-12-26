@@ -31,7 +31,7 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -1034,20 +1034,86 @@ class V5DFAGruPolicy(nn.Module):
 # ---- Masked Categorical Helpers ----
 
 
+def compute_type_explore_eps(
+    upd_step: int,
+    eps_start: float,
+    eps_end: float,
+    anneal_start: int,
+    anneal_end: int,
+    total_updates: int,
+) -> float:
+    """Linear schedule for pure-RL uniform-legal action-type exploration epsilon."""
+    es = max(0.0, min(1.0, float(eps_start)))
+    if float(eps_end) < 0.0:
+        return es
+    ee = max(0.0, min(1.0, float(eps_end)))
+    a_start = max(0, int(anneal_start))
+    a_end = int(total_updates) if int(anneal_end) <= 0 else int(anneal_end)
+    if upd_step <= a_start:
+        return es
+    if upd_step >= a_end:
+        return ee
+    frac = float(upd_step - a_start) / float(max(1, a_end - a_start))
+    return max(0.0, min(1.0, es + (ee - es) * frac))
+
+
+def _masked_mixed_log_probs(
+    logits: torch.Tensor,
+    mask: torch.Tensor,
+    explore_eps: Optional[Union[float, torch.Tensor]] = None,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """
+    Pure-RL legal-masked mixture distribution:
+      `probs_mixed = (1 - eps) * softmax(masked_logits) + eps * unif(mask)`
+    Returns `(log_probs_mixed, log_probs_raw, sample_logits)`.
+    Exact bit-for-bit identity to `log_softmax(masked_logits)` when `explore_eps` is None or 0.0,
+    and 100% CUDA-Graph-safe (zero host syncs) when `explore_eps` is a 0-D GPU tensor.
+    """
+    l = logits.float().masked_fill(~mask, -1e9)
+    log_probs_raw = F.log_softmax(l, dim=-1)
+    if explore_eps is None:
+        return log_probs_raw, log_probs_raw, l
+    if isinstance(explore_eps, (int, float)):
+        eps_f = float(explore_eps)
+        if eps_f <= 0.0:
+            return log_probs_raw, log_probs_raw, l
+        eps_f = min(1.0, eps_f)
+        m_f = mask.float()
+        unif = m_f / m_f.sum(dim=-1, keepdim=True).clamp_min(1.0)
+        probs_mixed = (1.0 - eps_f) * log_probs_raw.exp() + eps_f * unif
+        safe_probs = torch.where(mask, probs_mixed.clamp_min(1e-30), torch.ones_like(probs_mixed))
+        log_probs_mix = safe_probs.log().masked_fill(~mask, -1e9)
+        return log_probs_mix, log_probs_raw, log_probs_mix
+    # 0-D tensor path (CUDA-Graph safe: no Python branch on tensor value)
+    eps_t = explore_eps.to(dtype=torch.float32).clamp(0.0, 1.0)
+    m_f = mask.float()
+    unif = m_f / m_f.sum(dim=-1, keepdim=True).clamp_min(1.0)
+    probs_mixed = (1.0 - eps_t) * log_probs_raw.exp() + eps_t * unif
+    safe_probs = torch.where(mask, probs_mixed.clamp_min(1e-30), torch.ones_like(probs_mixed))
+    log_probs_mix_raw = safe_probs.log().masked_fill(~mask, -1e9)
+    is_active = eps_t > 0.0
+    log_probs_mix = torch.where(is_active, log_probs_mix_raw, log_probs_raw)
+    sample_logits = torch.where(is_active, log_probs_mix_raw, l)
+    return log_probs_mix, log_probs_raw, sample_logits
+
+
 def _masked_sample(
     logits: torch.Tensor,
     mask: torch.Tensor,
     greedy: bool = False,
+    explore_eps: Optional[Union[float, torch.Tensor]] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """Fast sync-free Gumbel-max masked sampling -> `(action, logp)`."""
-    l = logits.float().masked_fill(~mask, -1e9)
-    log_probs = F.log_softmax(l, dim=-1)
     if greedy:
+        l = logits.float().masked_fill(~mask, -1e9)
+        log_probs = F.log_softmax(l, dim=-1)
         act = l.argmax(dim=-1)
-    else:
-        noise = torch.empty_like(l).exponential_(1.0).clamp_min_(1e-9)
-        act = (l - noise.log()).argmax(dim=-1)
-    logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+        logp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+        return act, logp
+    log_probs_mix, _, sample_logits = _masked_mixed_log_probs(logits, mask, explore_eps=explore_eps)
+    noise = torch.empty_like(sample_logits).exponential_(1.0).clamp_min_(1e-9)
+    act = (sample_logits - noise.log()).argmax(dim=-1)
+    logp = log_probs_mix.gather(-1, act.unsqueeze(-1)).squeeze(-1)
     return act, logp
 
 
@@ -1067,12 +1133,12 @@ def _masked_logp_and_ent(
     logits: torch.Tensor,
     mask: torch.Tensor,
     actions: torch.Tensor,
+    explore_eps: Optional[Union[float, torch.Tensor]] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    l = logits.float().masked_fill(~mask, -1e9)
-    log_probs = F.log_softmax(l, dim=-1)
-    probs = log_probs.exp()
-    logp = log_probs.gather(-1, actions.unsqueeze(-1)).squeeze(-1)
-    ent = -(probs * log_probs.clamp_min(-1e6)).sum(dim=-1)
+    log_probs_mix, log_probs_raw, _ = _masked_mixed_log_probs(logits, mask, explore_eps=explore_eps)
+    probs_raw = log_probs_raw.exp()
+    logp = log_probs_mix.gather(-1, actions.unsqueeze(-1)).squeeze(-1)
+    ent = -(probs_raw * log_probs_raw.clamp_min(-1e6)).sum(dim=-1)
     return logp, ent
 
 
@@ -1105,6 +1171,7 @@ def act_v5_batch(
     compute_logp: bool = True,
     amp_dtype: torch.dtype = torch.bfloat16,
     awake_mask_cpu: Optional[np.ndarray] = None,
+    type_explore_eps: Optional[Union[float, torch.Tensor]] = None,
 ) -> Dict[str, object]:
     """
     Batched V5 policy inference supporting BOTH `oracle_ptr` and `resunet_micro`, with exact
@@ -1135,7 +1202,7 @@ def act_v5_batch(
         h_use = h_out
 
     if compute_logp:
-        at_g, lp_t = _masked_sample(t_logits, tmask_gpu, greedy=greedy)
+        at_g, lp_t = _masked_sample(t_logits, tmask_gpu, greedy=greedy, explore_eps=type_explore_eps)
     else:
         at_g = _masked_sample_only(t_logits, tmask_gpu, greedy=greedy)
         lp_t = None
@@ -1677,6 +1744,7 @@ def _v5_oracle_step_static(
     compute_logp: bool,
     amp_dtype: torch.dtype,
     update_hidden_inplace: bool = True,
+    type_explore_eps: Optional[Union[float, torch.Tensor]] = None,
 ) -> Tuple[
     torch.Tensor,           # at_g (B,) i64
     torch.Tensor,           # arg1_g (B,) i64
@@ -1715,7 +1783,7 @@ def _v5_oracle_step_static(
     h_use = h_new.squeeze(0)
 
     if compute_logp:
-        at_g, lp_t = _masked_sample(t_logits, tmask, greedy=False)
+        at_g, lp_t = _masked_sample(t_logits, tmask, greedy=False, explore_eps=type_explore_eps)
     else:
         at_g = _masked_sample_only(t_logits, tmask, greedy=False)
         lp_t = None
@@ -2744,6 +2812,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
         else None
     )
 
+    # Pure-RL action-type epsilon-uniform exploration (static 0-D GPU tensor for zero-recapture CUDA Graphs)
+    type_explore_eps_start = max(0.0, min(1.0, float(getattr(args, "type_explore_eps", 0.0))))
+    type_explore_eps_end = float(getattr(args, "type_explore_eps_end", -1.0))
+    type_explore_eps_anneal_start = int(getattr(args, "type_explore_eps_anneal_start", 0))
+    type_explore_eps_anneal_end = int(getattr(args, "type_explore_eps_anneal_end", 0))
+    type_explore_eps_enabled = (type_explore_eps_start > 0.0) or (type_explore_eps_end > 0.0)
+    cur_type_explore_eps_t = torch.zeros((), dtype=torch.float32, device=device)
+
     use_cuda_graphs = use_cuda and (place_mode == "oracle_ptr")
     cg_state: Optional[dict] = None
     if use_cuda_graphs:
@@ -2944,6 +3020,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 bit_masks_24,
                 compute_logp=True,
                 amp_dtype=amp_dtype,
+                type_explore_eps=(cur_type_explore_eps_t if type_explore_eps_enabled else None),
             )
             g_act_pack[:B_learn].copy_(at_l)
             g_act_pack[off_a1_learn : off_a1_learn + B_learn].copy_(a1_l)
@@ -3404,6 +3481,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
             critic_lr_end = critic_lr_init * (float(args.lr_end) / max(float(args.lr), 1e-9))
             cur_critic_lr = critic_lr_end + (critic_lr_init - critic_lr_end) * f_sched
             cur_ent = float(args.ent_coef_end) + (float(args.ent_coef) - float(args.ent_coef_end)) * (1.0 - prog)
+
+        cur_type_explore_eps = (
+            compute_type_explore_eps(
+                u_idx - 1,
+                type_explore_eps_start,
+                type_explore_eps_end,
+                type_explore_eps_anneal_start,
+                type_explore_eps_anneal_end,
+                n_updates,
+            )
+            if type_explore_eps_enabled
+            else 0.0
+        )
+        if type_explore_eps_enabled:
+            cur_type_explore_eps_t.fill_(cur_type_explore_eps)
 
         # Sync FP32 -> BF16 inference mirror & static oracle keys (IN-PLACE for CUDA Graph stability!)
         _sync_bf16_copy(model, pol_inf)
@@ -4115,6 +4207,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         greedy=False,
                         compute_logp=True,
                         amp_dtype=amp_dtype,
+                        type_explore_eps=(cur_type_explore_eps if type_explore_eps_enabled else None),
                     )
                     h_p0[:, :N_v5, :].copy_(out0["h"])
                     hc_p0[:, :N_v5, :].copy_(out0["hc"])
@@ -4251,6 +4344,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             greedy=False,
                             compute_logp=True,
                             amp_dtype=amp_dtype,
+                            type_explore_eps=(cur_type_explore_eps if type_explore_eps_enabled else None),
                         )
                         h_p0[:, N_v5:N, :].copy_(out0_v4["h"])
                         hc_p0[:, N_v5:N, :].copy_(out0_v4["hc"])
@@ -4391,6 +4485,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 greedy=False,
                                 compute_logp=dual_sp,
                                 amp_dtype=amp_dtype,
+                                type_explore_eps=(cur_type_explore_eps if (dual_sp and type_explore_eps_enabled) else None),
                             )
                             h_p1[:, :n_sp, :].copy_(out1_sp["h"])
                             if dual_sp:
@@ -5002,7 +5097,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 )
 
                 # Head 1: Action Type (51) — masked strictly by burn-in `vg_p` when enabled
-                new_lp_t, ent_t = _masked_logp_and_ent(t_logits, tm_p, at_p)
+                new_lp_t, ent_t = _masked_logp_and_ent(
+                    t_logits,
+                    tm_p,
+                    at_p,
+                    explore_eps=(cur_type_explore_eps if type_explore_eps_enabled else None),
+                )
                 log_r_t = (new_lp_t - old_lpt_p).clamp(-20.0, 20.0)
                 ratio_t = log_r_t.exp()
                 pg_t_per = torch.maximum(
@@ -5295,12 +5395,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 else 0.0
             )
             rlock_str = f" RLockP={cur_rlock_p:.2f}({100.0*rlock_act_frac:.0f}%)" if rand_lock_v5 is not None else ""
+            eps_str = f" Eps={cur_type_explore_eps:.4f}" if type_explore_eps_enabled else ""
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{eps_str} | "
                 f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
@@ -5397,6 +5498,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if rand_lock_v5 is not None:
                 rec["rand_lock_prob"] = round(float(cur_rlock_p), 4)
                 rec["rand_lock_active_frac"] = round(float(rlock_act_frac), 4)
+            if type_explore_eps_enabled:
+                rec["type_explore_eps"] = round(float(cur_type_explore_eps), 6)
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
@@ -5565,6 +5668,30 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--ent-coef", type=float, default=0.015)
     p.add_argument("--ent-coef-end", type=float, default=0.005)
     p.add_argument("--sub-ent-mult", type=float, default=0.25)
+    p.add_argument(
+        "--type-explore-eps",
+        type=float,
+        default=0.0,
+        help="Pure-RL uniform legal action-type exploration mixture epsilon (default: 0.0)",
+    )
+    p.add_argument(
+        "--type-explore-eps-end",
+        type=float,
+        default=-1.0,
+        help="Final action-type exploration epsilon (<0 keeps constant at --type-explore-eps)",
+    )
+    p.add_argument(
+        "--type-explore-eps-anneal-start",
+        type=int,
+        default=0,
+        help="Update index where --type-explore-eps linear anneal starts (default: 0)",
+    )
+    p.add_argument(
+        "--type-explore-eps-anneal-end",
+        type=int,
+        default=0,
+        help="Update index where --type-explore-eps linear anneal reaches end (<=0 means --updates)",
+    )
     p.add_argument("--max-grad-norm", type=float, default=0.5)
     p.add_argument("--target-kl", type=float, default=0.02)
     p.add_argument("--dual-selfplay", action="store_true", default=True)

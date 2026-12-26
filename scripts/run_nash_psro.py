@@ -42,6 +42,7 @@ from rl.nash_psro import (
     export_v5_payoff_json,
     prune_population,
     sha256_file,
+    solve_qre_equilibrium,
     solve_symmetric_nash,
 )
 
@@ -148,6 +149,12 @@ def _build_main_train_cmd(
     rand_lock_min_round: int = 14,
     rand_lock_max_round: int = 26,
     rand_lock_schedule: str = "cosine",
+    league_frac: float = 0.60,
+    no_dual_selfplay: bool = False,
+    type_explore_eps: float = 0.0,
+    type_explore_eps_end: float = -1.0,
+    type_explore_eps_anneal_start: int = 0,
+    type_explore_eps_anneal_end: int = 0,
 ) -> List[str]:
     """
     Constructs pure-RL Best-Response main training CLI command:
@@ -178,7 +185,7 @@ def _build_main_train_cmd(
             "--shaping", "0.0",
             "--pfsp-mode", "nash",
             "--payoff-json", str(payoff_json),
-            "--league-frac", "0.60",
+            "--league-frac", f"{float(league_frac):.2f}",
             "--search-every", "0",
             "--ent-coef", "0.0025",
             "--ent-coef-end", "0.0004",
@@ -220,6 +227,16 @@ def _build_main_train_cmd(
                 "--rand-lock-max-round", str(int(rand_lock_max_round)),
                 "--rand-lock-schedule", str(rand_lock_schedule),
             ])
+        if no_dual_selfplay:
+            cmd.append("--no-dual-selfplay")
+        if float(type_explore_eps) > 0.0 or float(type_explore_eps_end) > 0.0:
+            cmd.extend(["--type-explore-eps", f"{float(type_explore_eps):.6g}"])
+            if float(type_explore_eps_end) >= 0.0:
+                cmd.extend(["--type-explore-eps-end", f"{float(type_explore_eps_end):.6g}"])
+            if int(type_explore_eps_anneal_start) > 0:
+                cmd.extend(["--type-explore-eps-anneal-start", str(int(type_explore_eps_anneal_start))])
+            if int(type_explore_eps_anneal_end) > 0:
+                cmd.extend(["--type-explore-eps-anneal-end", str(int(type_explore_eps_anneal_end))])
         return cmd
 
     # V4 spatial trainer
@@ -232,7 +249,7 @@ def _build_main_train_cmd(
         "--sim2real",
         "--mode", "23",
         "--league-dir", str(league_dir),
-        "--league-frac", "0.60",
+        "--league-frac", f"{float(league_frac):.2f}",
         "--pfsp-ema-alpha", "0.02",
         "--num-envs", str(num_envs),
         "--rollout-steps", str(rollout_steps),
@@ -569,13 +586,167 @@ def select_main_init_member(
     return chosen, info
 
 
-def _select_cross_basin_init(population: Sequence[Dict[str, Any]], nash_weights: np.ndarray, exclude_name: str) -> Dict[str, Any]:
-    """Selects a distinct cross-basin initializer (highest-Nash non-self member, falling back to earliest anchor)."""
-    cands = [(float(w), i, e) for i, (e, w) in enumerate(zip(population, nash_weights.tolist())) if e["name"] != exclude_name]
-    if not cands:
-        return population[0]
-    cands.sort(key=lambda t: (t[0], bool(t[2].get("is_anchor", False)), -int(t[2].get("generation", 0))), reverse=True)
-    return cands[0][2]
+def select_seed_init_members(
+    population: Sequence[Dict[str, Any]],
+    nash_res: Any,
+    h2h_matrix: Any,
+    num_seeds: int,
+    *,
+    distinct_seed_inits: bool = False,
+    min_non_brittle_mean_wr: float = 0.50,
+    min_non_brittle_worst_wr: float = 0.25,
+) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """
+    Selects initializer checkpoints for each main training seed:
+      - When `distinct_seed_inits=False` (default): every seed uses `select_main_init_member`.
+      - When `distinct_seed_inits=True`:
+          * `s1` uses `select_main_init_member` (top main).
+          * `s2+` pick the highest-ranked distinct member from non-brittle exploiters
+            (`mean_wr_vs_pool >= 0.50` and `min_wr_vs_pool >= 0.25`) or runner-up mains,
+            falling back to remaining distinct anchors / members if none qualify.
+    """
+    n_s = max(1, int(num_seeds))
+    s1_member, s1_info = select_main_init_member(population, nash_res, h2h_matrix)
+    if not distinct_seed_inits or n_s == 1 or len(population) <= 1:
+        return [(s1_member, dict(s1_info)) for _ in range(n_s)]
+
+    k = len(population)
+    weights_raw = nash_res.weights if hasattr(nash_res, "weights") else nash_res
+    weights = np.asarray(weights_raw, dtype=np.float64).reshape(-1)
+    M = np.asarray(h2h_matrix, dtype=np.float64)
+
+    mean_wrs: Dict[int, float] = {}
+    min_wrs: Dict[int, float] = {}
+    for i in range(k):
+        off = [float(M[i, j]) for j in range(k) if j != i]
+        mean_wrs[i] = float(np.mean(off)) if off else 0.5
+        min_wrs[i] = float(np.min(off)) if off else 0.5
+
+    def _rank_key(idx: int) -> Tuple[float, float, int, str]:
+        entry = population[idx]
+        return (
+            -round(float(weights[idx]), 9),
+            -round(float(mean_wrs[idx]), 9),
+            -int(entry.get("generation", 0)),
+            str(entry.get("name", "")),
+        )
+
+    chosen_list: List[Tuple[Dict[str, Any], Dict[str, Any]]] = [(s1_member, dict(s1_info))]
+    used_indices = {int(s1_info["index"])}
+
+    for _ in range(1, n_s):
+        remaining = [i for i in range(k) if i not in used_indices]
+        if not remaining:
+            chosen_list.append((s1_member, dict(s1_info)))
+            continue
+
+        # Preferred pool for s2+: non-brittle exploiters OR runner-up mains
+        preferred = []
+        for i in remaining:
+            role_i = str(population[i].get("role", "")).strip().lower()
+            if role_i == "main":
+                preferred.append(i)
+            elif role_i.startswith("exploiter") and (
+                mean_wrs[i] >= float(min_non_brittle_mean_wr)
+                and min_wrs[i] >= float(min_non_brittle_worst_wr)
+            ):
+                preferred.append(i)
+
+        if preferred:
+            cand_pool = preferred
+            pool_tag = "non_brittle_exploiter_or_main"
+        else:
+            anchors_rem = [
+                i
+                for i in remaining
+                if str(population[i].get("role", "")).strip().lower() == "anchor"
+                or bool(population[i].get("is_anchor", False))
+            ]
+            if anchors_rem:
+                cand_pool = anchors_rem
+                pool_tag = "anchor_fallback"
+            else:
+                cand_pool = remaining
+                pool_tag = "all_fallback"
+
+        best_i = min(cand_pool, key=_rank_key)
+        used_indices.add(best_i)
+        ch = population[best_i]
+        ch_info: Dict[str, Any] = {
+            "index": int(best_i),
+            "name": str(ch.get("name", "")),
+            "path": str(ch.get("path", "")),
+            "role": str(ch.get("role", "member")),
+            "generation": int(ch.get("generation", 0)),
+            "nash_weight": round(float(weights[best_i]), 6),
+            "mean_wr_vs_pool": round(float(mean_wrs[best_i]), 6),
+            "min_wr_vs_pool": round(float(min_wrs[best_i]), 6),
+            "candidate_pool": pool_tag,
+            "num_candidates": len(cand_pool),
+        }
+        chosen_list.append((ch, ch_info))
+
+    return chosen_list
+
+
+def _select_cross_basin_init(
+    population: Sequence[Dict[str, Any]],
+    nash_weights: np.ndarray,
+    exclude_name: str,
+    current_gen: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Selects a distinct cross-basin initializer strictly from an earlier generation
+    (`m.generation < current_gen`) so `exp_g{g}_cross` NEVER initializes from the
+    current generation's twin seed (e.g., `g4_s2` when `current_gen == 4`).
+    Falls back to any non-primary-main anchor/earlier member only if no member
+    satisfies `generation < current_gen`.
+    """
+    if current_gen is None:
+        excl_gens = [int(e.get("generation", 0)) for e in population if e.get("name") == exclude_name]
+        eff_gen = excl_gens[0] if excl_gens else max((int(e.get("generation", 0)) for e in population), default=0)
+    else:
+        eff_gen = int(current_gen)
+
+    w_list = np.asarray(nash_weights, dtype=np.float64).reshape(-1).tolist()
+    earlier_cands = [
+        (float(w), i, e)
+        for i, (e, w) in enumerate(zip(population, w_list))
+        if e["name"] != exclude_name and int(e.get("generation", 0)) < eff_gen
+    ]
+    if earlier_cands:
+        earlier_cands.sort(
+            key=lambda t: (t[0], bool(t[2].get("is_anchor", False)), -int(t[2].get("generation", 0))),
+            reverse=True,
+        )
+        return earlier_cands[0][2]
+
+    # Fallback when all members share generation <= eff_gen (e.g., all gen-0 anchors)
+    anchor_cands = [
+        (float(w), i, e)
+        for i, (e, w) in enumerate(zip(population, w_list))
+        if e["name"] != exclude_name
+        and (bool(e.get("is_anchor", False)) or str(e.get("role", "")).strip().lower() == "anchor")
+    ]
+    if anchor_cands:
+        anchor_cands.sort(
+            key=lambda t: (t[0], -int(t[2].get("generation", 0))),
+            reverse=True,
+        )
+        return anchor_cands[0][2]
+
+    any_cands = [
+        (float(w), i, e)
+        for i, (e, w) in enumerate(zip(population, w_list))
+        if e["name"] != exclude_name
+    ]
+    if any_cands:
+        any_cands.sort(
+            key=lambda t: (t[0], -int(t[2].get("generation", 0))),
+            reverse=True,
+        )
+        return any_cands[0][2]
+    return population[0]
 
 
 def _render_scorecard_md(report: Dict[str, Any]) -> str:
@@ -743,6 +914,24 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--rand-lock-min-round", type=int, default=14)
     p.add_argument("--rand-lock-max-round", type=int, default=26)
     p.add_argument("--rand-lock-schedule", choices=("cosine", "linear"), default="cosine")
+    p.add_argument(
+        "--meta-solver",
+        choices=("nash", "qre"),
+        default="nash",
+        help="Population meta-game solver for training & exploiter targeting (default: nash; qre logs exact LP in meta.exact_nash_lp)",
+    )
+    p.add_argument("--qre-tau", type=float, default=0.05, help="QRE temperature tau when --meta-solver qre (default: 0.05)")
+    p.add_argument("--league-frac", type=float, default=0.60, help="Fraction of main training envs vs population league (default: 0.60)")
+    p.add_argument("--no-dual-selfplay", action="store_true", help="Pass --no-dual-selfplay to V5 main trainers")
+    p.add_argument(
+        "--distinct-seed-inits",
+        action="store_true",
+        help="Initialize s1 from top main and s2+ from top non-brittle exploiter / runner-up main",
+    )
+    p.add_argument("--type-explore-eps", type=float, default=0.0, help="Optional pure-RL --type-explore-eps passthrough to V5 main trainers")
+    p.add_argument("--type-explore-eps-end", type=float, default=-1.0)
+    p.add_argument("--type-explore-eps-anneal-start", type=int, default=0)
+    p.add_argument("--type-explore-eps-anneal-end", type=int, default=0)
     p.add_argument("--dry-run", action="store_true", help="Verify full CLI generation, cache, Nash solve & JSON wiring on CPU")
     p.add_argument("--force", action="store_true", help="Ignore existing .done_ markers")
     return p.parse_args(argv)
@@ -862,18 +1051,26 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         M_mat, pair_wdl, pair_seeds = cache.build_matrix(
             shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end
         )
-        nash_sol = solve_symmetric_nash(
+        exact_nash_sol = solve_symmetric_nash(
             M_mat,
             n_boot=200 if args.dry_run else 1000,
             seed=seed_start + g_num + boot_seed_offset,
             pair_wdl=pair_wdl,
             pair_seed_scores=pair_seeds if pair_seeds else None,
         )
+        meta_solver_mode = str(getattr(args, "meta_solver", "nash")).strip().lower()
+        qre_tau_val = float(getattr(args, "qre_tau", 0.05))
+        if meta_solver_mode == "qre":
+            meta_sol = solve_qre_equilibrium(M_mat, tau=qre_tau_val)
+            exact_lp_dict = exact_nash_sol.to_dict(names)
+        else:
+            meta_sol = exact_nash_sol
+            exact_lp_dict = None
         p_map = _sync_league_dir(league_dir_out, pop_list, dry_run=args.dry_run)
         export_v5_payoff_json(
             payoff_json_out,
             names,
-            nash_sol.weights,
+            meta_sol.weights,
             M_mat,
             meta={
                 "generation": g_num,
@@ -881,12 +1078,15 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "sim_hash": sim_hash,
                 "mask_version": mask_version,
                 "games_per_pair": args.eval_games,
-                "solver": nash_sol.solver,
+                "solver": meta_sol.solver,
                 "paths": p_map,
-                "bootstrap_ci": nash_sol.to_dict(names).get("bootstrap_ci"),
+                "bootstrap_ci": exact_nash_sol.to_dict(names).get("bootstrap_ci"),
             },
+            meta_solver=meta_solver_mode,
+            qre_tau=qre_tau_val if meta_solver_mode == "qre" else None,
+            exact_nash_lp=exact_lp_dict,
         )
-        return nash_sol, M_mat, hits, len(missing), names
+        return meta_sol, M_mat, hits, len(missing), names
 
     for g in range(1, int(args.generations) + 1):
         _log(log_dir, f"=== Generation {g}/{args.generations} (pop={len(population)}) ===")
@@ -909,16 +1109,29 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         # ------------------------------------------------------------------
         # Step 2: Main Best-Response Training (multi-seed, mode=23, shaping=0)
         # ------------------------------------------------------------------
-        main_init_member, main_init_info = select_main_init_member(population, nash_res, M)
-        main_init_ckpt = main_init_member["path"]
+        seed_init_pairs = select_seed_init_members(
+            population,
+            nash_res,
+            M,
+            len(args.seeds),
+            distinct_seed_inits=bool(getattr(args, "distinct_seed_inits", False)),
+        )
+        main_init_member, main_init_info = seed_init_pairs[0]
+        seed_init_infos = [info for _, info in seed_init_pairs]
         _log(
             log_dir,
             f"[Gen {g}] Selected main_init_ckpt={main_init_info['name']} "
             f"(role={main_init_info['role']}, pool={main_init_info['candidate_pool']}, "
             f"nash_w={100.0 * main_init_info['nash_weight']:.2f}%, "
             f"mean_wr_vs_pool={100.0 * main_init_info['mean_wr_vs_pool']:.2f}%) "
-            f"-> training against full Gen {g} Nash mixture ({payoff_json_path.name})",
+            f"-> training against full Gen {g} {getattr(args, 'meta_solver', 'nash').upper()} mixture ({payoff_json_path.name})",
         )
+        if bool(getattr(args, "distinct_seed_inits", False)) and len(seed_init_infos) > 1:
+            _log(
+                log_dir,
+                f"[Gen {g}] Distinct seed inits: "
+                + ", ".join(f"s{i + 1}={si['name']}({si['role']})" for i, si in enumerate(seed_init_infos)),
+            )
         trained_mains: List[Dict[str, Any]] = []
         ckpt_fname = "latest.pt" if args.arch == "v5" else "spatial_latest.pt"
 
@@ -927,10 +1140,11 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             main_save_dir = work_dir / main_name
             main_ckpt = main_save_dir / ckpt_fname
             main_log = log_dir / f"{main_name}.log"
+            seed_init_ckpt = seed_init_pairs[s_idx][0]["path"]
             cmd_main = _build_main_train_cmd(
                 py,
                 arch=args.arch,
-                init_ckpt=main_init_ckpt,
+                init_ckpt=seed_init_ckpt,
                 league_dir=gen_league_dir,
                 payoff_json=payoff_json_path,
                 save_dir=main_save_dir,
@@ -956,6 +1170,12 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 rand_lock_min_round=int(getattr(args, "rand_lock_min_round", 14)),
                 rand_lock_max_round=int(getattr(args, "rand_lock_max_round", 26)),
                 rand_lock_schedule=str(getattr(args, "rand_lock_schedule", "cosine")),
+                league_frac=float(getattr(args, "league_frac", 0.60)),
+                no_dual_selfplay=bool(getattr(args, "no_dual_selfplay", False)),
+                type_explore_eps=float(getattr(args, "type_explore_eps", 0.0)),
+                type_explore_eps_end=float(getattr(args, "type_explore_eps_end", -1.0)),
+                type_explore_eps_anneal_start=int(getattr(args, "type_explore_eps_anneal_start", 0)),
+                type_explore_eps_anneal_end=int(getattr(args, "type_explore_eps_anneal_end", 0)),
             )
             _run_subprocess_stage(
                 log_dir,
@@ -995,7 +1215,12 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         )
 
         primary_main = trained_mains[0]
-        cross_init = _select_cross_basin_init(population, nash_post_main.weights, exclude_name=primary_main["name"])
+        cross_init = _select_cross_basin_init(
+            population,
+            nash_post_main.weights,
+            exclude_name=primary_main["name"],
+            current_gen=g,
+        )
 
         # ------------------------------------------------------------------
         # Step 3: 2 Fresh 85.2M Exploiters (1 self-seeded, 1 cross-basin)
@@ -1247,6 +1472,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "pre_cache_hits": int(cache_hits),
                 "pre_cache_misses": int(cache_misses),
                 "main_init": main_init_info,
+                "seed_inits": seed_init_infos,
                 "payoff_json": str(payoff_json_path),
                 "post_main_payoff_json": str(post_main_payoff_json),
                 "population_start": pop_start_snapshot,
@@ -1285,6 +1511,11 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             "baked_w_ckpt": str(args.baked_w_ckpt),
             "max_pop_size": int(args.max_pop_size),
             "min_nash_weight": float(args.min_nash_weight),
+            "meta_solver": str(getattr(args, "meta_solver", "nash")),
+            "qre_tau": float(getattr(args, "qre_tau", 0.05)),
+            "league_frac": float(getattr(args, "league_frac", 0.60)),
+            "no_dual_selfplay": bool(getattr(args, "no_dual_selfplay", False)),
+            "distinct_seed_inits": bool(getattr(args, "distinct_seed_inits", False)),
             "dry_run": bool(args.dry_run),
         },
         "generations": gen_reports,

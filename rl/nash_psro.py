@@ -68,6 +68,14 @@ class NashResult:
     exploitability_ci_hi: Optional[float] = None
     n_boot: int = 0
     seed: int = 0
+    eff_support: Optional[float] = None
+    tau: Optional[float] = None
+    fixed_point_residual: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        if self.eff_support is None and self.weights.size > 0:
+            s2 = float(np.sum(np.square(self.weights, dtype=np.float64)))
+            self.eff_support = (1.0 / s2) if s2 > 0.0 else 0.0
 
     def to_dict(self, names: Optional[Sequence[str]] = None) -> Dict[str, Any]:
         k = int(self.weights.shape[0])
@@ -81,6 +89,12 @@ class NashResult:
             "weights": {lb: round(float(w), 6) for lb, w in zip(labels, self.weights.tolist())},
             "ev_vs_nash": {lb: round(float(ev), 6) for lb, ev in zip(labels, self.ev_vs_nash.tolist())},
         }
+        if self.eff_support is not None:
+            out["eff_support"] = round(float(self.eff_support), 6)
+        if self.tau is not None:
+            out["tau"] = float(self.tau)
+        if self.fixed_point_residual is not None:
+            out["fixed_point_residual"] = float(self.fixed_point_residual)
         if self.weights_ci_lo is not None and self.weights_ci_hi is not None:
             out["bootstrap_ci"] = {
                 "n_boot": int(self.n_boot),
@@ -431,6 +445,129 @@ def solve_symmetric_nash(
     )
 
 
+def solve_qre_equilibrium(
+    payoff_matrix: Any,
+    tau: float = 0.05,
+    max_iters: int = 2000,
+    tol: float = 1e-10,
+) -> NashResult:
+    """
+    Solves the unique symmetric Quantal Response Equilibrium (logit-QRE) fixed point:
+      `p = softmax((M @ p) / tau)`
+    on the antisymmetric advantage matrix `M = W - 0.5` where `W[i, j] in [0, 1]`,
+    `W[i, j] + W[j, i] = 1.0`, `W[i, i] = 0.5`.
+
+    Uses damped Newton steps with monotone residual line search and a damped fixed-point
+    fallback (`p <- (1 - alpha) * p + alpha * softmax((M @ p) / tau)`), verifying
+    fixed-point residual `< 1e-8`.
+    """
+    tau_f = float(tau)
+    if not math.isfinite(tau_f) or tau_f <= 0.0:
+        raise ValueError(f"QRE temperature tau must be finite and > 0, got {tau!r}")
+
+    W = _validate_and_symmetrize_payoff(payoff_matrix)
+    k = W.shape[0]
+    if k == 0:
+        return NashResult(
+            weights=np.empty((0,), dtype=np.float64),
+            ev_vs_nash=np.empty((0,), dtype=np.float64),
+            exploitability=0.0,
+            game_value=0.5,
+            solver=f"qre_tau{tau_f:g}",
+            eff_support=0.0,
+            tau=tau_f,
+            fixed_point_residual=0.0,
+        )
+    if k == 1:
+        p1 = np.ones((1,), dtype=np.float64)
+        ev1 = np.array([float(W[0, 0])], dtype=np.float64)
+        return NashResult(
+            weights=p1,
+            ev_vs_nash=ev1,
+            exploitability=max(0.0, float(ev1[0] - 0.5)),
+            game_value=float(ev1[0]),
+            solver=f"qre_tau{tau_f:g}",
+            eff_support=1.0,
+            tau=tau_f,
+            fixed_point_residual=0.0,
+        )
+
+    M = W - 0.5  # antisymmetric advantage matrix in [-0.5, 0.5]
+
+    def _softmax(z: np.ndarray) -> np.ndarray:
+        z_shift = z - float(np.max(z))
+        e = np.exp(z_shift)
+        return e / float(np.sum(e))
+
+    p = np.full((k,), 1.0 / float(k), dtype=np.float64)
+    L_norm = max(float(np.linalg.norm(M, 2)), 1e-6)
+    alpha = min(0.5, max(0.05, tau_f / (tau_f + L_norm)))
+    eye_k = np.eye(k, dtype=np.float64)
+    res = 1.0
+
+    for _ in range(int(max_iters)):
+        q = _softmax((M @ p) / tau_f)
+        g = q - p
+        res = float(np.max(np.abs(g)))
+        if res < float(tol):
+            break
+
+        # Damped Newton step on F(p) = softmax(M @ p / tau) - p = 0
+        # J(p) = (1 / tau) * (diag(q) - outer(q, q)) @ M - I
+        J = (1.0 / tau_f) * (q[:, None] * M - np.outer(q, q @ M)) - eye_k
+        step_taken = False
+        try:
+            dp = np.linalg.solve(J, -g)
+            step = 1.0
+            for _ in range(12):
+                p_try = p + step * dp
+                if np.all(p_try >= 0.0):
+                    s_try = float(np.sum(p_try))
+                    if s_try > 0.0:
+                        p_try = p_try / s_try
+                        q_try = _softmax((M @ p_try) / tau_f)
+                        res_try = float(np.max(np.abs(q_try - p_try)))
+                        if res_try < res * (1.0 - 1e-4 * step):
+                            p = p_try
+                            step_taken = True
+                            break
+                step *= 0.5
+        except np.linalg.LinAlgError:
+            pass
+
+        if not step_taken:
+            p = (1.0 - alpha) * p + alpha * q
+            p = np.clip(p, 0.0, None)
+            s_p = float(np.sum(p))
+            p = (p / s_p) if s_p > 0.0 else np.full((k,), 1.0 / float(k), dtype=np.float64)
+
+    q_final = _softmax((M @ p) / tau_f)
+    res = float(np.max(np.abs(q_final - p)))
+    if res >= 1e-8:
+        raise RuntimeError(
+            f"solve_qre_equilibrium failed to converge within {max_iters} iters "
+            f"(tau={tau_f:g}, residual={res:.3e} >= 1e-8)"
+        )
+
+    p = np.clip(p, 0.0, None)
+    p /= float(np.sum(p))
+    ev_vs_nash = W @ p
+    expl = max(0.0, float(np.max(ev_vs_nash) - 0.5))
+    gv = float(np.min(p @ W))
+    eff_sup = float(1.0 / np.sum(np.square(p, dtype=np.float64)))
+
+    return NashResult(
+        weights=p,
+        ev_vs_nash=ev_vs_nash,
+        exploitability=expl,
+        game_value=gv,
+        solver=f"qre_tau{tau_f:g}",
+        eff_support=eff_sup,
+        tau=tau_f,
+        fixed_point_residual=res,
+    )
+
+
 # =============================================================================
 # 2. Incremental Payoff Matrix Cache (`payoff_matrix.json`)
 # =============================================================================
@@ -749,6 +886,10 @@ def export_v5_payoff_json(
     nash_weights: Sequence[float],
     payoff_matrix: Any,
     meta: Optional[Mapping[str, Any]] = None,
+    *,
+    meta_solver: str = "nash",
+    qre_tau: Optional[float] = None,
+    exact_nash_lp: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Exports a payoff JSON file 100% schema-compatible with:
@@ -828,11 +969,13 @@ def export_v5_payoff_json(
             if i < j:
                 pairs_list.append({"a": labels[i], "b": labels[j], **cell})
 
+    eff_support = float(1.0 / np.sum(np.square(w_arr, dtype=np.float64))) if k > 0 else 0.0
     nash_block: Dict[str, Any] = {
         "solver": str(meta_dict.get("solver", "nash_psro")),
         "game_value": round(gv_zero_sum, 6),
         "max_exploitability": round(2.0 * expl, 6),
         "exploitability_wr_units": round(expl, 6),
+        "eff_support": round(eff_support, 6),
         "weights": {lb: round(float(w), 8) for lb, w in zip(labels, w_arr.tolist())},
         "expected_wr_vs_nash_pct": {
             lb: round(100.0 * float(e), 4) for lb, e in zip(labels, ev.tolist())
@@ -841,6 +984,17 @@ def export_v5_payoff_json(
     if "bootstrap_ci" in meta_dict and meta_dict["bootstrap_ci"] is not None:
         nash_block["bootstrap_ci"] = meta_dict["bootstrap_ci"]
 
+    meta_out: Dict[str, Any] = {k_m: v_m for k_m, v_m in meta_dict.items() if k_m not in ("cells",)}
+    ms_norm = str(meta_solver).strip().lower()
+    if ms_norm == "qre" or exact_nash_lp is not None:
+        meta_out["meta_solver"] = ms_norm
+        if qre_tau is not None:
+            meta_out["qre_tau"] = float(qre_tau)
+        if exact_nash_lp is not None:
+            meta_out["exact_nash_lp"] = dict(exact_nash_lp)
+        elif "exact_nash_lp" not in meta_out:
+            meta_out["exact_nash_lp"] = solve_symmetric_nash(M, n_boot=0).to_dict(labels)
+
     payload: Dict[str, Any] = {
         "timestamp_utc": _utc_now(),
         "schema": "v5_nash_payoff_v1",
@@ -848,7 +1002,7 @@ def export_v5_payoff_json(
             "sim_hash": str(meta_dict.get("sim_hash", "")),
             "mask_version": str(meta_dict.get("mask_version", "")),
         },
-        "meta": {k_m: v_m for k_m, v_m in meta_dict.items() if k_m not in ("cells",)},
+        "meta": meta_out,
         "checkpoints": checkpoints_list,
         "h2h": {
             "games_per_pair": games_per_pair,

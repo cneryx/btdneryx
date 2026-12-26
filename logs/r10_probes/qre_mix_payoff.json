@@ -1,0 +1,191 @@
+{
+  "timestamp_utc": "2026-12-26T02:23:21Z",
+  "schema": "v5_nash_payoff_v1",
+  "env": {
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends"
+  },
+  "meta": {
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "games_per_pair": 400,
+    "solver": "qre_3policy_probe",
+    "paths": {
+      "exp_g4_self": "checkpoints_r10_probes\\qre_mix_league\\exp_g4_self.pt",
+      "v5_psro_g4_s1": "checkpoints_r10_probes\\qre_mix_league\\v5_psro_g4_s1.pt",
+      "v5_psro_g4_s2": "checkpoints_r10_probes\\qre_mix_league\\v5_psro_g4_s2.pt"
+    },
+    "meta_solver": "qre",
+    "exact_nash_lp": {
+      "solver": "simplex_lp",
+      "game_value": 0.5,
+      "exploitability": 0.0,
+      "weights": {
+        "exp_g4_self": 1.0,
+        "v5_psro_g4_s1": 0.0,
+        "v5_psro_g4_s2": 0.0
+      },
+      "ev_vs_nash": {
+        "exp_g4_self": 0.5,
+        "v5_psro_g4_s1": 0.3525,
+        "v5_psro_g4_s2": 0.23375
+      },
+      "eff_support": 1.0
+    }
+  },
+  "checkpoints": [
+    {
+      "meta": {
+        "label": "exp_g4_self",
+        "path": "checkpoints_r10_probes\\qre_mix_league\\exp_g4_self.pt"
+      }
+    },
+    {
+      "meta": {
+        "label": "v5_psro_g4_s1",
+        "path": "checkpoints_r10_probes\\qre_mix_league\\v5_psro_g4_s1.pt"
+      }
+    },
+    {
+      "meta": {
+        "label": "v5_psro_g4_s2",
+        "path": "checkpoints_r10_probes\\qre_mix_league\\v5_psro_g4_s2.pt"
+      }
+    }
+  ],
+  "h2h": {
+    "games_per_pair": 400,
+    "matrix": {
+      "exp_g4_self": {
+        "v5_psro_g4_s1": {
+          "completed": 400,
+          "a_wins": 259,
+          "draws": 0,
+          "b_wins": 141,
+          "wr_pct": 64.75,
+          "ci_lo_pct": 59.9481,
+          "ci_hi_pct": 69.2713,
+          "avg_round": 0.0,
+          "r20_pct": 0.0
+        },
+        "v5_psro_g4_s2": {
+          "completed": 400,
+          "a_wins": 306,
+          "draws": 0,
+          "b_wins": 94,
+          "wr_pct": 76.625,
+          "ci_lo_pct": 72.1049,
+          "ci_hi_pct": 80.3909,
+          "avg_round": 0.0,
+          "r20_pct": 0.0
+        }
+      },
+      "v5_psro_g4_s1": {
+        "exp_g4_self": {
+          "completed": 400,
+          "a_wins": 141,
+          "draws": 0,
+          "b_wins": 259,
+          "wr_pct": 35.25,
+          "ci_lo_pct": 30.7287,
+          "ci_hi_pct": 40.0519,
+          "avg_round": 0.0,
+          "r20_pct": 0.0
+        },
+        "v5_psro_g4_s2": {
+          "completed": 400,
+          "a_wins": 187,
+          "draws": 0,
+          "b_wins": 213,
+          "wr_pct": 46.75,
+          "ci_lo_pct": 41.9146,
+          "ci_hi_pct": 51.6473,
+          "avg_round": 0.0,
+          "r20_pct": 0.0
+        }
+      },
+      "v5_psro_g4_s2": {
+        "exp_g4_self": {
+          "completed": 400,
+          "a_wins": 94,
+          "draws": 0,
+          "b_wins": 306,
+          "wr_pct": 23.375,
+          "ci_lo_pct": 19.6091,
+          "ci_hi_pct": 27.8951,
+          "avg_round": 0.0,
+          "r20_pct": 0.0
+        },
+        "v5_psro_g4_s1": {
+          "completed": 400,
+          "a_wins": 213,
+          "draws": 0,
+          "b_wins": 187,
+          "wr_pct": 53.25,
+          "ci_lo_pct": 48.3527,
+          "ci_hi_pct": 58.0854,
+          "avg_round": 0.0,
+          "r20_pct": 0.0
+        }
+      }
+    },
+    "pairs": [
+      {
+        "a": "exp_g4_self",
+        "b": "v5_psro_g4_s1",
+        "completed": 400,
+        "a_wins": 259,
+        "draws": 0,
+        "b_wins": 141,
+        "wr_pct": 64.75,
+        "ci_lo_pct": 59.9481,
+        "ci_hi_pct": 69.2713,
+        "avg_round": 0.0,
+        "r20_pct": 0.0
+      },
+      {
+        "a": "exp_g4_self",
+        "b": "v5_psro_g4_s2",
+        "completed": 400,
+        "a_wins": 306,
+        "draws": 0,
+        "b_wins": 94,
+        "wr_pct": 76.625,
+        "ci_lo_pct": 72.1049,
+        "ci_hi_pct": 80.3909,
+        "avg_round": 0.0,
+        "r20_pct": 0.0
+      },
+      {
+        "a": "v5_psro_g4_s1",
+        "b": "v5_psro_g4_s2",
+        "completed": 400,
+        "a_wins": 187,
+        "draws": 0,
+        "b_wins": 213,
+        "wr_pct": 46.75,
+        "ci_lo_pct": 41.9146,
+        "ci_hi_pct": 51.6473,
+        "avg_round": 0.0,
+        "r20_pct": 0.0
+      }
+    ],
+    "nash": {
+      "solver": "qre_3policy_probe",
+      "game_value": -0.236375,
+      "max_exploitability": 0.236375,
+      "exploitability_wr_units": 0.118188,
+      "eff_support": 2.898551,
+      "weights": {
+        "exp_g4_self": 0.4,
+        "v5_psro_g4_s1": 0.35,
+        "v5_psro_g4_s2": 0.25
+      },
+      "expected_wr_vs_nash_pct": {
+        "exp_g4_self": 61.8188,
+        "v5_psro_g4_s1": 43.2875,
+        "v5_psro_g4_s2": 40.4875
+      }
+    }
+  }
+}

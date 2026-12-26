@@ -1,0 +1,2752 @@
+{
+  "timestamp_utc": "2026-12-26T02:18:52Z",
+  "elapsed_s": 219.82,
+  "env": {
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "v5_obs_dim": 1102,
+    "v5_num_types": 52,
+    "device": "cuda",
+    "dtype": "torch.bfloat16",
+    "sim2real": true,
+    "temperature": 1.0,
+    "ep_locked_eval": 0.0
+  },
+  "checkpoints": {
+    "v5_psro_g4_s1": {
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v5_nash_psro_r8\\v5_psro_g4_s1\\latest.pt",
+      "label": "latest",
+      "strategy_z": "zero",
+      "forbid_farm": false,
+      "disable_reserve": true,
+      "wait1_only": false,
+      "has_ep_locked_feature": false,
+      "update": 1000,
+      "tag": "v5_psro_g4_s1",
+      "arch": "v5_dfa_gru",
+      "spatial_arch": "oracle_ptr",
+      "obs_dim": 1102,
+      "num_types": 52,
+      "z_dim": 4,
+      "hidden": 512,
+      "gru_dim": 384,
+      "ptr_dim": 64,
+      "ckpt_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+    },
+    "v5_psro_g4_s2": {
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v5_nash_psro_r8\\v5_psro_g4_s2\\latest.pt",
+      "label": "latest",
+      "strategy_z": "zero",
+      "forbid_farm": false,
+      "disable_reserve": true,
+      "wait1_only": false,
+      "has_ep_locked_feature": false,
+      "update": 1000,
+      "tag": "v5_psro_g4_s2",
+      "arch": "v5_dfa_gru",
+      "spatial_arch": "oracle_ptr",
+      "obs_dim": 1102,
+      "num_types": 52,
+      "z_dim": 4,
+      "hidden": 512,
+      "gru_dim": 384,
+      "ptr_dim": 64,
+      "ckpt_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+    },
+    "exp_g4_self": {
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v5_nash_psro_r8\\exp_g4_self\\latest.pt",
+      "label": "latest",
+      "strategy_z": "zero",
+      "forbid_farm": false,
+      "disable_reserve": true,
+      "wait1_only": false,
+      "has_ep_locked_feature": false,
+      "update": 650,
+      "tag": "exp_g4_self",
+      "arch": "v5_dfa_gru",
+      "spatial_arch": "oracle_ptr",
+      "obs_dim": 1102,
+      "num_types": 52,
+      "z_dim": 4,
+      "hidden": 512,
+      "gru_dim": 384,
+      "ptr_dim": 64,
+      "ckpt_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+    },
+    "v5_randlock_anchor": {
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v5_nash_psro_r8\\v5_randlock_anchor\\latest.pt",
+      "label": "latest",
+      "strategy_z": "zero",
+      "forbid_farm": false,
+      "disable_reserve": true,
+      "wait1_only": false,
+      "has_ep_locked_feature": true,
+      "update": 1000,
+      "tag": "v5_randlock_anchor",
+      "arch": "v5_dfa_gru",
+      "spatial_arch": "oracle_ptr",
+      "obs_dim": 1103,
+      "num_types": 52,
+      "z_dim": 4,
+      "hidden": 512,
+      "gru_dim": 384,
+      "ptr_dim": 64,
+      "ckpt_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+    }
+  },
+  "part_a1_vs_dfa_ref": {
+    "n_seeds": 200,
+    "games_per_model": 400,
+    "seed_base": 110001,
+    "dfa_mode": "outscale",
+    "dfa_close_round": 20,
+    "models": {
+      "v5_psro_g4_s1": {
+        "model": "v5_psro_g4_s1",
+        "ckpt_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_v5_nash_psro_r8/v5_psro_g4_s1/latest.pt",
+        "obs_dim": 1102,
+        "has_ep_locked_feature": false,
+        "n_games": 400,
+        "v5_wins": 179,
+        "draws": 0,
+        "v5_losses": 221,
+        "v5_wdl": "179-0-221",
+        "v5_score_pct": 44.75,
+        "v5_ci95_pct": [
+          39.75,
+          50.0
+        ],
+        "dfa_score_pct": 55.25,
+        "dfa_ci95_pct": [
+          50.25,
+          60.25
+        ],
+        "v5_p0": {
+          "wdl": "90-0-110",
+          "v5_score_pct": 45.0
+        },
+        "v5_p1": {
+          "wdl": "89-0-111",
+          "v5_score_pct": 44.5
+        },
+        "avg_round": 15.51,
+        "median_round": 14.0,
+        "r18_pct": 34.75,
+        "r20_pct": 12.5,
+        "v5_farm_games_pct": 0.0,
+        "v5_max_farms": 0.0,
+        "v5_upg_farm_p1": 0.0,
+        "dfa_max_farms": 2.17,
+        "dfa_max_plant": 1.927,
+        "dfa_max_repub": 0.0,
+        "dfa_max_brf": 0.0,
+        "dfa_upg_farm_p1": 5.485,
+        "v5_sells": 9.467,
+        "v5_sends_grouped_rainbows": 14.37,
+        "v5_sends_grouped_zebras": 3.277,
+        "v5_sends_spaced_leads": 20.688,
+        "v5_sends_regrow_rainbows": 0.005,
+        "v5_sends_camo_regrow_rainbows": 0.0,
+        "v5_sends_camo_leads": 0.068,
+        "v5_sends_fc_ceramic": 0.0,
+        "v5_sends_moab": 0.058,
+        "v5_sends_bfb": 0.0,
+        "v5_bb": 1.512,
+        "v5_tb": 1.073,
+        "v5_spikes": 2.325,
+        "v5_loss_round_hist": {
+          "14": 85,
+          "15": 6,
+          "16": 3,
+          "17": 2,
+          "18": 37,
+          "19": 39,
+          "20": 49
+        },
+        "v5_win_round_hist": {
+          "11": 1,
+          "13": 136,
+          "14": 14,
+          "15": 5,
+          "16": 7,
+          "17": 2,
+          "18": 7,
+          "19": 6,
+          "20": 1
+        },
+        "elapsed_s": 32.4
+      },
+      "v5_psro_g4_s2": {
+        "model": "v5_psro_g4_s2",
+        "ckpt_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_v5_nash_psro_r8/v5_psro_g4_s2/latest.pt",
+        "obs_dim": 1102,
+        "has_ep_locked_feature": false,
+        "n_games": 400,
+        "v5_wins": 265,
+        "draws": 0,
+        "v5_losses": 135,
+        "v5_wdl": "265-0-135",
+        "v5_score_pct": 66.25,
+        "v5_ci95_pct": [
+          61.75,
+          70.75
+        ],
+        "dfa_score_pct": 33.75,
+        "dfa_ci95_pct": [
+          29.25,
+          38.25
+        ],
+        "v5_p0": {
+          "wdl": "140-0-60",
+          "v5_score_pct": 70.0
+        },
+        "v5_p1": {
+          "wdl": "125-0-75",
+          "v5_score_pct": 62.5
+        },
+        "avg_round": 13.43,
+        "median_round": 13.0,
+        "r18_pct": 0.25,
+        "r20_pct": 0.25,
+        "v5_farm_games_pct": 0.0,
+        "v5_max_farms": 0.0,
+        "v5_upg_farm_p1": 0.0,
+        "dfa_max_farms": 2.2,
+        "dfa_max_plant": 2.0,
+        "dfa_max_repub": 0.0,
+        "dfa_max_brf": 0.0,
+        "dfa_upg_farm_p1": 4.258,
+        "v5_sells": 11.342,
+        "v5_sends_grouped_rainbows": 15.24,
+        "v5_sends_grouped_zebras": 0.195,
+        "v5_sends_spaced_leads": 0.535,
+        "v5_sends_regrow_rainbows": 0.0,
+        "v5_sends_camo_regrow_rainbows": 0.0,
+        "v5_sends_camo_leads": 0.472,
+        "v5_sends_fc_ceramic": 0.0,
+        "v5_sends_moab": 0.0,
+        "v5_sends_bfb": 0.0,
+        "v5_bb": 1.113,
+        "v5_tb": 1.03,
+        "v5_spikes": 2.99,
+        "v5_loss_round_hist": {
+          "14": 115,
+          "15": 9,
+          "16": 8,
+          "17": 2,
+          "20": 1
+        },
+        "v5_win_round_hist": {
+          "13": 264,
+          "14": 1
+        },
+        "elapsed_s": 25.62
+      },
+      "exp_g4_self": {
+        "model": "exp_g4_self",
+        "ckpt_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_v5_nash_psro_r8/exp_g4_self/latest.pt",
+        "obs_dim": 1102,
+        "has_ep_locked_feature": false,
+        "n_games": 400,
+        "v5_wins": 71,
+        "draws": 0,
+        "v5_losses": 329,
+        "v5_wdl": "71-0-329",
+        "v5_score_pct": 17.75,
+        "v5_ci95_pct": [
+          14.25,
+          21.5
+        ],
+        "dfa_score_pct": 82.25,
+        "dfa_ci95_pct": [
+          78.5,
+          86.0
+        ],
+        "v5_p0": {
+          "wdl": "40-0-160",
+          "v5_score_pct": 20.0
+        },
+        "v5_p1": {
+          "wdl": "31-0-169",
+          "v5_score_pct": 15.5
+        },
+        "avg_round": 14.91,
+        "median_round": 14.0,
+        "r18_pct": 14.0,
+        "r20_pct": 0.0,
+        "v5_farm_games_pct": 0.0,
+        "v5_max_farms": 0.0,
+        "v5_upg_farm_p1": 0.0,
+        "dfa_max_farms": 2.55,
+        "dfa_max_plant": 2.0,
+        "dfa_max_repub": 0.0,
+        "dfa_max_brf": 0.0,
+        "dfa_upg_farm_p1": 5.74,
+        "v5_sells": 12.283,
+        "v5_sends_grouped_rainbows": 17.087,
+        "v5_sends_grouped_zebras": 0.752,
+        "v5_sends_spaced_leads": 0.79,
+        "v5_sends_regrow_rainbows": 0.0,
+        "v5_sends_camo_regrow_rainbows": 0.0,
+        "v5_sends_camo_leads": 0.0,
+        "v5_sends_fc_ceramic": 0.0,
+        "v5_sends_moab": 0.003,
+        "v5_sends_bfb": 0.0,
+        "v5_bb": 1.485,
+        "v5_tb": 1.103,
+        "v5_spikes": 2.978,
+        "v5_loss_round_hist": {
+          "14": 149,
+          "15": 49,
+          "16": 67,
+          "17": 8,
+          "18": 50,
+          "19": 6
+        },
+        "v5_win_round_hist": {
+          "13": 71
+        },
+        "elapsed_s": 28.57
+      },
+      "v5_randlock_anchor": {
+        "model": "v5_randlock_anchor",
+        "ckpt_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_v5_nash_psro_r8/v5_randlock_anchor/latest.pt",
+        "obs_dim": 1103,
+        "has_ep_locked_feature": true,
+        "n_games": 400,
+        "v5_wins": 60,
+        "draws": 0,
+        "v5_losses": 340,
+        "v5_wdl": "60-0-340",
+        "v5_score_pct": 15.0,
+        "v5_ci95_pct": [
+          11.75,
+          18.51
+        ],
+        "dfa_score_pct": 85.0,
+        "dfa_ci95_pct": [
+          81.25,
+          88.5
+        ],
+        "v5_p0": {
+          "wdl": "27-0-173",
+          "v5_score_pct": 13.5
+        },
+        "v5_p1": {
+          "wdl": "33-0-167",
+          "v5_score_pct": 16.5
+        },
+        "avg_round": 15.48,
+        "median_round": 14.0,
+        "r18_pct": 32.0,
+        "r20_pct": 0.25,
+        "v5_farm_games_pct": 0.0,
+        "v5_max_farms": 0.0,
+        "v5_upg_farm_p1": 0.0,
+        "dfa_max_farms": 2.232,
+        "dfa_max_plant": 1.96,
+        "dfa_max_repub": 0.0,
+        "dfa_max_brf": 0.0,
+        "dfa_upg_farm_p1": 6.357,
+        "v5_sells": 10.027,
+        "v5_sends_grouped_rainbows": 17.233,
+        "v5_sends_grouped_zebras": 5.053,
+        "v5_sends_spaced_leads": 2.643,
+        "v5_sends_regrow_rainbows": 0.0,
+        "v5_sends_camo_regrow_rainbows": 0.0,
+        "v5_sends_camo_leads": 0.185,
+        "v5_sends_fc_ceramic": 0.003,
+        "v5_sends_moab": 0.0,
+        "v5_sends_bfb": 0.0,
+        "v5_bb": 1.673,
+        "v5_tb": 1.395,
+        "v5_spikes": 1.927,
+        "v5_loss_round_hist": {
+          "13": 1,
+          "14": 152,
+          "15": 18,
+          "16": 30,
+          "17": 12,
+          "18": 86,
+          "19": 40,
+          "20": 1
+        },
+        "v5_win_round_hist": {
+          "11": 10,
+          "12": 8,
+          "13": 33,
+          "14": 6,
+          "15": 1,
+          "16": 1,
+          "19": 1
+        },
+        "elapsed_s": 31.39
+      }
+    }
+  },
+  "part_a2_kill_forensics": {
+    "summary": {
+      "n_games": 20,
+      "exp_g4_self_wins": 13,
+      "v5_psro_g4_s1_wins": 7,
+      "draws": 0,
+      "death_round_hist": {
+        "11": 3,
+        "12": 15,
+        "13": 2
+      },
+      "avg_death_round": 11.95,
+      "avg_death_time_s": 206.1,
+      "loser_avg_cash": 403.3,
+      "loser_avg_eco": 369.6,
+      "loser_avg_unused_tb": 2.0,
+      "loser_avg_unused_spikes": 0.1,
+      "loser_unused_tb_gt0_pct": 100.0,
+      "loser_unused_spikes_gt0_pct": 10.0,
+      "loser_avg_towers_remaining": 6.25,
+      "loser_avg_towers_sold": 2.95,
+      "winner_avg_sells_total": 3.45,
+      "winner_avg_sells_last15s": 3.4,
+      "winner_sold_in_last15s_pct": 85.0,
+      "winner_bb_in_last15s_pct": 60.0,
+      "killing_bloon_front_hist": {
+        "Sent:Lead": 4,
+        "Sent:Yellow": 3,
+        "Sent:CamoBlack": 2,
+        "Sent:Red": 2,
+        "Sent:BoostedYellow": 2,
+        "Sent:CamoRed": 1,
+        "Sent:BoostedBlue": 1,
+        "Sent:CamoBoostedLead": 1,
+        "AI:Blue": 1,
+        "Sent:Green": 1,
+        "Sent:CamoYellow": 1,
+        "Sent:CamoLead": 1
+      },
+      "top_winner_sends_15s_per_game": [
+        [
+          "GroupedZebras",
+          7.4
+        ],
+        [
+          "SpacedLeads",
+          1.85
+        ],
+        [
+          "CamoLeads",
+          1.05
+        ],
+        [
+          "GroupedRainbows",
+          0.1
+        ]
+      ],
+      "by_winner": {
+        "exp_g4_self": {
+          "count": 13,
+          "avg_death_round": 12.15,
+          "avg_death_time_s": 208.1,
+          "winner_sold_pct": 100.0,
+          "winner_avg_sells_last15s": 4.31,
+          "winner_bb_15s_pct": 61.5,
+          "loser_avg_cash": 412.2,
+          "loser_avg_eco": 378.2,
+          "loser_avg_unused_tb": 1.92,
+          "loser_avg_unused_spikes": 0.08,
+          "loser_avg_towers_rem": 5.92,
+          "top_winner_sends_15s_per_game": [
+            [
+              "GroupedZebras",
+              9.92
+            ],
+            [
+              "SpacedLeads",
+              0.92
+            ],
+            [
+              "CamoLeads",
+              0.92
+            ],
+            [
+              "GroupedRainbows",
+              0.15
+            ]
+          ]
+        },
+        "v5_psro_g4_s1": {
+          "count": 7,
+          "avg_death_round": 11.57,
+          "avg_death_time_s": 202.3,
+          "winner_sold_pct": 57.1,
+          "winner_avg_sells_last15s": 1.71,
+          "winner_bb_15s_pct": 57.1,
+          "loser_avg_cash": 386.8,
+          "loser_avg_eco": 353.7,
+          "loser_avg_unused_tb": 2.14,
+          "loser_avg_unused_spikes": 0.14,
+          "loser_avg_towers_rem": 6.86,
+          "top_winner_sends_15s_per_game": [
+            [
+              "SpacedLeads",
+              3.57
+            ],
+            [
+              "GroupedZebras",
+              2.71
+            ],
+            [
+              "CamoLeads",
+              1.29
+            ]
+          ]
+        }
+      },
+      "elapsed_s": 5.42
+    },
+    "games": [
+      {
+        "seed": 112005,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4014,
+        "death_time_s": 200.71,
+        "loser_lives_pre_death": 7,
+        "loser_cash": 537.3,
+        "loser_eco": 353.8,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 3,
+        "loser_towers_remaining_count": 6,
+        "loser_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-2)",
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Dart(0-3)",
+          "Ace(0-2)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 2,
+          "sells": 3
+        },
+        "winner_cash": 55.0,
+        "winner_eco": 388.0,
+        "winner_towers_sold_total": 4,
+        "winner_towers_sold_last15s": 4,
+        "winner_towers_remaining_count": 5,
+        "winner_towers_remaining": [
+          "Dart(1-3)",
+          "Ace(0-1)",
+          "Dart(1-3)",
+          "Dart(1-3)",
+          "Ace(0-1)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "GroupedZebras": 13,
+          "SpacedLeads": 1
+        },
+        "loser_active_sent_bloons": 42,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1207.3,
+        "killing_bloon_front": "Sent:Lead",
+        "front25_bloons": {
+          "Sent:Pink": 8,
+          "Sent:Yellow": 5,
+          "Sent:Red": 4,
+          "Sent:Black": 3,
+          "Sent:White": 3,
+          "Sent:Lead": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Pink": 8,
+          "Sent:Black": 8,
+          "Sent:Zebra": 8,
+          "Sent:White": 7,
+          "Sent:Yellow": 5,
+          "Sent:Red": 4
+        }
+      },
+      {
+        "seed": 112001,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 3990,
+        "death_time_s": 199.51,
+        "loser_lives_pre_death": 36,
+        "loser_cash": 55.6,
+        "loser_eco": 351.9,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 1,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 0,
+        "loser_towers_remaining_count": 9,
+        "loser_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 1,
+          "sells": 0
+        },
+        "winner_cash": 39.5,
+        "winner_eco": 375.7,
+        "winner_towers_sold_total": 2,
+        "winner_towers_sold_last15s": 2,
+        "winner_towers_remaining_count": 7,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-2)",
+          "Ace(0-1)",
+          "Ace(0-1)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "GroupedZebras": 10,
+          "SpacedLeads": 3
+        },
+        "loser_active_sent_bloons": 59,
+        "loser_active_ai_bloons": 3,
+        "front_bloon_dist": 1227.9,
+        "killing_bloon_front": "Sent:Lead",
+        "front25_bloons": {
+          "Sent:Green": 6,
+          "Sent:Yellow": 5,
+          "Sent:Pink": 5,
+          "Sent:Red": 4,
+          "Sent:Lead": 2,
+          "Sent:Blue": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Pink": 18,
+          "Sent:Red": 10,
+          "Sent:Green": 7,
+          "Sent:Yellow": 7,
+          "Sent:Zebra": 6,
+          "Sent:Black": 4
+        }
+      },
+      {
+        "seed": 112008,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4158,
+        "death_time_s": 207.91,
+        "loser_lives_pre_death": 23,
+        "loser_cash": 1162.8,
+        "loser_eco": 374.2,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 3,
+        "loser_towers_remaining_count": 6,
+        "loser_towers_remaining": [
+          "Dart(1-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-3)",
+          "Ace(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 1,
+          "sells": 3
+        },
+        "winner_cash": 20.9,
+        "winner_eco": 375.3,
+        "winner_towers_sold_total": 3,
+        "winner_towers_sold_last15s": 3,
+        "winner_towers_remaining_count": 6,
+        "winner_towers_remaining": [
+          "Dart(1-3)",
+          "Ace(0-2)",
+          "Dart(1-3)",
+          "Ace(0-2)",
+          "Dart(0-2)",
+          "Ace(0-1)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 7,
+          "SpacedLeads": 2,
+          "CamoLeads": 2
+        },
+        "loser_active_sent_bloons": 45,
+        "loser_active_ai_bloons": 4,
+        "front_bloon_dist": 1194.4,
+        "killing_bloon_front": "Sent:CamoBlack",
+        "front25_bloons": {
+          "Sent:BoostedYellow": 9,
+          "Sent:Green": 4,
+          "Sent:BoostedPink": 4,
+          "Sent:Blue": 3,
+          "Sent:CamoBlack": 2,
+          "Sent:Black": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedYellow": 12,
+          "Sent:BoostedPink": 5,
+          "Sent:Green": 4,
+          "Sent:BoostedWhite": 4,
+          "Sent:BoostedGreen": 4,
+          "Sent:Blue": 3
+        }
+      },
+      {
+        "seed": 112004,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "v5_psro_g4_s1",
+        "loser": "exp_g4_self",
+        "death_round": 12,
+        "death_tick": 4092,
+        "death_time_s": 204.61,
+        "loser_lives_pre_death": 3,
+        "loser_cash": 760.1,
+        "loser_eco": 358.3,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 5.4,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 2,
+        "loser_towers_remaining_count": 7,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-1)",
+          "Dart(1-3)",
+          "Dart(0-0)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 1,
+          "spikes": 0,
+          "sells": 2
+        },
+        "winner_cash": 157.2,
+        "winner_eco": 362.5,
+        "winner_towers_sold_total": 1,
+        "winner_towers_sold_last15s": 1,
+        "winner_towers_remaining_count": 7,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(3-2)",
+          "Ace(0-1)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "SpacedLeads": 4,
+          "CamoLeads": 2,
+          "GroupedZebras": 1
+        },
+        "loser_active_sent_bloons": 18,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1207.3,
+        "killing_bloon_front": "Sent:Lead",
+        "front25_bloons": {
+          "Sent:CamoBlack": 6,
+          "Sent:Pink": 3,
+          "Sent:Yellow": 3,
+          "Sent:Lead": 2,
+          "Sent:BoostedZebra": 2,
+          "Sent:Black": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:CamoBlack": 6,
+          "Sent:Pink": 3,
+          "Sent:Yellow": 3,
+          "Sent:Lead": 2,
+          "Sent:BoostedZebra": 2,
+          "Sent:Black": 1
+        }
+      },
+      {
+        "seed": 112007,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4026,
+        "death_time_s": 201.31,
+        "loser_lives_pre_death": 3,
+        "loser_cash": 79.5,
+        "loser_eco": 366.3,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 5,
+          "Ace": 6
+        },
+        "loser_towers_sold": 2,
+        "loser_towers_remaining_count": 9,
+        "loser_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-0)",
+          "Dart(0-1)",
+          "Ace(0-1)",
+          "Dart(0-1)",
+          "Dart(0-3)",
+          "Dart(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 2,
+          "sells": 2
+        },
+        "winner_cash": 108.0,
+        "winner_eco": 378.9,
+        "winner_towers_sold_total": 3,
+        "winner_towers_sold_last15s": 3,
+        "winner_towers_remaining_count": 6,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-2)",
+          "Dart(0-3)",
+          "Dart(0-2)",
+          "Ace(0-1)",
+          "Ace(0-1)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "GroupedZebras": 10,
+          "SpacedLeads": 3
+        },
+        "loser_active_sent_bloons": 53,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1201.9,
+        "killing_bloon_front": "Sent:Red",
+        "front25_bloons": {
+          "Sent:Red": 10,
+          "Sent:Blue": 5,
+          "Sent:Pink": 5,
+          "Sent:Yellow": 2,
+          "Sent:Black": 2,
+          "Sent:Green": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Pink": 16,
+          "Sent:Red": 12,
+          "Sent:Blue": 7,
+          "Sent:Black": 7,
+          "Sent:Zebra": 5,
+          "Sent:White": 3
+        }
+      },
+      {
+        "seed": 112009,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "v5_psro_g4_s1",
+        "loser": "exp_g4_self",
+        "death_round": 12,
+        "death_tick": 4218,
+        "death_time_s": 210.91,
+        "loser_lives_pre_death": 10,
+        "loser_cash": 237.1,
+        "loser_eco": 367.6,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 6,
+          "Ace": 6
+        },
+        "loser_towers_sold": 6,
+        "loser_towers_remaining_count": 6,
+        "loser_towers_remaining": [
+          "Dart(1-3)",
+          "Dart(0-3)",
+          "Dart(0-3)",
+          "Dart(0-3)",
+          "Dart(1-3)",
+          "Dart(0-3)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 1,
+          "sells": 6
+        },
+        "winner_cash": 243.3,
+        "winner_eco": 393.7,
+        "winner_towers_sold_total": 4,
+        "winner_towers_sold_last15s": 4,
+        "winner_towers_remaining_count": 5,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-1)",
+          "Ace(0-2)",
+          "Dart(2-3)",
+          "Dart(2-3)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 7,
+          "CamoLeads": 2
+        },
+        "loser_active_sent_bloons": 24,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1211.4,
+        "killing_bloon_front": "Sent:CamoBlack",
+        "front25_bloons": {
+          "Sent:BoostedZebra": 6,
+          "Sent:BoostedRed": 3,
+          "Sent:BoostedBlue": 3,
+          "Sent:BoostedWhite": 3,
+          "Sent:BoostedBlack": 3,
+          "Sent:Blue": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedZebra": 6,
+          "Sent:BoostedRed": 3,
+          "Sent:BoostedBlue": 3,
+          "Sent:BoostedWhite": 3,
+          "Sent:BoostedBlack": 3,
+          "Sent:Blue": 2
+        }
+      },
+      {
+        "seed": 112010,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4314,
+        "death_time_s": 215.71,
+        "loser_lives_pre_death": 4,
+        "loser_cash": 45.6,
+        "loser_eco": 383.4,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 4,
+        "loser_towers_remaining_count": 5,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Ace(0-2)",
+          "Ace(1-2)",
+          "Dart(1-1)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 0,
+          "sells": 4
+        },
+        "winner_cash": 120.5,
+        "winner_eco": 395.5,
+        "winner_towers_sold_total": 5,
+        "winner_towers_sold_last15s": 5,
+        "winner_towers_remaining_count": 4,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Ace(1-2)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 8,
+          "CamoLeads": 3
+        },
+        "loser_active_sent_bloons": 26,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1206.6,
+        "killing_bloon_front": "Sent:CamoRed",
+        "front25_bloons": {
+          "Sent:BoostedZebra": 8,
+          "Sent:BoostedRed": 6,
+          "Sent:BoostedPink": 2,
+          "Sent:BoostedWhite": 2,
+          "Sent:BoostedBlack": 2,
+          "Sent:CamoRed": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedZebra": 10,
+          "Sent:BoostedRed": 6,
+          "Sent:BoostedPink": 2,
+          "Sent:BoostedWhite": 2,
+          "Sent:BoostedBlack": 2,
+          "Sent:CamoRed": 1
+        }
+      },
+      {
+        "seed": 112002,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4314,
+        "death_time_s": 215.71,
+        "loser_lives_pre_death": 3,
+        "loser_cash": 222.2,
+        "loser_eco": 402.9,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 2,
+          "Ace": 6
+        },
+        "loser_towers_sold": 2,
+        "loser_towers_remaining_count": 6,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(2-2)",
+          "Ace(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 0,
+          "sells": 2
+        },
+        "winner_cash": 78.5,
+        "winner_eco": 368.1,
+        "winner_towers_sold_total": 4,
+        "winner_towers_sold_last15s": 4,
+        "winner_towers_remaining_count": 6,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(0-3)",
+          "Dart(0-3)",
+          "Ace(0-2)",
+          "Ace(0-1)",
+          "Dart(0-3)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 5,
+          "CamoLeads": 2,
+          "SpacedLeads": 1
+        },
+        "loser_active_sent_bloons": 28,
+        "loser_active_ai_bloons": 4,
+        "front_bloon_dist": 1226.3,
+        "killing_bloon_front": "Sent:BoostedYellow",
+        "front25_bloons": {
+          "Sent:BoostedGreen": 8,
+          "Sent:BoostedRed": 5,
+          "Sent:BoostedBlack": 3,
+          "Sent:BoostedWhite": 3,
+          "Sent:BoostedYellow": 2,
+          "Sent:BoostedBlue": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedGreen": 8,
+          "Sent:BoostedRed": 5,
+          "Sent:BoostedBlack": 4,
+          "Sent:BoostedWhite": 3,
+          "Sent:BoostedYellow": 2,
+          "Sent:BoostedBlue": 2
+        }
+      },
+      {
+        "seed": 112003,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 13,
+        "death_tick": 4356,
+        "death_time_s": 217.81,
+        "loser_lives_pre_death": 21,
+        "loser_cash": 12.0,
+        "loser_eco": 415.5,
+        "loser_unused_tb": 1,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 4.8,
+        "loser_towers_placed": {
+          "Dart": 4,
+          "Ace": 6
+        },
+        "loser_towers_sold": 6,
+        "loser_towers_remaining_count": 4,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Dart(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 1,
+          "spikes": 0,
+          "sells": 5
+        },
+        "winner_cash": 1202.8,
+        "winner_eco": 373.2,
+        "winner_towers_sold_total": 5,
+        "winner_towers_sold_last15s": 4,
+        "winner_towers_remaining_count": 5,
+        "winner_towers_remaining": [
+          "Dart(1-3)",
+          "Ace(0-2)",
+          "Dart(1-3)",
+          "Dart(0-1)",
+          "Dart(0-3)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 4,
+          "CamoLeads": 2,
+          "GroupedRainbows": 2
+        },
+        "loser_active_sent_bloons": 15,
+        "loser_active_ai_bloons": 2,
+        "front_bloon_dist": 1230.4,
+        "killing_bloon_front": "Sent:BoostedBlue",
+        "front25_bloons": {
+          "Sent:BoostedRed": 3,
+          "Sent:BoostedRainbow": 3,
+          "Sent:BoostedZebra": 3,
+          "Sent:CamoBoostedLead": 2,
+          "Sent:CamoBoostedBlack": 2,
+          "Sent:BoostedBlue": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedRed": 3,
+          "Sent:BoostedRainbow": 3,
+          "Sent:BoostedZebra": 3,
+          "Sent:CamoBoostedLead": 2,
+          "Sent:CamoBoostedBlack": 2,
+          "Sent:BoostedBlue": 1
+        }
+      },
+      {
+        "seed": 112006,
+        "p0": "exp_g4_self",
+        "p1": "v5_psro_g4_s1",
+        "winner": "v5_psro_g4_s1",
+        "loser": "exp_g4_self",
+        "death_round": 12,
+        "death_tick": 4200,
+        "death_time_s": 210.01,
+        "loser_lives_pre_death": 14,
+        "loser_cash": 560.5,
+        "loser_eco": 351.1,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 1.8,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 4,
+        "loser_towers_remaining_count": 5,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-2)",
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Ace(0-2)"
+        ],
+        "loser_last15s": {
+          "tb": 1,
+          "spikes": 1,
+          "sells": 4
+        },
+        "winner_cash": 59.0,
+        "winner_eco": 401.8,
+        "winner_towers_sold_total": 3,
+        "winner_towers_sold_last15s": 3,
+        "winner_towers_remaining_count": 5,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(1-1)",
+          "Dart(2-2)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 9,
+          "CamoLeads": 3
+        },
+        "loser_active_sent_bloons": 39,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1207.3,
+        "killing_bloon_front": "Sent:CamoBoostedLead",
+        "front25_bloons": {
+          "Sent:BoostedPink": 7,
+          "Sent:BoostedRed": 5,
+          "Sent:BoostedGreen": 3,
+          "Sent:BoostedBlue": 3,
+          "Sent:BoostedBlack": 3,
+          "Sent:CamoBoostedLead": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedPink": 10,
+          "Sent:BoostedBlack": 6,
+          "Sent:BoostedRed": 5,
+          "Sent:BoostedGreen": 3,
+          "Sent:BoostedBlue": 3,
+          "Sent:BoostedWhite": 3
+        }
+      },
+      {
+        "seed": 112003,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "v5_psro_g4_s1",
+        "loser": "exp_g4_self",
+        "death_round": 11,
+        "death_tick": 3888,
+        "death_time_s": 194.41,
+        "loser_lives_pre_death": 10,
+        "loser_cash": 402.0,
+        "loser_eco": 322.0,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 6.6,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 0,
+        "loser_towers_remaining_count": 9,
+        "loser_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-0)"
+        ],
+        "loser_last15s": {
+          "tb": 1,
+          "spikes": 1,
+          "sells": 0
+        },
+        "winner_cash": 162.8,
+        "winner_eco": 352.4,
+        "winner_towers_sold_total": 0,
+        "winner_towers_sold_last15s": 0,
+        "winner_towers_remaining_count": 8,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "SpacedLeads": 8
+        },
+        "loser_active_sent_bloons": 13,
+        "loser_active_ai_bloons": 0,
+        "front_bloon_dist": 1227.9,
+        "killing_bloon_front": "Sent:Lead",
+        "front25_bloons": {
+          "Sent:Green": 5,
+          "Sent:Black": 4,
+          "Sent:Yellow": 3,
+          "Sent:Lead": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Green": 5,
+          "Sent:Black": 4,
+          "Sent:Yellow": 3,
+          "Sent:Lead": 1
+        }
+      },
+      {
+        "seed": 112008,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "v5_psro_g4_s1",
+        "loser": "exp_g4_self",
+        "death_round": 11,
+        "death_tick": 3924,
+        "death_time_s": 196.21,
+        "loser_lives_pre_death": 7,
+        "loser_cash": 158.3,
+        "loser_eco": 324.6,
+        "loser_unused_tb": 3,
+        "loser_unused_spikes": 1,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 0,
+        "loser_towers_remaining_count": 9,
+        "loser_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 1,
+          "sells": 0
+        },
+        "winner_cash": 330.0,
+        "winner_eco": 342.3,
+        "winner_towers_sold_total": 0,
+        "winner_towers_sold_last15s": 0,
+        "winner_towers_remaining_count": 8,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "SpacedLeads": 6
+        },
+        "loser_active_sent_bloons": 20,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1224.1,
+        "killing_bloon_front": "Sent:Yellow",
+        "front25_bloons": {
+          "Sent:Green": 7,
+          "Sent:Yellow": 4,
+          "Sent:Black": 4,
+          "Sent:Pink": 2,
+          "Sent:Lead": 2,
+          "Sent:Blue": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Green": 7,
+          "Sent:Yellow": 4,
+          "Sent:Black": 4,
+          "Sent:Pink": 2,
+          "Sent:Lead": 2,
+          "Sent:Blue": 1
+        }
+      },
+      {
+        "seed": 112005,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "v5_psro_g4_s1",
+        "loser": "exp_g4_self",
+        "death_round": 11,
+        "death_tick": 3876,
+        "death_time_s": 193.81,
+        "loser_lives_pre_death": 3,
+        "loser_cash": 124.5,
+        "loser_eco": 322.8,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 11.1,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 0,
+        "loser_towers_remaining_count": 9,
+        "loser_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-2)"
+        ],
+        "loser_last15s": {
+          "tb": 1,
+          "spikes": 1,
+          "sells": 0
+        },
+        "winner_cash": 369.2,
+        "winner_eco": 343.8,
+        "winner_towers_sold_total": 0,
+        "winner_towers_sold_last15s": 0,
+        "winner_towers_remaining_count": 9,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-0)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-0)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "SpacedLeads": 7
+        },
+        "loser_active_sent_bloons": 16,
+        "loser_active_ai_bloons": 8,
+        "front_bloon_dist": 1223.2,
+        "killing_bloon_front": "AI:Blue",
+        "front25_bloons": {
+          "Sent:Lead": 5,
+          "AI:Green": 4,
+          "AI:Blue": 3,
+          "Sent:Black": 3,
+          "Sent:Pink": 3,
+          "Sent:Yellow": 3
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Lead": 5,
+          "Sent:Black": 3,
+          "Sent:Pink": 3,
+          "Sent:Yellow": 3,
+          "Sent:Blue": 2
+        }
+      },
+      {
+        "seed": 112006,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 3990,
+        "death_time_s": 199.51,
+        "loser_lives_pre_death": 7,
+        "loser_cash": 48.0,
+        "loser_eco": 383.6,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 2,
+        "loser_towers_remaining_count": 7,
+        "loser_towers_remaining": [
+          "Dart(1-3)",
+          "Ace(0-1)",
+          "Dart(0-2)",
+          "Dart(0-2)",
+          "Ace(0-1)",
+          "Ace(0-1)",
+          "Ace(0-2)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 2,
+          "sells": 2
+        },
+        "winner_cash": 67.0,
+        "winner_eco": 380.6,
+        "winner_towers_sold_total": 4,
+        "winner_towers_sold_last15s": 4,
+        "winner_towers_remaining_count": 5,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Ace(0-2)",
+          "Dart(0-3)",
+          "Ace(0-1)",
+          "Ace(0-2)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "GroupedZebras": 10,
+          "SpacedLeads": 2,
+          "CamoLeads": 1
+        },
+        "loser_active_sent_bloons": 50,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1200.6,
+        "killing_bloon_front": "Sent:Green",
+        "front25_bloons": {
+          "Sent:Yellow": 7,
+          "Sent:Green": 5,
+          "Sent:Black": 4,
+          "Sent:Pink": 3,
+          "Sent:Blue": 2,
+          "Sent:Red": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Yellow": 12,
+          "Sent:Pink": 9,
+          "Sent:Green": 8,
+          "Sent:Black": 8,
+          "Sent:Blue": 4,
+          "Sent:White": 4
+        }
+      },
+      {
+        "seed": 112007,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 3966,
+        "death_time_s": 198.31,
+        "loser_lives_pre_death": 5,
+        "loser_cash": 442.0,
+        "loser_eco": 345.9,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 7
+        },
+        "loser_towers_sold": 4,
+        "loser_towers_remaining_count": 6,
+        "loser_towers_remaining": [
+          "Dart(1-3)",
+          "Dart(2-3)",
+          "Ace(0-2)",
+          "Ace(0-2)",
+          "Dart(0-3)",
+          "Ace(0-0)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 2,
+          "sells": 4
+        },
+        "winner_cash": 507.9,
+        "winner_eco": 394.9,
+        "winner_towers_sold_total": 5,
+        "winner_towers_sold_last15s": 5,
+        "winner_towers_remaining_count": 5,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Dart(0-2)",
+          "Dart(0-3)",
+          "Dart(0-2)",
+          "Ace(0-2)"
+        ],
+        "winner_bb_last15s": 0,
+        "winner_sends_last15s": {
+          "GroupedZebras": 15
+        },
+        "loser_active_sent_bloons": 46,
+        "loser_active_ai_bloons": 0,
+        "front_bloon_dist": 1199.1,
+        "killing_bloon_front": "Sent:Yellow",
+        "front25_bloons": {
+          "Sent:Pink": 11,
+          "Sent:Yellow": 4,
+          "Sent:Green": 3,
+          "Sent:Black": 3,
+          "Sent:White": 2,
+          "Sent:Blue": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Pink": 11,
+          "Sent:Black": 11,
+          "Sent:White": 9,
+          "Sent:Zebra": 6,
+          "Sent:Yellow": 4,
+          "Sent:Green": 3
+        }
+      },
+      {
+        "seed": 112001,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "v5_psro_g4_s1",
+        "loser": "exp_g4_self",
+        "death_round": 12,
+        "death_tick": 4122,
+        "death_time_s": 206.11,
+        "loser_lives_pre_death": 16,
+        "loser_cash": 464.8,
+        "loser_eco": 429.3,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 6,
+        "loser_towers_remaining_count": 3,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(1-3)",
+          "Dart(2-3)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 1,
+          "sells": 5
+        },
+        "winner_cash": 644.8,
+        "winner_eco": 352.4,
+        "winner_towers_sold_total": 4,
+        "winner_towers_sold_last15s": 4,
+        "winner_towers_remaining_count": 6,
+        "winner_towers_remaining": [
+          "Dart(0-3)",
+          "Dart(0-3)",
+          "Dart(0-3)",
+          "Ace(0-2)",
+          "Dart(0-3)",
+          "Ace(0-2)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "CamoLeads": 2,
+          "GroupedZebras": 2
+        },
+        "loser_active_sent_bloons": 9,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1222.3,
+        "killing_bloon_front": "Sent:CamoYellow",
+        "front25_bloons": {
+          "Sent:CamoPink": 4,
+          "Sent:BoostedZebra": 2,
+          "Sent:CamoYellow": 1,
+          "Sent:Lead": 1,
+          "Sent:CamoLead": 1,
+          "AI:Green": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:CamoPink": 4,
+          "Sent:BoostedZebra": 2,
+          "Sent:CamoYellow": 1,
+          "Sent:Lead": 1,
+          "Sent:CamoLead": 1
+        }
+      },
+      {
+        "seed": 112002,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4122,
+        "death_time_s": 206.11,
+        "loser_lives_pre_death": 6,
+        "loser_cash": 38.8,
+        "loser_eco": 369.2,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 2,
+          "Ace": 6
+        },
+        "loser_towers_sold": 2,
+        "loser_towers_remaining_count": 6,
+        "loser_towers_remaining": [
+          "Dart(1-3)",
+          "Dart(1-3)",
+          "Ace(0-2)",
+          "Ace(0-2)",
+          "Ace(0-2)",
+          "Ace(0-1)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 1,
+          "sells": 2
+        },
+        "winner_cash": 200.2,
+        "winner_eco": 413.2,
+        "winner_towers_sold_total": 5,
+        "winner_towers_sold_last15s": 5,
+        "winner_towers_remaining_count": 4,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-2)",
+          "Dart(0-3)",
+          "Dart(0-3)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 16
+        },
+        "loser_active_sent_bloons": 53,
+        "loser_active_ai_bloons": 3,
+        "front_bloon_dist": 1192.0,
+        "killing_bloon_front": "Sent:Red",
+        "front25_bloons": {
+          "Sent:Yellow": 8,
+          "Sent:Pink": 7,
+          "Sent:Red": 2,
+          "Sent:Black": 2,
+          "Sent:Green": 2,
+          "Sent:Blue": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:Pink": 17,
+          "Sent:Yellow": 8,
+          "Sent:Black": 8,
+          "Sent:BoostedZebra": 7,
+          "Sent:Green": 5,
+          "Sent:Blue": 4
+        }
+      },
+      {
+        "seed": 112010,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4248,
+        "death_time_s": 212.41,
+        "loser_lives_pre_death": 1,
+        "loser_cash": 78.4,
+        "loser_eco": 369.2,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 3,
+        "loser_towers_remaining_count": 6,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(0-2)",
+          "Dart(1-3)",
+          "Ace(0-2)",
+          "Dart(1-3)",
+          "Ace(0-2)"
+        ],
+        "loser_last15s": {
+          "tb": 0,
+          "spikes": 2,
+          "sells": 3
+        },
+        "winner_cash": 75.3,
+        "winner_eco": 427.1,
+        "winner_towers_sold_total": 6,
+        "winner_towers_sold_last15s": 6,
+        "winner_towers_remaining_count": 4,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(1-2)",
+          "Dart(2-3)",
+          "Dart(2-3)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 16
+        },
+        "loser_active_sent_bloons": 52,
+        "loser_active_ai_bloons": 1,
+        "front_bloon_dist": 1217.5,
+        "killing_bloon_front": "Sent:BoostedYellow",
+        "front25_bloons": {
+          "Sent:BoostedGreen": 7,
+          "Sent:BoostedPink": 7,
+          "Sent:BoostedYellow": 5,
+          "Sent:BoostedBlack": 2,
+          "Sent:BoostedBlue": 2,
+          "Sent:BoostedWhite": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedGreen": 13,
+          "Sent:BoostedYellow": 11,
+          "Sent:BoostedPink": 7,
+          "Sent:BoostedBlack": 7,
+          "Sent:BoostedWhite": 6,
+          "Sent:BoostedBlue": 5
+        }
+      },
+      {
+        "seed": 112009,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 13,
+        "death_tick": 4326,
+        "death_time_s": 216.31,
+        "loser_lives_pre_death": 18,
+        "loser_cash": 1421.5,
+        "loser_eco": 389.6,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.9,
+        "loser_towers_placed": {
+          "Dart": 3,
+          "Ace": 6
+        },
+        "loser_towers_sold": 5,
+        "loser_towers_remaining_count": 4,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(2-2)",
+          "Dart(2-3)",
+          "Dart(1-0)"
+        ],
+        "loser_last15s": {
+          "tb": 1,
+          "spikes": 0,
+          "sells": 5
+        },
+        "winner_cash": 1343.5,
+        "winner_eco": 410.3,
+        "winner_towers_sold_total": 6,
+        "winner_towers_sold_last15s": 6,
+        "winner_towers_remaining_count": 4,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(1-3)",
+          "Dart(0-1)",
+          "Dart(2-3)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 11
+        },
+        "loser_active_sent_bloons": 39,
+        "loser_active_ai_bloons": 0,
+        "front_bloon_dist": 1222.8,
+        "killing_bloon_front": "Sent:CamoLead",
+        "front25_bloons": {
+          "Sent:BoostedPink": 13,
+          "Sent:BoostedBlue": 3,
+          "Sent:BoostedGreen": 2,
+          "Sent:BoostedWhite": 2,
+          "Sent:BoostedBlack": 2,
+          "Sent:CamoLead": 1
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedPink": 17,
+          "Sent:BoostedWhite": 5,
+          "Sent:BoostedBlack": 5,
+          "Sent:BoostedZebra": 4,
+          "Sent:BoostedBlue": 3,
+          "Sent:BoostedGreen": 2
+        }
+      },
+      {
+        "seed": 112004,
+        "p0": "v5_psro_g4_s1",
+        "p1": "exp_g4_self",
+        "winner": "exp_g4_self",
+        "loser": "v5_psro_g4_s1",
+        "death_round": 12,
+        "death_tick": 4290,
+        "death_time_s": 214.51,
+        "loser_lives_pre_death": 8,
+        "loser_cash": 1214.3,
+        "loser_eco": 410.7,
+        "loser_unused_tb": 2,
+        "loser_unused_spikes": 0,
+        "loser_tb_active_s": 0.0,
+        "loser_towers_placed": {
+          "Dart": 2,
+          "Ace": 6
+        },
+        "loser_towers_sold": 5,
+        "loser_towers_remaining_count": 3,
+        "loser_towers_remaining": [
+          "Dart(2-3)",
+          "Ace(1-2)",
+          "Dart(3-2)"
+        ],
+        "loser_last15s": {
+          "tb": 1,
+          "spikes": 0,
+          "sells": 5
+        },
+        "winner_cash": 1000.9,
+        "winner_eco": 362.3,
+        "winner_towers_sold_total": 5,
+        "winner_towers_sold_last15s": 5,
+        "winner_towers_remaining_count": 5,
+        "winner_towers_remaining": [
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Dart(2-3)",
+          "Ace(0-1)",
+          "Dart(0-3)"
+        ],
+        "winner_bb_last15s": 1,
+        "winner_sends_last15s": {
+          "GroupedZebras": 4,
+          "CamoLeads": 2
+        },
+        "loser_active_sent_bloons": 18,
+        "loser_active_ai_bloons": 0,
+        "front_bloon_dist": 1205.1,
+        "killing_bloon_front": "Sent:Yellow",
+        "front25_bloons": {
+          "Sent:BoostedWhite": 3,
+          "Sent:BoostedBlack": 3,
+          "Sent:Yellow": 2,
+          "Sent:CamoLead": 2,
+          "Sent:Red": 2,
+          "Sent:CamoBoostedPink": 2
+        },
+        "all_sent_bloons_on_track": {
+          "Sent:BoostedWhite": 3,
+          "Sent:BoostedBlack": 3,
+          "Sent:Yellow": 2,
+          "Sent:CamoLead": 2,
+          "Sent:Red": 2,
+          "Sent:CamoBoostedPink": 2
+        }
+      }
+    ]
+  },
+  "part_a3_fork_h2h": {
+    "archive": "data/fork_archives/offside_v2026_4_r16_28_eval.btdbarch",
+    "n_snaps": 200,
+    "games_per_pair": 400,
+    "stratum_counts": {
+      "R16-18": 50,
+      "R19-21": 50,
+      "R22-24": 50,
+      "R25-28": 50
+    },
+    "pairs": {
+      "v5_randlock_anchor_vs_v5_psro_g4_s1": {
+        "a": "v5_randlock_anchor",
+        "b": "v5_psro_g4_s1",
+        "n_games": 400,
+        "a_wins": 264,
+        "draws": 1,
+        "b_wins": 135,
+        "wdl": "264-1-135",
+        "a_score_pct": 66.12,
+        "a_ci95_pct": [
+          61.37,
+          70.5
+        ],
+        "a_p0": {
+          "wdl": "146-0-54",
+          "score_pct": 73.0
+        },
+        "a_p1": {
+          "wdl": "118-1-81",
+          "score_pct": 59.25
+        },
+        "avg_round": 24.16,
+        "median_round": 25.0,
+        "r20_pct": 75.5,
+        "r25_pct": 54.0,
+        "a_smfc_per_game": 5.567,
+        "a_smfc_games_pct": 79.2,
+        "a_gz_per_game": 0.11,
+        "a_gz_games_pct": 10.5,
+        "a_sells_per_game": 10.72,
+        "b_smfc_per_game": 2.925,
+        "b_smfc_games_pct": 76.2,
+        "b_gz_per_game": 0.083,
+        "b_gz_games_pct": 7.8,
+        "b_sells_per_game": 14.89,
+        "elapsed_s": 19.52
+      },
+      "v5_randlock_anchor_vs_exp_g4_self": {
+        "a": "v5_randlock_anchor",
+        "b": "exp_g4_self",
+        "n_games": 400,
+        "a_wins": 283,
+        "draws": 1,
+        "b_wins": 116,
+        "wdl": "283-1-116",
+        "a_score_pct": 70.88,
+        "a_ci95_pct": [
+          66.12,
+          75.5
+        ],
+        "a_p0": {
+          "wdl": "150-0-50",
+          "score_pct": 75.0
+        },
+        "a_p1": {
+          "wdl": "133-1-66",
+          "score_pct": 66.75
+        },
+        "avg_round": 23.68,
+        "median_round": 25.0,
+        "r20_pct": 72.0,
+        "r25_pct": 52.75,
+        "a_smfc_per_game": 4.495,
+        "a_smfc_games_pct": 78.5,
+        "a_gz_per_game": 0.092,
+        "a_gz_games_pct": 9.0,
+        "a_sells_per_game": 8.72,
+        "b_smfc_per_game": 2.0,
+        "b_smfc_games_pct": 71.2,
+        "b_gz_per_game": 0.07,
+        "b_gz_games_pct": 5.8,
+        "b_sells_per_game": 11.93,
+        "elapsed_s": 21.0
+      }
+    }
+  },
+  "part_a4_multimap_stress": {
+    "maps": [
+      {
+        "slug": "offside",
+        "path": "data/maps/offside.toml",
+        "category": "baseline_ref",
+        "rbs": 14.32,
+        "lanes": 1
+      },
+      {
+        "slug": "indoor_pools",
+        "path": "data/maps/indoor_pools.toml",
+        "category": "ultra_short_split_water",
+        "rbs": 7.91,
+        "lanes": 2
+      },
+      {
+        "slug": "off_piste",
+        "path": "data/maps/off_piste.toml",
+        "category": "ultra_short_split_tight",
+        "rbs": 8.65,
+        "lanes": 2
+      },
+      {
+        "slug": "zen_garden",
+        "path": "data/maps/zen_garden.toml",
+        "category": "short_classic",
+        "rbs": 10.36,
+        "lanes": 1
+      },
+      {
+        "slug": "mountain_pass",
+        "path": "data/maps/mountain_pass.toml",
+        "category": "short_tight_land",
+        "rbs": 10.46,
+        "lanes": 1
+      },
+      {
+        "slug": "hydro_dam",
+        "path": "data/maps/hydro_dam.toml",
+        "category": "medium_water_heavy",
+        "rbs": 18.19,
+        "lanes": 1
+      },
+      {
+        "slug": "shipwreck",
+        "path": "data/maps/shipwreck.toml",
+        "category": "medium_extreme_water",
+        "rbs": 19.13,
+        "lanes": 1
+      },
+      {
+        "slug": "yin_yang",
+        "path": "data/maps/yin_yang.toml",
+        "category": "medium_water_split",
+        "rbs": 19.47,
+        "lanes": 1
+      },
+      {
+        "slug": "battle_river",
+        "path": "data/maps/battle_river.toml",
+        "category": "long_water_constrained",
+        "rbs": 23.82,
+        "lanes": 1
+      },
+      {
+        "slug": "bloon_circles",
+        "path": "data/maps/bloon_circles.toml",
+        "category": "ultra_long_classic",
+        "rbs": 33.1,
+        "lanes": 1
+      }
+    ],
+    "games_per_map": 50,
+    "bots": [
+      "Grandmaster",
+      "ProFarm"
+    ],
+    "models": {
+      "v5_psro_g4_s1": {
+        "bots": {
+          "Grandmaster": {
+            "per_map": {
+              "offside": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "indoor_pools": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 6.34
+              },
+              "off_piste": {
+                "n": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "avg_round": 12.92
+              },
+              "zen_garden": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "mountain_pass": {
+                "n": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "avg_round": 13.0
+              },
+              "hydro_dam": {
+                "n": 50,
+                "wins": 18,
+                "draws": 0,
+                "losses": 32,
+                "wdl": "18-0-32",
+                "wr_pct": 36.0,
+                "ci95_pct": [
+                  24.14,
+                  49.86
+                ],
+                "avg_round": 12.84
+              },
+              "shipwreck": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "yin_yang": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 13.0
+              },
+              "battle_river": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 13.0
+              },
+              "bloon_circles": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 13.3
+              }
+            },
+            "ood_pooled": {
+              "n": 450,
+              "wins": 212,
+              "draws": 0,
+              "losses": 238,
+              "wdl": "212-0-238",
+              "wr_pct": 47.11,
+              "ci95_pct": [
+                42.54,
+                51.73
+              ],
+              "avg_round": 12.27
+            },
+            "elapsed_s": 23.96
+          },
+          "ProFarm": {
+            "per_map": {
+              "offside": {
+                "n": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "avg_round": 13.0
+              },
+              "indoor_pools": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 7.06
+              },
+              "off_piste": {
+                "n": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "avg_round": 12.7
+              },
+              "zen_garden": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "mountain_pass": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "hydro_dam": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 11.02
+              },
+              "shipwreck": {
+                "n": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "avg_round": 13.0
+              },
+              "yin_yang": {
+                "n": 50,
+                "wins": 1,
+                "draws": 0,
+                "losses": 49,
+                "wdl": "1-0-49",
+                "wr_pct": 2.0,
+                "ci95_pct": [
+                  0.35,
+                  10.5
+                ],
+                "avg_round": 12.64
+              },
+              "battle_river": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 11.66
+              },
+              "bloon_circles": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 12.74
+              }
+            },
+            "ood_pooled": {
+              "n": 450,
+              "wins": 196,
+              "draws": 0,
+              "losses": 254,
+              "wdl": "196-0-254",
+              "wr_pct": 43.56,
+              "ci95_pct": [
+                39.05,
+                48.17
+              ],
+              "avg_round": 11.87
+            },
+            "elapsed_s": 25.4
+          }
+        },
+        "ood_pooled_all_bots": {
+          "n": 900,
+          "wins": 408,
+          "draws": 0,
+          "losses": 492,
+          "wdl": "408-0-492",
+          "wr_pct": 45.33,
+          "ci95_pct": [
+            42.11,
+            48.6
+          ]
+        }
+      },
+      "v5_randlock_anchor": {
+        "bots": {
+          "Grandmaster": {
+            "per_map": {
+              "offside": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "indoor_pools": {
+                "n": 50,
+                "wins": 11,
+                "draws": 0,
+                "losses": 39,
+                "wdl": "11-0-39",
+                "wr_pct": 22.0,
+                "ci95_pct": [
+                  12.75,
+                  35.24
+                ],
+                "avg_round": 11.1
+              },
+              "off_piste": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "zen_garden": {
+                "n": 50,
+                "wins": 29,
+                "draws": 0,
+                "losses": 21,
+                "wdl": "29-0-21",
+                "wr_pct": 58.0,
+                "ci95_pct": [
+                  44.23,
+                  70.62
+                ],
+                "avg_round": 11.66
+              },
+              "mountain_pass": {
+                "n": 50,
+                "wins": 42,
+                "draws": 1,
+                "losses": 7,
+                "wdl": "42-1-7",
+                "wr_pct": 85.0,
+                "ci95_pct": [
+                  72.64,
+                  92.36
+                ],
+                "avg_round": 13.0
+              },
+              "hydro_dam": {
+                "n": 50,
+                "wins": 14,
+                "draws": 0,
+                "losses": 36,
+                "wdl": "14-0-36",
+                "wr_pct": 28.0,
+                "ci95_pct": [
+                  17.47,
+                  41.67
+                ],
+                "avg_round": 12.86
+              },
+              "shipwreck": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "yin_yang": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 11.38
+              },
+              "battle_river": {
+                "n": 50,
+                "wins": 1,
+                "draws": 0,
+                "losses": 49,
+                "wdl": "1-0-49",
+                "wr_pct": 2.0,
+                "ci95_pct": [
+                  0.35,
+                  10.5
+                ],
+                "avg_round": 13.02
+              },
+              "bloon_circles": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 13.16
+              }
+            },
+            "ood_pooled": {
+              "n": 450,
+              "wins": 197,
+              "draws": 1,
+              "losses": 252,
+              "wdl": "197-1-252",
+              "wr_pct": 43.89,
+              "ci95_pct": [
+                39.37,
+                48.51
+              ],
+              "avg_round": 12.46
+            },
+            "elapsed_s": 23.96
+          },
+          "ProFarm": {
+            "per_map": {
+              "offside": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "indoor_pools": {
+                "n": 50,
+                "wins": 9,
+                "draws": 0,
+                "losses": 41,
+                "wdl": "9-0-41",
+                "wr_pct": 18.0,
+                "ci95_pct": [
+                  9.77,
+                  30.8
+                ],
+                "avg_round": 10.64
+              },
+              "off_piste": {
+                "n": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "avg_round": 12.92
+              },
+              "zen_garden": {
+                "n": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "avg_round": 12.82
+              },
+              "mountain_pass": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "hydro_dam": {
+                "n": 50,
+                "wins": 17,
+                "draws": 0,
+                "losses": 33,
+                "wdl": "17-0-33",
+                "wr_pct": 34.0,
+                "ci95_pct": [
+                  22.44,
+                  47.85
+                ],
+                "avg_round": 12.04
+              },
+              "shipwreck": {
+                "n": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "avg_round": 13.0
+              },
+              "yin_yang": {
+                "n": 50,
+                "wins": 1,
+                "draws": 0,
+                "losses": 49,
+                "wdl": "1-0-49",
+                "wr_pct": 2.0,
+                "ci95_pct": [
+                  0.35,
+                  10.5
+                ],
+                "avg_round": 11.24
+              },
+              "battle_river": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 12.16
+              },
+              "bloon_circles": {
+                "n": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "avg_round": 12.48
+              }
+            },
+            "ood_pooled": {
+              "n": 450,
+              "wins": 223,
+              "draws": 0,
+              "losses": 227,
+              "wdl": "223-0-227",
+              "wr_pct": 49.56,
+              "ci95_pct": [
+                44.96,
+                54.16
+              ],
+              "avg_round": 12.26
+            },
+            "elapsed_s": 25.4
+          }
+        },
+        "ood_pooled_all_bots": {
+          "n": 900,
+          "wins": 420,
+          "draws": 1,
+          "losses": 479,
+          "wdl": "420-1-479",
+          "wr_pct": 46.72,
+          "ci95_pct": [
+            43.48,
+            49.99
+          ]
+        }
+      }
+    }
+  }
+}
