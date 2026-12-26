@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import inspect
 import json
 import math
 import sys
@@ -27,6 +28,19 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from rl.cand_map_summary import build_cand_map_summary
+
+
+def _call_act_v5_batch_with_map_summaries(
+    act_v5_batch_fn: Any,
+    map_summaries: Any = None,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Passes `map_summaries` to `act_v5_batch` whenever the function accepts it."""
+    if "map_summaries" in inspect.signature(act_v5_batch_fn).parameters:
+        kwargs["map_summaries"] = map_summaries
+    return act_v5_batch_fn(**kwargs)
 
 
 DEFAULT_BOT_POOL: List[str] = [
@@ -532,18 +546,16 @@ def _summarize_v5_bot_telemetry(
     wr, lo, hi = wilson_ci(wins + 0.5 * draws, completed)
     r_arr = np.asarray(rounds_list, dtype=np.float64) if rounds_list else np.zeros(1, dtype=np.float64)
 
-    # Paired/bootstrap 95% CI over per-game scores (pairs adjacent games when N >= 2 for mirrored variance stability)
+    # True game-level non-parametric bootstrap 95% CI over independent P0-seat games (plus Wilson 95% CI)
     if game_scores is not None and len(game_scores) >= 2:
         sc_arr = np.asarray(game_scores, dtype=np.float64)
-        n_pairs = sc_arr.size // 2
-        paired_arr = 0.5 * (sc_arr[: 2 * n_pairs : 2] + sc_arr[1 : 2 * n_pairs : 2]) if n_pairs >= 2 else sc_arr
         rng_b = np.random.default_rng(int(boot_seed) & 0xFFFFFFFF)
-        idx_b = rng_b.integers(0, paired_arr.size, size=(2000, paired_arr.size))
-        b_means = paired_arr[idx_b].mean(axis=1)
-        paired_lo = float(np.percentile(b_means, 2.5))
-        paired_hi = float(np.percentile(b_means, 97.5))
+        idx_b = rng_b.integers(0, sc_arr.size, size=(5000, sc_arr.size))
+        b_means = sc_arr[idx_b].mean(axis=1)
+        boot_lo = float(np.percentile(b_means, 2.5))
+        boot_hi = float(np.percentile(b_means, 97.5))
     else:
-        paired_lo, paired_hi = lo, hi
+        boot_lo, boot_hi = lo, hi
 
     def _mean(key: str) -> float:
         vals = game_stats.get(key) or []
@@ -570,6 +582,7 @@ def _summarize_v5_bot_telemetry(
     avg_max_20 = round(_mean("max_20"), 3)
 
     return {
+        "seat": "P0",
         "completed": int(completed),
         "wins": int(wins),
         "draws": int(draws),
@@ -577,8 +590,10 @@ def _summarize_v5_bot_telemetry(
         "wr_pct": round(100.0 * wr, 3),
         "ci_lo_pct": round(100.0 * lo, 3),
         "ci_hi_pct": round(100.0 * hi, 3),
-        "paired_ci_lo_pct": round(100.0 * paired_lo, 3),
-        "paired_ci_hi_pct": round(100.0 * paired_hi, 3),
+        "boot_ci_lo_pct": round(100.0 * boot_lo, 3),
+        "boot_ci_hi_pct": round(100.0 * boot_hi, 3),
+        "paired_ci_lo_pct": round(100.0 * boot_lo, 3),
+        "paired_ci_hi_pct": round(100.0 * boot_hi, 3),
         "avg_round": round(float(np.mean(r_arr)) if completed > 0 else 0.0, 3),
         "median_round": round(float(np.median(r_arr)) if completed > 0 else 0.0, 2),
         "max_round": int(np.max(r_arr)) if completed > 0 else 0,
@@ -656,14 +671,20 @@ def evaluate_v5_vs_bot(
     bit_masks_16 = _make_bit_masks_16(device)
 
     with torch.no_grad():
+        map_summaries_g = None
         if place_mode == "oracle_ptr":
             cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
             cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+            map_summaries_g = build_cand_map_summary(cand_feats_g).to(device=device, dtype=amp_dtype)
             oracle_keys = model.encode_oracle_static_keys(cand_feats_g)
             cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
             static_grid = None
         else:
             oracle_keys = cand_xy_g = None
+            if int(getattr(model, "map_summary_dim", 0)) > 0:
+                cf_np, _ = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+                cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+                map_summaries_g = build_cand_map_summary(cand_feats_g).to(device=device, dtype=amp_dtype)
             sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype)
             static_grid = model.build_static_map_grid(sp_tab)
 
@@ -748,7 +769,9 @@ def evaluate_v5_vs_bot(
                 prev_p1 = cur_p1
                 has_prev_step |= active_env
 
-                out = act_v5_batch(
+                out = _call_act_v5_batch_with_map_summaries(
+                    act_v5_batch,
+                    map_summaries=map_summaries_g,
                     model=model,
                     env=env,
                     player_idx=0,
@@ -884,7 +907,7 @@ def evaluate_v5_h2h_half(
     )
 
     if n_games <= 0:
-        return {"completed": 0, "p0_wins": 0, "draws": 0, "p1_wins": 0, "rounds": []}
+        return {"completed": 0, "p0_wins": 0, "draws": 0, "p1_wins": 0, "rounds": [], "p0_scores": []}
 
     arch0 = model_p0.spatial_arch
     arch1 = model_p1.spatial_arch
@@ -910,11 +933,17 @@ def evaluate_v5_h2h_half(
     need_resunet = (arch0 == "resunet_micro") or (arch1 == "resunet_micro")
 
     with torch.no_grad():
-        cand_feats_g = cand_xy_g = cand_xy_np = None
-        if need_oracle:
+        cand_feats_g = cand_xy_g = cand_xy_np = map_summaries_g = None
+        need_map_summary = (
+            need_oracle
+            or int(getattr(model_p0, "map_summary_dim", 0)) > 0
+            or int(getattr(model_p1, "map_summary_dim", 0)) > 0
+        )
+        if need_map_summary:
             cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
             cand_xy_np = cxy_np
             cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+            map_summaries_g = build_cand_map_summary(cand_feats_g).to(device=device, dtype=amp_dtype)
             cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
 
         sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype) if need_resunet else None
@@ -947,9 +976,12 @@ def evaluate_v5_h2h_half(
     mids_np = np.empty((eff_batch,), dtype=np.int64)
 
     p0_wins = draws = p1_wins = 0
-    rounds_list: List[int] = []
+    slot_rounds = np.zeros((int(n_games),), dtype=np.int32)
+    slot_p0_scores = np.full((int(n_games),), 0.5, dtype=np.float64)
+    slot_filled = np.zeros((int(n_games),), dtype=bool)
     max_steps = (max_ticks // max(frame_skip, 1)) + 16
     remaining = int(n_games)
+    batch_offset = 0
 
     with torch.no_grad():
         while remaining > 0:
@@ -1024,7 +1056,8 @@ def evaluate_v5_h2h_half(
                     else:
                         pb1_g = cb1_g
 
-                out0 = act_v5_batch(
+                out0 = _call_act_v5_batch_with_map_summaries(
+                    act_v5_batch, map_summaries=map_summaries_g,
                     model=model_p0, env=env, player_idx=0, env_indices_np=None,
                     obs_actor_gpu=o0_act, obs_priv_gpu=None,
                     tmask_gpu=tm0_g, pmask_gpu=pm0_g, place_bits_gpu=pb0_g, map_ids_gpu=mi_g,
@@ -1034,7 +1067,8 @@ def evaluate_v5_h2h_half(
                     z_gpu=z0_gpu,
                     greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
                 )
-                out1 = act_v5_batch(
+                out1 = _call_act_v5_batch_with_map_summaries(
+                    act_v5_batch, map_summaries=map_summaries_g,
                     model=model_p1, env=env, player_idx=1, env_indices_np=None,
                     obs_actor_gpu=o1_act, obs_priv_gpu=None,
                     tmask_gpu=tm1_g, pmask_gpu=pm1_g, place_bits_gpu=pb1_g, map_ids_gpu=mi_g,
@@ -1079,14 +1113,19 @@ def evaluate_v5_h2h_half(
                     if just_done.any():
                         for i in np.flatnonzero(just_done):
                             finished[i] = True
-                            rounds_list.append(int(rnd_np[i]))
+                            g_idx = batch_offset + int(i)
+                            slot_rounds[g_idx] = int(rnd_np[i])
+                            slot_filled[g_idx] = True
                             wc = int(win_np[i])
                             if wc > 0:
                                 p0_wins += 1
+                                slot_p0_scores[g_idx] = 1.0
                             elif wc < 0:
                                 p1_wins += 1
+                                slot_p0_scores[g_idx] = 0.0
                             else:
                                 draws += 1
+                                slot_p0_scores[g_idx] = 0.5
                     d_gpu = torch.from_numpy(done_mask).to(device)
                     h0[:, d_gpu, :] = 0.0
                     h1[:, d_gpu, :] = 0.0
@@ -1094,14 +1133,18 @@ def evaluate_v5_h2h_half(
                 if finished.all():
                     break
 
+            batch_offset += take
             remaining -= take
 
+    rounds_list = slot_rounds[slot_filled].tolist()
+    p0_scores_list = slot_p0_scores[slot_filled].tolist()
     return {
         "completed": p0_wins + draws + p1_wins,
         "p0_wins": p0_wins,
         "draws": draws,
         "p1_wins": p1_wins,
         "rounds": rounds_list,
+        "p0_scores": p0_scores_list,
     }
 
 
@@ -1130,8 +1173,9 @@ def evaluate_v5_h2h_pair(
 ) -> Dict[str, Any]:
     n_ab = n_games // 2
     n_ba = n_games - n_ab
+    # Identical base seed across Half 0 (A=P0) and Half 1 (A=P1) for exact paired-seed mirroring
     seed_ab = (int(seed) * 1000003 + 17) & 0xFFFFFFFFFFFFFFFF
-    seed_ba = (int(seed) * 1000003 + 31) & 0xFFFFFFFFFFFFFFFF
+    seed_ba = seed_ab
     ab = evaluate_v5_h2h_half(
         model_a, model_b, data_dir, map_paths, n_ab, batch_size, frame_skip, max_ticks,
         greedy, sim2real_mask, device, amp_dtype, z_p0=z_a, z_p1=z_b,
@@ -1159,6 +1203,28 @@ def evaluate_v5_h2h_pair(
     wr_p1, _, _ = wilson_ci(a_p1_eff, ba["completed"])
     seat_skew_pp = round(100.0 * (wr_p0 - wr_p1), 2)
     seat_skew_z = round(two_proportion_z(a_p0_eff, ab["completed"], a_p1_eff, ba["completed"]), 3)
+
+    ab_scores = ab.get("p0_scores") or []
+    ba_scores = ba.get("p0_scores") or []
+    n_paired = min(len(ab_scores), len(ba_scores))
+    if n_paired >= 2:
+        a_p0_arr = np.asarray(ab_scores[:n_paired], dtype=np.float64)
+        a_p1_arr = 1.0 - np.asarray(ba_scores[:n_paired], dtype=np.float64)
+        pair_scores_arr = 0.5 * (a_p0_arr + a_p1_arr)
+        rng_b = np.random.default_rng((int(seed) ^ 0x5A17) & 0xFFFFFFFF)
+        idx_b = rng_b.integers(0, n_paired, size=(5000, n_paired))
+        b_means = pair_scores_arr[idx_b].mean(axis=1)
+        paired_lo = float(np.percentile(b_means, 2.5))
+        paired_hi = float(np.percentile(b_means, 97.5))
+        pair_scores_list = [round(float(x), 4) for x in pair_scores_arr.tolist()]
+    elif n_paired == 1:
+        ps0 = 0.5 * (float(ab_scores[0]) + (1.0 - float(ba_scores[0])))
+        pair_scores_list = [round(ps0, 4)]
+        paired_lo, paired_hi = lo_a, hi_a
+    else:
+        pair_scores_list = []
+        paired_lo, paired_hi = lo_a, hi_a
+
     all_r = ab["rounds"] + ba["rounds"]
     r_arr = np.asarray(all_r, dtype=np.float64) if all_r else np.zeros(1, dtype=np.float64)
     return {
@@ -1169,6 +1235,9 @@ def evaluate_v5_h2h_pair(
         "wr_pct": round(100.0 * wr_a, 3),
         "ci_lo_pct": round(100.0 * lo_a, 3),
         "ci_hi_pct": round(100.0 * hi_a, 3),
+        "paired_ci_lo_pct": round(100.0 * paired_lo, 3),
+        "paired_ci_hi_pct": round(100.0 * paired_hi, 3),
+        "pair_scores": pair_scores_list,
         "a_as_p0_wr_pct": round(100.0 * wr_p0, 2),
         "a_as_p1_wr_pct": round(100.0 * wr_p1, 2),
         "seat_skew_pp": seat_skew_pp,
@@ -1179,6 +1248,7 @@ def evaluate_v5_h2h_pair(
         "ba_p0_eff_wins": float(ba["p0_wins"] + 0.5 * ba["draws"]),
         "avg_round": round(float(np.mean(r_arr)) if completed > 0 else 0.0, 2),
         "r18_pct": round(100.0 * float(np.sum(r_arr >= 18.0)) / max(completed, 1), 2) if completed > 0 else 0.0,
+        "r20_pct": round(100.0 * float(np.sum(r_arr >= 20.0)) / max(completed, 1), 2) if completed > 0 else 0.0,
         "r25_pct": round(100.0 * float(np.sum(r_arr >= 25.0)) / max(completed, 1), 2) if completed > 0 else 0.0,
     }
 
@@ -1196,6 +1266,7 @@ def _aggregate_v5_bot_results(per_bot: Dict[str, Dict[str, Any]]) -> Dict[str, A
         return float(np.mean([r[k] for r in per_bot.values()]))
 
     return {
+        "seat": "P0",
         "completed": int(completed),
         "wins": int(wins),
         "draws": int(draws),
@@ -1251,7 +1322,7 @@ def render_v5_markdown(report: Dict[str, Any]) -> str:
         bots = entry.get("bots", {})
         agg = entry.get("aggregate", {})
         lines.append(
-            f"## Checkpoint: `{meta['label']}` (`{meta['spatial_arch']}`, upd={meta['update']}, tag=`{meta['tag']}`, obs={meta['obs_dim']})"
+            f"## Checkpoint: `{meta['label']}` (`{meta['spatial_arch']}`, upd={meta['update']}, tag=`{meta['tag']}`, obs={meta['obs_dim']}, seat=`P0`)"
         )
         lines.append("")
         if not bots:
@@ -1259,7 +1330,7 @@ def render_v5_markdown(report: Dict[str, Any]) -> str:
             lines.append("")
             continue
         lines.append(
-            "| Opponent | N (W-D-L) | WR% [95% CI] | Avg R | R18+% | R20+% | MaxF | UpgFP1 | Max20+ | W(1/4/12)% | Res | Tgt | AceM | Dart/Ace | Sends | Boosts |"
+            "| Opponent (neural seat=P0) | N (W-D-L) | WR% [95% Boot CI] | Avg R | R18+% | R20+% | MaxF | UpgFP1 | Max20+ | W(1/4/12)% | Res | Tgt | AceM | Dart/Ace | Sends | Boosts |"
         )
         lines.append(
             "| :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | :---: | ---: | ---: |"
@@ -1294,7 +1365,7 @@ def render_v5_markdown(report: Dict[str, Any]) -> str:
     ckpts = report["checkpoints"]
     if len(ckpts) >= 2 and all(c.get("bots") for c in ckpts):
         bot_names = list(ckpts[0]["bots"].keys())
-        lines.append("## Multi-Checkpoint Comparison (WR% [95% Wilson CI])")
+        lines.append("## Multi-Checkpoint Comparison (seat=P0, WR% [95% Wilson CI])")
         lines.append("")
         hdr = "| Checkpoint (`arch`, upd) | Pooled WR% | " + " | ".join(bot_names) + " |"
         sep = "| :--- | :---: | " + " | ".join([":---:"] * len(bot_names)) + " |"
@@ -1383,7 +1454,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--greedy", action="store_true")
     p.add_argument("--data-dir", type=str, default="data")
     p.add_argument("--map-path", type=str, default="data/maps/offside.toml")
-    p.add_argument("--sim2real", action="store_true")
+    p.add_argument(
+        "--sim2real",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Mask privileged opponent obs (default: True; pass --no-sim2real to disable)",
+    )
     p.add_argument("--allow-hash-mismatch", action="store_true")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="auto", choices=("auto", "cuda", "cpu"))
@@ -1425,6 +1501,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     v5_obs_dim = int(btdb_env.V5_OBS_DIM)
     sim_phys_ver = str(getattr(btdb_env, "SIM_PHYSICS_VERSION", "unknown"))
     sim_hash_val = str(btdb_env.sim_hash(args.data_dir, map_paths))
+    if not args.sim2real:
+        print(
+            "[WARN] --no-sim2real enabled (privileged observations) — results are NOT sim2real-realistic!",
+            file=sys.stderr,
+            flush=True,
+        )
     sim2real_mask = build_sim2real_obs_mask(v5_obs_dim, device, amp_dtype) if args.sim2real else None
 
     t0 = time.perf_counter()
@@ -1538,12 +1620,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "wr_pct": round(100.0 * wr_ji, 3),
                     "ci_lo_pct": round(100.0 * lo_ji, 3),
                     "ci_hi_pct": round(100.0 * hi_ji, 3),
+                    "paired_ci_lo_pct": round(100.0 - res_ij["paired_ci_hi_pct"], 3),
+                    "paired_ci_hi_pct": round(100.0 - res_ij["paired_ci_lo_pct"], 3),
+                    "pair_scores": [round(1.0 - float(x), 4) for x in res_ij.get("pair_scores", [])],
                     "a_as_p0_wr_pct": j_p0_wr,
                     "a_as_p1_wr_pct": j_p1_wr,
                     "seat_skew_pp": round(j_p0_wr - j_p1_wr, 2),
                     "seat_skew_z": res_ij["seat_skew_z"],
                     "avg_round": res_ij["avg_round"],
                     "r18_pct": res_ij["r18_pct"],
+                    "r20_pct": res_ij["r20_pct"],
                     "r25_pct": res_ij["r25_pct"],
                 }
                 matrix[labels[i]][labels[j]] = res_ij

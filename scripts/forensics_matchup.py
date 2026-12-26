@@ -44,6 +44,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import btdb_env
+from rl.cand_map_summary import build_cand_map_summary
 from rl.train_v5 import (
     MAP_H_PX,
     MAP_W_PX,
@@ -687,6 +688,7 @@ def _load_ckpt_with_meta(
         "wait1_only": bool(ckpt.get("wait1_only", False)),
         "has_ep_locked_feature": has_ep_lk,
         "obs_dim": int(model.obs_dim),
+        "map_summary_dim": int(getattr(model, "map_summary_dim", 0)),
         "num_types": int(model.num_types),
         "spatial_arch": str(model.spatial_arch),
         "update": int(ckpt.get("update", -1)),
@@ -1088,9 +1090,10 @@ def run_v5_vs_bot_forensics(
         cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
         oracle_keys = model_a.encode_oracle_static_keys(cand_feats_g)
         cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
+        map_summaries_g = build_cand_map_summary(cand_feats_g).to(device=device, dtype=amp_dtype)
         static_grid = None
     else:
-        oracle_keys = cand_xy_g = None
+        oracle_keys = cand_xy_g = map_summaries_g = None
         sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype)
         static_grid = model_a.build_static_map_grid(sp_tab)
 
@@ -1188,6 +1191,7 @@ def run_v5_vs_bot_forensics(
                 greedy=greedy,
                 compute_logp=False,
                 amp_dtype=amp_dtype,
+                map_summaries=map_summaries_g,
             )
             h = out["h"]
             at_np = out["at_np"]
@@ -1318,12 +1322,13 @@ def run_v5_h2h_half_forensics(
     need_oracle = (arch0 == "oracle_ptr") or (arch1 == "oracle_ptr")
     need_resunet = (arch0 == "resunet_micro") or (arch1 == "resunet_micro")
 
-    cand_feats_g = cand_xy_g = cand_xy_np = None
+    cand_feats_g = cand_xy_g = cand_xy_np = map_summaries_g = None
     if need_oracle:
         cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
         cand_xy_np = cxy_np
         cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
         cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
+        map_summaries_g = build_cand_map_summary(cand_feats_g).to(device=device, dtype=amp_dtype)
     sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype) if need_resunet else None
 
     ok0 = model_p0.encode_oracle_static_keys(cand_feats_g) if arch0 == "oracle_ptr" else None
@@ -1452,6 +1457,7 @@ def run_v5_h2h_half_forensics(
                 bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
                 oracle_static_keys=ok0, oracle_cand_xy=cand_xy_g, static_map_grid=sg0,
                 z_gpu=z0_gpu, greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
+                map_summaries=map_summaries_g,
             )
             out1 = act_v5_batch(
                 model=model_p1, env=env, player_idx=1, env_indices_np=None,
@@ -1461,6 +1467,7 @@ def run_v5_h2h_half_forensics(
                 bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
                 oracle_static_keys=ok1, oracle_cand_xy=cand_xy_g, static_map_grid=sg1,
                 z_gpu=z1_gpu, greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
+                map_summaries=map_summaries_g,
             )
             h0 = out0["h"]
             h1 = out1["h"]

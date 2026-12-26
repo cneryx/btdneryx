@@ -26,8 +26,11 @@ Standardized Evaluation Modules (`--suites all` or comma-separated subset):
                     400g true paired-snapshot mirrored each) vs `c3_t256_fork25` (V4) AND
                     `v5_randlock_anchor` (V5 1103-dim), reporting W-D-L, (W+0.5D)/N, paired 95% CI,
                     seat_skew_pp, AvgR, R25+%, SMFC/g, GZ/g.
-  Optional extra  : `ood_ext` (8 additional cached held-out maps x 50g x 2 bots, selectable when
-                    explicitly listed in `--suites`).
+  Optional extra  : `ood_ext` (15 strictly unseen extended held-out maps from `HELD_OUT_EXTENDED`
+                    x 50g x 2 bots, 0% overlap with `TRAIN_R14` or `POOL_RESERVE`), and `ood25`
+                    (full 25-map strictly held-out `OOD25 = OOD9 + battle_park + OOD_EXT15`,
+                    explicitly reporting `OOD9`, `OOD8`, `OOD7`, `battle_river`, `bloon_circles`,
+                    `battle_park`, `OOD_EXT15`, and `OOD25`).
 
 Usage examples:
   .venv/Scripts/python.exe scripts/eval_r14_multimap_suite.py \\
@@ -58,6 +61,22 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import btdb_env
+from rl.cand_map_summary import build_cand_map_summary
+from rl.map_partitions import (
+    HELD_OUT_BP,
+    HELD_OUT_BP_SET,
+    HELD_OUT_EXTENDED,
+    HELD_OUT_EXTENDED_SET,
+    HELD_OUT_OOD7,
+    HELD_OUT_OOD7_SET,
+    HELD_OUT_OOD8,
+    HELD_OUT_OOD8_SET,
+    HELD_OUT_OOD9,
+    HELD_OUT_OOD9_SET,
+    HOME_MAP,
+    OOD25,
+    resolve_map_paths,
+)
 from rl.train_spatial import (
     SPATIAL_NUM_TYPES,
     V4_OBS_DIM,
@@ -104,37 +123,34 @@ from scripts.eval_v5_scoreboard import (
 # =============================================================================
 
 DEFAULT_SUITES: Tuple[str, ...] = ("ood9", "dfa_ref", "gauntlet", "v4_heldout", "forks")
-ALL_VALID_SUITES: Tuple[str, ...] = DEFAULT_SUITES + ("ood_ext",)
+ALL_VALID_SUITES: Tuple[str, ...] = DEFAULT_SUITES + ("ood_ext", "ood25")
 
-OFFSIDE_MAP = "data/maps/offside.toml"
+OFFSIDE_MAP = resolve_map_paths([HOME_MAP])[0]
 DEFAULT_FORK_ARCHIVE = "data/fork_archives/offside_v2026_4_r16_28_eval.btdbarch"
 DEFAULT_FORK_V4_CKPT = "checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt"
 DEFAULT_FORK_V5_CKPT = "checkpoints_v5_nash_psro_r8/v5_randlock_anchor/latest.pt"
 
-# Strictly held-out Part A4 OOD9 (0% overlap with M=30 training maps)
-OOD9_MAPS: List[Dict[str, Any]] = [
-    {"slug": "indoor_pools", "path": "data/maps/indoor_pools.toml", "category": "ultra_short_split_water", "rbs": 7.91},
-    {"slug": "off_piste", "path": "data/maps/off_piste.toml", "category": "ultra_short_split_tight", "rbs": 8.65},
-    {"slug": "zen_garden", "path": "data/maps/zen_garden.toml", "category": "short_classic", "rbs": 10.36},
-    {"slug": "mountain_pass", "path": "data/maps/mountain_pass.toml", "category": "short_tight_land", "rbs": 10.46},
-    {"slug": "hydro_dam", "path": "data/maps/hydro_dam.toml", "category": "medium_water_heavy", "rbs": 18.19},
-    {"slug": "shipwreck", "path": "data/maps/shipwreck.toml", "category": "medium_extreme_water", "rbs": 19.13},
-    {"slug": "yin_yang", "path": "data/maps/yin_yang.toml", "category": "medium_water_split", "rbs": 19.47},
-    {"slug": "battle_river", "path": "data/maps/battle_river.toml", "category": "long_water_constrained", "rbs": 23.82},
-    {"slug": "bloon_circles", "path": "data/maps/bloon_circles.toml", "category": "ultra_long_classic", "rbs": 33.10},
-]
 
-# Optional extended held-out cached maps (disjoint from M=30 training pool AND OOD9)
-OOD_EXT_MAPS: List[Dict[str, Any]] = [
-    {"slug": "battle_park", "path": "data/maps/battle_park.toml", "category": "heldout_cached"},
-    {"slug": "area_52", "path": "data/maps/area_52.toml", "category": "heldout_cached"},
-    {"slug": "a_game", "path": "data/maps/a_game.toml", "category": "heldout_cached"},
-    {"slug": "hot_tub", "path": "data/maps/hot_tub.toml", "category": "heldout_cached"},
-    {"slug": "inlets", "path": "data/maps/inlets.toml", "category": "heldout_cached"},
-    {"slug": "interchange", "path": "data/maps/interchange.toml", "category": "heldout_cached"},
-    {"slug": "in_ruins", "path": "data/maps/in_ruins.toml", "category": "heldout_cached"},
-    {"slug": "marsh", "path": "data/maps/marsh.toml", "category": "heldout_cached"},
-]
+def _build_map_entries(slugs: Sequence[str], category: str) -> List[Dict[str, Any]]:
+    """Build canonical `{slug, path, category}` map entries directly from `rl.map_partitions`."""
+    paths = resolve_map_paths(slugs)
+    return [
+        {"slug": str(slug), "path": str(path), "category": str(category)}
+        for slug, path in zip(slugs, paths)
+    ]
+
+
+# Strictly held-out Part A4 OOD9 (9 maps, sourced directly from rl.map_partitions)
+OOD9_MAPS: List[Dict[str, Any]] = _build_map_entries(HELD_OUT_OOD9, "held_out_ood9")
+
+# Strictly held-out Battle Park (1 map, sourced directly from rl.map_partitions)
+OOD_BP_MAPS: List[Dict[str, Any]] = _build_map_entries(HELD_OUT_BP, "held_out_bp")
+
+# Strictly unseen extended held-out maps (15 maps, 0% overlap with TRAIN_R14 or POOL_RESERVE)
+OOD_EXT_MAPS: List[Dict[str, Any]] = _build_map_entries(HELD_OUT_EXTENDED, "held_out_extended")
+
+# Full 25-map strictly held-out OOD25 benchmark (HELD_OUT_OOD9 + HELD_OUT_BP + HELD_OUT_EXTENDED)
+OOD25_MAPS: List[Dict[str, Any]] = _build_map_entries(OOD25, "held_out_ood25")
 
 OOD_BOTS: List[Tuple[str, int]] = [
     ("Grandmaster", 21),
@@ -142,10 +158,10 @@ OOD_BOTS: List[Tuple[str, int]] = [
 ]
 
 DFA_REF_MAPS: List[Dict[str, Any]] = [
-    {"slug": "offside", "path": "data/maps/offside.toml", "in_pool": True, "default_games": 400},
-    {"slug": "concrete_alley", "path": "data/maps/concrete_alley.toml", "in_pool": True, "default_games": 100},
-    {"slug": "water_hazard", "path": "data/maps/water_hazard.toml", "in_pool": True, "default_games": 100},
-    {"slug": "battle_park", "path": "data/maps/battle_park.toml", "in_pool": False, "default_games": 100},
+    {"slug": HOME_MAP, "path": resolve_map_paths([HOME_MAP])[0], "in_pool": True, "default_games": 400},
+    {"slug": "concrete_alley", "path": resolve_map_paths(["concrete_alley"])[0], "in_pool": True, "default_games": 100},
+    {"slug": "water_hazard", "path": resolve_map_paths(["water_hazard"])[0], "in_pool": True, "default_games": 100},
+    {"slug": HELD_OUT_BP[0], "path": resolve_map_paths(HELD_OUT_BP)[0], "in_pool": False, "default_games": 100},
 ]
 
 DEFAULT_V4_HELDOUT: List[Dict[str, Any]] = [
@@ -463,6 +479,7 @@ class SubjectBatchContext:
         self.cand_feats_g: Optional[torch.Tensor] = None
         self.cand_xy_g: Optional[torch.Tensor] = None
         self.cand_xy_np: Optional[np.ndarray] = None
+        self.map_summaries_g: Optional[torch.Tensor] = None
         self.oracle_keys: List[Optional[torch.Tensor]] = []
         self.static_grids: List[Optional[torch.Tensor]] = []
 
@@ -472,6 +489,9 @@ class SubjectBatchContext:
                 self.cand_xy_np = cxy_np
                 self.cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
                 self.cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
+                self.map_summaries_g = build_cand_map_summary(self.cand_feats_g).to(
+                    device=self.device, dtype=self.amp_dtype
+                )
             sp_tab = (
                 torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype)
                 if need_resunet
@@ -660,6 +680,7 @@ class SubjectBatchContext:
             greedy=greedy,
             compute_logp=False,
             amp_dtype=self.amp_dtype,
+            map_summaries=self.map_summaries_g,
         )
         grp["h"] = out["h"]
         at_np = out["at_np"]
@@ -1025,7 +1046,7 @@ def _strip_raw(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # =============================================================================
-# Suite 1: OOD9 (+ optional OOD_EXT)
+# Suite 1: OOD9, OOD_EXT (OOD_EXT15), and OOD25
 # =============================================================================
 
 def run_suite_ood(
@@ -1044,6 +1065,7 @@ def run_suite_ood(
     amp_dtype: torch.dtype,
     seed: int,
     n_boot: int,
+    reuse_raw_by_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     per_map: Dict[str, Dict[str, Any]] = {}
@@ -1052,15 +1074,45 @@ def run_suite_ood(
     all_rounds_list: List[np.ndarray] = []
     all_mem_list: List[np.ndarray] = []
 
+    ood9_outcomes: List[np.ndarray] = []
     ood8_outcomes: List[np.ndarray] = []
     ood7_outcomes: List[np.ndarray] = []
+    ood_ext15_outcomes: List[np.ndarray] = []
+    bp_outcomes: List[np.ndarray] = []
 
     for m_idx, minfo in enumerate(maps_spec):
         slug = minfo["slug"]
         mpath = minfo["path"]
-        map_res: Dict[str, Any] = {"category": minfo.get("category", "ood"), "seat": "P0"}
+        cached_map = reuse_raw_by_map.get(slug) if reuse_raw_by_map is not None else None
+        if cached_map is not None:
+            map_res = dict(cached_map["map_res"])
+            for bname, _ in OOD_BOTS:
+                o_vec = cached_map["bot_outcomes"][bname]
+                r_vec = cached_map["bot_rounds"][bname]
+                m_vec = cached_map["bot_members"][bname]
+                bot_outcomes[bname].append(o_vec)
+                all_outcomes_list.append(o_vec)
+                all_rounds_list.append(r_vec)
+                all_mem_list.append(m_vec)
+                if slug in HELD_OUT_OOD9_SET:
+                    ood9_outcomes.append(o_vec)
+                if slug in HELD_OUT_OOD8_SET:
+                    ood8_outcomes.append(o_vec)
+                if slug in HELD_OUT_OOD7_SET:
+                    ood7_outcomes.append(o_vec)
+                if slug in HELD_OUT_BP_SET:
+                    bp_outcomes.append(o_vec)
+                if slug in HELD_OUT_EXTENDED_SET:
+                    ood_ext15_outcomes.append(o_vec)
+            per_map[slug] = map_res
+            continue
+
+        map_res = {"category": minfo.get("category", "ood"), "seat": "P0"}
         map_outcomes: List[np.ndarray] = []
         map_rounds: List[np.ndarray] = []
+        raw_bot_o: Dict[str, np.ndarray] = {}
+        raw_bot_r: Dict[str, np.ndarray] = {}
+        raw_bot_m: Dict[str, np.ndarray] = {}
 
         for b_idx, (bname, bmode) in enumerate(OOD_BOTS):
             r_sub = eval_subject_vs_bot_single_map(
@@ -1085,16 +1137,25 @@ def run_suite_ood(
             r_vec = r_sub["_raw_rounds"]
             m_vec = r_sub["_raw_member_idx"]
 
+            raw_bot_o[bname] = o_vec
+            raw_bot_r[bname] = r_vec
+            raw_bot_m[bname] = m_vec
             bot_outcomes[bname].append(o_vec)
             map_outcomes.append(o_vec)
             map_rounds.append(r_vec)
             all_outcomes_list.append(o_vec)
             all_rounds_list.append(r_vec)
             all_mem_list.append(m_vec)
-            if slug != "bloon_circles":
+            if slug in HELD_OUT_OOD9_SET:
+                ood9_outcomes.append(o_vec)
+            if slug in HELD_OUT_OOD8_SET:
                 ood8_outcomes.append(o_vec)
-            if slug not in ("bloon_circles", "battle_river"):
+            if slug in HELD_OUT_OOD7_SET:
                 ood7_outcomes.append(o_vec)
+            if slug in HELD_OUT_BP_SET:
+                bp_outcomes.append(o_vec)
+            if slug in HELD_OUT_EXTENDED_SET:
+                ood_ext15_outcomes.append(o_vec)
 
         comb_o = np.concatenate(map_outcomes)
         comb_r = np.concatenate(map_rounds)
@@ -1102,6 +1163,13 @@ def run_suite_ood(
         comb_sum["avg_round"] = round(float(comb_r.mean()), 2)
         map_res["combined"] = comb_sum
         per_map[slug] = map_res
+        if reuse_raw_by_map is not None:
+            reuse_raw_by_map[slug] = {
+                "map_res": map_res,
+                "bot_outcomes": raw_bot_o,
+                "bot_rounds": raw_bot_r,
+                "bot_members": raw_bot_m,
+            }
 
     all_o = np.concatenate(all_outcomes_list)
     all_r = np.concatenate(all_rounds_list)
@@ -1127,8 +1195,15 @@ def run_suite_ood(
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }
 
-    if suite_name == "ood9":
-        out["ood9"] = total_sum
+    present_slugs = set(per_map.keys())
+    if HELD_OUT_OOD9_SET.issubset(present_slugs):
+        out["ood9"] = (
+            total_sum
+            if suite_name == "ood9"
+            else summarize_wdl_scores(
+                np.concatenate(ood9_outcomes), n_boot=n_boot, boot_seed=int(seed) + 14909
+            )
+        )
         out["ood8"] = summarize_wdl_scores(
             np.concatenate(ood8_outcomes), n_boot=n_boot, boot_seed=int(seed) + 14908
         )
@@ -1137,12 +1212,33 @@ def run_suite_ood(
         )
         out["battle_river"] = per_map["battle_river"]["combined"]
         out["bloon_circles"] = per_map["bloon_circles"]["combined"]
+    if HELD_OUT_BP_SET.issubset(present_slugs):
+        out["battle_park"] = per_map[HELD_OUT_BP[0]]["combined"]
+    if HELD_OUT_EXTENDED_SET.issubset(present_slugs):
+        out["ood_ext15"] = (
+            total_sum
+            if suite_name == "ood_ext"
+            else summarize_wdl_scores(
+                np.concatenate(ood_ext15_outcomes), n_boot=n_boot, boot_seed=int(seed) + 14915
+            )
+        )
+    if set(OOD25).issubset(present_slugs):
+        out["ood25"] = total_sum
 
     pm = summarize_ensemble_members(subject, all_m, all_o, rounds=all_r)
     if pm is not None:
         out["per_member"] = pm
 
-    if suite_name == "ood9":
+    if suite_name == "ood25":
+        _log(
+            f"[{suite_name}] {subject.label}: OOD25={out['ood25']['wr_pct']:.2f}% ({out['ood25']['wdl']}) "
+            f"| OOD9={out['ood9']['wr_pct']:.2f}% | OOD8={out['ood8']['wr_pct']:.2f}% | OOD7={out['ood7']['wr_pct']:.2f}% "
+            f"| BP={out['battle_park']['wr_pct']:.2f}% | OOD_EXT15={out['ood_ext15']['wr_pct']:.2f}% "
+            f"| BR={per_map['battle_river']['gm']['wr_pct']:.0f}/{per_map['battle_river']['pf']['wr_pct']:.0f}% "
+            f"| BC={per_map['bloon_circles']['gm']['wr_pct']:.0f}/{per_map['bloon_circles']['pf']['wr_pct']:.0f}% "
+            f"({out['elapsed_s']:.1f}s)"
+        )
+    elif suite_name == "ood9":
         _log(
             f"[{suite_name}] {subject.label}: OOD9={out['ood9']['wr_pct']:.2f}% ({out['ood9']['wdl']}) "
             f"| OOD8={out['ood8']['wr_pct']:.2f}% | OOD7={out['ood7']['wr_pct']:.2f}% "
@@ -1150,11 +1246,40 @@ def run_suite_ood(
             f"| BC={per_map['bloon_circles']['gm']['wr_pct']:.0f}/{per_map['bloon_circles']['pf']['wr_pct']:.0f}% "
             f"({out['elapsed_s']:.1f}s)"
         )
+    elif suite_name == "ood_ext":
+        _log(
+            f"[{suite_name}] {subject.label}: OOD_EXT15={out['ood_ext15']['wr_pct']:.2f}% ({out['ood_ext15']['wdl']}) ({out['elapsed_s']:.1f}s)"
+        )
     else:
         _log(
             f"[{suite_name}] {subject.label}: Total={total_sum['wr_pct']:.2f}% ({total_sum['wdl']}) ({out['elapsed_s']:.1f}s)"
         )
     return out
+
+
+def build_ood_splits_summary(suite_results: Mapping[str, Any]) -> Dict[str, Any]:
+    """
+    Consolidates canonical held-out split metrics (`OOD9`, `OOD8`, `OOD7`, `battle_river`,
+    `bloon_circles`, `battle_park`, `OOD_EXT15`, `OOD25`, plus `battle_park_dfa_ref`) into a
+    single explicitly keyed JSON dictionary.
+    """
+    ood25_s = suite_results.get("ood25") or {}
+    ood9_s = suite_results.get("ood9") or {}
+    ood_ext_s = suite_results.get("ood_ext") or {}
+    dfa_s = suite_results.get("dfa_ref") or {}
+    bp_slug = HELD_OUT_BP[0]
+    bp_dfa = (dfa_s.get("per_map") or {}).get(bp_slug)
+    return {
+        "OOD9": ood25_s.get("ood9") or ood9_s.get("ood9"),
+        "OOD8": ood25_s.get("ood8") or ood9_s.get("ood8"),
+        "OOD7": ood25_s.get("ood7") or ood9_s.get("ood7"),
+        "battle_river": ood25_s.get("battle_river") or ood9_s.get("battle_river"),
+        "bloon_circles": ood25_s.get("bloon_circles") or ood9_s.get("bloon_circles"),
+        "battle_park": ood25_s.get("battle_park") or bp_dfa,
+        "battle_park_dfa_ref": bp_dfa,
+        "OOD_EXT15": ood25_s.get("ood_ext15") or ood_ext_s.get("ood_ext15") or ood_ext_s.get("total"),
+        "OOD25": ood25_s.get("ood25"),
+    }
 
 
 # =============================================================================
@@ -2269,15 +2394,15 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
             lines.append(f"| `{slug}` | " + " | ".join(cells) + " |")
         lines.append("")
 
-    # Optional OOD_EXT
+    # Optional OOD_EXT (15 strictly unseen extended maps = OOD_EXT15)
     if "ood_ext" in suites_run:
-        lines.append("## 1b. Extended Held-Out Cached Maps (`ood_ext`, `seat=P0`)")
+        lines.append("## 1b. Extended Strictly Held-Out 15 Maps (`OOD_EXT15` / `HELD_OUT_EXTENDED`, `seat=P0`)")
         lines.append("")
-        lines.append("| Subject | Total `W-D-L` \\| WR% [Wilson 95% CI] / [Boot 95% CI] | GM WR% | PF WR% |")
+        lines.append("| Subject | `OOD_EXT15` `W-D-L` \\| WR% [Wilson 95% CI] / [Boot 95% CI] | GM WR% | PF WR% |")
         lines.append("| :--- | :---: | ---: | ---: |")
         for sub in subjects:
             oe = sub["suites"]["ood_ext"]
-            t = oe["total"]
+            t = oe.get("ood_ext15") or oe["total"]
             lines.append(
                 f"| `{sub['meta']['label']}` | `{t['wdl']}` \\| **{t['wr_pct']:.2f}%** "
                 f"[{t['wilson_ci95_pct'][0]:.1f}, {t['wilson_ci95_pct'][1]:.1f}] / "
@@ -2285,6 +2410,72 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
                 f"{oe['by_bot']['Grandmaster']['wr_pct']:.2f}% | {oe['by_bot']['ProFarm']['wr_pct']:.2f}% |"
             )
         lines.append("")
+
+        lines.append("### Full Per-Map `OOD_EXT15` Breakdown (`GM% / PF%` | Combined `W-D-L`)")
+        lines.append("")
+        hdr = "| Held-Out Map | " + " | ".join(f"`{s['meta']['label']}`" for s in subjects) + " |"
+        sep = "| :--- | " + " | ".join([":---:"] * len(subjects)) + " |"
+        lines.append(hdr)
+        lines.append(sep)
+        for minfo in OOD_EXT_MAPS:
+            slug = minfo["slug"]
+            cells = []
+            for sub in subjects:
+                pm = sub["suites"]["ood_ext"]["per_map"][slug]
+                cells.append(f"`{pm['gm']['wr_pct']:.0f} / {pm['pf']['wr_pct']:.0f}` ({pm['combined']['wdl']})")
+            lines.append(f"| `{slug}` | " + " | ".join(cells) + " |")
+        lines.append("")
+
+    # Consolidated Held-Out Splits Summary (OOD9, OOD8, OOD7, battle_river, bloon_circles, battle_park, OOD_EXT15, OOD25)
+    has_any_ood_splits = any(
+        any(k in s.get("suites", {}) for k in ("ood9", "ood_ext", "ood25", "dfa_ref"))
+        for s in subjects
+    )
+    if has_any_ood_splits:
+        lines.append("## 1c. Consolidated Held-Out OOD Splits (`OOD9` / `OOD8` / `OOD7` / `battle_river` / `bloon_circles` / `battle_park` / `OOD_EXT15` / `OOD25`)")
+        lines.append("")
+        lines.append(
+            "| Subject | `OOD9` | `OOD8` | `OOD7` | `battle_river` | `bloon_circles` | `battle_park` | `OOD_EXT15` | `OOD25` |"
+        )
+        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
+
+        def _fmt_split(rec: Optional[Dict[str, Any]]) -> str:
+            if not rec:
+                return "—"
+            ci = rec.get("wilson_ci95_pct")
+            ci_s = f" [{ci[0]:.1f}, {ci[1]:.1f}]" if ci else ""
+            return f"**{rec['wr_pct']:.2f}%** (`{rec['wdl']}`){ci_s}"
+
+        for sub in subjects:
+            sp = sub.get("ood_splits_summary") or build_ood_splits_summary(sub.get("suites", {}))
+            lines.append(
+                f"| `{sub['meta']['label']}` | "
+                f"{_fmt_split(sp.get('OOD9'))} | "
+                f"{_fmt_split(sp.get('OOD8'))} | "
+                f"{_fmt_split(sp.get('OOD7'))} | "
+                f"{_fmt_split(sp.get('battle_river'))} | "
+                f"{_fmt_split(sp.get('bloon_circles'))} | "
+                f"{_fmt_split(sp.get('battle_park'))} | "
+                f"{_fmt_split(sp.get('OOD_EXT15'))} | "
+                f"{_fmt_split(sp.get('OOD25'))} |"
+            )
+        lines.append("")
+
+        if "ood25" in suites_run and ("ood9" not in suites_run or "ood_ext" not in suites_run):
+            lines.append("### Full Per-Map `OOD25` Breakdown (`GM% / PF%` | Combined `W-D-L`)")
+            lines.append("")
+            hdr = "| Held-Out Map | " + " | ".join(f"`{s['meta']['label']}`" for s in subjects) + " |"
+            sep = "| :--- | " + " | ".join([":---:"] * len(subjects)) + " |"
+            lines.append(hdr)
+            lines.append(sep)
+            for minfo in OOD25_MAPS:
+                slug = minfo["slug"]
+                cells = []
+                for sub in subjects:
+                    pm = sub["suites"]["ood25"]["per_map"][slug]
+                    cells.append(f"`{pm['gm']['wr_pct']:.0f} / {pm['pf']['wr_pct']:.0f}` ({pm['combined']['wdl']})")
+                lines.append(f"| `{slug}` | " + " | ".join(cells) + " |")
+            lines.append("")
 
     # Suite 2: Native Rust DfaReferenceBot (seat=P0)
     if "dfa_ref" in suites_run:
@@ -2408,9 +2599,12 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
                         f"`{mv['wdl']}` | {wr_s} |"
                     )
 
-            for sname in suites_run:
+            emitted_names = list(suites_run)
+            if "ood25" in sub["suites"] and "ood25" not in emitted_names:
+                emitted_names.append("ood25")
+            for sname in emitted_names:
                 sdata = sub["suites"][sname]
-                if sname in ("ood9", "ood_ext", "gauntlet"):
+                if sname in ("ood9", "ood_ext", "ood25", "gauntlet"):
                     _emit_pm(sname, sdata.get("per_member"))
                 elif sname == "dfa_ref":
                     for mslug, md in sdata["per_map"].items():
@@ -2482,7 +2676,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         "--suites",
         type=str,
         default="all",
-        help="Comma-separated suites: `all` (ood9,dfa_ref,gauntlet,v4_heldout,forks) or subset (+ optional `ood_ext`).",
+        help="Comma-separated suites: `all` (ood9,dfa_ref,gauntlet,v4_heldout,forks) or subset (+ optional `ood_ext`, `ood25`).",
     )
     p.add_argument(
         "--games",
@@ -2685,6 +2879,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for s_idx, subj in enumerate(subjects):
         _log(f"=== Evaluating Subject {s_idx + 1}/{len(subjects)}: {subj.label} ===")
         suite_results: Dict[str, Any] = {}
+        ood_raw_cache: Dict[str, Dict[str, Any]] = {}
 
         if "ood9" in suites:
             suite_results["ood9"] = run_suite_ood(
@@ -2702,6 +2897,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 amp_dtype=amp_dtype,
                 seed=int(args.seed),
                 n_boot=int(args.boot_resamples),
+                reuse_raw_by_map=ood_raw_cache,
             )
 
         if "ood_ext" in suites:
@@ -2720,6 +2916,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 amp_dtype=amp_dtype,
                 seed=int(args.seed) + 500,
                 n_boot=int(args.boot_resamples),
+                reuse_raw_by_map=ood_raw_cache,
+            )
+
+        if "ood25" in suites or ("ood9" in suites and "ood_ext" in suites):
+            suite_results["ood25"] = run_suite_ood(
+                subj,
+                maps_spec=OOD25_MAPS,
+                suite_name="ood25",
+                data_dir=args.data_dir,
+                games_per_map=ood_g,
+                batch_size=args.batch_size,
+                frame_skip=args.frame_skip,
+                max_ticks=args.max_ticks,
+                greedy=args.greedy,
+                sim2real_mask=v5_s2r_mask,
+                device=device,
+                amp_dtype=amp_dtype,
+                seed=int(args.seed) + 900,
+                n_boot=int(args.boot_resamples),
+                reuse_raw_by_map=ood_raw_cache,
             )
 
         if "dfa_ref" in suites:
@@ -2793,7 +3009,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 n_boot=int(args.boot_resamples),
             )
 
-        subject_reports.append({"meta": subj.to_meta_dict(), "suites": suite_results})
+        subject_reports.append(
+            {
+                "meta": subj.to_meta_dict(),
+                "ood_splits_summary": build_ood_splits_summary(suite_results),
+                "suites": suite_results,
+            }
+        )
 
     elapsed = round(time.perf_counter() - t0, 2)
     report: Dict[str, Any] = {

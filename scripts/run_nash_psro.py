@@ -55,7 +55,7 @@ from rl.nash_psro import (
 # 85.2M transitions = 650 updates * 131,072 transitions/update (N=512,T=256 or N=1024,T=128)
 EXPLOITER_TARGET_TRANSITIONS = 85_196_800
 EXPLOITER_DEFAULT_UPDATES = 650
-GATE_EXPLOITABILITY = 0.75
+GATE_EXPLOITABILITY = 0.68
 STRETCH_EXPLOITABILITY = 0.65
 ADMIT_EXPLOITER_THRESHOLD = 0.55
 
@@ -907,9 +907,15 @@ def _render_scorecard_md(report: Dict[str, Any]) -> str:
         lines.append("")
 
         if g_rec["exploiters"]:
+            gate_pct = 100.0 * float(report.get("config", {}).get("gate_exploitability", GATE_EXPLOITABILITY))
+            stretch_pct = 100.0 * float(report.get("config", {}).get("stretch_exploitability", STRETCH_EXPLOITABILITY))
+            admit_pct = 100.0 * float(report.get("config", {}).get("admit_exploiter_threshold", ADMIT_EXPLOITER_THRESHOLD))
             lines.append("### Fresh 85.2M Exploiters vs Population Nash Mixture")
             lines.append("")
-            lines.append("| Exploiter | Init Basin | Mix WR% | 95% CI | Worst Member WR% | upd_to_90% | Gate (<=75%) | Stretch (<=65%) | Admitted (>55%) |")
+            lines.append(
+                f"| Exploiter | Init Basin | Mix WR% | 95% CI | Worst Member WR% | upd_to_90% | "
+                f"Gate (<={gate_pct:g}%) | Stretch (<={stretch_pct:g}%) | Admitted (>{admit_pct:g}%) |"
+            )
             lines.append("|---|---|---:|---|---:|---:|:---:|:---:|:---:|")
             for ex in g_rec["exploiters"]:
                 ev_m = ex["mixture_eval"]
@@ -1107,6 +1113,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--type-explore-eps-end", type=float, default=-1.0)
     p.add_argument("--type-explore-eps-anneal-start", type=int, default=0)
     p.add_argument("--type-explore-eps-anneal-end", type=int, default=0)
+    p.add_argument(
+        "--gate-exploitability",
+        type=float,
+        default=GATE_EXPLOITABILITY,
+        help=f"Exploiter mixture WR release gate threshold in [0, 1] (default: {GATE_EXPLOITABILITY})",
+    )
     p.add_argument("--dry-run", action="store_true", help="Verify full CLI generation, cache, Nash solve & JSON wiring on CPU")
     p.add_argument("--force", action="store_true", help="Ignore existing .done_ markers")
     return p.parse_args(argv)
@@ -1139,6 +1151,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
     eval_map_path_str = ",".join(eval_map_paths)
     train_mode = int(getattr(args, "mode", 23))
     actor_adam_eps = float(getattr(args, "actor_adam_eps", 1e-5))
+    gate_exploitability = float(getattr(args, "gate_exploitability", GATE_EXPLOITABILITY))
     sim_hash, mask_version = _get_sim_provenance(args.data_dir, eval_map_paths, arch=args.arch)
     allow_hash_mismatch = not bool(getattr(args, "no_allow_hash_mismatch", False))
 
@@ -1277,24 +1290,33 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 if not pairs_arr:
                     raise RuntimeError(f"Expected H2H pair result in {pair_json}")
                 cell = pairs_arr[0]
+                rec_ij: Dict[str, Any] = {
+                    "w": int(cell["a_wins"]),
+                    "d": int(cell["draws"]),
+                    "l": int(cell["b_wins"]),
+                    "score": float(cell["wr_pct"]) / 100.0,
+                    "ci_lo": float(cell.get("paired_ci_lo_pct", cell["ci_lo_pct"])) / 100.0,
+                    "ci_hi": float(cell.get("paired_ci_hi_pct", cell["ci_hi_pct"])) / 100.0,
+                    "avg_r": float(cell.get("avg_round", 0.0)),
+                    "r20_pct": float(cell.get("r20_pct", cell.get("r18_pct", 0.0))),
+                    "upg_farm_p1": float(cell.get("upg_farm_p1", 0.0)),
+                    "net_max_20": float(cell.get("net_max_20", 0.0)),
+                }
+                if cell.get("pair_scores") is not None:
+                    rec_ij["seed_scores"] = list(cell["pair_scores"])
+                for sk_k in ("a_as_p0_wr_pct", "a_as_p1_wr_pct", "seat_skew_pp", "seat_skew_z"):
+                    if cell.get(sk_k) is not None:
+                        rec_ij[sk_k] = float(cell[sk_k])
                 cache.put_symmetric_pair(
                     shas[i], shas[j], sim_hash, mask_version, args.eval_games, seed_start, seed_end,
-                    {
-                        "w": int(cell["a_wins"]),
-                        "d": int(cell["draws"]),
-                        "l": int(cell["b_wins"]),
-                        "score": float(cell["wr_pct"]) / 100.0,
-                        "ci_lo": float(cell["ci_lo_pct"]) / 100.0,
-                        "ci_hi": float(cell["ci_hi_pct"]) / 100.0,
-                        "avg_r": float(cell.get("avg_round", 0.0)),
-                        "r20_pct": float(cell.get("r20_pct", cell.get("r18_pct", 0.0))),
-                        "upg_farm_p1": float(cell.get("upg_farm_p1", 0.0)),
-                        "net_max_20": float(cell.get("net_max_20", 0.0)),
-                    },
+                    rec_ij,
                 )
         cache.save()
 
         M_mat, pair_wdl, pair_seeds = cache.build_matrix(
+            shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end
+        )
+        full_cells = cache.build_cells_map(
             shas, sim_hash, mask_version, args.eval_games, seed_start, seed_end
         )
         meta_solver_mode = str(getattr(args, "meta_solver", "nash")).strip().lower()
@@ -1347,6 +1369,12 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
         dual["deploy_minimax_has_mains"] = bool(main_neural_indices)
 
         p_map = _sync_league_dir(league_dir_out, pop_list, dry_run=args.dry_run)
+        neural_cells = {
+            (ni, nj): full_cells[(oi, oj)]
+            for ni, oi in enumerate(neural_indices)
+            for nj, oj in enumerate(neural_indices)
+            if ni != nj and (oi, oj) in full_cells
+        }
         export_v5_payoff_json(
             payoff_json_out,
             names,
@@ -1360,6 +1388,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                 "games_per_pair": args.eval_games,
                 "solver": meta_sol.solver,
                 "paths": p_map,
+                "cells": full_cells,
                 "bootstrap_ci": exact_nash_sol.to_dict(names).get("bootstrap_ci"),
                 "has_fixed_bot_anchor": bool(dual["has_fixed_bot"]),
             },
@@ -1386,6 +1415,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                     "games_per_pair": args.eval_games,
                     "solver": dep_sol.solver,
                     "paths": p_map,
+                    "cells": neural_cells,
                     "bootstrap_ci": dep_lp.to_dict(dep_names).get("bootstrap_ci"),
                     "view": "neural_only_deploy",
                 },
@@ -1419,6 +1449,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                     "games_per_pair": args.eval_games,
                     "solver": f"deploy_minimax_{dm_neural['solver']}",
                     "paths": p_map,
+                    "cells": neural_cells,
                     "view": "deploy_minimax",
                 },
                 deploy_minimax=dm_neural,
@@ -1665,6 +1696,11 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             per_member_scores: Dict[str, float] = {}
             per_member_cells: Dict[str, Dict[str, Any]] = {}
             seed_scores_by_member: Dict[str, List[float]] = {}
+            exp_sha_cur: Optional[str] = (
+                sha256_file(exp_ckpt)
+                if ((not args.dry_run) and exp_ckpt.exists())
+                else (sha256_file(exp_ckpt) if exp_ckpt.exists() else f"dryrun_sha_{exp_name}")
+            )
             for m_idx, mem in enumerate(exp_target_pop):
                 ev_stage = f"g{g}_exp_eval_{exp_name}_vs_{mem['name']}"
                 ev_json = log_dir / "exp_evals" / f"{ev_stage}.json"
@@ -1700,6 +1736,7 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                         "r20_pct": 25.0,
                         "upg_farm_p1": 8.0,
                         "net_max_20": 3.0,
+                        "seed_scores": s_vec,
                     }
                 else:
                     res_e = json.loads(ev_json.read_text(encoding="utf-8"))
@@ -1708,18 +1745,56 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
                         raise RuntimeError(f"Expected H2H pair result in {ev_json}")
                     cell_e = pairs_e[0]
                     per_member_scores[mem["name"]] = float(cell_e["wr_pct"]) / 100.0
-                    per_member_cells[mem["name"]] = {
+                    rec_e: Dict[str, Any] = {
                         "w": int(cell_e["a_wins"]),
                         "d": int(cell_e["draws"]),
                         "l": int(cell_e["b_wins"]),
                         "score": float(cell_e["wr_pct"]) / 100.0,
-                        "ci_lo": float(cell_e["ci_lo_pct"]) / 100.0,
-                        "ci_hi": float(cell_e["ci_hi_pct"]) / 100.0,
+                        "ci_lo": float(cell_e.get("paired_ci_lo_pct", cell_e["ci_lo_pct"])) / 100.0,
+                        "ci_hi": float(cell_e.get("paired_ci_hi_pct", cell_e["ci_hi_pct"])) / 100.0,
                         "avg_r": float(cell_e.get("avg_round", 0.0)),
                         "r20_pct": float(cell_e.get("r20_pct", cell_e.get("r18_pct", 0.0))),
                         "upg_farm_p1": float(cell_e.get("upg_farm_p1", 0.0)),
                         "net_max_20": float(cell_e.get("net_max_20", 0.0)),
                     }
+                    for sk_k in ("a_as_p0_wr_pct", "a_as_p1_wr_pct", "seat_skew_pp", "seat_skew_z"):
+                        if cell_e.get(sk_k) is not None:
+                            rec_e[sk_k] = float(cell_e[sk_k])
+                    ps_e = cell_e.get("pair_scores")
+                    if ps_e is None and exp_sha_cur is not None:
+                        cached_e = cache.get(
+                            exp_sha_cur, mem["sha256"], sim_hash, mask_version, args.eval_games, seed_start, seed_end
+                        )
+                        if cached_e is not None and cached_e.get("seed_scores") is not None:
+                            ps_e = cached_e["seed_scores"]
+                    if ps_e is not None and len(ps_e) > 0:
+                        ps_list = [float(x) for x in ps_e]
+                        rec_e["seed_scores"] = ps_list
+                        seed_scores_by_member[mem["name"]] = ps_list
+                    per_member_cells[mem["name"]] = rec_e
+                    if exp_sha_cur is not None and (not args.dry_run):
+                        cache.put_symmetric_pair(
+                            exp_sha_cur,
+                            mem["sha256"],
+                            sim_hash,
+                            mask_version,
+                            args.eval_games,
+                            seed_start,
+                            seed_end,
+                            rec_e,
+                        )
+
+            if not args.dry_run and per_member_cells:
+                cache.save()
+                # Also hydrate seed_scores from PayoffMatrixCache for any member cached on an earlier run
+                if exp_sha_cur is not None:
+                    for mem in exp_target_pop:
+                        if mem["name"] not in seed_scores_by_member:
+                            cached_e = cache.get(
+                                exp_sha_cur, mem["sha256"], sim_hash, mask_version, args.eval_games, seed_start, seed_end
+                            )
+                            if cached_e is not None and cached_e.get("seed_scores"):
+                                seed_scores_by_member[mem["name"]] = [float(x) for x in cached_e["seed_scores"]]
 
             exp_metrics_jsonl = exp_save_dir / "train_metrics.jsonl"
             hygiene_src = exp_metrics_jsonl if (args.arch == "v5" and exp_metrics_jsonl.exists()) else exp_log
@@ -1735,13 +1810,25 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             else:
                 hygiene = check_exploiter_hygiene(hygiene_src)
 
+            all_seed_lengths = {len(seed_scores_by_member[m["name"]]) for m in exp_target_pop if m["name"] in seed_scores_by_member}
+            use_paired_seeds = (
+                len(seed_scores_by_member) == len(exp_target_pop)
+                and len(all_seed_lengths) == 1
+                and next(iter(all_seed_lengths)) > 0
+            )
+            member_wdl_map = {
+                nm: (int(c["w"]), int(c["d"]), int(c["l"]))
+                for nm, c in per_member_cells.items()
+            }
             mix_eval = evaluate_exploiter_vs_nash_mixture(
                 per_member_scores,
                 exp_target_weights_map,
-                seed_scores_by_member=seed_scores_by_member if seed_scores_by_member else None,
+                seed_scores_by_member=(seed_scores_by_member if use_paired_seeds else None),
+                member_wdl=member_wdl_map,
+                fallback_games_per_member=int(args.eval_games),
                 n_boot=200 if args.dry_run else 5000,
                 seed=exp_seed,
-                gate_threshold=GATE_EXPLOITABILITY,
+                gate_threshold=gate_exploitability,
                 stretch_threshold=STRETCH_EXPLOITABILITY,
                 admit_threshold=ADMIT_EXPLOITER_THRESHOLD,
             )
@@ -1941,6 +2028,9 @@ def run_orchestrator(args: argparse.Namespace) -> Dict[str, Any]:
             "baked_w_ckpt": str(args.baked_w_ckpt),
             "max_pop_size": int(args.max_pop_size),
             "min_nash_weight": float(args.min_nash_weight),
+            "gate_exploitability": float(gate_exploitability),
+            "stretch_exploitability": float(STRETCH_EXPLOITABILITY),
+            "admit_exploiter_threshold": float(ADMIT_EXPLOITER_THRESHOLD),
             "unpin_dead_anchors": bool(getattr(args, "unpin_dead_anchors", True)),
             "attack_deploy_minimax": bool(getattr(args, "attack_deploy_minimax", False)),
             "deploy_minimax_min_eff_support": float(getattr(args, "deploy_minimax_min_eff_support", 1.8)),

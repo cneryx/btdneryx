@@ -46,6 +46,14 @@ import torch.nn.functional as F
 from torch.nn.utils.rnn import PackedSequence
 
 import btdb_env
+from rl.cand_map_summary import (
+    CAND_MAP_SUMMARY_DIM,
+    CandMapSummaryResidual,
+    adapt_state_dict_for_cand_map_summary,
+    build_cand_map_summary,
+    load_cand_map_summary_state_strict_compat,
+)
+from rl.map_partitions import assert_zero_leakage
 
 V5_BASE_OBS_DIM = int(getattr(btdb_env, "V5_BASE_OBS_DIM", 1030))
 V5_OBS_DIM = int(btdb_env.V5_OBS_DIM)                             # 1102
@@ -553,10 +561,13 @@ class V5DFAGruPolicy(nn.Module):
         oracle_feat_dim: int = V5_ORACLE_FEAT_DIM,
         spatial_feat_dim: int = SPATIAL_FEAT_DIM,
         has_ep_locked_feature: bool = False,
+        map_summary_dim: int = 0,
     ):
         super().__init__()
         if spatial_arch not in ("oracle_ptr", "resunet_micro"):
             raise ValueError(f"Unknown spatial_arch: {spatial_arch}")
+        if int(map_summary_dim) < 0:
+            raise ValueError(f"map_summary_dim must be >= 0, got {map_summary_dim}")
         self.obs_dim = int(obs_dim)
         self.has_ep_locked_feature = bool(has_ep_locked_feature) or (self.obs_dim == V5_OBS_DIM + 1)
         self.num_types = int(num_types)
@@ -567,6 +578,7 @@ class V5DFAGruPolicy(nn.Module):
         self.ptr_dim = int(ptr_dim)
         self.oracle_feat_dim = int(oracle_feat_dim)
         self.spatial_feat_dim = int(spatial_feat_dim)
+        self.map_summary_dim = int(map_summary_dim)
         self.vf_loss = "bce"
         self.ptr_scale = ptr_dim ** -0.5
 
@@ -577,6 +589,16 @@ class V5DFAGruPolicy(nn.Module):
             nn.Linear(in_dim, hidden),
             nn.LayerNorm(hidden),
             nn.SiLU(),
+        )
+        self.actor_map_res: Optional[CandMapSummaryResidual] = (
+            CandMapSummaryResidual(
+                hidden_dim=hidden,
+                in_dim=self.map_summary_dim,
+                bottleneck_dim=None,
+                use_layernorm=False,
+            )
+            if self.map_summary_dim > 0
+            else None
         )
         self.gru = nn.GRU(hidden, gru_dim, batch_first=False)
         self.actor_type = nn.Linear(gru_dim, num_types)
@@ -595,6 +617,16 @@ class V5DFAGruPolicy(nn.Module):
             nn.Linear(in_dim, hidden),
             nn.LayerNorm(hidden),
             nn.SiLU(),
+        )
+        self.critic_map_res: Optional[CandMapSummaryResidual] = (
+            CandMapSummaryResidual(
+                hidden_dim=hidden,
+                in_dim=self.map_summary_dim,
+                bottleneck_dim=None,
+                use_layernorm=False,
+            )
+            if self.map_summary_dim > 0
+            else None
         )
         self.critic_gru = nn.GRU(hidden, gru_dim, batch_first=False)
         self.critic_head = nn.Sequential(
@@ -684,6 +716,8 @@ class V5DFAGruPolicy(nn.Module):
             if isinstance(m, nn.Linear):
                 nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
                 nn.init.zeros_(m.bias)
+        if self.actor_map_res is not None:
+            self.actor_map_res.reset_zero_init()
         for name, p in self.gru.named_parameters():
             if "weight" in name:
                 nn.init.orthogonal_(p)
@@ -706,6 +740,8 @@ class V5DFAGruPolicy(nn.Module):
             if isinstance(m, nn.Linear):
                 nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
                 nn.init.zeros_(m.bias)
+        if self.critic_map_res is not None:
+            self.critic_map_res.reset_zero_init()
         for name, p in self.critic_gru.named_parameters():
             if "weight" in name:
                 nn.init.orthogonal_(p)
@@ -785,9 +821,15 @@ class V5DFAGruPolicy(nn.Module):
         obs: torch.Tensor,
         h: torch.Tensor,
         z: Optional[torch.Tensor] = None,
+        map_summary: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Single-step actor forward: `(type_logits, h_out, h_new)`."""
+        if self.map_summary_dim > 0 and map_summary is None:
+            raise ValueError("map_summary is required when map_summary_dim > 0")
         x = self.enc(self._concat_z(obs, z))
+        if self.actor_map_res is not None:
+            assert map_summary is not None
+            x = self.actor_map_res(map_summary, base=x)
         h_out = _gru_step_fast(self.gru, x, h.squeeze(0))
         return self.actor_type(h_out), h_out, h_out.unsqueeze(0)
 
@@ -796,9 +838,15 @@ class V5DFAGruPolicy(nn.Module):
         obs_priv: torch.Tensor,
         hc: torch.Tensor,
         z: Optional[torch.Tensor] = None,
+        map_summary: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """Single-step privileged critic forward: `(raw_val, hc_new)`."""
+        if self.map_summary_dim > 0 and map_summary is None:
+            raise ValueError("map_summary is required when map_summary_dim > 0")
         xc = self.critic_enc(self._concat_z(obs_priv, z))
+        if self.critic_map_res is not None:
+            assert map_summary is not None
+            xc = self.critic_map_res(map_summary, base=xc)
         hc_out = _gru_step_fast(self.critic_gru, xc, hc.squeeze(0))
         raw_val = self.critic_head(hc_out).squeeze(-1)
         return raw_val, hc_out.unsqueeze(0)
@@ -810,12 +858,18 @@ class V5DFAGruPolicy(nn.Module):
         h_init: torch.Tensor,
         z_packed: Optional[torch.Tensor] = None,
         use_bf16: bool = False,
+        map_summary: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """PackedSequence actor forward -> `(type_logits, h_out)`."""
+        if self.map_summary_dim > 0 and map_summary is None:
+            raise ValueError("map_summary is required when map_summary_dim > 0")
         inp = self._concat_z(obs_packed, z_packed)
         if use_bf16 and obs_packed.is_cuda:
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 x = self.enc(inp)
+                if self.actor_map_res is not None:
+                    assert map_summary is not None
+                    x = self.actor_map_res(map_summary, base=x)
             if x.dtype != torch.bfloat16:
                 x = x.to(torch.bfloat16)
             w_bf = _gru_cast_weights(self.gru, torch.bfloat16)
@@ -834,6 +888,9 @@ class V5DFAGruPolicy(nn.Module):
                 type_logits = self.actor_type(h_out)
             return type_logits, h_out
         x = self.enc(inp)
+        if self.actor_map_res is not None:
+            assert map_summary is not None
+            x = self.actor_map_res(map_summary, base=x)
         packed_out, _ = self.gru(PackedSequence(x, batch_sizes_cpu, None, None), h_init)
         h_out = packed_out.data
         return self.actor_type(h_out), h_out
@@ -845,12 +902,18 @@ class V5DFAGruPolicy(nn.Module):
         hc_init: torch.Tensor,
         z_packed: Optional[torch.Tensor] = None,
         use_bf16: bool = False,
+        map_summary: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """PackedSequence privileged critic forward -> `raw_val (N_tok,)`."""
+        if self.map_summary_dim > 0 and map_summary is None:
+            raise ValueError("map_summary is required when map_summary_dim > 0")
         inp = self._concat_z(obs_priv_packed, z_packed)
         if use_bf16 and obs_priv_packed.is_cuda:
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 xc = self.critic_enc(inp)
+                if self.critic_map_res is not None:
+                    assert map_summary is not None
+                    xc = self.critic_map_res(map_summary, base=xc)
             if xc.dtype != torch.bfloat16:
                 xc = xc.to(torch.bfloat16)
             wc_bf = _gru_cast_weights(self.critic_gru, torch.bfloat16)
@@ -868,6 +931,9 @@ class V5DFAGruPolicy(nn.Module):
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 return self.critic_head(hc_out).squeeze(-1)
         xc = self.critic_enc(inp)
+        if self.critic_map_res is not None:
+            assert map_summary is not None
+            xc = self.critic_map_res(map_summary, base=xc)
         packed_out, _ = self.critic_gru(PackedSequence(xc, batch_sizes_cpu, None, None), hc_init)
         return self.critic_head(packed_out.data).squeeze(-1)
 
@@ -1420,6 +1486,20 @@ def _masked_logp_and_ent(
 # ---- Batched V5 Action Selection (used by trainer & eval scoreboard) ----
 
 
+def _select_map_summary(
+    map_summaries: Optional[torch.Tensor],
+    map_ids: Optional[torch.Tensor],
+    batch_size: int,
+) -> Optional[torch.Tensor]:
+    if map_summaries is None:
+        return None
+    if map_summaries.ndim == 1:
+        return map_summaries.unsqueeze(0).expand(batch_size, -1)
+    if map_ids is not None:
+        return map_summaries.index_select(0, map_ids)
+    return map_summaries[0:1].expand(batch_size, -1)
+
+
 @torch.no_grad()
 def act_v5_batch(
     model: V5DFAGruPolicy,
@@ -1447,6 +1527,7 @@ def act_v5_batch(
     amp_dtype: torch.dtype = torch.bfloat16,
     awake_mask_cpu: Optional[np.ndarray] = None,
     type_explore_eps: Optional[Union[float, torch.Tensor]] = None,
+    map_summaries: Optional[torch.Tensor] = None,
 ) -> Dict[str, object]:
     """
     Batched V5 policy inference supporting BOTH `oracle_ptr` and `resunet_micro`, with exact
@@ -1457,10 +1538,14 @@ def act_v5_batch(
     dev = obs_actor_gpu.device
     use_cuda = dev.type == "cuda"
 
+    ms_gpu = _select_map_summary(map_summaries, map_ids_gpu, B) if model.map_summary_dim > 0 else None
+    if model.map_summary_dim > 0 and ms_gpu is None:
+        raise ValueError("map_summary is required when map_summary_dim > 0")
+
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        t_logits, h_out, h_cand = model.forward_actor_step(obs_actor_gpu, h, z=z_gpu)
+        t_logits, h_out, h_cand = model.forward_actor_step(obs_actor_gpu, h, z=z_gpu, map_summary=ms_gpu)
         if obs_priv_gpu is not None and hc is not None:
-            raw_val, hc_cand = model.forward_critic_step(obs_priv_gpu, hc, z=z_gpu)
+            raw_val, hc_cand = model.forward_critic_step(obs_priv_gpu, hc, z=z_gpu, map_summary=ms_gpu)
             val = model.value_from_raw(raw_val)
         else:
             val = None
@@ -1708,11 +1793,30 @@ def _sync_bf16_copy(src: V5DFAGruPolicy, dst: V5DFAGruPolicy) -> None:
             pd.data.copy_(ps.data)
 
 
-def _load_sd_inplace(dst: V5DFAGruPolicy, sd: Dict[str, torch.Tensor]) -> None:
+def _load_sd_inplace(dst: V5DFAGruPolicy, sd: Mapping[str, torch.Tensor]) -> None:
+    sd_eff = adapt_state_dict_for_cand_map_summary(dst, sd)
     with torch.no_grad():
         for name, p in dst.named_parameters():
-            if name in sd:
-                p.data.copy_(sd[name], non_blocking=True)
+            if name in sd_eff:
+                p.data.copy_(sd_eff[name], non_blocking=True)
+
+
+def _infer_ckpt_map_summary_dim(ckpt: Mapping[str, Any]) -> int:
+    if "map_summary_dim" in ckpt and ckpt["map_summary_dim"] is not None:
+        return int(ckpt["map_summary_dim"])
+    sd = ckpt.get("model") or {}
+    for key in (
+        "actor_map_res.fc1.weight",
+        "actor_map_res.fc2.weight",
+        "actor_map_proj.weight",
+        "critic_map_res.fc1.weight",
+        "critic_map_res.fc2.weight",
+        "critic_map_proj.weight",
+    ):
+        t = sd.get(key)
+        if t is not None and hasattr(t, "shape") and len(t.shape) == 2:
+            return int(t.shape[1])
+    return 0
 
 
 def save_v5_checkpoint(
@@ -1740,6 +1844,9 @@ def save_v5_checkpoint(
         "ptr_dim": model.ptr_dim,
         "oracle_feat_dim": model.oracle_feat_dim,
         "spatial_feat_dim": model.spatial_feat_dim,
+        "map_summary_dim": int(model.map_summary_dim),
+        "map_summary_bottleneck": 0,
+        "map_summary_layernorm": False,
         "vf_loss": model.vf_loss,
         "sim_hash": sim_hash,
         "sim_physics_version": str(getattr(btdb_env, "SIM_PHYSICS_VERSION", "unknown")),
@@ -1805,6 +1912,7 @@ def load_v5_model(
     expected_sim_hash: str = "",
     allow_hash_mismatch: bool = False,
     drop_ep_locked: bool = False,
+    map_summary_dim: Optional[int] = None,
 ) -> Tuple[V5DFAGruPolicy, dict]:
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     if expected_sim_hash:
@@ -1831,6 +1939,12 @@ def load_v5_model(
     ckpt_obs_dim = int(ckpt.get("obs_dim", target_obs_dim))
     ckpt_has_ep_locked = bool(ckpt.get("has_ep_locked_feature", False)) or (ckpt_obs_dim == V5_OBS_DIM + 1)
     z_dim = int(ckpt.get("z_dim", 4))
+    ckpt_map_summary_dim = _infer_ckpt_map_summary_dim(ckpt)
+    eff_map_summary_dim = (
+        ckpt_map_summary_dim
+        if map_summary_dim is None
+        else max(int(map_summary_dim), ckpt_map_summary_dim)
+    )
     if drop_ep_locked and ckpt_has_ep_locked and int(target_obs_dim) == V5_OBS_DIM:
         obs_dim = int(target_obs_dim)
         has_ep_locked = False
@@ -1848,6 +1962,7 @@ def load_v5_model(
         oracle_feat_dim=int(ckpt.get("oracle_feat_dim", V5_ORACLE_FEAT_DIM)),
         spatial_feat_dim=int(ckpt.get("spatial_feat_dim", SPATIAL_FEAT_DIM)),
         has_ep_locked_feature=has_ep_locked,
+        map_summary_dim=eff_map_summary_dim,
     ).to(device)
     sd_adapted = _adapt_v5_state_dict(
         ckpt["model"],
@@ -1855,7 +1970,7 @@ def load_v5_model(
         z_dim=z_dim,
         allow_drop_ep_locked=bool(drop_ep_locked and ckpt_has_ep_locked and obs_dim == V5_OBS_DIM),
     )
-    model.load_state_dict(sd_adapted, strict=True)
+    load_cand_map_summary_state_strict_compat(model, sd_adapted)
     return model, ckpt
 
 
@@ -2044,6 +2159,7 @@ def _v5_oracle_step_static(
     amp_dtype: torch.dtype,
     update_hidden_inplace: bool = True,
     type_explore_eps: Optional[Union[float, torch.Tensor]] = None,
+    map_summaries: Optional[torch.Tensor] = None,
 ) -> Tuple[
     torch.Tensor,           # at_g (B,) i64
     torch.Tensor,           # arg1_g (B,) i64
@@ -2062,10 +2178,17 @@ def _v5_oracle_step_static(
     """
     B = obs_act.shape[0]
     use_cuda = obs_act.is_cuda
+    ms_step = (
+        _select_map_summary(map_summaries, map_ids, B)
+        if model.map_summary_dim > 0
+        else None
+    )
+    if model.map_summary_dim > 0 and ms_step is None:
+        raise ValueError("map_summary is required when map_summary_dim > 0")
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        t_logits, _, h_cand = model.forward_actor_step(obs_act, h, z=z)
+        t_logits, _, h_cand = model.forward_actor_step(obs_act, h, z=z, map_summary=ms_step)
         if obs_priv is not None and hc is not None:
-            raw_val, hc_cand = model.forward_critic_step(obs_priv, hc, z=z)
+            raw_val, hc_cand = model.forward_critic_step(obs_priv, hc, z=z, map_summary=ms_step)
             val = model.value_from_raw(raw_val)
         else:
             val = None
@@ -2239,6 +2362,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
     N_total = int(args.num_envs)
     T = int(args.rollout_steps)
     map_paths = list(args.map_paths)
+    assert_zero_leakage(map_paths, allow_held_out=bool(getattr(args, "allow_held_out_maps", False)))
+    req_map_summary_dim = int(getattr(args, "map_summary_dim", 0))
+    if req_map_summary_dim not in (0, CAND_MAP_SUMMARY_DIM):
+        raise ValueError(f"--map-summary-dim must be 0 or {CAND_MAP_SUMMARY_DIM}, got {req_map_summary_dim}")
 
     v4_league_dir_str = str(getattr(args, "v4_league_dir", "") or "").strip()
     v4_league_frac = float(getattr(args, "v4_league_frac", 0.0))
@@ -2490,20 +2617,50 @@ def run_v5_training(args: argparse.Namespace) -> None:
             flush=True,
         )
 
-    # Precompute map tables on GPU
+    # Precompute map tables on GPU (always precompute static 48-dim map summaries for oracle_ptr so
+    # both 48-dim learners AND mixed-PFSP 48-dim opponents share one fixed GPU address!)
     if place_mode == "oracle_ptr":
         cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
-        cand_feats_gpu = torch.from_numpy(cf_np).to(device=device, dtype=amp_dtype)
+        cand_feats_f32_gpu = torch.from_numpy(cf_np).to(device=device, dtype=torch.float32)
+        cand_feats_gpu = cand_feats_f32_gpu.to(dtype=amp_dtype)
         cand_xy_gpu = torch.from_numpy(cxy_np).to(device=device, dtype=torch.float32)
+        map_summaries_gpu = build_cand_map_summary(cand_feats_f32_gpu).to(device=device, dtype=amp_dtype).contiguous()
+        del cand_feats_f32_gpu
         sp_table_gpu = None
     else:
         cand_feats_gpu = None
         cand_xy_gpu = None
+        map_summaries_gpu = None
         sp_table_gpu = torch.from_numpy(env.map_spatial_table()).to(device=device, dtype=amp_dtype)
 
     # Optional Priority #4 RandLock U[14..26] (+Blimps) curriculum
     use_rand_lock = bool(getattr(args, "rand_lock", False))
     model_obs_dim = (V5_OBS_DIM + 1) if use_rand_lock else V5_OBS_DIM
+
+    start_upd = 0
+    total_steps = 0
+    init_ckpt_dict = None
+    loaded_init_model: Optional[V5DFAGruPolicy] = None
+    loaded_ckpt_map_summary_dim = 0
+    if args.init_ckpt:
+        loaded_init_model, init_ckpt_dict = load_v5_model(
+            args.init_ckpt,
+            device,
+            target_obs_dim=model_obs_dim,
+            expected_sim_hash=sim_hash_val,
+            allow_hash_mismatch=allow_hash_mismatch,
+            drop_ep_locked=(not use_rand_lock),
+        )
+        if loaded_init_model.spatial_arch != place_mode:
+            raise ValueError(f"init_ckpt spatial_arch={loaded_init_model.spatial_arch} != {place_mode}")
+        loaded_ckpt_map_summary_dim = int(loaded_init_model.map_summary_dim)
+        if args.resume:
+            start_upd = int(init_ckpt_dict.get("update", 0))
+            total_steps = int(init_ckpt_dict.get("total_steps", 0))
+
+    model_map_summary_dim = max(req_map_summary_dim, loaded_ckpt_map_summary_dim)
+    if model_map_summary_dim > 0 and place_mode != "oracle_ptr":
+        raise ValueError(f"map_summary_dim={model_map_summary_dim} requires --spatial-arch oracle_ptr (got {place_mode})")
 
     # Build FP32 training model + BF16 inference mirror
     model = V5DFAGruPolicy(
@@ -2515,26 +2672,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
         gru_dim=int(args.gru_dim),
         ptr_dim=int(args.ptr_dim),
         has_ep_locked_feature=use_rand_lock,
+        map_summary_dim=model_map_summary_dim,
     ).to(device)
 
-    start_upd = 0
-    total_steps = 0
-    init_ckpt_dict = None
-    if args.init_ckpt:
-        loaded, init_ckpt_dict = load_v5_model(
-            args.init_ckpt,
-            device,
-            target_obs_dim=model_obs_dim,
-            expected_sim_hash=sim_hash_val,
-            allow_hash_mismatch=allow_hash_mismatch,
-            drop_ep_locked=(not use_rand_lock),
-        )
-        if loaded.spatial_arch != place_mode:
-            raise ValueError(f"init_ckpt spatial_arch={loaded.spatial_arch} != {place_mode}")
-        model.load_state_dict(loaded.state_dict(), strict=True)
-        if args.resume:
-            start_upd = int(init_ckpt_dict.get("update", 0))
-            total_steps = int(init_ckpt_dict.get("total_steps", 0))
+    if loaded_init_model is not None:
+        ws_report = load_cand_map_summary_state_strict_compat(model, loaded_init_model.state_dict())
+        if ws_report.zero_initialized_modules:
+            print(
+                f"[V5-MAP-SUMMARY] Warm-started legacy map_summary_dim={loaded_ckpt_map_summary_dim} -> "
+                f"{model_map_summary_dim} (mode={ws_report.mode}, zero_init={list(ws_report.zero_initialized_modules)})",
+                flush=True,
+            )
+        del loaded_init_model
 
     pol_inf = V5DFAGruPolicy(
         obs_dim=model_obs_dim,
@@ -2545,6 +2694,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         gru_dim=int(args.gru_dim),
         ptr_dim=int(args.ptr_dim),
         has_ep_locked_feature=use_rand_lock,
+        map_summary_dim=model_map_summary_dim,
     ).to(device=device, dtype=amp_dtype).eval()
     _sync_bf16_copy(model, pol_inf)
     if use_cuda:
@@ -2565,7 +2715,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     opt_critic = torch.optim.AdamW(critic_groups, **critic_adam_kwargs)
 
     if args.resume and init_ckpt_dict is not None:
-        if int(init_ckpt_dict.get("obs_dim", model_obs_dim)) == model_obs_dim:
+        ckpt_msd = _infer_ckpt_map_summary_dim(init_ckpt_dict)
+        if (
+            int(init_ckpt_dict.get("obs_dim", model_obs_dim)) == model_obs_dim
+            and int(ckpt_msd) == model.map_summary_dim
+        ):
             if "opt_actor" in init_ckpt_dict:
                 opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
                 for pg in opt_actor.param_groups:
@@ -2574,7 +2728,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 opt_critic.load_state_dict(init_ckpt_dict["opt_critic"])
         else:
             print(
-                f"[V5] obs_dim changed ({init_ckpt_dict.get('obs_dim')} -> {model_obs_dim}); "
+                f"[V5] Checkpoint dims changed (obs_dim: {init_ckpt_dict.get('obs_dim')} -> {model_obs_dim}, "
+                f"map_summary_dim: {ckpt_msd} -> {model.map_summary_dim}); "
                 "starting fresh AdamW optimizer moments for adapted checkpoint.",
                 flush=True,
             )
@@ -2594,6 +2749,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_games_fork: List[float] = []
     env_v5_ep_is_forked = np.zeros((N_v5,), dtype=np.bool_)
     opp_obs_dim = model_obs_dim
+    opp_map_summary_dim = int(model.map_summary_dim)
     league_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
     if args.league_dir and league_dir.exists():
         loaded_league_models: List[Tuple[V5DFAGruPolicy, dict, str]] = []
@@ -2623,10 +2779,35 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     f"(z={model.z_dim}, h={model.hidden}, g={model.gru_dim}, ptr={model.ptr_dim})"
                 )
             opp_obs_dim = max(opp_obs_dim, int(m_lg.obs_dim))
+            opp_map_summary_dim = max(opp_map_summary_dim, int(m_lg.map_summary_dim))
             loaded_league_models.append((m_lg, ck, fp))
+
+        if opp_map_summary_dim > 0 and place_mode != "oracle_ptr":
+            raise ValueError(
+                f"League contains map_summary_dim={opp_map_summary_dim} checkpoint(s), "
+                f"which requires --spatial-arch oracle_ptr (got {place_mode})"
+            )
+
+        opp_slot_template: Optional[V5DFAGruPolicy] = (
+            V5DFAGruPolicy(
+                obs_dim=opp_obs_dim,
+                num_types=V5_NUM_TYPES,
+                spatial_arch=place_mode,
+                z_dim=int(args.z_dim),
+                hidden=int(args.hidden),
+                gru_dim=int(args.gru_dim),
+                ptr_dim=int(args.ptr_dim),
+                has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
+                map_summary_dim=opp_map_summary_dim,
+            )
+            if loaded_league_models
+            else None
+        )
 
         for m_lg, ck, fp in loaded_league_models:
             sd_lg = _adapt_v5_state_dict(m_lg.state_dict(), target_obs_dim=opp_obs_dim, z_dim=m_lg.z_dim)
+            if opp_slot_template is not None:
+                sd_lg = adapt_state_dict_for_cand_map_summary(opp_slot_template, sd_lg)
             league_sds.append({k: v.to(dtype=amp_dtype) for k, v in sd_lg.items()})
             league_names.append(Path(fp).stem)
             ck_z = str(ck.get("strategy_z", "")).strip().lower()
@@ -2676,6 +2857,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     gru_dim=int(args.gru_dim),
                     ptr_dim=int(args.ptr_dim),
                     has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
+                    map_summary_dim=opp_map_summary_dim,
                 ).to(device=device, dtype=amp_dtype).eval()
                 if use_cuda:
                     m_opp.gru.flatten_parameters()
@@ -3402,6 +3584,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 compute_logp=True,
                 amp_dtype=amp_dtype,
                 type_explore_eps=(cur_type_explore_eps_t if type_explore_eps_enabled else None),
+                map_summaries=map_summaries_gpu,
             )
             g_act_pack[:B_learn].copy_(at_l)
             g_act_pack[off_a1_learn : off_a1_learn + B_learn].copy_(a1_l)
@@ -3438,6 +3621,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     bit_masks_24,
                     compute_logp=False,
                     amp_dtype=amp_dtype,
+                    map_summaries=map_summaries_gpu,
                 )
                 g_act_pack[off_at_sp_only : off_at_sp_only + n_sp].copy_(at_s)
                 g_act_pack[off_a1_sp_only : off_a1_sp_only + n_sp].copy_(a1_s)
@@ -3576,6 +3760,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             bit_masks_24,
                             compute_logp=False,
                             amp_dtype=amp_dtype,
+                            map_summaries=map_summaries_gpu,
                         )
                         g_act_pack[off_at_pfsp : off_at_pfsp + n_pfsp].copy_(at_p)
                         g_act_pack[off_a1_pfsp : off_a1_pfsp + n_pfsp].copy_(a1_p)
@@ -3616,6 +3801,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         bit_masks_24,
                         compute_logp=False,
                         amp_dtype=amp_dtype,
+                        map_summaries=map_summaries_gpu,
                     )
                     g_act_pack[off_at_pfsp : off_at_pfsp + n_pfsp].copy_(at_p)
                     g_act_pack[off_a1_pfsp : off_a1_pfsp + n_pfsp].copy_(a1_p)
@@ -3647,6 +3833,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     compute_logp=False,
                     amp_dtype=amp_dtype,
                     update_hidden_inplace=False,
+                    map_summaries=map_summaries_gpu,
                 )
                 at_1, a1_1, _, _, _, _, _, _, h_1, _ = _v5_oracle_step_static(
                     opp_slots[1],
@@ -3667,6 +3854,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     compute_logp=False,
                     amp_dtype=amp_dtype,
                     update_hidden_inplace=False,
+                    map_summaries=map_summaries_gpu,
                 )
                 is_s0 = g_pfsp_slot == 0
                 h_pfsp.copy_(torch.where(is_s0.view(1, n_pfsp, 1), h_0, h_1))
@@ -3798,7 +3986,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     log_jsonl.parent.mkdir(parents=True, exist_ok=True)
 
     print(
-        f"[V5-PPO] arch={place_mode} | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}, L={L}) "
+        f"[V5-PPO] arch={place_mode} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}, L={L}) "
         f"| T={T} (T_cap={T_cap}) | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
         f"| z={strat_z_mode} forbid_farm={forbid_farm} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
@@ -4643,6 +4831,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         compute_logp=True,
                         amp_dtype=amp_dtype,
                         type_explore_eps=(cur_type_explore_eps if type_explore_eps_enabled else None),
+                        map_summaries=map_summaries_gpu,
                     )
                     h_p0[:, :N_v5, :].copy_(out0["h"])
                     hc_p0[:, :N_v5, :].copy_(out0["hc"])
@@ -4780,6 +4969,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             compute_logp=True,
                             amp_dtype=amp_dtype,
                             type_explore_eps=(cur_type_explore_eps if type_explore_eps_enabled else None),
+                            map_summaries=map_summaries_gpu,
                         )
                         h_p0[:, N_v5:N, :].copy_(out0_v4["h"])
                         hc_p0[:, N_v5:N, :].copy_(out0_v4["hc"])
@@ -4921,6 +5111,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 compute_logp=dual_sp,
                                 amp_dtype=amp_dtype,
                                 type_explore_eps=(cur_type_explore_eps if (dual_sp and type_explore_eps_enabled) else None),
+                                map_summaries=map_summaries_gpu,
                             )
                             h_p1[:, :n_sp, :].copy_(out1_sp["h"])
                             if dual_sp:
@@ -4992,6 +5183,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     greedy=False,
                                     compute_logp=False,
                                     amp_dtype=amp_dtype,
+                                    map_summaries=map_summaries_gpu,
                                 )
                                 h_p1.index_copy_(1, pfsp_idx_t, out_opp["h"])
                                 at1_np[pfsp_idx_np] = out_opp["at_np"]
@@ -5050,6 +5242,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         greedy=False,
                                         compute_logp=False,
                                         amp_dtype=amp_dtype,
+                                        map_summaries=map_summaries_gpu,
                                     )
                                     h_p1.index_copy_(1, g_idx_t, out_opp["h"])
                                     at1_np[g_idx_np] = out_opp["at_np"]
@@ -5305,6 +5498,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
             # Bootstrap next_val at s_{T_act} using unmasked privileged critic (compact P1 recon!)
             hc_boot = cg_state["hc_learn"] if use_cuda_graphs else None
             obs0_T_raw = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+            ms_T_v5 = (
+                map_summaries_gpu.index_select(0, mids_pin.to(device, non_blocking=use_cuda))
+                if (pol_inf.map_summary_dim > 0 and map_summaries_gpu is not None)
+                else None
+            )
             ep_lk_T_v5 = (
                 torch.from_numpy(rand_lock_v5.ep_locked_feature(_decode_v5_bf16_round(obs0_np))).to(
                     device=device, dtype=amp_dtype, non_blocking=use_cuda
@@ -5318,10 +5516,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     obs0_T,
                     (hc_boot[:, :N_v5, :] if hc_boot is not None else hc_p0[:, :N_v5, :]),
                     z=(z_learner[:N_v5] if z_learner is not None else None),
+                    map_summary=ms_T_v5,
                 )
                 nv0_v5 = pol_inf.value_from_raw(raw_nv0_v5)
                 if use_v4_sparring:
                     obs0_v4_T_raw = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    ms_T_v4 = (
+                        map_summaries_gpu.index_select(0, mids_v4_pin.to(device, non_blocking=use_cuda))
+                        if (pol_inf.map_summary_dim > 0 and map_summaries_gpu is not None)
+                        else None
+                    )
                     if rand_lock_v4 is not None:
                         ep_lk_T_v4 = torch.from_numpy(
                             rand_lock_v4.ep_locked_feature(_decode_v5_bf16_round(obs0_v4_np))
@@ -5333,6 +5537,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         obs0_v4_T,
                         (hc_boot[:, N_v5:N, :] if hc_boot is not None else hc_p0[:, N_v5:N, :]),
                         z=(z_learner[N_v5:N] if z_learner is not None else None),
+                        map_summary=ms_T_v4,
                     )
                     nv0_v4 = pol_inf.value_from_raw(raw_nv0_v4)
                     nv0 = torch.cat((nv0_v5, nv0_v4), dim=0)
@@ -5351,10 +5556,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if ep_lk_T_v5 is not None
                         else obs1_T_base
                     )
+                    ms_T_sp = ms_T_v5.index_select(0, sp_env_t) if ms_T_v5 is not None else None
                     raw_nv1, _ = pol_inf.forward_critic_step(
                         obs1_T,
                         (hc_boot[:, N:L, :] if hc_boot is not None else hc_p1_sp),
                         z=(z_learner[N:L] if z_learner is not None else None),
+                        map_summary=ms_T_sp,
                     )
                     nv1 = pol_inf.value_from_raw(raw_nv1)
                     next_val = torch.cat((nv0, nv1), dim=0)
@@ -5481,6 +5688,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                 obs_p_priv = obs_flat.index_select(0, f_idx)
                 z_p = z_flat.index_select(0, f_idx) if z_flat is not None else None
+                ms_p = (
+                    map_summaries_gpu.index_select(0, mi_flat.index_select(0, f_idx))
+                    if (model.map_summary_dim > 0 and map_summaries_gpu is not None)
+                    else None
+                )
                 vg_p = vg_flat.index_select(0, f_idx) if fork_burnin > 0 else None
                 ret_p = ret_flat.index_select(0, f_idx)
 
@@ -5496,6 +5708,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         hc_in if use_cuda else hc_in.float(),
                         z_packed=(z_p if use_cuda else z_p.float()) if z_p is not None else None,
                         use_bf16=use_cuda,
+                        map_summary=ms_p,
                     )
                     if vg_p is not None:
                         vf_per = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0), reduction="none")
@@ -5529,7 +5742,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                 z_p_in = (z_p if use_cuda else z_p.float()) if z_p is not None else None
                 t_logits, h_out = model.forward_actor_packed(
-                    obs_p_act, bs_cpu, h_in if use_cuda else h_in.float(), z_packed=z_p_in, use_bf16=use_cuda
+                    obs_p_act,
+                    bs_cpu,
+                    h_in if use_cuda else h_in.float(),
+                    z_packed=z_p_in,
+                    use_bf16=use_cuda,
+                    map_summary=ms_p,
                 )
 
                 # Head 1: Action Type (51) — masked strictly by burn-in `vg_p` when enabled
@@ -5667,6 +5885,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     hc_in if use_cuda else hc_in.float(),
                     z_packed=z_p_in,
                     use_bf16=use_cuda,
+                    map_summary=ms_p,
                 )
                 if vg_p is not None:
                     vf_per = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0), reduction="none")
@@ -5790,7 +6009,22 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 target_obs_dim=opp_obs_dim,
                 z_dim=model.z_dim,
             )
-            league_sds.append({k: v.to(dtype=amp_dtype) for k, v in cyc_sd.items()})
+            if opp_map_summary_dim > 0 and int(model.map_summary_dim) < opp_map_summary_dim:
+                opp_tmpl = opp_slots[0]
+                if opp_tmpl is None:
+                    opp_tmpl = V5DFAGruPolicy(
+                        obs_dim=opp_obs_dim,
+                        num_types=V5_NUM_TYPES,
+                        spatial_arch=place_mode,
+                        z_dim=int(args.z_dim),
+                        hidden=int(args.hidden),
+                        gru_dim=int(args.gru_dim),
+                        ptr_dim=int(args.ptr_dim),
+                        has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
+                        map_summary_dim=opp_map_summary_dim,
+                    )
+                cyc_sd = adapt_state_dict_for_cand_map_summary(opp_tmpl, cyc_sd)
+            league_sds.append({k: v.detach().cpu().to(dtype=amp_dtype) for k, v in cyc_sd.items()})
             league_names.append(cyc_path.stem)
             league_z_roles.append("uncond" if strat_z_mode == "mix" else strat_z_mode)
             league_forbid_farm.append(forbid_farm)
@@ -6082,6 +6316,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="V5 Pure-RL Semi-MDP DFA Trainer (Option A oracle_ptr vs Option B resunet_micro)")
     p.add_argument("--data-dir", default="data")
     p.add_argument("--map-paths", nargs="+", default=["data/maps/offside.toml"])
+    p.add_argument(
+        "--allow-held-out-maps",
+        action="store_true",
+        default=False,
+        help="Explicit diagnostic override allowing OOD25 held-out maps in --map-paths (blocked by default).",
+    )
     p.add_argument("--save-dir", default="checkpoints_v5")
     p.add_argument("--log-jsonl", default="")
     p.add_argument("--run-name", default="")
@@ -6100,6 +6340,13 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--hidden", type=int, default=512)
     p.add_argument("--gru-dim", type=int, default=384)
     p.add_argument("--ptr-dim", type=int, default=64)
+    p.add_argument(
+        "--map-summary-dim",
+        type=int,
+        choices=(0, CAND_MAP_SUMMARY_DIM),
+        default=0,
+        help="Static cand_feats map-summary residual dimension (0=disabled, 48=R14 single-linear residual).",
+    )
     p.add_argument("--sim2real", action="store_true")
     p.add_argument("--num-envs", type=int, default=512)
     p.add_argument("--rollout-steps", type=int, default=128)

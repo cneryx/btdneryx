@@ -34,14 +34,16 @@ Implements:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
+
+from rl.cand_map_summary import build_cand_map_summary
 
 from .config import (
     BLOON_IS_MOAB,
@@ -980,6 +982,54 @@ class _LoadedV5Member:
     wait1_only: bool
     forbid_farm: bool
     oracle_keys_cache: Dict[str, Tuple[torch.Tensor, torch.Tensor]]
+    map_summary_dim: int = 0
+    map_summary_cache: Dict[str, torch.Tensor] = field(default_factory=dict)
+
+
+def _infer_map_summary_dim(
+    ckpt: Mapping[str, Any],
+    state_dict: Mapping[str, torch.Tensor],
+) -> int:
+    """
+    Detect `map_summary_dim` from checkpoint metadata (`map_summary_dim` / `cand_map_summary_dim`)
+    with state_dict fallbacks (`actor_map_res.fc1.weight`, `actor_map_res.fc2.weight`, or
+    legacy `actor_map_proj.weight`). Defaults to `0` for legacy checkpoints.
+    """
+    for meta_key in ("map_summary_dim", "cand_map_summary_dim"):
+        val = ckpt.get(meta_key)
+        if val is not None:
+            return int(val)
+    if "actor_map_res.fc1.weight" in state_dict:
+        return int(state_dict["actor_map_res.fc1.weight"].shape[1])
+    if "actor_map_res.fc2.weight" in state_dict:
+        return int(state_dict["actor_map_res.fc2.weight"].shape[1])
+    if "actor_map_proj.weight" in state_dict:
+        return int(state_dict["actor_map_proj.weight"].shape[1])
+    return 0
+
+
+def _adapt_map_summary_keys_for_model(
+    model: torch.nn.Module,
+    state_dict: Mapping[str, torch.Tensor],
+) -> Dict[str, torch.Tensor]:
+    """
+    Reconciles single-linear `actor_map_proj.*`/`critic_map_proj.*` and
+    `actor_map_res.fc2.*`/`critic_map_res.fc2.*` state-dict naming transparently.
+    """
+    target_keys = set(model.state_dict().keys())
+    sd = dict(state_dict)
+    pairs = (
+        ("actor_map_proj.weight", "actor_map_res.fc2.weight"),
+        ("actor_map_proj.bias", "actor_map_res.fc2.bias"),
+        ("critic_map_proj.weight", "critic_map_res.fc2.weight"),
+        ("critic_map_proj.bias", "critic_map_res.fc2.bias"),
+    )
+    for legacy_k, res_k in pairs:
+        if res_k in target_keys and res_k not in sd and legacy_k in sd:
+            sd[res_k] = sd.pop(legacy_k)
+        elif legacy_k in target_keys and legacy_k not in sd and res_k in sd:
+            sd[legacy_k] = sd.pop(res_k)
+    return sd
 
 
 def _resolve_checkpoint_path(raw_path: str, base_dirs: Sequence[Path]) -> Path:
@@ -1079,6 +1129,7 @@ def _load_v5_member(
     ptr_dim = int(ckpt.get("ptr_dim", state_dict["place_q.weight"].shape[0] // 3))
     oracle_feat_dim = int(ckpt.get("oracle_feat_dim", state_dict["oracle_static_mlp.0.weight"].shape[1] - 16))
     spatial_feat_dim = int(ckpt.get("spatial_feat_dim", 11))
+    map_summary_dim = _infer_map_summary_dim(ckpt, state_dict)
 
     model = V5DFAGruPolicy(
         obs_dim=obs_dim,
@@ -1091,8 +1142,10 @@ def _load_v5_member(
         oracle_feat_dim=oracle_feat_dim,
         spatial_feat_dim=spatial_feat_dim,
         has_ep_locked_feature=has_ep_locked,
+        map_summary_dim=map_summary_dim,
     ).to(device)
-    model.load_state_dict(state_dict, strict=True)
+    load_sd = _adapt_map_summary_keys_for_model(model, state_dict)
+    model.load_state_dict(load_sd, strict=True)
     model.eval()
 
     return _LoadedV5Member(
@@ -1109,6 +1162,8 @@ def _load_v5_member(
         wait1_only=bool(ckpt.get("wait1_only", False)),
         forbid_farm=bool(ckpt.get("forbid_farm", False)),
         oracle_keys_cache={},
+        map_summary_dim=map_summary_dim,
+        map_summary_cache={},
     )
 
 
@@ -1208,10 +1263,18 @@ class V5LiveAgent:
             device=self.device, dtype=torch.float32
         )
         with torch.no_grad():
+            map_summary_t = build_cand_map_summary(cand_feats_t).to(
+                device=self.device, dtype=torch.float32
+            )
+            if not torch.isfinite(map_summary_t).all():
+                raise RuntimeError(f"Non-finite cand_map_summary computed for map_slug={slug!r}")
+            self.map_summary: torch.Tensor = map_summary_t
             for m in self.members:
                 if slug not in m.oracle_keys_cache:
                     static_k = m.model.encode_oracle_static_keys(cand_feats_t)
                     m.oracle_keys_cache[slug] = (static_k, cand_xy_t)
+                if slug not in m.map_summary_cache:
+                    m.map_summary_cache[slug] = map_summary_t
 
     def set_map(self, map_slug: str) -> V5OracleTable:
         """Switch active map's 128-candidate `oracle_ptr` table and precompute static candidate keys."""
@@ -1294,10 +1357,27 @@ class V5LiveAgent:
 
         obs_t = torch.from_numpy(np.asarray(obs_np, dtype=np.float32)).unsqueeze(0).to(self.device)
         z_t = self._strategy_z_tensor(m)
+        member_map_summary: Optional[torch.Tensor] = None
+        if m.map_summary_dim > 0:
+            member_map_summary = m.map_summary_cache.get(self.map_slug)
+            if member_map_summary is None:
+                raise RuntimeError(
+                    f"Missing precomputed map_summary for map_slug={self.map_slug!r} "
+                    f"(member={m.name!r}, map_summary_dim={m.map_summary_dim})"
+                )
+            if int(member_map_summary.shape[-1]) != int(m.map_summary_dim):
+                raise RuntimeError(
+                    f"map_summary dim mismatch for member={m.name!r} on map={self.map_slug!r}: "
+                    f"got {tuple(member_map_summary.shape)}, expected (*, {m.map_summary_dim})"
+                )
 
         # Actor & diagnostic critic forward (maintains GRU state across all ticks of the match)
-        type_logits, h_out, self.hx = m.model.forward_actor_step(obs_t, self.hx, z=z_t)
-        raw_val, self.hc = m.model.forward_critic_step(obs_t, self.hc, z=z_t)
+        type_logits, h_out, self.hx = m.model.forward_actor_step(
+            obs_t, self.hx, z=z_t, map_summary=member_map_summary
+        )
+        raw_val, self.hc = m.model.forward_critic_step(
+            obs_t, self.hc, z=z_t, map_summary=member_map_summary
+        )
         val_est = float(m.model.value_from_raw(raw_val).item())
 
         act_type = self._select_masked(type_logits[0], type_mask, deterministic=det)

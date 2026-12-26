@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import inspect
 import json
 import sys
 import time
@@ -30,6 +31,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import btdb_env
+from rl.cand_map_summary import build_cand_map_summary
 from rl.train_spatial import (
     SPATIAL_NUM_TYPES,
     V4_OBS_DIM,
@@ -61,6 +63,16 @@ from rl.train_v5 import (
 from scripts.eval_v5_scoreboard import two_proportion_z, wilson_ci
 
 
+def _call_act_v5_batch_with_map_summaries(
+    act_v5_batch_fn: Any,
+    map_summaries: Any = None,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    if "map_summaries" in inspect.signature(act_v5_batch_fn).parameters:
+        kwargs["map_summaries"] = map_summaries
+    return act_v5_batch_fn(**kwargs)
+
+
 def _eval_mixed_half(
     v5_model: Any,
     v5_meta: Dict[str, Any],
@@ -80,7 +92,7 @@ def _eval_mixed_half(
     seed: int,
 ) -> Dict[str, Any]:
     if n_games <= 0:
-        return {"completed": 0, "v5_wins": 0, "draws": 0, "v4_wins": 0, "rounds": [], "v5_farm_games": 0, "v4_farm_games": 0}
+        return {"completed": 0, "v5_wins": 0, "draws": 0, "v4_wins": 0, "rounds": [], "v5_scores": [], "v5_farm_games": 0, "v4_farm_games": 0}
 
     place_mode = v5_model.spatial_arch
     eff_batch = max(1, min(int(batch_size), int(n_games)))
@@ -102,14 +114,20 @@ def _eval_mixed_half(
     with torch.no_grad():
         sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype)
         v4_k_table = v4_model.encode_coarse_table(sp_tab)
+        map_summaries_g = None
         if place_mode == "oracle_ptr":
             cf_np, cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
             cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+            map_summaries_g = build_cand_map_summary(cand_feats_g).to(device=device, dtype=amp_dtype)
             oracle_keys = v5_model.encode_oracle_static_keys(cand_feats_g)
             cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
             static_grid = None
         else:
             oracle_keys = cand_xy_g = None
+            if int(getattr(v5_model, "map_summary_dim", 0)) > 0:
+                cf_np, _ = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+                cand_feats_g = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+                map_summaries_g = build_cand_map_summary(cand_feats_g).to(device=device, dtype=amp_dtype)
             static_grid = v5_model.build_static_map_grid(sp_tab)
 
     obs0_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
@@ -135,9 +153,12 @@ def _eval_mixed_half(
 
     v5_wins = draws = v4_wins = 0
     v5_farm_games = v4_farm_games = 0
-    rounds_list: List[int] = []
+    slot_rounds = np.zeros((int(n_games),), dtype=np.int32)
+    slot_v5_scores = np.full((int(n_games),), 0.5, dtype=np.float64)
+    slot_filled = np.zeros((int(n_games),), dtype=bool)
     max_steps = (max_ticks // max(frame_skip, 1)) + 16
     remaining = int(n_games)
+    batch_offset = 0
     v4_pi = 1 if v5_is_p0 else 0
     v5_pi = 0 if v5_is_p0 else 1
     forbid_farm = bool(v5_meta.get("forbid_farm", False))
@@ -197,7 +218,9 @@ def _eval_mixed_half(
                 aw_v5_np = (aw0_np if v5_is_p0 else aw1_np) > 0
                 aw_v5_g = torch.from_numpy(aw_v5_np).to(device, non_blocking=True)
 
-                out_v5 = act_v5_batch(
+                out_v5 = _call_act_v5_batch_with_map_summaries(
+                    act_v5_batch,
+                    map_summaries=map_summaries_g,
                     model=v5_model,
                     env=env,
                     player_idx=v5_pi,
@@ -263,7 +286,9 @@ def _eval_mixed_half(
                     if just_done.any():
                         for i in np.flatnonzero(just_done):
                             finished[i] = True
-                            rounds_list.append(int(rnd_np[i]))
+                            g_idx = batch_offset + int(i)
+                            slot_rounds[g_idx] = int(rnd_np[i])
+                            slot_filled[g_idx] = True
                             wc = int(win_np[i])
                             if v5_has_farm[i]:
                                 v5_farm_games += 1
@@ -272,10 +297,13 @@ def _eval_mixed_half(
                             v5_wc = wc if v5_is_p0 else -wc
                             if v5_wc > 0:
                                 v5_wins += 1
+                                slot_v5_scores[g_idx] = 1.0
                             elif v5_wc < 0:
                                 v4_wins += 1
+                                slot_v5_scores[g_idx] = 0.0
                             else:
                                 draws += 1
+                                slot_v5_scores[g_idx] = 0.5
                     d_gpu = torch.from_numpy(done_mask).to(device)
                     h_v5[:, d_gpu, :] = 0.0
                     h_v4[:, d_gpu, :] = 0.0
@@ -283,14 +311,18 @@ def _eval_mixed_half(
                 if finished.all():
                     break
 
+            batch_offset += take
             remaining -= take
 
+    rounds_list = slot_rounds[slot_filled].tolist()
+    v5_scores_list = slot_v5_scores[slot_filled].tolist()
     return {
         "completed": v5_wins + draws + v4_wins,
         "v5_wins": v5_wins,
         "draws": draws,
         "v4_wins": v4_wins,
         "rounds": rounds_list,
+        "v5_scores": v5_scores_list,
         "v5_farm_games": v5_farm_games,
         "v4_farm_games": v4_farm_games,
     }
@@ -315,8 +347,9 @@ def evaluate_v5_vs_v4_pair(
 ) -> Dict[str, Any]:
     n_p0 = n_games // 2
     n_p1 = n_games - n_p0
+    # Identical base seed across P0 and P1 halves for exact paired-seed mirroring
     s0 = (int(seed) * 1000003 + 17) & 0xFFFFFFFFFFFFFFFF
-    s1 = (int(seed) * 1000003 + 31) & 0xFFFFFFFFFFFFFFFF
+    s1 = s0
     h0 = _eval_mixed_half(
         v5_model, v5_meta, v4_model, True, data_dir, map_paths, n_p0, batch_size,
         frame_skip, max_ticks, greedy, v5_s2r_mask, v4_s2r_mask, device, amp_dtype, s0,
@@ -334,6 +367,29 @@ def evaluate_v5_vs_v4_pair(
     e1 = h1["v5_wins"] + 0.5 * h1["draws"]
     wr0, _, _ = wilson_ci(e0, h0["completed"])
     wr1, _, _ = wilson_ci(e1, h1["completed"])
+
+    h0_scores = h0.get("v5_scores") or []
+    h1_scores = h1.get("v5_scores") or []
+    n_paired = min(len(h0_scores), len(h1_scores))
+    if n_paired >= 2:
+        pair_scores_arr = 0.5 * (
+            np.asarray(h0_scores[:n_paired], dtype=np.float64)
+            + np.asarray(h1_scores[:n_paired], dtype=np.float64)
+        )
+        rng_b = np.random.default_rng((int(seed) ^ 0x5A17) & 0xFFFFFFFF)
+        idx_b = rng_b.integers(0, n_paired, size=(5000, n_paired))
+        b_means = pair_scores_arr[idx_b].mean(axis=1)
+        paired_lo = float(np.percentile(b_means, 2.5))
+        paired_hi = float(np.percentile(b_means, 97.5))
+        pair_scores_list = [round(float(x), 4) for x in pair_scores_arr.tolist()]
+    elif n_paired == 1:
+        ps0 = 0.5 * (float(h0_scores[0]) + float(h1_scores[0]))
+        pair_scores_list = [round(ps0, 4)]
+        paired_lo, paired_hi = lo, hi
+    else:
+        pair_scores_list = []
+        paired_lo, paired_hi = lo, hi
+
     all_r = h0["rounds"] + h1["rounds"]
     r_arr = np.asarray(all_r, dtype=np.float64) if all_r else np.zeros(1, dtype=np.float64)
     return {
@@ -344,12 +400,16 @@ def evaluate_v5_vs_v4_pair(
         "v5_wr_pct": round(100.0 * wr, 3),
         "ci_lo_pct": round(100.0 * lo, 3),
         "ci_hi_pct": round(100.0 * hi, 3),
+        "paired_ci_lo_pct": round(100.0 * paired_lo, 3),
+        "paired_ci_hi_pct": round(100.0 * paired_hi, 3),
+        "pair_scores": pair_scores_list,
         "v5_as_p0_wr_pct": round(100.0 * wr0, 2),
         "v5_as_p1_wr_pct": round(100.0 * wr1, 2),
         "seat_skew_pp": round(100.0 * (wr0 - wr1), 2),
         "seat_skew_z": round(two_proportion_z(e0, h0["completed"], e1, h1["completed"]), 3),
         "avg_round": round(float(np.mean(r_arr)) if comp > 0 else 0.0, 2),
         "r18_pct": round(100.0 * float(np.sum(r_arr >= 18.0)) / max(comp, 1), 2) if comp > 0 else 0.0,
+        "r20_pct": round(100.0 * float(np.sum(r_arr >= 20.0)) / max(comp, 1), 2) if comp > 0 else 0.0,
         "r25_pct": round(100.0 * float(np.sum(r_arr >= 25.0)) / max(comp, 1), 2) if comp > 0 else 0.0,
         "v5_farm_pct": round(100.0 * (h0["v5_farm_games"] + h1["v5_farm_games"]) / max(comp, 1), 1),
         "v4_farm_pct": round(100.0 * (h0["v4_farm_games"] + h1["v4_farm_games"]) / max(comp, 1), 1),
@@ -366,7 +426,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--max-ticks", type=int, default=20000)
     p.add_argument("--data-dir", default="data")
     p.add_argument("--map-path", default="data/maps/offside.toml")
-    p.add_argument("--sim2real", action="store_true")
+    p.add_argument(
+        "--sim2real",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Mask privileged opponent obs (default: True; pass --no-sim2real to disable)",
+    )
     p.add_argument("--per-ckpt-v4-sim2real", action="store_true", help="Apply sim2real obs mask to each v4 checkpoint based on its saved `sim2real` metadata")
     p.add_argument("--greedy", action="store_true")
     p.add_argument("--allow-hash-mismatch", action="store_true")
@@ -383,6 +448,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     device = torch.device("cuda" if (args.device != "cpu" and torch.cuda.is_available()) else "cpu")
     amp_dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
     sim_hash_val = str(btdb_env.sim_hash(args.data_dir, map_paths))
+    if not args.sim2real:
+        print(
+            "[WARN] --no-sim2real enabled (privileged observations) — results are NOT sim2real-realistic!",
+            file=sys.stderr,
+            flush=True,
+        )
 
     v5_model, v5_ckpt = load_v5_model(
         args.v5_ckpt, device, expected_sim_hash=sim_hash_val, allow_hash_mismatch=bool(args.allow_hash_mismatch)
@@ -425,7 +496,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             int(args.games), int(args.batch_size), int(args.frame_skip), int(args.max_ticks),
             bool(args.greedy), v5_s2r, v4_mask_i, device, amp_dtype, seed=int(args.seed) + idx * 101,
         )
-        rec = {"v4_label": v4_label, "v4_path": str(v4_p), "v4_update": int(v4_ckpt.get("update", -1)), **res}
+        v4_eff_sim2real = bool(v4_mask_i is not None)
+        rec = {
+            "v4_label": v4_label,
+            "v4_path": str(v4_p),
+            "v4_update": int(v4_ckpt.get("update", -1)),
+            "v4_ckpt_sim2real": bool(v4_ckpt.get("sim2real", False)),
+            "v4_eval_sim2real": v4_eff_sim2real,
+            **res,
+        }
         results.append(rec)
         print(
             f"[V5 vs v4] {v5_meta['label']} vs {v4_label}: "
