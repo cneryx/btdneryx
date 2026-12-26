@@ -5444,7 +5444,7 @@ impl DfaReferenceBot {
         // 1b. Trigger ready SMFC on MOABs / heavy rushes / late AI
         if let Some(smfc) = ready_smfc {
             if !smfc_active_now {
-                let smfc_trigger = (total_moab_hp >= 120.0 && max_moab_frac >= 0.08)
+                let smfc_trigger = total_moab_hp >= 50.0
                     || (sent.max_layer >= 10 && sent.rbe >= 80.0 && sent.max_frac >= 0.18)
                     || (sent.max_layer >= 8 && sent.rbe >= 160.0 && sent.max_frac >= 0.20)
                     || (sent.rbe >= 260.0 && sent.max_frac >= 0.25)
@@ -5452,15 +5452,30 @@ impl DfaReferenceBot {
                     || ai.rbe_45 >= 160.0
                     || ai.rbe >= 350.0;
                 if smfc_trigger {
-                    if n_non_jugg_darts < 6
-                        && total_towers < 21
-                        && cash_eps >= dart_base
-                        && max_moab_frac < 0.30
-                        && sent.max_frac < 0.45
-                    {
-                        if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartSmfc) {
-                            out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
-                            return;
+                    let can_pad_darts = (n_non_jugg_darts < 6 && max_moab_frac < 0.32 && sent.max_frac < 0.48)
+                        || (n_non_jugg_darts < 4 && max_moab_frac < 0.42 && sent.max_frac < 0.55);
+                    if can_pad_darts && total_towers < 21 {
+                        if cash_eps >= dart_base {
+                            if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartSmfc) {
+                                out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
+                                return;
+                            }
+                        } else if total_moab_hp >= 100.0 && n_non_jugg_darts < 4 && max_moab_frac < 0.35 {
+                            if let Some(oa) = aces.iter().find(|a| a.p2 < 4) {
+                                out.push(Action::Sell { tower_id: oa.id });
+                                return;
+                            }
+                            if let Some(cf) = farms
+                                .iter()
+                                .min_by(|a, b| {
+                                    a.p1.cmp(&b.p1)
+                                        .then_with(|| a.p2.cmp(&b.p2))
+                                        .then_with(|| a.slot_key.cmp(&b.slot_key))
+                                })
+                            {
+                                out.push(Action::Sell { tower_id: cf.id });
+                                return;
+                            }
                         }
                     }
                     out.push(Action::ActivateAbility { tower_id: smfc.id });
@@ -5501,10 +5516,13 @@ impl DfaReferenceBot {
                     && rnd >= 11)
                 || (opp_bb && sent.rbe >= 70.0 && sent.max_frac >= 0.18 && rnd >= 11)
                 || (sent.rbe_45 >= 160.0 && rnd >= 11)
+                || (sent.moab_hp >= 300.0
+                    && sent.max_moab_frac >= 0.14
+                    && ready_gz.is_none())
                 || (sent.moab_hp >= 150.0
-                    && sent.max_moab_frac >= 0.25
+                    && sent.max_moab_frac >= 0.22
                     && ready_gz.is_none()
-                    && !smfc_active_now)
+                    && (!smfc_active_now || opp_bb || sent.max_moab_frac >= 0.42))
                 || (ai.rbe_65 >= 180.0 && ready_gz.is_none());
             if tb_trigger {
                 out.push(Action::TowerBoost);
@@ -5676,7 +5694,7 @@ impl DfaReferenceBot {
         }
 
         // Trigger SMFC resell on SENT MOABs/BFBs/Ceramics/Rainbows/R11+ Zebras OR lethal late-track AI rushes
-        let smfc_sent_threat = (sent.moab_hp >= 100.0 && sent.max_moab_frac >= 0.10)
+        let smfc_sent_threat = sent.moab_hp >= 50.0
             || (sent.max_layer >= 10 && sent.rbe >= 90.0 && sent.max_frac >= 0.22)
             || (sent.max_layer >= 9 && sent.rbe >= 220.0 && sent.max_frac >= 0.28)
             || (sent.max_layer >= 8 && sent.rbe >= 180.0 && sent.max_frac >= 0.25 && rnd >= 11)
@@ -5691,6 +5709,11 @@ impl DfaReferenceBot {
             if let Some(cs) = first_cd_smfc {
                 let farm_sell: f32 = farms.iter().map(|f| f.sell_val).sum();
                 let cd_gz_sell: f32 = aces.iter().filter(|a| a.p2 >= 4 && !a.ab_ready).map(|a| a.sell_val).sum();
+                let ods_ace_sell: f32 = if sent.moab_hp >= 50.0 {
+                    aces.iter().filter(|a| a.p2 < 4).map(|a| a.sell_val).sum()
+                } else {
+                    0.0
+                };
                 let extra_darts_sell: f32 = darts
                     .iter()
                     .filter(|d| d.p1 < 3 && d.p2 < 3)
@@ -5701,7 +5724,7 @@ impl DfaReferenceBot {
                 } else {
                     0.0
                 };
-                let rebuy_liquid = cash + cs.sell_val + farm_sell + cd_gz_sell + extra_darts_sell + extra_trip_sell;
+                let rebuy_liquid = cash + cs.sell_val + farm_sell + cd_gz_sell + ods_ace_sell + extra_darts_sell + extra_trip_sell;
                 if rebuy_liquid >= smfc_cost - 1.0 {
                     out.push(Action::Sell { tower_id: cs.id });
                     return;
@@ -5710,6 +5733,7 @@ impl DfaReferenceBot {
         }
 
         // 2c. Emergency Buy-SMFC on live MOAB / heavy Ceramic rush if SMFC isn't built yet
+        // Sell ODS Ace & farms BEFORE Fan Club Trip Darts so SMFC activates with a 5-7 dart fan club!
         if smfc_sent_threat && n_smfcs == 0 && n_trips >= 1 {
             if let Some(best_t) = darts
                 .iter()
@@ -5726,8 +5750,24 @@ impl DfaReferenceBot {
                     out.push(act);
                     return;
                 }
+                let live_moab = sent.moab_hp >= 50.0;
                 let farm_sell: f32 = farms.iter().map(|f| f.sell_val).sum();
                 let cd_gz_sell: f32 = aces.iter().filter(|a| a.p2 >= 4 && !a.ab_ready).map(|a| a.sell_val).sum();
+                let ods_ace_sell: f32 = if live_moab {
+                    aces.iter().filter(|a| a.p2 < 4).map(|a| a.sell_val).sum()
+                } else {
+                    0.0
+                };
+                let spare_jugg_sell: f32 = if live_moab && n_juggs_t4 >= 2 {
+                    darts
+                        .iter()
+                        .filter(|d| d.p1 >= 4)
+                        .min_by(|a, b| a.is_exit.cmp(&b.is_exit).then_with(|| a.slot_key.cmp(&b.slot_key)))
+                        .map(|d| d.sell_val)
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
                 let extra_dart_sell: f32 = darts
                     .iter()
                     .filter(|d| d.p1 < 3 && d.p2 < 3)
@@ -5738,14 +5778,36 @@ impl DfaReferenceBot {
                     .filter(|d| d.p2 == 3 && d.id != best_t.id)
                     .map(|d| d.sell_val)
                     .sum();
-                if (cash + farm_sell + cd_gz_sell + extra_dart_sell + extra_trips_sell) >= smfc_cost - 1.0 {
+                if (cash + farm_sell + cd_gz_sell + ods_ace_sell + spare_jugg_sell + extra_dart_sell + extra_trips_sell)
+                    >= smfc_cost - 1.0
+                {
                     if let Some(cg) = first_cd_gz {
                         out.push(Action::Sell { tower_id: cg.id });
                         return;
                     }
+                    if live_moab {
+                        if let Some(oa) = aces
+                            .iter()
+                            .filter(|a| a.p2 < 4)
+                            .max_by(|a, b| a.sell_val.total_cmp(&b.sell_val).then_with(|| b.slot_key.cmp(&a.slot_key)))
+                        {
+                            out.push(Action::Sell { tower_id: oa.id });
+                            return;
+                        }
+                    }
                     if let Some(cf) = cheapest_farm(&farms) {
                         out.push(Action::Sell { tower_id: cf.id });
                         return;
+                    }
+                    if live_moab && n_juggs_t4 >= 2 {
+                        if let Some(sj) = darts
+                            .iter()
+                            .filter(|d| d.p1 >= 4)
+                            .min_by(|a, b| a.is_exit.cmp(&b.is_exit).then_with(|| a.slot_key.cmp(&b.slot_key)))
+                        {
+                            out.push(Action::Sell { tower_id: sj.id });
+                            return;
+                        }
                     }
                     if let Some(ed) = darts
                         .iter()
@@ -6145,11 +6207,17 @@ impl DfaReferenceBot {
             }
         }
 
-        // Upgrade Ace to 1-3 ODS
-        let need_ods = ((rnd <= 16 && (lead_pressure || heavy_rush) && n_plant_plus >= 2 && rnd >= 11)
+        // Upgrade Ace to 1-3 ODS (don't panic-sell Plantations for $3,300 ODS on light R12-R15 Zebra pokes!)
+        let severe_r13_ods_rush = rnd >= 11
+            && rnd <= 16
+            && (sent.rbe >= 300.0
+                || sent.rbe_45 >= 140.0
+                || (sent.has_regrow && sent.rbe >= 160.0)
+                || (opp_bb && sent.rbe >= 140.0));
+        let need_ods = ((rnd <= 16 && (lead_pressure || severe_r13_ods_rush) && n_plant_plus >= 2 && rnd >= 11)
             || (rnd <= 16 && rnd >= 14 && n_plant_plus >= 3)
             || (n_smfcs >= 1 && rnd >= 18)
-            || (heavy_rush && rnd <= 16))
+            || severe_r13_ods_rush)
             && (n_ods_aces + n_gz_aces) < 1;
         if need_ods {
             if let Some(a) = aces
@@ -6161,13 +6229,13 @@ impl DfaReferenceBot {
                     out.push(act);
                     return;
                 }
-                if r13_zebra_rush {
+                if severe_r13_ods_rush {
                     if let Some(act) = try_sell_farm_for_cost(p.towers[a.idx].upgrade_cost(1, tcfg)) {
                         out.push(act);
                         return;
                     }
                 }
-                if heavy_rush
+                if severe_r13_ods_rush
                     || (rnd >= 11 && rnd <= 16 && (lead_pressure || n_plant_plus >= 3))
                     || (n_smfcs >= 1 && rnd >= 18 && rnd < self.close_round)
                 {
@@ -6180,13 +6248,13 @@ impl DfaReferenceBot {
                         return;
                     }
                 }
-                if r13_zebra_rush {
+                if severe_r13_ods_rush {
                     if let Some(act) = try_sell_farm_for_cost(Some(ace_base)) {
                         out.push(act);
                         return;
                     }
                 }
-                if heavy_rush || (rnd >= 11 && rnd <= 16 && (lead_pressure || n_plant_plus >= 3)) {
+                if severe_r13_ods_rush || (rnd >= 11 && rnd <= 16 && (lead_pressure || n_plant_plus >= 3)) {
                     return;
                 }
             }

@@ -1,0 +1,22 @@
+{
+  "stages": [
+    {
+      "name": "fallback_long3_stage3",
+      "start_upd": 0,
+      "end_upd": 300,
+      "schedule": "linear",
+      "archives": [
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_c_long3_train.btdbarch",
+          "weight": 1.0
+        }
+      ],
+      "prob_start": 0.60,
+      "prob_end": 0.20,
+      "type_explore_eps_start": 0.04,
+      "type_explore_eps_end": 0.01,
+      "ent_coef_start": 0.025,
+      "ent_coef_end": 0.015
+    }
+  ]
+}

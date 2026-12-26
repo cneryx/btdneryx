@@ -4108,6 +4108,63 @@ mod tests {
     }
 
     #[test]
+    fn dfa_reference_bot_survives_r18_bloon_boosted_three_moabs() {
+        let (cfg, map) = load_test_env();
+        let cache_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut bot0 = bots::DfaReferenceBot::new();
+        let mut bot1 = bots::DfaReferenceBot::new();
+        let mut act0 = Vec::new();
+        let mut act1 = Vec::new();
+        let mut max_plantations_p0 = 0usize;
+        let mut r18_rush_injected = false;
+        let moab_idx = cfg.bot_sends.moab.expect("MOAB send exists");
+
+        for tick in 0..14000 {
+            if st.is_done() || st.round >= 20 {
+                break;
+            }
+            if tick % 6 == 0 {
+                bot0.decide_into_with_oracle(&st, 0, Some(&oracle), &mut act0);
+                bot1.decide_into_with_oracle(&st, 1, Some(&oracle), &mut act1);
+                if st.round == 18 && !r18_rush_injected && st.round_elapsed_s >= 0.5 {
+                    r18_rush_injected = true;
+                    st.players[1].cash += 12000.0;
+                    let _ = st.apply_action(1, Action::BloonBoost);
+                    for _ in 0..3 {
+                        st.players[1].send_cooldowns[moab_idx] = 0.0;
+                        let _ = st.apply_action(1, Action::SendBloon { send_idx: moab_idx });
+                    }
+                }
+                st.step(&act0, &act1);
+            } else {
+                st.step(&[], &[]);
+            }
+            let n_plant = st.players[0]
+                .towers
+                .iter()
+                .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
+                .count();
+            if n_plant > max_plantations_p0 {
+                max_plantations_p0 = n_plant;
+            }
+        }
+        assert!(r18_rush_injected, "Match must reach R18 to test 3-MOAB survival");
+        assert!(
+            max_plantations_p0 >= 2,
+            "DfaReferenceBot must build >= 2x 2-0+ Plantations before R18, got {max_plantations_p0}"
+        );
+        assert!(
+            st.players[0].lives > 0,
+            "DfaReferenceBot must survive Bloon-Boosted R18 3-MOAB rush! lives={}, round={}",
+            st.players[0].lives,
+            st.round
+        );
+    }
+
+    #[test]
     fn pro_farm_bot_buys_emergency_r13_smfc_even_under_active_tower_boost() {
         let (cfg, map) = load_test_env();
         let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 13);

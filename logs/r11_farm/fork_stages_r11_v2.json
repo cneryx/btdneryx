@@ -1,0 +1,97 @@
+{
+  "stages": [
+    {
+      "name": "stage1_r5_7_20",
+      "start_upd": 0,
+      "end_upd": 200,
+      "schedule": "linear",
+      "archives": [
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_a_r5_7_20_train.btdbarch",
+          "weight": 1.0
+        }
+      ],
+      "prob_start": 0.75,
+      "prob_end": 0.75,
+      "type_explore_eps_start": 0.0,
+      "type_explore_eps_end": 0.0,
+      "ent_coef_start": 0.004,
+      "ent_coef_end": 0.003
+    },
+    {
+      "name": "stage2_r3_4_10",
+      "start_upd": 200,
+      "end_upd": 400,
+      "schedule": "linear",
+      "archives": [
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_b_r3_4_10_train.btdbarch",
+          "weight": 0.7
+        },
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_a_r5_7_20_train.btdbarch",
+          "weight": 0.3
+        }
+      ],
+      "prob_start": 0.75,
+      "prob_end": 0.75,
+      "type_explore_eps_start": 0.01,
+      "type_explore_eps_end": 0.01,
+      "ent_coef_start": 0.003,
+      "ent_coef_end": 0.003
+    },
+    {
+      "name": "stage3a_r1_2_00",
+      "start_upd": 400,
+      "end_upd": 550,
+      "schedule": "linear",
+      "archives": [
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_c_r1_2_00_train.btdbarch",
+          "weight": 0.75
+        },
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_b_r3_4_10_train.btdbarch",
+          "weight": 0.25
+        }
+      ],
+      "prob_start": 0.65,
+      "prob_end": 0.5,
+      "type_explore_eps_start": 0.03,
+      "type_explore_eps_end": 0.02,
+      "ent_coef_start": 0.004,
+      "ent_coef_end": 0.003
+    },
+    {
+      "name": "stage3b_r1_2_00_anneal",
+      "start_upd": 550,
+      "end_upd": 700,
+      "schedule": "linear",
+      "archives": [
+        {
+          "path": "data/fork_archives/r11_farm_ladder/bucket_c_r1_2_00_train.btdbarch",
+          "weight": 1.0
+        }
+      ],
+      "prob_start": 0.4,
+      "prob_end": 0.25,
+      "type_explore_eps_start": 0.02,
+      "type_explore_eps_end": 0.01,
+      "ent_coef_start": 0.003,
+      "ent_coef_end": 0.002
+    },
+    {
+      "name": "stage4_pure_r1_end",
+      "start_upd": 700,
+      "end_upd": 1300,
+      "schedule": "linear",
+      "archives": [],
+      "prob_start": 0.0,
+      "prob_end": 0.0,
+      "type_explore_eps_start": 0.0,
+      "type_explore_eps_end": 0.0,
+      "ent_coef_start": 0.002,
+      "ent_coef_end": 0.0004
+    }
+  ]
+}
