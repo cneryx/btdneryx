@@ -1,0 +1,110 @@
+{
+  "updated_utc": "2026-12-27T03:51:18Z",
+  "total_elapsed_s": 9573.2,
+  "runs": {
+    "r15_s1_gen": {
+      "name": "r15_s1_gen",
+      "basin": "gen",
+      "seed": 1901,
+      "mode": 27,
+      "updates": 1200,
+      "init_ckpt": "checkpoints_r15_gen6/seed_pool/r14_s1_gen.pt",
+      "v4_frac": 0.1,
+      "league_frac": 0.8,
+      "fork_prob": 0.18,
+      "unique_maps": 25,
+      "offside_slots": 8,
+      "elapsed_s": 2543.7,
+      "latest_pt": "checkpoints_r15_gen6/r15_s1_gen/latest.pt",
+      "map_summary_dim": 48,
+      "update": 1200,
+      "sha256": "2e0a513c778fedc9a256f10dc8a0f95227e5087780125cc9a1417d3ad9a52353",
+      "provenance": [
+        "[PROVENANCE] sim_hash=f3f50db709439ee7237f20deea035bd000176f5fff95e78e5e62c67ebe70c2b9 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+      ],
+      "pfsp_lines": [
+        "[V5-PFSP] Startup slots: slot0=exp_r14_end_diag(26.7%, envs=129), slot1=exp_r14_self(21.0%, envs=101)",
+        "[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):1.5%, r13_s1_gen(z=zero):1.5%, r14_s1_gen(z=zero):2.1%, r11_g2_s2(z=zero):1.5%, r14_s2_jugg(z=zero):2.3%, r14_s3_tempo(z=zero):14.4%, r14_s4_early(z=zero):17.2%, exp_r14_cross(z=zero):11.9%, exp_r14_end_diag(z=zero):26.7%, exp_r14_self(z=zero):21.0%"
+      ],
+      "last_update_line": "[U 1200/1200] WR= 84.8% (n=500) R=18.0 | pg=+0.0060 vf=0.2925 kl=0.0002 | H(t/ptr/p1/p2)=1.40/0.19/1.71/0.00 | W(1/4/12)=14/17/15% T=332 gs=191.3s dt_m=2.49 awSrc(v5/v4/sp)=95/5/0% FkP=0.18 | F=6 Res=0 Tgt=15471 Ace=761 | mb=16 dt=2.03s tot=2534.6s"
+    },
+    "r15_s2_jugg": {
+      "name": "r15_s2_jugg",
+      "basin": "jugg",
+      "seed": 1902,
+      "mode": 28,
+      "updates": 1200,
+      "init_ckpt": "checkpoints_r15_gen6/seed_pool/r14_s2_jugg.pt",
+      "v4_frac": 0.06,
+      "league_frac": 0.88,
+      "fork_prob": 0.1,
+      "unique_maps": 17,
+      "offside_slots": 16,
+      "elapsed_s": 2454.1,
+      "latest_pt": "checkpoints_r15_gen6/r15_s2_jugg/latest.pt",
+      "map_summary_dim": 48,
+      "update": 1200,
+      "sha256": "754549a4b8d0cd083b9bc0961e747f05651f5043c01665f7c1e5b4e310ddf9b9",
+      "provenance": [
+        "[PROVENANCE] sim_hash=38d2efcc1786e7355101e55924955a5662a69f0b7878525ec46b93388350ec16 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+      ],
+      "pfsp_lines": [
+        "[V5-PFSP] Startup slots: slot0=exp_r14_end_diag(26.7%, envs=193), slot1=exp_r14_self(21.0%, envs=151)",
+        "[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):1.5%, r13_s1_gen(z=zero):1.5%, r14_s1_gen(z=zero):2.1%, r11_g2_s2(z=zero):1.5%, r14_s2_jugg(z=zero):2.3%, r14_s3_tempo(z=zero):14.4%, r14_s4_early(z=zero):17.2%, exp_r14_cross(z=zero):11.9%, exp_r14_end_diag(z=zero):26.7%, exp_r14_self(z=zero):21.0%"
+      ],
+      "last_update_line": "[U 1200/1200] WR= 91.1% (n=500) R=14.0 | pg=-0.0058 vf=0.1629 kl=0.0003 | H(t/ptr/p1/p2)=1.49/0.30/1.45/0.00 | W(1/4/12)=14/16/16% T=388 gs=203.3s dt_m=2.64 awSrc(v5/v4/sp)=97/3/0% FkP=0.10 | F=9 Res=0 Tgt=23631 Ace=58 | mb=16 dt=2.09s tot=2445.2s"
+    },
+    "r15_s3_tempo": {
+      "name": "r15_s3_tempo",
+      "basin": "tempo",
+      "seed": 1903,
+      "mode": 28,
+      "updates": 1200,
+      "init_ckpt": "checkpoints_r15_gen6/seed_pool/exp_r14_self.pt",
+      "v4_frac": 0.06,
+      "league_frac": 0.88,
+      "fork_prob": 0.1,
+      "unique_maps": 17,
+      "offside_slots": 16,
+      "elapsed_s": 2495.1,
+      "latest_pt": "checkpoints_r15_gen6/r15_s3_tempo/latest.pt",
+      "map_summary_dim": 48,
+      "update": 1200,
+      "sha256": "473708249ec238729316836c2528a03c49c305e76cab651ca413bf459e1950d5",
+      "provenance": [
+        "[PROVENANCE] sim_hash=38d2efcc1786e7355101e55924955a5662a69f0b7878525ec46b93388350ec16 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+      ],
+      "pfsp_lines": [
+        "[V5-PFSP] Startup slots: slot0=exp_r14_end_diag(26.7%, envs=193), slot1=exp_r14_self(21.0%, envs=151)",
+        "[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):1.5%, r13_s1_gen(z=zero):1.5%, r14_s1_gen(z=zero):2.1%, r11_g2_s2(z=zero):1.5%, r14_s2_jugg(z=zero):2.3%, r14_s3_tempo(z=zero):14.4%, r14_s4_early(z=zero):17.2%, exp_r14_cross(z=zero):11.9%, exp_r14_end_diag(z=zero):26.7%, exp_r14_self(z=zero):21.0%"
+      ],
+      "last_update_line": "[U 1200/1200] WR= 91.0% (n=500) R=15.4 | pg=-0.0037 vf=0.2041 kl=0.0003 | H(t/ptr/p1/p2)=1.34/0.17/1.12/0.00 | W(1/4/12)=14/20/18% T=334 gs=218.7s dt_m=2.85 awSrc(v5/v4/sp)=97/3/0% FkP=0.10 | F=2 Res=0 Tgt=16911 Ace=88 | mb=16 dt=1.90s tot=2486.2s"
+    },
+    "r15_s4_early": {
+      "name": "r15_s4_early",
+      "basin": "early",
+      "seed": 1904,
+      "mode": 27,
+      "updates": 1100,
+      "init_ckpt": "checkpoints_r15_gen6/seed_pool/r14_s4_early.pt",
+      "v4_frac": 0.08,
+      "league_frac": 0.84,
+      "fork_prob": 0.08,
+      "unique_maps": 17,
+      "offside_slots": 16,
+      "elapsed_s": 2080.0,
+      "latest_pt": "checkpoints_r15_gen6/r15_s4_early/latest.pt",
+      "map_summary_dim": 48,
+      "update": 1100,
+      "sha256": "c1affe6f371fa08b42adee3aca8611077345d99b32e708db00546ebe1adc4b19",
+      "provenance": [
+        "[PROVENANCE] sim_hash=38d2efcc1786e7355101e55924955a5662a69f0b7878525ec46b93388350ec16 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+      ],
+      "pfsp_lines": [
+        "[V5-PFSP] Startup slots: slot0=exp_r14_end_diag(26.7%, envs=138), slot1=exp_r14_self(21.0%, envs=109)",
+        "[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):1.5%, r13_s1_gen(z=zero):1.5%, r14_s1_gen(z=zero):2.1%, r11_g2_s2(z=zero):1.5%, r14_s2_jugg(z=zero):2.3%, r14_s3_tempo(z=zero):14.4%, r14_s4_early(z=zero):17.2%, exp_r14_cross(z=zero):11.9%, exp_r14_end_diag(z=zero):26.7%, exp_r14_self(z=zero):21.0%"
+      ],
+      "last_update_line": "[U 1100/1100] WR= 78.7% (n=500) R=12.7 | pg=+0.0055 vf=0.3766 kl=0.0003 | H(t/ptr/p1/p2)=1.25/0.13/0.91/0.00 | W(1/4/12)=14/17/15% T=328 gs=191.5s dt_m=2.49 awSrc(v5/v4/sp)=96/4/0% FkP=0.08 | F=4 Res=0 Tgt=20288 Ace=7321 | mb=16 dt=1.89s tot=2070.9s"
+    }
+  }
+}

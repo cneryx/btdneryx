@@ -1,0 +1,370 @@
+{
+  "schema": "v5_deploy_bundle_v1",
+  "created_utc": "2026-12-27T05:04:25Z",
+  "source_payoff_json": "logs/r15_gen6/payoff_end_deploy_minimax.json",
+  "source_payoff_sha256": "c9b6fd3157bb3836136e8df21c6033deb6bc6e6542a3f72f2654cd167cc666cc",
+  "source_weights_key": "deploy_minimax",
+  "min_weight": 0.0001,
+  "weights_sum": 1.0,
+  "weight_drift": 0.0,
+  "eff_support": 2.289504,
+  "num_active_members": 3,
+  "env": {
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+    "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "sim_hash": null,
+    "sim_hashes": {
+      "r14_s2_jugg": "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d",
+      "r14_s3_tempo": "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d",
+      "r15_s3_tempo": "2ff0a0a2e9e7c98304af51418d4938b36b1021b74ac3f7dbae078b3c355b10e9"
+    },
+    "unique_sim_hashes": [
+      "2ff0a0a2e9e7c98304af51418d4938b36b1021b74ac3f7dbae078b3c355b10e9",
+      "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d"
+    ],
+    "uniform_sim_physics_version": true,
+    "uniform_v5_mask_version": true,
+    "uniform_sim_hash": false,
+    "missing_sim_physics_version": [],
+    "missing_v5_mask_version": [],
+    "cand_map_summary_dim": 48,
+    "cand_map_summary_dims": {
+      "r14_s2_jugg": 48,
+      "r14_s3_tempo": 48,
+      "r15_s3_tempo": 48
+    },
+    "map_summary_dim": 48,
+    "map_summary_dims": {
+      "r14_s2_jugg": 48,
+      "r14_s3_tempo": 48,
+      "r15_s3_tempo": 48
+    },
+    "uniform_cand_map_summary_dim": true,
+    "obs_dims": {
+      "r14_s2_jugg": 1102,
+      "r14_s3_tempo": 1102,
+      "r15_s3_tempo": 1102
+    },
+    "payoff_env_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "payoff_env_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends"
+  },
+  "weights": {
+    "r14_s2_jugg": 0.59140453,
+    "r14_s3_tempo": 0.24637756,
+    "r15_s3_tempo": 0.16221791
+  },
+  "paths": {
+    "r14_s2_jugg": "checkpoints_r15_gen6/end_league/r14_s2_jugg.pt",
+    "r14_s3_tempo": "checkpoints_r15_gen6/end_league/r14_s3_tempo.pt",
+    "r15_s3_tempo": "checkpoints_r15_gen6/end_league/r15_s3_tempo.pt"
+  },
+  "members": [
+    {
+      "name": "r14_s2_jugg",
+      "weight": 0.59140453,
+      "weight_pct": 59.1405,
+      "raw_weight": 0.59140453,
+      "path": "checkpoints_r15_gen6/end_league/r14_s2_jugg.pt",
+      "abs_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_r15_gen6/end_league/r14_s2_jugg.pt",
+      "sha256": "6b89bcb6fef728de9ee622a8ed65abb51d2654d6cd3e566b6cda3b3c9bad603e",
+      "size_bytes": 41918475,
+      "arch": "v5_dfa_gru",
+      "spatial_arch": "oracle_ptr",
+      "obs_dim": 1102,
+      "has_ep_locked_feature": false,
+      "num_types": 52,
+      "z_dim": 4,
+      "strategy_z": "zero",
+      "hidden": 512,
+      "gru_dim": 384,
+      "ptr_dim": 64,
+      "oracle_feat_dim": 17,
+      "spatial_feat_dim": 11,
+      "cand_map_summary_dim": 48,
+      "map_summary_dim": 48,
+      "sim_hash": "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d",
+      "sim_physics_version": "btdb-sim-v2026.5-parity",
+      "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+      "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+      "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+      "disable_reserve": true,
+      "wait1_only": false,
+      "forbid_farm": false,
+      "sim2real": true,
+      "update": 1200,
+      "tag": "r14_s2_jugg"
+    },
+    {
+      "name": "r14_s3_tempo",
+      "weight": 0.24637756,
+      "weight_pct": 24.6378,
+      "raw_weight": 0.24637756,
+      "path": "checkpoints_r15_gen6/end_league/r14_s3_tempo.pt",
+      "abs_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_r15_gen6/end_league/r14_s3_tempo.pt",
+      "sha256": "d97b57de687e1ce6fb5f9dd0a7d520dedcf6b1906ec5334842dc50df1728cb7c",
+      "size_bytes": 41918475,
+      "arch": "v5_dfa_gru",
+      "spatial_arch": "oracle_ptr",
+      "obs_dim": 1102,
+      "has_ep_locked_feature": false,
+      "num_types": 52,
+      "z_dim": 4,
+      "strategy_z": "zero",
+      "hidden": 512,
+      "gru_dim": 384,
+      "ptr_dim": 64,
+      "oracle_feat_dim": 17,
+      "spatial_feat_dim": 11,
+      "cand_map_summary_dim": 48,
+      "map_summary_dim": 48,
+      "sim_hash": "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d",
+      "sim_physics_version": "btdb-sim-v2026.5-parity",
+      "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+      "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+      "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+      "disable_reserve": true,
+      "wait1_only": false,
+      "forbid_farm": false,
+      "sim2real": true,
+      "update": 1200,
+      "tag": "r14_s3_tempo"
+    },
+    {
+      "name": "r15_s3_tempo",
+      "weight": 0.16221791,
+      "weight_pct": 16.2218,
+      "raw_weight": 0.16221791,
+      "path": "checkpoints_r15_gen6/end_league/r15_s3_tempo.pt",
+      "abs_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_r15_gen6/end_league/r15_s3_tempo.pt",
+      "sha256": "17c19587e4af4c2facb803e9472821452a674471cc4dec6f21cac228b0944e80",
+      "size_bytes": 41918475,
+      "arch": "v5_dfa_gru",
+      "spatial_arch": "oracle_ptr",
+      "obs_dim": 1102,
+      "has_ep_locked_feature": false,
+      "num_types": 52,
+      "z_dim": 4,
+      "strategy_z": "zero",
+      "hidden": 512,
+      "gru_dim": 384,
+      "ptr_dim": 64,
+      "oracle_feat_dim": 17,
+      "spatial_feat_dim": 11,
+      "cand_map_summary_dim": 48,
+      "map_summary_dim": 48,
+      "sim_hash": "2ff0a0a2e9e7c98304af51418d4938b36b1021b74ac3f7dbae078b3c355b10e9",
+      "sim_physics_version": "btdb-sim-v2026.5-parity",
+      "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+      "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+      "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+      "disable_reserve": true,
+      "wait1_only": false,
+      "forbid_farm": false,
+      "sim2real": true,
+      "update": 150,
+      "tag": "r15_s3_tempo_polish"
+    }
+  ],
+  "excluded_members": [
+    {
+      "name": "r14_s1_gen",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "r14_s4_early",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "r13_s1_gen",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "r11_g2_s2",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "r12_s1",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "exp_r14_self",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "exp_r14_cross",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "exp_r14_end_diag",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "r15_s1_gen",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "r15_s2_jugg",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "r15_s4_early",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "exp_r15_self",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    },
+    {
+      "name": "exp_r15_cross",
+      "raw_weight": 0.0,
+      "reason": "below_min_weight"
+    }
+  ],
+  "warnings": [
+    "sim_hash differs/missing across deploy bundle members (r14_s2_jugg=5edc01a01be7, r14_s3_tempo=5edc01a01be7, r15_s3_tempo=2ff0a0a2e9e7); SIM_PHYSICS_VERSION and V5_MASK_VERSION compatibility checked separately."
+  ],
+  "meta": {
+    "view": "deploy_minimax",
+    "source_weights_key": "deploy_minimax",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "sim_hash": null,
+    "paths": {
+      "r14_s2_jugg": "checkpoints_r15_gen6/end_league/r14_s2_jugg.pt",
+      "r14_s3_tempo": "checkpoints_r15_gen6/end_league/r14_s3_tempo.pt",
+      "r15_s3_tempo": "checkpoints_r15_gen6/end_league/r15_s3_tempo.pt"
+    },
+    "deploy_minimax": {
+      "solver": "simplex_lp",
+      "eff_support": 2.289504,
+      "weights": {
+        "r14_s2_jugg": 0.59140453,
+        "r14_s3_tempo": 0.24637756,
+        "r15_s3_tempo": 0.16221791
+      },
+      "minimax_attacker_wr": 0.772644,
+      "minimax_attacker_wr_pct": 77.2644,
+      "worst_attacker_name": "exp_r15_self"
+    }
+  },
+  "checkpoints": [
+    {
+      "meta": {
+        "label": "r14_s2_jugg",
+        "path": "checkpoints_r15_gen6/end_league/r14_s2_jugg.pt",
+        "sha256": "6b89bcb6fef728de9ee622a8ed65abb51d2654d6cd3e566b6cda3b3c9bad603e",
+        "obs_dim": 1102,
+        "sim_hash": "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d",
+        "sim_physics_version": "btdb-sim-v2026.5-parity",
+        "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "cand_map_summary_dim": 48,
+        "z_dim": 4,
+        "strategy_z": "zero",
+        "update": 1200,
+        "tag": "r14_s2_jugg"
+      }
+    },
+    {
+      "meta": {
+        "label": "r14_s3_tempo",
+        "path": "checkpoints_r15_gen6/end_league/r14_s3_tempo.pt",
+        "sha256": "d97b57de687e1ce6fb5f9dd0a7d520dedcf6b1906ec5334842dc50df1728cb7c",
+        "obs_dim": 1102,
+        "sim_hash": "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d",
+        "sim_physics_version": "btdb-sim-v2026.5-parity",
+        "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "cand_map_summary_dim": 48,
+        "z_dim": 4,
+        "strategy_z": "zero",
+        "update": 1200,
+        "tag": "r14_s3_tempo"
+      }
+    },
+    {
+      "meta": {
+        "label": "r15_s3_tempo",
+        "path": "checkpoints_r15_gen6/end_league/r15_s3_tempo.pt",
+        "sha256": "17c19587e4af4c2facb803e9472821452a674471cc4dec6f21cac228b0944e80",
+        "obs_dim": 1102,
+        "sim_hash": "2ff0a0a2e9e7c98304af51418d4938b36b1021b74ac3f7dbae078b3c355b10e9",
+        "sim_physics_version": "btdb-sim-v2026.5-parity",
+        "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "cand_map_summary_dim": 48,
+        "z_dim": 4,
+        "strategy_z": "zero",
+        "update": 150,
+        "tag": "r15_s3_tempo_polish"
+      }
+    }
+  ],
+  "h2h": {
+    "nash": {
+      "solver": "simplex_lp",
+      "eff_support": 2.289504,
+      "weights": {
+        "r14_s2_jugg": 0.59140453,
+        "r14_s3_tempo": 0.24637756,
+        "r15_s3_tempo": 0.16221791
+      }
+    }
+  },
+  "verification": {
+    "verified_load_cpu": true,
+    "device": "cpu",
+    "map_slug": "offside",
+    "num_members_verified": 3,
+    "all_members_passed": true,
+    "load_ms": 339.04,
+    "members": {
+      "r14_s2_jugg": {
+        "ok": true,
+        "obs_dim": 1102,
+        "has_ep_locked_feature": false,
+        "act_type": 3,
+        "act_name": "PlaceDart",
+        "action_short": "PlaceDart[c112](368,110)",
+        "value_est": 0.809196,
+        "hx_norm": 13.037175,
+        "latency_ms": 2.24
+      },
+      "r14_s3_tempo": {
+        "ok": true,
+        "obs_dim": 1102,
+        "has_ep_locked_feature": false,
+        "act_type": 3,
+        "act_name": "PlaceDart",
+        "action_short": "PlaceDart[c112](368,110)",
+        "value_est": 0.863771,
+        "hx_norm": 13.016071,
+        "latency_ms": 1.84
+      },
+      "r15_s3_tempo": {
+        "ok": true,
+        "obs_dim": 1102,
+        "has_ep_locked_feature": false,
+        "act_type": 33,
+        "act_name": "SendSpacedBlacks",
+        "action_short": "SendSpacedBlacks",
+        "value_est": 0.919496,
+        "hx_norm": 13.254871,
+        "latency_ms": 1.1
+      }
+    }
+  }
+}

@@ -1,0 +1,367 @@
+{
+  "elapsed_s": 1139.61,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+  "exp_r14_end_diag": {
+    "admitted": true,
+    "admit_threshold_wr_pct": 68.0,
+    "train_elapsed_s": 1028.3,
+    "hygiene": {
+      "num_points": 66,
+      "u100_wr_pct": 96.0,
+      "u100_upd": 100,
+      "u100_discard": false,
+      "low_avg_r_flag": false,
+      "final_avg_r": 13.8,
+      "tail_median_avg_r": 13.2,
+      "sharp_climb_extend": false,
+      "last_window_delta_pp": -0.9,
+      "last_window_span_updates": 50,
+      "upd_to_90_pct": 30,
+      "sustained2_upd_to_90_pct": 60,
+      "peak_wr_pct": 100.0,
+      "peak_wr_upd": 450,
+      "final_wr_pct": 97.9,
+      "tail5_mean_wr_pct": 88.42,
+      "final_upd": 650,
+      "healthy": true,
+      "flags": []
+    },
+    "mixture_eval_vs_r14_end_dm": {
+      "mixture_score": 0.966852,
+      "mixture_wr_pct": 96.685,
+      "ci_lo": 0.960609,
+      "ci_hi": 0.972651,
+      "ci_lo_pct": 96.061,
+      "ci_hi_pct": 97.265,
+      "ci_method": "paired_seed_bootstrap",
+      "n_seeds_paired": 200,
+      "n_boot": 5000,
+      "worst_member": "r14_s4_early",
+      "worst_member_score": 0.9975,
+      "worst_member_wr_pct": 99.75,
+      "worst_support_member": "r14_s4_early",
+      "worst_support_wr_pct": 99.75,
+      "best_defended_member": "r14_s3_tempo",
+      "best_defended_wr_pct": 37.0,
+      "per_member": {
+        "r14_s1_gen": {
+          "score": 0.58,
+          "wr_pct": 58.0,
+          "nash_weight": 0.0,
+          "ci95": [
+            0.53,
+            0.6275
+          ]
+        },
+        "r14_s2_jugg": {
+          "score": 0.995,
+          "wr_pct": 99.5,
+          "nash_weight": 0.450234,
+          "ci95": [
+            0.9875,
+            1.0
+          ]
+        },
+        "r14_s3_tempo": {
+          "score": 0.37,
+          "wr_pct": 37.0,
+          "nash_weight": 0.0,
+          "ci95": [
+            0.32375,
+            0.4175
+          ]
+        },
+        "r14_s4_early": {
+          "score": 0.9975,
+          "wr_pct": 99.75,
+          "nash_weight": 0.355331,
+          "ci95": [
+            0.9925,
+            1.0
+          ]
+        },
+        "r13_s1_gen": {
+          "score": 0.7375,
+          "wr_pct": 73.75,
+          "nash_weight": 0.102996,
+          "ci95": [
+            0.6925,
+            0.78
+          ]
+        },
+        "r11_g2_s2": {
+          "score": 0.9675,
+          "wr_pct": 96.75,
+          "nash_weight": 0.091438,
+          "ci95": [
+            0.95,
+            0.9825
+          ]
+        },
+        "r12_s1": {
+          "score": 0.92625,
+          "wr_pct": 92.625,
+          "nash_weight": 0.0,
+          "ci95": [
+            0.9,
+            0.95
+          ]
+        },
+        "exp_r14_self": {
+          "score": 0.6125,
+          "wr_pct": 61.25,
+          "nash_weight": 0.0,
+          "ci95": [
+            0.565,
+            0.66125
+          ]
+        },
+        "exp_r14_cross": {
+          "score": 0.65625,
+          "wr_pct": 65.625,
+          "nash_weight": 0.0,
+          "ci95": [
+            0.61,
+            0.7
+          ]
+        }
+      },
+      "passes_gate": false,
+      "passes_stretch": false,
+      "should_admit": true,
+      "thresholds": {
+        "gate": 0.75,
+        "stretch": 0.65,
+        "admit": 0.55
+      }
+    },
+    "mixture_wr_pct": 96.685,
+    "mixture_boot_ci95": [
+      96.061,
+      97.265
+    ],
+    "per_opponent_core9": {
+      "r14_s1_gen": {
+        "wdl": "229-6-165",
+        "wr_pct": 58.0,
+        "ci95": [
+          53.11,
+          62.738
+        ],
+        "avg_round": 13.71,
+        "seat_skew_pp": -1.0,
+        "r14_end_dm_weight": 0.0
+      },
+      "r14_s2_jugg": {
+        "wdl": "398-0-2",
+        "wr_pct": 99.5,
+        "ci95": [
+          98.196,
+          99.863
+        ],
+        "avg_round": 13.25,
+        "seat_skew_pp": -1.0,
+        "r14_end_dm_weight": 0.450234
+      },
+      "r14_s3_tempo": {
+        "wdl": "143-10-247",
+        "wr_pct": 37.0,
+        "ci95": [
+          32.413,
+          41.834
+        ],
+        "avg_round": 13.99,
+        "seat_skew_pp": 9.0,
+        "r14_end_dm_weight": 0.0
+      },
+      "r14_s4_early": {
+        "wdl": "399-0-1",
+        "wr_pct": 99.75,
+        "ci95": [
+          98.598,
+          99.956
+        ],
+        "avg_round": 12.04,
+        "seat_skew_pp": 0.5,
+        "r14_end_dm_weight": 0.355331
+      },
+      "r13_s1_gen": {
+        "wdl": "292-6-102",
+        "wr_pct": 73.75,
+        "ci95": [
+          69.227,
+          77.821
+        ],
+        "avg_round": 13.98,
+        "seat_skew_pp": -3.5,
+        "r14_end_dm_weight": 0.102996
+      },
+      "r11_g2_s2": {
+        "wdl": "387-0-13",
+        "wr_pct": 96.75,
+        "ci95": [
+          94.52,
+          98.091
+        ],
+        "avg_round": 13.73,
+        "seat_skew_pp": 2.5,
+        "r14_end_dm_weight": 0.091438
+      },
+      "r12_s1": {
+        "wdl": "370-1-29",
+        "wr_pct": 92.625,
+        "ci95": [
+          89.638,
+          94.801
+        ],
+        "avg_round": 13.61,
+        "seat_skew_pp": 1.75,
+        "r14_end_dm_weight": 0.0
+      },
+      "exp_r14_self": {
+        "wdl": "244-2-154",
+        "wr_pct": 61.25,
+        "ci95": [
+          56.39,
+          65.896
+        ],
+        "avg_round": 13.98,
+        "seat_skew_pp": -2.5,
+        "r14_end_dm_weight": 0.0
+      },
+      "exp_r14_cross": {
+        "wdl": "262-1-137",
+        "wr_pct": 65.625,
+        "ci95": [
+          60.842,
+          70.111
+        ],
+        "avg_round": 12.78,
+        "seat_skew_pp": 3.25,
+        "r14_end_dm_weight": 0.0
+      }
+    },
+    "dfa_ref_stage0a_offside": {
+      "wdl": "297-0-103",
+      "wr_pct": 74.25,
+      "ci95": [
+        69.748,
+        78.29
+      ],
+      "avg_round": 16.633,
+      "r18_pct": 55.25,
+      "r20_pct": 0.0
+    }
+  },
+  "seed_names": [
+    "r14_s1_gen",
+    "r14_s2_jugg",
+    "r14_s3_tempo",
+    "r14_s4_early",
+    "r13_s1_gen",
+    "r11_g2_s2",
+    "r12_s1",
+    "exp_r14_self",
+    "exp_r14_cross",
+    "exp_r14_end_diag"
+  ],
+  "pre_main_deploy_minimax_wr_pct": 70.2723,
+  "pre_main_worst_attacker": "r14_s3_tempo",
+  "blended_train_meta_weights": {
+    "r14_s1_gen": 0.01715,
+    "r14_s2_jugg": 0.018831,
+    "r14_s3_tempo": 0.146125,
+    "r14_s4_early": 0.175867,
+    "r13_s1_gen": 0.01,
+    "r11_g2_s2": 0.01,
+    "r12_s1": 0.01,
+    "exp_r14_self": 0.21566,
+    "exp_r14_cross": 0.120135,
+    "exp_r14_end_diag": 0.276233
+  },
+  "q_star": {
+    "r14_s1_gen": 0.0,
+    "r14_s2_jugg": 0.0,
+    "r14_s3_tempo": 0.182176,
+    "r14_s4_early": 0.286161,
+    "r13_s1_gen": 0.0,
+    "r11_g2_s2": 0.0,
+    "r12_s1": 0.0,
+    "exp_r14_self": 0.29762,
+    "exp_r14_cross": 0.025538,
+    "exp_r14_end_diag": 0.208505
+  },
+  "dfa_ref_stage0a": {
+    "r14_s1_gen": {
+      "wdl": "393-0-7",
+      "wr_pct": 98.25,
+      "avg_round": 14.143,
+      "r18_pct": 2.5,
+      "r20_pct": 0.0
+    },
+    "r14_s2_jugg": {
+      "wdl": "398-0-2",
+      "wr_pct": 99.5,
+      "avg_round": 13.035,
+      "r18_pct": 0.5,
+      "r20_pct": 0.0
+    },
+    "r14_s3_tempo": {
+      "wdl": "399-0-1",
+      "wr_pct": 99.75,
+      "avg_round": 14.085,
+      "r18_pct": 0.75,
+      "r20_pct": 0.0
+    },
+    "r14_s4_early": {
+      "wdl": "396-0-4",
+      "wr_pct": 99.0,
+      "avg_round": 14.13,
+      "r18_pct": 0.25,
+      "r20_pct": 0.0
+    },
+    "r13_s1_gen": {
+      "wdl": "342-0-58",
+      "wr_pct": 85.5,
+      "avg_round": 15.725,
+      "r18_pct": 38.75,
+      "r20_pct": 0.0
+    },
+    "r11_g2_s2": {
+      "wdl": "322-0-78",
+      "wr_pct": 80.5,
+      "avg_round": 15.078,
+      "r18_pct": 29.75,
+      "r20_pct": 0.0
+    },
+    "r12_s1": {
+      "wdl": "196-0-204",
+      "wr_pct": 49.0,
+      "avg_round": 13.25,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0
+    },
+    "exp_r14_self": {
+      "wdl": "368-0-32",
+      "wr_pct": 92.0,
+      "avg_round": 15.393,
+      "r18_pct": 23.25,
+      "r20_pct": 0.0
+    },
+    "exp_r14_cross": {
+      "wdl": "386-0-14",
+      "wr_pct": 96.5,
+      "avg_round": 14.303,
+      "r18_pct": 1.0,
+      "r20_pct": 0.0
+    },
+    "exp_r14_end_diag": {
+      "wdl": "280-0-120",
+      "wr_pct": 70.0,
+      "avg_round": 16.738,
+      "r18_pct": 55.25,
+      "r20_pct": 0.0
+    }
+  }
+}
