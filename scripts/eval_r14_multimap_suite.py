@@ -1917,12 +1917,188 @@ def run_suite_v4_heldout(
 def select_stratified_fork_snaps(
     archive_path: str,
     n_snaps: int,
+    seed: Optional[int] = None,
 ) -> Tuple[List[Any], List[Dict[str, Any]]]:
-    """Deterministically samples `n_snaps` stratified across R16-18, R19-21, R22-24, R25-28."""
+    """
+    Deterministically samples `n_snaps` stratified across R16-18, R19-21, R22-24, R25-28.
+
+    When `swapped_twin=True` exact mirror records exist in the archive's `records_meta`
+    (paired by `(source_episode_id, round, tick)`), selects `n_snaps // 2` stratified base
+    (`swapped_twin=False`) snapshots and includes each base's exact matched `swapped_twin=True`
+    mirror immediately adjacent `[base_0, twin_0, base_1, twin_1, ...]`. This guarantees exact
+    `0.000000` P0/P1 starting-state balance inside BOTH seat halves (`subj=P0` and `subj=P1`)
+    so `seat_skew_pp` remains a true seat-asymmetry bug canary.
+    """
     snaps, hdr = load_fork_archive(archive_path, expected_sim_hash=None)
     records_meta = hdr.get("records_meta", [])
     strata_defs = [("R16-18", 16, 18), ("R19-21", 19, 21), ("R22-24", 22, 24), ("R25-28", 25, 28)]
+    n_req = max(1, int(n_snaps))
+    rng = np.random.default_rng(int(seed) & 0xFFFFFFFF) if seed is not None else None
 
+    def _pair_key(idx: int) -> Optional[Tuple[Any, int, int]]:
+        if idx >= len(records_meta):
+            return None
+        m = records_meta[idx]
+        src_ep = m.get("source_episode_id")
+        if src_ep is None:
+            return None
+        rnd = int(m.get("round", snaps[idx].round))
+        tck = int(m.get("tick", snaps[idx].tick))
+        return (src_ep, rnd, tck)
+
+    def _choose_without_replacement(pool: Sequence[Any], want: int) -> List[Any]:
+        if want <= 0 or not pool:
+            return []
+        if want <= len(pool):
+            if rng is not None:
+                order = rng.permutation(len(pool))
+                return [pool[int(order[k])] for k in range(want)]
+            step = len(pool) / float(want)
+            return [pool[min(len(pool) - 1, int(k * step))] for k in range(want)]
+        # Only if caller requests more than available in pool, cycle deterministically
+        base_order = list(rng.permutation(len(pool))) if rng is not None else list(range(len(pool)))
+        return [pool[int(base_order[k % len(pool)])] for k in range(want)]
+
+    # Build exact 1-to-1 base -> swapped_twin index map when mirrors exist in records_meta
+    twin_buckets: Dict[Tuple[Any, int, int], List[int]] = collections.defaultdict(list)
+    for i in range(min(len(snaps), len(records_meta))):
+        if bool(records_meta[i].get("swapped_twin", False)):
+            pk = _pair_key(i)
+            if pk is not None:
+                twin_buckets[pk].append(i)
+
+    paired_strata_pools: List[Tuple[str, List[Tuple[int, int]]]] = []
+    unpaired_base_by_stratum: Dict[str, List[int]] = {}
+    for s_name, r_lo, r_hi in strata_defs:
+        pairs_in_stratum: List[Tuple[int, int]] = []
+        unpaired_in_stratum: List[int] = []
+        for i, sn in enumerate(snaps):
+            if not (r_lo <= int(sn.round) <= r_hi):
+                continue
+            is_twin = i < len(records_meta) and bool(records_meta[i].get("swapped_twin", False))
+            if is_twin:
+                continue
+            pk = _pair_key(i)
+            if pk is not None and twin_buckets.get(pk):
+                t_idx = twin_buckets[pk].pop(0)
+                if int(snaps[t_idx].round) == int(sn.round):
+                    pairs_in_stratum.append((i, t_idx))
+                    continue
+            unpaired_in_stratum.append(i)
+        if pairs_in_stratum:
+            paired_strata_pools.append((s_name, pairs_in_stratum))
+        unpaired_base_by_stratum[s_name] = unpaired_in_stratum
+
+    # Mirror-balanced selection path when matched base+twin pairs exist and n_req >= 2
+    if paired_strata_pools and n_req >= 2:
+        n_pairs_req = n_req // 2
+        odd_extra = n_req % 2
+        n_strata = len(paired_strata_pools)
+
+        if n_pairs_req < n_strata:
+            quotas = [1 if i < n_pairs_req else 0 for i in range(n_strata)]
+        else:
+            base_q, rem = divmod(n_pairs_req, n_strata)
+            quotas = [base_q + (1 if i < rem else 0) for i in range(n_strata)]
+
+        # Cap at stratum capacity and redistribute shortfall to strata with spare pairs
+        caps = [len(pp) for _, pp in paired_strata_pools]
+        if sum(caps) >= n_pairs_req:
+            deficit = 0
+            for i in range(n_strata):
+                if quotas[i] > caps[i]:
+                    deficit += quotas[i] - caps[i]
+                    quotas[i] = caps[i]
+            while deficit > 0:
+                progressed = False
+                for i in range(n_strata):
+                    if deficit > 0 and quotas[i] < caps[i]:
+                        quotas[i] += 1
+                        deficit -= 1
+                        progressed = True
+                if not progressed:
+                    break
+
+        selected_snaps: List[Any] = []
+        selected_meta: List[Dict[str, Any]] = []
+        used_indices: set[int] = set()
+        pair_id = 0
+
+        for (s_name, pair_pool), want in zip(paired_strata_pools, quotas):
+            chosen_pairs = _choose_without_replacement(pair_pool, want)
+            for b_idx, t_idx in chosen_pairs:
+                rm_b = records_meta[b_idx] if b_idx < len(records_meta) else {}
+                rm_t = records_meta[t_idx] if t_idx < len(records_meta) else {}
+                selected_snaps.append(snaps[b_idx])
+                selected_meta.append(
+                    {
+                        "archive_idx": int(b_idx),
+                        "twin_archive_idx": int(t_idx),
+                        "mirror_pair_id": int(pair_id),
+                        "round": int(snaps[b_idx].round),
+                        "tick": int(snaps[b_idx].tick),
+                        "stratum": s_name,
+                        "swapped_twin": False,
+                        "source_episode_id": rm_b.get("source_episode_id"),
+                    }
+                )
+                selected_snaps.append(snaps[t_idx])
+                selected_meta.append(
+                    {
+                        "archive_idx": int(t_idx),
+                        "twin_archive_idx": int(b_idx),
+                        "mirror_pair_id": int(pair_id),
+                        "round": int(snaps[t_idx].round),
+                        "tick": int(snaps[t_idx].tick),
+                        "stratum": s_name,
+                        "swapped_twin": True,
+                        "source_episode_id": rm_t.get("source_episode_id"),
+                    }
+                )
+                used_indices.add(b_idx)
+                used_indices.add(t_idx)
+                pair_id += 1
+
+        if odd_extra:
+            # Pick one unused base snapshot from the stratum with fewest selected snaps (fallback to first available)
+            extra_candidates: List[Tuple[str, int]] = []
+            for s_name, pair_pool in paired_strata_pools:
+                for b_idx, _ in pair_pool:
+                    if b_idx not in used_indices:
+                        extra_candidates.append((s_name, b_idx))
+                        break
+                if extra_candidates:
+                    break
+            if not extra_candidates:
+                for s_name, _, _ in strata_defs:
+                    for b_idx in unpaired_base_by_stratum.get(s_name, []):
+                        if b_idx not in used_indices:
+                            extra_candidates.append((s_name, b_idx))
+                            break
+                    if extra_candidates:
+                        break
+            if not extra_candidates:
+                s_name, pair_pool = paired_strata_pools[0]
+                extra_candidates.append((s_name, pair_pool[0][0]))
+            ex_stratum, ex_idx = extra_candidates[0]
+            rm_ex = records_meta[ex_idx] if ex_idx < len(records_meta) else {}
+            selected_snaps.append(snaps[ex_idx])
+            selected_meta.append(
+                {
+                    "archive_idx": int(ex_idx),
+                    "twin_archive_idx": None,
+                    "mirror_pair_id": None,
+                    "round": int(snaps[ex_idx].round),
+                    "tick": int(snaps[ex_idx].tick),
+                    "stratum": ex_stratum,
+                    "swapped_twin": False,
+                    "source_episode_id": rm_ex.get("source_episode_id"),
+                }
+            )
+
+        return selected_snaps, selected_meta
+
+    # Fallback path: archive without swapped_twin mirrors (or n_snaps == 1)
     strata_pools: List[Tuple[str, List[int]]] = []
     for s_name, r_lo, r_hi in strata_defs:
         base_idxs = [
@@ -1939,31 +2115,44 @@ def select_stratified_fork_snaps(
     if not strata_pools:
         raise RuntimeError(f"No R16-R28 snapshots found in {archive_path}")
 
-    n_req = max(1, int(n_snaps))
-    selected_snaps: List[Any] = []
-    selected_meta: List[Dict[str, Any]] = []
+    selected_snaps = []
+    selected_meta = []
 
     if n_req < len(strata_pools):
         for k in range(n_req):
             s_name, pool = strata_pools[k % len(strata_pools)]
-            idx = pool[0]
+            idx = _choose_without_replacement(pool, 1)[0]
+            rm_i = records_meta[idx] if idx < len(records_meta) else {}
             selected_snaps.append(snaps[idx])
-            selected_meta.append({"archive_idx": int(idx), "round": int(snaps[idx].round), "stratum": s_name})
+            selected_meta.append(
+                {
+                    "archive_idx": int(idx),
+                    "round": int(snaps[idx].round),
+                    "stratum": s_name,
+                    "swapped_twin": bool(rm_i.get("swapped_twin", False)),
+                }
+            )
         return selected_snaps, selected_meta
 
     base_q, rem = divmod(n_req, len(strata_pools))
     for s_i, (s_name, pool) in enumerate(strata_pools):
         want = base_q + (1 if s_i < rem else 0)
         if len(pool) < want:
-            # Allow swapped twins if needed
             r_lo, r_hi = strata_defs[s_i][1], strata_defs[s_i][2]
             extra = [i for i, sn in enumerate(snaps) if r_lo <= int(sn.round) <= r_hi and i not in set(pool)]
             pool = pool + extra
-        step = len(pool) / float(max(want, 1))
-        chosen = [pool[min(len(pool) - 1, int(k * step))] for k in range(want)]
+        chosen = _choose_without_replacement(pool, want)
         for idx in chosen:
+            rm_i = records_meta[idx] if idx < len(records_meta) else {}
             selected_snaps.append(snaps[idx])
-            selected_meta.append({"archive_idx": int(idx), "round": int(snaps[idx].round), "stratum": s_name})
+            selected_meta.append(
+                {
+                    "archive_idx": int(idx),
+                    "round": int(snaps[idx].round),
+                    "stratum": s_name,
+                    "swapped_twin": bool(rm_i.get("swapped_twin", False)),
+                }
+            )
     return selected_snaps, selected_meta
 
 
@@ -2293,6 +2482,7 @@ def run_suite_forks(
         "archive": archive_path,
         "n_snaps": len(snaps),
         "games_per_opponent": 2 * len(snaps),
+        "mirror_balanced_pairs": sum(1 for m in snap_meta if m.get("swapped_twin", False)),
         "stratum_counts": dict(collections.Counter(m["stratum"] for m in snap_meta)),
         "opponents": {
             "c3_t256_fork25": res_v4,
@@ -2844,7 +3034,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         arch_p = _resolve_repo_path(args.fork_archive)
         if not arch_p.exists():
             raise FileNotFoundError(f"Fork archive not found: {arch_p}")
-        fork_snaps, fork_snap_meta = select_stratified_fork_snaps(str(arch_p), n_snaps=max(1, fork_g // 2))
+        fork_snaps, fork_snap_meta = select_stratified_fork_snaps(
+            str(arch_p), n_snaps=max(1, fork_g // 2), seed=int(args.seed)
+        )
         fv4_p = _resolve_repo_path(args.fork_v4_ckpt)
         if not fv4_p.exists():
             raise FileNotFoundError(f"Fork V4 opponent not found: {fv4_p}")

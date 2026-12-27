@@ -41,6 +41,7 @@ if str(REPO_ROOT) not in sys.path:
 
 
 BUNDLE_SCHEMA = "v5_deploy_bundle_v1"
+ROUTER_SCHEMA = "v5_deploy_router_v1"
 WEIGHT_DRIFT_TOL = 1e-6
 WEIGHT_ROUND_DIGITS = 9
 
@@ -521,11 +522,15 @@ def inspect_checkpoint_cpu(
     )
     spatial_feat_dim = int(ckpt.get("spatial_feat_dim", 11))
 
-    # Support future R14 cand_map_summary_dim metadata or actor_map_proj weight inference
-    if "cand_map_summary_dim" in ckpt:
+    # Support R14/R15 cand_map_summary_dim / map_summary_dim metadata or weight shape inference
+    if ckpt.get("cand_map_summary_dim") is not None:
         cand_map_summary_dim = int(ckpt["cand_map_summary_dim"])
-    elif "map_summary_dim" in ckpt:
+    elif ckpt.get("map_summary_dim") is not None:
         cand_map_summary_dim = int(ckpt["map_summary_dim"])
+    elif "actor_map_res.fc1.weight" in state_dict and hasattr(state_dict["actor_map_res.fc1.weight"], "shape"):
+        cand_map_summary_dim = int(state_dict["actor_map_res.fc1.weight"].shape[1])
+    elif "actor_map_res.fc2.weight" in state_dict and hasattr(state_dict["actor_map_res.fc2.weight"], "shape"):
+        cand_map_summary_dim = int(state_dict["actor_map_res.fc2.weight"].shape[1])
     elif "actor_map_proj.weight" in state_dict and hasattr(state_dict["actor_map_proj.weight"], "shape"):
         cand_map_summary_dim = int(state_dict["actor_map_proj.weight"].shape[1])
     else:
@@ -559,6 +564,7 @@ def inspect_checkpoint_cpu(
         "oracle_feat_dim": oracle_feat_dim,
         "spatial_feat_dim": spatial_feat_dim,
         "cand_map_summary_dim": cand_map_summary_dim,
+        "map_summary_dim": cand_map_summary_dim,
         "sim_hash": sim_hash,
         "sim_physics_version": sim_physics_version,
         "v5_mask_version": v5_mask_version,
@@ -697,6 +703,8 @@ def validate_members_compatibility(
         "missing_v5_mask_version": missing_mask,
         "cand_map_summary_dim": uniq_map_sum[0] if uniform_map_sum else None,
         "cand_map_summary_dims": map_sum_by_member,
+        "map_summary_dim": uniq_map_sum[0] if uniform_map_sum else None,
+        "map_summary_dims": map_sum_by_member,
         "uniform_cand_map_summary_dim": uniform_map_sum,
         "obs_dims": obs_by_member,
         "payoff_env_sim_hash": payoff_hash or None,
@@ -1038,15 +1046,606 @@ def export_deploy_bundle(
     return bundle
 
 
+def export_single_ckpt_bundle(
+    ckpt_path: Union[str, Path],
+    out_path: Union[str, Path],
+    *,
+    member_name: Optional[str] = None,
+    scorecard_json: Optional[Union[str, Path]] = None,
+    verify_load_cpu: bool = False,
+    map_slug: str = "offside",
+    allow_version_mismatch: bool = False,
+    strict_sim_hash: bool = False,
+    repo_root: Path = REPO_ROOT,
+    emit_warnings: bool = True,
+) -> Dict[str, Any]:
+    """
+    Build, validate, optionally CPU-verify, and atomically write a 1-member `v5_deploy_bundle_v1`
+    directly from a single `.pt` checkpoint (e.g. `r14_s1_gen.pt` or `r15_s1_gen.pt`).
+    """
+    raw_clean, path_z = parse_ckpt_z_spec(str(ckpt_path))
+    p_cand = Path(raw_clean)
+    if not p_cand.exists():
+        p_repo = repo_root / raw_clean.replace("\\", "/")
+        if p_repo.exists():
+            p_cand = p_repo
+        else:
+            raise FileNotFoundError(f"Checkpoint file not found: {ckpt_path}")
+    if not p_cand.is_file():
+        raise FileNotFoundError(f"Checkpoint path is not a file: {p_cand}")
+    abs_ckpt = p_cand.resolve()
+
+    ckpt_meta = inspect_checkpoint_cpu(abs_ckpt, fallback_name=abs_ckpt.stem, path_strategy_z=path_z)
+    if member_name and str(member_name).strip():
+        resolved_name = str(member_name).strip()
+    elif abs_ckpt.stem.lower() not in ("latest", "spatial_latest", "best", "final", "model"):
+        resolved_name = abs_ckpt.stem
+    else:
+        resolved_name = str(ckpt_meta.get("tag") or abs_ckpt.parent.name or abs_ckpt.stem)
+
+    portable_path = _format_portable_path(abs_ckpt, repo_root=repo_root)
+    member_record: Dict[str, Any] = {
+        "name": resolved_name,
+        "weight": 1.0,
+        "weight_pct": 100.0,
+        "raw_weight": 1.0,
+        "path": portable_path,
+        "abs_path": abs_ckpt.as_posix(),
+        **ckpt_meta,
+    }
+
+    env_summary, compat_warnings = validate_members_compatibility(
+        [member_record],
+        allow_version_mismatch=allow_version_mismatch,
+        strict_sim_hash=strict_sim_hash,
+        payoff_env=None,
+        emit_warnings=emit_warnings,
+    )
+
+    norm_weights = {resolved_name: 1.0}
+    bundle_paths = {resolved_name: portable_path}
+    dm_block: Dict[str, Any] = {
+        "solver": "single_ckpt",
+        "eff_support": 1.0,
+        "weights": dict(norm_weights),
+    }
+
+    bundle: Dict[str, Any] = {
+        "schema": BUNDLE_SCHEMA,
+        "created_utc": _utc_now(),
+        "source_ckpt": portable_path,
+        "source_ckpt_sha256": ckpt_meta["sha256"],
+        "source_weights_key": "single_ckpt",
+        "min_weight": 1.0,
+        "weights_sum": 1.0,
+        "weight_drift": 0.0,
+        "eff_support": 1.0,
+        "num_active_members": 1,
+        "env": env_summary,
+        "weights": dict(norm_weights),
+        "paths": dict(bundle_paths),
+        "members": [member_record],
+        "excluded_members": [],
+        "warnings": list(compat_warnings),
+        "meta": {
+            "view": "deploy_minimax",
+            "source_weights_key": "single_ckpt",
+            "sim_physics_version": env_summary["sim_physics_version"],
+            "v5_mask_version": env_summary["v5_mask_version"],
+            "mask_version": env_summary["v5_mask_version"],
+            "sim_hash": env_summary["sim_hash"],
+            "map_summary_dim": env_summary["map_summary_dim"],
+            "paths": dict(bundle_paths),
+            "deploy_minimax": dm_block,
+        },
+        "checkpoints": [
+            {
+                "meta": {
+                    "label": member_record["name"],
+                    "path": member_record["path"],
+                    "sha256": member_record["sha256"],
+                    "obs_dim": member_record["obs_dim"],
+                    "sim_hash": member_record["sim_hash"],
+                    "sim_physics_version": member_record["sim_physics_version"],
+                    "v5_mask_version": member_record["v5_mask_version"],
+                    "cand_map_summary_dim": member_record["cand_map_summary_dim"],
+                    "map_summary_dim": member_record["map_summary_dim"],
+                    "z_dim": member_record["z_dim"],
+                    "strategy_z": member_record["strategy_z"],
+                    "update": member_record["update"],
+                    "tag": member_record["tag"],
+                }
+            }
+        ],
+        "h2h": {
+            "nash": {
+                "solver": "single_ckpt",
+                "eff_support": 1.0,
+                "weights": dict(norm_weights),
+            }
+        },
+        "verification": {"verified_load_cpu": False},
+    }
+
+    if scorecard_json:
+        bundle["scorecard"] = _load_scorecard_attachment(Path(scorecard_json), repo_root=repo_root)
+
+    out_p = Path(out_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = out_p.with_name(out_p.name + ".tmp")
+
+    try:
+        tmp_p.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+        if verify_load_cpu:
+            verif = verify_bundle_load_cpu(tmp_p, map_slug=map_slug)
+            bundle["verification"] = verif
+            tmp_p.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+        os.replace(str(tmp_p), str(out_p))
+    except Exception:
+        if tmp_p.exists():
+            try:
+                tmp_p.unlink()
+            except OSError:
+                pass
+        raise
+
+    return bundle
+
+
+def _load_and_validate_route_bundle(
+    bundle_path: Union[str, Path],
+    *,
+    route_name: str,
+    route_label: str,
+    allow_version_mismatch: bool = False,
+    strict_sim_hash: bool = False,
+    repo_root: Path = REPO_ROOT,
+    emit_warnings: bool = True,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], List[str]]:
+    """Load, validate, and normalize a single route bundle for `export_deploy_router`."""
+    bp = Path(bundle_path)
+    if not bp.exists():
+        bp_repo = repo_root / str(bundle_path).replace("\\", "/")
+        if bp_repo.exists():
+            bp = bp_repo
+        else:
+            raise FileNotFoundError(f"Route '{route_name}' bundle JSON not found: {bundle_path}")
+    bp = bp.resolve()
+    raw = json.loads(bp.read_text(encoding="utf-8"))
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"Route '{route_name}' bundle must be a JSON object: {bp}")
+
+    bundle_sha = sha256_file(bp)
+    bundle_schema = str(raw.get("schema") or "")
+    if bundle_schema == BUNDLE_SCHEMA and _is_numeric_weight_map(raw.get("weights")):
+        raw_weights = {str(k): float(v) for k, v in raw["weights"].items()}
+        resolved_wkey = str(raw.get("source_weights_key") or "weights")
+    else:
+        raw_weights, resolved_wkey, _ = extract_mixture_weights(raw, weights_key="auto")
+
+    paths_lookup = collect_checkpoint_paths(raw)
+    existing_members_by_name: Dict[str, Mapping[str, Any]] = {}
+    for entry in raw.get("members") or []:
+        if isinstance(entry, Mapping) and entry.get("name"):
+            m_name = str(entry["name"])
+            existing_members_by_name[m_name] = entry
+            if m_name not in paths_lookup:
+                pth = entry.get("path") or entry.get("abs_path")
+                if pth:
+                    paths_lookup[m_name] = str(pth)
+
+    roles_lookup, entries_lookup = _collect_roles_and_entries(raw)
+    norm_weights, active_raw, _excluded, filter_warnings, weight_drift = filter_and_renormalize_weights(
+        raw_weights,
+        min_weight=1e-9,
+        paths_lookup=paths_lookup,
+        roles_lookup=roles_lookup,
+        entries_lookup=entries_lookup,
+        emit_warnings=emit_warnings,
+    )
+
+    member_records: List[Dict[str, Any]] = []
+    route_paths: Dict[str, str] = {}
+    for name, weight in norm_weights.items():
+        abs_ckpt, path_z = resolve_checkpoint_path(
+            name,
+            paths_lookup,
+            payoff_dir=bp.parent,
+            repo_root=repo_root,
+        )
+        ckpt_meta = inspect_checkpoint_cpu(abs_ckpt, fallback_name=name, path_strategy_z=path_z)
+        prior_entry = existing_members_by_name.get(name)
+        if prior_entry is not None and prior_entry.get("sha256"):
+            expected_sha = str(prior_entry["sha256"]).strip().lower()
+            actual_sha = str(ckpt_meta["sha256"]).strip().lower()
+            if expected_sha and actual_sha != expected_sha:
+                raise ValueError(
+                    f"SHA-256 mismatch for route '{route_name}' member '{name}': "
+                    f"bundle recorded {expected_sha[:12]} vs disk {actual_sha[:12]} ({abs_ckpt})"
+                )
+        portable_path = _format_portable_path(abs_ckpt, repo_root=repo_root)
+        route_paths[name] = portable_path
+        member_records.append(
+            {
+                "name": name,
+                "weight": weight,
+                "weight_pct": round(100.0 * weight, 4),
+                "raw_weight": active_raw[name],
+                "path": portable_path,
+                "abs_path": abs_ckpt.as_posix(),
+                **ckpt_meta,
+            }
+        )
+
+    env_summary, compat_warnings = validate_members_compatibility(
+        member_records,
+        allow_version_mismatch=allow_version_mismatch,
+        strict_sim_hash=strict_sim_hash,
+        payoff_env=None,
+        emit_warnings=emit_warnings,
+    )
+
+    w_arr = np.asarray([m["weight"] for m in member_records], dtype=np.float64)
+    eff_support = float(1.0 / np.sum(np.square(w_arr)))
+    weights_sum = float(math.fsum(norm_weights.values()))
+
+    route_meta = raw.get("meta") if isinstance(raw.get("meta"), Mapping) else {}
+    route_block: Dict[str, Any] = {
+        "route_name": route_name,
+        "label": route_label,
+        "bundle_path": _format_portable_path(bp, repo_root=repo_root),
+        "bundle_abs_path": bp.as_posix(),
+        "bundle_sha256": bundle_sha,
+        "bundle_schema": bundle_schema or "unknown",
+        "source_weights_key": resolved_wkey,
+        "weights_sum": round(weights_sum, WEIGHT_ROUND_DIGITS),
+        "weight_drift": float(weight_drift),
+        "eff_support": round(eff_support, 6),
+        "num_active_members": len(member_records),
+        "env": env_summary,
+        "weights": dict(norm_weights),
+        "paths": dict(route_paths),
+        "members": member_records,
+        "meta": {
+            "view": str(route_meta.get("view") or "deploy_minimax"),
+            "source_weights_key": resolved_wkey,
+            "sim_physics_version": env_summary["sim_physics_version"],
+            "v5_mask_version": env_summary["v5_mask_version"],
+            "sim_hash": env_summary["sim_hash"],
+            "map_summary_dim": env_summary["map_summary_dim"],
+            "paths": dict(route_paths),
+            "deploy_minimax": {
+                "solver": str((route_meta.get("deploy_minimax") or {}).get("solver") or resolved_wkey),
+                "eff_support": round(eff_support, 6),
+                "weights": dict(norm_weights),
+            },
+        },
+    }
+    return route_block, member_records, list(filter_warnings) + list(compat_warnings)
+
+
+def verify_router_load_cpu(
+    router_path: Union[str, Path],
+    *,
+    offside_map_slug: str = "offside",
+    multimap_slug: str = "battle_park",
+) -> Dict[str, Any]:
+    """
+    Instantiate `btdb_live.v5_adapter.V5LiveAgent` on CPU from a `v5_deploy_router_v1` JSON,
+    verify RAM deduplication of shared checkpoints, and run a 1-tick synthetic CPU live forward
+    pass for EVERY member across BOTH the `offside` route and the `default` (`multimap`) route.
+    """
+    from btdb_live.config import V5_NUM_TYPES, V5_OBS_DIM, load_specs
+    from btdb_live.map_loader import load_map_profile
+    from btdb_live.state_tracker import LiveStateTracker
+    from btdb_live.v5_adapter import V5LiveAgent
+    from btdb_live.vision import DetectedBloon
+
+    rp = Path(router_path).resolve()
+    router_data = json.loads(rp.read_text(encoding="utf-8"))
+    if str(router_data.get("schema", "")) != ROUTER_SCHEMA:
+        raise ValueError(f"Expected {ROUTER_SCHEMA!r}, got {router_data.get('schema')!r}")
+
+    t0 = time.perf_counter()
+    specs = load_specs()
+    agent = V5LiveAgent(
+        router_json=rp,
+        map_slug=offside_map_slug,
+        device="cpu",
+        deterministic=True,
+        seed=0,
+        specs=specs,
+    )
+    load_ms = (time.perf_counter() - t0) * 1000.0
+
+    if agent.device.type != "cpu":
+        raise RuntimeError(f"Expected CPU device for router verification, got {agent.device}")
+    if not agent.is_router:
+        raise AssertionError("V5LiveAgent failed to activate map-aware router mode")
+
+    expected_unique_paths = {
+        Path(m["abs_path"]).resolve()
+        for r_key in ("offside", "default")
+        for m in router_data["routes"][r_key]["members"]
+    }
+    if agent.num_unique_loaded_models != len(expected_unique_paths):
+        raise AssertionError(
+            f"Shared checkpoint deduplication mismatch: loaded {agent.num_unique_loaded_models} unique models "
+            f"vs {len(expected_unique_paths)} unique checkpoint paths"
+        )
+
+    routes_report: Dict[str, Any] = {}
+    total_verified = 0
+    for route_key, test_slug, expected_label in (
+        ("offside", offside_map_slug, "offside"),
+        ("default", multimap_slug, "multimap"),
+    ):
+        agent.set_map(test_slug)
+        if agent.active_route != route_key or agent.active_route_label != expected_label:
+            raise AssertionError(
+                f"Router map '{test_slug}' selected route={agent.active_route!r} "
+                f"(label={agent.active_route_label!r}), expected {route_key!r} ({expected_label!r})"
+            )
+
+        expected_weights = dict(router_data["routes"][route_key]["weights"])
+        loaded_names = list(agent.member_names)
+        if set(loaded_names) != set(expected_weights.keys()):
+            raise AssertionError(
+                f"Route '{route_key}' loaded members {loaded_names} != expected {sorted(expected_weights.keys())}"
+            )
+        w_sum = float(np.sum(agent.member_weights))
+        if abs(w_sum - 1.0) >= WEIGHT_DRIFT_TOL:
+            raise AssertionError(f"Route '{route_key}' weight sum={w_sum} drifted >= {WEIGHT_DRIFT_TOL}")
+        for m_idx, mem in enumerate(agent.members):
+            diff = abs(float(agent.member_weights[m_idx]) - float(expected_weights[mem.name]))
+            if diff >= WEIGHT_DRIFT_TOL:
+                raise AssertionError(
+                    f"Route '{route_key}' weight mismatch for '{mem.name}': "
+                    f"V5LiveAgent={agent.member_weights[m_idx]} vs router={expected_weights[mem.name]}"
+                )
+
+        mprof = load_map_profile(test_slug, legacy_offside=False)
+        per_member: Dict[str, Any] = {}
+        for idx, mem in enumerate(agent.members):
+            non_cpu = [p.device.type for p in mem.model.parameters() if p.device.type != "cpu"]
+            if non_cpu:
+                raise RuntimeError(f"Route '{route_key}' member '{mem.name}' has non-CPU params: {set(non_cpu)}")
+
+            tracker = LiveStateTracker(specs, practice_mode=False, old_school=False, map_profile=mprof)
+            tracker.round_num = 6
+            tracker.pregame_remaining_s = 0.0
+            tracker.time_s = 45.0
+            tracker.round_start_time_s = 40.0
+            tracker.cash = 1400.0
+            tracker.eco = 350.0
+            tracker.lives_p0 = 150
+            tracker.lives_p1 = 150
+
+            agent.active_idx = idx
+            agent.hx = mem.model.init_hidden(1, device=agent.device, dtype=torch.float32)
+            agent.hc = mem.model.init_critic_hidden(1, device=agent.device, dtype=torch.float32)
+            agent.wait_ticks_rem = 0
+            agent.reserved_intent = None
+
+            synth_bloons = [DetectedBloon(200.0, 200.0, 0.25, 4, 2, 3.0, 2700.0)]
+            t_step0 = time.perf_counter()
+            decoded, obs_np, tmask = agent.step_live(
+                tracker,
+                self_ai_bloons=synth_bloons,
+                map_profile=mprof,
+                respect_wait_cadence=False,
+                deterministic=True,
+            )
+            step_ms = (time.perf_counter() - t_step0) * 1000.0
+
+            if obs_np.shape != (V5_OBS_DIM,) or not bool(np.all(np.isfinite(obs_np))):
+                raise AssertionError(f"Route '{route_key}' member '{mem.name}' invalid obs shape={obs_np.shape}")
+            if not (0 <= decoded.act_type < V5_NUM_TYPES) or not bool(tmask[decoded.act_type]):
+                raise AssertionError(
+                    f"Route '{route_key}' member '{mem.name}' illegal action {decoded.act_name} ({decoded.act_type})"
+                )
+            if not (math.isfinite(decoded.value_est) and 0.0 <= decoded.value_est <= 1.0):
+                raise AssertionError(f"Route '{route_key}' member '{mem.name}' invalid value_est={decoded.value_est}")
+            if agent.hx is None or not bool(torch.all(torch.isfinite(agent.hx))):
+                raise AssertionError(f"Route '{route_key}' member '{mem.name}' non-finite GRU hidden state")
+
+            per_member[mem.name] = {
+                "ok": True,
+                "obs_dim": int(mem.obs_dim),
+                "map_summary_dim": int(mem.map_summary_dim),
+                "has_ep_locked_feature": bool(mem.has_ep_locked_feature),
+                "act_type": int(decoded.act_type),
+                "act_name": str(decoded.act_name),
+                "action_short": decoded.format_short(),
+                "value_est": round(float(decoded.value_est), 6),
+                "hx_norm": round(float(agent.hx.norm().item()), 6),
+                "latency_ms": round(float(step_ms), 2),
+            }
+            total_verified += 1
+
+        routes_report[route_key] = {
+            "route_label": expected_label,
+            "map_slug": agent.map_slug,
+            "num_members_verified": len(per_member),
+            "all_members_passed": all(v["ok"] for v in per_member.values()),
+            "members": per_member,
+        }
+
+    return {
+        "verified_load_cpu": True,
+        "device": "cpu",
+        "load_ms": round(float(load_ms), 2),
+        "unique_loaded_models": int(agent.num_unique_loaded_models),
+        "num_members_verified": int(total_verified),
+        "all_routes_passed": all(r["all_members_passed"] for r in routes_report.values()),
+        "all_members_passed": all(r["all_members_passed"] for r in routes_report.values()),
+        "routes": routes_report,
+    }
+
+
+def export_deploy_router(
+    offside_bundle_path: Union[str, Path],
+    multimap_bundle_path: Union[str, Path],
+    out_path: Union[str, Path],
+    *,
+    verify_load_cpu: bool = False,
+    offside_map_slug: str = "offside",
+    multimap_verify_slug: str = "battle_park",
+    allow_version_mismatch: bool = False,
+    strict_sim_hash: bool = False,
+    repo_root: Path = REPO_ROOT,
+    emit_warnings: bool = True,
+) -> Dict[str, Any]:
+    """
+    Combine an Offside deploy bundle and a 65-map multi-map deploy bundle into a verified,
+    self-contained `v5_deploy_router_v1` JSON directly consumable by `btdb_live`.
+    """
+    off_route, off_members, off_warns = _load_and_validate_route_bundle(
+        offside_bundle_path,
+        route_name="offside",
+        route_label="offside",
+        allow_version_mismatch=allow_version_mismatch,
+        strict_sim_hash=strict_sim_hash,
+        repo_root=repo_root,
+        emit_warnings=emit_warnings,
+    )
+    mm_route, mm_members, mm_warns = _load_and_validate_route_bundle(
+        multimap_bundle_path,
+        route_name="default",
+        route_label="multimap",
+        allow_version_mismatch=allow_version_mismatch,
+        strict_sim_hash=strict_sim_hash,
+        repo_root=repo_root,
+        emit_warnings=emit_warnings,
+    )
+
+    # Validate cross-route SIM_PHYSICS_VERSION / V5_MASK_VERSION compatibility
+    combined_for_env: List[Dict[str, Any]] = []
+    for r_prefix, m_list in (("offside", off_members), ("default", mm_members)):
+        for m in m_list:
+            tagged = dict(m)
+            tagged["name"] = f"{r_prefix}:{m['name']}"
+            combined_for_env.append(tagged)
+
+    combined_env, cross_warns = validate_members_compatibility(
+        combined_for_env,
+        allow_version_mismatch=allow_version_mismatch,
+        strict_sim_hash=strict_sim_hash,
+        payoff_env=None,
+        emit_warnings=emit_warnings,
+    )
+
+    # Deduplicate warning messages while preserving order
+    all_warnings: List[str] = []
+    for w in off_warns + mm_warns + cross_warns:
+        if w not in all_warnings:
+            all_warnings.append(w)
+
+    unique_ckpt_paths = {m["abs_path"] for m in off_members + mm_members}
+    router: Dict[str, Any] = {
+        "schema": ROUTER_SCHEMA,
+        "created_utc": _utc_now(),
+        "routing_policy": {
+            "exact_map_routes": ["offside"],
+            "fallback_route": "default",
+            "default_route_alias": "multimap",
+        },
+        "source_bundles": {
+            "offside": {
+                "path": off_route["bundle_path"],
+                "abs_path": off_route["bundle_abs_path"],
+                "sha256": off_route["bundle_sha256"],
+                "schema": off_route["bundle_schema"],
+            },
+            "default": {
+                "path": mm_route["bundle_path"],
+                "abs_path": mm_route["bundle_abs_path"],
+                "sha256": mm_route["bundle_sha256"],
+                "schema": mm_route["bundle_schema"],
+            },
+        },
+        "env": combined_env,
+        "routes": {
+            "offside": off_route,
+            "default": mm_route,
+        },
+        "dedup_checkpoint_count": len(unique_ckpt_paths),
+        "total_route_member_slots": len(off_members) + len(mm_members),
+        "warnings": all_warnings,
+        "verification": {"verified_load_cpu": False},
+    }
+
+    out_p = Path(out_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = out_p.with_name(out_p.name + ".tmp")
+
+    try:
+        tmp_p.write_text(json.dumps(router, indent=2) + "\n", encoding="utf-8")
+        if verify_load_cpu:
+            verif = verify_router_load_cpu(
+                tmp_p,
+                offside_map_slug=offside_map_slug,
+                multimap_slug=multimap_verify_slug,
+            )
+            router["verification"] = verif
+            tmp_p.write_text(json.dumps(router, indent=2) + "\n", encoding="utf-8")
+        os.replace(str(tmp_p), str(out_p))
+    except Exception:
+        if tmp_p.exists():
+            try:
+                tmp_p.unlink()
+            except OSError:
+                pass
+        raise
+
+    return router
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description=(
-            "Export a solved payoff JSON (deploy_minimax / QRE / Nash) into a verified, "
-            "self-contained deploy_bundle.json consumable by btdb_live and eval_r14_multimap_suite."
+            "Export a solved payoff JSON (deploy_minimax / QRE / Nash), a single checkpoint "
+            "(--single-ckpt), or a map-aware live deployment router (--export-router) into a "
+            "verified, self-contained JSON consumable by btdb_live and eval_r14_multimap_suite."
         )
     )
-    ap.add_argument("--payoff-json", required=True, type=str, help="Input payoff JSON path")
-    ap.add_argument("--out", required=True, type=str, help="Output deploy_bundle.json path")
+    ap.add_argument("--payoff-json", type=str, default="", help="Input payoff JSON path")
+    ap.add_argument(
+        "--single-ckpt",
+        type=str,
+        default="",
+        help="Export a verified 1-member v5_deploy_bundle_v1 directly from a single .pt checkpoint",
+    )
+    ap.add_argument(
+        "--member-name",
+        type=str,
+        default="",
+        help="Optional explicit member name for --single-ckpt mode (default: checkpoint stem/tag)",
+    )
+    ap.add_argument(
+        "--export-router",
+        action="store_true",
+        help="Export a v5_deploy_router_v1 JSON combining --offside-bundle and --multimap-bundle",
+    )
+    ap.add_argument(
+        "--offside-bundle",
+        type=str,
+        default="",
+        help="Input Offside deploy_bundle.json path (required with --export-router)",
+    )
+    ap.add_argument(
+        "--multimap-bundle",
+        type=str,
+        default="",
+        help="Input 65-map multi-map deploy_bundle.json path (required with --export-router)",
+    )
+    ap.add_argument(
+        "--multimap-verify-slug",
+        type=str,
+        default="battle_park",
+        help="Non-Offside map slug used to verify the default/multimap route with --verify-load-cpu (default: battle_park)",
+    )
+    ap.add_argument("--out", required=True, type=str, help="Output deploy_bundle.json or deploy_router.json path")
     ap.add_argument(
         "--min-weight",
         type=float,
@@ -1093,26 +1692,94 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="Fail if sim_hash differs across members or vs payoff JSON env.sim_hash",
     )
     ap.add_argument("--quiet", action="store_true", help="Suppress summary printout")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+
+    modes_selected = sum(bool(x) for x in (args.payoff_json, args.single_ckpt, args.export_router))
+    if modes_selected != 1:
+        ap.error("Specify exactly one mode: --payoff-json <path>, --single-ckpt <ckpt.pt>, or --export-router.")
+    if args.export_router and (not args.offside_bundle or not args.multimap_bundle):
+        ap.error("--export-router requires both --offside-bundle <off.json> and --multimap-bundle <mm.json>.")
+    return args
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     # Enforce CPU-only execution in CLI mode
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     args = parse_args(argv)
-    bundle = export_deploy_bundle(
-        payoff_json=args.payoff_json,
-        out_path=args.out,
-        min_weight=args.min_weight,
-        weights_key=args.weights_key,
-        ckpt_dir=(args.ckpt_dir or None),
-        scorecard_json=(args.scorecard_json or None),
-        verify_load_cpu=bool(args.verify_load_cpu),
-        map_slug=args.map_slug,
-        allow_version_mismatch=bool(args.allow_version_mismatch),
-        strict_sim_hash=bool(args.strict_sim_hash),
-        emit_warnings=False,
-    )
+
+    if args.export_router:
+        router = export_deploy_router(
+            offside_bundle_path=args.offside_bundle,
+            multimap_bundle_path=args.multimap_bundle,
+            out_path=args.out,
+            verify_load_cpu=bool(args.verify_load_cpu),
+            offside_map_slug=args.map_slug,
+            multimap_verify_slug=args.multimap_verify_slug,
+            allow_version_mismatch=bool(args.allow_version_mismatch),
+            strict_sim_hash=bool(args.strict_sim_hash),
+            emit_warnings=False,
+        )
+        for w_msg in router.get("warnings") or []:
+            print(f"[WARN] {w_msg}", file=sys.stderr, flush=True)
+        if not args.quiet:
+            print(
+                f"[export_deploy_bundle] Wrote {args.out} | schema={router['schema']} | "
+                f"dedup_ckpts={router['dedup_checkpoint_count']}/{router['total_route_member_slots']}"
+            )
+            for r_key in ("offside", "default"):
+                r = router["routes"][r_key]
+                print(
+                    f"  route={r_key} ({r['label']}): active={r['num_active_members']} | "
+                    f"eff_support={r['eff_support']:.4f} | sum={r['weights_sum']:.9f} "
+                    f"(drift={r['weight_drift']:.2e}) | src={r['bundle_path']}"
+                )
+                for m in r["members"]:
+                    print(
+                        f"    - {m['name']}: weight={m['weight']:.6f} ({m['weight_pct']:.2f}%) | "
+                        f"obs_dim={m['obs_dim']} map_summary_dim={m['map_summary_dim']} "
+                        f"sha256={m['sha256'][:12]} | path={m['path']}"
+                    )
+            ver = router.get("verification") or {}
+            if ver.get("verified_load_cpu"):
+                print(
+                    f"  [CPU VERIFY PASS] router | unique_models={ver['unique_loaded_models']} | "
+                    f"members={ver['num_members_verified']} | load={ver['load_ms']:.1f}ms"
+                )
+                for r_key, rv in (ver.get("routes") or {}).items():
+                    print(f"    route={r_key} ({rv['route_label']}) map={rv['map_slug']}:")
+                    for m_name, mv in (rv.get("members") or {}).items():
+                        print(
+                            f"      * {m_name}: act={mv['action_short']} V={mv['value_est']:.4f} "
+                            f"|hx|={mv['hx_norm']:.3f} ({mv['latency_ms']:.1f}ms)"
+                        )
+        return 0
+
+    if args.single_ckpt:
+        bundle = export_single_ckpt_bundle(
+            ckpt_path=args.single_ckpt,
+            out_path=args.out,
+            member_name=(args.member_name or None),
+            scorecard_json=(args.scorecard_json or None),
+            verify_load_cpu=bool(args.verify_load_cpu),
+            map_slug=args.map_slug,
+            allow_version_mismatch=bool(args.allow_version_mismatch),
+            strict_sim_hash=bool(args.strict_sim_hash),
+            emit_warnings=False,
+        )
+    else:
+        bundle = export_deploy_bundle(
+            payoff_json=args.payoff_json,
+            out_path=args.out,
+            min_weight=args.min_weight,
+            weights_key=args.weights_key,
+            ckpt_dir=(args.ckpt_dir or None),
+            scorecard_json=(args.scorecard_json or None),
+            verify_load_cpu=bool(args.verify_load_cpu),
+            map_slug=args.map_slug,
+            allow_version_mismatch=bool(args.allow_version_mismatch),
+            strict_sim_hash=bool(args.strict_sim_hash),
+            emit_warnings=False,
+        )
     for w_msg in bundle.get("warnings") or []:
         print(f"[WARN] {w_msg}", file=sys.stderr, flush=True)
     if not args.quiet:

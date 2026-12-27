@@ -1007,6 +1007,7 @@ class V5DecodedAction:
     wait_ticks: int = 1               # 1, 4, or 12
     value_est: float = 0.5
     active_member: str = ""
+    active_route: str = ""
     sleeping: bool = False
 
     def format_short(self) -> str:
@@ -1102,10 +1103,93 @@ def _resolve_checkpoint_path(raw_path: str, base_dirs: Sequence[Path]) -> Path:
     raise FileNotFoundError(f"Could not resolve V5 checkpoint path {raw_path!r} under {[str(b) for b in base_dirs]}")
 
 
+DEPLOY_ROUTER_SCHEMA = "v5_deploy_router_v1"
+
+
+def is_deploy_router_json(path_or_data: Union[str, Path, Mapping[str, Any]]) -> bool:
+    """Return True if `path_or_data` is a `v5_deploy_router_v1` map-aware router JSON."""
+    if isinstance(path_or_data, Mapping):
+        return str(path_or_data.get("schema", "")).strip() == DEPLOY_ROUTER_SCHEMA
+    jp = Path(path_or_data)
+    if not jp.exists():
+        jp_root = PROJECT_ROOT / jp
+        if jp_root.exists():
+            jp = jp_root
+        else:
+            return False
+    try:
+        data = json.loads(jp.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return isinstance(data, Mapping) and str(data.get("schema", "")).strip() == DEPLOY_ROUTER_SCHEMA
+
+
+def _parse_route_entries_from_node(
+    node: Mapping[str, Any],
+    base_dirs: Sequence[Path],
+    *,
+    src_desc: str,
+) -> Tuple[List[Tuple[str, Path, float]], Dict[str, Any]]:
+    """Parse strictly-positive normalized `(name, resolved_ckpt_path, weight)` tuples from a bundle/route node."""
+    meta = node.get("meta", {}) if isinstance(node.get("meta"), Mapping) else {}
+    dm = meta.get("deploy_minimax") or node.get("deploy_minimax") or {}
+    weights_raw: Dict[str, float] = {}
+    if isinstance(node.get("weights"), Mapping) and node["weights"]:
+        weights_raw = {str(k): float(v) for k, v in node["weights"].items()}
+    elif isinstance(dm, Mapping) and isinstance(dm.get("weights"), Mapping) and dm["weights"]:
+        weights_raw = {str(k): float(v) for k, v in dm["weights"].items()}
+    if not weights_raw:
+        raise ValueError(f"No positive weights found in {src_desc}")
+
+    paths_map: Dict[str, str] = {}
+    if isinstance(meta.get("paths"), Mapping):
+        paths_map.update({str(k): str(v) for k, v in meta["paths"].items()})
+    if isinstance(node.get("paths"), Mapping):
+        paths_map.update({str(k): str(v) for k, v in node["paths"].items()})
+    for entry in node.get("members", []) or []:
+        if not isinstance(entry, Mapping):
+            continue
+        lbl = entry.get("name") or entry.get("label")
+        pth = entry.get("path") or entry.get("abs_path")
+        if lbl and pth and str(lbl) not in paths_map:
+            paths_map[str(lbl)] = str(pth)
+    for entry in node.get("checkpoints", []) or []:
+        em = entry.get("meta", {}) if isinstance(entry, Mapping) else {}
+        lbl = em.get("label") or entry.get("label")
+        pth = em.get("path") or entry.get("path")
+        if lbl and pth and str(lbl) not in paths_map:
+            paths_map[str(lbl)] = str(pth)
+
+    extra_dirs = list(base_dirs)
+    bundle_path_raw = node.get("bundle_path") or node.get("bundle_abs_path")
+    if bundle_path_raw:
+        bp = Path(str(bundle_path_raw).replace("\\", "/"))
+        if bp.is_absolute():
+            extra_dirs.append(bp.parent)
+        else:
+            extra_dirs.append((PROJECT_ROOT / bp).parent)
+
+    active: List[Tuple[str, Path, float]] = []
+    for name, w_val in weights_raw.items():
+        w = float(w_val)
+        if w <= 0.0:
+            continue
+        if name not in paths_map:
+            raise KeyError(f"Active member {name!r} (weight={w}) missing path in {src_desc}")
+        resolved = _resolve_checkpoint_path(paths_map[name], extra_dirs)
+        active.append((str(name), resolved, w))
+
+    if not active:
+        raise ValueError(f"No positive weights in {src_desc}")
+    tot = sum(w for _, _, w in active)
+    normalized = [(n, p, w / tot) for (n, p, w) in active]
+    return normalized, dict(dm) if isinstance(dm, Mapping) else {}
+
+
 def load_deploy_minimax_spec(ensemble_json: Union[str, Path]) -> Tuple[List[Tuple[str, Path, float]], Dict[str, Any]]:
     """
-    Parse a `payoff_*_deploy_minimax.json` file (or standalone `{weights, paths}` JSON) into
-    strictly-positive normalized `(name, resolved_ckpt_path, weight)` tuples.
+    Parse a `payoff_*_deploy_minimax.json` file (or standalone `{weights, paths}` / `v5_deploy_bundle_v1` JSON)
+    into strictly-positive normalized `(name, resolved_ckpt_path, weight)` tuples.
     """
     jp = Path(ensemble_json)
     if not jp.exists():
@@ -1115,41 +1199,63 @@ def load_deploy_minimax_spec(ensemble_json: Union[str, Path]) -> Tuple[List[Tupl
         else:
             raise FileNotFoundError(f"Ensemble JSON not found: {ensemble_json}")
     data = json.loads(jp.read_text(encoding="utf-8"))
+    if not isinstance(data, Mapping):
+        raise ValueError(f"Ensemble JSON must be a JSON object: {jp}")
+    base_dirs = (PROJECT_ROOT, jp.parent, Path.cwd())
+    return _parse_route_entries_from_node(data, base_dirs, src_desc=str(jp))
 
-    meta = data.get("meta", {}) if isinstance(data, dict) else {}
-    dm = meta.get("deploy_minimax") or data.get("deploy_minimax") or {}
-    weights_raw: Dict[str, float] = dm.get("weights") or data.get("weights") or {}
-    if not isinstance(weights_raw, dict) or not weights_raw:
-        raise ValueError(f"No deploy_minimax.weights found in {jp}")
 
-    paths_map: Dict[str, str] = {}
-    if isinstance(meta.get("paths"), dict):
-        paths_map.update({str(k): str(v) for k, v in meta["paths"].items()})
-    if isinstance(data.get("paths"), dict):
-        paths_map.update({str(k): str(v) for k, v in data["paths"].items()})
-    for entry in data.get("checkpoints", []) or []:
-        em = entry.get("meta", {}) if isinstance(entry, dict) else {}
-        lbl = em.get("label") or entry.get("label")
-        pth = em.get("path") or entry.get("path")
-        if lbl and pth and str(lbl) not in paths_map:
-            paths_map[str(lbl)] = str(pth)
+def load_deploy_router_spec(
+    router_json: Union[str, Path],
+) -> Tuple[Dict[str, List[Tuple[str, Path, float]]], Dict[str, Any]]:
+    """
+    Parse a `v5_deploy_router_v1` JSON into route-keyed strictly-positive normalized
+    `{"offside": [(name, path, weight), ...], "default": [(name, path, weight), ...]}` pools.
+    """
+    jp = Path(router_json)
+    if not jp.exists():
+        jp_root = PROJECT_ROOT / jp
+        if jp_root.exists():
+            jp = jp_root
+        else:
+            raise FileNotFoundError(f"Deploy router JSON not found: {router_json}")
+    data = json.loads(jp.read_text(encoding="utf-8"))
+    if not isinstance(data, Mapping) or str(data.get("schema", "")).strip() != DEPLOY_ROUTER_SCHEMA:
+        raise ValueError(
+            f"Expected schema={DEPLOY_ROUTER_SCHEMA!r} in {jp}, got {data.get('schema') if isinstance(data, Mapping) else type(data).__name__!r}"
+        )
+
+    routes_raw = data.get("routes")
+    if not isinstance(routes_raw, Mapping):
+        raise ValueError(f"Missing 'routes' mapping in router JSON {jp}")
+    for req_route in ("offside", "default"):
+        if req_route not in routes_raw or not isinstance(routes_raw[req_route], Mapping):
+            raise ValueError(f"Router JSON {jp} missing required route {req_route!r}")
 
     base_dirs = (PROJECT_ROOT, jp.parent, Path.cwd())
-    active: List[Tuple[str, Path, float]] = []
-    for name, w_val in weights_raw.items():
-        w = float(w_val)
-        if w <= 0.0:
-            continue
-        if name not in paths_map:
-            raise KeyError(f"Active deploy_minimax member {name!r} (weight={w}) missing path in {jp}")
-        resolved = _resolve_checkpoint_path(paths_map[name], base_dirs)
-        active.append((str(name), resolved, w))
+    route_entries: Dict[str, List[Tuple[str, Path, float]]] = {}
+    route_metas: Dict[str, Dict[str, Any]] = {}
+    for r_key in ("offside", "default"):
+        r_node = routes_raw[r_key]
+        entries, r_dm = _parse_route_entries_from_node(
+            r_node, base_dirs, src_desc=f"{jp}[routes.{r_key}]"
+        )
+        route_entries[r_key] = entries
+        route_metas[r_key] = {
+            "route_name": r_key,
+            "label": str(r_node.get("label") or ("offside" if r_key == "offside" else "multimap")),
+            "bundle_path": r_node.get("bundle_path"),
+            "deploy_minimax": r_dm,
+        }
 
-    if not active:
-        raise ValueError(f"No positive weights in deploy_minimax ensemble {jp}")
-    tot = sum(w for _, _, w in active)
-    normalized = [(n, p, w / tot) for (n, p, w) in active]
-    return normalized, dm
+    router_meta = {
+        "schema": DEPLOY_ROUTER_SCHEMA,
+        "router_path": str(jp.resolve()),
+        "routing_policy": data.get("routing_policy") or {},
+        "source_bundles": data.get("source_bundles") or {},
+        "routes": route_metas,
+    }
+    return route_entries, router_meta
 
 
 def _load_v5_member(
@@ -1157,11 +1263,34 @@ def _load_v5_member(
     ckpt_path: Path,
     weight: float,
     device: torch.device,
+    *,
+    model_cache: Optional[Dict[Path, Tuple[Any, Dict[str, Any], Dict[str, Tuple[torch.Tensor, torch.Tensor]], Dict[str, torch.Tensor]]]] = None,
 ) -> _LoadedV5Member:
-    """Lazy-imports `V5DFAGruPolicy` from `rl.train_v5` and loads any 1102/1103-dim V5 checkpoint."""
+    """Lazy-imports `V5DFAGruPolicy` from `rl.train_v5` and loads any 1102/1103-dim V5 checkpoint (deduplicating by path)."""
+    abs_path = ckpt_path.resolve()
+    if model_cache is not None and abs_path in model_cache:
+        model, info, shared_oracle_cache, shared_map_summary_cache = model_cache[abs_path]
+        return _LoadedV5Member(
+            name=name,
+            ckpt_path=abs_path,
+            weight=weight,
+            model=model,
+            obs_dim=info["obs_dim"],
+            has_ep_locked_feature=info["has_ep_locked_feature"],
+            num_types=info["num_types"],
+            z_dim=info["z_dim"],
+            strategy_z=info["strategy_z"],
+            disable_reserve=info["disable_reserve"],
+            wait1_only=info["wait1_only"],
+            forbid_farm=info["forbid_farm"],
+            oracle_keys_cache=shared_oracle_cache,
+            map_summary_dim=info["map_summary_dim"],
+            map_summary_cache=shared_map_summary_cache,
+        )
+
     from rl.train_v5 import V5DFAGruPolicy
 
-    ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+    ckpt = torch.load(str(abs_path), map_location="cpu", weights_only=False)
     state_dict = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
     if not isinstance(ckpt, dict):
         ckpt = {}
@@ -1179,7 +1308,7 @@ def _load_v5_member(
     num_types = int(ckpt.get("num_types", state_dict["actor_type.weight"].shape[0]))
     spatial_arch = str(ckpt.get("spatial_arch", "oracle_ptr" if "oracle_static_mlp.0.weight" in state_dict else "resunet_micro"))
     if spatial_arch != "oracle_ptr":
-        raise ValueError(f"V5LiveAgent currently supports spatial_arch='oracle_ptr', got {spatial_arch!r} in {ckpt_path}")
+        raise ValueError(f"V5LiveAgent currently supports spatial_arch='oracle_ptr', got {spatial_arch!r} in {abs_path}")
     ptr_dim = int(ckpt.get("ptr_dim", state_dict["place_q.weight"].shape[0] // 3))
     oracle_feat_dim = int(ckpt.get("oracle_feat_dim", state_dict["oracle_static_mlp.0.weight"].shape[1] - 16))
     spatial_feat_dim = int(ckpt.get("spatial_feat_dim", 11))
@@ -1202,29 +1331,49 @@ def _load_v5_member(
     model.load_state_dict(load_sd, strict=True)
     model.eval()
 
+    shared_oracle_cache: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
+    shared_map_summary_cache: Dict[str, torch.Tensor] = {}
+    info = {
+        "obs_dim": obs_dim,
+        "has_ep_locked_feature": has_ep_locked,
+        "num_types": num_types,
+        "z_dim": z_dim,
+        "strategy_z": str(ckpt.get("strategy_z", "") or ""),
+        "disable_reserve": bool(ckpt.get("disable_reserve", True)),
+        "wait1_only": bool(ckpt.get("wait1_only", False)),
+        "forbid_farm": bool(ckpt.get("forbid_farm", False)),
+        "map_summary_dim": map_summary_dim,
+    }
+    if model_cache is not None:
+        model_cache[abs_path] = (model, info, shared_oracle_cache, shared_map_summary_cache)
+
     return _LoadedV5Member(
         name=name,
-        ckpt_path=ckpt_path,
+        ckpt_path=abs_path,
         weight=weight,
         model=model,
         obs_dim=obs_dim,
         has_ep_locked_feature=has_ep_locked,
         num_types=num_types,
         z_dim=z_dim,
-        strategy_z=str(ckpt.get("strategy_z", "") or ""),
-        disable_reserve=bool(ckpt.get("disable_reserve", True)),
-        wait1_only=bool(ckpt.get("wait1_only", False)),
-        forbid_farm=bool(ckpt.get("forbid_farm", False)),
-        oracle_keys_cache={},
+        strategy_z=info["strategy_z"],
+        disable_reserve=info["disable_reserve"],
+        wait1_only=info["wait1_only"],
+        forbid_farm=info["forbid_farm"],
+        oracle_keys_cache=shared_oracle_cache,
         map_summary_dim=map_summary_dim,
-        map_summary_cache={},
+        map_summary_cache=shared_map_summary_cache,
     )
 
 
 class V5LiveAgent:
     """
-    Live CPU/GPU inference agent for V5 `1102`/`1103`-dim `oracle_ptr` policies, supporting
-    both single-checkpoint and `deploy_minimax` multi-checkpoint ensemble deployment.
+    Live CPU/GPU inference agent for V5 `1102`/`1103`-dim `oracle_ptr` policies, supporting:
+      - Single-checkpoint deployment (`ckpt_path`)
+      - `deploy_minimax` / `v5_deploy_bundle_v1` multi-checkpoint ensemble deployment (`ensemble_json`)
+      - Map-aware `v5_deploy_router_v1` deployment (`router_json` or `ensemble_json` pointing to a router JSON),
+        routing `offside` -> `offside` minimax pool and all other 65 maps -> `default` (`multimap`) pool
+        with automatic RAM deduplication of shared checkpoints.
     """
 
     def __init__(
@@ -1232,6 +1381,7 @@ class V5LiveAgent:
         *,
         ckpt_path: Optional[Union[str, Path]] = None,
         ensemble_json: Optional[Union[str, Path]] = None,
+        router_json: Optional[Union[str, Path]] = None,
         map_slug: str = "offside",
         device: Union[str, torch.device] = "cpu",
         deterministic: bool = True,
@@ -1243,8 +1393,11 @@ class V5LiveAgent:
         specs: Optional[LiveGameSpecs] = None,
         data_dir: Path = DATA_DIR,
     ):
-        if bool(ckpt_path) == bool(ensemble_json):
-            raise ValueError("Provide exactly one of `ckpt_path` or `ensemble_json` to V5LiveAgent.")
+        if ensemble_json is not None and router_json is not None:
+            raise ValueError("Provide at most one of `ensemble_json` or `router_json` to V5LiveAgent.")
+        spec_json = router_json if router_json is not None else ensemble_json
+        if bool(ckpt_path) == bool(spec_json):
+            raise ValueError("Provide exactly one of `ckpt_path`, `ensemble_json`, or `router_json` to V5LiveAgent.")
 
         self.device = torch.device(device)
         self.deterministic = bool(deterministic)
@@ -1257,20 +1410,51 @@ class V5LiveAgent:
         self._override_forbid_farm = forbid_farm
         self._override_strategy_z = strategy_z
 
+        self.is_router: bool = False
+        self.active_route: Optional[str] = None
+        self.route_members: Dict[str, List[_LoadedV5Member]] = {}
+        self.route_weights: Dict[str, np.ndarray] = {}
         self.members: List[_LoadedV5Member] = []
+        self._all_members: List[_LoadedV5Member] = []
         self.ensemble_meta: Dict[str, Any] = {}
-        if ensemble_json is not None:
-            entries, dm_meta = load_deploy_minimax_spec(ensemble_json)
+        model_cache: Dict[Path, Any] = {}
+
+        if spec_json is not None and (router_json is not None or is_deploy_router_json(spec_json)):
+            self.is_router = True
+            route_entries, router_meta = load_deploy_router_spec(spec_json)
+            self.ensemble_meta = router_meta
+            for r_key, entries in route_entries.items():
+                r_members: List[_LoadedV5Member] = []
+                for name, path, weight in entries:
+                    mem = _load_v5_member(name, path, weight, self.device, model_cache=model_cache)
+                    r_members.append(mem)
+                    self._all_members.append(mem)
+                r_weights = np.array([m.weight for m in r_members], dtype=np.float64)
+                r_weights /= float(r_weights.sum())
+                self.route_members[r_key] = r_members
+                self.route_weights[r_key] = r_weights
+        elif spec_json is not None:
+            entries, dm_meta = load_deploy_minimax_spec(spec_json)
             self.ensemble_meta = dm_meta
             for name, path, weight in entries:
-                self.members.append(_load_v5_member(name, path, weight, self.device))
+                mem = _load_v5_member(name, path, weight, self.device, model_cache=model_cache)
+                self.members.append(mem)
+                self._all_members.append(mem)
         else:
             p = _resolve_checkpoint_path(str(ckpt_path), (PROJECT_ROOT, Path.cwd()))
-            self.members.append(_load_v5_member(p.stem, p, 1.0, self.device))
+            mem = _load_v5_member(p.stem, p, 1.0, self.device, model_cache=model_cache)
+            self.members.append(mem)
+            self._all_members.append(mem)
 
-        self.member_names: List[str] = [m.name for m in self.members]
-        self.member_weights: np.ndarray = np.array([m.weight for m in self.members], dtype=np.float64)
-        self.member_weights /= float(self.member_weights.sum())
+        self.oracle_table: V5OracleTable = load_v5_oracle_table(map_slug, data_dir=self.data_dir)
+        self.map_slug: str = self.oracle_table.map_slug or _normalize_map_slug(map_slug)
+
+        if self.is_router:
+            self._activate_route_for_map(self.map_slug)
+        else:
+            self.member_names: List[str] = [m.name for m in self.members]
+            self.member_weights: np.ndarray = np.array([m.weight for m in self.members], dtype=np.float64)
+            self.member_weights /= float(self.member_weights.sum())
 
         self.active_idx: int = 0
         self.hx: Optional[torch.Tensor] = None
@@ -1282,10 +1466,32 @@ class V5LiveAgent:
         self._last_opp_bb_active: bool = False
         self._last_sent_bloon_sig: int = 0
 
-        self.oracle_table: V5OracleTable = load_v5_oracle_table(map_slug, data_dir=self.data_dir)
-        self.map_slug: str = self.oracle_table.map_slug or _normalize_map_slug(map_slug)
         self._ensure_oracle_keys_cached(self.map_slug)
         self.reset_match()
+
+    @property
+    def active_route_label(self) -> str:
+        """Human-readable active route label (`offside` vs `multimap` for routers; `ensemble`/`single` otherwise)."""
+        if self.is_router:
+            return "offside" if self.active_route == "offside" else "multimap"
+        return "ensemble" if len(self.members) > 1 else "single"
+
+    @property
+    def num_unique_loaded_models(self) -> int:
+        """Number of unique `V5DFAGruPolicy` instances held in RAM (verifies shared checkpoint deduplication)."""
+        return len({id(m.model) for m in self._all_members})
+
+    def resolve_route_for_map(self, map_slug: str) -> str:
+        """Return `'offside'` for Offside and `'default'` (`multimap`) for all other 65 maps."""
+        return "offside" if _normalize_map_slug(map_slug) == "offside" else "default"
+
+    def _activate_route_for_map(self, map_slug: str) -> str:
+        route_key = self.resolve_route_for_map(map_slug)
+        self.active_route = route_key
+        self.members = self.route_members[route_key]
+        self.member_names = [m.name for m in self.members]
+        self.member_weights = self.route_weights[route_key]
+        return route_key
 
     @property
     def active_member(self) -> _LoadedV5Member:
@@ -1331,18 +1537,29 @@ class V5LiveAgent:
                     m.map_summary_cache[slug] = map_summary_t
 
     def set_map(self, map_slug: str) -> V5OracleTable:
-        """Switch active map's 128-candidate `oracle_ptr` table and precompute static candidate keys."""
+        """
+        Switch active map's 128-candidate `oracle_ptr` table and precompute static candidate keys.
+        When loaded from a `v5_deploy_router_v1` JSON, also switches the active route (`offside` vs
+        `default`/`multimap`) and re-samples the active member strictly from that route's weights.
+        """
         self.oracle_table = load_v5_oracle_table(map_slug, data_dir=self.data_dir)
         self.map_slug = self.oracle_table.map_slug or _normalize_map_slug(map_slug)
-        self._ensure_oracle_keys_cached(self.map_slug)
+        if self.is_router:
+            self._activate_route_for_map(self.map_slug)
+            self._ensure_oracle_keys_cached(self.map_slug)
+            self.reset_match()
+        else:
+            self._ensure_oracle_keys_cached(self.map_slug)
         return self.oracle_table
 
     def reset_match(self) -> str:
         """
-        Start a new match: sample ONE active checkpoint according to `deploy_minimax.weights`,
-        reset GRU hidden state `(hx, hc)`, reset Semi-MDP wait countdown & reserve intent, and
-        return the sampled member's name.
+        Start a new match: sample ONE active checkpoint according to the active route's (or
+        `deploy_minimax`) weights, reset GRU hidden state `(hx, hc)`, reset Semi-MDP wait
+        countdown & reserve intent, and return the sampled member's name.
         """
+        if self.is_router:
+            self._activate_route_for_map(self.map_slug)
         if len(self.members) == 1:
             self.active_idx = 0
         else:
@@ -1492,6 +1709,7 @@ class V5LiveAgent:
             wait_ticks=_WAIT_TYPE_TO_TICKS.get(int(act_type), 1),
             value_est=float(value_est),
             active_member=self.active_member.name,
+            active_route=(self.active_route_label if self.is_router else ""),
         )
 
         # 0..2: Wait1 / Wait4 / Wait12
@@ -1672,6 +1890,7 @@ class V5LiveAgent:
                     wait_ticks=self.wait_ticks_rem + 1,
                     value_est=0.5,
                     active_member=self.active_member.name,
+                    active_route=(self.active_route_label if self.is_router else ""),
                     sleeping=True,
                 ),
                 obs_np,

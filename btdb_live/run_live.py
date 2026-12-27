@@ -27,10 +27,12 @@ import cv2
 import numpy as np
 import torch
 
-# Ensure repo root is importable
+# Ensure repo root is importable (also supports direct `python btdb_live/run_live.py` execution)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+if __package__ in (None, ""):
+    __package__ = "btdb_live"
 
 from rl.train_ppo import OffsideDFAGruPolicy, UniversalDFAGruPolicy, V3_OBS_DIM
 
@@ -108,7 +110,8 @@ def main() -> None:
     ap.add_argument("--arch", choices=["auto", "v2", "v3", "v5"], default="auto", help="Policy architecture (default: auto; use 'v5' for 1102-dim oracle_ptr)")
     ap.add_argument("--ckpt", type=str, default="", help="Path to legacy v2/v3 GRU policy .pt checkpoint (or fallback for --arch v5)")
     ap.add_argument("--v5-ckpt", type=str, default="", help="Path to V5 1102/1103-dim oracle_ptr .pt checkpoint")
-    ap.add_argument("--v5-ensemble-json", type=str, default="", help="Path to payoff_*_deploy_minimax.json for V5 deploy_minimax ensemble mode")
+    ap.add_argument("--v5-ensemble-json", type=str, default="", help="Path to deploy_bundle.json, payoff_*_deploy_minimax.json, or v5_deploy_router_v1 JSON")
+    ap.add_argument("--v5-router-json", type=str, default="", help="Alias for --v5-ensemble-json pointing to a v5_deploy_router_v1 map-aware router JSON")
     ap.add_argument("--map-slug", type=str, default="offside", help="Map slug for V5 oracle_ptr table (default: offside)")
     ap.add_argument("--disable-reserve", action="store_true", default=None, help="Force-mask V5 Reserve actions 18..23 (default: follow checkpoint metadata)")
     ap.add_argument("--mode", choices=["auto", "practice", "private"], default="auto", help="Match mode")
@@ -148,7 +151,10 @@ def main() -> None:
     device = torch.device("cpu" if (args.cpu or not torch.cuda.is_available()) else "cuda")
 
     specs = load_specs()
-    use_v5 = (args.arch == "v5") or bool(args.v5_ckpt) or bool(args.v5_ensemble_json)
+    if args.v5_ensemble_json and args.v5_router_json:
+        ap.error("Provide at most one of --v5-ensemble-json or --v5-router-json")
+    v5_spec_json = args.v5_router_json or args.v5_ensemble_json
+    use_v5 = (args.arch == "v5") or bool(args.v5_ckpt) or bool(v5_spec_json)
     v5_agent: Optional[V5LiveAgent] = None
     policy = None
     is_v3_policy = False
@@ -157,14 +163,15 @@ def main() -> None:
     initial_map_slug = args.map if args.map != "auto" else args.map_slug
 
     if use_v5:
-        v5_ckpt = args.v5_ckpt or (args.ckpt if not args.v5_ensemble_json else "")
-        if not v5_ckpt and not args.v5_ensemble_json:
-            ap.error("--arch v5 requires --v5-ckpt <path> (or --ckpt) or --v5-ensemble-json <path>")
-        src_desc = args.v5_ensemble_json if args.v5_ensemble_json else v5_ckpt
+        v5_ckpt = args.v5_ckpt or (args.ckpt if not v5_spec_json else "")
+        if not v5_ckpt and not v5_spec_json:
+            ap.error("--arch v5 requires --v5-ckpt <path> (or --ckpt), --v5-ensemble-json <path>, or --v5-router-json <path>")
+        src_desc = v5_spec_json if v5_spec_json else v5_ckpt
         print(f"[btdb_live] Loading V5 oracle_ptr agent: {src_desc} on {device} (map_slug={initial_map_slug})")
         v5_agent = V5LiveAgent(
-            ckpt_path=(v5_ckpt if not args.v5_ensemble_json else None),
+            ckpt_path=(v5_ckpt if not v5_spec_json else None),
             ensemble_json=(args.v5_ensemble_json if args.v5_ensemble_json else None),
+            router_json=(args.v5_router_json if args.v5_router_json else None),
             map_slug=initial_map_slug,
             device=device,
             deterministic=deterministic,
@@ -222,8 +229,13 @@ def main() -> None:
         if v5_agent is not None
         else ("v3-Universal" if is_v3_policy else "v2-Offside")
     )
+    route_tag = (
+        f" | Route={v5_agent.active_route_label} | Member={v5_agent.active_member.name}"
+        if (v5_agent is not None and v5_agent.is_router)
+        else ""
+    )
     print(
-        f"[btdb_live] Arch={arch_label} | Mode={args.mode}"
+        f"[btdb_live] Arch={arch_label}{route_tag} | Mode={args.mode}"
         f"{' (OLD SCHOOL)' if args.old_school else ''} | Map={map_profile.slug} | Side={args.side} | "
         f"HoverVerify={hover_verify} | TemporalTrack={use_temporal}({args.track_hz:.0f}Hz) | "
         f"Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
@@ -307,6 +319,11 @@ def main() -> None:
                                 f"[btdb_live] Auto-detected map='{map_profile.name}' (corr={det_score:.3f}, "
                                 f"side={player_side}, empirical_lut={map_profile.has_empirical_terrain})"
                             )
+                            if v5_agent is not None and v5_agent.is_router:
+                                print(
+                                    f"[btdb_live] Map-Router active: Map={map_profile.slug} | "
+                                    f"Route={v5_agent.active_route_label} | Member={v5_agent.active_member.name}"
+                                )
                             map_resolved = True
                         except Exception as e:
                             print(f"[btdb_live] Auto-map load fallback ({det_slug}): {e}")

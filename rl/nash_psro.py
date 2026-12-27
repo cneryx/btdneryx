@@ -1096,11 +1096,427 @@ def solve_restricted_minimax_deploy(
     return out
 
 
+def _solve_basin_floored_fw_fallback(
+    M_AS: np.ndarray,
+    active_groups_local: Sequence[Sequence[int]],
+    eps: float,
+    n_iters: int = 3000,
+) -> Optional[np.ndarray]:
+    """
+    Pure-NumPy Frank-Wolfe fallback for the basin-floored minimax LP over disjoint basins:
+      min_{p in Delta(S)} max_{a in A} (M_AS @ p)_a
+      subject to sum_{j in G_b} p_j >= eps  for all b.
+
+    Uses the exact linear minimization oracle (LMO) on the basin-floored simplex over a
+    smooth LogSumExp surrogate of `max_a (M_AS @ p)_a`. Every iterate is strictly feasible.
+    """
+    _, ns = M_AS.shape
+    nb = len(active_groups_local)
+    all_members = [j for grp in active_groups_local for j in grp]
+    if len(all_members) != len(set(all_members)):
+        return None
+    rem_mass = 1.0 - float(nb) * float(eps)
+    if rem_mass < -1e-12:
+        return None
+    rem_mass = max(0.0, rem_mass)
+
+    # Feasible interior initialization
+    p = np.zeros((ns,), dtype=np.float64)
+    for grp in active_groups_local:
+        g_arr = np.asarray(grp, dtype=np.int64)
+        p[g_arr] += float(eps) / float(g_arr.size)
+    p += rem_mass / float(ns)
+
+    best_p = p.copy()
+    best_v = float(np.max(M_AS @ p))
+
+    for t in range(int(n_iters)):
+        # Smoothly sharpen temperature tau from 0.05 -> 0.002
+        frac = float(t) / float(max(1, int(n_iters) - 1))
+        tau = 0.05 * ((0.002 / 0.05) ** frac)
+        u = M_AS @ p
+        u_max = float(np.max(u))
+        if u_max < best_v:
+            best_v = u_max
+            best_p = p.copy()
+
+        z = (u - u_max) / tau
+        e = np.exp(np.clip(z, -60.0, 0.0))
+        q = e / float(np.sum(e))
+        grad = q @ M_AS  # shape (ns,)
+
+        # Exact LMO over disjoint-basin-floored simplex
+        s = np.zeros((ns,), dtype=np.float64)
+        for grp in active_groups_local:
+            best_j = min(grp, key=lambda j: float(grad[j]))
+            s[best_j] += float(eps)
+        global_best_j = int(np.argmin(grad))
+        s[global_best_j] += rem_mass
+
+        gamma = 2.0 / float(t + 2)
+        p = (1.0 - gamma) * p + gamma * s
+
+    final_v = float(np.max(M_AS @ p))
+    if final_v < best_v:
+        best_p = p
+    best_p = np.clip(best_p, 0.0, None)
+    ps = float(np.sum(best_p))
+    return (best_p / ps) if ps > 0.0 else None
+
+
+def _solve_basin_floored_lp_once(
+    M_AS: np.ndarray,
+    active_groups_local: Sequence[Sequence[int]],
+    eps: float,
+    *,
+    allow_scipy: bool = True,
+    allow_simplex: bool = True,
+) -> Tuple[Optional[np.ndarray], Optional[float], str]:
+    """
+    Solves the exact basin-floored minimax LP for a fixed floor `eps >= 0`:
+      min_{p in Delta(S), v}  v
+      subject to  M_AS @ p <= v * 1_na
+                  sum_{j in G_b} p_j >= eps   for every active basin G_b.
+
+    Tries:
+      1. `scipy.optimize.linprog(..., method="highs")` if available,
+      2. Pure-NumPy exact Two-Phase Simplex (`_simplex_min_lp`),
+      3. Pure-NumPy Frank-Wolfe LMO fallback on disjoint basins.
+    Returns `(p_sub, v, solver_name)` or `(None, None, "infeasible")`.
+    """
+    na, ns = M_AS.shape
+    nb = len(active_groups_local)
+    eps_f = float(eps)
+
+    def _validate_sol(raw_p: np.ndarray) -> Optional[Tuple[np.ndarray, float]]:
+        p_c = np.clip(np.asarray(raw_p, dtype=np.float64).reshape(-1), 0.0, None)
+        if p_c.shape != (ns,):
+            return None
+        p_c = np.where(p_c < 1e-12, 0.0, p_c)
+        s_p = float(np.sum(p_c))
+        if s_p <= 1e-12:
+            return None
+        p_c = p_c / s_p
+        for grp in active_groups_local:
+            if float(np.sum(p_c[list(grp)])) < eps_f - 1e-7:
+                return None
+        v_c = float(np.max(M_AS @ p_c))
+        return p_c, v_c
+
+    # 1. Exact LP via scipy HiGHS (if installed)
+    if allow_scipy:
+        try:
+            from scipy.optimize import linprog  # type: ignore
+
+            c = np.zeros((ns + 1,), dtype=np.float64)
+            c[ns] = 1.0
+            A_ub = np.zeros((na + nb, ns + 1), dtype=np.float64)
+            b_ub = np.zeros((na + nb,), dtype=np.float64)
+            A_ub[:na, :ns] = M_AS
+            A_ub[:na, ns] = -1.0
+            for b_i, grp in enumerate(active_groups_local):
+                for loc_j in grp:
+                    A_ub[na + b_i, loc_j] = -1.0
+                b_ub[na + b_i] = -eps_f
+            A_eq = np.zeros((1, ns + 1), dtype=np.float64)
+            A_eq[0, :ns] = 1.0
+            b_eq = np.array([1.0], dtype=np.float64)
+            bounds = [(0.0, None)] * ns + [(None, None)]
+            res = linprog(c=c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=bounds, method="highs")
+            if res.success and res.x is not None:
+                val = _validate_sol(res.x[:ns])
+                if val is not None:
+                    return val[0], val[1], "scipy_highs"
+            elif int(getattr(res, "status", -1)) == 2:
+                return None, None, "infeasible"
+        except ImportError:
+            pass
+        except Exception:
+            pass
+
+    # 2. Exact Two-Phase Simplex LP in pure NumPy
+    # Variable substitution u = v + 1.0 >= 1.0 guarantees strictly positive RHS b_eq > 0:
+    #   -M_AS @ p + u * 1_na - s_att = 1_na
+    #    1_ns^T p                    = 1.0
+    #    G @ p               - s_bas = eps * 1_nb
+    if allow_simplex:
+        n_vars = ns + 1 + na + nb
+        m_rows = na + 1 + nb
+        A_eq = np.zeros((m_rows, n_vars), dtype=np.float64)
+        b_eq = np.zeros((m_rows,), dtype=np.float64)
+        A_eq[:na, :ns] = -M_AS
+        A_eq[:na, ns] = 1.0
+        A_eq[:na, ns + 1 : ns + 1 + na] = -np.eye(na, dtype=np.float64)
+        b_eq[:na] = 1.0
+        A_eq[na, :ns] = 1.0
+        b_eq[na] = 1.0
+        for b_i, grp in enumerate(active_groups_local):
+            for loc_j in grp:
+                A_eq[na + 1 + b_i, loc_j] = 1.0
+            A_eq[na + 1 + b_i, ns + 1 + na + b_i] = -1.0
+            b_eq[na + 1 + b_i] = eps_f
+        c_lp = np.zeros((n_vars,), dtype=np.float64)
+        c_lp[ns] = 1.0
+        sol = _simplex_min_lp(c_lp, A_eq, b_eq)
+        if sol is not None:
+            val = _validate_sol(sol[:ns])
+            if val is not None:
+                return val[0], val[1], "simplex_lp"
+
+    # 3. Pure-NumPy Frank-Wolfe fallback (disjoint basins)
+    p_fw = _solve_basin_floored_fw_fallback(M_AS, active_groups_local, eps_f)
+    if p_fw is not None:
+        val = _validate_sol(p_fw)
+        if val is not None:
+            return val[0], val[1], "frank_wolfe"
+
+    return None, None, "infeasible"
+
+
+def solve_basin_floored_deploy_minimax(
+    payoff_matrix: np.ndarray,
+    eligible_indices: Sequence[int],
+    basin_groups: Mapping[str, Sequence[int]],
+    *,
+    min_basin_weight: float = 0.10,
+    max_penalty_pp: float = 2.0,
+    attacker_indices: Optional[Sequence[int]] = None,
+    names: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Solves the Targeted Orthogonal Basin-Floor Restricted-Support Minimax Deployment LP:
+      min_{p in Delta(S), v}  v
+      subject to  M_{A, S} p <= v * 1_A
+                  sum_{i in G_b} p_i >= eps   for every active orthogonal basin G_b
+
+    while capping the minimax attacker WR penalty `(v_floored - v_unconstrained) * 100.0 <= max_penalty_pp`:
+      1. Solves the exact unconstrained LP `solve_restricted_minimax_deploy(...)`.
+      2. Fast path: if the unconstrained solution already satisfies `sum_{i in G_b} p_i >= min_basin_weight - 1e-9`
+         for every active basin, returns it directly (`basin_floor_applied=False, lp_penalty_pp=0.0`).
+      3. Otherwise solves the exact basin-floored LP at `eps = min_basin_weight`.
+      4. If `(v_floored - v_base) * 100.0 > max_penalty_pp`, runs a 20-step exact binary search on
+         `eps in [0.0, min_basin_weight]` to find the largest feasible `eps*` with LP penalty `<= max_penalty_pp`.
+
+    Raises `ValueError` if `min_basin_weight` is invalid or infeasible (e.g. `len(active_basins) * min_basin_weight > 1.0`).
+    """
+    M = _validate_and_symmetrize_payoff(payoff_matrix)
+    k = M.shape[0]
+    if k == 0:
+        raise ValueError("payoff_matrix must be non-empty")
+
+    S = list(dict.fromkeys(int(i) for i in eligible_indices))
+    if not S:
+        raise ValueError("eligible_indices must be non-empty")
+    for idx in S:
+        if idx < 0 or idx >= k:
+            raise ValueError(f"eligible index {idx} out of bounds for matrix size {k}")
+
+    if attacker_indices is None:
+        A = list(range(k))
+    else:
+        A = list(dict.fromkeys(int(i) for i in attacker_indices))
+        if not A:
+            raise ValueError("attacker_indices must be non-empty")
+        for idx in A:
+            if idx < 0 or idx >= k:
+                raise ValueError(f"attacker index {idx} out of bounds for matrix size {k}")
+
+    labels: Optional[List[str]] = None
+    if names is not None:
+        labels = [str(nm) for nm in names]
+        if len(labels) != k:
+            raise ValueError(f"Expected {k} strategy names, got {len(labels)}")
+
+    eps_req = float(min_basin_weight)
+    if not math.isfinite(eps_req) or eps_req < 0.0 or eps_req > 1.0:
+        raise ValueError(f"min_basin_weight must lie in [0, 1], got {min_basin_weight!r}")
+    cap_pp = float(max_penalty_pp)
+    if not math.isfinite(cap_pp) or cap_pp < 0.0:
+        raise ValueError(f"max_penalty_pp must be finite and >= 0, got {max_penalty_pp!r}")
+
+    eligible_set = set(S)
+    global_to_local = {g_i: l_i for l_i, g_i in enumerate(S)}
+    active_basins_global: Dict[str, List[int]] = {}
+    active_basins_local: Dict[str, List[int]] = {}
+    for raw_name, raw_idxs in (basin_groups or {}).items():
+        b_name = str(raw_name)
+        dedup_valid: List[int] = []
+        seen_b: set[int] = set()
+        for raw_i in raw_idxs:
+            idx = int(raw_i)
+            if idx < 0 or idx >= k:
+                raise ValueError(f"basin '{b_name}' index {idx} out of bounds for matrix size {k}")
+            if idx in eligible_set and idx not in seen_b:
+                seen_b.add(idx)
+                dedup_valid.append(idx)
+        if dedup_valid:
+            active_basins_global[b_name] = dedup_valid
+            active_basins_local[b_name] = [global_to_local[idx] for idx in dedup_valid]
+
+    nb = len(active_basins_local)
+    if nb > 0 and eps_req > 0.0:
+        all_local = [j for grp in active_basins_local.values() for j in grp]
+        is_disjoint = len(all_local) == len(set(all_local))
+        if is_disjoint and float(nb) * eps_req > 1.0 + 1e-12:
+            raise ValueError(
+                f"Infeasible basin floor: {nb} active basins * min_basin_weight={eps_req:g} "
+                f"= {nb * eps_req:.6f} > 1.0"
+            )
+
+    # Step 1: Exact unconstrained restricted-support minimax LP
+    base = solve_restricted_minimax_deploy(M, eligible_indices=S, attacker_indices=A, names=labels)
+    v_base = float(base["minimax_attacker_wr"])
+    w_base = np.asarray(base["weights"], dtype=np.float64)
+    p_base_sub = np.array([w_base[g_i] for g_i in S], dtype=np.float64)
+
+    def _build_output(
+        p_sub: np.ndarray,
+        solver_name: str,
+        *,
+        basin_floor_applied: bool,
+        effective_eps: float,
+        base_passthrough: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        weights = np.zeros((k,), dtype=np.float64)
+        for loc_i, glob_i in enumerate(S):
+            weights[glob_i] = float(p_sub[loc_i])
+        M_AS_local = M[np.ix_(A, S)]
+        att_wrs = M_AS_local @ p_sub
+        worst_local = int(np.argmax(att_wrs))
+        worst_attacker_idx = int(A[worst_local])
+        minimax_wr = float(att_wrs[worst_local])
+        s2 = float(np.sum(np.square(p_sub, dtype=np.float64)))
+        eff_support = (1.0 / s2) if s2 > 0.0 else 0.0
+        lp_penalty_pp = 0.0 if not basin_floor_applied else max(0.0, (minimax_wr - v_base) * 100.0)
+        basin_weights = {
+            b_name: float(np.sum(weights[g_idxs])) for b_name, g_idxs in active_basins_global.items()
+        }
+
+        out: Dict[str, Any] = {
+            "weights": weights,
+            "minimax_attacker_wr": minimax_wr,
+            "worst_attacker_idx": worst_attacker_idx,
+            "eff_support": eff_support,
+            "eligible_indices": list(S),
+            "attacker_indices": list(A),
+            "attacker_wrs": att_wrs,
+            "attacker_wr_by_idx": {int(a_i): float(wr) for a_i, wr in zip(A, att_wrs.tolist())},
+            "unconstrained_minimax_attacker_wr": v_base,
+            "lp_penalty_pp": float(lp_penalty_pp),
+            "basin_floor_applied": bool(basin_floor_applied),
+            "requested_min_basin_weight": float(eps_req),
+            "effective_min_basin_weight": float(effective_eps),
+            "max_penalty_pp": float(cap_pp),
+            "basin_weights": basin_weights,
+            "active_basin_groups": {b_name: list(g_idxs) for b_name, g_idxs in active_basins_global.items()},
+            "solver": str(solver_name),
+        }
+        if base_passthrough is not None:
+            out["attacker_weights"] = base_passthrough["attacker_weights"]
+            out["q_star"] = base_passthrough["q_star"]
+            out["dual_value"] = float(base_passthrough["dual_value"])
+            out["duality_gap"] = float(base_passthrough["duality_gap"])
+        if labels is not None:
+            out["weights_by_name"] = {labels[i]: float(weights[i]) for i in range(k)}
+            out["attacker_wr_by_name"] = {labels[a_i]: float(wr) for a_i, wr in zip(A, att_wrs.tolist())}
+            out["worst_attacker_name"] = labels[worst_attacker_idx]
+            out["eligible_names"] = [labels[i] for i in S]
+            out["attacker_names"] = [labels[i] for i in A]
+            out["active_basin_names"] = {
+                b_name: [labels[i] for i in g_idxs] for b_name, g_idxs in active_basins_global.items()
+            }
+            if base_passthrough is not None and "attacker_weights_by_name" in base_passthrough:
+                out["attacker_weights_by_name"] = dict(base_passthrough["attacker_weights_by_name"])
+        return out
+
+    # Step 2: Fast path if unconstrained LP already satisfies every active basin floor
+    if nb == 0 or eps_req <= 0.0:
+        return _build_output(
+            p_base_sub,
+            str(base["solver"]),
+            basin_floor_applied=False,
+            effective_eps=eps_req,
+            base_passthrough=base,
+        )
+
+    base_satisfies_all = all(
+        float(np.sum(w_base[g_idxs])) >= eps_req - 1e-9 for g_idxs in active_basins_global.values()
+    )
+    if base_satisfies_all:
+        return _build_output(
+            p_base_sub,
+            str(base["solver"]),
+            basin_floor_applied=False,
+            effective_eps=eps_req,
+            base_passthrough=base,
+        )
+
+    # Step 3: Solve exact basin-floored LP at requested eps = min_basin_weight
+    M_AS = M[np.ix_(A, S)]
+    active_groups_list = list(active_basins_local.values())
+    p_req, v_req, solver_req = _solve_basin_floored_lp_once(M_AS, active_groups_list, eps_req)
+    if p_req is None or v_req is None:
+        raise ValueError(
+            f"Infeasible basin floor constraints for min_basin_weight={eps_req:g} across {nb} active basins"
+        )
+
+    pen_req_pp = max(0.0, (v_req - v_base) * 100.0)
+    if pen_req_pp <= cap_pp + 1e-9:
+        return _build_output(
+            p_req,
+            solver_req,
+            basin_floor_applied=True,
+            effective_eps=eps_req,
+        )
+
+    # Step 4: Enforce max_penalty_pp cap via 20-step exact binary search on eps in [0.0, min_basin_weight]
+    if cap_pp <= 0.0:
+        return _build_output(
+            p_base_sub,
+            str(base["solver"]),
+            basin_floor_applied=False,
+            effective_eps=0.0,
+            base_passthrough=base,
+        )
+
+    lo = 0.0
+    hi = eps_req
+    best_eps = 0.0
+    best_p = p_base_sub
+    best_solver = str(base["solver"])
+    for _ in range(20):
+        mid = 0.5 * (lo + hi)
+        p_mid, v_mid, solver_mid = _solve_basin_floored_lp_once(M_AS, active_groups_list, mid)
+        if p_mid is not None and v_mid is not None and (v_mid - v_base) * 100.0 <= cap_pp:
+            lo = mid
+            best_eps = mid
+            best_p = p_mid
+            best_solver = solver_mid
+        else:
+            hi = mid
+
+    if best_eps <= 0.0:
+        return _build_output(
+            p_base_sub,
+            str(base["solver"]),
+            basin_floor_applied=False,
+            effective_eps=0.0,
+            base_passthrough=base,
+        )
+
+    return _build_output(
+        best_p,
+        best_solver,
+        basin_floor_applied=True,
+        effective_eps=best_eps,
+    )
+
+
 def _serialize_deploy_minimax(
     dm: Mapping[str, Any],
     names: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
-    """Converts a `solve_restricted_minimax_deploy` dict into a JSON-safe payload for `meta.deploy_minimax`."""
+    """Converts a `solve_restricted_minimax_deploy` (or basin-floored) dict into a JSON-safe payload."""
     raw_w = dm.get("weights")
     if isinstance(raw_w, Mapping):
         weights_out: Any = {str(k_w): round(float(v_w), 8) for k_w, v_w in raw_w.items()}
@@ -1180,6 +1596,40 @@ def _serialize_deploy_minimax(
             out["attacker_wr_vs_deploy"] = {
                 str(i): round(float(wr), 6) for i, wr in zip(attacker_indices, a_wrs.tolist())
             }
+
+    # Optional Targeted Orthogonal Basin-Floor metadata fields
+    if "unconstrained_minimax_attacker_wr" in dm and dm["unconstrained_minimax_attacker_wr"] is not None:
+        u_wr = float(dm["unconstrained_minimax_attacker_wr"])
+        out["unconstrained_minimax_attacker_wr"] = round(u_wr, 6)
+        out["unconstrained_minimax_attacker_wr_pct"] = round(100.0 * u_wr, 4)
+    if "lp_penalty_pp" in dm and dm["lp_penalty_pp"] is not None:
+        out["lp_penalty_pp"] = round(float(dm["lp_penalty_pp"]), 4)
+    if "basin_floor_applied" in dm and dm["basin_floor_applied"] is not None:
+        out["basin_floor_applied"] = bool(dm["basin_floor_applied"])
+    if "requested_min_basin_weight" in dm and dm["requested_min_basin_weight"] is not None:
+        out["requested_min_basin_weight"] = round(float(dm["requested_min_basin_weight"]), 6)
+    if "effective_min_basin_weight" in dm and dm["effective_min_basin_weight"] is not None:
+        out["effective_min_basin_weight"] = round(float(dm["effective_min_basin_weight"]), 6)
+    if "max_penalty_pp" in dm and dm["max_penalty_pp"] is not None:
+        out["max_penalty_pp"] = round(float(dm["max_penalty_pp"]), 4)
+    if "basin_weights" in dm and isinstance(dm["basin_weights"], Mapping):
+        out["basin_weights"] = {str(k_b): round(float(v_b), 8) for k_b, v_b in dm["basin_weights"].items()}
+    if "active_basin_groups" in dm and isinstance(dm["active_basin_groups"], Mapping):
+        out["active_basin_groups"] = {
+            str(k_b): [int(i) for i in v_b] for k_b, v_b in dm["active_basin_groups"].items()
+        }
+    if "active_basin_names" in dm and isinstance(dm["active_basin_names"], Mapping):
+        out["active_basin_names"] = {
+            str(k_b): [str(x) for x in v_b] for k_b, v_b in dm["active_basin_names"].items()
+        }
+    elif (
+        "active_basin_groups" in out
+        and names is not None
+        and all(0 <= i < len(names) for grp in out["active_basin_groups"].values() for i in grp)
+    ):
+        out["active_basin_names"] = {
+            str(k_b): [str(names[i]) for i in v_b] for k_b, v_b in out["active_basin_groups"].items()
+        }
     return out
 
 
@@ -1543,6 +1993,7 @@ def export_v5_payoff_json(
     exact_nash_lp: Optional[Mapping[str, Any]] = None,
     neural_only_qre: Optional[Mapping[str, Any]] = None,
     deploy_minimax: Optional[Mapping[str, Any]] = None,
+    deploy_minimax_basin_floored: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Exports a payoff JSON file 100% schema-compatible with:
@@ -1692,6 +2143,14 @@ def export_v5_payoff_json(
         meta_out["neural_only_qre"] = dict(neural_only_qre)
     if deploy_minimax is not None:
         meta_out["deploy_minimax"] = _serialize_deploy_minimax(deploy_minimax, labels)
+    if deploy_minimax_basin_floored is not None:
+        meta_out["deploy_minimax_basin_floored"] = _serialize_deploy_minimax(
+            deploy_minimax_basin_floored, labels
+        )
+    elif isinstance(meta_out.get("deploy_minimax_basin_floored"), Mapping):
+        meta_out["deploy_minimax_basin_floored"] = _serialize_deploy_minimax(
+            meta_out["deploy_minimax_basin_floored"], labels
+        )
 
     payload: Dict[str, Any] = {
         "timestamp_utc": _utc_now(),
