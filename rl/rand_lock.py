@@ -247,8 +247,12 @@ class RandLockController:
         if str(schedule).lower() not in ("cosine", "linear"):
             raise ValueError(f"Unsupported schedule '{schedule}'; expected 'cosine' or 'linear'")
 
-        # Hard Priority #4 invariant: >= 400 unlocked full-rules updates at the end!
-        req_unlocked = max(MIN_FINAL_UNLOCKED_UPDATES, int(min_final_unlocked_updates))
+        # Enforce requested final unlocked full-rules tail (default MIN_FINAL_UNLOCKED_UPDATES = 400).
+        if int(min_final_unlocked_updates) < 0:
+            raise ValueError(
+                f"min_final_unlocked_updates must be >= 0, got {min_final_unlocked_updates}"
+            )
+        req_unlocked = int(min_final_unlocked_updates)
         final_unlocked = int(total_updates) - int(anneal_end)
         if final_unlocked < req_unlocked:
             raise ValueError(

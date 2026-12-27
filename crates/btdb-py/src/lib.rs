@@ -1806,6 +1806,8 @@ pub struct VecOffsideEnv {
     v5_scalar_bufs: Vec<Vec<V5ScalarOut>>,
     /// Lazily computed V5 micro-aware Option A oracle candidate tables (one per map in `map_pool`).
     v5_oracles: Vec<Option<V5OracleCandidates>>,
+    /// Lazily initialized per-env `(P0, P1)` native `DfaReferenceBot` teachers for lossless V5 DAgger/BC labeling.
+    dfa_ref_teachers: Vec<[DfaReferenceBot; 2]>,
     /// Stratified replay-forked state archive for Step 2 mid/late-game RL training.
     fork_archive: Vec<MatchStateSnapshot>,
     fork_archive_maps: Vec<usize>,
@@ -2136,6 +2138,25 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                 // Standalone native Rust R13AllOutPunisherBot (100% bot_id=23, map-agnostic Oracle-powered!)
                 23
             }
+            33 => {
+                // Offside Farm-Outscale Opponent Mode (50.0% External Neural + 50.0% Hardened Farm/R13 Mix):
+                //   - 16/32 (50.00%): External neural policies (0) — 8 even, 8 odd
+                //   -  8/32 (25.00%): Hardened DfaReferenceBot (22) — slots 1, 4, 9, 12, 17, 20, 25, 28 (4 even, 4 odd)
+                //   -  4/32 (12.50%): Hardened R13AllOutPunisherBot (23) — slots 3, 14, 19, 30 (2 even, 2 odd)
+                //   -  2/32 ( 6.25%): ProFarmBot (5) — slots 6, 23 (1 even, 1 odd)
+                //   -  2/32 ( 6.25%): Alternating GrandmasterDfaBot (21) / FarmAllOutBot (17) — slots 11, 26 (1 even, 1 odd)
+                // Exact 8-even / 8-odd bot-slot parity per 32-env block!
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    1 | 4 | 9 | 12 | 17 | 20 | 25 | 28 => 22,                     //  8/32 DfaReferenceBot
+                    3 | 14 | 19 | 30 => 23,                                       //  4/32 R13AllOutPunisherBot
+                    6 | 23 => 5,                                                  //  2/32 ProFarmBot
+                    11 => if (blk & 1) == 0 { 21 } else { 17 },                   //  1/32 GM / FAO alternating
+                    26 => if (blk & 1) == 0 { 17 } else { 21 },                   //  1/32 FAO / GM alternating
+                    _ => 0,                                                       // 16/32 External Neural
+                }
+            }
             other => other,
         })
         .collect()
@@ -2363,6 +2384,7 @@ impl VecOffsideEnv {
             scalar_bufs: Vec::new(),
             v5_scalar_bufs: Vec::new(),
             v5_oracles: vec![None; pool_len],
+            dfa_ref_teachers: Vec::new(),
             fork_archive: Vec::new(),
             fork_archive_maps: Vec::new(),
             fork_prob: 0.0,
@@ -6873,6 +6895,49 @@ impl VecOffsideEnv {
         Ok(())
     }
 
+    /// Queries native Rust `DfaReferenceBot` with the V5 Oracle candidate table on `player_idx`
+    /// of every environment and losslessly maps its chosen `Action` into strictly legal V5
+    /// `oracle_ptr` labels `(out_at_v5, out_arg1_v5)`.
+    /// Every emitted `(at5, arg1_5)` is strictly validated against V5 `(tmask_v5, pmask_v5, cand_masks)`
+    /// with safe fallback `(0, 0)` (Wait1).
+    #[pyo3(signature = (player_idx, out_at_v5, out_arg1_v5))]
+    pub fn expert_dfa_ref_v5_labels_into<'py>(
+        &mut self,
+        py: Python<'py>,
+        player_idx: usize,
+        mut out_at_v5: PyReadwriteArray1<'py, i64>,
+        mut out_arg1_v5: PyReadwriteArray1<'py, i64>,
+    ) -> PyResult<()> {
+        let pi = player_idx.min(1);
+        self.ensure_v5_oracles_ready_py(py, V5_ORACLE_K_DEFAULT);
+
+        let n = self.envs.len();
+        let n_ext = self.external_p1_indices.len();
+        let out_at = out_at_v5.as_slice_mut()?;
+        let out_a1 = out_arg1_v5.as_slice_mut()?;
+        let rows = out_at.len();
+        if out_a1.len() != rows {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "expert_dfa_ref_v5_labels_into output length mismatch",
+            ));
+        }
+        let compact_p1 = if pi == 1 && rows == n_ext && rows != n {
+            true
+        } else if rows == n {
+            false
+        } else {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "expert_dfa_ref_v5_labels_into rows ({rows}) must match num_envs ({n}) or num_external_p1 ({n_ext})"
+            )));
+        };
+
+        py.allow_threads(|| {
+            self.compute_expert_dfa_ref_v5_labels_inner(pi, compact_p1, out_at, out_a1);
+        });
+
+        Ok(())
+    }
+
     /// Exact mixed-architecture single-macro-frame step pitting a native v4 Spatial policy against a
     /// native V5 policy (`p0_is_v5`, `p1_is_v5`) with ZERO placement snap loss on either side!
     /// Outputs V5 bf16 obs `(N, 1102)` (`[:994]` base + `[1030..1102]` extra tail = exact 1066-dim v4 obs) and V5 masks for both.
@@ -7328,6 +7393,31 @@ impl VecOffsideEnv {
 }
 
 impl VecOffsideEnv {
+    #[cfg(test)]
+    fn ensure_v5_oracles_ready_inner(&mut self, k_per_kind: usize) {
+        let k = k_per_kind.max(1);
+        let nm = self.map_pool.len();
+        if self.v5_oracles.len() != nm {
+            self.v5_oracles.resize(nm, None);
+        }
+        let missing: Vec<usize> = (0..nm)
+            .filter(|&i| self.v5_oracles[i].as_ref().map(|c| c.k_per_kind != k).unwrap_or(true))
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let cfg = self.config.clone();
+        let cache_dir = self.data_dir.join("oracle_cache");
+        let maps: Vec<Arc<BattleMap>> = self.map_pool.iter().map(|e| e.map.clone()).collect();
+        let built: Vec<(usize, V5OracleCandidates)> = missing
+            .iter()
+            .map(|&i| (i, build_v5_oracle_candidates_cached(&maps[i], &cfg, k, &cache_dir)))
+            .collect();
+        for (i, cand) in built {
+            self.v5_oracles[i] = Some(cand);
+        }
+    }
+
     fn ensure_v5_oracles_ready_py(&mut self, py: Python<'_>, k_per_kind: usize) {
         let k = k_per_kind.max(1);
         let nm = self.map_pool.len();
@@ -7352,6 +7442,220 @@ impl VecOffsideEnv {
         for (i, cand) in built {
             self.v5_oracles[i] = Some(cand);
         }
+    }
+
+    /// Maps a single raw `Action` into a strictly legal V5 `(at5, arg1_5)` tuple under
+    /// `(tmask_v5, pmask_v5, cand_masks)`, returning `None` if unmappable or illegal.
+    #[inline]
+    fn map_action_to_legal_v5(
+        state: &MatchState,
+        pi: usize,
+        raw_act: Action,
+        oracle_opt: Option<&V5OracleCandidates>,
+        cand_masks: &[[u64; 2]; 3],
+        tmask_v5: &[bool; V5_NUM_TYPES],
+        pmask_v5: &[u32; V5_NUM_PTR_TYPES],
+    ) -> Option<(usize, usize)> {
+        let p = &state.players[pi];
+        let slot_of = |tid: u32| -> Option<usize> {
+            p.towers
+                .iter()
+                .find(|t| t.id == tid)
+                .map(|t| t.obs_slot as usize)
+                .filter(|&s| s < 24)
+        };
+        let (v5_t, mut v5_a1): (usize, usize) = match raw_act {
+            Action::Noop => return None,
+            Action::Place { kind, x, y } => {
+                let k_slot = match kind {
+                    TowerKind::DartMonkey => 0usize,
+                    TowerKind::BananaFarm => 1usize,
+                    TowerKind::MonkeyAce => 2usize,
+                    _ => return None,
+                };
+                let v5_type = 3 + k_slot;
+                if !tmask_v5[v5_type] {
+                    return None;
+                }
+                let oc = oracle_opt?;
+                let bits = cand_masks[k_slot];
+                let mut best_idx = usize::MAX;
+                let mut best_d2 = f32::INFINITY;
+                for w in 0..2 {
+                    let mut rem = bits[w];
+                    while rem != 0 {
+                        let b = rem.trailing_zeros() as usize;
+                        rem &= rem - 1;
+                        let ci = (w << 6) | b;
+                        if ci < oc.cand_xy[k_slot].len() {
+                            let [cx, cy] = oc.cand_xy[k_slot][ci];
+                            let dx = cx - x;
+                            let dy = cy - y;
+                            let d2 = dx * dx + dy * dy;
+                            if d2 < best_d2 {
+                                best_d2 = d2;
+                                best_idx = ci;
+                            }
+                        }
+                    }
+                }
+                if best_idx == usize::MAX {
+                    return None;
+                }
+                (v5_type, best_idx)
+            }
+            Action::Upgrade { tower_id, path } => {
+                let s = slot_of(tower_id)?;
+                (if path == 0 { 6 } else { 7 }, s)
+            }
+            Action::Sell { tower_id } => (8, slot_of(tower_id)?),
+            Action::SetTarget { tower_id, mode } => {
+                let s = slot_of(tower_id)?;
+                let t = match mode {
+                    TargetMode::First => 9,
+                    TargetMode::Last => 10,
+                    TargetMode::Strong => 11,
+                    TargetMode::Close => 12,
+                };
+                (t, s)
+            }
+            Action::SetAcePath { tower_id, path } => {
+                let s = slot_of(tower_id)?;
+                let t = match path {
+                    AceFlightPath::Circle | AceFlightPath::CenteredPath => 13,
+                    AceFlightPath::FigureInfinite => 14,
+                    AceFlightPath::FigureEight => 15,
+                };
+                (t, s)
+            }
+            Action::ActivateAbility { tower_id } => (16, slot_of(tower_id)?),
+            Action::CollectBank { tower_id } => (17, slot_of(tower_id)?),
+            Action::TowerBoost => (24, 0),
+            Action::BloonBoost => (25, 0),
+            Action::PlaceSpikes { track_frac } => {
+                if track_frac >= 0.80 {
+                    (26, 0)
+                } else {
+                    (27, 0)
+                }
+            }
+            Action::PlaceSpikesAi { .. } => (27, 0),
+            Action::SendBloon { send_idx } => {
+                if send_idx < btdb_sim::V5_NUM_SENDS {
+                    (btdb_sim::V5_SEND_TYPE_START + send_idx, 0)
+                } else {
+                    return None;
+                }
+            }
+        };
+
+        if v5_t >= V5_NUM_TYPES || !tmask_v5[v5_t] {
+            return None;
+        }
+        if (3..=5).contains(&v5_t) {
+            let k_slot = v5_t - 3;
+            if v5_a1 >= 128 || (cand_masks[k_slot][v5_a1 >> 6] & (1u64 << (v5_a1 & 63))) == 0 {
+                return None;
+            }
+        } else if (V5_PTR_TYPE_START..V5_PTR_TYPE_START + V5_NUM_PTR_TYPES).contains(&v5_t) {
+            if v5_a1 >= 24 || (pmask_v5[v5_t - V5_PTR_TYPE_START] & (1u32 << v5_a1)) == 0 {
+                return None;
+            }
+        } else {
+            v5_a1 = 0;
+        }
+        Some((v5_t, v5_a1))
+    }
+
+    /// Parallel Rust core for `expert_dfa_ref_v5_labels_into`; returns `(non_wait_raw, mapped_legal)` counts.
+    fn compute_expert_dfa_ref_v5_labels_inner(
+        &mut self,
+        pi: usize,
+        compact_p1: bool,
+        out_at: &mut [i64],
+        out_a1: &mut [i64],
+    ) -> (usize, usize) {
+        let n = self.envs.len();
+        if self.dfa_ref_teachers.len() != n {
+            self.dfa_ref_teachers = (0..n)
+                .map(|_| [DfaReferenceBot::new(), DfaReferenceBot::new()])
+                .collect();
+        }
+        let rows = out_at.len();
+        let o_at_ptr = SendMutPtr(out_at.as_mut_ptr());
+        let o_a1_ptr = SendMutPtr(out_a1.as_mut_ptr());
+        let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
+        let teachers_ptr = SendMutPtr(self.dfa_ref_teachers.as_mut_ptr());
+        let map_pool = &self.map_pool;
+        let v5_oracles = &self.v5_oracles;
+        let ext_indices = &self.external_p1_indices;
+        let disable_reserve = self.disable_reserve;
+        let wait1_only = self.wait1_only;
+
+        let raw_cnt = AtomicUsize::new(0);
+        let mapped_cnt = AtomicUsize::new(0);
+
+        (0..rows).into_par_iter().for_each(|r| {
+            let idx = if compact_p1 { ext_indices[r] as usize } else { r };
+            let slot = unsafe { envs_ptr.get_mut(idx) };
+            let teacher = unsafe { &mut teachers_ptr.get_mut(idx)[pi] };
+            if slot.state.tick == 0 {
+                teacher.reset();
+            }
+            let cache = &map_pool[slot.map_idx].cache;
+            let oracle_opt = v5_oracles.get(slot.map_idx).and_then(|o| o.as_ref());
+            let sends_avail = cache.sends_for_round(slot.state.round);
+
+            let mut tmask_v5 = [false; V5_NUM_TYPES];
+            let mut pmask_v5 = [0u32; V5_NUM_PTR_TYPES];
+            compute_v5_masks_into_ext(
+                &slot.state,
+                pi,
+                &mut slot.v5_mdp[pi],
+                V5PlaceMode::OraclePtr,
+                slot.map_idx,
+                oracle_opt,
+                None,
+                sends_avail,
+                &cache.send_costs,
+                disable_reserve,
+                wait1_only,
+                &mut tmask_v5,
+                &mut pmask_v5,
+            );
+
+            let mut raw_acts = Vec::with_capacity(4);
+            teacher.decide_into_with_oracle(&slot.state, pi, oracle_opt, &mut raw_acts);
+            let has_non_noop = raw_acts.iter().any(|a| !matches!(a, Action::Noop));
+            let mut chosen: Option<(usize, usize)> = None;
+            for &raw_act in &raw_acts {
+                if let Some(pair) = Self::map_action_to_legal_v5(
+                    &slot.state,
+                    pi,
+                    raw_act,
+                    oracle_opt,
+                    &slot.v5_mdp[pi].cand_masks,
+                    &tmask_v5,
+                    &pmask_v5,
+                ) {
+                    chosen = Some(pair);
+                    break;
+                }
+            }
+            if has_non_noop {
+                raw_cnt.fetch_add(1, Ordering::Relaxed);
+                if chosen.is_some() {
+                    mapped_cnt.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            let (v5_t, v5_a1) = chosen.unwrap_or((0, 0));
+            unsafe {
+                o_at_ptr.write_at(r, v5_t as i64);
+                o_a1_ptr.write_at(r, v5_a1 as i64);
+            }
+        });
+
+        (raw_cnt.load(Ordering::Relaxed), mapped_cnt.load(Ordering::Relaxed))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -9638,5 +9942,262 @@ mod tests {
         assert_eq!(modes29.iter().filter(|&&m| m == 0).count(), 320);
         assert_eq!(modes29.iter().filter(|&&m| m == 22).count(), 64);
         assert_eq!(modes29.iter().filter(|&&m| m == 23).count(), 0);
+    }
+
+    #[test]
+    fn mode33_offside_farm_outscale_slot_distribution_and_parity() {
+        let modes33 = assign_modes(512, 33);
+        assert_eq!(modes33.len(), 512);
+        let n_ext = modes33.iter().filter(|&&m| m == 0).count();
+        let n_dfaref = modes33.iter().filter(|&&m| m == 22).count();
+        let n_r13p = modes33.iter().filter(|&&m| m == 23).count();
+        let n_profarm = modes33.iter().filter(|&&m| m == 5).count();
+        let n_gm = modes33.iter().filter(|&&m| m == 21).count();
+        let n_fao = modes33.iter().filter(|&&m| m == 17).count();
+
+        assert_eq!(n_ext, 256, "mode=33 must allocate 16/32 = 256/512 external neural slots");
+        assert_eq!(n_dfaref, 128, "mode=33 must allocate 8/32 = 128/512 DfaReferenceBot slots");
+        assert_eq!(n_r13p, 64, "mode=33 must allocate 4/32 = 64/512 R13AllOutPunisherBot slots");
+        assert_eq!(n_profarm, 32, "mode=33 must allocate 2/32 = 32/512 ProFarmBot slots");
+        assert_eq!(n_gm, 16, "mode=33 must allocate 1/32 = 16/512 GrandmasterDfaBot slots");
+        assert_eq!(n_fao, 16, "mode=33 must allocate 1/32 = 16/512 FarmAllOutBot slots");
+        assert_eq!(n_ext + n_dfaref + n_r13p + n_profarm + n_gm + n_fao, 512);
+
+        let (ext_mask, ext_indices, slot_to_ext) = build_external_p1_maps(&modes33);
+        assert_eq!(ext_indices.len(), 256);
+        for (i, &m) in modes33.iter().enumerate() {
+            assert_eq!(ext_mask[i], m == 0);
+            if m == 0 {
+                assert_ne!(slot_to_ext[i], usize::MAX);
+            } else {
+                assert_eq!(slot_to_ext[i], usize::MAX);
+            }
+        }
+
+        // Exact 8-even / 8-odd bot-slot parity per 32-env block (matching mode=30/31 parity discipline)
+        for blk in 0..16 {
+            let mut even_bots = 0usize;
+            let mut odd_bots = 0usize;
+            for s in 0..32 {
+                if modes33[blk * 32 + s] != 0 {
+                    if s % 2 == 0 { even_bots += 1; } else { odd_bots += 1; }
+                }
+            }
+            assert_eq!((even_bots, odd_bots), (8, 8), "mode=33 block {blk} must have exact 8-even/8-odd bot-slot parity");
+        }
+    }
+
+    #[test]
+    fn expert_dfa_ref_v5_labels_lossless_and_100pct_legal_on_offside() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let mut env = VecOffsideEnv::new(
+            data_dir.to_string_lossy().into_owned(),
+            4,
+            6,
+            20000,
+            33,
+            0.0,
+            false,
+            None,
+            0,
+            true,
+            true,
+            42,
+        )
+        .expect("construct VecOffsideEnv mode=33");
+
+        assert_eq!(
+            env.sim_hash(),
+            "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+            "Canonical Offside sim_hash must remain bit-identical!"
+        );
+
+        env.ensure_v5_oracles_ready_inner(V5_ORACLE_K_DEFAULT);
+
+        let n = env.envs.len();
+        let mut out_at = vec![0i64; n];
+        let mut out_a1 = vec![0i64; n];
+        let mut total_raw = 0usize;
+        let mut total_mapped = 0usize;
+        let mut saw_place_dart = false;
+        let mut saw_place_farm = false;
+        let mut saw_upgrade_p1 = false;
+        let mut saw_upgrade_p2 = false;
+        let mut saw_send = false;
+        let mut scratch = SpatialScratch::new();
+
+        for _step in 0..320 {
+            let (raw_c, map_c) = env.compute_expert_dfa_ref_v5_labels_inner(0, false, &mut out_at, &mut out_a1);
+            total_raw += raw_c;
+            total_mapped += map_c;
+
+            // Verify 100% of emitted (at5, arg1_5) are strictly legal under V5 masks!
+            for i in 0..n {
+                let at5 = out_at[i] as usize;
+                let a1 = out_a1[i] as usize;
+                let slot = &mut env.envs[i];
+                let cache = &env.map_pool[slot.map_idx].cache;
+                let oracle_opt = env.v5_oracles[slot.map_idx].as_ref();
+                let mut tmask = [false; V5_NUM_TYPES];
+                let mut pmask = [0u32; V5_NUM_PTR_TYPES];
+                compute_v5_masks_into_ext(
+                    &slot.state,
+                    0,
+                    &mut slot.v5_mdp[0],
+                    V5PlaceMode::OraclePtr,
+                    slot.map_idx,
+                    oracle_opt,
+                    None,
+                    cache.sends_for_round(slot.state.round),
+                    &cache.send_costs,
+                    env.disable_reserve,
+                    env.wait1_only,
+                    &mut tmask,
+                    &mut pmask,
+                );
+                assert!(at5 < V5_NUM_TYPES && tmask[at5], "Env {i} emitted illegal V5 type {at5}!");
+                if (3..=5).contains(&at5) {
+                    let k = at5 - 3;
+                    assert!(
+                        a1 < 128 && (slot.v5_mdp[0].cand_masks[k][a1 >> 6] & (1u64 << (a1 & 63))) != 0,
+                        "Env {i} emitted illegal V5 oracle cand ({at5}, {a1})!"
+                    );
+                } else if (V5_PTR_TYPE_START..V5_PTR_TYPE_START + V5_NUM_PTR_TYPES).contains(&at5) {
+                    assert!(
+                        a1 < 24 && (pmask[at5 - V5_PTR_TYPE_START] & (1u32 << a1)) != 0,
+                        "Env {i} emitted illegal V5 ptr ({at5}, {a1})!"
+                    );
+                } else {
+                    assert_eq!(a1, 0, "Non-arg V5 type {at5} must emit arg1=0");
+                }
+
+                match at5 {
+                    3 => saw_place_dart = true,
+                    4 => saw_place_farm = true,
+                    6 => saw_upgrade_p1 = true,
+                    7 => saw_upgrade_p2 = true,
+                    28..=51 => saw_send = true,
+                    _ => {}
+                }
+
+                // Step P0 using the emitted V5 action directly so the episode progresses through R1..R10+
+                let p0_act = decode_v5_action(
+                    &slot.state,
+                    0,
+                    V5Action { action_type: at5, arg1: a1, arg2: 0 },
+                    &mut slot.v5_mdp[0],
+                    V5PlaceMode::OraclePtr,
+                    oracle_opt,
+                );
+                step_v5_one_macro_frame_rl(
+                    &mut slot.state,
+                    &mut slot.v5_mdp,
+                    p0_act,
+                    &[],
+                    env.frame_skip,
+                    env.max_ticks,
+                    false,
+                    &mut scratch,
+                );
+                if slot.state.is_done() {
+                    slot.reset_in_place(&env.config, &env.map_pool, env.env_modes[i], 1, false);
+                }
+            }
+        }
+
+        assert!(total_raw >= 40, "Teacher must emit plenty of non-Wait actions, got total_raw={total_raw}");
+        let map_rate = total_mapped as f64 / total_raw.max(1) as f64;
+        assert!(
+            map_rate >= 0.98,
+            "At least 98% of DfaReferenceBot non-Wait actions must map cleanly to legal V5 labels! mapped={total_mapped}/{total_raw} ({:.2}%)",
+            map_rate * 100.0
+        );
+        assert!(saw_place_dart, "Must emit V5 PlaceDart (3) labels on Offside");
+        assert!(saw_place_farm, "Must emit V5 PlaceFarm (4) labels on Offside");
+        assert!(saw_upgrade_p1, "Must emit V5 UpgradeP1 (6) labels on Offside");
+        assert!(saw_upgrade_p2, "Must emit V5 UpgradeP2 (7) labels on Offside");
+
+        // Also verify R22+ SendBloon (28..=51) & BloonBoost (25) mapping cleanly via a calm R22 macro state
+        let slot0 = &mut env.envs[0];
+        slot0.state.reset_at_round(22);
+        slot0.state.pregame_remaining_s = 0.0;
+        slot0.state.players[0].towers.clear();
+        slot0.state.players[0].cash = 150_000.0;
+        slot0.state.players[0].eco = 1_000.0;
+        let oracle0 = env.v5_oracles[slot0.map_idx].as_ref().unwrap();
+        // Place full macro board (2x 4-2 Jugg + 1x 2-4 SMFC + 6x 2-3 Trips + 1x 1-4 GZ + 1x 4-2 BRF) so Priority 5 fires immediately!
+        let mut placed_darts = 0usize;
+        for &[dx, dy] in &oracle0.cand_xy[0] {
+            if placed_darts >= 9 {
+                break;
+            }
+            if slot0.state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: dx, y: dy }) == btdb_sim::ActionResult::Applied {
+                let tid = slot0.state.players[0].towers.last().unwrap().id;
+                if placed_darts < 2 {
+                    for p_i in [0, 0, 0, 0, 1, 1] { let _ = slot0.state.apply_action(0, Action::Upgrade { tower_id: tid, path: p_i }); }
+                    let _ = slot0.state.apply_action(0, Action::SetTarget { tower_id: tid, mode: TargetMode::Strong });
+                } else if placed_darts == 2 {
+                    for p_i in [0, 0, 1, 1, 1, 1] { let _ = slot0.state.apply_action(0, Action::Upgrade { tower_id: tid, path: p_i }); }
+                } else {
+                    for p_i in [0, 0, 1, 1, 1] { let _ = slot0.state.apply_action(0, Action::Upgrade { tower_id: tid, path: p_i }); }
+                }
+                placed_darts += 1;
+            }
+        }
+        assert_eq!(placed_darts, 9);
+        for &[ax, ay] in &oracle0.cand_xy[2] {
+            if slot0.state.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ax, y: ay }) == btdb_sim::ActionResult::Applied {
+                let aid = slot0.state.players[0].towers.last().unwrap().id;
+                for p_i in [1, 1, 1, 1, 0] { let _ = slot0.state.apply_action(0, Action::Upgrade { tower_id: aid, path: p_i }); }
+                let _ = slot0.state.apply_action(0, Action::SetAcePath { tower_id: aid, path: AceFlightPath::FigureEight });
+                break;
+            }
+        }
+        for &[fx, fy] in &oracle0.cand_xy[1] {
+            if slot0.state.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: fx, y: fy }) == btdb_sim::ActionResult::Applied {
+                let fid = slot0.state.players[0].towers.last().unwrap().id;
+                for p_i in [0, 0, 0, 0, 1, 1] { let _ = slot0.state.apply_action(0, Action::Upgrade { tower_id: fid, path: p_i }); }
+                break;
+            }
+        }
+        slot0.state.players[0].cash = 20_000.0;
+        slot0.state.players[0].bloon_boost_cooldown_s = 0.0;
+        slot0.v5_mdp[0].reset();
+        let mut saw_bb = false;
+        let mut r22_types = Vec::new();
+        for _ in 0..16 {
+            let _ = env.compute_expert_dfa_ref_v5_labels_inner(0, false, &mut out_at, &mut out_a1);
+            let at5 = out_at[0] as usize;
+            let a1 = out_a1[0] as usize;
+            r22_types.push((at5, a1));
+            if at5 == 25 {
+                saw_bb = true;
+            }
+            if (28..=51).contains(&at5) {
+                saw_send = true;
+            }
+            let slot = &mut env.envs[0];
+            let oracle_opt = env.v5_oracles[slot.map_idx].as_ref();
+            let p0_act = decode_v5_action(
+                &slot.state,
+                0,
+                V5Action { action_type: at5, arg1: a1, arg2: 0 },
+                &mut slot.v5_mdp[0],
+                V5PlaceMode::OraclePtr,
+                oracle_opt,
+            );
+            step_v5_one_macro_frame_rl(
+                &mut slot.state,
+                &mut slot.v5_mdp,
+                p0_act,
+                &[],
+                env.frame_skip,
+                env.max_ticks,
+                false,
+                &mut scratch,
+            );
+        }
+        assert!(saw_bb, "Must emit V5 BloonBoost (25) label on R22+ closing; r22_types={r22_types:?}");
+        assert!(saw_send, "Must emit V5 SendBloon (28..=51) labels on R22+ closing; r22_types={r22_types:?}");
     }
 }

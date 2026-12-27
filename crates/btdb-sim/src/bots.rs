@@ -5589,6 +5589,17 @@ impl DfaReferenceBot {
         // - R11-R12: Allow emergency farm-liquidation SMFC specifically for massive Zebra all-outs
         //   (e.g., 30x Bloon-Boosted GroupedZebras) so DfaRef never dies on R12 holding unsold Plantations!
         let r13_core_online = n_juggs_t4 >= 1 && n_trips >= 2;
+        let short_h6_online = short_map && n_ods_aces >= 1 && n_trips >= 3 && n_juggs_t4 >= 1;
+        // On short_map R13-R14, when 1x 4-2 Jugg + >=3x Trips + >=2 Farms are online with TB ready/active,
+        // trust TB + 1-farm ODS transition instead of panic-selling BOTH farms for SMFC on tick 0!
+        let short_h6_tb_ods_transition = short_map
+            && rnd >= 13
+            && rnd <= 14
+            && n_ods_aces == 0
+            && n_trips >= 3
+            && n_juggs_t4 >= 1
+            && farms.len() >= 2
+            && (tb_active || can_tb);
         let massive_r11_12_zebra = rnd >= 11
             && rnd <= 12
             && sent.moab_hp < 50.0
@@ -5596,7 +5607,21 @@ impl DfaReferenceBot {
                 || sent.rbe_55 >= 280.0 * rbs_scale);
         let massive_r13_17_flood = rnd >= 13
             && sent.moab_hp < 50.0
-            && if r13_core_online {
+            && if short_h6_online || short_h6_tb_ods_transition {
+                // Short-map H6 (1x 4-2 Jugg + >=3x 2-3 Trips + 1-3 ODS + TB) holds standard 7-10x
+                // BB Rainbows + SpacedLeads with >=1 2-0 Plantation intact (exit Trips sit at frac>=0.78!);
+                // only liquidate the remaining Plantation on genuine mega-all-out / exit breakthrough!
+                if tb_active {
+                    sent.rbe_65 >= 260.0
+                        || (sent.has_regrow && sent.rbe_55 >= 240.0)
+                        || (lives <= 35.0 && sent.rbe_65 >= 90.0)
+                } else {
+                    sent.rbe_55 >= 280.0
+                        || sent.rbe_65 >= 180.0
+                        || (sent.has_regrow && sent.rbe_45 >= 240.0)
+                        || (lives <= 45.0 && sent.rbe_65 >= 80.0)
+                }
+            } else if r13_core_online {
                 if short_map && n_juggs_t4 < 2 {
                     // On short maps (< 19s RBS) with only 1 Juggernaut, trigger SMFC early enough
                     // to catch Bloon-Boosted R13 Rainbow waves before bloons reach the exit!
@@ -5775,23 +5800,32 @@ impl DfaReferenceBot {
 
         // 1d. Emergency Tower Boost
         if can_tb && !tb_active {
-            let tb_trigger = (sent.rbe_55 >= 160.0 && rnd >= 10)
-                || (sent.has_lead && n_juggs_t4 <= 1 && sent.rbe_55 >= 45.0 && rnd >= 10)
-                || (sent.rbe_55 >= 40.0 && lives <= 40.0)
-                || (sent.max_layer >= 8
-                    && sent.rbe >= 110.0
-                    && sent.max_frac >= 0.22
-                    && rnd >= 11)
-                || (opp_bb && sent.rbe >= 70.0 && sent.max_frac >= 0.18 && rnd >= 11)
-                || (sent.rbe_45 >= 160.0 && rnd >= 11)
-                || (sent.moab_hp >= 300.0
-                    && sent.max_moab_frac >= 0.14
-                    && ready_gz.is_none())
-                || (sent.moab_hp >= 150.0
-                    && sent.max_moab_frac >= 0.22
-                    && ready_gz.is_none()
-                    && (!smfc_active_now || opp_bb || sent.max_moab_frac >= 0.42))
-                || (ai.rbe_65 >= 180.0 && ready_gz.is_none());
+            let tb_trigger = if short_map && rnd >= 11 && rnd <= 12 {
+                // Short-map R11-R12 anti-TB-bait: never burn TB #1 on unboosted R11 Zebra pokes
+                // at full lives (exit Trips at frac>=0.78 clean up); gate strictly on genuine leak danger!
+                sent.rbe_65 >= 140.0
+                    || sent.rbe_55 >= 260.0
+                    || (opp_bb && sent.rbe_45 >= 120.0)
+                    || (lives <= 65.0 && (sent.rbe_45 >= 40.0 || sent.rbe >= 60.0 || ai.rbe_65 >= 40.0))
+            } else {
+                (sent.rbe_55 >= 160.0 && rnd >= 10)
+                    || (sent.has_lead && n_juggs_t4 <= 1 && sent.rbe_55 >= 45.0 && rnd >= 10)
+                    || (sent.rbe_55 >= 40.0 && lives <= 40.0)
+                    || (sent.max_layer >= 8
+                        && sent.rbe >= 110.0
+                        && sent.max_frac >= 0.22
+                        && rnd >= 11)
+                    || (opp_bb && sent.rbe >= 70.0 && sent.max_frac >= 0.18 && rnd >= 11)
+                    || (sent.rbe_45 >= 160.0 && rnd >= 11)
+                    || (sent.moab_hp >= 300.0
+                        && sent.max_moab_frac >= 0.14
+                        && ready_gz.is_none())
+                    || (sent.moab_hp >= 150.0
+                        && sent.max_moab_frac >= 0.22
+                        && ready_gz.is_none()
+                        && (!smfc_active_now || opp_bb || sent.max_moab_frac >= 0.42))
+                    || (ai.rbe_65 >= 180.0 && ready_gz.is_none())
+            };
             if tb_trigger {
                 out.push(Action::TowerBoost);
                 return;
@@ -5891,17 +5925,24 @@ impl DfaReferenceBot {
         // =====================================================================
 
         let smfc_cost = tcfg.dart_monkey.path2_costs[3];
+        let smfc_exact_buf = first_cd_smfc
+            .map(|cs| (smfc_cost - cs.sell_val + 80.0).max(700.0))
+            .unwrap_or(0.0);
         let r20_25_smfc_manageable_wave = rnd >= self.close_round
-            && rnd <= 26
+            && (rnd <= 26 || (rnd == 27 && (n_brf >= 1 || n_rep >= 2)))
             && (n_brf >= 1 || n_rep >= 1)
             && ready_gz.is_none()
             && n_non_jugg_darts >= 4
             && sent.non_zomg_moab_hp < 700.0
-            && total_non_zomg_moab_hp < 1400.0
+            && total_non_zomg_moab_hp < if sent.non_zomg_moab_hp < 50.0 && n_non_jugg_darts >= 6 {
+                2800.0
+            } else {
+                1400.0
+            }
             && total_zomg_max_frac < 0.50
             && sent.non_moab_rbe_55 < 220.0
-            && ai.max_non_moab_frac < 0.72
-            && max_non_zomg_moab_frac < 0.65;
+            && !(ai.max_non_moab_frac >= 0.88 && ai.rbe_75 >= 160.0)
+            && max_non_zomg_moab_frac < 0.72;
         let defer_gz_to_smfc = r20_25_smfc_manageable_wave
             && !smfc_active_now
             && ready_smfc.is_none()
@@ -6891,6 +6932,12 @@ impl DfaReferenceBot {
             && !smfc_active_now
             && !massive_r13_flood
             && ((rnd <= 17 && sent.has_lead && n_juggs_t4 == 0)
+                || (short_map
+                    && rnd <= 15
+                    && farms.is_empty()
+                    && cash < 2000.0
+                    && sent.rbe < 90.0
+                    && (n_ods_aces == 0 || n_trips < 3))
                 || (!smfc_sent_threat
                     && sent.rbe < 140.0
                     && ((opp_has_farms && rnd <= 16)
@@ -7210,14 +7257,19 @@ impl DfaReferenceBot {
         // Float exact SMFC resell cash whenever holding a cooldown SMFC (short-map vs 0-farm, long-map R16+ vs 0-farm, or R17+)!
         let keep_smfc_resell_buf = first_cd_smfc.is_some()
             && ((!opp_has_farms && (short_map || rnd >= 16)) || rnd >= 17);
-        let smfc_exact_buf = first_cd_smfc
-            .map(|cs| (smfc_cost - cs.sell_val + 80.0).max(700.0))
-            .unwrap_or(0.0);
+        let n_camo_trips = darts.iter().filter(|d| (d.p2 == 3 || d.p2 >= 4) && d.p1 >= 2).count();
         if rnd >= 12 || sent.has_camo || ai.has_camo {
-            let n_camo_trips = darts.iter().filter(|d| (d.p2 == 3 || d.p2 >= 4) && d.p1 >= 2).count();
             let block_camo_for_smfc_buf =
                 keep_smfc_resell_buf && n_trips >= 1 && !sent.has_camo && n_camo_trips >= 1 && cash < smfc_exact_buf + 250.0;
-            if !block_camo_for_smfc_buf {
+            // On short_map R12-R14 while building H6 1-3 ODS, 2x 2-3 Camo Trips (+ 0-2 Spy Plane Ace)
+            // already cover R12-R14 natural Camo cleanly — don't delay $3,300 ODS by $420 on Trips #3/#4!
+            let cap_camo_for_short_h6_ods = short_map
+                && rnd <= 14
+                && n_ods_aces == 0
+                && n_smfcs == 0
+                && !sent.has_camo
+                && n_camo_trips >= 2;
+            if !block_camo_for_smfc_buf && !cap_camo_for_short_h6_ods {
                 for d in darts.iter().filter(|d| d.p2 == 3 || d.p2 >= 4) {
                     if d.p1 < 2 {
                         if let Some(act) = try_upgrade(d.idx, 0) {
@@ -7399,7 +7451,21 @@ impl DfaReferenceBot {
         // Spend only surplus cash ABOVE smfc_exact_buf on 2-3 camo upgrade, fan darts, Plantations,
         // AND fall through to Priority 3e-4 with `spend_cash = (cash - smfc_exact_buf).max(0.0)` so
         // Jugg #2, ODS Ace, 3-0 Republics, and 4-0 BRFs are NEVER deadlocked across R13-R19!
-        let smfc_reserve_buf = if keep_smfc_resell_buf && n_trips >= 1 {
+        // On R18-R25 with SMFC on board and < 2 Plantations in calm windows, prioritize rebuilding
+        // 2x 2-0 Plantations ahead of luxury 5th-7th support darts, non-emergency ODS, and 2-0 upgrades!
+        let r20_calm_farm_rebuild_prio = rnd >= 18
+            && rnd <= 25
+            && n_plant_plus < 2
+            && n_smfcs >= 1
+            && total_towers < 20
+            && !extreme_rush
+            && !heavy_rush
+            && total_moab_hp < 400.0
+            && sent.rbe < 140.0;
+        let smfc_reserve_buf = if keep_smfc_resell_buf
+            && n_trips >= 1
+            && !(r20_calm_farm_rebuild_prio && sent.rbe < 90.0 && total_moab_hp < 50.0)
+        {
             smfc_exact_buf
         } else {
             0.0
@@ -7504,7 +7570,11 @@ impl DfaReferenceBot {
                 }
             }
             // (b) Pad to 6 fan darts with surplus cash
-            if n_non_jugg_darts < 6 && total_towers < 21 && surplus + 1e-4 >= dart_base {
+            if n_non_jugg_darts < 6
+                && total_towers < 21
+                && !(r20_calm_farm_rebuild_prio && n_non_jugg_darts >= 4)
+                && surplus + 1e-4 >= dart_base
+            {
                 if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartSmfc) {
                     out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
                     return;
@@ -7562,12 +7632,22 @@ impl DfaReferenceBot {
         let has_j3_for_jugg2 = n_juggs_t4 == 1 && darts.iter().any(|d| d.p1 == 3 && d.p2 <= 2);
         let can_finish_jugg2_cash = has_j3_for_jugg2
             && spend_cash_eps >= tcfg.dart_monkey.path1_costs[3];
+        // Short-map H6 priority: defer Jugg #2 ($2,860) on R11-R14 until 1-3 ODS is online
+        // (unless severe live Lead leak danger), prioritizing 3rd/4th 2-3 Trips + 1-3 ODS first!
+        let defer_jugg2_for_short_h6 = short_map
+            && rnd >= 11
+            && rnd <= 14
+            && n_juggs_t4 >= 1
+            && n_ods_aces == 0
+            && n_smfcs == 0
+            && !(sent.has_lead && sent.rbe_55 >= 120.0);
         let need_jugg2 = (lead_pressure
             || heavy_rush
             || (rnd >= 11 && n_plant_plus >= 2)
             || (rnd >= 13 && n_juggs_t4 < 2 && spend_cash >= 1900.0)
             || (n_smfcs >= 1 && !opp_has_farms && n_trips >= 1 && n_non_jugg_darts >= 4))
             && n_juggs_t4 < 2
+            && !defer_jugg2_for_short_h6
             && (!(r13_active_rainbow_rush && n_juggs_t4 >= 1) || can_finish_jugg2_cash || (rnd == 13 && has_j3_for_jugg2 && spend_cash >= 1100.0))
             && !preserve_smfc_resell_buf;
         if need_jugg2 {
@@ -7627,7 +7707,7 @@ impl DfaReferenceBot {
                         return;
                     }
                 }
-                if r13_zebra_rush && sent.max_layer < 9 {
+                if r13_zebra_rush && sent.max_layer < 9 && !short_h6_online {
                     if let Some(act) = try_sell_farm_for_cost(p.towers[j.idx].upgrade_cost(0, tcfg)) {
                         out.push(act);
                         return;
@@ -7655,12 +7735,36 @@ impl DfaReferenceBot {
             }
         }
 
-        // Early 0-1 Pineapple Ace -> 1-3 ODS Ace (never burn $850 on 0-0 Ace during an active R13 rush while Jugg #2 is still unfinished!)
-        let need_pineapple_ace = ((rnd >= 11 && lead_pressure && n_juggs_t4 >= 2)
-            || (heavy_rush && !r13_active_rainbow_rush)
-            || (rnd >= 14 && n_plant_plus >= 2 && !r13_active_rainbow_rush)
+        // Early 0-1 Pineapple Ace -> 1-3 ODS Ace (on short_map R11-R14, build 3rd & 4th Trips immediately
+        // under R11 Zebra pressure to hold 6x Zebras without TB/farm sells, then prioritize 0-1 -> 1-3 ODS!)
+        let short_h6_need_trip4_now = short_map
+            && rnd >= 11
+            && rnd <= 14
+            && n_juggs_t4 >= 1
+            && n_ods_aces == 0
+            && (n_trips + n_smfcs) < 4
+            && ((sent.max_layer >= 8 && sent.rbe >= 140.0)
+                || (sent.has_lead && sent.rbe >= 130.0 && sent.max_frac >= 0.55)
+                || heavy_rush);
+        let short_h6_ods_ready = short_map
+            && rnd >= 11
+            && rnd <= 14
+            && n_juggs_t4 >= 1
+            && (n_trips + n_smfcs) >= 3
+            && n_plant_plus >= 2
+            && !short_h6_need_trip4_now;
+        let need_pineapple_ace = (short_h6_ods_ready
+            || (rnd >= 11 && lead_pressure && n_juggs_t4 >= 2)
+            || (heavy_rush
+                && !r13_active_rainbow_rush
+                && !(short_map && rnd <= 14 && (n_trips + n_smfcs) < 3))
+            || (rnd >= 14
+                && n_plant_plus >= 2
+                && !r13_active_rainbow_rush
+                && !(rnd >= self.close_round && rnd <= 25 && n_brf == 0 && n_smfcs >= 1))
             || total_moab_hp > 0.0)
-            && !(rnd == 13 && n_juggs_t4 < 2 && (sent.rbe >= 40.0 || opp_bb))
+            && !short_h6_need_trip4_now
+            && !(!short_map && rnd == 13 && n_juggs_t4 < 2 && (sent.rbe >= 40.0 || opp_bb))
             && aces.is_empty()
             && !preserve_smfc_resell_buf;
         if need_pineapple_ace && total_towers < max_slots {
@@ -7676,7 +7780,7 @@ impl DfaReferenceBot {
                     return;
                 }
             }
-            if (lead_pressure && n_juggs_t4 >= 2) || heavy_rush || rnd >= 15 {
+            if short_h6_ods_ready || (lead_pressure && n_juggs_t4 >= 2) || heavy_rush || rnd >= 15 {
                 return;
             }
         }
@@ -7725,7 +7829,11 @@ impl DfaReferenceBot {
         }
 
         // Populate up to 7 non-Jugg Darts once SMFC is on board (respecting `spend_cash_eps` above smfc_exact_buf!)
-        if n_smfcs >= 1 && n_non_jugg_darts < 7 && total_towers < 21 {
+        if n_smfcs >= 1
+            && n_non_jugg_darts < 7
+            && total_towers < 21
+            && !(r20_calm_farm_rebuild_prio && n_non_jugg_darts >= 4)
+        {
             if spend_cash_eps >= dart_base {
                 if let Some((x, y)) = self.pick_spot(state, player_idx, oracle, DfaRefRole::DartSmfc) {
                     out.push(Action::Place { kind: TowerKind::DartMonkey, x, y });
@@ -7768,9 +7876,14 @@ impl DfaReferenceBot {
         }
 
         // Proactive 3rd Trip Dart (2nd exit-zone cleanup Dart) by R11 under pressure
+        // (on short_map R11-R14, remove n_juggs_t4 >= 2 prerequisite so H6 builds 3rd Trip immediately!)
+        let short_h6_trip3 = short_map
+            && rnd >= 11
+            && rnd <= 14
+            && n_juggs_t4 >= 1
+            && (n_plant_plus >= 2 || lead_pressure || heavy_rush || sent.rbe >= 60.0);
         let need_trip3 = rnd >= 11
-            && n_juggs_t4 >= 2
-            && (lead_pressure || heavy_rush || sent.rbe >= 80.0)
+            && ((n_juggs_t4 >= 2 && (lead_pressure || heavy_rush || sent.rbe >= 80.0)) || short_h6_trip3)
             && (n_trips + n_smfcs) < 3
             && total_towers < max_slots;
         if need_trip3 {
@@ -7810,14 +7923,20 @@ impl DfaReferenceBot {
         }
 
         // Reactive 4th Trip Dart at R11-R18 under heavy pressure while waiting for ODS
+        // (on short_map R11-R14, build 4th Trip immediately after ODS is online OR if leaking before ODS!)
         let need_trip4 = rnd >= 11
             && rnd <= 18
-            && (n_juggs_t4 >= 2 || r14_18_live_sustain)
-            && n_ods_aces == 0
-            && !(r13_zebra_rush && !aces.is_empty())
-            && ((sent.max_layer >= 8 && sent.rbe >= 140.0)
-                || (sent.has_lead && sent.rbe >= 130.0 && sent.max_frac >= 0.55)
-                || heavy_rush)
+            && (n_juggs_t4 >= 2 || r14_18_live_sustain || (short_map && rnd <= 14 && n_juggs_t4 >= 1))
+            && (n_ods_aces == 0 || (short_map && rnd <= 14))
+            && !(!short_map && r13_zebra_rush && !aces.is_empty())
+            && if short_map && rnd <= 14 && n_ods_aces == 0 {
+                short_h6_need_trip4_now
+            } else {
+                (sent.max_layer >= 8 && sent.rbe >= 140.0)
+                    || (sent.has_lead && sent.rbe >= 130.0 && sent.max_frac >= 0.55)
+                    || heavy_rush
+                    || (short_map && rnd <= 14 && n_ods_aces >= 1 && n_plant_plus >= 1)
+            }
             && (n_trips + n_smfcs) < 4
             && total_towers < max_slots;
         if need_trip4 {
@@ -7860,11 +7979,16 @@ impl DfaReferenceBot {
                 || sent.rbe_45 >= 180.0 * rbs_scale
                 || (sent.has_regrow && sent.rbe >= 240.0 * rbs_scale)
                 || (opp_bb && !tb_active && sent.rbe >= 260.0 * rbs_scale));
-        let need_ods = ((rnd <= 16 && (lead_pressure || severe_r13_ods_rush) && n_plant_plus >= 2 && rnd >= 11)
+        let need_ods = (short_h6_ods_ready
+            || short_h6_tb_ods_transition
+            || (rnd <= 16 && (lead_pressure || severe_r13_ods_rush) && n_plant_plus >= 2 && rnd >= 11)
             || (rnd <= 16 && rnd >= 14 && n_plant_plus >= 3)
-            || (n_smfcs >= 1 && rnd >= 18)
+            || (n_smfcs >= 1
+                && rnd >= 18
+                && !r20_calm_farm_rebuild_prio
+                && !(rnd >= self.close_round && rnd <= 25 && n_brf == 0 && !heavy_rush))
             || severe_r13_ods_rush)
-            && !(n_juggs_t4 < 2 && (r13_active_rainbow_rush || (rnd == 13 && (sent.max_layer >= 9 || opp_bb))))
+            && !(!short_map && n_juggs_t4 < 2 && (r13_active_rainbow_rush || (rnd == 13 && (sent.max_layer >= 9 || opp_bb))))
             && (n_ods_aces + n_gz_aces) < 1;
         if need_ods {
             if let Some(a) = aces
@@ -7876,16 +8000,32 @@ impl DfaReferenceBot {
                     out.push(act);
                     return;
                 }
-                if severe_r13_ods_rush {
+                if severe_r13_ods_rush
+                    || (short_h6_tb_ods_transition && (heavy_rush || r13_active_rainbow_rush))
+                {
                     let full_ods_cost: f32 = (a.p2 as usize..3).map(|t| tcfg.monkey_ace.path2_costs[t]).sum();
-                    if let Some(act) = try_sell_farm_for_cost(Some(full_ods_cost)) {
+                    if short_h6_tb_ods_transition {
+                        // Atomically sell ONE Plantation + upgrade Ace straight to 0-3 ODS in 1 tick
+                        // so >= 1 Plantation stays intact and short_h6_online activates immediately!
+                        if let Some(cf) = cheapest_farm(&farms) {
+                            if cash + cf.sell_val >= full_ods_cost - 1.0 && cash < full_ods_cost - 1.0 {
+                                out.push(Action::Sell { tower_id: cf.id });
+                                for _ in a.p2..3 {
+                                    out.push(Action::Upgrade { tower_id: a.id, path: 1 });
+                                }
+                                return;
+                            }
+                        }
+                    } else if let Some(act) = try_sell_farm_for_cost(Some(full_ods_cost)) {
                         out.push(act);
                         return;
                     }
                 }
-                if severe_r13_ods_rush
+                if short_h6_ods_ready
+                    || short_h6_tb_ods_transition
+                    || severe_r13_ods_rush
                     || (rnd >= 11 && rnd <= 16 && (lead_pressure || n_plant_plus >= 3))
-                    || (n_smfcs >= 1 && rnd >= 18 && rnd < self.close_round)
+                    || (n_smfcs >= 1 && rnd >= 18 && rnd < self.close_round && !r20_calm_farm_rebuild_prio)
                 {
                     return;
                 }
@@ -7902,7 +8042,7 @@ impl DfaReferenceBot {
                         return;
                     }
                 }
-                if severe_r13_ods_rush || (rnd >= 11 && rnd <= 16 && (lead_pressure || n_plant_plus >= 3)) {
+                if short_h6_ods_ready || short_h6_tb_ods_transition || severe_r13_ods_rush || (rnd >= 11 && rnd <= 16 && (lead_pressure || n_plant_plus >= 3)) {
                     return;
                 }
             }
@@ -7910,7 +8050,7 @@ impl DfaReferenceBot {
 
         // Crosspath ODS Ace to 1-3 (Rapid Fire)
         for a in aces.iter().filter(|a| a.p2 == 3) {
-            if a.p1 < 1 && (rnd <= 16 || n_smfcs >= 1) {
+            if a.p1 < 1 && (rnd <= 16 || (n_smfcs >= 1 && !r20_calm_farm_rebuild_prio)) {
                 if let Some(act) = try_upgrade_spend(a.idx, 0) {
                     out.push(act);
                     return;
@@ -7923,7 +8063,7 @@ impl DfaReferenceBot {
 
         // Upgrade support darts to 2-0 (Camo + range) by R20+, then 2-3 once BRFs are rolling
         if n_smfcs >= 1 {
-            if rnd >= 20 || n_brf >= 1 || sent.has_camo || ai.has_camo {
+            if (rnd >= 20 && !r20_calm_farm_rebuild_prio) || n_brf >= 1 || sent.has_camo || ai.has_camo {
                 for d in darts.iter().filter(|d| d.p1 < 3) {
                     if d.p1 < 2 {
                         if let Some(act) = try_upgrade_spend(d.idx, 0) {
@@ -7970,7 +8110,7 @@ impl DfaReferenceBot {
             || opp_gz_cnt >= 1
             || opp_ods_plus_cnt >= 1
             || (sent_rbs >= 22.0 && opp_trips_plus_cnt >= 6);
-        let target_brfs: usize = if sent_rbs >= 22.0 { 2 } else { 1 };
+        let target_brfs: usize = 2;
         let can_grow_farms = (!farms.is_empty() && (n_brf < farms.len() || best_farm_40.is_some()))
             || (rnd >= self.close_round
                 && total_towers < 20
@@ -7991,6 +8131,9 @@ impl DfaReferenceBot {
                 .bot_sends
                 .fc_zomg
                 .map_or(false, |idx| cfg.sends[idx].is_available(rnd) && p.send_cooldowns[idx] <= 0.0);
+        let zomg_eco_backed = n_brf >= 1
+            || (n_rep >= 2 && !(rnd <= 26 && n_brf == 0 && opp_has_moab_def))
+            || p.eco >= 850.0;
         let r26_calm_zomg_spike = rnd >= 24
             && !in_pregame
             && !extreme_rush
@@ -7998,14 +8141,13 @@ impl DfaReferenceBot {
             && total_moab_hp < 400.0
             && zomg_off_cd
             && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
-            && cash_eps >= 9000.0;
+            && ((zomg_eco_backed && cash_eps >= 9000.0) || (rnd >= 26 && cash_eps >= 16000.0));
         let need_first_brf_base = rnd >= self.close_round
-            && rnd <= 28
-            && (n_smfcs >= 1 || (rnd >= 26 && (n_gz_aces >= 1 || n_ods_aces >= 1)))
+            && rnd <= 25
+            && n_smfcs >= 1
             && opp_has_moab_def
             && can_grow_farms
-            && (n_brf == 0 || best_farm_40.is_some())
-            && !(rnd >= 26 && farms.is_empty() && r26_calm_zomg_spike);
+            && (n_brf == 0 || best_farm_40.is_some());
         let need_first_brf = need_first_brf_base && !extreme_rush && !heavy_rush;
         let zomg_priority_now = rnd >= 22
             && !in_pregame
@@ -8014,14 +8156,21 @@ impl DfaReferenceBot {
             && !need_first_brf
             && zomg_off_cd
             && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
-            && (n_brf >= 1 || n_rep >= 2 || r26_calm_zomg_spike)
+            && (n_brf >= 1
+                || (n_rep >= 2 && !(rnd <= 26 && n_brf == 0 && opp_has_moab_def))
+                || r26_calm_zomg_spike)
             && cash_eps >= 9000.0;
 
         // Prioritize upgrading 3-0 Republics -> 4-0 BRFs BEFORE proactive GZs
+        // Build 2x 3-0 Republics before holding $12,500 for BRF #1!
+        let ready_to_save_brf1 = n_rep >= target_brfs
+            || (first_farm_20.is_none() && (farms.len() >= target_brfs || rnd >= 24));
         if let Some(f30) = first_farm_30 {
+            let finish_brf1_from_2rep = rnd <= 26 && n_brf == 0 && n_rep >= 2 && opp_has_moab_def;
             if n_brf < 4
                 && !extreme_rush
-                && (rnd < self.close_round || (!heavy_rush && (need_brf_scale || need_first_brf)))
+                && (rnd < self.close_round
+                    || (!heavy_rush && (need_brf_scale || need_first_brf || finish_brf1_from_2rep)))
             {
                 if let Some(act) = try_upgrade_spend(f30.idx, 0) {
                     out.push(act);
@@ -8029,7 +8178,8 @@ impl DfaReferenceBot {
                 }
                 if rnd >= self.close_round
                     && n_brf == 0
-                    && need_first_brf
+                    && (need_first_brf || finish_brf1_from_2rep)
+                    && ready_to_save_brf1
                     && best_farm_40.is_none()
                     && first_farm_00.is_none()
                     && first_farm_10.is_none()
@@ -8039,9 +8189,33 @@ impl DfaReferenceBot {
             }
         }
 
-        // Late-game (R22+): cap proactive GZ at 1 (and defer to 0 while saving for BRF #1 or firing a ZOMG!);
+        // Late-game (R22+): cap proactive GZ at 1 (and defer to 0 while saving for BRF #1 or firing a ZOMG / BRF-backed BFB behind a live ZOMG!);
         // Priority 2a still handles emergency GZ atomically, and post-Priority-5 endurance dumps >=$25k into extra GZs.
-        let target_gz = if need_first_brf_base || zomg_priority_now {
+        let opp_has_live_zomg = opp
+            .bloons
+            .iter()
+            .any(|b| b.is_sent && matches!(b.kind, BloonKind::Zomg));
+        let opp_live_bfbs = opp
+            .bloons
+            .iter()
+            .filter(|b| b.is_sent && matches!(b.kind, BloonKind::Bfb))
+            .count();
+        let fc_bfb_off_cd = cfg
+            .bot_sends
+            .fc_bfb
+            .map_or(false, |idx| cfg.sends[idx].is_available(rnd) && p.send_cooldowns[idx] <= 0.0);
+        let layer_bfb_priority_now = rnd >= 22
+            && !in_pregame
+            && !extreme_rush
+            && !heavy_rush
+            && !need_first_brf
+            && n_brf >= 1
+            && opp_has_live_zomg
+            && opp_live_bfbs < 2
+            && fc_bfb_off_cd
+            && opp.incoming_sends.len() < crate::state::MAX_SEND_QUEUE
+            && cash_eps >= 2500.0;
+        let target_gz = if need_first_brf_base || zomg_priority_now || layer_bfb_priority_now {
             0
         } else if rnd >= 24 || (rnd >= 22 && n_brf >= 1) {
             1
@@ -8121,7 +8295,12 @@ impl DfaReferenceBot {
         // 4c. Scale into 3 Plantations (2-0) on R1-R18, plus calm-window R16-R25 rebuild to 2x 2-0 Plantations
         // (plus calm R26-R28 farm recovery when farms.is_empty() vs MOAB defender without blocking ZOMG spikes).
         let calm_farm_rebuild = rnd >= 16
-            && (rnd <= 25 || (rnd <= 28 && farms.is_empty() && opp_has_moab_def && !zomg_priority_now))
+            && (rnd <= 25
+                || (rnd <= 28
+                    && farms.is_empty()
+                    && opp_has_moab_def
+                    && !zomg_priority_now
+                    && cash < 5000.0))
             && farms.len() < 2
             && !extreme_rush
             && !heavy_rush
@@ -8277,7 +8456,9 @@ impl DfaReferenceBot {
                 } else if !opp_has_moab_def {
                     next_eco >= 100.0 || cash >= 4000.0
                 } else {
-                    (n_rep >= 1 || n_plant_plus >= 2) && p.eco >= 200.0 && next_eco >= 60.0
+                    (n_rep >= 1 || n_plant_plus >= 2 || (rnd >= 26 && cash >= 5000.0))
+                        && p.eco >= 200.0
+                        && next_eco >= 60.0
                 }
             };
             let bfb_stack_ok = !opp_has_moab_def
@@ -8301,10 +8482,22 @@ impl DfaReferenceBot {
                 // layer up to 2 Bloon-Boosted fc_bfbs behind an active Zomg while regular Zomg is on CD,
                 // hold cash when Zomg is economically reachable & ready, enforce fc_bfb eco floor & anti-dribble,
                 // and block fc_moab/moab into opp SMFC!
+                let zomg_eco_safe = |idx: usize| -> bool {
+                    let next_eco = p.eco + cfg.sends[idx].eco_delta;
+                    n_brf >= 1 || n_rep >= 2 || next_eco >= 250.0 || (rnd >= 26 && cash >= 16000.0)
+                };
+                let can_send_zomg_safe = |opt: Option<usize>, min_avail: f32| -> Option<usize> {
+                    let idx = can_send(opt, min_avail)?;
+                    if zomg_eco_safe(idx) {
+                        Some(idx)
+                    } else {
+                        None
+                    }
+                };
                 let zomg_funded = n_brf >= 1
-                    || n_rep >= 2
-                    || !opp_has_moab_def
-                    || (rnd >= 24 && cash >= 9000.0);
+                    || (n_rep >= 2 && !(rnd <= 26 && n_brf == 0 && opp_has_moab_def))
+                    || p.eco >= 850.0
+                    || (rnd >= 26 && cash >= 16000.0);
                 let zomg_economical = zomg_funded
                     && ((rnd >= 22 && n_brf >= 1)
                         || (rnd >= 24 && (n_brf >= 1 || n_rep >= 2 || cash + farm_sell_val >= 7500.0)));
@@ -8313,7 +8506,6 @@ impl DfaReferenceBot {
                 let fc_bfb_eco_ok = bs.fc_bfb.map_or(false, |idx| bfb_eco_safe(idx));
                 let layer_bfb_behind_zomg = opp_active_zomgs >= 1
                     && opp_active_bfbs < 2
-                    && !is_send_ready(bs.zomg)
                     && fc_bfb_ready
                     && fc_bfb_eco_ok;
 
@@ -8329,7 +8521,7 @@ impl DfaReferenceBot {
                 };
 
                 let chosen = if let Some(s) = if zomg_funded {
-                    can_send(bs.zomg, 9000.0).or_else(|| can_send(bs.fc_zomg, 10000.0))
+                    can_send_zomg_safe(bs.zomg, 9000.0)
                 } else {
                     None
                 } {
@@ -8337,6 +8529,12 @@ impl DfaReferenceBot {
                 } else if layer_bfb_behind_zomg {
                     holding_for_heavy_send = true;
                     can_send_bfb_safe(bs.fc_bfb)
+                } else if let Some(s) = if zomg_funded {
+                    can_send_zomg_safe(bs.fc_zomg, 10000.0)
+                } else {
+                    None
+                } {
+                    Some(s)
                 } else if zomg_economical && zomg_ready {
                     holding_for_heavy_send = true;
                     None
@@ -8485,6 +8683,7 @@ pub struct R13AllOutPunisherBot {
     sent_camo_regrow_rbws: u8,
     r13_bb_used: bool,
     r13_stalled_ticks: u16,
+    r13_def_defer_ticks: u8,
     r18_done: bool,
     r18_rem_moab: u8,
     r18_rem_rainbows: u8,
@@ -8515,6 +8714,7 @@ impl R13AllOutPunisherBot {
             sent_camo_regrow_rbws: 0,
             r13_bb_used: false,
             r13_stalled_ticks: 0,
+            r13_def_defer_ticks: 0,
             r18_done: false,
             r18_rem_moab: 0,
             r18_rem_rainbows: 0,
@@ -8540,6 +8740,7 @@ impl R13AllOutPunisherBot {
         self.sent_camo_regrow_rbws = 0;
         self.r13_bb_used = false;
         self.r13_stalled_ticks = 0;
+        self.r13_def_defer_ticks = 0;
         self.r18_done = false;
         self.r18_rem_moab = 1;
         self.r18_rem_rainbows = 4;
@@ -8852,9 +9053,16 @@ impl R13AllOutPunisherBot {
             {
                 return true;
             }
-            // Protect SMFC / GZ abilities
-            (t.kind == TowerKind::DartMonkey && t.path2 >= 4)
-                || (t.kind == TowerKind::MonkeyAce && t.path2 >= 4)
+            // Protect ready/active SMFC and GZ abilities; on R13-R15 allow selling a spent cooldown SMFC
+            // when >= 2 backup Trips are already protected so V1/V2 can still launch its counter-all-out!
+            let smfc_protected = t.kind == TowerKind::DartMonkey
+                && t.path2 >= 4
+                && !(state.round <= 15
+                    && t.ability_cooldown > 0.0
+                    && t.smfc_remaining_s <= 0.0
+                    && protected_trip_0.is_some()
+                    && protected_trip_1.is_some());
+            smfc_protected || (t.kind == TowerKind::MonkeyAce && t.path2 >= 4)
         };
 
         // Ordered sell list: (1) Banana Farms, (2) non-GZ Aces, (3) excess non-protected Darts
@@ -8938,10 +9146,39 @@ impl R13AllOutPunisherBot {
         let cfg = &state.config;
         let bs = &cfg.bot_sends;
         let in_pregame = state.pregame_remaining_s > 0.0;
+        let sent_rbs = state
+            .map
+            .sent_rbs(state.map.effective_red_speed(cfg.bloons.red_speed_px_per_s));
+        let short_map = sent_rbs < 18.0;
+
+        // Short-map pre-trigger counter-rush deferral: defer BuildUp -> R13AllOut by <= 10 macro frames
+        // (<= 3.0s) during an active RL R13.0 counter-all-out so `inner` pops TB/defends before firing V1/V2!
+        let (_ai_pre, sent_pre) =
+            if short_map && self.phase == R13PunisherPhase::BuildUp && rnd >= 13 && rnd <= 15 {
+                Self::scan_threats(state, player_idx)
+            } else {
+                (DfaRefBloonStats::empty(), DfaRefBloonStats::empty())
+            };
+        let smfc_active_pre = p
+            .towers
+            .iter()
+            .any(|t| t.kind == TowerKind::DartMonkey && t.smfc_remaining_s > 0.0);
+        let opp_r13_counter_rush = short_map
+            && rnd >= 13
+            && rnd <= 15
+            && !smfc_active_pre
+            && ((opp.bloon_boost_active_s > 0.0 && sent_pre.rbe >= 90.0)
+                || (sent_pre.max_layer >= 9 && sent_pre.rbe >= 120.0)
+                || sent_pre.rbe_45 >= 120.0);
+        let defer_r13_for_def = opp_r13_counter_rush && self.r13_def_defer_ticks < 10;
+        if defer_r13_for_def {
+            self.r13_def_defer_ticks = self.r13_def_defer_ticks.saturating_add(1);
+        }
 
         // Phase transitions
         if self.phase == R13PunisherPhase::BuildUp
             && !in_pregame
+            && !defer_r13_for_def
             && (rnd > self.trigger_round
                 || (rnd == self.trigger_round && state.round_elapsed_s >= self.trigger_elapsed_s))
         {
@@ -8998,7 +9235,8 @@ impl R13AllOutPunisherBot {
                         .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
                         .count();
 
-                    if n_juggs_t4 >= 1 && n_trips >= 2 && n_plant_plus >= 2 {
+                    let min_trips_buildup = if short_map && self.variant != 0 { 3 } else { 2 };
+                    if n_juggs_t4 >= 1 && n_trips >= min_trips_buildup && n_plant_plus >= 2 {
                         Self::push_free_micro(state, player_idx, &ai, &sent, out);
                         if n_camo_trips < 2 {
                             // Finish 2-3 Camo on our 2 core Trips without letting inner buy Jugg #2 / Farm #3!
@@ -9057,9 +9295,13 @@ impl R13AllOutPunisherBot {
                     out.push(Action::Sell { tower_id: tid });
                 }
 
-                // Variant 2 graceful fallback: if all eligible assets are sold and we cannot afford another
-                // $2,200 CamoRegrowRainbow, yield remaining CRB slots so remaining cash flows into Rainbows + CamoLeads!
-                if self.rem_camo_regrow_rbws > 0 && !has_sellable_left {
+                // Variant 2 graceful fallback: if all eligible assets are sold (and no active SMFC is about to
+                // become sellable on cooldown!) and we cannot afford another $2,200 CamoRegrowRainbow, yield
+                // remaining CRB slots so remaining cash flows into Rainbows + CamoLeads!
+                let has_active_smfc = p.towers.iter().any(|t| {
+                    t.kind == TowerKind::DartMonkey && t.path2 >= 4 && t.smfc_remaining_s > 0.0
+                });
+                if self.rem_camo_regrow_rbws > 0 && !has_sellable_left && !has_active_smfc {
                     let crb_cost = cost_of(bs.camo_regrow_rainbows);
                     if sim_cash + 1e-4 < crb_cost
                         && (self.sent_camo_regrow_rbws >= 2
@@ -11335,6 +11577,762 @@ mod tests {
         assert!(
             min_juggs_r13_r19 >= 1 && min_trips_r13_r19 >= 2,
             "R13AllOutPunisherBot must preserve safe defense floor through R13-R19 on battle_park! min_juggs={min_juggs_r13_r19}, min_trips={min_trips_r13_r19}"
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_offside_h6_survives_r11_zebras_r13_bb_rainbows_leads_and_r14_wave2_with_plantation() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load offside cfg"));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let grouped_zeb_idx = cfg.bot_sends.grouped_zebras.expect("GroupedZebras");
+        let grouped_rbw_idx = cfg.bot_sends.grouped_rainbows.expect("GroupedRainbows");
+        let spaced_lead_idx = cfg.bot_sends.spaced_leads.expect("SpacedLeads");
+
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut bot0 = DfaReferenceBot::new();
+        let mut bot1 = DfaReferenceBot::new();
+        let mut act0 = Vec::new();
+        let mut act1 = Vec::new();
+
+        let mut r11_zebs_left = 6usize;
+        let mut r11_started = false;
+        let mut r13_started = false;
+        let mut r13_rbws_left = 10usize;
+        let mut r13_leads_left = 8usize;
+        let mut r14_started = false;
+        let mut r14_rbws_left = 4usize;
+        let mut r14_leads_left = 4usize;
+
+        let mut tb_left_at_r13_start = 0u8;
+        let mut tb_cd_at_r13_start = 99.0_f32;
+        let mut saw_ods_r13_14 = false;
+        let mut min_plantations_r13_14 = usize::MAX;
+
+        for tick in 0..11000 {
+            if st.is_done() || st.round >= 15 {
+                break;
+            }
+            st.players[1].lives = st.players[1].lives.max(5000);
+            if tick % 6 == 0 {
+                bot0.decide_into_with_oracle(&st, 0, Some(&oracle), &mut act0);
+                bot1.decide_into_with_oracle(&st, 1, Some(&oracle), &mut act1);
+                // Keep P1 purely defensive outside our scripted R11 / R13 / R14 rush script
+                act1.retain(|a| !matches!(a, Action::SendBloon { .. } | Action::BloonBoost));
+
+                // R11.2: 6x GroupedZebras (unboosted TB-bait check)
+                if st.round == 11 && !r11_started && st.round_elapsed_s >= 0.5 {
+                    r11_started = true;
+                }
+                if r11_started && r11_zebs_left > 0 && st.players[1].send_cooldowns[grouped_zeb_idx] <= 0.0 {
+                    st.players[1].cash = st.players[1].cash.max(2000.0);
+                    if st.apply_action(1, Action::SendBloon { send_idx: grouped_zeb_idx }) == ActionResult::Applied {
+                        r11_zebs_left -= 1;
+                    }
+                }
+
+                // R13.0: BloonBoost + 10x GroupedRainbows + 8x SpacedLeads
+                if st.round == 13 && !r13_started {
+                    r13_started = true;
+                    tb_left_at_r13_start = st.players[0].tower_boosts_left;
+                    tb_cd_at_r13_start = st.players[0].tower_boost_cooldown_s;
+                    st.players[1].cash += 12_000.0;
+                    st.players[1].bloon_boost_cooldown_s = 0.0;
+                    let _ = st.apply_action(1, Action::BloonBoost);
+                }
+                if r13_started && (r13_rbws_left > 0 || r13_leads_left > 0) {
+                    st.players[1].cash = st.players[1].cash.max(3000.0);
+                    if r13_rbws_left > 0 && st.players[1].send_cooldowns[grouped_rbw_idx] <= 0.0 {
+                        if st.apply_action(1, Action::SendBloon { send_idx: grouped_rbw_idx }) == ActionResult::Applied {
+                            r13_rbws_left -= 1;
+                        }
+                    }
+                    if r13_rbws_left <= 7 && r13_leads_left > 0 && st.players[1].send_cooldowns[spaced_lead_idx] <= 0.0 {
+                        if st.apply_action(1, Action::SendBloon { send_idx: spaced_lead_idx }) == ActionResult::Applied {
+                            r13_leads_left -= 1;
+                        }
+                    }
+                }
+
+                // R14.2: Wave 2 follow-up (4x GroupedRainbows + 4x SpacedLeads)
+                if st.round == 14 && !r14_started && st.round_elapsed_s >= 0.5 {
+                    r14_started = true;
+                }
+                if r14_started && (r14_rbws_left > 0 || r14_leads_left > 0) {
+                    st.players[1].cash = st.players[1].cash.max(3000.0);
+                    if r14_rbws_left > 0 && st.players[1].send_cooldowns[grouped_rbw_idx] <= 0.0 {
+                        if st.apply_action(1, Action::SendBloon { send_idx: grouped_rbw_idx }) == ActionResult::Applied {
+                            r14_rbws_left -= 1;
+                        }
+                    }
+                    if r14_leads_left > 0 && st.players[1].send_cooldowns[spaced_lead_idx] <= 0.0 {
+                        if st.apply_action(1, Action::SendBloon { send_idx: spaced_lead_idx }) == ActionResult::Applied {
+                            r14_leads_left -= 1;
+                        }
+                    }
+                }
+
+                st.step(&act0, &act1);
+            } else {
+                st.step(&[], &[]);
+            }
+
+            if st.round >= 13 && st.round <= 14 {
+                let n_ods = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::MonkeyAce && t.path2 >= 3)
+                    .count();
+                if n_ods >= 1 {
+                    saw_ods_r13_14 = true;
+                }
+                let n_plant = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
+                    .count();
+                min_plantations_r13_14 = min_plantations_r13_14.min(n_plant);
+            }
+        }
+
+        assert_eq!(r11_zebs_left, 0, "All 6 R11 Zebras must send");
+        assert_eq!((r13_rbws_left, r13_leads_left), (0, 0), "All R13 BB Rainbows + Leads must send");
+        assert_eq!((r14_rbws_left, r14_leads_left), (0, 0), "All R14 Wave-2 sends must send");
+        assert!(
+            tb_left_at_r13_start >= cfg.towers.boosts.starting_tower_boosts && tb_cd_at_r13_start <= 0.0,
+            "DfaReferenceBot must NOT burn TB on R11 6x Zebras! tb_left={tb_left_at_r13_start}, tb_cd={tb_cd_at_r13_start:.2}, lives={}, end_rnd={}, towers={:?}",
+            st.players[0].lives,
+            st.round,
+            st.players[0].towers.iter().map(|t| (t.kind, t.path1, t.path2)).collect::<Vec<_>>()
+        );
+        assert!(
+            saw_ods_r13_14,
+            "DfaReferenceBot H6 must prioritize 1-3 ODS on Offside by R13-R14! lives={}, rnd={}, cash={:.0}, towers={:?}",
+            st.players[0].lives,
+            st.round,
+            st.players[0].cash,
+            st.players[0].towers.iter().map(|t| (t.kind, t.path1, t.path2)).collect::<Vec<_>>()
+        );
+        assert!(
+            st.players[0].lives > 0 && st.round >= 15,
+            "DfaReferenceBot H6 must survive R11 6x Zebras -> R13 BB 10x Rainbows + 8x Leads -> R14 Wave 2 on Offside! lives={}, round={}",
+            st.players[0].lives,
+            st.round
+        );
+        let end_plantations = st.players[0]
+            .towers
+            .iter()
+            .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
+            .count();
+        assert!(
+            end_plantations >= 1 && min_plantations_r13_14 >= 1,
+            "DfaReferenceBot H6 must hold with >= 1 2-0+ Plantation intact! end_plantations={end_plantations}, min_r13_14={min_plantations_r13_14}"
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_r20_calm_farm_rebuild_precedes_support_darts_and_ods() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let mut bp_cfg_raw = GameConfig::load_from_dir(&data_dir).expect("load data configs");
+        bp_cfg_raw.map = crate::config::MapConfig::load_from_file(data_dir.join("maps/battle_park.toml"))
+            .expect("load battle_park map config");
+        let cfg = Arc::new(bp_cfg_raw);
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 20);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[1].towers.clear();
+        st.players[0].cash = 25_000.0;
+        st.players[1].cash = 25_000.0;
+
+        let mut bot = DfaReferenceBot::new();
+        bot.ensure_oracle_cache(&oracle);
+
+        // P0 post-R19 SMFC board: 2x 4-2 Jugg, 1x 2-4 SMFC (on CD), 1x 2-3 Trip, 2x 0-0 fan darts (n_non_jugg_darts=4), 0 Aces, 0 Farms
+        let roles = [
+            DfaRefRole::DartJugg,
+            DfaRefRole::DartJuggExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartTripExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+        ];
+        let mut dids = Vec::new();
+        for role in roles {
+            let sp = bot.pick_spot(&st, 0, Some(&oracle), role).expect("p0 dart spot");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dids.push(st.players[0].towers.last().unwrap().id);
+        }
+        for &id in &dids[0..2] {
+            for p_i in [0, 0, 0, 0, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+            let _ = st.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Strong });
+        }
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: dids[2], path: p_i }); }
+        st.players[0].towers[2].ability_cooldown = 40.0;
+        st.players[0].towers[2].smfc_remaining_s = 0.0;
+        for p_i in [0, 0, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: dids[3], path: p_i }); }
+
+        // P1: SMFC defender so opp_has_moab_def == true
+        let p1_sp = bot.pick_spot(&st, 1, Some(&oracle), DfaRefRole::DartSmfc).expect("p1 dart");
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: p1_sp.0, y: p1_sp.1 }), ActionResult::Applied);
+        let p1_id = st.players[1].towers.last().unwrap().id;
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(1, Action::Upgrade { tower_id: p1_id, path: p_i }); }
+
+        st.players[0].cash = 1_100.0;
+        st.players[0].eco = 250.0;
+        let mut acts = Vec::new();
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            acts.iter().any(|a| matches!(a, Action::Place { kind: TowerKind::BananaFarm, .. })),
+            "R20 calm farm rebuild must place BananaFarm ahead of support darts/ODS/upgrades! acts={acts:?}"
+        );
+
+        // Run R20 -> R24 calm -> must reach >= 2 2-0+ Plantations without spending on non-emergency ODS/support dart upgrades first!
+        let mut max_plants = 0usize;
+        let mut aces_before_2plants = 0usize;
+        for tick in 0..11000 {
+            if st.is_done() || st.round >= 25 || max_plants >= 2 {
+                break;
+            }
+            st.players[1].lives = st.players[1].lives.max(5000);
+            if tick % 6 == 0 {
+                bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+                st.step(&acts, &[]);
+                let np = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 2)
+                    .count();
+                if max_plants < 2 && np < 2 {
+                    aces_before_2plants = aces_before_2plants.max(
+                        st.players[0].towers.iter().filter(|t| t.kind == TowerKind::MonkeyAce).count(),
+                    );
+                }
+                max_plants = max_plants.max(np);
+            } else {
+                st.step(&[], &[]);
+            }
+        }
+        assert!(
+            max_plants >= 2,
+            "R20 calm farm rebuild must reach >= 2 2-0+ Plantations, got {max_plants} (round={}, lives={}, cash={:.0}, towers={:?})",
+            st.round,
+            st.players[0].lives,
+            st.players[0].cash,
+            st.players[0].towers.iter().map(|t| (t.kind, t.path1, t.path2)).collect::<Vec<_>>()
+        );
+        assert_eq!(aces_before_2plants, 0, "Must not buy non-emergency ODS Ace before 2x 2-0 Plantations");
+    }
+
+    #[test]
+    fn dfa_reference_bot_scales_two_republics_before_saving_for_brf1() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let mut bp_cfg_raw = GameConfig::load_from_dir(&data_dir).expect("load data configs");
+        bp_cfg_raw.map = crate::config::MapConfig::load_from_file(data_dir.join("maps/battle_park.toml"))
+            .expect("load battle_park map config");
+        let cfg = Arc::new(bp_cfg_raw);
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        // (a) Single-tick R21: 1x 3-0 Republic + 1x 2-0 Plantation, $3,500 cash vs SMFC defender -> MUST upgrade 2nd Republic!
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 21);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[1].towers.clear();
+        st.players[0].cash = 50_000.0;
+        st.players[1].cash = 25_000.0;
+
+        let mut bot = DfaReferenceBot::new();
+        bot.ensure_oracle_cache(&oracle);
+
+        let roles = [
+            DfaRefRole::DartJugg,
+            DfaRefRole::DartJuggExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartTripExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+        ];
+        let mut dids = Vec::new();
+        for role in roles {
+            let sp = bot.pick_spot(&st, 0, Some(&oracle), role).expect("p0 dart");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dids.push(st.players[0].towers.last().unwrap().id);
+        }
+        for &id in &dids[0..2] {
+            for p_i in [0, 0, 0, 0, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+            let _ = st.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Strong });
+        }
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: dids[2], path: p_i }); }
+        for &id in &dids[3..5] {
+            for p_i in [0, 0, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        for &id in &dids[5..9] {
+            for p_i in [0, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        let ace_sp = bot.pick_spot(&st, 0, Some(&oracle), DfaRefRole::AceOds).expect("ace");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp.0, y: ace_sp.1 }), ActionResult::Applied);
+        let aid = st.players[0].towers.last().unwrap().id;
+        for p_i in [1, 1, 1, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: aid, path: p_i }); }
+        let _ = st.apply_action(0, Action::SetAcePath { tower_id: aid, path: AceFlightPath::FigureEight });
+
+        // Place Farm #1 (3-0 Republic) & Farm #2 (2-0 Plantation)
+        let f1_sp = bot.pick_spot(&st, 0, Some(&oracle), DfaRefRole::FarmPack).expect("f1");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: f1_sp.0, y: f1_sp.1 }), ActionResult::Applied);
+        let f1_id = st.players[0].towers.last().unwrap().id;
+        for _ in 0..3 { let _ = st.apply_action(0, Action::Upgrade { tower_id: f1_id, path: 0 }); }
+
+        let f2_sp = bot.pick_spot(&st, 0, Some(&oracle), DfaRefRole::FarmPack).expect("f2");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: f2_sp.0, y: f2_sp.1 }), ActionResult::Applied);
+        let f2_id = st.players[0].towers.last().unwrap().id;
+        for _ in 0..2 { let _ = st.apply_action(0, Action::Upgrade { tower_id: f2_id, path: 0 }); }
+
+        // P1: SMFC defender
+        let p1_sp = bot.pick_spot(&st, 1, Some(&oracle), DfaRefRole::DartSmfc).expect("p1 dart");
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: p1_sp.0, y: p1_sp.1 }), ActionResult::Applied);
+        let p1_id = st.players[1].towers.last().unwrap().id;
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(1, Action::Upgrade { tower_id: p1_id, path: p_i }); }
+
+        st.players[0].cash = 3_500.0;
+        st.players[0].eco = 250.0;
+        let mut acts = Vec::new();
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            acts.contains(&Action::Upgrade { tower_id: f2_id, path: 0 }),
+            "With 1x 3-0 Republic + 1x 2-0 Plantation and $3.5k on R21, DfaRef MUST upgrade 2nd Republic instead of idle-holding! acts={acts:?}"
+        );
+
+        // (b) Full R18 -> R31 battle_park sim starting with 0 farms vs SMFC defender -> must build >=2 Republics, 4-2 BRF, and send BFB & ZOMG!
+        let mut st2 = MatchState::new_at_round(cfg.clone(), map.clone(), 18);
+        st2.pregame_remaining_s = 0.0;
+        st2.players[0].towers.clear();
+        st2.players[1].towers.clear();
+        st2.players[0].cash = 50_000.0;
+        st2.players[1].cash = 25_000.0;
+        let mut dids2 = Vec::new();
+        for role in roles {
+            let sp = bot.pick_spot(&st2, 0, Some(&oracle), role).expect("p0 dart");
+            assert_eq!(st2.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dids2.push(st2.players[0].towers.last().unwrap().id);
+        }
+        for &id in &dids2[0..2] {
+            for p_i in [0, 0, 0, 0, 1, 1] { let _ = st2.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+            let _ = st2.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Strong });
+        }
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st2.apply_action(0, Action::Upgrade { tower_id: dids2[2], path: p_i }); }
+        for &id in &dids2[3..5] {
+            for p_i in [0, 0, 1, 1, 1] { let _ = st2.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        for &id in &dids2[5..9] {
+            for p_i in [0, 0] { let _ = st2.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        let ace_sp2 = bot.pick_spot(&st2, 0, Some(&oracle), DfaRefRole::AceOds).expect("ace2");
+        assert_eq!(st2.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp2.0, y: ace_sp2.1 }), ActionResult::Applied);
+        let aid2 = st2.players[0].towers.last().unwrap().id;
+        for p_i in [1, 1, 1, 0] { let _ = st2.apply_action(0, Action::Upgrade { tower_id: aid2, path: p_i }); }
+        let _ = st2.apply_action(0, Action::SetAcePath { tower_id: aid2, path: AceFlightPath::FigureEight });
+        let p1_sp2 = bot.pick_spot(&st2, 1, Some(&oracle), DfaRefRole::DartSmfc).expect("p1 dart");
+        assert_eq!(st2.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: p1_sp2.0, y: p1_sp2.1 }), ActionResult::Applied);
+        let p1_id2 = st2.players[1].towers.last().unwrap().id;
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st2.apply_action(1, Action::Upgrade { tower_id: p1_id2, path: p_i }); }
+        st2.players[0].cash = 1_500.0;
+        st2.players[0].eco = 350.0;
+
+        let bfb_idx = cfg.bot_sends.bfb.expect("Bfb");
+        let fc_bfb_idx = cfg.bot_sends.fc_bfb.expect("FastCooldownBfb");
+        let zomg_idx = cfg.bot_sends.zomg.expect("Zomg");
+        let fc_zomg_idx = cfg.bot_sends.fc_zomg.expect("FastCooldownZomg");
+
+        let mut max_reps = 0usize;
+        let mut max_brfs = 0usize;
+        let mut saw_brf_42 = false;
+        let mut bfb_sends = 0usize;
+        let mut zomg_sends = 0usize;
+
+        for tick in 0..24000 {
+            if st2.is_done() || st2.round >= 32 {
+                break;
+            }
+            st2.players[1].lives = st2.players[1].lives.max(5000);
+            if tick % 6 == 0 {
+                bot.decide_into_with_oracle(&st2, 0, Some(&oracle), &mut acts);
+                for a in &acts {
+                    if let Action::SendBloon { send_idx } = *a {
+                        if send_idx == bfb_idx || send_idx == fc_bfb_idx {
+                            bfb_sends += 1;
+                        } else if send_idx == zomg_idx || send_idx == fc_zomg_idx {
+                            zomg_sends += 1;
+                        }
+                    }
+                }
+                st2.step(&acts, &[]);
+                let reps = st2.players[0].towers.iter().filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 3).count();
+                let brfs = st2.players[0].towers.iter().filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 4).count();
+                if st2.players[0].towers.iter().any(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 4 && t.path2 >= 2) {
+                    saw_brf_42 = true;
+                }
+                max_reps = max_reps.max(reps);
+                max_brfs = max_brfs.max(brfs);
+            } else {
+                st2.step(&[], &[]);
+            }
+        }
+
+        assert!(
+            st2.players[0].lives > 0 && st2.round >= 26,
+            "DfaRef must survive R18->R26+ from 0 farms without R26+ never-GZ starvation! lives={}, round={}",
+            st2.players[0].lives,
+            st2.round
+        );
+        assert!(max_reps >= 2, "Must scale >= 2 Republics before BRF #1, got max_reps={max_reps}");
+        assert!(
+            max_brfs >= 1 && saw_brf_42,
+            "Must complete 4-2 BRF, got max_brfs={max_brfs}, saw_brf_42={saw_brf_42}, max_reps={max_reps}, bfb={bfb_sends}, zomg={zomg_sends}, end_rnd={}, cash={:.0}, eco={:.0}, towers={:?}",
+            st2.round,
+            st2.players[0].cash,
+            st2.players[0].eco,
+            st2.players[0].towers.iter().map(|t| (t.kind, t.path1, t.path2)).collect::<Vec<_>>()
+        );
+        assert!(zomg_sends >= 1, "Must send >= 1 ZOMG once BRF is online, got zomg_sends={zomg_sends}");
+        assert!(
+            bfb_sends >= 1,
+            "Must send >= 1 BFB/FC-BFB in R22-R30 closing, got bfb_sends={bfb_sends}, zomg_sends={zomg_sends}, max_brfs={max_brfs}, end_rnd={}, cash={:.0}, eco={:.0}, opp_bloons={}",
+            st2.round,
+            st2.players[0].cash,
+            st2.players[0].eco,
+            st2.players[1].bloons.iter().filter(|b| b.is_sent).count()
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_r26_never_deadlocks_target_gz_or_priority5_bfb() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let mut bp_cfg_raw = GameConfig::load_from_dir(&data_dir).expect("load data configs");
+        bp_cfg_raw.map = crate::config::MapConfig::load_from_file(data_dir.join("maps/battle_park.toml"))
+            .expect("load battle_park map config");
+        let cfg = Arc::new(bp_cfg_raw);
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let fc_bfb_idx = cfg.bot_sends.fc_bfb.expect("FastCooldownBfb");
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 26);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[1].towers.clear();
+        st.players[0].cash = 50_000.0;
+        st.players[1].cash = 25_000.0;
+
+        let mut bot = DfaReferenceBot::new();
+        bot.ensure_oracle_cache(&oracle);
+
+        let roles = [
+            DfaRefRole::DartJugg,
+            DfaRefRole::DartJuggExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartTripExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+        ];
+        let mut dids = Vec::new();
+        for role in roles {
+            let sp = bot.pick_spot(&st, 0, Some(&oracle), role).expect("p0 dart");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dids.push(st.players[0].towers.last().unwrap().id);
+        }
+        for &id in &dids[0..2] {
+            for p_i in [0, 0, 0, 0, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+            let _ = st.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Strong });
+        }
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: dids[2], path: p_i }); }
+        for &id in &dids[3..5] {
+            for p_i in [0, 0, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        for &id in &dids[5..9] {
+            for p_i in [0, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        let ace_sp = bot.pick_spot(&st, 0, Some(&oracle), DfaRefRole::AceOds).expect("ace");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp.0, y: ace_sp.1 }), ActionResult::Applied);
+        let ods_id = st.players[0].towers.last().unwrap().id;
+        for p_i in [1, 1, 1, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: ods_id, path: p_i }); }
+        let _ = st.apply_action(0, Action::SetAcePath { tower_id: ods_id, path: AceFlightPath::FigureEight });
+
+        // P1: SMFC defender
+        let p1_sp = bot.pick_spot(&st, 1, Some(&oracle), DfaRefRole::DartSmfc).expect("p1 dart");
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: p1_sp.0, y: p1_sp.1 }), ActionResult::Applied);
+        let p1_id = st.players[1].towers.last().unwrap().id;
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(1, Action::Upgrade { tower_id: p1_id, path: p_i }); }
+
+        // (a) R26, 0 BRFs, 0 GZ, 1x 1-3 ODS, $5,500 cash, 250 eco, fc_bfb ready -> MUST fire fc_bfb (Priority 5 unlocked!)
+        st.players[0].cash = 5_500.0;
+        st.players[0].eco = 250.0;
+        st.players[0].send_cooldowns[fc_bfb_idx] = 0.0;
+        let mut acts = Vec::new();
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            acts.contains(&Action::SendBloon { send_idx: fc_bfb_idx }),
+            "On R26 with $5.5k and fc_bfb ready, Priority 5 must be unlocked and send fc_bfb! acts={acts:?}"
+        );
+
+        // (b) R26, $17,500 cash (GZ = $17,000), 250 eco, fc_bfb & ZOMGs on CD -> MUST upgrade ODS -> Ground Zero (target_gz == 1)!
+        let zomg_idx = cfg.bot_sends.zomg.expect("Zomg");
+        let fc_zomg_idx = cfg.bot_sends.fc_zomg.expect("FastCooldownZomg");
+        st.players[0].cash = 17_500.0;
+        st.players[0].eco = 250.0;
+        st.players[0].send_cooldowns[fc_bfb_idx] = 5.0;
+        st.players[0].send_cooldowns[zomg_idx] = 5.0;
+        st.players[0].send_cooldowns[fc_zomg_idx] = 5.0;
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            acts.contains(&Action::Upgrade { tower_id: ods_id, path: 1 }),
+            "On R26 with $17.5k and 0 GZ, target_gz must be 1 and immediately upgrade ODS -> GZ! acts={acts:?}"
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_zomg_never_zero_ecos_without_brf_or_two_republics() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let mut bp_cfg_raw = GameConfig::load_from_dir(&data_dir).expect("load data configs");
+        bp_cfg_raw.map = crate::config::MapConfig::load_from_file(data_dir.join("maps/battle_park.toml"))
+            .expect("load battle_park map config");
+        let cfg = Arc::new(bp_cfg_raw);
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let zomg_idx = cfg.bot_sends.zomg.expect("Zomg");
+        let fc_zomg_idx = cfg.bot_sends.fc_zomg.expect("FastCooldownZomg");
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 26);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[1].towers.clear();
+        st.players[0].cash = 50_000.0;
+        st.players[1].cash = 25_000.0;
+
+        let mut bot = DfaReferenceBot::new();
+        bot.ensure_oracle_cache(&oracle);
+
+        let roles = [
+            DfaRefRole::DartJugg,
+            DfaRefRole::DartJuggExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartTripExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+        ];
+        let mut dids = Vec::new();
+        for role in roles {
+            let sp = bot.pick_spot(&st, 0, Some(&oracle), role).expect("p0 dart");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dids.push(st.players[0].towers.last().unwrap().id);
+        }
+        for &id in &dids[0..2] {
+            for p_i in [0, 0, 0, 0, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+            let _ = st.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Strong });
+        }
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: dids[2], path: p_i }); }
+        for &id in &dids[3..5] {
+            for p_i in [0, 0, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        for &id in &dids[5..9] {
+            for p_i in [0, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        let ace_sp = bot.pick_spot(&st, 0, Some(&oracle), DfaRefRole::AceOds).expect("ace");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp.0, y: ace_sp.1 }), ActionResult::Applied);
+        let gz_id = st.players[0].towers.last().unwrap().id;
+        for p_i in [1, 1, 1, 1, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: gz_id, path: p_i }); }
+        let _ = st.apply_action(0, Action::SetAcePath { tower_id: gz_id, path: AceFlightPath::FigureEight });
+
+        // P1: SMFC defender
+        let p1_sp = bot.pick_spot(&st, 1, Some(&oracle), DfaRefRole::DartSmfc).expect("p1 dart");
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: p1_sp.0, y: p1_sp.1 }), ActionResult::Applied);
+        let p1_id = st.players[1].towers.last().unwrap().id;
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(1, Action::Upgrade { tower_id: p1_id, path: p_i }); }
+
+        // 0 Farms, $9,500 cash, 250 eco -> MUST NOT send ZOMG / FC-ZOMG (would wipe eco to 0.0!)
+        st.players[0].cash = 9_500.0;
+        st.players[0].eco = 250.0;
+        st.players[0].send_cooldowns[zomg_idx] = 0.0;
+        st.players[0].send_cooldowns[fc_zomg_idx] = 0.0;
+        let mut acts = Vec::new();
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            !acts.iter().any(|a| matches!(a, Action::SendBloon { send_idx } if *send_idx == zomg_idx || *send_idx == fc_zomg_idx)),
+            "Without BRF / 2x Republic / >=850 eco, DfaRef must NOT fire -600 eco ZOMG at $9.5k! acts={acts:?}"
+        );
+
+        // Add 1x 4-2 BRF at the exact same $9,500 cash & 250 eco -> MUST fire ZOMG immediately!
+        st.players[0].cash = 40_000.0;
+        let f_sp = bot.pick_spot(&st, 0, Some(&oracle), DfaRefRole::FarmPack).expect("brf spot");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::BananaFarm, x: f_sp.0, y: f_sp.1 }), ActionResult::Applied);
+        let fid = st.players[0].towers.last().unwrap().id;
+        for p_i in [0, 0, 0, 0, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: fid, path: p_i }); }
+        st.players[0].cash = 9_500.0;
+        st.players[0].eco = 250.0;
+        bot.decide_into_with_oracle(&st, 0, Some(&oracle), &mut acts);
+        assert!(
+            acts.iter().any(|a| matches!(a, Action::SendBloon { send_idx } if *send_idx == zomg_idx)),
+            "With 1x 4-2 BRF and $9.5k cash on R26, DfaRef MUST immediately fire ZOMG! acts={acts:?}"
+        );
+    }
+
+    #[test]
+    fn r13_all_out_punisher_bot_survives_offside_r13_counter_rush_and_fires_v2() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let cfg = Arc::new(GameConfig::load_from_dir(&data_dir).expect("load offside cfg"));
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let grouped_rbw_idx = cfg.bot_sends.grouped_rainbows.expect("GroupedRainbows");
+        let camo_regrow_rbw_idx = cfg.bot_sends.camo_regrow_rainbows.expect("CamoRegrowRainbows");
+
+        // Find a deterministic V2 seed (trigger_round == 14)
+        let v2_seed = (0..64u64)
+            .find(|&s| R13AllOutPunisherBot::new_with_seed(s).variant == 2)
+            .expect("find V2 seed");
+
+        let mut st = MatchState::new(cfg.clone(), map.clone());
+        let mut punisher = R13AllOutPunisherBot::new_with_seed(v2_seed);
+        let mut p1_helper = DfaReferenceBot::new();
+        p1_helper.ensure_oracle_cache(&oracle);
+        // Place realistic defending board on P1 (1x 4-2 Jugg + 2x 2-3 Trips + 1x 2-0 Plantation) so P0 doesn't
+        // see an AFK 0-tower P1 and waste R13 BloonBoost in DfaRef Priority 2d before V2 fires on R14!
+        st.players[1].cash = 20_000.0;
+        for (i, role) in [DfaRefRole::DartJugg, DfaRefRole::DartTrip, DfaRefRole::DartTripExit].iter().enumerate() {
+            let sp = p1_helper.pick_spot(&st, 1, Some(&oracle), *role).expect("p1 dart");
+            assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            let tid = st.players[1].towers.last().unwrap().id;
+            if i == 0 {
+                for p_i in [0, 0, 0, 0, 1, 1] { let _ = st.apply_action(1, Action::Upgrade { tower_id: tid, path: p_i }); }
+            } else {
+                for p_i in [0, 0, 1, 1, 1] { let _ = st.apply_action(1, Action::Upgrade { tower_id: tid, path: p_i }); }
+            }
+        }
+        let p1_fsp = p1_helper.pick_spot(&st, 1, Some(&oracle), DfaRefRole::FarmPack).expect("p1 farm");
+        assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::BananaFarm, x: p1_fsp.0, y: p1_fsp.1 }), ActionResult::Applied);
+        let p1_fid = st.players[1].towers.last().unwrap().id;
+        for _ in 0..2 { let _ = st.apply_action(1, Action::Upgrade { tower_id: p1_fid, path: 0 }); }
+        st.players[1].cash = 650.0;
+        let mut act0 = Vec::new();
+
+        let mut counter_rush_started = false;
+        let mut counter_rbws_left = 8usize;
+        let mut v2_bb_fired = false;
+        let mut v2_crb_sent = 0usize;
+        let mut min_juggs_r13_plus = usize::MAX;
+
+        for tick in 0..12000 {
+            if st.is_done() || st.round >= 16 {
+                break;
+            }
+            st.players[1].lives = st.players[1].lives.max(5000);
+            if tick % 6 == 0 {
+                punisher.decide_into_with_oracle(&st, 0, Some(&oracle), &mut act0);
+                if st.round >= 14 {
+                    for a in &act0 {
+                        match *a {
+                            Action::BloonBoost => v2_bb_fired = true,
+                            Action::SendBloon { send_idx } if send_idx == camo_regrow_rbw_idx => v2_crb_sent += 1,
+                            _ => {}
+                        }
+                    }
+                }
+                // Scripted P1 fires R13.0 BloonBoost + 8x GroupedRainbows counter-all-out
+                if st.round == 13 && !counter_rush_started {
+                    counter_rush_started = true;
+                    st.players[1].cash += 8_000.0;
+                    st.players[1].bloon_boost_cooldown_s = 0.0;
+                    let _ = st.apply_action(1, Action::BloonBoost);
+                }
+                if counter_rush_started && counter_rbws_left > 0 && st.players[1].send_cooldowns[grouped_rbw_idx] <= 0.0 {
+                    st.players[1].cash = st.players[1].cash.max(2000.0);
+                    if st.apply_action(1, Action::SendBloon { send_idx: grouped_rbw_idx }) == ActionResult::Applied {
+                        counter_rbws_left -= 1;
+                    }
+                }
+
+                st.step(&act0, &[]);
+                if st.round >= 13 {
+                    let nj = st.players[0]
+                        .towers
+                        .iter()
+                        .filter(|t| t.kind == TowerKind::DartMonkey && t.path1 >= 4)
+                        .count();
+                    min_juggs_r13_plus = min_juggs_r13_plus.min(nj);
+                }
+            } else {
+                st.step(&[], &[]);
+            }
+        }
+
+        assert!(counter_rush_started && counter_rbws_left == 0, "P1 must send all 8 R13.0 BB Rainbows");
+        assert!(
+            st.players[0].lives > 0,
+            "R13AllOutPunisherBot V2 must survive P1's R13.0 BB 8x Rainbows counter-rush on Offside! lives={}, round={}, elapsed={:.2}, cash={:.0}, tb_left={}, v2_bb={v2_bb_fired}, v2_crb={v2_crb_sent}, towers={:?}",
+            st.players[0].lives,
+            st.round,
+            st.round_elapsed_s,
+            st.players[0].cash,
+            st.players[0].tower_boosts_left,
+            st.players[0].towers.iter().map(|t| (t.kind, t.path1, t.path2)).collect::<Vec<_>>()
+        );
+        assert!(
+            min_juggs_r13_plus >= 1,
+            "R13AllOutPunisherBot must NEVER sell Juggernaut! min_juggs={min_juggs_r13_plus}"
+        );
+        assert!(
+            v2_bb_fired && v2_crb_sent >= 1,
+            "R13AllOutPunisherBot V2 must STILL fire BloonBoost + CamoRegrowRainbows on R14! bb={v2_bb_fired}, crb={v2_crb_sent}, cash={:.0}, rnd={}, towers={:?}",
+            st.players[0].cash,
+            st.round,
+            st.players[0].towers.iter().map(|t| (t.kind, t.path1, t.path2, t.smfc_remaining_s > 0.0, t.ability_cooldown > 0.0)).collect::<Vec<_>>()
         );
     }
 }

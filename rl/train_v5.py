@@ -1100,6 +1100,71 @@ class V5DFAGruPolicy(nn.Module):
 # ---- Masked Categorical Helpers ----
 
 
+def compute_kl_anchor_coef(
+    u_idx: int,
+    coef_start: float,
+    coef_end: float,
+    anneal_end: int,
+    total_updates: int,
+) -> float:
+    """
+    Linear schedule for KL-to-Anchor regularization coefficient:
+      - `u_idx == 1`       -> `coef_start`
+      - `1 <= u_idx <= E`  -> linear decay from `coef_start` to `coef_end` (with `E = anneal_end` if > 0 else `total_updates`)
+      - `u_idx > E`        -> flat `coef_end` (strict `0.0` for pure unregularized RL tail when `coef_end == 0.0`)
+    """
+    c0 = max(0.0, float(coef_start))
+    c1 = max(0.0, float(coef_end))
+    if c0 <= 0.0 and c1 <= 0.0:
+        return 0.0
+    eff_end = int(anneal_end) if int(anneal_end) > 0 else max(1, int(total_updates))
+    u = int(u_idx)
+    if u <= 1:
+        return c0
+    if u > eff_end:
+        return c1
+    if eff_end <= 1:
+        return c0
+    frac = float(u - 1) / float(eff_end - 1)
+    return max(0.0, c0 + (c1 - c0) * frac)
+
+
+def compute_masked_kl_anchor(
+    cur_logits: torch.Tensor,
+    anchor_logits: torch.Tensor,
+    t_mask: torch.Tensor,
+    *,
+    reverse: bool = False,
+    valid_grad: Optional[torch.Tensor] = None,
+    n_vg: Optional[float] = None,
+) -> torch.Tensor:
+    """
+    NaN-safe masked KL divergence over legal Head-1 action types (`t_mask`).
+      - Default (`reverse=False`): Forward KL `KL(pi_anchor || pi_cur)` (mode-covering).
+      - Reverse (`reverse=True`):  Reverse KL `KL(pi_cur || pi_anchor)` (mode-seeking).
+    Supports optional burn-in masking (`valid_grad`, `n_vg`).
+    """
+    neg_inf = -1e9
+    c_masked = cur_logits.float().masked_fill(~t_mask, neg_inf)
+    a_masked = anchor_logits.float().masked_fill(~t_mask, neg_inf)
+    log_p_cur = F.log_softmax(c_masked, dim=-1)
+    log_p_anc = F.log_softmax(a_masked, dim=-1)
+    if reverse:
+        p_cur = log_p_cur.exp()
+        kl_elem = torch.where(t_mask, p_cur * (log_p_cur - log_p_anc), torch.zeros_like(log_p_cur))
+    else:
+        p_anc = log_p_anc.exp()
+        kl_elem = torch.where(t_mask, p_anc * (log_p_anc - log_p_cur), torch.zeros_like(log_p_anc))
+    kl_per = kl_elem.sum(dim=-1).clamp_min(0.0)
+    if valid_grad is not None:
+        if n_vg is not None and n_vg > 0.0:
+            denom = float(n_vg)
+        else:
+            denom = float(valid_grad.sum().clamp_min(1.0).item())
+        return (kl_per * valid_grad).sum() / max(denom, 1.0)
+    return kl_per.mean()
+
+
 def compute_type_explore_eps(
     upd_step: int,
     eps_start: float,
@@ -2752,7 +2817,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
     # Optional Priority #4 RandLock U[14..26] (+Blimps) curriculum
     use_rand_lock = bool(getattr(args, "rand_lock", False))
-    model_obs_dim = (V5_OBS_DIM + 1) if use_rand_lock else V5_OBS_DIM
+    use_rand_lock_obs_flag = use_rand_lock and (not bool(getattr(args, "rand_lock_no_obs_flag", False)))
+    model_obs_dim = (V5_OBS_DIM + 1) if use_rand_lock_obs_flag else V5_OBS_DIM
 
     start_upd = 0
     total_steps = 0
@@ -2766,7 +2832,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             target_obs_dim=model_obs_dim,
             expected_sim_hash=sim_hash_val,
             allow_hash_mismatch=allow_hash_mismatch,
-            drop_ep_locked=(not use_rand_lock),
+            drop_ep_locked=(not use_rand_lock_obs_flag),
         )
         if loaded_init_model.spatial_arch != place_mode:
             raise ValueError(f"init_ckpt spatial_arch={loaded_init_model.spatial_arch} != {place_mode}")
@@ -2788,7 +2854,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         hidden=int(args.hidden),
         gru_dim=int(args.gru_dim),
         ptr_dim=int(args.ptr_dim),
-        has_ep_locked_feature=use_rand_lock,
+        has_ep_locked_feature=use_rand_lock_obs_flag,
         map_summary_dim=model_map_summary_dim,
     ).to(device)
 
@@ -2810,13 +2876,52 @@ def run_v5_training(args: argparse.Namespace) -> None:
         hidden=int(args.hidden),
         gru_dim=int(args.gru_dim),
         ptr_dim=int(args.ptr_dim),
-        has_ep_locked_feature=use_rand_lock,
+        has_ep_locked_feature=use_rand_lock_obs_flag,
         map_summary_dim=model_map_summary_dim,
     ).to(device=device, dtype=amp_dtype).eval()
     _sync_bf16_copy(model, pol_inf)
     if use_cuda:
         pol_inf.gru.flatten_parameters()
         pol_inf.critic_gru.flatten_parameters()
+
+    # Optional Annealed KL-to-Anchor frozen reference policy (BF16 on CUDA, zero PPO-MB anchor forward!)
+    kl_anchor_ckpt = str(getattr(args, "kl_anchor_ckpt", "") or "").strip()
+    kl_anchor_coef_start = max(0.0, float(getattr(args, "kl_anchor_coef", 0.0)))
+    kl_anchor_coef_end = max(0.0, float(getattr(args, "kl_anchor_coef_end", 0.0)))
+    kl_anchor_anneal_end = int(getattr(args, "kl_anchor_anneal_end", 0))
+    kl_anchor_reverse = bool(getattr(args, "kl_anchor_reverse", False))
+    if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
+        raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
+    kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
+    anchor_model: Optional[V5DFAGruPolicy] = None
+    if kl_anchor_enabled:
+        anchor_model, anchor_ckpt_meta = load_v5_model(
+            kl_anchor_ckpt,
+            device,
+            target_obs_dim=model_obs_dim,
+            expected_sim_hash=sim_hash_val,
+            allow_hash_mismatch=allow_hash_mismatch,
+            drop_ep_locked=(not use_rand_lock_obs_flag),
+        )
+        if anchor_model.map_summary_dim > 0 and map_summaries_gpu is None:
+            raise ValueError(
+                f"kl_anchor_ckpt has map_summary_dim={anchor_model.map_summary_dim}, "
+                f"which requires --spatial-arch oracle_ptr (got {place_mode})"
+            )
+        anchor_model = anchor_model.to(device=device, dtype=amp_dtype).eval()
+        for p_anc in anchor_model.parameters():
+            p_anc.requires_grad_(False)
+        if use_cuda:
+            anchor_model.gru.flatten_parameters()
+        print(
+            f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
+            f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
+            f"upd={anchor_ckpt_meta.get('update', -1)}) | "
+            f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
+            f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}",
+            flush=True,
+        )
 
     # Separate Actor & Critic AdamW optimizers
     critic_lr_init = float(args.critic_lr) if args.critic_lr > 0.0 else max(float(args.lr), 5e-4)
@@ -3337,8 +3442,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
         rl_total_cfg = int(getattr(args, "rand_lock_total_updates", 0))
         eff_rl_total = rl_total_cfg if rl_total_cfg > 0 else int(start_upd + int(args.updates))
         rl_start = int(getattr(args, "rand_lock_anneal_start", 0))
+        rl_min_tail = int(getattr(args, "rand_lock_min_unlocked_tail", MIN_FINAL_UNLOCKED_UPDATES))
         rl_end_cfg = int(getattr(args, "rand_lock_anneal_end", -1))
-        eff_rl_end = rl_end_cfg if rl_end_cfg >= 0 else max(0, eff_rl_total - MIN_FINAL_UNLOCKED_UPDATES)
+        eff_rl_end = rl_end_cfg if rl_end_cfg >= 0 else max(0, eff_rl_total - rl_min_tail)
         rl_min_r = int(getattr(args, "rand_lock_min_round", 14))
         rl_max_r = int(getattr(args, "rand_lock_max_round", 26))
         rl_sched = str(getattr(args, "rand_lock_schedule", "cosine"))
@@ -3352,6 +3458,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             min_round=rl_min_r,
             max_round=rl_max_r,
             schedule=rl_sched,
+            min_final_unlocked_updates=rl_min_tail,
             data_dir=args.data_dir,
             seed=int(args.seed) + 777,
         )
@@ -3379,6 +3486,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 min_round=rl_min_r,
                 max_round=rl_max_r,
                 schedule=rl_sched,
+                min_final_unlocked_updates=rl_min_tail,
                 data_dir=args.data_dir,
                 seed=int(args.seed) + 1777,
             )
@@ -3386,8 +3494,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             v4_rlock_act_idx, _, _ = resolve_rand_lock_action_indices("v4", data_dir=args.data_dir)
         print(
             f"[V5-RANDLOCK] enabled U[{rl_min_r}..{rl_max_r}] sched={rl_sched} "
-            f"anneal=[{rl_start}..{eff_rl_end}]/{eff_rl_total} (unlocked_tail={eff_rl_total - eff_rl_end}) "
-            f"obs_dim={model_obs_dim} (ep_locked_feature=ON) "
+            f"anneal=[{rl_start}..{eff_rl_end}]/{eff_rl_total} (unlocked_tail={eff_rl_total - eff_rl_end}, min_tail={rl_min_tail}) "
+            f"obs_dim={model_obs_dim} (ep_locked_feature={'ON' if use_rand_lock_obs_flag else 'OFF'}) "
             f"sends={','.join(nm for nm, _, _ in rand_lock_v5.resolved_sends)}",
             flush=True,
         )
@@ -3396,6 +3504,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     hc_p0 = pol_inf.init_critic_hidden(N, device, dtype=amp_dtype)
     h_p1 = pol_inf.init_hidden(n_ext, device, dtype=amp_dtype) if n_ext > 0 else None
     hc_p1_sp = pol_inf.init_critic_hidden(n_sp, device, dtype=amp_dtype) if (dual_sp and n_sp > 0) else None
+    h_anchor_eager = anchor_model.init_hidden(L, device, dtype=amp_dtype) if anchor_model is not None else None
 
     # Strategy latent conditioning `z` per learner slot (L = N_v5 + N_v4 + n_sp_dual)
     strat_z_mode = str(args.strategy_z)
@@ -3459,6 +3568,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     buf_lp_p2 = torch.zeros((T_cap, L), dtype=torch.float32, device=device)
     buf_val = torch.empty((T_cap, L), dtype=torch.float32, device=device)
     buf_valid_grad = torch.ones((T_cap, L), dtype=torch.float32, device=device)
+    buf_anchor_tlogits = (
+        torch.empty((T_cap, L, V5_NUM_TYPES), dtype=amp_dtype, device=device)
+        if kl_anchor_enabled
+        else None
+    )
 
     # Scalar rollout trajectories stay on CPU (used strictly by fast NumPy GAE & Rust GRU planner!)
     buf_rew_cpu = np.zeros((T_cap, L), dtype=np.float32)
@@ -3528,8 +3642,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         g_pb0 = torch.zeros((N_v5, 3, 2), dtype=torch.int64, device=device)
         g_mi0 = torch.zeros((N_v5,), dtype=torch.int64, device=device)
         g_aw0_u8 = torch.ones((N_v5,), dtype=torch.uint8, device=device)
-        g_eplk_v5 = torch.zeros((N_v5, 1), dtype=amp_dtype, device=device) if use_rand_lock else None
-        eplk_v5_pin, eplk_v5_np = _pin_np((N_v5, 1), torch.float32) if use_rand_lock else (None, None)
+        g_eplk_v5 = torch.zeros((N_v5, 1), dtype=amp_dtype, device=device) if use_rand_lock_obs_flag else None
+        eplk_v5_pin, eplk_v5_np = _pin_np((N_v5, 1), torch.float32) if use_rand_lock_obs_flag else (None, None)
 
         if use_v4_sparring:
             g_obs0_v4_raw = torch.zeros((N_v4, V5_OBS_DIM), dtype=amp_dtype, device=device)
@@ -3543,8 +3657,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             v4_opp_pin, v4_opp_pin_np = _pin_np((N_v4,), torch.int64)
             v4_opp_pin_np[:] = v4_env_opp
             g_v4_opp = v4_opp_pin.to(device)
-            g_eplk_v4 = torch.zeros((N_v4, 1), dtype=amp_dtype, device=device) if use_rand_lock else None
-            eplk_v4_pin, eplk_v4_np = _pin_np((N_v4, 1), torch.float32) if use_rand_lock else (None, None)
+            g_eplk_v4 = torch.zeros((N_v4, 1), dtype=amp_dtype, device=device) if use_rand_lock_obs_flag else None
+            eplk_v4_pin, eplk_v4_np = _pin_np((N_v4, 1), torch.float32) if use_rand_lock_obs_flag else (None, None)
             v4_fine_batcher = _V4FineHeadBatcher(v4_models, v4_k_tables, amp_dtype)
             v4_pl_loc_pin, v4_pl_loc_np = _pin_np((N_v4,), torch.int64)
             v4_slots_pin, v4_slots_np = _pin_np((N_v4,), torch.int64)
@@ -3599,7 +3713,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
         g_learn_obs_act = torch.zeros((B_learn, model_obs_dim), dtype=amp_dtype, device=device)
         g_learn_tm = torch.ones((B_learn, V5_NUM_TYPES), dtype=torch.bool, device=device)
         g_learn_mi = torch.zeros((B_learn,), dtype=torch.int64, device=device)
+        g_learn_aw = torch.ones((B_learn,), dtype=torch.bool, device=device)
         g_learn_t_logits = torch.zeros((B_learn, V5_NUM_TYPES), dtype=amp_dtype, device=device)
+        h_anchor_cg = (
+            anchor_model.init_hidden(B_learn, device, dtype=amp_dtype)
+            if anchor_model is not None
+            else None
+        )
+        g_anchor_t_logits = (
+            torch.zeros((B_learn, V5_NUM_TYPES), dtype=amp_dtype, device=device)
+            if anchor_model is not None
+            else None
+        )
         g_learn_lp_t = torch.zeros((B_learn,), dtype=torch.float32, device=device)
         g_learn_lp_ptr = torch.zeros((B_learn,), dtype=torch.float32, device=device)
         g_learn_lp_p1 = torch.zeros((B_learn,), dtype=torch.float32, device=device)
@@ -3682,6 +3807,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             pm_all_l = pm_parts[0] if len(pm_parts) == 1 else torch.cat(pm_parts, dim=0)
             pb_all_l = pb_parts[0] if len(pb_parts) == 1 else torch.cat(pb_parts, dim=0)
             aw_all_l = aw_parts[0] if len(aw_parts) == 1 else torch.cat(aw_parts, dim=0)
+            g_learn_aw.copy_(aw_all_l)
             g_learn_obs_act.copy_(apply_sim2real_obs_mask(g_learn_obs_priv, sim2real_mask))
 
             # 3. Single batched Learner pol_inf forward + sample
@@ -3808,6 +3934,37 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if h_v4_p1 is not None:
             main_save.append(h_v4_p1)
         g_step_main = _capture_graph(_cg_run_main, main_save)
+
+        g_step_anchor: Optional[torch.cuda.CUDAGraph] = None
+        if anchor_model is not None and h_anchor_cg is not None and g_anchor_t_logits is not None:
+            if anchor_model.z_dim == model.z_dim:
+                z_anchor_cg = z_learn_in
+            elif anchor_model.z_dim > 0:
+                z_anchor_cg = torch.zeros((B_learn, anchor_model.z_dim), dtype=amp_dtype, device=device)
+            else:
+                z_anchor_cg = None
+
+            @torch.no_grad()
+            def _cg_run_anchor() -> None:
+                anc_ms = (
+                    map_summaries_gpu.index_select(0, g_learn_mi)
+                    if (anchor_model.map_summary_dim > 0 and map_summaries_gpu is not None)
+                    else None
+                )
+                with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=True):
+                    anc_tl, _, anc_hn = anchor_model.forward_actor_step(
+                        g_learn_obs_act,
+                        h_anchor_cg,
+                        z=z_anchor_cg,
+                        map_summary=anc_ms,
+                    )
+                if wait1_only:
+                    h_anchor_cg.copy_(anc_hn)
+                else:
+                    h_anchor_cg.copy_(torch.where(g_learn_aw.view(1, B_learn, 1), anc_hn, h_anchor_cg))
+                g_anchor_t_logits.copy_(anc_tl.to(amp_dtype))
+
+            g_step_anchor = _capture_graph(_cg_run_anchor, [h_anchor_cg])
 
         g_v4_c_sample: Optional[torch.cuda.CUDAGraph] = None
         g_v4_f_sample: Optional[torch.cuda.CUDAGraph] = None
@@ -4015,6 +4172,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
             "g_learn_tm": g_learn_tm,
             "g_learn_mi": g_learn_mi,
             "g_learn_t_logits": g_learn_t_logits,
+            "h_anchor_cg": h_anchor_cg,
+            "g_anchor_t_logits": g_anchor_t_logits,
+            "g_step_anchor": g_step_anchor,
             "g_learn_lp_t": g_learn_lp_t,
             "g_learn_lp_ptr": g_learn_lp_ptr,
             "g_learn_lp_p1": g_learn_lp_p1,
@@ -4126,6 +4286,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
         )
 
         cur_rev_kl_coef = max(0.0, float(getattr(args, "rev_kl_coef", 0.0)))
+        cur_kl_anchor_coef = (
+            compute_kl_anchor_coef(
+                u_idx,
+                kl_anchor_coef_start,
+                kl_anchor_coef_end,
+                kl_anchor_anneal_end,
+                n_updates,
+            )
+            if kl_anchor_enabled
+            else 0.0
+        )
 
         # Hot-swappable Multi-Stage Fork Ladder / Smooth Fork Annealing (zero AdamW/Critic reset, zero CG re-capture!)
         if fork_stages_sched is not None:
@@ -4292,6 +4463,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 _g_learn_tm = cg_state["g_learn_tm"]
                 _g_learn_mi = cg_state["g_learn_mi"]
                 _g_learn_t_logits = cg_state["g_learn_t_logits"]
+                _h_anchor_cg = cg_state["h_anchor_cg"]
+                _g_anchor_t_logits = cg_state["g_anchor_t_logits"]
+                _g_step_anchor = cg_state["g_step_anchor"]
                 _g_learn_lp_t = cg_state["g_learn_lp_t"]
                 _g_learn_lp_ptr = cg_state["g_learn_lp_ptr"]
                 _g_learn_lp_p1 = cg_state["g_learn_lp_p1"]
@@ -4329,8 +4503,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         )
                         upd_rlock_locked_sum += int(n_lk_v5)
                         upd_rlock_total_sum += int(N_v5)
-                        _eplk_v5_np[:, 0] = rand_lock_v5.ep_locked_feature(cur_r_v5)
-                        _g_eplk_v5.copy_(_eplk_v5_pin, non_blocking=True)
+                        if _g_eplk_v5 is not None and _eplk_v5_np is not None and _eplk_v5_pin is not None:
+                            _eplk_v5_np[:, 0] = rand_lock_v5.ep_locked_feature(cur_r_v5)
+                            _g_eplk_v5.copy_(_eplk_v5_pin, non_blocking=True)
 
                     _g_obs0_raw.copy_(obs0_pin, non_blocking=True)
                     _g_tm0.copy_(tm0_pin, non_blocking=True)
@@ -4349,8 +4524,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             n_lk_v4 = rand_lock_v4.apply_mask_inplace(tm0_v4_np, cur_r_v4)
                             upd_rlock_locked_sum += int(n_lk_v4)
                             upd_rlock_total_sum += int(N_v4)
-                            _eplk_v4_np[:, 0] = lock_now_v4.astype(np.float32)
-                            _g_eplk_v4.copy_(_eplk_v4_pin, non_blocking=True)
+                            if _g_eplk_v4 is not None and _eplk_v4_np is not None and _eplk_v4_pin is not None:
+                                _eplk_v4_np[:, 0] = lock_now_v4.astype(np.float32)
+                                _g_eplk_v4.copy_(_eplk_v4_pin, non_blocking=True)
                         env_v4.get_spatial_type_masks_into(1, v4_tm1_np)
                         if lock_now_v4 is not None and v4_rlock_act_idx.size > 0:
                             rows_v4_lk = np.flatnonzero(lock_now_v4)
@@ -4412,6 +4588,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     buf_lp_ptr[t].copy_(_g_learn_lp_ptr)
                     buf_lp_p1[t].copy_(_g_learn_lp_p1)
                     buf_val[t].copy_(_g_learn_val)
+                    if cur_kl_anchor_coef > 0.0 and _g_step_anchor is not None and _g_anchor_t_logits is not None and buf_anchor_tlogits is not None:
+                        _g_step_anchor.replay()
+                        buf_anchor_tlogits[t].copy_(_g_anchor_t_logits)
 
                     # CPU bookkeeping while GPU finishes _d2h_event
                     if wait1_only:
@@ -4628,6 +4807,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         _rst_l3 = _g_rst_learn.view(1, _B_learn, 1)
                         _h_learn.masked_fill_(_rst_l3, 0.0)
                         _hc_learn.masked_fill_(_rst_l3, 0.0)
+                        if cur_kl_anchor_coef > 0.0 and _h_anchor_cg is not None:
+                            _h_anchor_cg.masked_fill_(_rst_l3, 0.0)
 
                     if any_d0:
                         if search_trigger is not None:
@@ -4819,9 +5000,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         )
                         upd_rlock_locked_sum += int(n_lk_v5)
                         upd_rlock_total_sum += int(N_v5)
-                        ep_lk_v5_g = torch.from_numpy(rand_lock_v5.ep_locked_feature(cur_r_v5)).to(
-                            device=device, dtype=amp_dtype, non_blocking=use_cuda
-                        ).unsqueeze(1)
+                        if use_rand_lock_obs_flag:
+                            ep_lk_v5_g = torch.from_numpy(rand_lock_v5.ep_locked_feature(cur_r_v5)).to(
+                                device=device, dtype=amp_dtype, non_blocking=use_cuda
+                            ).unsqueeze(1)
                     obs0_priv_raw_g = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
                     obs0_priv_g = (
                         torch.cat((obs0_priv_raw_g, ep_lk_v5_g), dim=1)
@@ -4878,6 +5060,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     )
                     h_p0[:, :N_v5, :].copy_(out0["h"])
                     hc_p0[:, :N_v5, :].copy_(out0["hc"])
+                    if cur_kl_anchor_coef > 0.0 and anchor_model is not None and h_anchor_eager is not None and buf_anchor_tlogits is not None:
+                        anc_ms_v5 = (
+                            map_summaries_gpu.index_select(0, mi0_g)
+                            if (anchor_model.map_summary_dim > 0 and map_summaries_gpu is not None)
+                            else None
+                        )
+                        z_anc_v5 = (
+                            z_p0_v5_g
+                            if (anchor_model.z_dim == model.z_dim)
+                            else (torch.zeros((N_v5, anchor_model.z_dim), dtype=amp_dtype, device=device) if anchor_model.z_dim > 0 else None)
+                        )
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            anc_tl_v5, _, anc_hn_v5 = anchor_model.forward_actor_step(
+                                obs0_act_g, h_anchor_eager[:, :N_v5, :], z=z_anc_v5, map_summary=anc_ms_v5
+                            )
+                        if aw0_in_gpu is None:
+                            h_anchor_eager[:, :N_v5, :].copy_(anc_hn_v5)
+                        else:
+                            h_anchor_eager[:, :N_v5, :].copy_(
+                                torch.where(aw0_in_gpu.view(1, N_v5, 1), anc_hn_v5, h_anchor_eager[:, :N_v5, :])
+                            )
+                        buf_anchor_tlogits[t, :N_v5].copy_(anc_tl_v5.to(amp_dtype))
 
                     # Periodic search root collection on consequential ticks (from env_v5)
                     if search_enabled and search_trigger is not None and (upd % search_every == 0) and len(search_root_buf) < int(args.search_roots):
@@ -4967,9 +5171,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             n_lk_v4 = rand_lock_v4.apply_mask_inplace(tm0_v4_np, cur_r_v4)
                             upd_rlock_locked_sum += int(n_lk_v4)
                             upd_rlock_total_sum += int(N_v4)
-                            ep_lk_v4_g = torch.from_numpy(lock_now_v4.astype(np.float32)).to(
-                                device=device, dtype=amp_dtype, non_blocking=use_cuda
-                            ).unsqueeze(1)
+                            if use_rand_lock_obs_flag:
+                                ep_lk_v4_g = torch.from_numpy(lock_now_v4.astype(np.float32)).to(
+                                    device=device, dtype=amp_dtype, non_blocking=use_cuda
+                                ).unsqueeze(1)
                         obs0_v4_priv_raw_g = obs0_v4_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
                         obs0_v4_priv_g = (
                             torch.cat((obs0_v4_priv_raw_g, ep_lk_v4_g), dim=1)
@@ -5016,6 +5221,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         )
                         h_p0[:, N_v5:N, :].copy_(out0_v4["h"])
                         hc_p0[:, N_v5:N, :].copy_(out0_v4["hc"])
+                        if cur_kl_anchor_coef > 0.0 and anchor_model is not None and h_anchor_eager is not None and buf_anchor_tlogits is not None:
+                            anc_ms_v4 = (
+                                map_summaries_gpu.index_select(0, mi0_v4_g)
+                                if (anchor_model.map_summary_dim > 0 and map_summaries_gpu is not None)
+                                else None
+                            )
+                            z_anc_v4 = (
+                                z_p0_v4_g
+                                if (anchor_model.z_dim == model.z_dim)
+                                else (torch.zeros((N_v4, anchor_model.z_dim), dtype=amp_dtype, device=device) if anchor_model.z_dim > 0 else None)
+                            )
+                            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                                anc_tl_v4, _, anc_hn_v4 = anchor_model.forward_actor_step(
+                                    obs0_v4_act_g, h_anchor_eager[:, N_v5:N, :], z=z_anc_v4, map_summary=anc_ms_v4
+                                )
+                            if aw0_v4_in_gpu is None:
+                                h_anchor_eager[:, N_v5:N, :].copy_(anc_hn_v4)
+                            else:
+                                h_anchor_eager[:, N_v5:N, :].copy_(
+                                    torch.where(aw0_v4_in_gpu.view(1, N_v4, 1), anc_hn_v4, h_anchor_eager[:, N_v5:N, :])
+                                )
+                            buf_anchor_tlogits[t, N_v5:N].copy_(anc_tl_v4.to(amp_dtype))
 
                         if fork_burnin > 0:
                             vg_v4_b = burnin_rem[N_v5:N] <= 0
@@ -5158,6 +5385,29 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             )
                             h_p1[:, :n_sp, :].copy_(out1_sp["h"])
                             if dual_sp:
+                                if cur_kl_anchor_coef > 0.0 and anchor_model is not None and h_anchor_eager is not None and buf_anchor_tlogits is not None:
+                                    anc_ms_sp = (
+                                        map_summaries_gpu.index_select(0, mi1_all[:n_sp])
+                                        if (anchor_model.map_summary_dim > 0 and map_summaries_gpu is not None)
+                                        else None
+                                    )
+                                    z_anc_sp = (
+                                        z_p1_sp
+                                        if (anchor_model.z_dim == model.z_dim)
+                                        else (torch.zeros((n_sp, anchor_model.z_dim), dtype=amp_dtype, device=device) if anchor_model.z_dim > 0 else None)
+                                    )
+                                    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                                        anc_tl_sp, _, anc_hn_sp = anchor_model.forward_actor_step(
+                                            obs1_act_all[:n_sp], h_anchor_eager[:, N:L, :], z=z_anc_sp, map_summary=anc_ms_sp
+                                        )
+                                    aw1_sp_g = None if wait1_only else aw1_in_all_gpu[:n_sp]
+                                    if aw1_sp_g is None:
+                                        h_anchor_eager[:, N:L, :].copy_(anc_hn_sp)
+                                    else:
+                                        h_anchor_eager[:, N:L, :].copy_(
+                                            torch.where(aw1_sp_g.view(1, n_sp, 1), anc_hn_sp, h_anchor_eager[:, N:L, :])
+                                        )
+                                    buf_anchor_tlogits[t, N:L].copy_(anc_tl_sp.to(amp_dtype))
                                 hc_p1_sp = out1_sp["hc"]
                                 if fork_burnin > 0:
                                     vg1_b = burnin_rem[N:L] <= 0
@@ -5350,6 +5600,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         d0_gpu = torch.from_numpy(d0_bool).to(device, non_blocking=use_cuda)
                         h_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
                         hc_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
+                        if cur_kl_anchor_coef > 0.0 and h_anchor_eager is not None:
+                            h_anchor_eager[:, :N_v5, :][:, d0_gpu, :] = 0.0
 
                         # Set/clear burn-in counter for forked vs standard R1 resets
                         if fork_burnin > 0:
@@ -5386,6 +5638,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     d_sp_b = d_ext[:n_sp]
                                     d_sp_g = torch.from_numpy(d_sp_b).to(device, non_blocking=use_cuda)
                                     hc_p1_sp[:, d_sp_g, :] = 0.0
+                                    if cur_kl_anchor_coef > 0.0 and h_anchor_eager is not None:
+                                        h_anchor_eager[:, N:L, :][:, d_sp_g, :] = 0.0
                                     if fork_burnin > 0 and d_sp_b.any():
                                         sp_fk = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] > 0)
                                         sp_nf = d_sp_b & (is_forked_np[ext_p1_idx[:n_sp]] == 0)
@@ -5458,6 +5712,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             h_p0[:, N_v5:N, :][:, d_v4_gpu, :] = 0.0
                             hc_p0[:, N_v5:N, :][:, d_v4_gpu, :] = 0.0
                             h_v4_p1[:, d_v4_gpu, :] = 0.0
+                            if cur_kl_anchor_coef > 0.0 and h_anchor_eager is not None:
+                                h_anchor_eager[:, N_v5:N, :][:, d_v4_gpu, :] = 0.0
 
                             is_forked_v4_np.fill(0)
                             forked_v4_indices: List[int] = []
@@ -5546,7 +5802,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 torch.from_numpy(rand_lock_v5.ep_locked_feature(_decode_v5_bf16_round(obs0_np))).to(
                     device=device, dtype=amp_dtype, non_blocking=use_cuda
                 ).unsqueeze(1)
-                if rand_lock_v5 is not None
+                if (rand_lock_v5 is not None and use_rand_lock_obs_flag)
                 else None
             )
             obs0_T = torch.cat((obs0_T_raw, ep_lk_T_v5), dim=1) if ep_lk_T_v5 is not None else obs0_T_raw
@@ -5565,7 +5821,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if (pol_inf.map_summary_dim > 0 and map_summaries_gpu is not None)
                         else None
                     )
-                    if rand_lock_v4 is not None:
+                    if rand_lock_v4 is not None and use_rand_lock_obs_flag:
                         ep_lk_T_v4 = torch.from_numpy(
                             rand_lock_v4.ep_locked_feature(_decode_v5_bf16_round(obs0_v4_np))
                         ).to(device=device, dtype=amp_dtype, non_blocking=use_cuda).unsqueeze(1)
@@ -5662,6 +5918,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         lpp2_flat = buf_lp_p2[:T_act].reshape(-1)
         ret_flat = ret.reshape(-1)
         adv_flat = adv.reshape(-1)
+        anc_tl_flat = (
+            buf_anchor_tlogits[:T_act].reshape(-1, V5_NUM_TYPES)
+            if (cur_kl_anchor_coef > 0.0 and buf_anchor_tlogits is not None)
+            else None
+        )
         at_cpu_flat = buf_at_cpu[:T_act].reshape(-1)
         vg_cpu_flat = buf_vg_cpu[:T_act].reshape(-1)
         if wait1_only:
@@ -5678,6 +5939,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         m_ent_p2_t = torch.zeros((), dtype=torch.float32, device=device)
         m_kl_t = torch.zeros((), dtype=torch.float32, device=device)
         m_rkl_t = torch.zeros((), dtype=torch.float32, device=device)
+        m_kla_t = torch.zeros((), dtype=torch.float32, device=device)
         n_mb_ran = 0
         stop_kl = False
 
@@ -5932,10 +6194,26 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 else:
                     vf_loss = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0))
 
+                # Optional Annealed KL-to-Anchor over legal Head-1 action types (zero extra anchor forward in PPO MB!)
+                kl_anchor_loss = None
+                if cur_kl_anchor_coef > 0.0 and anc_tl_flat is not None:
+                    anc_tl_p = anc_tl_flat.index_select(0, f_idx)
+                    kl_anchor_loss = compute_masked_kl_anchor(
+                        t_logits,
+                        anc_tl_p,
+                        tm_p,
+                        reverse=kl_anchor_reverse,
+                        valid_grad=vg_p,
+                        n_vg=n_vg,
+                    )
+
                 actor_loss = pg_loss - cur_ent * ent_bonus
                 if rev_kl_t_mean is not None:
                     actor_loss = actor_loss + cur_rev_kl_coef * rev_kl_t_mean
                     m_rkl_t = m_rkl_t + rev_kl_t_mean.detach()
+                if kl_anchor_loss is not None:
+                    actor_loss = actor_loss + cur_kl_anchor_coef * kl_anchor_loss
+                    m_kla_t = m_kla_t + kl_anchor_loss.detach()
                 (actor_loss + float(args.vf_coef) * vf_loss).backward()
                 torch.nn.utils.clip_grad_norm_(actor_params, float(args.max_grad_norm))
                 torch.nn.utils.clip_grad_norm_(critic_params, float(args.max_grad_norm))
@@ -6125,12 +6403,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
             fk_str = f" FkP={cur_fork_prob:.2f}" if fork_enabled else ""
             eps_str = f" Eps={cur_type_explore_eps:.4f}" if type_explore_eps_enabled else ""
             rkl_str = f" RKL={cur_rev_kl_coef:.4f}({float(m_rkl_t.item())*inv_mb:.2f})" if cur_rev_kl_coef > 0.0 else ""
+            kla_val_avg = float(m_kla_t.item()) * inv_mb
+            kla_str = f" KLA={cur_kl_anchor_coef:.4f}({kla_val_avg:.4f})" if kl_anchor_enabled else ""
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str}{rkl_str} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str}{rkl_str}{kla_str} | "
                 f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
@@ -6233,6 +6513,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     rec["fork_stage"] = int(last_applied_fork_stage_idx)
             if type_explore_eps_enabled:
                 rec["type_explore_eps"] = round(float(cur_type_explore_eps), 6)
+            if kl_anchor_enabled:
+                rec["kl_anchor_coef"] = round(float(cur_kl_anchor_coef), 6)
+                rec["kl_anchor"] = round(float(kla_val_avg), 6)
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
@@ -6464,6 +6747,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--fork-stages-json", default="", help="Optional JSON file specifying hot-swappable multi-stage reverse-curriculum fork stages")
     p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in awake steps with zero loss/grad after fork")
     p.add_argument("--rev-kl-coef", type=float, default=0.0, help="Symmetric Reverse-KL (log-barrier) floor coefficient on Head 1 legal action types (default: 0.0)")
+    # Annealed KL-to-Anchor regularization (default: Forward KL KL(pi_anchor || pi_cur) over legal Head-1 types)
+    p.add_argument("--kl-anchor-ckpt", default="", help="Path to frozen V5 anchor checkpoint for annealed KL-to-anchor regularization")
+    p.add_argument("--kl-anchor-coef", type=float, default=0.0, help="Initial KL-to-anchor coefficient at update 1 (default: 0.0)")
+    p.add_argument("--kl-anchor-coef-end", type=float, default=0.0, help="Final KL-to-anchor coefficient at and after --kl-anchor-anneal-end (default: 0.0)")
+    p.add_argument("--kl-anchor-anneal-end", type=int, default=0, help="Update index where KL-to-anchor reaches --kl-anchor-coef-end (<=0 defaults to --updates)")
+    p.add_argument("--kl-anchor-reverse", action="store_true", default=False, help="Use Reverse KL KL(pi_cur || pi_anchor) instead of default mode-covering Forward KL KL(pi_anchor || pi_cur)")
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
     p.add_argument("--disable-reserve", action="store_true", default=True, help="Mask out V5 Reserve actions 18..=23 (default: True)")
@@ -6492,6 +6781,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--rand-lock-min-round", type=int, default=14, help="Minimum per-episode unlock round inclusive (default: 14)")
     p.add_argument("--rand-lock-max-round", type=int, default=26, help="Maximum per-episode unlock round inclusive (default: 26)")
     p.add_argument("--rand-lock-schedule", choices=("cosine", "linear"), default="cosine", help="RandLock annealing schedule (default: cosine)")
+    p.add_argument("--rand-lock-min-unlocked-tail", type=int, default=400, help="Minimum final unlocked full-rules updates required at end of RandLock schedule (default: 400)")
+    p.add_argument("--rand-lock-no-obs-flag", action="store_true", default=False, help="Keep obs_dim=1102 (do NOT append ep_locked_feature bit) when --rand-lock is enabled")
     p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and stdout/stderr")
     return p.parse_args(argv)
 
