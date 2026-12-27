@@ -2053,6 +2053,29 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     _ => 0,                                                       // 26/32 External Neural
                 }
             }
+            29 => {
+                // R16 Generalist Diverse Bot + Self-Play Mix (62.50% External Neural + 37.50% Diverse Bot Gauntlet):
+                //   - 20/32 (62.500%): External neural policies (0) — 320/512 envs
+                //   -  4/32 (12.500%): Native DfaReferenceBot (22) — slots 2, 11, 18, 27 (2 even, 2 odd)
+                //   -  2/32 ( 6.250%): GrandmasterDfaBot (21) — slots 5, 24 (1 even, 1 odd)
+                //   -  2/32 ( 6.250%): ProFarmBot (5) — slots 8, 21 (1 even, 1 odd)
+                //   -  1/32 ( 3.125%): Alternating FarmAllOutBot (17) / GreedyExploiterBot (19) — slot 17 (odd)
+                //   -  3/32 ( 9.375%): Rotating Hard Meta Bots [TFW(7), NFM(9), HFI(12), NIV(14)] — slots 14, 28, 31 (2 even, 1 odd)
+                // Exact 6-even / 6-odd bot-slot parity per 32-env block preserves uniform modulo distribution across M=30 map pools!
+                const META_ROT: [u8; 4] = [7, 9, 12, 14];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    2 | 11 | 18 | 27 => 22,                                       //  4/32 DfaReferenceBot
+                    5 | 24 => 21,                                                 //  2/32 GrandmasterDfaBot
+                    8 | 21 => 5,                                                  //  2/32 ProFarmBot
+                    17 => if (blk & 1) == 0 { 17 } else { 19 },                   //  1/32 FAO / Greedy alternating by block
+                    14 => META_ROT[(blk * 3 + 0) % META_ROT.len()],               //  1/32 Meta A (TFW/NFM/HFI/NIV)
+                    28 => META_ROT[(blk * 3 + 1) % META_ROT.len()],               //  1/32 Meta B (TFW/NFM/HFI/NIV)
+                    31 => META_ROT[(blk * 3 + 2) % META_ROT.len()],               //  1/32 Meta C (TFW/NFM/HFI/NIV)
+                    _ => 0,                                                       // 20/32 External Neural
+                }
+            }
             other => other,
         })
         .collect()
@@ -9417,5 +9440,42 @@ mod tests {
         assert_eq!(modes27.iter().filter(|&&m| m == 0).count(), 320);
         assert_eq!(V5_OBS_DIM, 1102);
         assert_eq!(V4_OBS_DIM, 1066);
+    }
+
+    #[test]
+    fn mode29_generalist_slot_distribution_and_parity() {
+        let modes29 = assign_modes(512, 29);
+        assert_eq!(modes29.len(), 512);
+        let n_ext = modes29.iter().filter(|&&m| m == 0).count();
+        let n_dfaref = modes29.iter().filter(|&&m| m == 22).count();
+        let n_gm = modes29.iter().filter(|&&m| m == 21).count();
+        let n_profarm = modes29.iter().filter(|&&m| m == 5).count();
+        let n_fao = modes29.iter().filter(|&&m| m == 17).count();
+        let n_greedy = modes29.iter().filter(|&&m| m == 19).count();
+        let n_tfw = modes29.iter().filter(|&&m| m == 7).count();
+        let n_nfm = modes29.iter().filter(|&&m| m == 9).count();
+        let n_hfi = modes29.iter().filter(|&&m| m == 12).count();
+        let n_niv = modes29.iter().filter(|&&m| m == 14).count();
+
+        assert_eq!(n_ext, 320, "mode=29 must allocate 20/32 = 320/512 external neural slots");
+        assert_eq!(n_dfaref, 64, "mode=29 must allocate 4/32 = 64/512 DfaReferenceBot slots");
+        assert_eq!(n_gm, 32, "mode=29 must allocate 2/32 = 32/512 GrandmasterDfaBot slots");
+        assert_eq!(n_profarm, 32, "mode=29 must allocate 2/32 = 32/512 ProFarmBot slots");
+        assert_eq!(n_fao, 8, "mode=29 must allocate 8/512 FarmAllOutBot slots");
+        assert_eq!(n_greedy, 8, "mode=29 must allocate 8/512 GreedyBot slots");
+        assert_eq!((n_tfw, n_nfm, n_hfi, n_niv), (12, 12, 12, 12), "mode=29 must allocate 12 each of TFW/NFM/HFI/NIV");
+        assert_eq!(n_ext + n_dfaref + n_gm + n_profarm + n_fao + n_greedy + n_tfw + n_nfm + n_hfi + n_niv, 512);
+
+        // Exact 6-even / 6-odd bot-slot parity per 32-env block (and 10-even / 10-odd external neural parity)
+        for blk in 0..16 {
+            let mut even_bots = 0usize;
+            let mut odd_bots = 0usize;
+            for s in 0..32 {
+                if modes29[blk * 32 + s] != 0 {
+                    if s % 2 == 0 { even_bots += 1; } else { odd_bots += 1; }
+                }
+            }
+            assert_eq!((even_bots, odd_bots), (6, 6), "mode=29 block {blk} must have exact 6-even/6-odd bot-slot parity");
+        }
     }
 }

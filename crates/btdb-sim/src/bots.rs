@@ -7794,9 +7794,51 @@ impl DfaReferenceBot {
             }
         }
 
+        // Opponent defense & BRF macro-scaling helper (R20-R25: scale into 4-2 BRFs before sending into SMFC/GZ/ODS!)
+        let opp_smfc_cnt = opp
+            .towers
+            .iter()
+            .filter(|t| t.kind == TowerKind::DartMonkey && t.path2 >= 4)
+            .count();
+        let opp_gz_cnt = opp
+            .towers
+            .iter()
+            .filter(|t| t.kind == TowerKind::MonkeyAce && t.path2 >= 4)
+            .count();
+        let opp_ods_plus_cnt = opp
+            .towers
+            .iter()
+            .filter(|t| t.kind == TowerKind::MonkeyAce && t.path2 >= 3)
+            .count();
+        let opp_trips_plus_cnt = opp
+            .towers
+            .iter()
+            .filter(|t| t.kind == TowerKind::DartMonkey && t.path2 >= 3)
+            .count();
+        let opp_has_moab_def = opp_smfc_cnt >= 1
+            || opp_gz_cnt >= 1
+            || opp_ods_plus_cnt >= 1
+            || (sent_rbs >= 22.0 && opp_trips_plus_cnt >= 6);
+        let target_brfs: usize = if sent_rbs >= 22.0 { 2 } else { 1 };
+        let can_grow_farms = (!farms.is_empty() && (n_brf < farms.len() || best_farm_40.is_some()))
+            || (rnd >= self.close_round
+                && total_towers < 20
+                && self.pick_spot(state, player_idx, oracle, DfaRefRole::FarmPack).is_some());
+        let need_brf_scale = rnd >= self.close_round
+            && rnd <= 25
+            && !extreme_rush
+            && !heavy_rush
+            && n_smfcs >= 1
+            && opp_has_moab_def
+            && can_grow_farms
+            && (n_brf < target_brfs || best_farm_40.is_some());
+
         // Prioritize upgrading 3-0 Republics -> 4-0 BRFs BEFORE proactive GZs
         if let Some(f30) = first_farm_30 {
-            if n_brf < 4 && !extreme_rush && rnd < self.close_round {
+            if n_brf < 4
+                && !extreme_rush
+                && (rnd < self.close_round || (!heavy_rush && need_brf_scale))
+            {
                 if let Some(act) = try_upgrade_spend(f30.idx, 0) {
                     out.push(act);
                     return;
@@ -7804,12 +7846,11 @@ impl DfaReferenceBot {
             }
         }
 
-        // Late-game (R22+): maintain proactive GZs
-        let target_gz = if rnd >= 27 {
-            3
-        } else if rnd >= 24 {
-            2
-        } else if rnd >= 22 {
+        // Late-game (R22+): cap proactive GZ at 1 (and defer to 0 while scaling BRFs!);
+        // Priority 2a still handles emergency GZ atomically, and post-Priority-5 endurance dumps >=$25k into extra GZs.
+        let target_gz = if need_brf_scale {
+            0
+        } else if rnd >= 24 || (rnd >= 22 && n_brf >= 1) {
             1
         } else {
             0
@@ -7879,16 +7920,16 @@ impl DfaReferenceBot {
             }
         }
 
-        let ready_to_close = rnd >= self.close_round && !extreme_rush && n_smfcs >= 1;
+        let ready_to_close = rnd >= self.close_round && !extreme_rush && n_smfcs >= 1 && !need_brf_scale;
 
-        // 4c. Scale into 3 Plantations (2-0) on R1-R18, plus calm-window R16-R22 rebuild to 2x 2-0 Plantations
-        // after R13-R18 SMFC farm liquidations (skip R20-R22 rebuild if already high-eco >= 500).
+        // 4c. Scale into 3 Plantations (2-0) on R1-R18, plus calm-window R16-R25 rebuild to 2x 2-0 Plantations
+        // after R13-R18 SMFC farm liquidations (skip R20-R25 rebuild if already high-eco >= 500 unless scaling BRFs).
         let calm_farm_rebuild = rnd >= 16
-            && rnd <= 22
+            && rnd <= 25
             && farms.len() < 2
             && !extreme_rush
             && !heavy_rush
-            && (rnd < self.close_round || p.eco < 500.0);
+            && (rnd < self.close_round || p.eco < 500.0 || (need_brf_scale && farms.len() < target_brfs));
         if total_towers < 20
             && !extreme_rush
             && !heavy_rush
@@ -7905,13 +7946,16 @@ impl DfaReferenceBot {
         }
 
         // 4d. Upgrade 2-0 Plantations -> 3-0 Republics
+        // On R20+, gate on `(n_rep + n_brf) < target_brfs` so cash flows cleanly into 4e (3-0 -> 4-0 BRF)
+        // once `target_brfs` farms are Republic/BRF!
+        let need_rep_now = rnd < self.close_round || (n_rep + n_brf) < target_brfs;
         if let Some(f20) = first_farm_20 {
-            if !extreme_rush && !heavy_rush && !ready_to_close {
+            if !extreme_rush && !heavy_rush && !ready_to_close && need_rep_now {
                 if let Some(act) = try_upgrade_spend(f20.idx, 0) {
                     out.push(act);
                     return;
                 }
-                if rnd < self.close_round || n_brf < 1 {
+                if rnd < self.close_round || n_brf < target_brfs {
                     return;
                 }
             }
@@ -7979,7 +8023,7 @@ impl DfaReferenceBot {
             }
         }
 
-        if rnd >= self.close_round && !extreme_rush {
+        if rnd >= self.close_round && !extreme_rush && !need_brf_scale {
             let have_smfc_cycle = ready_smfc.is_some() || (first_cd_smfc.is_some() && n_trips >= 1);
             let gz_need = if ready_gz.is_some() || have_smfc_cycle {
                 0.0
@@ -8012,18 +8056,69 @@ impl DfaReferenceBot {
                 })
             };
 
+            let mut opp_active_zomgs = 0usize;
+            let mut opp_active_bfbs = 0usize;
+            for b in &opp.bloons {
+                if b.is_sent {
+                    match b.kind {
+                        BloonKind::Zomg => opp_active_zomgs += 1,
+                        BloonKind::Bfb => opp_active_bfbs += 1,
+                        _ => {}
+                    }
+                }
+            }
+
+            let bfb_eco_safe = |idx: usize| -> bool {
+                let next_eco = p.eco + cfg.sends[idx].eco_delta;
+                if n_brf >= 1 || n_rep >= 2 {
+                    true
+                } else if !opp_has_moab_def {
+                    next_eco >= 150.0 || cash >= 4000.0
+                } else {
+                    (n_plant_plus >= 2 || n_rep >= 1) && next_eco >= 150.0
+                }
+            };
+            let bfb_stack_ok = !opp_has_moab_def
+                || avail >= 5000.0
+                || opp_active_zomgs >= 1
+                || opp_active_bfbs >= 1
+                || bb_active;
+            let can_send_bfb_safe = |opt: Option<usize>| -> Option<usize> {
+                let idx = can_send(opt, 2500.0)?;
+                if bfb_eco_safe(idx) && bfb_stack_ok {
+                    Some(idx)
+                } else {
+                    None
+                }
+            };
+
             let bs = &cfg.bot_sends;
             let mut holding_for_heavy_send = false;
             if rnd >= 22 {
-                // On R22+, hold cash for off-cooldown fc_bfb (or zomg/fc_zomg on R24+ when economically
-                // reachable) rather than burning cash on fc_moab, and never let fc_moab/moab drain eco
-                // below 150 when farms.len() < 2!
-                let zomg_economical =
-                    rnd >= 24 && (cash + farm_sell_val >= 7500.0 || n_brf >= 1 || n_rep >= 2);
-                let zomg_ready = is_send_ready(bs.fc_zomg) || is_send_ready(bs.zomg);
+                // On R22+, prefer BRF-funded regular Zomg ($9,000) ahead of fc_zomg ($10,000),
+                // layer up to 2 Bloon-Boosted fc_bfbs behind an active Zomg while regular Zomg is on CD,
+                // hold cash when Zomg is economically reachable & ready, enforce fc_bfb eco floor & anti-dribble,
+                // and block fc_moab/moab into opp SMFC!
+                let zomg_funded = n_brf >= 1
+                    || n_rep >= 2
+                    || !opp_has_moab_def
+                    || (rnd >= 27 && cash >= 11000.0);
+                let zomg_economical = zomg_funded
+                    && ((rnd >= 22 && n_brf >= 1)
+                        || (rnd >= 24 && (n_brf >= 1 || n_rep >= 2 || cash + farm_sell_val >= 7500.0)));
+                let zomg_ready = is_send_ready(bs.zomg) || is_send_ready(bs.fc_zomg);
                 let fc_bfb_ready = is_send_ready(bs.fc_bfb);
+                let fc_bfb_eco_ok = bs.fc_bfb.map_or(false, |idx| bfb_eco_safe(idx));
+                let layer_bfb_behind_zomg = opp_active_zomgs >= 1
+                    && opp_active_bfbs < 2
+                    && !is_send_ready(bs.zomg)
+                    && fc_bfb_ready
+                    && fc_bfb_eco_ok;
 
                 let can_send_moab_safe = |opt: Option<usize>| -> Option<usize> {
+                    if opp_smfc_cnt >= 1 {
+                        return None;
+                    }
                     let idx = can_send(opt, 1500.0)?;
                     if farms.len() < 2 && p.eco + cfg.sends[idx].eco_delta < 150.0 {
                         return None;
@@ -8031,16 +8126,25 @@ impl DfaReferenceBot {
                     Some(idx)
                 };
 
-                let chosen = if let Some(s) =
-                    can_send(bs.fc_zomg, 10000.0).or_else(|| can_send(bs.zomg, 9000.0))
-                {
+                let chosen = if let Some(s) = if zomg_funded {
+                    can_send(bs.zomg, 9000.0).or_else(|| can_send(bs.fc_zomg, 10000.0))
+                } else {
+                    None
+                } {
                     Some(s)
+                } else if layer_bfb_behind_zomg {
+                    holding_for_heavy_send = true;
+                    can_send_bfb_safe(bs.fc_bfb)
                 } else if zomg_economical && zomg_ready {
                     holding_for_heavy_send = true;
                     None
                 } else if fc_bfb_ready {
-                    holding_for_heavy_send = true;
-                    can_send(bs.fc_bfb, 2500.0)
+                    if fc_bfb_eco_ok || !opp_has_moab_def {
+                        holding_for_heavy_send = true;
+                        can_send_bfb_safe(bs.fc_bfb)
+                    } else {
+                        None
+                    }
                 } else {
                     can_send_moab_safe(bs.fc_moab).or_else(|| can_send_moab_safe(bs.moab))
                 };
@@ -8053,14 +8157,21 @@ impl DfaReferenceBot {
                     return;
                 }
             } else {
-                // On R20-R21, prioritize Bfb ($2,500) ahead of fc_moab ($1,500) and hold cash
-                // while Bfb is off cooldown so fc_moab never starves Bfb sends!
+                // On R20-R21, prioritize Bfb ($2,500) ahead of fc_moab ($1,500) with eco/anti-dribble guard,
+                // and skip fc_moab/moab entirely when opponent has MOAB defense!
                 let bfb_ready = is_send_ready(bs.bfb);
+                let bfb_eco_ok = bs.bfb.map_or(false, |idx| bfb_eco_safe(idx));
                 let chosen = if bfb_ready {
-                    holding_for_heavy_send = true;
-                    can_send(bs.bfb, 2500.0)
-                } else {
+                    if bfb_eco_ok || !opp_has_moab_def {
+                        holding_for_heavy_send = true;
+                        can_send_bfb_safe(bs.bfb)
+                    } else {
+                        None
+                    }
+                } else if !opp_has_moab_def {
                     can_send(bs.fc_moab, 1500.0).or_else(|| can_send(bs.moab, 1500.0))
+                } else {
+                    None
                 };
                 if let Some(s) = chosen {
                     if can_bb && !bb_active {
@@ -8762,6 +8873,7 @@ mod tests {
         let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 20);
         st.pregame_remaining_s = 0.0;
         st.players[0].towers.clear();
+        st.players[1].towers.clear();
         st.players[0].cash = 50_000.0;
         st.players[0].bloon_boosts_left = 0; // Skip BB so Priority 5 sends immediately!
 
@@ -9008,6 +9120,8 @@ mod tests {
         let grouped_rbw_idx = cfg.bot_sends.grouped_rainbows.expect("GroupedRainbows send exists");
         let spaced_lead_idx = cfg.bot_sends.spaced_leads.expect("SpacedLeads send exists");
         let bfb_idx = cfg.bot_sends.bfb.expect("Bfb send exists");
+        let fc_bfb_idx = cfg.bot_sends.fc_bfb.expect("FastCooldownBfb send exists");
+        let zomg_idx = cfg.bot_sends.zomg.expect("Zomg send exists");
         let fc_moab_idx = cfg.bot_sends.fc_moab.expect("FastCooldownMoab send exists");
         let moab_idx = cfg.bot_sends.moab.expect("Moab send exists");
 
@@ -9026,7 +9140,7 @@ mod tests {
         // - R16: Bloon-Boosted GroupedRainbows + SpacedLeads wave (forces SMFC pop on R16!)
         // - R17: calm breather (the exact trap where 2c-bis used to sell cooldown SMFC into $600 cash!)
         // - R18: 13x Bloon-Boosted GroupedRainbows dump
-        // - R20+: verify survival past R18 into R20+ and R20+ Bfb / fc_moab counter-pressure!
+        // - R20+: verify survival past R18 into R20+ and R20+ Bfb / fc_bfb / Zomg / fc_moab counter-pressure!
         for tick in 0..38000 {
             if st.is_done() || (st.round >= 21 && fired_r20_heavy_counter) {
                 break;
@@ -9040,12 +9154,17 @@ mod tests {
                     .any(|t| t.kind == TowerKind::DartMonkey && t.path2 >= 4);
                 bot0.decide_into_with_oracle(&st, 0, Some(&oracle), &mut act0);
 
-                // Track R20+ Bfb / fc_moab counter-pressure from DfaReferenceBot
+                // Track R20+ Bfb / fc_bfb / Zomg / fc_moab counter-pressure from DfaReferenceBot
                 if st.round >= 20 {
                     reached_r20 = true;
                     for a in &act0 {
                         if let Action::SendBloon { send_idx } = *a {
-                            if send_idx == bfb_idx || send_idx == fc_moab_idx || send_idx == moab_idx {
+                            if send_idx == bfb_idx
+                                || send_idx == fc_bfb_idx
+                                || send_idx == zomg_idx
+                                || send_idx == fc_moab_idx
+                                || send_idx == moab_idx
+                            {
                                 fired_r20_heavy_counter = true;
                             }
                         }
@@ -9288,6 +9407,7 @@ mod tests {
             let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 26);
             st.pregame_remaining_s = 0.0;
             st.players[0].towers.clear();
+            st.players[1].towers.clear();
             st.players[0].cash = 50_000.0;
             st.players[0].bloon_boosts_left = 0;
 
@@ -9519,6 +9639,216 @@ mod tests {
         assert!(
             max_r26_freeze_streak_ticks < 600,
             "DfaReferenceBot must NOT freeze on R26+ with >=$4k cash and <=150 eco! max_r26_freeze_streak_ticks={max_r26_freeze_streak_ticks}"
+        );
+    }
+
+    #[test]
+    fn dfa_reference_bot_scales_brfs_and_sends_zomg_vs_smfc_defender_on_battle_park() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let mut bp_cfg = GameConfig::load_from_dir(&data_dir).expect("load data configs");
+        bp_cfg.map = crate::config::MapConfig::load_from_file(data_dir.join("maps/battle_park.toml"))
+            .expect("load battle_park map config");
+        let cfg = Arc::new(bp_cfg);
+        let map = Arc::new(OffsideMap::from_config_with_radii(
+            &cfg.map,
+            cfg.towers.dart_monkey.footprint_radius,
+            cfg.towers.monkey_ace.footprint_radius,
+            cfg.towers.banana_farm.footprint_radius,
+        ));
+        let cache_dir = data_dir.join("oracle_cache");
+        let oracle = build_v5_oracle_candidates_cached(&map, &cfg, V5_ORACLE_K_DEFAULT, &cache_dir);
+
+        let bfb_idx = cfg.bot_sends.bfb.expect("Bfb send exists");
+        let fc_bfb_idx = cfg.bot_sends.fc_bfb.expect("FastCooldownBfb send exists");
+        let zomg_idx = cfg.bot_sends.zomg.expect("Zomg send exists");
+        let fc_zomg_idx = cfg.bot_sends.fc_zomg.expect("FastCooldownZomg send exists");
+
+        let mut st = MatchState::new_at_round(cfg.clone(), map.clone(), 18);
+        st.pregame_remaining_s = 0.0;
+        st.players[0].towers.clear();
+        st.players[1].towers.clear();
+        st.players[0].cash = 50_000.0;
+        st.players[1].cash = 100_000.0;
+
+        let mut bot0 = DfaReferenceBot::new();
+        bot0.ensure_oracle_cache(&oracle);
+
+        // P0: Post-R18 SMFC liquidation board (2x 4-2 Jugg, 1x 2-4 SMFC on CD, 2x 2-3 Trip, 4x 2-0 fan darts, 1x 1-3 ODS, 0 Farms)
+        let roles = [
+            DfaRefRole::DartJugg,
+            DfaRefRole::DartJuggExit,
+            DfaRefRole::DartTrip,
+            DfaRefRole::DartTripExit,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+            DfaRefRole::DartSmfc,
+        ];
+        let mut dids = Vec::new();
+        for role in roles {
+            let sp = bot0.pick_spot(&st, 0, Some(&oracle), role).expect("p0 dart spot");
+            assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            dids.push(st.players[0].towers.last().unwrap().id);
+        }
+        for &id in &dids[0..2] {
+            for p_i in [0, 0, 0, 0, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+            let _ = st.apply_action(0, Action::SetTarget { tower_id: id, mode: TargetMode::Strong });
+        }
+        for p_i in [0, 0, 1, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: dids[2], path: p_i }); }
+        st.players[0].towers[2].ability_cooldown = 25.0;
+        for &id in &dids[3..5] {
+            for p_i in [0, 0, 1, 1, 1] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        for &id in &dids[5..9] {
+            for p_i in [0, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: id, path: p_i }); }
+        }
+        let ace_sp = bot0.pick_spot(&st, 0, Some(&oracle), DfaRefRole::AceOds).expect("p0 ace spot");
+        assert_eq!(st.apply_action(0, Action::Place { kind: TowerKind::MonkeyAce, x: ace_sp.0, y: ace_sp.1 }), ActionResult::Applied);
+        let aid = st.players[0].towers.last().unwrap().id;
+        for p_i in [1, 1, 1, 0] { let _ = st.apply_action(0, Action::Upgrade { tower_id: aid, path: p_i }); }
+        let _ = st.apply_action(0, Action::SetAcePath { tower_id: aid, path: AceFlightPath::FigureEight });
+
+        // P1: Heavy SMFC defender board (2x 2-4 SMFC + 8x 2-3 Trip Darts -> opp_has_moab_def == true!)
+        for i in 0..10 {
+            let sp = bot0.pick_spot(&st, 1, Some(&oracle), DfaRefRole::DartSmfc).expect("p1 dart spot");
+            assert_eq!(st.apply_action(1, Action::Place { kind: TowerKind::DartMonkey, x: sp.0, y: sp.1 }), ActionResult::Applied);
+            let tid = st.players[1].towers.last().unwrap().id;
+            if i < 2 {
+                for p_i in [0, 0, 1, 1, 1, 1] {
+                    assert_eq!(st.apply_action(1, Action::Upgrade { tower_id: tid, path: p_i }), ActionResult::Applied);
+                }
+            } else {
+                for p_i in [0, 0, 1, 1, 1] {
+                    assert_eq!(st.apply_action(1, Action::Upgrade { tower_id: tid, path: p_i }), ActionResult::Applied);
+                }
+            }
+        }
+        assert_eq!(
+            st.players[1].towers.iter().filter(|t| t.kind == TowerKind::DartMonkey && t.path2 >= 4).count(),
+            2
+        );
+        assert_eq!(
+            st.players[1].towers.iter().filter(|t| t.kind == TowerKind::DartMonkey && t.path2 == 3).count(),
+            8
+        );
+
+        st.players[0].cash = 600.0;
+        st.players[0].eco = 250.0;
+        st.players[1].cash = 5_000.0;
+
+        let mut act0 = Vec::new();
+        let mut max_republics = 0usize;
+        let mut max_brfs = 0usize;
+        let mut saw_brf_42 = false;
+        let mut zomg_sends = 0usize;
+        let mut fc_bfb_eco_suicide = false;
+        let mut r26_freeze_streak_ticks = 0usize;
+        let mut max_r26_freeze_streak_ticks = 0usize;
+        let mut reached_r27 = false;
+
+        for tick in 0..36000 {
+            if st.is_done() {
+                break;
+            }
+            if st.round >= 27 {
+                reached_r27 = true;
+                break;
+            }
+            st.players[1].lives = st.players[1].lives.max(5000);
+            if tick % 6 == 0 {
+                let n_brf_before = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 == 4)
+                    .count();
+                let n_rep_before = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 == 3)
+                    .count();
+                let eco_before = st.players[0].eco;
+
+                bot0.decide_into_with_oracle(&st, 0, Some(&oracle), &mut act0);
+
+                for a in &act0 {
+                    if let Action::SendBloon { send_idx } = *a {
+                        if send_idx == zomg_idx || send_idx == fc_zomg_idx {
+                            zomg_sends += 1;
+                        }
+                        if (send_idx == fc_bfb_idx || send_idx == bfb_idx)
+                            && n_brf_before == 0
+                            && n_rep_before < 2
+                            && eco_before + cfg.sends[send_idx].eco_delta < 150.0
+                        {
+                            fc_bfb_eco_suicide = true;
+                        }
+                    }
+                }
+
+                let n_gz = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::MonkeyAce && t.path2 >= 4)
+                    .count();
+                if st.round >= 26 && st.players[0].cash >= 4_000.0 && st.players[0].eco <= 150.0 && n_gz == 0 && act0.is_empty() {
+                    r26_freeze_streak_ticks += 6;
+                    max_r26_freeze_streak_ticks = max_r26_freeze_streak_ticks.max(r26_freeze_streak_ticks);
+                } else {
+                    r26_freeze_streak_ticks = 0;
+                }
+
+                st.step(&act0, &[]);
+
+                let n_rep_or_brf = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 >= 3)
+                    .count();
+                let n_brf_now = st.players[0]
+                    .towers
+                    .iter()
+                    .filter(|t| t.kind == TowerKind::BananaFarm && t.path1 == 4)
+                    .count();
+                if st.players[0]
+                    .towers
+                    .iter()
+                    .any(|t| t.kind == TowerKind::BananaFarm && t.path1 == 4 && t.path2 >= 2)
+                {
+                    saw_brf_42 = true;
+                }
+                max_republics = max_republics.max(n_rep_or_brf);
+                max_brfs = max_brfs.max(n_brf_now);
+            } else {
+                st.step(&[], &[]);
+            }
+        }
+
+        assert!(
+            st.players[0].lives > 0 && reached_r27,
+            "DfaReferenceBot must survive R18->R27 vs 2x SMFC + 8x Trip defender on battle_park! round={}, lives={}, cash={:.0}, eco={:.0}",
+            st.round, st.players[0].lives, st.players[0].cash, st.players[0].eco
+        );
+        assert!(
+            max_republics >= 2,
+            "DfaReferenceBot must scale to >= 2 Republic/BRF farms vs SMFC defender on battle_park! max_republics={max_republics}"
+        );
+        assert!(
+            max_brfs >= 1 && saw_brf_42,
+            "DfaReferenceBot must reach >= 1 4-2 BRF vs SMFC defender on battle_park! max_brfs={max_brfs}, saw_brf_42={saw_brf_42}"
+        );
+        assert!(
+            zomg_sends >= 1,
+            "DfaReferenceBot must send >= 1 ZOMG by R27 vs SMFC defender on battle_park! zomg_sends={zomg_sends}, max_brfs={max_brfs}, cash={:.0}, eco={:.0}",
+            st.players[0].cash, st.players[0].eco
+        );
+        assert!(
+            !fc_bfb_eco_suicide,
+            "DfaReferenceBot must NEVER eco-suicide below 150 via fc_bfb/bfb without BRFs or >= 2 Republics!"
+        );
+        assert!(
+            max_r26_freeze_streak_ticks < 600,
+            "DfaReferenceBot must NOT freeze on R26+! max_r26_freeze_streak_ticks={max_r26_freeze_streak_ticks}"
         );
     }
 }

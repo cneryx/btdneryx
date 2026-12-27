@@ -980,6 +980,272 @@ def solve_blended_train_meta(
     }
 
 
+def _waterfill_bounded_simplex(w: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """Exact Euclidean water-filling bisection: x_i = clip(w_i + lam, lo_i, hi_i), sum(x) = 1."""
+    l_min = float(np.min(lo - w)) - 1.0
+    l_max = float(np.max(hi - w)) + 1.0
+    for _ in range(120):
+        mid = 0.5 * (l_min + l_max)
+        s_mid = float(np.sum(np.clip(w + mid, lo, hi)))
+        if s_mid < 1.0:
+            l_min = mid
+        else:
+            l_max = mid
+    return np.clip(w + 0.5 * (l_min + l_max), lo, hi)
+
+
+def project_bounded_simplex(
+    w: Union[Sequence[float], np.ndarray],
+    lo: Union[float, Sequence[float], np.ndarray],
+    hi: Union[float, Sequence[float], np.ndarray],
+) -> np.ndarray:
+    """
+    Projects a non-negative weight vector `w` onto the bounded probability simplex:
+      `{x in R^K : sum(x) == 1, lo_i <= x_i <= hi_i}`
+    using exact iterative cap-and-floor proportional redistribution (preserving relative
+    ratios among unclamped coordinates), with an exact water-filling bisection fallback
+    for any degenerate conflict case.
+
+    Raises `ValueError` if inputs are empty, non-finite, shape-mismatched, or infeasible
+    (`lo < 0`, `lo > hi`, `sum(lo) > 1 + 1e-9`, or `sum(hi) < 1 - 1e-9`).
+    """
+    w_arr = np.asarray(w, dtype=np.float64)
+    if w_arr.ndim != 1 or w_arr.size == 0:
+        raise ValueError(f"w must be a non-empty 1D array, got shape {w_arr.shape}")
+    if not np.all(np.isfinite(w_arr)):
+        raise ValueError("w contains non-finite values")
+    k = int(w_arr.shape[0])
+
+    lo_raw = np.asarray(lo, dtype=np.float64)
+    hi_raw = np.asarray(hi, dtype=np.float64)
+    if lo_raw.ndim == 0:
+        lo_arr = np.full((k,), float(lo_raw), dtype=np.float64)
+    elif lo_raw.ndim == 1 and lo_raw.shape == (k,):
+        lo_arr = lo_raw.copy()
+    else:
+        raise ValueError(f"lo must be a scalar or 1D array of shape ({k},), got shape {lo_raw.shape}")
+    if hi_raw.ndim == 0:
+        hi_arr = np.full((k,), float(hi_raw), dtype=np.float64)
+    elif hi_raw.ndim == 1 and hi_raw.shape == (k,):
+        hi_arr = hi_raw.copy()
+    else:
+        raise ValueError(f"hi must be a scalar or 1D array of shape ({k},), got shape {hi_raw.shape}")
+
+    if not np.all(np.isfinite(lo_arr)) or not np.all(np.isfinite(hi_arr)):
+        raise ValueError("lo and hi must contain finite values")
+    if np.any(lo_arr < -1e-12):
+        raise ValueError(f"Lower bounds lo must be >= 0, got min(lo)={float(np.min(lo_arr)):.6g}")
+    lo_arr = np.maximum(lo_arr, 0.0)
+    if np.any(lo_arr > hi_arr + 1e-12):
+        bad = int(np.flatnonzero(lo_arr > hi_arr + 1e-12)[0])
+        raise ValueError(f"Infeasible bounds at index {bad}: lo={lo_arr[bad]:.6g} > hi={hi_arr[bad]:.6g}")
+    hi_arr = np.maximum(hi_arr, lo_arr)
+
+    sum_lo = float(np.sum(lo_arr))
+    sum_hi = float(np.sum(hi_arr))
+    if sum_lo > 1.0 + 1e-9:
+        raise ValueError(f"Infeasible bounded simplex: sum(lo)={sum_lo:.9f} > 1.0")
+    if sum_hi < 1.0 - 1e-9:
+        raise ValueError(f"Infeasible bounded simplex: sum(hi)={sum_hi:.9f} < 1.0")
+
+    if sum_lo >= 1.0 - 1e-12:
+        return (lo_arr / sum_lo) if abs(sum_lo - 1.0) > 1e-15 else lo_arr.copy()
+    if sum_hi <= 1.0 + 1e-12:
+        return (hi_arr / sum_hi) if abs(sum_hi - 1.0) > 1e-15 else hi_arr.copy()
+
+    w_pos = np.clip(w_arr, 0.0, None)
+    w_sum = float(np.sum(w_pos))
+    w_base = (w_pos / w_sum) if w_sum > 0.0 else np.full((k,), 1.0 / float(k), dtype=np.float64)
+
+    x = w_base.copy()
+    fixed = np.zeros((k,), dtype=bool)
+    for _ in range(2 * k + 8):
+        free = ~fixed
+        below = free & (x < lo_arr - 1e-15)
+        above = free & (x > hi_arr + 1e-15)
+        if not np.any(below) and not np.any(above):
+            break
+
+        fixed_tent = fixed | below | above
+        free_tent = ~fixed_tent
+        pinned_sum = (
+            float(np.sum(x[fixed]))
+            + float(np.sum(lo_arr[below]))
+            + float(np.sum(hi_arr[above]))
+        )
+        rem_tent = 1.0 - pinned_sum
+        lo_free_sum = float(np.sum(lo_arr[free_tent])) if np.any(free_tent) else 0.0
+        hi_free_sum = float(np.sum(hi_arr[free_tent])) if np.any(free_tent) else 0.0
+
+        if lo_free_sum - 1e-12 <= rem_tent <= hi_free_sum + 1e-12:
+            x[below] = lo_arr[below]
+            x[above] = hi_arr[above]
+            fixed = fixed_tent
+        elif rem_tent > hi_free_sum + 1e-12 and np.any(above):
+            x[above] = hi_arr[above]
+            fixed |= above
+        elif rem_tent < lo_free_sum - 1e-12 and np.any(below):
+            x[below] = lo_arr[below]
+            fixed |= below
+        else:
+            break
+
+        free = ~fixed
+        if not np.any(free):
+            break
+        rem = 1.0 - float(np.sum(x[fixed]))
+        s_free = float(np.sum(w_base[free]))
+        if s_free > 1e-15:
+            x[free] = w_base[free] * (rem / s_free)
+        else:
+            x[free] = rem / float(np.sum(free))
+
+    valid = (
+        bool(np.all(x >= lo_arr - 1e-12))
+        and bool(np.all(x <= hi_arr + 1e-12))
+        and abs(float(np.sum(x)) - 1.0) <= 1e-12
+    )
+    if valid:
+        x = np.clip(x, lo_arr, hi_arr)
+        err = 1.0 - float(np.sum(x))
+        if abs(err) > 1e-15:
+            slack = (hi_arr - x) if err > 0.0 else (x - lo_arr)
+            s_slack = float(np.sum(slack))
+            if s_slack > 1e-15:
+                x = np.clip(x + err * (slack / s_slack), lo_arr, hi_arr)
+        if abs(float(np.sum(x)) - 1.0) <= 1e-12:
+            return x
+
+    return _waterfill_bounded_simplex(w_base, lo_arr, hi_arr)
+
+
+def solve_capped_anchored_train_meta(
+    payoff_matrix: np.ndarray,
+    names: Sequence[str],
+    eligible_mask: Sequence[Union[bool, int]],
+    *,
+    dual_weight: float = 0.50,
+    qre_tau: float = 0.14,
+    single_cap: float = 0.32,
+    min_floor: float = 0.02,
+    explicit_floors: Optional[Mapping[str, float]] = None,
+    attacker_indices: Optional[Sequence[int]] = None,
+) -> Dict[str, Any]:
+    """
+    Computes the R16 Reviewer-#1 Capped & Anchored Blended `train_meta` distribution:
+      1. Computes unclipped blend `raw = dual_weight * q* + (1 - dual_weight) * QRE(tau=qre_tau)`
+         using `solve_restricted_minimax_dual_attacker` and `solve_qre_equilibrium`.
+      2. Builds per-opponent bounds `lo_i = max(min_floor, explicit_floors.get(name_i, 0.0))`
+         and `hi_i = single_cap`.
+      3. Projects `raw` onto the bounded simplex via `project_bounded_simplex(raw, lo, hi)`.
+
+    Prevents a Condorcet-dominant exploiter (e.g. `exp_r15_cross`) from absorbing >50% of
+    training mass while guaranteeing non-zero anchor floors on orthogonal counter-archetypes
+    (e.g. `r12_s1`, `exp_r15_self`, `r15_s4_early`, `exp_r14_end_diag`, `r15_s3_tempo`).
+    """
+    M = _validate_and_symmetrize_payoff(payoff_matrix)
+    k = M.shape[0]
+    if k == 0:
+        raise ValueError("payoff_matrix must be non-empty")
+    labels = [str(nm) for nm in names]
+    if len(labels) != k:
+        raise ValueError(f"Expected {k} strategy names, got {len(labels)}")
+
+    dw = float(dual_weight)
+    if not math.isfinite(dw) or dw < 0.0 or dw > 1.0:
+        raise ValueError(f"dual_weight must lie in [0, 1], got {dual_weight!r}")
+    cap = float(single_cap)
+    if not math.isfinite(cap) or cap <= 0.0 or cap > 1.0:
+        raise ValueError(f"single_cap must lie in (0, 1], got {single_cap!r}")
+    mf = float(min_floor)
+    if not math.isfinite(mf) or mf < 0.0 or mf > 1.0:
+        raise ValueError(f"min_floor must lie in [0, 1], got {min_floor!r}")
+
+    elig_seq = list(eligible_mask)
+    if len(elig_seq) == k and all(isinstance(x, (bool, np.bool_)) for x in elig_seq):
+        eligible_indices = [i for i, flag in enumerate(elig_seq) if bool(flag)]
+    else:
+        eligible_indices = [int(i) for i in elig_seq]
+    if not eligible_indices:
+        raise ValueError("eligible_mask selects no eligible defenders")
+
+    label_set = set(labels)
+    active_explicit_floors: Dict[str, float] = {}
+    if explicit_floors is not None:
+        for raw_nm, raw_fl in explicit_floors.items():
+            nm_s = str(raw_nm)
+            fl_v = float(raw_fl)
+            if not math.isfinite(fl_v) or fl_v < 0.0 or fl_v > 1.0:
+                raise ValueError(f"explicit_floors[{nm_s!r}] must lie in [0, 1], got {raw_fl!r}")
+            if nm_s in label_set:
+                active_explicit_floors[nm_s] = fl_v
+
+    lo = np.array([max(mf, active_explicit_floors.get(lb, 0.0)) for lb in labels], dtype=np.float64)
+    hi = np.full((k,), cap, dtype=np.float64)
+
+    dual_res = solve_restricted_minimax_dual_attacker(
+        M,
+        eligible_indices=eligible_indices,
+        attacker_indices=attacker_indices,
+        names=labels,
+    )
+    q_star = np.asarray(dual_res["attacker_weights"], dtype=np.float64)
+    qre_res = solve_qre_equilibrium(M, tau=float(qre_tau))
+    p_qre = np.asarray(qre_res.weights, dtype=np.float64)
+
+    w_raw = dw * q_star + (1.0 - dw) * p_qre
+    w_raw = np.clip(w_raw, 0.0, None)
+    w_raw /= float(np.sum(w_raw))
+
+    w_final = project_bounded_simplex(w_raw, lo, hi)
+    s2 = float(np.sum(np.square(w_final, dtype=np.float64)))
+    eff_support = (1.0 / s2) if s2 > 0.0 else 0.0
+
+    clamped_high_names = [
+        lb for lb, w_i, hi_i in zip(labels, w_final.tolist(), hi.tolist()) if w_i >= hi_i - 1e-9
+    ]
+    clamped_low_names = [
+        lb for lb, w_i, lo_i in zip(labels, w_final.tolist(), lo.tolist()) if w_i <= lo_i + 1e-9
+    ]
+
+    raw_by_name = {lb: float(w) for lb, w in zip(labels, w_raw.tolist())}
+    q_star_by_name = {lb: float(q) for lb, q in zip(labels, q_star.tolist())}
+    qre_by_name = {lb: float(p) for lb, p in zip(labels, p_qre.tolist())}
+
+    return {
+        "weights": w_final,
+        "weights_by_name": {lb: float(w) for lb, w in zip(labels, w_final.tolist())},
+        "raw_blend_weights": w_raw,
+        "raw_blend_weights_by_name": dict(raw_by_name),
+        "raw_blended_weights": w_raw,
+        "raw_blended_by_name": dict(raw_by_name),
+        "dual_attacker_weights": q_star,
+        "dual_attacker_weights_by_name": dict(q_star_by_name),
+        "q_star": q_star,
+        "q_star_by_name": dict(q_star_by_name),
+        "qre_weights": p_qre,
+        "qre_weights_by_name": qre_by_name,
+        "dual_value": float(dual_res["dual_value"]),
+        "dual_weight": dw,
+        "qre_tau": float(qre_tau),
+        "single_cap": cap,
+        "min_floor": mf,
+        "explicit_floors": dict(active_explicit_floors),
+        "lower_bounds": lo,
+        "upper_bounds": hi,
+        "lower_bounds_by_name": {lb: float(v) for lb, v in zip(labels, lo.tolist())},
+        "upper_bounds_by_name": {lb: float(v) for lb, v in zip(labels, hi.tolist())},
+        "clamped_high_names": clamped_high_names,
+        "clamped_low_names": clamped_low_names,
+        "eff_support": eff_support,
+        "eligible_indices": list(eligible_indices),
+        "eligible_names": [labels[i] for i in eligible_indices],
+        "solver": f"capped_anchored_dual{dw:g}_qre{float(qre_tau):g}_cap{cap:g}",
+        "dual_result": dual_res,
+        "qre_result": qre_res,
+    }
+
+
 def solve_restricted_minimax_deploy(
     payoff_matrix: np.ndarray,
     eligible_indices: Sequence[int],

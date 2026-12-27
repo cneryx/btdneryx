@@ -16,7 +16,7 @@ Targets the btdb_env V5 Semi-MDP API:
       * `oracle_ptr`    (Option A): 128 micro-aware oracle candidates + Fourier + live GPU tower proximity
       * `resunet_micro` (Option B): 3-scale 40x30 ResUNet (32ch: 11 map + 16 Fourier + 4 live towers + 1 legality)
                                     with FiLM(h, tower_emb) + 4x4 micro head (`get_v5_micro_bits_into`)
-  - Whole-episode 2-slot PFSP + persistent `--cycle-updates` league support, sync PPO with per-MB KL early stop.
+  - Simultaneous K_sim-slot PFSP (default K_sim=4) + persistent `--cycle-updates` league support, sync PPO with per-MB KL early stop.
 """
 
 from __future__ import annotations
@@ -2020,6 +2020,123 @@ def select_startup_pfsp_slots(
     return int(order[0]), int(order[1])
 
 
+def resolve_pfsp_k_sim(req_k_sim: int, n_pfsp: int) -> int:
+    """
+    Resolve effective simultaneous PFSP opponent slot count `K_sim`:
+    - Returns 0 when `n_pfsp <= 0`.
+    - Raises ValueError if `req_k_sim < 1`.
+    - Preserves `2` when `req_k_sim == 2` and `n_pfsp >= 2` for backward compatibility.
+    - Otherwise clamps cleanly to `1 <= k_sim <= min(req_k_sim, max(1, n_pfsp // 4))` (and `<= n_pfsp`).
+    """
+    if n_pfsp <= 0:
+        return 0
+    req = int(req_k_sim)
+    if req < 1:
+        raise ValueError(f"--pfsp-k-sim must be >= 1, got {req}")
+    if req == 2:
+        return min(2, n_pfsp)
+    max_k = max(1, n_pfsp // 4)
+    return max(1, min(req, max_k, n_pfsp))
+
+
+def partition_pfsp_slices(n_pfsp: int, k_sim: int) -> List[Tuple[int, int]]:
+    """
+    Partition `n_pfsp` PFSP envs into `k_sim` contiguous non-empty slices `[(lo, hi), ...]`
+    covering `[0, n_pfsp)`.
+
+    When `n_pfsp` is even and `n_pfsp >= 2 * k_sim`, distributes pairs of envs evenly so every
+    slice has even length (preserving exact 50/50 even/odd env index / seat balance per slot)
+    with max slice-length difference <= 2 (0 whenever `n_pfsp % (2 * k_sim) == 0`).
+    Otherwise distributes single envs evenly with max slice-length difference <= 1.
+    """
+    if n_pfsp <= 0 or k_sim <= 0:
+        return []
+    if k_sim > n_pfsp:
+        raise ValueError(f"k_sim={k_sim} cannot exceed n_pfsp={n_pfsp}")
+    if (n_pfsp % 2 == 0) and (n_pfsp >= 2 * k_sim):
+        n_pairs = n_pfsp // 2
+        base_p, rem_p = divmod(n_pairs, k_sim)
+        sizes = [2 * (base_p + (1 if s < rem_p else 0)) for s in range(k_sim)]
+    else:
+        base, rem = divmod(n_pfsp, k_sim)
+        sizes = [base + (1 if s < rem else 0) for s in range(k_sim)]
+    slices: List[Tuple[int, int]] = []
+    cur = 0
+    for sz in sizes:
+        slices.append((cur, cur + sz))
+        cur += sz
+    assert cur == n_pfsp
+    return slices
+
+
+def select_startup_pfsp_k_slots(
+    probs: np.ndarray,
+    k_sim: int,
+    rng: Optional[np.random.Generator] = None,
+) -> List[int]:
+    """
+    Select initial `k_sim` league opponent indices directly from target PFSP/Nash probabilities
+    so Update 1 immediately plays up to `k_sim` simultaneous distinct threats.
+
+    - When `M >= k_sim`: picks deterministic top-`k_sim` opponents by `probs` (breaking exact
+      probability ties via `rng` so uniform distributions remain unbiased across seeds).
+    - When `1 <= M < k_sim`: covers all `M` distinct opponents first, then allocates remaining
+      slots proportionally to `probs` via deterministic D'Hondt quotients `p[i] / (count[i] + 1)`.
+    """
+    if k_sim <= 0:
+        return []
+    p = np.asarray(probs, dtype=np.float64).reshape(-1)
+    m = int(p.size)
+    if m <= 0:
+        raise ValueError("probs must be non-empty")
+    gen = rng if rng is not None else np.random.default_rng(0)
+    tie_jitter = gen.random(m)
+    order = sorted(range(m), key=lambda i: (round(float(p[i]), 9), float(tie_jitter[i])), reverse=True)
+    if m >= k_sim:
+        return [int(order[s]) for s in range(k_sim)]
+    selected = [int(order[i]) for i in range(m)]
+    counts = [1] * m
+    p_sum = float(p.sum())
+    p_norm = (p / p_sum) if p_sum > 0.0 else np.full((m,), 1.0 / m, dtype=np.float64)
+    while len(selected) < k_sim:
+        best = max(
+            range(m),
+            key=lambda i: (round(float(p_norm[i]) / float(counts[i] + 1), 12), float(tie_jitter[i])),
+        )
+        selected.append(int(best))
+        counts[best] += 1
+    return selected
+
+
+def rotate_pfsp_slot_round_robin(
+    slot_active_idx: Sequence[int],
+    slot_next_rotate: int,
+    probs: np.ndarray,
+    rng: np.random.Generator,
+) -> Tuple[int, int, int, bool]:
+    """
+    Round-robin unbiased PFSP rotation step across `K_sim = len(slot_active_idx)` simultaneous slots.
+
+    Selects `slot_idx = slot_next_rotate % K_sim`, advances `slot_next_rotate + 1`, and samples
+    `new_league_idx ~ Categorical(probs)` directly with replacement so every slot's stationary
+    opponent distribution equals `probs` with 0.00% bias.
+
+    Returns `(slot_idx, new_league_idx, next_rotate_counter, changed)`.
+    """
+    k_sim = len(slot_active_idx)
+    if k_sim <= 0:
+        raise ValueError("slot_active_idx must be non-empty")
+    p = np.asarray(probs, dtype=np.float64).reshape(-1)
+    m = int(p.size)
+    if m <= 0:
+        raise ValueError("probs must be non-empty")
+    s = int(slot_next_rotate) % k_sim
+    next_rot = int(slot_next_rotate) + 1
+    new_idx = int(rng.choice(m, p=p))
+    changed = (new_idx != int(slot_active_idx[s]))
+    return s, new_idx, next_rot, changed
+
+
 def _natural_ckpt_key(path_str: str) -> Tuple[int, str]:
     m = re.search(r"(\d+)(?!.*\d)", Path(path_str).stem)
     return (int(m.group(1)) if m else -1, path_str)
@@ -2832,21 +2949,25 @@ def run_v5_training(args: argparse.Namespace) -> None:
     dual_sp = bool(args.dual_selfplay) and (not args.no_dual_selfplay) and (args.shaping == 0.0) and (n_sp > 0)
     L = N + (n_sp if dual_sp else 0)
 
-    # Whole-episode 2-slot PFSP opponent models
-    opp_slots: List[Optional[V5DFAGruPolicy]] = [None, None]
-    opp_static_keys: List[Optional[torch.Tensor]] = [None, None]
-    pfsp_slot_tmask_and = torch.ones((2, V5_NUM_TYPES), dtype=torch.bool, device=device)
+    # Simultaneous K_sim-slot PFSP opponent models with fixed contiguous env slices
+    k_sim = resolve_pfsp_k_sim(int(getattr(args, "pfsp_k_sim", 4)), n_pfsp)
+    pfsp_slot_slices: List[Tuple[int, int]] = partition_pfsp_slices(n_pfsp, k_sim)
+    opp_slots: List[Optional[V5DFAGruPolicy]] = [None] * k_sim
+    opp_static_keys: List[Optional[torch.Tensor]] = [None] * k_sim
+    pfsp_slot_tmask_and = torch.ones((max(1, k_sim), V5_NUM_TYPES), dtype=torch.bool, device=device)
     pfsp_slot_z = (
-        torch.zeros((2, model.z_dim), dtype=amp_dtype, device=device)
+        torch.zeros((max(1, k_sim), model.z_dim), dtype=amp_dtype, device=device)
         if model.z_dim > 0
         else None
     )
-    slot_opp_idx = [-1, -1]
-    active_pfsp_slot = 0
+    slot_active_idx: List[int] = [-1] * k_sim
+    slot_next_rotate = 0
     pfsp_env_slot = np.zeros((max(1, n_ext),), dtype=np.int64)
+    for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
+        pfsp_env_slot[n_sp + lo_s : n_sp + hi_s] = s_i
 
     def _ensure_opp_slots_allocated() -> None:
-        for s_i in range(2):
+        for s_i in range(k_sim):
             if opp_slots[s_i] is None:
                 m_opp = V5DFAGruPolicy(
                     obs_dim=opp_obs_dim,
@@ -2872,7 +2993,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         m_opp = opp_slots[slot_i]
         assert m_opp is not None
         _load_sd_inplace(m_opp, league_sds[league_idx])
-        slot_opp_idx[slot_i] = league_idx
+        slot_active_idx[slot_i] = league_idx
         if place_mode == "oracle_ptr":
             with torch.no_grad():
                 k_new = m_opp.encode_oracle_static_keys(cand_feats_gpu)
@@ -3025,40 +3146,46 @@ def run_v5_training(args: argparse.Namespace) -> None:
         return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
 
     pfsp_rng = np.random.default_rng(int(args.seed) + 31337)
-    if n_pfsp > 0 and len(league_sds) > 0:
+    if n_pfsp > 0 and k_sim > 0 and len(league_sds) > 0:
         p_start = _compute_pfsp_probs()
-        s0_idx, s1_idx = select_startup_pfsp_slots(p_start, rng=pfsp_rng)
-        _load_pfsp_into_slot(0, s0_idx)
-        _load_pfsp_into_slot(1, s1_idx)
-        pfsp_env_slot[n_sp : n_sp + n_pfsp] = 0
-        n_s1_init = 0
-        if s0_idx != s1_idx and n_pfsp >= 2:
-            p0_w = float(p_start[s0_idx])
-            p1_w = float(p_start[s1_idx])
-            n_s1_init = int(round(n_pfsp * (p1_w / max(p0_w + p1_w, 1e-12))))
-            n_s1_init = min(n_pfsp - 1, max(0, n_s1_init))
-            if n_s1_init > 0:
-                pfsp_env_slot[n_sp + (n_pfsp - n_s1_init) : n_sp + n_pfsp] = 1
-        n_s0_init = n_pfsp - n_s1_init
-        print(
-            f"[V5-PFSP] Startup slots: slot0={league_names[s0_idx]}({100.0 * float(p_start[s0_idx]):.1f}%, envs={n_s0_init}), "
-            f"slot1={league_names[s1_idx]}({100.0 * float(p_start[s1_idx]):.1f}%, envs={n_s1_init})",
-            flush=True,
+        start_indices = select_startup_pfsp_k_slots(p_start, k_sim=k_sim, rng=pfsp_rng)
+        for s_i, l_idx in enumerate(start_indices):
+            _load_pfsp_into_slot(s_i, l_idx)
+        slot_desc = ", ".join(
+            f"slot{s_i}={league_names[l_idx]}({100.0 * float(p_start[l_idx]):.1f}%, envs={hi_s - lo_s})"
+            for s_i, (l_idx, (lo_s, hi_s)) in enumerate(zip(start_indices, pfsp_slot_slices))
         )
+        print(f"[V5-PFSP] Startup K_sim={k_sim} slots: {slot_desc}", flush=True)
 
-    def _maybe_rotate_pfsp() -> None:
-        nonlocal active_pfsp_slot
-        if n_pfsp <= 0 or len(league_sds) <= 1:
+    def _reset_pfsp_slot_hidden(slot_i: int) -> None:
+        if not (0 <= slot_i < len(pfsp_slot_slices)):
             return
-        inactive = 1 - active_pfsp_slot
-        # Whole-episode drain: wait until 0 PFSP envs still reference `inactive`
-        if np.any(pfsp_env_slot[n_sp : n_sp + n_pfsp] == inactive):
+        lo_s, hi_s = pfsp_slot_slices[slot_i]
+        if use_cuda_graphs and cg_state is not None and cg_state["h_pfsp"] is not None:
+            cg_state["h_pfsp"][:, lo_s:hi_s, :].zero_()
+        elif h_p1 is not None:
+            h_p1[:, n_sp + lo_s : n_sp + hi_s, :].zero_()
+
+    def _maybe_rotate_pfsp(upd: int = 0) -> None:
+        nonlocal slot_next_rotate
+        if n_pfsp <= 0 or k_sim <= 0 or len(league_sds) <= 1:
             return
         probs = _compute_pfsp_probs()
-        nxt = int(np.random.choice(len(league_sds), p=probs))
-        if nxt != slot_opp_idx[active_pfsp_slot]:
-            _load_pfsp_into_slot(inactive, nxt)
-            active_pfsp_slot = inactive
+        s_rot, new_idx, slot_next_rotate, changed = rotate_pfsp_slot_round_robin(
+            slot_active_idx, slot_next_rotate, probs, pfsp_rng
+        )
+        old_idx = slot_active_idx[s_rot]
+        old_name = league_names[old_idx] if (0 <= old_idx < len(league_names)) else "none"
+        new_name = league_names[new_idx]
+        lo_s, hi_s = pfsp_slot_slices[s_rot]
+        if changed:
+            _load_pfsp_into_slot(s_rot, new_idx)
+            _reset_pfsp_slot_hidden(s_rot)
+        print(
+            f"[V5-PFSP] Rotate@U{upd}: slot{s_rot} {old_name}->{new_name} "
+            f"({'swapped' if changed else 'noop'}, p={100.0 * float(probs[new_idx]):.1f}%, envs={hi_s - lo_s})",
+            flush=True,
+        )
 
     # Bitmasks, P1 compact swap cols & sim2real mask
     bit_masks_64 = _make_bit_masks_64(device)
@@ -3442,13 +3569,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
         else:
             g_obs1_comp = g_tm1 = g_pm1 = g_pb1 = g_aw1_u8 = None
 
-        if n_pfsp > 0:
-            pfsp_slot_pin, pfsp_slot_pin_np = _pin_np((n_pfsp,), torch.int64)
-            pfsp_slot_pin_np[:] = pfsp_env_slot[n_sp : n_sp + n_pfsp]
-            g_pfsp_slot = pfsp_slot_pin.to(device)
-        else:
-            pfsp_slot_pin = pfsp_slot_pin_np = g_pfsp_slot = None
-
         # Packed action output buffer: [at_learn, a1_learn, (at_sp, a1_sp), (at_pfsp, a1_pfsp), (at_v4)]
         off_a1_learn = B_learn
         off_at_sp_only = 2 * B_learn
@@ -3724,13 +3844,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
             g_v4_c_sample = _capture_graph(_cg_v4_c_sample, [])
             g_v4_f_sample = _capture_graph(_cg_v4_f_sample, [])
 
-        g_pfsp_s0: Optional[torch.cuda.CUDAGraph] = None
-        g_pfsp_s1: Optional[torch.cuda.CUDAGraph] = None
-        g_pfsp_both: Optional[torch.cuda.CUDAGraph] = None
+        g_pfsp_all: Optional[torch.cuda.CUDAGraph] = None
         g_pfsp_fb: Optional[torch.cuda.CUDAGraph] = None
 
         def _ensure_pfsp_graphs_captured() -> None:
-            nonlocal g_pfsp_s0, g_pfsp_s1, g_pfsp_both, g_pfsp_fb
+            nonlocal g_pfsp_all, g_pfsp_fb
             if n_pfsp <= 0:
                 return
             assert h_pfsp is not None
@@ -3768,31 +3886,33 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     g_pfsp_fb = _capture_graph(_cg_pfsp_fb, [h_pfsp])
                 return
 
-            if g_pfsp_s0 is not None:
+            if g_pfsp_all is not None:
                 return
             _ensure_opp_slots_allocated()
-            assert opp_slots[0] is not None and opp_slots[1] is not None
-            assert opp_static_keys[0] is not None and opp_static_keys[1] is not None
+            for s_i in range(k_sim):
+                assert opp_slots[s_i] is not None and opp_static_keys[s_i] is not None
 
-            def _make_single_slot_fn(slot_i: int):
-                m_opp = opp_slots[slot_i]
-                ok_opp = opp_static_keys[slot_i]
-                assert m_opp is not None and ok_opp is not None
-
-                @torch.no_grad()
-                def _fn() -> None:
-                    tm_s = g_tm1[n_sp:n_ext] & pfsp_slot_tmask_and[slot_i]
-                    z_s = pfsp_slot_z[slot_i].unsqueeze(0).expand(n_pfsp, -1) if pfsp_slot_z is not None else None
+            @torch.no_grad()
+            def _cg_pfsp_all() -> None:
+                for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
+                    m_opp = opp_slots[s_i]
+                    ok_opp = opp_static_keys[s_i]
+                    assert m_opp is not None and ok_opp is not None
+                    g_lo = n_sp + lo_s
+                    g_hi = n_sp + hi_s
+                    n_s = hi_s - lo_s
+                    tm_s = g_tm1[g_lo:g_hi] & pfsp_slot_tmask_and[s_i]
+                    z_s = pfsp_slot_z[s_i].unsqueeze(0).expand(n_s, -1) if pfsp_slot_z is not None else None
                     at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
                         m_opp,
-                        g_obs1_act_all[n_sp:n_ext],
+                        g_obs1_act_all[g_lo:g_hi],
                         None,
                         tm_s,
-                        g_pm1[n_sp:n_ext],
-                        g_pb1[n_sp:n_ext],
-                        g_mi1_all[n_sp:n_ext],
-                        g_aw1_all[n_sp:n_ext],
-                        h_pfsp,
+                        g_pm1[g_lo:g_hi],
+                        g_pb1[g_lo:g_hi],
+                        g_mi1_all[g_lo:g_hi],
+                        g_aw1_all[g_lo:g_hi],
+                        h_pfsp[:, lo_s:hi_s, :],
                         None,
                         z_s,
                         ok_opp,
@@ -3801,69 +3921,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         bit_masks_24,
                         compute_logp=False,
                         amp_dtype=amp_dtype,
+                        update_hidden_inplace=True,
                         map_summaries=map_summaries_gpu,
                     )
-                    g_act_pack[off_at_pfsp : off_at_pfsp + n_pfsp].copy_(at_p)
-                    g_act_pack[off_a1_pfsp : off_a1_pfsp + n_pfsp].copy_(a1_p)
+                    g_act_pack[off_at_pfsp + lo_s : off_at_pfsp + hi_s].copy_(at_p)
+                    g_act_pack[off_a1_pfsp + lo_s : off_a1_pfsp + hi_s].copy_(a1_p)
 
-                return _fn
-
-            @torch.no_grad()
-            def _cg_pfsp_both() -> None:
-                tm_0 = g_tm1[n_sp:n_ext] & pfsp_slot_tmask_and[0]
-                tm_1 = g_tm1[n_sp:n_ext] & pfsp_slot_tmask_and[1]
-                z_0 = pfsp_slot_z[0].unsqueeze(0).expand(n_pfsp, -1) if pfsp_slot_z is not None else None
-                z_1 = pfsp_slot_z[1].unsqueeze(0).expand(n_pfsp, -1) if pfsp_slot_z is not None else None
-                at_0, a1_0, _, _, _, _, _, _, h_0, _ = _v5_oracle_step_static(
-                    opp_slots[0],
-                    g_obs1_act_all[n_sp:n_ext],
-                    None,
-                    tm_0,
-                    g_pm1[n_sp:n_ext],
-                    g_pb1[n_sp:n_ext],
-                    g_mi1_all[n_sp:n_ext],
-                    g_aw1_all[n_sp:n_ext],
-                    h_pfsp,
-                    None,
-                    z_0,
-                    opp_static_keys[0],
-                    cand_xy_gpu,
-                    bit_masks_64,
-                    bit_masks_24,
-                    compute_logp=False,
-                    amp_dtype=amp_dtype,
-                    update_hidden_inplace=False,
-                    map_summaries=map_summaries_gpu,
-                )
-                at_1, a1_1, _, _, _, _, _, _, h_1, _ = _v5_oracle_step_static(
-                    opp_slots[1],
-                    g_obs1_act_all[n_sp:n_ext],
-                    None,
-                    tm_1,
-                    g_pm1[n_sp:n_ext],
-                    g_pb1[n_sp:n_ext],
-                    g_mi1_all[n_sp:n_ext],
-                    g_aw1_all[n_sp:n_ext],
-                    h_pfsp,
-                    None,
-                    z_1,
-                    opp_static_keys[1],
-                    cand_xy_gpu,
-                    bit_masks_64,
-                    bit_masks_24,
-                    compute_logp=False,
-                    amp_dtype=amp_dtype,
-                    update_hidden_inplace=False,
-                    map_summaries=map_summaries_gpu,
-                )
-                is_s0 = g_pfsp_slot == 0
-                h_pfsp.copy_(torch.where(is_s0.view(1, n_pfsp, 1), h_0, h_1))
-                g_act_pack[off_at_pfsp : off_at_pfsp + n_pfsp].copy_(torch.where(is_s0, at_0, at_1))
-                g_act_pack[off_a1_pfsp : off_a1_pfsp + n_pfsp].copy_(torch.where(is_s0, a1_0, a1_1))
-
-            g_pfsp_s0 = _capture_graph(_make_single_slot_fn(0), [h_pfsp])
-            g_pfsp_s1 = _capture_graph(_make_single_slot_fn(1), [h_pfsp])
-            g_pfsp_both = _capture_graph(_cg_pfsp_both, [h_pfsp])
+            g_pfsp_all = _capture_graph(_cg_pfsp_all, [h_pfsp])
 
         if n_pfsp > 0:
             _ensure_pfsp_graphs_captured()
@@ -3924,9 +3988,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
             "g_pm1": g_pm1,
             "g_pb1": g_pb1,
             "g_aw1_u8": g_aw1_u8,
-            "pfsp_slot_pin": pfsp_slot_pin,
-            "pfsp_slot_pin_np": pfsp_slot_pin_np,
-            "g_pfsp_slot": g_pfsp_slot,
             "off_a1_learn": off_a1_learn,
             "off_at_sp_only": off_at_sp_only,
             "off_a1_sp_only": off_a1_sp_only,
@@ -3986,7 +4047,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     log_jsonl.parent.mkdir(parents=True, exist_ok=True)
 
     print(
-        f"[V5-PPO] arch={place_mode} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}, L={L}) "
+        f"[V5-PPO] arch={place_mode} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim}), L={L}) "
         f"| T={T} (T_cap={T_cap}) | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
         f"| z={strat_z_mode} forbid_farm={forbid_farm} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
@@ -4204,9 +4265,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 _g_pm1 = cg_state["g_pm1"]
                 _g_pb1 = cg_state["g_pb1"]
                 _g_aw1_u8 = cg_state["g_aw1_u8"]
-                _pfsp_slot_pin = cg_state["pfsp_slot_pin"]
-                _pfsp_slot_pin_np = cg_state["pfsp_slot_pin_np"]
-                _g_pfsp_slot = cg_state["g_pfsp_slot"]
                 _off_a1_learn = cg_state["off_a1_learn"]
                 _off_at_sp_only = cg_state["off_at_sp_only"]
                 _off_a1_sp_only = cg_state["off_a1_sp_only"]
@@ -4326,23 +4384,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         h_p0_v5_pre = _h_learn[:, :N_v5, :].clone()
                         hc_p0_v5_pre = _hc_learn[:, :N_v5, :].clone()
 
-                    # 2. Replay static CUDA Graphs (ALL learners + V4 pool + PFSP opponents, ZERO intermediate syncs!)
+                    # 2. Replay static CUDA Graphs (ALL learners + V4 pool + K_sim PFSP opponents, ZERO intermediate syncs!)
                     _g_step_main.replay()
                     if n_pfsp > 0:
                         if len(league_sds) == 0:
                             assert g_pfsp_fb is not None
                             g_pfsp_fb.replay()
                         else:
-                            pf_sl = pfsp_env_slot[n_sp : n_sp + n_pfsp]
-                            if not np.any(pf_sl == 1):
-                                assert g_pfsp_s0 is not None
-                                g_pfsp_s0.replay()
-                            elif not np.any(pf_sl == 0):
-                                assert g_pfsp_s1 is not None
-                                g_pfsp_s1.replay()
-                            else:
-                                assert g_pfsp_both is not None
-                                g_pfsp_both.replay()
+                            assert g_pfsp_all is not None
+                            g_pfsp_all.replay()
 
                     # 3. Single async D2H of all actions + record event BEFORE GPU rollout buffer copies
                     #    so GPU buffer copies execute IN PARALLEL while CPU steps Rust!
@@ -4628,12 +4678,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         _rst_pfsp_np[:] = d_pf_b
                                         _g_rst_pfsp.copy_(_rst_pfsp_pin, non_blocking=True)
                                         _h_pfsp.masked_fill_(_g_rst_pfsp.view(1, n_pfsp, 1), 0.0)
-                                        slot_changed = False
                                         for loc_i in np.flatnonzero(d_pf_b):
                                             ext_pos = n_sp + int(loc_i)
                                             ei = int(ext_p1_idx[ext_pos])
                                             sl = int(pfsp_env_slot[ext_pos])
-                                            l_idx = slot_opp_idx[sl]
+                                            l_idx = slot_active_idx[sl]
                                             if 0 <= l_idx < len(league_games):
                                                 wc = int(win_np[ei])
                                                 sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
@@ -4645,12 +4694,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                                 else:
                                                     league_games_r1[l_idx] += 1.0
                                                     league_wins_r1[l_idx] += sc_pf
-                                            if pfsp_env_slot[ext_pos] != active_pfsp_slot:
-                                                pfsp_env_slot[ext_pos] = active_pfsp_slot
-                                                slot_changed = True
-                                        if slot_changed:
-                                            _pfsp_slot_pin_np[:] = pfsp_env_slot[n_sp : n_sp + n_pfsp]
-                                            _g_pfsp_slot.copy_(_pfsp_slot_pin, non_blocking=True)
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
                         else:
@@ -5190,21 +5233,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 arg11_np[pfsp_idx_np] = out_opp["arg1_np"]
                                 arg21_np[pfsp_idx_np] = out_opp["arg2_np"]
                             else:
-                                for s_i in range(2):
+                                for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
                                     opp_m = opp_slots[s_i]
                                     if opp_m is None:
                                         continue
-                                    loc = np.flatnonzero(pfsp_env_slot[n_sp : n_sp + n_pfsp] == s_i)
-                                    if loc.size == 0:
-                                        continue
-                                    g_idx_np = n_sp + loc
-                                    g_idx_t = torch.from_numpy(g_idx_np).to(device, non_blocking=use_cuda)
-                                    opp_li = slot_opp_idx[s_i]
+                                    g_lo = n_sp + lo_s
+                                    g_hi = n_sp + hi_s
+                                    n_s = hi_s - lo_s
+                                    opp_li = slot_active_idx[s_i]
                                     opp_z_role = league_z_roles[opp_li] if (0 <= opp_li < len(league_z_roles)) else ""
                                     opp_ff = league_forbid_farm[opp_li] if (0 <= opp_li < len(league_forbid_farm)) else False
                                     opp_dr = league_disable_reserve[opp_li] if (0 <= opp_li < len(league_disable_reserve)) else False
                                     opp_w1 = league_wait1_only[opp_li] if (0 <= opp_li < len(league_wait1_only)) else False
-                                    tm_opp_sel = tm1_all.index_select(0, g_idx_t)
+                                    tm_opp_sel = tm1_all[g_lo:g_hi].clone()
                                     if opp_ff:
                                         tm_opp_sel[:, 4] = False
                                         tm_opp_sel[:, 21] = False
@@ -5213,7 +5254,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     if opp_w1:
                                         tm_opp_sel[:, 1:3] = False
                                     opp_z_g = (
-                                        make_strategy_z_tensor(opp_z_role, int(loc.size), opp_m.z_dim, device, amp_dtype)
+                                        make_strategy_z_tensor(opp_z_role, n_s, opp_m.z_dim, device, amp_dtype)
                                         if (opp_z_role and opp_m.z_dim > 0)
                                         else None
                                     )
@@ -5221,16 +5262,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         model=opp_m,
                                         env=env,
                                         player_idx=1,
-                                        env_indices_np=ext_p1_idx[g_idx_np],
-                                        obs_actor_gpu=obs1_act_all.index_select(0, g_idx_t),
+                                        env_indices_np=ext_p1_idx[g_lo:g_hi],
+                                        obs_actor_gpu=obs1_act_all[g_lo:g_hi],
                                         obs_priv_gpu=None,
                                         tmask_gpu=tm_opp_sel,
-                                        pmask_gpu=pm1_all.index_select(0, g_idx_t),
-                                        place_bits_gpu=pb1_all.index_select(0, g_idx_t),
-                                        map_ids_gpu=mi1_all.index_select(0, g_idx_t),
-                                        awake_mask_gpu=None if wait1_only else aw1_in_all_gpu.index_select(0, g_idx_t),
-                                        awake_mask_cpu=None if wait1_only else aw1_in_all_bool[g_idx_np],
-                                        h=h_p1.index_select(1, g_idx_t),
+                                        pmask_gpu=pm1_all[g_lo:g_hi],
+                                        place_bits_gpu=pb1_all[g_lo:g_hi],
+                                        map_ids_gpu=mi1_all[g_lo:g_hi],
+                                        awake_mask_gpu=None if wait1_only else aw1_in_all_gpu[g_lo:g_hi],
+                                        awake_mask_cpu=None if wait1_only else aw1_in_all_bool[g_lo:g_hi],
+                                        h=h_p1[:, g_lo:g_hi, :],
                                         hc=None,
                                         bit_masks_64=bit_masks_64,
                                         bit_masks_24=bit_masks_24,
@@ -5244,10 +5285,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         amp_dtype=amp_dtype,
                                         map_summaries=map_summaries_gpu,
                                     )
-                                    h_p1.index_copy_(1, g_idx_t, out_opp["h"])
-                                    at1_np[g_idx_np] = out_opp["at_np"]
-                                    arg11_np[g_idx_np] = out_opp["arg1_np"]
-                                    arg21_np[g_idx_np] = out_opp["arg2_np"]
+                                    h_p1[:, g_lo:g_hi, :].copy_(out_opp["h"])
+                                    at1_np[g_lo:g_hi] = out_opp["at_np"]
+                                    arg11_np[g_lo:g_hi] = out_opp["arg1_np"]
+                                    arg21_np[g_lo:g_hi] = out_opp["arg2_np"]
 
                     # Determine whether this step closes the rollout (force_wake flushes any cross-boundary sleep!)
                     if wait1_only:
@@ -5359,7 +5400,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         ext_pos = n_sp + int(loc_i)
                                         ei = int(ext_p1_idx[ext_pos])
                                         sl = int(pfsp_env_slot[ext_pos])
-                                        l_idx = slot_opp_idx[sl]
+                                        l_idx = slot_active_idx[sl]
                                         if 0 <= l_idx < len(league_games):
                                             wc = int(win_np[ei])
                                             sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
@@ -5371,8 +5412,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             else:
                                                 league_games_r1[l_idx] += 1.0
                                                 league_wins_r1[l_idx] += sc_pf
-                                        # Whole-episode switch to active PFSP slot on reset!
-                                        pfsp_env_slot[ext_pos] = active_pfsp_slot
                         # Record whether the newly reset env_v5 episode started from a fork snapshot
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
@@ -5985,9 +6024,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 flush=True,
             )
 
-        # PFSP opponent rotation
+        # PFSP opponent rotation (smooth round-robin across K_sim simultaneous slots)
         if n_pfsp > 0 and args.pfsp_switch_every > 0 and (upd % int(args.pfsp_switch_every) == 0):
-            _maybe_rotate_pfsp()
+            _maybe_rotate_pfsp(upd=upd)
 
         # Persistent cycle snapshot to league_dir
         if args.cycle_updates > 0 and (upd % int(args.cycle_updates) == 0):
@@ -6010,7 +6049,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 z_dim=model.z_dim,
             )
             if opp_map_summary_dim > 0 and int(model.map_summary_dim) < opp_map_summary_dim:
-                opp_tmpl = opp_slots[0]
+                opp_tmpl = opp_slots[0] if opp_slots else None
                 if opp_tmpl is None:
                     opp_tmpl = V5DFAGruPolicy(
                         obs_dim=opp_obs_dim,
@@ -6036,11 +6075,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
             league_games_fork.append(0.0)
-            if n_pfsp > 0 and len(league_sds) == 1:
-                _load_pfsp_into_slot(0, 0)
-                _load_pfsp_into_slot(1, 0)
-            elif n_pfsp > 0 and len(league_sds) == 2 and slot_opp_idx[1] == 0:
-                _load_pfsp_into_slot(1, 1)
+            if n_pfsp > 0 and k_sim > 0 and len(league_sds) == 1:
+                for s_i in range(k_sim):
+                    _load_pfsp_into_slot(s_i, 0)
+                    _reset_pfsp_slot_hidden(s_i)
+            elif n_pfsp > 0 and k_sim > 0 and 1 < len(league_sds) <= k_sim:
+                s_new = len(league_sds) - 1
+                if slot_active_idx[s_new] == 0:
+                    _load_pfsp_into_slot(s_new, s_new)
+                    _reset_pfsp_slot_hidden(s_new)
             pfsp_summary = " | ".join(
                 f"{nm}:{100.0*w/max(g,1.0):.1f}%({int(g)};r1={100.0*wr1/max(gr1,1.0):.0f}%/{int(gr1)},fk={100.0*wfk/max(gfk,1.0):.0f}%/{int(gfk)})"
                 for nm, w, g, wr1, gr1, wfk, gfk in zip(
@@ -6336,6 +6379,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--v4-pfsp-ema-alpha", type=float, default=0.005, help="EMA alpha for frozen V4 sparring PFSP win-rate tracking")
     p.add_argument("--cycle-updates", type=int, default=0)
     p.add_argument("--pfsp-switch-every", type=int, default=2)
+    p.add_argument(
+        "--pfsp-k-sim",
+        type=int,
+        default=4,
+        help="Number of simultaneous active PFSP opponent slots partitioned across PFSP envs (default: 4).",
+    )
     p.add_argument("--z-dim", type=int, default=4)
     p.add_argument("--hidden", type=int, default=512)
     p.add_argument("--gru-dim", type=int, default=384)
