@@ -1,0 +1,2107 @@
+{
+  "updated_utc": "2026-12-27T09:46:03Z",
+  "elapsed_s": 3258.9,
+  "vetting_wave_a": {
+    "r16_s1_gen": {
+      "ckpt": "checkpoints_r16_gen7/r16_s1_gen/latest.pt",
+      "sha256": "423edb47f7f955b571d16f5e21dff02f04a53b9c004d529002a86319e198a44e",
+      "ten_bot_macro_wr_pct": 99.1,
+      "ten_bot_wdl": "1982-0-18",
+      "ten_bot_ci95": [
+        98.582,
+        99.43
+      ],
+      "worst_bot_name": "CBM",
+      "worst_bot_wr_pct": 97.0,
+      "per_bot_wr_pct": {
+        "Grandmaster": 100.0,
+        "GreedyBot": 98.5,
+        "ProFarm": 99.5,
+        "FarmAllOut": 99.0,
+        "NFM": 98.0,
+        "HFI": 100.0,
+        "NFI": 99.5,
+        "TFW": 99.5,
+        "CBM": 97.0,
+        "NIV": 100.0
+      },
+      "dfa_ref_wr_pct": 98.25,
+      "dfa_ref_wdl": "393-0-7",
+      "dfa_ref_ci95": [
+        96.432,
+        99.15
+      ],
+      "dfa_ref_avg_r": 14.31,
+      "baked_w_wr_pct": 100.0,
+      "baked_w_wdl": "400-0-0",
+      "ood9_wr_pct": 93.94,
+      "ood9_wdl": "844-3-53",
+      "ood9_ci95": [
+        92.33,
+        95.44
+      ],
+      "ood8_wr_pct": 98.19,
+      "ood8_wdl": "784-3-13",
+      "ood8_ci95": [
+        97.25,
+        99.0
+      ],
+      "ho3_v4_mean_wr_pct": 95.42,
+      "ho3_v4_per_opp": {
+        "c3_t128_fork25": 91.5,
+        "c3_post_e2_cross_t128": 99.5,
+        "s1_stage2_unlocked": 95.25
+      },
+      "worst_v4_name": "c3_t128_fork25",
+      "worst_v4_wr_pct": 91.5,
+      "passes_10bot": true,
+      "passes_dfa": true,
+      "passes_baked_w": true,
+      "passes_v4": true,
+      "passes_ood": true,
+      "gate_pass_count": 5,
+      "eligible_for_deploy_minimax": true,
+      "auto_polish_triggered": false,
+      "auto_polish_accepted": false
+    },
+    "r16_s2_moab": {
+      "ckpt": "checkpoints_r16_gen7/r16_s2_moab/latest.pt",
+      "sha256": "149a1dcf0e5668b6f8bce9eb543c7fa41c9042ef69529665249fd4769ae21545",
+      "ten_bot_macro_wr_pct": 98.3,
+      "ten_bot_wdl": "1966-0-34",
+      "ten_bot_ci95": [
+        97.634,
+        98.781
+      ],
+      "worst_bot_name": "GreedyBot",
+      "worst_bot_wr_pct": 88.5,
+      "per_bot_wr_pct": {
+        "Grandmaster": 99.5,
+        "GreedyBot": 88.5,
+        "ProFarm": 99.5,
+        "FarmAllOut": 96.5,
+        "NFM": 100.0,
+        "HFI": 100.0,
+        "NFI": 99.5,
+        "TFW": 100.0,
+        "CBM": 100.0,
+        "NIV": 99.5
+      },
+      "dfa_ref_wr_pct": 99.0,
+      "dfa_ref_wdl": "396-0-4",
+      "dfa_ref_ci95": [
+        97.457,
+        99.61
+      ],
+      "dfa_ref_avg_r": 14.602,
+      "baked_w_wr_pct": 100.0,
+      "baked_w_wdl": "400-0-0",
+      "ood9_wr_pct": 92.67,
+      "ood9_wdl": "833-2-65",
+      "ood9_ci95": [
+        90.89,
+        94.33
+      ],
+      "ood8_wr_pct": 95.38,
+      "ood8_wdl": "762-2-36",
+      "ood8_ci95": [
+        93.88,
+        96.81
+      ],
+      "ho3_v4_mean_wr_pct": 94.67,
+      "ho3_v4_per_opp": {
+        "c3_t128_fork25": 91.25,
+        "c3_post_e2_cross_t128": 97.25,
+        "s1_stage2_unlocked": 95.5
+      },
+      "worst_v4_name": "c3_t128_fork25",
+      "worst_v4_wr_pct": 91.25,
+      "passes_10bot": true,
+      "passes_dfa": true,
+      "passes_baked_w": true,
+      "passes_v4": true,
+      "passes_ood": true,
+      "gate_pass_count": 5,
+      "eligible_for_deploy_minimax": true,
+      "auto_polish_triggered": false,
+      "auto_polish_accepted": false
+    },
+    "r16_s3_tempo": {
+      "ckpt": "checkpoints_r16_gen7/r16_s3_tempo/latest.pt",
+      "sha256": "fff8d893305e102d0f04e5d81aeb4337fb4edf262be0a0268c28a117aff00d79",
+      "ten_bot_macro_wr_pct": 98.2,
+      "ten_bot_wdl": "1964-0-36",
+      "ten_bot_ci95": [
+        97.518,
+        98.697
+      ],
+      "worst_bot_name": "GreedyBot",
+      "worst_bot_wr_pct": 95.5,
+      "per_bot_wr_pct": {
+        "Grandmaster": 99.5,
+        "GreedyBot": 95.5,
+        "ProFarm": 99.5,
+        "FarmAllOut": 96.0,
+        "NFM": 99.0,
+        "HFI": 100.0,
+        "NFI": 99.5,
+        "TFW": 99.0,
+        "CBM": 96.5,
+        "NIV": 97.5
+      },
+      "dfa_ref_wr_pct": 99.5,
+      "dfa_ref_wdl": "398-0-2",
+      "dfa_ref_ci95": [
+        98.196,
+        99.863
+      ],
+      "dfa_ref_avg_r": 13.84,
+      "baked_w_wr_pct": 100.0,
+      "baked_w_wdl": "400-0-0",
+      "ood9_wr_pct": 88.33,
+      "ood9_wdl": "795-0-105",
+      "ood9_ci95": [
+        86.22,
+        90.44
+      ],
+      "ood8_wr_pct": 93.75,
+      "ood8_wdl": "750-0-50",
+      "ood8_ci95": [
+        92.0,
+        95.38
+      ],
+      "ho3_v4_mean_wr_pct": 92.67,
+      "ho3_v4_per_opp": {
+        "c3_t128_fork25": 81.25,
+        "c3_post_e2_cross_t128": 99.0,
+        "s1_stage2_unlocked": 97.75
+      },
+      "worst_v4_name": "c3_t128_fork25",
+      "worst_v4_wr_pct": 81.25,
+      "passes_10bot": true,
+      "passes_dfa": true,
+      "passes_baked_w": true,
+      "passes_v4": true,
+      "passes_ood": true,
+      "gate_pass_count": 5,
+      "eligible_for_deploy_minimax": true,
+      "auto_polish_triggered": true,
+      "auto_polish_accepted": true,
+      "auto_polish_reason": "accepted: achieved full Offside Route eligibility",
+      "pre_polish_pt": "checkpoints_r16_gen7/r16_s3_tempo/pre_polish.pt",
+      "pre_polish_vet": {
+        "ckpt": "checkpoints_r16_gen7/r16_s3_tempo/latest.pt",
+        "sha256": "420bf72c4c5d425941508edca7eb12a7e84ba9b2b6dcbde027ba02177eaa9cf7",
+        "ten_bot_macro_wr_pct": 95.5,
+        "ten_bot_wdl": "1910-0-90",
+        "ten_bot_ci95": [
+          94.501,
+          96.325
+        ],
+        "worst_bot_name": "GreedyBot",
+        "worst_bot_wr_pct": 79.0,
+        "per_bot_wr_pct": {
+          "Grandmaster": 98.5,
+          "GreedyBot": 79.0,
+          "ProFarm": 98.5,
+          "FarmAllOut": 86.0,
+          "NFM": 98.0,
+          "HFI": 100.0,
+          "NFI": 99.5,
+          "TFW": 99.0,
+          "CBM": 97.0,
+          "NIV": 99.5
+        },
+        "dfa_ref_wr_pct": 99.5,
+        "dfa_ref_wdl": "398-0-2",
+        "dfa_ref_ci95": [
+          98.196,
+          99.863
+        ],
+        "dfa_ref_avg_r": 14.002,
+        "baked_w_wr_pct": 100.0,
+        "baked_w_wdl": "400-0-0",
+        "ood9_wr_pct": 85.67,
+        "ood9_wdl": "771-0-129",
+        "ood9_ci95": [
+          83.33,
+          87.89
+        ],
+        "ood8_wr_pct": 90.5,
+        "ood8_wdl": "724-0-76",
+        "ood8_ci95": [
+          88.38,
+          92.5
+        ],
+        "ho3_v4_mean_wr_pct": 92.29,
+        "ho3_v4_per_opp": {
+          "c3_t128_fork25": 82.62,
+          "c3_post_e2_cross_t128": 98.5,
+          "s1_stage2_unlocked": 95.75
+        },
+        "worst_v4_name": "c3_t128_fork25",
+        "worst_v4_wr_pct": 82.62,
+        "passes_10bot": false,
+        "passes_dfa": true,
+        "passes_baked_w": true,
+        "passes_v4": true,
+        "passes_ood": true,
+        "gate_pass_count": 4,
+        "eligible_for_deploy_minimax": false,
+        "auto_polish_triggered": false,
+        "auto_polish_accepted": false
+      }
+    },
+    "r16_s4_early": {
+      "ckpt": "checkpoints_r16_gen7/r16_s4_early/latest.pt",
+      "sha256": "5849b4aa6ef091a574b68fb9dba2f2167ad4216b8f62710c5ec017430896d0df",
+      "ten_bot_macro_wr_pct": 98.35,
+      "ten_bot_wdl": "1967-0-33",
+      "ten_bot_ci95": [
+        97.692,
+        98.823
+      ],
+      "worst_bot_name": "GreedyBot",
+      "worst_bot_wr_pct": 89.0,
+      "per_bot_wr_pct": {
+        "Grandmaster": 99.0,
+        "GreedyBot": 89.0,
+        "ProFarm": 99.5,
+        "FarmAllOut": 99.5,
+        "NFM": 98.0,
+        "HFI": 100.0,
+        "NFI": 100.0,
+        "TFW": 100.0,
+        "CBM": 98.5,
+        "NIV": 100.0
+      },
+      "dfa_ref_wr_pct": 99.75,
+      "dfa_ref_wdl": "399-0-1",
+      "dfa_ref_ci95": [
+        98.598,
+        99.956
+      ],
+      "dfa_ref_avg_r": 14.068,
+      "baked_w_wr_pct": 100.0,
+      "baked_w_wdl": "400-0-0",
+      "ood9_wr_pct": 73.44,
+      "ood9_wdl": "661-0-239",
+      "ood9_ci95": [
+        70.56,
+        76.22
+      ],
+      "ood8_wr_pct": 82.5,
+      "ood8_wdl": "660-0-140",
+      "ood8_ci95": [
+        79.88,
+        85.25
+      ],
+      "ho3_v4_mean_wr_pct": 96.79,
+      "ho3_v4_per_opp": {
+        "c3_t128_fork25": 98.25,
+        "c3_post_e2_cross_t128": 97.25,
+        "s1_stage2_unlocked": 94.88
+      },
+      "worst_v4_name": "s1_stage2_unlocked",
+      "worst_v4_wr_pct": 94.88,
+      "passes_10bot": true,
+      "passes_dfa": true,
+      "passes_baked_w": true,
+      "passes_v4": true,
+      "passes_ood": true,
+      "gate_pass_count": 5,
+      "eligible_for_deploy_minimax": true,
+      "auto_polish_triggered": true,
+      "auto_polish_accepted": true,
+      "auto_polish_reason": "accepted: achieved full Offside Route eligibility",
+      "pre_polish_pt": "checkpoints_r16_gen7/r16_s4_early/pre_polish.pt",
+      "pre_polish_vet": {
+        "ckpt": "checkpoints_r16_gen7/r16_s4_early/latest.pt",
+        "sha256": "e2342d16d87caf284e23585696038b8b80812f5be888ece0749d7b9964c74f64",
+        "ten_bot_macro_wr_pct": 97.7,
+        "ten_bot_wdl": "1953-2-45",
+        "ten_bot_ci95": [
+          96.946,
+          98.271
+        ],
+        "worst_bot_name": "GreedyBot",
+        "worst_bot_wr_pct": 88.5,
+        "per_bot_wr_pct": {
+          "Grandmaster": 98.0,
+          "GreedyBot": 88.5,
+          "ProFarm": 98.75,
+          "FarmAllOut": 99.5,
+          "NFM": 97.5,
+          "HFI": 99.0,
+          "NFI": 99.5,
+          "TFW": 97.25,
+          "CBM": 99.5,
+          "NIV": 99.5
+        },
+        "dfa_ref_wr_pct": 99.5,
+        "dfa_ref_wdl": "398-0-2",
+        "dfa_ref_ci95": [
+          98.196,
+          99.863
+        ],
+        "dfa_ref_avg_r": 14.11,
+        "baked_w_wr_pct": 100.0,
+        "baked_w_wdl": "400-0-0",
+        "ood9_wr_pct": 70.67,
+        "ood9_wdl": "635-2-263",
+        "ood9_ci95": [
+          67.56,
+          73.67
+        ],
+        "ood8_wr_pct": 79.38,
+        "ood8_wdl": "634-2-164",
+        "ood8_ci95": [
+          76.56,
+          82.19
+        ],
+        "ho3_v4_mean_wr_pct": 92.04,
+        "ho3_v4_per_opp": {
+          "c3_t128_fork25": 91.0,
+          "c3_post_e2_cross_t128": 97.5,
+          "s1_stage2_unlocked": 87.62
+        },
+        "worst_v4_name": "s1_stage2_unlocked",
+        "worst_v4_wr_pct": 87.62,
+        "passes_10bot": true,
+        "passes_dfa": true,
+        "passes_baked_w": true,
+        "passes_v4": true,
+        "passes_ood": false,
+        "gate_pass_count": 4,
+        "eligible_for_deploy_minimax": false,
+        "auto_polish_triggered": false,
+        "auto_polish_accepted": false
+      }
+    }
+  },
+  "wave_a_population": [
+    {
+      "name": "r15_s1_gen",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "gen",
+      "source": "checkpoints_r15_gen6/r15_s1_gen/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s1_gen.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r15_s1_gen.pt",
+      "sha256": "2e0a513c778fedc9a256f10dc8a0f95227e5087780125cc9a1417d3ad9a52353",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r15_s2_jugg",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "moab_jugg",
+      "source": "checkpoints_r15_gen6/r15_s2_jugg/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s2_jugg.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r15_s2_jugg.pt",
+      "sha256": "552dbd1e44fab16d04cc382ce46d4e11dfe6dd7593635abf6bbdb11d19a4aab6",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r15_s3_tempo",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "tempo",
+      "source": "checkpoints_r15_gen6/r15_s3_tempo/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s3_tempo.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r15_s3_tempo.pt",
+      "sha256": "17c19587e4af4c2facb803e9472821452a674471cc4dec6f21cac228b0944e80",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r15_s4_early",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "early",
+      "source": "checkpoints_r15_gen6/r15_s4_early/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s4_early.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r15_s4_early.pt",
+      "sha256": "a8d10f258f1fc2fd19d699ea6661bd1b2be8aaf8016bb4e1672757f7c9852f51",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "exp_r15_cross",
+      "role": "exploiter",
+      "tier": "r15_exploiter",
+      "basin": "moab_jugg",
+      "source": "checkpoints_r15_gen6/exp_r15_cross/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/exp_r15_cross.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/exp_r15_cross.pt",
+      "sha256": "f775e78c4487d6814e8124dd6ba18ff98ff8694a54350d4afefd6b6c6c2a7257",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    },
+    {
+      "name": "exp_r15_self",
+      "role": "exploiter",
+      "tier": "r15_exploiter",
+      "basin": "r15_self",
+      "source": "checkpoints_r15_gen6/exp_r15_self/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/exp_r15_self.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/exp_r15_self.pt",
+      "sha256": "f870d39b27c620feb7c34fce24e3ce19e7e918bf171d3b5e9a52b450da12e7ed",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    },
+    {
+      "name": "r14_s2_jugg",
+      "role": "main",
+      "tier": "r14_anchor",
+      "basin": "moab_jugg",
+      "source": "checkpoints_r15_gen6/seed_pool/r14_s2_jugg.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r14_s2_jugg.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r14_s2_jugg.pt",
+      "sha256": "6b89bcb6fef728de9ee622a8ed65abb51d2654d6cd3e566b6cda3b3c9bad603e",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r14_s3_tempo",
+      "role": "main",
+      "tier": "r14_anchor",
+      "basin": "tempo",
+      "source": "checkpoints_r15_gen6/seed_pool/r14_s3_tempo.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r14_s3_tempo.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r14_s3_tempo.pt",
+      "sha256": "d97b57de687e1ce6fb5f9dd0a7d520dedcf6b1906ec5334842dc50df1728cb7c",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r12_s1",
+      "role": "main",
+      "tier": "r12_anchor",
+      "basin": "r12s1",
+      "source": "checkpoints_r15_gen6/seed_pool/r12_s1.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r12_s1.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r12_s1.pt",
+      "sha256": "7399706c9c1fe3bb4c235b48ed0876c8422519093fa04b2dcaf1ab0bcaa4c952",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "exp_r14_end_diag",
+      "role": "exploiter",
+      "tier": "r14_diag_anchor",
+      "basin": "diag",
+      "source": "checkpoints_r15_gen6/seed_pool/exp_r14_end_diag.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/exp_r14_end_diag.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/exp_r14_end_diag.pt",
+      "sha256": "ed0095ca62fa10232e61b80130d7bb30b23c0bbe12c129b8bbe7eb32ef49081d",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    },
+    {
+      "name": "r16_s1_gen",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "gen",
+      "path": "checkpoints_r16_gen7/r16_s1_gen/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r16_s1_gen.pt",
+      "sha256": "423edb47f7f955b571d16f5e21dff02f04a53b9c004d529002a86319e198a44e",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r16_s2_moab",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "moab_jugg",
+      "path": "checkpoints_r16_gen7/r16_s2_moab/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r16_s2_moab.pt",
+      "sha256": "149a1dcf0e5668b6f8bce9eb543c7fa41c9042ef69529665249fd4769ae21545",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r16_s3_tempo",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "tempo",
+      "path": "checkpoints_r16_gen7/r16_s3_tempo/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r16_s3_tempo.pt",
+      "sha256": "fff8d893305e102d0f04e5d81aeb4337fb4edf262be0a0268c28a117aff00d79",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r16_s4_early",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "early",
+      "path": "checkpoints_r16_gen7/r16_s4_early/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_a_league/r16_s4_early.pt",
+      "sha256": "5849b4aa6ef091a574b68fb9dba2f2167ad4216b8f62710c5ec017430896d0df",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    }
+  ],
+  "wave_b_seed_population": [
+    {
+      "name": "r15_s1_gen",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "gen",
+      "source": "checkpoints_r15_gen6/r15_s1_gen/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s1_gen.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r15_s1_gen.pt",
+      "sha256": "2e0a513c778fedc9a256f10dc8a0f95227e5087780125cc9a1417d3ad9a52353",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r15_s2_jugg",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "moab_jugg",
+      "source": "checkpoints_r15_gen6/r15_s2_jugg/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s2_jugg.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r15_s2_jugg.pt",
+      "sha256": "552dbd1e44fab16d04cc382ce46d4e11dfe6dd7593635abf6bbdb11d19a4aab6",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r15_s3_tempo",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "tempo",
+      "source": "checkpoints_r15_gen6/r15_s3_tempo/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s3_tempo.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r15_s3_tempo.pt",
+      "sha256": "17c19587e4af4c2facb803e9472821452a674471cc4dec6f21cac228b0944e80",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r15_s4_early",
+      "role": "main",
+      "tier": "r15_main",
+      "basin": "early",
+      "source": "checkpoints_r15_gen6/r15_s4_early/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r15_s4_early.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r15_s4_early.pt",
+      "sha256": "a8d10f258f1fc2fd19d699ea6661bd1b2be8aaf8016bb4e1672757f7c9852f51",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "exp_r15_cross",
+      "role": "exploiter",
+      "tier": "r15_exploiter",
+      "basin": "moab_jugg",
+      "source": "checkpoints_r15_gen6/exp_r15_cross/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/exp_r15_cross.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/exp_r15_cross.pt",
+      "sha256": "f775e78c4487d6814e8124dd6ba18ff98ff8694a54350d4afefd6b6c6c2a7257",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    },
+    {
+      "name": "exp_r15_self",
+      "role": "exploiter",
+      "tier": "r15_exploiter",
+      "basin": "r15_self",
+      "source": "checkpoints_r15_gen6/exp_r15_self/latest.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/exp_r15_self.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/exp_r15_self.pt",
+      "sha256": "f870d39b27c620feb7c34fce24e3ce19e7e918bf171d3b5e9a52b450da12e7ed",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    },
+    {
+      "name": "r14_s2_jugg",
+      "role": "main",
+      "tier": "r14_anchor",
+      "basin": "moab_jugg",
+      "source": "checkpoints_r15_gen6/seed_pool/r14_s2_jugg.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r14_s2_jugg.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r14_s2_jugg.pt",
+      "sha256": "6b89bcb6fef728de9ee622a8ed65abb51d2654d6cd3e566b6cda3b3c9bad603e",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r14_s3_tempo",
+      "role": "main",
+      "tier": "r14_anchor",
+      "basin": "tempo",
+      "source": "checkpoints_r15_gen6/seed_pool/r14_s3_tempo.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r14_s3_tempo.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r14_s3_tempo.pt",
+      "sha256": "d97b57de687e1ce6fb5f9dd0a7d520dedcf6b1906ec5334842dc50df1728cb7c",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r12_s1",
+      "role": "main",
+      "tier": "r12_anchor",
+      "basin": "r12s1",
+      "source": "checkpoints_r15_gen6/seed_pool/r12_s1.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/r12_s1.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r12_s1.pt",
+      "sha256": "7399706c9c1fe3bb4c235b48ed0876c8422519093fa04b2dcaf1ab0bcaa4c952",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "exp_r14_end_diag",
+      "role": "exploiter",
+      "tier": "r14_diag_anchor",
+      "basin": "diag",
+      "source": "checkpoints_r15_gen6/seed_pool/exp_r14_end_diag.pt",
+      "path": "checkpoints_r16_gen7/seed_pool/exp_r14_end_diag.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/exp_r14_end_diag.pt",
+      "sha256": "ed0095ca62fa10232e61b80130d7bb30b23c0bbe12c129b8bbe7eb32ef49081d",
+      "generation": 0,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    },
+    {
+      "name": "r16_s1_gen",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "gen",
+      "path": "checkpoints_r16_gen7/r16_s1_gen/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r16_s1_gen.pt",
+      "sha256": "423edb47f7f955b571d16f5e21dff02f04a53b9c004d529002a86319e198a44e",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r16_s2_moab",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "moab_jugg",
+      "path": "checkpoints_r16_gen7/r16_s2_moab/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r16_s2_moab.pt",
+      "sha256": "149a1dcf0e5668b6f8bce9eb543c7fa41c9042ef69529665249fd4769ae21545",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r16_s3_tempo",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "tempo",
+      "path": "checkpoints_r16_gen7/r16_s3_tempo/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r16_s3_tempo.pt",
+      "sha256": "fff8d893305e102d0f04e5d81aeb4337fb4edf262be0a0268c28a117aff00d79",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "r16_s4_early",
+      "role": "main",
+      "tier": "gen7_wave_a_main",
+      "basin": "early",
+      "path": "checkpoints_r16_gen7/r16_s4_early/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/r16_s4_early.pt",
+      "sha256": "5849b4aa6ef091a574b68fb9dba2f2167ad4216b8f62710c5ec017430896d0df",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": true
+    },
+    {
+      "name": "exp_r16a_self",
+      "role": "exploiter",
+      "tier": "gen7_r1_mini_exploiter",
+      "init_from": "r16_s1_gen",
+      "init_basin": "gen",
+      "basin": "exp_r16a_self",
+      "path": "checkpoints_r16_gen7/exp_r16a_self/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/exp_r16a_self.pt",
+      "sha256": "a96e9d951d1f4a549372608a60e6b04ed134190168eb0cdb968e466ccf7c0920",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    },
+    {
+      "name": "exp_r16a_cross",
+      "role": "exploiter",
+      "tier": "gen7_r1_mini_exploiter",
+      "init_from": "r16_s2_moab",
+      "init_basin": "moab_jugg",
+      "basin": "exp_r16a_cross",
+      "path": "checkpoints_r16_gen7/exp_r16a_cross/latest.pt",
+      "league_path": "checkpoints_r16_gen7/wave_b_league/exp_r16a_cross.pt",
+      "sha256": "bd2fddc9fab004e5076d1d231034ee5355c223dd49555bd5493967298a1f819d",
+      "generation": 1,
+      "is_fixed_bot": false,
+      "eligible_for_deploy_minimax": false
+    }
+  ],
+  "active_deploy_policy_wave_a": "basin_floored",
+  "deploy_minimax_wave_a_exact": {
+    "solver": "simplex_lp",
+    "minimax_attacker_wr_pct": 50.0,
+    "worst_attacker_name": "r16_s1_gen",
+    "eff_support": 1.0,
+    "eligible_names": [
+      "r15_s1_gen",
+      "r15_s2_jugg",
+      "r15_s3_tempo",
+      "r15_s4_early",
+      "r14_s2_jugg",
+      "r14_s3_tempo",
+      "r12_s1",
+      "r16_s1_gen",
+      "r16_s2_moab",
+      "r16_s3_tempo",
+      "r16_s4_early"
+    ],
+    "weights_by_name": {
+      "r15_s1_gen": 0.0,
+      "r15_s2_jugg": 0.0,
+      "r15_s3_tempo": 0.0,
+      "r15_s4_early": 0.0,
+      "exp_r15_cross": 0.0,
+      "exp_r15_self": 0.0,
+      "r14_s2_jugg": 0.0,
+      "r14_s3_tempo": 0.0,
+      "r12_s1": 0.0,
+      "exp_r14_end_diag": 0.0,
+      "r16_s1_gen": 1.0,
+      "r16_s2_moab": 0.0,
+      "r16_s3_tempo": 0.0,
+      "r16_s4_early": 0.0
+    },
+    "attacker_wr_by_name": {
+      "r15_s1_gen": 31.125,
+      "r15_s2_jugg": 13.5,
+      "r15_s3_tempo": 0.5,
+      "r15_s4_early": 3.5,
+      "exp_r15_cross": 21.875,
+      "exp_r15_self": 1.0,
+      "r14_s2_jugg": 22.0,
+      "r14_s3_tempo": 12.25,
+      "r12_s1": 4.25,
+      "exp_r14_end_diag": 10.0,
+      "r16_s1_gen": 50.0,
+      "r16_s2_moab": 43.375,
+      "r16_s3_tempo": 29.25,
+      "r16_s4_early": 17.0
+    },
+    "dual_value_pct": 50.0,
+    "attacker_weights_by_name": {
+      "r15_s1_gen": 0.0,
+      "r15_s2_jugg": 0.0,
+      "r15_s3_tempo": 0.0,
+      "r15_s4_early": 0.0,
+      "exp_r15_cross": 0.0,
+      "exp_r15_self": 0.0,
+      "r14_s2_jugg": 0.0,
+      "r14_s3_tempo": 0.0,
+      "r12_s1": 0.0,
+      "exp_r14_end_diag": 0.0,
+      "r16_s1_gen": 1.0,
+      "r16_s2_moab": 0.0,
+      "r16_s3_tempo": 0.0,
+      "r16_s4_early": 0.0
+    }
+  },
+  "deploy_minimax_wave_a_basin_floored": {
+    "solver": "simplex_lp",
+    "minimax_attacker_wr_pct": 56.0,
+    "worst_attacker_name": "r16_s1_gen",
+    "eff_support": 1.914825,
+    "eligible_names": [
+      "r15_s1_gen",
+      "r15_s2_jugg",
+      "r15_s3_tempo",
+      "r15_s4_early",
+      "r14_s2_jugg",
+      "r14_s3_tempo",
+      "r12_s1",
+      "r16_s1_gen",
+      "r16_s2_moab",
+      "r16_s3_tempo",
+      "r16_s4_early"
+    ],
+    "weights_by_name": {
+      "r15_s1_gen": 0.0,
+      "r15_s2_jugg": 0.0,
+      "r15_s3_tempo": 0.0,
+      "r15_s4_early": 0.0,
+      "exp_r15_cross": 0.0,
+      "exp_r15_self": 0.0,
+      "r14_s2_jugg": 0.0,
+      "r14_s3_tempo": 0.0,
+      "r12_s1": 0.0,
+      "exp_r14_end_diag": 0.0,
+      "r16_s1_gen": 0.70186367,
+      "r16_s2_moab": 0.09937878,
+      "r16_s3_tempo": 0.09937878,
+      "r16_s4_early": 0.09937878
+    },
+    "attacker_wr_by_name": {
+      "r15_s1_gen": 25.212,
+      "r15_s2_jugg": 11.873,
+      "r15_s3_tempo": 1.854,
+      "r15_s4_early": 6.084,
+      "exp_r15_cross": 19.217,
+      "exp_r15_self": 1.944,
+      "r14_s2_jugg": 23.54,
+      "r14_s3_tempo": 14.648,
+      "r12_s1": 9.89,
+      "exp_r14_end_diag": 10.484,
+      "r16_s1_gen": 56.0,
+      "r16_s2_moab": 50.418,
+      "r16_s3_tempo": 37.002,
+      "r16_s4_early": 20.205
+    },
+    "basin_floor_applied": true,
+    "unconstrained_minimax_attacker_wr_pct": 50.0,
+    "lp_penalty_pp": 6.0,
+    "requested_min_basin_weight": 0.15,
+    "effective_min_basin_weight": 0.099379,
+    "max_penalty_pp": 6.0,
+    "basin_weights": {
+      "gen": 0.701864,
+      "moab_jugg": 0.099379,
+      "tempo": 0.099379,
+      "early": 0.099379
+    },
+    "active_basin_names": {
+      "gen": [
+        "r16_s1_gen",
+        "r15_s1_gen"
+      ],
+      "moab_jugg": [
+        "r16_s2_moab",
+        "r15_s2_jugg",
+        "r14_s2_jugg"
+      ],
+      "tempo": [
+        "r16_s3_tempo",
+        "r15_s3_tempo",
+        "r14_s3_tempo"
+      ],
+      "early": [
+        "r16_s4_early",
+        "r15_s4_early"
+      ]
+    }
+  },
+  "deploy_minimax_wave_a": {
+    "solver": "simplex_lp",
+    "minimax_attacker_wr_pct": 56.0,
+    "worst_attacker_name": "r16_s1_gen",
+    "eff_support": 1.914825,
+    "eligible_names": [
+      "r15_s1_gen",
+      "r15_s2_jugg",
+      "r15_s3_tempo",
+      "r15_s4_early",
+      "r14_s2_jugg",
+      "r14_s3_tempo",
+      "r12_s1",
+      "r16_s1_gen",
+      "r16_s2_moab",
+      "r16_s3_tempo",
+      "r16_s4_early"
+    ],
+    "weights_by_name": {
+      "r15_s1_gen": 0.0,
+      "r15_s2_jugg": 0.0,
+      "r15_s3_tempo": 0.0,
+      "r15_s4_early": 0.0,
+      "exp_r15_cross": 0.0,
+      "exp_r15_self": 0.0,
+      "r14_s2_jugg": 0.0,
+      "r14_s3_tempo": 0.0,
+      "r12_s1": 0.0,
+      "exp_r14_end_diag": 0.0,
+      "r16_s1_gen": 0.70186367,
+      "r16_s2_moab": 0.09937878,
+      "r16_s3_tempo": 0.09937878,
+      "r16_s4_early": 0.09937878
+    },
+    "attacker_wr_by_name": {
+      "r15_s1_gen": 25.212,
+      "r15_s2_jugg": 11.873,
+      "r15_s3_tempo": 1.854,
+      "r15_s4_early": 6.084,
+      "exp_r15_cross": 19.217,
+      "exp_r15_self": 1.944,
+      "r14_s2_jugg": 23.54,
+      "r14_s3_tempo": 14.648,
+      "r12_s1": 9.89,
+      "exp_r14_end_diag": 10.484,
+      "r16_s1_gen": 56.0,
+      "r16_s2_moab": 50.418,
+      "r16_s3_tempo": 37.002,
+      "r16_s4_early": 20.205
+    },
+    "basin_floor_applied": true,
+    "unconstrained_minimax_attacker_wr_pct": 50.0,
+    "lp_penalty_pp": 6.0,
+    "requested_min_basin_weight": 0.15,
+    "effective_min_basin_weight": 0.099379,
+    "max_penalty_pp": 6.0,
+    "basin_weights": {
+      "gen": 0.701864,
+      "moab_jugg": 0.099379,
+      "tempo": 0.099379,
+      "early": 0.099379
+    },
+    "active_basin_names": {
+      "gen": [
+        "r16_s1_gen",
+        "r15_s1_gen"
+      ],
+      "moab_jugg": [
+        "r16_s2_moab",
+        "r15_s2_jugg",
+        "r14_s2_jugg"
+      ],
+      "tempo": [
+        "r16_s3_tempo",
+        "r15_s3_tempo",
+        "r14_s3_tempo"
+      ],
+      "early": [
+        "r16_s4_early",
+        "r15_s4_early"
+      ]
+    }
+  },
+  "deploy_minimax_wave_a_after_mini_exp": {
+    "solver": "simplex_lp",
+    "minimax_attacker_wr_pct": 78.9395,
+    "worst_attacker_name": "exp_r15_cross",
+    "eff_support": 1.671888,
+    "eligible_names": [
+      "r15_s1_gen",
+      "r15_s2_jugg",
+      "r15_s3_tempo",
+      "r15_s4_early",
+      "r14_s2_jugg",
+      "r14_s3_tempo",
+      "r12_s1",
+      "r16_s1_gen",
+      "r16_s2_moab",
+      "r16_s3_tempo",
+      "r16_s4_early"
+    ],
+    "weights_by_name": {
+      "r15_s1_gen": 0.74500874,
+      "r15_s2_jugg": 0.0,
+      "r15_s3_tempo": 0.0,
+      "r15_s4_early": 0.0,
+      "exp_r15_cross": 0.0,
+      "exp_r15_self": 0.0,
+      "r14_s2_jugg": 0.0,
+      "r14_s3_tempo": 0.0,
+      "r12_s1": 0.0,
+      "exp_r14_end_diag": 0.0,
+      "r16_s1_gen": 0.20022081,
+      "r16_s2_moab": 0.05477045,
+      "r16_s3_tempo": 0.0,
+      "r16_s4_early": 0.0,
+      "exp_r16a_self": 0.0,
+      "exp_r16a_cross": 0.0
+    },
+    "attacker_wr_by_name": {
+      "r15_s1_gen": 43.996,
+      "r15_s2_jugg": 36.883,
+      "r15_s3_tempo": 45.507,
+      "r15_s4_early": 18.929,
+      "exp_r15_cross": 78.94,
+      "exp_r15_self": 74.375,
+      "r14_s2_jugg": 40.877,
+      "r14_s3_tempo": 16.962,
+      "r12_s1": 43.081,
+      "exp_r14_end_diag": 6.553,
+      "r16_s1_gen": 64.425,
+      "r16_s2_moab": 78.94,
+      "r16_s3_tempo": 76.379,
+      "r16_s4_early": 66.314,
+      "exp_r16a_self": 78.94,
+      "exp_r16a_cross": 55.972
+    },
+    "dual_value_pct": 78.9395,
+    "attacker_weights_by_name": {
+      "r15_s1_gen": 0.0,
+      "r15_s2_jugg": 0.0,
+      "r15_s3_tempo": 0.0,
+      "r15_s4_early": 0.0,
+      "exp_r15_cross": 0.04847732,
+      "exp_r15_self": 0.0,
+      "r14_s2_jugg": 0.0,
+      "r14_s3_tempo": 0.0,
+      "r12_s1": 0.0,
+      "exp_r14_end_diag": 0.0,
+      "r16_s1_gen": 0.0,
+      "r16_s2_moab": 0.25919588,
+      "r16_s3_tempo": 0.0,
+      "r16_s4_early": 0.0,
+      "exp_r16a_self": 0.6923268,
+      "exp_r16a_cross": 0.0
+    }
+  },
+  "mini_exploiters": {
+    "exp_r16a_self": {
+      "init_from": "r16_s1_gen",
+      "init_basin": "gen",
+      "train_elapsed_s": 607.1,
+      "startup_pfsp_line": "[V5-PFSP] Startup K_sim=4 slots: slot0=r16_s1_gen(63.9%, envs=128), slot1=r16_s3_tempo(9.3%, envs=128), slot2=r16_s4_early(9.3%, envs=128), slot3=r16_s2_moab(9.3%, envs=128)",
+      "hygiene": {
+        "num_points": 35,
+        "u100_wr_pct": 77.5,
+        "u100_upd": 100,
+        "u100_discard": false,
+        "low_avg_r_flag": false,
+        "final_avg_r": 18.2,
+        "tail_median_avg_r": 16.6,
+        "sharp_climb_extend": false,
+        "last_window_delta_pp": -4.1,
+        "last_window_span_updates": 50,
+        "upd_to_90_pct": 120,
+        "sustained2_upd_to_90_pct": 240,
+        "peak_wr_pct": 98.0,
+        "peak_wr_upd": 340,
+        "final_wr_pct": 93.5,
+        "tail5_mean_wr_pct": 96.24,
+        "final_upd": 350,
+        "healthy": true,
+        "flags": []
+      },
+      "mixture_eval": {
+        "mixture_score": 0.963991,
+        "mixture_wr_pct": 96.399,
+        "ci_lo": 0.949932,
+        "ci_hi": 0.976506,
+        "ci_lo_pct": 94.993,
+        "ci_hi_pct": 97.651,
+        "ci_method": "paired_seed_bootstrap",
+        "n_seeds_paired": 200,
+        "n_boot": 5000,
+        "worst_member": "r15_s4_early",
+        "worst_member_score": 1.0,
+        "worst_member_wr_pct": 100.0,
+        "worst_support_member": "r16_s4_early",
+        "worst_support_wr_pct": 100.0,
+        "best_defended_member": "r15_s1_gen",
+        "best_defended_wr_pct": 73.125,
+        "per_member": {
+          "r15_s1_gen": {
+            "score": 0.73125,
+            "wr_pct": 73.125,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.69,
+              0.77625
+            ]
+          },
+          "r15_s2_jugg": {
+            "score": 0.78,
+            "wr_pct": 78.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.74,
+              0.81875
+            ]
+          },
+          "r15_s3_tempo": {
+            "score": 0.995,
+            "wr_pct": 99.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9875,
+              1.0
+            ]
+          },
+          "r15_s4_early": {
+            "score": 1.0,
+            "wr_pct": 100.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              1.0,
+              1.0
+            ]
+          },
+          "exp_r15_cross": {
+            "score": 0.7325,
+            "wr_pct": 73.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.69,
+              0.775
+            ]
+          },
+          "exp_r15_self": {
+            "score": 0.995,
+            "wr_pct": 99.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9875,
+              1.0
+            ]
+          },
+          "r14_s2_jugg": {
+            "score": 0.79,
+            "wr_pct": 79.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.75,
+              0.8275
+            ]
+          },
+          "r14_s3_tempo": {
+            "score": 0.97,
+            "wr_pct": 97.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9525,
+              0.985
+            ]
+          },
+          "r12_s1": {
+            "score": 0.91875,
+            "wr_pct": 91.875,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.89125,
+              0.94375
+            ]
+          },
+          "exp_r14_end_diag": {
+            "score": 0.9425,
+            "wr_pct": 94.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.92,
+              0.9625
+            ]
+          },
+          "r16_s1_gen": {
+            "score": 0.9625,
+            "wr_pct": 96.25,
+            "nash_weight": 0.701864,
+            "ci95": [
+              0.9425,
+              0.98
+            ]
+          },
+          "r16_s2_moab": {
+            "score": 0.9475,
+            "wr_pct": 94.75,
+            "nash_weight": 0.099379,
+            "ci95": [
+              0.925,
+              0.9675
+            ]
+          },
+          "r16_s3_tempo": {
+            "score": 0.955,
+            "wr_pct": 95.5,
+            "nash_weight": 0.099379,
+            "ci95": [
+              0.935,
+              0.9725
+            ]
+          },
+          "r16_s4_early": {
+            "score": 1.0,
+            "wr_pct": 100.0,
+            "nash_weight": 0.099379,
+            "ci95": [
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "passes_gate": false,
+        "passes_stretch": false,
+        "should_admit": true,
+        "thresholds": {
+          "gate": 0.75,
+          "stretch": 0.65,
+          "admit": 0.55
+        }
+      },
+      "mixture_eval_vs_exact_lp": {
+        "mixture_score": 0.9625,
+        "mixture_wr_pct": 96.25,
+        "ci_lo": 0.945,
+        "ci_hi": 0.98,
+        "ci_lo_pct": 94.5,
+        "ci_hi_pct": 98.0,
+        "ci_method": "paired_seed_bootstrap",
+        "n_seeds_paired": 200,
+        "n_boot": 5000,
+        "worst_member": "r15_s4_early",
+        "worst_member_score": 1.0,
+        "worst_member_wr_pct": 100.0,
+        "worst_support_member": "r16_s1_gen",
+        "worst_support_wr_pct": 96.25,
+        "best_defended_member": "r15_s1_gen",
+        "best_defended_wr_pct": 73.125,
+        "per_member": {
+          "r15_s1_gen": {
+            "score": 0.73125,
+            "wr_pct": 73.125,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.68625,
+              0.775
+            ]
+          },
+          "r15_s2_jugg": {
+            "score": 0.78,
+            "wr_pct": 78.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.74125,
+              0.8175
+            ]
+          },
+          "r15_s3_tempo": {
+            "score": 0.995,
+            "wr_pct": 99.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9875,
+              1.0
+            ]
+          },
+          "r15_s4_early": {
+            "score": 1.0,
+            "wr_pct": 100.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              1.0,
+              1.0
+            ]
+          },
+          "exp_r15_cross": {
+            "score": 0.7325,
+            "wr_pct": 73.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.692438,
+              0.7725
+            ]
+          },
+          "exp_r15_self": {
+            "score": 0.995,
+            "wr_pct": 99.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9875,
+              1.0
+            ]
+          },
+          "r14_s2_jugg": {
+            "score": 0.79,
+            "wr_pct": 79.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.75125,
+              0.82875
+            ]
+          },
+          "r14_s3_tempo": {
+            "score": 0.97,
+            "wr_pct": 97.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9525,
+              0.985
+            ]
+          },
+          "r12_s1": {
+            "score": 0.91875,
+            "wr_pct": 91.875,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.89,
+              0.94375
+            ]
+          },
+          "exp_r14_end_diag": {
+            "score": 0.9425,
+            "wr_pct": 94.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.92,
+              0.9625
+            ]
+          },
+          "r16_s1_gen": {
+            "score": 0.9625,
+            "wr_pct": 96.25,
+            "nash_weight": 1.0,
+            "ci95": [
+              0.945,
+              0.98
+            ]
+          },
+          "r16_s2_moab": {
+            "score": 0.9475,
+            "wr_pct": 94.75,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.925,
+              0.9675
+            ]
+          },
+          "r16_s3_tempo": {
+            "score": 0.955,
+            "wr_pct": 95.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.935,
+              0.975
+            ]
+          },
+          "r16_s4_early": {
+            "score": 1.0,
+            "wr_pct": 100.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "passes_gate": false,
+        "passes_stretch": false,
+        "should_admit": true,
+        "thresholds": {
+          "gate": 0.75,
+          "stretch": 0.65,
+          "admit": 0.55
+        }
+      },
+      "mixture_wr_pct": 96.399,
+      "mixture_boot_ci95": [
+        94.993,
+        97.651
+      ],
+      "wave_a_mains_wr_pct": {
+        "r16_s1_gen": 96.25,
+        "r16_s2_moab": 94.75,
+        "r16_s3_tempo": 95.5,
+        "r16_s4_early": 100.0
+      },
+      "per_opponent": {
+        "r15_s1_gen": {
+          "wdl": "292-1-107",
+          "wr_pct": 73.125,
+          "ci95": [
+            68.576,
+            77.234
+          ],
+          "avg_round": 18.46,
+          "seat_skew_pp": -1.25,
+          "dm_weight": 0.0
+        },
+        "r15_s2_jugg": {
+          "wdl": "311-2-87",
+          "wr_pct": 78.0,
+          "ci95": [
+            73.685,
+            81.783
+          ],
+          "avg_round": 18.88,
+          "seat_skew_pp": -5.5,
+          "dm_weight": 0.0
+        },
+        "r15_s3_tempo": {
+          "wdl": "398-0-2",
+          "wr_pct": 99.5,
+          "ci95": [
+            98.196,
+            99.863
+          ],
+          "avg_round": 18.0,
+          "seat_skew_pp": 0.0,
+          "dm_weight": 0.0
+        },
+        "r15_s4_early": {
+          "wdl": "400-0-0",
+          "wr_pct": 100.0,
+          "ci95": [
+            99.049,
+            100.0
+          ],
+          "avg_round": 11.65,
+          "seat_skew_pp": 0.0,
+          "dm_weight": 0.0
+        },
+        "exp_r15_cross": {
+          "wdl": "293-0-107",
+          "wr_pct": 73.25,
+          "ci95": [
+            68.706,
+            77.352
+          ],
+          "avg_round": 18.98,
+          "seat_skew_pp": 3.5,
+          "dm_weight": 0.0
+        },
+        "exp_r15_self": {
+          "wdl": "398-0-2",
+          "wr_pct": 99.5,
+          "ci95": [
+            98.196,
+            99.863
+          ],
+          "avg_round": 17.98,
+          "seat_skew_pp": 0.0,
+          "dm_weight": 0.0
+        },
+        "r14_s2_jugg": {
+          "wdl": "314-4-82",
+          "wr_pct": 79.0,
+          "ci95": [
+            74.742,
+            82.706
+          ],
+          "avg_round": 18.85,
+          "seat_skew_pp": 0.5,
+          "dm_weight": 0.0
+        },
+        "r14_s3_tempo": {
+          "wdl": "388-0-12",
+          "wr_pct": 97.0,
+          "ci95": [
+            94.83,
+            98.276
+          ],
+          "avg_round": 17.75,
+          "seat_skew_pp": 4.0,
+          "dm_weight": 0.0
+        },
+        "r12_s1": {
+          "wdl": "367-1-32",
+          "wr_pct": 91.875,
+          "ci95": [
+            88.782,
+            94.171
+          ],
+          "avg_round": 18.43,
+          "seat_skew_pp": -4.25,
+          "dm_weight": 0.0
+        },
+        "exp_r14_end_diag": {
+          "wdl": "377-0-23",
+          "wr_pct": 94.25,
+          "ci95": [
+            91.52,
+            96.138
+          ],
+          "avg_round": 17.8,
+          "seat_skew_pp": -5.5,
+          "dm_weight": 0.0
+        },
+        "r16_s1_gen": {
+          "wdl": "385-0-15",
+          "wr_pct": 96.25,
+          "ci95": [
+            93.906,
+            97.714
+          ],
+          "avg_round": 19.0,
+          "seat_skew_pp": 2.5,
+          "dm_weight": 0.70186367
+        },
+        "r16_s2_moab": {
+          "wdl": "379-0-21",
+          "wr_pct": 94.75,
+          "ci95": [
+            92.108,
+            96.541
+          ],
+          "avg_round": 18.93,
+          "seat_skew_pp": -2.5,
+          "dm_weight": 0.09937878
+        },
+        "r16_s3_tempo": {
+          "wdl": "382-0-18",
+          "wr_pct": 95.5,
+          "ci95": [
+            93.0,
+            97.135
+          ],
+          "avg_round": 17.42,
+          "seat_skew_pp": 1.0,
+          "dm_weight": 0.09937878
+        },
+        "r16_s4_early": {
+          "wdl": "400-0-0",
+          "wr_pct": 100.0,
+          "ci95": [
+            99.049,
+            100.0
+          ],
+          "avg_round": 12.01,
+          "seat_skew_pp": 0.0,
+          "dm_weight": 0.09937878
+        }
+      },
+      "dfa_ref_r16_stage0a_offside": {
+        "wdl": "388-0-12",
+        "wr_pct": 97.0,
+        "ci95": [
+          94.83,
+          98.276
+        ],
+        "avg_round": 14.848,
+        "r18_pct": 16.0,
+        "r20_pct": 4.25
+      }
+    },
+    "exp_r16a_cross": {
+      "init_from": "r16_s2_moab",
+      "init_basin": "moab_jugg",
+      "train_elapsed_s": 603.1,
+      "startup_pfsp_line": "[V5-PFSP] Startup K_sim=4 slots: slot0=r16_s1_gen(63.9%, envs=128), slot1=r16_s2_moab(9.3%, envs=128), slot2=r16_s4_early(9.3%, envs=128), slot3=r16_s3_tempo(9.3%, envs=128)",
+      "hygiene": {
+        "num_points": 35,
+        "u100_wr_pct": 87.0,
+        "u100_upd": 100,
+        "u100_discard": false,
+        "low_avg_r_flag": false,
+        "final_avg_r": 18.9,
+        "tail_median_avg_r": 18.9,
+        "sharp_climb_extend": false,
+        "last_window_delta_pp": 1.5,
+        "last_window_span_updates": 50,
+        "upd_to_90_pct": 110,
+        "sustained2_upd_to_90_pct": 150,
+        "peak_wr_pct": 98.2,
+        "peak_wr_upd": 320,
+        "final_wr_pct": 97.2,
+        "tail5_mean_wr_pct": 97.08,
+        "final_upd": 350,
+        "healthy": true,
+        "flags": []
+      },
+      "mixture_eval": {
+        "mixture_score": 0.968494,
+        "mixture_wr_pct": 96.849,
+        "ci_lo": 0.955714,
+        "ci_hi": 0.980016,
+        "ci_lo_pct": 95.571,
+        "ci_hi_pct": 98.002,
+        "ci_method": "paired_seed_bootstrap",
+        "n_seeds_paired": 200,
+        "n_boot": 5000,
+        "worst_member": "r15_s4_early",
+        "worst_member_score": 0.9925,
+        "worst_member_wr_pct": 99.25,
+        "worst_support_member": "r16_s3_tempo",
+        "worst_support_wr_pct": 98.5,
+        "best_defended_member": "r15_s1_gen",
+        "best_defended_wr_pct": 42.125,
+        "per_member": {
+          "r15_s1_gen": {
+            "score": 0.42125,
+            "wr_pct": 42.125,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.374969,
+              0.46625
+            ]
+          },
+          "r15_s2_jugg": {
+            "score": 0.86,
+            "wr_pct": 86.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.825,
+              0.8925
+            ]
+          },
+          "r15_s3_tempo": {
+            "score": 0.99,
+            "wr_pct": 99.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.98,
+              0.9975
+            ]
+          },
+          "r15_s4_early": {
+            "score": 0.9925,
+            "wr_pct": 99.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9825,
+              1.0
+            ]
+          },
+          "exp_r15_cross": {
+            "score": 0.895,
+            "wr_pct": 89.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.864938,
+              0.925
+            ]
+          },
+          "exp_r15_self": {
+            "score": 0.975,
+            "wr_pct": 97.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.96,
+              0.99
+            ]
+          },
+          "r14_s2_jugg": {
+            "score": 0.92,
+            "wr_pct": 92.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.895,
+              0.945
+            ]
+          },
+          "r14_s3_tempo": {
+            "score": 0.925,
+            "wr_pct": 92.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9,
+              0.95
+            ]
+          },
+          "r12_s1": {
+            "score": 0.9725,
+            "wr_pct": 97.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.954937,
+              0.9875
+            ]
+          },
+          "exp_r14_end_diag": {
+            "score": 0.9525,
+            "wr_pct": 95.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.93,
+              0.9725
+            ]
+          },
+          "r16_s1_gen": {
+            "score": 0.9675,
+            "wr_pct": 96.75,
+            "nash_weight": 0.701864,
+            "ci95": [
+              0.95,
+              0.9825
+            ]
+          },
+          "r16_s2_moab": {
+            "score": 0.9525,
+            "wr_pct": 95.25,
+            "nash_weight": 0.099379,
+            "ci95": [
+              0.93,
+              0.9725
+            ]
+          },
+          "r16_s3_tempo": {
+            "score": 0.985,
+            "wr_pct": 98.5,
+            "nash_weight": 0.099379,
+            "ci95": [
+              0.9725,
+              0.995
+            ]
+          },
+          "r16_s4_early": {
+            "score": 0.975,
+            "wr_pct": 97.5,
+            "nash_weight": 0.099379,
+            "ci95": [
+              0.959937,
+              0.99
+            ]
+          }
+        },
+        "passes_gate": false,
+        "passes_stretch": false,
+        "should_admit": true,
+        "thresholds": {
+          "gate": 0.75,
+          "stretch": 0.65,
+          "admit": 0.55
+        }
+      },
+      "mixture_eval_vs_exact_lp": {
+        "mixture_score": 0.9675,
+        "mixture_wr_pct": 96.75,
+        "ci_lo": 0.95,
+        "ci_hi": 0.9825,
+        "ci_lo_pct": 95.0,
+        "ci_hi_pct": 98.25,
+        "ci_method": "paired_seed_bootstrap",
+        "n_seeds_paired": 200,
+        "n_boot": 5000,
+        "worst_member": "r15_s4_early",
+        "worst_member_score": 0.9925,
+        "worst_member_wr_pct": 99.25,
+        "worst_support_member": "r16_s1_gen",
+        "worst_support_wr_pct": 96.75,
+        "best_defended_member": "r15_s1_gen",
+        "best_defended_wr_pct": 42.125,
+        "per_member": {
+          "r15_s1_gen": {
+            "score": 0.42125,
+            "wr_pct": 42.125,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.374969,
+              0.47
+            ]
+          },
+          "r15_s2_jugg": {
+            "score": 0.86,
+            "wr_pct": 86.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.825,
+              0.8925
+            ]
+          },
+          "r15_s3_tempo": {
+            "score": 0.99,
+            "wr_pct": 99.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.98,
+              0.9975
+            ]
+          },
+          "r15_s4_early": {
+            "score": 0.9925,
+            "wr_pct": 99.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9825,
+              1.0
+            ]
+          },
+          "exp_r15_cross": {
+            "score": 0.895,
+            "wr_pct": 89.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.8625,
+              0.925
+            ]
+          },
+          "exp_r15_self": {
+            "score": 0.975,
+            "wr_pct": 97.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.96,
+              0.9875
+            ]
+          },
+          "r14_s2_jugg": {
+            "score": 0.92,
+            "wr_pct": 92.0,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.8925,
+              0.945
+            ]
+          },
+          "r14_s3_tempo": {
+            "score": 0.925,
+            "wr_pct": 92.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9,
+              0.95
+            ]
+          },
+          "r12_s1": {
+            "score": 0.9725,
+            "wr_pct": 97.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9525,
+              0.9875
+            ]
+          },
+          "exp_r14_end_diag": {
+            "score": 0.9525,
+            "wr_pct": 95.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.93,
+              0.9725
+            ]
+          },
+          "r16_s1_gen": {
+            "score": 0.9675,
+            "wr_pct": 96.75,
+            "nash_weight": 1.0,
+            "ci95": [
+              0.95,
+              0.9825
+            ]
+          },
+          "r16_s2_moab": {
+            "score": 0.9525,
+            "wr_pct": 95.25,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.93,
+              0.9725
+            ]
+          },
+          "r16_s3_tempo": {
+            "score": 0.985,
+            "wr_pct": 98.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9725,
+              0.995
+            ]
+          },
+          "r16_s4_early": {
+            "score": 0.975,
+            "wr_pct": 97.5,
+            "nash_weight": 0.0,
+            "ci95": [
+              0.9575,
+              0.9875
+            ]
+          }
+        },
+        "passes_gate": false,
+        "passes_stretch": false,
+        "should_admit": true,
+        "thresholds": {
+          "gate": 0.75,
+          "stretch": 0.65,
+          "admit": 0.55
+        }
+      },
+      "mixture_wr_pct": 96.849,
+      "mixture_boot_ci95": [
+        95.571,
+        98.002
+      ],
+      "wave_a_mains_wr_pct": {
+        "r16_s1_gen": 96.75,
+        "r16_s2_moab": 95.25,
+        "r16_s3_tempo": 98.5,
+        "r16_s4_early": 97.5
+      },
+      "per_opponent": {
+        "r15_s1_gen": {
+          "wdl": "168-1-231",
+          "wr_pct": 42.125,
+          "ci95": [
+            37.384,
+            47.016
+          ],
+          "avg_round": 18.67,
+          "seat_skew_pp": -3.75,
+          "dm_weight": 0.0
+        },
+        "r15_s2_jugg": {
+          "wdl": "344-0-56",
+          "wr_pct": 86.0,
+          "ci95": [
+            82.256,
+            89.059
+          ],
+          "avg_round": 18.8,
+          "seat_skew_pp": 0.0,
+          "dm_weight": 0.0
+        },
+        "r15_s3_tempo": {
+          "wdl": "396-0-4",
+          "wr_pct": 99.0,
+          "ci95": [
+            97.457,
+            99.61
+          ],
+          "avg_round": 17.95,
+          "seat_skew_pp": -1.0,
+          "dm_weight": 0.0
+        },
+        "r15_s4_early": {
+          "wdl": "397-0-3",
+          "wr_pct": 99.25,
+          "ci95": [
+            97.818,
+            99.745
+          ],
+          "avg_round": 11.81,
+          "seat_skew_pp": 1.5,
+          "dm_weight": 0.0
+        },
+        "exp_r15_cross": {
+          "wdl": "358-0-42",
+          "wr_pct": 89.5,
+          "ci95": [
+            86.111,
+            92.138
+          ],
+          "avg_round": 18.95,
+          "seat_skew_pp": -6.0,
+          "dm_weight": 0.0
+        },
+        "exp_r15_self": {
+          "wdl": "390-0-10",
+          "wr_pct": 97.5,
+          "ci95": [
+            95.46,
+            98.636
+          ],
+          "avg_round": 17.96,
+          "seat_skew_pp": 1.0,
+          "dm_weight": 0.0
+        },
+        "r14_s2_jugg": {
+          "wdl": "368-0-32",
+          "wr_pct": 92.0,
+          "ci95": [
+            88.925,
+            94.276
+          ],
+          "avg_round": 18.75,
+          "seat_skew_pp": -5.0,
+          "dm_weight": 0.0
+        },
+        "r14_s3_tempo": {
+          "wdl": "370-0-30",
+          "wr_pct": 92.5,
+          "ci95": [
+            89.495,
+            94.696
+          ],
+          "avg_round": 17.7,
+          "seat_skew_pp": -4.0,
+          "dm_weight": 0.0
+        },
+        "r12_s1": {
+          "wdl": "389-0-11",
+          "wr_pct": 97.25,
+          "ci95": [
+            95.143,
+            98.458
+          ],
+          "avg_round": 18.75,
+          "seat_skew_pp": 0.5,
+          "dm_weight": 0.0
+        },
+        "exp_r14_end_diag": {
+          "wdl": "381-0-19",
+          "wr_pct": 95.25,
+          "ci95": [
+            92.701,
+            96.938
+          ],
+          "avg_round": 17.96,
+          "seat_skew_pp": -0.5,
+          "dm_weight": 0.0
+        },
+        "r16_s1_gen": {
+          "wdl": "387-0-13",
+          "wr_pct": 96.75,
+          "ci95": [
+            94.52,
+            98.091
+          ],
+          "avg_round": 18.99,
+          "seat_skew_pp": -2.5,
+          "dm_weight": 0.70186367
+        },
+        "r16_s2_moab": {
+          "wdl": "381-0-19",
+          "wr_pct": 95.25,
+          "ci95": [
+            92.701,
+            96.938
+          ],
+          "avg_round": 19.0,
+          "seat_skew_pp": 0.5,
+          "dm_weight": 0.09937878
+        },
+        "r16_s3_tempo": {
+          "wdl": "394-0-6",
+          "wr_pct": 98.5,
+          "ci95": [
+            96.767,
+            99.311
+          ],
+          "avg_round": 18.53,
+          "seat_skew_pp": -1.0,
+          "dm_weight": 0.09937878
+        },
+        "r16_s4_early": {
+          "wdl": "390-0-10",
+          "wr_pct": 97.5,
+          "ci95": [
+            95.46,
+            98.636
+          ],
+          "avg_round": 12.16,
+          "seat_skew_pp": 0.0,
+          "dm_weight": 0.09937878
+        }
+      },
+      "dfa_ref_r16_stage0a_offside": {
+        "wdl": "332-1-67",
+        "wr_pct": 83.125,
+        "ci95": [
+          79.144,
+          86.476
+        ],
+        "avg_round": 16.835,
+        "r18_pct": 48.0,
+        "r20_pct": 23.0
+      }
+    }
+  }
+}
