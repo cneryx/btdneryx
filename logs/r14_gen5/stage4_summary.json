@@ -1,0 +1,15 @@
+{
+  "updated_utc": "2026-12-27T00:20:13Z",
+  "elapsed_s": 2113.1,
+  "audits": {
+    "r14_s1_gen": "logs/r14_gen5/audit/audit_r14_s1_gen.json",
+    "r14_s2_jugg": "logs/r14_gen5/audit/audit_r14_s2_jugg.json",
+    "r14_s3_tempo": "logs/r14_gen5/audit/audit_r14_s3_tempo.json",
+    "r14_s4_early": "logs/r14_gen5/audit/audit_r14_s4_early.json",
+    "exp_r14_self": "logs/r14_gen5/audit/audit_exp_r14_self.json",
+    "exp_r14_cross": "logs/r14_gen5/audit/audit_exp_r14_cross.json",
+    "r13_s1_gen_rebaseline": "logs/r14_gen5/audit/audit_r13_s1_gen_rebaseline.json",
+    "post_main_deploy_minimax": "logs/r14_gen5/audit/audit_post_main_deploy_minimax.json",
+    "end_deploy_minimax": "logs/r14_gen5/audit/audit_end_deploy_minimax.json"
+  }
+}
