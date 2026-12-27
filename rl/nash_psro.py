@@ -1362,35 +1362,60 @@ def solve_restricted_minimax_deploy(
     return out
 
 
+def _normalize_basin_eps_vec(
+    eps: Union[float, Sequence[float], np.ndarray],
+    nb: int,
+) -> np.ndarray:
+    """Normalizes a scalar or length-`nb` per-basin floor specification to a 1D float64 vector."""
+    arr = np.asarray(eps, dtype=np.float64)
+    if arr.ndim == 0:
+        out = np.full((nb,), float(arr), dtype=np.float64)
+    elif arr.ndim == 1 and arr.shape == (nb,):
+        out = arr.astype(np.float64, copy=True)
+    else:
+        raise ValueError(f"eps must be a scalar or 1D sequence of length {nb}, got shape {arr.shape}")
+    if out.size > 0 and not np.all(np.isfinite(out)):
+        raise ValueError("eps contains non-finite values")
+    if out.size > 0 and np.any(out < -1e-12):
+        raise ValueError(f"eps floors must be >= 0, got min={float(np.min(out)):.6g}")
+    return np.maximum(out, 0.0)
+
+
 def _solve_basin_floored_fw_fallback(
     M_AS: np.ndarray,
     active_groups_local: Sequence[Sequence[int]],
-    eps: float,
+    eps: Union[float, Sequence[float], np.ndarray],
     n_iters: int = 3000,
 ) -> Optional[np.ndarray]:
     """
     Pure-NumPy Frank-Wolfe fallback for the basin-floored minimax LP over disjoint basins:
       min_{p in Delta(S)} max_{a in A} (M_AS @ p)_a
-      subject to sum_{j in G_b} p_j >= eps  for all b.
+      subject to sum_{j in G_b} p_j >= eps_b  for all b.
 
     Uses the exact linear minimization oracle (LMO) on the basin-floored simplex over a
     smooth LogSumExp surrogate of `max_a (M_AS @ p)_a`. Every iterate is strictly feasible.
     """
     _, ns = M_AS.shape
     nb = len(active_groups_local)
-    all_members = [j for grp in active_groups_local for j in grp]
+    eps_vec = _normalize_basin_eps_vec(eps, nb)
+    pos_pairs = [
+        (list(grp), float(eb))
+        for grp, eb in zip(active_groups_local, eps_vec.tolist())
+        if float(eb) > 0.0
+    ]
+    all_members = [j for grp, _ in pos_pairs for j in grp]
     if len(all_members) != len(set(all_members)):
         return None
-    rem_mass = 1.0 - float(nb) * float(eps)
+    rem_mass = 1.0 - float(sum(eb for _, eb in pos_pairs))
     if rem_mass < -1e-12:
         return None
     rem_mass = max(0.0, rem_mass)
 
     # Feasible interior initialization
     p = np.zeros((ns,), dtype=np.float64)
-    for grp in active_groups_local:
+    for grp, eb in pos_pairs:
         g_arr = np.asarray(grp, dtype=np.int64)
-        p[g_arr] += float(eps) / float(g_arr.size)
+        p[g_arr] += eb / float(g_arr.size)
     p += rem_mass / float(ns)
 
     best_p = p.copy()
@@ -1413,9 +1438,9 @@ def _solve_basin_floored_fw_fallback(
 
         # Exact LMO over disjoint-basin-floored simplex
         s = np.zeros((ns,), dtype=np.float64)
-        for grp in active_groups_local:
+        for grp, eb in pos_pairs:
             best_j = min(grp, key=lambda j: float(grad[j]))
-            s[best_j] += float(eps)
+            s[best_j] += eb
         global_best_j = int(np.argmin(grad))
         s[global_best_j] += rem_mass
 
@@ -1433,16 +1458,17 @@ def _solve_basin_floored_fw_fallback(
 def _solve_basin_floored_lp_once(
     M_AS: np.ndarray,
     active_groups_local: Sequence[Sequence[int]],
-    eps: float,
+    eps: Union[float, Sequence[float], np.ndarray],
     *,
     allow_scipy: bool = True,
     allow_simplex: bool = True,
 ) -> Tuple[Optional[np.ndarray], Optional[float], str]:
     """
-    Solves the exact basin-floored minimax LP for a fixed floor `eps >= 0`:
+    Solves the exact basin-floored minimax LP for a fixed scalar floor `eps >= 0` or
+    per-basin floor vector `eps_vec >= 0`:
       min_{p in Delta(S), v}  v
       subject to  M_AS @ p <= v * 1_na
-                  sum_{j in G_b} p_j >= eps   for every active basin G_b.
+                  sum_{j in G_b} p_j >= eps_b   for every active basin G_b.
 
     Tries:
       1. `scipy.optimize.linprog(..., method="highs")` if available,
@@ -1452,7 +1478,13 @@ def _solve_basin_floored_lp_once(
     """
     na, ns = M_AS.shape
     nb = len(active_groups_local)
-    eps_f = float(eps)
+    eps_vec = _normalize_basin_eps_vec(eps, nb)
+    pos_pairs = [
+        (list(grp), float(eb))
+        for grp, eb in zip(active_groups_local, eps_vec.tolist())
+        if float(eb) > 0.0
+    ]
+    nb_eff = len(pos_pairs)
 
     def _validate_sol(raw_p: np.ndarray) -> Optional[Tuple[np.ndarray, float]]:
         p_c = np.clip(np.asarray(raw_p, dtype=np.float64).reshape(-1), 0.0, None)
@@ -1463,8 +1495,8 @@ def _solve_basin_floored_lp_once(
         if s_p <= 1e-12:
             return None
         p_c = p_c / s_p
-        for grp in active_groups_local:
-            if float(np.sum(p_c[list(grp)])) < eps_f - 1e-7:
+        for grp, eb in pos_pairs:
+            if float(np.sum(p_c[grp])) < eb - 1e-7:
                 return None
         v_c = float(np.max(M_AS @ p_c))
         return p_c, v_c
@@ -1476,14 +1508,14 @@ def _solve_basin_floored_lp_once(
 
             c = np.zeros((ns + 1,), dtype=np.float64)
             c[ns] = 1.0
-            A_ub = np.zeros((na + nb, ns + 1), dtype=np.float64)
-            b_ub = np.zeros((na + nb,), dtype=np.float64)
+            A_ub = np.zeros((na + nb_eff, ns + 1), dtype=np.float64)
+            b_ub = np.zeros((na + nb_eff,), dtype=np.float64)
             A_ub[:na, :ns] = M_AS
             A_ub[:na, ns] = -1.0
-            for b_i, grp in enumerate(active_groups_local):
+            for b_i, (grp, eb) in enumerate(pos_pairs):
                 for loc_j in grp:
                     A_ub[na + b_i, loc_j] = -1.0
-                b_ub[na + b_i] = -eps_f
+                b_ub[na + b_i] = -eb
             A_eq = np.zeros((1, ns + 1), dtype=np.float64)
             A_eq[0, :ns] = 1.0
             b_eq = np.array([1.0], dtype=np.float64)
@@ -1504,10 +1536,10 @@ def _solve_basin_floored_lp_once(
     # Variable substitution u = v + 1.0 >= 1.0 guarantees strictly positive RHS b_eq > 0:
     #   -M_AS @ p + u * 1_na - s_att = 1_na
     #    1_ns^T p                    = 1.0
-    #    G @ p               - s_bas = eps * 1_nb
+    #    G @ p               - s_bas = eps_vec
     if allow_simplex:
-        n_vars = ns + 1 + na + nb
-        m_rows = na + 1 + nb
+        n_vars = ns + 1 + na + nb_eff
+        m_rows = na + 1 + nb_eff
         A_eq = np.zeros((m_rows, n_vars), dtype=np.float64)
         b_eq = np.zeros((m_rows,), dtype=np.float64)
         A_eq[:na, :ns] = -M_AS
@@ -1516,11 +1548,11 @@ def _solve_basin_floored_lp_once(
         b_eq[:na] = 1.0
         A_eq[na, :ns] = 1.0
         b_eq[na] = 1.0
-        for b_i, grp in enumerate(active_groups_local):
+        for b_i, (grp, eb) in enumerate(pos_pairs):
             for loc_j in grp:
                 A_eq[na + 1 + b_i, loc_j] = 1.0
             A_eq[na + 1 + b_i, ns + 1 + na + b_i] = -1.0
-            b_eq[na + 1 + b_i] = eps_f
+            b_eq[na + 1 + b_i] = eb
         c_lp = np.zeros((n_vars,), dtype=np.float64)
         c_lp[ns] = 1.0
         sol = _simplex_min_lp(c_lp, A_eq, b_eq)
@@ -1530,7 +1562,7 @@ def _solve_basin_floored_lp_once(
                 return val[0], val[1], "simplex_lp"
 
     # 3. Pure-NumPy Frank-Wolfe fallback (disjoint basins)
-    p_fw = _solve_basin_floored_fw_fallback(M_AS, active_groups_local, eps_f)
+    p_fw = _solve_basin_floored_fw_fallback(M_AS, active_groups_local, eps_vec)
     if p_fw is not None:
         val = _validate_sol(p_fw)
         if val is not None:
@@ -1545,6 +1577,8 @@ def solve_basin_floored_deploy_minimax(
     basin_groups: Mapping[str, Sequence[int]],
     *,
     min_basin_weight: float = 0.10,
+    min_basin_weights: Optional[Mapping[str, float]] = None,
+    hard_basins: Optional[Sequence[str]] = None,
     max_penalty_pp: float = 2.0,
     attacker_indices: Optional[Sequence[int]] = None,
     names: Optional[Sequence[str]] = None,
@@ -1553,17 +1587,27 @@ def solve_basin_floored_deploy_minimax(
     Solves the Targeted Orthogonal Basin-Floor Restricted-Support Minimax Deployment LP:
       min_{p in Delta(S), v}  v
       subject to  M_{A, S} p <= v * 1_A
-                  sum_{i in G_b} p_i >= eps   for every active orthogonal basin G_b
+                  sum_{i in G_b} p_i >= req_floor[b]   for every active orthogonal basin G_b
 
-    while capping the minimax attacker WR penalty `(v_floored - v_unconstrained) * 100.0 <= max_penalty_pp`:
+    Supports both uniform scalar floors (`min_basin_weight`) and asymmetric per-basin floors
+    (`min_basin_weights`) with non-negotiable `hard_basins`:
       1. Solves the exact unconstrained LP `solve_restricted_minimax_deploy(...)`.
-      2. Fast path: if the unconstrained solution already satisfies `sum_{i in G_b} p_i >= min_basin_weight - 1e-9`
+      2. Fast path: if the unconstrained solution already satisfies `sum_{i in G_b} p_i >= req_floor[b] - 1e-9`
          for every active basin, returns it directly (`basin_floor_applied=False, lp_penalty_pp=0.0`).
-      3. Otherwise solves the exact basin-floored LP at `eps = min_basin_weight`.
-      4. If `(v_floored - v_base) * 100.0 > max_penalty_pp`, runs a 20-step exact binary search on
-         `eps in [0.0, min_basin_weight]` to find the largest feasible `eps*` with LP penalty `<= max_penalty_pp`.
+      3. Solves the exact LP at full per-basin floors `req_floor`.
+      4. If `(v_full - v_base) * 100.0 <= max_penalty_pp`, returns it directly (`effective_soft_scale=1.0`).
+      5. Otherwise, if `hard_basins` contains any active basins:
+         - Solves the hard-only LP (`req_floor[b]` for hard basins, `0.0` for soft basins).
+         - If even hard-only exceeds `max_penalty_pp`, preserves the exact hard-only LP solution
+           WITHOUT squeezing hard basins below their floors (`hard_basins_exceeded_cap=True`,
+           `effective_soft_scale=0.0`).
+         - Otherwise runs a 20-step exact binary search on `alpha in [0.0, 1.0]` scaling ONLY
+           soft basins (`alpha * req_floor[b]`) while keeping hard basins fixed at `req_floor[b]`.
+      6. If `hard_basins` is empty, runs a 20-step exact binary search on `alpha in [0.0, 1.0]`
+         scaling all `req_floor[b]` proportionally by `alpha` (reducing identically to the scalar
+         `eps` binary search when `min_basin_weights is None`).
 
-    Raises `ValueError` if `min_basin_weight` is invalid or infeasible (e.g. `len(active_basins) * min_basin_weight > 1.0`).
+    Raises `ValueError` if any floor or penalty bound is invalid or infeasible.
     """
     M = _validate_and_symmetrize_payoff(payoff_matrix)
     k = M.shape[0]
@@ -1600,6 +1644,16 @@ def solve_basin_floored_deploy_minimax(
     if not math.isfinite(cap_pp) or cap_pp < 0.0:
         raise ValueError(f"max_penalty_pp must be finite and >= 0, got {max_penalty_pp!r}")
 
+    mbw_norm: Optional[Dict[str, float]] = None
+    if min_basin_weights is not None:
+        mbw_norm = {}
+        for raw_b, raw_v in min_basin_weights.items():
+            b_k = str(raw_b)
+            v_f = float(raw_v)
+            if not math.isfinite(v_f) or v_f < 0.0 or v_f > 1.0:
+                raise ValueError(f"min_basin_weights[{b_k!r}] must lie in [0, 1], got {raw_v!r}")
+            mbw_norm[b_k] = v_f
+
     eligible_set = set(S)
     global_to_local = {g_i: l_i for l_i, g_i in enumerate(S)}
     active_basins_global: Dict[str, List[int]] = {}
@@ -1619,15 +1673,34 @@ def solve_basin_floored_deploy_minimax(
             active_basins_global[b_name] = dedup_valid
             active_basins_local[b_name] = [global_to_local[idx] for idx in dedup_valid]
 
-    nb = len(active_basins_local)
-    if nb > 0 and eps_req > 0.0:
-        all_local = [j for grp in active_basins_local.values() for j in grp]
-        is_disjoint = len(all_local) == len(set(all_local))
-        if is_disjoint and float(nb) * eps_req > 1.0 + 1e-12:
-            raise ValueError(
-                f"Infeasible basin floor: {nb} active basins * min_basin_weight={eps_req:g} "
-                f"= {nb * eps_req:.6f} > 1.0"
-            )
+    basin_order = list(active_basins_local.keys())
+    nb = len(basin_order)
+
+    req_floors: Dict[str, float] = {
+        b_name: (float(mbw_norm.get(b_name, eps_req)) if mbw_norm is not None else eps_req)
+        for b_name in basin_order
+    }
+
+    if hard_basins is None:
+        hard_raw: List[str] = []
+    elif isinstance(hard_basins, str):
+        hard_raw = [hard_basins]
+    else:
+        hard_raw = [str(b) for b in hard_basins]
+    hard_set = {b for b in hard_raw if b in active_basins_local}
+    active_hard_basins = list(dict.fromkeys(b for b in hard_raw if b in active_basins_local))
+
+    if nb > 0:
+        pos_basins = [b for b in basin_order if req_floors[b] > 0.0]
+        sum_req = float(sum(req_floors[b] for b in pos_basins))
+        if pos_basins:
+            all_local = [j for b in pos_basins for j in active_basins_local[b]]
+            is_disjoint = len(all_local) == len(set(all_local))
+            if is_disjoint and sum_req > 1.0 + 1e-9:
+                raise ValueError(
+                    f"Infeasible basin floor: sum of requested floors across {len(pos_basins)} "
+                    f"disjoint active basins = {sum_req:.6f} > 1.0 ({req_floors})"
+                )
 
     # Step 1: Exact unconstrained restricted-support minimax LP
     base = solve_restricted_minimax_deploy(M, eligible_indices=S, attacker_indices=A, names=labels)
@@ -1640,8 +1713,11 @@ def solve_basin_floored_deploy_minimax(
         solver_name: str,
         *,
         basin_floor_applied: bool,
-        effective_eps: float,
+        effective_floors: Mapping[str, float],
+        hard_exceeded: bool,
+        soft_scale: float,
         base_passthrough: Optional[Dict[str, Any]] = None,
+        diagnostic_note: Optional[str] = None,
     ) -> Dict[str, Any]:
         weights = np.zeros((k,), dtype=np.float64)
         for loc_i, glob_i in enumerate(S):
@@ -1657,6 +1733,8 @@ def solve_basin_floored_deploy_minimax(
         basin_weights = {
             b_name: float(np.sum(weights[g_idxs])) for b_name, g_idxs in active_basins_global.items()
         }
+        eff_floors_dict = {b_name: float(effective_floors[b_name]) for b_name in basin_order}
+        eff_min_scalar = float(min(eff_floors_dict.values())) if eff_floors_dict else float(eps_req)
 
         out: Dict[str, Any] = {
             "weights": weights,
@@ -1671,12 +1749,19 @@ def solve_basin_floored_deploy_minimax(
             "lp_penalty_pp": float(lp_penalty_pp),
             "basin_floor_applied": bool(basin_floor_applied),
             "requested_min_basin_weight": float(eps_req),
-            "effective_min_basin_weight": float(effective_eps),
+            "effective_min_basin_weight": eff_min_scalar,
+            "requested_basin_floors": {b_name: float(req_floors[b_name]) for b_name in basin_order},
+            "effective_basin_floors": eff_floors_dict,
+            "hard_basins": list(active_hard_basins),
+            "hard_basins_exceeded_cap": bool(hard_exceeded),
+            "effective_soft_scale": float(soft_scale),
             "max_penalty_pp": float(cap_pp),
             "basin_weights": basin_weights,
             "active_basin_groups": {b_name: list(g_idxs) for b_name, g_idxs in active_basins_global.items()},
             "solver": str(solver_name),
         }
+        if diagnostic_note is not None:
+            out["diagnostic_note"] = str(diagnostic_note)
         if base_passthrough is not None:
             out["attacker_weights"] = base_passthrough["attacker_weights"]
             out["q_star"] = base_passthrough["q_star"]
@@ -1695,86 +1780,193 @@ def solve_basin_floored_deploy_minimax(
                 out["attacker_weights_by_name"] = dict(base_passthrough["attacker_weights_by_name"])
         return out
 
-    # Step 2: Fast path if unconstrained LP already satisfies every active basin floor
-    if nb == 0 or eps_req <= 0.0:
+    # Step 2: Fast path if no positive basin floors or unconstrained LP already satisfies every active basin floor
+    if nb == 0 or all(v <= 0.0 for v in req_floors.values()):
         return _build_output(
             p_base_sub,
             str(base["solver"]),
             basin_floor_applied=False,
-            effective_eps=eps_req,
+            effective_floors=req_floors,
+            hard_exceeded=False,
+            soft_scale=1.0,
             base_passthrough=base,
         )
 
     base_satisfies_all = all(
-        float(np.sum(w_base[g_idxs])) >= eps_req - 1e-9 for g_idxs in active_basins_global.values()
+        float(np.sum(w_base[active_basins_global[b_name]])) >= req_floors[b_name] - 1e-9
+        for b_name in basin_order
     )
     if base_satisfies_all:
         return _build_output(
             p_base_sub,
             str(base["solver"]),
             basin_floor_applied=False,
-            effective_eps=eps_req,
+            effective_floors=req_floors,
+            hard_exceeded=False,
+            soft_scale=1.0,
             base_passthrough=base,
         )
 
-    # Step 3: Solve exact basin-floored LP at requested eps = min_basin_weight
+    # Step 3: Solve exact basin-floored LP at full requested per-basin floors
     M_AS = M[np.ix_(A, S)]
-    active_groups_list = list(active_basins_local.values())
-    p_req, v_req, solver_req = _solve_basin_floored_lp_once(M_AS, active_groups_list, eps_req)
+    active_groups_list = [active_basins_local[b_name] for b_name in basin_order]
+    req_vec = [req_floors[b_name] for b_name in basin_order]
+    p_req, v_req, solver_req = _solve_basin_floored_lp_once(M_AS, active_groups_list, req_vec)
     if p_req is None or v_req is None:
         raise ValueError(
-            f"Infeasible basin floor constraints for min_basin_weight={eps_req:g} across {nb} active basins"
+            f"Infeasible basin floor constraints across {nb} active basins: {req_floors}"
         )
 
+    # Step 4: Return full requested floors directly if within max_penalty_pp
     pen_req_pp = max(0.0, (v_req - v_base) * 100.0)
     if pen_req_pp <= cap_pp + 1e-9:
         return _build_output(
             p_req,
             solver_req,
             basin_floor_applied=True,
-            effective_eps=eps_req,
+            effective_floors=req_floors,
+            hard_exceeded=False,
+            soft_scale=1.0,
         )
 
-    # Step 4: Enforce max_penalty_pp cap via 20-step exact binary search on eps in [0.0, min_basin_weight]
+    # Step 5: Hard-basin protected penalty-cap scaling (soft basins only)
+    if hard_set:
+        floors_hard: Dict[str, float] = {
+            b_name: (req_floors[b_name] if b_name in hard_set else 0.0) for b_name in basin_order
+        }
+        hard_satisfied_by_base = all(
+            float(np.sum(w_base[active_basins_global[b_name]])) >= floors_hard[b_name] - 1e-9
+            for b_name in basin_order
+            if b_name in hard_set
+        )
+        if hard_satisfied_by_base:
+            p_hard = p_base_sub
+            v_hard = v_base
+            solver_hard = str(base["solver"])
+        else:
+            hard_vec = [floors_hard[b_name] for b_name in basin_order]
+            p_hard_opt, v_hard_opt, solver_hard = _solve_basin_floored_lp_once(
+                M_AS, active_groups_list, hard_vec
+            )
+            if p_hard_opt is None or v_hard_opt is None:
+                raise ValueError(
+                    f"Infeasible hard basin floor constraints across active hard basins "
+                    f"{active_hard_basins}: {floors_hard}"
+                )
+            p_hard = p_hard_opt
+            v_hard = v_hard_opt
+
+        pen_hard_pp = max(0.0, (v_hard - v_base) * 100.0)
+        if pen_hard_pp > cap_pp + 1e-9:
+            note = (
+                f"Hard basins {active_hard_basins} alone incur +{pen_hard_pp:.4f} pp > "
+                f"max_penalty_pp={cap_pp:.4f} pp; preserved hard floors verbatim and scaled soft basins to 0.0."
+            )
+            return _build_output(
+                p_hard,
+                solver_hard,
+                basin_floor_applied=True,
+                effective_floors=floors_hard,
+                hard_exceeded=True,
+                soft_scale=0.0,
+                diagnostic_note=note,
+            )
+
+        if cap_pp <= 0.0:
+            return _build_output(
+                p_hard,
+                solver_hard,
+                basin_floor_applied=not hard_satisfied_by_base,
+                effective_floors=floors_hard,
+                hard_exceeded=False,
+                soft_scale=0.0,
+                base_passthrough=base if hard_satisfied_by_base else None,
+            )
+
+        lo = 0.0
+        hi = 1.0
+        best_alpha = 0.0
+        best_p = p_hard
+        best_solver = solver_hard
+        for _ in range(20):
+            mid = 0.5 * (lo + hi)
+            mid_vec = [
+                req_floors[b_name] if b_name in hard_set else mid * req_floors[b_name]
+                for b_name in basin_order
+            ]
+            p_mid, v_mid, solver_mid = _solve_basin_floored_lp_once(M_AS, active_groups_list, mid_vec)
+            if p_mid is not None and v_mid is not None and (v_mid - v_base) * 100.0 <= cap_pp:
+                lo = mid
+                best_alpha = mid
+                best_p = p_mid
+                best_solver = solver_mid
+            else:
+                hi = mid
+
+        eff_floors = {
+            b_name: (req_floors[b_name] if b_name in hard_set else best_alpha * req_floors[b_name])
+            for b_name in basin_order
+        }
+        applied = bool((not hard_satisfied_by_base) or (best_alpha > 0.0))
+        return _build_output(
+            best_p,
+            best_solver,
+            basin_floor_applied=applied,
+            effective_floors=eff_floors,
+            hard_exceeded=False,
+            soft_scale=best_alpha,
+            base_passthrough=base if (not applied) else None,
+        )
+
+    # Step 6: No hard basins -> 20-step exact binary search on alpha in [0.0, 1.0] scaling all req_floors
+    zero_floors = {b_name: 0.0 for b_name in basin_order}
     if cap_pp <= 0.0:
         return _build_output(
             p_base_sub,
             str(base["solver"]),
             basin_floor_applied=False,
-            effective_eps=0.0,
+            effective_floors=zero_floors,
+            hard_exceeded=False,
+            soft_scale=0.0,
             base_passthrough=base,
         )
 
     lo = 0.0
-    hi = eps_req
-    best_eps = 0.0
+    hi = 1.0
+    best_alpha = 0.0
     best_p = p_base_sub
     best_solver = str(base["solver"])
     for _ in range(20):
         mid = 0.5 * (lo + hi)
-        p_mid, v_mid, solver_mid = _solve_basin_floored_lp_once(M_AS, active_groups_list, mid)
+        mid_vec = [mid * req_floors[b_name] for b_name in basin_order]
+        p_mid, v_mid, solver_mid = _solve_basin_floored_lp_once(M_AS, active_groups_list, mid_vec)
         if p_mid is not None and v_mid is not None and (v_mid - v_base) * 100.0 <= cap_pp:
             lo = mid
-            best_eps = mid
+            best_alpha = mid
             best_p = p_mid
             best_solver = solver_mid
         else:
             hi = mid
 
-    if best_eps <= 0.0:
+    if best_alpha <= 0.0:
         return _build_output(
             p_base_sub,
             str(base["solver"]),
             basin_floor_applied=False,
-            effective_eps=0.0,
+            effective_floors=zero_floors,
+            hard_exceeded=False,
+            soft_scale=0.0,
             base_passthrough=base,
         )
 
+    eff_floors = {b_name: best_alpha * req_floors[b_name] for b_name in basin_order}
     return _build_output(
         best_p,
         best_solver,
         basin_floor_applied=True,
-        effective_eps=best_eps,
+        effective_floors=eff_floors,
+        hard_exceeded=False,
+        soft_scale=best_alpha,
     )
 
 
@@ -1876,6 +2068,22 @@ def _serialize_deploy_minimax(
         out["requested_min_basin_weight"] = round(float(dm["requested_min_basin_weight"]), 6)
     if "effective_min_basin_weight" in dm and dm["effective_min_basin_weight"] is not None:
         out["effective_min_basin_weight"] = round(float(dm["effective_min_basin_weight"]), 6)
+    if "requested_basin_floors" in dm and isinstance(dm["requested_basin_floors"], Mapping):
+        out["requested_basin_floors"] = {
+            str(k_b): round(float(v_b), 6) for k_b, v_b in dm["requested_basin_floors"].items()
+        }
+    if "effective_basin_floors" in dm and isinstance(dm["effective_basin_floors"], Mapping):
+        out["effective_basin_floors"] = {
+            str(k_b): round(float(v_b), 6) for k_b, v_b in dm["effective_basin_floors"].items()
+        }
+    if "hard_basins" in dm and dm["hard_basins"] is not None:
+        out["hard_basins"] = [str(x) for x in dm["hard_basins"]]
+    if "hard_basins_exceeded_cap" in dm and dm["hard_basins_exceeded_cap"] is not None:
+        out["hard_basins_exceeded_cap"] = bool(dm["hard_basins_exceeded_cap"])
+    if "effective_soft_scale" in dm and dm["effective_soft_scale"] is not None:
+        out["effective_soft_scale"] = round(float(dm["effective_soft_scale"]), 6)
+    if "diagnostic_note" in dm and dm["diagnostic_note"] is not None:
+        out["diagnostic_note"] = str(dm["diagnostic_note"])
     if "max_penalty_pp" in dm and dm["max_penalty_pp"] is not None:
         out["max_penalty_pp"] = round(float(dm["max_penalty_pp"]), 4)
     if "basin_weights" in dm and isinstance(dm["basin_weights"], Mapping):

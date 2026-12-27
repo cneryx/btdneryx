@@ -1,6 +1,6 @@
 use btdb_sim::bots::{
     find_best_spot, Bot, DfaReferenceBot, DfaStandardBot, FarmAllOutBot, GrandmasterDfaBot,
-    GreedyExploiterBot, MetaLoadout, MetaLoadoutBot, ProFarmBot,
+    GreedyExploiterBot, MetaLoadout, MetaLoadoutBot, ProFarmBot, R13AllOutPunisherBot,
 };
 use btdb_sim::obs::f32_slice_to_bf16;
 use btdb_sim::{
@@ -777,6 +777,7 @@ enum OpponentKind {
     ScriptedGreedy(GreedyExploiterBot),
     ScriptedGrandmaster(GrandmasterDfaBot),
     ScriptedDfaRef(DfaReferenceBot),
+    ScriptedR13Punisher(R13AllOutPunisherBot),
     ScriptedMeta(MetaLoadoutBot),
 }
 
@@ -840,6 +841,7 @@ impl EnvSlot {
             19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(slot_seed)),
             21 => OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(slot_seed)),
             22 => OpponentKind::ScriptedDfaRef(DfaReferenceBot::new()),
+            23 => OpponentKind::ScriptedR13Punisher(R13AllOutPunisherBot::new_with_seed(slot_seed)),
             _ => OpponentKind::ExternalPolicy,
         };
         let mut z = slot_seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -974,6 +976,7 @@ impl EnvSlot {
             (19, OpponentKind::ScriptedGreedy(bot)) => bot.reset(),
             (21, OpponentKind::ScriptedGrandmaster(bot)) => bot.reset(),
             (22, OpponentKind::ScriptedDfaRef(bot)) => bot.reset(),
+            (23, OpponentKind::ScriptedR13Punisher(bot)) => bot.reset(),
             (1, _) => self.opponent = OpponentKind::ScriptedMacro(DfaStandardBot::new(false)),
             (2, _) => self.opponent = OpponentKind::ScriptedAgro(DfaStandardBot::new(true)),
             (5, _) => self.opponent = OpponentKind::ScriptedProFarm(ProFarmBot::new()),
@@ -990,6 +993,7 @@ impl EnvSlot {
             (19, _) => self.opponent = OpponentKind::ScriptedGreedy(GreedyExploiterBot::new_with_seed(self.rng_state)),
             (21, _) => self.opponent = OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(self.rng_state)),
             (22, _) => self.opponent = OpponentKind::ScriptedDfaRef(DfaReferenceBot::new()),
+            (23, _) => self.opponent = OpponentKind::ScriptedR13Punisher(R13AllOutPunisherBot::new_with_seed(self.rng_state)),
             (_, OpponentKind::ExternalPolicy) => {}
             _ => self.opponent = OpponentKind::ExternalPolicy,
         }
@@ -1014,6 +1018,10 @@ impl EnvSlot {
             }
             21 => {
                 self.opponent = OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new_with_seed(seed));
+                self.bot_act_buf.clear();
+            }
+            23 => {
+                self.opponent = OpponentKind::ScriptedR13Punisher(R13AllOutPunisherBot::new_with_seed(seed));
                 self.bot_act_buf.clear();
             }
             _ => self.reset_opponent(mode),
@@ -1184,6 +1192,9 @@ impl EnvSlot {
                         OpponentKind::ScriptedDfaRef(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
+                        OpponentKind::ScriptedR13Punisher(bot) => {
+                            bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
+                        }
                         OpponentKind::ScriptedMeta(bot) => {
                             bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                         }
@@ -1270,7 +1281,8 @@ impl EnvSlot {
                 | OpponentKind::ScriptedFarmAllOut(_)
                 | OpponentKind::ScriptedGreedy(_)
                 | OpponentKind::ScriptedGrandmaster(_)
-                | OpponentKind::ScriptedDfaRef(_) => 12,
+                | OpponentKind::ScriptedDfaRef(_)
+                | OpponentKind::ScriptedR13Punisher(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -2075,6 +2087,54 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     31 => META_ROT[(blk * 3 + 2) % META_ROT.len()],               //  1/32 Meta C (TFW/NFM/HFI/NIV)
                     _ => 0,                                                       // 20/32 External Neural
                 }
+            }
+            30 => {
+                // R17 Specialists/Counters High-External Anchor (81.25% External Neural + 18.75% Hard Bot Anchor):
+                //   - 26/32 (81.250%): External neural policies (0) — identical external count to mode=28!
+                //   -  2/32 ( 6.250%): Native DfaReferenceBot (22) — slots 2, 19 (1 even, 1 odd)
+                //   -  2/32 ( 6.250%): R13AllOutPunisherBot (23) — slots 11, 26 (1 odd, 1 even)
+                //   -  1/32 ( 3.125%): ProFarmBot (5) — slot 6 (even)
+                //   -  1/32 ( 3.125%): Rotating Hard Meta Bots [TFW(7), NFM(9), HFI(12), NIV(14)] — slot 23 (odd)
+                // Exact 3-even {2,6,26} / 3-odd {11,19,23} bot-slot parity!
+                const META_ROT: [u8; 4] = [7, 9, 12, 14];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    2 | 19 => 22,                                                 //  2/32 DfaReferenceBot
+                    11 | 26 => 23,                                                //  2/32 R13AllOutPunisherBot
+                    6 => 5,                                                       //  1/32 ProFarmBot
+                    23 => META_ROT[blk % META_ROT.len()],                         //  1/32 TFW/NFM/HFI/NIV
+                    _ => 0,                                                       // 26/32 External Neural
+                }
+            }
+            31 => {
+                // R17 Generalist Diverse Bot + Self-Play Mix (62.50% External Neural + 37.50% Diverse Bot Gauntlet):
+                //   - 20/32 (62.500%): External neural policies (0) — identical external count to mode=29!
+                //   -  3/32 ( 9.375%): Native DfaReferenceBot (22) — slots 2, 11, 27 (1 even, 2 odd)
+                //   -  2/32 ( 6.250%): R13AllOutPunisherBot (23) — slots 18, 21 (1 even, 1 odd)
+                //   -  2/32 ( 6.250%): GrandmasterDfaBot (21) — slots 5, 24 (1 odd, 1 even)
+                //   -  1/32 ( 3.125%): ProFarmBot (5) — slot 8 (even)
+                //   -  1/32 ( 3.125%): Alternating FarmAllOutBot (17) / GreedyExploiterBot (19) — slot 17 (odd)
+                //   -  3/32 ( 9.375%): Rotating Hard Meta Bots [TFW(7), NFM(9), HFI(12), NIV(14)] — slots 14, 28, 31 (2 even, 1 odd)
+                // Exact 6-even {2,8,14,18,24,28} / 6-odd {5,11,17,21,27,31} bot-slot parity!
+                const META_ROT: [u8; 4] = [7, 9, 12, 14];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    2 | 11 | 27 => 22,                                            //  3/32 DfaReferenceBot
+                    18 | 21 => 23,                                                //  2/32 R13AllOutPunisherBot
+                    5 | 24 => 21,                                                 //  2/32 GrandmasterDfaBot
+                    8 => 5,                                                       //  1/32 ProFarmBot
+                    17 => if (blk & 1) == 0 { 17 } else { 19 },                   //  1/32 FAO / Greedy alternating by block
+                    14 => META_ROT[(blk * 3 + 0) % META_ROT.len()],               //  1/32 Meta A (TFW/NFM/HFI/NIV)
+                    28 => META_ROT[(blk * 3 + 1) % META_ROT.len()],               //  1/32 Meta B (TFW/NFM/HFI/NIV)
+                    31 => META_ROT[(blk * 3 + 2) % META_ROT.len()],               //  1/32 Meta C (TFW/NFM/HFI/NIV)
+                    _ => 0,                                                       // 20/32 External Neural
+                }
+            }
+            32 => {
+                // Standalone native Rust R13AllOutPunisherBot (100% bot_id=23, map-agnostic Oracle-powered!)
+                23
             }
             other => other,
         })
@@ -5549,6 +5609,7 @@ impl VecOffsideEnv {
             19 => OpponentKind::ScriptedGreedy(GreedyExploiterBot::new()),
             21 => OpponentKind::ScriptedGrandmaster(GrandmasterDfaBot::new()),
             22 | 26 => OpponentKind::ScriptedDfaRef(DfaReferenceBot::new()),
+            23 | 32 => OpponentKind::ScriptedR13Punisher(R13AllOutPunisherBot::new()),
             _ => OpponentKind::ScriptedProFarm(ProFarmBot::new()),
         };
         let opp_name = match &opp {
@@ -5559,6 +5620,7 @@ impl VecOffsideEnv {
             OpponentKind::ScriptedGreedy(_) => "GreedyExploiterBot",
             OpponentKind::ScriptedGrandmaster(_) => "GrandmasterDfaBot",
             OpponentKind::ScriptedDfaRef(_) => "DfaReferenceBot",
+            OpponentKind::ScriptedR13Punisher(_) => "R13AllOutPunisherBot",
             OpponentKind::ScriptedMeta(b) => b.name(),
             OpponentKind::ExternalPolicy => "External",
         };
@@ -5623,6 +5685,12 @@ impl VecOffsideEnv {
                     OpponentKind::ScriptedGreedy(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ScriptedGrandmaster(b) => b.decide_into(&st, 1, &mut bot_buf),
                     OpponentKind::ScriptedDfaRef(b) => b.decide_into_with_oracle(
+                        &st,
+                        1,
+                        self.v5_oracles.get(map_index % self.map_pool.len()).and_then(|o| o.as_ref()),
+                        &mut bot_buf,
+                    ),
+                    OpponentKind::ScriptedR13Punisher(b) => b.decide_into_with_oracle(
                         &st,
                         1,
                         self.v5_oracles.get(map_index % self.map_pool.len()).and_then(|o| o.as_ref()),
@@ -7720,6 +7788,7 @@ impl EnvSlot {
                         OpponentKind::ScriptedGreedy(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ScriptedGrandmaster(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ScriptedDfaRef(bot) => bot.decide_into_with_oracle(&self.state, 1, oracle_opt, &mut self.bot_act_buf),
+                        OpponentKind::ScriptedR13Punisher(bot) => bot.decide_into_with_oracle(&self.state, 1, oracle_opt, &mut self.bot_act_buf),
                         OpponentKind::ScriptedMeta(bot) => bot.decide_into(&self.state, 1, &mut self.bot_act_buf),
                         OpponentKind::ExternalPolicy => {}
                     }
@@ -7795,7 +7864,8 @@ impl EnvSlot {
                 | OpponentKind::ScriptedFarmAllOut(_)
                 | OpponentKind::ScriptedGreedy(_)
                 | OpponentKind::ScriptedGrandmaster(_)
-                | OpponentKind::ScriptedDfaRef(_) => 12,
+                | OpponentKind::ScriptedDfaRef(_)
+                | OpponentKind::ScriptedR13Punisher(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -7868,6 +7938,9 @@ impl EnvSlot {
                         bot.decide_into(&self.state, 1, &mut self.bot_act_buf);
                     }
                     OpponentKind::ScriptedDfaRef(bot) => {
+                        bot.decide_into_with_oracle(&self.state, 1, oracle_opt, &mut self.bot_act_buf);
+                    }
+                    OpponentKind::ScriptedR13Punisher(bot) => {
                         bot.decide_into_with_oracle(&self.state, 1, oracle_opt, &mut self.bot_act_buf);
                     }
                     OpponentKind::ScriptedMeta(bot) => {
@@ -8054,7 +8127,8 @@ impl EnvSlot {
                 | OpponentKind::ScriptedFarmAllOut(_)
                 | OpponentKind::ScriptedGreedy(_)
                 | OpponentKind::ScriptedGrandmaster(_)
-                | OpponentKind::ScriptedDfaRef(_) => 12,
+                | OpponentKind::ScriptedDfaRef(_)
+                | OpponentKind::ScriptedR13Punisher(_) => 12,
                 OpponentKind::ScriptedMacro(_) | OpponentKind::ScriptedAgro(_) => 6,
                 OpponentKind::ExternalPolicy => 0,
             };
@@ -9477,5 +9551,92 @@ mod tests {
             }
             assert_eq!((even_bots, odd_bots), (6, 6), "mode=29 block {blk} must have exact 6-even/6-odd bot-slot parity");
         }
+    }
+
+    #[test]
+    fn assign_modes_30_31_32_parity_and_counts() {
+        // mode=30 (R17 Specialists/Counters — 26/32 External = 416/512)
+        let modes30 = assign_modes(512, 30);
+        assert_eq!(modes30.len(), 512);
+        let n30_ext = modes30.iter().filter(|&&m| m == 0).count();
+        let n30_dfaref = modes30.iter().filter(|&&m| m == 22).count();
+        let n30_r13p = modes30.iter().filter(|&&m| m == 23).count();
+        let n30_profarm = modes30.iter().filter(|&&m| m == 5).count();
+        let n30_tfw = modes30.iter().filter(|&&m| m == 7).count();
+        let n30_nfm = modes30.iter().filter(|&&m| m == 9).count();
+        let n30_hfi = modes30.iter().filter(|&&m| m == 12).count();
+        let n30_niv = modes30.iter().filter(|&&m| m == 14).count();
+        assert_eq!(n30_ext, 416, "mode=30 must allocate 26/32 = 416/512 external neural slots");
+        assert_eq!(n30_dfaref, 32, "mode=30 must allocate 2/32 = 32/512 DfaReferenceBot slots");
+        assert_eq!(n30_r13p, 32, "mode=30 must allocate 2/32 = 32/512 R13AllOutPunisherBot slots");
+        assert_eq!(n30_profarm, 16, "mode=30 must allocate 1/32 = 16/512 ProFarmBot slots");
+        assert_eq!((n30_tfw, n30_nfm, n30_hfi, n30_niv), (4, 4, 4, 4), "mode=30 must rotate [TFW,NFM,HFI,NIV] evenly");
+        assert_eq!(n30_ext + n30_dfaref + n30_r13p + n30_profarm + n30_tfw + n30_nfm + n30_hfi + n30_niv, 512);
+        for blk in 0..16 {
+            let mut even_bots = 0usize;
+            let mut odd_bots = 0usize;
+            for s in 0..32 {
+                if modes30[blk * 32 + s] != 0 {
+                    if s % 2 == 0 { even_bots += 1; } else { odd_bots += 1; }
+                }
+            }
+            assert_eq!((even_bots, odd_bots), (3, 3), "mode=30 block {blk} must have exact 3-even/3-odd parity");
+        }
+        assert_eq!((modes30[2], modes30[19]), (22, 22));
+        assert_eq!((modes30[11], modes30[26]), (23, 23));
+        assert_eq!(modes30[6], 5);
+        assert_eq!((modes30[23], modes30[32 + 23], modes30[64 + 23], modes30[96 + 23]), (7, 9, 12, 14));
+
+        // mode=31 (R17 Generalist — 20/32 External = 320/512)
+        let modes31 = assign_modes(512, 31);
+        assert_eq!(modes31.len(), 512);
+        let n31_ext = modes31.iter().filter(|&&m| m == 0).count();
+        let n31_dfaref = modes31.iter().filter(|&&m| m == 22).count();
+        let n31_r13p = modes31.iter().filter(|&&m| m == 23).count();
+        let n31_gm = modes31.iter().filter(|&&m| m == 21).count();
+        let n31_profarm = modes31.iter().filter(|&&m| m == 5).count();
+        let n31_fao = modes31.iter().filter(|&&m| m == 17).count();
+        let n31_greedy = modes31.iter().filter(|&&m| m == 19).count();
+        let n31_tfw = modes31.iter().filter(|&&m| m == 7).count();
+        let n31_nfm = modes31.iter().filter(|&&m| m == 9).count();
+        let n31_hfi = modes31.iter().filter(|&&m| m == 12).count();
+        let n31_niv = modes31.iter().filter(|&&m| m == 14).count();
+        assert_eq!(n31_ext, 320, "mode=31 must allocate 20/32 = 320/512 external neural slots");
+        assert_eq!(n31_dfaref, 48, "mode=31 must allocate 3/32 = 48/512 DfaReferenceBot slots");
+        assert_eq!(n31_r13p, 32, "mode=31 must allocate 2/32 = 32/512 R13AllOutPunisherBot slots");
+        assert_eq!(n31_gm, 32, "mode=31 must allocate 2/32 = 32/512 GrandmasterDfaBot slots");
+        assert_eq!(n31_profarm, 16, "mode=31 must allocate 1/32 = 16/512 ProFarmBot slots");
+        assert_eq!((n31_fao, n31_greedy), (8, 8), "mode=31 must alternate FAO/Greedy (8 each)");
+        assert_eq!((n31_tfw, n31_nfm, n31_hfi, n31_niv), (12, 12, 12, 12), "mode=31 must rotate [TFW,NFM,HFI,NIV] evenly");
+        assert_eq!(
+            n31_ext + n31_dfaref + n31_r13p + n31_gm + n31_profarm + n31_fao + n31_greedy + n31_tfw + n31_nfm + n31_hfi + n31_niv,
+            512
+        );
+        for blk in 0..16 {
+            let mut even_bots = 0usize;
+            let mut odd_bots = 0usize;
+            for s in 0..32 {
+                if modes31[blk * 32 + s] != 0 {
+                    if s % 2 == 0 { even_bots += 1; } else { odd_bots += 1; }
+                }
+            }
+            assert_eq!((even_bots, odd_bots), (6, 6), "mode=31 block {blk} must have exact 6-even/6-odd parity");
+        }
+        assert_eq!((modes31[2], modes31[11], modes31[27]), (22, 22, 22));
+        assert_eq!((modes31[18], modes31[21]), (23, 23));
+        assert_eq!((modes31[5], modes31[24]), (21, 21));
+        assert_eq!(modes31[8], 5);
+        assert_eq!((modes31[17], modes31[32 + 17]), (17, 19));
+
+        // mode=32 (Standalone 100% R13AllOutPunisherBot)
+        let modes32 = assign_modes(512, 32);
+        assert_eq!(modes32.len(), 512);
+        assert!(modes32.iter().all(|&m| m == 23), "mode=32 must allocate 100% bot=23 slots");
+
+        // Verify mode=29 stays 100% unchanged!
+        let modes29 = assign_modes(512, 29);
+        assert_eq!(modes29.iter().filter(|&&m| m == 0).count(), 320);
+        assert_eq!(modes29.iter().filter(|&&m| m == 22).count(), 64);
+        assert_eq!(modes29.iter().filter(|&&m| m == 23).count(), 0);
     }
 }

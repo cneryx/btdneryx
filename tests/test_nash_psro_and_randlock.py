@@ -2531,7 +2531,7 @@ def test_r13_startup_pfsp_slot_sampling_avoids_dead_last_ckpt() -> None:
             os.chdir(prev_cwd)
 
         out_txt = stdout_buf.getvalue()
-        assert "[V5-PFSP] Startup slots: slot0=target_a(" in out_txt, out_txt
+        assert "[V5-PFSP] Startup K_sim=" in out_txt and "slots: slot0=target_a(" in out_txt, out_txt
         assert "slot1=target_b(" in out_txt, out_txt
         assert "slot0=v3_s1_u300" not in out_txt and "slot1=v3_s1_u300" not in out_txt, out_txt
 
