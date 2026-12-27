@@ -69,6 +69,7 @@ from rl.train_v5 import (
     _make_bit_masks_24,
     _make_bit_masks_64,
     _make_v5_swap_cols,
+    _set_env_fork_archive_compat,
     _sync_bf16_copy,
     act_v5_batch,
     apply_sim2real_obs_mask as apply_v5_sim2real,
@@ -90,6 +91,7 @@ _SEND_TYPE_INDICES: np.ndarray = np.asarray(
 _WAIT_TYPE_INDICES: np.ndarray = np.asarray([0, 1, 2], dtype=np.int64)
 _FARM_PLACE_IDX: int = V5_ACTION_NAMES.index("PlaceFarm") if "PlaceFarm" in V5_ACTION_NAMES else 4
 _UPG_P1_IDX: int = V5_ACTION_NAMES.index("UpgradeP1") if "UpgradeP1" in V5_ACTION_NAMES else 6
+_ABILITY_IDX: int = V5_ACTION_NAMES.index("Ability") if "Ability" in V5_ACTION_NAMES else 16
 
 
 def _pin_np(shape, torch_dtype: torch.dtype, use_cuda: bool, np_view_dtype=None):
@@ -107,16 +109,18 @@ def _masked_ce_and_acc(
     mask: torch.Tensor,
     targets: torch.Tensor,
     label_smooth: float = 0.0,
+    valid_grad: Optional[torch.Tensor] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Masked cross-entropy and top-1 accuracy with optional legal-only label smoothing:
       target_dist = (1 - eps) * one_hot(target) + eps * (mask / mask.sum())
     Zero probability mass and zero gradient ever leak onto illegal actions.
+    Supports optional per-token burn-in mask `valid_grad` (0.0 on burn-in tokens, 1.0 otherwise).
     """
     masked = logits.float().masked_fill(~mask, -1e9)
     eps = float(max(0.0, min(1.0, label_smooth)))
     if eps <= 0.0:
-        loss = F.cross_entropy(masked, targets)
+        loss_per = F.cross_entropy(masked, targets, reduction="none")
     else:
         log_probs = F.log_softmax(masked, dim=-1)
         mask_f = mask.float()
@@ -125,8 +129,15 @@ def _masked_ce_and_acc(
         one_hot = F.one_hot(targets, num_classes=logits.shape[-1]).float()
         target_dist = (1.0 - eps) * one_hot + eps * smooth_dist
         loss_per = -torch.where(mask, target_dist * log_probs, torch.zeros_like(log_probs)).sum(dim=-1)
+    correct = (masked.argmax(dim=-1) == targets).float()
+    if valid_grad is not None:
+        vg_f = valid_grad.float()
+        denom = vg_f.sum().clamp_min(1.0)
+        loss = (loss_per * vg_f).sum() / denom
+        acc = (correct * vg_f).sum() / denom
+    else:
         loss = loss_per.mean()
-    acc = (masked.argmax(dim=-1) == targets).float().mean()
+        acc = correct.mean()
     return loss, acc
 
 
@@ -260,6 +271,10 @@ def build_dagger_checkpoint_extra(
         "teacher_ckpt": str(args.teacher_ckpt) if str(getattr(args, "teacher_mode", "v4")) == "v4" else "",
         "label_smooth": float(getattr(args, "label_smooth", 0.0)),
         "opp_v5_ckpts": list(getattr(args, "opp_v5_ckpts", None) or []),
+        "fork_archive": str(getattr(args, "fork_archive", "") or ""),
+        "fork_prob": float(getattr(args, "fork_prob", 0.0)),
+        "fork_include_bots": bool(getattr(args, "fork_include_bots", False)),
+        "fork_burnin": int(getattr(args, "fork_burnin", 12)),
         "clone_zero_rl": True,
         "elapsed_s": round(float(elapsed_s), 2),
         "args": args_dict,
@@ -298,6 +313,11 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     disable_reserve = bool(getattr(args, "disable_reserve", True))
     label_smooth = float(getattr(args, "label_smooth", 0.0))
     opp_v5_ckpt_paths = [str(p) for p in (getattr(args, "opp_v5_ckpts", None) or []) if str(p).strip()]
+    fork_archive_path = str(getattr(args, "fork_archive", "") or "").strip()
+    fork_prob = max(0.0, min(1.0, float(getattr(args, "fork_prob", 0.0))))
+    fork_include_bots = bool(getattr(args, "fork_include_bots", False))
+    fork_enabled = bool(fork_archive_path) and fork_prob > 0.0
+    fork_burnin = max(0, int(getattr(args, "fork_burnin", 12))) if fork_enabled else 0
 
     N = int(args.num_envs)
     T = int(args.rollout_steps)
@@ -322,6 +342,30 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     sim_hash_val = str(env.sim_hash())
     ext_p1_idx = np.asarray(env.external_p1_indices(), dtype=np.int64)
     n_ext = int(ext_p1_idx.size)
+
+    fork_snaps_list: List[object] = []
+    if fork_enabled:
+        from scripts.build_fork_archive import load_fork_archive
+
+        fork_snaps, fork_hdr = load_fork_archive(
+            fork_archive_path,
+            expected_sim_hash=(None if args.allow_hash_mismatch else sim_hash_val),
+        )
+        if args.allow_hash_mismatch and str(fork_hdr.get("sim_hash", "")) != str(sim_hash_val):
+            print(
+                f"[WARN] Fork archive sim_hash mismatch for {fork_archive_path}: "
+                f"archive='{fork_hdr.get('sim_hash', '')}' != env='{sim_hash_val}' (--allow-hash-mismatch enabled)",
+                file=sys.stderr,
+                flush=True,
+            )
+        fork_snaps_list = list(fork_snaps)
+        _set_env_fork_archive_compat(env, fork_snaps_list, fork_prob, include_bots=fork_include_bots)
+        print(
+            f"[V5-DAGGER-FORK] Loaded {len(fork_snaps_list)} snaps from {fork_archive_path} "
+            f"(prob={fork_prob:.2f}, include_bots={fork_include_bots}, burnin={fork_burnin}, "
+            f"buckets={fork_hdr.get('buckets', {})})",
+            flush=True,
+        )
 
     if teacher_mode == "dfa_ref" and not hasattr(env, "expert_dfa_ref_v5_labels_into"):
         raise RuntimeError(
@@ -473,6 +517,32 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         map_ids=mids_np,
     )
 
+    is_forked_np = np.zeros((N,), dtype=np.uint8)
+    burnin_rem = np.zeros((N,), dtype=np.int32)
+    if fork_enabled and fork_snaps_list and hasattr(env, "restore_env") and hasattr(env, "extract_obs_v5_into_bf16"):
+        init_eligible = np.arange(N, dtype=np.int64) if fork_include_bots else ext_p1_idx
+        if init_eligible.size > 0:
+            init_fork_rng = np.random.default_rng(int(args.seed) + 7919)
+            init_mask = init_fork_rng.random(int(init_eligible.size)) < fork_prob
+            init_fork_idx = init_eligible[init_mask]
+            if init_fork_idx.size > 0:
+                for ei_i in init_fork_idx.tolist():
+                    fi = int(init_fork_rng.integers(0, len(fork_snaps_list)))
+                    env.restore_env(ei_i, fork_snaps_list[fi])
+                env.extract_obs_v5_into_bf16(
+                    obs0_np, tm0_np, pm0_np,
+                    place_mode="oracle_ptr",
+                    cand_bits_p0=cand0_np,
+                    obs_p1=obs1_np,
+                    type_mask_p1=tm1_np,
+                    ptr_mask_p1=pm1_np,
+                    cand_bits_p1=cand1_np,
+                    map_ids=mids_np,
+                    indices=init_fork_idx,
+                )
+                if fork_burnin > 0:
+                    burnin_rem[init_fork_idx] = fork_burnin
+
     h_tea0 = teacher.init_hidden(N, device, dtype=amp_dtype) if teacher is not None else None
     hc_tea0 = (
         teacher.init_critic_hidden(N, device, dtype=amp_dtype)
@@ -504,9 +574,11 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     buf_tea_val = torch.empty((T, N), dtype=torch.float32, device=device)
     buf_val_mask = (
         torch.zeros((T, N), dtype=torch.float32, device=device)
-        if teacher_mode == "dfa_ref"
+        if (teacher_mode == "dfa_ref" or fork_burnin > 0)
         else None
     )
+    buf_vg = torch.ones((T, N), dtype=torch.float32, device=device) if fork_burnin > 0 else None
+    buf_vg_cpu = np.ones((T, N), dtype=np.bool_) if fork_burnin > 0 else None
 
     buf_tea_at_cpu = np.empty((T, N), dtype=np.int64)
     buf_done_cpu = np.zeros((T, N), dtype=np.bool_)
@@ -608,6 +680,13 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     upd_n_fallbacks += n_fb
 
                 tea_act_hist += np.bincount(tea_at5_np, minlength=V5_NUM_TYPES)
+
+                if fork_burnin > 0:
+                    assert buf_vg_cpu is not None
+                    buf_vg_cpu[t] = burnin_rem <= 0
+                    dec_b = burnin_rem > 0
+                    if dec_b.any():
+                        burnin_rem[dec_b] -= 1
 
                 # 2. V5 student step (synchronizes h_stu/hc_stu along the live trajectory!)
                 out_stu = act_v5_batch(
@@ -784,12 +863,18 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     awake_p1=aw1_np,
                     dt_p1=dt1_np,
                     map_ids=mids_np,
+                    is_forked_out=(is_forked_np if fork_enabled else None),
                     force_wake=(t == T - 1),
                 )
 
                 d0_bool = done_np > 0.5
                 buf_done_cpu[t] = d0_bool
                 if d0_bool.any():
+                    if fork_burnin > 0:
+                        fk_d = d0_bool & (is_forked_np > 0)
+                        nf_d = d0_bool & (is_forked_np == 0)
+                        burnin_rem[fk_d] = fork_burnin
+                        burnin_rem[nf_d] = 0
                     d0_g = torch.from_numpy(d0_bool).to(device, non_blocking=use_cuda)
                     if h_tea0 is not None:
                         h_tea0[:, d0_g, :] = 0.0
@@ -816,14 +901,30 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                         buf_win_cpu[t, ei] = outcome_f
                         ep_wins_w.append(outcome_f)
 
+        # Copy fork burn-in valid_grad mask to GPU and combine with critic valid mask
+        vg_cpu_flat = None
+        if fork_burnin > 0:
+            assert buf_vg is not None and buf_vg_cpu is not None
+            vg_f32_np = buf_vg_cpu.astype(np.float32)
+            buf_vg.copy_(torch.from_numpy(vg_f32_np).to(device, non_blocking=use_cuda))
+            vg_cpu_flat = buf_vg_cpu.reshape(-1)
+
         # In dfa_ref mode, build exact MC finished-episode win-outcome targets for the privileged critic
+        # (and intersect with fork burn-in mask so burn-in tokens NEVER contribute to critic BCE!)
         val_mask_cpu_flat = None
         if teacher_mode == "dfa_ref":
             assert buf_val_mask is not None
             mc_targets_np, mc_valid_np = compute_mc_win_targets(buf_done_cpu, buf_win_cpu)
+            if fork_burnin > 0:
+                assert buf_vg_cpu is not None
+                mc_valid_np = mc_valid_np * buf_vg_cpu.astype(np.float32)
             buf_tea_val.copy_(torch.from_numpy(mc_targets_np).to(device, non_blocking=use_cuda))
             buf_val_mask.copy_(torch.from_numpy(mc_valid_np).to(device, non_blocking=use_cuda))
             val_mask_cpu_flat = mc_valid_np.reshape(-1)
+        elif fork_burnin > 0:
+            assert buf_val_mask is not None and buf_vg is not None and buf_vg_cpu is not None
+            buf_val_mask.copy_(buf_vg)
+            val_mask_cpu_flat = buf_vg_cpu.astype(np.float32).reshape(-1)
 
         # ---- Pure Supervised DAgger Update (ZERO RL!) ----
         for pg in opt_actor.param_groups:
@@ -844,6 +945,7 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         ta1_flat = buf_tea_a1.view(-1)
         tval_flat = buf_tea_val.view(-1)
         vmask_flat = buf_val_mask.view(-1) if buf_val_mask is not None else None
+        vg_flat = buf_vg.view(-1) if buf_vg is not None else None
         tat_cpu_flat = buf_tea_at_cpu.reshape(-1)
 
         student.train()
@@ -876,17 +978,28 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 idst_t = plan_idst_pin[:n_init].to(device) if n_init > 0 else None
 
                 at_mb_cpu = tat_cpu_flat[f_src_np]
-                ptr_loc_np = np.flatnonzero(
-                    (at_mb_cpu >= V5_PTR_TYPE_START) & (at_mb_cpu < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
-                )
-                pl_loc_np = np.flatnonzero((at_mb_cpu >= 3) & (at_mb_cpu <= 5))
-                nw_loc_np = np.flatnonzero(at_mb_cpu > 0)
+                if fork_burnin > 0 and vg_cpu_flat is not None:
+                    vg_mb_cpu = vg_cpu_flat[f_src_np]
+                    if float(vg_mb_cpu.sum()) < 0.5:
+                        continue
+                    ptr_loc_np = np.flatnonzero(
+                        vg_mb_cpu & (at_mb_cpu >= V5_PTR_TYPE_START) & (at_mb_cpu < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
+                    )
+                    pl_loc_np = np.flatnonzero(vg_mb_cpu & (at_mb_cpu >= 3) & (at_mb_cpu <= 5))
+                    nw_loc_np = np.flatnonzero(vg_mb_cpu & (at_mb_cpu > 0))
+                else:
+                    ptr_loc_np = np.flatnonzero(
+                        (at_mb_cpu >= V5_PTR_TYPE_START) & (at_mb_cpu < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
+                    )
+                    pl_loc_np = np.flatnonzero((at_mb_cpu >= 3) & (at_mb_cpu <= 5))
+                    nw_loc_np = np.flatnonzero(at_mb_cpu > 0)
 
                 obs_priv = obs_flat.index_select(0, f_idx)
                 obs_act = apply_v5_sim2real(obs_priv, v5_s2r_mask if use_cuda else v5_s2r_mask_f32)
                 tm_p = tm_flat.index_select(0, f_idx)
                 tat_p = tat_flat.index_select(0, f_idx)
                 tval_p = tval_flat.index_select(0, f_idx)
+                vg_p = vg_flat.index_select(0, f_idx) if vg_flat is not None else None
                 ms_p = (
                     map_summaries_gpu.index_select(0, mi_flat.index_select(0, f_idx))
                     if map_summary_dim > 0
@@ -910,7 +1023,9 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     use_bf16=use_cuda,
                     map_summary=ms_p,
                 )
-                ce_type, acc_type = _masked_ce_and_acc(t_logits, tm_p, tat_p, label_smooth=label_smooth)
+                ce_type, acc_type = _masked_ce_and_acc(
+                    t_logits, tm_p, tat_p, label_smooth=label_smooth, valid_grad=vg_p
+                )
                 total_loss = ce_type
 
                 if nw_loc_np.size > 0:
@@ -1027,6 +1142,7 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
             tot_tea = float(max(int(tea_act_hist.sum()), 1))
             farm_pct = 100.0 * float(tea_act_hist[_FARM_PLACE_IDX]) / tot_tea
             upgp1_pct = 100.0 * float(tea_act_hist[_UPG_P1_IDX]) / tot_tea
+            gz_pct = 100.0 * float(tea_act_hist[_ABILITY_IDX]) / tot_tea
             send_pct = 100.0 * float(tea_act_hist[_SEND_TYPE_INDICES].sum()) / tot_tea
             wait_pct = 100.0 * float(tea_act_hist[_WAIT_TYPE_INDICES].sum()) / tot_tea
             fb_str = f" fb={upd_n_fallbacks}" if upd_n_fallbacks > 0 else ""
@@ -1035,7 +1151,7 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 f"[DAGGER {upd:3d}/{args.updates}] beta={beta:.2f} lr={cur_lr:.1e} "
                 f"| CE(t/ptr/cand)={ce_t_v:.4f}/{ce_ptr_v:.4f}/{ce_cand_v:.4f} VF_BCE={bce_vf_v:.4f} "
                 f"| Acc(all/nw/ptr/cand)={acc_t_v:5.1f}/{acc_nw_v:5.1f}/{acc_ptr_v:5.1f}/{acc_cand_v:5.1f}% "
-                f"| Tea(Farm/UpgP1/Send/Wait)={farm_pct:.2f}/{upgp1_pct:.2f}/{send_pct:.2f}/{wait_pct:.1f}%{fb_str} "
+                f"| ForkP={fork_prob:.2f} Tea(Farm/UpgP1/GZ/Send/Wait)={farm_pct:.2f}/{upgp1_pct:.2f}/{gz_pct:.2f}/{send_pct:.2f}/{wait_pct:.1f}%{fb_str} "
                 f"| RollWR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | dt={dt_u:.2f}s tot={el:.1f}s",
                 flush=True,
             )
@@ -1118,6 +1234,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--no-disable-reserve", action="store_false", dest="disable_reserve", help="Allow Reserve actions")
     p.add_argument("--sim2real", action="store_true", default=True)
     p.add_argument("--no-sim2real", action="store_false", dest="sim2real")
+    p.add_argument("--fork-archive", default="", help="Optional path to stratified .btdbarch replay-fork archive (e.g. R16-R28 forks)")
+    p.add_argument("--fork-prob", type=float, default=0.0, help="Probability of forking from archive on episode reset (default: 0.0)")
+    p.add_argument("--fork-include-bots", action="store_true", help="Pass include_bots=True to env.set_fork_archive so bot-mode slots fork too")
+    p.add_argument("--fork-burnin", type=int, default=12, help="Mask out first N decision steps after a fork reset from actor CE and critic BCE loss")
     p.add_argument("--teacher-greedy", action="store_true")
     p.add_argument("--allow-hash-mismatch", action="store_true")
     p.add_argument("--seed", type=int, default=42)

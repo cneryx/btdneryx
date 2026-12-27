@@ -2157,6 +2157,29 @@ fn assign_modes(num_envs: usize, mode: u8) -> Vec<u8> {
                     _ => 0,                                                       // 16/32 External Neural
                 }
             }
+            34 => {
+                // Offside Farm-Mastery 32-Slot Mix (62.50% External Neural + 37.50% Hardened Farm/R13/Meta Mix):
+                //   - 20/32 (62.500%): External neural policies (0) — 10 even, 10 odd
+                //   -  5/32 (15.625%): Hardened DfaReferenceBot (22) — slots 1, 6, 13, 20, 27 (2 even, 3 odd)
+                //   -  2/32 ( 6.250%): Hardened R13AllOutPunisherBot (23) — slots 4, 19 (1 even, 1 odd)
+                //   -  2/32 ( 6.250%): Diverse DFA: slot 10 (even) GM(21)/Greedy(19); slot 25 (odd) ProFarm(5)/FAO(17)
+                //   -  3/32 ( 9.375%): Weighted Hard Meta [TFW(7), NFM(9), NIV(14), HFI(12), TFW(7), NFM(9), NFI(6), CBM(11)]
+                //                      at slots 14, 22, 31 (2 even, 1 odd)
+                // Exact 6-even {4,6,10,14,20,22} / 6-odd {1,13,19,25,27,31} bot-slot parity per 32-env block!
+                const META_ROT: [u8; 8] = [7, 9, 14, 12, 7, 9, 6, 11];
+                let slot = i % 32;
+                let blk = i / 32;
+                match slot {
+                    1 | 6 | 13 | 20 | 27 => 22,                                   //  5/32 DfaReferenceBot
+                    4 | 19 => 23,                                                 //  2/32 R13AllOutPunisherBot
+                    10 => if (blk & 1) == 0 { 21 } else { 19 },                   //  1/32 GM / Greedy alternating
+                    25 => if (blk & 1) == 0 { 5 } else { 17 },                    //  1/32 ProFarm / FAO alternating
+                    14 => META_ROT[(blk * 3 + 0) % META_ROT.len()],               //  1/32 Weighted Hard Meta A
+                    22 => META_ROT[(blk * 3 + 1) % META_ROT.len()],               //  1/32 Weighted Hard Meta B
+                    31 => META_ROT[(blk * 3 + 2) % META_ROT.len()],               //  1/32 Weighted Hard Meta C
+                    _ => 0,                                                       // 20/32 External Neural
+                }
+            }
             other => other,
         })
         .collect()
@@ -9984,6 +10007,92 @@ mod tests {
                 }
             }
             assert_eq!((even_bots, odd_bots), (8, 8), "mode=33 block {blk} must have exact 8-even/8-odd bot-slot parity");
+        }
+    }
+
+    #[test]
+    fn mode34_offside_farm_mastery_slot_distribution_parity_and_10bot_coverage() {
+        let modes34 = assign_modes(512, 34);
+        assert_eq!(modes34.len(), 512);
+
+        let count = |id: u8| modes34.iter().filter(|&&m| m == id).count();
+        let n_ext = count(0);
+        let n_dfaref = count(22);
+        let n_r13p = count(23);
+        let n_gm = count(21);
+        let n_greedy = count(19);
+        let n_profarm = count(5);
+        let n_fao = count(17);
+        let n_tfw = count(7);
+        let n_nfm = count(9);
+        let n_niv = count(14);
+        let n_hfi = count(12);
+        let n_nfi = count(6);
+        let n_cbm = count(11);
+
+        assert_eq!(n_ext, 320, "mode=34 must allocate 20/32 = 320/512 external neural slots");
+        assert_eq!(n_dfaref, 80, "mode=34 must allocate 5/32 = 80/512 DfaReferenceBot slots");
+        assert_eq!(n_r13p, 32, "mode=34 must allocate 2/32 = 32/512 R13AllOutPunisherBot slots");
+        assert_eq!((n_gm, n_greedy), (8, 8), "mode=34 slot 10 must alternate GM(21)/Greedy(19)");
+        assert_eq!((n_profarm, n_fao), (8, 8), "mode=34 slot 25 must alternate ProFarm(5)/FAO(17)");
+        assert_eq!(
+            (n_tfw, n_nfm, n_niv, n_hfi, n_nfi, n_cbm),
+            (12, 12, 6, 6, 6, 6),
+            "mode=34 must rotate weighted META_ROT [7,9,14,12,7,9,6,11] cleanly across 48 meta slots"
+        );
+        assert_eq!(
+            n_ext + n_dfaref + n_r13p + n_gm + n_greedy + n_profarm + n_fao + n_tfw + n_nfm + n_niv + n_hfi + n_nfi + n_cbm,
+            512
+        );
+
+        // Verify build_external_p1_maps marks exact 20/32 = 320/512 external slots
+        let (ext_mask, ext_indices, slot_to_ext) = build_external_p1_maps(&modes34);
+        assert_eq!(ext_indices.len(), 320);
+        for (i, &m) in modes34.iter().enumerate() {
+            assert_eq!(ext_mask[i], m == 0);
+            if m == 0 {
+                assert_ne!(slot_to_ext[i], usize::MAX);
+            } else {
+                assert_eq!(slot_to_ext[i], usize::MAX);
+            }
+        }
+
+        // Exact 6-even {4,6,10,14,20,22} / 6-odd {1,13,19,25,27,31} bot-slot parity per 32-env block
+        // (and 10-even / 10-odd external neural parity)
+        let expected_even_bots = [4usize, 6, 10, 14, 20, 22];
+        let expected_odd_bots = [1usize, 13, 19, 25, 27, 31];
+        for blk in 0..16 {
+            let mut even_bot_slots = Vec::new();
+            let mut odd_bot_slots = Vec::new();
+            let mut even_ext = 0usize;
+            let mut odd_ext = 0usize;
+            for s in 0..32 {
+                if modes34[blk * 32 + s] != 0 {
+                    if s % 2 == 0 { even_bot_slots.push(s); } else { odd_bot_slots.push(s); }
+                } else if s % 2 == 0 {
+                    even_ext += 1;
+                } else {
+                    odd_ext += 1;
+                }
+            }
+            assert_eq!(even_bot_slots, expected_even_bots, "mode=34 block {blk} even bot slots mismatch");
+            assert_eq!(odd_bot_slots, expected_odd_bots, "mode=34 block {blk} odd bot slots mismatch");
+            assert_eq!((even_ext, odd_ext), (10, 10), "mode=34 block {blk} must have 10-even/10-odd external parity");
+        }
+
+        // Verify exact slot assignments in block 0 & block 1 and 100% 10-Bot (+2 extra) coverage across blocks
+        for &s in &[1usize, 6, 13, 20, 27] {
+            assert_eq!(modes34[s], 22);
+        }
+        assert_eq!((modes34[4], modes34[19]), (23, 23));
+        assert_eq!((modes34[10], modes34[32 + 10]), (21, 19));
+        assert_eq!((modes34[25], modes34[32 + 25]), (5, 17));
+        assert_eq!((modes34[14], modes34[22], modes34[31]), (7, 9, 14));
+        assert_eq!((modes34[32 + 14], modes34[32 + 22], modes34[32 + 31]), (12, 7, 9));
+        assert_eq!((modes34[64 + 14], modes34[64 + 22], modes34[64 + 31]), (6, 11, 7));
+
+        for &bot_id in &[5u8, 6, 7, 9, 11, 12, 14, 17, 19, 21, 22, 23] {
+            assert!(count(bot_id) > 0, "mode=34 must cover bot_id={bot_id} across blocks");
         }
     }
 

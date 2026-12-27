@@ -1165,6 +1165,22 @@ def compute_masked_kl_anchor(
     return kl_per.mean()
 
 
+def build_kl_anchor_valid_mask(
+    obs: torch.Tensor,
+    max_round: int,
+    valid_grad: Optional[torch.Tensor] = None,
+) -> Optional[torch.Tensor]:
+    """
+    Combines optional GRU burn-in mask `valid_grad` with a per-token round cap (`round <= max_round`).
+    Zero overhead when `max_round <= 0` (returns `valid_grad` unchanged).
+    Uses exact `round = round(obs[:, 0] * 40.0)` matching `crates/btdb-sim/src/obs.rs` (`out[0] = round / 40.0`).
+    """
+    if int(max_round) <= 0:
+        return valid_grad
+    round_mask = (torch.round(obs[:, 0].float() * 40.0) <= float(max_round)).float()
+    return round_mask if valid_grad is None else (valid_grad * round_mask)
+
+
 def compute_type_explore_eps(
     upd_step: int,
     eps_start: float,
@@ -2890,6 +2906,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_coef_end = max(0.0, float(getattr(args, "kl_anchor_coef_end", 0.0)))
     kl_anchor_anneal_end = int(getattr(args, "kl_anchor_anneal_end", 0))
     kl_anchor_reverse = bool(getattr(args, "kl_anchor_reverse", False))
+    kl_anchor_max_round = max(0, int(getattr(args, "kl_anchor_max_round", 0)))
     if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
     kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
@@ -2913,13 +2930,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
             p_anc.requires_grad_(False)
         if use_cuda:
             anchor_model.gru.flatten_parameters()
+        max_r_str = f" max_r={kl_anchor_max_round}" if kl_anchor_max_round > 0 else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
             f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}",
             flush=True,
         )
 
@@ -6198,12 +6216,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 kl_anchor_loss = None
                 if cur_kl_anchor_coef > 0.0 and anc_tl_flat is not None:
                     anc_tl_p = anc_tl_flat.index_select(0, f_idx)
+                    kla_vg_p = build_kl_anchor_valid_mask(obs_p_priv, kl_anchor_max_round, vg_p)
                     kl_anchor_loss = compute_masked_kl_anchor(
                         t_logits,
                         anc_tl_p,
                         tm_p,
                         reverse=kl_anchor_reverse,
-                        valid_grad=vg_p,
+                        valid_grad=kla_vg_p,
                         n_vg=n_vg,
                     )
 
@@ -6753,6 +6772,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--kl-anchor-coef-end", type=float, default=0.0, help="Final KL-to-anchor coefficient at and after --kl-anchor-anneal-end (default: 0.0)")
     p.add_argument("--kl-anchor-anneal-end", type=int, default=0, help="Update index where KL-to-anchor reaches --kl-anchor-coef-end (<=0 defaults to --updates)")
     p.add_argument("--kl-anchor-reverse", action="store_true", default=False, help="Use Reverse KL KL(pi_cur || pi_anchor) instead of default mode-covering Forward KL KL(pi_anchor || pi_cur)")
+    p.add_argument("--kl-anchor-max-round", type=int, default=0, help="Optional max round (inclusive) to apply KL-to-anchor penalty; tokens with round > max_round get 0.0 KL-anchor loss (0 = all rounds)")
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
     p.add_argument("--disable-reserve", action="store_true", default=True, help="Mask out V5 Reserve actions 18..=23 (default: True)")

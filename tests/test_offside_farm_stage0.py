@@ -10,6 +10,8 @@ Run strictly on CPU with `CUDA_VISIBLE_DEVICES=""`.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import py_compile
@@ -51,6 +53,7 @@ from rl.train_v5 import (
     V5_ORACLE_K_DEFAULT,
     V5_PTR_TYPE_START,
     V5DFAGruPolicy,
+    build_kl_anchor_valid_mask,
     compute_kl_anchor_coef,
     compute_masked_kl_anchor,
     load_v5_model,
@@ -564,7 +567,257 @@ def test_clone_dfa_ref_dagger_e2e_with_mixed_dmap_opp_v5_ckpts() -> None:
 
 
 # =============================================================================
-# 5. Syntax Compilation Check on All Stage 0B Owned Files
+# 5. Stage 2.0B: DAgger R16-R28 Fork Support & Optional KL-Anchor Round Cap
+# =============================================================================
+
+
+def test_clone_dfa_ref_fork_archive_and_burnin_e2e_cpu() -> None:
+    """
+    1-update CPU E2E smoke test for `rl/clone_v4_to_v5.py` with:
+      - `--teacher-mode dfa_ref --map-summary-dim 48`
+      - `--fork-archive data/fork_archives/offside_v2026_4_r16_28_train.btdbarch`
+      - `--fork-prob 0.50 --fork-include-bots --fork-burnin 2 --allow-hash-mismatch`
+    Also unit-tests `_masked_ce_and_acc(..., valid_grad=...)` zero-gradient burn-in masking.
+    """
+    # 5a. Unit check: _masked_ce_and_acc burn-in mask zeros out loss & gradient on masked rows
+    torch.manual_seed(41)
+    B, A = 4, V5_NUM_TYPES
+    mask = torch.zeros((B, A), dtype=torch.bool)
+    mask[:, [0, 4, 6]] = True
+    targets = torch.tensor([4, 6, 0, 4], dtype=torch.long)
+    vg = torch.tensor([1.0, 0.0, 1.0, 0.0], dtype=torch.float32)
+
+    for eps in (0.0, 0.03):
+        logits = torch.randn((B, A), dtype=torch.float32, requires_grad=True)
+        loss_vg, acc_vg = _masked_ce_and_acc(logits, mask, targets, label_smooth=eps, valid_grad=vg)
+        loss_vg.backward()
+        assert logits.grad is not None and torch.isfinite(logits.grad).all()
+        # Masked-out burn-in rows (1 and 3) must receive exact 0.0 gradient
+        assert float(logits.grad[[1, 3]].abs().max().item()) == 0.0
+        # Active rows (0 and 2) must match computing on rows [0, 2] alone
+        loss_ref, acc_ref = _masked_ce_and_acc(logits.detach()[[0, 2]], mask[[0, 2]], targets[[0, 2]], label_smooth=eps)
+        assert abs(float(loss_vg.item()) - float(loss_ref.item())) < 1e-6
+        assert abs(float(acc_vg.item()) - float(acc_ref.item())) < 1e-6
+
+    # 5b. 1-update CPU E2E smoke test with real R16-R28 fork archive
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    arch_abs = str(REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_train.btdbarch")
+    assert Path(arch_abs).exists(), f"Expected fork archive at {arch_abs}"
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+
+    with tempfile.TemporaryDirectory() as td:
+        out_ckpt = Path(td) / "dagger_fork_d48.pt"
+        args = clone_parse_args(
+            [
+                "--teacher-mode", "dfa_ref",
+                "--map-summary-dim", "48",
+                "--label-smooth", "0.03",
+                "--fork-archive", arch_abs,
+                "--fork-prob", "0.50",
+                "--fork-include-bots",
+                "--fork-burnin", "2",
+                "--allow-hash-mismatch",
+                "--out", str(out_ckpt),
+                "--tag", "test_dagger_fork_d48",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--num-envs", "8",
+                "--rollout-steps", "6",
+                "--mode", "22",
+                "--updates", "1",
+                "--epochs", "1",
+                "--minibatches", "2",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--device", "cpu",
+                "--log-every", "1",
+                "--save-every", "1",
+                "--seed", "88",
+            ]
+        )
+        assert args.fork_archive == arch_abs
+        assert abs(args.fork_prob - 0.50) < 1e-9
+        assert args.fork_include_bots is True
+        assert args.fork_burnin == 2
+
+        stdout_buf = io.StringIO()
+        with contextlib.redirect_stdout(stdout_buf):
+            run_dagger_clone(args)
+        out_txt = stdout_buf.getvalue()
+        assert "[V5-DAGGER-FORK] Loaded" in out_txt, out_txt
+        assert "ForkP=0.50 Tea(Farm/UpgP1/GZ/Send/Wait)=" in out_txt, out_txt
+
+        assert out_ckpt.exists(), "Fork DAgger output checkpoint was not saved!"
+        reloaded, ck = load_v5_model(str(out_ckpt), torch.device("cpu"), expected_sim_hash=sim_h)
+        assert reloaded.map_summary_dim == CAND_MAP_SUMMARY_DIM == 48
+        assert ck["teacher_mode"] == "dfa_ref"
+        assert abs(float(ck["fork_prob"]) - 0.50) < 1e-9
+        assert bool(ck["fork_include_bots"]) is True
+        assert int(ck["fork_burnin"]) == 2
+
+
+def test_kl_anchor_max_round_mask_and_e2e_cpu() -> None:
+    """
+    Verifies `--kl-anchor-max-round 15`:
+      - Tokens with `round > 15` contribute exact `0.0` to `kl_anchor_loss` and `0.0` gradient
+      - Tokens with `round <= 15` apply full Forward KL (in both fp32 and bf16 obs!)
+      - Zero overhead (`returns valid_grad unchanged`) when `max_round == 0`
+      - E2E CPU `run_v5_training` logs `max_r=15`, applies KL on R1..R15, and zeros KL on R16..R28 forks.
+    """
+    torch.manual_seed(91)
+    B, A = 6, V5_NUM_TYPES
+    rounds = torch.tensor([1.0, 12.0, 15.0, 16.0, 22.0, 28.0], dtype=torch.float32)
+
+    # 6a. Exact fp32 & bf16 round-mask check (including R15/R16 boundary where 16/40 = 0.4 rounds in bf16!)
+    for dt in (torch.float32, torch.bfloat16):
+        obs = torch.zeros((B, V5_OBS_DIM), dtype=dt)
+        obs[:, 0] = (rounds / 40.0).to(dt)
+        vg_in = torch.tensor([1.0, 0.0, 1.0, 1.0, 1.0, 0.0], dtype=torch.float32)
+
+        # max_round=0 -> exact identity passthrough (zero overhead)
+        assert build_kl_anchor_valid_mask(obs, 0, vg_in) is vg_in
+        assert build_kl_anchor_valid_mask(obs, 0, None) is None
+
+        # max_round=15 without burn-in -> [1, 1, 1, 0, 0, 0]
+        m15 = build_kl_anchor_valid_mask(obs, 15, None)
+        assert m15 is not None and m15.tolist() == [1.0, 1.0, 1.0, 0.0, 0.0, 0.0], (dt, m15.tolist())
+
+        # max_round=16 without burn-in -> [1, 1, 1, 1, 0, 0] (verifies bf16 rounding tolerance on 16/40!)
+        m16 = build_kl_anchor_valid_mask(obs, 16, None)
+        assert m16 is not None and m16.tolist() == [1.0, 1.0, 1.0, 1.0, 0.0, 0.0], (dt, m16.tolist())
+
+        # Intersected with burn-in vg_in -> [1, 0, 1, 0, 0, 0]
+        m15_vg = build_kl_anchor_valid_mask(obs, 15, vg_in)
+        assert m15_vg is not None and m15_vg.tolist() == [1.0, 0.0, 1.0, 0.0, 0.0, 0.0], (dt, m15_vg.tolist())
+
+    # 6b. Gradient & loss check with compute_masked_kl_anchor
+    obs_bf = torch.zeros((B, V5_OBS_DIM), dtype=torch.bfloat16)
+    obs_bf[:, 0] = (rounds / 40.0).to(torch.bfloat16)
+    t_mask = torch.zeros((B, A), dtype=torch.bool)
+    t_mask[:, [0, 4, 16]] = True
+    anc_logits = torch.zeros((B, A), dtype=torch.float32)
+    anc_logits[:, 4] = 3.5   # strong anchor preference on PlaceFarm
+    cur_logits = torch.zeros((B, A), dtype=torch.float32)
+    cur_logits[:, 0] = 3.5   # current strongly prefers Wait1
+    cur_logits.requires_grad_(True)
+
+    kla_mask = build_kl_anchor_valid_mask(obs_bf, 15, None)
+    kl_loss = compute_masked_kl_anchor(cur_logits, anc_logits, t_mask, reverse=False, valid_grad=kla_mask, n_vg=float(B))
+    assert torch.isfinite(kl_loss) and float(kl_loss.item()) > 1.0
+    kl_loss.backward()
+    assert cur_logits.grad is not None and torch.isfinite(cur_logits.grad).all()
+    # Rows 3, 4, 5 (rounds 16, 22, 28) MUST have exact 0.0 gradient!
+    assert float(cur_logits.grad[3:].abs().max().item()) == 0.0
+    # Rows 0, 1, 2 (rounds 1, 12, 15) MUST receive full Forward KL gradient pushing PlaceFarm UP!
+    assert float(cur_logits.grad[:3, 4].max().item()) < -0.1
+
+    # When ALL tokens have round > 15, kl_loss is exact 0.0
+    obs_late = torch.zeros((3, V5_OBS_DIM), dtype=torch.bfloat16)
+    obs_late[:, 0] = (torch.tensor([16.0, 22.0, 28.0]) / 40.0).to(torch.bfloat16)
+    kl_late = compute_masked_kl_anchor(
+        cur_logits.detach()[3:],
+        anc_logits[3:],
+        t_mask[3:],
+        reverse=False,
+        valid_grad=build_kl_anchor_valid_mask(obs_late, 15, None),
+        n_vg=3.0,
+    )
+    assert float(kl_late.item()) == 0.0
+
+    # 6c. E2E CPU `run_v5_training` with `--kl-anchor-max-round 15`
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    arch_abs = str(REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_train.btdbarch")
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+
+    from scripts.build_fork_archive import load_fork_archive
+
+    r16_snaps, _ = load_fork_archive(arch_abs, expected_sim_hash=None)
+    assert len(r16_snaps) > 0
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        init_ckpt = td_p / "init_d48.pt"
+        anchor_ckpt = td_p / "anchor_d48.pt"
+        _make_mini_ckpt(init_ckpt, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=121)
+        _make_mini_ckpt(anchor_ckpt, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=242)
+
+        def _make_args(save_sub: str, max_r: int):
+            sdir = td_p / save_sub
+            return (
+                v5_parse_args(
+                    [
+                        "--device", "cpu",
+                        "--data-dir", data_abs,
+                        "--map-paths", map_abs,
+                        "--spatial-arch", "oracle_ptr",
+                        "--map-summary-dim", str(CAND_MAP_SUMMARY_DIM),
+                        "--init-ckpt", str(init_ckpt),
+                        "--kl-anchor-ckpt", str(anchor_ckpt),
+                        "--kl-anchor-coef", "0.04",
+                        "--kl-anchor-coef-end", "0.04",
+                        "--kl-anchor-max-round", str(max_r),
+                        "--save-dir", str(sdir),
+                        "--log-jsonl", str(sdir / "train_metrics.jsonl"),
+                        "--num-envs", "8",
+                        "--rollout-steps", "4",
+                        "--updates", "1",
+                        "--minibatches", "2",
+                        "--ppo-epochs", "1",
+                        "--hidden", "64",
+                        "--gru-dim", "32",
+                        "--ptr-dim", "16",
+                        "--mode", "22",
+                        "--sim2real",
+                        "--search-every", "0",
+                        "--log-every", "1",
+                        "--save-every", "1",
+                        "--seed", "109",
+                    ]
+                ),
+                sdir / "train_metrics.jsonl",
+            )
+
+        prev_cwd = os.getcwd()
+        try:
+            os.chdir(td_p)
+            # Case 1: Normal R1 start with --kl-anchor-max-round 15 -> logs max_r=15 and applies Forward KL (> 0)
+            args_r1, jsonl_r1 = _make_args("run_maxr15_r1", 15)
+            buf_r1 = io.StringIO()
+            with contextlib.redirect_stdout(buf_r1):
+                run_v5_training(args_r1)
+            assert "max_r=15" in buf_r1.getvalue(), buf_r1.getvalue()
+            rows_r1 = [json.loads(ln) for ln in jsonl_r1.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert len(rows_r1) == 1 and float(rows_r1[0]["kl_anchor"]) > 0.0, rows_r1
+
+            # Case 2: All envs restored into R16-R28 snapshot with --kl-anchor-max-round 15 -> exact 0.0 kl_anchor!
+            real_cls = btdb_env.VecOffsideEnv
+
+            class _R16EnvProxy:
+                def __init__(self, *a, **kw):
+                    self._inner = real_cls(*a, **kw)
+
+                def __getattr__(self, name):
+                    return getattr(self._inner, name)
+
+                def reset_v5_into_bf16(self, *a, **kw):
+                    self._inner.reset_v5_into_bf16(*a, **kw)
+                    self._inner.restore_all_from_snapshot(r16_snaps[0])
+                    self._inner.extract_obs_v5_into_bf16(*a, **kw)
+
+            args_late, jsonl_late = _make_args("run_maxr15_late", 15)
+            with mock.patch.object(btdb_env, "VecOffsideEnv", side_effect=_R16EnvProxy):
+                run_v5_training(args_late)
+            rows_late = [json.loads(ln) for ln in jsonl_late.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert len(rows_late) == 1 and float(rows_late[0]["kl_anchor"]) == 0.0, rows_late
+        finally:
+            os.chdir(prev_cwd)
+
+
+# =============================================================================
+# 6. Syntax Compilation Check on All Stage 0B / 2.0B Owned Files
 # =============================================================================
 
 
@@ -583,5 +836,7 @@ if __name__ == "__main__":
     test_train_v5_kl_anchor_and_randlock_no_obs_flag_e2e_cpu()
     test_clone_label_smoothing_sanitizer_mc_critic_and_dmap48_schema()
     test_clone_dfa_ref_dagger_e2e_with_mixed_dmap_opp_v5_ckpts()
+    test_clone_dfa_ref_fork_archive_and_burnin_e2e_cpu()
+    test_kl_anchor_max_round_mask_and_e2e_cpu()
     test_stage0b_py_compile()
-    print("[OK] All Stage 0B tests passed!", flush=True)
+    print("[OK] All Stage 0B & Stage 2.0B tests passed!", flush=True)
