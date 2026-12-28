@@ -23,13 +23,14 @@ purely via supervised online stateful DAgger:
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import os
 import sys
 import time
 from collections import deque
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -94,6 +95,7 @@ _SEND_TYPE_INDICES: np.ndarray = np.asarray(
 _WAIT_TYPE_INDICES: np.ndarray = np.asarray([0, 1, 2], dtype=np.int64)
 _FARM_PLACE_IDX: int = V5_ACTION_NAMES.index("PlaceFarm") if "PlaceFarm" in V5_ACTION_NAMES else 4
 _UPG_P1_IDX: int = V5_ACTION_NAMES.index("UpgradeP1") if "UpgradeP1" in V5_ACTION_NAMES else 6
+_UPG_P1_VERB_IDX: int = _UPG_P1_IDX - V5_PTR_TYPE_START
 _UPG_P2_IDX: int = V5_ACTION_NAMES.index("UpgradeP2") if "UpgradeP2" in V5_ACTION_NAMES else 7
 _UPG_P2_VERB_IDX: int = _UPG_P2_IDX - V5_PTR_TYPE_START
 _ABILITY_IDX: int = V5_ACTION_NAMES.index("Ability") if "Ability" in V5_ACTION_NAMES else 16
@@ -161,6 +163,281 @@ def detect_sub_brf_farm_slots(obs: torch.Tensor) -> torch.Tensor:
     is_farm = tw[..., 2] > 0.5
     p1 = torch.round(tw[..., 6] * 4.0)
     return is_farm & (p1 < 4.0)
+
+
+def detect_farm_only_p2_tokens(
+    obs: torch.Tensor,
+    t_mask: torch.Tensor,
+    ptr_mask: torch.Tensor,
+) -> torch.Tensor:
+    """
+    Returns `(B,)` bool mask: True iff `UpgradeP2 (7)` is legal in `t_mask[:, 7]` AND
+    every legal slot in `UpgradeP2`'s 24-slot pointer mask is a sub-BRF Farm (`is_farm & p1 < 4`).
+    Accepts `ptr_mask` as:
+      - `(B, 24)` bool mask for `UpgradeP2`
+      - `(B, >=2, 24)` bool mask (selects `[:, _UPG_P2_VERB_IDX, :]`)
+      - `(B, V5_NUM_PTR_TYPES)` packed int32 bitmasks (unpacks `[:, _UPG_P2_VERB_IDX]`)
+    """
+    if ptr_mask.ndim == 3:
+        p2_mask = ptr_mask[:, _UPG_P2_VERB_IDX, :].bool()
+    elif ptr_mask.ndim == 2 and ptr_mask.shape[1] == NUM_TOWER_SLOTS and ptr_mask.dtype == torch.bool:
+        p2_mask = ptr_mask
+    elif ptr_mask.ndim == 2 and ptr_mask.shape[1] == V5_NUM_PTR_TYPES:
+        bit_masks_24 = _make_bit_masks_24(ptr_mask.device)
+        p2_mask = unpack_u32_bits_24(ptr_mask[:, _UPG_P2_VERB_IDX].to(torch.int32), bit_masks_24)
+    else:
+        raise ValueError(f"Unsupported ptr_mask shape/dtype: {tuple(ptr_mask.shape)}, {ptr_mask.dtype}")
+    sub_brf = detect_sub_brf_farm_slots(obs)
+    p2_legal = t_mask[:, _UPG_P2_IDX].bool()
+    has_sub_brf = (p2_mask & sub_brf).any(dim=-1)
+    has_non_sub_brf = (p2_mask & (~sub_brf)).any(dim=-1)
+    return p2_legal & has_sub_brf & (~has_non_sub_brf)
+
+
+def compute_rep30_farm_ptr_weights(
+    obs_ptr: torch.Tensor,
+    teacher_type: torch.Tensor,
+    teacher_slot: torch.Tensor,
+    rep30_ptr_weight: float = 1.0,
+) -> torch.Tensor:
+    """
+    Per-token pointer CE weights boosting Head-2 `2-0 -> 3-0` Banana Republic upgrades:
+      - When `rep30_ptr_weight == 1.0`: returns all-ones.
+      - Otherwise, assigns `rep30_ptr_weight` whenever `teacher_type == UpgradeP1 (6)` AND
+        `teacher_slot` is a `2-0` BananaFarm (`is_farm & (p1 == 2)`).
+    """
+    n = int(teacher_type.shape[0])
+    w_val = float(rep30_ptr_weight)
+    ones = torch.ones((n,), dtype=torch.float32, device=teacher_type.device)
+    if n == 0 or w_val == 1.0:
+        return ones
+    tw = obs_ptr[..., OWN_TOWERS_START : OWN_TOWERS_START + NUM_TOWER_SLOTS * TOWER_FEAT_DIM].float()
+    tw = tw.view(n, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    is_20_farm = (tw[..., 2] > 0.5) & (torch.round(tw[..., 6] * 4.0) == 2.0)
+    safe_slot = teacher_slot.clamp(0, NUM_TOWER_SLOTS - 1)
+    target_is_20_farm = is_20_farm.gather(1, safe_slot.unsqueeze(1)).squeeze(1)
+    upweight = (teacher_type == _UPG_P1_IDX) & target_is_20_farm
+    return torch.where(upweight, torch.full_like(ones, w_val), ones)
+
+
+def _decode_obs_np_to_f32(obs_np: Any) -> np.ndarray:
+    """Decodes float32/float16/bf16-uint16/torch.Tensor observations to float32 NumPy `(B, D)`."""
+    if isinstance(obs_np, torch.Tensor):
+        return obs_np.detach().float().cpu().numpy()
+    arr = np.asarray(obs_np)
+    if arr.dtype == np.uint16:
+        return (arr.astype(np.uint32) << np.uint32(16)).view(np.float32)
+    return arr.astype(np.float32, copy=False)
+
+
+def apply_early_republic_teacher_overlay(
+    obs_np: Any,
+    t_mask_np: np.ndarray,
+    ptr_mask_np: np.ndarray,
+    tea_at5_np: np.ndarray,
+    tea_a15_np: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray, int, int]:
+    """
+    Vectorized Stage 5 Early-Republic (`R12-R19`) & Pre-R10 Lead-Ready DAgger teacher overlay (ZERO Rust edit):
+      - Reads exact obs scalars from `crates/btdb-sim/src/obs.rs`:
+          * `rnd = round(obs[:, 0] * 40.0)`
+          * `cash = expm1(obs[:, 7] * 12.0)`
+          * own towers at `[OWN_TOWERS_START : OWN_TOWERS_START + 24 * 12]`:
+            `+1` Dart, `+2` Farm, `+3` Ace, `+6` path1/4, `+7` path2/4
+      - Rule (a) Early `3-0` Republic Pivot (`12 <= rnd <= 19`, `n_20_plus >= 2`, `n_30_plus < 2`):
+          * If `UpgradeP1 (6)` is legal AND any `2-0` Farm slot is legal in `p1_mask` AND `tea_at5 in {Wait1(0), PlaceFarm(4)}`:
+            relabel to `(UpgradeP1=6, first_legal_20_farm_slot)`.
+          * Else if `12 <= rnd <= 16` AND `tea_at5 == PlaceFarm (4)` AND `n_farms <= 2`:
+            relabel to `Wait1 (0, 0)` (save to `$3,200` on `2x 2-0` instead of dropping a 3rd `0-0` Farm).
+      - Rule (b) Pre-R10 Lead-Ready Guard (`rnd in {8, 9}`, `n_20_plus >= 1`, `~has_lead_def`):
+          * If `tea_at5 == PlaceFarm (4)` and `cash < 2900.0`:
+            relabel to `Wait1 (0, 0)` so `$1,900` `4-0` Juggernaut finishes before R10 Leads arrive.
+    Returns `(tea_at5_out, tea_a15_out, n_rep30_overrides, n_pre10_overrides)`.
+    """
+    obs_f = _decode_obs_np_to_f32(obs_np)
+    b = int(obs_f.shape[0])
+    at_out = np.asarray(tea_at5_np, dtype=np.int64).copy()
+    a1_out = np.asarray(tea_a15_np, dtype=np.int64).copy()
+    if b == 0:
+        return at_out, a1_out, 0, 0
+
+    tm_b = np.asarray(t_mask_np, dtype=np.bool_)
+    pm_arr = np.asarray(ptr_mask_np)
+    if pm_arr.ndim == 3:
+        p1_mask = pm_arr[:, _UPG_P1_VERB_IDX, :].astype(np.bool_, copy=False)
+    elif pm_arr.ndim == 2 and pm_arr.shape[1] == NUM_TOWER_SLOTS and pm_arr.dtype == np.bool_:
+        p1_mask = pm_arr
+    elif pm_arr.ndim == 2 and pm_arr.shape[1] == V5_NUM_PTR_TYPES:
+        p1_bits = pm_arr[:, _UPG_P1_VERB_IDX].view(np.uint32)
+        bit_u32 = np.uint32(1) << np.arange(NUM_TOWER_SLOTS, dtype=np.uint32)
+        p1_mask = (p1_bits[:, None] & bit_u32[None, :]) != 0
+    else:
+        raise ValueError(f"Unsupported ptr_mask_np shape/dtype: {pm_arr.shape}, {pm_arr.dtype}")
+
+    rnd = np.rint(obs_f[:, 0] * 40.0).astype(np.int32)
+    cash = np.expm1(np.clip(obs_f[:, 7] * 12.0, 0.0, 20.0))
+
+    tw = obs_f[:, OWN_TOWERS_START : OWN_TOWERS_START + NUM_TOWER_SLOTS * TOWER_FEAT_DIM].reshape(
+        b, NUM_TOWER_SLOTS, TOWER_FEAT_DIM
+    )
+    is_dart = tw[..., 1] > 0.5
+    is_farm = tw[..., 2] > 0.5
+    is_ace = tw[..., 3] > 0.5
+    p1 = np.rint(tw[..., 6] * 4.0).astype(np.int32)
+    p2 = np.rint(tw[..., 7] * 4.0).astype(np.int32)
+
+    n_farms = is_farm.sum(axis=1)
+    n_20_plus = (is_farm & (p1 >= 2)).sum(axis=1)
+    n_30_plus = (is_farm & (p1 >= 3)).sum(axis=1)
+    is_20_farm = is_farm & (p1 == 2)
+    has_lead_def = ((is_dart & (p1 >= 4)) | (is_ace & (p2 >= 1))).any(axis=1)
+
+    # Rule (a): Early 3-0 Republic Pivot (R12..R19, >=2x 2-0 Farms, <2x 3-0 Farms)
+    in_rep_win = (rnd >= 12) & (rnd <= 19) & (n_20_plus >= 2) & (n_30_plus < 2)
+    legal_20_farm = is_20_farm & p1_mask
+    has_legal_20_farm = legal_20_farm.any(axis=1)
+    first_legal_20_slot = np.argmax(legal_20_farm, axis=1).astype(np.int64)
+
+    can_rep30_upg = (
+        in_rep_win
+        & tm_b[:, _UPG_P1_IDX]
+        & has_legal_20_farm
+        & ((at_out == 0) | (at_out == _FARM_PLACE_IDX))
+    )
+    save_for_rep30 = (
+        in_rep_win
+        & (~can_rep30_upg)
+        & (rnd <= 16)
+        & (at_out == _FARM_PLACE_IDX)
+        & (n_farms <= 2)
+    )
+    if save_for_rep30.any():
+        at_out[save_for_rep30] = 0
+        a1_out[save_for_rep30] = 0
+    if can_rep30_upg.any():
+        at_out[can_rep30_upg] = _UPG_P1_IDX
+        a1_out[can_rep30_upg] = first_legal_20_slot[can_rep30_upg]
+    n_rep30_overrides = int(can_rep30_upg.sum() + save_for_rep30.sum())
+
+    # Rule (b): Pre-R10 Lead-Ready Guard (R8..R9, >=1x 2-0 Farm, no Jugg/ODS lead def)
+    pre10_guard = (
+        ((rnd == 8) | (rnd == 9))
+        & (n_20_plus >= 1)
+        & (~has_lead_def)
+        & (at_out == _FARM_PLACE_IDX)
+        & (cash < 2900.0)
+    )
+    if pre10_guard.any():
+        at_out[pre10_guard] = 0
+        a1_out[pre10_guard] = 0
+    n_pre10_overrides = int(pre10_guard.sum())
+
+    return at_out, a1_out, n_rep30_overrides, n_pre10_overrides
+
+
+def load_weighted_dagger_fork_archives(
+    fork_archive_spec: str,
+    fork_stages_json: str,
+    *,
+    expected_sim_hash: Optional[str],
+    allow_hash_mismatch: bool,
+    seed: int = 42,
+) -> Tuple[List[object], List[Dict[str, Any]]]:
+    """
+    Loads one or more `.btdbarch` replay-fork archives for DAgger:
+      - `--fork-stages-json`: JSON list `[{"path": "...", "weight": 0.5}, ...]`
+        (also accepts `{"archives": [...]}` or `{"stages": [{"archives": [...]}]}`).
+      - `--fork-archive`: single `.btdbarch` path OR comma-separated `"pathA.btdbarch,pathB.btdbarch"`
+        (equal weight across listed archives).
+    When multiple archives are specified, builds a deterministically balanced & shuffled combined
+    snapshot pool matching the requested archive weights (e.g. exact 50/50 split).
+    Returns `(snaps_list, archive_meta_list)`.
+    """
+    from scripts.build_fork_archive import load_fork_archive
+
+    specs: List[Tuple[str, float]] = []
+    if fork_stages_json:
+        raw = json.loads(Path(fork_stages_json).read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            if "archives" in raw:
+                entries = raw["archives"]
+            elif "stages" in raw and isinstance(raw["stages"], list) and raw["stages"]:
+                entries = raw["stages"][0].get("archives", [])
+            else:
+                raise ValueError(f"Unsupported --fork-stages-json format in {fork_stages_json}")
+        elif isinstance(raw, list):
+            entries = raw
+        else:
+            raise ValueError(f"Unsupported --fork-stages-json format in {fork_stages_json}")
+        for ent in entries:
+            if isinstance(ent, str):
+                p_s = ent.strip()
+                if p_s:
+                    specs.append((p_s, 1.0))
+            elif isinstance(ent, dict):
+                p_s = str(ent.get("path", "")).strip()
+                w_v = float(ent.get("weight", 1.0))
+                if p_s and w_v > 0.0:
+                    specs.append((p_s, w_v))
+    elif fork_archive_spec:
+        for tok in fork_archive_spec.split(","):
+            p_s = tok.strip()
+            if p_s:
+                specs.append((p_s, 1.0))
+
+    if not specs:
+        return [], []
+
+    pools: List[List[object]] = []
+    metas: List[Dict[str, Any]] = []
+    weights: List[float] = []
+    for p_s, w_v in specs:
+        snaps, hdr = load_fork_archive(
+            p_s,
+            expected_sim_hash=(None if allow_hash_mismatch else expected_sim_hash),
+        )
+        if allow_hash_mismatch and expected_sim_hash is not None and str(hdr.get("sim_hash", "")) != str(expected_sim_hash):
+            print(
+                f"[WARN] Fork archive sim_hash mismatch for {p_s}: "
+                f"archive='{hdr.get('sim_hash', '')}' != env='{expected_sim_hash}' (--allow-hash-mismatch enabled)",
+                file=sys.stderr,
+                flush=True,
+            )
+        snaps_l = list(snaps)
+        if not snaps_l:
+            continue
+        pools.append(snaps_l)
+        weights.append(float(w_v))
+        metas.append({"path": p_s, "raw_count": len(snaps_l), "weight": float(w_v), "buckets": hdr.get("buckets", {})})
+
+    if not pools:
+        return [], metas
+    if len(pools) == 1:
+        metas[0]["used_count"] = len(pools[0])
+        metas[0]["share"] = 1.0
+        return pools[0], metas
+
+    rng = np.random.default_rng(int(seed) + 1337)
+    w_arr = np.asarray(weights, dtype=np.float64)
+    p_arr = w_arr / float(w_arr.sum())
+    target_tot = min(sum(len(pl) for pl in pools), 8192)
+    combined: List[object] = []
+    for idx_p, (pv, pl) in enumerate(zip(p_arr.tolist(), pools)):
+        cnt = max(1, int(round(target_tot * pv)))
+        n_pl = len(pl)
+        full_reps = cnt // n_pl
+        rem = cnt % n_pl
+        for _ in range(full_reps):
+            combined.extend(pl)
+        if rem > 0:
+            sel_idx = rng.choice(n_pl, size=rem, replace=False)
+            combined.extend(pl[int(i)] for i in sel_idx)
+        metas[idx_p]["used_count"] = int(cnt)
+    tot_used = max(len(combined), 1)
+    for m_d in metas:
+        m_d["share"] = float(m_d["used_count"]) / float(tot_used)
+    perm = rng.permutation(len(combined))
+    return [combined[int(i)] for i in perm], metas
 
 
 def compute_upg_p2_farm_ptr_weights(
@@ -264,13 +541,17 @@ def _masked_ce_and_acc(
     label_smooth_wait_only: bool = False,
     macro_verb_ids: Optional[Sequence[int]] = None,
     token_weights: Optional[torch.Tensor] = None,
+    suppress_smooth_mask: Optional[torch.Tensor] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Masked cross-entropy and top-1 accuracy with optional legal-only label smoothing,
-    per-token class weighting, and explicit per-token weights (`token_weights`):
-      - `label_smooth_wait_only=False`: `target_dist = (1 - eps) * one_hot(target) + eps * (mask / mask.sum())`
+    per-token class weighting, explicit per-token weights (`token_weights`), and optional
+    per-token/per-class smoothing suppression (`suppress_smooth_mask`):
+      - `label_smooth_wait_only=False`: `target_dist = (1 - eps) * one_hot(target) + eps * (smooth_legal / smooth_legal.sum())`
       - `label_smooth_wait_only=True`:  applies `eps` ONLY where `target == 0` (`Wait1`); exact `0.0` smoothing
         on all non-Wait tokens so rare macro verbs never bleed probability mass onto `Wait1` or `UpgradeP2(Farm)`.
+      - `suppress_smooth_mask`: optional `(B, C)` bool OR `(B,)` bool (suppressing class `_UPG_P2_IDX = 7` on True rows)
+        so suppressed classes receive exact `0.0` label-smoothing mass (renormalized over remaining legal classes).
       - Per-token class weights `w` (when `nonwait_weight != 1.0` or `macro_verb_weight != 1.0`):
           * `target == 0` (`Wait1`):          `1.0`
           * `target in _MACRO_VERB_IDS`:      `macro_verb_weight`
@@ -285,15 +566,35 @@ def _masked_ce_and_acc(
         loss_per = F.cross_entropy(masked, targets, reduction="none")
     else:
         log_probs = F.log_softmax(masked, dim=-1)
-        mask_f = mask.float()
-        n_legal = mask_f.sum(dim=-1, keepdim=True).clamp_min(1.0)
-        smooth_dist = mask_f / n_legal
+        if suppress_smooth_mask is not None:
+            if suppress_smooth_mask.ndim == 1:
+                sup_2d = torch.zeros_like(mask)
+                if _UPG_P2_IDX < logits.shape[-1]:
+                    sup_2d[:, _UPG_P2_IDX] = suppress_smooth_mask.bool()
+            else:
+                sup_2d = suppress_smooth_mask.bool()
+            smooth_legal = mask & (~sup_2d)
+            smooth_f = smooth_legal.float()
+            n_smooth = smooth_f.sum(dim=-1, keepdim=True)
+            has_smooth = n_smooth > 0.5
+            smooth_dist = smooth_f / n_smooth.clamp_min(1.0)
+        else:
+            mask_f = mask.float()
+            n_legal = mask_f.sum(dim=-1, keepdim=True).clamp_min(1.0)
+            has_smooth = None
+            smooth_dist = mask_f / n_legal
         one_hot = F.one_hot(targets, num_classes=logits.shape[-1]).float()
         if label_smooth_wait_only:
             eps_tok = (targets == 0).float().unsqueeze(-1) * eps
+            if has_smooth is not None:
+                eps_tok = torch.where(has_smooth, eps_tok, torch.zeros_like(eps_tok))
             target_dist = (1.0 - eps_tok) * one_hot + eps_tok * smooth_dist
         else:
-            target_dist = (1.0 - eps) * one_hot + eps * smooth_dist
+            if has_smooth is not None:
+                eps_tok = torch.where(has_smooth, torch.full_like(n_smooth, eps), torch.zeros_like(n_smooth))
+                target_dist = (1.0 - eps_tok) * one_hot + eps_tok * smooth_dist
+            else:
+                target_dist = (1.0 - eps) * one_hot + eps * smooth_dist
         loss_per = -torch.where(mask, target_dist * log_probs, torch.zeros_like(log_probs)).sum(dim=-1)
 
     correct = (masked.argmax(dim=-1) == targets).float()
@@ -468,8 +769,12 @@ def build_dagger_checkpoint_extra(
         "nonwait_weight": float(getattr(args, "nonwait_weight", 1.0)),
         "macro_verb_weight": float(getattr(args, "macro_verb_weight", 1.0)),
         "upg_p2_farm_ptr_weight": float(getattr(args, "upg_p2_farm_ptr_weight", 1.0)),
+        "farm_only_p2_neg_weight": float(getattr(args, "farm_only_p2_neg_weight", 1.0)),
+        "teacher_early_republic": bool(getattr(args, "teacher_early_republic", False)),
+        "rep30_ptr_weight": float(getattr(args, "rep30_ptr_weight", 1.0)),
         "opp_v5_ckpts": list(getattr(args, "opp_v5_ckpts", None) or []),
         "fork_archive": str(getattr(args, "fork_archive", "") or ""),
+        "fork_stages_json": str(getattr(args, "fork_stages_json", "") or ""),
         "fork_prob": float(getattr(args, "fork_prob", 0.0)),
         "fork_include_bots": bool(getattr(args, "fork_include_bots", False)),
         "fork_burnin": int(getattr(args, "fork_burnin", 12)),
@@ -514,16 +819,27 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     nonwait_weight = float(getattr(args, "nonwait_weight", 1.0))
     macro_verb_weight = float(getattr(args, "macro_verb_weight", 1.0))
     upg_p2_farm_ptr_weight = float(getattr(args, "upg_p2_farm_ptr_weight", 1.0))
-    if nonwait_weight < 0.0 or macro_verb_weight < 0.0 or upg_p2_farm_ptr_weight < 0.0:
+    farm_only_p2_neg_weight = float(getattr(args, "farm_only_p2_neg_weight", 1.0))
+    teacher_early_republic = bool(getattr(args, "teacher_early_republic", False))
+    rep30_ptr_weight = float(getattr(args, "rep30_ptr_weight", 1.0))
+    if (
+        nonwait_weight < 0.0
+        or macro_verb_weight < 0.0
+        or upg_p2_farm_ptr_weight < 0.0
+        or farm_only_p2_neg_weight < 0.0
+        or rep30_ptr_weight < 0.0
+    ):
         raise ValueError(
             f"Weights must be >= 0 (got nonwait_weight={nonwait_weight}, "
-            f"macro_verb_weight={macro_verb_weight}, upg_p2_farm_ptr_weight={upg_p2_farm_ptr_weight})"
+            f"macro_verb_weight={macro_verb_weight}, upg_p2_farm_ptr_weight={upg_p2_farm_ptr_weight}, "
+            f"farm_only_p2_neg_weight={farm_only_p2_neg_weight}, rep30_ptr_weight={rep30_ptr_weight})"
         )
     opp_v5_ckpt_paths = [str(p) for p in (getattr(args, "opp_v5_ckpts", None) or []) if str(p).strip()]
     fork_archive_path = str(getattr(args, "fork_archive", "") or "").strip()
+    fork_stages_json = str(getattr(args, "fork_stages_json", "") or "").strip()
     fork_prob = max(0.0, min(1.0, float(getattr(args, "fork_prob", 0.0))))
     fork_include_bots = bool(getattr(args, "fork_include_bots", False))
-    fork_enabled = bool(fork_archive_path) and fork_prob > 0.0
+    fork_enabled = bool(fork_archive_path or fork_stages_json) and fork_prob > 0.0
     fork_burnin = max(0, int(getattr(args, "fork_burnin", 12))) if fork_enabled else 0
 
     N = int(args.num_envs)
@@ -552,27 +868,32 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
 
     fork_snaps_list: List[object] = []
     if fork_enabled:
-        from scripts.build_fork_archive import load_fork_archive
-
-        fork_snaps, fork_hdr = load_fork_archive(
+        fork_snaps_list, fork_metas = load_weighted_dagger_fork_archives(
             fork_archive_path,
-            expected_sim_hash=(None if args.allow_hash_mismatch else sim_hash_val),
+            fork_stages_json,
+            expected_sim_hash=sim_hash_val,
+            allow_hash_mismatch=bool(args.allow_hash_mismatch),
+            seed=int(args.seed),
         )
-        if args.allow_hash_mismatch and str(fork_hdr.get("sim_hash", "")) != str(sim_hash_val):
+        _set_env_fork_archive_compat(env, fork_snaps_list, fork_prob, include_bots=fork_include_bots)
+        if len(fork_metas) == 1:
+            fm0 = fork_metas[0]
             print(
-                f"[WARN] Fork archive sim_hash mismatch for {fork_archive_path}: "
-                f"archive='{fork_hdr.get('sim_hash', '')}' != env='{sim_hash_val}' (--allow-hash-mismatch enabled)",
-                file=sys.stderr,
+                f"[V5-DAGGER-FORK] Loaded {len(fork_snaps_list)} snaps from {fm0['path']} "
+                f"(prob={fork_prob:.2f}, include_bots={fork_include_bots}, burnin={fork_burnin}, "
+                f"buckets={fm0.get('buckets', {})})",
                 flush=True,
             )
-        fork_snaps_list = list(fork_snaps)
-        _set_env_fork_archive_compat(env, fork_snaps_list, fork_prob, include_bots=fork_include_bots)
-        print(
-            f"[V5-DAGGER-FORK] Loaded {len(fork_snaps_list)} snaps from {fork_archive_path} "
-            f"(prob={fork_prob:.2f}, include_bots={fork_include_bots}, burnin={fork_burnin}, "
-            f"buckets={fork_hdr.get('buckets', {})})",
-            flush=True,
-        )
+        else:
+            mix_desc = ", ".join(
+                f"{Path(m['path']).name}:{m['used_count']}({100.0*m['share']:.1f}%)"
+                for m in fork_metas
+            )
+            print(
+                f"[V5-DAGGER-FORK] Loaded {len(fork_snaps_list)} balanced snaps from {len(fork_metas)} archives "
+                f"[{mix_desc}] (prob={fork_prob:.2f}, include_bots={fork_include_bots}, burnin={fork_burnin})",
+                flush=True,
+            )
 
     if teacher_mode == "dfa_ref" and not hasattr(env, "expert_dfa_ref_v5_labels_into"):
         raise RuntimeError(
@@ -818,9 +1139,16 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         if teacher_mode == "v4"
         else "dfa_ref(native_rust)"
     )
+    s5_str = ""
+    if farm_only_p2_neg_weight != 1.0:
+        s5_str += f" fonly_p2_w={farm_only_p2_neg_weight:.1f}"
+    if teacher_early_republic:
+        s5_str += " early_rep=1"
+    if rep30_ptr_weight != 1.0:
+        s5_str += f" rep30_w={rep30_ptr_weight:.1f}"
     print(
         f"[V5 DAGGER] teacher={tea_desc} | map_sum={map_summary_dim} ls={label_smooth:.3f}"
-        f"{'(wait_only)' if label_smooth_wait_only else ''} nw_w={nonwait_weight:.1f} mv_w={macro_verb_weight:.1f} p2farm_w={upg_p2_farm_ptr_weight:.1f} "
+        f"{'(wait_only)' if label_smooth_wait_only else ''} nw_w={nonwait_weight:.1f} mv_w={macro_verb_weight:.1f} p2farm_w={upg_p2_farm_ptr_weight:.1f}{s5_str} "
         f"| N={N} (ext={n_ext}, opp={opp_desc}) T={T} updates={args.updates} epochs={args.epochs} mbs={n_mbs}x{mb_envs} "
         f"| mode={args.mode} beta={args.beta_start:.2f}->{args.beta_end:.2f} lr={args.lr:.1e}->{args.lr_end:.1e} "
         f"| sim2real={args.sim2real} wait1_only={wait1_only} disable_reserve={disable_reserve} "
@@ -850,6 +1178,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         tea_gz_cnt = 0
         tea_smfc_cnt = 0
         upd_n_fallbacks = 0
+        upd_rep30_ov = 0
+        upd_pre10_ov = 0
 
         # ---- Rollout Phase (T steps, ZERO RL!) ----
         with torch.no_grad():
@@ -890,6 +1220,15 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     tea_at5_np[:] = san_at
                     tea_a15_np[:] = san_a1
                     upd_n_fallbacks += n_fb
+
+                if teacher_early_republic:
+                    ov_at, ov_a1, n_rep30_t, n_pre10_t = apply_early_republic_teacher_overlay(
+                        obs0_np, tm0_np, pm0_np, tea_at5_np, tea_a15_np
+                    )
+                    tea_at5_np[:] = ov_at
+                    tea_a15_np[:] = ov_a1
+                    upd_rep30_ov += n_rep30_t
+                    upd_pre10_ov += n_pre10_t
 
                 tea_act_hist += np.bincount(tea_at5_np, minlength=V5_NUM_TYPES)
                 is_fupg_t, is_gz_t, is_smfc_t = classify_teacher_farm_upg_and_abilities(
@@ -1256,6 +1595,21 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     use_bf16=use_cuda,
                     map_summary=ms_p,
                 )
+                head1_tok_w: Optional[torch.Tensor] = None
+                head1_sup_smooth: Optional[torch.Tensor] = None
+                if farm_only_p2_neg_weight > 1.0:
+                    p2_bits_mb = pm_flat.index_select(0, f_idx)[:, _UPG_P2_VERB_IDX]
+                    p2_mask_mb = unpack_u32_bits_24(p2_bits_mb, bit_masks_24)
+                    farm_only_p2_mb = detect_farm_only_p2_tokens(obs_act, tm_p, p2_mask_mb)
+                    head1_sup_smooth = farm_only_p2_mb
+                    neg_mask = farm_only_p2_mb & (tat_p != _UPG_P2_IDX)
+                    ones_h1 = torch.ones((total_tok,), dtype=torch.float32, device=device)
+                    head1_tok_w = torch.where(
+                        neg_mask,
+                        torch.full_like(ones_h1, farm_only_p2_neg_weight),
+                        ones_h1,
+                    )
+
                 ce_type, acc_type = _masked_ce_and_acc(
                     t_logits,
                     tm_p,
@@ -1265,6 +1619,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     nonwait_weight=nonwait_weight,
                     macro_verb_weight=macro_verb_weight,
                     label_smooth_wait_only=label_smooth_wait_only,
+                    token_weights=head1_tok_w,
+                    suppress_smooth_mask=head1_sup_smooth,
                 )
                 total_loss = ce_type
 
@@ -1301,17 +1657,23 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                             obs_ptr,
                             verbs,
                         )
-                    ptr_weights = (
-                        compute_upg_p2_farm_ptr_weights(
+                    ptr_weights: Optional[torch.Tensor] = None
+                    if upg_p2_farm_ptr_weight != 1.0:
+                        ptr_weights = compute_upg_p2_farm_ptr_weights(
                             obs_ptr,
                             p_mask,
                             tat_ptr,
                             ta1_ptr,
                             upg_p2_farm_ptr_weight=upg_p2_farm_ptr_weight,
                         )
-                        if upg_p2_farm_ptr_weight != 1.0
-                        else None
-                    )
+                    if rep30_ptr_weight != 1.0:
+                        w_rep30 = compute_rep30_farm_ptr_weights(
+                            obs_ptr,
+                            tat_ptr,
+                            ta1_ptr,
+                            rep30_ptr_weight=rep30_ptr_weight,
+                        )
+                        ptr_weights = w_rep30 if ptr_weights is None else (ptr_weights * w_rep30)
                     ce_ptr, acc_ptr = _masked_ce_and_acc(
                         p_logits,
                         p_mask,
@@ -1458,13 +1820,14 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
             send_pct = 100.0 * float(tea_act_hist[_SEND_TYPE_INDICES].sum()) / tot_tea
             wait_pct = 100.0 * float(tea_act_hist[_WAIT_TYPE_INDICES].sum()) / tot_tea
             fb_str = f" fb={upd_n_fallbacks}" if upd_n_fallbacks > 0 else ""
+            ov_str = f" RepOv=({upd_rep30_ov}/{upd_pre10_ov})" if teacher_early_republic else ""
             el = time.perf_counter() - t0
             print(
                 f"[DAGGER {upd:3d}/{args.updates}] beta={beta:.2f} lr={cur_lr:.1e} "
                 f"| CE(t/ptr/cand)={ce_t_v:.4f}/{ce_ptr_v:.4f}/{ce_cand_v:.4f} VF_BCE={bce_vf_v:.4f} "
                 f"| Acc(all/nw/ptr/cand)={acc_t_v:5.1f}/{acc_nw_v:5.1f}/{acc_ptr_v:5.1f}/{acc_cand_v:5.1f}% "
                 f"Acc(FarmUpg/GZ)={acc_fupg_str}/{acc_gz_str} SubBrfP2Leak={sub_brf_p2_leak_str} "
-                f"| ForkP={fork_prob:.2f} Tea(Farm/UpgP1/SMFC/GZ/Send/Wait)={farm_pct:.2f}/{upgp1_pct:.2f}/{smfc_pct:.2f}/{gz_pct:.2f}/{send_pct:.2f}/{wait_pct:.1f}%{fb_str} "
+                f"| ForkP={fork_prob:.2f} Tea(Farm/UpgP1/SMFC/GZ/Send/Wait)={farm_pct:.2f}/{upgp1_pct:.2f}/{smfc_pct:.2f}/{gz_pct:.2f}/{send_pct:.2f}/{wait_pct:.1f}%{ov_str}{fb_str} "
                 f"| RollWR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | dt={dt_u:.2f}s tot={el:.1f}s",
                 flush=True,
             )
@@ -1554,6 +1917,24 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=1.0,
         help="Pointer CE weight multiplier on UpgradeP2 (7) tokens where a legal sub-BRF Farm exists and teacher targets non-sub-BRF slot (default: 1.0; Stage 4: 4.0)",
     )
+    p.add_argument(
+        "--farm-only-p2-neg-weight",
+        type=float,
+        default=1.0,
+        help="Head-1 CE negative weight on tokens where UpgradeP2(7) is legal ONLY for sub-BRF Farms and target != 7; also zeroes UpgradeP2 smoothing mass on those ticks when > 1.0 (default: 1.0; Stage 5: 6.0)",
+    )
+    p.add_argument(
+        "--teacher-early-republic",
+        action="store_true",
+        default=False,
+        help="Enable Stage 5 Early-Republic (R12-R19) & Pre-R10 Lead-Ready DAgger teacher overlay (ZERO Rust edit)",
+    )
+    p.add_argument(
+        "--rep30-ptr-weight",
+        type=float,
+        default=1.0,
+        help="Head-2 UpgradeP1(6) pointer CE weight multiplier when teacher targets a 2-0 Farm (default: 1.0; Stage 5: 6.0)",
+    )
     p.add_argument("--z-dim", type=int, default=4)
     p.add_argument("--hidden", type=int, default=512)
     p.add_argument("--gru-dim", type=int, default=384)
@@ -1571,7 +1952,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--no-disable-reserve", action="store_false", dest="disable_reserve", help="Allow Reserve actions")
     p.add_argument("--sim2real", action="store_true", default=True)
     p.add_argument("--no-sim2real", action="store_false", dest="sim2real")
-    p.add_argument("--fork-archive", default="", help="Optional path to stratified .btdbarch replay-fork archive (e.g. R16-R28 forks)")
+    p.add_argument("--fork-archive", default="", help="Optional path (or comma-separated paths) to stratified .btdbarch replay-fork archive(s)")
+    p.add_argument("--fork-stages-json", default="", help="Optional JSON file specifying weighted fork archives ([{\"path\": ..., \"weight\": ...}])")
     p.add_argument("--fork-prob", type=float, default=0.0, help="Probability of forking from archive on episode reset (default: 0.0)")
     p.add_argument("--fork-include-bots", action="store_true", help="Pass include_bots=True to env.set_fork_archive so bot-mode slots fork too")
     p.add_argument("--fork-burnin", type=int, default=12, help="Mask out first N decision steps after a fork reset from actor CE and critic BCE loss")

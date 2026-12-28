@@ -38,15 +38,20 @@ from rl.cand_map_summary import (
 )
 from rl.clone_v4_to_v5 import (
     _MACRO_VERB_IDS,
+    _UPG_P1_IDX,
     _UPG_P2_IDX,
     _masked_ce_and_acc,
+    apply_early_republic_teacher_overlay,
     build_dagger_checkpoint_extra,
     build_dagger_student,
     classify_teacher_farm_upg_and_abilities,
     compute_mc_win_targets,
+    compute_rep30_farm_ptr_weights,
     compute_sub_brf_p2_leak_counts,
     compute_upg_p2_farm_ptr_weights,
+    detect_farm_only_p2_tokens,
     detect_sub_brf_farm_slots,
+    load_weighted_dagger_fork_archives,
     parse_args as clone_parse_args,
     run_dagger_clone,
     sanitize_v5_teacher_labels,
@@ -66,6 +71,7 @@ from rl.train_v5 import (
     build_kl_anchor_valid_mask,
     compute_kl_anchor_coef,
     compute_masked_kl_anchor,
+    compute_masked_ptr_kl_anchor,
     compute_nash_adapt_probs,
     load_v5_model,
     parse_args as v5_parse_args,
@@ -1479,7 +1485,455 @@ def test_stage4_dagger_upg_p2_farm_ptr_weight_and_leak_telemetry_e2e_cpu() -> No
 
 
 # =============================================================================
-# 8. Syntax Compilation Check on All Stage 0B / 2.0B / 3.0B / 4.0 Owned Files
+# 8. Stage 5.0: FarmONLY Head-1 Fix, Early-Republic Overlay, Multi-Archive Forks,
+#               & Head-2 Pointer KL Anchor (`--kl-anchor-ptr-coef`)
+# =============================================================================
+
+
+def test_stage5_farm_only_p2_head1_fix_and_rep30_ptr_weight() -> None:
+    """
+    Verifies Stage 5.0 Head-1 `FarmONLY` `0-1` / `2-2` fix & `--rep30-ptr-weight`:
+      - `detect_farm_only_p2_tokens` across `(B, 24)` bool, `(B, 14, 24)` bool, and `(B, 14)` int32 masks
+      - `_masked_ce_and_acc` with `suppress_smooth_mask=farm_only_p2` gives exact `0.0` smoothing mass
+        on `UpgradeP2 (7)` on `farm_only_p2` `Wait1` ticks (renormalized across remaining legal classes)
+      - `farm_only_p2_neg_weight=6.0` gives exact `6.0x` Head-1 CE weight/gradient against `0-1` leaks
+      - `compute_rep30_farm_ptr_weights` boosts ONLY `UpgradeP1 (6)` targeting a `2-0` Farm
+    """
+    B = 5
+    obs = torch.zeros((B, V5_OBS_DIM), dtype=torch.float32)
+    # Slot 0: Dart, Slot 1: 0-0 Farm (sub-BRF), Slot 2: 2-0 Farm (sub-BRF), Slot 3: 4-0 BRF Farm (not sub-BRF)
+    obs[:, OWN_TOWERS_START + 0 * TOWER_FEAT_DIM + 1] = 1.0
+    obs[:, OWN_TOWERS_START + 1 * TOWER_FEAT_DIM + 2] = 1.0
+    obs[:, OWN_TOWERS_START + 1 * TOWER_FEAT_DIM + 6] = 0.0
+    obs[:, OWN_TOWERS_START + 2 * TOWER_FEAT_DIM + 2] = 1.0
+    obs[:, OWN_TOWERS_START + 2 * TOWER_FEAT_DIM + 6] = 0.5   # p1 = 2 (2-0 Farm)
+    obs[:, OWN_TOWERS_START + 3 * TOWER_FEAT_DIM + 2] = 1.0
+    obs[:, OWN_TOWERS_START + 3 * TOWER_FEAT_DIM + 6] = 1.0   # p1 = 4 (4-0 BRF)
+
+    t_mask = torch.zeros((B, V5_NUM_TYPES), dtype=torch.bool)
+    t_mask[:, [0, 4, 6]] = True
+    t_mask[[0, 1, 2, 3], _UPG_P2_IDX] = True  # Row 4: UpgradeP2 illegal
+
+    p2_bool = torch.zeros((B, 24), dtype=torch.bool)
+    p2_bool[0, [1, 2]] = True    # Row 0: ONLY sub-BRF Farms legal -> FarmONLY = True
+    p2_bool[1, [0, 1]] = True    # Row 1: Dart + sub-BRF Farm legal -> FarmONLY = False
+    p2_bool[2, [3]] = True       # Row 2: ONLY 4-0 BRF Farm legal -> FarmONLY = False
+    p2_bool[3, [1]] = True       # Row 3: ONLY 0-0 Farm legal -> FarmONLY = True
+    p2_bool[4, [1]] = True       # Row 4: UpgradeP2 illegal in t_mask -> FarmONLY = False
+
+    # Test all 3 ptr_mask representations: (B, 24) bool, (B, 14, 24) bool, (B, 14) int32 bitmask
+    p2_3d = torch.zeros((B, V5_NUM_PTR_TYPES, 24), dtype=torch.bool)
+    p2_3d[:, 1, :] = p2_bool
+    p2_bits = torch.zeros((B, V5_NUM_PTR_TYPES), dtype=torch.int32)
+    for r in range(B):
+        bits = 0
+        for s in range(24):
+            if bool(p2_bool[r, s].item()):
+                bits |= (1 << s)
+        p2_bits[r, 1] = bits
+
+    expected_fo = [True, False, False, True, False]
+    for pm_in in (p2_bool, p2_3d, p2_bits):
+        fo = detect_farm_only_p2_tokens(obs, t_mask, pm_in)
+        assert fo.tolist() == expected_fo, (pm_in.shape, fo.tolist())
+
+    # Verify exact 0.0 smoothing mass on UpgradeP2 (7) for farm_only_p2 Wait1 rows & exact 6.0x CE weight
+    eps = 0.005
+    fo_mask = detect_farm_only_p2_tokens(obs, t_mask, p2_bool)
+    targets = torch.tensor([0, 0, 0, 0, 0], dtype=torch.long)  # all Wait1
+    # Identical logits on rows 0 (FarmONLY=True) and 1 (FarmONLY=False), both with legal={0,4,6,7}
+    logits = torch.zeros((B, V5_NUM_TYPES), dtype=torch.float32)
+    logits[0, [0, 4, 6, 7]] = torch.tensor([2.0, 0.5, -0.5, 1.5])
+    logits[1, [0, 4, 6, 7]] = torch.tensor([2.0, 0.5, -0.5, 1.5])
+    logits[2, [0, 4, 6, 7]] = torch.tensor([2.0, 0.5, -0.5, 1.5])
+    logits[3, [0, 4, 6, 7]] = torch.tensor([2.0, 0.5, -0.5, 1.5])
+
+    # Manual check on row 0 alone: legal={0,4,6,7}, UpgradeP2(7) suppressed -> smooth mass eps split over {0,4,6} ONLY!
+    lp0 = F.log_softmax(logits[0].masked_fill(~t_mask[0], -1e9), dim=-1)
+    exp_row0 = -(
+        (1.0 - eps + eps / 3.0) * lp0[0]
+        + (eps / 3.0) * lp0[4]
+        + (eps / 3.0) * lp0[6]
+        + 0.0 * lp0[7]
+    )
+    got_row0, _ = _masked_ce_and_acc(
+        logits[0:1],
+        t_mask[0:1],
+        targets[0:1],
+        label_smooth=eps,
+        label_smooth_wait_only=True,
+        suppress_smooth_mask=fo_mask[0:1],
+    )
+    assert abs(float(got_row0.item()) - float(exp_row0.item())) < 1e-6, (got_row0.item(), exp_row0.item())
+
+    # Verify gradient w.r.t. UpgradeP2(7) on row 0 is strictly +p_cur(7) (exact 0.0 target mass -> pure suppression!)
+    l_chk = logits[0:1].clone().requires_grad_(True)
+    loss_chk, _ = _masked_ce_and_acc(
+        l_chk,
+        t_mask[0:1],
+        targets[0:1],
+        label_smooth=eps,
+        label_smooth_wait_only=True,
+        suppress_smooth_mask=fo_mask[0:1],
+    )
+    loss_chk.backward()
+    p0_cur = F.softmax(logits[0].masked_fill(~t_mask[0], -1e9), dim=-1)
+    # For CE with target q, dL/dz_c = p_c - q_c. Since q_7 == 0.0 exactly, dL/dz_7 MUST equal p0_cur[7]!
+    assert abs(float(l_chk.grad[0, _UPG_P2_IDX].item()) - float(p0_cur[_UPG_P2_IDX].item())) < 1e-6
+
+    # Verify exact 6.0x gradient lift on FarmONLY Wait1 (row 0) vs normal Wait1 (row 1) when neg_weight=6.0
+    neg_w = torch.where(fo_mask & (targets != _UPG_P2_IDX), torch.full((B,), 6.0), torch.ones((B,)))
+    l_batch = torch.zeros((2, V5_NUM_TYPES), dtype=torch.float32, requires_grad=True)
+    loss_6x, _ = _masked_ce_and_acc(
+        l_batch,
+        t_mask[:2],
+        targets[:2],
+        label_smooth=0.0,
+        token_weights=neg_w[:2],
+    )
+    loss_6x.backward()
+    g_fo = float(l_batch.grad[0].norm().item())
+    g_norm = float(l_batch.grad[1].norm().item())
+    assert abs(g_fo / g_norm - 6.0) < 1e-5, f"Expected exact 6.0x FarmONLY neg grad ratio, got {g_fo / g_norm:.4f}x"
+
+    # Verify compute_rep30_farm_ptr_weights boosts ONLY UpgradeP1(6) targeting 2-0 Farm (slot 2)
+    tea_t = torch.tensor([_UPG_P1_IDX, _UPG_P1_IDX, _UPG_P1_IDX, _UPG_P1_IDX, _UPG_P2_IDX], dtype=torch.long)
+    tea_s = torch.tensor([2, 1, 3, 0, 2], dtype=torch.long)
+    w_rep = compute_rep30_farm_ptr_weights(obs, tea_t, tea_s, rep30_ptr_weight=6.0)
+    assert w_rep.tolist() == [6.0, 1.0, 1.0, 1.0, 1.0], w_rep.tolist()
+    assert compute_rep30_farm_ptr_weights(obs, tea_t, tea_s, rep30_ptr_weight=1.0).tolist() == [1.0] * 5
+
+
+def test_stage5_early_republic_teacher_overlay_and_multi_archive_e2e_cpu() -> None:
+    """
+    Verifies Stage 5.0 Early-Republic (`R12-R19`) & Pre-R10 Lead-Ready DAgger overlay,
+    live `btdb_env` cash decoding, and multi-archive 50/50 weighted fork loading:
+      - Live `btdb_env` obs cash decoding (`expm1(obs[:, 7] * 12.0)`) matches Offside starting cash ($650)
+        in both fp32 and raw bf16 `uint16` views
+      - R13 + 2x 2-0 Farms + $3,300 cash -> relabels Wait1 & PlaceFarm to `(UpgradeP1=6, 2-0_slot)`
+      - R13 + 2x 2-0 Farms + $1,200 cash -> relabels PlaceFarm to `Wait1 (0, 0)`, keeps defense untouched
+      - R8 + 1x 2-0 Farm + no_lead_def + $1,500 cash -> relabels PlaceFarm to `Wait1 (0, 0)`
+      - Multi-archive comma-separated `--fork-archive` & `--fork-stages-json` load balanced pools
+      - 1-update CPU E2E `run_dagger_clone` with all Stage 5 flags passes cleanly
+    """
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+
+    # 8a. Direct verification of exact cash decoding against live btdb_env obs!
+    probe_env = btdb_env.VecOffsideEnv(data_abs, 2, 6, 2000, 22, 0.0, False, [map_abs], 0, True, False, 1)
+    obs_raw_i16 = torch.empty((2, V5_OBS_DIM), dtype=torch.int16)
+    obs_u16_np = obs_raw_i16.numpy().view(np.uint16)
+    obs_bf16 = obs_raw_i16.view(torch.bfloat16)
+    tm_live = np.zeros((2, V5_NUM_TYPES), dtype=np.bool_)
+    pm_live = np.zeros((2, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    cand_live = np.zeros((2, 3, 2), dtype=np.uint64)
+    probe_env.reset_v5_into_bf16(obs_u16_np, tm_live, pm_live, place_mode="oracle_ptr", cand_bits_p0=cand_live)
+    obs_f32_from_bf = obs_bf16.float().numpy()
+    obs_f32_from_u16 = (obs_u16_np.astype(np.uint32) << np.uint32(16)).view(np.float32)
+    assert np.array_equal(obs_f32_from_bf, obs_f32_from_u16)
+    live_rnd = np.rint(obs_f32_from_u16[:, 0] * 40.0)
+    live_cash = np.expm1(obs_f32_from_u16[:, 7] * 12.0)
+    assert np.all(live_rnd == 1.0), live_rnd
+    # Starting cash in BTDB1 Offside is $650 (bf16 quantization of ln(651)/12 is within ~$20)
+    assert np.all((live_cash >= 620.0) & (live_cash <= 680.0)), f"Unexpected decoded live cash: {live_cash}"
+    del probe_env
+
+    # 8b. Unit-test all overlay cases in both float32 and bf16-uint16 input formats
+    B = 7
+    obs = np.zeros((B, V5_OBS_DIM), dtype=np.float32)
+    tm = np.zeros((B, V5_NUM_TYPES), dtype=np.bool_)
+    tm[:, [0, 3, 4, 6]] = True
+    pm = np.zeros((B, V5_NUM_PTR_TYPES), dtype=np.uint32)
+
+    def _set_state(row: int, rnd_v: int, cash_v: float, towers: list, p1_slots: list):
+        obs[row, 0] = float(rnd_v) / 40.0
+        obs[row, 7] = float(np.log1p(cash_v)) / 12.0
+        for s_idx, kind_off, p1_v, p2_v in towers:
+            base = OWN_TOWERS_START + s_idx * TOWER_FEAT_DIM
+            obs[row, base + 0] = 1.0
+            obs[row, base + kind_off] = 1.0
+            obs[row, base + 6] = float(p1_v) * 0.25
+            obs[row, base + 7] = float(p2_v) * 0.25
+        bits = 0
+        for s_idx in p1_slots:
+            bits |= (1 << s_idx)
+        pm[row, 0] = np.uint32(bits)
+
+    # Row 0: R13, 2x 2-0 Farms (slots 2, 5), $3,300, legal p1 on slot 5, tea=Wait1 -> (6, 5)
+    _set_state(0, 13, 3300.0, [(2, 2, 2, 0), (5, 2, 2, 0)], [5])
+    # Row 1: R13, 2x 2-0 Farms (slots 1, 4), $3,300, legal p1 on slots 1 & 4, tea=PlaceFarm -> (6, 1)
+    _set_state(1, 13, 3300.0, [(1, 2, 2, 0), (4, 2, 2, 0)], [1, 4])
+    # Row 2: R13, 2x 2-0 Farms (slots 1, 2), $1,200 (p1_mask empty for farms), tea=PlaceFarm -> Wait1 (0, 0)
+    _set_state(2, 13, 1200.0, [(0, 1, 2, 0), (1, 2, 2, 0), (2, 2, 2, 0)], [0])
+    # Row 3: R13, 2x 2-0 Farms, $3,300, tea=PlaceDart(3) -> defensive action MUST NOT be overridden!
+    _set_state(3, 13, 3300.0, [(1, 2, 2, 0), (2, 2, 2, 0)], [1, 2])
+    # Row 4: R8, 1x 2-0 Farm, no lead def, $1,500, tea=PlaceFarm -> Wait1 (0, 0)
+    _set_state(4, 8, 1500.0, [(0, 1, 2, 3), (1, 2, 2, 0)], [0])
+    # Row 5: R8, 1x 2-0 Farm, HAS 4-0 Jugg lead def, $1,500, tea=PlaceFarm -> untouched!
+    _set_state(5, 8, 1500.0, [(0, 1, 4, 0), (1, 2, 2, 0)], [])
+    # Row 6: R9, 1x 2-0 Farm, no lead def, $3,100 (>=2900), tea=PlaceFarm -> untouched!
+    _set_state(6, 9, 3100.0, [(0, 1, 2, 3), (1, 2, 2, 0)], [])
+
+    tea_at = np.array([0, 4, 4, 3, 4, 4, 4], dtype=np.int64)
+    tea_a1 = np.array([0, 12, 15, 7, 22, 25, 29], dtype=np.int64)
+
+    obs_bf_u16 = torch.from_numpy(obs).to(torch.bfloat16).view(torch.int16).numpy().view(np.uint16)
+    for obs_in in (obs, obs_bf_u16):
+        out_at, out_a1, n_rep30, n_pre10 = apply_early_republic_teacher_overlay(obs_in, tm, pm, tea_at, tea_a1)
+        assert (n_rep30, n_pre10) == (3, 1), (n_rep30, n_pre10)
+        assert out_at.tolist() == [6, 6, 0, 3, 0, 4, 4], out_at.tolist()
+        assert out_a1.tolist() == [5, 1, 0, 7, 0, 25, 29], out_a1.tolist()
+
+    # 8c. Multi-archive weighted fork loading (comma-separated 50/50 AND --fork-stages-json 70/30)
+    arch_a = str(REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_train.btdbarch")
+    arch_b = str(REPO_ROOT / "data" / "fork_archives" / "offside_v2026_5_r18_28_brf_gz_train.btdbarch")
+    assert Path(arch_a).exists() and Path(arch_b).exists()
+
+    snaps_50, metas_50 = load_weighted_dagger_fork_archives(
+        f"{arch_a},{arch_b}",
+        "",
+        expected_sim_hash=sim_h,
+        allow_hash_mismatch=True,
+        seed=55,
+    )
+    assert len(snaps_50) > 0 and len(metas_50) == 2
+    assert abs(float(metas_50[0]["share"]) - 0.5) < 0.01 and abs(float(metas_50[1]["share"]) - 0.5) < 0.01, metas_50
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        fj_path = td_p / "fork_mix.json"
+        fj_path.write_text(
+            json.dumps([{"path": arch_a, "weight": 0.7}, {"path": arch_b, "weight": 0.3}]),
+            encoding="utf-8",
+        )
+        snaps_70, metas_70 = load_weighted_dagger_fork_archives(
+            "",
+            str(fj_path),
+            expected_sim_hash=sim_h,
+            allow_hash_mismatch=True,
+            seed=56,
+        )
+        assert len(snaps_70) > 0 and len(metas_70) == 2
+        assert abs(float(metas_70[0]["share"]) - 0.7) < 0.01 and abs(float(metas_70[1]["share"]) - 0.3) < 0.01, metas_70
+
+        # 8d. 1-update CPU E2E DAgger smoke test with all Stage 5.0 flags enabled!
+        out_ckpt = td_p / "dagger_s5_e2e.pt"
+        cargs = clone_parse_args(
+            [
+                "--teacher-mode", "dfa_ref",
+                "--map-summary-dim", "48",
+                "--label-smooth", "0.005",
+                "--label-smooth-wait-only",
+                "--farm-only-p2-neg-weight", "6.0",
+                "--teacher-early-republic",
+                "--rep30-ptr-weight", "6.0",
+                "--fork-archive", f"{arch_a},{arch_b}",
+                "--fork-prob", "0.50",
+                "--fork-include-bots",
+                "--fork-burnin", "2",
+                "--allow-hash-mismatch",
+                "--out", str(out_ckpt),
+                "--tag", "test_s5_e2e",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--mode", "22",
+                "--updates", "1",
+                "--epochs", "1",
+                "--minibatches", "2",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--device", "cpu",
+                "--log-every", "1",
+                "--save-every", "1",
+                "--seed", "505",
+            ]
+        )
+        assert abs(cargs.farm_only_p2_neg_weight - 6.0) < 1e-9
+        assert cargs.teacher_early_republic is True
+        assert abs(cargs.rep30_ptr_weight - 6.0) < 1e-9
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            run_dagger_clone(cargs)
+        out_txt = buf.getvalue()
+        assert "fonly_p2_w=6.0" in out_txt and "early_rep=1" in out_txt and "rep30_w=6.0" in out_txt, out_txt
+        assert "balanced snaps from 2 archives" in out_txt, out_txt
+        assert "RepOv=(" in out_txt, out_txt
+
+        assert out_ckpt.exists()
+        _, ck = load_v5_model(str(out_ckpt), torch.device("cpu"), expected_sim_hash=sim_h)
+        assert abs(float(ck["farm_only_p2_neg_weight"]) - 6.0) < 1e-9
+        assert bool(ck["teacher_early_republic"]) is True
+        assert abs(float(ck["rep30_ptr_weight"]) - 6.0) < 1e-9
+
+
+def test_stage5_kl_anchor_ptr_coef_math_and_e2e_cpu() -> None:
+    """
+    Verifies Stage 5.0 Head-2 Pointer KL Anchor (`--kl-anchor-ptr-coef 0.5`) in `rl/train_v5.py`:
+      - Positive pointer KL loss & finite gradients when `cur_ptr != anc_ptr` on `UpgradeP1(6)/UpgradeP2(7)`
+        with `>= 2` legal slots inside `max_round` (both Forward and Reverse KL)
+      - Exact `0.0` loss and `0.0` gradient outside `max_round`, on single-slot pointer tokens,
+        on non-Upgrade verbs (e.g. Ability/Sell), on burn-in tokens, and when `cur_ptr == anc_ptr`
+      - 2-update CPU E2E `run_v5_training --kl-anchor-ptr-coef 0.5 --kl-anchor-anneal-end 1`:
+        logs `ptr_c=0.5`, emits `"kl_anchor_ptr"` in `train_metrics.jsonl`, and zeroes cleanly on U2!
+    """
+    torch.manual_seed(515)
+    B = 6
+    rounds = torch.tensor([10.0, 12.0, 14.0, 18.0, 10.0, 10.0], dtype=torch.float32)
+    obs_bf = torch.zeros((B, V5_OBS_DIM), dtype=torch.bfloat16)
+    obs_bf[:, 0] = (rounds / 40.0).to(torch.bfloat16)
+    kla_vg = build_kl_anchor_valid_mask(obs_bf, 14, None)
+    assert kla_vg is not None and kla_vg.tolist() == [1.0, 1.0, 1.0, 0.0, 1.0, 1.0]
+
+    p_mask = torch.zeros((B, 24), dtype=torch.bool)
+    p_mask[0, [0, 2, 5]] = True     # active: UpgradeP1(6), >=2 slots, R10 <= 14
+    p_mask[1, [1, 3]] = True        # active: UpgradeP2(7), >=2 slots, R12 <= 14
+    p_mask[2, [4]] = True           # INACTIVE: only 1 legal slot
+    p_mask[3, [0, 2]] = True        # INACTIVE: R18 > max_round=14
+    p_mask[4, [0, 2]] = True        # INACTIVE: Ability(16), not UpgradeP1/P2
+    p_mask[5, [0, 2]] = True        # INACTIVE: Sell(8), not UpgradeP1/P2
+    at = torch.tensor([6, 7, 6, 6, 16, 8], dtype=torch.long)
+
+    anc_ptr = torch.zeros((B, 24), dtype=torch.float32)
+    anc_ptr[:, 2] = 3.5
+    anc_ptr[1, 3] = 3.5
+    cur_ptr_base = torch.zeros((B, 24), dtype=torch.float32)
+    cur_ptr_base[:, 0] = 3.5
+    cur_ptr_base[1, 1] = 3.5
+
+    for rev in (False, True):
+        c_t = cur_ptr_base.clone().requires_grad_(True)
+        kl_p, has_act = compute_masked_ptr_kl_anchor(
+            c_t, anc_ptr, p_mask, at, reverse=rev, valid_grad=kla_vg, return_has_active=True
+        )
+        assert float(has_act.item()) == 1.0
+        assert torch.isfinite(kl_p) and float(kl_p.item()) > 1.0
+        kl_p.backward()
+        assert c_t.grad is not None and torch.isfinite(c_t.grad).all()
+        # Rows 2, 3, 4, 5 MUST have exact 0.0 gradient; illegal slots on rows 0, 1 MUST have exact 0.0 gradient!
+        assert float(c_t.grad[2:].abs().max().item()) == 0.0
+        assert float(c_t.grad[:2][~p_mask[:2]].abs().max().item()) == 0.0
+        assert float(c_t.grad[0].abs().max().item()) > 0.05
+        assert float(c_t.grad[1].abs().max().item()) > 0.05
+
+        # Identical logits -> exact 0.0
+        kl_same = compute_masked_ptr_kl_anchor(anc_ptr, anc_ptr, p_mask, at, reverse=rev, valid_grad=kla_vg)
+        assert float(kl_same.item()) < 1e-6
+
+        # Outside max_round only (rows 3..5) -> exact 0.0 and zero grad
+        c_late = cur_ptr_base[3:].clone().requires_grad_(True)
+        kl_late, has_late = compute_masked_ptr_kl_anchor(
+            c_late, anc_ptr[3:], p_mask[3:], at[3:], reverse=rev, valid_grad=kla_vg[3:], return_has_active=True
+        )
+        assert float(has_late.item()) == 0.0 and float(kl_late.item()) == 0.0
+        kl_late.backward()
+        assert float(c_late.grad.abs().max().item()) == 0.0
+
+    # 2-update CPU E2E `run_v5_training --kl-anchor-ptr-coef 0.5 --kl-anchor-anneal-end 1`
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    arch_abs = str(REPO_ROOT / "data" / "fork_archives" / "offside_v2026_4_r16_28_train.btdbarch")
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+
+    from scripts.build_fork_archive import load_fork_archive
+
+    r16_snaps, _ = load_fork_archive(arch_abs, expected_sim_hash=None)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        init_ckpt = td_p / "init_s5.pt"
+        anchor_ckpt = td_p / "anchor_s5.pt"
+        m_init = _make_mini_ckpt(init_ckpt, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=521)
+        # Bias init actor_type strongly toward UpgradeP1(6) so U1 samples UpgradeP1 on multi-tower R16 snapshots!
+        with torch.no_grad():
+            m_init.actor_type.bias.fill_(-4.0)
+            m_init.actor_type.bias[6] = 6.0
+        save_v5_checkpoint(
+            str(init_ckpt),
+            m_init,
+            None,
+            None,
+            update=1,
+            total_steps=0,
+            sim_hash=sim_h,
+            extra={"sim2real": True, "disable_reserve": True, "wait1_only": True, "strategy_z": "zero", "forbid_farm": False},
+        )
+        _make_mini_ckpt(anchor_ckpt, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=522)
+
+        save_dir = td_p / "run_kla_ptr"
+        jsonl_path = save_dir / "train_metrics.jsonl"
+        args = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--map-summary-dim", str(CAND_MAP_SUMMARY_DIM),
+                "--init-ckpt", str(init_ckpt),
+                "--kl-anchor-ckpt", str(anchor_ckpt),
+                "--kl-anchor-coef", "0.04",
+                "--kl-anchor-coef-end", "0.0",
+                "--kl-anchor-anneal-end", "1",
+                "--kl-anchor-ptr-coef", "0.5",
+                "--save-dir", str(save_dir),
+                "--log-jsonl", str(jsonl_path),
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "2",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "22",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "2",
+                "--seed", "523",
+            ]
+        )
+        assert abs(args.kl_anchor_ptr_coef - 0.5) < 1e-9
+
+        real_cls = btdb_env.VecOffsideEnv
+
+        class _MultiTowerEnvProxy:
+            def __init__(self, *a, **kw):
+                self._inner = real_cls(*a, **kw)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def reset_v5_into_bf16(self, *a, **kw):
+                self._inner.reset_v5_into_bf16(*a, **kw)
+                self._inner.restore_all_from_snapshot(r16_snaps[0])
+                self._inner.extract_obs_v5_into_bf16(*a, **kw)
+
+        prev_cwd = os.getcwd()
+        buf = io.StringIO()
+        try:
+            os.chdir(td_p)
+            with mock.patch.object(btdb_env, "VecOffsideEnv", side_effect=_MultiTowerEnvProxy):
+                with contextlib.redirect_stdout(buf):
+                    run_v5_training(args)
+        finally:
+            os.chdir(prev_cwd)
+
+        out_txt = buf.getvalue()
+        assert "ptr_c=0.5" in out_txt, out_txt
+        rows = [json.loads(ln) for ln in jsonl_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 2
+        assert "kl_anchor_ptr" in rows[0] and "kl_anchor_ptr" in rows[1], rows
+        assert float(rows[0]["kl_anchor_ptr"]) > 0.0, f"Expected kl_anchor_ptr > 0 on U1, got {rows[0]}"
+        assert float(rows[1]["kl_anchor_coef"]) == 0.0 and float(rows[1]["kl_anchor_ptr"]) == 0.0, rows[1]
+
+
+# =============================================================================
+# 9. Syntax Compilation Check on All Owned Files
 # =============================================================================
 
 
@@ -1504,5 +1958,8 @@ if __name__ == "__main__":
     test_stage3_kl_anchor_nonwait_mult_denom_fix_and_e2e_cpu()
     test_stage4_nash_adapt_probs_ksim8_and_e2e_cpu()
     test_stage4_dagger_upg_p2_farm_ptr_weight_and_leak_telemetry_e2e_cpu()
+    test_stage5_farm_only_p2_head1_fix_and_rep30_ptr_weight()
+    test_stage5_early_republic_teacher_overlay_and_multi_archive_e2e_cpu()
+    test_stage5_kl_anchor_ptr_coef_math_and_e2e_cpu()
     test_stage0b_py_compile()
-    print("[OK] All Stage 0B, 2.0B, 3.0B & 4.0 tests passed!", flush=True)
+    print("[OK] All Stage 0B, 2.0B, 3.0B, 4.0 & 5.0 tests passed!", flush=True)

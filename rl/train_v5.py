@@ -1188,6 +1188,39 @@ def build_kl_anchor_valid_mask(
     return round_mask if valid_grad is None else (valid_grad * round_mask)
 
 
+def compute_masked_ptr_kl_anchor(
+    cur_ptr_logits: torch.Tensor,
+    anc_ptr_logits: torch.Tensor,
+    ptr_mask: torch.Tensor,
+    action_types: torch.Tensor,
+    *,
+    reverse: bool = False,
+    valid_grad: Optional[torch.Tensor] = None,
+    return_has_active: bool = False,
+):
+    """
+    NaN-safe, zero-host-sync masked KL divergence on Head-2 24-slot tower pointer logits strictly for
+    UpgradeP1 (6) and UpgradeP2 (7) tokens with `>= 2` legal slots (and `valid_grad > 0.5`).
+    Returns exact `0.0` (and zero gradient) when no tokens are active.
+    """
+    active = ((action_types == 6) | (action_types == 7)) & (ptr_mask.sum(dim=-1) >= 2)
+    if valid_grad is not None:
+        active = active & (valid_grad > 0.5)
+    active_f = active.float()
+    kl_val = compute_masked_kl_anchor(
+        cur_ptr_logits,
+        anc_ptr_logits,
+        ptr_mask,
+        reverse=reverse,
+        valid_grad=active_f,
+        n_vg=None,
+        nonwait_mult=1.0,
+    )
+    if return_has_active:
+        return kl_val, (active_f.sum() > 0.5).float()
+    return kl_val
+
+
 def compute_type_explore_eps(
     upd_step: int,
     eps_start: float,
@@ -3008,9 +3041,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_reverse = bool(getattr(args, "kl_anchor_reverse", False))
     kl_anchor_max_round = max(0, int(getattr(args, "kl_anchor_max_round", 0)))
     kl_anchor_nonwait_mult = max(1.0, float(getattr(args, "kl_anchor_nonwait_mult", 1.0)))
+    kl_anchor_ptr_coef = max(0.0, float(getattr(args, "kl_anchor_ptr_coef", 0.0)))
     if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
     kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
+    kl_anchor_ptr_enabled = kl_anchor_enabled and (kl_anchor_ptr_coef > 0.0)
     anchor_model: Optional[V5DFAGruPolicy] = None
     if kl_anchor_enabled:
         anchor_model, anchor_ckpt_meta = load_v5_model(
@@ -3033,13 +3068,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
             anchor_model.gru.flatten_parameters()
         max_r_str = f" max_r={kl_anchor_max_round}" if kl_anchor_max_round > 0 else ""
         nw_mult_str = f" nw_mult={kl_anchor_nonwait_mult:g}" if kl_anchor_nonwait_mult > 1.0 else ""
+        ptr_c_str = f" ptr_c={kl_anchor_ptr_coef:g}" if kl_anchor_ptr_coef > 0.0 else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
             f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}",
             flush=True,
         )
 
@@ -3723,6 +3759,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if kl_anchor_enabled
         else None
     )
+    buf_anchor_plogits = (
+        torch.empty((T_cap, L, NUM_TOWER_SLOTS), dtype=amp_dtype, device=device)
+        if kl_anchor_ptr_enabled
+        else None
+    )
 
     # Scalar rollout trajectories stay on CPU (used strictly by fast NumPy GAE & Rust GRU planner!)
     buf_rew_cpu = np.zeros((T_cap, L), dtype=np.float32)
@@ -3873,6 +3914,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         g_anchor_t_logits = (
             torch.zeros((B_learn, V5_NUM_TYPES), dtype=amp_dtype, device=device)
             if anchor_model is not None
+            else None
+        )
+        g_anchor_p_logits = (
+            torch.zeros((B_learn, NUM_TOWER_SLOTS), dtype=amp_dtype, device=device)
+            if (anchor_model is not None and kl_anchor_ptr_enabled)
             else None
         )
         g_learn_lp_t = torch.zeros((B_learn,), dtype=torch.float32, device=device)
@@ -4102,12 +4148,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     else None
                 )
                 with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=True):
-                    anc_tl, _, anc_hn = anchor_model.forward_actor_step(
+                    anc_tl, anc_ho, anc_hn = anchor_model.forward_actor_step(
                         g_learn_obs_act,
                         h_anchor_cg,
                         z=z_anchor_cg,
                         map_summary=anc_ms,
                     )
+                    if g_anchor_p_logits is not None:
+                        anc_verb = (g_act_pack[:B_learn] - V5_PTR_TYPE_START).clamp(0, 1)
+                        anc_pl = anchor_model.tower_ptr_logits(anc_ho, g_learn_obs_act, anc_verb)
+                        g_anchor_p_logits.copy_(anc_pl.to(amp_dtype))
                 if wait1_only:
                     h_anchor_cg.copy_(anc_hn)
                 else:
@@ -4324,6 +4374,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             "g_learn_t_logits": g_learn_t_logits,
             "h_anchor_cg": h_anchor_cg,
             "g_anchor_t_logits": g_anchor_t_logits,
+            "g_anchor_p_logits": g_anchor_p_logits,
             "g_step_anchor": g_step_anchor,
             "g_learn_lp_t": g_learn_lp_t,
             "g_learn_lp_ptr": g_learn_lp_ptr,
@@ -4615,6 +4666,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 _g_learn_t_logits = cg_state["g_learn_t_logits"]
                 _h_anchor_cg = cg_state["h_anchor_cg"]
                 _g_anchor_t_logits = cg_state["g_anchor_t_logits"]
+                _g_anchor_p_logits = cg_state["g_anchor_p_logits"]
                 _g_step_anchor = cg_state["g_step_anchor"]
                 _g_learn_lp_t = cg_state["g_learn_lp_t"]
                 _g_learn_lp_ptr = cg_state["g_learn_lp_ptr"]
@@ -4741,6 +4793,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if cur_kl_anchor_coef > 0.0 and _g_step_anchor is not None and _g_anchor_t_logits is not None and buf_anchor_tlogits is not None:
                         _g_step_anchor.replay()
                         buf_anchor_tlogits[t].copy_(_g_anchor_t_logits)
+                        if buf_anchor_plogits is not None and _g_anchor_p_logits is not None:
+                            buf_anchor_plogits[t].copy_(_g_anchor_p_logits)
 
                     # CPU bookkeeping while GPU finishes _d2h_event
                     if wait1_only:
@@ -5224,9 +5278,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             else (torch.zeros((N_v5, anchor_model.z_dim), dtype=amp_dtype, device=device) if anchor_model.z_dim > 0 else None)
                         )
                         with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-                            anc_tl_v5, _, anc_hn_v5 = anchor_model.forward_actor_step(
+                            anc_tl_v5, anc_ho_v5, anc_hn_v5 = anchor_model.forward_actor_step(
                                 obs0_act_g, h_anchor_eager[:, :N_v5, :], z=z_anc_v5, map_summary=anc_ms_v5
                             )
+                            if buf_anchor_plogits is not None:
+                                anc_verb_v5 = (out0["at"] - V5_PTR_TYPE_START).clamp(0, 1)
+                                anc_pl_v5 = anchor_model.tower_ptr_logits(anc_ho_v5, obs0_act_g, anc_verb_v5)
+                                buf_anchor_plogits[t, :N_v5].copy_(anc_pl_v5.to(amp_dtype))
                         if aw0_in_gpu is None:
                             h_anchor_eager[:, :N_v5, :].copy_(anc_hn_v5)
                         else:
@@ -5385,9 +5443,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 else (torch.zeros((N_v4, anchor_model.z_dim), dtype=amp_dtype, device=device) if anchor_model.z_dim > 0 else None)
                             )
                             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-                                anc_tl_v4, _, anc_hn_v4 = anchor_model.forward_actor_step(
+                                anc_tl_v4, anc_ho_v4, anc_hn_v4 = anchor_model.forward_actor_step(
                                     obs0_v4_act_g, h_anchor_eager[:, N_v5:N, :], z=z_anc_v4, map_summary=anc_ms_v4
                                 )
+                                if buf_anchor_plogits is not None:
+                                    anc_verb_v4 = (out0_v4["at"] - V5_PTR_TYPE_START).clamp(0, 1)
+                                    anc_pl_v4 = anchor_model.tower_ptr_logits(anc_ho_v4, obs0_v4_act_g, anc_verb_v4)
+                                    buf_anchor_plogits[t, N_v5:N].copy_(anc_pl_v4.to(amp_dtype))
                             if aw0_v4_in_gpu is None:
                                 h_anchor_eager[:, N_v5:N, :].copy_(anc_hn_v4)
                             else:
@@ -5549,9 +5611,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         else (torch.zeros((n_sp, anchor_model.z_dim), dtype=amp_dtype, device=device) if anchor_model.z_dim > 0 else None)
                                     )
                                     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-                                        anc_tl_sp, _, anc_hn_sp = anchor_model.forward_actor_step(
+                                        anc_tl_sp, anc_ho_sp, anc_hn_sp = anchor_model.forward_actor_step(
                                             obs1_act_all[:n_sp], h_anchor_eager[:, N:L, :], z=z_anc_sp, map_summary=anc_ms_sp
                                         )
+                                        if buf_anchor_plogits is not None:
+                                            anc_verb_sp = (out1_sp["at"] - V5_PTR_TYPE_START).clamp(0, 1)
+                                            anc_pl_sp = anchor_model.tower_ptr_logits(anc_ho_sp, obs1_act_all[:n_sp], anc_verb_sp)
+                                            buf_anchor_plogits[t, N:L].copy_(anc_pl_sp.to(amp_dtype))
                                     aw1_sp_g = None if wait1_only else aw1_in_all_gpu[:n_sp]
                                     if aw1_sp_g is None:
                                         h_anchor_eager[:, N:L, :].copy_(anc_hn_sp)
@@ -6077,6 +6143,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if (cur_kl_anchor_coef > 0.0 and buf_anchor_tlogits is not None)
             else None
         )
+        anc_pl_flat = (
+            buf_anchor_plogits[:T_act].reshape(-1, NUM_TOWER_SLOTS)
+            if (cur_kl_anchor_coef > 0.0 and kl_anchor_ptr_coef > 0.0 and buf_anchor_plogits is not None)
+            else None
+        )
         at_cpu_flat = buf_at_cpu[:T_act].reshape(-1)
         vg_cpu_flat = buf_vg_cpu[:T_act].reshape(-1)
         if wait1_only:
@@ -6094,6 +6165,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         m_kl_t = torch.zeros((), dtype=torch.float32, device=device)
         m_rkl_t = torch.zeros((), dtype=torch.float32, device=device)
         m_kla_t = torch.zeros((), dtype=torch.float32, device=device)
+        m_kla_ptr_t = torch.zeros((), dtype=torch.float32, device=device)
+        m_kla_ptr_mbs_t = torch.zeros((), dtype=torch.float32, device=device)
         n_mb_ran = 0
         stop_kl = False
 
@@ -6242,12 +6315,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         rev_kl_t_mean = rev_kl_per.mean()
 
                 # Head 2: 24-Slot Tower Pointer (types 6..=19)
+                kl_ptr_loss = None
+                kl_ptr_has_act = None
                 if ptr_loc_np.size > 0:
                     n_ptr_mb = int(ptr_loc_np.size)
                     ppo_ptr_loc_np[:n_ptr_mb] = ptr_loc_np
                     ptr_loc = ppo_ptr_loc_pin[:n_ptr_mb].to(device, non_blocking=use_cuda)
                     f_ptr = f_idx.index_select(0, ptr_loc)
-                    verbs = at_p.index_select(0, ptr_loc) - V5_PTR_TYPE_START
+                    at_ptr = at_p.index_select(0, ptr_loc)
+                    verbs = at_ptr - V5_PTR_TYPE_START
                     a1_ptr = a1_flat.index_select(0, f_ptr)
                     old_lp_ptr = lpptr_flat.index_select(0, f_ptr)
                     adv_ptr = adv_p.index_select(0, ptr_loc)
@@ -6267,6 +6343,23 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     pg_loss = pg_loss + pg_ptr
                     ent_bonus = ent_bonus + float(args.sub_ent_mult) * (ent_ptr.sum() / n_vg)
                     m_ent_ptr_t = m_ent_ptr_t + ent_ptr.detach().mean()
+                    if cur_kl_anchor_coef > 0.0 and kl_anchor_ptr_coef > 0.0 and anc_pl_flat is not None:
+                        anc_pl_ptr = anc_pl_flat.index_select(0, f_ptr)
+                        vg_ptr = vg_p.index_select(0, ptr_loc) if vg_p is not None else None
+                        kla_vg_ptr = build_kl_anchor_valid_mask(
+                            obs_p_priv.index_select(0, ptr_loc),
+                            kl_anchor_max_round,
+                            vg_ptr,
+                        )
+                        kl_ptr_loss, kl_ptr_has_act = compute_masked_ptr_kl_anchor(
+                            p_logits,
+                            anc_pl_ptr,
+                            p_mask,
+                            at_ptr,
+                            reverse=kl_anchor_reverse,
+                            valid_grad=kla_vg_ptr,
+                            return_has_active=True,
+                        )
 
                 # Head 3 (+ Head 4): Placement (`oracle_ptr` OR `resunet_micro`)
                 if pl_loc_np.size > 0:
@@ -6370,6 +6463,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if kl_anchor_loss is not None:
                     actor_loss = actor_loss + cur_kl_anchor_coef * kl_anchor_loss
                     m_kla_t = m_kla_t + kl_anchor_loss.detach()
+                if kl_ptr_loss is not None:
+                    actor_loss = actor_loss + (cur_kl_anchor_coef * kl_anchor_ptr_coef) * kl_ptr_loss
+                    m_kla_ptr_t = m_kla_ptr_t + kl_ptr_loss.detach()
+                    if kl_ptr_has_act is not None:
+                        m_kla_ptr_mbs_t = m_kla_ptr_mbs_t + kl_ptr_has_act.detach()
                 (actor_loss + float(args.vf_coef) * vf_loss).backward()
                 torch.nn.utils.clip_grad_norm_(actor_params, float(args.max_grad_norm))
                 torch.nn.utils.clip_grad_norm_(critic_params, float(args.max_grad_norm))
@@ -6561,7 +6659,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
             eps_str = f" Eps={cur_type_explore_eps:.4f}" if type_explore_eps_enabled else ""
             rkl_str = f" RKL={cur_rev_kl_coef:.4f}({float(m_rkl_t.item())*inv_mb:.2f})" if cur_rev_kl_coef > 0.0 else ""
             kla_val_avg = float(m_kla_t.item()) * inv_mb
-            kla_str = f" KLA={cur_kl_anchor_coef:.4f}({kla_val_avg:.4f})" if kl_anchor_enabled else ""
+            kla_ptr_mbs = float(m_kla_ptr_mbs_t.item()) if kl_anchor_ptr_enabled else 0.0
+            kla_ptr_avg = (float(m_kla_ptr_t.item()) / kla_ptr_mbs) if kla_ptr_mbs > 0.5 else 0.0
+            kla_str = (
+                f" KLA={cur_kl_anchor_coef:.4f}({kla_val_avg:.4f},ptr={kla_ptr_avg:.4f})"
+                if kl_anchor_ptr_enabled
+                else (f" KLA={cur_kl_anchor_coef:.4f}({kla_val_avg:.4f})" if kl_anchor_enabled else "")
+            )
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
@@ -6680,6 +6784,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if kl_anchor_enabled:
                 rec["kl_anchor_coef"] = round(float(cur_kl_anchor_coef), 6)
                 rec["kl_anchor"] = round(float(kla_val_avg), 6)
+                if kl_anchor_ptr_enabled:
+                    rec["kl_anchor_ptr"] = round(float(kla_ptr_avg), 6)
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
@@ -6923,6 +7029,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=float,
         default=1.0,
         help="Per-token weight multiplier for non-Wait1 anchor ticks in KL-to-anchor loss: w = 1 + (mult - 1) * (1 - p_anc(Wait1)) (default: 1.0; Stage 3: 6.0-8.0)",
+    )
+    p.add_argument(
+        "--kl-anchor-ptr-coef",
+        type=float,
+        default=0.0,
+        help="Head-2 24-slot pointer KL-to-anchor multiplier on UpgradeP1(6)/UpgradeP2(7) tokens with >=2 legal slots (multiplied by cur_kl_anchor_coef so it anneals to 0.0; default: 0.0; Stage 5: 0.5)",
     )
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
