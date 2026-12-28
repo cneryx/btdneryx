@@ -1,0 +1,80 @@
+{
+  "tag": "stage1_5_vet_r17_s2_jugg_def",
+  "completed_utc": "2026-12-27T16:05:57Z",
+  "ckpt": "checkpoints_r17_gen8/r17_s2_jugg_def/latest.pt",
+  "sha256": "b98f4e32de5bf620a2760fd71319081eb7f5e87e0f8839f3e7a0b96fc90b8821",
+  "ten_bot_macro_wr_pct": 99.55,
+  "ten_bot_wdl": "1991-0-9",
+  "ten_bot_ci95": [
+    99.147,
+    99.763
+  ],
+  "worst_bot_name": "GreedyBot",
+  "worst_bot_wr_pct": 98.5,
+  "per_bot_wr_pct": {
+    "Grandmaster": 99.0,
+    "GreedyBot": 98.5,
+    "ProFarm": 99.5,
+    "FarmAllOut": 99.0,
+    "NFM": 100.0,
+    "HFI": 100.0,
+    "NFI": 100.0,
+    "TFW": 100.0,
+    "CBM": 99.5,
+    "NIV": 100.0
+  },
+  "dfa_ref_wr_pct": 98.5,
+  "dfa_ref_wdl": "394-0-6",
+  "dfa_ref_ci95": [
+    96.767,
+    99.311
+  ],
+  "dfa_ref_avg_r": 13.162,
+  "mode32_r13_punisher": {
+    "completed": 200,
+    "wins": 200,
+    "draws": 0,
+    "losses": 0,
+    "wdl": "200-0-0",
+    "wr_pct": 100.0,
+    "ci_lo_pct": 98.115,
+    "ci_hi_pct": 100.0,
+    "avg_round": 13.05,
+    "r18_pct": 0.0,
+    "r20_pct": 0.0,
+    "j13_entry": 0.9,
+    "j13_end13": 0.055,
+    "zero_lead_pop_end13": 0.945
+  },
+  "baked_w_wr_pct": 100.0,
+  "baked_w_wdl": "400-0-0",
+  "ood9_wr_pct": 75.61,
+  "ood9_wdl": "679-3-218",
+  "ood9_ci95": [
+    72.78,
+    78.44
+  ],
+  "ood8_wr_pct": 84.56,
+  "ood8_wdl": "675-3-122",
+  "ood8_ci95": [
+    82.12,
+    87.06
+  ],
+  "ho3_v4_mean_wr_pct": 84.79,
+  "ho3_v4_per_opp": {
+    "c3_t128_fork25": 72.38,
+    "c3_post_e2_cross_t128": 97.5,
+    "s1_stage2_unlocked": 84.5
+  },
+  "worst_v4_name": "c3_t128_fork25",
+  "worst_v4_wr_pct": 72.38,
+  "passes_10bot": true,
+  "passes_dfa": true,
+  "passes_baked_w": true,
+  "passes_v4": true,
+  "passes_ood": true,
+  "gate_pass_count": 5,
+  "eligible_for_deploy_minimax": true,
+  "auto_polish_triggered": false,
+  "auto_polish_accepted": false
+}

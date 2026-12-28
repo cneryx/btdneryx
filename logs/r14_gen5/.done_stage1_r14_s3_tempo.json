@@ -1,0 +1,28 @@
+{
+  "tag": "stage1_r14_s3_tempo",
+  "completed_utc": "2026-12-26T22:23:26Z",
+  "name": "r14_s3_tempo",
+  "basin": "tempo",
+  "seed": 1803,
+  "mode": 28,
+  "updates": 1200,
+  "init_ckpt": "checkpoints_r14_gen5/seed_pool/exp_r13_self.pt",
+  "unique_maps": 5,
+  "offside_slots": 28,
+  "elapsed_s": 1949.0,
+  "latest_pt": "checkpoints_r14_gen5/r14_s3_tempo/latest.pt",
+  "map_summary_dim": 48,
+  "update": 1200,
+  "sha256": "d97b57de687e1ce6fb5f9dd0a7d520dedcf6b1906ec5334842dc50df1728cb7c",
+  "provenance": [
+    "[PROVENANCE] sim_hash=5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+  ],
+  "map_summary_lines": [
+    "[V5-MAP-SUMMARY] Warm-started legacy map_summary_dim=0 -> 48 (mode=warm_start_legacy, zero_init=['actor_map_res', 'critic_map_res'])"
+  ],
+  "pfsp_lines": [
+    "[V5-PFSP] Startup slots: slot0=exp_r13_self(50.7%, envs=263), slot1=exp_r13_cross(21.4%, envs=111)",
+    "[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):1.5%, r13_s1_gen(z=zero):2.0%, r11_g1_s2(z=zero):1.5%, r11_g2_s2(z=zero):1.5%, r13_s2_jugg(z=zero):15.3%, r13_s3_tempo(z=zero):3.0%, exp_r12_cross(z=zero):1.5%, exp_r12_self(z=zero):1.7%, exp_r13_cross(z=zero):21.4%, exp_r13_self(z=zero):50.7%"
+  ],
+  "last_update_line": "[U 1200/1200] WR= 91.7% (n=500) R=14.6 | pg=+0.0015 vf=0.1766 kl=0.0002 | H(t/ptr/p1/p2)=1.35/0.06/0.51/0.00 | W(1/4/12)=18/14/17% T=323 gs=207.5s dt_m=2.69 FkP=0.08 | F=1 Res=0 Tgt=16980 Ace=40 | mb=16 dt=1.65s tot=1941.6s"
+}

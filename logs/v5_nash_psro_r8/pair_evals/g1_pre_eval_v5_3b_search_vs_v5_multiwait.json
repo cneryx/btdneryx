@@ -1,0 +1,184 @@
+{
+  "timestamp_utc": "2026-12-25T07:50:41Z",
+  "elapsed_s": 11.64,
+  "env": {
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "v5_obs_dim": 1102,
+    "v5_num_types": 52,
+    "device": "cuda",
+    "dtype": "torch.bfloat16"
+  },
+  "config": {
+    "games": 400,
+    "batch_size": 256,
+    "bots": [],
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "greedy": false,
+    "sim2real": true,
+    "seed": 110075,
+    "data_dir": "data",
+    "map_paths": [
+      "data/maps/offside.toml"
+    ],
+    "h2h": true
+  },
+  "checkpoints": [
+    {
+      "meta": {
+        "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+        "label": "v5_3b_search",
+        "strategy_z": "zero",
+        "forbid_farm": false,
+        "disable_reserve": true,
+        "wait1_only": false,
+        "has_ep_locked_feature": false,
+        "update": 765,
+        "tag": "phase3b_v5_mw_search_fork25",
+        "arch": "v5_dfa_gru",
+        "spatial_arch": "oracle_ptr",
+        "obs_dim": 1102,
+        "num_types": 52,
+        "z_dim": 4,
+        "hidden": 512,
+        "gru_dim": 384,
+        "ptr_dim": 64,
+        "ckpt_sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+      },
+      "bots": {},
+      "aggregate": {}
+    },
+    {
+      "meta": {
+        "path": "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+        "label": "v5_multiwait",
+        "strategy_z": "zero",
+        "forbid_farm": false,
+        "disable_reserve": true,
+        "wait1_only": false,
+        "has_ep_locked_feature": false,
+        "update": 354,
+        "tag": "phase3a_v5_multiwait",
+        "arch": "v5_dfa_gru",
+        "spatial_arch": "oracle_ptr",
+        "obs_dim": 1102,
+        "num_types": 52,
+        "z_dim": 4,
+        "hidden": 512,
+        "gru_dim": 384,
+        "ptr_dim": 64,
+        "ckpt_sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+      },
+      "bots": {},
+      "aggregate": {}
+    }
+  ],
+  "h2h": {
+    "games_per_pair": 400,
+    "matrix": {
+      "v5_3b_search": {
+        "v5_multiwait": {
+          "completed": 400,
+          "a_wins": 227,
+          "draws": 3,
+          "b_wins": 170,
+          "wr_pct": 57.125,
+          "ci_lo_pct": 52.23,
+          "ci_hi_pct": 61.884,
+          "a_as_p0_wr_pct": 61.25,
+          "a_as_p1_wr_pct": 53.0,
+          "seat_skew_pp": 8.25,
+          "seat_skew_z": 1.667,
+          "ab_completed": 200,
+          "ab_p0_eff_wins": 122.5,
+          "ba_completed": 200,
+          "ba_p0_eff_wins": 94.0,
+          "avg_round": 12.84,
+          "r18_pct": 0.0,
+          "r25_pct": 0.0
+        }
+      },
+      "v5_multiwait": {
+        "v5_3b_search": {
+          "completed": 400,
+          "a_wins": 170,
+          "draws": 3,
+          "b_wins": 227,
+          "wr_pct": 42.875,
+          "ci_lo_pct": 38.116,
+          "ci_hi_pct": 47.77,
+          "a_as_p0_wr_pct": 47.0,
+          "a_as_p1_wr_pct": 38.75,
+          "seat_skew_pp": 8.25,
+          "seat_skew_z": 1.667,
+          "avg_round": 12.84,
+          "r18_pct": 0.0,
+          "r25_pct": 0.0
+        }
+      }
+    },
+    "pairs": [
+      {
+        "a": "v5_3b_search",
+        "b": "v5_multiwait",
+        "completed": 400,
+        "a_wins": 227,
+        "draws": 3,
+        "b_wins": 170,
+        "wr_pct": 57.125,
+        "ci_lo_pct": 52.23,
+        "ci_hi_pct": 61.884,
+        "a_as_p0_wr_pct": 61.25,
+        "a_as_p1_wr_pct": 53.0,
+        "seat_skew_pp": 8.25,
+        "seat_skew_z": 1.667,
+        "ab_completed": 200,
+        "ab_p0_eff_wins": 122.5,
+        "ba_completed": 200,
+        "ba_p0_eff_wins": 94.0,
+        "avg_round": 12.84,
+        "r18_pct": 0.0,
+        "r25_pct": 0.0
+      }
+    ],
+    "seat_skew": {
+      "total_games": 400,
+      "p0_wr_pct": 54.125,
+      "p1_wr_pct": 45.875,
+      "skew_pp": 8.25,
+      "z": 1.65
+    },
+    "nash": {
+      "solver": "simplex_lp",
+      "game_value": 0.0,
+      "max_exploitability": 0.0,
+      "weights": {
+        "v5_3b_search": 1.0,
+        "v5_multiwait": 0.0
+      },
+      "expected_wr_vs_nash_pct": {
+        "v5_3b_search": 50.0,
+        "v5_multiwait": 42.875
+      },
+      "bootstrap_ci": {
+        "n_boot": 1000,
+        "seed": 110075,
+        "weights_ci95": {
+          "v5_3b_search": [
+            1.0,
+            1.0
+          ],
+          "v5_multiwait": [
+            0.0,
+            0.0
+          ]
+        },
+        "game_value_ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  }
+}

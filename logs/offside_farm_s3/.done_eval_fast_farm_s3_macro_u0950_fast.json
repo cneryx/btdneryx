@@ -1,0 +1,8 @@
+{
+  "tag": "eval_fast_farm_s3_macro_u0950_fast",
+  "completed_utc": "2026-12-28T02:11:35Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s3\\farm_s3_macro\\ckpt_u950.pt",
+  "tier": "fast",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s3\\farm_s3_macro_u0950_fast.json",
+  "elapsed_s": 146.5
+}

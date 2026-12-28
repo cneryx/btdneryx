@@ -1,0 +1,8 @@
+{
+  "tag": "eval_fast_farm_s6_anti_rush_u0250_fast",
+  "completed_utc": "2026-12-28T19:05:25Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\farm_s6_anti_rush\\ckpt_u250.pt",
+  "tier": "fast",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s6\\farm_s6_anti_rush_u0250_fast.json",
+  "elapsed_s": 131.2
+}

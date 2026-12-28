@@ -86,6 +86,8 @@ def eval_fork_v5_vs_v5(
     a_scores_p1: List[float] = []
     rounds_all: List[int] = []
     a_w = d_c = b_w = 0
+    smfc_total = 0
+    gz_total = 0
 
     for a_is_p0 in (True, False):
         m0, meta0 = (m_a, meta_a) if a_is_p0 else (m_b, meta_b)
@@ -171,6 +173,21 @@ def eval_fork_v5_vs_v5(
                     greedy=False, compute_logp=False, amp_dtype=amp_dtype,
                 )
                 h0, h1 = o0["h"], o1["h"]
+                # Track SMFC / GZ Ability activations for model A
+                at_a = o0["at_np"] if a_is_p0 else o1["at_np"]
+                a1_a = o0["arg1_np"] if a_is_p0 else o1["arg1_np"]
+                aw_a = aw0 if a_is_p0 else aw1
+                obs_a_u16 = obs0 if a_is_p0 else obs1
+                ab_mask = (~fin) & (aw_a > 0) & (at_a == 16)
+                if ab_mask.any():
+                    tw_a = (obs_a_u16[:, 220:508].astype(np.uint32) << 16).view(np.float32).reshape(B, 24, 12)
+                    for i in np.flatnonzero(ab_mask):
+                        sl = int(a1_a[i])
+                        if 0 <= sl < 24:
+                            if tw_a[i, sl, 1] > 0.5:
+                                smfc_total += 1
+                            elif tw_a[i, sl, 3] > 0.5:
+                                gz_total += 1
                 env.step_v5_into_bf16(
                     o0["at_np"], o0["arg1_np"], o0["arg2_np"],
                     o1["at_np"], o1["arg1_np"], o1["arg2_np"],
@@ -210,6 +227,8 @@ def eval_fork_v5_vs_v5(
         "score_pct": round(100.0 * sc, 2),
         "ci95": [round(100.0 * ci_lo, 2), round(100.0 * ci_hi, 2)],
         "avg_round": round(float(np.mean(rounds_all)), 2),
+        "smfc_per_g": round(smfc_total / max(tot, 1), 2),
+        "gz_per_g": round(gz_total / max(tot, 1), 2),
     }
 
 
@@ -235,6 +254,8 @@ def eval_fork_v5_vs_v4(
     a_scores_p1: List[float] = []
     rounds_all: List[int] = []
     v5_w = d_c = v4_w = 0
+    smfc_total = 0
+    gz_total = 0
 
     for v5_is_p0 in (True, False):
         B = min(batch_size, n_snaps)
@@ -331,6 +352,19 @@ def eval_fork_v5_vs_v4(
                     at0, a10, a20 = at4, ac4, af4
                     at1, a11, a21 = o5["at_np"], o5["arg1_np"], o5["arg2_np"]
 
+                aw_v5 = aw0 if v5_is_p0 else aw1
+                obs_v5_u16 = obs0 if v5_is_p0 else obs1
+                ab_mask = (~fin) & (aw_v5 > 0) & (o5["at_np"] == 16)
+                if ab_mask.any():
+                    tw_5 = (obs_v5_u16[:, 220:508].astype(np.uint32) << 16).view(np.float32).reshape(B, 24, 12)
+                    for i in np.flatnonzero(ab_mask):
+                        sl = int(o5["arg1_np"][i])
+                        if 0 <= sl < 24:
+                            if tw_5[i, sl, 1] > 0.5:
+                                smfc_total += 1
+                            elif tw_5[i, sl, 3] > 0.5:
+                                gz_total += 1
+
                 env.step_mixed_v4_v5_into_bf16(
                     v5_is_p0, (not v5_is_p0),
                     at0, a10, a20,
@@ -370,6 +404,8 @@ def eval_fork_v5_vs_v4(
         "score_pct": round(100.0 * sc, 2),
         "ci95": [round(100.0 * ci_lo, 2), round(100.0 * ci_hi, 2)],
         "avg_round": round(float(np.mean(rounds_all)), 2),
+        "smfc_per_g": round(smfc_total / max(tot, 1), 2),
+        "gz_per_g": round(gz_total / max(tot, 1), 2),
     }
 
 
@@ -398,6 +434,7 @@ def main() -> int:
         "v5_psro_g4_s2": Path("checkpoints_r11_farm/sparring_pool/v5_psro_g4_s2.pt"),
         "v5_randlock_anchor": Path("checkpoints_r11_farm/sparring_pool/v5_randlock_anchor.pt"),
         "s1_u700": Path("checkpoints_r11_farm/sparring_pool/s1_u700.pt"),
+        "v2_s1_u700": Path("checkpoints_r11_farm/sparring_pool/v2_s1_u700.pt"),
     }
     loaded_opps = {}
     for oname, opath in opps.items():
@@ -428,14 +465,14 @@ def main() -> int:
     m_rl, meta_rl = loaded_opps["v5_randlock_anchor"]
     r_fk_v5 = eval_fork_v5_vs_v5(m_a, meta_a, m_rl, meta_rl, snaps, s2r_mask, device, amp_dtype)
     report["forks_r16_28"]["v5_randlock_anchor"] = r_fk_v5
-    print(f"  vs v5_randlock_anchor : {r_fk_v5['score_pct']:6.2f}% {r_fk_v5['ci95']} ({r_fk_v5['wdl']}, AvgR={r_fk_v5['avg_round']})", flush=True)
+    print(f"  vs v5_randlock_anchor : {r_fk_v5['score_pct']:6.2f}% {r_fk_v5['ci95']} ({r_fk_v5['wdl']}, AvgR={r_fk_v5['avg_round']}, SMFC={r_fk_v5['smfc_per_g']}/g, GZ={r_fk_v5['gz_per_g']}/g)", flush=True)
 
     r_fk_v4 = eval_fork_v5_vs_v4(
         m_a, meta_a, Path("checkpoints_phase2_c3/c3_t256_fork25/spatial_latest.pt"),
         snaps, s2r_mask, device, amp_dtype,
     )
     report["forks_r16_28"]["c3_t256_fork25"] = r_fk_v4
-    print(f"  vs c3_t256_fork25 (V4): {r_fk_v4['score_pct']:6.2f}% {r_fk_v4['ci95']} ({r_fk_v4['wdl']}, AvgR={r_fk_v4['avg_round']})", flush=True)
+    print(f"  vs c3_t256_fork25 (V4): {r_fk_v4['score_pct']:6.2f}% {r_fk_v4['ci95']} ({r_fk_v4['wdl']}, AvgR={r_fk_v4['avg_round']}, SMFC={r_fk_v4['smfc_per_g']}/g, GZ={r_fk_v4['gz_per_g']}/g)", flush=True)
 
     print("\n=== 3. Zero-Leakage 9 Strictly Held-Out Part A4 OOD Maps (900g) ===", flush=True)
     per_map = {}

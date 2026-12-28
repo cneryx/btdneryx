@@ -1,0 +1,80 @@
+{
+  "tag": "stage1_5_vet_r17_s1_gen",
+  "completed_utc": "2026-12-27T16:04:12Z",
+  "ckpt": "checkpoints_r17_gen8/r17_s1_gen/latest.pt",
+  "sha256": "ec34771b024cff8132b5abd734f1d44d67900727a201b8240d2f09ffa07b0368",
+  "ten_bot_macro_wr_pct": 99.0,
+  "ten_bot_wdl": "1980-0-20",
+  "ten_bot_ci95": [
+    98.46,
+    99.352
+  ],
+  "worst_bot_name": "FarmAllOut",
+  "worst_bot_wr_pct": 96.0,
+  "per_bot_wr_pct": {
+    "Grandmaster": 100.0,
+    "GreedyBot": 98.0,
+    "ProFarm": 99.5,
+    "FarmAllOut": 96.0,
+    "NFM": 99.0,
+    "HFI": 99.5,
+    "NFI": 100.0,
+    "TFW": 99.5,
+    "CBM": 98.5,
+    "NIV": 100.0
+  },
+  "dfa_ref_wr_pct": 99.75,
+  "dfa_ref_wdl": "399-0-1",
+  "dfa_ref_ci95": [
+    98.598,
+    99.956
+  ],
+  "dfa_ref_avg_r": 14.175,
+  "mode32_r13_punisher": {
+    "completed": 200,
+    "wins": 200,
+    "draws": 0,
+    "losses": 0,
+    "wdl": "200-0-0",
+    "wr_pct": 100.0,
+    "ci_lo_pct": 98.115,
+    "ci_hi_pct": 100.0,
+    "avg_round": 13.56,
+    "r18_pct": 0.0,
+    "r20_pct": 0.0,
+    "j13_entry": 0.99,
+    "j13_end13": 0.555,
+    "zero_lead_pop_end13": 0.445
+  },
+  "baked_w_wr_pct": 100.0,
+  "baked_w_wdl": "400-0-0",
+  "ood9_wr_pct": 93.89,
+  "ood9_wdl": "845-0-55",
+  "ood9_ci95": [
+    92.22,
+    95.34
+  ],
+  "ood8_wr_pct": 98.38,
+  "ood8_wdl": "787-0-13",
+  "ood8_ci95": [
+    97.5,
+    99.25
+  ],
+  "ho3_v4_mean_wr_pct": 95.58,
+  "ho3_v4_per_opp": {
+    "c3_t128_fork25": 91.25,
+    "c3_post_e2_cross_t128": 98.25,
+    "s1_stage2_unlocked": 97.25
+  },
+  "worst_v4_name": "c3_t128_fork25",
+  "worst_v4_wr_pct": 91.25,
+  "passes_10bot": true,
+  "passes_dfa": true,
+  "passes_baked_w": true,
+  "passes_v4": true,
+  "passes_ood": true,
+  "gate_pass_count": 5,
+  "eligible_for_deploy_minimax": true,
+  "auto_polish_triggered": false,
+  "auto_polish_accepted": false
+}

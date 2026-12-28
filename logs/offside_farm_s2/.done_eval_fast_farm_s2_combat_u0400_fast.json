@@ -1,0 +1,8 @@
+{
+  "tag": "eval_fast_farm_s2_combat_u0400_fast",
+  "completed_utc": "2026-12-27T21:35:36Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s2\\farm_s2_combat\\ckpt_u400.pt",
+  "tier": "fast",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s2\\farm_s2_combat_u0400_fast.json",
+  "elapsed_s": 143.0
+}

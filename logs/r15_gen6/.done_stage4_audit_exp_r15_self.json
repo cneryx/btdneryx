@@ -1,0 +1,7 @@
+{
+  "tag": "stage4_audit_exp_r15_self",
+  "completed_utc": "2026-12-27T05:19:00Z",
+  "elapsed_s": 169.5,
+  "out_json": "logs/r15_gen6/audit/audit_exp_r15_self.json",
+  "out_md": "logs/r15_gen6/audit/audit_exp_r15_self.md"
+}

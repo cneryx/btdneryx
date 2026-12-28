@@ -1,0 +1,8 @@
+{
+  "tag": "stage2_wave_b_post_main",
+  "completed_utc": "2026-12-27T10:51:28Z",
+  "elapsed_s": 3925.6,
+  "exact_minimax_wr_pct": 51.1755,
+  "active_minimax_wr_pct": 56.1755,
+  "basin_floor_applied": true
+}

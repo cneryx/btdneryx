@@ -1,0 +1,31 @@
+{
+  "tag": "r15_train_exp_farm5a_self",
+  "completed_utc": "2026-12-28T15:32:19Z",
+  "name": "exp_farm5a_self",
+  "init_from": "farm_s5_aggro_tempo",
+  "seed": 5511,
+  "train_elapsed_s": 450.2,
+  "latest_pt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\exp_farm5a_self\\latest.pt",
+  "sha256": "e196274bd639c4eb592fa8c1a509ddea14edfb9c4bace8ff095e8b1df2c6bdd9",
+  "hygiene": {
+    "num_points": 35,
+    "u100_wr_pct": 87.9,
+    "u100_upd": 100,
+    "u100_discard": false,
+    "low_avg_r_flag": false,
+    "final_avg_r": 21.1,
+    "tail_median_avg_r": 21.4,
+    "sharp_climb_extend": false,
+    "last_window_delta_pp": 6.9,
+    "last_window_span_updates": 50,
+    "upd_to_90_pct": 160,
+    "sustained2_upd_to_90_pct": 240,
+    "peak_wr_pct": 98.4,
+    "peak_wr_upd": 350,
+    "final_wr_pct": 98.4,
+    "tail5_mean_wr_pct": 93.92,
+    "final_upd": 350,
+    "healthy": true,
+    "flags": []
+  }
+}

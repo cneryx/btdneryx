@@ -1,0 +1,204 @@
+
+=== [eval_offside_farm_suite (full) farm_s1_macro_u0700_full] C:\Users\Chris\.t3\projects\btdneryx\.venv\Scripts\python.exe scripts/eval_offside_farm_suite.py --ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s2\farm_s1_macro\ckpt_u700.pt --tier full --out-json C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s2\farm_s1_macro_u0700_full.json --out-md C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s2\farm_s1_macro_u0700_full.md ===
+[2026-12-27T22:11:55Z][OffsideFarmEval] Loaded 'ckpt_u700' | arch=oracle_ptr obs_dim=1102 map_summary_dim=48 ep_locked=False wait1_only=True disable_reserve=True bias[4]=-0.0400 (rank 30/52)
+[2026-12-27T22:11:55Z][OffsideFarmEval] [M2] Running DfaRef (mode=26, 400g), R13Punisher (mode=32, 400g), Self-Play (200g)...
+[2026-12-27T22:12:26Z][OffsideFarmEval] [M2|DfaRef] 380-0-20 | WR=95.00% | EarlyF=100.0% Max20+=2.48 UpgFP1=6.88 AvgR=20.2
+[2026-12-27T22:12:47Z][OffsideFarmEval] [M2|R13Punisher] 355-0-45 | WR=88.75% | EarlyF=100.0% Max20+=1.57 AvgR=18.4
+[2026-12-27T22:13:06Z][OffsideFarmEval] [M1|SelfPlay] 90-1-109 (P0=45.2% skew=-9.5pp) | EarlyF=100.0% Max20+=1.12 AvgR=18.8
+[2026-12-27T22:13:06Z][OffsideFarmEval] [M2] Running Offside 10-Bot Gauntlet (200g/bot = 2000g)...
+[2026-12-27T22:14:56Z][OffsideFarmEval] [M2|10-Bot Gauntlet] Macro=86.35% (1727-0-273) | Worst=ProFarm (46.0%)
+[2026-12-27T22:14:56Z][OffsideFarmEval] [M3] Running Offside V4 Suite (7 opponents x 400g mirrored)...
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_v5_nash_psro_r8\v4_sparring_pool\v4_macro_v1.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_v5_nash_psro_r8\v4_sparring_pool\v4_macro_v1.pt: ckpt='<missing>' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[2026-12-27T22:15:26Z][OffsideFarmEval] [M3|v4_macro_v1] 292-1-107 | WR=73.12% CI95=[68.62, 77.5] skew=-3.8pp | EarlyF=100.0% Max20+=0.45
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_round3\exp_v3_target_league\v4_champ_v3.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_round3\exp_v3_target_league\v4_champ_v3.pt: ckpt='<missing>' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[2026-12-27T22:15:57Z][OffsideFarmEval] [M3|v4_champ_v3] 172-0-228 | WR=43.00% CI95=[38.5, 47.25] skew=+1.0pp | EarlyF=99.8% Max20+=0.74
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_step0\v4_bc_weighted_baked.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_step0\v4_bc_weighted_baked.pt: ckpt='<missing>' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[2026-12-27T22:16:44Z][OffsideFarmEval] [M3|baked_W] 355-0-45 | WR=88.75% CI95=[85.5, 91.5] skew=-4.5pp | EarlyF=100.0% Max20+=2.41
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase2_c3\c3_t128_fork25\spatial_latest.pt: ckpt='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase2_c3\c3_t128_fork25\spatial_latest.pt: ckpt='v4-mask-2026.4-ace2s-24sends' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[2026-12-27T22:17:13Z][OffsideFarmEval] [M3|c3_t128_fork25] 162-0-238 | WR=40.50% CI95=[35.75, 45.25] skew=-7.0pp | EarlyF=100.0% Max20+=0.05
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase2_c3\c3_post_e2_cross_t128\spatial_latest.pt: ckpt='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase2_c3\c3_post_e2_cross_t128\spatial_latest.pt: ckpt='v4-mask-2026.4-ace2s-24sends' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[2026-12-27T22:17:42Z][OffsideFarmEval] [M3|c3_post_e2_cross_t128] 329-1-70 | WR=82.38% CI95=[78.75, 85.88] skew=-3.8pp | EarlyF=100.0% Max20+=0.41
+[2026-12-27T22:18:12Z][OffsideFarmEval] [M3|s1_stage2_unlocked] 233-0-167 | WR=58.25% CI95=[53.5, 63.0] skew=+0.5pp | EarlyF=100.0% Max20+=0.34
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase2_c3\c3_t256_fork25\spatial_latest.pt: ckpt='f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_phase2_c3\c3_t256_fork25\spatial_latest.pt: ckpt='v4-mask-2026.4-ace2s-24sends' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[2026-12-27T22:18:41Z][OffsideFarmEval] [M3|c3_t256_fork25] 233-0-167 | WR=58.25% CI95=[53.25, 63.25] skew=+1.5pp | EarlyF=99.8% Max20+=0.27
+[2026-12-27T22:18:41Z][OffsideFarmEval] [M4] Running Offside 0-Farm V5 Gauntlet (10 opponents x 400g mirrored)...
+[2026-12-27T22:19:19Z][OffsideFarmEval] [M4|exp_r17a_self] 348-0-52 | WR=87.00% CI95=[83.5, 90.25] skew=+7.0pp | WR|Farmed=48.3% (29g) WR|0-Farm=90.0% (371g)
+[2026-12-27T22:19:57Z][OffsideFarmEval] [M4|exp_r17a_cross] 69-0-331 | WR=17.25% CI95=[13.5, 21.0] skew=+0.5pp | WR|Farmed=13.1% (153g) WR|0-Farm=19.8% (247g)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\r17_s4_jugg_macro.pt: ckpt='c443aba0df27e4631939f3559d8c5547728c09a75ecaa97cd06abb904edcc500' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[2026-12-27T22:20:35Z][OffsideFarmEval] [M4|r17_s4_jugg_macro] 238-1-161 | WR=59.62% CI95=[54.75, 64.5] skew=+1.2pp | WR|Farmed=37.5% (20g) WR|0-Farm=60.8% (380g)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\r17_s2_jugg_def.pt: ckpt='c443aba0df27e4631939f3559d8c5547728c09a75ecaa97cd06abb904edcc500' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[2026-12-27T22:21:09Z][OffsideFarmEval] [M4|r17_s2_jugg_def] 286-1-113 | WR=71.62% CI95=[67.0, 76.12] skew=-3.8pp | WR|Farmed=40.0% (20g) WR|0-Farm=73.3% (380g)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\r17_s1_gen.pt: ckpt='8ddd4427396f0b0320a3b92af005c3c782fce5ac3dcf918fd093d654f3a959e0' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[2026-12-27T22:21:47Z][OffsideFarmEval] [M4|r17_s1_gen] 51-2-347 | WR=13.00% CI95=[9.75, 16.5] skew=+5.5pp | WR|Farmed=4.0% (124g) WR|0-Farm=17.0% (276g)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\r17_s3_tempo_jugg.pt: ckpt='c443aba0df27e4631939f3559d8c5547728c09a75ecaa97cd06abb904edcc500' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[2026-12-27T22:22:23Z][OffsideFarmEval] [M4|r17_s3_tempo_jugg] 296-0-104 | WR=74.00% CI95=[69.75, 78.25] skew=+4.0pp | WR|Farmed=9.5% (21g) WR|0-Farm=77.6% (379g)
+[2026-12-27T22:22:57Z][OffsideFarmEval] [M4|exp_r16_self] 99-0-301 | WR=24.75% CI95=[20.5, 29.25] skew=+2.5pp | WR|Farmed=33.3% (3g) WR|0-Farm=24.7% (397g)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\r16_s6_counter_b.pt: ckpt='dc9630a31e7e9a9581fd26b354e7b38d396cc6ed734d1ab8b14a63075809bf70' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[2026-12-27T22:23:22Z][OffsideFarmEval] [M4|r16_s6_counter_b] 266-0-134 | WR=66.50% CI95=[62.0, 71.0] skew=+0.0pp | WR|Farmed=0.0% (1g) WR|0-Farm=66.7% (399g)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\r16_s1_gen.pt: ckpt='6d83aacf738bb4f294a38e68c384beb2f1c1cc160201df1e8eba41c4e602cada' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[2026-12-27T22:24:00Z][OffsideFarmEval] [M4|r16_s1_gen] 101-0-299 | WR=25.25% CI95=[21.25, 29.5] skew=+1.5pp | WR|Farmed=7.2% (69g) WR|0-Farm=29.0% (331g)
+[WARN] sim_hash mismatch for C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\r14_s2_jugg.pt: ckpt='5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[2026-12-27T22:24:36Z][OffsideFarmEval] [M4|r14_s2_jugg] 271-0-129 | WR=67.75% CI95=[63.25, 72.25] skew=+0.5pp | WR|Farmed=29.2% (24g) WR|0-Farm=70.2% (376g)
+[2026-12-27T22:24:36Z][OffsideFarmEval] [M5] Running R16-R28 Forks (200 snaps -> 400g mirrored x 3 opponents)...
+[2026-12-27T22:25:06Z][OffsideFarmEval] [M5|v5_randlock_anchor] 200-0-200 | WR=50.00% CI95=[45.0, 55.0] skew=-1.0pp | SMFC/g=3.27 GZ/g=0.01 NetNew42BRF/g=0.005
+[2026-12-27T22:25:24Z][OffsideFarmEval] [M5|c3_t256_fork25] 289-0-111 | WR=72.25% CI95=[67.75, 76.75] skew=-1.5pp | SMFC/g=2.67 GZ/g=0.01 NetNew42BRF/g=0.007
+[2026-12-27T22:25:49Z][OffsideFarmEval] [M5|r16_s6_counter_b] 150-0-250 | WR=37.50% CI95=[32.99, 42.25] skew=+0.0pp | SMFC/g=2.32 GZ/g=0.00 NetNew42BRF/g=0.013
+[2026-12-27T22:25:49Z][OffsideFarmEval] [SAVED] JSON -> C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s2\farm_s1_macro_u0700_full.json
+[2026-12-27T22:25:49Z][OffsideFarmEval] [SAVED] Markdown -> C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s2\farm_s1_macro_u0700_full.md
+# Offside-Only Farming Acceptance Report (`tier=full`)
+
+- **Checkpoint:** `ckpt_u700` (`C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s2\farm_s1_macro\ckpt_u700.pt`) | **Update:** `700` | **Arch:** `oracle_ptr` | `obs_dim=1102` (`ep_locked=False`) | `map_summary_dim=48` | `wait1_only=True` | `disable_reserve=True`
+- **PlaceFarm Bias:** `actor_type.bias[4]=-0.0400` (rank **30/52**, range `[-0.085, +0.031]`)
+- **Env & Provenance:** `map=offside.toml` | `sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7` | `SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity` | `V5_MASK_VERSION=v5-mask-2026.5-tgt1.5s-ace2s-24sends` | `device=cuda` (`torch.bfloat16`)
+- **Eval Config:** `sim2real=True` | `greedy=False` (T=1.0) | `seed=180001` | `boot_resamples=5000` | `games_override=None` | **Elapsed:** `835.0s`
+
+## Acceptance Gate Verdict
+
+### Seed Gate: **FAIL** (`3/4` passed)
+
+| Gate | Actual | Target | Status |
+| :--- | ---: | ---: | :---: |
+| M1 EarlyFarm% (<=R5) | 99.82% | >= 85.0% | **PASS** |
+| M1 Max 2-0+ Plantations/g | 0.733/g | >= 1.7/g | **FAIL** |
+| M1 UpgFarmP1/g | 3.438/g | >= 3.0/g | **PASS** |
+| M2 DfaRef (mode=26) WR% | 95.0% | >= 35.0% | **PASS** |
+
+### Fast Training-Loop Stop-Gate: **FAIL** (`7/11` passed)
+
+| Gate | Actual | Target | Status |
+| :--- | ---: | ---: | :---: |
+| M1 EarlyFarm% (<=R5) | 99.82% | >= 60.0% | **PASS** |
+| M1 Max 2-0+ Plantations/g | 0.733/g | >= 1.5/g | **FAIL** |
+| M1 ConvRatio (anti-dummy) | 0.181 | >= 0.65 | **FAIL** |
+| M1 UpgFarmP1/g | 3.438/g | >= 2.5/g | **PASS** |
+| M2 DfaRef (mode=26) WR% | 95.0% | >= 60.0% | **PASS** |
+| M2 R13Punisher (mode=32) WR% | 88.75% | >= 65.0% | **PASS** |
+| M3 vs v4_macro_v1 WR% | 73.12% | >= 55.0% | **PASS** |
+| M3 vs c3_t128_fork25 WR% | 40.5% | >= 50.0% | **FAIL** |
+| M4 V5 Gauntlet Mean WR% | 50.67% | >= 45.0% | **PASS** |
+| M4 WR% \| Farmed (2-0+ >= 1) | 14.98% | >= 45.0% | **FAIL** |
+| M5 Fork vs v5_randlock WR% | 50.0% | >= 50.0% | **PASS** |
+
+### Tier-1 PASS Gate: **FAIL** (`9/20` passed)
+
+| Gate | Actual | Target | Status |
+| :--- | ---: | ---: | :---: |
+| M1 EarlyFarm% (<=R5) | 99.82% | >= 75.0% | **PASS** |
+| M1 Farm% | 99.97% | >= 85.0% | **PASS** |
+| M1 Max 2-0+ Plantations/g | 0.733/g | >= 1.8/g | **FAIL** |
+| M1 ConvRatio (anti-dummy) | 0.181 | >= 0.7 | **FAIL** |
+| M1 UpgFarmP1/g | 3.438/g | >= 3.5/g | **FAIL** |
+| M1 Mean 1st 2-0 Round (R8+) | 13.87R | <= 8.5R | **FAIL** |
+| M1 Peak 3-0+ Republics/g \| R18+ | 0.047/g | >= 0.8/g | **FAIL** |
+| M2 DfaRef (mode=26) WR% | 95.0% | >= 75.0% | **PASS** |
+| M2 R13Punisher (mode=32) WR% | 88.75% | >= 75.0% | **PASS** |
+| M2 10-Bot Gauntlet Macro WR% | 86.35% | >= 90.0% | **FAIL** |
+| M2 10-Bot Gauntlet Worst Bot WR% | 46.0% | >= 75.0% | **FAIL** |
+| M3a True V4 Farmers Mean WR% | 68.29% | >= 65.0% | **PASS** |
+| M3b 0-Farm V4 Rushers Mean WR% | 59.84% | >= 60.0% | **FAIL** |
+| M4 10-V5 Gauntlet Mean WR% | 50.67% | >= 50.0% | **PASS** |
+| M4 WR% \| Farmed (Max 2-0+ >= 1) | 14.98% | >= 50.0% | **FAIL** |
+| M4 Farmed Rate (Max 2-0+ >= 1) | 11.6% | >= 65.0% | **FAIL** |
+| M4 Max \|seat_skew_pp\| | 7.0pp | <= 8.0pp | **PASS** |
+| M5 Fork vs v5_randlock_anchor WR% | 50.0% | >= 55.0% | **FAIL** |
+| M5 Fork vs c3_t256_fork25 WR% | 72.25% | >= 60.0% | **PASS** |
+| M5 Mean \|seat_skew_pp\| | 0.83pp | <= 6.0pp | **PASS** |
+
+### Tier-2 STRETCH Gate: **FAIL** (`4/20` passed)
+
+| Gate | Actual | Target | Status |
+| :--- | ---: | ---: | :---: |
+| M1 EarlyFarm% (<=R5) | 99.82% | >= 85.0% | **PASS** |
+| M1 Max 2-0+ Plantations/g | 0.733/g | >= 2.2/g | **FAIL** |
+| M1 ConvRatio (anti-dummy) | 0.181 | >= 0.8 | **FAIL** |
+| M1 UpgFarmP1/g | 3.438/g | >= 4.5/g | **FAIL** |
+| M1 Mean 1st 2-0 Round (R8+) | 13.87R | <= 7.5R | **FAIL** |
+| M1 Peak 3-0+ Republics/g \| R18+ | 0.047/g | >= 1.5/g | **FAIL** |
+| M1 Peak 4-2 BRFs/g \| R22+ | 0.0/g | >= 0.5/g | **FAIL** |
+| M1 Farm-Sell-to-Defend% | 57.53% | >= 40.0% | **PASS** |
+| M2 DfaRef (mode=26) WR% | 95.0% | >= 85.0% | **PASS** |
+| M2 R13Punisher (mode=32) WR% | 88.75% | >= 85.0% | **PASS** |
+| M2 10-Bot Gauntlet Macro WR% | 86.35% | >= 95.0% | **FAIL** |
+| M3a True V4 Farmers Mean WR% | 68.29% | >= 80.0% | **FAIL** |
+| M3b 0-Farm V4 Rushers Mean WR% | 59.84% | >= 75.0% | **FAIL** |
+| M4 10-V5 Gauntlet Mean WR% | 50.67% | >= 60.0% | **FAIL** |
+| M4 WR% \| Farmed (Max 2-0+ >= 1) | 14.98% | >= 60.0% | **FAIL** |
+| M4 Farmed Rate (Max 2-0+ >= 1) | 11.6% | >= 80.0% | **FAIL** |
+| M4 Worst Member WR% | 13.0% | >= 45.0% | **FAIL** |
+| M5 Fork vs v5_randlock_anchor WR% | 50.0% | >= 65.0% | **FAIL** |
+| M5 Fork vs c3_t256_fork25 WR% | 72.25% | >= 75.0% | **FAIL** |
+| M5 Fork vs r16_s6_counter_b (ref) WR% | 37.5% | >= 55.0% | **FAIL** |
+
+## M1. Authentic Farming Telemetry (Anti-Fake-Farming Audit)
+
+| Scope | Games | EarlyFarm% (<=R5) | Farm% | Max 2-0+/g | ConvRatio | UpgFarmP1/g | 1st 2-0 R (R8+) | 2nd 2-0 R (R12+) | Peak 3-0+ \| R18+ | Peak 4-2 BRF \| R22+ | Sell->Def% | P(PF \| R1-4) | SMFC/g | GZ/g | AvgR (R18+/R22+%) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **Pooled Full Games** | 9800 | 99.8% | 100.0% | 0.73 | 0.181 | 3.44 | 13.87 | 15.02 | 0.05 | 0.00 | 57.5% (5710/9925) | 83.93% (n=12274) | 0.34 | 0.00 | 15.9 (57%/2%) |
+| **M2_Bots** | 2800 | 99.8% | 100.0% | 1.65 | 0.356 | 6.53 | 13.49 | 15.17 | 0.07 | 0.00 | 53.1% (2929/5515) | 86.56% (n=3425) | 0.49 | 0.00 | 19.0 (98%/5%) |
+| **M1_SelfPlay** | 200 | 100.0% | 100.0% | 1.12 | 0.266 | 5.28 | 14.15 | 16.39 | 0.02 | N/A | 76.5% (299/391) | 80.05% (n=270) | 1.02 | 0.00 | 18.8 (100%/0%) |
+| **M3_V4** | 2800 | 99.9% | 100.0% | 0.67 | 0.202 | 2.92 | 13.98 | 14.28 | 0.04 | 0.00 | 63.5% (1498/2359) | 85.66% (n=3458) | 0.52 | 0.00 | 16.6 (65%/3%) |
+| **M4_V5_Gauntlet** | 4000 | 99.7% | 100.0% | 0.12 | 0.040 | 1.54 | 15.57 | 16.47 | 0.00 | N/A | 59.3% (984/1660) | 81.21% (n=5121) | 0.08 | 0.00 | 13.2 (20%/0%) |
+| **M5_Forks** | 1200 | 0.0% | 91.0% | 2.36 | 1.431 | 1.50 | 20.70 | 20.43 | 0.86 | 0.05 | 59.7% (639/1071) | N/A | 2.75 | 0.01 | 23.7 (94%/72%) |
+
+- **Self-Play Symmetry Canary (`200g`):** P0 `W-D-L=90-1-109` | P0=45.25% vs P1=54.75% | `seat_skew=-9.50pp`
+
+## M2. Offside Bot Combat (`seat=P0`)
+
+| Opponent | Games | `W-D-L` | WR% | Wilson 95% CI | Boot 95% CI | EarlyFarm% | Max 2-0+/g | ConvRatio | AvgR | R18+% |
+| :--- | ---: | :---: | ---: | :---: | :---: | ---: | ---: | ---: | ---: | ---: |
+| `DfaRef (mode=26)` | 400 | `380-0-20` | **95.00%** | [92.4, 96.7] | [92.8, 97.0] | 100.0% | 2.48 | 0.645 | 20.2 | 100.0% |
+| `R13Punisher (mode=32)` | 400 | `355-0-45` | **88.75%** | [85.3, 91.5] | [85.5, 91.8] | 100.0% | 1.57 | 0.352 | 18.4 | 93.2% |
+| **10-Bot Gauntlet (Macro / Pooled)** | 2000 | `1727-0-273` | **86.35%** (86.35%) | [84.8, 87.8] | [84.8, 87.8] | 99.8% | 1.49 | 0.299 | 18.9 | 98.5% |
+
+- **10-Bot Gauntlet Worst Bot:** `ProFarm` (46.00%) | **Best Bot:** `CBM` (100.00%)
+- **Per-Bot WR%:** `Grandmaster`=58.5%, `GreedyBot`=95.5%, `ProFarm`=46.0%, `FarmAllOut`=96.5%, `NFM`=95.5%, `HFI`=95.0%, `NFI`=95.0%, `TFW`=84.5%, `CBM`=100.0%, `NIV`=97.0%
+
+## M3. Offside vs V4 Suite (True Paired-Seed Mirrored)
+
+| Group | V4 Opponent | Games | `W-D-L` | WR% | Paired 95% CI | P0 / P1 | Skew (pp) | EarlyFarm% | Max 2-0+/g | OppFarm% | AvgR |
+| :--- | :--- | ---: | :---: | ---: | :---: | :---: | ---: | ---: | ---: | ---: | ---: |
+| 3a Farmer | `v4_macro_v1` | 400 | `292-1-107` | **73.12%** | [68.6, 77.5] | 71.2% / 75.0% | -3.8 | 100.0% | 0.45 | 100.0% | 17.4 |
+| 3a Farmer | `v4_champ_v3` | 400 | `172-0-228` | **43.00%** | [38.5, 47.2] | 43.5% / 42.5% | +1.0 | 99.8% | 0.74 | 100.0% | 17.3 |
+| 3a Farmer | `baked_W` | 400 | `355-0-45` | **88.75%** | [85.5, 91.5] | 86.5% / 91.0% | -4.5 | 100.0% | 2.41 | 100.0% | 19.7 |
+| 3b Rusher | `c3_t128_fork25` | 400 | `162-0-238` | **40.50%** | [35.8, 45.2] | 37.0% / 44.0% | -7.0 | 100.0% | 0.05 | 100.0% | 12.8 |
+| 3b Rusher | `c3_post_e2_cross_t128` | 400 | `329-1-70` | **82.38%** | [78.8, 85.9] | 80.5% / 84.2% | -3.8 | 100.0% | 0.41 | 100.0% | 16.4 |
+| 3b Rusher | `s1_stage2_unlocked` | 400 | `233-0-167` | **58.25%** | [53.5, 63.0] | 58.5% / 58.0% | +0.5 | 100.0% | 0.34 | 100.0% | 16.4 |
+| 3b Rusher | `c3_t256_fork25` | 400 | `233-0-167` | **58.25%** | [53.2, 63.2] | 59.0% / 57.5% | +1.5 | 99.8% | 0.27 | 100.0% | 15.9 |
+
+- **3a True V4 Farmers Mean WR:** `68.29%` | **3b 0-Farm V4 Rushers Mean WR:** `59.84%` | **Mean |seat_skew|:** `3.14pp`
+
+## M4. Offside 0-Farm V5 Gauntlet (10 Members, Paired-Seed Mirrored)
+
+| V5 Opponent | Games | `W-D-L` | Overall WR% | Paired 95% CI | Skew (pp) | WR% \| Farmed (`2-0+ >= 1`) | WR% \| 0-Farm (`2-0+ == 0`) | EarlyFarm% | Max 2-0+/g | AvgR |
+| :--- | ---: | :---: | ---: | :---: | ---: | :---: | :---: | ---: | ---: | ---: |
+| `exp_r17a_self` | 400 | `348-0-52` | **87.00%** | [83.5, 90.2] | +7.0 | **48.3%** (29g) | 90.0% (371g) | 99.8% | 0.07 | 11.6 |
+| `exp_r17a_cross` | 400 | `69-0-331` | **17.25%** | [13.5, 21.0] | +0.5 | **13.1%** (153g) | 19.8% (247g) | 99.8% | 0.39 | 16.6 |
+| `r17_s4_jugg_macro` | 400 | `238-1-161` | **59.62%** | [54.8, 64.5] | +1.2 | **37.5%** (20g) | 60.8% (380g) | 100.0% | 0.05 | 12.8 |
+| `r17_s2_jugg_def` | 400 | `286-1-113` | **71.62%** | [67.0, 76.1] | -3.8 | **40.0%** (20g) | 73.3% (380g) | 100.0% | 0.05 | 12.2 |
+| `r17_s1_gen` | 400 | `51-2-347` | **13.00%** | [9.8, 16.5] | +5.5 | **4.0%** (124g) | 17.0% (276g) | 100.0% | 0.33 | 15.7 |
+| `r17_s3_tempo_jugg` | 400 | `296-0-104` | **74.00%** | [69.8, 78.2] | +4.0 | **9.5%** (21g) | 77.6% (379g) | 99.5% | 0.06 | 11.8 |
+| `exp_r16_self` | 400 | `99-0-301` | **24.75%** | [20.5, 29.2] | +2.5 | **33.3%** (3g) | 24.7% (397g) | 99.8% | 0.01 | 12.6 |
+| `r16_s6_counter_b` | 400 | `266-0-134` | **66.50%** | [62.0, 71.0] | +0.0 | **0.0%** (1g) | 66.7% (399g) | 98.8% | 0.00 | 11.5 |
+| `r16_s1_gen` | 400 | `101-0-299` | **25.25%** | [21.2, 29.5] | +1.5 | **7.2%** (69g) | 29.0% (331g) | 100.0% | 0.17 | 14.5 |
+| `r14_s2_jugg` | 400 | `271-0-129` | **67.75%** | [63.2, 72.2] | +0.5 | **29.2%** (24g) | 70.2% (376g) | 99.8% | 0.06 | 12.7 |
+
+- **M4 Mean WR:** **50.67%** (Worst: `r17_s1_gen` 13.00%) | **Max |seat_skew|:** `7.00pp`
+- **M4 Pooled `WR | Farmed (Max 2-0+ >= 1)`:** **14.98%** `69-1-394` (464g, 11.6% of M4, Wilson 95% CI [12.0, 18.5])
+- **M4 Pooled `WR | 0-Farm (Max 2-0+ == 0)`:** 55.36% `1956-3-1577` (3536g, 88.4% of M4, Wilson 95% CI [53.7, 57.0])
+
+## M5. Offside R16-R28 Late-Game Forks (`200` snaps = `100` exact base+twin pairs)
+
+| Opponent (Arch / Role) | Games | `W-D-L` | WR% | Paired 95% CI | Skew (pp) | SMFC/g | GZ/g | Net New 4-2 BRF/g | AvgR | R25+% |
+| :--- | ---: | :---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `v5_randlock_anchor` (v5, primary) | 400 | `200-0-200` | **50.00%** | [45.0, 55.0] | -1.0 | 3.27 | 0.01 | 0.005 | 24.1 | 49.2% |
+| `c3_t256_fork25` (v4_spatial, primary) | 400 | `289-0-111` | **72.25%** | [67.8, 76.8] | -1.5 | 2.67 | 0.01 | 0.007 | 23.3 | 39.8% |
+| `r16_s6_counter_b` (v5, reference) | 400 | `150-0-250` | **37.50%** | [33.0, 42.2] | +0.0 | 2.32 | 0.00 | 0.013 | 23.8 | 43.0% |
+
+- **Strata:** `{'R16-18': 50, 'R19-21': 50, 'R22-24': 50, 'R25-28': 50}` | **Mean |seat_skew|:** `0.83pp`
+

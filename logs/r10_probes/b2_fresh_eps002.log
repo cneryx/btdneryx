@@ -1,0 +1,70 @@
+[CLI] rl/train_v5.py --data-dir data --map-paths data/maps/offside.toml --spatial-arch oracle_ptr --num-envs 512 --rollout-steps 256 --updates 300 --minibatches 8 --ppo-epochs 2 --mode 22 --sim2real --gamma 1.0 --gae-lambda 0.998 --shaping 0.0 --league-frac 0.0 --v4-league-dir checkpoints_r10_probes/v4_farm_pressure_pool --v4-league-frac 0.30 --v4-allow-hash-mismatch --search-every 0 --ent-coef 0.015 --ent-coef-end 0.015 --sub-ent-mult 0.25 --lr 2.0e-4 --lr-end 1.0e-4 --critic-lr 5e-4 --target-kl 0.02 --log-every 10 --save-every 100 --disable-reserve --enable-multi-wait --rollout-cap-mult 4.0 --allow-hash-mismatch --rand-lock --rand-lock-anneal-start 300 --rand-lock-anneal-end 600 --rand-lock-total-updates 1000 --rand-lock-min-round 14 --rand-lock-max-round 26 --rand-lock-schedule cosine --type-explore-eps 0.02 --save-dir checkpoints_r10_probes/b2_fresh_eps002 --log-jsonl checkpoints_r10_probes/b2_fresh_eps002/train_metrics.jsonl --log-file logs/r10_probes/b2_fresh_eps002.log --run-name b2_fresh_eps002 --seed 802
+[PROVENANCE] sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity
+[WARN] sim_hash mismatch for checkpoints_r10_probes\v4_farm_pressure_pool\v4_macro_v1.pt: ckpt='c582b611306ca3bf418d34dbd9ce485d7a9545d67c9a990f2fbcfbf752cf8228' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] v4_mask_version mismatch for checkpoints_r10_probes\v4_farm_pressure_pool\v4_macro_v1.pt: ckpt='<missing>' != env='v4-mask-2026.5-ace2s-24sends' (--allow-hash-mismatch enabled)
+[V4-SPARRING] Loaded 1 frozen V4 models (N_v5=358, N_v4=154, alpha=0.005): v4_macro_v1(s2r=True,nt=45,h=c582b611)
+[V5-RANDLOCK] enabled U[14..26] sched=cosine anneal=[300..600]/1000 (unlocked_tail=400) obs_dim=1103 (ep_locked_feature=ON) sends=SpacedLeads,CamoLeads,GroupedZebras,RegrowRainbows,CamoRegrowRainbows,FastCooldownCeramic,Moab,Bfb,GroupedRainbows
+[V5-PPO] arch=oracle_ptr | N=512 (v5=358, v4=154, ext=112, sp=112, pfsp=0, L=624) | T=256 (T_cap=1024) | mbs=8x78 | mode=22 | sim2real=True | z=zero forbid_farm=False disable_reserve=True wait1_only=False | pfsp=hard (seeded=0) | gamma=1.0 lam=0.998 | epochs=2 target_kl=0.02 | sim_hash=1978f5d76379 | device=cuda
+[U    1/300] WR= 19.1% (n=288) R= 5.7 | pg=-0.0110 vf=0.6733 kl=0.0022 | H(t/ptr/p1/p2)=2.35/0.56/4.82/0.00 | W(1/4/12)=10/10/10% T=326 gs=147.1s dt_m=1.91 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(100%) Eps=0.0200 | F=1467 Res=0 Tgt=14099 Ace=5268 | mb=16 dt=2.25s tot=2.2s
+[V4-PFSP@upd=1] v4_macro_v1:ema=11.4%,cum=0.0%(n=34,r1=0%/34,fk=0%/0,p=100%)
+[U   10/300] WR= 15.4% (n=500) R=16.5 | pg=+0.0016 vf=0.3542 kl=0.0015 | H(t/ptr/p1/p2)=2.50/1.61/4.69/0.00 | W(1/4/12)=10/9/10% T=325 gs=146.7s dt_m=1.91 awSrc(v5/v4/sp)=67/15/17% RLockP=1.00(98%) Eps=0.0200 | F=72 Res=0 Tgt=17567 Ace=9061 | mb=16 dt=1.75s tot=17.5s
+[V4-PFSP@upd=10] v4_macro_v1:ema=5.0%,cum=2.6%(n=554,r1=3%/554,fk=0%/0,p=100%)
+[U   20/300] WR= 20.1% (n=500) R=17.5 | pg=-0.0017 vf=0.4129 kl=0.0013 | H(t/ptr/p1/p2)=2.37/1.75/4.65/0.00 | W(1/4/12)=11/10/9% T=324 gs=142.5s dt_m=1.85 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=124 Res=0 Tgt=19079 Ace=5419 | mb=16 dt=1.71s tot=34.6s
+[V4-PFSP@upd=20] v4_macro_v1:ema=11.7%,cum=6.2%(n=1009,r1=6%/1009,fk=0%/0,p=100%)
+[U   30/300] WR= 23.5% (n=500) R=17.4 | pg=-0.0007 vf=0.4479 kl=0.0017 | H(t/ptr/p1/p2)=2.38/1.72/4.62/0.00 | W(1/4/12)=12/9/9% T=324 gs=141.5s dt_m=1.84 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=235 Res=0 Tgt=18631 Ace=4521 | mb=16 dt=1.67s tot=51.4s
+[V4-PFSP@upd=30] v4_macro_v1:ema=27.0%,cum=12.3%(n=1467,r1=12%/1467,fk=0%/0,p=100%)
+[U   40/300] WR= 22.6% (n=500) R=17.6 | pg=-0.0034 vf=0.4413 kl=0.0018 | H(t/ptr/p1/p2)=2.38/1.73/4.58/0.00 | W(1/4/12)=10/10/9% T=326 gs=144.3s dt_m=1.87 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=145 Res=0 Tgt=18927 Ace=4138 | mb=16 dt=1.68s tot=68.2s
+[V4-PFSP@upd=40] v4_macro_v1:ema=32.2%,cum=17.4%(n=1919,r1=17%/1919,fk=0%/0,p=100%)
+[U   50/300] WR= 22.1% (n=500) R=16.7 | pg=+0.0022 vf=0.4314 kl=0.0015 | H(t/ptr/p1/p2)=2.43/1.58/4.56/0.00 | W(1/4/12)=10/9/9% T=325 gs=139.7s dt_m=1.81 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=272 Res=0 Tgt=18797 Ace=5051 | mb=16 dt=1.68s tot=85.0s
+[V4-PFSP@upd=50] v4_macro_v1:ema=32.9%,cum=20.9%(n=2380,r1=21%/2380,fk=0%/0,p=100%)
+[U   60/300] WR= 23.4% (n=500) R=16.9 | pg=+0.0001 vf=0.3687 kl=0.0017 | H(t/ptr/p1/p2)=2.44/1.49/4.56/0.00 | W(1/4/12)=10/10/9% T=325 gs=142.1s dt_m=1.85 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=384 Res=0 Tgt=18142 Ace=5693 | mb=16 dt=1.68s tot=101.8s
+[V4-PFSP@upd=60] v4_macro_v1:ema=35.8%,cum=22.9%(n=2836,r1=23%/2836,fk=0%/0,p=100%)
+[U   70/300] WR= 24.7% (n=500) R=16.8 | pg=-0.0018 vf=0.4321 kl=0.0011 | H(t/ptr/p1/p2)=2.40/1.37/4.59/0.00 | W(1/4/12)=10/10/8% T=325 gs=140.1s dt_m=1.82 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=314 Res=0 Tgt=18306 Ace=4622 | mb=16 dt=1.66s tot=118.6s
+[V4-PFSP@upd=70] v4_macro_v1:ema=36.2%,cum=24.9%(n=3296,r1=25%/3296,fk=0%/0,p=100%)
+[U   80/300] WR= 23.4% (n=500) R=16.3 | pg=-0.0029 vf=0.4163 kl=0.0011 | H(t/ptr/p1/p2)=2.44/1.34/4.62/0.00 | W(1/4/12)=10/10/8% T=323 gs=138.9s dt_m=1.80 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=429 Res=0 Tgt=17691 Ace=5008 | mb=16 dt=1.67s tot=135.3s
+[V4-PFSP@upd=80] v4_macro_v1:ema=34.1%,cum=25.9%(n=3759,r1=26%/3759,fk=0%/0,p=100%)
+[U   90/300] WR= 24.3% (n=500) R=16.9 | pg=-0.0004 vf=0.4313 kl=0.0010 | H(t/ptr/p1/p2)=2.40/1.42/4.61/0.00 | W(1/4/12)=11/9/8% T=323 gs=140.0s dt_m=1.82 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=318 Res=0 Tgt=18692 Ace=3703 | mb=16 dt=1.68s tot=152.0s
+[V4-PFSP@upd=90] v4_macro_v1:ema=36.5%,cum=27.3%(n=4222,r1=27%/4222,fk=0%/0,p=100%)
+[U  100/300] WR= 24.0% (n=500) R=17.2 | pg=+0.0017 vf=0.4237 kl=0.0017 | H(t/ptr/p1/p2)=2.40/1.43/4.57/0.00 | W(1/4/12)=10/11/8% T=323 gs=140.6s dt_m=1.83 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=277 Res=0 Tgt=19181 Ace=4856 | mb=16 dt=1.66s tot=168.9s
+[V4-PFSP@upd=100] v4_macro_v1:ema=39.1%,cum=28.6%(n=4680,r1=29%/4680,fk=0%/0,p=100%)
+[U  110/300] WR= 30.5% (n=500) R=17.6 | pg=-0.0011 vf=0.4299 kl=0.0011 | H(t/ptr/p1/p2)=2.35/1.60/4.52/0.00 | W(1/4/12)=11/10/9% T=324 gs=141.5s dt_m=1.84 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=151 Res=0 Tgt=20158 Ace=2884 | mb=16 dt=1.69s tot=185.9s
+[V4-PFSP@upd=110] v4_macro_v1:ema=47.1%,cum=30.2%(n=5137,r1=30%/5137,fk=0%/0,p=100%)
+[U  120/300] WR= 27.3% (n=500) R=17.3 | pg=-0.0004 vf=0.4166 kl=0.0014 | H(t/ptr/p1/p2)=2.44/1.32/4.42/0.00 | W(1/4/12)=10/11/9% T=325 gs=143.4s dt_m=1.86 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=351 Res=0 Tgt=18229 Ace=4171 | mb=16 dt=1.66s tot=202.6s
+[V4-PFSP@upd=120] v4_macro_v1:ema=46.0%,cum=31.7%(n=5595,r1=32%/5595,fk=0%/0,p=100%)
+[U  130/300] WR= 26.6% (n=500) R=16.8 | pg=-0.0001 vf=0.4300 kl=0.0012 | H(t/ptr/p1/p2)=2.44/1.31/4.46/0.00 | W(1/4/12)=9/10/10% T=329 gs=147.5s dt_m=1.92 awSrc(v5/v4/sp)=68/15/17% RLockP=1.00(97%) Eps=0.0200 | F=406 Res=0 Tgt=17911 Ace=3987 | mb=16 dt=1.69s tot=219.5s
+[V4-PFSP@upd=130] v4_macro_v1:ema=48.2%,cum=33.0%(n=6053,r1=33%/6053,fk=0%/0,p=100%)
+[U  140/300] WR= 29.6% (n=500) R=16.6 | pg=+0.0040 vf=0.4035 kl=0.0010 | H(t/ptr/p1/p2)=2.38/1.39/4.40/0.00 | W(1/4/12)=10/10/8% T=325 gs=141.2s dt_m=1.83 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=358 Res=0 Tgt=18317 Ace=4058 | mb=16 dt=1.67s tot=236.3s
+[V4-PFSP@upd=140] v4_macro_v1:ema=55.1%,cum=34.5%(n=6518,r1=35%/6518,fk=0%/0,p=100%)
+[U  150/300] WR= 27.8% (n=500) R=16.7 | pg=-0.0007 vf=0.4192 kl=0.0010 | H(t/ptr/p1/p2)=2.44/1.45/4.46/0.00 | W(1/4/12)=7/12/8% T=325 gs=141.6s dt_m=1.84 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=283 Res=0 Tgt=19340 Ace=4486 | mb=16 dt=1.69s tot=253.1s
+[V4-PFSP@upd=150] v4_macro_v1:ema=53.6%,cum=35.7%(n=6974,r1=36%/6974,fk=0%/0,p=100%)
+[U  160/300] WR= 29.9% (n=500) R=16.7 | pg=-0.0001 vf=0.4070 kl=0.0010 | H(t/ptr/p1/p2)=2.48/1.47/4.42/0.00 | W(1/4/12)=7/11/9% T=327 gs=146.0s dt_m=1.90 awSrc(v5/v4/sp)=67/15/17% RLockP=1.00(98%) Eps=0.0200 | F=371 Res=0 Tgt=18216 Ace=4921 | mb=16 dt=1.70s tot=270.1s
+[V4-PFSP@upd=160] v4_macro_v1:ema=55.2%,cum=36.9%(n=7440,r1=37%/7440,fk=0%/0,p=100%)
+[U  170/300] WR= 30.1% (n=500) R=16.7 | pg=+0.0018 vf=0.4259 kl=0.0013 | H(t/ptr/p1/p2)=2.44/1.42/4.38/0.00 | W(1/4/12)=9/10/10% T=330 gs=147.5s dt_m=1.92 awSrc(v5/v4/sp)=68/15/17% RLockP=1.00(97%) Eps=0.0200 | F=335 Res=0 Tgt=17649 Ace=4033 | mb=16 dt=1.69s tot=286.9s
+[V4-PFSP@upd=170] v4_macro_v1:ema=47.2%,cum=37.6%(n=7908,r1=38%/7908,fk=0%/0,p=100%)
+[U  180/300] WR= 30.6% (n=500) R=16.9 | pg=-0.0003 vf=0.4049 kl=0.0012 | H(t/ptr/p1/p2)=2.47/1.38/4.38/0.00 | W(1/4/12)=9/11/9% T=327 gs=145.1s dt_m=1.89 awSrc(v5/v4/sp)=67/15/17% RLockP=1.00(97%) Eps=0.0200 | F=329 Res=0 Tgt=17328 Ace=3657 | mb=16 dt=1.71s tot=303.8s
+[V4-PFSP@upd=180] v4_macro_v1:ema=57.6%,cum=38.8%(n=8371,r1=39%/8371,fk=0%/0,p=100%)
+[U  190/300] WR= 30.8% (n=500) R=16.9 | pg=-0.0026 vf=0.4160 kl=0.0006 | H(t/ptr/p1/p2)=2.45/1.33/4.39/0.00 | W(1/4/12)=9/10/9% T=327 gs=143.3s dt_m=1.86 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=287 Res=0 Tgt=17838 Ace=3023 | mb=16 dt=1.66s tot=320.7s
+[V4-PFSP@upd=190] v4_macro_v1:ema=56.1%,cum=39.6%(n=8828,r1=40%/8828,fk=0%/0,p=100%)
+[U  200/300] WR= 28.9% (n=500) R=17.1 | pg=-0.0019 vf=0.4369 kl=0.0012 | H(t/ptr/p1/p2)=2.42/1.36/4.41/0.00 | W(1/4/12)=8/11/9% T=327 gs=144.7s dt_m=1.88 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=265 Res=0 Tgt=18635 Ace=2585 | mb=16 dt=1.68s tot=337.4s
+[V4-PFSP@upd=200] v4_macro_v1:ema=54.7%,cum=40.3%(n=9289,r1=40%/9289,fk=0%/0,p=100%)
+[U  210/300] WR= 28.8% (n=500) R=17.0 | pg=-0.0022 vf=0.4259 kl=0.0011 | H(t/ptr/p1/p2)=2.41/1.28/4.48/0.00 | W(1/4/12)=9/10/9% T=327 gs=145.5s dt_m=1.89 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=363 Res=0 Tgt=18070 Ace=2733 | mb=16 dt=1.67s tot=354.3s
+[V4-PFSP@upd=210] v4_macro_v1:ema=57.9%,cum=41.2%(n=9747,r1=41%/9747,fk=0%/0,p=100%)
+[U  220/300] WR= 30.2% (n=500) R=17.1 | pg=-0.0028 vf=0.4230 kl=0.0009 | H(t/ptr/p1/p2)=2.42/1.41/4.40/0.00 | W(1/4/12)=10/10/9% T=327 gs=147.0s dt_m=1.91 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=328 Res=0 Tgt=18637 Ace=3248 | mb=16 dt=1.71s tot=371.2s
+[V4-PFSP@upd=220] v4_macro_v1:ema=60.7%,cum=42.1%(n=10208,r1=42%/10208,fk=0%/0,p=100%)
+[U  230/300] WR= 33.5% (n=500) R=16.9 | pg=+0.0010 vf=0.4492 kl=0.0011 | H(t/ptr/p1/p2)=2.42/1.37/4.37/0.00 | W(1/4/12)=9/11/8% T=324 gs=141.4s dt_m=1.84 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=329 Res=0 Tgt=18298 Ace=3004 | mb=16 dt=1.65s tot=388.0s
+[V4-PFSP@upd=230] v4_macro_v1:ema=61.8%,cum=43.0%(n=10667,r1=43%/10667,fk=0%/0,p=100%)
+[U  240/300] WR= 31.1% (n=500) R=16.5 | pg=-0.0004 vf=0.4193 kl=0.0005 | H(t/ptr/p1/p2)=2.45/1.35/4.40/0.00 | W(1/4/12)=9/9/10% T=328 gs=148.5s dt_m=1.93 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=484 Res=0 Tgt=18907 Ace=3687 | mb=16 dt=1.66s tot=404.8s
+[V4-PFSP@upd=240] v4_macro_v1:ema=64.5%,cum=43.9%(n=11129,r1=44%/11129,fk=0%/0,p=100%)
+[U  250/300] WR= 32.1% (n=500) R=17.3 | pg=-0.0013 vf=0.4395 kl=0.0008 | H(t/ptr/p1/p2)=2.42/1.36/4.37/0.00 | W(1/4/12)=9/12/9% T=330 gs=150.9s dt_m=1.96 awSrc(v5/v4/sp)=68/16/17% RLockP=1.00(98%) Eps=0.0200 | F=400 Res=0 Tgt=18779 Ace=2884 | mb=16 dt=1.69s tot=421.7s
+[V4-PFSP@upd=250] v4_macro_v1:ema=60.2%,cum=44.5%(n=11594,r1=44%/11594,fk=0%/0,p=100%)
+[U  260/300] WR= 32.0% (n=500) R=16.5 | pg=-0.0005 vf=0.4271 kl=0.0008 | H(t/ptr/p1/p2)=2.38/1.23/4.44/0.00 | W(1/4/12)=9/10/8% T=325 gs=141.9s dt_m=1.85 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=364 Res=0 Tgt=18518 Ace=2417 | mb=16 dt=1.68s tot=438.5s
+[V4-PFSP@upd=260] v4_macro_v1:ema=60.9%,cum=45.2%(n=12065,r1=45%/12065,fk=0%/0,p=100%)
+[U  270/300] WR= 28.6% (n=500) R=16.3 | pg=+0.0001 vf=0.4180 kl=0.0009 | H(t/ptr/p1/p2)=2.42/1.28/4.43/0.00 | W(1/4/12)=11/8/10% T=327 gs=144.9s dt_m=1.88 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=418 Res=0 Tgt=18336 Ace=2187 | mb=16 dt=1.68s tot=455.4s
+[V4-PFSP@upd=270] v4_macro_v1:ema=57.9%,cum=45.7%(n=12527,r1=46%/12527,fk=0%/0,p=100%)
+[U  280/300] WR= 29.1% (n=500) R=16.7 | pg=+0.0012 vf=0.4239 kl=0.0008 | H(t/ptr/p1/p2)=2.39/1.35/4.47/0.00 | W(1/4/12)=12/9/9% T=325 gs=144.1s dt_m=1.88 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(97%) Eps=0.0200 | F=370 Res=0 Tgt=18568 Ace=2442 | mb=16 dt=1.70s tot=472.3s
+[V4-PFSP@upd=280] v4_macro_v1:ema=59.8%,cum=46.2%(n=12984,r1=46%/12984,fk=0%/0,p=100%)
+[U  290/300] WR= 32.5% (n=500) R=16.6 | pg=-0.0001 vf=0.4394 kl=0.0007 | H(t/ptr/p1/p2)=2.41/1.44/4.53/0.00 | W(1/4/12)=9/9/9% T=327 gs=145.4s dt_m=1.89 awSrc(v5/v4/sp)=67/16/17% RLockP=1.00(98%) Eps=0.0200 | F=326 Res=0 Tgt=18110 Ace=2622 | mb=16 dt=1.67s tot=489.0s
+[V4-PFSP@upd=290] v4_macro_v1:ema=61.6%,cum=46.8%(n=13441,r1=47%/13441,fk=0%/0,p=100%)
+[U  300/300] WR= 35.0% (n=500) R=16.8 | pg=-0.0004 vf=0.4255 kl=0.0009 | H(t/ptr/p1/p2)=2.38/1.30/4.53/0.00 | W(1/4/12)=9/9/10% T=328 gs=146.5s dt_m=1.90 awSrc(v5/v4/sp)=67/15/17% RLockP=1.00(98%) Eps=0.0200 | F=348 Res=0 Tgt=18164 Ace=2388 | mb=16 dt=1.68s tot=505.9s
+[V4-PFSP@upd=300] v4_macro_v1:ema=63.7%,cum=47.4%(n=13911,r1=47%/13911,fk=0%/0,p=100%)
+[V5-PPO DONE] arch=oracle_ptr | updates=300 | env_ticks=453599178 | awake_dec=47995871 | W/D/L=19348/648/52006 | wall=505.9s | saved=checkpoints_r10_probes\b2_fresh_eps002\latest.pt

@@ -1,0 +1,8 @@
+{
+  "tag": "stage2_post_main",
+  "completed_utc": "2026-12-27T04:25:22Z",
+  "elapsed_s": 2032.5,
+  "exact_minimax_wr_pct": 55.511,
+  "active_minimax_wr_pct": 57.511,
+  "basin_floor_applied": true
+}

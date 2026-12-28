@@ -1,0 +1,7 @@
+{
+  "tag": "stage4_audit_post_main_deploy_minimax",
+  "completed_utc": "2026-12-27T00:13:18Z",
+  "elapsed_s": 452.9,
+  "out_json": "logs/r14_gen5/audit/audit_post_main_deploy_minimax.json",
+  "out_md": "logs/r14_gen5/audit/audit_post_main_deploy_minimax.md"
+}

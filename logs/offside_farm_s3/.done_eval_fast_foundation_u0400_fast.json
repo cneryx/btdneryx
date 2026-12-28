@@ -1,0 +1,8 @@
+{
+  "tag": "eval_fast_foundation_u0400_fast",
+  "completed_utc": "2026-12-28T01:19:35Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s3\\farm_s3_macro_foundation\\ckpt_u400.pt",
+  "tier": "fast",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s3\\foundation_u0400_fast.json",
+  "elapsed_s": 134.3
+}

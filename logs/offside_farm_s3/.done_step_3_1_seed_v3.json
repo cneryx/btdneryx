@@ -1,0 +1,73 @@
+{
+  "tag": "step_3_1_seed_v3",
+  "completed_utc": "2026-12-28T00:50:43Z",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s3\\v5_farm_seed_v3.pt",
+  "dagger_elapsed_s": 0.0,
+  "dagger_final_metrics": {
+    "final_line": "[DAGGER 300/300] beta=0.10 lr=1.5e-04 | CE(t/ptr/cand)=0.4283/0.2645/0.0487 VF_BCE=0.2664 | Acc(all/nw/ptr/cand)= 92.0/ 60.6/ 90.5/ 98.9% Acc(FarmUpg/GZ)= 65.9%/100.0% | ForkP=0.45 Tea(Farm/UpgP1/SMFC/GZ/Send/Wait)=0.24/2.02/0.16/0.00/0.06/91.1% | RollWR= 23.6% (n=400) R=20.7 | dt=3.39s tot=1027.9s",
+    "acc_all_pct": 92.0,
+    "acc_nw_pct": 60.6,
+    "acc_ptr_pct": 90.5,
+    "acc_cand_pct": 98.9,
+    "acc_farm_upg": "65.9%",
+    "acc_gz": "100.0%",
+    "vf_bce": 0.2664,
+    "roll_wr_pct": 23.6
+  },
+  "seed_gate_passed": 3,
+  "seed_gate_total": 4,
+  "seed_m1": {
+    "early_farm_pct": 99.67,
+    "max_20_plus": 2.493,
+    "conv_ratio": 0.627,
+    "upg_farm_p1": 8.647,
+    "first_20_r": 5.43,
+    "peak_30_r18": 0.753
+  },
+  "fast_summary": {
+    "fast_passed": 2,
+    "fast_total": 11,
+    "seed_passed": 2,
+    "seed_total": 4,
+    "early_farm_pct": 99.67,
+    "farm_pct": 100.0,
+    "max_20_plus": 1.448,
+    "conv_ratio": 0.473,
+    "upg_farm_p1": 5.139,
+    "first_20_r": 6.67,
+    "second_20_r": 9.26,
+    "peak_30_r18": 0.738,
+    "peak_42_r22": 0.005,
+    "sell_def_pct": 71.12,
+    "smfc_per_g": 1.052,
+    "gz_per_g": 0.012,
+    "dfa_ref_wr": 5.0,
+    "r13_pun_wr": 24.5,
+    "m3_macro_wr": 0.0,
+    "m3_c3_wr": 2.0,
+    "m4_mean_wr": 10.25,
+    "m4_farmed_wr": 10.26,
+    "m4_farmed_rate": 95.0,
+    "m5_randlock_wr": 13.0,
+    "m5_smfc": 3.4,
+    "m5_gz": 0.03,
+    "m5_peak_30": 1.463,
+    "m5_peak_42": 0.066,
+    "m5_net_brf": 0.01
+  },
+  "m5d_dfaref_100g": {
+    "wdl": "15-0-85",
+    "wr_pct": 15.0,
+    "paired_ci95_pct": [
+      8.0,
+      23.0
+    ],
+    "seat_skew_pp": -2.0,
+    "gz_per_g": 0.2,
+    "smfc_per_g": 4.04,
+    "peak_30_r18": 1.68,
+    "peak_42_r22": 0.111,
+    "net_brf": 0.0
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "tag": "eval_full_farm_s2_combat_u1000_full",
+  "completed_utc": "2026-12-27T22:11:53Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s2\\farm_s2_combat\\ckpt_u1000.pt",
+  "tier": "full",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s2\\farm_s2_combat_u1000_full.json",
+  "elapsed_s": 882.7
+}

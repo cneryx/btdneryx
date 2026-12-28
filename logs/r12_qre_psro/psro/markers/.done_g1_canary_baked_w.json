@@ -1,0 +1,28 @@
+{
+  "stage": "g1_canary_baked_w",
+  "completed_utc": "2026-12-26T15:29:10Z",
+  "elapsed_s": 13.28,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_v4_vs_v5_h2h.py",
+    "--v5-ckpt",
+    "checkpoints_r12_qre_psro\\psro\\v5_psro_g1_s2\\latest.pt",
+    "--v4-ckpts",
+    "checkpoints_step0/v4_bc_weighted_baked.pt",
+    "--games",
+    "400",
+    "--sim2real",
+    "--allow-hash-mismatch",
+    "--seed",
+    "200002",
+    "--data-dir",
+    "data",
+    "--map-path",
+    "data/maps/offside.toml",
+    "--out-json",
+    "logs\\r12_qre_psro\\psro\\canary\\g1_canary_baked_w.json",
+    "--out-md",
+    "logs\\r12_qre_psro\\psro\\canary\\g1_canary_baked_w.md"
+  ]
+}

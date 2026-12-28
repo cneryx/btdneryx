@@ -1,0 +1,29 @@
+{
+  "stage": "g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s1",
+  "completed_utc": "2026-12-25T19:18:07Z",
+  "elapsed_s": 10.35,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_v5_scoreboard.py",
+    "--ckpts",
+    "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3c_sparring.pt",
+    "checkpoints_v5_nash_psro_r8\\v5_psro_g2_s1\\latest.pt",
+    "--games",
+    "400",
+    "--h2h",
+    "--skip-bots",
+    "--sim2real",
+    "--seed",
+    "121232",
+    "--data-dir",
+    "data",
+    "--map-path",
+    "data/maps/offside.toml",
+    "--out-json",
+    "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s1.json",
+    "--out-md",
+    "logs\\v5_nash_psro_r8\\pair_evals\\g2_post_main_eval_v5_3c_sparring_vs_v5_psro_g2_s1.md",
+    "--allow-hash-mismatch"
+  ]
+}

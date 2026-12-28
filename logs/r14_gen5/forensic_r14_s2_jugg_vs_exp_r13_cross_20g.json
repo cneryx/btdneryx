@@ -1,0 +1,5590 @@
+{
+  "schema": "btdb_forensics_matchup_v1",
+  "timestamp_utc": "2026-12-26T23:08:15Z",
+  "elapsed_s": 8.84,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "sim_physics_version": "btdb-sim-v2026.5-parity",
+  "config": {
+    "map_path": "data/maps/offside.toml",
+    "data_dir": "data",
+    "games": 20,
+    "mirrored": true,
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "seed": 91001,
+    "device": "cuda",
+    "greedy": false,
+    "sim2real": true,
+    "window_s": 15.0
+  },
+  "side_a": {
+    "kind": "v5_ckpt",
+    "path": "checkpoints_r14_gen5\\post_main_league\\r14_s2_jugg.pt",
+    "label": "r14_s2_jugg",
+    "strategy_z": "zero",
+    "forbid_farm": false,
+    "disable_reserve": true,
+    "wait1_only": false,
+    "has_ep_locked_feature": false,
+    "obs_dim": 1102,
+    "map_summary_dim": 48,
+    "num_types": 52,
+    "spatial_arch": "oracle_ptr",
+    "update": 1200,
+    "tag": "r14_s2_jugg",
+    "ckpt_sim_hash": "5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d"
+  },
+  "side_b": {
+    "kind": "v5_ckpt",
+    "path": "checkpoints_r14_gen5\\post_main_league\\exp_r13_cross.pt",
+    "label": "exp_r13_cross",
+    "strategy_z": "zero",
+    "forbid_farm": false,
+    "disable_reserve": true,
+    "wait1_only": false,
+    "has_ep_locked_feature": false,
+    "obs_dim": 1102,
+    "map_summary_dim": 0,
+    "num_types": 52,
+    "spatial_arch": "oracle_ptr",
+    "update": 650,
+    "tag": "exp_r13_cross",
+    "ckpt_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+  },
+  "aggregate": {
+    "name_a": "r14_s2_jugg",
+    "name_b": "exp_r13_cross",
+    "winner": "r14_s2_jugg",
+    "n_games": 20,
+    "wins_a": 20,
+    "draws": 0,
+    "losses_a": 0,
+    "wdl_a": "20-0-0",
+    "score_a": 1.0,
+    "score_a_pct": 100.0,
+    "ci95_lo_pct": 83.89,
+    "ci95_hi_pct": 100.0,
+    "seat_splits": {
+      "a_as_p0": {
+        "n": 10,
+        "wdl": "10-0-0",
+        "score_pct": 100.0
+      },
+      "a_as_p1": {
+        "n": 10,
+        "wdl": "10-0-0",
+        "score_pct": 100.0
+      }
+    },
+    "all_games": {
+      "n": 20,
+      "avg_death_round": 18.05,
+      "median_death_round": 18.0,
+      "death_round_hist": {
+        "18": 19,
+        "19": 1
+      },
+      "avg_terminal_time_s": 328.86,
+      "min_med_max_tick": [
+        6503,
+        6560,
+        6806
+      ],
+      "killing_threat_sources": {
+        "Sent": 20
+      },
+      "killing_threat_signatures": {
+        "Sent:Boosted Moab": 16,
+        "Sent:Moab": 2,
+        "Sent:Ceramic": 1,
+        "Sent:Zebra": 1
+      },
+      "killing_threat_flags": {
+        "camo_pct": 0.0,
+        "lead_pct": 0.0,
+        "regrow_pct": 0.0,
+        "moab_kills": 18,
+        "avg_moab_hp": 77.1
+      },
+      "winner_last_15s_avg": {
+        "sends": {
+          "GroupedRainbows": 1.5,
+          "GroupedZebras": 0.3,
+          "SpacedLeads": 2.85,
+          "CamoLeads": 0.2,
+          "RegrowRainbows": 0.05,
+          "Moab": 0.95,
+          "Bfb": 0.0,
+          "Zomg": 0.0
+        },
+        "sends_present_pct": {
+          "GroupedRainbows": 65.0,
+          "GroupedZebras": 25.0,
+          "SpacedLeads": 95.0,
+          "CamoLeads": 20.0,
+          "RegrowRainbows": 5.0,
+          "Moab": 95.0,
+          "Bfb": 0.0,
+          "Zomg": 0.0
+        },
+        "actions": {
+          "Sell": 7.85,
+          "BloonBoost": 0.5,
+          "TowerBoost": 0.95
+        },
+        "actions_present_pct": {
+          "Sell": 100.0,
+          "BloonBoost": 50.0,
+          "TowerBoost": 95.0
+        }
+      },
+      "loser_defense_avg": {
+        "Jugg": 0.8,
+        "Spult": 0.0,
+        "Trip": 4.15,
+        "SMFC": 0.05,
+        "Ace": 0.15,
+        "ODS": 0.0,
+        "GZ": 0.0,
+        "Farms_total": 0.0,
+        "Farms_0-0": 0.0,
+        "Farms_1-0": 0.0,
+        "Farms_2-0+": 0.0,
+        "Farms_3-0+": 0.0,
+        "cash": 1118.3,
+        "eco": 448.5,
+        "TB_left": 2.05,
+        "TB_active_pct": 85.0,
+        "TB_unspent_pct": 100.0,
+        "TB_cd_remaining": 27.46,
+        "spikes_left": 0.0,
+        "ZERO_LEAD_POP_cnt": 4,
+        "ZERO_LEAD_POP_pct": 20.0,
+        "ZERO_CAMO_DETECT_pct": 10.0
+      }
+    },
+    "on_a_wins": {
+      "n": 20,
+      "avg_death_round": 18.05,
+      "median_death_round": 18.0,
+      "death_round_hist": {
+        "18": 19,
+        "19": 1
+      },
+      "avg_terminal_time_s": 328.86,
+      "min_med_max_tick": [
+        6503,
+        6560,
+        6806
+      ],
+      "killing_threat_sources": {
+        "Sent": 20
+      },
+      "killing_threat_signatures": {
+        "Sent:Boosted Moab": 16,
+        "Sent:Moab": 2,
+        "Sent:Ceramic": 1,
+        "Sent:Zebra": 1
+      },
+      "killing_threat_flags": {
+        "camo_pct": 0.0,
+        "lead_pct": 0.0,
+        "regrow_pct": 0.0,
+        "moab_kills": 18,
+        "avg_moab_hp": 77.1
+      },
+      "winner_last_15s_avg": {
+        "sends": {
+          "GroupedRainbows": 1.5,
+          "GroupedZebras": 0.3,
+          "SpacedLeads": 2.85,
+          "CamoLeads": 0.2,
+          "RegrowRainbows": 0.05,
+          "Moab": 0.95,
+          "Bfb": 0.0,
+          "Zomg": 0.0
+        },
+        "sends_present_pct": {
+          "GroupedRainbows": 65.0,
+          "GroupedZebras": 25.0,
+          "SpacedLeads": 95.0,
+          "CamoLeads": 20.0,
+          "RegrowRainbows": 5.0,
+          "Moab": 95.0,
+          "Bfb": 0.0,
+          "Zomg": 0.0
+        },
+        "actions": {
+          "Sell": 7.85,
+          "BloonBoost": 0.5,
+          "TowerBoost": 0.95
+        },
+        "actions_present_pct": {
+          "Sell": 100.0,
+          "BloonBoost": 50.0,
+          "TowerBoost": 95.0
+        }
+      },
+      "loser_defense_avg": {
+        "Jugg": 0.8,
+        "Spult": 0.0,
+        "Trip": 4.15,
+        "SMFC": 0.05,
+        "Ace": 0.15,
+        "ODS": 0.0,
+        "GZ": 0.0,
+        "Farms_total": 0.0,
+        "Farms_0-0": 0.0,
+        "Farms_1-0": 0.0,
+        "Farms_2-0+": 0.0,
+        "Farms_3-0+": 0.0,
+        "cash": 1118.3,
+        "eco": 448.5,
+        "TB_left": 2.05,
+        "TB_active_pct": 85.0,
+        "TB_unspent_pct": 100.0,
+        "TB_cd_remaining": 27.46,
+        "spikes_left": 0.0,
+        "ZERO_LEAD_POP_cnt": 4,
+        "ZERO_LEAD_POP_pct": 20.0,
+        "ZERO_CAMO_DETECT_pct": 10.0
+      }
+    },
+    "on_b_wins": {
+      "n": 0
+    },
+    "on_draws": {
+      "n": 0
+    }
+  },
+  "games": [
+    {
+      "game_idx": 0,
+      "seed": 91001273022,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6533,
+      "terminal_time_s": 326.644,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1067,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 121,
+          "moab_hp": 121,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 2,
+        "fatal_cluster_sources": {
+          "Sent": 1,
+          "AI": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1,
+          "Red": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1067,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 121,
+            "moab_hp": 121,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1085,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "Pink",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 17.2,
+            "frac": 0.986,
+            "rbe_est": 1
+          },
+          {
+            "id": 1131,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 637.43,
+            "frac": 0.4823,
+            "rbe_est": 1
+          },
+          {
+            "id": 1121,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 784.23,
+            "frac": 0.3631,
+            "rbe_est": 2
+          },
+          {
+            "id": 1139,
+            "source": "AI",
+            "layer": "Pink",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1016.4,
+            "frac": 0.1746,
+            "rbe_est": 5
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 44,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 1,
+          "GroupedZebras": 0,
+          "SpacedLeads": 3,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 10,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 1,
+          "SpacedLeads": 3,
+          "Moab": 1,
+          "Sell": 10,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            3
+          ],
+          [
+            "GroupedRainbows",
+            1
+          ],
+          [
+            "GroupedWhites",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "BloonBoost": 1,
+          "PlaceDart": 7,
+          "PlaceFarm": 1,
+          "PlaceSpikesSentExit": 2,
+          "Sell": 10,
+          "SendGroupedRainbows": 1,
+          "SendGroupedWhites": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 3,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 1,
+          "UpgradeP2": 13
+        }
+      },
+      "loser_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 4,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 8,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "0-3": 4
+        },
+        "aces_by_tier": {},
+        "cash": 2246.0,
+        "eco": 431.0,
+        "sellable_board": 3792.0,
+        "lives_pre_death": 138,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.5,
+        "TB_cd_remaining": 30.5,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 2,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 4,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 1,
+          "0-0": 1,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {
+            "0-0": 1
+          }
+        },
+        "darts_by_tier": {
+          "0-0": 1,
+          "0-1": 1,
+          "0-3": 2
+        },
+        "aces_by_tier": {},
+        "cash": 7289.9,
+        "eco": 288.0,
+        "sellable_board": 2888.0,
+        "lives_pre_death": 147,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.8,
+        "TB_cd_remaining": 30.8,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 34,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 1,
+      "seed": 91001273021,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6503,
+      "terminal_time_s": 325.144,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1078,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 66,
+          "moab_hp": 66,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1078,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 66,
+            "moab_hp": 66,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1145,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 818.87,
+            "frac": 0.335,
+            "rbe_est": 3
+          },
+          {
+            "id": 1138,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 822.06,
+            "frac": 0.3324,
+            "rbe_est": 2
+          },
+          {
+            "id": 1135,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 844.42,
+            "frac": 0.3142,
+            "rbe_est": 1
+          },
+          {
+            "id": 1137,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 853.02,
+            "frac": 0.3073,
+            "rbe_est": 1
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 37,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 1,
+          "GroupedZebras": 0,
+          "SpacedLeads": 3,
+          "CamoLeads": 1,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 8,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 1,
+          "SpacedLeads": 3,
+          "CamoLeads": 1,
+          "Moab": 1,
+          "Sell": 8,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            3
+          ],
+          [
+            "CamoLeads",
+            1
+          ],
+          [
+            "GroupedRainbows",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "PlaceDart": 8,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 8,
+          "SendCamoLeads": 1,
+          "SendGroupedRainbows": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 3,
+          "SetTargetFirst": 1,
+          "SetTargetLast": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 2,
+          "UpgradeP2": 8
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 4,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 9,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-1": 1,
+          "0-3": 1,
+          "2-3": 3,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 1119.0,
+        "eco": 460.1,
+        "sellable_board": 7032.0,
+        "lives_pre_death": 135,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.0,
+        "TB_cd_remaining": 29.0,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 4,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 1,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 8,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 5,
+          "0-1": 1,
+          "0-3": 1,
+          "2-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 1060.3,
+        "eco": 289.6,
+        "sellable_board": 9248.0,
+        "lives_pre_death": 149,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.2,
+        "TB_cd_remaining": 30.2,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": false
+      }
+    },
+    {
+      "game_idx": 2,
+      "seed": 91001273025,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6551,
+      "terminal_time_s": 327.544,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1040,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 64,
+          "moab_hp": 64,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1040,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 64,
+            "moab_hp": 64,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1105,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 855.84,
+            "frac": 0.305,
+            "rbe_est": 1
+          },
+          {
+            "id": 1106,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 861.19,
+            "frac": 0.3006,
+            "rbe_est": 3
+          },
+          {
+            "id": 1111,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 875.19,
+            "frac": 0.2893,
+            "rbe_est": 3
+          },
+          {
+            "id": 1107,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 982.25,
+            "frac": 0.2023,
+            "rbe_est": 1
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 38,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 3,
+          "GroupedZebras": 0,
+          "SpacedLeads": 2,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 8,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 3,
+          "SpacedLeads": 2,
+          "Moab": 1,
+          "Sell": 8,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "GroupedRainbows",
+            3
+          ],
+          [
+            "SpacedLeads",
+            2
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "PlaceAce": 1,
+          "PlaceDart": 4,
+          "PlaceFarm": 1,
+          "PlaceSpikesAiExit": 1,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 8,
+          "SendGroupedRainbows": 3,
+          "SendMoab": 1,
+          "SendSpacedLeads": 2,
+          "SetAceFigInf": 1,
+          "SetTargetFirst": 3,
+          "TowerBoost": 1,
+          "UpgradeP1": 1,
+          "UpgradeP2": 9
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 5,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 10,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-2": 1,
+          "0-3": 4,
+          "1-3": 1,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 798.5,
+        "eco": 472.2,
+        "sellable_board": 7428.0,
+        "lives_pre_death": 147,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.6,
+        "TB_cd_remaining": 29.6,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 2,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 4,
+        "Ace": 1,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 1,
+          "0-0": 1,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {
+            "0-0": 1
+          }
+        },
+        "darts_by_tier": {
+          "0-0": 1,
+          "0-1": 1,
+          "0-3": 2
+        },
+        "aces_by_tier": {
+          "0-0": 1
+        },
+        "cash": 5633.4,
+        "eco": 283.1,
+        "sellable_board": 3568.0,
+        "lives_pre_death": 137,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.3,
+        "TB_cd_remaining": 29.3,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 20,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 3,
+      "seed": 91001273028,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6557,
+      "terminal_time_s": 327.844,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1179,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 97,
+          "moab_hp": 97,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1179,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 97,
+            "moab_hp": 97,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1243,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 910.88,
+            "frac": 0.2603,
+            "rbe_est": 1
+          },
+          {
+            "id": 1251,
+            "source": "AI",
+            "layer": "Yellow",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1064.56,
+            "frac": 0.1355,
+            "rbe_est": 4
+          },
+          {
+            "id": 1248,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1067.14,
+            "frac": 0.1334,
+            "rbe_est": 2
+          },
+          {
+            "id": 1250,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1073.4,
+            "frac": 0.1283,
+            "rbe_est": 2
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 36,
+        "total_sends": 5,
+        "canonical_sends": {
+          "GroupedRainbows": 0,
+          "GroupedZebras": 0,
+          "SpacedLeads": 4,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 6,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "SpacedLeads": 4,
+          "Moab": 1,
+          "Sell": 6,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            4
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 2,
+          "PlaceDart": 5,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 6,
+          "SendMoab": 1,
+          "SendSpacedLeads": 4,
+          "SetTargetClose": 1,
+          "SetTargetLast": 1,
+          "TowerBoost": 1,
+          "UpgradeP2": 14
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 5,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 9,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-3": 4,
+          "2-3": 1,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 72.5,
+        "eco": 431.9,
+        "sellable_board": 7148.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 0.7,
+        "TB_cd_remaining": 28.7,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 2,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 2,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 5,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 1,
+          "0-2": 1,
+          "0-3": 2,
+          "0-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 76.5,
+        "eco": 305.4,
+        "sellable_board": 9332.0,
+        "lives_pre_death": 145,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.6,
+        "TB_cd_remaining": 29.6,
+        "BB_left": 2,
+        "spikes_left": 2,
+        "spike_piles_pierce": 20,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 4,
+      "seed": 91001273029,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6533,
+      "terminal_time_s": 326.644,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1154,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 74,
+          "moab_hp": 74,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1154,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 74,
+            "moab_hp": 74,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1227,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 947.85,
+            "frac": 0.2303,
+            "rbe_est": 2
+          },
+          {
+            "id": 1221,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 948.9,
+            "frac": 0.2294,
+            "rbe_est": 1
+          },
+          {
+            "id": 1231,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1088.01,
+            "frac": 0.1164,
+            "rbe_est": 2
+          },
+          {
+            "id": 1230,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1112.28,
+            "frac": 0.0967,
+            "rbe_est": 2
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 35,
+        "total_sends": 4,
+        "canonical_sends": {
+          "GroupedRainbows": 0,
+          "GroupedZebras": 1,
+          "SpacedLeads": 2,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 7,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedZebras": 1,
+          "SpacedLeads": 2,
+          "Moab": 1,
+          "Sell": 7,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            2
+          ],
+          [
+            "GroupedZebras",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "BloonBoost": 1,
+          "PlaceDart": 6,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 7,
+          "SendGroupedZebras": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 2,
+          "TowerBoost": 1,
+          "UpgradeP2": 14
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 12,
+        "Ace": 1,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 8,
+          "0-3": 3,
+          "4-2": 1
+        },
+        "aces_by_tier": {
+          "0-0": 1
+        },
+        "cash": 1354.5,
+        "eco": 443.3,
+        "sellable_board": 6852.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.5,
+        "TB_cd_remaining": 30.5,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 7,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 2,
+          "0-1": 1,
+          "0-3": 3,
+          "0-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 751.8,
+        "eco": 302.4,
+        "sellable_board": 10144.0,
+        "lives_pre_death": 148,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.2,
+        "TB_cd_remaining": 30.2,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 6,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 5,
+      "seed": 91001273027,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6539,
+      "terminal_time_s": 326.944,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1045,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 80,
+          "moab_hp": 80,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1045,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 80,
+            "moab_hp": 80,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1097,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 748.97,
+            "frac": 0.3918,
+            "rbe_est": 1
+          },
+          {
+            "id": 1105,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 772.19,
+            "frac": 0.3729,
+            "rbe_est": 1
+          },
+          {
+            "id": 1107,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 783.61,
+            "frac": 0.3636,
+            "rbe_est": 1
+          },
+          {
+            "id": 1114,
+            "source": "AI",
+            "layer": "Yellow",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1009.95,
+            "frac": 0.1798,
+            "rbe_est": 4
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 36,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 1,
+          "GroupedZebras": 0,
+          "SpacedLeads": 4,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 7,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 1,
+          "SpacedLeads": 4,
+          "Moab": 1,
+          "Sell": 7,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            4
+          ],
+          [
+            "GroupedRainbows",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "PlaceDart": 4,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 7,
+          "SendGroupedRainbows": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 4,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP2": 15
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 12,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 8,
+          "1-3": 1,
+          "2-3": 2,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 899.0,
+        "eco": 430.1,
+        "sellable_board": 6644.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.0,
+        "TB_cd_remaining": 29.0,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 3,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 5,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-2": 1,
+          "0-3": 3,
+          "0-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 378.4,
+        "eco": 286.4,
+        "sellable_board": 9960.0,
+        "lives_pre_death": 144,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.9,
+        "TB_cd_remaining": 29.9,
+        "BB_left": 1,
+        "spikes_left": 1,
+        "spike_piles_pierce": 6,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 6,
+      "seed": 91001273026,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6578,
+      "terminal_time_s": 328.893,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1192,
+          "source": "Sent",
+          "layer": "Ceramic",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": false,
+          "hp": 2,
+          "moab_hp": null,
+          "spawn_round": 18,
+          "rem_px": 9.27,
+          "frac": 0.9925,
+          "rbe_est": 104
+        },
+        "fatal_cluster_count": 3,
+        "fatal_cluster_sources": {
+          "Sent": 3
+        },
+        "fatal_cluster_layers": {
+          "Ceramic": 3
+        },
+        "near_exit_top5": [
+          {
+            "id": 1192,
+            "source": "Sent",
+            "layer": "Ceramic",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 2,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 9.27,
+            "frac": 0.9925,
+            "rbe_est": 104
+          },
+          {
+            "id": 1191,
+            "source": "Sent",
+            "layer": "Ceramic",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 4,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 23.27,
+            "frac": 0.9811,
+            "rbe_est": 104
+          },
+          {
+            "id": 1190,
+            "source": "Sent",
+            "layer": "Ceramic",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 5,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 37.27,
+            "frac": 0.9697,
+            "rbe_est": 104
+          },
+          {
+            "id": 1171,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": true,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 915.62,
+            "frac": 0.2564,
+            "rbe_est": 23
+          },
+          {
+            "id": 1181,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": true,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1039.45,
+            "frac": 0.1559,
+            "rbe_est": 23
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 39,
+        "total_sends": 7,
+        "canonical_sends": {
+          "GroupedRainbows": 1,
+          "GroupedZebras": 0,
+          "SpacedLeads": 5,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 9,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 1,
+          "SpacedLeads": 5,
+          "Moab": 1,
+          "Sell": 9,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            5
+          ],
+          [
+            "GroupedRainbows",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 2,
+          "BloonBoost": 1,
+          "PlaceDart": 7,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 9,
+          "SendGroupedRainbows": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 5,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP2": 10
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 7,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 11,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 1,
+          "0-1": 1,
+          "0-2": 1,
+          "0-3": 5,
+          "1-3": 2,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 75.5,
+        "eco": 428.6,
+        "sellable_board": 9028.0,
+        "lives_pre_death": 45,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 0.55,
+        "TB_cd_remaining": 28.55,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 1,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 7,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "0-1": 1,
+          "0-3": 1,
+          "0-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 36.8,
+        "eco": 290.1,
+        "sellable_board": 8888.0,
+        "lives_pre_death": 138,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 0.55,
+        "TB_cd_remaining": 28.55,
+        "BB_left": 1,
+        "spikes_left": 2,
+        "spike_piles_pierce": 20,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 7,
+      "seed": 91001273020,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6521,
+      "terminal_time_s": 326.044,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1119,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": false,
+          "hp": 64,
+          "moab_hp": 64,
+          "spawn_round": 18,
+          "rem_px": 1.72,
+          "frac": 0.9986,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1119,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 64,
+            "moab_hp": 64,
+            "spawn_round": 18,
+            "rem_px": 1.72,
+            "frac": 0.9986,
+            "rbe_est": 616
+          },
+          {
+            "id": 1197,
+            "source": "AI",
+            "layer": "Yellow",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 735.21,
+            "frac": 0.4029,
+            "rbe_est": 4
+          },
+          {
+            "id": 1207,
+            "source": "AI",
+            "layer": "Yellow",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 749.21,
+            "frac": 0.3916,
+            "rbe_est": 4
+          },
+          {
+            "id": 1199,
+            "source": "AI",
+            "layer": "Pink",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 777.78,
+            "frac": 0.3684,
+            "rbe_est": 5
+          },
+          {
+            "id": 1193,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 790.68,
+            "frac": 0.3579,
+            "rbe_est": 1
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 46,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 0,
+          "GroupedZebras": 0,
+          "SpacedLeads": 5,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 9,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "SpacedLeads": 5,
+          "Moab": 1,
+          "Sell": 9,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            5
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 2,
+          "PlaceDart": 7,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 9,
+          "SendMoab": 1,
+          "SendSpacedLeads": 5,
+          "SetTargetClose": 1,
+          "SetTargetStrong": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 5,
+          "UpgradeP2": 13
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 5,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 14,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 7,
+          "0-2": 1,
+          "0-3": 3,
+          "2-3": 2,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 419.9,
+        "eco": 453.7,
+        "sellable_board": 8396.0,
+        "lives_pre_death": 150,
+        "TB_left": 3,
+        "TB_active": false,
+        "TB_active_s": 0.0,
+        "TB_cd_remaining": 0.0,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 3,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 0,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 5,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "1-2": 1,
+          "2-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 329.8,
+        "eco": 313.4,
+        "sellable_board": 8348.0,
+        "lives_pre_death": 130,
+        "TB_left": 2,
+        "TB_active": false,
+        "TB_active_s": 0.0,
+        "TB_cd_remaining": 26.9,
+        "BB_left": 2,
+        "spikes_left": 2,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": false
+      }
+    },
+    {
+      "game_idx": 8,
+      "seed": 91001273023,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 18,
+      "terminal_tick": 6641,
+      "terminal_time_s": 332.042,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1022,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 20,
+          "moab_hp": 20,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1022,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 20,
+            "moab_hp": 20,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1080,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 937.29,
+            "frac": 0.2388,
+            "rbe_est": 1
+          },
+          {
+            "id": 1093,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1008.47,
+            "frac": 0.181,
+            "rbe_est": 3
+          },
+          {
+            "id": 1086,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1016.4,
+            "frac": 0.1746,
+            "rbe_est": 2
+          },
+          {
+            "id": 1092,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1116.82,
+            "frac": 0.093,
+            "rbe_est": 2
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 30,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 3,
+          "GroupedZebras": 1,
+          "SpacedLeads": 1,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 3,
+          "GroupedZebras": 1,
+          "SpacedLeads": 1,
+          "Moab": 1,
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "GroupedRainbows",
+            3
+          ],
+          [
+            "GroupedZebras",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ],
+          [
+            "SpacedLeads",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "BloonBoost": 1,
+          "PlaceDart": 7,
+          "PlaceSpikesAiExit": 1,
+          "Sell": 8,
+          "SendGroupedRainbows": 3,
+          "SendGroupedZebras": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 1,
+          "SetTargetFirst": 2,
+          "TowerBoost": 1,
+          "UpgradeP2": 3
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 7,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "2-3": 3,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 2002.0,
+        "eco": 505.9,
+        "sellable_board": 5972.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 0.7,
+        "TB_cd_remaining": 28.7,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 4,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 1,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 6,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 5,
+          "0-3": 1
+        },
+        "aces_by_tier": {},
+        "cash": 6746.2,
+        "eco": 283.4,
+        "sellable_board": 1588.0,
+        "lives_pre_death": 146,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.6,
+        "TB_cd_remaining": 29.6,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 9,
+      "seed": 91001273024,
+      "seat_a": 0,
+      "p0": "r14_s2_jugg",
+      "p1": "exp_r13_cross",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 0,
+      "death_round": 19,
+      "terminal_tick": 6806,
+      "terminal_time_s": 340.29,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1332,
+          "source": "Sent",
+          "layer": "Zebra",
+          "original_layer": "Rainbow",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": false,
+          "hp": 1,
+          "moab_hp": null,
+          "spawn_round": 18,
+          "rem_px": 0.24,
+          "frac": 0.9998,
+          "rbe_est": 23
+        },
+        "fatal_cluster_count": 3,
+        "fatal_cluster_sources": {
+          "Sent": 3
+        },
+        "fatal_cluster_layers": {
+          "Zebra": 1,
+          "Pink": 2
+        },
+        "near_exit_top5": [
+          {
+            "id": 1332,
+            "source": "Sent",
+            "layer": "Zebra",
+            "original_layer": "Rainbow",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 0.24,
+            "frac": 0.9998,
+            "rbe_est": 23
+          },
+          {
+            "id": 1293,
+            "source": "Sent",
+            "layer": "Pink",
+            "original_layer": "Rainbow",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1.53,
+            "frac": 0.9988,
+            "rbe_est": 5
+          },
+          {
+            "id": 1335,
+            "source": "Sent",
+            "layer": "Pink",
+            "original_layer": "Rainbow",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 15.53,
+            "frac": 0.9874,
+            "rbe_est": 5
+          },
+          {
+            "id": 1227,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 75.67,
+            "frac": 0.9385,
+            "rbe_est": 23
+          },
+          {
+            "id": 1292,
+            "source": "Sent",
+            "layer": "Zebra",
+            "original_layer": "Rainbow",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 75.91,
+            "frac": 0.9384,
+            "rbe_est": 23
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 38,
+        "total_sends": 8,
+        "canonical_sends": {
+          "GroupedRainbows": 6,
+          "GroupedZebras": 1,
+          "SpacedLeads": 1,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 0,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 3,
+          "BloonBoost": 0,
+          "TowerBoost": 0
+        },
+        "highlights": {
+          "GroupedRainbows": 6,
+          "GroupedZebras": 1,
+          "SpacedLeads": 1,
+          "Sell": 3
+        },
+        "top_sends": [
+          [
+            "GroupedRainbows",
+            6
+          ],
+          [
+            "GroupedZebras",
+            1
+          ],
+          [
+            "SpacedLeads",
+            1
+          ]
+        ],
+        "all_counts": {
+          "PlaceDart": 1,
+          "PlaceSpikesAiExit": 2,
+          "Sell": 3,
+          "SendGroupedRainbows": 6,
+          "SendGroupedZebras": 1,
+          "SendSpacedLeads": 1,
+          "SetTargetClose": 2,
+          "UpgradeP1": 2,
+          "UpgradeP2": 20
+        }
+      },
+      "loser_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 1,
+        "SMFC": 1,
+        "SMFC_active": false,
+        "Dart_total": 7,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 2,
+          "0-1": 2,
+          "1-2": 1,
+          "1-3": 1,
+          "2-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 67.6,
+        "eco": 417.2,
+        "sellable_board": 9592.0,
+        "lives_pre_death": 14,
+        "TB_left": 2,
+        "TB_active": false,
+        "TB_active_s": 0.0,
+        "TB_cd_remaining": 18.05,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 5,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 6,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-2": 1,
+          "0-3": 5
+        },
+        "aces_by_tier": {},
+        "cash": 2584.7,
+        "eco": 328.2,
+        "sellable_board": 4348.0,
+        "lives_pre_death": 148,
+        "TB_left": 2,
+        "TB_active": false,
+        "TB_active_s": 0.0,
+        "TB_cd_remaining": 17.75,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 10,
+      "seed": 91001273039,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6611,
+      "terminal_time_s": 330.543,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1047,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 105,
+          "moab_hp": 105,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1047,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 105,
+            "moab_hp": 105,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1114,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 726.43,
+            "frac": 0.4101,
+            "rbe_est": 1
+          },
+          {
+            "id": 1106,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 882.69,
+            "frac": 0.2832,
+            "rbe_est": 2
+          },
+          {
+            "id": 1104,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 917.08,
+            "frac": 0.2552,
+            "rbe_est": 1
+          },
+          {
+            "id": 1112,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 920.76,
+            "frac": 0.2522,
+            "rbe_est": 2
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 33,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 2,
+          "GroupedZebras": 1,
+          "SpacedLeads": 1,
+          "CamoLeads": 0,
+          "RegrowRainbows": 1,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 7,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 2,
+          "GroupedZebras": 1,
+          "SpacedLeads": 1,
+          "RegrowRainbows": 1,
+          "Moab": 1,
+          "Sell": 7,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "GroupedRainbows",
+            2
+          ],
+          [
+            "GroupedZebras",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ],
+          [
+            "RegrowRainbows",
+            1
+          ],
+          [
+            "SpacedLeads",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "PlaceDart": 7,
+          "PlaceSpikesAiExit": 1,
+          "Sell": 7,
+          "SendGroupedRainbows": 2,
+          "SendGroupedZebras": 1,
+          "SendMoab": 1,
+          "SendRegrowRainbows": 1,
+          "SendSpacedLeads": 1,
+          "SetTargetClose": 1,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 5,
+          "UpgradeP2": 3
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 4,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 7,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 1,
+          "0-1": 1,
+          "0-3": 2,
+          "2-3": 2,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 3021.1,
+        "eco": 452.7,
+        "sellable_board": 6512.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 0.7,
+        "TB_cd_remaining": 28.7,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 3,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 1,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 6,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "2-3": 1,
+          "4-1": 1
+        },
+        "aces_by_tier": {},
+        "cash": 4694.1,
+        "eco": 289.7,
+        "sellable_board": 4020.0,
+        "lives_pre_death": 149,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.9,
+        "TB_cd_remaining": 29.9,
+        "BB_left": 2,
+        "spikes_left": 2,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 2,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      }
+    },
+    {
+      "game_idx": 11,
+      "seed": 91001273035,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6587,
+      "terminal_time_s": 329.343,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1083,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 79,
+          "moab_hp": 79,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1083,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 79,
+            "moab_hp": 79,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1157,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1138.51,
+            "frac": 0.0754,
+            "rbe_est": 23
+          },
+          {
+            "id": 1161,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1170.14,
+            "frac": 0.0497,
+            "rbe_est": 1
+          },
+          {
+            "id": 1162,
+            "source": "AI",
+            "layer": "White",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1205.58,
+            "frac": 0.0209,
+            "rbe_est": 11
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 39,
+        "total_sends": 5,
+        "canonical_sends": {
+          "GroupedRainbows": 0,
+          "GroupedZebras": 0,
+          "SpacedLeads": 4,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "SpacedLeads": 4,
+          "Moab": 1,
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            4
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 2,
+          "BloonBoost": 1,
+          "PlaceDart": 5,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 8,
+          "SendMoab": 1,
+          "SendSpacedLeads": 4,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP2": 15
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 5,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 10,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "0-3": 5,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 380.2,
+        "eco": 469.1,
+        "sellable_board": 7108.0,
+        "lives_pre_death": 148,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.5,
+        "TB_cd_remaining": 30.5,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 5,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 1,
+          "0-2": 1,
+          "0-3": 3
+        },
+        "aces_by_tier": {},
+        "cash": 6068.3,
+        "eco": 298.9,
+        "sellable_board": 2932.0,
+        "lives_pre_death": 147,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.2,
+        "TB_cd_remaining": 30.2,
+        "BB_left": 2,
+        "spikes_left": 2,
+        "spike_piles_pierce": 20,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 12,
+      "seed": 91001273043,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6575,
+      "terminal_time_s": 328.743,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1187,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 92,
+          "moab_hp": 92,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1187,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 92,
+            "moab_hp": 92,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1267,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1134.64,
+            "frac": 0.0786,
+            "rbe_est": 3
+          },
+          {
+            "id": 1262,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1138.51,
+            "frac": 0.0754,
+            "rbe_est": 23
+          },
+          {
+            "id": 1266,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1142.81,
+            "frac": 0.0719,
+            "rbe_est": 2
+          },
+          {
+            "id": 1265,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1155.52,
+            "frac": 0.0616,
+            "rbe_est": 1
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 31,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 2,
+          "GroupedZebras": 0,
+          "SpacedLeads": 2,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 5,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 2,
+          "SpacedLeads": 2,
+          "Moab": 1,
+          "Sell": 5,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "GroupedRainbows",
+            2
+          ],
+          [
+            "SpacedLeads",
+            2
+          ],
+          [
+            "GroupedBlacks",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "PlaceDart": 6,
+          "PlaceSpikesAiExit": 2,
+          "Sell": 5,
+          "SendGroupedBlacks": 1,
+          "SendGroupedRainbows": 2,
+          "SendMoab": 1,
+          "SendSpacedLeads": 2,
+          "SetTargetFirst": 1,
+          "SetTargetLast": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 4,
+          "UpgradeP2": 4
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 11,
+        "Ace": 1,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 7,
+          "0-3": 3,
+          "4-2": 1
+        },
+        "aces_by_tier": {
+          "0-0": 1
+        },
+        "cash": 954.6,
+        "eco": 443.8,
+        "sellable_board": 6692.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.9,
+        "TB_cd_remaining": 29.9,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 2,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 7,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "2-0": 1,
+          "2-3": 2
+        },
+        "aces_by_tier": {},
+        "cash": 6111.9,
+        "eco": 334.6,
+        "sellable_board": 2976.0,
+        "lives_pre_death": 147,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.2,
+        "TB_cd_remaining": 30.2,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 3,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": false
+      }
+    },
+    {
+      "game_idx": 13,
+      "seed": 91001273042,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6551,
+      "terminal_time_s": 327.544,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1046,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 75,
+          "moab_hp": 75,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1046,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 75,
+            "moab_hp": 75,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1119,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1138.51,
+            "frac": 0.0754,
+            "rbe_est": 23
+          },
+          {
+            "id": 1123,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1146.25,
+            "frac": 0.0691,
+            "rbe_est": 2
+          },
+          {
+            "id": 1124,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1167.56,
+            "frac": 0.0518,
+            "rbe_est": 2
+          },
+          {
+            "id": 1125,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1208.16,
+            "frac": 0.0189,
+            "rbe_est": 3
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 45,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 0,
+          "GroupedZebras": 0,
+          "SpacedLeads": 3,
+          "CamoLeads": 1,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 9,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "SpacedLeads": 3,
+          "CamoLeads": 1,
+          "Moab": 1,
+          "Sell": 9,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            3
+          ],
+          [
+            "CamoLeads",
+            1
+          ],
+          [
+            "GroupedWhites",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "BloonBoost": 1,
+          "PlaceDart": 5,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 9,
+          "SendCamoLeads": 1,
+          "SendGroupedWhites": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 3,
+          "SetTargetClose": 1,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP2": 19
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 4,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 9,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-1": 1,
+          "0-3": 4,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 742.2,
+        "eco": 445.2,
+        "sellable_board": 6432.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.8,
+        "TB_cd_remaining": 30.8,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 6,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-1": 1,
+          "0-2": 1,
+          "0-3": 3,
+          "0-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 50.5,
+        "eco": 276.4,
+        "sellable_board": 10232.0,
+        "lives_pre_death": 136,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.9,
+        "TB_cd_remaining": 29.9,
+        "BB_left": 2,
+        "spikes_left": 2,
+        "spike_piles_pierce": 20,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 14,
+      "seed": 91001273036,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6635,
+      "terminal_time_s": 331.743,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1067,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": false,
+          "hp": 113,
+          "moab_hp": 113,
+          "spawn_round": 18,
+          "rem_px": 1.72,
+          "frac": 0.9986,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1067,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 113,
+            "moab_hp": 113,
+            "spawn_round": 18,
+            "rem_px": 1.72,
+            "frac": 0.9986,
+            "rbe_est": 616
+          },
+          {
+            "id": 1144,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 561.76,
+            "frac": 0.5438,
+            "rbe_est": 3
+          },
+          {
+            "id": 1149,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 561.76,
+            "frac": 0.5438,
+            "rbe_est": 3
+          },
+          {
+            "id": 1136,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 695.66,
+            "frac": 0.4351,
+            "rbe_est": 3
+          },
+          {
+            "id": 1145,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 703.21,
+            "frac": 0.4289,
+            "rbe_est": 1
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 40,
+        "total_sends": 7,
+        "canonical_sends": {
+          "GroupedRainbows": 0,
+          "GroupedZebras": 2,
+          "SpacedLeads": 4,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 9,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedZebras": 2,
+          "SpacedLeads": 4,
+          "Moab": 1,
+          "Sell": 9,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            4
+          ],
+          [
+            "GroupedZebras",
+            2
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 2,
+          "PlaceDart": 5,
+          "PlaceFarm": 1,
+          "PlaceSpikesAiExit": 2,
+          "Sell": 9,
+          "SendGroupedZebras": 2,
+          "SendMoab": 1,
+          "SendSpacedLeads": 4,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 3,
+          "UpgradeP2": 9
+        }
+      },
+      "loser_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 11,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 7,
+          "0-1": 1,
+          "2-3": 3
+        },
+        "aces_by_tier": {},
+        "cash": 2471.8,
+        "eco": 426.9,
+        "sellable_board": 4356.0,
+        "lives_pre_death": 137,
+        "TB_left": 2,
+        "TB_active": false,
+        "TB_active_s": 0.0,
+        "TB_cd_remaining": 26.3,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 3,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 0,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 4,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 1,
+          "0-0": 1,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {
+            "0-0": 1
+          }
+        },
+        "darts_by_tier": {
+          "0-0": 1,
+          "0-1": 1,
+          "0-2": 1,
+          "2-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 92.4,
+        "eco": 291.0,
+        "sellable_board": 9108.0,
+        "lives_pre_death": 121,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 0.4,
+        "TB_cd_remaining": 28.4,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": false
+      }
+    },
+    {
+      "game_idx": 15,
+      "seed": 91001273040,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6533,
+      "terminal_time_s": 326.644,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1136,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 65,
+          "moab_hp": 65,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1136,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 65,
+            "moab_hp": 65,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1203,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 822.31,
+            "frac": 0.3322,
+            "rbe_est": 1
+          },
+          {
+            "id": 1197,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 873.66,
+            "frac": 0.2905,
+            "rbe_est": 2
+          },
+          {
+            "id": 1199,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 877.34,
+            "frac": 0.2875,
+            "rbe_est": 1
+          },
+          {
+            "id": 1200,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 917.75,
+            "frac": 0.2547,
+            "rbe_est": 1
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 37,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 1,
+          "GroupedZebras": 0,
+          "SpacedLeads": 3,
+          "CamoLeads": 1,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 9,
+          "BloonBoost": 0,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 1,
+          "SpacedLeads": 3,
+          "CamoLeads": 1,
+          "Moab": 1,
+          "Sell": 9,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            3
+          ],
+          [
+            "CamoLeads",
+            1
+          ],
+          [
+            "GroupedRainbows",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "PlaceDart": 6,
+          "PlaceFarm": 1,
+          "PlaceSpikesAiExit": 1,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 9,
+          "SendCamoLeads": 1,
+          "SendGroupedRainbows": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 3,
+          "SetTargetClose": 1,
+          "SetTargetFirst": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 1,
+          "UpgradeP2": 8
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 3,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 9,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-1": 1,
+          "0-2": 1,
+          "2-3": 3,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 130.2,
+        "eco": 440.8,
+        "sellable_board": 6652.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.5,
+        "TB_cd_remaining": 30.5,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 4,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 2,
+        "SMFC": 1,
+        "SMFC_active": true,
+        "Dart_total": 6,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-3": 2,
+          "1-4": 1
+        },
+        "aces_by_tier": {},
+        "cash": 701.5,
+        "eco": 299.8,
+        "sellable_board": 9316.0,
+        "lives_pre_death": 142,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.2,
+        "TB_cd_remaining": 30.2,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 12,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 16,
+      "seed": 91001273034,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6617,
+      "terminal_time_s": 330.843,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1048,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 84,
+          "moab_hp": 84,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1048,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 84,
+            "moab_hp": 84,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1121,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1138.51,
+            "frac": 0.0754,
+            "rbe_est": 23
+          },
+          {
+            "id": 1124,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1140.23,
+            "frac": 0.074,
+            "rbe_est": 3
+          },
+          {
+            "id": 1127,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1154.23,
+            "frac": 0.0627,
+            "rbe_est": 3
+          },
+          {
+            "id": 1126,
+            "source": "AI",
+            "layer": "Yellow",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1162.58,
+            "frac": 0.0559,
+            "rbe_est": 4
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 43,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 0,
+          "GroupedZebras": 0,
+          "SpacedLeads": 4,
+          "CamoLeads": 1,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 11,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "SpacedLeads": 4,
+          "CamoLeads": 1,
+          "Moab": 1,
+          "Sell": 11,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            4
+          ],
+          [
+            "CamoLeads",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 2,
+          "BloonBoost": 1,
+          "PlaceDart": 9,
+          "PlaceSpikesAiExit": 1,
+          "Sell": 11,
+          "SendCamoLeads": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 4,
+          "SetTargetFirst": 1,
+          "SetTargetLast": 1,
+          "TowerBoost": 1,
+          "UpgradeP1": 4,
+          "UpgradeP2": 6
+        }
+      },
+      "loser_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 5,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 10,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "0-1": 1,
+          "0-3": 5
+        },
+        "aces_by_tier": {},
+        "cash": 2757.8,
+        "eco": 455.2,
+        "sellable_board": 4852.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 0.4,
+        "TB_cd_remaining": 28.4,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 1,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 6,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "0-1": 1,
+          "2-3": 1
+        },
+        "aces_by_tier": {},
+        "cash": 7419.6,
+        "eco": 279.4,
+        "sellable_board": 1900.0,
+        "lives_pre_death": 123,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.9,
+        "TB_cd_remaining": 29.9,
+        "BB_left": 2,
+        "spikes_left": 2,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": false
+      }
+    },
+    {
+      "game_idx": 17,
+      "seed": 91001273037,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6593,
+      "terminal_time_s": 329.643,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1099,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 66,
+          "moab_hp": 66,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1099,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 66,
+            "moab_hp": 66,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1156,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 774.34,
+            "frac": 0.3712,
+            "rbe_est": 1
+          },
+          {
+            "id": 1171,
+            "source": "Sent",
+            "layer": "Rainbow",
+            "original_layer": "Rainbow",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1061.12,
+            "frac": 0.1383,
+            "rbe_est": 47
+          },
+          {
+            "id": 1172,
+            "source": "Sent",
+            "layer": "Rainbow",
+            "original_layer": "Rainbow",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1089.49,
+            "frac": 0.1152,
+            "rbe_est": 47
+          },
+          {
+            "id": 1176,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1091.45,
+            "frac": 0.1136,
+            "rbe_est": 1
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 28,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 5,
+          "GroupedZebras": 0,
+          "SpacedLeads": 0,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 5,
+          "Moab": 1,
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "GroupedRainbows",
+            5
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "BloonBoost": 1,
+          "PlaceDart": 6,
+          "PlaceSpikesSentExit": 1,
+          "Sell": 8,
+          "SendGroupedRainbows": 5,
+          "SendMoab": 1,
+          "SetTargetFirst": 2,
+          "TowerBoost": 1,
+          "UpgradeP2": 2
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 4,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 9,
+        "Ace": 1,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-1": 1,
+          "0-3": 2,
+          "2-3": 2,
+          "4-2": 1
+        },
+        "aces_by_tier": {
+          "0-0": 1
+        },
+        "cash": 628.8,
+        "eco": 461.5,
+        "sellable_board": 7512.0,
+        "lives_pre_death": 146,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 3.1,
+        "TB_cd_remaining": 31.1,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 3,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 0,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 5,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 4,
+          "0-1": 1
+        },
+        "aces_by_tier": {},
+        "cash": 7977.3,
+        "eco": 303.2,
+        "sellable_board": 912.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.2,
+        "TB_cd_remaining": 30.2,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 20,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 18,
+      "seed": 91001273041,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6563,
+      "terminal_time_s": 328.143,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1093,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 85,
+          "moab_hp": 85,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1093,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 85,
+            "moab_hp": 85,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1164,
+            "source": "AI",
+            "layer": "Red",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1082.61,
+            "frac": 0.1208,
+            "rbe_est": 1
+          },
+          {
+            "id": 1168,
+            "source": "AI",
+            "layer": "Yellow",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1097.23,
+            "frac": 0.1089,
+            "rbe_est": 4
+          },
+          {
+            "id": 1170,
+            "source": "AI",
+            "layer": "Green",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1123.27,
+            "frac": 0.0878,
+            "rbe_est": 3
+          },
+          {
+            "id": 1165,
+            "source": "Sent",
+            "layer": "Lead",
+            "original_layer": "Lead",
+            "camo": false,
+            "lead": true,
+            "original_lead": true,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1138.51,
+            "frac": 0.0754,
+            "rbe_est": 23
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 37,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 1,
+          "GroupedZebras": 0,
+          "SpacedLeads": 4,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 1,
+          "SpacedLeads": 4,
+          "Moab": 1,
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "SpacedLeads",
+            4
+          ],
+          [
+            "GroupedRainbows",
+            1
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "BloonBoost": 1,
+          "PlaceDart": 7,
+          "PlaceSpikesAiExit": 2,
+          "Sell": 8,
+          "SendGroupedRainbows": 1,
+          "SendMoab": 1,
+          "SendSpacedLeads": 4,
+          "SetTargetFirst": 2,
+          "TowerBoost": 1,
+          "UpgradeP1": 3,
+          "UpgradeP2": 6
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 6,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 11,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-1": 1,
+          "0-3": 6,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 686.4,
+        "eco": 431.3,
+        "sellable_board": 8008.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.9,
+        "TB_cd_remaining": 29.9,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 1,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 0,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 7,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 6,
+          "1-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 8873.8,
+        "eco": 297.2,
+        "sellable_board": 1440.0,
+        "lives_pre_death": 141,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 1.9,
+        "TB_cd_remaining": 29.9,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    },
+    {
+      "game_idx": 19,
+      "seed": 91001273038,
+      "seat_a": 1,
+      "p0": "exp_r13_cross",
+      "p1": "r14_s2_jugg",
+      "outcome_a": "W",
+      "winner": "r14_s2_jugg",
+      "loser": "exp_r13_cross",
+      "winner_seat": 1,
+      "death_round": 18,
+      "terminal_tick": 6521,
+      "terminal_time_s": 326.044,
+      "killing_exit_threat": {
+        "primary": {
+          "id": 1002,
+          "source": "Sent",
+          "layer": "Moab",
+          "original_layer": "Moab",
+          "camo": false,
+          "lead": false,
+          "original_lead": false,
+          "regrow": false,
+          "boosted": true,
+          "hp": 37,
+          "moab_hp": 37,
+          "spawn_round": 18,
+          "rem_px": 3.44,
+          "frac": 0.9972,
+          "rbe_est": 616
+        },
+        "fatal_cluster_count": 1,
+        "fatal_cluster_sources": {
+          "Sent": 1
+        },
+        "fatal_cluster_layers": {
+          "Moab": 1
+        },
+        "near_exit_top5": [
+          {
+            "id": 1002,
+            "source": "Sent",
+            "layer": "Moab",
+            "original_layer": "Moab",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": true,
+            "hp": 37,
+            "moab_hp": 37,
+            "spawn_round": 18,
+            "rem_px": 3.44,
+            "frac": 0.9972,
+            "rbe_est": 616
+          },
+          {
+            "id": 1075,
+            "source": "AI",
+            "layer": "Blue",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1000.31,
+            "frac": 0.1877,
+            "rbe_est": 2
+          },
+          {
+            "id": 1072,
+            "source": "AI",
+            "layer": "Pink",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1044.35,
+            "frac": 0.1519,
+            "rbe_est": 5
+          },
+          {
+            "id": 1078,
+            "source": "AI",
+            "layer": "Yellow",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1063.51,
+            "frac": 0.1363,
+            "rbe_est": 4
+          },
+          {
+            "id": 1076,
+            "source": "AI",
+            "layer": "Pink",
+            "original_layer": "White",
+            "camo": false,
+            "lead": false,
+            "original_lead": false,
+            "regrow": false,
+            "boosted": false,
+            "hp": 1,
+            "moab_hp": null,
+            "spawn_round": 18,
+            "rem_px": 1108.84,
+            "frac": 0.0995,
+            "rbe_est": 5
+          }
+        ]
+      },
+      "winner_last_15s": {
+        "window_s": 15.0,
+        "total_non_wait_actions": 32,
+        "total_sends": 6,
+        "canonical_sends": {
+          "GroupedRainbows": 3,
+          "GroupedZebras": 0,
+          "SpacedLeads": 2,
+          "CamoLeads": 0,
+          "RegrowRainbows": 0,
+          "Moab": 1,
+          "Bfb": 0,
+          "Zomg": 0
+        },
+        "canonical_actions": {
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "highlights": {
+          "GroupedRainbows": 3,
+          "SpacedLeads": 2,
+          "Moab": 1,
+          "Sell": 8,
+          "BloonBoost": 1,
+          "TowerBoost": 1
+        },
+        "top_sends": [
+          [
+            "GroupedRainbows",
+            3
+          ],
+          [
+            "SpacedLeads",
+            2
+          ],
+          [
+            "Moab",
+            1
+          ]
+        ],
+        "all_counts": {
+          "Ability": 1,
+          "BloonBoost": 1,
+          "PlaceDart": 7,
+          "PlaceSpikesAiExit": 2,
+          "Sell": 8,
+          "SendGroupedRainbows": 3,
+          "SendMoab": 1,
+          "SendSpacedLeads": 2,
+          "SetTargetFirst": 2,
+          "TowerBoost": 1,
+          "UpgradeP1": 3,
+          "UpgradeP2": 1
+        }
+      },
+      "loser_defense": {
+        "Jugg": 1,
+        "Spult": 0,
+        "Trip": 6,
+        "SMFC": 0,
+        "SMFC_active": false,
+        "Dart_total": 11,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 3,
+          "0-1": 1,
+          "0-3": 4,
+          "2-3": 2,
+          "4-2": 1
+        },
+        "aces_by_tier": {},
+        "cash": 1537.7,
+        "eco": 469.8,
+        "sellable_board": 8408.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.5,
+        "TB_cd_remaining": 30.5,
+        "BB_left": 2,
+        "spikes_left": 0,
+        "spike_piles_pierce": 0,
+        "lead_poppers": 1,
+        "camo_detectors": 3,
+        "ZERO_LEAD_POP": false,
+        "ZERO_CAMO_DETECT": false
+      },
+      "winner_defense": {
+        "Jugg": 0,
+        "Spult": 0,
+        "Trip": 0,
+        "SMFC": 0,
+        "SMFC_active": true,
+        "Dart_total": 6,
+        "Ace": 0,
+        "ODS": 0,
+        "GZ": 0,
+        "Spectre": 0,
+        "Farms": {
+          "total": 0,
+          "0-0": 0,
+          "1-0": 0,
+          "2-0+": 0,
+          "3-0+": 0,
+          "by_tier": {}
+        },
+        "darts_by_tier": {
+          "0-0": 5,
+          "1-0": 1
+        },
+        "aces_by_tier": {},
+        "cash": 8915.9,
+        "eco": 266.2,
+        "sellable_board": 1032.0,
+        "lives_pre_death": 150,
+        "TB_left": 2,
+        "TB_active": true,
+        "TB_active_s": 2.5,
+        "TB_cd_remaining": 30.5,
+        "BB_left": 2,
+        "spikes_left": 1,
+        "spike_piles_pierce": 17,
+        "lead_poppers": 0,
+        "camo_detectors": 0,
+        "ZERO_LEAD_POP": true,
+        "ZERO_CAMO_DETECT": true
+      }
+    }
+  ]
+}

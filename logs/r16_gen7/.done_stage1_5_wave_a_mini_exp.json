@@ -1,0 +1,9 @@
+{
+  "tag": "stage1_5_wave_a_mini_exp",
+  "completed_utc": "2026-12-27T09:46:03Z",
+  "elapsed_s": 3258.9,
+  "wave_a_exact_minimax_wr_pct": 50.0,
+  "wave_a_active_minimax_wr_pct": 56.0,
+  "exp_r16a_self_mix_wr_pct": 96.399,
+  "exp_r16a_cross_mix_wr_pct": 96.849
+}

@@ -1,0 +1,17 @@
+{
+  "tag": "pre20_p2_farm_s5_macro_u0550_pre20_p2",
+  "completed_utc": "2026-12-28T13:21:54Z",
+  "timestamp_utc": "2026-12-28T13:21:54Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_macro\\ckpt_u550.pt",
+  "games": 100,
+  "bot_mode": 26,
+  "wr_pct": 95.0,
+  "pre20_p2_per_g": 1.67,
+  "pre20_p2_games_pct": 100.0,
+  "sub_brf_p2_per_g": 2.54,
+  "sub_brf_p2_games_pct": 100.0,
+  "brf_p2_per_g": 0.0,
+  "peak_20_per_g": 2.0,
+  "peak_30_per_g": 0.05,
+  "elapsed_s": 8.9
+}

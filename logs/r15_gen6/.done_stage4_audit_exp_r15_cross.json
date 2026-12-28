@@ -1,0 +1,7 @@
+{
+  "tag": "stage4_audit_exp_r15_cross",
+  "completed_utc": "2026-12-27T05:22:29Z",
+  "elapsed_s": 209.1,
+  "out_json": "logs/r15_gen6/audit/audit_exp_r15_cross.json",
+  "out_md": "logs/r15_gen6/audit/audit_exp_r15_cross.md"
+}

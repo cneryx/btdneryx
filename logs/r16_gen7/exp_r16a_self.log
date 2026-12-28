@@ -1,0 +1,170 @@
+[CLI] rl/train_v5.py --data-dir data --map-paths data/maps/offside.toml --spatial-arch oracle_ptr --map-summary-dim 48 --save-dir checkpoints_r16_gen7\exp_r16a_self --league-dir checkpoints_r16_gen7\wave_a_league --log-jsonl checkpoints_r16_gen7\exp_r16a_self\train_metrics.jsonl --log-file logs\r16_gen7\exp_r16a_self.log --run-name exp_r16a_self --num-envs 512 --rollout-steps 256 --updates 350 --minibatches 8 --ppo-epochs 2 --mode 0 --sim2real --gamma 1.0 --gae-lambda 0.995 --shaping 0.0 --pfsp-mode nash --pfsp-k-sim 4 --pfsp-switch-every 3 --payoff-json logs\r16_gen7\payoff_wave_a_deploy_minimax.json --league-frac 1.0 --no-dual-selfplay --search-every 0 --ent-coef 0.004 --ent-coef-end 0.0005 --sub-ent-mult 0.05 --lr 2.0e-4 --lr-end 3.0e-5 --critic-lr 5e-4 --actor-adam-eps 1e-7 --critic-warmup-updates 15 --target-kl 0.02 --log-every 10 --save-every 100 --seed 2041 --allow-hash-mismatch --init-ckpt checkpoints_r16_gen7/wave_a_league/r16_s1_gen.pt --disable-reserve --enable-multi-wait --rollout-cap-mult 4.0
+[PROVENANCE] sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity
+[WARN] sim_hash mismatch for checkpoints_r16_gen7/wave_a_league/r16_s1_gen.pt: ckpt='6d83aacf738bb4f294a38e68c384beb2f1c1cc160201df1e8eba41c4e602cada' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r12_s1.pt: ckpt='850f53a8d863cf2c6e00dd447f124d2daac70ef0a5cc62a2664e160a4cb1c88d' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r15_s1_gen.pt: ckpt='f3f50db709439ee7237f20deea035bd000176f5fff95e78e5e62c67ebe70c2b9' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r16_s1_gen.pt: ckpt='6d83aacf738bb4f294a38e68c384beb2f1c1cc160201df1e8eba41c4e602cada' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r14_s2_jugg.pt: ckpt='5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r15_s2_jugg.pt: ckpt='2ff0a0a2e9e7c98304af51418d4938b36b1021b74ac3f7dbae078b3c355b10e9' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r16_s2_moab.pt: ckpt='dc9630a31e7e9a9581fd26b354e7b38d396cc6ed734d1ab8b14a63075809bf70' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r14_s3_tempo.pt: ckpt='5edc01a01be71f644aeff8b50d65b333660d55598953624b4db38a142b05723d' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r15_s3_tempo.pt: ckpt='2ff0a0a2e9e7c98304af51418d4938b36b1021b74ac3f7dbae078b3c355b10e9' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r16_s3_tempo.pt: ckpt='607a1f34660f0aa8426381b58416675ecba4c8bae25bb378cf556e73be4cbdb9' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r15_s4_early.pt: ckpt='2ff0a0a2e9e7c98304af51418d4938b36b1021b74ac3f7dbae078b3c355b10e9' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[WARN] sim_hash mismatch for checkpoints_r16_gen7\wave_a_league\r16_s4_early.pt: ckpt='607a1f34660f0aa8426381b58416675ecba4c8bae25bb378cf556e73be4cbdb9' != env='1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7' (--allow-hash-mismatch enabled)
+[V5-PFSP] Startup K_sim=4 slots: slot0=r16_s1_gen(63.9%, envs=128), slot1=r16_s3_tempo(9.3%, envs=128), slot2=r16_s4_early(9.3%, envs=128), slot3=r16_s2_moab(9.3%, envs=128)
+[V5-PPO] arch=oracle_ptr map_sum=48(opp=48) | N=512 (v5=512, v4=0, ext=512, sp=0, pfsp=512(k=4), L=512) | T=256 (T_cap=1024) | mbs=8x64 | mode=0 | sim2real=True | z=zero forbid_farm=False disable_reserve=True wait1_only=False | pfsp=nash (seeded=14) | gamma=1.0 lam=0.995 | epochs=2 target_kl=0.02 | sim_hash=1978f5d76379 | device=cuda
+[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):0.8%, r15_s1_gen(z=zero):0.8%, r16_s1_gen(z=zero):63.9%, r14_s2_jugg(z=zero):0.8%, r15_s2_jugg(z=zero):0.8%, r16_s2_moab(z=zero):9.3%, r14_s3_tempo(z=zero):0.8%, r15_s3_tempo(z=zero):0.8%, r16_s3_tempo(z=zero):9.3%, r15_s4_early(z=zero):0.8%, r16_s4_early(z=zero):9.3%, exp_r14_end_diag(z=zero):0.8%, exp_r15_cross(z=zero):0.8%, exp_r15_self(z=zero):0.8%
+[U    1/350] WR=  0.0% (n=0) R= 0.0 | pg=+0.0000 vf=0.5434 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=17/18/14% T=368 gs=175.4s dt_m=2.28 | F=0 Res=0 Tgt=22991 Ace=0 | mb=16 dt=1.51s tot=1.5s
+[V5-PFSP] Rotate@U3: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U6: slot1 r16_s3_tempo->r16_s2_moab (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U9: slot2 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U   10/350] WR= 64.1% (n=500) R=17.2 | pg=+0.0000 vf=0.6486 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=17/14/16% T=376 gs=183.2s dt_m=2.38 | F=1 Res=0 Tgt=22638 Ace=0 | mb=16 dt=1.28s tot=12.8s
+[V5-PFSP] Rotate@U12: slot3 r16_s2_moab->exp_r15_self (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U15: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U18: slot1 r16_s2_moab->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U   20/350] WR= 69.0% (n=500) R=19.0 | pg=-0.0044 vf=0.5111 kl=0.0018 | H(t/ptr/p1/p2)=1.73/0.34/1.28/0.00 | W(1/4/12)=15/14/17% T=369 gs=184.2s dt_m=2.40 | F=0 Res=0 Tgt=22521 Ace=0 | mb=16 dt=1.63s tot=27.5s
+[V5-PFSP] Rotate@U21: slot2 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U24: slot3 exp_r15_self->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U27: slot0 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U30: slot1 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U   30/350] WR= 67.5% (n=500) R=15.9 | pg=+0.0039 vf=0.5852 kl=0.0020 | H(t/ptr/p1/p2)=1.62/0.35/1.22/0.00 | W(1/4/12)=15/13/16% T=371 gs=173.3s dt_m=2.26 | F=2 Res=0 Tgt=21802 Ace=0 | mb=16 dt=1.72s tot=44.7s
+[V5-PFSP] Rotate@U33: slot2 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U36: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U39: slot0 r16_s3_tempo->r16_s4_early (swapped, p=9.3%, envs=128)
+[U   40/350] WR= 70.8% (n=500) R=17.3 | pg=+0.0037 vf=0.5334 kl=0.0020 | H(t/ptr/p1/p2)=1.61/0.40/1.21/0.00 | W(1/4/12)=18/15/14% T=368 gs=175.1s dt_m=2.28 | F=3 Res=0 Tgt=21176 Ace=4 | mb=16 dt=1.63s tot=61.4s
+[V5-PFSP] Rotate@U42: slot1 r16_s3_tempo->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U45: slot2 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U48: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U   50/350] WR= 82.5% (n=500) R=13.2 | pg=+0.0029 vf=0.4269 kl=0.0026 | H(t/ptr/p1/p2)=1.65/0.19/1.30/0.00 | W(1/4/12)=13/13/18% T=395 gs=184.3s dt_m=2.40 | F=7 Res=0 Tgt=21288 Ace=9 | mb=16 dt=1.82s tot=78.7s
+[V5-PFSP] Rotate@U51: slot0 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U54: slot1 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U57: slot2 r16_s4_early->r16_s2_moab (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U60: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U   60/350] WR= 65.1% (n=500) R=19.4 | pg=-0.0023 vf=0.6378 kl=0.0013 | H(t/ptr/p1/p2)=1.65/0.37/1.28/0.00 | W(1/4/12)=20/12/16% T=361 gs=165.2s dt_m=2.15 | F=1 Res=0 Tgt=19963 Ace=7 | mb=16 dt=1.64s tot=96.1s
+[V5-PFSP] Rotate@U63: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U66: slot1 r16_s1_gen->r15_s3_tempo (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U69: slot2 r16_s2_moab->r15_s3_tempo (swapped, p=0.8%, envs=128)
+[U   70/350] WR= 83.8% (n=500) R=18.8 | pg=+0.0138 vf=0.4270 kl=0.0017 | H(t/ptr/p1/p2)=1.63/0.40/1.32/0.00 | W(1/4/12)=18/12/17% T=379 gs=187.8s dt_m=2.44 | F=0 Res=0 Tgt=20472 Ace=4 | mb=16 dt=1.64s tot=112.7s
+[V5-PFSP] Rotate@U72: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U75: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U78: slot1 r15_s3_tempo->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U   80/350] WR= 79.0% (n=500) R=18.8 | pg=-0.0116 vf=0.4904 kl=0.0018 | H(t/ptr/p1/p2)=1.65/0.38/1.37/0.00 | W(1/4/12)=18/13/17% T=374 gs=181.5s dt_m=2.36 | F=0 Res=0 Tgt=21045 Ace=0 | mb=16 dt=1.78s tot=129.9s
+[V5-PFSP] Rotate@U81: slot2 r15_s3_tempo->r16_s2_moab (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U84: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U87: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U90: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U   90/350] WR= 74.7% (n=500) R=19.1 | pg=-0.0031 vf=0.5623 kl=0.0014 | H(t/ptr/p1/p2)=1.62/0.40/1.35/0.00 | W(1/4/12)=13/13/19% T=382 gs=181.9s dt_m=2.37 | F=0 Res=0 Tgt=20778 Ace=0 | mb=16 dt=1.70s tot=147.1s
+[V5-PFSP] Rotate@U93: slot2 r16_s2_moab->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U96: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U99: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U  100/350] WR= 77.5% (n=500) R=19.1 | pg=-0.0100 vf=0.5149 kl=0.0016 | H(t/ptr/p1/p2)=1.64/0.40/1.31/0.00 | W(1/4/12)=15/13/19% T=382 gs=180.2s dt_m=2.34 | F=1 Res=0 Tgt=21414 Ace=1 | mb=16 dt=1.68s tot=164.3s
+[V5-PFSP] Rotate@U102: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U105: slot2 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U108: slot3 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[U  110/350] WR= 86.9% (n=500) R=16.6 | pg=-0.0117 vf=0.3686 kl=0.0020 | H(t/ptr/p1/p2)=1.65/0.34/1.30/0.00 | W(1/4/12)=14/13/18% T=385 gs=178.0s dt_m=2.31 | F=1 Res=0 Tgt=20773 Ace=4 | mb=16 dt=1.69s tot=181.7s
+[V5-PFSP] Rotate@U111: slot0 r16_s1_gen->r12_s1 (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U114: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U117: slot2 r16_s1_gen->r15_s3_tempo (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U120: slot3 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U  120/350] WR= 90.8% (n=500) R=16.4 | pg=+0.0025 vf=0.2950 kl=0.0022 | H(t/ptr/p1/p2)=1.70/0.32/1.28/0.00 | W(1/4/12)=14/14/16% T=380 gs=182.8s dt_m=2.38 | F=11 Res=0 Tgt=21940 Ace=7 | mb=16 dt=1.67s tot=198.7s
+[V5-PFSP] Rotate@U123: slot0 r12_s1->r16_s2_moab (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U126: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U129: slot2 r15_s3_tempo->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U  130/350] WR= 85.6% (n=500) R=18.9 | pg=-0.0057 vf=0.4248 kl=0.0015 | H(t/ptr/p1/p2)=1.69/0.34/1.39/0.00 | W(1/4/12)=16/13/17% T=374 gs=172.9s dt_m=2.25 | F=0 Res=0 Tgt=20880 Ace=1 | mb=16 dt=1.65s tot=215.8s
+[V5-PFSP] Rotate@U132: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U135: slot0 r16_s2_moab->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U138: slot1 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U  140/350] WR= 74.9% (n=500) R=18.3 | pg=-0.0009 vf=0.4860 kl=0.0022 | H(t/ptr/p1/p2)=1.72/0.33/1.39/0.00 | W(1/4/12)=14/14/18% T=385 gs=181.6s dt_m=2.36 | F=1 Res=0 Tgt=20433 Ace=0 | mb=16 dt=1.64s tot=232.7s
+[V5-PFSP] Rotate@U141: slot2 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U144: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U147: slot0 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U150: slot1 r16_s3_tempo->r16_s2_moab (swapped, p=9.3%, envs=128)
+[U  150/350] WR= 86.8% (n=500) R=16.0 | pg=-0.0007 vf=0.3851 kl=0.0019 | H(t/ptr/p1/p2)=1.71/0.31/1.38/0.00 | W(1/4/12)=13/12/18% T=391 gs=182.8s dt_m=2.38 | F=7 Res=0 Tgt=20209 Ace=3 | mb=16 dt=1.83s tot=250.0s
+[V5-PFSP] Rotate@U153: slot2 r16_s1_gen->r15_s3_tempo (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U156: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U159: slot0 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U  160/350] WR= 94.2% (n=500) R=16.7 | pg=+0.0044 vf=0.2937 kl=0.0013 | H(t/ptr/p1/p2)=1.75/0.31/1.49/0.00 | W(1/4/12)=15/12/20% T=394 gs=190.5s dt_m=2.48 | F=1 Res=0 Tgt=21233 Ace=2 | mb=16 dt=1.80s tot=267.8s
+[V5-PFSP] Rotate@U162: slot1 r16_s2_moab->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U165: slot2 r15_s3_tempo->r16_s2_moab (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U168: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U  170/350] WR= 85.6% (n=500) R=19.0 | pg=-0.0056 vf=0.4115 kl=0.0012 | H(t/ptr/p1/p2)=1.74/0.33/1.47/0.00 | W(1/4/12)=15/11/19% T=379 gs=176.6s dt_m=2.30 | F=0 Res=0 Tgt=20965 Ace=23 | mb=16 dt=1.64s tot=284.5s
+[V5-PFSP] Rotate@U171: slot0 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U174: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U177: slot2 r16_s2_moab->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U180: slot3 r16_s1_gen->r16_s2_moab (swapped, p=9.3%, envs=128)
+[U  180/350] WR= 89.9% (n=500) R=16.5 | pg=-0.0001 vf=0.3197 kl=0.0015 | H(t/ptr/p1/p2)=1.75/0.30/1.33/0.00 | W(1/4/12)=12/12/20% T=394 gs=187.5s dt_m=2.44 | F=0 Res=0 Tgt=21193 Ace=10 | mb=16 dt=1.79s tot=302.1s
+[V5-PFSP] Rotate@U183: slot0 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U186: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U189: slot2 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U  190/350] WR= 89.1% (n=500) R=18.9 | pg=-0.0056 vf=0.3779 kl=0.0014 | H(t/ptr/p1/p2)=1.76/0.32/1.40/0.00 | W(1/4/12)=10/14/19% T=393 gs=190.9s dt_m=2.48 | F=0 Res=0 Tgt=21126 Ace=11 | mb=16 dt=1.74s tot=319.5s
+[V5-PFSP] Rotate@U192: slot3 r16_s2_moab->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U195: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U198: slot1 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U  200/350] WR= 89.0% (n=500) R=18.0 | pg=+0.0011 vf=0.3351 kl=0.0011 | H(t/ptr/p1/p2)=1.69/0.34/1.44/0.00 | W(1/4/12)=9/15/19% T=399 gs=197.9s dt_m=2.57 | F=0 Res=0 Tgt=19832 Ace=16 | mb=16 dt=1.71s tot=336.8s
+[V5-PFSP] Rotate@U201: slot2 r16_s3_tempo->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U204: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U207: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U210: slot1 r16_s3_tempo->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U  210/350] WR= 89.5% (n=500) R=18.5 | pg=+0.0017 vf=0.2944 kl=0.0013 | H(t/ptr/p1/p2)=1.72/0.31/1.39/0.00 | W(1/4/12)=9/17/17% T=388 gs=189.3s dt_m=2.46 | F=1 Res=0 Tgt=20455 Ace=10 | mb=16 dt=1.74s tot=354.5s
+[V5-PFSP] Rotate@U213: slot2 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U216: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U219: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U  220/350] WR= 88.8% (n=500) R=19.0 | pg=+0.0067 vf=0.2904 kl=0.0007 | H(t/ptr/p1/p2)=1.75/0.30/1.44/0.00 | W(1/4/12)=10/15/19% T=386 gs=184.6s dt_m=2.40 | F=0 Res=0 Tgt=20707 Ace=16 | mb=16 dt=1.75s tot=371.5s
+[V5-PFSP] Rotate@U222: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U225: slot2 r16_s1_gen->r15_s3_tempo (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U228: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U  230/350] WR= 97.8% (n=500) R=18.7 | pg=-0.0038 vf=0.1719 kl=0.0008 | H(t/ptr/p1/p2)=1.70/0.32/1.36/0.00 | W(1/4/12)=10/13/19% T=390 gs=193.2s dt_m=2.52 | F=3 Res=0 Tgt=20751 Ace=3 | mb=16 dt=1.71s tot=388.7s
+[V5-PFSP] Rotate@U231: slot0 r16_s1_gen->r15_s4_early (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U234: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U237: slot2 r15_s3_tempo->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U240: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U  240/350] WR= 95.2% (n=500) R=14.7 | pg=+0.0015 vf=0.1482 kl=0.0013 | H(t/ptr/p1/p2)=1.73/0.21/1.26/0.00 | W(1/4/12)=8/14/19% T=392 gs=186.1s dt_m=2.42 | F=3 Res=0 Tgt=21384 Ace=4 | mb=16 dt=1.70s tot=406.0s
+[V5-PFSP] Rotate@U243: slot0 r15_s4_early->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U246: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U249: slot2 r16_s4_early->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U  250/350] WR= 93.8% (n=500) R=14.9 | pg=+0.0020 vf=0.2274 kl=0.0013 | H(t/ptr/p1/p2)=1.74/0.25/1.31/0.00 | W(1/4/12)=9/14/19% T=399 gs=193.9s dt_m=2.53 | F=3 Res=0 Tgt=21952 Ace=17 | mb=16 dt=1.82s tot=423.6s
+[V5-PFSP] Rotate@U252: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U255: slot0 r16_s4_early->r16_s4_early (noop, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U258: slot1 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U  260/350] WR= 93.0% (n=500) R=15.8 | pg=-0.0039 vf=0.2458 kl=0.0008 | H(t/ptr/p1/p2)=1.70/0.29/1.32/0.00 | W(1/4/12)=10/15/18% T=394 gs=195.3s dt_m=2.54 | F=1 Res=0 Tgt=21961 Ace=14 | mb=16 dt=1.73s tot=441.2s
+[V5-PFSP] Rotate@U261: slot2 r16_s3_tempo->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U264: slot3 r16_s1_gen->r15_s4_early (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U267: slot0 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U270: slot1 r16_s3_tempo->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U  270/350] WR= 96.4% (n=500) R=16.2 | pg=-0.0041 vf=0.1834 kl=0.0008 | H(t/ptr/p1/p2)=1.73/0.26/1.30/0.00 | W(1/4/12)=10/14/20% T=392 gs=193.7s dt_m=2.52 | F=1 Res=0 Tgt=21801 Ace=20 | mb=16 dt=1.73s tot=458.8s
+[V5-PFSP] Rotate@U273: slot2 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U276: slot3 r15_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U279: slot0 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U  280/350] WR= 94.8% (n=500) R=18.8 | pg=-0.0042 vf=0.1876 kl=0.0008 | H(t/ptr/p1/p2)=1.71/0.33/1.38/0.00 | W(1/4/12)=11/11/21% T=396 gs=197.1s dt_m=2.56 | F=3 Res=0 Tgt=21456 Ace=2 | mb=16 dt=1.85s tot=476.3s
+[V5-PFSP] Rotate@U282: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U285: slot2 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U288: slot3 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U  290/350] WR= 96.0% (n=500) R=16.2 | pg=+0.0042 vf=0.1423 kl=0.0005 | H(t/ptr/p1/p2)=1.71/0.28/1.32/0.00 | W(1/4/12)=10/11/21% T=399 gs=194.1s dt_m=2.52 | F=2 Res=0 Tgt=20739 Ace=3 | mb=16 dt=1.70s tot=493.8s
+[V5-PFSP] Rotate@U291: slot0 r16_s3_tempo->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U294: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U297: slot2 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U300: slot3 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[U  300/350] WR= 97.6% (n=500) R=19.0 | pg=+0.0017 vf=0.1359 kl=0.0006 | H(t/ptr/p1/p2)=1.73/0.26/1.26/0.00 | W(1/4/12)=9/13/20% T=392 gs=187.4s dt_m=2.44 | F=0 Res=0 Tgt=21336 Ace=0 | mb=16 dt=1.67s tot=511.1s
+[V5-PFSP] Rotate@U303: slot0 r16_s1_gen->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U306: slot1 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U309: slot2 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[U  310/350] WR= 96.4% (n=500) R=15.0 | pg=-0.0015 vf=0.1139 kl=0.0004 | H(t/ptr/p1/p2)=1.69/0.21/1.24/0.00 | W(1/4/12)=8/13/20% T=409 gs=201.4s dt_m=2.62 | F=12 Res=0 Tgt=21004 Ace=46 | mb=16 dt=1.83s tot=529.3s
+[V5-PFSP] Rotate@U312: slot3 r16_s4_early->r16_s2_moab (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U315: slot0 r16_s3_tempo->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U318: slot1 r16_s1_gen->r16_s2_moab (swapped, p=9.3%, envs=128)
+[U  320/350] WR= 97.1% (n=500) R=14.6 | pg=+0.0018 vf=0.1353 kl=0.0005 | H(t/ptr/p1/p2)=1.70/0.18/1.16/0.00 | W(1/4/12)=8/11/23% T=401 gs=199.2s dt_m=2.59 | F=1 Res=0 Tgt=21889 Ace=40 | mb=16 dt=1.74s tot=547.3s
+[V5-PFSP] Rotate@U321: slot2 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U324: slot3 r16_s2_moab->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U327: slot0 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U330: slot1 r16_s2_moab->r16_s3_tempo (swapped, p=9.3%, envs=128)
+[U  330/350] WR= 96.2% (n=500) R=19.0 | pg=-0.0034 vf=0.1419 kl=0.0006 | H(t/ptr/p1/p2)=1.72/0.28/1.21/0.00 | W(1/4/12)=10/12/21% T=386 gs=188.1s dt_m=2.44 | F=0 Res=0 Tgt=20905 Ace=3 | mb=16 dt=1.70s tot=565.0s
+[V5-PFSP] Rotate@U333: slot2 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U336: slot3 r16_s1_gen->r16_s4_early (swapped, p=9.3%, envs=128)
+[V5-PFSP] Rotate@U339: slot0 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[U  340/350] WR= 98.0% (n=500) R=16.6 | pg=+0.0003 vf=0.1107 kl=0.0004 | H(t/ptr/p1/p2)=1.66/0.26/1.25/0.00 | W(1/4/12)=8/12/22% T=409 gs=204.2s dt_m=2.66 | F=0 Res=0 Tgt=20119 Ace=30 | mb=16 dt=1.85s tot=582.9s
+[V5-PFSP] Rotate@U342: slot1 r16_s3_tempo->r15_s2_jugg (swapped, p=0.8%, envs=128)
+[V5-PFSP] Rotate@U345: slot2 r16_s1_gen->r16_s1_gen (noop, p=63.9%, envs=128)
+[V5-PFSP] Rotate@U348: slot3 r16_s4_early->r16_s1_gen (swapped, p=63.9%, envs=128)
+[U  350/350] WR= 93.5% (n=500) R=18.2 | pg=-0.0056 vf=0.2605 kl=0.0003 | H(t/ptr/p1/p2)=1.66/0.31/1.16/0.00 | W(1/4/12)=10/11/24% T=400 gs=205.5s dt_m=2.67 | F=2 Res=0 Tgt=19533 Ace=8 | mb=16 dt=1.72s tot=600.6s
+[V5-PPO DONE] arch=oracle_ptr | updates=350 | env_ticks=670619544 | awake_dec=45932589 | W/D/L=93295/203/13189 | wall=600.7s | saved=checkpoints_r16_gen7\exp_r16a_self\latest.pt

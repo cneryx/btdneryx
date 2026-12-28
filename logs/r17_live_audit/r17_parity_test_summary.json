@@ -1,0 +1,250 @@
+{
+  "router_66_maps": {
+    "offside_count": 1,
+    "default_count": 65,
+    "unique_models": 6,
+    "offside_200_draws_max_abs_err": 0.023,
+    "offside_200_draws": {
+      "r14_s2_jugg": {
+        "target": 0.627943,
+        "empirical": 0.62,
+        "count": 124,
+        "se": 0.0342,
+        "abs_err": 0.0079
+      },
+      "r16_s6_counter_b": {
+        "target": 0.219083,
+        "empirical": 0.2,
+        "count": 40,
+        "se": 0.0292,
+        "abs_err": 0.0191
+      },
+      "r15_s3_tempo": {
+        "target": 0.077006,
+        "empirical": 0.1,
+        "count": 20,
+        "se": 0.0189,
+        "abs_err": 0.023
+      },
+      "r16_s1_gen": {
+        "target": 0.055795,
+        "empirical": 0.065,
+        "count": 13,
+        "se": 0.0162,
+        "abs_err": 0.0092
+      },
+      "r15_s1_gen": {
+        "target": 0.014263,
+        "empirical": 0.005,
+        "count": 1,
+        "se": 0.0084,
+        "abs_err": 0.0093
+      },
+      "r16_s2_moab": {
+        "target": 0.005911,
+        "empirical": 0.01,
+        "count": 2,
+        "se": 0.0054,
+        "abs_err": 0.0041
+      }
+    }
+  },
+  "sim_vs_adapter_parity": {
+    "maps": [
+      "offside",
+      "bloon_circles",
+      "battle_park",
+      "battle_river",
+      "a_game"
+    ],
+    "total_awake_steps": 2113,
+    "total_place_steps": 38,
+    "total_ptr_steps": 367,
+    "total_send_steps": 434,
+    "max_obs_diff": 0.0,
+    "max_map_summary_diff": 0.0,
+    "max_type_logit_diff": 0.0,
+    "max_sub_logit_diff": 0.0,
+    "max_hx_diff": 0.0,
+    "max_val_diff": 0.0,
+    "latency_ms": {
+      "count": 2113,
+      "min_ms": 0.5406,
+      "mean_ms": 0.8198,
+      "p50_ms": 0.8097,
+      "p95_ms": 1.1329,
+      "p99_ms": 1.4292,
+      "max_ms": 3.3949
+    },
+    "budget_ms": 300.0,
+    "headroom_vs_p99_x": 209.91,
+    "per_map": {
+      "offside": {
+        "route": "offside",
+        "member": "r14_s2_jugg",
+        "awake_steps": 490,
+        "place_steps": 6,
+        "ptr_steps": 60,
+        "send_steps": 62,
+        "max_round_reached": 13,
+        "episode_finished": true,
+        "winner_code": 1,
+        "max_obs_diff": 0.0,
+        "max_map_summary_diff": 0.0,
+        "max_type_logit_diff": 0.0,
+        "max_sub_logit_diff": 0.0,
+        "max_hx_diff": 0.0,
+        "latency_ms": {
+          "count": 490,
+          "min_ms": 0.5406,
+          "mean_ms": 0.8148,
+          "p50_ms": 0.8124,
+          "p95_ms": 1.0628,
+          "p99_ms": 1.2889,
+          "max_ms": 3.3949
+        }
+      },
+      "bloon_circles": {
+        "route": "default",
+        "member": "r16_s1_gen",
+        "awake_steps": 676,
+        "place_steps": 18,
+        "ptr_steps": 125,
+        "send_steps": 145,
+        "max_round_reached": 22,
+        "episode_finished": true,
+        "winner_code": -1,
+        "max_obs_diff": 0.0,
+        "max_map_summary_diff": 0.0,
+        "max_type_logit_diff": 0.0,
+        "max_sub_logit_diff": 0.0,
+        "max_hx_diff": 0.0,
+        "latency_ms": {
+          "count": 676,
+          "min_ms": 0.5444,
+          "mean_ms": 0.8293,
+          "p50_ms": 0.813,
+          "p95_ms": 1.1605,
+          "p99_ms": 1.4562,
+          "max_ms": 2.0287
+        }
+      },
+      "battle_park": {
+        "route": "default",
+        "member": "r16_s1_gen",
+        "awake_steps": 291,
+        "place_steps": 5,
+        "ptr_steps": 59,
+        "send_steps": 80,
+        "max_round_reached": 13,
+        "episode_finished": true,
+        "winner_code": 1,
+        "max_obs_diff": 0.0,
+        "max_map_summary_diff": 0.0,
+        "max_type_logit_diff": 0.0,
+        "max_sub_logit_diff": 0.0,
+        "max_hx_diff": 0.0,
+        "latency_ms": {
+          "count": 291,
+          "min_ms": 0.5419,
+          "mean_ms": 0.8544,
+          "p50_ms": 0.8434,
+          "p95_ms": 1.1488,
+          "p99_ms": 1.4236,
+          "max_ms": 1.7282
+        }
+      },
+      "battle_river": {
+        "route": "default",
+        "member": "r16_s1_gen",
+        "awake_steps": 296,
+        "place_steps": 4,
+        "ptr_steps": 48,
+        "send_steps": 64,
+        "max_round_reached": 13,
+        "episode_finished": true,
+        "winner_code": 1,
+        "max_obs_diff": 0.0,
+        "max_map_summary_diff": 0.0,
+        "max_type_logit_diff": 0.0,
+        "max_sub_logit_diff": 0.0,
+        "max_hx_diff": 0.0,
+        "latency_ms": {
+          "count": 296,
+          "min_ms": 0.5415,
+          "mean_ms": 0.7052,
+          "p50_ms": 0.6731,
+          "p95_ms": 0.9949,
+          "p99_ms": 1.3296,
+          "max_ms": 1.8892
+        }
+      },
+      "a_game": {
+        "route": "default",
+        "member": "r16_s1_gen",
+        "awake_steps": 360,
+        "place_steps": 5,
+        "ptr_steps": 75,
+        "send_steps": 83,
+        "max_round_reached": 13,
+        "episode_finished": true,
+        "winner_code": 1,
+        "max_obs_diff": 0.0,
+        "max_map_summary_diff": 0.0,
+        "max_type_logit_diff": 0.0,
+        "max_sub_logit_diff": 0.0,
+        "max_hx_diff": 0.0,
+        "latency_ms": {
+          "count": 360,
+          "min_ms": 0.5442,
+          "mean_ms": 0.8752,
+          "p50_ms": 0.8593,
+          "p95_ms": 1.1717,
+          "p99_ms": 1.4052,
+          "max_ms": 1.5978
+        }
+      }
+    }
+  },
+  "ui_mapping": {
+    "grouped_rainbows_page_slot": [
+      1,
+      6
+    ],
+    "spikes_sent_exit": {
+      "offside": {
+        "sent_exit_xy": [
+          445.56,
+          206.49
+        ],
+        "ai_exit_xy": [
+          72.24,
+          318.72
+        ],
+        "sent_vs_ai_dist_px": 389.82
+      },
+      "bloon_circles": {
+        "sent_exit_xy": [
+          146.73,
+          389.62
+        ],
+        "ai_exit_xy": [
+          146.73,
+          389.62
+        ],
+        "sent_vs_ai_dist_px": 0.0
+      },
+      "battle_park": {
+        "sent_exit_xy": [
+          183.61,
+          540.75
+        ],
+        "ai_exit_xy": [
+          183.61,
+          540.75
+        ],
+        "sent_vs_ai_dist_px": 0.0
+      }
+    }
+  }
+}

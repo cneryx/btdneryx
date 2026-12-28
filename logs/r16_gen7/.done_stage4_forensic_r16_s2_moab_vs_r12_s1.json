@@ -1,0 +1,6 @@
+{
+  "tag": "stage4_forensic_r16_s2_moab_vs_r12_s1",
+  "completed_utc": "2026-12-27T12:26:32Z",
+  "out_json": "logs/r16_gen7/forensics/forensic_r16_s2_moab_vs_r12_s1_20g.json",
+  "out_md": "logs/r16_gen7/forensics/forensic_r16_s2_moab_vs_r12_s1_20g.md"
+}

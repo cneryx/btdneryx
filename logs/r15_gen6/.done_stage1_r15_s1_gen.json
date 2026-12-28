@@ -1,0 +1,28 @@
+{
+  "tag": "stage1_r15_s1_gen",
+  "completed_utc": "2026-12-27T01:54:08Z",
+  "name": "r15_s1_gen",
+  "basin": "gen",
+  "seed": 1901,
+  "mode": 27,
+  "updates": 1200,
+  "init_ckpt": "checkpoints_r15_gen6/seed_pool/r14_s1_gen.pt",
+  "v4_frac": 0.1,
+  "league_frac": 0.8,
+  "fork_prob": 0.18,
+  "unique_maps": 25,
+  "offside_slots": 8,
+  "elapsed_s": 2543.7,
+  "latest_pt": "checkpoints_r15_gen6/r15_s1_gen/latest.pt",
+  "map_summary_dim": 48,
+  "update": 1200,
+  "sha256": "2e0a513c778fedc9a256f10dc8a0f95227e5087780125cc9a1417d3ad9a52353",
+  "provenance": [
+    "[PROVENANCE] sim_hash=f3f50db709439ee7237f20deea035bd000176f5fff95e78e5e62c67ebe70c2b9 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity"
+  ],
+  "pfsp_lines": [
+    "[V5-PFSP] Startup slots: slot0=exp_r14_end_diag(26.7%, envs=129), slot1=exp_r14_self(21.0%, envs=101)",
+    "[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):1.5%, r13_s1_gen(z=zero):1.5%, r14_s1_gen(z=zero):2.1%, r11_g2_s2(z=zero):1.5%, r14_s2_jugg(z=zero):2.3%, r14_s3_tempo(z=zero):14.4%, r14_s4_early(z=zero):17.2%, exp_r14_cross(z=zero):11.9%, exp_r14_end_diag(z=zero):26.7%, exp_r14_self(z=zero):21.0%"
+  ],
+  "last_update_line": "[U 1200/1200] WR= 84.8% (n=500) R=18.0 | pg=+0.0060 vf=0.2925 kl=0.0002 | H(t/ptr/p1/p2)=1.40/0.19/1.71/0.00 | W(1/4/12)=14/17/15% T=332 gs=191.3s dt_m=2.49 awSrc(v5/v4/sp)=95/5/0% FkP=0.18 | F=6 Res=0 Tgt=15471 Ace=761 | mb=16 dt=2.03s tot=2534.6s"
+}

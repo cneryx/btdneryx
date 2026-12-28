@@ -1,0 +1,343 @@
+{
+  "tag": "step_2_3_audit_12x12",
+  "completed_utc": "2026-12-27T22:26:10Z",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "pop_12": [
+    {
+      "name": "exp_r17a_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\exp_r17a_self.pt",
+      "sha256": "6afc91c2ea04e4a535fb6b2c09a173ab33c106f8bd99601f3c132da85903fb9c"
+    },
+    {
+      "name": "exp_r17a_cross",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\exp_r17a_cross.pt",
+      "sha256": "138095a7fa742af25fd27fe85fba13afc24af05b05a742478c0e99a8db29dcef"
+    },
+    {
+      "name": "r17_s4_jugg_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\r17_s4_jugg_macro.pt",
+      "sha256": "98b4df9424f10a601890c8a80c584cd3ad9a679c4301a77b218ab840461555d4"
+    },
+    {
+      "name": "r17_s2_jugg_def",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\r17_s2_jugg_def.pt",
+      "sha256": "b98f4e32de5bf620a2760fd71319081eb7f5e87e0f8839f3e7a0b96fc90b8821"
+    },
+    {
+      "name": "r17_s1_gen",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\r17_s1_gen.pt",
+      "sha256": "ec34771b024cff8132b5abd734f1d44d67900727a201b8240d2f09ffa07b0368"
+    },
+    {
+      "name": "r17_s3_tempo_jugg",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\r17_s3_tempo_jugg.pt",
+      "sha256": "d4fd958edb7dba46d7d41ec9d6f98d8b302bc7c762969b746c6c89a91f5a664c"
+    },
+    {
+      "name": "exp_r16_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\exp_r16_self.pt",
+      "sha256": "dad54de38356dffdaf92392cfb061abe0cc9913b99d9825003401e62d11b9133"
+    },
+    {
+      "name": "r16_s6_counter_b",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\r16_s6_counter_b.pt",
+      "sha256": "60c4d948c962ea54ac2085f1499167e88cc86ef0c85eb4774d7963e4618a16c9"
+    },
+    {
+      "name": "r16_s1_gen",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\r16_s1_gen.pt",
+      "sha256": "423edb47f7f955b571d16f5e21dff02f04a53b9c004d529002a86319e198a44e"
+    },
+    {
+      "name": "r14_s2_jugg",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r17_gen8\\wave_b_league\\r14_s2_jugg.pt",
+      "sha256": "6b89bcb6fef728de9ee622a8ed65abb51d2654d6cd3e566b6cda3b3c9bad603e"
+    },
+    {
+      "name": "farm_s1_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s2\\farm_s1_macro\\ckpt_u1200.pt",
+      "sha256": "8e94ce5889c68ee802d4d127a99090f5c249416d855f33e4d2a5e5a81a7f15a8"
+    },
+    {
+      "name": "farm_s2_combat",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s2\\farm_s2_combat\\ckpt_u1000.pt",
+      "sha256": "22acf6d1b627ff3c7ae48b312064bf134d96f901d1a74f8858ce6540258a4441"
+    }
+  ],
+  "farm_s1_macro_tier1": "11/20",
+  "farm_s1_macro_tier2": "7/20",
+  "farm_s1_macro_m4_wr": 57.51,
+  "farm_s1_macro_max20": 0.411,
+  "farm_s2_combat_tier1": "10/20",
+  "farm_s2_combat_tier2": "7/20",
+  "farm_s2_combat_m4_wr": 50.29,
+  "farm_s2_combat_max20": 0.497,
+  "best_wave_a_main": "farm_s1_macro",
+  "extra_boundary_audits": {
+    "farm_s1_macro_u700": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s2\\farm_s1_macro_u0700_full.json"
+  },
+  "lp_12x12": {
+    "names": [
+      "exp_r17a_self",
+      "exp_r17a_cross",
+      "r17_s4_jugg_macro",
+      "r17_s2_jugg_def",
+      "r17_s1_gen",
+      "r17_s3_tempo_jugg",
+      "exp_r16_self",
+      "r16_s6_counter_b",
+      "r16_s1_gen",
+      "r14_s2_jugg",
+      "farm_s1_macro",
+      "farm_s2_combat"
+    ],
+    "M": [
+      [
+        0.5,
+        0.48,
+        0.77,
+        0.94625,
+        0.96875,
+        0.84875,
+        0.9825,
+        0.975,
+        0.87,
+        0.935,
+        0.07999999999999999,
+        0.14249999999999996
+      ],
+      [
+        0.52,
+        0.5,
+        0.68875,
+        0.965,
+        0.935,
+        0.8125,
+        0.8775,
+        0.9425,
+        0.79,
+        0.93125,
+        0.75,
+        0.8125
+      ],
+      [
+        0.22999999999999998,
+        0.31125,
+        0.5,
+        0.6025,
+        0.89,
+        0.825,
+        0.95375,
+        0.995,
+        0.865,
+        0.7424999999999999,
+        0.2862,
+        0.3812
+      ],
+      [
+        0.053749999999999964,
+        0.03500000000000003,
+        0.39749999999999996,
+        0.5,
+        0.9125,
+        0.795,
+        0.9675,
+        0.9875,
+        0.885,
+        0.29000000000000004,
+        0.24,
+        0.52
+      ],
+      [
+        0.03125,
+        0.06499999999999995,
+        0.10999999999999999,
+        0.08750000000000002,
+        0.5,
+        0.8475,
+        0.635,
+        0.7,
+        0.6637500000000001,
+        0.735,
+        0.7725,
+        0.8212
+      ],
+      [
+        0.15125,
+        0.1875,
+        0.17500000000000004,
+        0.20499999999999996,
+        0.15249999999999997,
+        0.5,
+        0.9925,
+        0.9925,
+        0.46499999999999997,
+        0.9025,
+        0.20999999999999996,
+        0.255
+      ],
+      [
+        0.01749999999999996,
+        0.12250000000000005,
+        0.04625000000000001,
+        0.03249999999999997,
+        0.365,
+        0.007499999999999951,
+        0.5,
+        0.965,
+        0.98375,
+        0.59625,
+        0.6825,
+        0.5475
+      ],
+      [
+        0.025000000000000022,
+        0.057499999999999996,
+        0.0050000000000000044,
+        0.012499999999999956,
+        0.30000000000000004,
+        0.007499999999999951,
+        0.03500000000000003,
+        0.5,
+        0.965,
+        0.725,
+        0.4375,
+        0.39749999999999996
+      ],
+      [
+        0.13,
+        0.20999999999999996,
+        0.135,
+        0.11499999999999999,
+        0.33624999999999994,
+        0.535,
+        0.016249999999999987,
+        0.03500000000000003,
+        0.5,
+        0.78,
+        0.61,
+        0.7262
+      ],
+      [
+        0.06499999999999995,
+        0.06874999999999998,
+        0.25750000000000006,
+        0.71,
+        0.265,
+        0.09750000000000003,
+        0.40375000000000005,
+        0.275,
+        0.21999999999999997,
+        0.5,
+        0.18000000000000002,
+        0.36750000000000005
+      ],
+      [
+        0.92,
+        0.25,
+        0.7138,
+        0.76,
+        0.22750000000000004,
+        0.79,
+        0.3175,
+        0.5625,
+        0.39,
+        0.82,
+        0.5,
+        0.80125
+      ],
+      [
+        0.8575,
+        0.1875,
+        0.6188,
+        0.48,
+        0.17879999999999996,
+        0.745,
+        0.4525,
+        0.6025,
+        0.27380000000000004,
+        0.6325,
+        0.19874999999999998,
+        0.5
+      ]
+    ],
+    "minimax_attacker_wr_pct": 69.5374,
+    "worst_attacker_name": "exp_r17a_cross",
+    "eff_support": 1.239,
+    "weights_pct": {
+      "exp_r17a_self": 0.0,
+      "exp_r17a_cross": 0.0,
+      "r17_s4_jugg_macro": 89.1847,
+      "r17_s2_jugg_def": 0.0,
+      "r17_s1_gen": 0.0,
+      "r17_s3_tempo_jugg": 0.0,
+      "exp_r16_self": 0.0,
+      "r16_s6_counter_b": 0.0,
+      "r16_s1_gen": 0.0,
+      "r14_s2_jugg": 0.0,
+      "farm_s1_macro": 10.8153,
+      "farm_s2_combat": 0.0
+    },
+    "attacker_wrs_pct": {
+      "exp_r17a_self": 69.5374,
+      "exp_r17a_cross": 69.5374,
+      "r17_s4_jugg_macro": 47.6877,
+      "r17_s2_jugg_def": 38.0466,
+      "r17_s1_gen": 18.1651,
+      "r17_s3_tempo_jugg": 17.8785,
+      "exp_r16_self": 11.5062,
+      "r16_s6_counter_b": 5.1776,
+      "r16_s1_gen": 18.6373,
+      "r14_s2_jugg": 24.9118,
+      "farm_s1_macro": 69.0677,
+      "farm_s2_combat": 57.337
+    },
+    "symmetric_nash": {
+      "solver": "simplex_lp",
+      "game_value": 0.5,
+      "exploitability": 0.0,
+      "weights": {
+        "exp_r17a_self": 0.0,
+        "exp_r17a_cross": 1.0,
+        "r17_s4_jugg_macro": 0.0,
+        "r17_s2_jugg_def": 0.0,
+        "r17_s1_gen": 0.0,
+        "r17_s3_tempo_jugg": 0.0,
+        "exp_r16_self": 0.0,
+        "r16_s6_counter_b": 0.0,
+        "r16_s1_gen": 0.0,
+        "r14_s2_jugg": 0.0,
+        "farm_s1_macro": 0.0,
+        "farm_s2_combat": 0.0
+      },
+      "ev_vs_nash": {
+        "exp_r17a_self": 0.48,
+        "exp_r17a_cross": 0.5,
+        "r17_s4_jugg_macro": 0.31125,
+        "r17_s2_jugg_def": 0.035,
+        "r17_s1_gen": 0.065,
+        "r17_s3_tempo_jugg": 0.1875,
+        "exp_r16_self": 0.1225,
+        "r16_s6_counter_b": 0.0575,
+        "r16_s1_gen": 0.21,
+        "r14_s2_jugg": 0.06875,
+        "farm_s1_macro": 0.25,
+        "farm_s2_combat": 0.1875
+      },
+      "eff_support": 1.0
+    },
+    "payoff_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s2\\payoff_12x12_lp.json"
+  }
+}

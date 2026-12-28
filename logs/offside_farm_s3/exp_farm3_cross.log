@@ -1,0 +1,288 @@
+[CLI] rl/train_v5.py --map-paths data/maps/offside.toml --map-summary-dim 48 --init-ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_r17_gen8\wave_b_league\exp_r17a_cross.pt --save-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s3\exp_farm3_cross --run-name exp_farm3_cross --league-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s3\m6_target_league --league-frac 1.0 --pfsp-mode nash --payoff-json C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s3\m6_target_nash.json --pfsp-k-sim 2 --pfsp-switch-every 3 --no-dual-selfplay --mode 0 --shaping 0.0 --kl-anchor-coef 0.0 --sim2real --search-every 0 --wait1-only --disable-reserve --allow-hash-mismatch --num-envs 512 --rollout-steps 256 --updates 650 --ppo-epochs 2 --minibatches 8 --critic-warmup-updates 15 --lr 2.0e-4 --lr-end 3.0e-5 --critic-lr 5e-4 --actor-adam-eps 1e-7 --ent-coef 0.004 --ent-coef-end 0.0005 --sub-ent-mult 0.05 --clip-coef 0.15 --target-kl 0.02 --gamma 1.0 --gae-lambda 0.995 --log-every 10 --save-every 100 --seed 3402 --log-file C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s3\exp_farm3_cross.log
+[PROVENANCE] sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity
+[V5-PFSP] Startup K_sim=2 slots: slot0=farm_s3_combat(97.0%, envs=256), slot1=farm_s3_macro(3.0%, envs=256)
+[V5-PPO] arch=oracle_ptr map_sum=48(opp=48) | N=512 (v5=512, v4=0, ext=512, sp=0, pfsp=512(k=2), L=512) | T=256 (T_cap=256) | mbs=8x64 | mode=0 | sim2real=True | z=zero forbid_farm=False disable_reserve=True wait1_only=True | pfsp=nash (seeded=2) | gamma=1.0 lam=0.995 | epochs=2 target_kl=0.02 | sim_hash=1978f5d76379 | device=cuda
+[V5-PFSP] Initial league probs (nash): farm_s3_combat(z=zero):97.0%, farm_s3_macro(z=zero):3.0%
+[U    1/650] WR=  0.0% (n=0) R= 0.0 | pg=+0.0000 vf=0.3969 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=20517 Ace=0 | mb=16 dt=1.10s tot=1.1s
+[V5-PFSP] Rotate@U3: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U6: slot1 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U9: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U   10/650] WR=  3.6% (n=500) R=14.9 | pg=+0.0000 vf=0.3951 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=60/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=17451 Ace=12 | mb=16 dt=0.81s tot=8.4s
+[V5-PFSP] Rotate@U12: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U15: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U18: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U   20/650] WR=  9.6% (n=500) R=16.2 | pg=-0.0009 vf=0.4389 kl=0.0012 | H(t/ptr/p1/p2)=0.77/0.24/1.90/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=3 Res=0 Tgt=17425 Ace=1 | mb=16 dt=1.25s tot=19.2s
+[V5-PFSP] Rotate@U21: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U24: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U27: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U30: slot1 farm_s3_combat->farm_s3_macro (swapped, p=3.0%, envs=256)
+[U   30/650] WR= 33.7% (n=500) R=18.3 | pg=+0.0056 vf=0.5227 kl=0.0009 | H(t/ptr/p1/p2)=0.64/0.30/2.05/0.00 | W(1/4/12)=64/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=18866 Ace=6 | mb=16 dt=1.26s tot=31.9s
+[V5-PFSP] Rotate@U33: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U36: slot1 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U39: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U   40/650] WR= 38.6% (n=500) R=18.4 | pg=+0.0121 vf=0.5564 kl=0.0011 | H(t/ptr/p1/p2)=0.65/0.28/1.96/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=18879 Ace=9 | mb=16 dt=1.26s tot=44.7s
+[V5-PFSP] Rotate@U42: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U45: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U48: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U   50/650] WR= 35.0% (n=500) R=18.6 | pg=+0.0087 vf=0.5957 kl=0.0011 | H(t/ptr/p1/p2)=0.71/0.26/1.87/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=5 Res=0 Tgt=18871 Ace=6 | mb=16 dt=1.34s tot=57.3s
+[V5-PFSP] Rotate@U51: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U54: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U57: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U60: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U   60/650] WR= 37.2% (n=500) R=18.7 | pg=+0.0039 vf=0.6417 kl=0.0011 | H(t/ptr/p1/p2)=0.69/0.25/1.99/0.00 | W(1/4/12)=64/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=19411 Ace=9 | mb=16 dt=1.24s tot=70.1s
+[V5-PFSP] Rotate@U63: slot0 farm_s3_combat->farm_s3_macro (swapped, p=3.0%, envs=256)
+[V5-PFSP] Rotate@U66: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U69: slot0 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[U   70/650] WR= 47.1% (n=500) R=18.8 | pg=-0.0064 vf=0.6347 kl=0.0014 | H(t/ptr/p1/p2)=0.67/0.28/2.03/0.00 | W(1/4/12)=64/0/0% T=256 gs=76.8s dt_m=1.00 | F=2 Res=0 Tgt=19273 Ace=142 | mb=16 dt=1.22s tot=82.7s
+[V5-PFSP] Rotate@U72: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U75: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U78: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U   80/650] WR= 49.4% (n=500) R=19.0 | pg=+0.0066 vf=0.6144 kl=0.0010 | H(t/ptr/p1/p2)=0.69/0.33/2.08/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=18825 Ace=11 | mb=16 dt=1.31s tot=95.7s
+[V5-PFSP] Rotate@U81: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U84: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U87: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U90: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U   90/650] WR= 55.8% (n=500) R=19.0 | pg=+0.0019 vf=0.6250 kl=0.0011 | H(t/ptr/p1/p2)=0.74/0.30/2.06/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=18947 Ace=5 | mb=16 dt=1.19s tot=108.6s
+[V5-PFSP] Rotate@U93: slot0 farm_s3_combat->farm_s3_macro (swapped, p=3.0%, envs=256)
+[V5-PFSP] Rotate@U96: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U99: slot0 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[U  100/650] WR= 66.5% (n=500) R=19.1 | pg=+0.0247 vf=0.6183 kl=0.0015 | H(t/ptr/p1/p2)=0.77/0.29/2.01/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=3 Res=0 Tgt=19231 Ace=0 | mb=16 dt=1.23s tot=121.1s
+[V5-PFSP] Rotate@U102: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U105: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U108: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  110/650] WR= 62.2% (n=500) R=19.1 | pg=+0.0022 vf=0.6229 kl=0.0013 | H(t/ptr/p1/p2)=0.75/0.28/1.99/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=19439 Ace=19 | mb=16 dt=1.33s tot=134.4s
+[V5-PFSP] Rotate@U111: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U114: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U117: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U120: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  120/650] WR= 67.6% (n=500) R=19.1 | pg=-0.0021 vf=0.6052 kl=0.0011 | H(t/ptr/p1/p2)=0.74/0.29/2.05/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=19103 Ace=6 | mb=16 dt=1.22s tot=147.1s
+[V5-PFSP] Rotate@U123: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U126: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U129: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  130/650] WR= 72.0% (n=500) R=19.0 | pg=-0.0009 vf=0.5952 kl=0.0011 | H(t/ptr/p1/p2)=0.73/0.30/2.13/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=2 Res=0 Tgt=18623 Ace=23 | mb=16 dt=1.31s tot=159.9s
+[V5-PFSP] Rotate@U132: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U135: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U138: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  140/650] WR= 76.0% (n=500) R=19.0 | pg=+0.0036 vf=0.5684 kl=0.0009 | H(t/ptr/p1/p2)=0.73/0.31/2.14/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=18209 Ace=1 | mb=16 dt=1.27s tot=173.1s
+[V5-PFSP] Rotate@U141: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U144: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U147: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U150: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  150/650] WR= 74.8% (n=500) R=18.9 | pg=+0.0016 vf=0.5215 kl=0.0010 | H(t/ptr/p1/p2)=0.76/0.31/2.14/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=17646 Ace=20 | mb=16 dt=1.23s tot=185.7s
+[V5-PFSP] Rotate@U153: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U156: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U159: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  160/650] WR= 77.8% (n=500) R=18.9 | pg=-0.0045 vf=0.4579 kl=0.0009 | H(t/ptr/p1/p2)=0.73/0.29/2.09/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=18525 Ace=15 | mb=16 dt=1.35s tot=198.5s
+[V5-PFSP] Rotate@U162: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U165: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U168: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  170/650] WR= 77.6% (n=500) R=19.0 | pg=+0.0067 vf=0.4700 kl=0.0010 | H(t/ptr/p1/p2)=0.75/0.31/2.10/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=19143 Ace=4 | mb=16 dt=1.25s tot=211.3s
+[V5-PFSP] Rotate@U171: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U174: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U177: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U180: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  180/650] WR= 80.0% (n=500) R=19.0 | pg=-0.0043 vf=0.4088 kl=0.0009 | H(t/ptr/p1/p2)=0.75/0.33/2.17/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=19118 Ace=2 | mb=16 dt=1.25s tot=223.6s
+[V5-PFSP] Rotate@U183: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U186: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U189: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  190/650] WR= 71.0% (n=500) R=18.9 | pg=-0.0097 vf=0.4206 kl=0.0015 | H(t/ptr/p1/p2)=0.78/0.34/2.18/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=19311 Ace=6 | mb=16 dt=1.30s tot=236.5s
+[V5-PFSP] Rotate@U192: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U195: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U198: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  200/650] WR= 72.4% (n=500) R=19.0 | pg=+0.0074 vf=0.3854 kl=0.0013 | H(t/ptr/p1/p2)=0.77/0.34/2.14/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=19425 Ace=12 | mb=16 dt=1.26s tot=249.1s
+[V5-PFSP] Rotate@U201: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U204: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U207: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U210: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  210/650] WR= 76.8% (n=500) R=19.0 | pg=-0.0095 vf=0.4748 kl=0.0011 | H(t/ptr/p1/p2)=0.78/0.37/2.21/0.00 | W(1/4/12)=60/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=19677 Ace=8 | mb=16 dt=1.35s tot=262.0s
+[V5-PFSP] Rotate@U213: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U216: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U219: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  220/650] WR= 80.0% (n=500) R=19.0 | pg=+0.0181 vf=0.4161 kl=0.0012 | H(t/ptr/p1/p2)=0.77/0.36/2.09/0.00 | W(1/4/12)=60/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=19197 Ace=22 | mb=16 dt=1.28s tot=275.0s
+[V5-PFSP] Rotate@U222: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U225: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U228: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  230/650] WR= 79.4% (n=500) R=19.1 | pg=-0.0113 vf=0.4366 kl=0.0009 | H(t/ptr/p1/p2)=0.83/0.34/2.05/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=2 Res=0 Tgt=18800 Ace=39 | mb=16 dt=1.22s tot=287.6s
+[V5-PFSP] Rotate@U231: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U234: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U237: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U240: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  240/650] WR= 80.4% (n=500) R=19.1 | pg=+0.0039 vf=0.3792 kl=0.0010 | H(t/ptr/p1/p2)=0.84/0.31/2.01/0.00 | W(1/4/12)=60/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=18844 Ace=91 | mb=16 dt=1.23s tot=300.4s
+[V5-PFSP] Rotate@U243: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U246: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U249: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  250/650] WR= 83.0% (n=500) R=19.0 | pg=-0.0073 vf=0.3283 kl=0.0010 | H(t/ptr/p1/p2)=0.80/0.31/1.99/0.00 | W(1/4/12)=60/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=19009 Ace=68 | mb=16 dt=1.23s tot=313.3s
+[V5-PFSP] Rotate@U252: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U255: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U258: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  260/650] WR= 82.2% (n=500) R=19.0 | pg=-0.0090 vf=0.3973 kl=0.0011 | H(t/ptr/p1/p2)=0.82/0.31/2.05/0.00 | W(1/4/12)=59/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=18838 Ace=69 | mb=16 dt=1.25s tot=325.9s
+[V5-PFSP] Rotate@U261: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U264: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U267: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U270: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  270/650] WR= 76.4% (n=500) R=19.0 | pg=+0.0065 vf=0.4387 kl=0.0011 | H(t/ptr/p1/p2)=0.83/0.29/2.11/0.00 | W(1/4/12)=59/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=18886 Ace=77 | mb=16 dt=1.22s tot=338.7s
+[V5-PFSP] Rotate@U273: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U276: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U279: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  280/650] WR= 83.2% (n=500) R=19.0 | pg=+0.0138 vf=0.3127 kl=0.0012 | H(t/ptr/p1/p2)=0.81/0.29/2.17/0.00 | W(1/4/12)=60/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=18921 Ace=57 | mb=16 dt=1.25s tot=351.6s
+[V5-PFSP] Rotate@U282: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U285: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U288: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  290/650] WR= 82.0% (n=500) R=19.0 | pg=-0.0143 vf=0.3631 kl=0.0009 | H(t/ptr/p1/p2)=0.81/0.31/2.30/0.00 | W(1/4/12)=59/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=19202 Ace=34 | mb=16 dt=1.37s tot=364.5s
+[V5-PFSP] Rotate@U291: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U294: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U297: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U300: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  300/650] WR= 80.6% (n=500) R=19.0 | pg=-0.0053 vf=0.2763 kl=0.0006 | H(t/ptr/p1/p2)=0.84/0.33/2.32/0.00 | W(1/4/12)=59/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=18789 Ace=15 | mb=16 dt=1.36s tot=377.4s
+[V5-PFSP] Rotate@U303: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U306: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U309: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  310/650] WR= 76.7% (n=500) R=19.0 | pg=-0.0021 vf=0.4185 kl=0.0007 | H(t/ptr/p1/p2)=0.82/0.32/2.38/0.00 | W(1/4/12)=58/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=18800 Ace=84 | mb=16 dt=1.36s tot=390.3s
+[V5-PFSP] Rotate@U312: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U315: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U318: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  320/650] WR= 82.8% (n=500) R=19.0 | pg=-0.0209 vf=0.4098 kl=0.0012 | H(t/ptr/p1/p2)=0.80/0.30/2.34/0.00 | W(1/4/12)=60/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=19077 Ace=37 | mb=16 dt=1.39s tot=403.3s
+[V5-PFSP] Rotate@U321: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U324: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U327: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U330: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  330/650] WR= 86.2% (n=500) R=18.9 | pg=-0.0061 vf=0.4411 kl=0.0008 | H(t/ptr/p1/p2)=0.79/0.27/2.25/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=3 Res=0 Tgt=19169 Ace=27 | mb=16 dt=1.30s tot=416.4s
+[V5-PFSP] Rotate@U333: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U336: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U339: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  340/650] WR= 88.8% (n=500) R=19.0 | pg=-0.0097 vf=0.3996 kl=0.0005 | H(t/ptr/p1/p2)=0.79/0.27/2.22/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=5 Res=0 Tgt=19320 Ace=33 | mb=16 dt=1.23s tot=429.0s
+[V5-PFSP] Rotate@U342: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U345: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U348: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  350/650] WR= 86.2% (n=500) R=19.0 | pg=+0.0051 vf=0.3701 kl=0.0010 | H(t/ptr/p1/p2)=0.81/0.26/2.28/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=19159 Ace=101 | mb=16 dt=1.24s tot=441.9s
+[V5-PFSP] Rotate@U351: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U354: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U357: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U360: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  360/650] WR= 86.8% (n=500) R=18.9 | pg=+0.0039 vf=0.3709 kl=0.0011 | H(t/ptr/p1/p2)=0.80/0.28/2.30/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=8 Res=0 Tgt=18816 Ace=44 | mb=16 dt=1.23s tot=454.5s
+[V5-PFSP] Rotate@U363: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U366: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U369: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  370/650] WR= 88.5% (n=500) R=18.9 | pg=-0.0091 vf=0.2920 kl=0.0010 | H(t/ptr/p1/p2)=0.80/0.27/2.25/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=5 Res=0 Tgt=18609 Ace=39 | mb=16 dt=1.27s tot=467.2s
+[V5-PFSP] Rotate@U372: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U375: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U378: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  380/650] WR= 90.7% (n=500) R=18.9 | pg=-0.0059 vf=0.2517 kl=0.0011 | H(t/ptr/p1/p2)=0.79/0.27/2.24/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=0 Res=0 Tgt=18749 Ace=70 | mb=16 dt=1.35s tot=480.2s
+[V5-PFSP] Rotate@U381: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U384: slot1 farm_s3_combat->farm_s3_macro (swapped, p=3.0%, envs=256)
+[V5-PFSP] Rotate@U387: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U390: slot1 farm_s3_macro->farm_s3_macro (noop, p=3.0%, envs=256)
+[U  390/650] WR= 90.8% (n=500) R=19.0 | pg=-0.0017 vf=0.3282 kl=0.0007 | H(t/ptr/p1/p2)=0.80/0.27/2.25/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=2 Res=0 Tgt=18666 Ace=43 | mb=16 dt=1.21s tot=492.8s
+[V5-PFSP] Rotate@U393: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U396: slot1 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U399: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  400/650] WR= 89.8% (n=500) R=18.8 | pg=-0.0004 vf=0.2790 kl=0.0007 | H(t/ptr/p1/p2)=0.78/0.25/2.31/0.00 | W(1/4/12)=63/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=19179 Ace=31 | mb=16 dt=1.30s tot=505.5s
+[V5-PFSP] Rotate@U402: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U405: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U408: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  410/650] WR= 92.0% (n=500) R=18.9 | pg=+0.0115 vf=0.2701 kl=0.0007 | H(t/ptr/p1/p2)=0.78/0.25/2.27/0.00 | W(1/4/12)=64/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=19043 Ace=33 | mb=16 dt=1.30s tot=518.5s
+[V5-PFSP] Rotate@U411: slot0 farm_s3_combat->farm_s3_macro (swapped, p=3.0%, envs=256)
+[V5-PFSP] Rotate@U414: slot1 farm_s3_combat->farm_s3_macro (swapped, p=3.0%, envs=256)
+[V5-PFSP] Rotate@U417: slot0 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U420: slot1 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[U  420/650] WR= 83.8% (n=500) R=18.9 | pg=-0.0153 vf=0.2927 kl=0.0005 | H(t/ptr/p1/p2)=0.78/0.26/2.29/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=8 Res=0 Tgt=19180 Ace=12 | mb=16 dt=1.29s tot=531.2s
+[V5-PFSP] Rotate@U423: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U426: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U429: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  430/650] WR= 93.2% (n=500) R=18.9 | pg=+0.0062 vf=0.2043 kl=0.0006 | H(t/ptr/p1/p2)=0.78/0.27/2.29/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=19000 Ace=36 | mb=16 dt=1.29s tot=544.2s
+[V5-PFSP] Rotate@U432: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U435: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U438: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  440/650] WR= 93.2% (n=500) R=19.0 | pg=+0.0052 vf=0.2006 kl=0.0004 | H(t/ptr/p1/p2)=0.75/0.26/2.18/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=11 Res=0 Tgt=19425 Ace=5 | mb=16 dt=1.24s tot=556.9s
+[V5-PFSP] Rotate@U441: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U444: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U447: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U450: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  450/650] WR= 93.8% (n=500) R=18.9 | pg=-0.0112 vf=0.1807 kl=0.0006 | H(t/ptr/p1/p2)=0.77/0.27/2.17/0.00 | W(1/4/12)=61/0/0% T=256 gs=76.8s dt_m=1.00 | F=12 Res=0 Tgt=19308 Ace=21 | mb=16 dt=1.31s tot=569.5s
+[V5-PFSP] Rotate@U453: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U456: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U459: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  460/650] WR= 93.8% (n=500) R=18.9 | pg=-0.0067 vf=0.1856 kl=0.0007 | H(t/ptr/p1/p2)=0.77/0.28/2.24/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=14 Res=0 Tgt=19309 Ace=20 | mb=16 dt=1.25s tot=582.4s
+[V5-PFSP] Rotate@U462: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U465: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U468: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  470/650] WR= 94.8% (n=500) R=18.9 | pg=-0.0115 vf=0.1573 kl=0.0004 | H(t/ptr/p1/p2)=0.76/0.29/2.26/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=17 Res=0 Tgt=19315 Ace=10 | mb=16 dt=1.23s tot=594.9s
+[V5-PFSP] Rotate@U471: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U474: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U477: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U480: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  480/650] WR= 95.4% (n=500) R=18.9 | pg=+0.0028 vf=0.1462 kl=0.0004 | H(t/ptr/p1/p2)=0.74/0.28/2.22/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=12 Res=0 Tgt=18898 Ace=37 | mb=16 dt=1.27s tot=607.7s
+[V5-PFSP] Rotate@U483: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U486: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U489: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  490/650] WR= 97.6% (n=500) R=18.9 | pg=+0.0043 vf=0.1265 kl=0.0006 | H(t/ptr/p1/p2)=0.73/0.28/2.22/0.00 | W(1/4/12)=62/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=18693 Ace=48 | mb=16 dt=1.21s tot=620.6s
+[V5-PFSP] Rotate@U492: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U495: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U498: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  500/650] WR= 97.6% (n=500) R=18.9 | pg=+0.0014 vf=0.1084 kl=0.0006 | H(t/ptr/p1/p2)=0.74/0.28/2.23/0.00 | W(1/4/12)=64/0/0% T=256 gs=76.8s dt_m=1.00 | F=13 Res=0 Tgt=17924 Ace=19 | mb=16 dt=1.24s tot=633.2s
+[V5-PFSP] Rotate@U501: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U504: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U507: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U510: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  510/650] WR= 98.4% (n=500) R=18.9 | pg=-0.0007 vf=0.0781 kl=0.0008 | H(t/ptr/p1/p2)=0.74/0.27/2.18/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=15 Res=0 Tgt=17901 Ace=35 | mb=16 dt=1.32s tot=646.2s
+[V5-PFSP] Rotate@U513: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U516: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U519: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  520/650] WR= 97.6% (n=500) R=18.8 | pg=+0.0017 vf=0.0743 kl=0.0004 | H(t/ptr/p1/p2)=0.74/0.27/2.24/0.00 | W(1/4/12)=64/0/0% T=256 gs=76.8s dt_m=1.00 | F=17 Res=0 Tgt=17699 Ace=23 | mb=16 dt=1.26s tot=658.8s
+[V5-PFSP] Rotate@U522: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U525: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U528: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  530/650] WR= 98.2% (n=500) R=18.9 | pg=+0.0075 vf=0.1152 kl=0.0003 | H(t/ptr/p1/p2)=0.73/0.28/2.31/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=18063 Ace=13 | mb=16 dt=1.37s tot=671.3s
+[V5-PFSP] Rotate@U531: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U534: slot1 farm_s3_combat->farm_s3_macro (swapped, p=3.0%, envs=256)
+[V5-PFSP] Rotate@U537: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U540: slot1 farm_s3_macro->farm_s3_combat (swapped, p=97.0%, envs=256)
+[U  540/650] WR= 97.4% (n=500) R=18.9 | pg=+0.0044 vf=0.0980 kl=0.0005 | H(t/ptr/p1/p2)=0.72/0.29/2.27/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=8 Res=0 Tgt=17619 Ace=24 | mb=16 dt=1.29s tot=684.3s
+[V5-PFSP] Rotate@U543: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U546: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U549: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  550/650] WR= 97.8% (n=500) R=18.8 | pg=-0.0014 vf=0.0922 kl=0.0002 | H(t/ptr/p1/p2)=0.73/0.28/2.25/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=17487 Ace=25 | mb=16 dt=1.26s tot=696.6s
+[V5-PFSP] Rotate@U552: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U555: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U558: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  560/650] WR= 97.8% (n=500) R=18.9 | pg=+0.0083 vf=0.1104 kl=0.0004 | H(t/ptr/p1/p2)=0.72/0.29/2.32/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=17172 Ace=9 | mb=16 dt=1.31s tot=709.3s
+[V5-PFSP] Rotate@U561: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U564: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U567: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U570: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  570/650] WR= 98.2% (n=500) R=18.9 | pg=+0.0040 vf=0.0828 kl=0.0003 | H(t/ptr/p1/p2)=0.72/0.30/2.32/0.00 | W(1/4/12)=66/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=16952 Ace=5 | mb=16 dt=1.25s tot=721.9s
+[V5-PFSP] Rotate@U573: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U576: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U579: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  580/650] WR= 99.2% (n=500) R=18.9 | pg=-0.0004 vf=0.0541 kl=0.0001 | H(t/ptr/p1/p2)=0.71/0.30/2.38/0.00 | W(1/4/12)=66/0/0% T=256 gs=76.8s dt_m=1.00 | F=9 Res=0 Tgt=17150 Ace=38 | mb=16 dt=1.21s tot=734.4s
+[V5-PFSP] Rotate@U582: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U585: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U588: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  590/650] WR= 98.8% (n=500) R=18.9 | pg=+0.0067 vf=0.0885 kl=0.0002 | H(t/ptr/p1/p2)=0.71/0.31/2.35/0.00 | W(1/4/12)=66/0/0% T=256 gs=76.8s dt_m=1.00 | F=3 Res=0 Tgt=16901 Ace=37 | mb=16 dt=1.24s tot=747.1s
+[V5-PFSP] Rotate@U591: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U594: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U597: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U600: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  600/650] WR= 99.0% (n=500) R=18.8 | pg=+0.0073 vf=0.0870 kl=0.0003 | H(t/ptr/p1/p2)=0.70/0.31/2.36/0.00 | W(1/4/12)=66/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=17073 Ace=29 | mb=16 dt=1.20s tot=760.0s
+[V5-PFSP] Rotate@U603: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U606: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U609: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  610/650] WR= 98.0% (n=500) R=18.8 | pg=-0.0162 vf=0.0706 kl=0.0002 | H(t/ptr/p1/p2)=0.69/0.30/2.37/0.00 | W(1/4/12)=66/0/0% T=256 gs=76.8s dt_m=1.00 | F=9 Res=0 Tgt=17338 Ace=18 | mb=16 dt=1.26s tot=772.7s
+[V5-PFSP] Rotate@U612: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U615: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U618: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  620/650] WR= 99.2% (n=500) R=18.9 | pg=+0.0021 vf=0.0564 kl=0.0001 | H(t/ptr/p1/p2)=0.70/0.30/2.34/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=1 Res=0 Tgt=17514 Ace=56 | mb=16 dt=1.23s tot=785.6s
+[V5-PFSP] Rotate@U621: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U624: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U627: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U630: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  630/650] WR= 98.4% (n=500) R=18.8 | pg=-0.0090 vf=0.0647 kl=0.0002 | H(t/ptr/p1/p2)=0.70/0.29/2.32/0.00 | W(1/4/12)=65/0/0% T=256 gs=76.8s dt_m=1.00 | F=4 Res=0 Tgt=17726 Ace=39 | mb=16 dt=1.26s tot=798.3s
+[V5-PFSP] Rotate@U633: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U636: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U639: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  640/650] WR= 99.6% (n=500) R=18.9 | pg=-0.0088 vf=0.0430 kl=0.0002 | H(t/ptr/p1/p2)=0.68/0.28/2.27/0.00 | W(1/4/12)=67/0/0% T=256 gs=76.8s dt_m=1.00 | F=6 Res=0 Tgt=17364 Ace=10 | mb=16 dt=1.31s tot=811.3s
+[V5-PFSP] Rotate@U642: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U645: slot0 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[V5-PFSP] Rotate@U648: slot1 farm_s3_combat->farm_s3_combat (noop, p=97.0%, envs=256)
+[U  650/650] WR= 98.7% (n=500) R=18.9 | pg=+0.0010 vf=0.0319 kl=0.0004 | H(t/ptr/p1/p2)=0.69/0.27/2.33/0.00 | W(1/4/12)=66/0/0% T=256 gs=76.8s dt_m=1.00 | F=5 Res=0 Tgt=17378 Ace=0 | mb=16 dt=1.29s tot=824.2s
+[V5-PPO DONE] arch=oracle_ptr | updates=650 | env_ticks=511180800 | awake_dec=85196800 | W/D/L=57977/25/15059 | wall=824.3s | saved=C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s3\exp_farm3_cross\latest.pt

@@ -1,0 +1,27 @@
+{
+  "stage": "g1_post_main_eval_v5_psro_g1_s2_vs_dfa_ref",
+  "completed_utc": "2026-12-26T14:49:58Z",
+  "elapsed_s": 7.13,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_v5_scoreboard.py",
+    "--ckpts",
+    "checkpoints_r12_qre_psro\\psro\\v5_psro_g1_s2\\latest.pt",
+    "--dfa-ref-only",
+    "--games",
+    "400",
+    "--sim2real",
+    "--seed",
+    "133525",
+    "--data-dir",
+    "data",
+    "--map-path",
+    "data/maps/offside.toml",
+    "--out-json",
+    "logs\\r12_qre_psro\\psro\\pair_evals\\g1_post_main_eval_v5_psro_g1_s2_vs_dfa_ref.json",
+    "--out-md",
+    "logs\\r12_qre_psro\\psro\\pair_evals\\g1_post_main_eval_v5_psro_g1_s2_vs_dfa_ref.md",
+    "--allow-hash-mismatch"
+  ]
+}

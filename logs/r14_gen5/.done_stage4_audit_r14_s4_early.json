@@ -1,0 +1,7 @@
+{
+  "tag": "stage4_audit_r14_s4_early",
+  "completed_utc": "2026-12-26T23:57:34Z",
+  "elapsed_s": 155.5,
+  "out_json": "logs/r14_gen5/audit/audit_r14_s4_early.json",
+  "out_md": "logs/r14_gen5/audit/audit_r14_s4_early.md"
+}

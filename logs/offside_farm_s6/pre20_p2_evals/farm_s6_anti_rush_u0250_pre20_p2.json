@@ -1,0 +1,16 @@
+{
+  "timestamp_utc": "2026-12-28T19:05:35Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\farm_s6_anti_rush\\ckpt_u250.pt",
+  "games": 100,
+  "bot_mode": 26,
+  "wdl": "96-0-4",
+  "wr_pct": 96.0,
+  "pre20_p2_per_g": 2.24,
+  "pre20_p2_games_pct": 100.0,
+  "sub_brf_p2_per_g": 3.29,
+  "sub_brf_p2_games_pct": 100.0,
+  "brf_p2_per_g": 0.0,
+  "peak_20_per_g": 2.07,
+  "peak_30_per_g": 1.25,
+  "elapsed_s": 9.4
+}

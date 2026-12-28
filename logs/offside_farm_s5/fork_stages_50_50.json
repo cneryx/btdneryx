@@ -1,0 +1,42 @@
+{
+  "schema": "v5_fork_stages_v1",
+  "description": "Stage-5 shared 50/50 mixed fork curriculum: equal weight on R16-R28 v2026.4 (pre-MOAB SMFC setups) and R18-R28 v2026.5 (BRF+ZOMG stress), annealing prob 0.30 -> 0.20 over U0..U250 and holding 0.20 through the entire 500u KLA=0 pure-RL tail.",
+  "stages": [
+    {
+      "name": "s5_50_50_anneal",
+      "start_upd": 0,
+      "end_upd": 250,
+      "schedule": "linear",
+      "prob_start": 0.3,
+      "prob_end": 0.2,
+      "archives": [
+        {
+          "path": "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+          "weight": 0.5
+        },
+        {
+          "path": "data/fork_archives/offside_v2026_5_r18_28_brf_gz_train.btdbarch",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "s5_50_50_tail_hold",
+      "start_upd": 250,
+      "end_upd": 2000,
+      "schedule": "linear",
+      "prob_start": 0.2,
+      "prob_end": 0.2,
+      "archives": [
+        {
+          "path": "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+          "weight": 0.5
+        },
+        {
+          "path": "data/fork_archives/offside_v2026_5_r18_28_brf_gz_train.btdbarch",
+          "weight": 0.5
+        }
+      ]
+    }
+  ]
+}

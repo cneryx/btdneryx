@@ -1,0 +1,8 @@
+{
+  "tag": "eval_fast_seed_v4_fast",
+  "completed_utc": "2026-12-28T06:16:45Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s4\\v5_farm_seed_v4.pt",
+  "tier": "fast",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s4\\seed_v4_fast.json",
+  "elapsed_s": 138.3
+}

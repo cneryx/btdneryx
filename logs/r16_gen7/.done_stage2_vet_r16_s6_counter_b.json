@@ -1,0 +1,64 @@
+{
+  "tag": "stage2_vet_r16_s6_counter_b",
+  "completed_utc": "2026-12-27T10:46:53Z",
+  "ckpt": "checkpoints_r16_gen7/r16_s6_counter_b/latest.pt",
+  "sha256": "60c4d948c962ea54ac2085f1499167e88cc86ef0c85eb4774d7963e4618a16c9",
+  "ten_bot_macro_wr_pct": 97.25,
+  "ten_bot_wdl": "1945-0-55",
+  "ten_bot_ci95": [
+    96.438,
+    97.881
+  ],
+  "worst_bot_name": "GreedyBot",
+  "worst_bot_wr_pct": 90.0,
+  "per_bot_wr_pct": {
+    "Grandmaster": 99.0,
+    "GreedyBot": 90.0,
+    "ProFarm": 97.5,
+    "FarmAllOut": 92.0,
+    "NFM": 100.0,
+    "HFI": 100.0,
+    "NFI": 99.0,
+    "TFW": 97.5,
+    "CBM": 99.0,
+    "NIV": 98.5
+  },
+  "dfa_ref_wr_pct": 99.75,
+  "dfa_ref_wdl": "399-0-1",
+  "dfa_ref_ci95": [
+    98.598,
+    99.956
+  ],
+  "dfa_ref_avg_r": 13.385,
+  "baked_w_wr_pct": 100.0,
+  "baked_w_wdl": "400-0-0",
+  "ood9_wr_pct": 89.33,
+  "ood9_wdl": "804-0-96",
+  "ood9_ci95": [
+    87.33,
+    91.22
+  ],
+  "ood8_wr_pct": 94.88,
+  "ood8_wdl": "759-0-41",
+  "ood8_ci95": [
+    93.25,
+    96.38
+  ],
+  "ho3_v4_mean_wr_pct": 88.67,
+  "ho3_v4_per_opp": {
+    "c3_t128_fork25": 70.5,
+    "c3_post_e2_cross_t128": 98.25,
+    "s1_stage2_unlocked": 97.25
+  },
+  "worst_v4_name": "c3_t128_fork25",
+  "worst_v4_wr_pct": 70.5,
+  "passes_10bot": true,
+  "passes_dfa": true,
+  "passes_baked_w": true,
+  "passes_v4": true,
+  "passes_ood": true,
+  "gate_pass_count": 5,
+  "eligible_for_deploy_minimax": true,
+  "auto_polish_triggered": false,
+  "auto_polish_accepted": false
+}

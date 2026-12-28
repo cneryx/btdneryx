@@ -1,0 +1,16 @@
+{
+  "timestamp_utc": "2026-12-28T19:11:04Z",
+  "subject": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\farm_s6_anti_rush\\ckpt_u750.pt",
+  "opponent": "farm_s6_aggro_macro",
+  "opponent_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\league_33\\farm_s6_aggro_macro.pt",
+  "games": 100,
+  "wdl": "49-0-51",
+  "wr_pct": 49.0,
+  "paired_ci95_pct": [
+    41.0,
+    57.0
+  ],
+  "seat_skew_pp": 10.0,
+  "avg_round": 26.49,
+  "elapsed_s": 24.6
+}

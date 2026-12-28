@@ -1,0 +1,16 @@
+{
+  "timestamp_utc": "2026-12-28T20:42:57Z",
+  "subject": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\farm_s6_wB\\ckpt_u250.pt",
+  "opponent": "r16_s6_counter_b",
+  "opponent_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\league_36\\r16_s6_counter_b.pt",
+  "games": 100,
+  "wdl": "69-0-31",
+  "wr_pct": 69.0,
+  "paired_ci95_pct": [
+    59.0,
+    79.0
+  ],
+  "seat_skew_pp": 14.0,
+  "avg_round": 16.39,
+  "elapsed_s": 17.8
+}

@@ -1,0 +1,8 @@
+{
+  "tag": "eval_full_farm_s4_tempo_u1050_full",
+  "completed_utc": "2026-12-28T09:23:00Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s4\\farm_s4_tempo\\ckpt_u1050.pt",
+  "tier": "full",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s4\\farm_s4_tempo_u1050_full.json",
+  "elapsed_s": 833.1
+}

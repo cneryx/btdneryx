@@ -1,0 +1,36 @@
+{
+  "tag": "stage3_exp_r14_self",
+  "completed_utc": "2026-12-26T23:25:09Z",
+  "name": "exp_r14_self",
+  "seed": 1851,
+  "init_from": "r14_s3_tempo",
+  "init_basin": "tempo",
+  "train_elapsed_s": 991.5,
+  "latest_pt": "checkpoints_r14_gen5/exp_r14_self/latest.pt",
+  "sha256": "9eeb20ffae6b848d5a887ada096b28c1e860b6b9dc0ce10b6268e077301c132f",
+  "pfsp_lines": [
+    "[V5-PFSP] Startup slots: slot0=r14_s3_tempo(41.3%, envs=314), slot1=r14_s4_early(26.1%, envs=198)",
+    "[V5-PFSP] Initial league probs (nash): r12_s1(z=zero):0.8%, r13_s1_gen(z=zero):0.8%, r14_s1_gen(z=zero):0.8%, r11_g1_s2(z=zero):0.8%, r11_g2_s2(z=zero):23.8%, r13_s2_jugg(z=zero):0.8%, r14_s2_jugg(z=zero):0.8%, r13_s3_tempo(z=zero):0.8%, r14_s3_tempo(z=zero):41.3%, r14_s4_early(z=zero):26.1%, exp_r12_cross(z=zero):0.8%, exp_r12_self(z=zero):0.8%, exp_r13_cross(z=zero):0.8%, exp_r13_self(z=zero):0.8%"
+  ],
+  "hygiene": {
+    "num_points": 66,
+    "u100_wr_pct": 90.6,
+    "u100_upd": 100,
+    "u100_discard": false,
+    "low_avg_r_flag": false,
+    "final_avg_r": 13.9,
+    "tail_median_avg_r": 14.0,
+    "sharp_climb_extend": false,
+    "last_window_delta_pp": 14.2,
+    "last_window_span_updates": 50,
+    "upd_to_90_pct": 20,
+    "sustained2_upd_to_90_pct": 100,
+    "peak_wr_pct": 100.0,
+    "peak_wr_upd": 530,
+    "final_wr_pct": 99.2,
+    "tail5_mean_wr_pct": 93.44,
+    "final_upd": 650,
+    "healthy": true,
+    "flags": []
+  }
+}

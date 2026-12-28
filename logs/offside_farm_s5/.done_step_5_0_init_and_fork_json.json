@@ -1,0 +1,23 @@
+{
+  "tag": "step_5_0_init_and_fork_json",
+  "completed_utc": "2026-12-28T12:00:07Z",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cached_26x26_pairs": 325,
+  "league_26_count": 26,
+  "matrix_shape": [
+    26,
+    26
+  ],
+  "fork_stages_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s5\\fork_stages_50_50.json",
+  "fork_prob_check": {
+    "u0": 0.3,
+    "u250": 0.2,
+    "u1049": 0.2
+  },
+  "archetype2_farm_s4_wB": {
+    "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s4\\farm_s4_wB\\ckpt_u950.pt",
+    "tier1_passed": 17,
+    "m4_mean_wr": 73.59,
+    "early_farm_pct": 94.16
+  }
+}

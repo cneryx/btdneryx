@@ -1,0 +1,23 @@
+{
+  "tag": "step_6_0_init",
+  "completed_utc": "2026-12-28T18:09:40Z",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cached_32x32_pairs": 496,
+  "league_32_count": 32,
+  "matrix_shape": [
+    32,
+    32
+  ],
+  "v4_sparring_pool_s6": [
+    "c3_t128_fork25.pt",
+    "c3_t256_fork25.pt",
+    "exp_macro.pt",
+    "exp_v4_vs_v5_3c.pt",
+    "s2_stage2_unlocked.pt",
+    "v4_champ_v3.pt",
+    "v4_macro_v1.pt"
+  ],
+  "fork_stages_flagship": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s6\\fork_stages_flagship.json",
+  "fork_stages_antirush": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s6\\fork_stages_antirush.json",
+  "fork_stages_wB": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s6\\fork_stages_wB.json"
+}

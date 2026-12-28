@@ -1,0 +1,15 @@
+{
+  "vs_exp_r16_self": {
+    "j13_entry": 0.9688,
+    "j13_end13": 0.2812,
+    "zero_lead_pop": 0.7188
+  },
+  "vs_exp_r16_cross": {
+    "j13_entry": 1.0,
+    "j13_end13": 0.0469,
+    "zero_lead_pop": 0.9531
+  },
+  "j13_min_end13": 0.0469,
+  "j13_mean_end13": 0.1641,
+  "zero_lead_pop_max": 0.9531
+}

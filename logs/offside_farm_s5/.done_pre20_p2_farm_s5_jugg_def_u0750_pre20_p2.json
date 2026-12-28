@@ -1,0 +1,17 @@
+{
+  "tag": "pre20_p2_farm_s5_jugg_def_u0750_pre20_p2",
+  "completed_utc": "2026-12-28T13:52:14Z",
+  "timestamp_utc": "2026-12-28T13:52:14Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_jugg_def\\ckpt_u750.pt",
+  "games": 100,
+  "bot_mode": 26,
+  "wr_pct": 95.0,
+  "pre20_p2_per_g": 1.95,
+  "pre20_p2_games_pct": 100.0,
+  "sub_brf_p2_per_g": 3.5,
+  "sub_brf_p2_games_pct": 100.0,
+  "brf_p2_per_g": 0.0,
+  "peak_20_per_g": 1.97,
+  "peak_30_per_g": 0.55,
+  "elapsed_s": 6.9
+}

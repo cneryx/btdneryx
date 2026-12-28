@@ -1,0 +1,4756 @@
+{
+  "schema": "v5_r14_multimap_acceptance_v1",
+  "timestamp_utc": "2026-12-27T05:22:29Z",
+  "elapsed_s": 207.1,
+  "env": {
+    "offside_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "v5_obs_dim": 1102,
+    "v5_num_types": 52,
+    "device": "cuda",
+    "dtype": "torch.bfloat16"
+  },
+  "config": {
+    "suites": [
+      "ood9",
+      "dfa_ref",
+      "gauntlet",
+      "v4_heldout",
+      "forks",
+      "ood_ext"
+    ],
+    "games_override": 0,
+    "ood_games_per_map": 50,
+    "dfa_offside_games": 400,
+    "dfa_map_games": 100,
+    "gauntlet_games_per_bot": 200,
+    "v4_games": 400,
+    "fork_games": 400,
+    "batch_size": 256,
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "sim2real": true,
+    "greedy": false,
+    "seed": 154001,
+    "boot_resamples": 5000
+  },
+  "subjects": [
+    {
+      "meta": {
+        "label": "exp_r15_cross",
+        "is_ensemble": false,
+        "eff_support": 1.0,
+        "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_r15_gen6\\end_league\\exp_r15_cross.pt",
+        "strategy_z": "zero",
+        "forbid_farm": false,
+        "disable_reserve": true,
+        "wait1_only": false,
+        "has_ep_locked_feature": false,
+        "update": 650,
+        "tag": "exp_r15_cross",
+        "arch": "v5_dfa_gru",
+        "spatial_arch": "oracle_ptr",
+        "obs_dim": 1102,
+        "num_types": 52,
+        "z_dim": 4,
+        "hidden": 512,
+        "gru_dim": 384,
+        "ptr_dim": 64,
+        "ckpt_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+      },
+      "ood_splits_summary": {
+        "OOD9": {
+          "games": 900,
+          "wins": 715,
+          "draws": 0,
+          "losses": 185,
+          "wdl": "715-0-185",
+          "wr_pct": 79.44,
+          "wilson_ci95_pct": [
+            76.68,
+            81.96
+          ],
+          "boot_ci95_pct": [
+            76.89,
+            82.11
+          ]
+        },
+        "OOD8": {
+          "games": 800,
+          "wins": 714,
+          "draws": 0,
+          "losses": 86,
+          "wdl": "714-0-86",
+          "wr_pct": 89.25,
+          "wilson_ci95_pct": [
+            86.91,
+            91.21
+          ],
+          "boot_ci95_pct": [
+            87.12,
+            91.38
+          ]
+        },
+        "OOD7": {
+          "games": 700,
+          "wins": 676,
+          "draws": 0,
+          "losses": 24,
+          "wdl": "676-0-24",
+          "wr_pct": 96.57,
+          "wilson_ci95_pct": [
+            94.95,
+            97.69
+          ],
+          "boot_ci95_pct": [
+            95.14,
+            97.86
+          ]
+        },
+        "battle_river": {
+          "games": 100,
+          "wins": 38,
+          "draws": 0,
+          "losses": 62,
+          "wdl": "38-0-62",
+          "wr_pct": 38.0,
+          "wilson_ci95_pct": [
+            29.1,
+            47.79
+          ],
+          "boot_ci95_pct": [
+            29.0,
+            47.0
+          ],
+          "avg_round": 18.56
+        },
+        "bloon_circles": {
+          "games": 100,
+          "wins": 1,
+          "draws": 0,
+          "losses": 99,
+          "wdl": "1-0-99",
+          "wr_pct": 1.0,
+          "wilson_ci95_pct": [
+            0.18,
+            5.45
+          ],
+          "boot_ci95_pct": [
+            0.0,
+            3.0
+          ],
+          "avg_round": 20.19
+        },
+        "battle_park": {
+          "games": 100,
+          "wins": 46,
+          "draws": 0,
+          "losses": 54,
+          "wdl": "46-0-54",
+          "wr_pct": 46.0,
+          "wilson_ci95_pct": [
+            36.56,
+            55.74
+          ],
+          "boot_ci95_pct": [
+            37.0,
+            55.0
+          ],
+          "avg_round": 19.58
+        },
+        "battle_park_dfa_ref": {
+          "seat": "P0",
+          "games": 100,
+          "wins": 49,
+          "draws": 0,
+          "losses": 51,
+          "wdl": "49-0-51",
+          "wr_pct": 49.0,
+          "wilson_ci95_pct": [
+            39.42,
+            58.65
+          ],
+          "boot_ci95_pct": [
+            39.0,
+            59.0
+          ],
+          "avg_round": 22.29,
+          "r18_pct": 89.0,
+          "r20_pct": 84.0,
+          "r25_pct": 41.0,
+          "farm_pct": 24.0,
+          "max_farms": 0.26,
+          "max_20": 0.01,
+          "upg_farm_p1": 0.12,
+          "in_pool": false
+        },
+        "OOD_EXT15": {
+          "games": 1500,
+          "wins": 1348,
+          "draws": 1,
+          "losses": 151,
+          "wdl": "1348-1-151",
+          "wr_pct": 89.9,
+          "wilson_ci95_pct": [
+            88.27,
+            91.32
+          ],
+          "boot_ci95_pct": [
+            88.37,
+            91.43
+          ]
+        },
+        "OOD25": {
+          "games": 2500,
+          "wins": 2109,
+          "draws": 1,
+          "losses": 390,
+          "wdl": "2109-1-390",
+          "wr_pct": 84.38,
+          "wilson_ci95_pct": [
+            82.9,
+            85.75
+          ],
+          "boot_ci95_pct": [
+            83.02,
+            85.78
+          ],
+          "avg_round": 15.21
+        }
+      },
+      "suites": {
+        "ood9": {
+          "suite": "ood9",
+          "seat": "P0",
+          "games_per_map_per_bot": 50,
+          "num_maps": 9,
+          "bots": [
+            "Grandmaster",
+            "ProFarm"
+          ],
+          "by_bot": {
+            "Grandmaster": {
+              "games": 450,
+              "wins": 368,
+              "draws": 0,
+              "losses": 82,
+              "wdl": "368-0-82",
+              "wr_pct": 81.78,
+              "wilson_ci95_pct": [
+                77.95,
+                85.07
+              ],
+              "boot_ci95_pct": [
+                78.22,
+                85.33
+              ]
+            },
+            "ProFarm": {
+              "games": 450,
+              "wins": 347,
+              "draws": 0,
+              "losses": 103,
+              "wdl": "347-0-103",
+              "wr_pct": 77.11,
+              "wilson_ci95_pct": [
+                73.01,
+                80.75
+              ],
+              "boot_ci95_pct": [
+                73.11,
+                81.11
+              ]
+            }
+          },
+          "total": {
+            "games": 900,
+            "wins": 715,
+            "draws": 0,
+            "losses": 185,
+            "wdl": "715-0-185",
+            "wr_pct": 79.44,
+            "wilson_ci95_pct": [
+              76.68,
+              81.96
+            ],
+            "boot_ci95_pct": [
+              76.89,
+              82.11
+            ],
+            "avg_round": 15.19
+          },
+          "per_map": {
+            "indoor_pools": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.28,
+                "r18_pct": 22.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 12.28,
+                "r18_pct": 4.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 10.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 99,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "boot_ci95_pct": [
+                  97.0,
+                  100.0
+                ],
+                "avg_round": 13.28
+              }
+            },
+            "off_piste": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 13.38,
+                "r18_pct": 10.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 11.7,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 94,
+                "draws": 0,
+                "losses": 6,
+                "wdl": "94-0-6",
+                "wr_pct": 94.0,
+                "wilson_ci95_pct": [
+                  87.52,
+                  97.22
+                ],
+                "boot_ci95_pct": [
+                  89.0,
+                  98.0
+                ],
+                "avg_round": 12.54
+              }
+            },
+            "zen_garden": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.9,
+                "r18_pct": 16.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 0.0,
+                "max_farms": 0.0,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 47,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "47-0-3",
+                "wr_pct": 94.0,
+                "wilson_ci95_pct": [
+                  83.78,
+                  97.94
+                ],
+                "boot_ci95_pct": [
+                  86.0,
+                  100.0
+                ],
+                "avg_round": 12.66,
+                "r18_pct": 6.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 13.28
+              }
+            },
+            "mountain_pass": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.48,
+                "r18_pct": 26.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 15.26,
+                "r18_pct": 44.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 14.87
+              }
+            },
+            "hydro_dam": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.04,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 2.0,
+                "max_farms": 0.02,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.52,
+                "r18_pct": 26.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 10.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 99,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "boot_ci95_pct": [
+                  97.0,
+                  100.0
+                ],
+                "avg_round": 13.78
+              }
+            },
+            "shipwreck": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.24,
+                "r18_pct": 4.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 15.62,
+                "r18_pct": 46.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 36.0,
+                "max_farms": 0.42,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 100,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 14.43
+              }
+            },
+            "yin_yang": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 44,
+                "draws": 0,
+                "losses": 6,
+                "wdl": "44-0-6",
+                "wr_pct": 88.0,
+                "wilson_ci95_pct": [
+                  76.2,
+                  94.38
+                ],
+                "boot_ci95_pct": [
+                  78.0,
+                  96.0
+                ],
+                "avg_round": 15.24,
+                "r18_pct": 42.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 22.0,
+                "max_farms": 0.22,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 16.3,
+                "r18_pct": 64.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 28.0,
+                "max_farms": 0.34,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 90,
+                "draws": 0,
+                "losses": 10,
+                "wdl": "90-0-10",
+                "wr_pct": 90.0,
+                "wilson_ci95_pct": [
+                  82.56,
+                  94.48
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  95.0
+                ],
+                "avg_round": 15.77
+              }
+            },
+            "battle_river": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 28,
+                "draws": 0,
+                "losses": 22,
+                "wdl": "28-0-22",
+                "wr_pct": 56.0,
+                "wilson_ci95_pct": [
+                  42.31,
+                  68.84
+                ],
+                "boot_ci95_pct": [
+                  42.0,
+                  70.0
+                ],
+                "avg_round": 17.04,
+                "r18_pct": 50.0,
+                "r20_pct": 42.0,
+                "r25_pct": 4.0,
+                "farm_pct": 24.0,
+                "max_farms": 0.24,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 10,
+                "draws": 0,
+                "losses": 40,
+                "wdl": "10-0-40",
+                "wr_pct": 20.0,
+                "wilson_ci95_pct": [
+                  11.24,
+                  33.04
+                ],
+                "boot_ci95_pct": [
+                  10.0,
+                  32.0
+                ],
+                "avg_round": 20.08,
+                "r18_pct": 90.0,
+                "r20_pct": 84.0,
+                "r25_pct": 0.0,
+                "farm_pct": 50.0,
+                "max_farms": 0.64,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.08
+              },
+              "combined": {
+                "games": 100,
+                "wins": 38,
+                "draws": 0,
+                "losses": 62,
+                "wdl": "38-0-62",
+                "wr_pct": 38.0,
+                "wilson_ci95_pct": [
+                  29.1,
+                  47.79
+                ],
+                "boot_ci95_pct": [
+                  29.0,
+                  47.0
+                ],
+                "avg_round": 18.56
+              }
+            },
+            "bloon_circles": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "wilson_ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "boot_ci95_pct": [
+                  0.0,
+                  0.0
+                ],
+                "avg_round": 19.24,
+                "r18_pct": 66.0,
+                "r20_pct": 64.0,
+                "r25_pct": 10.0,
+                "farm_pct": 50.0,
+                "max_farms": 0.56,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.06
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 1,
+                "draws": 0,
+                "losses": 49,
+                "wdl": "1-0-49",
+                "wr_pct": 2.0,
+                "wilson_ci95_pct": [
+                  0.35,
+                  10.5
+                ],
+                "boot_ci95_pct": [
+                  0.0,
+                  6.0
+                ],
+                "avg_round": 21.14,
+                "r18_pct": 84.0,
+                "r20_pct": 84.0,
+                "r25_pct": 18.0,
+                "farm_pct": 58.0,
+                "max_farms": 0.64,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.06
+              },
+              "combined": {
+                "games": 100,
+                "wins": 1,
+                "draws": 0,
+                "losses": 99,
+                "wdl": "1-0-99",
+                "wr_pct": 1.0,
+                "wilson_ci95_pct": [
+                  0.18,
+                  5.45
+                ],
+                "boot_ci95_pct": [
+                  0.0,
+                  3.0
+                ],
+                "avg_round": 20.19
+              }
+            }
+          },
+          "elapsed_s": 35.81,
+          "ood9": {
+            "games": 900,
+            "wins": 715,
+            "draws": 0,
+            "losses": 185,
+            "wdl": "715-0-185",
+            "wr_pct": 79.44,
+            "wilson_ci95_pct": [
+              76.68,
+              81.96
+            ],
+            "boot_ci95_pct": [
+              76.89,
+              82.11
+            ],
+            "avg_round": 15.19
+          },
+          "ood8": {
+            "games": 800,
+            "wins": 714,
+            "draws": 0,
+            "losses": 86,
+            "wdl": "714-0-86",
+            "wr_pct": 89.25,
+            "wilson_ci95_pct": [
+              86.91,
+              91.21
+            ],
+            "boot_ci95_pct": [
+              87.12,
+              91.38
+            ]
+          },
+          "ood7": {
+            "games": 700,
+            "wins": 676,
+            "draws": 0,
+            "losses": 24,
+            "wdl": "676-0-24",
+            "wr_pct": 96.57,
+            "wilson_ci95_pct": [
+              94.95,
+              97.69
+            ],
+            "boot_ci95_pct": [
+              95.14,
+              97.86
+            ]
+          },
+          "battle_river": {
+            "games": 100,
+            "wins": 38,
+            "draws": 0,
+            "losses": 62,
+            "wdl": "38-0-62",
+            "wr_pct": 38.0,
+            "wilson_ci95_pct": [
+              29.1,
+              47.79
+            ],
+            "boot_ci95_pct": [
+              29.0,
+              47.0
+            ],
+            "avg_round": 18.56
+          },
+          "bloon_circles": {
+            "games": 100,
+            "wins": 1,
+            "draws": 0,
+            "losses": 99,
+            "wdl": "1-0-99",
+            "wr_pct": 1.0,
+            "wilson_ci95_pct": [
+              0.18,
+              5.45
+            ],
+            "boot_ci95_pct": [
+              0.0,
+              3.0
+            ],
+            "avg_round": 20.19
+          }
+        },
+        "ood_ext": {
+          "suite": "ood_ext",
+          "seat": "P0",
+          "games_per_map_per_bot": 50,
+          "num_maps": 15,
+          "bots": [
+            "Grandmaster",
+            "ProFarm"
+          ],
+          "by_bot": {
+            "Grandmaster": {
+              "games": 750,
+              "wins": 679,
+              "draws": 0,
+              "losses": 71,
+              "wdl": "679-0-71",
+              "wr_pct": 90.53,
+              "wilson_ci95_pct": [
+                88.23,
+                92.43
+              ],
+              "boot_ci95_pct": [
+                88.4,
+                92.53
+              ]
+            },
+            "ProFarm": {
+              "games": 750,
+              "wins": 669,
+              "draws": 1,
+              "losses": 80,
+              "wdl": "669-1-80",
+              "wr_pct": 89.27,
+              "wilson_ci95_pct": [
+                86.85,
+                91.29
+              ],
+              "boot_ci95_pct": [
+                86.93,
+                91.4
+              ]
+            }
+          },
+          "total": {
+            "games": 1500,
+            "wins": 1348,
+            "draws": 1,
+            "losses": 151,
+            "wdl": "1348-1-151",
+            "wr_pct": 89.9,
+            "wilson_ci95_pct": [
+              88.27,
+              91.32
+            ],
+            "boot_ci95_pct": [
+              88.37,
+              91.4
+            ],
+            "avg_round": 14.93
+          },
+          "per_map": {
+            "ink_blot": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 13.16,
+                "r18_pct": 6.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 0.0,
+                "max_farms": 0.0,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.52,
+                "r18_pct": 20.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 14.0,
+                "max_farms": 0.14,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 99,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "boot_ci95_pct": [
+                  97.0,
+                  100.0
+                ],
+                "avg_round": 13.34
+              }
+            },
+            "mine": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 11.2,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 2.0,
+                "max_farms": 0.02,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 43,
+                "draws": 0,
+                "losses": 7,
+                "wdl": "43-0-7",
+                "wr_pct": 86.0,
+                "wilson_ci95_pct": [
+                  73.81,
+                  93.05
+                ],
+                "boot_ci95_pct": [
+                  76.0,
+                  94.0
+                ],
+                "avg_round": 11.32,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 14.0,
+                "max_farms": 0.14,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 93,
+                "draws": 0,
+                "losses": 7,
+                "wdl": "93-0-7",
+                "wr_pct": 93.0,
+                "wilson_ci95_pct": [
+                  86.25,
+                  96.57
+                ],
+                "boot_ci95_pct": [
+                  88.0,
+                  98.0
+                ],
+                "avg_round": 11.26
+              }
+            },
+            "leaky_pipes": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.26,
+                "r18_pct": 4.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 14.42,
+                "r18_pct": 34.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 12.0,
+                "max_farms": 0.12,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 100,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.84
+              }
+            },
+            "temple": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.78,
+                "r18_pct": 14.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 16.34,
+                "r18_pct": 64.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 8.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 96,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "96-0-4",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  90.16,
+                  98.43
+                ],
+                "boot_ci95_pct": [
+                  92.0,
+                  99.0
+                ],
+                "avg_round": 15.06
+              }
+            },
+            "space_station": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 13.22,
+                "r18_pct": 4.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.36,
+                "r18_pct": 28.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 2.0,
+                "max_farms": 0.02,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 98,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "98-0-2",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  93.0,
+                  99.45
+                ],
+                "boot_ci95_pct": [
+                  95.0,
+                  100.0
+                ],
+                "avg_round": 13.79
+              }
+            },
+            "the_rift": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 14.22,
+                "r18_pct": 18.0,
+                "r20_pct": 6.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 40,
+                "draws": 1,
+                "losses": 9,
+                "wdl": "40-1-9",
+                "wr_pct": 81.0,
+                "wilson_ci95_pct": [
+                  68.08,
+                  89.5
+                ],
+                "boot_ci95_pct": [
+                  70.0,
+                  91.0
+                ],
+                "avg_round": 16.44,
+                "r18_pct": 56.0,
+                "r20_pct": 18.0,
+                "r25_pct": 0.0,
+                "farm_pct": 22.0,
+                "max_farms": 0.24,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 86,
+                "draws": 1,
+                "losses": 13,
+                "wdl": "86-1-13",
+                "wr_pct": 86.5,
+                "wilson_ci95_pct": [
+                  78.44,
+                  91.86
+                ],
+                "boot_ci95_pct": [
+                  80.0,
+                  93.0
+                ],
+                "avg_round": 15.33
+              }
+            },
+            "ice_flow": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.62,
+                "r18_pct": 26.0,
+                "r20_pct": 8.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.18,
+                "r18_pct": 24.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 96,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "96-0-4",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  90.16,
+                  98.43
+                ],
+                "boot_ci95_pct": [
+                  92.0,
+                  99.0
+                ],
+                "avg_round": 14.4
+              }
+            },
+            "wizard_s_keep": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 35,
+                "draws": 0,
+                "losses": 15,
+                "wdl": "35-0-15",
+                "wr_pct": 70.0,
+                "wilson_ci95_pct": [
+                  56.25,
+                  80.9
+                ],
+                "boot_ci95_pct": [
+                  58.0,
+                  82.0
+                ],
+                "avg_round": 16.7,
+                "r18_pct": 56.0,
+                "r20_pct": 14.0,
+                "r25_pct": 0.0,
+                "farm_pct": 18.0,
+                "max_farms": 0.18,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 33,
+                "draws": 0,
+                "losses": 17,
+                "wdl": "33-0-17",
+                "wr_pct": 66.0,
+                "wilson_ci95_pct": [
+                  52.15,
+                  77.56
+                ],
+                "boot_ci95_pct": [
+                  54.0,
+                  80.0
+                ],
+                "avg_round": 17.6,
+                "r18_pct": 68.0,
+                "r20_pct": 42.0,
+                "r25_pct": 0.0,
+                "farm_pct": 26.0,
+                "max_farms": 0.3,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 68,
+                "draws": 0,
+                "losses": 32,
+                "wdl": "68-0-32",
+                "wr_pct": 68.0,
+                "wilson_ci95_pct": [
+                  58.34,
+                  76.33
+                ],
+                "boot_ci95_pct": [
+                  59.0,
+                  77.0
+                ],
+                "avg_round": 17.15
+              }
+            },
+            "celtic_knot": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 47,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "47-0-3",
+                "wr_pct": 94.0,
+                "wilson_ci95_pct": [
+                  83.78,
+                  97.94
+                ],
+                "boot_ci95_pct": [
+                  86.0,
+                  100.0
+                ],
+                "avg_round": 14.0,
+                "r18_pct": 16.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 14.22,
+                "r18_pct": 24.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 0.0,
+                "max_farms": 0.0,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 14.11
+              }
+            },
+            "snowy_castle": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.42,
+                "r18_pct": 8.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 16.68,
+                "r18_pct": 70.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 26.0,
+                "max_farms": 0.26,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 96,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "96-0-4",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  90.16,
+                  98.43
+                ],
+                "boot_ci95_pct": [
+                  92.0,
+                  99.0
+                ],
+                "avg_round": 15.05
+              }
+            },
+            "wattle_resorts": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 39,
+                "draws": 0,
+                "losses": 11,
+                "wdl": "39-0-11",
+                "wr_pct": 78.0,
+                "wilson_ci95_pct": [
+                  64.76,
+                  87.25
+                ],
+                "boot_ci95_pct": [
+                  66.0,
+                  88.0
+                ],
+                "avg_round": 15.96,
+                "r18_pct": 46.0,
+                "r20_pct": 20.0,
+                "r25_pct": 0.0,
+                "farm_pct": 10.0,
+                "max_farms": 0.12,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 15.08,
+                "r18_pct": 40.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 20.0,
+                "max_farms": 0.22,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 88,
+                "draws": 0,
+                "losses": 12,
+                "wdl": "88-0-12",
+                "wr_pct": 88.0,
+                "wilson_ci95_pct": [
+                  80.19,
+                  93.0
+                ],
+                "boot_ci95_pct": [
+                  81.0,
+                  94.0
+                ],
+                "avg_round": 15.52
+              }
+            },
+            "bottomless_pit": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.46,
+                "r18_pct": 24.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 16.0,
+                "max_farms": 0.16,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 42,
+                "draws": 0,
+                "losses": 8,
+                "wdl": "42-0-8",
+                "wr_pct": 84.0,
+                "wilson_ci95_pct": [
+                  71.49,
+                  91.66
+                ],
+                "boot_ci95_pct": [
+                  74.0,
+                  94.0
+                ],
+                "avg_round": 17.92,
+                "r18_pct": 78.0,
+                "r20_pct": 26.0,
+                "r25_pct": 0.0,
+                "farm_pct": 54.0,
+                "max_farms": 0.6,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 90,
+                "draws": 0,
+                "losses": 10,
+                "wdl": "90-0-10",
+                "wr_pct": 90.0,
+                "wilson_ci95_pct": [
+                  82.56,
+                  94.48
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  95.0
+                ],
+                "avg_round": 16.19
+              }
+            },
+            "dungeon": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 43,
+                "draws": 0,
+                "losses": 7,
+                "wdl": "43-0-7",
+                "wr_pct": 86.0,
+                "wilson_ci95_pct": [
+                  73.81,
+                  93.05
+                ],
+                "boot_ci95_pct": [
+                  76.0,
+                  94.0
+                ],
+                "avg_round": 14.14,
+                "r18_pct": 16.0,
+                "r20_pct": 12.0,
+                "r25_pct": 0.0,
+                "farm_pct": 14.0,
+                "max_farms": 0.16,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 15.58,
+                "r18_pct": 44.0,
+                "r20_pct": 8.0,
+                "r25_pct": 0.0,
+                "farm_pct": 44.0,
+                "max_farms": 0.64,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 89,
+                "draws": 0,
+                "losses": 11,
+                "wdl": "89-0-11",
+                "wr_pct": 89.0,
+                "wilson_ci95_pct": [
+                  81.37,
+                  93.75
+                ],
+                "boot_ci95_pct": [
+                  83.0,
+                  95.0
+                ],
+                "avg_round": 14.86
+              }
+            },
+            "treasure_hunt": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.18,
+                "r18_pct": 18.0,
+                "r20_pct": 8.0,
+                "r25_pct": 0.0,
+                "farm_pct": 20.0,
+                "max_farms": 0.2,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 17.36,
+                "r18_pct": 80.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 40.0,
+                "max_farms": 0.44,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 15.77
+              }
+            },
+            "mayan_temple": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 27,
+                "draws": 0,
+                "losses": 23,
+                "wdl": "27-0-23",
+                "wr_pct": 54.0,
+                "wilson_ci95_pct": [
+                  40.4,
+                  67.03
+                ],
+                "boot_ci95_pct": [
+                  40.0,
+                  68.0
+                ],
+                "avg_round": 17.04,
+                "r18_pct": 58.0,
+                "r20_pct": 44.0,
+                "r25_pct": 0.0,
+                "farm_pct": 18.0,
+                "max_farms": 0.22,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 28,
+                "draws": 0,
+                "losses": 22,
+                "wdl": "28-0-22",
+                "wr_pct": 56.0,
+                "wilson_ci95_pct": [
+                  42.31,
+                  68.84
+                ],
+                "boot_ci95_pct": [
+                  42.0,
+                  70.0
+                ],
+                "avg_round": 19.66,
+                "r18_pct": 98.0,
+                "r20_pct": 50.0,
+                "r25_pct": 0.0,
+                "farm_pct": 40.0,
+                "max_farms": 0.5,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 55,
+                "draws": 0,
+                "losses": 45,
+                "wdl": "55-0-45",
+                "wr_pct": 55.0,
+                "wilson_ci95_pct": [
+                  45.24,
+                  64.39
+                ],
+                "boot_ci95_pct": [
+                  45.0,
+                  64.0
+                ],
+                "avg_round": 18.35
+              }
+            }
+          },
+          "elapsed_s": 54.41,
+          "ood_ext15": {
+            "games": 1500,
+            "wins": 1348,
+            "draws": 1,
+            "losses": 151,
+            "wdl": "1348-1-151",
+            "wr_pct": 89.9,
+            "wilson_ci95_pct": [
+              88.27,
+              91.32
+            ],
+            "boot_ci95_pct": [
+              88.37,
+              91.4
+            ],
+            "avg_round": 14.93
+          }
+        },
+        "ood25": {
+          "suite": "ood25",
+          "seat": "P0",
+          "games_per_map_per_bot": 50,
+          "num_maps": 25,
+          "bots": [
+            "Grandmaster",
+            "ProFarm"
+          ],
+          "by_bot": {
+            "Grandmaster": {
+              "games": 1250,
+              "wins": 1077,
+              "draws": 0,
+              "losses": 173,
+              "wdl": "1077-0-173",
+              "wr_pct": 86.16,
+              "wilson_ci95_pct": [
+                84.13,
+                87.96
+              ],
+              "boot_ci95_pct": [
+                84.24,
+                88.08
+              ]
+            },
+            "ProFarm": {
+              "games": 1250,
+              "wins": 1032,
+              "draws": 1,
+              "losses": 217,
+              "wdl": "1032-1-217",
+              "wr_pct": 82.6,
+              "wilson_ci95_pct": [
+                80.4,
+                84.6
+              ],
+              "boot_ci95_pct": [
+                80.48,
+                84.72
+              ]
+            }
+          },
+          "total": {
+            "games": 2500,
+            "wins": 2109,
+            "draws": 1,
+            "losses": 390,
+            "wdl": "2109-1-390",
+            "wr_pct": 84.38,
+            "wilson_ci95_pct": [
+              82.9,
+              85.75
+            ],
+            "boot_ci95_pct": [
+              83.02,
+              85.78
+            ],
+            "avg_round": 15.21
+          },
+          "per_map": {
+            "indoor_pools": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.28,
+                "r18_pct": 22.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 12.28,
+                "r18_pct": 4.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 10.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 99,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "boot_ci95_pct": [
+                  97.0,
+                  100.0
+                ],
+                "avg_round": 13.28
+              }
+            },
+            "off_piste": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 13.38,
+                "r18_pct": 10.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 11.7,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 94,
+                "draws": 0,
+                "losses": 6,
+                "wdl": "94-0-6",
+                "wr_pct": 94.0,
+                "wilson_ci95_pct": [
+                  87.52,
+                  97.22
+                ],
+                "boot_ci95_pct": [
+                  89.0,
+                  98.0
+                ],
+                "avg_round": 12.54
+              }
+            },
+            "zen_garden": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.9,
+                "r18_pct": 16.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 0.0,
+                "max_farms": 0.0,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 47,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "47-0-3",
+                "wr_pct": 94.0,
+                "wilson_ci95_pct": [
+                  83.78,
+                  97.94
+                ],
+                "boot_ci95_pct": [
+                  86.0,
+                  100.0
+                ],
+                "avg_round": 12.66,
+                "r18_pct": 6.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 13.28
+              }
+            },
+            "mountain_pass": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.48,
+                "r18_pct": 26.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 15.26,
+                "r18_pct": 44.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 14.87
+              }
+            },
+            "hydro_dam": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.04,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 2.0,
+                "max_farms": 0.02,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.52,
+                "r18_pct": 26.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 10.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 99,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "boot_ci95_pct": [
+                  97.0,
+                  100.0
+                ],
+                "avg_round": 13.78
+              }
+            },
+            "shipwreck": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.24,
+                "r18_pct": 4.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 15.62,
+                "r18_pct": 46.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 36.0,
+                "max_farms": 0.42,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 100,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 14.43
+              }
+            },
+            "yin_yang": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 44,
+                "draws": 0,
+                "losses": 6,
+                "wdl": "44-0-6",
+                "wr_pct": 88.0,
+                "wilson_ci95_pct": [
+                  76.2,
+                  94.38
+                ],
+                "boot_ci95_pct": [
+                  78.0,
+                  96.0
+                ],
+                "avg_round": 15.24,
+                "r18_pct": 42.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 22.0,
+                "max_farms": 0.22,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 16.3,
+                "r18_pct": 64.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 28.0,
+                "max_farms": 0.34,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 90,
+                "draws": 0,
+                "losses": 10,
+                "wdl": "90-0-10",
+                "wr_pct": 90.0,
+                "wilson_ci95_pct": [
+                  82.56,
+                  94.48
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  95.0
+                ],
+                "avg_round": 15.77
+              }
+            },
+            "battle_river": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 28,
+                "draws": 0,
+                "losses": 22,
+                "wdl": "28-0-22",
+                "wr_pct": 56.0,
+                "wilson_ci95_pct": [
+                  42.31,
+                  68.84
+                ],
+                "boot_ci95_pct": [
+                  42.0,
+                  70.0
+                ],
+                "avg_round": 17.04,
+                "r18_pct": 50.0,
+                "r20_pct": 42.0,
+                "r25_pct": 4.0,
+                "farm_pct": 24.0,
+                "max_farms": 0.24,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 10,
+                "draws": 0,
+                "losses": 40,
+                "wdl": "10-0-40",
+                "wr_pct": 20.0,
+                "wilson_ci95_pct": [
+                  11.24,
+                  33.04
+                ],
+                "boot_ci95_pct": [
+                  10.0,
+                  32.0
+                ],
+                "avg_round": 20.08,
+                "r18_pct": 90.0,
+                "r20_pct": 84.0,
+                "r25_pct": 0.0,
+                "farm_pct": 50.0,
+                "max_farms": 0.64,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.08
+              },
+              "combined": {
+                "games": 100,
+                "wins": 38,
+                "draws": 0,
+                "losses": 62,
+                "wdl": "38-0-62",
+                "wr_pct": 38.0,
+                "wilson_ci95_pct": [
+                  29.1,
+                  47.79
+                ],
+                "boot_ci95_pct": [
+                  29.0,
+                  47.0
+                ],
+                "avg_round": 18.56
+              }
+            },
+            "bloon_circles": {
+              "category": "held_out_ood9",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 0,
+                "draws": 0,
+                "losses": 50,
+                "wdl": "0-0-50",
+                "wr_pct": 0.0,
+                "wilson_ci95_pct": [
+                  0.0,
+                  7.13
+                ],
+                "boot_ci95_pct": [
+                  0.0,
+                  0.0
+                ],
+                "avg_round": 19.24,
+                "r18_pct": 66.0,
+                "r20_pct": 64.0,
+                "r25_pct": 10.0,
+                "farm_pct": 50.0,
+                "max_farms": 0.56,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.06
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 1,
+                "draws": 0,
+                "losses": 49,
+                "wdl": "1-0-49",
+                "wr_pct": 2.0,
+                "wilson_ci95_pct": [
+                  0.35,
+                  10.5
+                ],
+                "boot_ci95_pct": [
+                  0.0,
+                  6.0
+                ],
+                "avg_round": 21.14,
+                "r18_pct": 84.0,
+                "r20_pct": 84.0,
+                "r25_pct": 18.0,
+                "farm_pct": 58.0,
+                "max_farms": 0.64,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.06
+              },
+              "combined": {
+                "games": 100,
+                "wins": 1,
+                "draws": 0,
+                "losses": 99,
+                "wdl": "1-0-99",
+                "wr_pct": 1.0,
+                "wilson_ci95_pct": [
+                  0.18,
+                  5.45
+                ],
+                "boot_ci95_pct": [
+                  0.0,
+                  3.0
+                ],
+                "avg_round": 20.19
+              }
+            },
+            "battle_park": {
+              "category": "held_out_ood25",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 30,
+                "draws": 0,
+                "losses": 20,
+                "wdl": "30-0-20",
+                "wr_pct": 60.0,
+                "wilson_ci95_pct": [
+                  46.18,
+                  72.39
+                ],
+                "boot_ci95_pct": [
+                  46.0,
+                  72.0
+                ],
+                "avg_round": 18.52,
+                "r18_pct": 64.0,
+                "r20_pct": 52.0,
+                "r25_pct": 10.0,
+                "farm_pct": 36.0,
+                "max_farms": 0.42,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.08
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 16,
+                "draws": 0,
+                "losses": 34,
+                "wdl": "16-0-34",
+                "wr_pct": 32.0,
+                "wilson_ci95_pct": [
+                  20.76,
+                  45.81
+                ],
+                "boot_ci95_pct": [
+                  20.0,
+                  44.0
+                ],
+                "avg_round": 20.64,
+                "r18_pct": 94.0,
+                "r20_pct": 68.0,
+                "r25_pct": 8.0,
+                "farm_pct": 50.0,
+                "max_farms": 0.58,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.04
+              },
+              "combined": {
+                "games": 100,
+                "wins": 46,
+                "draws": 0,
+                "losses": 54,
+                "wdl": "46-0-54",
+                "wr_pct": 46.0,
+                "wilson_ci95_pct": [
+                  36.56,
+                  55.74
+                ],
+                "boot_ci95_pct": [
+                  37.0,
+                  55.0
+                ],
+                "avg_round": 19.58
+              }
+            },
+            "ink_blot": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 13.16,
+                "r18_pct": 6.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 0.0,
+                "max_farms": 0.0,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.52,
+                "r18_pct": 20.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 14.0,
+                "max_farms": 0.14,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 99,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "boot_ci95_pct": [
+                  97.0,
+                  100.0
+                ],
+                "avg_round": 13.34
+              }
+            },
+            "mine": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 11.2,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 2.0,
+                "max_farms": 0.02,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 43,
+                "draws": 0,
+                "losses": 7,
+                "wdl": "43-0-7",
+                "wr_pct": 86.0,
+                "wilson_ci95_pct": [
+                  73.81,
+                  93.05
+                ],
+                "boot_ci95_pct": [
+                  76.0,
+                  94.0
+                ],
+                "avg_round": 11.32,
+                "r18_pct": 0.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 14.0,
+                "max_farms": 0.14,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 93,
+                "draws": 0,
+                "losses": 7,
+                "wdl": "93-0-7",
+                "wr_pct": 93.0,
+                "wilson_ci95_pct": [
+                  86.25,
+                  96.57
+                ],
+                "boot_ci95_pct": [
+                  88.0,
+                  98.0
+                ],
+                "avg_round": 11.26
+              }
+            },
+            "leaky_pipes": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.26,
+                "r18_pct": 4.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 14.42,
+                "r18_pct": 34.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 12.0,
+                "max_farms": 0.12,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 100,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.84
+              }
+            },
+            "temple": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.78,
+                "r18_pct": 14.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 16.34,
+                "r18_pct": 64.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 8.0,
+                "max_farms": 0.1,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.02
+              },
+              "combined": {
+                "games": 100,
+                "wins": 96,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "96-0-4",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  90.16,
+                  98.43
+                ],
+                "boot_ci95_pct": [
+                  92.0,
+                  99.0
+                ],
+                "avg_round": 15.06
+              }
+            },
+            "space_station": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 13.22,
+                "r18_pct": 4.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 14.36,
+                "r18_pct": 28.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 2.0,
+                "max_farms": 0.02,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 98,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "98-0-2",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  93.0,
+                  99.45
+                ],
+                "boot_ci95_pct": [
+                  95.0,
+                  100.0
+                ],
+                "avg_round": 13.79
+              }
+            },
+            "the_rift": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 14.22,
+                "r18_pct": 18.0,
+                "r20_pct": 6.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 40,
+                "draws": 1,
+                "losses": 9,
+                "wdl": "40-1-9",
+                "wr_pct": 81.0,
+                "wilson_ci95_pct": [
+                  68.08,
+                  89.5
+                ],
+                "boot_ci95_pct": [
+                  70.0,
+                  91.0
+                ],
+                "avg_round": 16.44,
+                "r18_pct": 56.0,
+                "r20_pct": 18.0,
+                "r25_pct": 0.0,
+                "farm_pct": 22.0,
+                "max_farms": 0.24,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 86,
+                "draws": 1,
+                "losses": 13,
+                "wdl": "86-1-13",
+                "wr_pct": 86.5,
+                "wilson_ci95_pct": [
+                  78.44,
+                  91.86
+                ],
+                "boot_ci95_pct": [
+                  80.0,
+                  93.0
+                ],
+                "avg_round": 15.33
+              }
+            },
+            "ice_flow": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.62,
+                "r18_pct": 26.0,
+                "r20_pct": 8.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.18,
+                "r18_pct": 24.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 96,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "96-0-4",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  90.16,
+                  98.43
+                ],
+                "boot_ci95_pct": [
+                  92.0,
+                  99.0
+                ],
+                "avg_round": 14.4
+              }
+            },
+            "wizard_s_keep": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 35,
+                "draws": 0,
+                "losses": 15,
+                "wdl": "35-0-15",
+                "wr_pct": 70.0,
+                "wilson_ci95_pct": [
+                  56.25,
+                  80.9
+                ],
+                "boot_ci95_pct": [
+                  58.0,
+                  82.0
+                ],
+                "avg_round": 16.7,
+                "r18_pct": 56.0,
+                "r20_pct": 14.0,
+                "r25_pct": 0.0,
+                "farm_pct": 18.0,
+                "max_farms": 0.18,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 33,
+                "draws": 0,
+                "losses": 17,
+                "wdl": "33-0-17",
+                "wr_pct": 66.0,
+                "wilson_ci95_pct": [
+                  52.15,
+                  77.56
+                ],
+                "boot_ci95_pct": [
+                  54.0,
+                  80.0
+                ],
+                "avg_round": 17.6,
+                "r18_pct": 68.0,
+                "r20_pct": 42.0,
+                "r25_pct": 0.0,
+                "farm_pct": 26.0,
+                "max_farms": 0.3,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 68,
+                "draws": 0,
+                "losses": 32,
+                "wdl": "68-0-32",
+                "wr_pct": 68.0,
+                "wilson_ci95_pct": [
+                  58.34,
+                  76.33
+                ],
+                "boot_ci95_pct": [
+                  59.0,
+                  77.0
+                ],
+                "avg_round": 17.15
+              }
+            },
+            "celtic_knot": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 47,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "47-0-3",
+                "wr_pct": 94.0,
+                "wilson_ci95_pct": [
+                  83.78,
+                  97.94
+                ],
+                "boot_ci95_pct": [
+                  86.0,
+                  100.0
+                ],
+                "avg_round": 14.0,
+                "r18_pct": 16.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 4.0,
+                "max_farms": 0.04,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 14.22,
+                "r18_pct": 24.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 0.0,
+                "max_farms": 0.0,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 14.11
+              }
+            },
+            "snowy_castle": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 50,
+                "draws": 0,
+                "losses": 0,
+                "wdl": "50-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  92.87,
+                  100.0
+                ],
+                "boot_ci95_pct": [
+                  100.0,
+                  100.0
+                ],
+                "avg_round": 13.42,
+                "r18_pct": 8.0,
+                "r20_pct": 0.0,
+                "r25_pct": 0.0,
+                "farm_pct": 6.0,
+                "max_farms": 0.06,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 16.68,
+                "r18_pct": 70.0,
+                "r20_pct": 4.0,
+                "r25_pct": 0.0,
+                "farm_pct": 26.0,
+                "max_farms": 0.26,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 96,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "96-0-4",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  90.16,
+                  98.43
+                ],
+                "boot_ci95_pct": [
+                  92.0,
+                  99.0
+                ],
+                "avg_round": 15.05
+              }
+            },
+            "wattle_resorts": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 39,
+                "draws": 0,
+                "losses": 11,
+                "wdl": "39-0-11",
+                "wr_pct": 78.0,
+                "wilson_ci95_pct": [
+                  64.76,
+                  87.25
+                ],
+                "boot_ci95_pct": [
+                  66.0,
+                  88.0
+                ],
+                "avg_round": 15.96,
+                "r18_pct": 46.0,
+                "r20_pct": 20.0,
+                "r25_pct": 0.0,
+                "farm_pct": 10.0,
+                "max_farms": 0.12,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 15.08,
+                "r18_pct": 40.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 20.0,
+                "max_farms": 0.22,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 88,
+                "draws": 0,
+                "losses": 12,
+                "wdl": "88-0-12",
+                "wr_pct": 88.0,
+                "wilson_ci95_pct": [
+                  80.19,
+                  93.0
+                ],
+                "boot_ci95_pct": [
+                  81.0,
+                  94.0
+                ],
+                "avg_round": 15.52
+              }
+            },
+            "bottomless_pit": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.46,
+                "r18_pct": 24.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 16.0,
+                "max_farms": 0.16,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 42,
+                "draws": 0,
+                "losses": 8,
+                "wdl": "42-0-8",
+                "wr_pct": 84.0,
+                "wilson_ci95_pct": [
+                  71.49,
+                  91.66
+                ],
+                "boot_ci95_pct": [
+                  74.0,
+                  94.0
+                ],
+                "avg_round": 17.92,
+                "r18_pct": 78.0,
+                "r20_pct": 26.0,
+                "r25_pct": 0.0,
+                "farm_pct": 54.0,
+                "max_farms": 0.6,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 90,
+                "draws": 0,
+                "losses": 10,
+                "wdl": "90-0-10",
+                "wr_pct": 90.0,
+                "wilson_ci95_pct": [
+                  82.56,
+                  94.48
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  95.0
+                ],
+                "avg_round": 16.19
+              }
+            },
+            "dungeon": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 43,
+                "draws": 0,
+                "losses": 7,
+                "wdl": "43-0-7",
+                "wr_pct": 86.0,
+                "wilson_ci95_pct": [
+                  73.81,
+                  93.05
+                ],
+                "boot_ci95_pct": [
+                  76.0,
+                  94.0
+                ],
+                "avg_round": 14.14,
+                "r18_pct": 16.0,
+                "r20_pct": 12.0,
+                "r25_pct": 0.0,
+                "farm_pct": 14.0,
+                "max_farms": 0.16,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 46,
+                "draws": 0,
+                "losses": 4,
+                "wdl": "46-0-4",
+                "wr_pct": 92.0,
+                "wilson_ci95_pct": [
+                  81.16,
+                  96.85
+                ],
+                "boot_ci95_pct": [
+                  84.0,
+                  98.0
+                ],
+                "avg_round": 15.58,
+                "r18_pct": 44.0,
+                "r20_pct": 8.0,
+                "r25_pct": 0.0,
+                "farm_pct": 44.0,
+                "max_farms": 0.64,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 89,
+                "draws": 0,
+                "losses": 11,
+                "wdl": "89-0-11",
+                "wr_pct": 89.0,
+                "wilson_ci95_pct": [
+                  81.37,
+                  93.75
+                ],
+                "boot_ci95_pct": [
+                  83.0,
+                  95.0
+                ],
+                "avg_round": 14.86
+              }
+            },
+            "treasure_hunt": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 48,
+                "draws": 0,
+                "losses": 2,
+                "wdl": "48-0-2",
+                "wr_pct": 96.0,
+                "wilson_ci95_pct": [
+                  86.54,
+                  98.9
+                ],
+                "boot_ci95_pct": [
+                  90.0,
+                  100.0
+                ],
+                "avg_round": 14.18,
+                "r18_pct": 18.0,
+                "r20_pct": 8.0,
+                "r25_pct": 0.0,
+                "farm_pct": 20.0,
+                "max_farms": 0.2,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 49,
+                "draws": 0,
+                "losses": 1,
+                "wdl": "49-0-1",
+                "wr_pct": 98.0,
+                "wilson_ci95_pct": [
+                  89.5,
+                  99.65
+                ],
+                "boot_ci95_pct": [
+                  94.0,
+                  100.0
+                ],
+                "avg_round": 17.36,
+                "r18_pct": 80.0,
+                "r20_pct": 2.0,
+                "r25_pct": 0.0,
+                "farm_pct": 40.0,
+                "max_farms": 0.44,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 97,
+                "draws": 0,
+                "losses": 3,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "boot_ci95_pct": [
+                  93.0,
+                  100.0
+                ],
+                "avg_round": 15.77
+              }
+            },
+            "mayan_temple": {
+              "category": "held_out_extended",
+              "seat": "P0",
+              "gm": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 27,
+                "draws": 0,
+                "losses": 23,
+                "wdl": "27-0-23",
+                "wr_pct": 54.0,
+                "wilson_ci95_pct": [
+                  40.4,
+                  67.03
+                ],
+                "boot_ci95_pct": [
+                  40.0,
+                  68.0
+                ],
+                "avg_round": 17.04,
+                "r18_pct": 58.0,
+                "r20_pct": 44.0,
+                "r25_pct": 0.0,
+                "farm_pct": 18.0,
+                "max_farms": 0.22,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "pf": {
+                "seat": "P0",
+                "games": 50,
+                "wins": 28,
+                "draws": 0,
+                "losses": 22,
+                "wdl": "28-0-22",
+                "wr_pct": 56.0,
+                "wilson_ci95_pct": [
+                  42.31,
+                  68.84
+                ],
+                "boot_ci95_pct": [
+                  42.0,
+                  70.0
+                ],
+                "avg_round": 19.66,
+                "r18_pct": 98.0,
+                "r20_pct": 50.0,
+                "r25_pct": 0.0,
+                "farm_pct": 40.0,
+                "max_farms": 0.5,
+                "max_20": 0.0,
+                "upg_farm_p1": 0.0
+              },
+              "combined": {
+                "games": 100,
+                "wins": 55,
+                "draws": 0,
+                "losses": 45,
+                "wdl": "55-0-45",
+                "wr_pct": 55.0,
+                "wilson_ci95_pct": [
+                  45.24,
+                  64.39
+                ],
+                "boot_ci95_pct": [
+                  45.0,
+                  64.0
+                ],
+                "avg_round": 18.35
+              }
+            }
+          },
+          "elapsed_s": 6.37,
+          "ood9": {
+            "games": 900,
+            "wins": 715,
+            "draws": 0,
+            "losses": 185,
+            "wdl": "715-0-185",
+            "wr_pct": 79.44,
+            "wilson_ci95_pct": [
+              76.68,
+              81.96
+            ],
+            "boot_ci95_pct": [
+              76.89,
+              82.11
+            ]
+          },
+          "ood8": {
+            "games": 800,
+            "wins": 714,
+            "draws": 0,
+            "losses": 86,
+            "wdl": "714-0-86",
+            "wr_pct": 89.25,
+            "wilson_ci95_pct": [
+              86.91,
+              91.21
+            ],
+            "boot_ci95_pct": [
+              87.12,
+              91.38
+            ]
+          },
+          "ood7": {
+            "games": 700,
+            "wins": 676,
+            "draws": 0,
+            "losses": 24,
+            "wdl": "676-0-24",
+            "wr_pct": 96.57,
+            "wilson_ci95_pct": [
+              94.95,
+              97.69
+            ],
+            "boot_ci95_pct": [
+              95.14,
+              97.86
+            ]
+          },
+          "battle_river": {
+            "games": 100,
+            "wins": 38,
+            "draws": 0,
+            "losses": 62,
+            "wdl": "38-0-62",
+            "wr_pct": 38.0,
+            "wilson_ci95_pct": [
+              29.1,
+              47.79
+            ],
+            "boot_ci95_pct": [
+              29.0,
+              47.0
+            ],
+            "avg_round": 18.56
+          },
+          "bloon_circles": {
+            "games": 100,
+            "wins": 1,
+            "draws": 0,
+            "losses": 99,
+            "wdl": "1-0-99",
+            "wr_pct": 1.0,
+            "wilson_ci95_pct": [
+              0.18,
+              5.45
+            ],
+            "boot_ci95_pct": [
+              0.0,
+              3.0
+            ],
+            "avg_round": 20.19
+          },
+          "battle_park": {
+            "games": 100,
+            "wins": 46,
+            "draws": 0,
+            "losses": 54,
+            "wdl": "46-0-54",
+            "wr_pct": 46.0,
+            "wilson_ci95_pct": [
+              36.56,
+              55.74
+            ],
+            "boot_ci95_pct": [
+              37.0,
+              55.0
+            ],
+            "avg_round": 19.58
+          },
+          "ood_ext15": {
+            "games": 1500,
+            "wins": 1348,
+            "draws": 1,
+            "losses": 151,
+            "wdl": "1348-1-151",
+            "wr_pct": 89.9,
+            "wilson_ci95_pct": [
+              88.27,
+              91.32
+            ],
+            "boot_ci95_pct": [
+              88.37,
+              91.43
+            ]
+          },
+          "ood25": {
+            "games": 2500,
+            "wins": 2109,
+            "draws": 1,
+            "losses": 390,
+            "wdl": "2109-1-390",
+            "wr_pct": 84.38,
+            "wilson_ci95_pct": [
+              82.9,
+              85.75
+            ],
+            "boot_ci95_pct": [
+              83.02,
+              85.78
+            ],
+            "avg_round": 15.21
+          }
+        },
+        "dfa_ref": {
+          "suite": "dfa_ref",
+          "bot_mode": 26,
+          "seat": "P0",
+          "seat_note": "Subject plays seat=P0 vs native Rust DfaReferenceBot (mode=26) as P1 (non-mirrored).",
+          "per_map": {
+            "offside": {
+              "seat": "P0",
+              "games": 400,
+              "wins": 282,
+              "draws": 0,
+              "losses": 118,
+              "wdl": "282-0-118",
+              "wr_pct": 70.5,
+              "wilson_ci95_pct": [
+                65.85,
+                74.76
+              ],
+              "boot_ci95_pct": [
+                66.0,
+                75.0
+              ],
+              "avg_round": 15.96,
+              "r18_pct": 40.5,
+              "r20_pct": 4.0,
+              "r25_pct": 0.0,
+              "farm_pct": 2.75,
+              "max_farms": 0.028,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.0,
+              "in_pool": true
+            },
+            "concrete_alley": {
+              "seat": "P0",
+              "games": 100,
+              "wins": 49,
+              "draws": 0,
+              "losses": 51,
+              "wdl": "49-0-51",
+              "wr_pct": 49.0,
+              "wilson_ci95_pct": [
+                39.42,
+                58.65
+              ],
+              "boot_ci95_pct": [
+                39.0,
+                59.0
+              ],
+              "avg_round": 19.46,
+              "r18_pct": 96.0,
+              "r20_pct": 64.0,
+              "r25_pct": 0.0,
+              "farm_pct": 13.0,
+              "max_farms": 0.14,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.01,
+              "in_pool": true
+            },
+            "water_hazard": {
+              "seat": "P0",
+              "games": 100,
+              "wins": 61,
+              "draws": 0,
+              "losses": 39,
+              "wdl": "61-0-39",
+              "wr_pct": 61.0,
+              "wilson_ci95_pct": [
+                51.2,
+                69.98
+              ],
+              "boot_ci95_pct": [
+                51.0,
+                71.0
+              ],
+              "avg_round": 18.26,
+              "r18_pct": 86.0,
+              "r20_pct": 24.0,
+              "r25_pct": 0.0,
+              "farm_pct": 5.0,
+              "max_farms": 0.06,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.0,
+              "in_pool": true
+            },
+            "battle_park": {
+              "seat": "P0",
+              "games": 100,
+              "wins": 49,
+              "draws": 0,
+              "losses": 51,
+              "wdl": "49-0-51",
+              "wr_pct": 49.0,
+              "wilson_ci95_pct": [
+                39.42,
+                58.65
+              ],
+              "boot_ci95_pct": [
+                39.0,
+                59.0
+              ],
+              "avg_round": 22.29,
+              "r18_pct": 89.0,
+              "r20_pct": 84.0,
+              "r25_pct": 41.0,
+              "farm_pct": 24.0,
+              "max_farms": 0.26,
+              "max_20": 0.01,
+              "upg_farm_p1": 0.12,
+              "in_pool": false
+            }
+          },
+          "elapsed_s": 13.5
+        },
+        "gauntlet": {
+          "suite": "gauntlet",
+          "seat": "P0",
+          "map": "offside",
+          "games_per_bot": 200,
+          "macro_wr_pct": 97.2,
+          "games": 2000,
+          "wins": 1944,
+          "draws": 0,
+          "losses": 56,
+          "wdl": "1944-0-56",
+          "wr_pct": 97.2,
+          "wilson_ci95_pct": [
+            96.38,
+            97.84
+          ],
+          "boot_ci95_pct": [
+            96.5,
+            97.9
+          ],
+          "worst_bot": "GreedyBot",
+          "worst_bot_wr_pct": 87.0,
+          "best_bot": "HFI",
+          "best_bot_wr_pct": 100.0,
+          "avg_round": 15.96,
+          "r18_pct": 55.55,
+          "r20_pct": 1.2,
+          "farm_pct": 5.9,
+          "max_20": 0.0,
+          "upg_farm_p1": 0.006,
+          "per_bot": {
+            "Grandmaster": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 198,
+              "draws": 0,
+              "losses": 2,
+              "wdl": "198-0-2",
+              "wr_pct": 99.0,
+              "wilson_ci95_pct": [
+                96.43,
+                99.73
+              ],
+              "boot_ci95_pct": [
+                97.5,
+                100.0
+              ],
+              "avg_round": 13.11,
+              "r18_pct": 1.5,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "farm_pct": 14.5,
+              "max_farms": 0.145,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.005
+            },
+            "GreedyBot": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 174,
+              "draws": 0,
+              "losses": 26,
+              "wdl": "174-0-26",
+              "wr_pct": 87.0,
+              "wilson_ci95_pct": [
+                81.63,
+                90.97
+              ],
+              "boot_ci95_pct": [
+                82.0,
+                91.5
+              ],
+              "avg_round": 13.96,
+              "r18_pct": 18.0,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "farm_pct": 12.0,
+              "max_farms": 0.12,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.0
+            },
+            "ProFarm": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 199,
+              "draws": 0,
+              "losses": 1,
+              "wdl": "199-0-1",
+              "wr_pct": 99.5,
+              "wilson_ci95_pct": [
+                97.22,
+                99.91
+              ],
+              "boot_ci95_pct": [
+                98.5,
+                100.0
+              ],
+              "avg_round": 14.79,
+              "r18_pct": 35.0,
+              "r20_pct": 0.5,
+              "r25_pct": 0.0,
+              "farm_pct": 15.0,
+              "max_farms": 0.17,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.015
+            },
+            "FarmAllOut": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 184,
+              "draws": 0,
+              "losses": 16,
+              "wdl": "184-0-16",
+              "wr_pct": 92.0,
+              "wilson_ci95_pct": [
+                87.4,
+                95.02
+              ],
+              "boot_ci95_pct": [
+                88.0,
+                95.5
+              ],
+              "avg_round": 14.42,
+              "r18_pct": 28.0,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "farm_pct": 12.5,
+              "max_farms": 0.135,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.01
+            },
+            "NFM": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 198,
+              "draws": 0,
+              "losses": 2,
+              "wdl": "198-0-2",
+              "wr_pct": 99.0,
+              "wilson_ci95_pct": [
+                96.43,
+                99.73
+              ],
+              "boot_ci95_pct": [
+                97.5,
+                100.0
+              ],
+              "avg_round": 17.77,
+              "r18_pct": 94.5,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "farm_pct": 2.0,
+              "max_farms": 0.025,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.01
+            },
+            "HFI": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 200,
+              "draws": 0,
+              "losses": 0,
+              "wdl": "200-0-0",
+              "wr_pct": 100.0,
+              "wilson_ci95_pct": [
+                98.12,
+                100.0
+              ],
+              "boot_ci95_pct": [
+                100.0,
+                100.0
+              ],
+              "avg_round": 13.79,
+              "r18_pct": 2.0,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "farm_pct": 0.0,
+              "max_farms": 0.0,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.0
+            },
+            "NFI": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 199,
+              "draws": 0,
+              "losses": 1,
+              "wdl": "199-0-1",
+              "wr_pct": 99.5,
+              "wilson_ci95_pct": [
+                97.22,
+                99.91
+              ],
+              "boot_ci95_pct": [
+                98.5,
+                100.0
+              ],
+              "avg_round": 17.98,
+              "r18_pct": 96.0,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "farm_pct": 0.0,
+              "max_farms": 0.0,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.0
+            },
+            "TFW": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 193,
+              "draws": 0,
+              "losses": 7,
+              "wdl": "193-0-7",
+              "wr_pct": 96.5,
+              "wilson_ci95_pct": [
+                92.95,
+                98.29
+              ],
+              "boot_ci95_pct": [
+                93.5,
+                99.0
+              ],
+              "avg_round": 18.09,
+              "r18_pct": 87.0,
+              "r20_pct": 11.0,
+              "r25_pct": 0.0,
+              "farm_pct": 1.5,
+              "max_farms": 0.015,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.02
+            },
+            "CBM": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 199,
+              "draws": 0,
+              "losses": 1,
+              "wdl": "199-0-1",
+              "wr_pct": 99.5,
+              "wilson_ci95_pct": [
+                97.22,
+                99.91
+              ],
+              "boot_ci95_pct": [
+                98.5,
+                100.0
+              ],
+              "avg_round": 17.86,
+              "r18_pct": 96.5,
+              "r20_pct": 0.5,
+              "r25_pct": 0.0,
+              "farm_pct": 1.5,
+              "max_farms": 0.025,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.0
+            },
+            "NIV": {
+              "seat": "P0",
+              "games": 200,
+              "wins": 200,
+              "draws": 0,
+              "losses": 0,
+              "wdl": "200-0-0",
+              "wr_pct": 100.0,
+              "wilson_ci95_pct": [
+                98.12,
+                100.0
+              ],
+              "boot_ci95_pct": [
+                100.0,
+                100.0
+              ],
+              "avg_round": 17.86,
+              "r18_pct": 97.0,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "farm_pct": 0.0,
+              "max_farms": 0.0,
+              "max_20": 0.0,
+              "upg_farm_p1": 0.0
+            }
+          },
+          "elapsed_s": 19.99
+        },
+        "v4_heldout": {
+          "suite": "v4_heldout",
+          "seat": "mirrored_paired",
+          "games_per_opponent": 400,
+          "ho3_mean_score_pct": 95.21,
+          "ho3_mean_abs_seat_skew_pp": 0.92,
+          "baked_w_score_pct": 99.25,
+          "matches": {
+            "c3_t128_fork25": {
+              "seat": "mirrored_paired",
+              "games": 400,
+              "n_pairs": 200,
+              "wins": 383,
+              "draws": 1,
+              "losses": 16,
+              "wdl": "383-1-16",
+              "score_pct": 95.88,
+              "paired_ci95_pct": [
+                93.88,
+                97.62
+              ],
+              "wilson_ci95_pct": [
+                93.45,
+                97.43
+              ],
+              "as_p0_wr_pct": 95.25,
+              "as_p1_wr_pct": 96.5,
+              "seat_skew_pp": -1.25,
+              "seat_skew_z": -0.629,
+              "avg_round": 13.12,
+              "r18_pct": 1.5,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "smfc_per_g": 0.0,
+              "smfc_games_pct": 0.0,
+              "gz_per_g": 0.0,
+              "gz_games_pct": 0.0,
+              "v5_farm_pct": 12.0,
+              "opp_farm_pct": 100.0,
+              "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_phase2_c3\\c3_t128_fork25\\spatial_latest.pt",
+              "is_canary": false
+            },
+            "c3_post_e2_cross_t128": {
+              "seat": "mirrored_paired",
+              "games": 400,
+              "n_pairs": 200,
+              "wins": 382,
+              "draws": 0,
+              "losses": 18,
+              "wdl": "382-0-18",
+              "score_pct": 95.5,
+              "paired_ci95_pct": [
+                93.25,
+                97.5
+              ],
+              "wilson_ci95_pct": [
+                93.0,
+                97.13
+              ],
+              "as_p0_wr_pct": 95.0,
+              "as_p1_wr_pct": 96.0,
+              "seat_skew_pp": -1.0,
+              "seat_skew_z": -0.482,
+              "avg_round": 15.96,
+              "r18_pct": 40.0,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "smfc_per_g": 0.0,
+              "smfc_games_pct": 0.0,
+              "gz_per_g": 0.0,
+              "gz_games_pct": 0.0,
+              "v5_farm_pct": 10.5,
+              "opp_farm_pct": 100.0,
+              "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_phase2_c3\\c3_post_e2_cross_t128\\spatial_latest.pt",
+              "is_canary": false
+            },
+            "s1_stage2_unlocked": {
+              "seat": "mirrored_paired",
+              "games": 400,
+              "n_pairs": 200,
+              "wins": 377,
+              "draws": 0,
+              "losses": 23,
+              "wdl": "377-0-23",
+              "score_pct": 94.25,
+              "paired_ci95_pct": [
+                91.75,
+                96.5
+              ],
+              "wilson_ci95_pct": [
+                91.52,
+                96.14
+              ],
+              "as_p0_wr_pct": 94.5,
+              "as_p1_wr_pct": 94.0,
+              "seat_skew_pp": 0.5,
+              "seat_skew_z": 0.215,
+              "avg_round": 13.85,
+              "r18_pct": 1.25,
+              "r20_pct": 0.0,
+              "r25_pct": 0.0,
+              "smfc_per_g": 0.0,
+              "smfc_games_pct": 0.0,
+              "gz_per_g": 0.0,
+              "gz_games_pct": 0.0,
+              "v5_farm_pct": 7.0,
+              "opp_farm_pct": 100.0,
+              "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v4_rushlock\\s1_stage2_unlocked\\spatial_latest.pt",
+              "is_canary": false
+            },
+            "baked_W": {
+              "seat": "mirrored_paired",
+              "games": 400,
+              "n_pairs": 200,
+              "wins": 397,
+              "draws": 0,
+              "losses": 3,
+              "wdl": "397-0-3",
+              "score_pct": 99.25,
+              "paired_ci95_pct": [
+                98.25,
+                100.0
+              ],
+              "wilson_ci95_pct": [
+                97.82,
+                99.74
+              ],
+              "as_p0_wr_pct": 100.0,
+              "as_p1_wr_pct": 98.5,
+              "seat_skew_pp": 1.5,
+              "seat_skew_z": 1.739,
+              "avg_round": 15.17,
+              "r18_pct": 31.5,
+              "r20_pct": 2.25,
+              "r25_pct": 0.0,
+              "smfc_per_g": 0.01,
+              "smfc_games_pct": 1.0,
+              "gz_per_g": 0.0,
+              "gz_games_pct": 0.0,
+              "v5_farm_pct": 2.8,
+              "opp_farm_pct": 100.0,
+              "v4_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_step0\\v4_bc_weighted_baked.pt",
+              "is_canary": true
+            }
+          },
+          "elapsed_s": 53.18
+        },
+        "forks": {
+          "suite": "forks",
+          "seat": "mirrored_paired",
+          "archive": "data/fork_archives/offside_v2026_4_r16_28_eval.btdbarch",
+          "n_snaps": 200,
+          "games_per_opponent": 400,
+          "mirror_balanced_pairs": 100,
+          "stratum_counts": {
+            "R16-18": 50,
+            "R19-21": 50,
+            "R22-24": 50,
+            "R25-28": 50
+          },
+          "opponents": {
+            "c3_t256_fork25": {
+              "seat": "mirrored_paired",
+              "games": 400,
+              "n_pairs": 200,
+              "wins": 136,
+              "draws": 0,
+              "losses": 264,
+              "wdl": "136-0-264",
+              "score_pct": 34.0,
+              "paired_ci95_pct": [
+                29.25,
+                39.0
+              ],
+              "wilson_ci95_pct": [
+                29.53,
+                38.77
+              ],
+              "as_p0_wr_pct": 36.0,
+              "as_p1_wr_pct": 32.0,
+              "seat_skew_pp": 4.0,
+              "seat_skew_z": 0.844,
+              "avg_round": 24.12,
+              "r18_pct": 81.5,
+              "r20_pct": 74.25,
+              "r25_pct": 53.0,
+              "smfc_per_g": 5.345,
+              "smfc_games_pct": 78.2,
+              "gz_per_g": 0.107,
+              "gz_games_pct": 9.2,
+              "v5_farm_pct": 90.8,
+              "opp_farm_pct": 90.5,
+              "opp_arch": "v4_spatial",
+              "opp_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_phase2_c3\\c3_t256_fork25\\spatial_latest.pt"
+            },
+            "v5_randlock_anchor": {
+              "seat": "mirrored_paired",
+              "games": 400,
+              "n_pairs": 200,
+              "wins": 97,
+              "draws": 0,
+              "losses": 303,
+              "wdl": "97-0-303",
+              "score_pct": 24.25,
+              "paired_ci95_pct": [
+                19.75,
+                29.0
+              ],
+              "wilson_ci95_pct": [
+                20.31,
+                28.68
+              ],
+              "as_p0_wr_pct": 23.5,
+              "as_p1_wr_pct": 25.0,
+              "seat_skew_pp": -1.5,
+              "seat_skew_z": -0.35,
+              "avg_round": 24.18,
+              "r18_pct": 82.25,
+              "r20_pct": 77.5,
+              "r25_pct": 55.5,
+              "smfc_per_g": 5.015,
+              "smfc_games_pct": 77.5,
+              "gz_per_g": 0.058,
+              "gz_games_pct": 5.0,
+              "opp_arch": "v5",
+              "opp_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v5_nash_psro_r8\\v5_randlock_anchor\\latest.pt"
+            }
+          },
+          "elapsed_s": 22.8
+        }
+      }
+    }
+  ]
+}

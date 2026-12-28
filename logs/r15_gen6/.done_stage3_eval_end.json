@@ -1,0 +1,7 @@
+{
+  "tag": "stage3_eval_end",
+  "completed_utc": "2026-12-27T05:04:30Z",
+  "elapsed_s": 2305.1,
+  "end_minimax_wr_pct": 77.2644,
+  "end_basin_floored_wr_pct": 79.2644
+}

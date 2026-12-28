@@ -1,0 +1,50 @@
+{
+  "schema": "v5_fork_stages_v1",
+  "description": "Stage-6.2 Anti-Rush 3-archive fork curriculum: R12-R14 Anti-Rush + v2026.4 R16-R28 + v2026.5 R18-R28 BRF/GZ, annealing prob 0.35 -> 0.25 over U0..U250 and held at 0.25 through U750.",
+  "stages": [
+    {
+      "name": "s6_antirush_anneal",
+      "start_upd": 0,
+      "end_upd": 250,
+      "schedule": "linear",
+      "prob_start": 0.35,
+      "prob_end": 0.25,
+      "archives": [
+        {
+          "path": "data/fork_archives/offside_v2026_5_r12_14_antirush_train.btdbarch",
+          "weight": 0.3333333333333333
+        },
+        {
+          "path": "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+          "weight": 0.3333333333333333
+        },
+        {
+          "path": "data/fork_archives/offside_v2026_5_r18_28_brf_gz_train.btdbarch",
+          "weight": 0.3333333333333333
+        }
+      ]
+    },
+    {
+      "name": "s6_antirush_hold",
+      "start_upd": 250,
+      "end_upd": 2000,
+      "schedule": "linear",
+      "prob_start": 0.25,
+      "prob_end": 0.25,
+      "archives": [
+        {
+          "path": "data/fork_archives/offside_v2026_5_r12_14_antirush_train.btdbarch",
+          "weight": 0.3333333333333333
+        },
+        {
+          "path": "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+          "weight": 0.3333333333333333
+        },
+        {
+          "path": "data/fork_archives/offside_v2026_5_r18_28_brf_gz_train.btdbarch",
+          "weight": 0.3333333333333333
+        }
+      ]
+    }
+  ]
+}

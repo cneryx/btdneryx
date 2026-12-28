@@ -1,0 +1,116 @@
+{
+  "timestamp_utc": "2026-12-28T03:37:34Z",
+  "schema": "v5_nash_payoff_v1",
+  "env": {
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends"
+  },
+  "meta": {
+    "phase": "offside_farm_s3_m6_target_nash",
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "games_per_pair": 400,
+    "solver": "simplex_lp",
+    "paths": {
+      "farm_s3_macro": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s3/m6_target_league/farm_s3_macro.pt",
+      "farm_s3_combat": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s3/m6_target_league/farm_s3_combat.pt"
+    },
+    "roles": {
+      "farm_s3_macro": "main",
+      "farm_s3_combat": "main"
+    }
+  },
+  "checkpoints": [
+    {
+      "meta": {
+        "label": "farm_s3_macro",
+        "path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s3/m6_target_league/farm_s3_macro.pt"
+      }
+    },
+    {
+      "meta": {
+        "label": "farm_s3_combat",
+        "path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s3/m6_target_league/farm_s3_combat.pt"
+      }
+    }
+  ],
+  "h2h": {
+    "games_per_pair": 400,
+    "matrix": {
+      "farm_s3_macro": {
+        "farm_s3_combat": {
+          "completed": 400,
+          "a_wins": 179,
+          "draws": 0,
+          "b_wins": 221,
+          "wr_pct": 44.75,
+          "ci_lo_pct": 39.75,
+          "ci_hi_pct": 49.75,
+          "avg_round": 25.76,
+          "r20_pct": 85.5,
+          "a_as_p0_wr_pct": 46.5,
+          "a_as_p1_wr_pct": 43.0,
+          "seat_skew_pp": 3.5,
+          "seat_skew_z": 0.704
+        }
+      },
+      "farm_s3_combat": {
+        "farm_s3_macro": {
+          "completed": 400,
+          "a_wins": 221,
+          "draws": 0,
+          "b_wins": 179,
+          "wr_pct": 55.25,
+          "ci_lo_pct": 50.25,
+          "ci_hi_pct": 60.25,
+          "avg_round": 25.76,
+          "r20_pct": 85.5,
+          "a_as_p0_wr_pct": 57.0,
+          "a_as_p1_wr_pct": 53.5,
+          "seat_skew_pp": 3.5,
+          "seat_skew_z": 0.704
+        }
+      }
+    },
+    "pairs": [
+      {
+        "a": "farm_s3_macro",
+        "b": "farm_s3_combat",
+        "completed": 400,
+        "a_wins": 179,
+        "draws": 0,
+        "b_wins": 221,
+        "wr_pct": 44.75,
+        "ci_lo_pct": 39.75,
+        "ci_hi_pct": 49.75,
+        "avg_round": 25.76,
+        "r20_pct": 85.5,
+        "a_as_p0_wr_pct": 46.5,
+        "a_as_p1_wr_pct": 43.0,
+        "seat_skew_pp": 3.5,
+        "seat_skew_z": 0.704
+      }
+    ],
+    "seat_skew": {
+      "max_abs_pp": 3.5,
+      "mean_abs_pp": 3.5,
+      "mean_signed_pp": 3.5,
+      "n_pairs": 1
+    },
+    "nash": {
+      "solver": "simplex_lp",
+      "game_value": 0.0,
+      "max_exploitability": 0.0,
+      "exploitability_wr_units": 0.0,
+      "eff_support": 1.0,
+      "weights": {
+        "farm_s3_macro": 0.0,
+        "farm_s3_combat": 1.0
+      },
+      "expected_wr_vs_nash_pct": {
+        "farm_s3_macro": 44.75,
+        "farm_s3_combat": 50.0
+      }
+    }
+  }
+}

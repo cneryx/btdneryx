@@ -1,0 +1,17 @@
+{
+  "tag": "pre20_p2_foundation_u0650_pre20_p2",
+  "completed_utc": "2026-12-28T12:48:15Z",
+  "timestamp_utc": "2026-12-28T12:48:15Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_foundation\\ckpt_u650.pt",
+  "games": 100,
+  "bot_mode": 26,
+  "wr_pct": 94.0,
+  "pre20_p2_per_g": 0.78,
+  "pre20_p2_games_pct": 62.0,
+  "sub_brf_p2_per_g": 3.23,
+  "sub_brf_p2_games_pct": 100.0,
+  "brf_p2_per_g": 0.0,
+  "peak_20_per_g": 2.34,
+  "peak_30_per_g": 0.5,
+  "elapsed_s": 9.4
+}

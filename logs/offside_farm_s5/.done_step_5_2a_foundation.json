@@ -1,0 +1,62 @@
+{
+  "tag": "step_5_2a_foundation",
+  "completed_utc": "2026-12-28T12:48:41Z",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "train_elapsed_s": 1158.7,
+  "train_meta_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s5\\meta_s5_foundation.json",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_foundation\\ckpt_u650.pt",
+  "fast_summary": {
+    "fast_passed": 8,
+    "fast_total": 11,
+    "seed_passed": 3,
+    "seed_total": 4,
+    "early_farm_pct": 100.0,
+    "farm_pct": 100.0,
+    "max_20_plus": 1.493,
+    "conv_ratio": 0.546,
+    "upg_farm_p1": 4.687,
+    "first_20_r": 6.44,
+    "second_20_r": 9.96,
+    "peak_30_r18": 0.137,
+    "peak_42_r22": 0.0,
+    "sell_def_pct": 79.73,
+    "smfc_per_g": 0.868,
+    "gz_per_g": 0.0,
+    "dfa_ref_wr": 92.0,
+    "r13_pun_wr": 95.0,
+    "m3_macro_wr": 87.0,
+    "m3_c3_wr": 71.0,
+    "m4_mean_wr": 59.25,
+    "m4_farmed_wr": 59.05,
+    "m4_farmed_rate": 99.5,
+    "m5_randlock_wr": 40.0,
+    "m5_smfc": 6.48,
+    "m5_gz": 0.05,
+    "m5_peak_30": 1.033,
+    "m5_peak_42": 0.052,
+    "m5_net_brf": 0.0
+  },
+  "pre20_p2": {
+    "timestamp_utc": "2026-12-28T12:48:15Z",
+    "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_foundation\\ckpt_u650.pt",
+    "games": 100,
+    "bot_mode": 26,
+    "wr_pct": 94.0,
+    "pre20_p2_per_g": 0.78,
+    "pre20_p2_games_pct": 62.0,
+    "sub_brf_p2_per_g": 3.23,
+    "sub_brf_p2_games_pct": 100.0,
+    "brf_p2_per_g": 0.0,
+    "peak_20_per_g": 2.34,
+    "peak_30_per_g": 0.5,
+    "elapsed_s": 9.4
+  },
+  "vs_r16_s6_100g": {
+    "wr_pct": 13.0,
+    "wdl": "13-0-87"
+  },
+  "vs_exp_r16_self_100g": {
+    "wr_pct": 29.0,
+    "wdl": "29-0-71"
+  }
+}

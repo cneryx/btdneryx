@@ -1,0 +1,29 @@
+{
+  "stage": "g1_pre_eval_v3_s1_u300_vs_v5_randlock_anchor",
+  "completed_utc": "2026-12-26T07:53:50Z",
+  "elapsed_s": 10.48,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_v5_scoreboard.py",
+    "--ckpts",
+    "checkpoints_r11_qre_psro\\seed_v5_pool\\v3_s1_u300.pt",
+    "checkpoints_r11_qre_psro\\seed_v5_pool\\v5_randlock_anchor.pt",
+    "--games",
+    "400",
+    "--h2h",
+    "--skip-bots",
+    "--sim2real",
+    "--seed",
+    "111158",
+    "--data-dir",
+    "data",
+    "--map-path",
+    "data/maps/offside.toml",
+    "--out-json",
+    "logs\\r11_qre_psro\\pair_evals\\g1_pre_eval_v3_s1_u300_vs_v5_randlock_anchor.json",
+    "--out-md",
+    "logs\\r11_qre_psro\\pair_evals\\g1_pre_eval_v3_s1_u300_vs_v5_randlock_anchor.md",
+    "--allow-hash-mismatch"
+  ]
+}

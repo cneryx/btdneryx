@@ -1,0 +1,7 @@
+{
+  "tag": "stage4_audit_r16_s2_moab",
+  "completed_utc": "2026-12-27T11:44:22Z",
+  "elapsed_s": 255.7,
+  "out_json": "logs/r16_gen7/audit/audit_r16_s2_moab.json",
+  "out_md": "logs/r16_gen7/audit/audit_r16_s2_moab.md"
+}

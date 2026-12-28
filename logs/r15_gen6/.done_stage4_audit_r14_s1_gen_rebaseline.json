@@ -1,0 +1,7 @@
+{
+  "tag": "stage4_audit_r14_s1_gen_rebaseline",
+  "completed_utc": "2026-12-27T05:29:06Z",
+  "elapsed_s": 205.2,
+  "out_json": "logs/r15_gen6/audit/audit_r14_s1_gen_rebaseline.json",
+  "out_md": "logs/r15_gen6/audit/audit_r14_s1_gen_rebaseline.md"
+}

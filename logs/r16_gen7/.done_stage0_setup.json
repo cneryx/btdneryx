@@ -1,0 +1,120 @@
+{
+  "tag": "stage0_setup",
+  "completed_utc": "2026-12-27T06:19:33Z",
+  "elapsed_s": 39.78,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+  "dfa_ref_sha": "rust_bot:dfa_ref_r16_stage0a:1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "imported_r15_pairs": 45,
+  "seed_names": [
+    "r15_s1_gen",
+    "r15_s2_jugg",
+    "r15_s3_tempo",
+    "r15_s4_early",
+    "exp_r15_cross",
+    "exp_r15_self",
+    "r14_s2_jugg",
+    "r14_s3_tempo",
+    "r12_s1",
+    "exp_r14_end_diag"
+  ],
+  "pre_main_deploy_minimax_wr_pct": 67.0926,
+  "pre_main_worst_attacker": "r12_s1",
+  "train_meta_eff_support": 5.1908,
+  "train_meta_weights": {
+    "r15_s1_gen": 0.02,
+    "r15_s2_jugg": 0.044487,
+    "r15_s3_tempo": 0.05,
+    "r15_s4_early": 0.06,
+    "exp_r15_cross": 0.32,
+    "exp_r15_self": 0.18,
+    "r14_s2_jugg": 0.044614,
+    "r14_s3_tempo": 0.02,
+    "r12_s1": 0.210899,
+    "exp_r14_end_diag": 0.05
+  },
+  "q_star": {
+    "r15_s1_gen": 0.0,
+    "r15_s2_jugg": 0.0,
+    "r15_s3_tempo": 0.0,
+    "r15_s4_early": 0.0,
+    "exp_r15_cross": 0.586943,
+    "exp_r15_self": 0.158656,
+    "r14_s2_jugg": 0.0,
+    "r14_s3_tempo": 0.0,
+    "r12_s1": 0.242172,
+    "exp_r14_end_diag": 0.012229
+  },
+  "dfa_ref_r16_stage0a": {
+    "r15_s1_gen": {
+      "wdl": "400-0-0",
+      "wr_pct": 100.0,
+      "avg_round": 14.193,
+      "r18_pct": 2.75,
+      "r20_pct": 0.25
+    },
+    "r15_s2_jugg": {
+      "wdl": "400-0-0",
+      "wr_pct": 100.0,
+      "avg_round": 13.015,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0
+    },
+    "r15_s3_tempo": {
+      "wdl": "400-0-0",
+      "wr_pct": 100.0,
+      "avg_round": 14.02,
+      "r18_pct": 0.25,
+      "r20_pct": 0.0
+    },
+    "r15_s4_early": {
+      "wdl": "400-0-0",
+      "wr_pct": 100.0,
+      "avg_round": 14.11,
+      "r18_pct": 0.25,
+      "r20_pct": 0.0
+    },
+    "exp_r15_cross": {
+      "wdl": "280-1-119",
+      "wr_pct": 70.125,
+      "avg_round": 16.22,
+      "r18_pct": 44.75,
+      "r20_pct": 7.0
+    },
+    "exp_r15_self": {
+      "wdl": "256-0-144",
+      "wr_pct": 64.0,
+      "avg_round": 14.592,
+      "r18_pct": 6.5,
+      "r20_pct": 0.0
+    },
+    "r14_s2_jugg": {
+      "wdl": "396-0-4",
+      "wr_pct": 99.0,
+      "avg_round": 13.072,
+      "r18_pct": 1.0,
+      "r20_pct": 0.0
+    },
+    "r14_s3_tempo": {
+      "wdl": "399-0-1",
+      "wr_pct": 99.75,
+      "avg_round": 14.092,
+      "r18_pct": 1.0,
+      "r20_pct": 0.0
+    },
+    "r12_s1": {
+      "wdl": "189-0-211",
+      "wr_pct": 47.25,
+      "avg_round": 13.268,
+      "r18_pct": 0.0,
+      "r20_pct": 0.0
+    },
+    "exp_r14_end_diag": {
+      "wdl": "308-0-92",
+      "wr_pct": 77.0,
+      "avg_round": 16.677,
+      "r18_pct": 54.75,
+      "r20_pct": 0.0
+    }
+  }
+}

@@ -1,0 +1,354 @@
+[CLI] rl/train_v5.py --map-paths data/maps/offside.toml --map-summary-dim 48 --init-ckpt C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s4\farm_s4_counter\ckpt_u1000.pt --save-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s4\exp_farm4_self --run-name exp_farm4_self --league-dir C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s4\m6_target_league --league-frac 1.0 --pfsp-mode nash --payoff-json C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s4\m6_target_portfolio.json --pfsp-k-sim 3 --pfsp-switch-every 3 --no-dual-selfplay --mode 0 --shaping 0.0 --kl-anchor-coef 0.0 --sim2real --search-every 0 --wait1-only --disable-reserve --allow-hash-mismatch --num-envs 512 --rollout-steps 256 --updates 650 --ppo-epochs 2 --minibatches 8 --critic-warmup-updates 15 --lr 2.0e-4 --lr-end 3.0e-5 --critic-lr 5e-4 --actor-adam-eps 1e-7 --ent-coef 0.004 --ent-coef-end 0.0005 --sub-ent-mult 0.05 --clip-coef 0.15 --target-kl 0.02 --gamma 1.0 --gae-lambda 0.995 --log-every 10 --save-every 650 --seed 4501 --log-file C:\Users\Chris\.t3\projects\btdneryx\logs\offside_farm_s4\exp_farm4_self.log
+[PROVENANCE] sim_hash=1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7 SIM_PHYSICS_VERSION=btdb-sim-v2026.5-parity
+[V5-PFSP] Startup K_sim=3 slots: slot0=farm_s4_counter(58.7%, envs=172), slot1=farm_s4_macro(20.7%, envs=170), slot2=farm_s4_tempo(20.7%, envs=170)
+[V5-PPO] arch=oracle_ptr map_sum=48(opp=48) | N=512 (v5=512, v4=0, ext=512, sp=0, pfsp=512(k=3), L=512) | T=256 (T_cap=256) | mbs=8x64 | mode=0 | sim2real=True | z=zero forbid_farm=False disable_reserve=True wait1_only=True | pfsp=nash (seeded=3) | gamma=1.0 lam=0.995 | epochs=2 target_kl=0.02 | sim_hash=1978f5d76379 | device=cuda
+[V5-PFSP] Initial league probs (nash): farm_s4_counter(z=zero):58.7%, farm_s4_macro(z=zero):20.7%, farm_s4_tempo(z=zero):20.7%
+[U    1/650] WR=  0.0% (n=0) R= 0.0 | pg=+0.0000 vf=0.5570 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=88/0/0% T=256 gs=76.8s dt_m=1.00 | F=188 Res=0 Tgt=29 Ace=0 | mb=16 dt=1.20s tot=1.2s
+[V5-PFSP@upd=1] farm_s4_counter:ema=50.0%,cum=0.0%(n=0,p=58.7%) | farm_s4_macro:ema=50.0%,cum=0.0%(n=0,p=20.7%) | farm_s4_tempo:ema=50.0%,cum=0.0%(n=0,p=20.7%)
+[V5-PFSP] Rotate@U3: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U6: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U9: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[U   10/650] WR= 58.8% (n=500) R=22.0 | pg=+0.0000 vf=0.6256 kl=0.0000 | H(t/ptr/p1/p2)=0.00/0.00/0.00/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=153 Res=0 Tgt=9927 Ace=1713 | mb=16 dt=0.91s tot=8.9s
+[V5-PFSP@upd=10] farm_s4_counter:ema=57.3%,cum=55.3%(n=421,p=58.7%) | farm_s4_macro:ema=73.3%,cum=70.6%(n=143,p=20.7%) | farm_s4_tempo:ema=62.0%,cum=67.8%(n=185,p=20.7%)
+[V5-PFSP] Rotate@U12: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U15: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U18: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U   20/650] WR= 49.6% (n=500) R=24.6 | pg=+0.0092 vf=0.6439 kl=0.0011 | H(t/ptr/p1/p2)=0.38/0.28/0.75/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=239 Res=0 Tgt=9887 Ace=1486 | mb=16 dt=1.27s tot=20.2s
+[V5-PFSP@upd=20] farm_s4_counter:ema=54.9%,cum=53.0%(n=1189,p=58.7%) | farm_s4_macro:ema=73.3%,cum=70.6%(n=143,p=20.7%) | farm_s4_tempo:ema=62.0%,cum=67.8%(n=185,p=20.7%)
+[V5-PFSP] Rotate@U21: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U24: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U27: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U30: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[U   30/650] WR= 70.1% (n=500) R=20.8 | pg=-0.0010 vf=0.5607 kl=0.0012 | H(t/ptr/p1/p2)=0.40/0.25/0.72/0.00 | W(1/4/12)=74/0/0% T=256 gs=76.8s dt_m=1.00 | F=251 Res=0 Tgt=7883 Ace=1237 | mb=16 dt=1.25s tot=32.8s
+[V5-PFSP@upd=30] farm_s4_counter:ema=62.5%,cum=54.7%(n=1617,p=58.7%) | farm_s4_macro:ema=83.1%,cum=76.7%(n=386,p=20.7%) | farm_s4_tempo:ema=68.7%,cum=70.2%(n=508,p=20.7%)
+[V5-PFSP] Rotate@U33: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U36: slot2 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U39: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[U   40/650] WR= 80.6% (n=500) R=21.9 | pg=-0.0091 vf=0.5500 kl=0.0010 | H(t/ptr/p1/p2)=0.43/0.29/0.73/0.00 | W(1/4/12)=74/0/0% T=256 gs=76.8s dt_m=1.00 | F=281 Res=0 Tgt=8622 Ace=935 | mb=16 dt=1.25s tot=45.3s
+[V5-PFSP@upd=40] farm_s4_counter:ema=73.2%,cum=60.7%(n=2285,p=58.7%) | farm_s4_macro:ema=86.1%,cum=80.4%(n=613,p=20.7%) | farm_s4_tempo:ema=68.7%,cum=70.2%(n=508,p=20.7%)
+[V5-PFSP] Rotate@U42: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U45: slot2 farm_s4_macro->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U48: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[U   50/650] WR= 84.0% (n=500) R=20.5 | pg=+0.0044 vf=0.5511 kl=0.0012 | H(t/ptr/p1/p2)=0.46/0.23/0.68/0.00 | W(1/4/12)=76/0/0% T=256 gs=76.8s dt_m=1.00 | F=389 Res=0 Tgt=5932 Ace=410 | mb=16 dt=1.23s tot=57.8s
+[V5-PFSP@upd=50] farm_s4_counter:ema=75.8%,cum=61.7%(n=2578,p=58.7%) | farm_s4_macro:ema=92.2%,cum=82.6%(n=881,p=20.7%) | farm_s4_tempo:ema=71.2%,cum=74.8%(n=974,p=20.7%)
+[V5-PFSP] Rotate@U51: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U54: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U57: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U60: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U   60/650] WR= 75.6% (n=500) R=21.3 | pg=+0.0190 vf=0.4811 kl=0.0021 | H(t/ptr/p1/p2)=0.48/0.31/0.75/0.00 | W(1/4/12)=72/0/0% T=256 gs=76.8s dt_m=1.00 | F=321 Res=0 Tgt=8277 Ace=305 | mb=16 dt=1.25s tot=70.3s
+[V5-PFSP@upd=60] farm_s4_counter:ema=80.6%,cum=64.3%(n=3175,p=58.7%) | farm_s4_macro:ema=79.9%,cum=82.4%(n=1092,p=20.7%) | farm_s4_tempo:ema=73.9%,cum=73.4%(n=1144,p=20.7%)
+[V5-PFSP] Rotate@U63: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U66: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U69: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[U   70/650] WR= 79.8% (n=500) R=21.2 | pg=+0.0170 vf=0.2592 kl=0.0018 | H(t/ptr/p1/p2)=0.51/0.27/0.73/0.00 | W(1/4/12)=74/0/0% T=256 gs=76.8s dt_m=1.00 | F=433 Res=0 Tgt=6968 Ace=79 | mb=16 dt=1.23s tot=82.8s
+[V5-PFSP@upd=70] farm_s4_counter:ema=78.5%,cum=66.3%(n=3926,p=58.7%) | farm_s4_macro:ema=82.7%,cum=82.8%(n=1299,p=20.7%) | farm_s4_tempo:ema=73.9%,cum=73.4%(n=1144,p=20.7%)
+[V5-PFSP] Rotate@U72: slot2 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U75: slot0 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U78: slot1 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=170)
+[U   80/650] WR= 86.2% (n=500) R=20.9 | pg=-0.0167 vf=0.2770 kl=0.0018 | H(t/ptr/p1/p2)=0.57/0.28/0.83/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=406 Res=0 Tgt=7332 Ace=34 | mb=16 dt=1.23s tot=95.2s
+[V5-PFSP@upd=80] farm_s4_counter:ema=84.7%,cum=66.6%(n=3987,p=58.7%) | farm_s4_macro:ema=91.6%,cum=84.7%(n=2246,p=20.7%) | farm_s4_tempo:ema=73.9%,cum=73.4%(n=1144,p=20.7%)
+[V5-PFSP] Rotate@U81: slot2 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U84: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U87: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U90: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U   90/650] WR= 81.0% (n=500) R=20.5 | pg=+0.0080 vf=0.3925 kl=0.0021 | H(t/ptr/p1/p2)=0.58/0.28/0.85/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=488 Res=0 Tgt=9249 Ace=147 | mb=16 dt=1.25s tot=107.7s
+[V5-PFSP@upd=90] farm_s4_counter:ema=76.1%,cum=68.8%(n=4586,p=58.7%) | farm_s4_macro:ema=86.9%,cum=85.0%(n=2636,p=20.7%) | farm_s4_tempo:ema=73.9%,cum=73.4%(n=1144,p=20.7%)
+[V5-PFSP] Rotate@U93: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U96: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U99: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  100/650] WR= 81.8% (n=500) R=22.0 | pg=-0.0135 vf=0.3764 kl=0.0014 | H(t/ptr/p1/p2)=0.62/0.31/0.90/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=416 Res=0 Tgt=9539 Ace=118 | mb=16 dt=1.26s tot=120.3s
+[V5-PFSP@upd=100] farm_s4_counter:ema=80.2%,cum=70.0%(n=5375,p=58.7%) | farm_s4_macro:ema=91.2%,cum=85.3%(n=2782,p=20.7%) | farm_s4_tempo:ema=73.9%,cum=73.4%(n=1144,p=20.7%)
+[V5-PFSP] Rotate@U102: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U105: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U108: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  110/650] WR= 86.4% (n=500) R=20.3 | pg=-0.0012 vf=0.3644 kl=0.0017 | H(t/ptr/p1/p2)=0.60/0.24/0.85/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=440 Res=0 Tgt=8807 Ace=59 | mb=16 dt=1.24s tot=132.8s
+[V5-PFSP@upd=110] farm_s4_counter:ema=90.1%,cum=71.5%(n=5904,p=58.7%) | farm_s4_macro:ema=85.7%,cum=85.4%(n=2950,p=20.7%) | farm_s4_tempo:ema=82.8%,cum=75.2%(n=1445,p=20.7%)
+[V5-PFSP] Rotate@U111: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U114: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U117: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U120: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[U  120/650] WR= 88.7% (n=500) R=21.0 | pg=+0.0264 vf=0.3238 kl=0.0012 | H(t/ptr/p1/p2)=0.61/0.32/0.89/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=352 Res=0 Tgt=9174 Ace=44 | mb=16 dt=1.24s tot=145.3s
+[V5-PFSP@upd=120] farm_s4_counter:ema=80.9%,cum=73.1%(n=6637,p=58.7%) | farm_s4_macro:ema=91.3%,cum=85.9%(n=3152,p=20.7%) | farm_s4_tempo:ema=82.0%,cum=75.3%(n=1478,p=20.7%)
+[V5-PFSP] Rotate@U123: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U126: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U129: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[U  130/650] WR= 78.2% (n=500) R=20.8 | pg=+0.0028 vf=0.3317 kl=0.0016 | H(t/ptr/p1/p2)=0.57/0.26/0.86/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=433 Res=0 Tgt=9368 Ace=37 | mb=16 dt=1.24s tot=157.8s
+[V5-PFSP@upd=130] farm_s4_counter:ema=81.4%,cum=74.0%(n=7200,p=58.7%) | farm_s4_macro:ema=92.0%,cum=86.1%(n=3267,p=20.7%) | farm_s4_tempo:ema=64.0%,cum=74.9%(n=1813,p=20.7%)
+[V5-PFSP] Rotate@U132: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U135: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U138: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[U  140/650] WR= 85.8% (n=500) R=21.2 | pg=-0.0002 vf=0.3553 kl=0.0015 | H(t/ptr/p1/p2)=0.56/0.26/0.81/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=433 Res=0 Tgt=9385 Ace=27 | mb=16 dt=1.25s tot=170.3s
+[V5-PFSP@upd=140] farm_s4_counter:ema=83.7%,cum=75.0%(n=7930,p=58.7%) | farm_s4_macro:ema=92.0%,cum=86.1%(n=3267,p=20.7%) | farm_s4_tempo:ema=82.9%,cum=76.1%(n=2067,p=20.7%)
+[V5-PFSP] Rotate@U141: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U144: slot2 farm_s4_tempo->farm_s4_tempo (noop, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U147: slot0 farm_s4_tempo->farm_s4_macro (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U150: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  150/650] WR= 83.2% (n=500) R=19.8 | pg=-0.0030 vf=0.3672 kl=0.0014 | H(t/ptr/p1/p2)=0.53/0.24/0.82/0.00 | W(1/4/12)=72/0/0% T=256 gs=76.8s dt_m=1.00 | F=408 Res=0 Tgt=7814 Ace=14 | mb=16 dt=1.22s tot=182.7s
+[V5-PFSP@upd=150] farm_s4_counter:ema=93.2%,cum=75.5%(n=8241,p=58.7%) | farm_s4_macro:ema=81.5%,cum=85.8%(n=3398,p=20.7%) | farm_s4_tempo:ema=85.8%,cum=76.7%(n=2699,p=20.7%)
+[V5-PFSP] Rotate@U153: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U156: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U159: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[U  160/650] WR= 87.4% (n=500) R=21.1 | pg=+0.0110 vf=0.3127 kl=0.0011 | H(t/ptr/p1/p2)=0.57/0.31/0.77/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=353 Res=0 Tgt=8480 Ace=11 | mb=16 dt=1.24s tot=195.1s
+[V5-PFSP@upd=160] farm_s4_counter:ema=87.8%,cum=76.4%(n=8897,p=58.7%) | farm_s4_macro:ema=90.0%,cum=86.2%(n=3585,p=20.7%) | farm_s4_tempo:ema=85.5%,cum=77.0%(n=2831,p=20.7%)
+[V5-PFSP] Rotate@U162: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U165: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U168: slot1 farm_s4_tempo->farm_s4_tempo (noop, p=20.7%, envs=170)
+[U  170/650] WR= 81.3% (n=500) R=20.5 | pg=+0.0019 vf=0.3269 kl=0.0015 | H(t/ptr/p1/p2)=0.54/0.26/0.74/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=412 Res=0 Tgt=9383 Ace=0 | mb=16 dt=1.22s tot=207.5s
+[V5-PFSP@upd=170] farm_s4_counter:ema=85.8%,cum=77.0%(n=9366,p=58.7%) | farm_s4_macro:ema=91.2%,cum=86.5%(n=3757,p=20.7%) | farm_s4_tempo:ema=64.2%,cum=76.7%(n=3182,p=20.7%)
+[V5-PFSP] Rotate@U171: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U174: slot0 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U177: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U180: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  180/650] WR= 86.9% (n=500) R=20.8 | pg=+0.0062 vf=0.2539 kl=0.0012 | H(t/ptr/p1/p2)=0.56/0.27/0.78/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=406 Res=0 Tgt=9017 Ace=9 | mb=16 dt=1.22s tot=220.0s
+[V5-PFSP@upd=180] farm_s4_counter:ema=89.8%,cum=77.4%(n=9782,p=58.7%) | farm_s4_macro:ema=84.5%,cum=86.6%(n=4087,p=20.7%) | farm_s4_tempo:ema=81.8%,cum=76.8%(n=3439,p=20.7%)
+[V5-PFSP] Rotate@U183: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U186: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U189: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  190/650] WR= 89.2% (n=500) R=21.1 | pg=+0.0070 vf=0.3599 kl=0.0015 | H(t/ptr/p1/p2)=0.59/0.31/0.84/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=398 Res=0 Tgt=9696 Ace=1 | mb=16 dt=1.24s tot=232.5s
+[V5-PFSP@upd=190] farm_s4_counter:ema=89.5%,cum=78.3%(n=10516,p=58.7%) | farm_s4_macro:ema=91.7%,cum=86.7%(n=4192,p=20.7%) | farm_s4_tempo:ema=88.5%,cum=77.3%(n=3580,p=20.7%)
+[V5-PFSP] Rotate@U192: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U195: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U198: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  200/650] WR= 87.8% (n=500) R=20.4 | pg=-0.0067 vf=0.3674 kl=0.0017 | H(t/ptr/p1/p2)=0.55/0.30/0.79/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=378 Res=0 Tgt=9832 Ace=6 | mb=16 dt=1.22s tot=244.9s
+[V5-PFSP@upd=200] farm_s4_counter:ema=92.5%,cum=78.8%(n=11070,p=58.7%) | farm_s4_macro:ema=91.7%,cum=86.7%(n=4192,p=20.7%) | farm_s4_tempo:ema=86.6%,cum=78.0%(n=4051,p=20.7%)
+[V5-PFSP] Rotate@U201: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U204: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U207: slot2 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U210: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[U  210/650] WR= 91.2% (n=500) R=20.7 | pg=+0.0007 vf=0.2660 kl=0.0017 | H(t/ptr/p1/p2)=0.56/0.32/0.79/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=331 Res=0 Tgt=9565 Ace=1 | mb=16 dt=1.23s tot=257.4s
+[V5-PFSP@upd=210] farm_s4_counter:ema=91.4%,cum=79.6%(n=11924,p=58.7%) | farm_s4_macro:ema=93.8%,cum=86.9%(n=4310,p=20.7%) | farm_s4_tempo:ema=88.9%,cum=78.1%(n=4084,p=20.7%)
+[V5-PFSP] Rotate@U213: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U216: slot2 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U219: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[U  220/650] WR= 91.2% (n=500) R=20.2 | pg=+0.0008 vf=0.2245 kl=0.0014 | H(t/ptr/p1/p2)=0.56/0.28/0.79/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=376 Res=0 Tgt=9638 Ace=3 | mb=16 dt=1.22s tot=269.8s
+[V5-PFSP@upd=220] farm_s4_counter:ema=97.4%,cum=79.9%(n=12191,p=58.7%) | farm_s4_macro:ema=92.1%,cum=87.3%(n=4743,p=20.7%) | farm_s4_tempo:ema=85.4%,cum=79.0%(n=4407,p=20.7%)
+[V5-PFSP] Rotate@U222: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U225: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U228: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[U  230/650] WR= 89.8% (n=500) R=21.2 | pg=-0.0099 vf=0.2693 kl=0.0012 | H(t/ptr/p1/p2)=0.60/0.33/0.89/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=302 Res=0 Tgt=10607 Ace=20 | mb=16 dt=1.28s tot=282.3s
+[V5-PFSP@upd=230] farm_s4_counter:ema=90.5%,cum=80.6%(n=13105,p=58.7%) | farm_s4_macro:ema=93.0%,cum=87.4%(n=4805,p=20.7%) | farm_s4_tempo:ema=85.4%,cum=79.0%(n=4407,p=20.7%)
+[V5-PFSP] Rotate@U231: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U234: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U237: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U240: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[U  240/650] WR= 78.2% (n=500) R=20.2 | pg=+0.0026 vf=0.2703 kl=0.0012 | H(t/ptr/p1/p2)=0.57/0.30/0.98/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=350 Res=0 Tgt=10268 Ace=0 | mb=16 dt=1.28s tot=294.7s
+[V5-PFSP@upd=240] farm_s4_counter:ema=88.5%,cum=80.9%(n=13599,p=58.7%) | farm_s4_macro:ema=93.0%,cum=87.4%(n=4805,p=20.7%) | farm_s4_tempo:ema=75.2%,cum=79.2%(n=4944,p=20.7%)
+[V5-PFSP] Rotate@U243: slot2 farm_s4_tempo->farm_s4_tempo (noop, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U246: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U249: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[U  250/650] WR= 88.0% (n=500) R=20.2 | pg=-0.0124 vf=0.3248 kl=0.0011 | H(t/ptr/p1/p2)=0.58/0.31/0.95/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=341 Res=0 Tgt=9967 Ace=0 | mb=16 dt=1.26s tot=307.2s
+[V5-PFSP@upd=250] farm_s4_counter:ema=92.7%,cum=81.1%(n=14101,p=58.7%) | farm_s4_macro:ema=92.4%,cum=87.5%(n=4988,p=20.7%) | farm_s4_tempo:ema=85.5%,cum=79.3%(n=5309,p=20.7%)
+[V5-PFSP] Rotate@U252: slot2 farm_s4_tempo->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U255: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U258: slot1 farm_s4_macro->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[U  260/650] WR= 92.6% (n=500) R=20.3 | pg=+0.0015 vf=0.2775 kl=0.0012 | H(t/ptr/p1/p2)=0.54/0.32/0.98/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=283 Res=0 Tgt=10671 Ace=0 | mb=16 dt=1.28s tot=319.6s
+[V5-PFSP@upd=260] farm_s4_counter:ema=92.7%,cum=81.3%(n=14266,p=58.7%) | farm_s4_macro:ema=91.3%,cum=87.9%(n=5702,p=20.7%) | farm_s4_tempo:ema=92.7%,cum=79.6%(n=5458,p=20.7%)
+[V5-PFSP] Rotate@U261: slot2 farm_s4_macro->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U264: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U267: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U270: slot2 farm_s4_tempo->farm_s4_tempo (noop, p=20.7%, envs=170)
+[U  270/650] WR= 91.8% (n=500) R=20.3 | pg=-0.0127 vf=0.1779 kl=0.0012 | H(t/ptr/p1/p2)=0.52/0.27/0.96/0.00 | W(1/4/12)=72/0/0% T=256 gs=76.8s dt_m=1.00 | F=354 Res=0 Tgt=9514 Ace=20 | mb=16 dt=1.25s tot=332.0s
+[V5-PFSP@upd=270] farm_s4_counter:ema=95.1%,cum=81.6%(n=14723,p=58.7%) | farm_s4_macro:ema=89.6%,cum=87.9%(n=5738,p=20.7%) | farm_s4_tempo:ema=92.8%,cum=80.7%(n=6020,p=20.7%)
+[V5-PFSP] Rotate@U273: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U276: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U279: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[U  280/650] WR= 91.0% (n=500) R=19.6 | pg=+0.0041 vf=0.2093 kl=0.0011 | H(t/ptr/p1/p2)=0.53/0.26/0.94/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=376 Res=0 Tgt=9992 Ace=24 | mb=16 dt=1.25s tot=344.4s
+[V5-PFSP@upd=280] farm_s4_counter:ema=88.1%,cum=81.8%(n=15042,p=58.7%) | farm_s4_macro:ema=95.3%,cum=88.1%(n=5884,p=20.7%) | farm_s4_tempo:ema=90.8%,cum=81.6%(n=6610,p=20.7%)
+[V5-PFSP] Rotate@U282: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U285: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U288: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[U  290/650] WR= 87.6% (n=500) R=20.3 | pg=-0.0144 vf=0.2492 kl=0.0007 | H(t/ptr/p1/p2)=0.56/0.31/1.00/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=333 Res=0 Tgt=10940 Ace=37 | mb=16 dt=1.26s tot=356.9s
+[V5-PFSP@upd=290] farm_s4_counter:ema=88.7%,cum=82.1%(n=15780,p=58.7%) | farm_s4_macro:ema=88.0%,cum=88.1%(n=6049,p=20.7%) | farm_s4_tempo:ema=90.1%,cum=81.7%(n=6744,p=20.7%)
+[V5-PFSP] Rotate@U291: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U294: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U297: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U300: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[U  300/650] WR= 89.8% (n=500) R=20.4 | pg=+0.0073 vf=0.2783 kl=0.0010 | H(t/ptr/p1/p2)=0.57/0.33/1.05/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=298 Res=0 Tgt=10607 Ace=0 | mb=16 dt=1.27s tot=369.3s
+[V5-PFSP@upd=300] farm_s4_counter:ema=92.2%,cum=82.3%(n=16540,p=58.7%) | farm_s4_macro:ema=88.0%,cum=88.1%(n=6049,p=20.7%) | farm_s4_tempo:ema=90.6%,cum=82.1%(n=6997,p=20.7%)
+[V5-PFSP] Rotate@U303: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U306: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U309: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[U  310/650] WR= 88.6% (n=500) R=21.1 | pg=-0.0025 vf=0.2685 kl=0.0009 | H(t/ptr/p1/p2)=0.59/0.29/1.19/0.00 | W(1/4/12)=67/0/0% T=256 gs=76.8s dt_m=1.00 | F=309 Res=0 Tgt=10773 Ace=10 | mb=16 dt=1.24s tot=381.7s
+[V5-PFSP@upd=310] farm_s4_counter:ema=89.9%,cum=82.6%(n=17228,p=58.7%) | farm_s4_macro:ema=88.8%,cum=88.2%(n=6361,p=20.7%) | farm_s4_tempo:ema=90.6%,cum=82.1%(n=6997,p=20.7%)
+[V5-PFSP] Rotate@U312: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U315: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U318: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[U  320/650] WR= 89.6% (n=500) R=20.7 | pg=+0.0080 vf=0.3226 kl=0.0007 | H(t/ptr/p1/p2)=0.57/0.31/1.12/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=325 Res=0 Tgt=10479 Ace=0 | mb=16 dt=1.22s tot=394.3s
+[V5-PFSP@upd=320] farm_s4_counter:ema=86.7%,cum=83.1%(n=18146,p=58.7%) | farm_s4_macro:ema=86.2%,cum=88.2%(n=6454,p=20.7%) | farm_s4_tempo:ema=90.6%,cum=82.1%(n=6997,p=20.7%)
+[V5-PFSP] Rotate@U321: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U324: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U327: slot0 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U330: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[U  330/650] WR= 87.4% (n=500) R=20.9 | pg=+0.0032 vf=0.3383 kl=0.0007 | H(t/ptr/p1/p2)=0.58/0.35/1.17/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=334 Res=0 Tgt=10242 Ace=0 | mb=16 dt=1.23s tot=406.8s
+[V5-PFSP@upd=330] farm_s4_counter:ema=88.0%,cum=83.2%(n=18511,p=58.7%) | farm_s4_macro:ema=82.7%,cum=88.3%(n=7098,p=20.7%) | farm_s4_tempo:ema=90.6%,cum=82.1%(n=6997,p=20.7%)
+[V5-PFSP] Rotate@U333: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U336: slot0 farm_s4_macro->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U339: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  340/650] WR= 84.7% (n=500) R=20.7 | pg=+0.0187 vf=0.3592 kl=0.0009 | H(t/ptr/p1/p2)=0.61/0.34/1.25/0.00 | W(1/4/12)=67/0/0% T=256 gs=76.8s dt_m=1.00 | F=303 Res=0 Tgt=10825 Ace=0 | mb=16 dt=1.24s tot=419.3s
+[V5-PFSP@upd=340] farm_s4_counter:ema=81.7%,cum=83.3%(n=19165,p=58.7%) | farm_s4_macro:ema=85.4%,cum=88.2%(n=7299,p=20.7%) | farm_s4_tempo:ema=88.4%,cum=82.2%(n=7136,p=20.7%)
+[V5-PFSP] Rotate@U342: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U345: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U348: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  350/650] WR= 88.6% (n=500) R=20.6 | pg=+0.0117 vf=0.2826 kl=0.0008 | H(t/ptr/p1/p2)=0.60/0.31/1.22/0.00 | W(1/4/12)=67/0/0% T=256 gs=76.8s dt_m=1.00 | F=273 Res=0 Tgt=10817 Ace=0 | mb=16 dt=1.24s tot=431.8s
+[V5-PFSP@upd=350] farm_s4_counter:ema=87.1%,cum=83.4%(n=19993,p=58.7%) | farm_s4_macro:ema=85.4%,cum=88.2%(n=7299,p=20.7%) | farm_s4_tempo:ema=84.6%,cum=82.3%(n=7319,p=20.7%)
+[V5-PFSP] Rotate@U351: slot2 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U354: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U357: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U360: slot2 farm_s4_macro->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[U  360/650] WR= 90.0% (n=500) R=20.3 | pg=-0.0185 vf=0.4283 kl=0.0007 | H(t/ptr/p1/p2)=0.59/0.30/1.18/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=296 Res=0 Tgt=10533 Ace=0 | mb=16 dt=1.25s tot=444.2s
+[V5-PFSP@upd=360] farm_s4_counter:ema=87.7%,cum=83.5%(n=20365,p=58.7%) | farm_s4_macro:ema=85.4%,cum=88.1%(n=7738,p=20.7%) | farm_s4_tempo:ema=93.9%,cum=82.7%(n=7533,p=20.7%)
+[V5-PFSP] Rotate@U363: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U366: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U369: slot2 farm_s4_tempo->farm_s4_tempo (noop, p=20.7%, envs=170)
+[U  370/650] WR= 92.8% (n=500) R=20.0 | pg=+0.0055 vf=0.3039 kl=0.0006 | H(t/ptr/p1/p2)=0.58/0.28/1.18/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=284 Res=0 Tgt=11328 Ace=2 | mb=16 dt=1.24s tot=456.6s
+[V5-PFSP@upd=370] farm_s4_counter:ema=91.9%,cum=83.7%(n=20747,p=58.7%) | farm_s4_macro:ema=90.3%,cum=88.1%(n=7928,p=20.7%) | farm_s4_tempo:ema=94.8%,cum=83.2%(n=8000,p=20.7%)
+[V5-PFSP] Rotate@U372: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U375: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U378: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[U  380/650] WR= 89.6% (n=500) R=20.7 | pg=+0.0218 vf=0.2193 kl=0.0007 | H(t/ptr/p1/p2)=0.60/0.29/1.20/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=284 Res=0 Tgt=11064 Ace=2 | mb=16 dt=1.24s tot=469.1s
+[V5-PFSP@upd=380] farm_s4_counter:ema=86.8%,cum=83.9%(n=21466,p=58.7%) | farm_s4_macro:ema=90.3%,cum=88.1%(n=7928,p=20.7%) | farm_s4_tempo:ema=93.6%,cum=83.6%(n=8288,p=20.7%)
+[V5-PFSP] Rotate@U381: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U384: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U387: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U390: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[U  390/650] WR= 90.9% (n=500) R=20.8 | pg=+0.0034 vf=0.1947 kl=0.0006 | H(t/ptr/p1/p2)=0.62/0.33/1.19/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=299 Res=0 Tgt=10891 Ace=0 | mb=16 dt=1.24s tot=481.5s
+[V5-PFSP@upd=390] farm_s4_counter:ema=90.6%,cum=84.1%(n=22230,p=58.7%) | farm_s4_macro:ema=90.3%,cum=88.1%(n=7928,p=20.7%) | farm_s4_tempo:ema=93.3%,cum=83.8%(n=8507,p=20.7%)
+[V5-PFSP] Rotate@U393: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U396: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U399: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[U  400/650] WR= 90.4% (n=500) R=20.7 | pg=-0.0042 vf=0.2735 kl=0.0007 | H(t/ptr/p1/p2)=0.62/0.29/1.16/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=291 Res=0 Tgt=11102 Ace=0 | mb=16 dt=1.25s tot=493.9s
+[V5-PFSP@upd=400] farm_s4_counter:ema=90.3%,cum=84.3%(n=23136,p=58.7%) | farm_s4_macro:ema=90.3%,cum=88.1%(n=7928,p=20.7%) | farm_s4_tempo:ema=90.8%,cum=83.9%(n=8605,p=20.7%)
+[V5-PFSP] Rotate@U402: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U405: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U408: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[U  410/650] WR= 89.8% (n=500) R=21.2 | pg=+0.0012 vf=0.2427 kl=0.0006 | H(t/ptr/p1/p2)=0.63/0.30/1.16/0.00 | W(1/4/12)=68/0/0% T=256 gs=76.8s dt_m=1.00 | F=279 Res=0 Tgt=11379 Ace=0 | mb=16 dt=1.24s tot=506.4s
+[V5-PFSP@upd=410] farm_s4_counter:ema=86.7%,cum=84.6%(n=24115,p=58.7%) | farm_s4_macro:ema=90.3%,cum=88.1%(n=7928,p=20.7%) | farm_s4_tempo:ema=90.8%,cum=83.9%(n=8605,p=20.7%)
+[V5-PFSP] Rotate@U411: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U414: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U417: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U420: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[U  420/650] WR= 91.4% (n=500) R=21.2 | pg=+0.0045 vf=0.2408 kl=0.0007 | H(t/ptr/p1/p2)=0.60/0.30/1.04/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=321 Res=0 Tgt=10676 Ace=9 | mb=16 dt=1.24s tot=518.8s
+[V5-PFSP@upd=420] farm_s4_counter:ema=92.8%,cum=84.8%(n=25094,p=58.7%) | farm_s4_macro:ema=90.3%,cum=88.1%(n=7928,p=20.7%) | farm_s4_tempo:ema=90.8%,cum=83.9%(n=8605,p=20.7%)
+[V5-PFSP] Rotate@U423: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U426: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U429: slot1 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=170)
+[U  430/650] WR= 89.8% (n=500) R=20.4 | pg=-0.0030 vf=0.3304 kl=0.0005 | H(t/ptr/p1/p2)=0.60/0.30/1.05/0.00 | W(1/4/12)=69/0/0% T=256 gs=76.8s dt_m=1.00 | F=349 Res=0 Tgt=10689 Ace=0 | mb=16 dt=1.22s tot=531.3s
+[V5-PFSP@upd=430] farm_s4_counter:ema=88.4%,cum=85.0%(n=25611,p=58.7%) | farm_s4_macro:ema=90.9%,cum=88.2%(n=8416,p=20.7%) | farm_s4_tempo:ema=90.8%,cum=83.9%(n=8605,p=20.7%)
+[V5-PFSP] Rotate@U432: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U435: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U438: slot1 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=170)
+[U  440/650] WR= 92.6% (n=500) R=20.2 | pg=-0.0023 vf=0.3051 kl=0.0006 | H(t/ptr/p1/p2)=0.57/0.29/1.03/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=348 Res=0 Tgt=10303 Ace=0 | mb=16 dt=1.22s tot=543.6s
+[V5-PFSP@upd=440] farm_s4_counter:ema=94.2%,cum=85.1%(n=25858,p=58.7%) | farm_s4_macro:ema=91.3%,cum=88.3%(n=8916,p=20.7%) | farm_s4_tempo:ema=94.8%,cum=84.3%(n=8890,p=20.7%)
+[V5-PFSP] Rotate@U441: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U444: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U447: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U450: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  450/650] WR= 94.3% (n=500) R=20.4 | pg=-0.0041 vf=0.2719 kl=0.0008 | H(t/ptr/p1/p2)=0.56/0.25/0.92/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=329 Res=0 Tgt=10182 Ace=0 | mb=16 dt=1.24s tot=556.1s
+[V5-PFSP@upd=450] farm_s4_counter:ema=88.7%,cum=85.3%(n=26409,p=58.7%) | farm_s4_macro:ema=90.1%,cum=88.4%(n=9143,p=20.7%) | farm_s4_tempo:ema=98.8%,cum=84.6%(n=9142,p=20.7%)
+[V5-PFSP] Rotate@U453: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U456: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U459: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  460/650] WR= 92.6% (n=500) R=21.0 | pg=+0.0033 vf=0.2450 kl=0.0006 | H(t/ptr/p1/p2)=0.58/0.26/0.97/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=315 Res=0 Tgt=10308 Ace=2 | mb=16 dt=1.26s tot=568.5s
+[V5-PFSP@upd=460] farm_s4_counter:ema=92.6%,cum=85.5%(n=27311,p=58.7%) | farm_s4_macro:ema=90.1%,cum=88.4%(n=9143,p=20.7%) | farm_s4_tempo:ema=96.8%,cum=84.7%(n=9249,p=20.7%)
+[V5-PFSP] Rotate@U462: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U465: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U468: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  470/650] WR= 92.4% (n=500) R=20.9 | pg=+0.0014 vf=0.2421 kl=0.0005 | H(t/ptr/p1/p2)=0.57/0.27/0.94/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=336 Res=0 Tgt=10396 Ace=0 | mb=16 dt=1.25s tot=581.0s
+[V5-PFSP@upd=470] farm_s4_counter:ema=92.3%,cum=85.7%(n=28013,p=58.7%) | farm_s4_macro:ema=90.1%,cum=88.4%(n=9143,p=20.7%) | farm_s4_tempo:ema=91.7%,cum=85.0%(n=9538,p=20.7%)
+[V5-PFSP] Rotate@U471: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U474: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U477: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U480: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[U  480/650] WR= 94.4% (n=500) R=21.0 | pg=-0.0135 vf=0.2276 kl=0.0009 | H(t/ptr/p1/p2)=0.56/0.27/0.93/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=347 Res=0 Tgt=10539 Ace=1 | mb=16 dt=1.24s tot=593.4s
+[V5-PFSP@upd=480] farm_s4_counter:ema=96.0%,cum=85.9%(n=28968,p=58.7%) | farm_s4_macro:ema=90.1%,cum=88.4%(n=9143,p=20.7%) | farm_s4_tempo:ema=92.0%,cum=85.0%(n=9570,p=20.7%)
+[V5-PFSP] Rotate@U483: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U486: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U489: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[U  490/650] WR= 92.8% (n=500) R=20.9 | pg=+0.0049 vf=0.2224 kl=0.0004 | H(t/ptr/p1/p2)=0.54/0.25/0.92/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=335 Res=0 Tgt=9654 Ace=3 | mb=16 dt=1.25s tot=605.9s
+[V5-PFSP@upd=490] farm_s4_counter:ema=93.0%,cum=86.1%(n=29782,p=58.7%) | farm_s4_macro:ema=88.1%,cum=88.4%(n=9184,p=20.7%) | farm_s4_tempo:ema=95.0%,cum=85.1%(n=9710,p=20.7%)
+[V5-PFSP] Rotate@U492: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U495: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U498: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[U  500/650] WR= 91.8% (n=500) R=20.3 | pg=+0.0050 vf=0.2114 kl=0.0004 | H(t/ptr/p1/p2)=0.55/0.25/0.90/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=314 Res=0 Tgt=10834 Ace=1 | mb=16 dt=1.22s tot=618.3s
+[V5-PFSP@upd=500] farm_s4_counter:ema=90.8%,cum=86.2%(n=30346,p=58.7%) | farm_s4_macro:ema=88.3%,cum=88.5%(n=9457,p=20.7%) | farm_s4_tempo:ema=96.1%,cum=85.3%(n=9884,p=20.7%)
+[V5-PFSP] Rotate@U501: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U504: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U507: slot0 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U510: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[U  510/650] WR= 92.1% (n=500) R=20.1 | pg=-0.0048 vf=0.2938 kl=0.0005 | H(t/ptr/p1/p2)=0.53/0.29/0.94/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=340 Res=0 Tgt=9679 Ace=0 | mb=16 dt=1.24s tot=630.7s
+[V5-PFSP@upd=510] farm_s4_counter:ema=95.4%,cum=86.3%(n=30757,p=58.7%) | farm_s4_macro:ema=82.7%,cum=88.5%(n=9770,p=20.7%) | farm_s4_tempo:ema=96.5%,cum=85.7%(n=10216,p=20.7%)
+[V5-PFSP] Rotate@U513: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U516: slot0 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U519: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  520/650] WR= 96.6% (n=500) R=19.8 | pg=+0.0037 vf=0.1634 kl=0.0005 | H(t/ptr/p1/p2)=0.55/0.25/0.92/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=314 Res=0 Tgt=10349 Ace=2 | mb=16 dt=1.22s tot=643.1s
+[V5-PFSP@upd=520] farm_s4_counter:ema=97.4%,cum=86.6%(n=31490,p=58.7%) | farm_s4_macro:ema=82.7%,cum=88.5%(n=9770,p=20.7%) | farm_s4_tempo:ema=98.4%,cum=86.0%(n=10543,p=20.7%)
+[V5-PFSP] Rotate@U522: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U525: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U528: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[U  530/650] WR= 94.2% (n=500) R=20.9 | pg=+0.0042 vf=0.2209 kl=0.0003 | H(t/ptr/p1/p2)=0.54/0.26/0.91/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=309 Res=0 Tgt=10342 Ace=0 | mb=16 dt=1.25s tot=655.5s
+[V5-PFSP@upd=530] farm_s4_counter:ema=96.4%,cum=86.8%(n=32410,p=58.7%) | farm_s4_macro:ema=82.7%,cum=88.5%(n=9770,p=20.7%) | farm_s4_tempo:ema=89.9%,cum=86.0%(n=10608,p=20.7%)
+[V5-PFSP] Rotate@U531: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U534: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U537: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U540: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  540/650] WR= 94.0% (n=500) R=20.5 | pg=+0.0067 vf=0.1668 kl=0.0001 | H(t/ptr/p1/p2)=0.54/0.26/0.90/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=303 Res=0 Tgt=10929 Ace=3 | mb=16 dt=1.21s tot=668.0s
+[V5-PFSP@upd=540] farm_s4_counter:ema=94.5%,cum=87.0%(n=33182,p=58.7%) | farm_s4_macro:ema=82.7%,cum=88.5%(n=9770,p=20.7%) | farm_s4_tempo:ema=97.2%,cum=86.3%(n=10853,p=20.7%)
+[V5-PFSP] Rotate@U543: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U546: slot1 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U549: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  550/650] WR= 89.7% (n=500) R=20.5 | pg=+0.0052 vf=0.3099 kl=0.0004 | H(t/ptr/p1/p2)=0.55/0.29/0.96/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=348 Res=0 Tgt=10467 Ace=0 | mb=16 dt=1.26s tot=680.5s
+[V5-PFSP@upd=550] farm_s4_counter:ema=91.9%,cum=87.1%(n=33789,p=58.7%) | farm_s4_macro:ema=82.1%,cum=88.5%(n=10171,p=20.7%) | farm_s4_tempo:ema=97.2%,cum=86.3%(n=10853,p=20.7%)
+[V5-PFSP] Rotate@U552: slot0 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U555: slot1 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U558: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  560/650] WR= 93.4% (n=500) R=20.6 | pg=-0.0000 vf=0.2489 kl=0.0004 | H(t/ptr/p1/p2)=0.56/0.28/0.93/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=355 Res=0 Tgt=11069 Ace=1 | mb=16 dt=1.24s tot=693.0s
+[V5-PFSP@upd=560] farm_s4_counter:ema=98.0%,cum=87.2%(n=34282,p=58.7%) | farm_s4_macro:ema=89.0%,cum=88.6%(n=10660,p=20.7%) | farm_s4_tempo:ema=97.2%,cum=86.3%(n=10853,p=20.7%)
+[V5-PFSP] Rotate@U561: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U564: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U567: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U570: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[U  570/650] WR= 95.2% (n=500) R=21.0 | pg=-0.0118 vf=0.2082 kl=0.0003 | H(t/ptr/p1/p2)=0.56/0.28/0.96/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=336 Res=0 Tgt=10992 Ace=14 | mb=16 dt=1.24s tot=705.5s
+[V5-PFSP@upd=570] farm_s4_counter:ema=96.4%,cum=87.4%(n=35234,p=58.7%) | farm_s4_macro:ema=82.3%,cum=88.5%(n=10700,p=20.7%) | farm_s4_tempo:ema=97.2%,cum=86.3%(n=10853,p=20.7%)
+[V5-PFSP] Rotate@U573: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U576: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U579: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[U  580/650] WR= 91.8% (n=500) R=21.0 | pg=+0.0038 vf=0.2488 kl=0.0003 | H(t/ptr/p1/p2)=0.55/0.27/0.99/0.00 | W(1/4/12)=70/0/0% T=256 gs=76.8s dt_m=1.00 | F=318 Res=0 Tgt=11092 Ace=23 | mb=16 dt=1.23s tot=717.9s
+[V5-PFSP@upd=580] farm_s4_counter:ema=87.9%,cum=87.5%(n=35789,p=58.7%) | farm_s4_macro:ema=90.0%,cum=88.7%(n=11015,p=20.7%) | farm_s4_tempo:ema=93.9%,cum=86.4%(n=10991,p=20.7%)
+[V5-PFSP] Rotate@U582: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U585: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U588: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[U  590/650] WR= 96.0% (n=500) R=20.2 | pg=+0.0027 vf=0.1311 kl=0.0002 | H(t/ptr/p1/p2)=0.54/0.26/0.90/0.00 | W(1/4/12)=72/0/0% T=256 gs=76.8s dt_m=1.00 | F=326 Res=0 Tgt=10826 Ace=2 | mb=16 dt=1.22s tot=730.3s
+[V5-PFSP@upd=590] farm_s4_counter:ema=98.5%,cum=87.6%(n=36359,p=58.7%) | farm_s4_macro:ema=90.0%,cum=88.7%(n=11015,p=20.7%) | farm_s4_tempo:ema=96.9%,cum=86.8%(n=11461,p=20.7%)
+[V5-PFSP] Rotate@U591: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U594: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U597: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U600: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  600/650] WR= 96.1% (n=500) R=21.1 | pg=-0.0151 vf=0.1775 kl=0.0002 | H(t/ptr/p1/p2)=0.54/0.25/0.90/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=340 Res=0 Tgt=10215 Ace=29 | mb=16 dt=1.26s tot=742.8s
+[V5-PFSP@upd=600] farm_s4_counter:ema=95.9%,cum=87.8%(n=37322,p=58.7%) | farm_s4_macro:ema=90.0%,cum=88.7%(n=11015,p=20.7%) | farm_s4_tempo:ema=98.5%,cum=86.8%(n=11496,p=20.7%)
+[V5-PFSP] Rotate@U603: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U606: slot0 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U609: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  610/650] WR= 96.0% (n=500) R=20.6 | pg=-0.0054 vf=0.2385 kl=0.0002 | H(t/ptr/p1/p2)=0.52/0.24/0.86/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=388 Res=0 Tgt=10568 Ace=14 | mb=16 dt=1.26s tot=755.3s
+[V5-PFSP@upd=610] farm_s4_counter:ema=94.7%,cum=88.0%(n=38161,p=58.7%) | farm_s4_macro:ema=93.7%,cum=88.8%(n=11160,p=20.7%) | farm_s4_tempo:ema=98.5%,cum=86.8%(n=11496,p=20.7%)
+[V5-PFSP] Rotate@U612: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U615: slot0 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U618: slot1 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[U  620/650] WR= 96.2% (n=500) R=21.1 | pg=+0.0032 vf=0.2296 kl=0.0002 | H(t/ptr/p1/p2)=0.54/0.26/0.90/0.00 | W(1/4/12)=71/0/0% T=256 gs=76.8s dt_m=1.00 | F=378 Res=0 Tgt=10768 Ace=34 | mb=16 dt=1.27s tot=767.8s
+[V5-PFSP@upd=620] farm_s4_counter:ema=97.4%,cum=88.1%(n=38800,p=58.7%) | farm_s4_macro:ema=94.5%,cum=88.9%(n=11479,p=20.7%) | farm_s4_tempo:ema=98.5%,cum=86.8%(n=11496,p=20.7%)
+[V5-PFSP] Rotate@U621: slot2 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U624: slot0 farm_s4_macro->farm_s4_macro (noop, p=20.7%, envs=172)
+[V5-PFSP] Rotate@U627: slot1 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U630: slot2 farm_s4_counter->farm_s4_tempo (swapped, p=20.7%, envs=170)
+[U  630/650] WR= 95.2% (n=500) R=20.6 | pg=-0.0051 vf=0.2180 kl=0.0003 | H(t/ptr/p1/p2)=0.53/0.24/0.84/0.00 | W(1/4/12)=72/0/0% T=256 gs=76.8s dt_m=1.00 | F=398 Res=0 Tgt=10468 Ace=58 | mb=16 dt=1.28s tot=780.2s
+[V5-PFSP@upd=630] farm_s4_counter:ema=95.1%,cum=88.2%(n=39351,p=58.7%) | farm_s4_macro:ema=90.5%,cum=89.0%(n=11817,p=20.7%) | farm_s4_tempo:ema=98.7%,cum=86.9%(n=11612,p=20.7%)
+[V5-PFSP] Rotate@U633: slot0 farm_s4_macro->farm_s4_counter (swapped, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U636: slot1 farm_s4_tempo->farm_s4_tempo (noop, p=20.7%, envs=170)
+[V5-PFSP] Rotate@U639: slot2 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[U  640/650] WR= 98.0% (n=500) R=19.8 | pg=-0.0001 vf=0.0872 kl=0.0002 | H(t/ptr/p1/p2)=0.51/0.21/0.85/0.00 | W(1/4/12)=72/0/0% T=256 gs=76.8s dt_m=1.00 | F=368 Res=0 Tgt=10817 Ace=43 | mb=16 dt=1.27s tot=792.7s
+[V5-PFSP@upd=640] farm_s4_counter:ema=98.3%,cum=88.2%(n=39624,p=58.7%) | farm_s4_macro:ema=87.2%,cum=89.0%(n=11924,p=20.7%) | farm_s4_tempo:ema=97.5%,cum=87.5%(n=12291,p=20.7%)
+[V5-PFSP] Rotate@U642: slot0 farm_s4_counter->farm_s4_counter (noop, p=58.7%, envs=172)
+[V5-PFSP] Rotate@U645: slot1 farm_s4_tempo->farm_s4_counter (swapped, p=58.7%, envs=170)
+[V5-PFSP] Rotate@U648: slot2 farm_s4_counter->farm_s4_macro (swapped, p=20.7%, envs=170)
+[U  650/650] WR= 96.8% (n=500) R=20.3 | pg=-0.0167 vf=0.1731 kl=0.0002 | H(t/ptr/p1/p2)=0.51/0.23/0.90/0.00 | W(1/4/12)=72/0/0% T=256 gs=76.8s dt_m=1.00 | F=362 Res=0 Tgt=11053 Ace=35 | mb=16 dt=1.24s tot=805.1s
+[V5-PFSP@upd=650] farm_s4_counter:ema=97.6%,cum=88.4%(n=40386,p=58.7%) | farm_s4_macro:ema=93.5%,cum=89.1%(n=12002,p=20.7%) | farm_s4_tempo:ema=98.0%,cum=87.6%(n=12468,p=20.7%)
+[V5-PPO DONE] arch=oracle_ptr | updates=650 | env_ticks=511180800 | awake_dec=85196800 | W/D/L=57309/27/7520 | wall=805.2s | saved=C:\Users\Chris\.t3\projects\btdneryx\checkpoints_offside_farm_s4\exp_farm4_self\latest.pt

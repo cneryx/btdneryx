@@ -1,0 +1,319 @@
+{
+  "sim_hash": "467d570cec072b1e3abb461871715c9a4ac4bff22214d7aaa9816d6fa4bff45c",
+  "obs_dim": 1102,
+  "map_paths": [
+    "data/maps/offside.toml",
+    "data/maps/battle_sands.toml",
+    "data/maps/water_hazard.toml",
+    "data/maps/roadblock.toml",
+    "data/maps/concrete_alley.toml",
+    "data/maps/lily_pads.toml",
+    "data/maps/interchange.toml"
+  ],
+  "forbidden_ood_eval_maps": [
+    "battle_river",
+    "bloon_circles",
+    "hydro_dam",
+    "indoor_pools",
+    "mountain_pass",
+    "off_piste",
+    "shipwreck",
+    "yin_yang",
+    "zen_garden"
+  ],
+  "val_frac": 0.1,
+  "train_episodes": 1999,
+  "val_episodes": 222,
+  "buckets": {
+    "bucket_a_r5_7_20": {
+      "train": {
+        "path": "data\\fork_archives\\r11_farm_ladder\\bucket_a_r5_7_20_train.btdbarch",
+        "count": 1615,
+        "size_mb": 1.21,
+        "offside_count": 808,
+        "ood_count": 807,
+        "map_counts": {
+          "battle_sands": 137,
+          "concrete_alley": 137,
+          "interchange": 134,
+          "lily_pads": 133,
+          "offside": 808,
+          "roadblock": 134,
+          "water_hazard": 132
+        },
+        "round_range": [
+          5,
+          7
+        ],
+        "cash_mean": 505.4,
+        "cash_range": [
+          402.4,
+          707.0
+        ],
+        "sources": {
+          "dfa_ref_mirror_offside:offside": 529,
+          "dfa_ref_mirror_ood6:battle_sands": 87,
+          "dfa_ref_mirror_ood6:concrete_alley": 87,
+          "dfa_ref_mirror_ood6:interchange": 87,
+          "dfa_ref_mirror_ood6:lily_pads": 85,
+          "dfa_ref_mirror_ood6:roadblock": 88,
+          "dfa_ref_mirror_ood6:water_hazard": 86,
+          "dfa_ref_vs_v5_psro_g4_s1_offside:offside": 139,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:battle_sands": 25,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:concrete_alley": 26,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:interchange": 24,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:lily_pads": 24,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:roadblock": 25,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:water_hazard": 23,
+          "dfa_ref_vs_v5_psro_g4_s2_offside:offside": 140,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:battle_sands": 25,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:concrete_alley": 24,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:interchange": 23,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:lily_pads": 24,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:roadblock": 21,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:water_hazard": 23
+        }
+      },
+      "val": {
+        "path": "data\\fork_archives\\r11_farm_ladder\\bucket_a_r5_7_20_val.btdbarch",
+        "count": 185,
+        "size_mb": 0.145,
+        "offside_count": 92,
+        "ood_count": 93,
+        "map_counts": {
+          "battle_sands": 15,
+          "concrete_alley": 12,
+          "interchange": 15,
+          "lily_pads": 16,
+          "offside": 92,
+          "roadblock": 16,
+          "water_hazard": 19
+        },
+        "round_range": [
+          5,
+          7
+        ],
+        "cash_mean": 503.3,
+        "cash_range": [
+          402.4,
+          707.0
+        ],
+        "sources": {
+          "dfa_ref_mirror_offside:offside": 56,
+          "dfa_ref_mirror_ood6:battle_sands": 11,
+          "dfa_ref_mirror_ood6:concrete_alley": 10,
+          "dfa_ref_mirror_ood6:interchange": 10,
+          "dfa_ref_mirror_ood6:lily_pads": 12,
+          "dfa_ref_mirror_ood6:roadblock": 10,
+          "dfa_ref_mirror_ood6:water_hazard": 12,
+          "dfa_ref_vs_v5_psro_g4_s1_offside:offside": 19,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:battle_sands": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:interchange": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:lily_pads": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:roadblock": 1,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:water_hazard": 4,
+          "dfa_ref_vs_v5_psro_g4_s2_offside:offside": 17,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:battle_sands": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:concrete_alley": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:interchange": 3,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:lily_pads": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:roadblock": 5,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:water_hazard": 3
+        }
+      }
+    },
+    "bucket_b_r3_4_10": {
+      "train": {
+        "path": "data\\fork_archives\\r11_farm_ladder\\bucket_b_r3_4_10_train.btdbarch",
+        "count": 1616,
+        "size_mb": 0.936,
+        "offside_count": 806,
+        "ood_count": 810,
+        "map_counts": {
+          "battle_sands": 139,
+          "concrete_alley": 135,
+          "interchange": 135,
+          "lily_pads": 132,
+          "offside": 806,
+          "roadblock": 136,
+          "water_hazard": 133
+        },
+        "round_range": [
+          4,
+          5
+        ],
+        "cash_mean": 1120.0,
+        "cash_range": [
+          1078.6,
+          1301.3
+        ],
+        "sources": {
+          "dfa_ref_mirror_offside:offside": 524,
+          "dfa_ref_mirror_ood6:battle_sands": 87,
+          "dfa_ref_mirror_ood6:concrete_alley": 88,
+          "dfa_ref_mirror_ood6:interchange": 88,
+          "dfa_ref_mirror_ood6:lily_pads": 86,
+          "dfa_ref_mirror_ood6:roadblock": 87,
+          "dfa_ref_mirror_ood6:water_hazard": 88,
+          "dfa_ref_vs_v5_psro_g4_s1_offside:offside": 142,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:battle_sands": 27,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:concrete_alley": 23,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:interchange": 24,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:lily_pads": 24,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:roadblock": 24,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:water_hazard": 24,
+          "dfa_ref_vs_v5_psro_g4_s2_offside:offside": 140,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:battle_sands": 25,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:concrete_alley": 24,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:interchange": 23,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:lily_pads": 22,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:roadblock": 25,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:water_hazard": 21
+        }
+      },
+      "val": {
+        "path": "data\\fork_archives\\r11_farm_ladder\\bucket_b_r3_4_10_val.btdbarch",
+        "count": 184,
+        "size_mb": 0.112,
+        "offside_count": 94,
+        "ood_count": 90,
+        "map_counts": {
+          "battle_sands": 13,
+          "concrete_alley": 14,
+          "interchange": 14,
+          "lily_pads": 17,
+          "offside": 94,
+          "roadblock": 14,
+          "water_hazard": 18
+        },
+        "round_range": [
+          4,
+          5
+        ],
+        "cash_mean": 1116.1,
+        "cash_range": [
+          1078.6,
+          1301.3
+        ],
+        "sources": {
+          "dfa_ref_mirror_offside:offside": 61,
+          "dfa_ref_mirror_ood6:battle_sands": 11,
+          "dfa_ref_mirror_ood6:concrete_alley": 9,
+          "dfa_ref_mirror_ood6:interchange": 9,
+          "dfa_ref_mirror_ood6:lily_pads": 11,
+          "dfa_ref_mirror_ood6:roadblock": 11,
+          "dfa_ref_mirror_ood6:water_hazard": 10,
+          "dfa_ref_vs_v5_psro_g4_s1_offside:offside": 16,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:concrete_alley": 3,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:interchange": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:lily_pads": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:roadblock": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:water_hazard": 3,
+          "dfa_ref_vs_v5_psro_g4_s2_offside:offside": 17,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:battle_sands": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:concrete_alley": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:interchange": 3,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:lily_pads": 4,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:roadblock": 1,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:water_hazard": 5
+        }
+      }
+    },
+    "bucket_c_r1_2_00": {
+      "train": {
+        "path": "data\\fork_archives\\r11_farm_ladder\\bucket_c_r1_2_00_train.btdbarch",
+        "count": 1617,
+        "size_mb": 0.592,
+        "offside_count": 806,
+        "ood_count": 811,
+        "map_counts": {
+          "battle_sands": 137,
+          "concrete_alley": 137,
+          "interchange": 134,
+          "lily_pads": 133,
+          "offside": 806,
+          "roadblock": 137,
+          "water_hazard": 133
+        },
+        "round_range": [
+          1,
+          1
+        ],
+        "cash_mean": 107.6,
+        "cash_range": [
+          102.6,
+          110.2
+        ],
+        "sources": {
+          "dfa_ref_mirror_offside:offside": 529,
+          "dfa_ref_mirror_ood6:battle_sands": 87,
+          "dfa_ref_mirror_ood6:concrete_alley": 87,
+          "dfa_ref_mirror_ood6:interchange": 87,
+          "dfa_ref_mirror_ood6:lily_pads": 85,
+          "dfa_ref_mirror_ood6:roadblock": 88,
+          "dfa_ref_mirror_ood6:water_hazard": 86,
+          "dfa_ref_vs_v5_psro_g4_s1_offside:offside": 138,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:battle_sands": 25,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:concrete_alley": 26,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:interchange": 24,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:lily_pads": 24,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:roadblock": 26,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:water_hazard": 24,
+          "dfa_ref_vs_v5_psro_g4_s2_offside:offside": 139,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:battle_sands": 25,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:concrete_alley": 24,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:interchange": 23,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:lily_pads": 24,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:roadblock": 23,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:water_hazard": 23
+        }
+      },
+      "val": {
+        "path": "data\\fork_archives\\r11_farm_ladder\\bucket_c_r1_2_00_val.btdbarch",
+        "count": 183,
+        "size_mb": 0.071,
+        "offside_count": 94,
+        "ood_count": 89,
+        "map_counts": {
+          "battle_sands": 15,
+          "concrete_alley": 12,
+          "interchange": 15,
+          "lily_pads": 16,
+          "offside": 94,
+          "roadblock": 13,
+          "water_hazard": 18
+        },
+        "round_range": [
+          1,
+          1
+        ],
+        "cash_mean": 107.6,
+        "cash_range": [
+          102.6,
+          110.2
+        ],
+        "sources": {
+          "dfa_ref_mirror_offside:offside": 56,
+          "dfa_ref_mirror_ood6:battle_sands": 11,
+          "dfa_ref_mirror_ood6:concrete_alley": 10,
+          "dfa_ref_mirror_ood6:interchange": 10,
+          "dfa_ref_mirror_ood6:lily_pads": 12,
+          "dfa_ref_mirror_ood6:roadblock": 10,
+          "dfa_ref_mirror_ood6:water_hazard": 12,
+          "dfa_ref_vs_v5_psro_g4_s1_offside:offside": 20,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:battle_sands": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:interchange": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:lily_pads": 2,
+          "dfa_ref_vs_v5_psro_g4_s1_ood6:water_hazard": 3,
+          "dfa_ref_vs_v5_psro_g4_s2_offside:offside": 18,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:battle_sands": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:concrete_alley": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:interchange": 3,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:lily_pads": 2,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:roadblock": 3,
+          "dfa_ref_vs_v5_psro_g4_s2_ood6:water_hazard": 3
+        }
+      }
+    }
+  }
+}

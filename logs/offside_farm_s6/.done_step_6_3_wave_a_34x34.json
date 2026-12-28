@@ -1,0 +1,733 @@
+{
+  "tag": "step_6_3_wave_a_34x34",
+  "completed_utc": "2026-12-28T19:57:30Z",
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "pop_34": [
+    {
+      "name": "exp_r17a_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_r17a_self.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_r17a_self.pt",
+      "sha256": "6afc91c2ea04e4a535fb6b2c09a173ab33c106f8bd99601f3c132da85903fb9c"
+    },
+    {
+      "name": "exp_r17a_cross",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_r17a_cross.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_r17a_cross.pt",
+      "sha256": "138095a7fa742af25fd27fe85fba13afc24af05b05a742478c0e99a8db29dcef"
+    },
+    {
+      "name": "r17_s4_jugg_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\r17_s4_jugg_macro.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/r17_s4_jugg_macro.pt",
+      "sha256": "98b4df9424f10a601890c8a80c584cd3ad9a679c4301a77b218ab840461555d4"
+    },
+    {
+      "name": "r17_s2_jugg_def",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\r17_s2_jugg_def.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/r17_s2_jugg_def.pt",
+      "sha256": "b98f4e32de5bf620a2760fd71319081eb7f5e87e0f8839f3e7a0b96fc90b8821"
+    },
+    {
+      "name": "r17_s1_gen",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\r17_s1_gen.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/r17_s1_gen.pt",
+      "sha256": "ec34771b024cff8132b5abd734f1d44d67900727a201b8240d2f09ffa07b0368"
+    },
+    {
+      "name": "r17_s3_tempo_jugg",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\r17_s3_tempo_jugg.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/r17_s3_tempo_jugg.pt",
+      "sha256": "d4fd958edb7dba46d7d41ec9d6f98d8b302bc7c762969b746c6c89a91f5a664c"
+    },
+    {
+      "name": "exp_r16_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_r16_self.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_r16_self.pt",
+      "sha256": "dad54de38356dffdaf92392cfb061abe0cc9913b99d9825003401e62d11b9133"
+    },
+    {
+      "name": "r16_s6_counter_b",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\r16_s6_counter_b.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/r16_s6_counter_b.pt",
+      "sha256": "60c4d948c962ea54ac2085f1499167e88cc86ef0c85eb4774d7963e4618a16c9"
+    },
+    {
+      "name": "r16_s1_gen",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\r16_s1_gen.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/r16_s1_gen.pt",
+      "sha256": "423edb47f7f955b571d16f5e21dff02f04a53b9c004d529002a86319e198a44e"
+    },
+    {
+      "name": "r14_s2_jugg",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\r14_s2_jugg.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/r14_s2_jugg.pt",
+      "sha256": "6b89bcb6fef728de9ee622a8ed65abb51d2654d6cd3e566b6cda3b3c9bad603e"
+    },
+    {
+      "name": "farm_s1_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s1_macro.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s1_macro.pt",
+      "sha256": "8e94ce5889c68ee802d4d127a99090f5c249416d855f33e4d2a5e5a81a7f15a8"
+    },
+    {
+      "name": "farm_s2_combat",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s2_combat.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s2_combat.pt",
+      "sha256": "22acf6d1b627ff3c7ae48b312064bf134d96f901d1a74f8858ce6540258a4441"
+    },
+    {
+      "name": "exp_farm2_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_farm2_self.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm2_self.pt",
+      "sha256": "0b90564285c265b27f5ff8d9de5eb283e090dd02e2b77e6fa29d59cf285c9c61"
+    },
+    {
+      "name": "exp_farm2_cross",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_farm2_cross.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm2_cross.pt",
+      "sha256": "818895f91051da1ddb24475af8af7e9b0903605c272deefef12e1631dd0bc759"
+    },
+    {
+      "name": "farm_wB_counter",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_wB_counter.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_wB_counter.pt",
+      "sha256": "e1e24f828da20dd3d6fc45507d060aef6e989acaa3d2dcce2aa1bacfb5c540da"
+    },
+    {
+      "name": "farm_s3_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s3_macro.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s3_macro.pt",
+      "sha256": "7aa2a4054276cfa95b64d3fa179863c499ac7bf6342da5ff6d542d80eb1d3661"
+    },
+    {
+      "name": "farm_s3_combat",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s3_combat.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s3_combat.pt",
+      "sha256": "bb039c535fa8f0771d71dc2f766715614f5ea245a41d9d1fb40fbb596c6a3f6c"
+    },
+    {
+      "name": "exp_farm3_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_farm3_self.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm3_self.pt",
+      "sha256": "2a76d61336c55005525abf8cad2aa7485c348fa3da1554b4b8e9fba4ab980a23"
+    },
+    {
+      "name": "exp_farm3_cross",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_farm3_cross.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm3_cross.pt",
+      "sha256": "996a6febcad07fe662c9f0565bc740f6185beb827a10c3dc83c54e2f74de0cc1"
+    },
+    {
+      "name": "farm_s3_wB",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s3_wB.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s3_wB.pt",
+      "sha256": "020ddb915d91b208a5c34f08181cf6fd870dc0819a711722d539d37d3168ba95"
+    },
+    {
+      "name": "farm_s4_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s4_macro.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s4_macro.pt",
+      "sha256": "2edf33ee45f77a2585dc3f0b52004c2f935aa6ad8b972171e0789c2e6e3a0a79"
+    },
+    {
+      "name": "farm_s4_tempo",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s4_tempo.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s4_tempo.pt",
+      "sha256": "49733669eccf14b1beaf41fee6fc323e4c45120f93f753708a5737a9d83c4c02"
+    },
+    {
+      "name": "farm_s4_counter",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s4_counter.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s4_counter.pt",
+      "sha256": "c1ece2c1bdcc7af448aeb77ca1e69df09a2fe429e3d95e4fa9717a302381d47f"
+    },
+    {
+      "name": "exp_farm4_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_farm4_self.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm4_self.pt",
+      "sha256": "56a068fe4aac7563adac44b98eff8478ce8c1cd34535b1cb970ebe6a01432128"
+    },
+    {
+      "name": "exp_farm4_cross",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\exp_farm4_cross.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm4_cross.pt",
+      "sha256": "cf337aa133ab49f2ae47037e60c6a3decfdbbe95ecad770e7f1926758f0e1693"
+    },
+    {
+      "name": "farm_s4_wB",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\league_26\\farm_s4_wB.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s4_wB.pt",
+      "sha256": "b6f02868c563d12dcd58bc1dd5a709fdb4872846dcfabc6a44243fbd15c685bc"
+    },
+    {
+      "name": "farm_s5_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_macro\\ckpt_u1050.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s5_macro.pt",
+      "sha256": "c1c46f81c0cd663580384ea0ad391972ed015b99105ff374bec0deec0505ffa1"
+    },
+    {
+      "name": "farm_s5_jugg_def",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_jugg_def\\ckpt_u750.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s5_jugg_def.pt",
+      "sha256": "76fbb9b08bd499ebda8a74825b9d7e19faf2d05f2a7c12a8f1d06f63f33f78dc"
+    },
+    {
+      "name": "farm_s5_aggro_tempo",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_aggro_tempo\\ckpt_u750.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s5_aggro_tempo.pt",
+      "sha256": "9d923889e9d1577b8f96256229fc48af2f37a20905964343b0bbb6dfcb7b2abb"
+    },
+    {
+      "name": "farm_s5_wB",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_wB\\ckpt_u750.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/farm_s5_wB.pt",
+      "sha256": "671d6340297938c998838ebabe1adbb26d0e301413cd8fe9f823829f5d52f7f4"
+    },
+    {
+      "name": "exp_farm5_self",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\exp_farm5_self\\latest.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm5_self.pt",
+      "sha256": "1b5eb2ab461b6d26cbdcf10e24094d8eec07e842356ddab0efbe1ccb19e44f59"
+    },
+    {
+      "name": "exp_farm5_cross",
+      "role": "exploiter",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\exp_farm5_cross\\latest.pt",
+      "league_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_offside_farm_s6/league_32/exp_farm5_cross.pt",
+      "sha256": "3842e6efcde1afc2cb9556f8b3b703697d00fa5189d961aedb289efdcc10e596"
+    },
+    {
+      "name": "farm_s6_aggro_macro",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\farm_s6_aggro_macro\\ckpt_u750.pt",
+      "sha256": "d581c334f7d2a6538f7a43d8713728868a69aecaf8162eabc4ac0708fdf81087"
+    },
+    {
+      "name": "farm_s6_anti_rush",
+      "role": "main",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s6\\farm_s6_anti_rush\\ckpt_u750.pt",
+      "sha256": "cca714c85e190fe6ed0a14c5653fd2f25896b4b408d9da67e6a20e950917a3dc"
+    }
+  ],
+  "full_summaries": {
+    "farm_s6_aggro_macro": {
+      "tier1_passed": 18,
+      "tier1_total": 20,
+      "tier2_passed": 13,
+      "tier2_total": 20,
+      "tier1_checks": {
+        "M1 EarlyFarm% (<=R5)": true,
+        "M1 Farm%": true,
+        "M1 Max 2-0+ Plantations/g": true,
+        "M1 ConvRatio (anti-dummy)": false,
+        "M1 UpgFarmP1/g": true,
+        "M1 Mean 1st 2-0 Round (R8+)": true,
+        "M1 Peak 3-0+ Republics/g | R18+": false,
+        "M2 DfaRef (mode=26) WR%": true,
+        "M2 R13Punisher (mode=32) WR%": true,
+        "M2 10-Bot Gauntlet Macro WR%": true,
+        "M2 10-Bot Gauntlet Worst Bot WR%": true,
+        "M3a True V4 Farmers Mean WR%": true,
+        "M3b 0-Farm V4 Rushers Mean WR%": true,
+        "M4 10-V5 Gauntlet Mean WR%": true,
+        "M4 WR% | Farmed (Max 2-0+ >= 1)": true,
+        "M4 Farmed Rate (Max 2-0+ >= 1)": true,
+        "M4 Max |seat_skew_pp|": true,
+        "M5 Fork vs v5_randlock_anchor WR%": true,
+        "M5 Fork vs c3_t256_fork25 WR%": true,
+        "M5 Mean |seat_skew_pp|": true
+      },
+      "tier1_failed": [
+        {
+          "name": "M1 ConvRatio (anti-dummy)",
+          "actual": 0.605,
+          "threshold": 0.7
+        },
+        {
+          "name": "M1 Peak 3-0+ Republics/g | R18+",
+          "actual": 0.344,
+          "threshold": 0.8
+        }
+      ],
+      "early_farm_pct": 94.28,
+      "farm_pct": 100.0,
+      "max_20_plus": 1.804,
+      "conv_ratio": 0.605,
+      "upg_farm_p1": 5.525,
+      "first_20_r": 7.66,
+      "second_20_r": 14.15,
+      "peak_30_r18": 0.344,
+      "peak_42_r22": 0.0,
+      "sell_def_pct": 91.13,
+      "smfc_per_g": 1.676,
+      "gz_per_g": 0.0,
+      "dfa_ref_wr": 99.25,
+      "r13_pun_wr": 98.75,
+      "ten_bot_macro_wr": 98.8,
+      "ten_bot_worst_wr": 96.0,
+      "ten_bot_worst_name": "GreedyBot",
+      "m3a_wr": 99.08,
+      "m3b_wr": 97.69,
+      "m4_mean_wr": 86.65,
+      "m4_farmed_wr": 86.65,
+      "m4_farmed_rate": 100.0,
+      "m4_max_abs_skew": 5.0,
+      "m5_randlock_wr": 59.25,
+      "m5_c3_wr": 77.5,
+      "m5_r16s6_wr": 39.25,
+      "m5_mean_abs_skew": 5.0
+    },
+    "farm_s6_anti_rush": {
+      "tier1_passed": 17,
+      "tier1_total": 20,
+      "tier2_passed": 14,
+      "tier2_total": 20,
+      "tier1_checks": {
+        "M1 EarlyFarm% (<=R5)": true,
+        "M1 Farm%": true,
+        "M1 Max 2-0+ Plantations/g": false,
+        "M1 ConvRatio (anti-dummy)": false,
+        "M1 UpgFarmP1/g": true,
+        "M1 Mean 1st 2-0 Round (R8+)": true,
+        "M1 Peak 3-0+ Republics/g | R18+": false,
+        "M2 DfaRef (mode=26) WR%": true,
+        "M2 R13Punisher (mode=32) WR%": true,
+        "M2 10-Bot Gauntlet Macro WR%": true,
+        "M2 10-Bot Gauntlet Worst Bot WR%": true,
+        "M3a True V4 Farmers Mean WR%": true,
+        "M3b 0-Farm V4 Rushers Mean WR%": true,
+        "M4 10-V5 Gauntlet Mean WR%": true,
+        "M4 WR% | Farmed (Max 2-0+ >= 1)": true,
+        "M4 Farmed Rate (Max 2-0+ >= 1)": true,
+        "M4 Max |seat_skew_pp|": true,
+        "M5 Fork vs v5_randlock_anchor WR%": true,
+        "M5 Fork vs c3_t256_fork25 WR%": true,
+        "M5 Mean |seat_skew_pp|": true
+      },
+      "tier1_failed": [
+        {
+          "name": "M1 Max 2-0+ Plantations/g",
+          "actual": 1.522,
+          "threshold": 1.8
+        },
+        {
+          "name": "M1 ConvRatio (anti-dummy)",
+          "actual": 0.663,
+          "threshold": 0.7
+        },
+        {
+          "name": "M1 Peak 3-0+ Republics/g | R18+",
+          "actual": 0.514,
+          "threshold": 0.8
+        }
+      ],
+      "early_farm_pct": 85.3,
+      "farm_pct": 99.98,
+      "max_20_plus": 1.522,
+      "conv_ratio": 0.663,
+      "upg_farm_p1": 4.881,
+      "first_20_r": 8.37,
+      "second_20_r": 14.5,
+      "peak_30_r18": 0.514,
+      "peak_42_r22": 0.0,
+      "sell_def_pct": 94.34,
+      "smfc_per_g": 1.671,
+      "gz_per_g": 0.0,
+      "dfa_ref_wr": 98.0,
+      "r13_pun_wr": 95.75,
+      "ten_bot_macro_wr": 98.35,
+      "ten_bot_worst_wr": 95.0,
+      "ten_bot_worst_name": "NFM",
+      "m3a_wr": 98.83,
+      "m3b_wr": 93.94,
+      "m4_mean_wr": 88.54,
+      "m4_farmed_wr": 88.53,
+      "m4_farmed_rate": 99.97,
+      "m4_max_abs_skew": 5.5,
+      "m5_randlock_wr": 68.5,
+      "m5_c3_wr": 87.0,
+      "m5_r16s6_wr": 41.75,
+      "m5_mean_abs_skew": 3.83
+    }
+  },
+  "m5d_full": {
+    "farm_s6_aggro_macro": {
+      "dfaref_200g": {
+        "wdl": "165-0-35",
+        "wr_pct": 82.5,
+        "paired_ci95_pct": [
+          77.0,
+          87.5
+        ],
+        "seat_skew_pp": -7.0,
+        "gz_per_g": 0.025,
+        "smfc_per_g": 5.76,
+        "peak_30_r18": 0.79,
+        "peak_42_r22": 0.067,
+        "net_brf": 0.005
+      },
+      "grandmaster_200g": {
+        "wdl": "160-0-40",
+        "wr_pct": 80.0,
+        "paired_ci95_pct": [
+          75.0,
+          85.0
+        ],
+        "seat_skew_pp": 8.0,
+        "gz_per_g": 0.01,
+        "smfc_per_g": 4.365,
+        "peak_30_r18": 0.795,
+        "peak_42_r22": 0.098,
+        "net_brf": 0.0
+      }
+    },
+    "farm_s6_anti_rush": {
+      "dfaref_200g": {
+        "wdl": "171-0-29",
+        "wr_pct": 85.5,
+        "paired_ci95_pct": [
+          80.5,
+          90.5
+        ],
+        "seat_skew_pp": -3.0,
+        "gz_per_g": 0.02,
+        "smfc_per_g": 5.3,
+        "peak_30_r18": 0.725,
+        "peak_42_r22": 0.029,
+        "net_brf": 0.0
+      },
+      "grandmaster_200g": {
+        "wdl": "152-0-48",
+        "wr_pct": 76.0,
+        "paired_ci95_pct": [
+          70.0,
+          81.5
+        ],
+        "seat_skew_pp": 6.0,
+        "gz_per_g": 0.015,
+        "smfc_per_g": 3.78,
+        "peak_30_r18": 0.815,
+        "peak_42_r22": 0.098,
+        "net_brf": 0.005
+      }
+    }
+  },
+  "lp_34x34": {
+    "names": [
+      "exp_r17a_self",
+      "exp_r17a_cross",
+      "r17_s4_jugg_macro",
+      "r17_s2_jugg_def",
+      "r17_s1_gen",
+      "r17_s3_tempo_jugg",
+      "exp_r16_self",
+      "r16_s6_counter_b",
+      "r16_s1_gen",
+      "r14_s2_jugg",
+      "farm_s1_macro",
+      "farm_s2_combat",
+      "exp_farm2_self",
+      "exp_farm2_cross",
+      "farm_wB_counter",
+      "farm_s3_macro",
+      "farm_s3_combat",
+      "exp_farm3_self",
+      "exp_farm3_cross",
+      "farm_s3_wB",
+      "farm_s4_macro",
+      "farm_s4_tempo",
+      "farm_s4_counter",
+      "exp_farm4_self",
+      "exp_farm4_cross",
+      "farm_s4_wB",
+      "farm_s5_macro",
+      "farm_s5_jugg_def",
+      "farm_s5_aggro_tempo",
+      "farm_s5_wB",
+      "exp_farm5_self",
+      "exp_farm5_cross",
+      "farm_s6_aggro_macro",
+      "farm_s6_anti_rush"
+    ],
+    "minimax_attacker_wr_pct": 58.9315,
+    "worst_attacker_name": "exp_farm2_cross",
+    "eff_support": 2.1997,
+    "farming_deploy_share_pct": 68.1867,
+    "s6_farming_deploy_share_pct": 68.1867,
+    "weights_pct": {
+      "exp_r17a_self": 0.0,
+      "exp_r17a_cross": 0.0,
+      "r17_s4_jugg_macro": 0.0,
+      "r17_s2_jugg_def": 0.0,
+      "r17_s1_gen": 0.0,
+      "r17_s3_tempo_jugg": 0.0,
+      "exp_r16_self": 0.0,
+      "r16_s6_counter_b": 31.8133,
+      "r16_s1_gen": 0.0,
+      "r14_s2_jugg": 0.0,
+      "farm_s1_macro": 0.0,
+      "farm_s2_combat": 0.0,
+      "exp_farm2_self": 0.0,
+      "exp_farm2_cross": 0.0,
+      "farm_wB_counter": 0.0,
+      "farm_s3_macro": 0.0,
+      "farm_s3_combat": 0.0,
+      "exp_farm3_self": 0.0,
+      "exp_farm3_cross": 0.0,
+      "farm_s3_wB": 0.0,
+      "farm_s4_macro": 0.0,
+      "farm_s4_tempo": 0.0,
+      "farm_s4_counter": 0.0,
+      "exp_farm4_self": 0.0,
+      "exp_farm4_cross": 0.0,
+      "farm_s4_wB": 0.0,
+      "farm_s5_macro": 0.0,
+      "farm_s5_jugg_def": 0.0,
+      "farm_s5_aggro_tempo": 0.0,
+      "farm_s5_wB": 0.0,
+      "exp_farm5_self": 0.0,
+      "exp_farm5_cross": 0.0,
+      "farm_s6_aggro_macro": 9.5036,
+      "farm_s6_anti_rush": 58.6831
+    },
+    "attacker_wrs_pct": {
+      "exp_r17a_self": 37.9721,
+      "exp_r17a_cross": 32.5173,
+      "r17_s4_jugg_macro": 35.1307,
+      "r17_s2_jugg_def": 38.9762,
+      "r17_s1_gen": 31.4609,
+      "r17_s3_tempo_jugg": 39.5421,
+      "exp_r16_self": 38.1807,
+      "r16_s6_counter_b": 31.2879,
+      "r16_s1_gen": 6.65,
+      "r14_s2_jugg": 22.6176,
+      "farm_s1_macro": 19.9246,
+      "farm_s2_combat": 20.6067,
+      "exp_farm2_self": 13.7588,
+      "exp_farm2_cross": 58.9315,
+      "farm_wB_counter": 10.7813,
+      "farm_s3_macro": 16.51,
+      "farm_s3_combat": 16.7735,
+      "exp_farm3_self": 0.9534,
+      "exp_farm3_cross": 13.4241,
+      "farm_s3_wB": 31.5844,
+      "farm_s4_macro": 16.2113,
+      "farm_s4_tempo": 25.253,
+      "farm_s4_counter": 21.1163,
+      "exp_farm4_self": 29.9605,
+      "exp_farm4_cross": 8.7829,
+      "farm_s4_wB": 25.8936,
+      "farm_s5_macro": 10.485,
+      "farm_s5_jugg_def": 40.1683,
+      "farm_s5_aggro_tempo": 34.3037,
+      "farm_s5_wB": 32.9649,
+      "exp_farm5_self": 51.3023,
+      "exp_farm5_cross": 58.9315,
+      "farm_s6_aggro_macro": 57.4885,
+      "farm_s6_anti_rush": 58.9315
+    },
+    "dual_attacker_weights": {
+      "exp_r17a_self": 0.0,
+      "exp_r17a_cross": 0.0,
+      "r17_s4_jugg_macro": 0.0,
+      "r17_s2_jugg_def": 0.0,
+      "r17_s1_gen": 0.0,
+      "r17_s3_tempo_jugg": 0.0,
+      "exp_r16_self": 0.0,
+      "r16_s6_counter_b": 0.0,
+      "r16_s1_gen": 0.0,
+      "r14_s2_jugg": 0.0,
+      "farm_s1_macro": 0.0,
+      "farm_s2_combat": 0.0,
+      "exp_farm2_self": 0.0,
+      "exp_farm2_cross": 0.0427842,
+      "farm_wB_counter": 0.0,
+      "farm_s3_macro": 0.0,
+      "farm_s3_combat": 0.0,
+      "exp_farm3_self": 0.0,
+      "exp_farm3_cross": 0.0,
+      "farm_s3_wB": 0.0,
+      "farm_s4_macro": 0.0,
+      "farm_s4_tempo": 0.0,
+      "farm_s4_counter": 0.0,
+      "exp_farm4_self": 0.0,
+      "exp_farm4_cross": 0.0,
+      "farm_s4_wB": 0.0,
+      "farm_s5_macro": 0.0,
+      "farm_s5_jugg_def": 0.0,
+      "farm_s5_aggro_tempo": 0.0,
+      "farm_s5_wB": 0.0,
+      "exp_farm5_self": 0.0,
+      "exp_farm5_cross": 0.21103468,
+      "farm_s6_aggro_macro": 0.0,
+      "farm_s6_anti_rush": 0.74618112
+    },
+    "constrained_ge65_farm_lp": {
+      "minimax_attacker_wr_pct": 58.9315,
+      "worst_attacker_name": "exp_farm2_cross",
+      "eff_support": 2.1997,
+      "farming_share_pct": 68.1867,
+      "weights_pct": {
+        "r16_s6_counter_b": 31.8133,
+        "farm_s6_aggro_macro": 9.5036,
+        "farm_s6_anti_rush": 58.6831
+      }
+    },
+    "farming_only_lp": {
+      "minimax_attacker_wr_pct": 72.682,
+      "worst_attacker_name": "exp_farm2_cross",
+      "eff_support": 2.6771,
+      "weights_pct": {
+        "farm_s1_macro": 45.7359,
+        "farm_s6_aggro_macro": 36.3854,
+        "farm_s6_anti_rush": 17.8787
+      },
+      "dual_attacker_weights": {
+        "exp_r17a_self": 0.0,
+        "exp_r17a_cross": 0.0,
+        "r17_s4_jugg_macro": 0.0,
+        "r17_s2_jugg_def": 0.0,
+        "r17_s1_gen": 0.0,
+        "r17_s3_tempo_jugg": 0.0,
+        "exp_r16_self": 0.0,
+        "r16_s6_counter_b": 0.0,
+        "r16_s1_gen": 0.0,
+        "r14_s2_jugg": 0.0,
+        "farm_s1_macro": 0.0,
+        "farm_s2_combat": 0.0,
+        "exp_farm2_self": 0.0,
+        "exp_farm2_cross": 0.07328025,
+        "farm_wB_counter": 0.0,
+        "farm_s3_macro": 0.0,
+        "farm_s3_combat": 0.0,
+        "exp_farm3_self": 0.0,
+        "exp_farm3_cross": 0.0,
+        "farm_s3_wB": 0.0,
+        "farm_s4_macro": 0.0,
+        "farm_s4_tempo": 0.0,
+        "farm_s4_counter": 0.0,
+        "exp_farm4_self": 0.0,
+        "exp_farm4_cross": 0.0,
+        "farm_s4_wB": 0.0,
+        "farm_s5_macro": 0.0,
+        "farm_s5_jugg_def": 0.0,
+        "farm_s5_aggro_tempo": 0.0,
+        "farm_s5_wB": 0.0,
+        "exp_farm5_self": 0.41119879,
+        "exp_farm5_cross": 0.51552096,
+        "farm_s6_aggro_macro": 0.0,
+        "farm_s6_anti_rush": 0.0
+      }
+    },
+    "symmetric_nash": {
+      "solver": "simplex_lp",
+      "game_value": 0.5,
+      "exploitability": 0.0,
+      "weights": {
+        "exp_r17a_self": 0.271984,
+        "exp_r17a_cross": 0.0,
+        "r17_s4_jugg_macro": 0.0,
+        "r17_s2_jugg_def": 0.0,
+        "r17_s1_gen": 0.0,
+        "r17_s3_tempo_jugg": 0.0,
+        "exp_r16_self": 0.0,
+        "r16_s6_counter_b": 0.0,
+        "r16_s1_gen": 0.0,
+        "r14_s2_jugg": 0.0,
+        "farm_s1_macro": 0.0,
+        "farm_s2_combat": 0.0,
+        "exp_farm2_self": 0.0,
+        "exp_farm2_cross": 0.0,
+        "farm_wB_counter": 0.0,
+        "farm_s3_macro": 0.0,
+        "farm_s3_combat": 0.0,
+        "exp_farm3_self": 0.0,
+        "exp_farm3_cross": 0.0,
+        "farm_s3_wB": 0.0,
+        "farm_s4_macro": 0.0,
+        "farm_s4_tempo": 0.0,
+        "farm_s4_counter": 0.0,
+        "exp_farm4_self": 0.0,
+        "exp_farm4_cross": 0.0,
+        "farm_s4_wB": 0.0,
+        "farm_s5_macro": 0.0,
+        "farm_s5_jugg_def": 0.0,
+        "farm_s5_aggro_tempo": 0.0,
+        "farm_s5_wB": 0.0,
+        "exp_farm5_self": 0.0,
+        "exp_farm5_cross": 0.319018,
+        "farm_s6_aggro_macro": 0.0,
+        "farm_s6_anti_rush": 0.408998
+      },
+      "ev_vs_nash": {
+        "exp_r17a_self": 0.5,
+        "exp_r17a_cross": 0.464622,
+        "r17_s4_jugg_macro": 0.399806,
+        "r17_s2_jugg_def": 0.381695,
+        "r17_s1_gen": 0.352794,
+        "r17_s3_tempo_jugg": 0.402303,
+        "exp_r16_self": 0.36433,
+        "r16_s6_counter_b": 0.406227,
+        "r16_s1_gen": 0.195624,
+        "r14_s2_jugg": 0.40001,
+        "farm_s1_macro": 0.420982,
+        "farm_s2_combat": 0.244024,
+        "exp_farm2_self": 0.146915,
+        "exp_farm2_cross": 0.46249,
+        "farm_wB_counter": 0.256044,
+        "farm_s3_macro": 0.275281,
+        "farm_s3_combat": 0.32566,
+        "exp_farm3_self": 0.011564,
+        "exp_farm3_cross": 0.239476,
+        "farm_s3_wB": 0.327362,
+        "farm_s4_macro": 0.253093,
+        "farm_s4_tempo": 0.251533,
+        "farm_s4_counter": 0.277566,
+        "exp_farm4_self": 0.238021,
+        "exp_farm4_cross": 0.192173,
+        "farm_s4_wB": 0.341012,
+        "farm_s5_macro": 0.218119,
+        "farm_s5_jugg_def": 0.380603,
+        "farm_s5_aggro_tempo": 0.348686,
+        "farm_s5_wB": 0.389473,
+        "exp_farm5_self": 0.318108,
+        "exp_farm5_cross": 0.5,
+        "farm_s6_aggro_macro": 0.473942,
+        "farm_s6_anti_rush": 0.5
+      },
+      "eff_support": 2.915221
+    },
+    "payoff_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s6\\payoff_34x34_lp.json"
+  }
+}

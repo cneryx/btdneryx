@@ -1,0 +1,184 @@
+{
+  "timestamp_utc": "2026-12-26T01:05:21Z",
+  "elapsed_s": 9.15,
+  "env": {
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "v5_obs_dim": 1102,
+    "v5_num_types": 52,
+    "device": "cuda",
+    "dtype": "torch.bfloat16"
+  },
+  "config": {
+    "games": 400,
+    "batch_size": 256,
+    "bots": [],
+    "frame_skip": 6,
+    "max_ticks": 20000,
+    "greedy": false,
+    "sim2real": true,
+    "seed": 142611,
+    "data_dir": "data",
+    "map_paths": [
+      "data/maps/offside.toml"
+    ],
+    "h2h": true
+  },
+  "checkpoints": [
+    {
+      "meta": {
+        "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v5_nash_psro_r8\\gen4_with_randlock_league\\v5_multiwait.pt",
+        "label": "v5_multiwait",
+        "strategy_z": "zero",
+        "forbid_farm": false,
+        "disable_reserve": true,
+        "wait1_only": false,
+        "has_ep_locked_feature": false,
+        "update": 354,
+        "tag": "phase3a_v5_multiwait",
+        "arch": "v5_dfa_gru",
+        "spatial_arch": "oracle_ptr",
+        "obs_dim": 1102,
+        "num_types": 52,
+        "z_dim": 4,
+        "hidden": 512,
+        "gru_dim": 384,
+        "ptr_dim": 64,
+        "ckpt_sim_hash": "f27207811e27c047313f4a43ca43daf1e2b7b95996af71b18ce0527c1ccd1abc"
+      },
+      "bots": {},
+      "aggregate": {}
+    },
+    {
+      "meta": {
+        "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_v5_nash_psro_r8\\gen4_with_randlock_league\\v5_randlock_anchor.pt",
+        "label": "v5_randlock_anchor",
+        "strategy_z": "zero",
+        "forbid_farm": false,
+        "disable_reserve": true,
+        "wait1_only": false,
+        "has_ep_locked_feature": true,
+        "update": 1000,
+        "tag": "v5_randlock_anchor",
+        "arch": "v5_dfa_gru",
+        "spatial_arch": "oracle_ptr",
+        "obs_dim": 1103,
+        "num_types": 52,
+        "z_dim": 4,
+        "hidden": 512,
+        "gru_dim": 384,
+        "ptr_dim": 64,
+        "ckpt_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
+      },
+      "bots": {},
+      "aggregate": {}
+    }
+  ],
+  "h2h": {
+    "games_per_pair": 400,
+    "matrix": {
+      "v5_multiwait": {
+        "v5_randlock_anchor": {
+          "completed": 400,
+          "a_wins": 60,
+          "draws": 0,
+          "b_wins": 340,
+          "wr_pct": 15.0,
+          "ci_lo_pct": 11.834,
+          "ci_hi_pct": 18.831,
+          "a_as_p0_wr_pct": 14.0,
+          "a_as_p1_wr_pct": 16.0,
+          "seat_skew_pp": -2.0,
+          "seat_skew_z": -0.56,
+          "ab_completed": 200,
+          "ab_p0_eff_wins": 28.0,
+          "ba_completed": 200,
+          "ba_p0_eff_wins": 168.0,
+          "avg_round": 12.05,
+          "r18_pct": 0.0,
+          "r25_pct": 0.0
+        }
+      },
+      "v5_randlock_anchor": {
+        "v5_multiwait": {
+          "completed": 400,
+          "a_wins": 340,
+          "draws": 0,
+          "b_wins": 60,
+          "wr_pct": 85.0,
+          "ci_lo_pct": 81.169,
+          "ci_hi_pct": 88.166,
+          "a_as_p0_wr_pct": 84.0,
+          "a_as_p1_wr_pct": 86.0,
+          "seat_skew_pp": -2.0,
+          "seat_skew_z": -0.56,
+          "avg_round": 12.05,
+          "r18_pct": 0.0,
+          "r25_pct": 0.0
+        }
+      }
+    },
+    "pairs": [
+      {
+        "a": "v5_multiwait",
+        "b": "v5_randlock_anchor",
+        "completed": 400,
+        "a_wins": 60,
+        "draws": 0,
+        "b_wins": 340,
+        "wr_pct": 15.0,
+        "ci_lo_pct": 11.834,
+        "ci_hi_pct": 18.831,
+        "a_as_p0_wr_pct": 14.0,
+        "a_as_p1_wr_pct": 16.0,
+        "seat_skew_pp": -2.0,
+        "seat_skew_z": -0.56,
+        "ab_completed": 200,
+        "ab_p0_eff_wins": 28.0,
+        "ba_completed": 200,
+        "ba_p0_eff_wins": 168.0,
+        "avg_round": 12.05,
+        "r18_pct": 0.0,
+        "r25_pct": 0.0
+      }
+    ],
+    "seat_skew": {
+      "total_games": 400,
+      "p0_wr_pct": 49.0,
+      "p1_wr_pct": 51.0,
+      "skew_pp": -2.0,
+      "z": -0.4
+    },
+    "nash": {
+      "solver": "simplex_lp",
+      "game_value": 0.0,
+      "max_exploitability": 0.0,
+      "weights": {
+        "v5_multiwait": 0.0,
+        "v5_randlock_anchor": 1.0
+      },
+      "expected_wr_vs_nash_pct": {
+        "v5_multiwait": 15.0,
+        "v5_randlock_anchor": 50.0
+      },
+      "bootstrap_ci": {
+        "n_boot": 1000,
+        "seed": 142611,
+        "weights_ci95": {
+          "v5_multiwait": [
+            0.0,
+            0.0
+          ],
+          "v5_randlock_anchor": [
+            1.0,
+            1.0
+          ]
+        },
+        "game_value_ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  }
+}

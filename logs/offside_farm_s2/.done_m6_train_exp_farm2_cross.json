@@ -1,0 +1,31 @@
+{
+  "tag": "m6_train_exp_farm2_cross",
+  "completed_utc": "2026-12-27T22:54:16Z",
+  "name": "exp_farm2_cross",
+  "init_from": "exp_r17a_cross",
+  "seed": 2302,
+  "train_elapsed_s": 832.0,
+  "latest_pt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s2\\exp_farm2_cross\\latest.pt",
+  "sha256": "818895f91051da1ddb24475af8af7e9b0903605c272deefef12e1631dd0bc759",
+  "hygiene": {
+    "num_points": 65,
+    "u100_wr_pct": 91.6,
+    "u100_upd": 100,
+    "u100_discard": false,
+    "low_avg_r_flag": false,
+    "final_avg_r": 12.7,
+    "tail_median_avg_r": 12.7,
+    "sharp_climb_extend": false,
+    "last_window_delta_pp": 0.2,
+    "last_window_span_updates": 50,
+    "upd_to_90_pct": 100,
+    "sustained2_upd_to_90_pct": 110,
+    "peak_wr_pct": 100.0,
+    "peak_wr_upd": 470,
+    "final_wr_pct": 100.0,
+    "tail5_mean_wr_pct": 100.0,
+    "final_upd": 650,
+    "healthy": true,
+    "flags": []
+  }
+}

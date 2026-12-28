@@ -1,0 +1,15 @@
+{
+  "timestamp_utc": "2026-12-28T12:26:19Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\v5_farm_seed_v5.pt",
+  "games": 100,
+  "bot_mode": 26,
+  "wr_pct": 9.0,
+  "pre20_p2_per_g": 1.7,
+  "pre20_p2_games_pct": 87.0,
+  "sub_brf_p2_per_g": 5.22,
+  "sub_brf_p2_games_pct": 100.0,
+  "brf_p2_per_g": 0.0,
+  "peak_20_per_g": 2.77,
+  "peak_30_per_g": 1.69,
+  "elapsed_s": 9.8
+}

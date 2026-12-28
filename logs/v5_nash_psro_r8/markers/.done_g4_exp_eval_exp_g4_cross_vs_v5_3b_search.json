@@ -1,0 +1,29 @@
+{
+  "stage": "g4_exp_eval_exp_g4_cross_vs_v5_3b_search",
+  "completed_utc": "2026-12-26T00:34:01Z",
+  "elapsed_s": 11.06,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_v5_scoreboard.py",
+    "--ckpts",
+    "checkpoints_v5_nash_psro_r8\\exp_g4_cross\\latest.pt",
+    "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_3b_search.pt",
+    "--games",
+    "400",
+    "--h2h",
+    "--skip-bots",
+    "--sim2real",
+    "--seed",
+    "164001",
+    "--data-dir",
+    "data",
+    "--map-path",
+    "data/maps/offside.toml",
+    "--out-json",
+    "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_3b_search.json",
+    "--out-md",
+    "logs\\v5_nash_psro_r8\\exp_evals\\g4_exp_eval_exp_g4_cross_vs_v5_3b_search.md",
+    "--allow-hash-mismatch"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "timestamp_utc": "2026-12-28T02:11:49Z",
+  "subject": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s3\\farm_s3_macro\\ckpt_u950.pt",
+  "opponent": "exp_farm2_cross",
+  "opponent_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s2\\exp_farm2_cross\\latest.pt",
+  "games": 100,
+  "wdl": "83-0-17",
+  "wr_pct": 83.0,
+  "paired_ci95_pct": [
+    75.0,
+    90.0
+  ],
+  "seat_skew_pp": 6.0,
+  "avg_round": 17.27,
+  "elapsed_s": 14.5
+}

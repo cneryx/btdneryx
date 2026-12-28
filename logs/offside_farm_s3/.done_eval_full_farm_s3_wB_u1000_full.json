@@ -1,0 +1,8 @@
+{
+  "tag": "eval_full_farm_s3_wB_u1000_full",
+  "completed_utc": "2026-12-28T05:13:14Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s3\\farm_s3_wB\\ckpt_u1000.pt",
+  "tier": "full",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s3\\farm_s3_wB_u1000_full.json",
+  "elapsed_s": 894.3
+}

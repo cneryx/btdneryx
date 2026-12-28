@@ -1,0 +1,6 @@
+{
+  "tag": "stage4_forensic_exp_r16_cross_vs_r16_s6_counter_b",
+  "completed_utc": "2026-12-27T12:26:50Z",
+  "out_json": "logs/r16_gen7/forensics/forensic_exp_r16_cross_vs_r16_s6_counter_b_20g.json",
+  "out_md": "logs/r16_gen7/forensics/forensic_exp_r16_cross_vs_r16_s6_counter_b_20g.md"
+}

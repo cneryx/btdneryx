@@ -1,0 +1,8 @@
+{
+  "tag": "eval_fast_farm_s5_jugg_def_u0250_fast",
+  "completed_utc": "2026-12-28T13:49:23Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s5\\farm_s5_jugg_def\\ckpt_u250.pt",
+  "tier": "fast",
+  "out_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\offside_farm_s5\\farm_s5_jugg_def_u0250_fast.json",
+  "elapsed_s": 124.8
+}

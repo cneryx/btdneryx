@@ -1,0 +1,29 @@
+{
+  "stage": "g3_exp_eval_exp_g3_cross_vs_v5_multiwait",
+  "completed_utc": "2026-12-25T23:05:34Z",
+  "elapsed_s": 12.96,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_v5_scoreboard.py",
+    "--ckpts",
+    "checkpoints_v5_nash_psro_r8\\exp_g3_cross\\latest.pt",
+    "checkpoints_v5_nash_psro_r8\\seed_v5_pool\\v5_multiwait.pt",
+    "--games",
+    "400",
+    "--h2h",
+    "--skip-bots",
+    "--sim2real",
+    "--seed",
+    "163035",
+    "--data-dir",
+    "data",
+    "--map-path",
+    "data/maps/offside.toml",
+    "--out-json",
+    "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_multiwait.json",
+    "--out-md",
+    "logs\\v5_nash_psro_r8\\exp_evals\\g3_exp_eval_exp_g3_cross_vs_v5_multiwait.md",
+    "--allow-hash-mismatch"
+  ]
+}

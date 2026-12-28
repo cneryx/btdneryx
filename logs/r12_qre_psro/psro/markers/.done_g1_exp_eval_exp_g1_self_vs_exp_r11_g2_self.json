@@ -1,0 +1,29 @@
+{
+  "stage": "g1_exp_eval_exp_g1_self_vs_exp_r11_g2_self",
+  "completed_utc": "2026-12-26T15:08:06Z",
+  "elapsed_s": 10.82,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "cmd": [
+    "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\.venv\\Scripts\\python.exe",
+    "scripts/eval_v5_scoreboard.py",
+    "--ckpts",
+    "checkpoints_r12_qre_psro\\psro\\exp_g1_self\\latest.pt",
+    "checkpoints_r12_qre_psro\\seed_v5_pool\\exp_r11_g2_self.pt",
+    "--games",
+    "400",
+    "--h2h",
+    "--skip-bots",
+    "--sim2real",
+    "--seed",
+    "161086",
+    "--data-dir",
+    "data",
+    "--map-path",
+    "data/maps/offside.toml",
+    "--out-json",
+    "logs\\r12_qre_psro\\psro\\exp_evals\\g1_exp_eval_exp_g1_self_vs_exp_r11_g2_self.json",
+    "--out-md",
+    "logs\\r12_qre_psro\\psro\\exp_evals\\g1_exp_eval_exp_g1_self_vs_exp_r11_g2_self.md",
+    "--allow-hash-mismatch"
+  ]
+}
