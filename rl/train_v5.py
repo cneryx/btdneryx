@@ -1149,6 +1149,35 @@ def _get_p2_cost_tables(device: torch.device) -> Tuple[torch.Tensor, torch.Tenso
     return tabs
 
 
+def compute_subbrf_p2_beta(
+    u_idx: int,
+    beta_init: float,
+    critic_warmup_updates: int,
+    anneal_end: int,
+    total_updates: int,
+) -> float:
+    """
+    Hold-then-linear-decay schedule for `--kl-anchor-subbrf-p2-beta`:
+      - `u_idx <= critic_warmup_updates` or `u_idx >= eff_end` or `beta_init <= 0.0` -> `0.0`
+      - `hold_end = max(critic_warmup_updates + 1, int(round(0.60 * eff_end)))`
+      - `critic_warmup_updates < u_idx <= hold_end` -> `beta_init`
+      - `hold_end < u_idx < eff_end` -> linear decay from `beta_init` to `0.0` (exact `0.0` at `u_idx >= eff_end`)
+    """
+    b0 = max(0.0, float(beta_init))
+    if b0 <= 0.0:
+        return 0.0
+    eff_end = int(anneal_end) if int(anneal_end) > 0 else max(1, int(total_updates))
+    wu = max(0, int(critic_warmup_updates))
+    u = int(u_idx)
+    if u <= wu or u >= eff_end or eff_end <= wu:
+        return 0.0
+    hold_end = max(wu + 1, int(round(0.60 * float(eff_end))))
+    if u <= hold_end:
+        return b0
+    denom = max(1, eff_end - hold_end)
+    return max(0.0, b0 * float(eff_end - u) / float(denom))
+
+
 def detect_sub_brf_farm_slots(obs: torch.Tensor) -> torch.Tensor:
     """
     Returns `(..., 24)` bool mask of own BananaFarm slots strictly below BRF (`path1 < 4`).
@@ -1158,6 +1187,151 @@ def detect_sub_brf_farm_slots(obs: torch.Tensor) -> torch.Tensor:
     is_farm = tw[..., 2] > 0.5
     p1 = torch.round(tw[..., 6] * 4.0)
     return is_farm & (p1 < 4.0)
+
+
+def detect_farm_conv_defer_mask(obs: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Returns `(defer_new_farm, has_sub30_farm)` bool tensors of shape `obs.shape[:-1]`:
+      - `round = round(obs[..., 0] * 40.0)`
+      - `n_sub20_farms = (is_farm & (p1 < 2)).sum(dim=-1)`
+      - `n_20_farms    = (is_farm & (p1 == 2)).sum(dim=-1)`
+      - `n_30_farms    = (is_farm & (p1 >= 3)).sum(dim=-1)`
+      - `defer_new_farm = (round <= 18) & ((n_sub20_farms >= 1) | ((round >= 13) & (n_20_farms >= 1) & (n_30_farms == 0)))`
+      - `has_sub30_farm = (n_sub20_farms + n_20_farms) >= 1`
+    When `n_farms == 0` (e.g. R1-R4 opening), `defer_new_farm` is ALWAYS False.
+    """
+    rnd = torch.round(obs[..., 0].float() * 40.0)
+    tw = obs[..., OWN_TOWERS_START:OWN_TOWERS_END].float().view(*obs.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    is_farm = tw[..., 2] > 0.5
+    p1 = torch.round(tw[..., 6] * 4.0)
+    n_sub20_farms = (is_farm & (p1 < 2.0)).sum(dim=-1)
+    n_20_farms = (is_farm & (p1 == 2.0)).sum(dim=-1)
+    n_30_farms = (is_farm & (p1 >= 3.0)).sum(dim=-1)
+    defer_new_farm = (rnd <= 18.0) & (
+        (n_sub20_farms >= 1) | ((rnd >= 13.0) & (n_20_farms >= 1) & (n_30_farms == 0))
+    )
+    has_sub30_farm = (n_sub20_farms + n_20_farms) >= 1
+    return defer_new_farm, has_sub30_farm
+
+
+def project_anchor_subbrf_p2_logits(
+    anc_tlogits: torch.Tensor,
+    anc_p2_plogits: torch.Tensor,
+    t_mask: torch.Tensor,
+    p2_mask: torch.Tensor,
+    subbrf_farm: torch.Tensor,
+) -> torch.Tensor:
+    """
+    Exact Head-1 marginal projection removing `(UpgradeP2, sub-BRF Farm)` joint mass from `anc_tlogits`:
+      - On rows where `t_mask[..., 7]` is True and `(p2_mask & subbrf_farm).any(dim=-1)` is True:
+        `q_non = sum_{s in p2_mask & ~subbrf} softmax(anc_p2_plogits masked by p2_mask)_s`
+        - If `q_non > 1e-6`: `anc_tlogits[..., 7] += log(q_non)`
+        - Else if `t_mask.sum(dim=-1) >= 2`: `anc_tlogits[..., 7] = -1e9`
+    Pure static-shape tensor ops (100% CUDA-Graph-safe, zero host syncs).
+    """
+    out = anc_tlogits.float().clone()
+    if out.shape[-1] <= 7:
+        return out.to(anc_tlogits.dtype)
+    has_sub = t_mask[..., 7] & (p2_mask & subbrf_farm).any(dim=-1)
+    p2_probs = F.softmax(anc_p2_plogits.float().masked_fill(~p2_mask, -1e9), dim=-1)
+    q_non = (p2_probs * (p2_mask & (~subbrf_farm)).float()).sum(dim=-1)
+    can_suppress = t_mask.sum(dim=-1) >= 2
+    shifted = out[..., 7] + torch.log(q_non.clamp_min(1e-6))
+    suppressed = torch.where(
+        can_suppress,
+        torch.full_like(out[..., 7], -1e9),
+        out[..., 7],
+    )
+    new_col7 = torch.where(q_non > 1e-6, shifted, suppressed)
+    out[..., 7] = torch.where(has_sub, new_col7, out[..., 7])
+    return out.to(anc_tlogits.dtype)
+
+
+def _project_eager_anchor_subbrf_p2(
+    anchor_model: V5DFAGruPolicy,
+    anc_tl: torch.Tensor,
+    anc_ho: torch.Tensor,
+    obs_act: torch.Tensor,
+    obs_priv: torch.Tensor,
+    tm: torch.Tensor,
+    pm_p2_bits: torch.Tensor,
+    bit_masks_24: torch.Tensor,
+    *,
+    use_cuda_amp: bool,
+    amp_dtype: torch.dtype,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Computes unmodified `p_anc_raw(Wait1)` BEFORE projection, then applies exact Head-1 marginal
+    projection removing `(UpgradeP2, sub-BRF Farm)` mass on active rows only (eager path).
+    Returns `(anc_tl_proj, raw_w1)`.
+    """
+    raw_w1 = F.softmax(anc_tl.float().masked_fill(~tm, -1e9), dim=-1)[:, 0]
+    p2_mask = unpack_u32_bits_24(pm_p2_bits, bit_masks_24)
+    subbrf = detect_sub_brf_farm_slots(obs_priv)
+    has_sub = tm[:, 7] & (p2_mask & subbrf).any(dim=-1)
+    if not bool(has_sub.any()):
+        return anc_tl, raw_w1
+    idx_sub = has_sub.nonzero(as_tuple=False).squeeze(-1)
+    ones_verb = torch.ones((int(idx_sub.shape[0]),), dtype=torch.int64, device=anc_tl.device)
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda_amp):
+        anc_p2_pl = anchor_model.tower_ptr_logits(
+            anc_ho.index_select(0, idx_sub),
+            obs_act.index_select(0, idx_sub),
+            ones_verb,
+        )
+    proj_sub = project_anchor_subbrf_p2_logits(
+        anc_tl.index_select(0, idx_sub),
+        anc_p2_pl,
+        tm.index_select(0, idx_sub),
+        p2_mask.index_select(0, idx_sub),
+        subbrf.index_select(0, idx_sub),
+    )
+    anc_out = anc_tl.clone()
+    anc_out.index_copy_(0, idx_sub, proj_sub.to(anc_out.dtype))
+    return anc_out, raw_w1
+
+
+def compute_subbrf_p2_complementary_nll(
+    model: V5DFAGruPolicy,
+    cur_tlogits: torch.Tensor,
+    h_out: torch.Tensor,
+    obs_act: torch.Tensor,
+    obs_priv: torch.Tensor,
+    t_mask: torch.Tensor,
+    p2_mask: torch.Tensor,
+    *,
+    valid_grad: Optional[torch.Tensor] = None,
+    use_cuda_amp: bool = False,
+    amp_dtype: torch.dtype = torch.bfloat16,
+) -> Tuple[torch.Tensor, torch.Tensor, bool]:
+    """
+    Self-normalized complementary NLL suppressing `(UpgradeP2, sub-BRF Farm)` across ALL rounds:
+      `P_sub = p_cur(UpgradeP2) * sum_{s in p2_mask & subbrf_farm} p_cur(s | UpgradeP2)`
+      `loss  = (-log(1.0 - P_sub.clamp(0, 1 - 1e-6) + 1e-6)).mean()` over ONLY active rows `M`.
+    Gradients flow through BOTH `cur_tlogits` (Head 1) and `model.tower_ptr_logits` (Head 2).
+    Returns `(loss_subbrf, mean_p_sub_detached, has_active)`. When `M == 0`, returns `(0.0, 0.0, False)`.
+    """
+    subbrf_mb = detect_sub_brf_farm_slots(obs_priv)
+    has_sub = t_mask[:, 7] & (p2_mask & subbrf_mb).any(dim=-1) & (t_mask.sum(dim=-1) >= 2)
+    if valid_grad is not None:
+        has_sub = has_sub & (valid_grad > 0.5)
+    if not bool(has_sub.any()):
+        zero = cur_tlogits.new_zeros((), dtype=torch.float32)
+        return zero, zero, False
+    p_cur_7 = F.softmax(cur_tlogits[has_sub].float().masked_fill(~t_mask[has_sub], -1e9), dim=-1)[:, 7]
+    m_rows = int(p_cur_7.shape[0])
+    verb_p2 = torch.ones((m_rows,), dtype=torch.int64, device=cur_tlogits.device)
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda_amp):
+        cur_p2_pl = model.tower_ptr_logits(h_out[has_sub], obs_act[has_sub], verb_p2)
+    p2_m_sub = p2_mask[has_sub]
+    sub_m_sub = subbrf_mb[has_sub]
+    p_sub_given_7 = (
+        F.softmax(cur_p2_pl.float().masked_fill(~p2_m_sub, -1e9), dim=-1)
+        * (p2_m_sub & sub_m_sub).float()
+    ).sum(dim=-1)
+    p_sub = (p_cur_7 * p_sub_given_7).clamp(0.0, 1.0 - 1e-6)
+    loss_subbrf = (-torch.log(1.0 - p_sub + 1e-6)).mean()
+    return loss_subbrf, p_sub.detach().mean(), True
 
 
 def has_affordable_non_subbrf_p2_upgrade(obs: torch.Tensor) -> torch.Tensor:
@@ -1274,22 +1448,43 @@ def compute_masked_kl_anchor(
     nonwait_mult: float = 1.0,
     obs: Optional[torch.Tensor] = None,
     mask_subbrf_farm_p2: bool = False,
+    farm_conv_steer: float = 0.0,
+    p_anc_wait1_raw: Optional[torch.Tensor] = None,
+    anc_p2_preprojected: bool = False,
 ) -> torch.Tensor:
     """
     NaN-safe masked KL divergence over legal Head-1 action types (`t_mask`).
       - Default (`reverse=False`): Forward KL `KL(pi_anchor || pi_cur)` (mode-covering).
       - Reverse (`reverse=True`):  Reverse KL `KL(pi_cur || pi_anchor)` (mode-seeking).
     Supports optional burn-in / round-cap masking (`valid_grad`, `n_vg`), optional
-    non-Wait1 anchor up-weighting (`nonwait_mult > 1.0`):
-      `w = 1.0 + (nonwait_mult - 1.0) * (1.0 - p_anc(Wait1)).clamp(0.0, 1.0)`
-    and optional `--kl-anchor-mask-subbrf-farm-p2` (masks `anchor_logits[..., 7]` to `-1e9`
-    on tokens where `t_mask[..., 7]` is True ONLY because of sub-BRF farms, strictly inside
-    KL anchor computation without altering `t_mask` or environment legality).
+    non-Wait1 anchor up-weighting (`nonwait_mult > 1.0`) computed strictly from UNMODIFIED
+    pre-mask `anchor_logits` (or `p_anc_wait1_raw` when `anchor_logits` was pre-projected at
+    rollout time):
+      `w = 1.0 + (nonwait_mult - 1.0) * (1.0 - p_anc_raw(Wait1)).clamp(0.0, 1.0)`
+    optional `--kl-anchor-mask-subbrf-farm-p2` (exact rollout-time marginal projection or
+    fallback obs-based `UpgradeP2` masking when `anc_p2_preprojected=False`), and optional
+    `--kl-anchor-farm-conv-steer` (`R <= 18` anchor-only `PlaceFarm` -> `UpgradeP1` shift).
     """
     neg_inf = -1e9
     c_masked = cur_logits.float().masked_fill(~t_mask, neg_inf)
-    a_masked = anchor_logits.float().masked_fill(~t_mask, neg_inf)
-    if mask_subbrf_farm_p2:
+    a_raw = anchor_logits.float().masked_fill(~t_mask, neg_inf)
+    need_nw = float(nonwait_mult) > 1.0
+    if need_nw:
+        if p_anc_wait1_raw is not None:
+            p_anc_w1 = p_anc_wait1_raw.float().detach().clamp(0.0, 1.0)
+        else:
+            p_anc_w1 = F.softmax(a_raw, dim=-1)[..., 0].detach()
+    else:
+        p_anc_w1 = None
+
+    steer_val = max(0.0, float(farm_conv_steer))
+    do_obs_p2_mask = bool(mask_subbrf_farm_p2) and (not bool(anc_p2_preprojected))
+    if do_obs_p2_mask or steer_val > 0.0:
+        a_masked = a_raw.clone()
+    else:
+        a_masked = a_raw
+
+    if do_obs_p2_mask:
         if obs is None:
             raise ValueError("obs is required when mask_subbrf_farm_p2=True in compute_masked_kl_anchor")
         if a_masked.shape[-1] > 7:
@@ -1302,6 +1497,25 @@ def compute_masked_kl_anchor(
                 torch.full_like(a_masked[..., 7], neg_inf),
                 a_masked[..., 7],
             )
+
+    if steer_val > 0.0:
+        if obs is None:
+            raise ValueError("obs is required when farm_conv_steer > 0.0 in compute_masked_kl_anchor")
+        if a_masked.shape[-1] > 6:
+            defer_new_farm, has_sub30_farm = detect_farm_conv_defer_mask(obs)
+            pen_place_farm = defer_new_farm & t_mask[..., 4] & (t_mask.sum(dim=-1) >= 2)
+            a_masked[..., 4] = torch.where(
+                pen_place_farm,
+                a_masked[..., 4] - steer_val,
+                a_masked[..., 4],
+            )
+            boost_upg_p1 = defer_new_farm & has_sub30_farm & t_mask[..., 6]
+            a_masked[..., 6] = torch.where(
+                boost_upg_p1,
+                a_masked[..., 6] + steer_val,
+                a_masked[..., 6],
+            )
+
     log_p_cur = F.log_softmax(c_masked, dim=-1)
     log_p_anc = F.log_softmax(a_masked, dim=-1)
     if reverse:
@@ -1311,9 +1525,8 @@ def compute_masked_kl_anchor(
         p_anc = log_p_anc.exp()
         kl_elem = torch.where(t_mask, p_anc * (log_p_anc - log_p_cur), torch.zeros_like(log_p_anc))
     kl_per = kl_elem.sum(dim=-1).clamp_min(0.0)
-    if float(nonwait_mult) > 1.0:
-        p_anc_wait1 = (p_anc[..., 0] if not reverse else log_p_anc[..., 0].exp()).detach()
-        w = 1.0 + (float(nonwait_mult) - 1.0) * (1.0 - p_anc_wait1).clamp(0.0, 1.0)
+    if need_nw and p_anc_w1 is not None:
+        w = 1.0 + (float(nonwait_mult) - 1.0) * (1.0 - p_anc_w1).clamp(0.0, 1.0)
         eff_w = (valid_grad.float() * w) if valid_grad is not None else w
         return (kl_per * eff_w).sum() / eff_w.sum().clamp_min(1.0)
     if valid_grad is not None:
@@ -3225,6 +3438,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_ptr_coef = max(0.0, float(getattr(args, "kl_anchor_ptr_coef", 0.0)))
     kl_anchor_mask_subbrf_farm_p2 = bool(getattr(args, "kl_anchor_mask_subbrf_farm_p2", False))
     kl_anchor_farm_p1_bonus = max(0.0, float(getattr(args, "kl_anchor_farm_p1_bonus", 0.0)))
+    kl_anchor_subbrf_p2_beta = max(0.0, float(getattr(args, "kl_anchor_subbrf_p2_beta", 0.0)))
+    kl_anchor_farm_conv_steer = max(0.0, float(getattr(args, "kl_anchor_farm_conv_steer", 0.0)))
     if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
     kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
@@ -3254,13 +3469,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
         ptr_c_str = f" ptr_c={kl_anchor_ptr_coef:g}" if kl_anchor_ptr_coef > 0.0 else ""
         subbrf_str = " mask_subbrf_p2=1" if kl_anchor_mask_subbrf_farm_p2 else ""
         fp1_str = f" farm_p1_bonus={kl_anchor_farm_p1_bonus:g}" if kl_anchor_farm_p1_bonus > 0.0 else ""
+        sub_beta_str = f" subbrf_beta={kl_anchor_subbrf_p2_beta:g}" if kl_anchor_subbrf_p2_beta > 0.0 else ""
+        conv_str = f" conv_steer={kl_anchor_farm_conv_steer:g}" if kl_anchor_farm_conv_steer > 0.0 else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
             f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{fp1_str}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{fp1_str}{sub_beta_str}{conv_str}",
+            flush=True,
+        )
+    elif kl_anchor_subbrf_p2_beta > 0.0:
+        print(
+            f"[V5-SUBBRF-P2] Enabled standalone complementary NLL beta={kl_anchor_subbrf_p2_beta:g} "
+            f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)}",
             flush=True,
         )
 
@@ -3926,6 +4149,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         buf_z.copy_(z_learner.unsqueeze(0))
     buf_tmask = torch.empty((T_cap, L, V5_NUM_TYPES), dtype=torch.bool, device=device)
     buf_ptr_bits = torch.zeros((T_cap, L), dtype=torch.int32, device=device)
+    buf_p2_ptr_bits = (
+        torch.zeros((T_cap, L), dtype=torch.int32, device=device)
+        if (kl_anchor_subbrf_p2_beta > 0.0 or (kl_anchor_enabled and kl_anchor_mask_subbrf_farm_p2))
+        else None
+    )
     buf_place_bits = torch.zeros((T_cap, L, place_bits_w), dtype=torch.int64, device=device)
     buf_micro_bits = torch.zeros((T_cap, L), dtype=torch.int32, device=device) if place_mode == "resunet_micro" else None
     buf_mids = torch.empty((T_cap, L), dtype=torch.int64, device=device)
@@ -3941,6 +4169,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     buf_anchor_tlogits = (
         torch.empty((T_cap, L, V5_NUM_TYPES), dtype=amp_dtype, device=device)
         if kl_anchor_enabled
+        else None
+    )
+    buf_anchor_raw_w1 = (
+        torch.empty((T_cap, L), dtype=amp_dtype, device=device)
+        if (kl_anchor_enabled and kl_anchor_mask_subbrf_farm_p2)
         else None
     )
     buf_anchor_plogits = (
@@ -4100,6 +4333,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if anchor_model is not None
             else None
         )
+        g_anchor_raw_w1 = (
+            torch.zeros((B_learn,), dtype=amp_dtype, device=device)
+            if (anchor_model is not None and kl_anchor_mask_subbrf_farm_p2)
+            else None
+        )
         g_anchor_p_logits = (
             torch.zeros((B_learn, NUM_TOWER_SLOTS), dtype=amp_dtype, device=device)
             if (anchor_model is not None and kl_anchor_ptr_enabled)
@@ -4110,6 +4348,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         g_learn_lp_p1 = torch.zeros((B_learn,), dtype=torch.float32, device=device)
         g_learn_val = torch.zeros((B_learn,), dtype=torch.float32, device=device)
         g_learn_ptr_bits = torch.zeros((B_learn,), dtype=torch.int32, device=device)
+        g_learn_p2_bits = torch.zeros((B_learn,), dtype=torch.int32, device=device)
         g_learn_place_bits = torch.zeros((B_learn, 2), dtype=torch.int64, device=device)
         g_v4_h_out = torch.zeros((N_v4, h_v4_p1.shape[2]), dtype=amp_dtype, device=device) if (use_v4_sparring and h_v4_p1 is not None) else None
         g_v4_c_logits = torch.zeros((N_v4, SPATIAL_CELLS), dtype=amp_dtype, device=device) if use_v4_sparring else None
@@ -4221,6 +4460,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             g_learn_lp_p1.copy_(lpp1_l)
             g_learn_val.copy_(val_l)
             g_learn_ptr_bits.copy_(ptrb_l)
+            g_learn_p2_bits.copy_(pm_all_l[:, 1])
             g_learn_place_bits.copy_(plb_l)
             g_learn_t_logits.copy_(tlog_l.to(amp_dtype))
 
@@ -4327,6 +4567,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
             else:
                 z_anchor_cg = None
 
+            g_ones_verb_cg = (
+                torch.ones((B_learn,), dtype=torch.int64, device=device)
+                if kl_anchor_mask_subbrf_farm_p2
+                else None
+            )
+
             @torch.no_grad()
             def _cg_run_anchor() -> None:
                 anc_ms = (
@@ -4345,6 +4591,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         anc_verb = (g_act_pack[:B_learn] - V5_PTR_TYPE_START).clamp(0, 1)
                         anc_pl = anchor_model.tower_ptr_logits(anc_ho, g_learn_obs_act, anc_verb)
                         g_anchor_p_logits.copy_(anc_pl.to(amp_dtype))
+                    if kl_anchor_mask_subbrf_farm_p2 and g_ones_verb_cg is not None:
+                        if g_anchor_raw_w1 is not None:
+                            raw_w1_cg = F.softmax(anc_tl.float().masked_fill(~g_learn_tm, -1e9), dim=-1)[:, 0]
+                            g_anchor_raw_w1.copy_(raw_w1_cg.to(amp_dtype))
+                        anc_p2_pl_cg = anchor_model.tower_ptr_logits(anc_ho, g_learn_obs_act, g_ones_verb_cg)
+                        p2_mask_cg = unpack_u32_bits_24(g_learn_p2_bits, bit_masks_24)
+                        subbrf_cg = detect_sub_brf_farm_slots(g_learn_obs_priv)
+                        anc_tl = project_anchor_subbrf_p2_logits(
+                            anc_tl, anc_p2_pl_cg, g_learn_tm, p2_mask_cg, subbrf_cg
+                        )
                 if wait1_only:
                     h_anchor_cg.copy_(anc_hn)
                 else:
@@ -4562,6 +4818,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             "g_learn_t_logits": g_learn_t_logits,
             "h_anchor_cg": h_anchor_cg,
             "g_anchor_t_logits": g_anchor_t_logits,
+            "g_anchor_raw_w1": g_anchor_raw_w1,
             "g_anchor_p_logits": g_anchor_p_logits,
             "g_step_anchor": g_step_anchor,
             "g_learn_lp_t": g_learn_lp_t,
@@ -4569,6 +4826,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             "g_learn_lp_p1": g_learn_lp_p1,
             "g_learn_val": g_learn_val,
             "g_learn_ptr_bits": g_learn_ptr_bits,
+            "g_learn_p2_bits": g_learn_p2_bits,
             "g_learn_place_bits": g_learn_place_bits,
             "g_v4_h_out": g_v4_h_out,
             "g_v4_c_logits": g_v4_c_logits,
@@ -4684,6 +4942,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 n_updates,
             )
             if kl_anchor_enabled
+            else 0.0
+        )
+        cur_subbrf_beta = (
+            compute_subbrf_p2_beta(
+                u_idx,
+                kl_anchor_subbrf_p2_beta,
+                warmup_upds,
+                kl_anchor_anneal_end,
+                n_updates,
+            )
+            if kl_anchor_subbrf_p2_beta > 0.0
+            else 0.0
+        )
+        cur_farm_conv_steer = (
+            compute_kl_anchor_coef(
+                u_idx,
+                kl_anchor_farm_conv_steer,
+                0.0,
+                kl_anchor_anneal_end,
+                n_updates,
+            )
+            if (kl_anchor_enabled and kl_anchor_farm_conv_steer > 0.0 and cur_kl_anchor_coef > 0.0)
             else 0.0
         )
 
@@ -4854,6 +5134,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 _g_learn_t_logits = cg_state["g_learn_t_logits"]
                 _h_anchor_cg = cg_state["h_anchor_cg"]
                 _g_anchor_t_logits = cg_state["g_anchor_t_logits"]
+                _g_anchor_raw_w1 = cg_state["g_anchor_raw_w1"]
                 _g_anchor_p_logits = cg_state["g_anchor_p_logits"]
                 _g_step_anchor = cg_state["g_step_anchor"]
                 _g_learn_lp_t = cg_state["g_learn_lp_t"]
@@ -4861,6 +5142,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 _g_learn_lp_p1 = cg_state["g_learn_lp_p1"]
                 _g_learn_val = cg_state["g_learn_val"]
                 _g_learn_ptr_bits = cg_state["g_learn_ptr_bits"]
+                _g_learn_p2_bits = cg_state["g_learn_p2_bits"]
                 _g_learn_place_bits = cg_state["g_learn_place_bits"]
                 _g_v4_h_out = cg_state["g_v4_h_out"]
                 _g_v4_c_logits = cg_state["g_v4_c_logits"]
@@ -4970,6 +5252,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         buf_z[t].copy_(z_learner)
                     buf_tmask[t].copy_(_g_learn_tm)
                     buf_ptr_bits[t].copy_(_g_learn_ptr_bits)
+                    if buf_p2_ptr_bits is not None:
+                        buf_p2_ptr_bits[t].copy_(_g_learn_p2_bits)
                     buf_place_bits[t].copy_(_g_learn_place_bits)
                     buf_mids[t].copy_(_g_learn_mi)
                     buf_at[t].copy_(_g_act_pack[:L])
@@ -4981,6 +5265,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if cur_kl_anchor_coef > 0.0 and _g_step_anchor is not None and _g_anchor_t_logits is not None and buf_anchor_tlogits is not None:
                         _g_step_anchor.replay()
                         buf_anchor_tlogits[t].copy_(_g_anchor_t_logits)
+                        if buf_anchor_raw_w1 is not None and _g_anchor_raw_w1 is not None:
+                            buf_anchor_raw_w1[t].copy_(_g_anchor_raw_w1)
                         if buf_anchor_plogits is not None and _g_anchor_p_logits is not None:
                             buf_anchor_plogits[t].copy_(_g_anchor_p_logits)
 
@@ -5479,6 +5765,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             h_anchor_eager[:, :N_v5, :].copy_(
                                 torch.where(aw0_in_gpu.view(1, N_v5, 1), anc_hn_v5, h_anchor_eager[:, :N_v5, :])
                             )
+                        if kl_anchor_mask_subbrf_farm_p2:
+                            anc_tl_v5, raw_w1_v5 = _project_eager_anchor_subbrf_p2(
+                                anchor_model,
+                                anc_tl_v5,
+                                anc_ho_v5,
+                                obs0_act_g,
+                                obs0_priv_g,
+                                tm0_g,
+                                pm0_g[:, 1],
+                                bit_masks_24,
+                                use_cuda_amp=use_cuda,
+                                amp_dtype=amp_dtype,
+                            )
+                            if buf_anchor_raw_w1 is not None:
+                                buf_anchor_raw_w1[t, :N_v5].copy_(raw_w1_v5.to(amp_dtype))
                         buf_anchor_tlogits[t, :N_v5].copy_(anc_tl_v5.to(amp_dtype))
 
                     # Periodic search root collection on consequential ticks (from env_v5)
@@ -5522,6 +5823,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         buf_z[t, :N_v5].copy_(z_p0_v5_g)
                     buf_tmask[t, :N_v5].copy_(tm0_g)
                     buf_ptr_bits[t, :N_v5].copy_(out0["ptr_bits_sel"])
+                    if buf_p2_ptr_bits is not None:
+                        buf_p2_ptr_bits[t, :N_v5].copy_(pm0_g[:, 1])
                     buf_place_bits[t, :N_v5].copy_(out0["place_bits_sel"])
                     if buf_micro_bits is not None:
                         buf_micro_bits[t, :N_v5].copy_(out0["micro_bits_sel"])
@@ -5644,6 +5947,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 h_anchor_eager[:, N_v5:N, :].copy_(
                                     torch.where(aw0_v4_in_gpu.view(1, N_v4, 1), anc_hn_v4, h_anchor_eager[:, N_v5:N, :])
                                 )
+                            if kl_anchor_mask_subbrf_farm_p2:
+                                anc_tl_v4, raw_w1_v4 = _project_eager_anchor_subbrf_p2(
+                                    anchor_model,
+                                    anc_tl_v4,
+                                    anc_ho_v4,
+                                    obs0_v4_act_g,
+                                    obs0_v4_priv_g,
+                                    tm0_v4_g,
+                                    pm0_v4_g[:, 1],
+                                    bit_masks_24,
+                                    use_cuda_amp=use_cuda,
+                                    amp_dtype=amp_dtype,
+                                )
+                                if buf_anchor_raw_w1 is not None:
+                                    buf_anchor_raw_w1[t, N_v5:N].copy_(raw_w1_v4.to(amp_dtype))
                             buf_anchor_tlogits[t, N_v5:N].copy_(anc_tl_v4.to(amp_dtype))
 
                         if fork_burnin > 0:
@@ -5658,6 +5976,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             buf_z[t, N_v5:N].copy_(z_p0_v4_g)
                         buf_tmask[t, N_v5:N].copy_(tm0_v4_g)
                         buf_ptr_bits[t, N_v5:N].copy_(out0_v4["ptr_bits_sel"])
+                        if buf_p2_ptr_bits is not None:
+                            buf_p2_ptr_bits[t, N_v5:N].copy_(pm0_v4_g[:, 1])
                         buf_place_bits[t, N_v5:N].copy_(out0_v4["place_bits_sel"])
                         if buf_micro_bits is not None:
                             buf_micro_bits[t, N_v5:N].copy_(out0_v4["micro_bits_sel"])
@@ -5814,6 +6134,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         h_anchor_eager[:, N:L, :].copy_(
                                             torch.where(aw1_sp_g.view(1, n_sp, 1), anc_hn_sp, h_anchor_eager[:, N:L, :])
                                         )
+                                    if kl_anchor_mask_subbrf_farm_p2:
+                                        anc_tl_sp, raw_w1_sp = _project_eager_anchor_subbrf_p2(
+                                            anchor_model,
+                                            anc_tl_sp,
+                                            anc_ho_sp,
+                                            obs1_act_all[:n_sp],
+                                            obs1_priv_all[:n_sp],
+                                            tm1_sp,
+                                            pm1_all[:n_sp, 1],
+                                            bit_masks_24,
+                                            use_cuda_amp=use_cuda,
+                                            amp_dtype=amp_dtype,
+                                        )
+                                        if buf_anchor_raw_w1 is not None:
+                                            buf_anchor_raw_w1[t, N:L].copy_(raw_w1_sp.to(amp_dtype))
                                     buf_anchor_tlogits[t, N:L].copy_(anc_tl_sp.to(amp_dtype))
                                 hc_p1_sp = out1_sp["hc"]
                                 if fork_burnin > 0:
@@ -5827,6 +6162,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     buf_z[t, N:L].copy_(z_p1_sp)
                                 buf_tmask[t, N:L].copy_(tm1_sp)
                                 buf_ptr_bits[t, N:L].copy_(out1_sp["ptr_bits_sel"])
+                                if buf_p2_ptr_bits is not None:
+                                    buf_p2_ptr_bits[t, N:L].copy_(pm1_all[:n_sp, 1])
                                 buf_place_bits[t, N:L].copy_(out1_sp["place_bits_sel"])
                                 if buf_micro_bits is not None:
                                     buf_micro_bits[t, N:L].copy_(out1_sp["micro_bits_sel"])
@@ -6317,6 +6654,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         vg_flat = buf_valid_grad[:T_act].reshape(-1)
         tm_flat = buf_tmask[:T_act].reshape(-1, V5_NUM_TYPES)
         ptrb_flat = buf_ptr_bits[:T_act].reshape(-1)
+        p2b_flat = (
+            buf_p2_ptr_bits[:T_act].reshape(-1)
+            if (cur_subbrf_beta > 0.0 and buf_p2_ptr_bits is not None)
+            else None
+        )
         plb_flat = buf_place_bits[:T_act].reshape(-1, place_bits_w)
         micb_flat = buf_micro_bits[:T_act].reshape(-1) if buf_micro_bits is not None else None
         mi_flat = buf_mids[:T_act].reshape(-1)
@@ -6332,6 +6674,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         anc_tl_flat = (
             buf_anchor_tlogits[:T_act].reshape(-1, V5_NUM_TYPES)
             if (cur_kl_anchor_coef > 0.0 and buf_anchor_tlogits is not None)
+            else None
+        )
+        anc_raw_w1_flat = (
+            buf_anchor_raw_w1[:T_act].reshape(-1)
+            if (cur_kl_anchor_coef > 0.0 and buf_anchor_raw_w1 is not None)
             else None
         )
         anc_pl_flat = (
@@ -6358,6 +6705,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         m_kla_t = torch.zeros((), dtype=torch.float32, device=device)
         m_kla_ptr_t = torch.zeros((), dtype=torch.float32, device=device)
         m_kla_ptr_mbs_t = torch.zeros((), dtype=torch.float32, device=device)
+        m_subp2_t = torch.zeros((), dtype=torch.float32, device=device)
+        m_subp2_mbs_t = torch.zeros((), dtype=torch.float32, device=device)
         n_mb_ran = 0
         stop_kl = False
 
@@ -6641,6 +6990,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 kl_anchor_loss = None
                 if cur_kl_anchor_coef > 0.0 and anc_tl_flat is not None:
                     anc_tl_p = anc_tl_flat.index_select(0, f_idx)
+                    anc_raw_w1_p = anc_raw_w1_flat.index_select(0, f_idx) if anc_raw_w1_flat is not None else None
                     kla_vg_p = build_kl_anchor_valid_mask(obs_p_priv, kl_anchor_max_round, vg_p)
                     kl_anchor_loss = compute_masked_kl_anchor(
                         t_logits,
@@ -6652,7 +7002,31 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         nonwait_mult=kl_anchor_nonwait_mult,
                         obs=obs_p_priv,
                         mask_subbrf_farm_p2=kl_anchor_mask_subbrf_farm_p2,
+                        farm_conv_steer=cur_farm_conv_steer,
+                        p_anc_wait1_raw=anc_raw_w1_p,
+                        anc_p2_preprojected=(anc_raw_w1_flat is not None),
                     )
+
+                # Optional Self-Normalized Complementary NLL suppressing (UpgradeP2, sub-BRF Farm) across ALL rounds
+                subbrf_nll_loss = None
+                if cur_subbrf_beta > 0.0 and p2b_flat is not None:
+                    p2_mask_mb = unpack_u32_bits_24(p2b_flat.index_select(0, f_idx), bit_masks_24)
+                    subbrf_loss_mb, subbrf_p_mean_mb, subbrf_has_act = compute_subbrf_p2_complementary_nll(
+                        model,
+                        t_logits,
+                        h_out,
+                        obs_p_act,
+                        obs_p_priv,
+                        tm_p,
+                        p2_mask_mb,
+                        valid_grad=vg_p,
+                        use_cuda_amp=use_cuda,
+                        amp_dtype=amp_dtype,
+                    )
+                    if subbrf_has_act:
+                        subbrf_nll_loss = subbrf_loss_mb
+                        m_subp2_t = m_subp2_t + subbrf_p_mean_mb
+                        m_subp2_mbs_t = m_subp2_mbs_t + 1.0
 
                 actor_loss = pg_loss - cur_ent * ent_bonus
                 if rev_kl_t_mean is not None:
@@ -6666,6 +7040,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     m_kla_ptr_t = m_kla_ptr_t + kl_ptr_loss.detach()
                     if kl_ptr_has_act is not None:
                         m_kla_ptr_mbs_t = m_kla_ptr_mbs_t + kl_ptr_has_act.detach()
+                if subbrf_nll_loss is not None:
+                    actor_loss = actor_loss + cur_subbrf_beta * subbrf_nll_loss
                 (actor_loss + float(args.vf_coef) * vf_loss).backward()
                 torch.nn.utils.clip_grad_norm_(actor_params, float(args.max_grad_norm))
                 torch.nn.utils.clip_grad_norm_(critic_params, float(args.max_grad_norm))
@@ -6864,12 +7240,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if kl_anchor_ptr_enabled
                 else (f" KLA={cur_kl_anchor_coef:.4f}({kla_val_avg:.4f})" if kl_anchor_enabled else "")
             )
+            subp2_mbs = float(m_subp2_mbs_t.item()) if cur_subbrf_beta > 0.0 else 0.0
+            subp2_avg = (float(m_subp2_t.item()) / subp2_mbs) if subp2_mbs > 0.5 else 0.0
+            subp2_str = f" subP2={subp2_avg:.4f}" if cur_subbrf_beta > 0.0 else ""
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
-                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str}{rkl_str}{kla_str} | "
+                f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str}{rkl_str}{kla_str}{subp2_str} | "
                 f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
@@ -6984,6 +7363,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 rec["kl_anchor"] = round(float(kla_val_avg), 6)
                 if kl_anchor_ptr_enabled:
                     rec["kl_anchor_ptr"] = round(float(kla_ptr_avg), 6)
+                if kl_anchor_farm_conv_steer > 0.0:
+                    rec["kl_anchor_farm_conv_steer"] = round(float(cur_farm_conv_steer), 6)
+            if cur_subbrf_beta > 0.0:
+                rec["subbrf_p2_beta"] = round(float(cur_subbrf_beta), 6)
+                rec["subbrf_p2_prob"] = round(float(subp2_avg), 6)
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
@@ -7245,6 +7629,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=float,
         default=0.0,
         help="Inside Head-2 pointer KL-to-anchor loss only: additive logit bonus to anchor UpgradeP1(6) on legal Farm slots with p1 in {0,1,2} (0-0/1-0/2-0) for round <= kl_anchor_max_round (or <=18). Automatically 0 when KLA=0.",
+    )
+    p.add_argument(
+        "--kl-anchor-subbrf-p2-beta",
+        type=float,
+        default=0.0,
+        help="Self-normalized complementary NLL coefficient suppressing (UpgradeP2, sub-BRF Farm) across ALL rounds (holds through 0.60*kl_anchor_anneal_end, linearly decays to exact 0.0 at kl_anchor_anneal_end; default: 0.0).",
+    )
+    p.add_argument(
+        "--kl-anchor-farm-conv-steer",
+        type=float,
+        default=0.0,
+        help="Anchor-only R<=18 Farm conversion/Republic steering logit shift inside compute_masked_kl_anchor (PlaceFarm -= steer, UpgradeP1 += steer when defer_new_farm; linearly decays to exact 0.0 at kl_anchor_anneal_end; default: 0.0).",
     )
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
