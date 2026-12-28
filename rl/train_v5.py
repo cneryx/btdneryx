@@ -1129,6 +1129,140 @@ def compute_kl_anchor_coef(
     return max(0.0, c0 + (c1 - c0) * frac)
 
 
+# Exact BTDB1 v6.24 Path-2 upgrade costs from data/towers.toml (for KL-anchor sub-BRF Farm P2 masking only)
+_DART_P2_COSTS: Tuple[float, float, float, float] = (140.0, 170.0, 475.0, 8000.0)
+_FARM_P2_COSTS: Tuple[float, float, float, float] = (250.0, 3500.0, 2800.0, 5700.0)
+_ACE_P2_COSTS: Tuple[float, float, float, float] = (200.0, 350.0, 3300.0, 17000.0)
+_P2_COSTS_CACHE: Dict[torch.device, Tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+
+
+def _get_p2_cost_tables(device: torch.device) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    cached = _P2_COSTS_CACHE.get(device)
+    if cached is not None:
+        return cached
+    tabs = (
+        torch.tensor(_DART_P2_COSTS, dtype=torch.float32, device=device),
+        torch.tensor(_ACE_P2_COSTS, dtype=torch.float32, device=device),
+        torch.tensor(_FARM_P2_COSTS, dtype=torch.float32, device=device),
+    )
+    _P2_COSTS_CACHE[device] = tabs
+    return tabs
+
+
+def detect_sub_brf_farm_slots(obs: torch.Tensor) -> torch.Tensor:
+    """
+    Returns `(..., 24)` bool mask of own BananaFarm slots strictly below BRF (`path1 < 4`).
+    Reads own tower block `[OWN_TOWERS_START : OWN_TOWERS_END]` (`+2` Farm one-hot, `+6` path1/4).
+    """
+    tw = obs[..., OWN_TOWERS_START:OWN_TOWERS_END].float().view(*obs.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    is_farm = tw[..., 2] > 0.5
+    p1 = torch.round(tw[..., 6] * 4.0)
+    return is_farm & (p1 < 4.0)
+
+
+def has_affordable_non_subbrf_p2_upgrade(obs: torch.Tensor) -> torch.Tensor:
+    """
+    Returns `(...,)` bool mask: True iff at least one own non-sub-BRF tower can legally and affordably
+    take `UpgradeP2` (action type 7) using exact `data/towers.toml` Path-2 costs and BTDB1's 2-path
+    4-tier rule (`(p2 < 2) | ((p2 < 4) & (p1 <= 2))`):
+      - DartMonkey (`+1 > 0.5`): `p2 < 2` or `(p2 < 4 and p1 <= 2)` with `cash >= _DART_P2_COSTS[p2]`
+      - MonkeyAce  (`+3 > 0.5`): `p2 < 2` or `(p2 < 4 and p1 <= 2)` with `cash >= _ACE_P2_COSTS[p2]`
+      - BRF Farm   (`+2 > 0.5` and `p1 == 4`): `p2 < 2` with `cash >= _FARM_P2_COSTS[p2]`
+    Decodes `cash = expm1(obs[..., 7] * 12.0)` matching `crates/btdb-sim/src/obs.rs`.
+    """
+    cash = torch.expm1(obs[..., 7].float() * 12.0).clamp_min(0.0)
+    # Conservative BF16 quantization margin (1/2 ULP on obs[..., 7] * 12 <= ~2.4%); FP32 stays penny-exact.
+    eff_cash = (cash * 1.025 + 0.5) if obs.dtype == torch.bfloat16 else (cash + 1e-3)
+    tw = obs[..., OWN_TOWERS_START:OWN_TOWERS_END].float().view(*obs.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    is_dart = tw[..., 1] > 0.5
+    is_farm = tw[..., 2] > 0.5
+    is_ace = tw[..., 3] > 0.5
+    p1 = torch.round(tw[..., 6] * 4.0).long().clamp(0, 4)
+    p2 = torch.round(tw[..., 7] * 4.0).long().clamp(0, 4)
+
+    can_p2_general = (p2 < 2) | ((p2 < 4) & (p1 <= 2))
+    can_p2_brf = is_farm & (p1 == 4) & (p2 < 2)
+
+    p2_idx = p2.clamp(0, 3)
+    dart_tab, ace_tab, farm_tab = _get_p2_cost_tables(obs.device)
+    dart_costs = dart_tab[p2_idx]
+    ace_costs = ace_tab[p2_idx]
+    farm_costs = farm_tab[p2_idx]
+
+    eff_cash_s = eff_cash.unsqueeze(-1)
+    dart_ok = is_dart & can_p2_general & (eff_cash_s >= dart_costs)
+    ace_ok = is_ace & can_p2_general & (eff_cash_s >= ace_costs)
+    brf_ok = can_p2_brf & (eff_cash_s >= farm_costs)
+    return (dart_ok | ace_ok | brf_ok).any(dim=-1)
+
+
+def configure_env_wait1_only(
+    env: Any,
+    wait1_only: bool,
+    league_wait1_only: Sequence[bool],
+    *,
+    n_pfsp: int = 0,
+) -> Tuple[bool, bool]:
+    """
+    Configures P0/P1 `wait1_only` mode on `env` and returns `(wait1_only_p0, wait1_only_p1)`.
+    When `wait1_only` is True, `n_pfsp > 0`, at least one loaded league opponent has
+    `wait1_only=False`, and `env` supports `set_wait1_only_split`, calls
+    `env.set_wait1_only_split(True, False)` so `wait1_only=False` PFSP opponents retain
+    `Wait4`/`Wait12` while P0 and SelfPlay P1 remain strictly `wait1_only=True`.
+    """
+    w1_p0 = bool(wait1_only)
+    n_w1_true = sum(1 for f in league_wait1_only if bool(f))
+    n_w1_false = sum(1 for f in league_wait1_only if not bool(f))
+    if w1_p0 and int(n_pfsp) > 0 and n_w1_false > 0 and hasattr(env, "set_wait1_only_split"):
+        env.set_wait1_only_split(True, False)
+        print(
+            f"[wait1_only] split=(p0=True, p1=False) active: "
+            f"{n_w1_true} wait1_only=True opps, {n_w1_false} wait1_only=False opps "
+            f"(SelfPlay P1 masked to wait1_only=True)",
+            flush=True,
+        )
+        return True, False
+    env.set_wait1_only(w1_p0)
+    return w1_p0, w1_p0
+
+
+def build_pfsp_slot_tmask_and(
+    *,
+    forbid_farm: bool,
+    disable_reserve: bool,
+    wait1_only: bool,
+    device: torch.device,
+    num_types: int = V5_NUM_TYPES,
+) -> torch.Tensor:
+    """Builds the `(num_types,)` boolean AND-mask applied to a PFSP P1 opponent slot's `tm1`."""
+    tm_row = torch.ones((int(num_types),), dtype=torch.bool, device=device)
+    if forbid_farm:
+        tm_row[4] = False
+        tm_row[21] = False
+    if disable_reserve:
+        tm_row[18:24] = False
+    if wait1_only:
+        tm_row[1:3] = False
+    return tm_row
+
+
+def mask_selfplay_p1_tmask(
+    tm1_sp: torch.Tensor,
+    *,
+    forbid_farm: bool,
+    wait1_only: bool,
+    inplace: bool = False,
+) -> torch.Tensor:
+    """Applies learner-side `forbid_farm` and `wait1_only` masks to SelfPlay P1 `tm1`."""
+    out = tm1_sp if inplace else tm1_sp.clone()
+    if forbid_farm:
+        out[:, 4] = False
+        out[:, 21] = False
+    if wait1_only:
+        out[:, 1:3] = False
+    return out
+
+
 def compute_masked_kl_anchor(
     cur_logits: torch.Tensor,
     anchor_logits: torch.Tensor,
@@ -1138,18 +1272,36 @@ def compute_masked_kl_anchor(
     valid_grad: Optional[torch.Tensor] = None,
     n_vg: Optional[float] = None,
     nonwait_mult: float = 1.0,
+    obs: Optional[torch.Tensor] = None,
+    mask_subbrf_farm_p2: bool = False,
 ) -> torch.Tensor:
     """
     NaN-safe masked KL divergence over legal Head-1 action types (`t_mask`).
       - Default (`reverse=False`): Forward KL `KL(pi_anchor || pi_cur)` (mode-covering).
       - Reverse (`reverse=True`):  Reverse KL `KL(pi_cur || pi_anchor)` (mode-seeking).
-    Supports optional burn-in / round-cap masking (`valid_grad`, `n_vg`) and optional
+    Supports optional burn-in / round-cap masking (`valid_grad`, `n_vg`), optional
     non-Wait1 anchor up-weighting (`nonwait_mult > 1.0`):
       `w = 1.0 + (nonwait_mult - 1.0) * (1.0 - p_anc(Wait1)).clamp(0.0, 1.0)`
+    and optional `--kl-anchor-mask-subbrf-farm-p2` (masks `anchor_logits[..., 7]` to `-1e9`
+    on tokens where `t_mask[..., 7]` is True ONLY because of sub-BRF farms, strictly inside
+    KL anchor computation without altering `t_mask` or environment legality).
     """
     neg_inf = -1e9
     c_masked = cur_logits.float().masked_fill(~t_mask, neg_inf)
     a_masked = anchor_logits.float().masked_fill(~t_mask, neg_inf)
+    if mask_subbrf_farm_p2:
+        if obs is None:
+            raise ValueError("obs is required when mask_subbrf_farm_p2=True in compute_masked_kl_anchor")
+        if a_masked.shape[-1] > 7:
+            has_non_subbrf_p2 = has_affordable_non_subbrf_p2_upgrade(obs)
+            # Only suppress anchor UpgradeP2 (idx 7) when >=1 other legal action exists (e.g. Wait1)
+            # so no row ever becomes all -1e9.
+            suppress_p2 = t_mask[..., 7] & (~has_non_subbrf_p2) & (t_mask.sum(dim=-1) >= 2)
+            a_masked[..., 7] = torch.where(
+                suppress_p2,
+                torch.full_like(a_masked[..., 7], neg_inf),
+                a_masked[..., 7],
+            )
     log_p_cur = F.log_softmax(c_masked, dim=-1)
     log_p_anc = F.log_softmax(a_masked, dim=-1)
     if reverse:
@@ -1197,19 +1349,49 @@ def compute_masked_ptr_kl_anchor(
     reverse: bool = False,
     valid_grad: Optional[torch.Tensor] = None,
     return_has_active: bool = False,
+    obs: Optional[torch.Tensor] = None,
+    mask_subbrf_farm_p2: bool = False,
+    farm_p1_bonus: float = 0.0,
+    max_round: int = 0,
 ):
     """
     NaN-safe, zero-host-sync masked KL divergence on Head-2 24-slot tower pointer logits strictly for
     UpgradeP1 (6) and UpgradeP2 (7) tokens with `>= 2` legal slots (and `valid_grad > 0.5`).
+    Optional anchor-only transforms (never alter real env masks or PPO rewards):
+      - `mask_subbrf_farm_p2`: on `at == 7` (`UpgradeP2`), masks `anc_ptr_logits` at sub-BRF Farm
+        slots (`is_farm & p1 < 4`) to `-1e9` whenever `ptr_mask & (~subbrf_farm)` has `>= 1` legal slot.
+      - `farm_p1_bonus > 0.0`: on `at == 6` (`UpgradeP1`) and `round <= (max_round if >0 else 18)`,
+        adds `+farm_p1_bonus` to `anc_ptr_logits` on legal Farm slots with `p1 in {0, 1, 2}`.
     Returns exact `0.0` (and zero gradient) when no tokens are active.
     """
     active = ((action_types == 6) | (action_types == 7)) & (ptr_mask.sum(dim=-1) >= 2)
     if valid_grad is not None:
         active = active & (valid_grad > 0.5)
     active_f = active.float()
+    anc_eff = anc_ptr_logits.float()
+    bonus_val = float(farm_p1_bonus)
+    if mask_subbrf_farm_p2 or bonus_val > 0.0:
+        if obs is None:
+            raise ValueError(
+                "obs is required when mask_subbrf_farm_p2=True or farm_p1_bonus > 0.0 in compute_masked_ptr_kl_anchor"
+            )
+        tw = obs[:, OWN_TOWERS_START:OWN_TOWERS_END].float().view(-1, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+        is_farm = tw[..., 2] > 0.5
+        p1 = torch.round(tw[..., 6] * 4.0)
+        if mask_subbrf_farm_p2:
+            subbrf_farm = is_farm & (p1 < 4.0)
+            has_non_subbrf_slot = (ptr_mask & (~subbrf_farm)).any(dim=-1)
+            slot_suppress = (action_types == 7).unsqueeze(1) & has_non_subbrf_slot.unsqueeze(1) & subbrf_farm
+            anc_eff = anc_eff.masked_fill(slot_suppress, -1e9)
+        if bonus_val > 0.0:
+            eff_max_round = int(max_round) if int(max_round) > 0 else 18
+            round_ok = torch.round(obs[:, 0].float() * 40.0) <= float(eff_max_round)
+            farm_p1_012 = is_farm & (p1 >= 0.0) & (p1 <= 2.0)
+            bonus_mask = (action_types == 6).unsqueeze(1) & round_ok.unsqueeze(1) & ptr_mask & farm_p1_012
+            anc_eff = anc_eff + bonus_mask.to(anc_eff.dtype) * bonus_val
     kl_val = compute_masked_kl_anchor(
         cur_ptr_logits,
-        anc_ptr_logits,
+        anc_eff,
         ptr_mask,
         reverse=reverse,
         valid_grad=active_f,
@@ -2739,7 +2921,6 @@ def run_v5_training(args: argparse.Namespace) -> None:
     disable_reserve = bool(getattr(args, "disable_reserve", True)) and (not bool(getattr(args, "enable_reserve", False)))
     wait1_only = bool(getattr(args, "wait1_only", True)) and (not bool(getattr(args, "enable_multi_wait", False)))
     env.set_disable_reserve(disable_reserve)
-    env.set_wait1_only(wait1_only)
     sim_hash_val = str(env.sim_hash())
     allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
     ext_p1_idx = np.asarray(env.external_p1_indices(), dtype=np.int64)
@@ -3042,6 +3223,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_max_round = max(0, int(getattr(args, "kl_anchor_max_round", 0)))
     kl_anchor_nonwait_mult = max(1.0, float(getattr(args, "kl_anchor_nonwait_mult", 1.0)))
     kl_anchor_ptr_coef = max(0.0, float(getattr(args, "kl_anchor_ptr_coef", 0.0)))
+    kl_anchor_mask_subbrf_farm_p2 = bool(getattr(args, "kl_anchor_mask_subbrf_farm_p2", False))
+    kl_anchor_farm_p1_bonus = max(0.0, float(getattr(args, "kl_anchor_farm_p1_bonus", 0.0)))
     if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
     kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
@@ -3069,13 +3252,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
         max_r_str = f" max_r={kl_anchor_max_round}" if kl_anchor_max_round > 0 else ""
         nw_mult_str = f" nw_mult={kl_anchor_nonwait_mult:g}" if kl_anchor_nonwait_mult > 1.0 else ""
         ptr_c_str = f" ptr_c={kl_anchor_ptr_coef:g}" if kl_anchor_ptr_coef > 0.0 else ""
+        subbrf_str = " mask_subbrf_p2=1" if kl_anchor_mask_subbrf_farm_p2 else ""
+        fp1_str = f" farm_p1_bonus={kl_anchor_farm_p1_bonus:g}" if kl_anchor_farm_p1_bonus > 0.0 else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
             f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{fp1_str}",
             flush=True,
         )
 
@@ -3211,6 +3396,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     n_sp = n_ext - n_pfsp
     dual_sp = bool(args.dual_selfplay) and (not args.no_dual_selfplay) and (args.shaping == 0.0) and (n_sp > 0)
     L = N + (n_sp if dual_sp else 0)
+    wait1_only, wait1_only_p1 = configure_env_wait1_only(env, wait1_only, league_wait1_only, n_pfsp=n_pfsp)
 
     # Simultaneous K_sim-slot PFSP opponent models with fixed contiguous env slices
     k_sim = resolve_pfsp_k_sim(int(getattr(args, "pfsp_k_sim", 4)), n_pfsp)
@@ -3268,14 +3454,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
         opp_ff = league_forbid_farm[league_idx] if (0 <= league_idx < len(league_forbid_farm)) else False
         opp_dr = league_disable_reserve[league_idx] if (0 <= league_idx < len(league_disable_reserve)) else False
         opp_w1 = league_wait1_only[league_idx] if (0 <= league_idx < len(league_wait1_only)) else False
-        tm_row = torch.ones((V5_NUM_TYPES,), dtype=torch.bool, device=device)
-        if opp_ff:
-            tm_row[4] = False
-            tm_row[21] = False
-        if opp_dr:
-            tm_row[18:24] = False
-        if opp_w1:
-            tm_row[1:3] = False
+        tm_row = build_pfsp_slot_tmask_and(
+            forbid_farm=opp_ff,
+            disable_reserve=opp_dr,
+            wait1_only=opp_w1,
+            device=device,
+        )
         pfsp_slot_tmask_and[slot_i].copy_(tm_row)
         if pfsp_slot_z is not None:
             opp_z_role = league_z_roles[league_idx] if (0 <= league_idx < len(league_z_roles)) else ""
@@ -3969,7 +4153,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 )
                 g_obs1_act_all.copy_(apply_sim2real_obs_mask(obs1_priv, sim2real_mask))
                 g_mi1_all.copy_(g_mi0.index_select(0, ext_p1_idx_gpu))
-                if not wait1_only:
+                if not wait1_only_p1:
                     g_aw1_all.copy_(g_aw1_u8 > 0)
             else:
                 obs1_priv = None
@@ -3993,6 +4177,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 assert obs1_priv is not None
                 g_learn_obs_priv[N:L].copy_(obs1_priv[:n_sp])
                 g_learn_tm[N:L].copy_(g_tm1[:n_sp])
+                if wait1_only:
+                    g_learn_tm[N:L, 1:3] = False
                 g_learn_mi[N:L].copy_(g_mi1_all[:n_sp])
                 pm_parts.append(g_pm1[:n_sp])
                 pb_parts.append(g_pb1[:n_sp])
@@ -4041,10 +4227,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
             # 4. Non-dual SP P1 (if n_sp > 0 and not dual_sp)
             if has_sp_only:
                 assert h_sp_only is not None
-                tm_sp_in = g_tm1[:n_sp].clone() if forbid_farm else g_tm1[:n_sp]
-                if forbid_farm:
-                    tm_sp_in[:, 4] = False
-                    tm_sp_in[:, 21] = False
+                tm_sp_in = (
+                    mask_selfplay_p1_tmask(g_tm1[:n_sp], forbid_farm=forbid_farm, wait1_only=wait1_only)
+                    if (forbid_farm or wait1_only)
+                    else g_tm1[:n_sp]
+                )
                 at_s, a1_s, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
                     pol_inf,
                     g_obs1_act_all[:n_sp],
@@ -4213,10 +4400,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if g_pfsp_fb is None:
                     @torch.no_grad()
                     def _cg_pfsp_fb() -> None:
-                        tm_fb = g_tm1[n_sp:n_ext].clone() if forbid_farm else g_tm1[n_sp:n_ext]
-                        if forbid_farm:
-                            tm_fb[:, 4] = False
-                            tm_fb[:, 21] = False
+                        tm_fb = (
+                            mask_selfplay_p1_tmask(g_tm1[n_sp:n_ext], forbid_farm=forbid_farm, wait1_only=wait1_only)
+                            if (forbid_farm or wait1_only)
+                            else g_tm1[n_sp:n_ext]
+                        )
                         at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
                             pol_inf,
                             g_obs1_act_all[n_sp:n_ext],
@@ -4749,7 +4937,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         _g_tm1.copy_(tm1_pin, non_blocking=True)
                         _g_pm1.copy_(pm1_pin, non_blocking=True)
                         _g_pb1.copy_(pb1_pin, non_blocking=True)
-                        if not wait1_only:
+                        if not wait1_only_p1:
                             _g_aw1_u8.copy_(aw1_pin, non_blocking=True)
 
                     need_search_pre = (
@@ -5549,7 +5737,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         pm1_all = pm1_pin.to(device, non_blocking=use_cuda)
                         pb1_all = pb1_pin.to(device, non_blocking=use_cuda)
                         mi1_all = mi0_g.index_select(0, ext_p1_idx_gpu)
-                        if wait1_only:
+                        if wait1_only_p1:
                             aw1_in_all_bool = None
                             aw1_in_all_gpu = None
                         else:
@@ -5559,10 +5747,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         # Self-play slice [0..n_sp)
                         if n_sp > 0:
                             aw1_in_sp_bool = None if wait1_only else aw1_in_all_bool[:n_sp]
-                            tm1_sp = tm1_all[:n_sp]
-                            if forbid_farm:
-                                tm1_sp[:, 4] = False
-                                tm1_sp[:, 21] = False
+                            tm1_sp = (
+                                mask_selfplay_p1_tmask(tm1_all[:n_sp], forbid_farm=forbid_farm, wait1_only=wait1_only)
+                                if (forbid_farm or wait1_only)
+                                else tm1_all[:n_sp]
+                            )
                             if dual_sp and z_learner is not None:
                                 z_p1_sp = z_learner[N:L]
                             elif z_learner is not None:
@@ -5665,10 +5854,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         # PFSP slice [n_sp..n_ext) — falls back to live pol_inf before first cycle snapshot exists
                         if n_pfsp > 0:
                             if len(league_sds) == 0:
-                                tm_pf_fb = tm1_all.index_select(0, pfsp_idx_t)
-                                if forbid_farm:
-                                    tm_pf_fb[:, 4] = False
-                                    tm_pf_fb[:, 21] = False
+                                tm_pf_fb = mask_selfplay_p1_tmask(
+                                    tm1_all.index_select(0, pfsp_idx_t),
+                                    forbid_farm=forbid_farm,
+                                    wait1_only=wait1_only,
+                                    inplace=True,
+                                )
                                 out_opp = act_v5_batch(
                                     model=pol_inf,
                                     env=env,
@@ -5680,8 +5871,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     pmask_gpu=pm1_all.index_select(0, pfsp_idx_t),
                                     place_bits_gpu=pb1_all.index_select(0, pfsp_idx_t),
                                     map_ids_gpu=mi1_all.index_select(0, pfsp_idx_t),
-                                    awake_mask_gpu=None if wait1_only else aw1_in_all_gpu.index_select(0, pfsp_idx_t),
-                                    awake_mask_cpu=None if wait1_only else aw1_in_all_bool[pfsp_idx_np],
+                                    awake_mask_gpu=None if wait1_only_p1 else aw1_in_all_gpu.index_select(0, pfsp_idx_t),
+                                    awake_mask_cpu=None if wait1_only_p1 else aw1_in_all_bool[pfsp_idx_np],
                                     h=h_p1.index_select(1, pfsp_idx_t),
                                     hc=None,
                                     bit_masks_64=bit_masks_64,
@@ -5737,8 +5928,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         pmask_gpu=pm1_all[g_lo:g_hi],
                                         place_bits_gpu=pb1_all[g_lo:g_hi],
                                         map_ids_gpu=mi1_all[g_lo:g_hi],
-                                        awake_mask_gpu=None if wait1_only else aw1_in_all_gpu[g_lo:g_hi],
-                                        awake_mask_cpu=None if wait1_only else aw1_in_all_bool[g_lo:g_hi],
+                                        awake_mask_gpu=None if wait1_only_p1 else aw1_in_all_gpu[g_lo:g_hi],
+                                        awake_mask_cpu=None if wait1_only_p1 else aw1_in_all_bool[g_lo:g_hi],
                                         h=h_p1[:, g_lo:g_hi, :],
                                         hc=None,
                                         bit_masks_64=bit_masks_64,
@@ -6345,9 +6536,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     m_ent_ptr_t = m_ent_ptr_t + ent_ptr.detach().mean()
                     if cur_kl_anchor_coef > 0.0 and kl_anchor_ptr_coef > 0.0 and anc_pl_flat is not None:
                         anc_pl_ptr = anc_pl_flat.index_select(0, f_ptr)
+                        obs_ptr_priv = obs_p_priv.index_select(0, ptr_loc)
                         vg_ptr = vg_p.index_select(0, ptr_loc) if vg_p is not None else None
                         kla_vg_ptr = build_kl_anchor_valid_mask(
-                            obs_p_priv.index_select(0, ptr_loc),
+                            obs_ptr_priv,
                             kl_anchor_max_round,
                             vg_ptr,
                         )
@@ -6359,6 +6551,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             reverse=kl_anchor_reverse,
                             valid_grad=kla_vg_ptr,
                             return_has_active=True,
+                            obs=obs_ptr_priv,
+                            mask_subbrf_farm_p2=kl_anchor_mask_subbrf_farm_p2,
+                            farm_p1_bonus=kl_anchor_farm_p1_bonus,
+                            max_round=kl_anchor_max_round,
                         )
 
                 # Head 3 (+ Head 4): Placement (`oracle_ptr` OR `resunet_micro`)
@@ -6454,6 +6650,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         valid_grad=kla_vg_p,
                         n_vg=(None if kl_anchor_max_round > 0 else n_vg),
                         nonwait_mult=kl_anchor_nonwait_mult,
+                        obs=obs_p_priv,
+                        mask_subbrf_farm_p2=kl_anchor_mask_subbrf_farm_p2,
                     )
 
                 actor_loss = pg_loss - cur_ent * ent_bonus
@@ -7035,6 +7233,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=float,
         default=0.0,
         help="Head-2 24-slot pointer KL-to-anchor multiplier on UpgradeP1(6)/UpgradeP2(7) tokens with >=2 legal slots (multiplied by cur_kl_anchor_coef so it anneals to 0.0; default: 0.0; Stage 5: 0.5)",
+    )
+    p.add_argument(
+        "--kl-anchor-mask-subbrf-farm-p2",
+        action="store_true",
+        default=False,
+        help="Inside KL-to-anchor loss only: mask anchor UpgradeP2 (Head-1 when only sub-BRF farms can afford P2; Head-2 sub-BRF farm slots when >=1 non-sub-BRF slot is legal). Automatically 0 when KLA=0.",
+    )
+    p.add_argument(
+        "--kl-anchor-farm-p1-bonus",
+        type=float,
+        default=0.0,
+        help="Inside Head-2 pointer KL-to-anchor loss only: additive logit bonus to anchor UpgradeP1(6) on legal Farm slots with p1 in {0,1,2} (0-0/1-0/2-0) for round <= kl_anchor_max_round (or <=18). Automatically 0 when KLA=0.",
     )
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")

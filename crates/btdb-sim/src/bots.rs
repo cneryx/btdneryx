@@ -6787,7 +6787,7 @@ impl DfaReferenceBot {
             if n_juggs_t4 < 2 {
                 if let Some(j) = darts
                     .iter()
-                    .filter(|d| d.p2 <= 2 && d.p1 >= 2 && d.p1 < 4)
+                    .filter(|d| d.p2 == 0 && d.p1 >= 2 && d.p1 < 4)
                     .max_by(|a, b| a.p1.cmp(&b.p1).then_with(|| b.slot_key.cmp(&a.slot_key)))
                 {
                     if let Some(act) = try_upgrade(j.idx, 0) {
@@ -7198,7 +7198,7 @@ impl DfaReferenceBot {
 
         // 3b. Second Trip Dart proactively by R4 on `dart_trip_exit`
         // (and 3rd Trip Dart on short maps R8-R10 under sustained White/Yellow/Pink pressure)
-        let jugg_in_progress = darts.iter().any(|d| d.p1 >= 1 && d.p1 < 4 && d.p2 <= 2);
+        let jugg_in_progress = darts.iter().any(|d| d.p1 >= 1 && d.p1 < 4 && d.p2 == 0);
         let r8_10_short_need_trip3 = short_map
             && rnd >= 8
             && rnd <= 10
@@ -7247,10 +7247,9 @@ impl DfaReferenceBot {
         if need_jugg1 {
             if let Some(j) = darts
                 .iter()
-                .filter(|d| d.p2 <= 2 && d.p1 < 4)
+                .filter(|d| d.p2 == 0 && d.p1 < 4)
                 .max_by(|a, b| {
                     a.p1.cmp(&b.p1)
-                        .then_with(|| a.p2.cmp(&b.p2))
                         .then_with(|| b.slot_key.cmp(&a.slot_key))
                 })
             {
@@ -7303,25 +7302,8 @@ impl DfaReferenceBot {
             }
         }
 
-        // Crosspath Juggernauts to 4-2 (Sharp + Razor Sharp = 100 pierce)
-        // Never sell a $3,000 2-0 Plantation just to pay $140/$170 for Jugg #2's crosspath!
-        for j in darts.iter().filter(|d| d.p1 >= 4) {
-            if j.p2 < 2 {
-                if let Some(act) = try_upgrade(j.idx, 1) {
-                    out.push(act);
-                    return;
-                }
-                if r13_zebra_rush && rnd >= 13 && n_juggs_t4 < 2 {
-                    if let Some(act) = try_sell_farm_for_cost(p.towers[j.idx].upgrade_cost(1, tcfg)) {
-                        out.push(act);
-                        return;
-                    }
-                }
-                if heavy_rush || lead_pressure {
-                    return;
-                }
-            }
-        }
+        // Note: 4-0 Juggernaut already has 100 pierce + Camo; 4-1/4-2 adds only +1/+3 pierce for $310
+        // (and must never waste cash or sell a farm to crosspath a 4-0 Juggernaut).
 
         // 3d. R12 Camo detection & +64px range on Trip Darts & SMFCs (2-3 / 2-4)
         // Float exact SMFC resell cash whenever holding a cooldown SMFC (short-map vs 0-farm, long-map R16+ vs 0-farm, or R17+)!
@@ -7571,7 +7553,7 @@ impl DfaReferenceBot {
         // Under sustained non-Rainbow Zebra/Lead pressure (max_layer <= 8) during SMFC cooldown with thin passive
         // defense (< 2 Juggs or < 3 backup Trips), invest cash directly into:
         //   1) 2nd backup 0-3 Triple Dart ($140/$170/$475 -> 3 Triple-Dart shooters including SMFC),
-        //   2) 2nd 3-2 Spike-o-pult -> 4-2 Juggernaut (53 -> 103 pierce + 2nd Lead popper!),
+        //   2) 2nd 3-0 Spike-o-pult -> 4-0 Juggernaut (100 pierce + 2nd Lead popper!),
         //   3) 3rd backup 0-3 Triple Dart (4 Triple-Dart shooters total),
         // rather than hoarding $700 while leaking White/Black/Zebra/Lead children into a $612 SMFC-resell death spiral!
         if r14_18_live_sustain && sent.max_layer <= 8 {
@@ -7594,11 +7576,10 @@ impl DfaReferenceBot {
             } else if n_juggs_t4 < 2 {
                 if let Some(j) = darts
                     .iter()
-                    .filter(|d| d.p2 <= 2 && d.p1 < 4 && (d.is_exit || d.p1 >= 1))
+                    .filter(|d| d.p2 == 0 && d.p1 < 4 && (d.is_exit || d.p1 >= 1))
                     .max_by(|a, b| {
                         a.p1.cmp(&b.p1)
                             .then_with(|| a.is_exit.cmp(&b.is_exit))
-                            .then_with(|| a.p2.cmp(&b.p2))
                             .then_with(|| b.slot_key.cmp(&a.slot_key))
                     })
                 {
@@ -7606,13 +7587,7 @@ impl DfaReferenceBot {
                         out.push(act);
                         return;
                     }
-                    if j.p1 == 3 && j.p2 < 2 {
-                        if let Some(act) = try_upgrade(j.idx, 1) {
-                            out.push(act);
-                            return;
-                        }
-                    }
-                    // While saving $1,900 from 3-2 Spike-o-pult -> 4-2 Juggernaut #2, promote a 4th backup Trip Dart if no ODS
+                    // While saving $1,900 from 3-0 Spike-o-pult -> 4-0 Juggernaut #2, promote a 4th backup Trip Dart if no ODS
                     if j.p1 == 3 && n_ods_aces == 0 && n_trips < 4 {
                         if let Some(d) = darts
                             .iter()
@@ -7756,12 +7731,11 @@ impl DfaReferenceBot {
         if need_jugg2 {
             if let Some(j) = darts
                 .iter()
-                .filter(|d| d.p2 <= 2 && d.p1 < 4 && (d.is_exit || d.p1 >= 1))
+                .filter(|d| d.p2 == 0 && d.p1 < 4 && (d.is_exit || d.p1 >= 1))
                 .max_by(|a, b| {
                     a.is_exit
                         .cmp(&b.is_exit)
                         .then_with(|| a.p1.cmp(&b.p1))
-                        .then_with(|| a.p2.cmp(&b.p2))
                         .then_with(|| b.slot_key.cmp(&a.slot_key))
                 })
             {
@@ -7770,15 +7744,9 @@ impl DfaReferenceBot {
                     return;
                 }
                 // R14-R18 SMFC-cooldown sustain while saving $1,900 for Jugg #2:
-                // Crosspath a waiting 3-0/3-1 Spike-o-pult to 3-2 (53 pierce) and promote a 3rd/4th
-                // existing fan dart to 0-3 Triple Dart so grouped Zebra/Rainbow children don't leak!
+                // Promote a 3rd/4th existing fan dart to 0-3 Triple Dart so grouped Zebra/Rainbow children don't leak
+                // (never waste $310 crosspathing a 3-0 Spike-o-pult to 3-2).
                 if r14_18_live_sustain && j.p1 == 3 {
-                    if j.p2 < 2 {
-                        if let Some(act) = try_upgrade_spend(j.idx, 1) {
-                            out.push(act);
-                            return;
-                        }
-                    }
                     let target_cd_trips = if n_ods_aces == 0 && (heavy_rush || (sent.max_layer >= 8 && sent.rbe >= 120.0)) {
                         4
                     } else {
@@ -7850,7 +7818,7 @@ impl DfaReferenceBot {
                 || (sent.has_lead && sent.rbe >= 130.0 && sent.max_frac >= 0.55)
                 || heavy_rush);
         let short_h6_ods_ready = short_map
-            && rnd >= 11
+            && rnd >= 10
             && rnd <= 14
             && n_juggs_t4 >= 1
             && (n_trips + n_smfcs) >= 3
@@ -8016,7 +7984,7 @@ impl DfaReferenceBot {
             && rnd >= 10
             && rnd <= 14
             && n_juggs_t4 >= 1
-            && ((n_plant_plus >= 2 && (rnd >= 11 || lives <= 140.0))
+            && (n_plant_plus >= 2
                 || lead_pressure
                 || heavy_rush
                 || sent.rbe >= 60.0
@@ -13229,6 +13197,12 @@ mod tests {
                                         if p_idx == 0 {
                                             saw_brf_p2_upgrade = true;
                                         }
+                                    } else if t.kind == TowerKind::DartMonkey {
+                                        assert!(
+                                            t.path1 < 3,
+                                            "DfaReferenceBot must NEVER buy Path-2 on 3-x Spike-o-pult or 4-x Juggernaut! p={p_idx}, rnd={}, dart=({}-{})",
+                                            st.round, t.path1, t.path2
+                                        );
                                     }
                                 }
                             }

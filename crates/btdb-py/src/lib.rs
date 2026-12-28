@@ -1815,8 +1815,9 @@ pub struct VecOffsideEnv {
     fork_include_bots: bool,
     /// When true, V5 Purchase Intent Reserve actions (18..=23, ptr_masks[12..=13]) are masked out.
     disable_reserve: bool,
-    /// When true, V5 multi-step Wait4/Wait12 (types 1..=2) are masked out (V5-min Wait1-only mode).
-    wait1_only: bool,
+    /// When true for player `p`, V5 multi-step Wait4/Wait12 (types 1..=2) are masked out for player `p` (V5-min Wait1-only mode).
+    wait1_only_p0: bool,
+    wait1_only_p1: bool,
     /// Optional rush-lock filter config for Rust scripted bots (0 = disabled).
     rush_lock_until_round: u32,
     rush_lock_send_mask: u64,
@@ -2413,7 +2414,8 @@ impl VecOffsideEnv {
             fork_prob: 0.0,
             fork_include_bots: false,
             disable_reserve: false,
-            wait1_only: false,
+            wait1_only_p0: false,
+            wait1_only_p1: false,
             rush_lock_until_round: 0,
             rush_lock_send_mask: 0,
             external_p1_mask,
@@ -2499,9 +2501,10 @@ impl VecOffsideEnv {
         self.disable_reserve
     }
 
-    /// Enables or disables V5 Wait1-only mode (masks out Wait4/Wait12 types 1..=2).
+    /// Enables or disables V5 Wait1-only mode (masks out Wait4/Wait12 types 1..=2) for BOTH players.
     pub fn set_wait1_only(&mut self, wait1_only: bool) {
-        self.wait1_only = wait1_only;
+        self.wait1_only_p0 = wait1_only;
+        self.wait1_only_p1 = wait1_only;
         if wait1_only {
             for slot in &mut self.envs {
                 slot.v5_mdp[0].wait_rem = 0;
@@ -2510,9 +2513,35 @@ impl VecOffsideEnv {
         }
     }
 
+    /// Enables or disables V5 Wait1-only mode independently for P0 and P1.
+    pub fn set_wait1_only_split(&mut self, p0: bool, p1: bool) {
+        self.wait1_only_p0 = p0;
+        self.wait1_only_p1 = p1;
+        if p0 || p1 {
+            for slot in &mut self.envs {
+                if p0 {
+                    slot.v5_mdp[0].wait_rem = 0;
+                }
+                if p1 {
+                    slot.v5_mdp[1].wait_rem = 0;
+                }
+            }
+        }
+    }
+
     #[getter]
     pub fn wait1_only(&self) -> bool {
-        self.wait1_only
+        self.wait1_only_p0 && self.wait1_only_p1
+    }
+
+    #[getter]
+    pub fn wait1_only_p0(&self) -> bool {
+        self.wait1_only_p0
+    }
+
+    #[getter]
+    pub fn wait1_only_p1(&self) -> bool {
+        self.wait1_only_p1
     }
 
     /// Configures per-env rush-lock filtering on Rust scripted bots so any locked
@@ -6393,7 +6422,8 @@ impl VecOffsideEnv {
         let fork_prob = self.fork_prob;
         let fork_include_bots = self.fork_include_bots;
         let disable_reserve = self.disable_reserve;
-        let wait1_only = self.wait1_only;
+        let wait1_only_p0 = self.wait1_only_p0;
+        let wait1_only_p1 = self.wait1_only_p1;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -6520,7 +6550,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                                slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only_p0, tm0_row, pm0_row, cand0_opt, cb0_opt,
                             );
 
                             match p1_out_layout {
@@ -6543,7 +6573,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -6566,7 +6596,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -6742,7 +6772,7 @@ impl VecOffsideEnv {
         let v5_oracles = &self.v5_oracles;
         let ext_indices = &self.external_p1_indices;
         let disable_reserve = self.disable_reserve;
-        let wait1_only = self.wait1_only;
+        let wait1_only = if pi == 0 { self.wait1_only_p0 } else { self.wait1_only_p1 };
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
 
         py.allow_threads(|| {
@@ -7128,7 +7158,8 @@ impl VecOffsideEnv {
         let v5_oracles = &self.v5_oracles;
         let modes = &self.env_modes;
         let disable_reserve = self.disable_reserve;
-        let wait1_only = self.wait1_only;
+        let wait1_only_p0 = self.wait1_only_p0;
+        let wait1_only_p1 = self.wait1_only_p1;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
         let done_counter = AtomicUsize::new(0);
 
@@ -7392,8 +7423,8 @@ impl VecOffsideEnv {
                     let cb0 = if has_cb0 { Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }) } else { None };
                     let cb1 = if has_cb1 { Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }) } else { None };
 
-                    write_v5_player_masks(slot, 0, pmode, cache_post, oracle_post, disable_reserve, wait1_only, tm0_row, pm0_row, c0, cb0);
-                    write_v5_player_masks(slot, 1, pmode, cache_post, oracle_post, disable_reserve, wait1_only, tm1_row, pm1_row, c1, cb1);
+                    write_v5_player_masks(slot, 0, pmode, cache_post, oracle_post, disable_reserve, wait1_only_p0, tm0_row, pm0_row, c0, cb0);
+                    write_v5_player_masks(slot, 1, pmode, cache_post, oracle_post, disable_reserve, wait1_only_p1, tm1_row, pm1_row, c1, cb1);
                     extract_v5_slot_pair_bf16(slot, cache_post, o0_row, Some(o1_row), false);
 
                     unsafe {
@@ -7613,7 +7644,7 @@ impl VecOffsideEnv {
         let v5_oracles = &self.v5_oracles;
         let ext_indices = &self.external_p1_indices;
         let disable_reserve = self.disable_reserve;
-        let wait1_only = self.wait1_only;
+        let wait1_only = if pi == 0 { self.wait1_only_p0 } else { self.wait1_only_p1 };
 
         let raw_cnt = AtomicUsize::new(0);
         let mapped_cnt = AtomicUsize::new(0);
@@ -7884,7 +7915,8 @@ impl VecOffsideEnv {
         let start_rounds = &self.env_start_rounds;
         let slot_to_ext = &self.slot_to_ext_idx;
         let disable_reserve = self.disable_reserve;
-        let wait1_only = self.wait1_only;
+        let wait1_only_p0 = self.wait1_only_p0;
+        let wait1_only_p1 = self.wait1_only_p1;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
 
         py.allow_threads(|| {
@@ -7909,7 +7941,7 @@ impl VecOffsideEnv {
                     None
                 };
                 write_v5_player_masks(
-                    slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                    slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only_p0, tm0_row, pm0_row, cand0_opt, cb0_opt,
                 );
 
                 let ext_i = slot_to_ext[idx];
@@ -7931,7 +7963,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -7954,7 +7986,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -10160,7 +10192,7 @@ mod tests {
                     cache.sends_for_round(slot.state.round),
                     &cache.send_costs,
                     env.disable_reserve,
-                    env.wait1_only,
+                    env.wait1_only_p0,
                     &mut tmask,
                     &mut pmask,
                 );
