@@ -1137,12 +1137,15 @@ def compute_masked_kl_anchor(
     reverse: bool = False,
     valid_grad: Optional[torch.Tensor] = None,
     n_vg: Optional[float] = None,
+    nonwait_mult: float = 1.0,
 ) -> torch.Tensor:
     """
     NaN-safe masked KL divergence over legal Head-1 action types (`t_mask`).
       - Default (`reverse=False`): Forward KL `KL(pi_anchor || pi_cur)` (mode-covering).
       - Reverse (`reverse=True`):  Reverse KL `KL(pi_cur || pi_anchor)` (mode-seeking).
-    Supports optional burn-in masking (`valid_grad`, `n_vg`).
+    Supports optional burn-in / round-cap masking (`valid_grad`, `n_vg`) and optional
+    non-Wait1 anchor up-weighting (`nonwait_mult > 1.0`):
+      `w = 1.0 + (nonwait_mult - 1.0) * (1.0 - p_anc(Wait1)).clamp(0.0, 1.0)`
     """
     neg_inf = -1e9
     c_masked = cur_logits.float().masked_fill(~t_mask, neg_inf)
@@ -1156,12 +1159,16 @@ def compute_masked_kl_anchor(
         p_anc = log_p_anc.exp()
         kl_elem = torch.where(t_mask, p_anc * (log_p_anc - log_p_cur), torch.zeros_like(log_p_anc))
     kl_per = kl_elem.sum(dim=-1).clamp_min(0.0)
+    if float(nonwait_mult) > 1.0:
+        p_anc_wait1 = (p_anc[..., 0] if not reverse else log_p_anc[..., 0].exp()).detach()
+        w = 1.0 + (float(nonwait_mult) - 1.0) * (1.0 - p_anc_wait1).clamp(0.0, 1.0)
+        eff_w = (valid_grad.float() * w) if valid_grad is not None else w
+        return (kl_per * eff_w).sum() / eff_w.sum().clamp_min(1.0)
     if valid_grad is not None:
+        vg_f = valid_grad.float()
         if n_vg is not None and n_vg > 0.0:
-            denom = float(n_vg)
-        else:
-            denom = float(valid_grad.sum().clamp_min(1.0).item())
-        return (kl_per * valid_grad).sum() / max(denom, 1.0)
+            return (kl_per * vg_f).sum() / max(float(n_vg), 1.0)
+        return (kl_per * vg_f).sum() / vg_f.sum().clamp_min(1.0)
     return kl_per.mean()
 
 
@@ -2907,6 +2914,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_anneal_end = int(getattr(args, "kl_anchor_anneal_end", 0))
     kl_anchor_reverse = bool(getattr(args, "kl_anchor_reverse", False))
     kl_anchor_max_round = max(0, int(getattr(args, "kl_anchor_max_round", 0)))
+    kl_anchor_nonwait_mult = max(1.0, float(getattr(args, "kl_anchor_nonwait_mult", 1.0)))
     if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
     kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
@@ -2931,13 +2939,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if use_cuda:
             anchor_model.gru.flatten_parameters()
         max_r_str = f" max_r={kl_anchor_max_round}" if kl_anchor_max_round > 0 else ""
+        nw_mult_str = f" nw_mult={kl_anchor_nonwait_mult:g}" if kl_anchor_nonwait_mult > 1.0 else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
             f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}",
             flush=True,
         )
 
@@ -6223,7 +6232,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         tm_p,
                         reverse=kl_anchor_reverse,
                         valid_grad=kla_vg_p,
-                        n_vg=n_vg,
+                        n_vg=(None if kl_anchor_max_round > 0 else n_vg),
+                        nonwait_mult=kl_anchor_nonwait_mult,
                     )
 
                 actor_loss = pg_loss - cur_ent * ent_bonus
@@ -6773,6 +6783,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--kl-anchor-anneal-end", type=int, default=0, help="Update index where KL-to-anchor reaches --kl-anchor-coef-end (<=0 defaults to --updates)")
     p.add_argument("--kl-anchor-reverse", action="store_true", default=False, help="Use Reverse KL KL(pi_cur || pi_anchor) instead of default mode-covering Forward KL KL(pi_anchor || pi_cur)")
     p.add_argument("--kl-anchor-max-round", type=int, default=0, help="Optional max round (inclusive) to apply KL-to-anchor penalty; tokens with round > max_round get 0.0 KL-anchor loss (0 = all rounds)")
+    p.add_argument(
+        "--kl-anchor-nonwait-mult",
+        type=float,
+        default=1.0,
+        help="Per-token weight multiplier for non-Wait1 anchor ticks in KL-to-anchor loss: w = 1 + (mult - 1) * (1 - p_anc(Wait1)) (default: 1.0; Stage 3: 6.0-8.0)",
+    )
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
     p.add_argument("--disable-reserve", action="store_true", default=True, help="Mask out V5 Reserve actions 18..=23 (default: True)")

@@ -56,6 +56,9 @@ from rl.train_spatial import (
     load_spatial_model,
 )
 from rl.train_v5 import (
+    NUM_TOWER_SLOTS,
+    OWN_TOWERS_START,
+    TOWER_FEAT_DIM,
     V5_ACTION_NAMES,
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
@@ -83,7 +86,7 @@ from rl.train_v5 import (
     v5_obs_to_v4_obs,
 )
 
-# Canonical action-type index groups for teacher action breakdown logging
+# Canonical action-type index groups for teacher action breakdown logging & class weighting
 _SEND_TYPE_INDICES: np.ndarray = np.asarray(
     [i for i, nm in enumerate(V5_ACTION_NAMES) if nm.startswith("Send")],
     dtype=np.int64,
@@ -92,6 +95,56 @@ _WAIT_TYPE_INDICES: np.ndarray = np.asarray([0, 1, 2], dtype=np.int64)
 _FARM_PLACE_IDX: int = V5_ACTION_NAMES.index("PlaceFarm") if "PlaceFarm" in V5_ACTION_NAMES else 4
 _UPG_P1_IDX: int = V5_ACTION_NAMES.index("UpgradeP1") if "UpgradeP1" in V5_ACTION_NAMES else 6
 _ABILITY_IDX: int = V5_ACTION_NAMES.index("Ability") if "Ability" in V5_ACTION_NAMES else 16
+_MACRO_VERB_NAMES: Tuple[str, ...] = (
+    "PlaceFarm",
+    "PlaceAce",
+    "UpgradeP1",
+    "UpgradeP2",
+    "Ability",
+    "SendBfb",
+    "SendFastCooldownBfb",
+    "SendZomg",
+    "SendFastCooldownZomg",
+)
+_MACRO_VERB_IDS: Tuple[int, ...] = tuple(V5_ACTION_NAMES.index(nm) for nm in _MACRO_VERB_NAMES)
+
+
+def classify_teacher_farm_upg_and_abilities(
+    obs: torch.Tensor,
+    at_np: np.ndarray,
+    a1_np: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Classifies teacher actions using pre-step tower one-hot features in `obs`
+    (`OWN_TOWERS_START = 220`, `(B, 24, 12)`: `+1` Dart, `+2` Farm, `+3` Ace):
+      - `is_farm_upg`: `at == UpgradeP1` targeting a Farm slot (`+2 > 0.5`)
+      - `is_gz`:       `at == Ability`   targeting an Ace slot (`+3 > 0.5`)
+      - `is_smfc`:     `at == Ability`   targeting a Dart slot (`+1 > 0.5`)
+    """
+    n = int(at_np.shape[0])
+    is_farm_upg = np.zeros((n,), dtype=np.bool_)
+    is_gz = np.zeros((n,), dtype=np.bool_)
+    is_smfc = np.zeros((n,), dtype=np.bool_)
+    valid_slot = (a1_np >= 0) & (a1_np < NUM_TOWER_SLOTS)
+
+    up1_rows = np.flatnonzero((at_np == _UPG_P1_IDX) & valid_slot)
+    if up1_rows.size > 0:
+        rows_t = torch.from_numpy(up1_rows).to(device=obs.device)
+        cols_t = torch.from_numpy(
+            OWN_TOWERS_START + a1_np[up1_rows] * TOWER_FEAT_DIM + 2
+        ).to(device=obs.device)
+        is_farm_upg[up1_rows] = (obs[rows_t, cols_t].float() > 0.5).cpu().numpy()
+
+    ab_rows = np.flatnonzero((at_np == _ABILITY_IDX) & valid_slot)
+    if ab_rows.size > 0:
+        rows_t = torch.from_numpy(ab_rows).to(device=obs.device)
+        base_cols = OWN_TOWERS_START + a1_np[ab_rows] * TOWER_FEAT_DIM
+        ace_cols_t = torch.from_numpy(base_cols + 3).to(device=obs.device)
+        dart_cols_t = torch.from_numpy(base_cols + 1).to(device=obs.device)
+        is_gz[ab_rows] = (obs[rows_t, ace_cols_t].float() > 0.5).cpu().numpy()
+        is_smfc[ab_rows] = (obs[rows_t, dart_cols_t].float() > 0.5).cpu().numpy()
+
+    return is_farm_upg, is_gz, is_smfc
 
 
 def _pin_np(shape, torch_dtype: torch.dtype, use_cuda: bool, np_view_dtype=None):
@@ -110,12 +163,23 @@ def _masked_ce_and_acc(
     targets: torch.Tensor,
     label_smooth: float = 0.0,
     valid_grad: Optional[torch.Tensor] = None,
+    nonwait_weight: float = 1.0,
+    macro_verb_weight: float = 1.0,
+    label_smooth_wait_only: bool = False,
+    macro_verb_ids: Optional[Sequence[int]] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
-    Masked cross-entropy and top-1 accuracy with optional legal-only label smoothing:
-      target_dist = (1 - eps) * one_hot(target) + eps * (mask / mask.sum())
+    Masked cross-entropy and top-1 accuracy with optional legal-only label smoothing and
+    per-token class weighting:
+      - `label_smooth_wait_only=False`: `target_dist = (1 - eps) * one_hot(target) + eps * (mask / mask.sum())`
+      - `label_smooth_wait_only=True`:  applies `eps` ONLY where `target == 0` (`Wait1`); exact `0.0` smoothing
+        on all non-Wait tokens so rare macro verbs never bleed probability mass onto `Wait1` or `UpgradeP2(Farm)`.
+      - Per-token class weights `w` (when `nonwait_weight != 1.0` or `macro_verb_weight != 1.0`):
+          * `target == 0` (`Wait1`):          `1.0`
+          * `target in _MACRO_VERB_IDS`:      `macro_verb_weight`
+          * all other `target != 0`:          `nonwait_weight`
+        Intersected with optional `valid_grad` burn-in mask: `(ce_per * w_eff).sum() / w_eff.sum().clamp_min(1.0)`.
     Zero probability mass and zero gradient ever leak onto illegal actions.
-    Supports optional per-token burn-in mask `valid_grad` (0.0 on burn-in tokens, 1.0 otherwise).
     """
     masked = logits.float().masked_fill(~mask, -1e9)
     eps = float(max(0.0, min(1.0, label_smooth)))
@@ -127,10 +191,36 @@ def _masked_ce_and_acc(
         n_legal = mask_f.sum(dim=-1, keepdim=True).clamp_min(1.0)
         smooth_dist = mask_f / n_legal
         one_hot = F.one_hot(targets, num_classes=logits.shape[-1]).float()
-        target_dist = (1.0 - eps) * one_hot + eps * smooth_dist
+        if label_smooth_wait_only:
+            eps_tok = (targets == 0).float().unsqueeze(-1) * eps
+            target_dist = (1.0 - eps_tok) * one_hot + eps_tok * smooth_dist
+        else:
+            target_dist = (1.0 - eps) * one_hot + eps * smooth_dist
         loss_per = -torch.where(mask, target_dist * log_probs, torch.zeros_like(log_probs)).sum(dim=-1)
+
     correct = (masked.argmax(dim=-1) == targets).float()
-    if valid_grad is not None:
+    nw_w = float(nonwait_weight)
+    mv_w = float(macro_verb_weight)
+    use_class_weights = (nw_w != 1.0) or (mv_w != 1.0)
+
+    if use_class_weights:
+        ids = _MACRO_VERB_IDS if macro_verb_ids is None else macro_verb_ids
+        lut = torch.full((logits.shape[-1],), nw_w, dtype=torch.float32, device=targets.device)
+        lut[0] = 1.0
+        for mid in ids:
+            mid_i = int(mid)
+            if 0 < mid_i < logits.shape[-1]:
+                lut[mid_i] = mv_w
+        w = lut[targets]
+        if valid_grad is not None:
+            vg_f = valid_grad.float()
+            w_eff = w * vg_f
+            loss = (loss_per * w_eff).sum() / w_eff.sum().clamp_min(1.0)
+            acc = (correct * vg_f).sum() / vg_f.sum().clamp_min(1.0)
+        else:
+            loss = (loss_per * w).sum() / w.sum().clamp_min(1.0)
+            acc = correct.mean()
+    elif valid_grad is not None:
         vg_f = valid_grad.float()
         denom = vg_f.sum().clamp_min(1.0)
         loss = (loss_per * vg_f).sum() / denom
@@ -270,6 +360,9 @@ def build_dagger_checkpoint_extra(
         "teacher_mode": str(getattr(args, "teacher_mode", "v4")),
         "teacher_ckpt": str(args.teacher_ckpt) if str(getattr(args, "teacher_mode", "v4")) == "v4" else "",
         "label_smooth": float(getattr(args, "label_smooth", 0.0)),
+        "label_smooth_wait_only": bool(getattr(args, "label_smooth_wait_only", False)),
+        "nonwait_weight": float(getattr(args, "nonwait_weight", 1.0)),
+        "macro_verb_weight": float(getattr(args, "macro_verb_weight", 1.0)),
         "opp_v5_ckpts": list(getattr(args, "opp_v5_ckpts", None) or []),
         "fork_archive": str(getattr(args, "fork_archive", "") or ""),
         "fork_prob": float(getattr(args, "fork_prob", 0.0)),
@@ -312,6 +405,11 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     wait1_only = bool(getattr(args, "wait1_only", True))
     disable_reserve = bool(getattr(args, "disable_reserve", True))
     label_smooth = float(getattr(args, "label_smooth", 0.0))
+    label_smooth_wait_only = bool(getattr(args, "label_smooth_wait_only", False))
+    nonwait_weight = float(getattr(args, "nonwait_weight", 1.0))
+    macro_verb_weight = float(getattr(args, "macro_verb_weight", 1.0))
+    if nonwait_weight < 0.0 or macro_verb_weight < 0.0:
+        raise ValueError(f"Class weights must be >= 0 (got nonwait_weight={nonwait_weight}, macro_verb_weight={macro_verb_weight})")
     opp_v5_ckpt_paths = [str(p) for p in (getattr(args, "opp_v5_ckpts", None) or []) if str(p).strip()]
     fork_archive_path = str(getattr(args, "fork_archive", "") or "").strip()
     fork_prob = max(0.0, min(1.0, float(getattr(args, "fork_prob", 0.0))))
@@ -581,6 +679,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     buf_vg_cpu = np.ones((T, N), dtype=np.bool_) if fork_burnin > 0 else None
 
     buf_tea_at_cpu = np.empty((T, N), dtype=np.int64)
+    buf_tea_farm_upg_cpu = np.zeros((T, N), dtype=np.bool_)
+    buf_tea_gz_cpu = np.zeros((T, N), dtype=np.bool_)
     buf_done_cpu = np.zeros((T, N), dtype=np.bool_)
     buf_win_cpu = np.full((T, N), 0.5, dtype=np.float32)
     buf_prev_done_cpu = np.zeros((T, N), dtype=np.bool_)
@@ -610,7 +710,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         else "dfa_ref(native_rust)"
     )
     print(
-        f"[V5 DAGGER] teacher={tea_desc} | map_sum={map_summary_dim} ls={label_smooth:.3f} "
+        f"[V5 DAGGER] teacher={tea_desc} | map_sum={map_summary_dim} ls={label_smooth:.3f}"
+        f"{'(wait_only)' if label_smooth_wait_only else ''} nw_w={nonwait_weight:.1f} mv_w={macro_verb_weight:.1f} "
         f"| N={N} (ext={n_ext}, opp={opp_desc}) T={T} updates={args.updates} epochs={args.epochs} mbs={n_mbs}x{mb_envs} "
         f"| mode={args.mode} beta={args.beta_start:.2f}->{args.beta_end:.2f} lr={args.lr:.1e}->{args.lr_end:.1e} "
         f"| sim2real={args.sim2real} wait1_only={wait1_only} disable_reserve={disable_reserve} "
@@ -637,6 +738,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         h_stu_init = h_stu.clone()
         hc_stu_init = hc_stu.clone()
         tea_act_hist = np.zeros((V5_NUM_TYPES,), dtype=np.int64)
+        tea_gz_cnt = 0
+        tea_smfc_cnt = 0
         upd_n_fallbacks = 0
 
         # ---- Rollout Phase (T steps, ZERO RL!) ----
@@ -680,6 +783,13 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     upd_n_fallbacks += n_fb
 
                 tea_act_hist += np.bincount(tea_at5_np, minlength=V5_NUM_TYPES)
+                is_fupg_t, is_gz_t, is_smfc_t = classify_teacher_farm_upg_and_abilities(
+                    obs0_pin, tea_at5_np, tea_a15_np
+                )
+                buf_tea_farm_upg_cpu[t] = is_fupg_t
+                buf_tea_gz_cpu[t] = is_gz_t
+                tea_gz_cnt += int(is_gz_t.sum())
+                tea_smfc_cnt += int(is_smfc_t.sum())
 
                 if fork_burnin > 0:
                     assert buf_vg_cpu is not None
@@ -947,6 +1057,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         vmask_flat = buf_val_mask.view(-1) if buf_val_mask is not None else None
         vg_flat = buf_vg.view(-1) if buf_vg is not None else None
         tat_cpu_flat = buf_tea_at_cpu.reshape(-1)
+        fupg_cpu_flat = buf_tea_farm_upg_cpu.reshape(-1)
+        gz_cpu_flat = buf_tea_gz_cpu.reshape(-1)
 
         student.train()
         m_ce_t = torch.zeros((), dtype=torch.float32, device=device)
@@ -957,11 +1069,15 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         m_acc_nw = torch.zeros((), dtype=torch.float32, device=device)
         m_acc_ptr = torch.zeros((), dtype=torch.float32, device=device)
         m_acc_cand = torch.zeros((), dtype=torch.float32, device=device)
+        m_acc_fupg_num = torch.zeros((), dtype=torch.float32, device=device)
+        m_acc_gz_num = torch.zeros((), dtype=torch.float32, device=device)
         n_mb_ran = 0
         n_vf_mbs = 0
         n_ptr_mbs = 0
         n_cand_mbs = 0
         n_nw_mbs = 0
+        n_fupg_tok = 0
+        n_gz_tok = 0
 
         for _ep in range(int(args.epochs)):
             perm = np.random.permutation(N)
@@ -978,6 +1094,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 idst_t = plan_idst_pin[:n_init].to(device) if n_init > 0 else None
 
                 at_mb_cpu = tat_cpu_flat[f_src_np]
+                fupg_mb_cpu = fupg_cpu_flat[f_src_np]
+                gz_mb_cpu = gz_cpu_flat[f_src_np]
                 if fork_burnin > 0 and vg_cpu_flat is not None:
                     vg_mb_cpu = vg_cpu_flat[f_src_np]
                     if float(vg_mb_cpu.sum()) < 0.5:
@@ -987,12 +1105,16 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     )
                     pl_loc_np = np.flatnonzero(vg_mb_cpu & (at_mb_cpu >= 3) & (at_mb_cpu <= 5))
                     nw_loc_np = np.flatnonzero(vg_mb_cpu & (at_mb_cpu > 0))
+                    fupg_loc_np = np.flatnonzero(vg_mb_cpu & fupg_mb_cpu)
+                    gz_loc_np = np.flatnonzero(vg_mb_cpu & gz_mb_cpu)
                 else:
                     ptr_loc_np = np.flatnonzero(
                         (at_mb_cpu >= V5_PTR_TYPE_START) & (at_mb_cpu < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
                     )
                     pl_loc_np = np.flatnonzero((at_mb_cpu >= 3) & (at_mb_cpu <= 5))
                     nw_loc_np = np.flatnonzero(at_mb_cpu > 0)
+                    fupg_loc_np = np.flatnonzero(fupg_mb_cpu)
+                    gz_loc_np = np.flatnonzero(gz_mb_cpu)
 
                 obs_priv = obs_flat.index_select(0, f_idx)
                 obs_act = apply_v5_sim2real(obs_priv, v5_s2r_mask if use_cuda else v5_s2r_mask_f32)
@@ -1024,7 +1146,14 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     map_summary=ms_p,
                 )
                 ce_type, acc_type = _masked_ce_and_acc(
-                    t_logits, tm_p, tat_p, label_smooth=label_smooth, valid_grad=vg_p
+                    t_logits,
+                    tm_p,
+                    tat_p,
+                    label_smooth=label_smooth,
+                    valid_grad=vg_p,
+                    nonwait_weight=nonwait_weight,
+                    macro_verb_weight=macro_verb_weight,
+                    label_smooth_wait_only=label_smooth_wait_only,
                 )
                 total_loss = ce_type
 
@@ -1033,6 +1162,18 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                     nw_masked = t_logits.index_select(0, nw_loc).float().masked_fill(~tm_p.index_select(0, nw_loc), -1e9)
                     m_acc_nw = m_acc_nw + (nw_masked.argmax(dim=-1) == tat_p.index_select(0, nw_loc)).float().mean().detach()
                     n_nw_mbs += 1
+
+                if fupg_loc_np.size > 0:
+                    fupg_loc = torch.from_numpy(fupg_loc_np).to(device, non_blocking=use_cuda)
+                    fupg_masked = t_logits.index_select(0, fupg_loc).float().masked_fill(~tm_p.index_select(0, fupg_loc), -1e9)
+                    m_acc_fupg_num = m_acc_fupg_num + (fupg_masked.argmax(dim=-1) == tat_p.index_select(0, fupg_loc)).float().sum().detach()
+                    n_fupg_tok += int(fupg_loc_np.size)
+
+                if gz_loc_np.size > 0:
+                    gz_loc = torch.from_numpy(gz_loc_np).to(device, non_blocking=use_cuda)
+                    gz_masked = t_logits.index_select(0, gz_loc).float().masked_fill(~tm_p.index_select(0, gz_loc), -1e9)
+                    m_acc_gz_num = m_acc_gz_num + (gz_masked.argmax(dim=-1) == tat_p.index_select(0, gz_loc)).float().sum().detach()
+                    n_gz_tok += int(gz_loc_np.size)
 
                 if ptr_loc_np.size > 0:
                     ptr_loc = torch.from_numpy(ptr_loc_np).to(device, non_blocking=use_cuda)
@@ -1137,12 +1278,23 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
             acc_nw_v = 100.0 * float(m_acc_nw.item()) / max(n_nw_mbs, 1)
             acc_ptr_v = 100.0 * float(m_acc_ptr.item()) / max(n_ptr_mbs, 1)
             acc_cand_v = 100.0 * float(m_acc_cand.item()) / max(n_cand_mbs, 1)
+            acc_fupg_str = (
+                f"{100.0 * float(m_acc_fupg_num.item()) / n_fupg_tok:5.1f}%"
+                if n_fupg_tok > 0
+                else "  n/a"
+            )
+            acc_gz_str = (
+                f"{100.0 * float(m_acc_gz_num.item()) / n_gz_tok:5.1f}%"
+                if n_gz_tok > 0
+                else "  n/a"
+            )
             wr_w = 100.0 * (sum(ep_wins_w) / len(ep_wins_w)) if ep_wins_w else 0.0
             avgr_w = (sum(ep_rnds_w) / len(ep_rnds_w)) if ep_rnds_w else 0.0
             tot_tea = float(max(int(tea_act_hist.sum()), 1))
             farm_pct = 100.0 * float(tea_act_hist[_FARM_PLACE_IDX]) / tot_tea
             upgp1_pct = 100.0 * float(tea_act_hist[_UPG_P1_IDX]) / tot_tea
-            gz_pct = 100.0 * float(tea_act_hist[_ABILITY_IDX]) / tot_tea
+            smfc_pct = 100.0 * float(tea_smfc_cnt) / tot_tea
+            gz_pct = 100.0 * float(tea_gz_cnt) / tot_tea
             send_pct = 100.0 * float(tea_act_hist[_SEND_TYPE_INDICES].sum()) / tot_tea
             wait_pct = 100.0 * float(tea_act_hist[_WAIT_TYPE_INDICES].sum()) / tot_tea
             fb_str = f" fb={upd_n_fallbacks}" if upd_n_fallbacks > 0 else ""
@@ -1151,7 +1303,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 f"[DAGGER {upd:3d}/{args.updates}] beta={beta:.2f} lr={cur_lr:.1e} "
                 f"| CE(t/ptr/cand)={ce_t_v:.4f}/{ce_ptr_v:.4f}/{ce_cand_v:.4f} VF_BCE={bce_vf_v:.4f} "
                 f"| Acc(all/nw/ptr/cand)={acc_t_v:5.1f}/{acc_nw_v:5.1f}/{acc_ptr_v:5.1f}/{acc_cand_v:5.1f}% "
-                f"| ForkP={fork_prob:.2f} Tea(Farm/UpgP1/GZ/Send/Wait)={farm_pct:.2f}/{upgp1_pct:.2f}/{gz_pct:.2f}/{send_pct:.2f}/{wait_pct:.1f}%{fb_str} "
+                f"Acc(FarmUpg/GZ)={acc_fupg_str}/{acc_gz_str} "
+                f"| ForkP={fork_prob:.2f} Tea(Farm/UpgP1/SMFC/GZ/Send/Wait)={farm_pct:.2f}/{upgp1_pct:.2f}/{smfc_pct:.2f}/{gz_pct:.2f}/{send_pct:.2f}/{wait_pct:.1f}%{fb_str} "
                 f"| RollWR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | dt={dt_u:.2f}s tot={el:.1f}s",
                 flush=True,
             )
@@ -1217,6 +1370,24 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--max-grad-norm", type=float, default=1.0)
     p.add_argument("--label-smooth", type=float, default=0.0, help="Masked Head-1 legal-only label smoothing epsilon (e.g. 0.03)")
+    p.add_argument(
+        "--label-smooth-wait-only",
+        action="store_true",
+        default=False,
+        help="Apply --label-smooth ONLY on Wait1 (target==0) tokens; exact 0.0 smoothing on all non-Wait tokens",
+    )
+    p.add_argument(
+        "--nonwait-weight",
+        type=float,
+        default=1.0,
+        help="Per-token Head-1 CE weight for non-Wait1 actions outside _MACRO_VERB_IDS (default: 1.0; Stage 3: 3.0)",
+    )
+    p.add_argument(
+        "--macro-verb-weight",
+        type=float,
+        default=1.0,
+        help="Per-token Head-1 CE weight for macro verbs {PlaceFarm, PlaceAce, UpgradeP1, UpgradeP2, Ability, SendBfb/FCBfb/Zomg/FCZomg} (default: 1.0; Stage 3: 8.0)",
+    )
     p.add_argument("--z-dim", type=int, default=4)
     p.add_argument("--hidden", type=int, default=512)
     p.add_argument("--gru-dim", type=int, default=384)

@@ -37,9 +37,11 @@ from rl.cand_map_summary import (
     build_cand_map_summary,
 )
 from rl.clone_v4_to_v5 import (
+    _MACRO_VERB_IDS,
     _masked_ce_and_acc,
     build_dagger_checkpoint_extra,
     build_dagger_student,
+    classify_teacher_farm_upg_and_abilities,
     compute_mc_win_targets,
     parse_args as clone_parse_args,
     run_dagger_clone,
@@ -47,6 +49,9 @@ from rl.clone_v4_to_v5 import (
 )
 from rl.rand_lock import MIN_FINAL_UNLOCKED_UPDATES, RandLockController
 from rl.train_v5 import (
+    OWN_TOWERS_START,
+    TOWER_FEAT_DIM,
+    V5_ACTION_NAMES,
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
@@ -647,7 +652,8 @@ def test_clone_dfa_ref_fork_archive_and_burnin_e2e_cpu() -> None:
             run_dagger_clone(args)
         out_txt = stdout_buf.getvalue()
         assert "[V5-DAGGER-FORK] Loaded" in out_txt, out_txt
-        assert "ForkP=0.50 Tea(Farm/UpgP1/GZ/Send/Wait)=" in out_txt, out_txt
+        assert "Acc(FarmUpg/GZ)=" in out_txt, out_txt
+        assert "ForkP=0.50 Tea(Farm/UpgP1/SMFC/GZ/Send/Wait)=" in out_txt, out_txt
 
         assert out_ckpt.exists(), "Fork DAgger output checkpoint was not saved!"
         reloaded, ck = load_v5_model(str(out_ckpt), torch.device("cpu"), expected_sim_hash=sim_h)
@@ -817,7 +823,311 @@ def test_kl_anchor_max_round_mask_and_e2e_cpu() -> None:
 
 
 # =============================================================================
-# 6. Syntax Compilation Check on All Stage 0B / 2.0B Owned Files
+# 6. Stage 3.0B: Class-Weighted DAgger v3 & Non-Wait-Weighted KL-Anchor PPO
+# =============================================================================
+
+
+def test_stage3_class_weighted_dagger_and_split_telemetry() -> None:
+    """
+    Verifies Stage 3.0B DAgger v3 features in `rl/clone_v4_to_v5.py`:
+      - Exact `_MACRO_VERB_IDS` indices match `V5_ACTION_NAMES`
+      - `_masked_ce_and_acc` with `nonwait_weight=3.0, macro_verb_weight=8.0, label_smooth=0.01, label_smooth_wait_only=True`:
+          * exact weighted loss with burn-in `valid_grad` intersection
+          * zero label-smoothing leakage onto illegal actions AND onto non-Wait classes
+          * >5x gradient lift on `UpgradeP1`/`PlaceFarm`/`Ability` vs `Wait1`
+          * exact backward compatibility when weights == 1.0 and `label_smooth_wait_only=False`
+      - `classify_teacher_farm_upg_and_abilities` splits `SMFC` vs `GZ` and identifies `FarmUpg`
+      - CLI args `--nonwait-weight`, `--macro-verb-weight`, `--label-smooth-wait-only` + checkpoint metadata
+    """
+    # 6a. Exact macro verb indices
+    expected_macro = {
+        "PlaceFarm": 4,
+        "PlaceAce": 5,
+        "UpgradeP1": 6,
+        "UpgradeP2": 7,
+        "Ability": 16,
+        "SendBfb": 47,
+        "SendFastCooldownBfb": 48,
+        "SendZomg": 49,
+        "SendFastCooldownZomg": 50,
+    }
+    assert set(_MACRO_VERB_IDS) == set(expected_macro.values()), _MACRO_VERB_IDS
+    for nm, idx in expected_macro.items():
+        assert V5_ACTION_NAMES[idx] == nm, (idx, V5_ACTION_NAMES[idx], nm)
+
+    torch.manual_seed(303)
+    B, A = 7, V5_NUM_TYPES
+    mask = torch.zeros((B, A), dtype=torch.bool)
+    mask[:, [0, 3, 4, 6, 7, 16, 49]] = True
+    # Wait1(0), PlaceDart(3 -> nw=3), PlaceFarm(4 -> mv=8), UpgradeP1(6 -> mv=8),
+    # Ability(16 -> mv=8), SendZomg(49 -> mv=8), masked-out burn-in row(4 -> vg=0)
+    targets = torch.tensor([0, 3, 4, 6, 16, 49, 4], dtype=torch.long)
+    vg = torch.tensor([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0], dtype=torch.float32)
+
+    logits = torch.randn((B, A), dtype=torch.float32)
+    logits_dirty = logits.clone()
+    logits_dirty[~mask] = 120.0
+
+    # Exact weighted loss verification
+    la = logits.clone().requires_grad_(True)
+    lb = logits_dirty.clone().requires_grad_(True)
+    loss_a, acc_a = _masked_ce_and_acc(
+        la,
+        mask,
+        targets,
+        label_smooth=0.01,
+        valid_grad=vg,
+        nonwait_weight=3.0,
+        macro_verb_weight=8.0,
+        label_smooth_wait_only=True,
+    )
+    loss_b, acc_b = _masked_ce_and_acc(
+        lb,
+        mask,
+        targets,
+        label_smooth=0.01,
+        valid_grad=vg,
+        nonwait_weight=3.0,
+        macro_verb_weight=8.0,
+        label_smooth_wait_only=True,
+    )
+    assert abs(float(loss_a.item()) - float(loss_b.item())) < 1e-6, "Illegal logits leaked into weighted CE!"
+    assert abs(float(acc_a.item()) - float(acc_b.item())) < 1e-6
+    loss_a.backward()
+    assert la.grad is not None and torch.isfinite(la.grad).all()
+    # Zero gradient on illegal actions and on burn-in row 6
+    assert float(la.grad[~mask].abs().max().item()) == 0.0
+    assert float(la.grad[6].abs().max().item()) == 0.0
+
+    # Manual reference calculation
+    w_expected = torch.tensor([1.0, 3.0, 8.0, 8.0, 8.0, 8.0, 0.0], dtype=torch.float32)
+    lp_all = F.log_softmax(logits.masked_fill(~mask, -1e9), dim=-1)
+    per_row_ref = torch.zeros((B,), dtype=torch.float32)
+    # Row 0 (Wait1): legal-only label smoothing eps=0.01 across 7 legal actions
+    legal_cnt = 7.0
+    eps = 0.01
+    row0_dist = torch.zeros((A,), dtype=torch.float32)
+    row0_dist[mask[0]] = eps / legal_cnt
+    row0_dist[0] += 1.0 - eps
+    per_row_ref[0] = -(row0_dist * lp_all[0])[mask[0]].sum()
+    # Rows 1..6 (non-Wait): exact 0.0 label smoothing -> pure -log_p[target]
+    for r in range(1, B):
+        per_row_ref[r] = -lp_all[r, targets[r]]
+    expected_loss = float((per_row_ref * w_expected).sum().item() / w_expected.sum().item())
+    assert abs(float(loss_a.item()) - expected_loss) < 1e-6, (loss_a.item(), expected_loss)
+
+    # Zero label-smoothing leakage onto Wait1 or UpgradeP2(7) for UpgradeP1(6) target!
+    l_up1_a = logits[3:4].clone().requires_grad_(True)
+    l_up1_b = logits[3:4].clone().requires_grad_(True)
+    loss_up1_ws, _ = _masked_ce_and_acc(
+        l_up1_a, mask[3:4], targets[3:4], label_smooth=0.05, label_smooth_wait_only=True
+    )
+    loss_up1_0, _ = _masked_ce_and_acc(
+        l_up1_b, mask[3:4], targets[3:4], label_smooth=0.0, label_smooth_wait_only=False
+    )
+    assert abs(float(loss_up1_ws.item()) - float(loss_up1_0.item())) < 1e-6
+    loss_up1_ws.backward()
+    loss_up1_0.backward()
+    assert float((l_up1_a.grad - l_up1_b.grad).abs().max().item()) < 1e-6
+
+    # >5x gradient share lift on UpgradeP1 / PlaceFarm / Ability vs Wait1
+    n_wait = 10
+    n_macro = 3
+    m_lift = torch.zeros((n_wait + n_macro, A), dtype=torch.bool)
+    m_lift[:, [0, 4, 6, 16]] = True
+    t_lift = torch.tensor([0] * n_wait + [4, 6, 16], dtype=torch.long)
+    # Uniform logits (0.0) across all rows -> identical per-token CE gradient norm when unweighted
+    l_unw = torch.zeros((n_wait + n_macro, A), dtype=torch.float32, requires_grad=True)
+    loss_unw, _ = _masked_ce_and_acc(l_unw, m_lift, t_lift, label_smooth=0.0)
+    loss_unw.backward()
+    unw_wait_g = float(l_unw.grad[:n_wait].norm(dim=-1).mean().item())
+    unw_macro_g = float(l_unw.grad[n_wait:].norm(dim=-1).mean().item())
+    assert abs(unw_macro_g / unw_wait_g - 1.0) < 1e-5
+
+    l_w = torch.zeros((n_wait + n_macro, A), dtype=torch.float32, requires_grad=True)
+    loss_w, _ = _masked_ce_and_acc(
+        l_w,
+        m_lift,
+        t_lift,
+        label_smooth=0.01,
+        nonwait_weight=3.0,
+        macro_verb_weight=8.0,
+        label_smooth_wait_only=True,
+    )
+    loss_w.backward()
+    w_wait_g = float(l_w.grad[:n_wait].norm(dim=-1).mean().item())
+    w_macro_g = float(l_w.grad[n_wait:].norm(dim=-1).mean().item())
+    grad_lift = w_macro_g / w_wait_g
+    assert grad_lift > 5.0, f"Expected >5x macro-verb gradient lift vs Wait1, got {grad_lift:.2f}x"
+
+    # 6b. Split SMFC vs GZ & FarmUpg classifier (both fp32 and bf16)
+    for dt in (torch.float32, torch.bfloat16):
+        obs_t = torch.zeros((6, V5_OBS_DIM), dtype=dt)
+        # Slot 0 = Dart (+1), Slot 1 = Farm (+2), Slot 2 = Ace (+3)
+        obs_t[:, OWN_TOWERS_START + 0 * TOWER_FEAT_DIM + 1] = 1.0
+        obs_t[:, OWN_TOWERS_START + 1 * TOWER_FEAT_DIM + 2] = 1.0
+        obs_t[:, OWN_TOWERS_START + 2 * TOWER_FEAT_DIM + 3] = 1.0
+        at_np = np.array([6, 6, 6, 16, 16, 0], dtype=np.int64)
+        a1_np = np.array([0, 1, 2, 0, 2, 0], dtype=np.int64)
+        is_fupg, is_gz, is_smfc = classify_teacher_farm_upg_and_abilities(obs_t, at_np, a1_np)
+        assert is_fupg.tolist() == [False, True, False, False, False, False], is_fupg
+        assert is_gz.tolist() == [False, False, False, False, True, False], is_gz
+        assert is_smfc.tolist() == [False, False, False, True, False, False], is_smfc
+
+    # 6c. CLI parsing & checkpoint metadata
+    cargs = clone_parse_args(
+        [
+            "--teacher-mode", "dfa_ref",
+            "--nonwait-weight", "3.0",
+            "--macro-verb-weight", "8.0",
+            "--label-smooth", "0.01",
+            "--label-smooth-wait-only",
+        ]
+    )
+    assert abs(cargs.nonwait_weight - 3.0) < 1e-9
+    assert abs(cargs.macro_verb_weight - 8.0) < 1e-9
+    assert cargs.label_smooth_wait_only is True
+    extra = build_dagger_checkpoint_extra(cargs)
+    assert abs(float(extra["nonwait_weight"]) - 3.0) < 1e-9
+    assert abs(float(extra["macro_verb_weight"]) - 8.0) < 1e-9
+    assert extra["label_smooth_wait_only"] is True
+
+
+def test_stage3_kl_anchor_nonwait_mult_denom_fix_and_e2e_cpu() -> None:
+    """
+    Verifies Stage 3.0B KL-anchor fixes in `rl/train_v5.py`:
+      - Exact token-mean normalization when `kl_anchor_max_round > 0` (`n_vg=None`), zero R16+ dilution
+      - `nonwait_mult=8.0` yields exact `w = 1 + (mult - 1) * (1 - p_anc(Wait1))` weighting (~5-8x boost
+        on non-Wait anchor ticks vs Wait1 ticks) for both Forward and Reverse KL, zero NaN on all-zero mask
+      - 1-update CPU E2E smoke test of `run_v5_training --kl-anchor-max-round 14 --kl-anchor-nonwait-mult 8.0`
+    """
+    torch.manual_seed(305)
+    B, A = 6, V5_NUM_TYPES
+    rounds = torch.tensor([1.0, 8.0, 14.0, 16.0, 22.0, 28.0], dtype=torch.float32)
+    obs = torch.zeros((B, V5_OBS_DIM), dtype=torch.bfloat16)
+    obs[:, 0] = (rounds / 40.0).to(torch.bfloat16)
+    t_mask = torch.zeros((B, A), dtype=torch.bool)
+    t_mask[:, [0, 4, 6]] = True
+
+    anc_logits = torch.zeros((B, A), dtype=torch.float32)
+    anc_logits[:, 4] = 3.0
+    cur_logits = torch.zeros((B, A), dtype=torch.float32)
+    cur_logits[:, 0] = 3.0
+
+    # 7a. Token-mean normalization (zero R16+ dilution when n_vg=None!)
+    kla_mask14 = build_kl_anchor_valid_mask(obs, 14, None)
+    assert kla_mask14 is not None and kla_mask14.tolist() == [1.0, 1.0, 1.0, 0.0, 0.0, 0.0]
+    kl_fixed = compute_masked_kl_anchor(cur_logits, anc_logits, t_mask, reverse=False, valid_grad=kla_mask14, n_vg=None)
+    kl_r14_only = compute_masked_kl_anchor(cur_logits[:3], anc_logits[:3], t_mask[:3], reverse=False)
+    assert abs(float(kl_fixed.item()) - float(kl_r14_only.item())) < 1e-6, (kl_fixed.item(), kl_r14_only.item())
+    # Confirm old buggy n_vg=6.0 would have attenuated by 0.5x
+    kl_diluted = compute_masked_kl_anchor(cur_logits, anc_logits, t_mask, reverse=False, valid_grad=kla_mask14, n_vg=float(B))
+    assert abs(float(kl_fixed.item()) - 2.0 * float(kl_diluted.item())) < 1e-5
+
+    # 7b. Non-Wait anchor multiplier (~5-8x weight boost on non-Wait vs Wait1 anchor ticks)
+    tm2 = torch.zeros((2, A), dtype=torch.bool)
+    tm2[:, [0, 4]] = True
+    anc2 = torch.zeros((2, A), dtype=torch.float32)
+    anc2[0, 0] = 4.0   # Row 0: anchor strongly prefers Wait1 (~98.2%)
+    anc2[1, 4] = 4.0   # Row 1: anchor strongly prefers PlaceFarm (~98.2%, Wait1 ~1.8%)
+    # Symmetric current policy disagreement on both rows
+    cur2_base = torch.zeros((2, A), dtype=torch.float32)
+    cur2_base[0, 4] = 2.0
+    cur2_base[1, 0] = 2.0
+
+    for rev in (False, True):
+        c_unw = cur2_base.clone().requires_grad_(True)
+        kl_unw = compute_masked_kl_anchor(c_unw, anc2, tm2, reverse=rev, nonwait_mult=1.0)
+        kl_unw.backward()
+        g_ratio_unw = float(c_unw.grad[1].norm().item() / c_unw.grad[0].norm().item())
+        assert abs(g_ratio_unw - 1.0) < 1e-5
+
+        c_nw = cur2_base.clone().requires_grad_(True)
+        kl_nw = compute_masked_kl_anchor(c_nw, anc2, tm2, reverse=rev, nonwait_mult=8.0)
+        kl_nw.backward()
+        assert torch.isfinite(kl_nw) and torch.isfinite(c_nw.grad).all()
+        assert float(c_nw.grad[~tm2].abs().max().item()) == 0.0
+        g_ratio_nw = float(c_nw.grad[1].norm().item() / c_nw.grad[0].norm().item())
+        # Exact expected ratio: w1 / w0 where w0 = 1 + 7*(1 - sig(4)) ~ 1.126, w1 = 1 + 7*sig(4) ~ 7.874 -> ~6.99x!
+        p_sig4 = float(torch.sigmoid(torch.tensor(4.0)).item())
+        exp_ratio = (1.0 + 7.0 * p_sig4) / (1.0 + 7.0 * (1.0 - p_sig4))
+        assert 5.0 < g_ratio_nw < 8.0, f"Expected 5-8x non-Wait gradient boost, got {g_ratio_nw:.2f}x"
+        assert abs(g_ratio_nw - exp_ratio) < 1e-4, (g_ratio_nw, exp_ratio)
+
+    # All-zero valid_grad mask with nonwait_mult=8.0 -> exact 0.0 and zero grad (no NaN)
+    c_zero = cur2_base.clone().requires_grad_(True)
+    kl_zero = compute_masked_kl_anchor(
+        c_zero, anc2, tm2, reverse=False, valid_grad=torch.zeros((2,), dtype=torch.float32), nonwait_mult=8.0
+    )
+    assert float(kl_zero.item()) == 0.0
+    kl_zero.backward()
+    assert float(c_zero.grad.abs().max().item()) == 0.0
+
+    # 7c. 1-update CPU E2E smoke test of `run_v5_training --kl-anchor-max-round 14 --kl-anchor-nonwait-mult 8.0`
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        init_ckpt = td_p / "init_d48.pt"
+        anchor_ckpt = td_p / "anchor_d48.pt"
+        _make_mini_ckpt(init_ckpt, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=311)
+        _make_mini_ckpt(anchor_ckpt, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=312)
+
+        sdir = td_p / "run_kla_r14_nw8"
+        jsonl_p = sdir / "train_metrics.jsonl"
+        args = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--map-summary-dim", str(CAND_MAP_SUMMARY_DIM),
+                "--init-ckpt", str(init_ckpt),
+                "--kl-anchor-ckpt", str(anchor_ckpt),
+                "--kl-anchor-coef", "0.04",
+                "--kl-anchor-coef-end", "0.04",
+                "--kl-anchor-max-round", "14",
+                "--kl-anchor-nonwait-mult", "8.0",
+                "--save-dir", str(sdir),
+                "--log-jsonl", str(jsonl_p),
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "1",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "22",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "1",
+                "--seed", "313",
+            ]
+        )
+        assert args.kl_anchor_max_round == 14
+        assert abs(args.kl_anchor_nonwait_mult - 8.0) < 1e-9
+
+        prev_cwd = os.getcwd()
+        buf = io.StringIO()
+        try:
+            os.chdir(td_p)
+            with contextlib.redirect_stdout(buf):
+                run_v5_training(args)
+        finally:
+            os.chdir(prev_cwd)
+
+        out_txt = buf.getvalue()
+        assert "max_r=14" in out_txt and "nw_mult=8" in out_txt, out_txt
+        rows = [json.loads(ln) for ln in jsonl_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 1 and float(rows[0]["kl_anchor"]) > 0.0, rows
+
+
+# =============================================================================
+# 7. Syntax Compilation Check on All Stage 0B / 2.0B / 3.0B Owned Files
 # =============================================================================
 
 
@@ -838,5 +1148,7 @@ if __name__ == "__main__":
     test_clone_dfa_ref_dagger_e2e_with_mixed_dmap_opp_v5_ckpts()
     test_clone_dfa_ref_fork_archive_and_burnin_e2e_cpu()
     test_kl_anchor_max_round_mask_and_e2e_cpu()
+    test_stage3_class_weighted_dagger_and_split_telemetry()
+    test_stage3_kl_anchor_nonwait_mult_denom_fix_and_e2e_cpu()
     test_stage0b_py_compile()
-    print("[OK] All Stage 0B & Stage 2.0B tests passed!", flush=True)
+    print("[OK] All Stage 0B, 2.0B & 3.0B tests passed!", flush=True)
