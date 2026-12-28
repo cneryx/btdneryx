@@ -2084,6 +2084,99 @@ def compute_pfsp_probs_with_mix(
     return p / float(p.sum())
 
 
+def compute_nash_adapt_probs(
+    base_probs: np.ndarray,
+    ema_wrs: np.ndarray,
+    games: np.ndarray,
+    solved_wr: float = 0.88,
+    solved_min_games: int = 40,
+    solved_cap: float = 0.08,
+    hard_wr: float = 0.65,
+    hard_min_games: int = 20,
+    hard_boost: float = 2.0,
+    single_cap: float = 0.28,
+    min_floor: float = 0.01,
+) -> np.ndarray:
+    """
+    Adaptive Nash PFSP (`--pfsp-mode nash_adapt`):
+      - Starts from `p = base_probs.copy()` (exact `payoff_json` Nash weights).
+      - For each opponent `i`:
+          * Solved (`games[i] >= solved_min_games` and `ema_wrs[i] > solved_wr`):
+              caps `p[i] <= solved_cap` (stops wasting GPU on already-solved threats).
+          * Hard/collapsing (`games[i] >= hard_min_games` and `ema_wrs[i] < hard_wr`):
+              boosts `p[i]` to `min(eff_cap, max(p[i] * hard_boost, solved_cap))` so forgotten/collapsing
+              threats immediately recover mass up to `single_cap`.
+      - Enforces simplex-feasible `[eff_floor, eff_cap]` where:
+          `eff_floor = min(max(min_floor, 0.0), 0.5 / K)`
+          `eff_cap   = max(single_cap, 1.0 / K + 1e-6)`
+        and projects cleanly onto the bounded simplex so `sum(p) == 1.0` exact with zero NaNs.
+    """
+    p_raw = np.asarray(base_probs, dtype=np.float64).reshape(-1)
+    k = int(p_raw.size)
+    if k == 0:
+        return np.empty((0,), dtype=np.float64)
+    if k == 1:
+        return np.array([1.0], dtype=np.float64)
+
+    ema = np.asarray(ema_wrs, dtype=np.float64).reshape(-1)
+    g = np.asarray(games, dtype=np.float64).reshape(-1)
+    if int(ema.size) != k or int(g.size) != k:
+        raise ValueError(
+            f"compute_nash_adapt_probs length mismatch: base_probs={k}, ema_wrs={ema.size}, games={g.size}"
+        )
+
+    p = np.maximum(0.0, np.nan_to_num(p_raw, nan=0.0, posinf=1.0, neginf=0.0)).copy()
+    p_sum = float(p.sum())
+    if p_sum > 0.0:
+        p /= p_sum
+    else:
+        p.fill(1.0 / float(k))
+
+    ema = np.clip(np.nan_to_num(ema, nan=0.5, posinf=1.0, neginf=0.0), 0.0, 1.0)
+    g = np.maximum(0.0, np.nan_to_num(g, nan=0.0, posinf=1e9, neginf=0.0))
+
+    eff_floor = float(min(max(float(min_floor), 0.0), 0.5 / float(k)))
+    eff_cap = float(min(1.0, max(float(single_cap), 1.0 / float(k) + 1e-6)))
+    eff_solved_cap = float(min(eff_cap, max(eff_floor, float(solved_cap))))
+
+    lo = np.full((k,), eff_floor, dtype=np.float64)
+    hi = np.full((k,), eff_cap, dtype=np.float64)
+    is_solved = (g >= float(solved_min_games)) & (ema > float(solved_wr))
+    is_hard = (~is_solved) & (g >= float(hard_min_games)) & (ema < float(hard_wr))
+
+    for i in range(k):
+        if bool(is_solved[i]):
+            p[i] = min(float(p[i]), eff_solved_cap)
+            hi[i] = eff_solved_cap
+        elif bool(is_hard[i]):
+            boosted = min(eff_cap, max(float(p[i]) * float(hard_boost), eff_solved_cap))
+            p[i] = boosted
+            lo[i] = max(eff_floor, boosted)
+
+    # Ensure simplex feasibility `sum(lo) <= 1.0 <= sum(hi)` in edge cases (e.g. all solved / all hard / K=2)
+    if float(hi.sum()) < 1.0 + 1e-12:
+        if bool(is_solved.any()):
+            need = (1.0 - float(hi.sum())) + 1e-9
+            hi[is_solved] = np.minimum(eff_cap, hi[is_solved] + need / float(is_solved.sum()))
+        if float(hi.sum()) < 1.0 + 1e-12:
+            hi[:] = eff_cap
+    if float(lo.sum()) > 1.0 - 1e-12:
+        lo[:] = eff_floor
+
+    # Exact Euclidean projection onto the bounded simplex {x : lo <= x <= hi, sum(x) == 1.0}
+    t_lo = float(np.min(lo - p)) - 1.0
+    t_hi = float(np.max(hi - p)) + 1.0
+    for _ in range(80):
+        t_mid = 0.5 * (t_lo + t_hi)
+        s_mid = float(np.clip(p + t_mid, lo, hi).sum())
+        if s_mid < 1.0:
+            t_lo = t_mid
+        else:
+            t_hi = t_mid
+    out = np.clip(p + 0.5 * (t_lo + t_hi), lo, hi)
+    return out
+
+
 def select_startup_pfsp_slots(
     probs: np.ndarray,
     rng: Optional[np.random.Generator] = None,
@@ -2992,6 +3085,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_wait1_only: List[bool] = []
     league_wins: List[float] = []
     league_games: List[float] = []
+    league_ema_wr: List[float] = []
     league_wins_r1: List[float] = []
     league_games_r1: List[float] = []
     league_wins_fork: List[float] = []
@@ -3070,6 +3164,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_wait1_only.append(bool(ck.get("wait1_only", False)))
             league_wins.append(0.0)
             league_games.append(0.0)
+            league_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -3231,18 +3326,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         payoff_nash_by_name[ak] = float(w)
 
     pfsp_mode = str(args.pfsp_mode)
-    if pfsp_mode == "nash":
+    if pfsp_mode in ("nash", "nash_adapt"):
         if not args.payoff_json or not payoff_nash_by_name:
             raise ValueError(
-                "--pfsp-mode nash requires --payoff-json with a valid H2H payoff matrix / Nash weights "
+                f"--pfsp-mode {pfsp_mode} requires --payoff-json with a valid H2H payoff matrix / Nash weights "
                 "(refusing to silently fall back to non-EMA 'hard')."
             )
         missing_nash = [nm for nm in league_names if nm not in payoff_nash_by_name]
         if missing_nash:
             raise ValueError(
-                f"--pfsp-mode nash: unmatched league opponent(s) missing from --payoff-json Nash weights: "
+                f"--pfsp-mode {pfsp_mode}: unmatched league opponent(s) missing from --payoff-json Nash weights: "
                 f"{missing_nash} (available: {sorted(payoff_nash_by_name.keys())})"
             )
+
+    nash_base_probs: Optional[np.ndarray] = None
+    if pfsp_mode == "nash_adapt" and len(league_names) > 0:
+        raw_nw = np.array([max(0.0, float(payoff_nash_by_name[nm])) for nm in league_names], dtype=np.float64)
+        nw_sum = float(raw_nw.sum())
+        nash_base_probs = (
+            (raw_nw / nw_sum)
+            if nw_sum > 0.0
+            else np.full((len(league_names),), 1.0 / float(len(league_names)), dtype=np.float64)
+        )
 
     def _compute_pfsp_probs() -> np.ndarray:
         M = len(league_sds)
@@ -3259,6 +3364,24 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 )
             weights = np.array([float(payoff_nash_by_name[nm]) for nm in league_names], dtype=np.float64)
             return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
+        if pfsp_mode == "nash_adapt":
+            missing_now = [nm for nm in league_names if nm not in payoff_nash_by_name]
+            if missing_now:
+                raise ValueError(
+                    f"--pfsp-mode nash_adapt: unmatched league opponent(s) missing from --payoff-json Nash weights: "
+                    f"{missing_now} (available: {sorted(payoff_nash_by_name.keys())})"
+                )
+            if nash_base_probs is not None and int(nash_base_probs.size) == M:
+                base_p = nash_base_probs
+            else:
+                raw_nw = np.array([max(0.0, float(payoff_nash_by_name[nm])) for nm in league_names], dtype=np.float64)
+                nw_sum = float(raw_nw.sum())
+                base_p = (raw_nw / nw_sum) if nw_sum > 0.0 else np.full((M,), 1.0 / float(M), dtype=np.float64)
+            return compute_nash_adapt_probs(
+                base_p,
+                np.asarray(league_ema_wr, dtype=np.float64),
+                np.asarray(league_games, dtype=np.float64),
+            )
         weights = np.empty((M,), dtype=np.float64)
         for i, name in enumerate(league_names):
             n_live = float(league_games[i])
@@ -4896,6 +5019,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                                 sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
                                                 league_games[l_idx] += 1.0
                                                 league_wins[l_idx] += sc_pf
+                                                eff_a_v5 = max(0.02, 1.0 / float(league_games[l_idx]))
+                                                league_ema_wr[l_idx] = (1.0 - eff_a_v5) * league_ema_wr[l_idx] + eff_a_v5 * sc_pf
                                                 if env_v5_ep_is_forked[ei]:
                                                     league_games_fork[l_idx] += 1.0
                                                     league_wins_fork[l_idx] += sc_pf
@@ -5687,6 +5812,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
                                             league_games[l_idx] += 1.0
                                             league_wins[l_idx] += sc_pf
+                                            eff_a_v5 = max(0.02, 1.0 / float(league_games[l_idx]))
+                                            league_ema_wr[l_idx] = (1.0 - eff_a_v5) * league_ema_wr[l_idx] + eff_a_v5 * sc_pf
                                             if env_v5_ep_is_forked[ei]:
                                                 league_games_fork[l_idx] += 1.0
                                                 league_wins_fork[l_idx] += sc_pf
@@ -6378,6 +6505,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_wait1_only.append(wait1_only)
             league_wins.append(0.0)
             league_games.append(0.0)
+            league_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -6475,20 +6603,27 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if n_pfsp > 0 and len(league_names) > 0:
                 probs_v5 = _compute_pfsp_probs()
                 v5_pfsp_rec = {}
-                for nm, w, g, wr1, gr1, wfk, gfk, pr in zip(
-                    league_names, league_wins, league_games,
+                v5_parts = []
+                for nm, ema, w, g, wr1, gr1, wfk, gfk, pr in zip(
+                    league_names, league_ema_wr, league_wins, league_games,
                     league_wins_r1, league_games_r1, league_wins_fork, league_games_fork,
                     probs_v5.tolist(),
                 ):
+                    cum_pct = 100.0 * w / max(g, 1.0)
+                    v5_parts.append(
+                        f"{nm}:ema={100.0*ema:.1f}%,cum={cum_pct:.1f}%(n={int(g)},p={100.0*pr:.1f}%)"
+                    )
                     v5_pfsp_rec[nm] = {
                         "games": int(g),
-                        "cum_wr_pct": round(100.0 * w / max(g, 1.0), 2),
+                        "ema_wr_pct": round(100.0 * ema, 2),
+                        "cum_wr_pct": round(cum_pct, 2),
                         "r1_games": int(gr1),
                         "r1_wr_pct": round(100.0 * wr1 / max(gr1, 1.0), 2) if gr1 > 0 else 0.0,
                         "fork_games": int(gfk),
                         "fork_wr_pct": round(100.0 * wfk / max(gfk, 1.0), 2) if gfk > 0 else 0.0,
                         "prob_pct": round(100.0 * pr, 2),
                     }
+                print(f"[V5-PFSP@upd={upd}] " + " | ".join(v5_parts), flush=True)
             rec = {
                 "update": upd,
                 "elapsed_s": round(elapsed, 2),
@@ -6800,7 +6935,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--max-wall-seconds", type=float, default=0.0, help="Optional wall-clock budget in seconds (0=unlimited)")
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
-    p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash"), default="hard")
+    p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash", "nash_adapt"), default="hard")
     p.add_argument("--search-every", type=int, default=0, help="Run Gumbel counterfactual search + distill every N updates (0=off)")
     p.add_argument("--allow-broken-search", action="store_true", help="Explicitly permit --search-every > 0 despite known R6 audit blockers (tests/debug only)")
     p.add_argument("--search-roots", type=int, default=16)

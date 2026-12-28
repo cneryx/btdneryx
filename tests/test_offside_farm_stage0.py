@@ -38,15 +38,20 @@ from rl.cand_map_summary import (
 )
 from rl.clone_v4_to_v5 import (
     _MACRO_VERB_IDS,
+    _UPG_P2_IDX,
     _masked_ce_and_acc,
     build_dagger_checkpoint_extra,
     build_dagger_student,
     classify_teacher_farm_upg_and_abilities,
     compute_mc_win_targets,
+    compute_sub_brf_p2_leak_counts,
+    compute_upg_p2_farm_ptr_weights,
+    detect_sub_brf_farm_slots,
     parse_args as clone_parse_args,
     run_dagger_clone,
     sanitize_v5_teacher_labels,
 )
+from rl.nash_psro import export_v5_payoff_json, solve_symmetric_nash
 from rl.rand_lock import MIN_FINAL_UNLOCKED_UPDATES, RandLockController
 from rl.train_v5 import (
     OWN_TOWERS_START,
@@ -61,10 +66,14 @@ from rl.train_v5 import (
     build_kl_anchor_valid_mask,
     compute_kl_anchor_coef,
     compute_masked_kl_anchor,
+    compute_nash_adapt_probs,
     load_v5_model,
     parse_args as v5_parse_args,
+    partition_pfsp_slices,
+    resolve_pfsp_k_sim,
     run_v5_training,
     save_v5_checkpoint,
+    select_startup_pfsp_k_slots,
 )
 
 
@@ -1127,7 +1136,350 @@ def test_stage3_kl_anchor_nonwait_mult_denom_fix_and_e2e_cpu() -> None:
 
 
 # =============================================================================
-# 7. Syntax Compilation Check on All Stage 0B / 2.0B / 3.0B Owned Files
+# 7. Stage 4.0: Adaptive Nash PFSP (`nash_adapt`), K_sim=8 & DAgger 0-1 Farm Ptr Fix
+# =============================================================================
+
+
+def test_stage4_nash_adapt_probs_ksim8_and_e2e_cpu() -> None:
+    """
+    Verifies Stage 4.0 Adaptive Nash PFSP (`compute_nash_adapt_probs` + `--pfsp-mode nash_adapt`)
+    and `K_sim=8` support in `rl/train_v5.py`:
+      - Cold start (`games == 0`): exact `base_probs` projected to `[min_floor, single_cap]`
+      - Solved opponent (`ema_wr=0.99, games=100, base=0.20`): capped `<= 0.08`
+      - Collapsing opponent (`ema_wr=0.40, games=50, base=0.12`): boosted `>= 0.24` (and `<= 0.28`)
+      - Exact simplex sum `1.0`, zero NaNs, edge cases (`K=1`, `K=2`, all solved, all hard, NaN inputs)
+      - `K_sim=8` resolves cleanly with zero hardcoded cap `< 8`
+      - 2-update CPU E2E `run_v5_training --pfsp-mode nash_adapt --payoff-json ... --pfsp-k-sim 2`
+    """
+    # 7a. Cold start (already in [0.01, 0.28]): exact base_probs
+    base6 = np.array([0.20, 0.12, 0.18, 0.18, 0.16, 0.16], dtype=np.float64)
+    p_cold = compute_nash_adapt_probs(base6, np.full(6, 0.5), np.zeros(6))
+    assert np.isfinite(p_cold).all() and abs(float(p_cold.sum()) - 1.0) < 1e-12
+    assert np.allclose(p_cold, base6, atol=1e-12), (p_cold, base6)
+
+    # Cold start with out-of-bounds base_probs -> projected onto [0.01, 0.28]
+    base_oob = np.array([0.50, 0.30, 0.15, 0.05, 0.0, 0.0], dtype=np.float64)
+    p_oob = compute_nash_adapt_probs(base_oob, np.full(6, 0.5), np.zeros(6))
+    assert np.isfinite(p_oob).all() and abs(float(p_oob.sum()) - 1.0) < 1e-12
+    assert float(p_oob.min()) >= 0.01 - 1e-12 and float(p_oob.max()) <= 0.28 + 1e-12
+
+    # 7b. Solved opponent (ema_wr=0.99, games=100, base=0.20) -> capped <= 0.08!
+    ema_solved = np.array([0.99, 0.75, 0.75, 0.75, 0.75, 0.75], dtype=np.float64)
+    g_solved = np.array([100, 50, 50, 50, 50, 50], dtype=np.float64)
+    p_solved = compute_nash_adapt_probs(base6, ema_solved, g_solved)
+    assert np.isfinite(p_solved).all() and abs(float(p_solved.sum()) - 1.0) < 1e-12
+    assert float(p_solved[0]) <= 0.08 + 1e-12, p_solved
+    assert float(p_solved.min()) >= 0.01 - 1e-12 and float(p_solved.max()) <= 0.28 + 1e-12
+
+    # 7c. Collapsing opponent (ema_wr=0.40, games=50, base=0.12) -> boosted >= 0.24 (capped <= 0.28)!
+    ema_hard = np.array([0.75, 0.40, 0.75, 0.75, 0.75, 0.75], dtype=np.float64)
+    g_hard = np.array([50, 50, 50, 50, 50, 50], dtype=np.float64)
+    p_hard = compute_nash_adapt_probs(base6, ema_hard, g_hard)
+    assert np.isfinite(p_hard).all() and abs(float(p_hard.sum()) - 1.0) < 1e-12
+    assert 0.24 - 1e-12 <= float(p_hard[1]) <= 0.28 + 1e-12, p_hard
+    assert float(p_hard.min()) >= 0.01 - 1e-12 and float(p_hard.max()) <= 0.28 + 1e-12
+
+    # High-base collapsing opponent (base=0.20 -> 0.40 clamped to single_cap=0.28)
+    ema_hard0 = np.array([0.40, 0.75, 0.75, 0.75, 0.75, 0.75], dtype=np.float64)
+    p_hard0 = compute_nash_adapt_probs(base6, ema_hard0, g_hard)
+    assert abs(float(p_hard0[0]) - 0.28) < 1e-12 and abs(float(p_hard0.sum()) - 1.0) < 1e-12
+
+    # Simultaneous Stage-3 regression scenario: solved exp_farm3_self (17.4%, 99.6% WR) + collapsing exp_farm2_cross (11.7%, 3.6% WR)
+    base_s3 = np.array([0.174, 0.117, 0.16, 0.16, 0.15, 0.12, 0.069, 0.05], dtype=np.float64)
+    ema_s3 = np.array([0.996, 0.036, 0.72, 0.74, 0.71, 0.78, 0.80, 0.76], dtype=np.float64)
+    g_s3 = np.array([250, 180, 120, 120, 100, 90, 60, 50], dtype=np.float64)
+    p_s3 = compute_nash_adapt_probs(base_s3, ema_s3, g_s3)
+    assert np.isfinite(p_s3).all() and abs(float(p_s3.sum()) - 1.0) < 1e-12
+    assert float(p_s3[0]) <= 0.08 + 1e-12, f"Solved opponent not capped: {p_s3}"
+    assert 0.234 - 1e-12 <= float(p_s3[1]) <= 0.28 + 1e-12, f"Collapsing opponent not boosted: {p_s3}"
+
+    # 7d. Edge cases: K=1, K=2, all solved, all hard, NaN inputs
+    p_k1 = compute_nash_adapt_probs(np.array([1.0]), np.array([0.99]), np.array([100.0]))
+    assert p_k1.shape == (1,) and abs(float(p_k1[0]) - 1.0) < 1e-12
+
+    p_k2 = compute_nash_adapt_probs(np.array([0.7, 0.3]), np.array([0.99, 0.40]), np.array([100.0, 50.0]))
+    assert p_k2.shape == (2,) and np.isfinite(p_k2).all() and abs(float(p_k2.sum()) - 1.0) < 1e-12
+    assert float(p_k2[1]) >= float(p_k2[0])
+
+    p_all_solved = compute_nash_adapt_probs(base6, np.full(6, 0.99), np.full(6, 100.0))
+    assert np.isfinite(p_all_solved).all() and abs(float(p_all_solved.sum()) - 1.0) < 1e-12
+    assert float(p_all_solved.min()) >= 0.01 - 1e-12 and float(p_all_solved.max()) <= 0.28 + 1e-12
+
+    p_all_hard = compute_nash_adapt_probs(base6, np.full(6, 0.30), np.full(6, 50.0))
+    assert np.isfinite(p_all_hard).all() and abs(float(p_all_hard.sum()) - 1.0) < 1e-12
+    assert float(p_all_hard.min()) >= 0.01 - 1e-12 and float(p_all_hard.max()) <= 0.28 + 1e-12
+
+    p_nan = compute_nash_adapt_probs(
+        np.array([np.nan, 0.2, 0.3, 0.5]),
+        np.array([np.nan, 0.95, 0.30, np.nan]),
+        np.array([np.nan, 100.0, 50.0, 0.0]),
+    )
+    assert np.isfinite(p_nan).all() and abs(float(p_nan.sum()) - 1.0) < 1e-12
+
+    # 7e. K_sim=8 verification (no hardcoded cap < 8)
+    assert resolve_pfsp_k_sim(8, 32) == 8
+    assert resolve_pfsp_k_sim(8, 256) == 8
+    sl8 = partition_pfsp_slices(256, 8)
+    assert len(sl8) == 8 and all((hi - lo) == 32 for lo, hi in sl8)
+    st8 = select_startup_pfsp_k_slots(p_s3, k_sim=8, rng=np.random.default_rng(7))
+    assert len(st8) == 8 and len(set(st8)) == 8
+
+    # 7f. 2-update CPU E2E `run_v5_training --pfsp-mode nash_adapt --payoff-json ... --pfsp-k-sim 2`
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+    names = ["na_alpha", "na_beta", "na_gamma", "na_delta"]
+    M = np.array(
+        [
+            [0.50, 0.30, 0.70, 0.55],
+            [0.70, 0.50, 0.35, 0.60],
+            [0.30, 0.65, 0.50, 0.45],
+            [0.45, 0.40, 0.55, 0.50],
+        ],
+        dtype=np.float64,
+    )
+    nash = solve_symmetric_nash(M, n_boot=0)
+    expected_cold = compute_nash_adapt_probs(nash.weights, np.full(4, 0.5), np.zeros(4))
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        league_dir = td_p / "league"
+        league_dir.mkdir()
+        init_ckpt = td_p / "init.pt"
+        _make_mini_ckpt(init_ckpt, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=401)
+        paths_map = {}
+        for idx_n, nm in enumerate(names):
+            ck_p = league_dir / f"{nm}.pt"
+            _make_mini_ckpt(ck_p, sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=410 + idx_n)
+            paths_map[nm] = str(ck_p)
+
+        payoff_path = td_p / "payoff_na.json"
+        export_v5_payoff_json(
+            payoff_path,
+            names,
+            nash.weights,
+            M,
+            meta={"sim_hash": sim_h, "paths": paths_map, "solver": nash.solver},
+        )
+
+        save_dir = td_p / "run_nash_adapt"
+        jsonl_path = save_dir / "train_metrics.jsonl"
+        args = v5_parse_args(
+            [
+                "--device", "cpu",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--spatial-arch", "oracle_ptr",
+                "--map-summary-dim", str(CAND_MAP_SUMMARY_DIM),
+                "--init-ckpt", str(init_ckpt),
+                "--save-dir", str(save_dir),
+                "--log-jsonl", str(jsonl_path),
+                "--league-dir", str(league_dir),
+                "--league-frac", "0.5",
+                "--pfsp-mode", "nash_adapt",
+                "--payoff-json", str(payoff_path),
+                "--pfsp-k-sim", "2",
+                "--pfsp-switch-every", "1",
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--updates", "2",
+                "--minibatches", "2",
+                "--ppo-epochs", "1",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--mode", "23",
+                "--sim2real",
+                "--search-every", "0",
+                "--log-every", "1",
+                "--save-every", "2",
+                "--seed", "420",
+            ]
+        )
+        assert args.pfsp_mode == "nash_adapt"
+        assert args.pfsp_k_sim == 2
+
+        prev_cwd = os.getcwd()
+        buf = io.StringIO()
+        try:
+            os.chdir(td_p)
+            with contextlib.redirect_stdout(buf):
+                run_v5_training(args)
+        finally:
+            os.chdir(prev_cwd)
+
+        out_txt = buf.getvalue()
+        assert "[V5-PFSP] Initial league probs (nash_adapt):" in out_txt, out_txt
+        assert "[V5-PFSP] Rotate@U1:" in out_txt and "[V5-PFSP] Rotate@U2:" in out_txt, out_txt
+        assert "[V5-PFSP@upd=1]" in out_txt and "[V5-PFSP@upd=2]" in out_txt, out_txt
+
+        rows = [json.loads(ln) for ln in jsonl_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert len(rows) == 2 and "v5_pfsp" in rows[0] and "v5_pfsp" in rows[1]
+        for nm, exp_p in zip(names, expected_cold.tolist()):
+            rec_nm = rows[0]["v5_pfsp"][nm]
+            assert "ema_wr_pct" in rec_nm and "prob_pct" in rec_nm
+            # On U1 with only 4 steps (0 finished games < min_games=20), probs match cold-start exact!
+            assert abs(float(rec_nm["prob_pct"]) - 100.0 * exp_p) < 0.05, (nm, rec_nm, exp_p)
+
+        # Fail-closed check: unmatched opponent in league_dir MUST raise ValueError in nash_adapt mode!
+        _make_mini_ckpt(league_dir / "unmatched_x.pt", sim_h, map_summary_dim=CAND_MAP_SUMMARY_DIM, seed=499)
+        raised = False
+        try:
+            os.chdir(td_p)
+            run_v5_training(args)
+        except ValueError as exc:
+            raised = "unmatched" in str(exc).lower()
+        finally:
+            os.chdir(prev_cwd)
+        assert raised, "--pfsp-mode nash_adapt must fail closed on unmatched league opponent!"
+
+
+def test_stage4_dagger_upg_p2_farm_ptr_weight_and_leak_telemetry_e2e_cpu() -> None:
+    """
+    Verifies Stage 4.0 DAgger `0-1` Farm pointer-bleed fix in `rl/clone_v4_to_v5.py`:
+      - `compute_upg_p2_farm_ptr_weights` assigns `4.0` ONLY when `teacher_type == UpgradeP2 (7)`,
+        teacher's target slot is NOT a sub-BRF Farm, and at least one legal slot in `ptr_mask` IS
+        a sub-BRF Farm (`is_farm & p1 < 4`); assigns `1.0` in all other cases (both fp32 & bf16).
+      - Exact weighted pointer loss normalization & 4x gradient ratio vs unweighted pointer token.
+      - Exact `SubBrfP2Leak%` counting (`compute_sub_brf_p2_leak_counts`) ignoring non-UpgradeP2,
+        ignoring `4-0` BRF Farms, and respecting burn-in `valid_mask`.
+      - 1-update CPU E2E smoke test of `run_dagger_clone --upg-p2-farm-ptr-weight 4.0`.
+    """
+    assert _UPG_P2_IDX == 7 and V5_ACTION_NAMES[_UPG_P2_IDX] == "UpgradeP2"
+
+    # 8a. Unit test compute_upg_p2_farm_ptr_weights across all 6 cases in both fp32 & bf16
+    for dt in (torch.float32, torch.bfloat16):
+        B = 6
+        obs = torch.zeros((B, V5_OBS_DIM), dtype=dt)
+        # Slot 0: Dart (0-2), Slot 1: 0-0 Farm (sub-BRF), Slot 2: 4-0 BRF Farm (NOT sub-BRF), Slot 3: 3-0 Farm (sub-BRF)
+        obs[:, OWN_TOWERS_START + 0 * TOWER_FEAT_DIM + 1] = 1.0  # Dart
+        obs[:, OWN_TOWERS_START + 1 * TOWER_FEAT_DIM + 2] = 1.0  # Farm p1=0
+        obs[:, OWN_TOWERS_START + 1 * TOWER_FEAT_DIM + 6] = 0.0
+        obs[:, OWN_TOWERS_START + 2 * TOWER_FEAT_DIM + 2] = 1.0  # Farm p1=4 (BRF)
+        obs[:, OWN_TOWERS_START + 2 * TOWER_FEAT_DIM + 6] = 1.0
+        obs[:, OWN_TOWERS_START + 3 * TOWER_FEAT_DIM + 2] = 1.0  # Farm p1=3 (Plant, sub-BRF)
+        obs[:, OWN_TOWERS_START + 3 * TOWER_FEAT_DIM + 6] = 0.75
+
+        sub_brf = detect_sub_brf_farm_slots(obs)
+        assert sub_brf[0, :4].tolist() == [False, True, False, True], sub_brf[0, :4]
+
+        ptr_mask = torch.zeros((B, 24), dtype=torch.bool)
+        # Row 0: UpgradeP2 targeting Dart(0), legal sub-BRF Farm(1) -> MUST get 4.0!
+        ptr_mask[0, [0, 1]] = True
+        # Row 1: UpgradeP2 targeting Dart(0), legal 3-0 Farm(3) -> MUST get 4.0!
+        ptr_mask[1, [0, 3]] = True
+        # Row 2: UpgradeP2 targeting Dart(0), ONLY legal Farm is 4-0 BRF(2) -> MUST get 1.0!
+        ptr_mask[2, [0, 2]] = True
+        # Row 3: UpgradeP2 targeting Dart(0), sub-BRF Farms exist on board but ILLEGAL in ptr_mask -> MUST get 1.0!
+        ptr_mask[3, [0]] = True
+        # Row 4: UpgradeP1 (6) targeting Dart(0) with legal sub-BRF Farm(1) -> MUST get 1.0!
+        ptr_mask[4, [0, 1]] = True
+        # Row 5: UpgradeP2 targeting sub-BRF Farm(1) itself -> MUST get 1.0!
+        ptr_mask[5, [0, 1]] = True
+
+        tea_type = torch.tensor([7, 7, 7, 7, 6, 7], dtype=torch.long)
+        tea_slot = torch.tensor([0, 0, 0, 0, 0, 1], dtype=torch.long)
+
+        w4 = compute_upg_p2_farm_ptr_weights(obs, ptr_mask, tea_type, tea_slot, upg_p2_farm_ptr_weight=4.0)
+        assert w4.tolist() == [4.0, 4.0, 1.0, 1.0, 1.0, 1.0], (dt, w4.tolist())
+
+        # Backward compatibility: weight=1.0 -> exact all-ones
+        w1 = compute_upg_p2_farm_ptr_weights(obs, ptr_mask, tea_type, tea_slot, upg_p2_farm_ptr_weight=1.0)
+        assert w1.tolist() == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+    # 8b. Exact normalized weighted CE & 4x gradient ratio between row 0 (w=4) and row 2 (w=1)
+    torch.manual_seed(404)
+    p_logits = torch.zeros((6, 24), dtype=torch.float32, requires_grad=True)
+    # Give identical 2-legal-slot mask to rows 0 (w=4) and 2 (w=1) so per-token unweighted CE is identical
+    pm_eq = torch.zeros((6, 24), dtype=torch.bool)
+    pm_eq[0, [0, 1]] = True
+    pm_eq[1, [0, 3]] = True
+    pm_eq[2, [0, 2]] = True
+    pm_eq[3, [0, 2]] = True
+    pm_eq[4, [0, 1]] = True
+    pm_eq[5, [0, 1]] = True
+    w_eq = compute_upg_p2_farm_ptr_weights(obs.float(), pm_eq, tea_type, tea_slot, upg_p2_farm_ptr_weight=4.0)
+    assert w_eq.tolist() == [4.0, 4.0, 1.0, 1.0, 1.0, 1.0]
+    loss_w, _ = _masked_ce_and_acc(p_logits, pm_eq, tea_slot, label_smooth=0.0, token_weights=w_eq)
+    # Every row has 2 legal slots with uniform 0 logits -> per-row CE is exact ln(2), so normalized weighted CE is ln(2)!
+    assert abs(float(loss_w.item()) - float(np.log(2.0))) < 1e-6, loss_w.item()
+    loss_w.backward()
+    g0 = float(p_logits.grad[0].norm().item())
+    g2 = float(p_logits.grad[2].norm().item())
+    assert abs(g0 / g2 - 4.0) < 1e-5, f"Expected exact 4.0x pointer grad ratio, got {g0 / g2:.4f}x"
+
+    # 8c. Exact SubBrfP2Leak% counting
+    t_mask_l = torch.zeros((6, V5_NUM_TYPES), dtype=torch.bool)
+    t_mask_l[:, [0, 6, 7]] = True
+    t_logits_l = torch.zeros((6, V5_NUM_TYPES), dtype=torch.float32)
+    # Rows 0, 1, 2, 3, 5: student predicts UpgradeP2 (7); Row 4: student predicts UpgradeP1 (6)
+    t_logits_l[[0, 1, 2, 3, 5], 7] = 5.0
+    t_logits_l[4, 6] = 5.0
+
+    p_mask_l = torch.zeros((6, 24), dtype=torch.bool)
+    p_mask_l[:, [0, 1, 2, 3]] = True
+    p_logits_l = torch.zeros((6, 24), dtype=torch.float32)
+    p_logits_l[0, 1] = 5.0  # leak: 0-0 Farm
+    p_logits_l[1, 3] = 5.0  # leak: 3-0 Farm
+    p_logits_l[2, 2] = 5.0  # NOT leak: 4-0 BRF Farm
+    p_logits_l[3, 0] = 5.0  # NOT leak: Dart
+    p_logits_l[4, 1] = 5.0  # ignored: student predicted UpgradeP1, not UpgradeP2
+    p_logits_l[5, 1] = 5.0  # leak if valid, ignored when valid_mask[5] == 0
+
+    lk_all, tot_all = compute_sub_brf_p2_leak_counts(obs, t_logits_l, t_mask_l, p_logits_l, p_mask_l)
+    assert (lk_all, tot_all) == (3, 5), (lk_all, tot_all)
+
+    vg_l = torch.tensor([1.0, 1.0, 1.0, 1.0, 1.0, 0.0], dtype=torch.float32)
+    lk_vg, tot_vg = compute_sub_brf_p2_leak_counts(obs, t_logits_l, t_mask_l, p_logits_l, p_mask_l, valid_mask=vg_l)
+    assert (lk_vg, tot_vg) == (2, 4), (lk_vg, tot_vg)
+
+    # 8d. 1-update CPU E2E smoke test of `run_dagger_clone --upg-p2-farm-ptr-weight 4.0`
+    data_abs = str(REPO_ROOT / "data")
+    map_abs = str(REPO_ROOT / "data" / "maps" / "offside.toml")
+    sim_h = str(btdb_env.sim_hash(data_abs, [map_abs]))
+
+    with tempfile.TemporaryDirectory() as td:
+        out_ckpt = Path(td) / "dagger_s4_p2w4.pt"
+        cargs = clone_parse_args(
+            [
+                "--teacher-mode", "dfa_ref",
+                "--map-summary-dim", "48",
+                "--upg-p2-farm-ptr-weight", "4.0",
+                "--out", str(out_ckpt),
+                "--tag", "test_s4_p2w4",
+                "--data-dir", data_abs,
+                "--map-paths", map_abs,
+                "--num-envs", "8",
+                "--rollout-steps", "4",
+                "--mode", "22",
+                "--updates", "1",
+                "--epochs", "1",
+                "--minibatches", "2",
+                "--hidden", "64",
+                "--gru-dim", "32",
+                "--ptr-dim", "16",
+                "--device", "cpu",
+                "--log-every", "1",
+                "--save-every", "1",
+                "--seed", "444",
+            ]
+        )
+        assert abs(cargs.upg_p2_farm_ptr_weight - 4.0) < 1e-9
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            run_dagger_clone(cargs)
+        out_txt = buf.getvalue()
+        assert "p2farm_w=4.0" in out_txt, out_txt
+        assert "SubBrfP2Leak=" in out_txt, out_txt
+
+        assert out_ckpt.exists()
+        _, ck = load_v5_model(str(out_ckpt), torch.device("cpu"), expected_sim_hash=sim_h)
+        assert abs(float(ck["upg_p2_farm_ptr_weight"]) - 4.0) < 1e-9
+
+
+# =============================================================================
+# 8. Syntax Compilation Check on All Stage 0B / 2.0B / 3.0B / 4.0 Owned Files
 # =============================================================================
 
 
@@ -1150,5 +1502,7 @@ if __name__ == "__main__":
     test_kl_anchor_max_round_mask_and_e2e_cpu()
     test_stage3_class_weighted_dagger_and_split_telemetry()
     test_stage3_kl_anchor_nonwait_mult_denom_fix_and_e2e_cpu()
+    test_stage4_nash_adapt_probs_ksim8_and_e2e_cpu()
+    test_stage4_dagger_upg_p2_farm_ptr_weight_and_leak_telemetry_e2e_cpu()
     test_stage0b_py_compile()
-    print("[OK] All Stage 0B, 2.0B & 3.0B tests passed!", flush=True)
+    print("[OK] All Stage 0B, 2.0B, 3.0B & 4.0 tests passed!", flush=True)

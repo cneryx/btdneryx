@@ -94,6 +94,8 @@ _SEND_TYPE_INDICES: np.ndarray = np.asarray(
 _WAIT_TYPE_INDICES: np.ndarray = np.asarray([0, 1, 2], dtype=np.int64)
 _FARM_PLACE_IDX: int = V5_ACTION_NAMES.index("PlaceFarm") if "PlaceFarm" in V5_ACTION_NAMES else 4
 _UPG_P1_IDX: int = V5_ACTION_NAMES.index("UpgradeP1") if "UpgradeP1" in V5_ACTION_NAMES else 6
+_UPG_P2_IDX: int = V5_ACTION_NAMES.index("UpgradeP2") if "UpgradeP2" in V5_ACTION_NAMES else 7
+_UPG_P2_VERB_IDX: int = _UPG_P2_IDX - V5_PTR_TYPE_START
 _ABILITY_IDX: int = V5_ACTION_NAMES.index("Ability") if "Ability" in V5_ACTION_NAMES else 16
 _MACRO_VERB_NAMES: Tuple[str, ...] = (
     "PlaceFarm",
@@ -147,6 +149,100 @@ def classify_teacher_farm_upg_and_abilities(
     return is_farm_upg, is_gz, is_smfc
 
 
+def detect_sub_brf_farm_slots(obs: torch.Tensor) -> torch.Tensor:
+    """
+    Returns `(..., 24)` bool mask of own BananaFarm slots strictly below BRF (`path1 < 4`).
+    Uses pre-step own tower block `[OWN_TOWERS_START : OWN_TOWERS_START + 24 * 12]`:
+      - `tw[..., 2] > 0.5` is BananaFarm one-hot
+      - `torch.round(tw[..., 6] * 4.0) < 4.0` is `path1 < 4` (0-x / 1-x / 2-x / 3-x)
+    """
+    tw = obs[..., OWN_TOWERS_START : OWN_TOWERS_START + NUM_TOWER_SLOTS * TOWER_FEAT_DIM].float()
+    tw = tw.view(*obs.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    is_farm = tw[..., 2] > 0.5
+    p1 = torch.round(tw[..., 6] * 4.0)
+    return is_farm & (p1 < 4.0)
+
+
+def compute_upg_p2_farm_ptr_weights(
+    obs_ptr: torch.Tensor,
+    ptr_mask: torch.Tensor,
+    teacher_type: torch.Tensor,
+    teacher_slot: torch.Tensor,
+    upg_p2_farm_ptr_weight: float = 1.0,
+) -> torch.Tensor:
+    """
+    Per-token pointer CE weights targeting `0-1` Long Life Bananas pointer bleed on `UpgradeP2 (7)`:
+      - When `upg_p2_farm_ptr_weight == 1.0`: returns all-ones (100% backward compatible).
+      - Otherwise, assigns `upg_p2_farm_ptr_weight` ONLY on tokens where:
+          1. `teacher_type == UpgradeP2 (7)`,
+          2. the teacher's target slot is NOT a sub-BRF Farm, AND
+          3. at least one slot `s in 0..23` is BOTH legal in `ptr_mask[:, s]` AND a sub-BRF Farm (`is_farm & p1 < 4`).
+      - All other pointer tokens keep weight `1.0`.
+    """
+    n = int(teacher_type.shape[0])
+    w_val = float(upg_p2_farm_ptr_weight)
+    ones = torch.ones((n,), dtype=torch.float32, device=teacher_type.device)
+    if n == 0 or w_val == 1.0:
+        return ones
+    sub_brf = detect_sub_brf_farm_slots(obs_ptr)
+    legal_sub_brf_any = (sub_brf & ptr_mask).any(dim=-1)
+    safe_slot = teacher_slot.clamp(0, NUM_TOWER_SLOTS - 1)
+    target_is_sub_brf = sub_brf.gather(1, safe_slot.unsqueeze(1)).squeeze(1)
+    upweight = (teacher_type == _UPG_P2_IDX) & (~target_is_sub_brf) & legal_sub_brf_any
+    return torch.where(upweight, torch.full_like(ones, w_val), ones)
+
+
+def select_stu_upg_p2_indices(
+    type_logits: torch.Tensor,
+    type_mask: torch.Tensor,
+    valid_mask: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """Returns 1D row indices where student's legal argmax Head-1 action is `UpgradeP2 (7)`."""
+    masked = type_logits.detach().float().masked_fill(~type_mask, -1e9)
+    is_p2 = masked.argmax(dim=-1) == _UPG_P2_IDX
+    if valid_mask is not None:
+        is_p2 = is_p2 & (valid_mask > 0.5)
+    return torch.nonzero(is_p2, as_tuple=False).squeeze(-1)
+
+
+def count_sub_brf_ptr_leaks(
+    obs_sel: torch.Tensor,
+    ptr_logits_sel: torch.Tensor,
+    ptr_mask_sel: torch.Tensor,
+) -> Tuple[int, int]:
+    """
+    Counts `(n_leaks, n_total)` among rows where student chose `UpgradeP2`:
+    a leak occurs when the student's legal argmax pointer slot is a sub-BRF Farm (`is_farm & p1 < 4`).
+    """
+    n_tot = int(ptr_logits_sel.shape[0])
+    if n_tot == 0:
+        return 0, 0
+    sub_brf = detect_sub_brf_farm_slots(obs_sel)
+    masked_ptr = ptr_logits_sel.detach().float().masked_fill(~ptr_mask_sel, -1e9)
+    pred_slot = masked_ptr.argmax(dim=-1)
+    leaked = sub_brf.gather(1, pred_slot.unsqueeze(1)).squeeze(1)
+    return int(leaked.sum().item()), n_tot
+
+
+def compute_sub_brf_p2_leak_counts(
+    obs: torch.Tensor,
+    type_logits: torch.Tensor,
+    type_mask: torch.Tensor,
+    ptr_logits_p2: torch.Tensor,
+    ptr_mask_p2: torch.Tensor,
+    valid_mask: Optional[torch.Tensor] = None,
+) -> Tuple[int, int]:
+    """Full-batch helper returning `(n_leaks, n_stu_upg_p2)` for `SubBrfP2Leak%` telemetry."""
+    loc = select_stu_upg_p2_indices(type_logits, type_mask, valid_mask=valid_mask)
+    if loc.numel() == 0:
+        return 0, 0
+    return count_sub_brf_ptr_leaks(
+        obs.index_select(0, loc),
+        ptr_logits_p2.index_select(0, loc),
+        ptr_mask_p2.index_select(0, loc),
+    )
+
+
 def _pin_np(shape, torch_dtype: torch.dtype, use_cuda: bool, np_view_dtype=None):
     alloc_dtype = torch.int16 if torch_dtype == torch.bfloat16 else torch_dtype
     t_raw = torch.empty(shape, dtype=alloc_dtype, pin_memory=use_cuda)
@@ -167,10 +263,11 @@ def _masked_ce_and_acc(
     macro_verb_weight: float = 1.0,
     label_smooth_wait_only: bool = False,
     macro_verb_ids: Optional[Sequence[int]] = None,
+    token_weights: Optional[torch.Tensor] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
-    Masked cross-entropy and top-1 accuracy with optional legal-only label smoothing and
-    per-token class weighting:
+    Masked cross-entropy and top-1 accuracy with optional legal-only label smoothing,
+    per-token class weighting, and explicit per-token weights (`token_weights`):
       - `label_smooth_wait_only=False`: `target_dist = (1 - eps) * one_hot(target) + eps * (mask / mask.sum())`
       - `label_smooth_wait_only=True`:  applies `eps` ONLY where `target == 0` (`Wait1`); exact `0.0` smoothing
         on all non-Wait tokens so rare macro verbs never bleed probability mass onto `Wait1` or `UpgradeP2(Farm)`.
@@ -178,7 +275,8 @@ def _masked_ce_and_acc(
           * `target == 0` (`Wait1`):          `1.0`
           * `target in _MACRO_VERB_IDS`:      `macro_verb_weight`
           * all other `target != 0`:          `nonwait_weight`
-        Intersected with optional `valid_grad` burn-in mask: `(ce_per * w_eff).sum() / w_eff.sum().clamp_min(1.0)`.
+        Multiplied by optional `token_weights` and optional `valid_grad` burn-in mask:
+        `(ce_per * w_eff).sum() / w_eff.sum().clamp_min(1.0)`.
     Zero probability mass and zero gradient ever leak onto illegal actions.
     """
     masked = logits.float().masked_fill(~mask, -1e9)
@@ -203,15 +301,21 @@ def _masked_ce_and_acc(
     mv_w = float(macro_verb_weight)
     use_class_weights = (nw_w != 1.0) or (mv_w != 1.0)
 
-    if use_class_weights:
-        ids = _MACRO_VERB_IDS if macro_verb_ids is None else macro_verb_ids
-        lut = torch.full((logits.shape[-1],), nw_w, dtype=torch.float32, device=targets.device)
-        lut[0] = 1.0
-        for mid in ids:
-            mid_i = int(mid)
-            if 0 < mid_i < logits.shape[-1]:
-                lut[mid_i] = mv_w
-        w = lut[targets]
+    if use_class_weights or (token_weights is not None):
+        if use_class_weights:
+            ids = _MACRO_VERB_IDS if macro_verb_ids is None else macro_verb_ids
+            lut = torch.full((logits.shape[-1],), nw_w, dtype=torch.float32, device=targets.device)
+            lut[0] = 1.0
+            for mid in ids:
+                mid_i = int(mid)
+                if 0 < mid_i < logits.shape[-1]:
+                    lut[mid_i] = mv_w
+            w = lut[targets]
+            if token_weights is not None:
+                w = w * token_weights.float()
+        else:
+            assert token_weights is not None
+            w = token_weights.float()
         if valid_grad is not None:
             vg_f = valid_grad.float()
             w_eff = w * vg_f
@@ -363,6 +467,7 @@ def build_dagger_checkpoint_extra(
         "label_smooth_wait_only": bool(getattr(args, "label_smooth_wait_only", False)),
         "nonwait_weight": float(getattr(args, "nonwait_weight", 1.0)),
         "macro_verb_weight": float(getattr(args, "macro_verb_weight", 1.0)),
+        "upg_p2_farm_ptr_weight": float(getattr(args, "upg_p2_farm_ptr_weight", 1.0)),
         "opp_v5_ckpts": list(getattr(args, "opp_v5_ckpts", None) or []),
         "fork_archive": str(getattr(args, "fork_archive", "") or ""),
         "fork_prob": float(getattr(args, "fork_prob", 0.0)),
@@ -408,8 +513,12 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     label_smooth_wait_only = bool(getattr(args, "label_smooth_wait_only", False))
     nonwait_weight = float(getattr(args, "nonwait_weight", 1.0))
     macro_verb_weight = float(getattr(args, "macro_verb_weight", 1.0))
-    if nonwait_weight < 0.0 or macro_verb_weight < 0.0:
-        raise ValueError(f"Class weights must be >= 0 (got nonwait_weight={nonwait_weight}, macro_verb_weight={macro_verb_weight})")
+    upg_p2_farm_ptr_weight = float(getattr(args, "upg_p2_farm_ptr_weight", 1.0))
+    if nonwait_weight < 0.0 or macro_verb_weight < 0.0 or upg_p2_farm_ptr_weight < 0.0:
+        raise ValueError(
+            f"Weights must be >= 0 (got nonwait_weight={nonwait_weight}, "
+            f"macro_verb_weight={macro_verb_weight}, upg_p2_farm_ptr_weight={upg_p2_farm_ptr_weight})"
+        )
     opp_v5_ckpt_paths = [str(p) for p in (getattr(args, "opp_v5_ckpts", None) or []) if str(p).strip()]
     fork_archive_path = str(getattr(args, "fork_archive", "") or "").strip()
     fork_prob = max(0.0, min(1.0, float(getattr(args, "fork_prob", 0.0))))
@@ -711,7 +820,7 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
     )
     print(
         f"[V5 DAGGER] teacher={tea_desc} | map_sum={map_summary_dim} ls={label_smooth:.3f}"
-        f"{'(wait_only)' if label_smooth_wait_only else ''} nw_w={nonwait_weight:.1f} mv_w={macro_verb_weight:.1f} "
+        f"{'(wait_only)' if label_smooth_wait_only else ''} nw_w={nonwait_weight:.1f} mv_w={macro_verb_weight:.1f} p2farm_w={upg_p2_farm_ptr_weight:.1f} "
         f"| N={N} (ext={n_ext}, opp={opp_desc}) T={T} updates={args.updates} epochs={args.epochs} mbs={n_mbs}x{mb_envs} "
         f"| mode={args.mode} beta={args.beta_start:.2f}->{args.beta_end:.2f} lr={args.lr:.1e}->{args.lr_end:.1e} "
         f"| sim2real={args.sim2real} wait1_only={wait1_only} disable_reserve={disable_reserve} "
@@ -1078,6 +1187,8 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
         n_nw_mbs = 0
         n_fupg_tok = 0
         n_gz_tok = 0
+        n_stu_p2_leak = 0
+        n_stu_p2_tok = 0
 
         for _ep in range(int(args.epochs)):
             perm = np.random.permutation(N)
@@ -1178,21 +1289,65 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 if ptr_loc_np.size > 0:
                     ptr_loc = torch.from_numpy(ptr_loc_np).to(device, non_blocking=use_cuda)
                     f_ptr = f_idx.index_select(0, ptr_loc)
-                    verbs = tat_p.index_select(0, ptr_loc) - V5_PTR_TYPE_START
+                    tat_ptr = tat_p.index_select(0, ptr_loc)
+                    verbs = tat_ptr - V5_PTR_TYPE_START
                     ta1_ptr = ta1_flat.index_select(0, f_ptr)
+                    obs_ptr = obs_act.index_select(0, ptr_loc)
                     p_bits = pm_flat.index_select(0, f_ptr).gather(1, verbs.unsqueeze(1)).squeeze(1)
                     p_mask = unpack_u32_bits_24(p_bits, bit_masks_24)
                     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                         p_logits = student.tower_ptr_logits(
                             h_out.index_select(0, ptr_loc),
-                            obs_act.index_select(0, ptr_loc),
+                            obs_ptr,
                             verbs,
                         )
-                    ce_ptr, acc_ptr = _masked_ce_and_acc(p_logits, p_mask, ta1_ptr, label_smooth=0.0)
+                    ptr_weights = (
+                        compute_upg_p2_farm_ptr_weights(
+                            obs_ptr,
+                            p_mask,
+                            tat_ptr,
+                            ta1_ptr,
+                            upg_p2_farm_ptr_weight=upg_p2_farm_ptr_weight,
+                        )
+                        if upg_p2_farm_ptr_weight != 1.0
+                        else None
+                    )
+                    ce_ptr, acc_ptr = _masked_ce_and_acc(
+                        p_logits,
+                        p_mask,
+                        ta1_ptr,
+                        label_smooth=0.0,
+                        token_weights=ptr_weights,
+                    )
                     total_loss = total_loss + 0.5 * ce_ptr
                     m_ce_ptr = m_ce_ptr + ce_ptr.detach()
                     m_acc_ptr = m_acc_ptr + acc_ptr.detach()
                     n_ptr_mbs += 1
+
+                # Diagnostic telemetry: on ticks where student argmax Head-1 action is UpgradeP2 (7),
+                # measure how often student's argmax pointer targets a sub-BRF Farm (0-1 trap).
+                with torch.no_grad():
+                    stu_p2_loc = select_stu_upg_p2_indices(t_logits.detach(), tm_p, valid_mask=vg_p)
+                    if stu_p2_loc.numel() > 0:
+                        f_sp2 = f_idx.index_select(0, stu_p2_loc)
+                        p2_verbs = torch.full(
+                            (int(stu_p2_loc.numel()),),
+                            _UPG_P2_VERB_IDX,
+                            dtype=torch.long,
+                            device=device,
+                        )
+                        obs_sp2 = obs_act.index_select(0, stu_p2_loc)
+                        p2_bits = pm_flat.index_select(0, f_sp2)[:, _UPG_P2_VERB_IDX]
+                        p2_mask = unpack_u32_bits_24(p2_bits, bit_masks_24)
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            p2_logits = student.tower_ptr_logits(
+                                h_out.detach().index_select(0, stu_p2_loc),
+                                obs_sp2,
+                                p2_verbs,
+                            )
+                        lk_c, tot_c = count_sub_brf_ptr_leaks(obs_sp2, p2_logits, p2_mask)
+                        n_stu_p2_leak += lk_c
+                        n_stu_p2_tok += tot_c
 
                 if pl_loc_np.size > 0:
                     pl_loc = torch.from_numpy(pl_loc_np).to(device, non_blocking=use_cuda)
@@ -1288,6 +1443,11 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 if n_gz_tok > 0
                 else "  n/a"
             )
+            sub_brf_p2_leak_str = (
+                f"{100.0 * float(n_stu_p2_leak) / float(n_stu_p2_tok):.1f}%({n_stu_p2_leak}/{n_stu_p2_tok})"
+                if n_stu_p2_tok > 0
+                else "n/a(0/0)"
+            )
             wr_w = 100.0 * (sum(ep_wins_w) / len(ep_wins_w)) if ep_wins_w else 0.0
             avgr_w = (sum(ep_rnds_w) / len(ep_rnds_w)) if ep_rnds_w else 0.0
             tot_tea = float(max(int(tea_act_hist.sum()), 1))
@@ -1303,7 +1463,7 @@ def run_dagger_clone(args: argparse.Namespace) -> None:
                 f"[DAGGER {upd:3d}/{args.updates}] beta={beta:.2f} lr={cur_lr:.1e} "
                 f"| CE(t/ptr/cand)={ce_t_v:.4f}/{ce_ptr_v:.4f}/{ce_cand_v:.4f} VF_BCE={bce_vf_v:.4f} "
                 f"| Acc(all/nw/ptr/cand)={acc_t_v:5.1f}/{acc_nw_v:5.1f}/{acc_ptr_v:5.1f}/{acc_cand_v:5.1f}% "
-                f"Acc(FarmUpg/GZ)={acc_fupg_str}/{acc_gz_str} "
+                f"Acc(FarmUpg/GZ)={acc_fupg_str}/{acc_gz_str} SubBrfP2Leak={sub_brf_p2_leak_str} "
                 f"| ForkP={fork_prob:.2f} Tea(Farm/UpgP1/SMFC/GZ/Send/Wait)={farm_pct:.2f}/{upgp1_pct:.2f}/{smfc_pct:.2f}/{gz_pct:.2f}/{send_pct:.2f}/{wait_pct:.1f}%{fb_str} "
                 f"| RollWR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | dt={dt_u:.2f}s tot={el:.1f}s",
                 flush=True,
@@ -1387,6 +1547,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=float,
         default=1.0,
         help="Per-token Head-1 CE weight for macro verbs {PlaceFarm, PlaceAce, UpgradeP1, UpgradeP2, Ability, SendBfb/FCBfb/Zomg/FCZomg} (default: 1.0; Stage 3: 8.0)",
+    )
+    p.add_argument(
+        "--upg-p2-farm-ptr-weight",
+        type=float,
+        default=1.0,
+        help="Pointer CE weight multiplier on UpgradeP2 (7) tokens where a legal sub-BRF Farm exists and teacher targets non-sub-BRF slot (default: 1.0; Stage 4: 4.0)",
     )
     p.add_argument("--z-dim", type=int, default=4)
     p.add_argument("--hidden", type=int, default=512)
