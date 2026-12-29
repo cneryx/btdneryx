@@ -53,6 +53,18 @@ from rl.cand_map_summary import (
     build_cand_map_summary,
     load_cand_map_summary_state_strict_compat,
 )
+from rl.decoupled_tower_encoder import (
+    DecoupledTowerKeyHead,
+    FarmEconLutBuffers,
+    FarmIncomeResidual,
+    PerTypeTowerPoolResidual,
+    TOWERS_TOTAL_DIM,
+    VALID_TOWER_ENCODER_MODES,
+    expand_flat_to_decoupled_v1_state_dict,
+    fused_decoupled_trunk_forward,
+    infer_tower_encoder_mode,
+    load_decoupled_from_flat_strict_compat,
+)
 from rl.map_partitions import assert_zero_leakage
 
 V5_BASE_OBS_DIM = int(getattr(btdb_env, "V5_BASE_OBS_DIM", 1030))
@@ -562,12 +574,18 @@ class V5DFAGruPolicy(nn.Module):
         spatial_feat_dim: int = SPATIAL_FEAT_DIM,
         has_ep_locked_feature: bool = False,
         map_summary_dim: int = 0,
+        tower_encoder_mode: str = "flat",
     ):
         super().__init__()
         if spatial_arch not in ("oracle_ptr", "resunet_micro"):
             raise ValueError(f"Unknown spatial_arch: {spatial_arch}")
         if int(map_summary_dim) < 0:
             raise ValueError(f"map_summary_dim must be >= 0, got {map_summary_dim}")
+        if str(tower_encoder_mode) not in VALID_TOWER_ENCODER_MODES:
+            raise ValueError(
+                f"Unknown tower_encoder_mode: {tower_encoder_mode!r} "
+                f"(expected one of {VALID_TOWER_ENCODER_MODES})"
+            )
         self.obs_dim = int(obs_dim)
         self.has_ep_locked_feature = bool(has_ep_locked_feature) or (self.obs_dim == V5_OBS_DIM + 1)
         self.num_types = int(num_types)
@@ -579,17 +597,29 @@ class V5DFAGruPolicy(nn.Module):
         self.oracle_feat_dim = int(oracle_feat_dim)
         self.spatial_feat_dim = int(spatial_feat_dim)
         self.map_summary_dim = int(map_summary_dim)
+        self.tower_encoder_mode = str(tower_encoder_mode)
         self.vf_loss = "bce"
         self.ptr_scale = ptr_dim ** -0.5
 
         in_dim = self.obs_dim + self.z_dim
 
         # Actor Trunk
-        self.enc = nn.Sequential(
-            nn.Linear(in_dim, hidden),
-            nn.LayerNorm(hidden),
-            nn.SiLU(),
-        )
+        if self.tower_encoder_mode == "decoupled_v1":
+            nt_in_dim = (self.obs_dim - TOWERS_TOTAL_DIM) + self.z_dim
+            self.farm_econ_luts = FarmEconLutBuffers()
+            self.enc_nontower = nn.Linear(nt_in_dim, hidden, bias=True)
+            self.enc_dart = nn.Linear(TOWERS_TOTAL_DIM, hidden, bias=False)
+            self.enc_farm = nn.Linear(TOWERS_TOTAL_DIM, hidden, bias=False)
+            self.enc_ace = nn.Linear(TOWERS_TOTAL_DIM, hidden, bias=False)
+            self.enc_ln = nn.LayerNorm(hidden)
+            self.actor_farm_inc_res = FarmIncomeResidual(hidden=hidden)
+            self.actor_tower_pool_res = PerTypeTowerPoolResidual(hidden=hidden)
+        else:
+            self.enc = nn.Sequential(
+                nn.Linear(in_dim, hidden),
+                nn.LayerNorm(hidden),
+                nn.SiLU(),
+            )
         self.actor_map_res: Optional[CandMapSummaryResidual] = (
             CandMapSummaryResidual(
                 hidden_dim=hidden,
@@ -604,20 +634,33 @@ class V5DFAGruPolicy(nn.Module):
         self.actor_type = nn.Linear(gru_dim, num_types)
 
         # 24-Slot Tower Pointer Head (types 6..=19)
-        self.tower_key_mlp = nn.Sequential(
-            nn.Linear(TOWER_FEAT_DIM, ptr_dim),
-            nn.SiLU(),
-            nn.Linear(ptr_dim, ptr_dim),
-        )
+        if self.tower_encoder_mode == "decoupled_v1":
+            self.actor_tower_key = DecoupledTowerKeyHead(ptr_dim=ptr_dim)
+        else:
+            self.tower_key_mlp = nn.Sequential(
+                nn.Linear(TOWER_FEAT_DIM, ptr_dim),
+                nn.SiLU(),
+                nn.Linear(ptr_dim, ptr_dim),
+            )
         self.ptr_verb_emb = nn.Embedding(V5_NUM_PTR_TYPES, 32)
         self.ptr_query = nn.Linear(gru_dim + 32, ptr_dim)
 
-        # Separate Privileged GRU Critic (BCE win-prob)
-        self.critic_enc = nn.Sequential(
-            nn.Linear(in_dim, hidden),
-            nn.LayerNorm(hidden),
-            nn.SiLU(),
-        )
+        # Separate Privileged GRU Critic (BCE win-prob; ALL params prefixed "critic_"!)
+        if self.tower_encoder_mode == "decoupled_v1":
+            nt_in_dim = (self.obs_dim - TOWERS_TOTAL_DIM) + self.z_dim
+            self.critic_enc_nontower = nn.Linear(nt_in_dim, hidden, bias=True)
+            self.critic_enc_dart = nn.Linear(TOWERS_TOTAL_DIM, hidden, bias=False)
+            self.critic_enc_farm = nn.Linear(TOWERS_TOTAL_DIM, hidden, bias=False)
+            self.critic_enc_ace = nn.Linear(TOWERS_TOTAL_DIM, hidden, bias=False)
+            self.critic_enc_ln = nn.LayerNorm(hidden)
+            self.critic_farm_inc_res = FarmIncomeResidual(hidden=hidden)
+            self.critic_tower_pool_res = PerTypeTowerPoolResidual(hidden=hidden)
+        else:
+            self.critic_enc = nn.Sequential(
+                nn.Linear(in_dim, hidden),
+                nn.LayerNorm(hidden),
+                nn.SiLU(),
+            )
         self.critic_map_res: Optional[CandMapSummaryResidual] = (
             CandMapSummaryResidual(
                 hidden_dim=hidden,
@@ -712,10 +755,18 @@ class V5DFAGruPolicy(nn.Module):
 
     def _init_weights(self) -> None:
         # Actor trunk
-        for m in self.enc:
-            if isinstance(m, nn.Linear):
-                nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
-                nn.init.zeros_(m.bias)
+        if self.tower_encoder_mode == "decoupled_v1":
+            nn.init.orthogonal_(self.enc_nontower.weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.enc_nontower.bias)
+            for mod in (self.enc_dart, self.enc_farm, self.enc_ace):
+                nn.init.orthogonal_(mod.weight, gain=math.sqrt(2.0))
+            self.actor_farm_inc_res.reset_zero_init()
+            self.actor_tower_pool_res.reset_zero_init()
+        else:
+            for m in self.enc:
+                if isinstance(m, nn.Linear):
+                    nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                    nn.init.zeros_(m.bias)
         if self.actor_map_res is not None:
             self.actor_map_res.reset_zero_init()
         for name, p in self.gru.named_parameters():
@@ -727,19 +778,30 @@ class V5DFAGruPolicy(nn.Module):
         nn.init.zeros_(self.actor_type.bias)
 
         # Tower pointer head
-        for m in self.tower_key_mlp:
-            if isinstance(m, nn.Linear):
-                nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
-                nn.init.zeros_(m.bias)
+        if self.tower_encoder_mode == "decoupled_v1":
+            self.actor_tower_key.reset_weights()
+        else:
+            for m in self.tower_key_mlp:
+                if isinstance(m, nn.Linear):
+                    nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                    nn.init.zeros_(m.bias)
         nn.init.normal_(self.ptr_verb_emb.weight, mean=0.0, std=0.1)
         nn.init.orthogonal_(self.ptr_query.weight, gain=0.5)
         nn.init.zeros_(self.ptr_query.bias)
 
         # Separate privileged critic (BCE)
-        for m in self.critic_enc:
-            if isinstance(m, nn.Linear):
-                nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
-                nn.init.zeros_(m.bias)
+        if self.tower_encoder_mode == "decoupled_v1":
+            nn.init.orthogonal_(self.critic_enc_nontower.weight, gain=math.sqrt(2.0))
+            nn.init.zeros_(self.critic_enc_nontower.bias)
+            for mod in (self.critic_enc_dart, self.critic_enc_farm, self.critic_enc_ace):
+                nn.init.orthogonal_(mod.weight, gain=math.sqrt(2.0))
+            self.critic_farm_inc_res.reset_zero_init()
+            self.critic_tower_pool_res.reset_zero_init()
+        else:
+            for m in self.critic_enc:
+                if isinstance(m, nn.Linear):
+                    nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
+                    nn.init.zeros_(m.bias)
         if self.critic_map_res is not None:
             self.critic_map_res.reset_zero_init()
         for name, p in self.critic_gru.named_parameters():
@@ -816,6 +878,40 @@ class V5DFAGruPolicy(nn.Module):
 
     # ---- Actor & Critic Trunk ----
 
+    def _encode_actor_trunk(self, obs: torch.Tensor, z: Optional[torch.Tensor]) -> torch.Tensor:
+        if self.tower_encoder_mode == "decoupled_v1":
+            return fused_decoupled_trunk_forward(
+                self._prepare_obs(obs),
+                z,
+                self.z_dim,
+                self.enc_nontower,
+                self.enc_dart,
+                self.enc_farm,
+                self.enc_ace,
+                self.enc_ln,
+                self.actor_farm_inc_res,
+                self.actor_tower_pool_res,
+                self.farm_econ_luts,
+            )
+        return self.enc(self._concat_z(obs, z))
+
+    def _encode_critic_trunk(self, obs_priv: torch.Tensor, z: Optional[torch.Tensor]) -> torch.Tensor:
+        if self.tower_encoder_mode == "decoupled_v1":
+            return fused_decoupled_trunk_forward(
+                self._prepare_obs(obs_priv),
+                z,
+                self.z_dim,
+                self.critic_enc_nontower,
+                self.critic_enc_dart,
+                self.critic_enc_farm,
+                self.critic_enc_ace,
+                self.critic_enc_ln,
+                self.critic_farm_inc_res,
+                self.critic_tower_pool_res,
+                self.farm_econ_luts,
+            )
+        return self.critic_enc(self._concat_z(obs_priv, z))
+
     def forward_actor_step(
         self,
         obs: torch.Tensor,
@@ -826,7 +922,7 @@ class V5DFAGruPolicy(nn.Module):
         """Single-step actor forward: `(type_logits, h_out, h_new)`."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
-        x = self.enc(self._concat_z(obs, z))
+        x = self._encode_actor_trunk(obs, z)
         if self.actor_map_res is not None:
             assert map_summary is not None
             x = self.actor_map_res(map_summary, base=x)
@@ -843,7 +939,7 @@ class V5DFAGruPolicy(nn.Module):
         """Single-step privileged critic forward: `(raw_val, hc_new)`."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
-        xc = self.critic_enc(self._concat_z(obs_priv, z))
+        xc = self._encode_critic_trunk(obs_priv, z)
         if self.critic_map_res is not None:
             assert map_summary is not None
             xc = self.critic_map_res(map_summary, base=xc)
@@ -863,10 +959,9 @@ class V5DFAGruPolicy(nn.Module):
         """PackedSequence actor forward -> `(type_logits, h_out)`."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
-        inp = self._concat_z(obs_packed, z_packed)
         if use_bf16 and obs_packed.is_cuda:
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                x = self.enc(inp)
+                x = self._encode_actor_trunk(obs_packed, z_packed)
                 if self.actor_map_res is not None:
                     assert map_summary is not None
                     x = self.actor_map_res(map_summary, base=x)
@@ -887,7 +982,7 @@ class V5DFAGruPolicy(nn.Module):
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 type_logits = self.actor_type(h_out)
             return type_logits, h_out
-        x = self.enc(inp)
+        x = self._encode_actor_trunk(obs_packed, z_packed)
         if self.actor_map_res is not None:
             assert map_summary is not None
             x = self.actor_map_res(map_summary, base=x)
@@ -907,10 +1002,9 @@ class V5DFAGruPolicy(nn.Module):
         """PackedSequence privileged critic forward -> `raw_val (N_tok,)`."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
-        inp = self._concat_z(obs_priv_packed, z_packed)
         if use_bf16 and obs_priv_packed.is_cuda:
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                xc = self.critic_enc(inp)
+                xc = self._encode_critic_trunk(obs_priv_packed, z_packed)
                 if self.critic_map_res is not None:
                     assert map_summary is not None
                     xc = self.critic_map_res(map_summary, base=xc)
@@ -930,7 +1024,7 @@ class V5DFAGruPolicy(nn.Module):
             )
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 return self.critic_head(hc_out).squeeze(-1)
-        xc = self.critic_enc(inp)
+        xc = self._encode_critic_trunk(obs_priv_packed, z_packed)
         if self.critic_map_res is not None:
             assert map_summary is not None
             xc = self.critic_map_res(map_summary, base=xc)
@@ -948,7 +1042,10 @@ class V5DFAGruPolicy(nn.Module):
         """Computes `(K, 24)` tower-slot pointer logits for pointer verbs `a_type in 6..19`."""
         K = h_ptr.shape[0]
         towers = obs_ptr[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(K, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
-        keys = self.tower_key_mlp(towers)  # (K, 24, 64)
+        if self.tower_encoder_mode == "decoupled_v1":
+            keys = self.actor_tower_key(towers)  # (K, 24, 64)
+        else:
+            keys = self.tower_key_mlp(towers)  # (K, 24, 64)
         v_emb = self.ptr_verb_emb(verb_idx)
         q = self.ptr_query(torch.cat((h_ptr, v_emb), dim=-1))  # (K, 64)
         return torch.bmm(keys, q.unsqueeze(-1)).squeeze(-1) * self.ptr_scale
@@ -2462,6 +2559,10 @@ def _infer_ckpt_map_summary_dim(ckpt: Mapping[str, Any]) -> int:
     return 0
 
 
+def _infer_ckpt_tower_encoder_mode(ckpt: Mapping[str, Any]) -> str:
+    return infer_tower_encoder_mode(ckpt=ckpt)
+
+
 def save_v5_checkpoint(
     path: str,
     model: V5DFAGruPolicy,
@@ -2478,6 +2579,7 @@ def save_v5_checkpoint(
         "model": {k: v.detach().cpu() for k, v in model.state_dict().items()},
         "arch": "v5_dfa_gru",
         "spatial_arch": model.spatial_arch,
+        "tower_encoder_mode": str(getattr(model, "tower_encoder_mode", "flat")),
         "obs_dim": model.obs_dim,
         "has_ep_locked_feature": bool(getattr(model, "has_ep_locked_feature", False)),
         "num_types": model.num_types,
@@ -2517,16 +2619,25 @@ def _adapt_v5_state_dict(
     allow_drop_ep_locked: bool = False,
 ) -> Dict[str, torch.Tensor]:
     """
-    Zero-pad compatibility adapter for legacy V5 checkpoints (e.g. `1030 -> 1102` or `1102 -> 1103`):
+    Zero-pad compatibility adapter for V5 checkpoints (e.g. `1030 -> 1102` or `1102 <-> 1103`):
     inserts zero columns for the new obs tail `[old_obs_dim..target_obs_dim)` BEFORE the
-    trailing `z_dim` columns of `enc.0.weight` and `critic_enc.0.weight` so both unconditioned
-    (`z=None`) and strategy-conditioned (`z!=0`) forward passes have exact `0.00e+00` logit drift!
+    trailing `z_dim` columns of `enc.0.weight` / `critic_enc.0.weight` (for `"flat"`) OR
+    `enc_nontower.weight` / `critic_enc_nontower.weight` (for `"decoupled_v1"`, where
+    `target_in = (target_obs_dim - 576) + z_dim`) so both unconditioned (`z=None`) and
+    strategy-conditioned (`z!=0`) forward passes have exact `0.00e+00` logit drift!
     When `allow_drop_ep_locked=True` and `old_obs == target_obs_dim + 1`, cleanly drops the single
     `ep_locked_feature` column (which is identically `0.0` during unlocked play -> exact `0.00e+00` drift).
     """
     out = dict(sd)
-    target_in = int(target_obs_dim) + int(z_dim)
-    for key in ("enc.0.weight", "critic_enc.0.weight"):
+    is_decoupled = ("enc_nontower.weight" in out) or ("enc_farm.weight" in out)
+    if is_decoupled:
+        target_eff_obs = int(target_obs_dim) - TOWERS_TOTAL_DIM
+        keys = ("enc_nontower.weight", "critic_enc_nontower.weight")
+    else:
+        target_eff_obs = int(target_obs_dim)
+        keys = ("enc.0.weight", "critic_enc.0.weight")
+    target_in = target_eff_obs + int(z_dim)
+    for key in keys:
         w = out.get(key)
         if w is None:
             continue
@@ -2542,11 +2653,11 @@ def _adapt_v5_state_dict(
                 out[key] = torch.cat((w[:, :old_obs], pad, w[:, old_obs:]), dim=1).contiguous()
             else:
                 out[key] = torch.cat((w, pad), dim=1).contiguous()
-        elif allow_drop_ep_locked and old_obs == int(target_obs_dim) + 1:
+        elif allow_drop_ep_locked and old_obs == target_eff_obs + 1:
             if z_dim > 0:
-                out[key] = torch.cat((w[:, : int(target_obs_dim)], w[:, old_obs:]), dim=1).contiguous()
+                out[key] = torch.cat((w[:, :target_eff_obs], w[:, old_obs:]), dim=1).contiguous()
             else:
-                out[key] = w[:, : int(target_obs_dim)].contiguous()
+                out[key] = w[:, :target_eff_obs].contiguous()
     return out
 
 
@@ -2585,6 +2696,7 @@ def load_v5_model(
     ckpt_has_ep_locked = bool(ckpt.get("has_ep_locked_feature", False)) or (ckpt_obs_dim == V5_OBS_DIM + 1)
     z_dim = int(ckpt.get("z_dim", 4))
     ckpt_map_summary_dim = _infer_ckpt_map_summary_dim(ckpt)
+    ckpt_tower_mode = _infer_ckpt_tower_encoder_mode(ckpt)
     eff_map_summary_dim = (
         ckpt_map_summary_dim
         if map_summary_dim is None
@@ -2608,6 +2720,7 @@ def load_v5_model(
         spatial_feat_dim=int(ckpt.get("spatial_feat_dim", SPATIAL_FEAT_DIM)),
         has_ep_locked_feature=has_ep_locked,
         map_summary_dim=eff_map_summary_dim,
+        tower_encoder_mode=ckpt_tower_mode,
     ).to(device)
     sd_adapted = _adapt_v5_state_dict(
         ckpt["model"],
@@ -2617,6 +2730,85 @@ def load_v5_model(
     )
     load_cand_map_summary_state_strict_compat(model, sd_adapted)
     return model, ckpt
+
+
+@torch.no_grad()
+def compute_rollout_farm_upgrade_breakdown(
+    buf_obs: torch.Tensor,         # (T_act, N, obs_dim)
+    buf_at: torch.Tensor,          # (T_act, N) int64
+    buf_arg1: torch.Tensor,        # (T_act, N) int64
+    aw_mask_cpu: np.ndarray,       # (T_act, N) bool
+) -> Dict[str, Any]:
+    """
+    Exact transition-level Banana Farm upgrade & bank-collection breakdown computed in ONE vectorized
+    GPU pass at the end of each rollout (zero per-step syncs).
+    """
+    aw_g = torch.from_numpy(np.ascontiguousarray(aw_mask_cpu)).to(device=buf_at.device, dtype=torch.bool)
+    sel_mask = aw_g & ((buf_at == 6) | (buf_at == 7) | (buf_at == 17))
+    idx_t, idx_n = torch.nonzero(sel_mask, as_tuple=True)
+    if idx_t.numel() == 0:
+        return {
+            "upg_f_00_10": 0,
+            "upg_f_10_20": 0,
+            "upg_f_20_30": 0,
+            "upg_f_30_40": 0,
+            "upg_f_wasted_01_11": 0,
+            "upg_f_wasted_21_31": 0,
+            "upg_f_vb_x2": 0,
+            "upg_f_bank_x3": 0,
+            "upg_f_bia_x4": 0,
+            "collect_bank_cnt": 0,
+            "collect_bank_mean_fill": None,
+            "upg_f_brf_41": 0,
+            "upg_f_brf_42": 0,
+        }
+    obs_sel = buf_obs[idx_t, idx_n, OWN_TOWERS_START:OWN_TOWERS_END].reshape(-1, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    sl = buf_arg1[idx_t, idx_n].clamp(0, NUM_TOWER_SLOTS - 1)
+    ar = torch.arange(sl.numel(), device=sl.device)
+    tw = obs_sel[ar, sl].float()
+    is_f = (tw[:, 0] > 0.5) & (tw[:, 2] > 0.5)
+    p1 = torch.round(tw[:, 6] * 4.0).long().clamp(0, 4)
+    p2 = torch.round(tw[:, 7] * 4.0).long().clamp(0, 4)
+    at_s = buf_at[idx_t, idx_n]
+
+    is_u1 = (at_s == 6) & is_f
+    is_u2 = (at_s == 7) & is_f
+    is_cb = (at_s == 17) & is_f & (p2 >= 3)
+    cb_fill_sum = torch.where(is_cb, tw[:, 10].clamp(0.0, 1.0), torch.zeros_like(tw[:, 10])).sum()
+
+    packed = torch.stack(
+        (
+            (is_u1 & (p1 == 0)).sum().float(),
+            (is_u1 & (p1 == 1)).sum().float(),
+            (is_u1 & (p1 == 2)).sum().float(),
+            (is_u1 & (p1 == 3)).sum().float(),
+            (is_u2 & (p2 == 0) & (p1 <= 1)).sum().float(),
+            (is_u2 & (p2 == 0) & ((p1 == 2) | (p1 == 3))).sum().float(),
+            (is_u2 & (p2 == 1) & (p1 <= 3)).sum().float(),
+            (is_u2 & (p2 == 2) & (p1 <= 2)).sum().float(),
+            (is_u2 & (p2 == 3) & (p1 <= 2)).sum().float(),
+            is_cb.sum().float(),
+            cb_fill_sum.float(),
+            (is_u2 & (p2 == 0) & (p1 == 4)).sum().float(),
+            (is_u2 & (p2 == 1) & (p1 == 4)).sum().float(),
+        )
+    ).cpu().tolist()
+    cb_cnt = int(round(packed[9]))
+    return {
+        "upg_f_00_10": int(round(packed[0])),
+        "upg_f_10_20": int(round(packed[1])),
+        "upg_f_20_30": int(round(packed[2])),
+        "upg_f_30_40": int(round(packed[3])),
+        "upg_f_wasted_01_11": int(round(packed[4])),
+        "upg_f_wasted_21_31": int(round(packed[5])),
+        "upg_f_vb_x2": int(round(packed[6])),
+        "upg_f_bank_x3": int(round(packed[7])),
+        "upg_f_bia_x4": int(round(packed[8])),
+        "collect_bank_cnt": cb_cnt,
+        "collect_bank_mean_fill": (round(float(packed[10]) / float(cb_cnt), 4) if cb_cnt > 0 else None),
+        "upg_f_brf_41": int(round(packed[11])),
+        "upg_f_brf_42": int(round(packed[12])),
+    }
 
 
 def compute_pfsp_probs_with_mix(
@@ -3608,6 +3800,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     init_ckpt_dict = None
     loaded_init_model: Optional[V5DFAGruPolicy] = None
     loaded_ckpt_map_summary_dim = 0
+    loaded_ckpt_tower_mode = "flat"
     if args.init_ckpt:
         loaded_init_model, init_ckpt_dict = load_v5_model(
             args.init_ckpt,
@@ -3620,6 +3813,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if loaded_init_model.spatial_arch != place_mode:
             raise ValueError(f"init_ckpt spatial_arch={loaded_init_model.spatial_arch} != {place_mode}")
         loaded_ckpt_map_summary_dim = int(loaded_init_model.map_summary_dim)
+        loaded_ckpt_tower_mode = str(getattr(loaded_init_model, "tower_encoder_mode", "flat"))
         if args.resume:
             start_upd = int(init_ckpt_dict.get("update", 0))
             total_steps = int(init_ckpt_dict.get("total_steps", 0))
@@ -3627,6 +3821,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
     model_map_summary_dim = max(req_map_summary_dim, loaded_ckpt_map_summary_dim)
     if model_map_summary_dim > 0 and place_mode != "oracle_ptr":
         raise ValueError(f"map_summary_dim={model_map_summary_dim} requires --spatial-arch oracle_ptr (got {place_mode})")
+
+    req_tower_mode = str(getattr(args, "tower_encoder_mode", "flat"))
+    if loaded_init_model is not None and loaded_ckpt_tower_mode == "decoupled_v1" and req_tower_mode == "flat":
+        if args.resume:
+            req_tower_mode = "decoupled_v1"
+        else:
+            raise ValueError(
+                f"init_ckpt has tower_encoder_mode='decoupled_v1', cannot downgrade to --tower-encoder-mode flat"
+            )
+    model_tower_mode = req_tower_mode
 
     # Build FP32 training model + BF16 inference mirror
     model = V5DFAGruPolicy(
@@ -3639,16 +3843,34 @@ def run_v5_training(args: argparse.Namespace) -> None:
         ptr_dim=int(args.ptr_dim),
         has_ep_locked_feature=use_rand_lock_obs_flag,
         map_summary_dim=model_map_summary_dim,
+        tower_encoder_mode=model_tower_mode,
     ).to(device)
 
     if loaded_init_model is not None:
-        ws_report = load_cand_map_summary_state_strict_compat(model, loaded_init_model.state_dict())
-        if ws_report.zero_initialized_modules:
+        if model_tower_mode == "decoupled_v1" and loaded_ckpt_tower_mode == "flat":
+            zero_c_p2 = bool(getattr(args, "zero_critic_farm_p2_init", True))
+            zero_a_p2 = bool(getattr(args, "zero_actor_farm_p2_init", False))
+            exp_rep = load_decoupled_from_flat_strict_compat(
+                model,
+                loaded_init_model.state_dict(),
+                zero_critic_farm_p2_init=zero_c_p2,
+                zero_actor_farm_p2_init=zero_a_p2,
+            )
             print(
-                f"[V5-MAP-SUMMARY] Warm-started legacy map_summary_dim={loaded_ckpt_map_summary_dim} -> "
-                f"{model_map_summary_dim} (mode={ws_report.mode}, zero_init={list(ws_report.zero_initialized_modules)})",
+                f"[V5-TOWER-ENC] Expanded flat -> decoupled_v1 "
+                f"(zero_critic_farm_p2_init={exp_rep.zero_critic_farm_p2_init}, "
+                f"zero_actor_farm_p2_init={exp_rep.zero_actor_farm_p2_init}, "
+                f"copied_keys={exp_rep.copied_keys}, zero_init={list(exp_rep.zero_init_modules)})",
                 flush=True,
             )
+        else:
+            ws_report = load_cand_map_summary_state_strict_compat(model, loaded_init_model.state_dict())
+            if ws_report.zero_initialized_modules:
+                print(
+                    f"[V5-MAP-SUMMARY] Warm-started legacy map_summary_dim={loaded_ckpt_map_summary_dim} -> "
+                    f"{model_map_summary_dim} (mode={ws_report.mode}, zero_init={list(ws_report.zero_initialized_modules)})",
+                    flush=True,
+                )
         del loaded_init_model
 
     pol_inf = V5DFAGruPolicy(
@@ -3661,6 +3883,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         ptr_dim=int(args.ptr_dim),
         has_ep_locked_feature=use_rand_lock_obs_flag,
         map_summary_dim=model_map_summary_dim,
+        tower_encoder_mode=model_tower_mode,
     ).to(device=device, dtype=amp_dtype).eval()
     _sync_bf16_copy(model, pol_inf)
     if use_cuda:
@@ -3743,9 +3966,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
     if args.resume and init_ckpt_dict is not None:
         ckpt_msd = _infer_ckpt_map_summary_dim(init_ckpt_dict)
+        ckpt_tm = _infer_ckpt_tower_encoder_mode(init_ckpt_dict)
         if (
             int(init_ckpt_dict.get("obs_dim", model_obs_dim)) == model_obs_dim
             and int(ckpt_msd) == model.map_summary_dim
+            and str(ckpt_tm) == str(model.tower_encoder_mode)
         ):
             if "opt_actor" in init_ckpt_dict:
                 opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
@@ -3755,8 +3980,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 opt_critic.load_state_dict(init_ckpt_dict["opt_critic"])
         else:
             print(
-                f"[V5] Checkpoint dims changed (obs_dim: {init_ckpt_dict.get('obs_dim')} -> {model_obs_dim}, "
-                f"map_summary_dim: {ckpt_msd} -> {model.map_summary_dim}); "
+                f"[V5] Checkpoint dims/arch changed (obs_dim: {init_ckpt_dict.get('obs_dim')} -> {model_obs_dim}, "
+                f"map_summary_dim: {ckpt_msd} -> {model.map_summary_dim}, "
+                f"tower_encoder_mode: {ckpt_tm} -> {model.tower_encoder_mode}); "
                 "starting fresh AdamW optimizer moments for adapted checkpoint.",
                 flush=True,
             )
@@ -3764,6 +3990,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     # PFSP League & Self-Play partitioning of external P1 slots
     league_sds: List[Dict[str, torch.Tensor]] = []
     league_names: List[str] = []
+    league_tower_modes: List[str] = []
     league_z_roles: List[str] = []
     league_forbid_farm: List[bool] = []
     league_forbid_subbrf_farm_p2: List[bool] = []
@@ -3817,28 +4044,27 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 f"which requires --spatial-arch oracle_ptr (got {place_mode})"
             )
 
-        opp_slot_template: Optional[V5DFAGruPolicy] = (
-            V5DFAGruPolicy(
-                obs_dim=opp_obs_dim,
-                num_types=V5_NUM_TYPES,
-                spatial_arch=place_mode,
-                z_dim=int(args.z_dim),
-                hidden=int(args.hidden),
-                gru_dim=int(args.gru_dim),
-                ptr_dim=int(args.ptr_dim),
-                has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
-                map_summary_dim=opp_map_summary_dim,
-            )
-            if loaded_league_models
-            else None
-        )
-
+        opp_slot_templates: Dict[str, V5DFAGruPolicy] = {}
         for m_lg, ck, fp in loaded_league_models:
+            lg_tmode = str(getattr(m_lg, "tower_encoder_mode", "flat"))
+            if lg_tmode not in opp_slot_templates:
+                opp_slot_templates[lg_tmode] = V5DFAGruPolicy(
+                    obs_dim=opp_obs_dim,
+                    num_types=V5_NUM_TYPES,
+                    spatial_arch=place_mode,
+                    z_dim=int(args.z_dim),
+                    hidden=int(args.hidden),
+                    gru_dim=int(args.gru_dim),
+                    ptr_dim=int(args.ptr_dim),
+                    has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
+                    map_summary_dim=opp_map_summary_dim,
+                    tower_encoder_mode=lg_tmode,
+                )
             sd_lg = _adapt_v5_state_dict(m_lg.state_dict(), target_obs_dim=opp_obs_dim, z_dim=m_lg.z_dim)
-            if opp_slot_template is not None:
-                sd_lg = adapt_state_dict_for_cand_map_summary(opp_slot_template, sd_lg)
+            sd_lg = adapt_state_dict_for_cand_map_summary(opp_slot_templates[lg_tmode], sd_lg)
             league_sds.append({k: v.to(dtype=amp_dtype) for k, v in sd_lg.items()})
             league_names.append(Path(fp).stem)
+            league_tower_modes.append(lg_tmode)
             ck_z = str(ck.get("strategy_z", "")).strip().lower()
             if ck_z == "mix":
                 ck_z = "uncond"
@@ -3867,11 +4093,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
         env, forbid_subbrf_farm_p2, league_forbid_subbrf_farm_p2, n_pfsp=n_pfsp
     )
 
-    # Simultaneous K_sim-slot PFSP opponent models with fixed contiguous env slices
+    # Simultaneous K_sim-slot PFSP opponent models (supports uniform OR mixed flat+decoupled_v1 leagues!)
     k_sim = resolve_pfsp_k_sim(int(getattr(args, "pfsp_k_sim", 4)), n_pfsp)
     pfsp_slot_slices: List[Tuple[int, int]] = partition_pfsp_slices(n_pfsp, k_sim)
-    opp_slots: List[Optional[V5DFAGruPolicy]] = [None] * k_sim
-    opp_static_keys: List[Optional[torch.Tensor]] = [None] * k_sim
+    opp_slots_by_mode: Dict[str, List[Optional[V5DFAGruPolicy]]] = {
+        tm: [None] * k_sim for tm in VALID_TOWER_ENCODER_MODES
+    }
+    opp_static_keys_by_mode: Dict[str, List[Optional[torch.Tensor]]] = {
+        tm: [None] * k_sim for tm in VALID_TOWER_ENCODER_MODES
+    }
+    slot_active_mode: List[str] = [str(model.tower_encoder_mode)] * k_sim
     pfsp_slot_tmask_and = torch.ones((max(1, k_sim), V5_NUM_TYPES), dtype=torch.bool, device=device)
     pfsp_slot_forbid_subbrf = torch.zeros((max(1, k_sim),), dtype=torch.bool, device=device)
     pfsp_slot_z = (
@@ -3885,9 +4116,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
     for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
         pfsp_env_slot[n_sp + lo_s : n_sp + hi_s] = s_i
 
-    def _ensure_opp_slots_allocated() -> None:
+    def _ensure_opp_slots_allocated(tmode: str) -> None:
+        slots_m = opp_slots_by_mode[tmode]
+        keys_m = opp_static_keys_by_mode[tmode]
         for s_i in range(k_sim):
-            if opp_slots[s_i] is None:
+            if slots_m[s_i] is None:
                 m_opp = V5DFAGruPolicy(
                     obs_dim=opp_obs_dim,
                     num_types=V5_NUM_TYPES,
@@ -3898,28 +4131,36 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     ptr_dim=int(args.ptr_dim),
                     has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
                     map_summary_dim=opp_map_summary_dim,
+                    tower_encoder_mode=tmode,
                 ).to(device=device, dtype=amp_dtype).eval()
                 if use_cuda:
                     m_opp.gru.flatten_parameters()
                     m_opp.critic_gru.flatten_parameters()
-                opp_slots[s_i] = m_opp
+                slots_m[s_i] = m_opp
                 if place_mode == "oracle_ptr":
                     with torch.no_grad():
-                        opp_static_keys[s_i] = m_opp.encode_oracle_static_keys(cand_feats_gpu)
+                        keys_m[s_i] = m_opp.encode_oracle_static_keys(cand_feats_gpu)
 
     def _load_pfsp_into_slot(slot_i: int, league_idx: int) -> None:
-        _ensure_opp_slots_allocated()
-        m_opp = opp_slots[slot_i]
+        opp_tmode = (
+            league_tower_modes[league_idx]
+            if (0 <= league_idx < len(league_tower_modes))
+            else "flat"
+        )
+        _ensure_opp_slots_allocated(opp_tmode)
+        m_opp = opp_slots_by_mode[opp_tmode][slot_i]
         assert m_opp is not None
         _load_sd_inplace(m_opp, league_sds[league_idx])
         slot_active_idx[slot_i] = league_idx
+        slot_active_mode[slot_i] = opp_tmode
         if place_mode == "oracle_ptr":
             with torch.no_grad():
                 k_new = m_opp.encode_oracle_static_keys(cand_feats_gpu)
-                if opp_static_keys[slot_i] is None:
-                    opp_static_keys[slot_i] = k_new
+                keys_m = opp_static_keys_by_mode[opp_tmode]
+                if keys_m[slot_i] is None:
+                    keys_m[slot_i] = k_new
                 else:
-                    opp_static_keys[slot_i].copy_(k_new)
+                    keys_m[slot_i].copy_(k_new)
         # Update static per-slot mask & z in-place (fixed GPU addresses for CUDA Graphs!)
         opp_ff = league_forbid_farm[league_idx] if (0 <= league_idx < len(league_forbid_farm)) else False
         opp_fsb = (
@@ -4922,10 +5163,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
             g_v4_f_sample = _capture_graph(_cg_v4_f_sample, [])
 
         g_pfsp_all: Optional[torch.cuda.CUDAGraph] = None
+        g_pfsp_all_mode: Optional[str] = None
+        g_pfsp_slot: List[Dict[str, torch.cuda.CUDAGraph]] = [{} for _ in range(k_sim)]
         g_pfsp_fb: Optional[torch.cuda.CUDAGraph] = None
 
         def _ensure_pfsp_graphs_captured() -> None:
-            nonlocal g_pfsp_all, g_pfsp_fb
+            nonlocal g_pfsp_all, g_pfsp_all_mode, g_pfsp_fb
             if n_pfsp <= 0:
                 return
             assert h_pfsp is not None
@@ -4975,60 +5218,140 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     g_pfsp_fb = _capture_graph(_cg_pfsp_fb, [h_pfsp])
                 return
 
-            if g_pfsp_all is not None:
-                return
-            _ensure_opp_slots_allocated()
-            for s_i in range(k_sim):
-                assert opp_slots[s_i] is not None and opp_static_keys[s_i] is not None
+            present_modes = sorted(set(league_tower_modes)) if league_tower_modes else [str(model.tower_encoder_mode)]
+            is_uniform_league = (len(present_modes) == 1) and (
+                int(args.cycle_updates) <= 0 or present_modes[0] == str(model.tower_encoder_mode)
+            )
 
-            @torch.no_grad()
-            def _cg_pfsp_all() -> None:
-                for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
-                    m_opp = opp_slots[s_i]
-                    ok_opp = opp_static_keys[s_i]
-                    assert m_opp is not None and ok_opp is not None
-                    g_lo = n_sp + lo_s
-                    g_hi = n_sp + hi_s
-                    n_s = hi_s - lo_s
-                    tm_s = g_tm1[g_lo:g_hi] & pfsp_slot_tmask_and[s_i]
-                    pm_s = g_pm1[g_lo:g_hi]
-                    if not forbid_subbrf_p1_rust:
-                        assert g_obs1_priv_all is not None
-                        tm_s, p2_s, rp2_s = apply_subbrf_farm_p2_mask_gpu(
+            if is_uniform_league:
+                u_mode = present_modes[0]
+                if g_pfsp_all is not None and g_pfsp_all_mode == u_mode:
+                    return
+                _ensure_opp_slots_allocated(u_mode)
+                slots_u = opp_slots_by_mode[u_mode]
+                keys_u = opp_static_keys_by_mode[u_mode]
+                for s_i in range(k_sim):
+                    assert slots_u[s_i] is not None and keys_u[s_i] is not None
+
+                @torch.no_grad()
+                def _cg_pfsp_all() -> None:
+                    for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
+                        m_opp = slots_u[s_i]
+                        ok_opp = keys_u[s_i]
+                        assert m_opp is not None and ok_opp is not None
+                        g_lo = n_sp + lo_s
+                        g_hi = n_sp + hi_s
+                        n_s = hi_s - lo_s
+                        tm_s = g_tm1[g_lo:g_hi] & pfsp_slot_tmask_and[s_i]
+                        pm_s = g_pm1[g_lo:g_hi]
+                        if not forbid_subbrf_p1_rust:
+                            assert g_obs1_priv_all is not None
+                            tm_s, p2_s, rp2_s = apply_subbrf_farm_p2_mask_gpu(
+                                tm_s,
+                                pm_s[:, 1],
+                                pm_s[:, 13],
+                                g_obs1_priv_all[g_lo:g_hi],
+                                pfsp_slot_forbid_subbrf[s_i],
+                                bit_masks_24=bit_masks_24,
+                            )
+                            pm_s = _replace_pm_p2_cols(pm_s, p2_s, rp2_s)
+                        z_s = pfsp_slot_z[s_i].unsqueeze(0).expand(n_s, -1) if pfsp_slot_z is not None else None
+                        at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
+                            m_opp,
+                            g_obs1_act_all[g_lo:g_hi],
+                            None,
                             tm_s,
-                            pm_s[:, 1],
-                            pm_s[:, 13],
-                            g_obs1_priv_all[g_lo:g_hi],
-                            pfsp_slot_forbid_subbrf[s_i],
-                            bit_masks_24=bit_masks_24,
+                            pm_s,
+                            g_pb1[g_lo:g_hi],
+                            g_mi1_all[g_lo:g_hi],
+                            g_aw1_all[g_lo:g_hi],
+                            h_pfsp[:, lo_s:hi_s, :],
+                            None,
+                            z_s,
+                            ok_opp,
+                            cand_xy_gpu,
+                            bit_masks_64,
+                            bit_masks_24,
+                            compute_logp=False,
+                            amp_dtype=amp_dtype,
+                            update_hidden_inplace=True,
+                            map_summaries=map_summaries_gpu,
                         )
-                        pm_s = _replace_pm_p2_cols(pm_s, p2_s, rp2_s)
-                    z_s = pfsp_slot_z[s_i].unsqueeze(0).expand(n_s, -1) if pfsp_slot_z is not None else None
-                    at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
-                        m_opp,
-                        g_obs1_act_all[g_lo:g_hi],
-                        None,
-                        tm_s,
-                        pm_s,
-                        g_pb1[g_lo:g_hi],
-                        g_mi1_all[g_lo:g_hi],
-                        g_aw1_all[g_lo:g_hi],
-                        h_pfsp[:, lo_s:hi_s, :],
-                        None,
-                        z_s,
-                        ok_opp,
-                        cand_xy_gpu,
-                        bit_masks_64,
-                        bit_masks_24,
-                        compute_logp=False,
-                        amp_dtype=amp_dtype,
-                        update_hidden_inplace=True,
-                        map_summaries=map_summaries_gpu,
-                    )
-                    g_act_pack[off_at_pfsp + lo_s : off_at_pfsp + hi_s].copy_(at_p)
-                    g_act_pack[off_a1_pfsp + lo_s : off_a1_pfsp + hi_s].copy_(a1_p)
+                        g_act_pack[off_at_pfsp + lo_s : off_at_pfsp + hi_s].copy_(at_p)
+                        g_act_pack[off_a1_pfsp + lo_s : off_a1_pfsp + hi_s].copy_(a1_p)
 
-            g_pfsp_all = _capture_graph(_cg_pfsp_all, [h_pfsp])
+                g_pfsp_all = _capture_graph(_cg_pfsp_all, [h_pfsp])
+                g_pfsp_all_mode = u_mode
+                return
+
+            # Mixed-architecture league (flat + decoupled_v1): capture per-slot per-mode static graphs
+            for tmode in present_modes:
+                _ensure_opp_slots_allocated(tmode)
+                slots_m = opp_slots_by_mode[tmode]
+                keys_m = opp_static_keys_by_mode[tmode]
+                for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
+                    if tmode in g_pfsp_slot[s_i]:
+                        continue
+                    m_opp = slots_m[s_i]
+                    ok_opp = keys_m[s_i]
+                    assert m_opp is not None and ok_opp is not None
+
+                    def _make_slot_fn(
+                        _s_i: int,
+                        _lo: int,
+                        _hi: int,
+                        _m_opp: V5DFAGruPolicy,
+                        _ok_opp: torch.Tensor,
+                    ):
+                        @torch.no_grad()
+                        def _cg_pfsp_one_slot() -> None:
+                            g_lo = n_sp + _lo
+                            g_hi = n_sp + _hi
+                            n_s = _hi - _lo
+                            tm_s = g_tm1[g_lo:g_hi] & pfsp_slot_tmask_and[_s_i]
+                            pm_s = g_pm1[g_lo:g_hi]
+                            if not forbid_subbrf_p1_rust:
+                                assert g_obs1_priv_all is not None
+                                tm_s, p2_s, rp2_s = apply_subbrf_farm_p2_mask_gpu(
+                                    tm_s,
+                                    pm_s[:, 1],
+                                    pm_s[:, 13],
+                                    g_obs1_priv_all[g_lo:g_hi],
+                                    pfsp_slot_forbid_subbrf[_s_i],
+                                    bit_masks_24=bit_masks_24,
+                                )
+                                pm_s = _replace_pm_p2_cols(pm_s, p2_s, rp2_s)
+                            z_s = pfsp_slot_z[_s_i].unsqueeze(0).expand(n_s, -1) if pfsp_slot_z is not None else None
+                            at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
+                                _m_opp,
+                                g_obs1_act_all[g_lo:g_hi],
+                                None,
+                                tm_s,
+                                pm_s,
+                                g_pb1[g_lo:g_hi],
+                                g_mi1_all[g_lo:g_hi],
+                                g_aw1_all[g_lo:g_hi],
+                                h_pfsp[:, _lo:_hi, :],
+                                None,
+                                z_s,
+                                _ok_opp,
+                                cand_xy_gpu,
+                                bit_masks_64,
+                                bit_masks_24,
+                                compute_logp=False,
+                                amp_dtype=amp_dtype,
+                                update_hidden_inplace=True,
+                                map_summaries=map_summaries_gpu,
+                            )
+                            g_act_pack[off_at_pfsp + _lo : off_at_pfsp + _hi].copy_(at_p)
+                            g_act_pack[off_a1_pfsp + _lo : off_a1_pfsp + _hi].copy_(a1_p)
+
+                        return _cg_pfsp_one_slot
+
+                    g_pfsp_slot[s_i][tmode] = _capture_graph(
+                        _make_slot_fn(s_i, lo_s, hi_s, m_opp, ok_opp),
+                        [h_pfsp],
+                    )
 
         if n_pfsp > 0:
             _ensure_pfsp_graphs_captured()
@@ -5154,7 +5477,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     log_jsonl.parent.mkdir(parents=True, exist_ok=True)
 
     print(
-        f"[V5-PPO] arch={place_mode} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim}), L={L}) "
+        f"[V5-PPO] arch={place_mode} tower_enc={model.tower_encoder_mode} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim}), L={L}) "
         f"| T={T} (T_cap={T_cap}) | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
         f"| z={strat_z_mode} forbid_farm={forbid_farm} forbid_subbrf_farm_p2={forbid_subbrf_farm_p2} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
@@ -5539,9 +5862,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if len(league_sds) == 0:
                             assert g_pfsp_fb is not None
                             g_pfsp_fb.replay()
-                        else:
-                            assert g_pfsp_all is not None
+                        elif g_pfsp_all is not None and all(m == g_pfsp_all_mode for m in slot_active_mode):
                             g_pfsp_all.replay()
+                        else:
+                            for s_i in range(k_sim):
+                                g_pfsp_slot[s_i][slot_active_mode[s_i]].replay()
 
                     # 3. Single async D2H of all actions + record event BEFORE GPU rollout buffer copies
                     #    so GPU buffer copies execute IN PARALLEL while CPU steps Rust!
@@ -6551,7 +6876,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 arg21_np[pfsp_idx_np] = out_opp["arg2_np"]
                             else:
                                 for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
-                                    opp_m = opp_slots[s_i]
+                                    s_mode = slot_active_mode[s_i]
+                                    opp_m = opp_slots_by_mode[s_mode][s_i]
                                     if opp_m is None:
                                         continue
                                     g_lo = n_sp + lo_s
@@ -6608,7 +6934,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         bit_masks_64=bit_masks_64,
                                         bit_masks_24=bit_masks_24,
                                         bit_masks_16=bit_masks_16,
-                                        oracle_static_keys=opp_static_keys[s_i],
+                                        oracle_static_keys=opp_static_keys_by_mode[s_mode][s_i],
                                         oracle_cand_xy=cand_xy_gpu,
                                         static_map_grid=static_map_grid_inf,
                                         z_gpu=opp_z_g,
@@ -6874,6 +7200,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if is_last_step:
                         break
 
+            # Full Farm Upgrade Breakdown (exact transition-level counts on GPU, zero per-step overhead)
+            upd_farm_upg = compute_rollout_farm_upgrade_breakdown(
+                buf_obs[:T_act, :N],
+                buf_at[:T_act, :N],
+                buf_arg1[:T_act, :N],
+                buf_awake_in_cpu[:T_act, :N],
+            )
+
             # Bootstrap next_val at s_{T_act} using unmasked privileged critic (compact P1 recon!)
             hc_boot = cg_state["hc_learn"] if use_cuda_graphs else None
             obs0_T_raw = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
@@ -7045,6 +7379,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         m_subp2_mbs_t = torch.zeros((), dtype=torch.float32, device=device)
         n_mb_ran = 0
         stop_kl = False
+        plan_h2d_ev = torch.cuda.Event() if use_cuda else None
+        plan_h2d_pending = False
 
         for ep in range(int(args.ppo_epochs)):
             if stop_kl:
@@ -7053,6 +7389,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
             ep_kl_sum = 0.0
             ep_kl_cnt = 0
             for mb in range(n_mbs):
+                if plan_h2d_pending and plan_h2d_ev is not None:
+                    plan_h2d_ev.synchronize()
+                    plan_h2d_pending = False
                 mb_idx = perm[mb * mb_envs : (mb + 1) * mb_envs].astype(np.int64)
                 if wait1_only:
                     n_seg, n_init, max_len = btdb_env.build_packed_gru_plan_into(
@@ -7071,6 +7410,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 bs_cpu = torch.from_numpy(plan_bs_np[:max_len].copy())
                 isrc_t = plan_isrc_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
                 idst_t = plan_idst_pin[:n_init].to(device, non_blocking=use_cuda) if n_init > 0 else None
+                if plan_h2d_ev is not None:
+                    plan_h2d_ev.record()
+                    plan_h2d_pending = True
 
                 # Precompute pointer & placement token indices on CPU (ZERO torch.nonzero GPU syncs!)
                 at_mb_cpu = at_cpu_flat[f_src_np]
@@ -7504,8 +7846,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 target_obs_dim=opp_obs_dim,
                 z_dim=model.z_dim,
             )
+            cyc_tmode = str(model.tower_encoder_mode)
             if opp_map_summary_dim > 0 and int(model.map_summary_dim) < opp_map_summary_dim:
-                opp_tmpl = opp_slots[0] if opp_slots else None
+                opp_tmpl = opp_slots_by_mode[cyc_tmode][0] if opp_slots_by_mode[cyc_tmode] else None
                 if opp_tmpl is None:
                     opp_tmpl = V5DFAGruPolicy(
                         obs_dim=opp_obs_dim,
@@ -7517,10 +7860,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         ptr_dim=int(args.ptr_dim),
                         has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
                         map_summary_dim=opp_map_summary_dim,
+                        tower_encoder_mode=cyc_tmode,
                     )
                 cyc_sd = adapt_state_dict_for_cand_map_summary(opp_tmpl, cyc_sd)
             league_sds.append({k: v.detach().cpu().to(dtype=amp_dtype) for k, v in cyc_sd.items()})
             league_names.append(cyc_path.stem)
+            league_tower_modes.append(cyc_tmode)
             league_z_roles.append("uncond" if strat_z_mode == "mix" else strat_z_mode)
             league_forbid_farm.append(forbid_farm)
             league_forbid_subbrf_farm_p2.append(bool(forbid_subbrf_farm_p2))
@@ -7594,13 +7939,23 @@ def run_v5_training(args: argparse.Namespace) -> None:
             subp2_mbs = float(m_subp2_mbs_t.item()) if cur_subbrf_beta > 0.0 else 0.0
             subp2_avg = (float(m_subp2_t.item()) / subp2_mbs) if subp2_mbs > 0.5 else 0.0
             subp2_str = f" subP2={subp2_avg:.4f}" if cur_subbrf_beta > 0.0 else ""
+            fp1_str = (
+                f" FP1(10/20/30/40)={upd_farm_upg['upg_f_00_10']}/{upd_farm_upg['upg_f_10_20']}/"
+                f"{upd_farm_upg['upg_f_20_30']}/{upd_farm_upg['upg_f_30_40']}"
+            )
+            fp2_str = (
+                f" FP2(w01={upd_farm_upg['upg_f_wasted_01_11']},w21={upd_farm_upg['upg_f_wasted_21_31']},"
+                f"vb={upd_farm_upg['upg_f_vb_x2']},bk={upd_farm_upg['upg_f_bank_x3']},"
+                f"bia={upd_farm_upg['upg_f_bia_x4']},cb={upd_farm_upg['collect_bank_cnt']},"
+                f"41={upd_farm_upg['upg_f_brf_41']},42={upd_farm_upg['upg_f_brf_42']})"
+            )
             print(
                 f"[U {upd:4d}/{start_upd + n_updates}] "
                 f"WR={wr_w:5.1f}% (n={len(ep_wins_w)}) R={avgr_w:4.1f} | "
                 f"pg={m_pg*inv_mb:+.4f} vf={m_vf*inv_mb:.4f} kl={m_kl*inv_mb:.4f} | "
                 f"H(t/ptr/p1/p2)={m_ent_t*inv_mb:.2f}/{m_ent_ptr*inv_mb:.2f}/{m_ent_p1*inv_mb:.2f}/{m_ent_p2*inv_mb:.2f} | "
                 f"W(1/4/12)={w1_pct:.0f}/{w4_pct:.0f}/{w12_pct:.0f}% T={T_act} gs={mean_rollout_game_s:.1f}s dt_m={mean_dt_per_dec:.2f}{src_str}{rlock_str}{fk_str}{eps_str}{rkl_str}{kla_str}{subp2_str} | "
-                f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt} | "
+                f"F={farm_cnt} Res={res_cnt} Tgt={tgt_cnt} Ace={ace_cnt}{fp1_str}{fp2_str} | "
                 f"mb={n_mb_ran} dt={dt_upd:.2f}s tot={elapsed:.1f}s",
                 flush=True,
             )
@@ -7688,6 +8043,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "total_macro_frames": int(total_macro_frames),
                 "total_env_game_ticks": int(total_env_game_ticks),
                 "farm_places_upd": farm_cnt,
+                "upg_f_00_10": int(upd_farm_upg["upg_f_00_10"]),
+                "upg_f_10_20": int(upd_farm_upg["upg_f_10_20"]),
+                "upg_f_20_30": int(upd_farm_upg["upg_f_20_30"]),
+                "upg_f_30_40": int(upd_farm_upg["upg_f_30_40"]),
+                "upg_f_wasted_01_11": int(upd_farm_upg["upg_f_wasted_01_11"]),
+                "upg_f_wasted_21_31": int(upd_farm_upg["upg_f_wasted_21_31"]),
+                "upg_f_vb_x2": int(upd_farm_upg["upg_f_vb_x2"]),
+                "upg_f_bank_x3": int(upd_farm_upg["upg_f_bank_x3"]),
+                "upg_f_bia_x4": int(upd_farm_upg["upg_f_bia_x4"]),
+                "collect_bank_cnt": int(upd_farm_upg["collect_bank_cnt"]),
+                "collect_bank_mean_fill": upd_farm_upg["collect_bank_mean_fill"],
+                "upg_f_brf_41": int(upd_farm_upg["upg_f_brf_41"]),
+                "upg_f_brf_42": int(upd_farm_upg["upg_f_brf_42"]),
+                "tower_encoder_mode": str(model.tower_encoder_mode),
                 "reserve_upd": res_cnt,
                 "set_target_upd": tgt_cnt,
                 "set_ace_upd": ace_cnt,
@@ -7869,6 +8238,30 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--log-jsonl", default="")
     p.add_argument("--run-name", default="")
     p.add_argument("--spatial-arch", choices=("oracle_ptr", "resunet_micro"), default="oracle_ptr")
+    p.add_argument(
+        "--tower-encoder-mode",
+        choices=VALID_TOWER_ENCODER_MODES,
+        default="flat",
+        help="Tower feature encoder architecture: 'flat' (legacy) or 'decoupled_v1' (Stage-10 per-type decoupled + live farm income).",
+    )
+    p.add_argument(
+        "--zero-critic-farm-p2-init",
+        action="store_true",
+        default=True,
+        help="When expanding flat -> decoupled_v1, surgically zero critic_enc_farm.weight[:, 7::12] at step 0 (default: True).",
+    )
+    p.add_argument(
+        "--no-zero-critic-farm-p2-init",
+        action="store_false",
+        dest="zero_critic_farm_p2_init",
+        help="Disable surgical zeroing of critic_enc_farm.weight[:, 7::12] during flat -> decoupled_v1 expansion.",
+    )
+    p.add_argument(
+        "--zero-actor-farm-p2-init",
+        action="store_true",
+        default=False,
+        help="Optional: also zero actor enc_farm.weight[:, 7::12] during flat -> decoupled_v1 expansion (default: False for exact 0.00e+00 step-0 parity).",
+    )
     p.add_argument("--init-ckpt", "--warm-start", dest="init_ckpt", default="")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--league-dir", default="")

@@ -1042,6 +1042,7 @@ class _LoadedV5Member:
     map_summary_dim: int = 0
     map_summary_cache: Dict[str, torch.Tensor] = field(default_factory=dict)
     forbid_subbrf_farm_p2: bool = False
+    tower_encoder_mode: str = "flat"
 
 
 def _infer_map_summary_dim(
@@ -1290,8 +1291,10 @@ def _load_v5_member(
             map_summary_dim=info["map_summary_dim"],
             map_summary_cache=shared_map_summary_cache,
             forbid_subbrf_farm_p2=info["forbid_subbrf_farm_p2"],
+            tower_encoder_mode=info.get("tower_encoder_mode", "flat"),
         )
 
+    from rl.decoupled_tower_encoder import TOWERS_TOTAL_DIM, infer_tower_encoder_mode
     from rl.train_v5 import V5DFAGruPolicy
 
     ckpt = torch.load(str(abs_path), map_location="cpu", weights_only=False)
@@ -1299,14 +1302,25 @@ def _load_v5_member(
     if not isinstance(ckpt, dict):
         ckpt = {}
 
+    # Detect tower_encoder_mode FIRST before inferring obs_dim from first-layer weight shape
+    tower_encoder_mode = infer_tower_encoder_mode(ckpt=ckpt, state_dict=state_dict)
+
     # Infer architecture safely from metadata with state_dict shape fallbacks
     z_dim = int(ckpt.get("z_dim", 4))
-    enc_w = state_dict["enc.0.weight"]
-    hidden = int(ckpt.get("hidden", enc_w.shape[0]))
-    in_dim = int(enc_w.shape[1])
-    obs_dim = int(ckpt.get("obs_dim", in_dim - z_dim))
-    if obs_dim + z_dim != in_dim:
-        obs_dim = in_dim - z_dim
+    if tower_encoder_mode == "decoupled_v1":
+        enc_w = state_dict["enc_nontower.weight"]
+        hidden = int(ckpt.get("hidden", enc_w.shape[0]))
+        in_dim = int(enc_w.shape[1])
+        obs_dim = int(ckpt.get("obs_dim", in_dim - z_dim + TOWERS_TOTAL_DIM))
+        if (obs_dim - TOWERS_TOTAL_DIM) + z_dim != in_dim:
+            obs_dim = in_dim - z_dim + TOWERS_TOTAL_DIM
+    else:
+        enc_w = state_dict["enc.0.weight"]
+        hidden = int(ckpt.get("hidden", enc_w.shape[0]))
+        in_dim = int(enc_w.shape[1])
+        obs_dim = int(ckpt.get("obs_dim", in_dim - z_dim))
+        if obs_dim + z_dim != in_dim:
+            obs_dim = in_dim - z_dim
     has_ep_locked = bool(ckpt.get("has_ep_locked_feature", False)) or (obs_dim == V5_OBS_DIM + 1)
     gru_dim = int(ckpt.get("gru_dim", state_dict["gru.weight_hh_l0"].shape[1]))
     num_types = int(ckpt.get("num_types", state_dict["actor_type.weight"].shape[0]))
@@ -1330,6 +1344,7 @@ def _load_v5_member(
         spatial_feat_dim=spatial_feat_dim,
         has_ep_locked_feature=has_ep_locked,
         map_summary_dim=map_summary_dim,
+        tower_encoder_mode=tower_encoder_mode,
     ).to(device)
     load_sd = _adapt_map_summary_keys_for_model(model, state_dict)
     model.load_state_dict(load_sd, strict=True)
@@ -1348,6 +1363,7 @@ def _load_v5_member(
         "forbid_farm": bool(ckpt.get("forbid_farm", False)),
         "forbid_subbrf_farm_p2": bool(ckpt.get("forbid_subbrf_farm_p2", False)),
         "map_summary_dim": map_summary_dim,
+        "tower_encoder_mode": tower_encoder_mode,
     }
     if model_cache is not None:
         model_cache[abs_path] = (model, info, shared_oracle_cache, shared_map_summary_cache)
@@ -1369,6 +1385,7 @@ def _load_v5_member(
         map_summary_dim=map_summary_dim,
         map_summary_cache=shared_map_summary_cache,
         forbid_subbrf_farm_p2=info["forbid_subbrf_farm_p2"],
+        tower_encoder_mode=tower_encoder_mode,
     )
 
 

@@ -127,6 +127,7 @@ ACT_UPGRADE_P1 = 6
 ACT_UPGRADE_P2 = 7
 ACT_SELL = 8
 ACT_ABILITY = 16
+ACT_COLLECT_BANK = 17
 
 # M3: Split Offside V4 Suite
 M3A_V4_FARMERS: Tuple[Dict[str, str], ...] = (
@@ -329,6 +330,7 @@ def load_v5_policy(
         allow_hash_mismatch=allow_hash_mismatch,
     )
     meta = dict(meta)
+    meta["tower_encoder_mode"] = str(getattr(model, "tower_encoder_mode", meta.get("tower_encoder_mode", "flat")))
     meta["map_summary_dim"] = int(getattr(model, "map_summary_dim", 0))
     meta["has_ep_locked_feature"] = bool(getattr(model, "has_ep_locked_feature", meta.get("has_ep_locked_feature", False)))
     meta["wait1_only"] = bool(meta.get("wait1_only", False))
@@ -813,6 +815,24 @@ class GameTelemetryStore:
     gz_uses: np.ndarray             # int32 GZ ability activations
     farm_sell_events: np.ndarray    # int32 R13/R18 defense Sell(Farm) events
     farm_sell_to_defend: np.ndarray # int32 Sell(Farm) events followed <=3s by defense buy/upg
+    # Full Farm Upgrade Breakdown (Stage-10.0)
+    upg_f_00_10: np.ndarray
+    upg_f_10_20: np.ndarray
+    upg_f_20_30: np.ndarray
+    upg_f_30_40: np.ndarray
+    upg_f_wasted_01_11: np.ndarray
+    upg_f_wasted_21_31: np.ndarray
+    upg_f_vb_02_12: np.ndarray
+    upg_f_vb_22_32: np.ndarray
+    upg_f_bank_x3: np.ndarray
+    upg_f_bia_x4: np.ndarray
+    collect_bank_cnt: np.ndarray
+    collect_bank_fill_sum: np.ndarray
+    upg_f_brf_41: np.ndarray
+    upg_f_brf_42: np.ndarray
+    peak_bank_x3: np.ndarray
+    peak_bia_x4: np.ndarray
+    peak_dead_ll: np.ndarray
     pf_prob_sum: float = 0.0
     pf_legal_cnt: int = 0
     pf_chosen_cnt: int = 0
@@ -837,6 +857,23 @@ class GameTelemetryStore:
             gz_uses=np.zeros((n,), dtype=np.int32),
             farm_sell_events=np.zeros((n,), dtype=np.int32),
             farm_sell_to_defend=np.zeros((n,), dtype=np.int32),
+            upg_f_00_10=np.zeros((n,), dtype=np.int32),
+            upg_f_10_20=np.zeros((n,), dtype=np.int32),
+            upg_f_20_30=np.zeros((n,), dtype=np.int32),
+            upg_f_30_40=np.zeros((n,), dtype=np.int32),
+            upg_f_wasted_01_11=np.zeros((n,), dtype=np.int32),
+            upg_f_wasted_21_31=np.zeros((n,), dtype=np.int32),
+            upg_f_vb_02_12=np.zeros((n,), dtype=np.int32),
+            upg_f_vb_22_32=np.zeros((n,), dtype=np.int32),
+            upg_f_bank_x3=np.zeros((n,), dtype=np.int32),
+            upg_f_bia_x4=np.zeros((n,), dtype=np.int32),
+            collect_bank_cnt=np.zeros((n,), dtype=np.int32),
+            collect_bank_fill_sum=np.zeros((n,), dtype=np.float32),
+            upg_f_brf_41=np.zeros((n,), dtype=np.int32),
+            upg_f_brf_42=np.zeros((n,), dtype=np.int32),
+            peak_bank_x3=np.zeros((n,), dtype=np.int32),
+            peak_bia_x4=np.zeros((n,), dtype=np.int32),
+            peak_dead_ll=np.zeros((n,), dtype=np.int32),
         )
 
     @classmethod
@@ -861,6 +898,23 @@ class GameTelemetryStore:
             gz_uses=np.concatenate([s.gz_uses for s in valid]),
             farm_sell_events=np.concatenate([s.farm_sell_events for s in valid]),
             farm_sell_to_defend=np.concatenate([s.farm_sell_to_defend for s in valid]),
+            upg_f_00_10=np.concatenate([s.upg_f_00_10 for s in valid]),
+            upg_f_10_20=np.concatenate([s.upg_f_10_20 for s in valid]),
+            upg_f_20_30=np.concatenate([s.upg_f_20_30 for s in valid]),
+            upg_f_30_40=np.concatenate([s.upg_f_30_40 for s in valid]),
+            upg_f_wasted_01_11=np.concatenate([s.upg_f_wasted_01_11 for s in valid]),
+            upg_f_wasted_21_31=np.concatenate([s.upg_f_wasted_21_31 for s in valid]),
+            upg_f_vb_02_12=np.concatenate([s.upg_f_vb_02_12 for s in valid]),
+            upg_f_vb_22_32=np.concatenate([s.upg_f_vb_22_32 for s in valid]),
+            upg_f_bank_x3=np.concatenate([s.upg_f_bank_x3 for s in valid]),
+            upg_f_bia_x4=np.concatenate([s.upg_f_bia_x4 for s in valid]),
+            collect_bank_cnt=np.concatenate([s.collect_bank_cnt for s in valid]),
+            collect_bank_fill_sum=np.concatenate([s.collect_bank_fill_sum for s in valid]),
+            upg_f_brf_41=np.concatenate([s.upg_f_brf_41 for s in valid]),
+            upg_f_brf_42=np.concatenate([s.upg_f_brf_42 for s in valid]),
+            peak_bank_x3=np.concatenate([s.peak_bank_x3 for s in valid]),
+            peak_bia_x4=np.concatenate([s.peak_bia_x4 for s in valid]),
+            peak_dead_ll=np.concatenate([s.peak_dead_ll for s in valid]),
             pf_prob_sum=float(sum(s.pf_prob_sum for s in valid)),
             pf_legal_cnt=int(sum(s.pf_legal_cnt for s in valid)),
             pf_chosen_cnt=int(sum(s.pf_chosen_cnt for s in valid)),
@@ -901,6 +955,23 @@ class BatchFarmTracker:
         self.gz_uses = np.zeros((B,), dtype=np.int32)
         self.farm_sell_events = np.zeros((B,), dtype=np.int32)
         self.farm_sell_to_defend = np.zeros((B,), dtype=np.int32)
+        self.upg_f_00_10 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_10_20 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_20_30 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_30_40 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_wasted_01_11 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_wasted_21_31 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_vb_02_12 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_vb_22_32 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_bank_x3 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_bia_x4 = np.zeros((B,), dtype=np.int32)
+        self.collect_bank_cnt = np.zeros((B,), dtype=np.int32)
+        self.collect_bank_fill_sum = np.zeros((B,), dtype=np.float32)
+        self.upg_f_brf_41 = np.zeros((B,), dtype=np.int32)
+        self.upg_f_brf_42 = np.zeros((B,), dtype=np.int32)
+        self.peak_bank_x3 = np.zeros((B,), dtype=np.int32)
+        self.peak_bia_x4 = np.zeros((B,), dtype=np.int32)
+        self.peak_dead_ll = np.zeros((B,), dtype=np.int32)
         self.pending_sell_times: List[List[float]] = [[] for _ in range(B)]
         self.any_pending_sell: bool = False
         self.direct_ufp1_step = np.zeros((B,), dtype=np.int32)
@@ -931,6 +1002,7 @@ class BatchFarmTracker:
                 f_ace = _decode_bf16_u16_to_f32(tw_raw[..., 3])
                 f_p1 = _decode_bf16_u16_to_f32(tw_raw[..., 6])
                 f_p2 = _decode_bf16_u16_to_f32(tw_raw[..., 7])
+                f_bank = _decode_bf16_u16_to_f32(tw_raw[..., 10])
             else:
                 tw_f = tw_raw.astype(np.float32, copy=False)
                 f_pres = tw_f[..., 0]
@@ -939,6 +1011,7 @@ class BatchFarmTracker:
                 f_ace = tw_f[..., 3]
                 f_p1 = tw_f[..., 6]
                 f_p2 = tw_f[..., 7]
+                f_bank = tw_f[..., 10]
             if tr_src.dtype == np.uint16:
                 time_s = (_decode_bf16_u16_to_f32(tr_src[:, 6]) * 600.0).astype(np.float64)
                 if step_i == 0:
@@ -976,11 +1049,15 @@ class BatchFarmTracker:
             is_ace = present & (tw[..., 3] > 0.5)
             p1 = np.rint(tw[..., 6] * 4.0).astype(np.int32)
             p2 = np.rint(tw[..., 7] * 4.0).astype(np.int32)
+            f_bank = tw[..., 10]
 
         n_farms = is_farm.sum(axis=1).astype(np.int32)
         n_20 = (is_farm & (p1 >= 2)).sum(axis=1).astype(np.int32)
         n_30 = (is_farm & (p1 >= 3)).sum(axis=1).astype(np.int32)
         n_42 = (is_farm & (p1 >= 4) & (p2 >= 2)).sum(axis=1).astype(np.int32)
+        n_bk3 = (is_farm & (p2 == 3)).sum(axis=1).astype(np.int32)
+        n_bia4 = (is_farm & (p2 == 4)).sum(axis=1).astype(np.int32)
+        n_dll = (is_farm & (p2 == 1) & (p1 < 4)).sum(axis=1).astype(np.int32)
 
         active = ~self.finished
         first_seen = active & (~self.has_prev)
@@ -992,6 +1069,9 @@ class BatchFarmTracker:
         np.maximum(self.max_20, n_20 * active, out=self.max_20)
         np.maximum(self.max_30, n_30 * active, out=self.max_30)
         np.maximum(self.max_42_brf, n_42 * active, out=self.max_42_brf)
+        np.maximum(self.peak_bank_x3, n_bk3 * active, out=self.peak_bank_x3)
+        np.maximum(self.peak_bia_x4, n_bia4 * active, out=self.peak_bia_x4)
+        np.maximum(self.peak_dead_ll, n_dll * active, out=self.peak_dead_ll)
 
         got_first_20 = active & (self.first_20_round < 0) & (n_20 >= 1)
         if got_first_20.any():
@@ -1020,6 +1100,7 @@ class BatchFarmTracker:
             "is_ace": is_ace,
             "p1": p1,
             "p2": p2,
+            "bank_norm": f_bank,
         }
 
     def record_actions(
@@ -1050,7 +1131,45 @@ class BatchFarmTracker:
         u1_idx = np.flatnonzero(active_aw & (at_np == ACT_UPGRADE_P1))
         if u1_idx.size > 0:
             sl_u1 = np.clip(arg1_np[u1_idx], 0, NUM_TOWER_SLOTS - 1)
-            self.direct_ufp1_step[u1_idx[is_farm[u1_idx, sl_u1]]] = 1
+            f_u1 = is_farm[u1_idx, sl_u1]
+            if f_u1.any():
+                u1_f_env = u1_idx[f_u1]
+                sl_f = sl_u1[f_u1]
+                self.direct_ufp1_step[u1_f_env] = 1
+                p1_f = p1[u1_f_env, sl_f]
+                self.upg_f_00_10[u1_f_env[p1_f == 0]] += 1
+                self.upg_f_10_20[u1_f_env[p1_f == 1]] += 1
+                self.upg_f_20_30[u1_f_env[p1_f == 2]] += 1
+                self.upg_f_30_40[u1_f_env[p1_f == 3]] += 1
+
+        u2_idx = np.flatnonzero(active_aw & (at_np == ACT_UPGRADE_P2))
+        if u2_idx.size > 0:
+            sl_u2 = np.clip(arg1_np[u2_idx], 0, NUM_TOWER_SLOTS - 1)
+            f_u2 = is_farm[u2_idx, sl_u2]
+            if f_u2.any():
+                u2_f_env = u2_idx[f_u2]
+                sl_f2 = sl_u2[f_u2]
+                p1_f2 = p1[u2_f_env, sl_f2]
+                p2_f2 = p2[u2_f_env, sl_f2]
+                self.upg_f_wasted_01_11[u2_f_env[(p2_f2 == 0) & (p1_f2 <= 1)]] += 1
+                self.upg_f_wasted_21_31[u2_f_env[(p2_f2 == 0) & ((p1_f2 == 2) | (p1_f2 == 3))]] += 1
+                self.upg_f_brf_41[u2_f_env[(p2_f2 == 0) & (p1_f2 == 4)]] += 1
+                self.upg_f_vb_02_12[u2_f_env[(p2_f2 == 1) & (p1_f2 <= 1)]] += 1
+                self.upg_f_vb_22_32[u2_f_env[(p2_f2 == 1) & ((p1_f2 == 2) | (p1_f2 == 3))]] += 1
+                self.upg_f_brf_42[u2_f_env[(p2_f2 == 1) & (p1_f2 == 4)]] += 1
+                self.upg_f_bank_x3[u2_f_env[(p2_f2 == 2) & (p1_f2 <= 2)]] += 1
+                self.upg_f_bia_x4[u2_f_env[(p2_f2 == 3) & (p1_f2 <= 2)]] += 1
+
+        cb_idx = np.flatnonzero(active_aw & (at_np == ACT_COLLECT_BANK))
+        if cb_idx.size > 0:
+            sl_cb = np.clip(arg1_np[cb_idx], 0, NUM_TOWER_SLOTS - 1)
+            f_cb = is_farm[cb_idx, sl_cb] & (p2[cb_idx, sl_cb] >= 3)
+            if f_cb.any():
+                cb_env = cb_idx[f_cb]
+                sl_cbf = sl_cb[f_cb]
+                self.collect_bank_cnt[cb_env] += 1
+                bank_norm = snap["bank_norm"]
+                self.collect_bank_fill_sum[cb_env] += np.clip(bank_norm[cb_env, sl_cbf], 0.0, 1.0)
 
         ab_idx = np.flatnonzero(active_aw & (at_np == ACT_ABILITY))
         if ab_idx.size > 0:
@@ -1136,6 +1255,23 @@ class BatchFarmTracker:
             store.gz_uses[g_idx] = int(self.gz_uses[i])
             store.farm_sell_events[g_idx] = int(self.farm_sell_events[i])
             store.farm_sell_to_defend[g_idx] = int(self.farm_sell_to_defend[i])
+            store.upg_f_00_10[g_idx] = int(self.upg_f_00_10[i])
+            store.upg_f_10_20[g_idx] = int(self.upg_f_10_20[i])
+            store.upg_f_20_30[g_idx] = int(self.upg_f_20_30[i])
+            store.upg_f_30_40[g_idx] = int(self.upg_f_30_40[i])
+            store.upg_f_wasted_01_11[g_idx] = int(self.upg_f_wasted_01_11[i])
+            store.upg_f_wasted_21_31[g_idx] = int(self.upg_f_wasted_21_31[i])
+            store.upg_f_vb_02_12[g_idx] = int(self.upg_f_vb_02_12[i])
+            store.upg_f_vb_22_32[g_idx] = int(self.upg_f_vb_22_32[i])
+            store.upg_f_bank_x3[g_idx] = int(self.upg_f_bank_x3[i])
+            store.upg_f_bia_x4[g_idx] = int(self.upg_f_bia_x4[i])
+            store.collect_bank_cnt[g_idx] = int(self.collect_bank_cnt[i])
+            store.collect_bank_fill_sum[g_idx] = float(self.collect_bank_fill_sum[i])
+            store.upg_f_brf_41[g_idx] = int(self.upg_f_brf_41[i])
+            store.upg_f_brf_42[g_idx] = int(self.upg_f_brf_42[i])
+            store.peak_bank_x3[g_idx] = int(self.peak_bank_x3[i])
+            store.peak_bia_x4[g_idx] = int(self.peak_bia_x4[i])
+            store.peak_dead_ll[g_idx] = int(self.peak_dead_ll[i])
         if self.any_pending_sell:
             self.any_pending_sell = any(bool(p) for p in self.pending_sell_times)
 
@@ -1196,6 +1332,17 @@ def summarize_telemetry(
     p_pf_r14 = (store.pf_prob_sum / store.pf_legal_cnt) if store.pf_legal_cnt > 0 else None
     emp_pf_r14 = (store.pf_chosen_cnt / store.pf_legal_cnt) if store.pf_legal_cnt > 0 else None
 
+    tot_x1_subbrf = int(store.upg_f_wasted_01_11.sum() + store.upg_f_wasted_21_31.sum())
+    tot_vb_x2 = int(store.upg_f_vb_02_12.sum() + store.upg_f_vb_22_32.sum())
+    stranded_x1_frac = (
+        round(max(0.0, 1.0 - float(tot_vb_x2) / float(tot_x1_subbrf)), 4)
+        if tot_x1_subbrf > 0
+        else 0.0
+    )
+    tot_cb_cnt = int(store.collect_bank_cnt.sum())
+    tot_cb_fill = float(store.collect_bank_fill_sum.sum())
+    cb_mean_fill = round(tot_cb_fill / float(tot_cb_cnt), 4) if tot_cb_cnt > 0 else None
+
     out = {
         "games": n,
         "early_farm_pct": round(100.0 * float(store.early_farm.mean()), 2),
@@ -1206,6 +1353,25 @@ def summarize_telemetry(
         "conv_ratio": round(float(per_game_conv.mean()), 3),
         "conv_ratio_pooled": round(pooled_conv, 3),
         "upg_farm_p1": round(float(ufp1_f.mean()), 3),
+        "upg_f_00_10": round(float(store.upg_f_00_10.mean()), 3),
+        "upg_f_10_20": round(float(store.upg_f_10_20.mean()), 3),
+        "upg_f_20_30": round(float(store.upg_f_20_30.mean()), 3),
+        "upg_f_30_40": round(float(store.upg_f_30_40.mean()), 3),
+        "upg_f_wasted_01_11": round(float(store.upg_f_wasted_01_11.mean()), 3),
+        "upg_f_wasted_21_31": round(float(store.upg_f_wasted_21_31.mean()), 3),
+        "stranded_x1_frac": stranded_x1_frac,
+        "upg_f_vb_x2": round(float(tot_vb_x2) / float(n), 3),
+        "upg_f_vb_02_12": round(float(store.upg_f_vb_02_12.mean()), 3),
+        "upg_f_vb_22_32": round(float(store.upg_f_vb_22_32.mean()), 3),
+        "upg_f_bank_x3": round(float(store.upg_f_bank_x3.mean()), 3),
+        "upg_f_bia_x4": round(float(store.upg_f_bia_x4.mean()), 3),
+        "peak_bank_x3": round(float(store.peak_bank_x3.mean()), 3),
+        "peak_bia_x4": round(float(store.peak_bia_x4.mean()), 3),
+        "peak_dead_ll": round(float(store.peak_dead_ll.mean()), 3),
+        "collect_bank_cnt": round(float(store.collect_bank_cnt.mean()), 3),
+        "collect_bank_mean_fill": cb_mean_fill,
+        "upg_f_brf_41": round(float(store.upg_f_brf_41.mean()), 3),
+        "upg_f_brf_42": round(float(store.upg_f_brf_42.mean()), 3),
         "mean_first_20_round_r8": mean_first_20,
         "r8_games": int(r8_mask.sum()),
         "r8_with_first_20_games": int(r8_with_20.sum()),
@@ -2717,7 +2883,7 @@ def render_markdown_scorecard(report: Dict[str, Any]) -> str:
     lines.append("")
     lines.append(
         f"- **Checkpoint:** `{meta['label']}` (`{meta['path']}`) | **Update:** `{meta['update']}` | "
-        f"**Arch:** `{meta['spatial_arch']}` | `obs_dim={meta['obs_dim']}` (`ep_locked={meta['has_ep_locked_feature']}`) | "
+        f"**Arch:** `{meta['spatial_arch']}` (`tower_enc={meta.get('tower_encoder_mode', 'flat')}`) | `obs_dim={meta['obs_dim']}` (`ep_locked={meta['has_ep_locked_feature']}`) | "
         f"`map_summary_dim={meta['map_summary_dim']}` | `wait1_only={meta['wait1_only']}` | `disable_reserve={meta['disable_reserve']}` | `forbid_subbrf_farm_p2={meta.get('forbid_subbrf_farm_p2', False)}`"
     )
     lines.append(
@@ -2797,6 +2963,32 @@ def render_markdown_scorecard(report: Dict[str, Any]) -> str:
             f"{_fmt_opt(t.get('peak_30_plus_r18'), '.2f')} | {_fmt_opt(t.get('peak_42_brf_r22'), '.2f')} | "
             f"{sd_str} | {pf_str} | {t['smfc_per_g']:.2f} | {t['gz_per_g']:.2f} | "
             f"{t['avg_round']:.1f} ({t['r18_pct']:.0f}%/{t['r22_pct']:.0f}%) |"
+        )
+    lines.append("")
+    lines.append("### M1b. Full Farm Upgrade Breakdown (Per-Game Means)")
+    lines.append("")
+    lines.append(
+        "| Scope | `0-0->1-0` | `1-0->2-0` | `2-0->3-0` | `3-0->4-0` | "
+        "Wasted `0-1/1-1` | Wasted `2-1/3-1` | Stranded `x-1`% | "
+        "VB `x-2` | Bank `x-3` | BIA `x-4` | CollectBank (Fill%) | BRF `4-1` | BRF `4-2` |"
+    )
+    lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: |")
+    for r_label, t in m1_rows:
+        if t.get("games", 0) == 0:
+            continue
+        cb_fill_s = (
+            f"{t['collect_bank_cnt']:.2f} ({100.0 * t['collect_bank_mean_fill']:.0f}%)"
+            if t.get("collect_bank_mean_fill") is not None
+            else f"{t.get('collect_bank_cnt', 0.0):.2f} (N/A)"
+        )
+        lines.append(
+            f"| **{r_label}** | {t.get('upg_f_00_10', 0.0):.2f} | {t.get('upg_f_10_20', 0.0):.2f} | "
+            f"{t.get('upg_f_20_30', 0.0):.2f} | {t.get('upg_f_30_40', 0.0):.2f} | "
+            f"{t.get('upg_f_wasted_01_11', 0.0):.2f} | {t.get('upg_f_wasted_21_31', 0.0):.2f} | "
+            f"{100.0 * float(t.get('stranded_x1_frac', 0.0)):.1f}% | "
+            f"{t.get('upg_f_vb_x2', 0.0):.2f} | {t.get('upg_f_bank_x3', 0.0):.2f} | "
+            f"{t.get('upg_f_bia_x4', 0.0):.2f} | {cb_fill_s} | "
+            f"{t.get('upg_f_brf_41', 0.0):.2f} | {t.get('upg_f_brf_42', 0.0):.2f} |"
         )
     lines.append("")
     lines.append(
@@ -3033,7 +3225,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     bias_info = inspect_place_farm_bias(subject.model)
     _log(
-        f"Loaded '{subject.label}' | arch={subject.meta['spatial_arch']} obs_dim={subject.meta['obs_dim']} "
+        f"Loaded '{subject.label}' | arch={subject.meta['spatial_arch']} tower_enc={subject.meta.get('tower_encoder_mode', 'flat')} obs_dim={subject.meta['obs_dim']} "
         f"map_summary_dim={subject.meta['map_summary_dim']} ep_locked={subject.meta['has_ep_locked_feature']} "
         f"wait1_only={subject.meta['wait1_only']} disable_reserve={subject.meta['disable_reserve']} "
         f"forbid_subbrf_farm_p2={subject.meta['forbid_subbrf_farm_p2']} "

@@ -397,6 +397,7 @@ def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "")
         "tag": str(tag),
         "arch": str(ckpt.get("arch", "v5_dfa_gru")),
         "spatial_arch": str(getattr(model, "spatial_arch", ckpt.get("spatial_arch", "oracle_ptr"))),
+        "tower_encoder_mode": str(getattr(model, "tower_encoder_mode", ckpt.get("tower_encoder_mode", "flat"))),
         "obs_dim": int(getattr(model, "obs_dim", ckpt.get("obs_dim", int(btdb_env.V5_OBS_DIM)))),
         "num_types": int(getattr(model, "num_types", ckpt.get("num_types", 51))),
         "z_dim": int(getattr(model, "z_dim", ckpt.get("z_dim", 4))),
