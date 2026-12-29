@@ -109,6 +109,33 @@ STAGE11_KEEP_EXPLOITERS: Tuple[str, ...] = (
     "exp_farm7_cross",
 )
 
+# Default Stage-12 Active LP Core seed categories (17 agents out of 25)
+STAGE12_KEEP_FARMING_MAINS: Tuple[str, ...] = (
+    "farm_s11_flagship",
+    "farm_s11_aggro_tempo",
+    "farm_s11_wB",
+    "farm_s10_wB",
+    "farm_s5_jugg_def",
+)
+
+STAGE12_KEEP_ANCHOR_MAINS: Tuple[str, ...] = (
+    "offside_s11_jugg_defender",
+    "offside_s10_defender",
+    "r17_s1_gen",
+    "r16_s6_counter_b",
+)
+
+STAGE12_KEEP_EXPLOITERS: Tuple[str, ...] = (
+    "exp_farm11_self",
+    "exp_farm11_cross",
+    "exp_farm10_self",
+    "exp_farm10_cross",
+    "exp_farm9_self",
+    "exp_farm8_cross",
+    "exp_farm7_self",
+    "exp_farm7_cross",
+)
+
 MINIMAX_LP_VARIANTS: Tuple[str, ...] = (
     "all_main_lp",
     "all_mains_ge75_farm_lp",
@@ -267,7 +294,7 @@ def _solve_canonical_deploy_75_80_lp(
     A_eq[:na, :ns] = -M_AS
     A_eq[:na, ns] = 1.0
     A_eq[:na, ns + 1 : ns + 1 + na] = -np.eye(na, dtype=np.float64)
-    b_eq[:na] = 2.0 - base_att
+    b_eq[:na] = 2.0 + base_att
 
     A_eq[na, :ns] = 1.0
     b_eq[na] = max(0.0, rem_sum)
@@ -805,6 +832,7 @@ def _categorize_kept(
     anchor_seed: Set[str],
     exp_seed: Set[str],
     restored_names: Set[str],
+    force_keep_names: Optional[Set[str]] = None,
 ) -> str:
     if name in restored_names:
         return "restored_for_lossless_lp"
@@ -814,6 +842,8 @@ def _categorize_kept(
         return "orthogonal_0farm_anchor_main"
     if name in exp_seed:
         return "active_top_exploiter"
+    if force_keep_names and name in force_keep_names:
+        return "force_kept"
     return "farming_main" if _is_farming_main(name, role) else role
 
 
@@ -867,6 +897,7 @@ def build_active_lp_core_manifest(
     keep_farming_mains: Optional[Sequence[str]] = None,
     keep_anchor_mains: Optional[Sequence[str]] = None,
     keep_exploiters: Optional[Sequence[str]] = None,
+    force_keep: Optional[Sequence[str]] = None,
     canonical_defender: Optional[str] = None,
     require_unmasked: bool = False,
     tol_pp: float = 1e-6,
@@ -882,19 +913,41 @@ def build_active_lp_core_manifest(
     meta = data["meta"]
     canon_def = canonical_defender if canonical_defender is not None else data.get("canonical_defender")
 
+    is_s11_plus = any(nm.startswith("farm_s11_") for nm in full_names)
     is_s10_plus = any(nm.startswith("farm_s10_") for nm in full_names)
     if keep_farming_mains is None:
-        keep_farming_mains = STAGE11_KEEP_FARMING_MAINS if is_s10_plus else DEFAULT_KEEP_FARMING_MAINS
+        if is_s11_plus:
+            keep_farming_mains = STAGE12_KEEP_FARMING_MAINS
+        elif is_s10_plus:
+            keep_farming_mains = STAGE11_KEEP_FARMING_MAINS
+        else:
+            keep_farming_mains = DEFAULT_KEEP_FARMING_MAINS
     if keep_anchor_mains is None:
-        keep_anchor_mains = STAGE11_KEEP_ANCHOR_MAINS if is_s10_plus else DEFAULT_KEEP_ANCHOR_MAINS
+        if is_s11_plus:
+            keep_anchor_mains = STAGE12_KEEP_ANCHOR_MAINS
+        elif is_s10_plus:
+            keep_anchor_mains = STAGE11_KEEP_ANCHOR_MAINS
+        else:
+            keep_anchor_mains = DEFAULT_KEEP_ANCHOR_MAINS
     if keep_exploiters is None:
-        keep_exploiters = STAGE11_KEEP_EXPLOITERS if is_s10_plus else DEFAULT_KEEP_EXPLOITERS
+        if is_s11_plus:
+            keep_exploiters = STAGE12_KEEP_EXPLOITERS
+        elif is_s10_plus:
+            keep_exploiters = STAGE11_KEEP_EXPLOITERS
+        else:
+            keep_exploiters = DEFAULT_KEEP_EXPLOITERS
 
     full_set = set(full_names)
     farming_keep = [nm for nm in keep_farming_mains if nm in full_set]
     anchor_keep = [nm for nm in keep_anchor_mains if nm in full_set]
     exp_keep = [nm for nm in keep_exploiters if nm in full_set]
-    seed_keep = list(dict.fromkeys(farming_keep + anchor_keep + exp_keep))
+    extra_force_keep: List[str] = []
+    if force_keep:
+        unknown_force = [nm for nm in force_keep if nm not in full_set]
+        if unknown_force:
+            raise ValueError(f"--force-keep agents not in payoff matrix: {unknown_force}")
+        extra_force_keep = list(dict.fromkeys(force_keep))
+    seed_keep = list(dict.fromkeys(farming_keep + anchor_keep + exp_keep + extra_force_keep))
 
     res = prune_to_lossless_core(data, seed_keep, tol_pp=tol_pp, canonical_defender=canon_def)
     core_names: List[str] = res["core_names"]
@@ -954,6 +1007,7 @@ def build_active_lp_core_manifest(
     farming_seed_set = set(farming_keep)
     anchor_seed_set = set(anchor_keep)
     exp_seed_set = set(exp_keep)
+    force_keep_set = set(extra_force_keep)
     restored_set = {r["name"] for r in restored}
 
     kept_agents: List[Dict[str, Any]] = []
@@ -963,7 +1017,7 @@ def build_active_lp_core_manifest(
                 "name": nm,
                 "role": roles[nm],
                 "category": _categorize_kept(
-                    nm, roles[nm], farming_seed_set, anchor_seed_set, exp_seed_set, restored_set
+                    nm, roles[nm], farming_seed_set, anchor_seed_set, exp_seed_set, restored_set, force_keep_set
                 ),
                 "is_farming_main": _is_farming_main(nm, roles[nm]),
                 "is_vetted_farming": nm in vetted_pool,
@@ -1085,6 +1139,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Seed active/top exploiters to retain in the active LP core (auto-selected if omitted)",
     )
     p.add_argument(
+        "--force-keep",
+        nargs="+",
+        default=None,
+        help="Additional agent names to force-keep in the active LP core (e.g. exp_farm7_self)",
+    )
+    p.add_argument(
         "--canonical-defender",
         default=None,
         help="Optional canonical defender name for Canonical [75-80%%]F LP (auto-detected if omitted)",
@@ -1116,6 +1176,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         keep_farming_mains=args.keep_farming_mains,
         keep_anchor_mains=args.keep_anchor_mains,
         keep_exploiters=args.keep_exploiters,
+        force_keep=args.force_keep,
         canonical_defender=args.canonical_defender,
         require_unmasked=bool(args.require_unmasked),
         tol_pp=float(args.tol_pp),
