@@ -1404,6 +1404,129 @@ def configure_env_wait1_only(
     return w1_p0, w1_p0
 
 
+_BIT_MASKS_24_CACHE: Dict[torch.device, torch.Tensor] = {}
+
+
+def _get_bit_masks_24_cached(device: torch.device) -> torch.Tensor:
+    cached = _BIT_MASKS_24_CACHE.get(device)
+    if cached is not None:
+        return cached
+    bm = _make_bit_masks_24(device)
+    _BIT_MASKS_24_CACHE[device] = bm
+    return bm
+
+
+def configure_env_forbid_subbrf_farm_p2(
+    env: Any,
+    learner_forbid: bool,
+    league_forbid_list: Sequence[bool],
+    n_pfsp: int = 0,
+) -> Tuple[bool, bool]:
+    """
+    Configures P0/P1 `forbid_subbrf_farm_p2` mode on `env` and returns
+    `(forbid_subbrf_p0, forbid_subbrf_p1_rust)`.
+      - If `learner_forbid` is True:
+        - When `n_pfsp > 0`, at least one loaded league opponent has `forbid=False`,
+          and `env` supports `set_forbid_subbrf_farm_p2_split`, calls
+          `env.set_forbid_subbrf_farm_p2_split(True, False)` and returns `(True, False)`
+          so `forbid=False` PFSP opponents keep full Path-2 legality while P0, SelfPlay P1,
+          and `forbid=True` PFSP slots are strictly masked.
+        - Otherwise calls `env.set_forbid_subbrf_farm_p2(True)` (if supported) and returns
+          `(True, True)`.
+      - If `learner_forbid` is False:
+        - Keeps Rust `(p0=False, p1=False)` and returns `(False, False)` so Python applies
+          per-slot GPU masking ONLY for `forbid=True` PFSP opponents (e.g., exploiters
+          running freely against `forbid_subbrf_farm_p2=True` farming defenders).
+    """
+    f_p0 = bool(learner_forbid)
+    n_f_true = sum(1 for f in league_forbid_list if bool(f))
+    n_f_false = sum(1 for f in league_forbid_list if not bool(f))
+    if f_p0:
+        if int(n_pfsp) > 0 and n_f_false > 0 and hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+            env.set_forbid_subbrf_farm_p2_split(True, False)
+            print(
+                f"[forbid_subbrf_farm_p2] split=(p0=True, p1=False) active: "
+                f"{n_f_true} forbid=True opps, {n_f_false} forbid=False opps "
+                f"(SelfPlay P1 & forbid=True PFSP slots masked on GPU)",
+                flush=True,
+            )
+            return True, False
+        if hasattr(env, "set_forbid_subbrf_farm_p2"):
+            env.set_forbid_subbrf_farm_p2(True)
+            return True, True
+        if hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+            env.set_forbid_subbrf_farm_p2_split(True, True)
+            return True, True
+        return True, False
+    if hasattr(env, "set_forbid_subbrf_farm_p2"):
+        env.set_forbid_subbrf_farm_p2(False)
+    elif hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+        env.set_forbid_subbrf_farm_p2_split(False, False)
+    if int(n_pfsp) > 0 and n_f_true > 0:
+        print(
+            f"[forbid_subbrf_farm_p2] learner=False, p1_rust=False: "
+            f"{n_f_true} forbid=True opps, {n_f_false} forbid=False opps "
+            f"(forbid=True PFSP slots masked on GPU)",
+            flush=True,
+        )
+    return False, False
+
+
+def apply_subbrf_farm_p2_mask_gpu(
+    tm: torch.Tensor,
+    pm_p2_bits: torch.Tensor,
+    pm_res_p2_bits: torch.Tensor,
+    obs_priv: torch.Tensor,
+    row_enable_mask: Optional[torch.Tensor] = None,
+    *,
+    bit_masks_24: Optional[torch.Tensor] = None,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """
+    Static-shape, CUDA-Graph-safe GPU mask removing `UpgradeP2` (type 7 / ptr col 1) and
+    `ReserveUpgradeP2` (type 19 / ptr col 13) legality for own BananaFarm slots strictly
+    below BRF (`path1 < 4`), while preserving `4-0`/`4-1` BRFs, Dart/Ace towers, and all
+    rows where `row_enable_mask` is False.
+
+    Returns `(tm_out, new_pm_p2_bits, new_pm_res_p2_bits)`.
+    """
+    subbrf = detect_sub_brf_farm_slots(obs_priv)  # (B, 24) bool
+    bm24 = bit_masks_24 if bit_masks_24 is not None else _get_bit_masks_24_cached(tm.device)
+    subbrf_bits = (subbrf.to(torch.int32) * bm24.view(1, NUM_TOWER_SLOTS)).sum(dim=-1, dtype=torch.int32)
+    keep_mask = ~subbrf_bits
+
+    cleared_p2 = pm_p2_bits & keep_mask
+    cleared_res_p2 = pm_res_p2_bits & keep_mask
+    tm_out = tm.clone()
+
+    if row_enable_mask is None:
+        new_p2 = cleared_p2
+        new_res_p2 = cleared_res_p2
+        tm_out[:, 7] = tm_out[:, 7] & (new_p2 != 0)
+        tm_out[:, 19] = tm_out[:, 19] & (new_res_p2 != 0)
+    else:
+        en = row_enable_mask.to(dtype=torch.bool, device=tm.device)
+        if en.ndim == 0:
+            en = en.expand(tm.shape[0])
+        new_p2 = torch.where(en, cleared_p2, pm_p2_bits)
+        new_res_p2 = torch.where(en, cleared_res_p2, pm_res_p2_bits)
+        tm_out[:, 7] = torch.where(en, tm_out[:, 7] & (new_p2 != 0), tm_out[:, 7])
+        tm_out[:, 19] = torch.where(en, tm_out[:, 19] & (new_res_p2 != 0), tm_out[:, 19])
+
+    return tm_out, new_p2, new_res_p2
+
+
+def _replace_pm_p2_cols(
+    pm: torch.Tensor,
+    new_p2: torch.Tensor,
+    new_res_p2: torch.Tensor,
+) -> torch.Tensor:
+    """Returns a cloned `(B, V5_NUM_PTR_TYPES)` int32 ptr-mask tensor with cols 1 & 13 replaced."""
+    pm_out = pm.clone()
+    pm_out[:, 1] = new_p2
+    pm_out[:, 13] = new_res_p2
+    return pm_out
+
+
 def build_pfsp_slot_tmask_and(
     *,
     forbid_farm: bool,
@@ -2371,6 +2494,7 @@ def save_v5_checkpoint(
         "sim_hash": sim_hash,
         "sim_physics_version": str(getattr(btdb_env, "SIM_PHYSICS_VERSION", "unknown")),
         "v5_mask_version": V5_MASK_VERSION,
+        "forbid_subbrf_farm_p2": False,
         "update": int(update),
         "total_steps": int(total_steps),
     }
@@ -2380,6 +2504,7 @@ def save_v5_checkpoint(
         payload["opt_critic"] = opt_critic.state_dict()
     if extra:
         payload.update(extra)
+    payload["forbid_subbrf_farm_p2"] = bool(payload.get("forbid_subbrf_farm_p2", False))
     tmp = str(p) + ".tmp"
     torch.save(payload, tmp)
     os.replace(tmp, str(p))
@@ -3245,6 +3370,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     )
     disable_reserve = bool(getattr(args, "disable_reserve", True)) and (not bool(getattr(args, "enable_reserve", False)))
     wait1_only = bool(getattr(args, "wait1_only", True)) and (not bool(getattr(args, "enable_multi_wait", False)))
+    forbid_subbrf_farm_p2 = bool(getattr(args, "forbid_subbrf_farm_p2", False))
     env.set_disable_reserve(disable_reserve)
     sim_hash_val = str(env.sim_hash())
     allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
@@ -3300,6 +3426,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         )
         env_v4.set_disable_reserve(disable_reserve)
         env_v4.set_wait1_only(wait1_only)
+        if forbid_subbrf_farm_p2 and hasattr(env_v4, "set_forbid_subbrf_farm_p2"):
+            env_v4.set_forbid_subbrf_farm_p2(True)
         if str(env_v4.sim_hash()) != sim_hash_val:
             raise RuntimeError(f"env_v4 sim_hash mismatch: {env_v4.sim_hash()} != {sim_hash_val}")
 
@@ -3638,6 +3766,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_names: List[str] = []
     league_z_roles: List[str] = []
     league_forbid_farm: List[bool] = []
+    league_forbid_subbrf_farm_p2: List[bool] = []
     league_disable_reserve: List[bool] = []
     league_wait1_only: List[bool] = []
     league_wins: List[float] = []
@@ -3717,6 +3846,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 ck_z = ""
             league_z_roles.append(ck_z)
             league_forbid_farm.append(bool(ck.get("forbid_farm", False)))
+            league_forbid_subbrf_farm_p2.append(bool(ck.get("forbid_subbrf_farm_p2", False)))
             league_disable_reserve.append(bool(ck.get("disable_reserve", False)))
             league_wait1_only.append(bool(ck.get("wait1_only", False)))
             league_wins.append(0.0)
@@ -3733,6 +3863,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
     dual_sp = bool(args.dual_selfplay) and (not args.no_dual_selfplay) and (args.shaping == 0.0) and (n_sp > 0)
     L = N + (n_sp if dual_sp else 0)
     wait1_only, wait1_only_p1 = configure_env_wait1_only(env, wait1_only, league_wait1_only, n_pfsp=n_pfsp)
+    forbid_subbrf_farm_p2, forbid_subbrf_p1_rust = configure_env_forbid_subbrf_farm_p2(
+        env, forbid_subbrf_farm_p2, league_forbid_subbrf_farm_p2, n_pfsp=n_pfsp
+    )
 
     # Simultaneous K_sim-slot PFSP opponent models with fixed contiguous env slices
     k_sim = resolve_pfsp_k_sim(int(getattr(args, "pfsp_k_sim", 4)), n_pfsp)
@@ -3740,6 +3873,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     opp_slots: List[Optional[V5DFAGruPolicy]] = [None] * k_sim
     opp_static_keys: List[Optional[torch.Tensor]] = [None] * k_sim
     pfsp_slot_tmask_and = torch.ones((max(1, k_sim), V5_NUM_TYPES), dtype=torch.bool, device=device)
+    pfsp_slot_forbid_subbrf = torch.zeros((max(1, k_sim),), dtype=torch.bool, device=device)
     pfsp_slot_z = (
         torch.zeros((max(1, k_sim), model.z_dim), dtype=amp_dtype, device=device)
         if model.z_dim > 0
@@ -3788,6 +3922,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     opp_static_keys[slot_i].copy_(k_new)
         # Update static per-slot mask & z in-place (fixed GPU addresses for CUDA Graphs!)
         opp_ff = league_forbid_farm[league_idx] if (0 <= league_idx < len(league_forbid_farm)) else False
+        opp_fsb = (
+            league_forbid_subbrf_farm_p2[league_idx]
+            if (0 <= league_idx < len(league_forbid_subbrf_farm_p2))
+            else False
+        )
         opp_dr = league_disable_reserve[league_idx] if (0 <= league_idx < len(league_disable_reserve)) else False
         opp_w1 = league_wait1_only[league_idx] if (0 <= league_idx < len(league_wait1_only)) else False
         tm_row = build_pfsp_slot_tmask_and(
@@ -3797,6 +3936,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             device=device,
         )
         pfsp_slot_tmask_and[slot_i].copy_(tm_row)
+        pfsp_slot_forbid_subbrf[slot_i].fill_(bool(opp_fsb))
         if pfsp_slot_z is not None:
             opp_z_role = league_z_roles[league_idx] if (0 <= league_idx < len(league_z_roles)) else ""
             if opp_z_role and opp_z_role in STRATEGY_Z_MAP:
@@ -4427,6 +4567,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         g_rst_v4 = torch.zeros((N_v4,), dtype=torch.bool, device=device) if use_v4_sparring else None
 
         # Pre-allocated static outputs shared between main graph and PFSP graphs
+        g_obs1_priv_all = torch.zeros((n_ext, model_obs_dim), dtype=amp_dtype, device=device) if n_ext > 0 else None
         g_obs1_act_all = torch.zeros((n_ext, model_obs_dim), dtype=amp_dtype, device=device) if n_ext > 0 else None
         g_mi1_all = torch.zeros((n_ext,), dtype=torch.int64, device=device) if n_ext > 0 else None
         g_aw1_all = torch.ones((n_ext,), dtype=torch.bool, device=device) if n_ext > 0 else None
@@ -4503,6 +4644,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if g_eplk_v5 is not None
                     else obs1_base
                 )
+                g_obs1_priv_all.copy_(obs1_priv)
                 g_obs1_act_all.copy_(apply_sim2real_obs_mask(obs1_priv, sim2real_mask))
                 g_mi1_all.copy_(g_mi0.index_select(0, ext_p1_idx_gpu))
                 if not wait1_only_p1:
@@ -4532,7 +4674,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if wait1_only:
                     g_learn_tm[N:L, 1:3] = False
                 g_learn_mi[N:L].copy_(g_mi1_all[:n_sp])
-                pm_parts.append(g_pm1[:n_sp])
+                pm1_sp = g_pm1[:n_sp]
+                if forbid_subbrf_farm_p2 and (not forbid_subbrf_p1_rust):
+                    tm_sp_m, p2_sp_m, rp2_sp_m = apply_subbrf_farm_p2_mask_gpu(
+                        g_learn_tm[N:L],
+                        pm1_sp[:, 1],
+                        pm1_sp[:, 13],
+                        obs1_priv[:n_sp],
+                        bit_masks_24=bit_masks_24,
+                    )
+                    g_learn_tm[N:L].copy_(tm_sp_m)
+                    pm1_sp = _replace_pm_p2_cols(pm1_sp, p2_sp_m, rp2_sp_m)
+                pm_parts.append(pm1_sp)
                 pb_parts.append(g_pb1[:n_sp])
                 aw_parts.append(g_aw1_all[:n_sp])
             if forbid_farm:
@@ -4585,12 +4738,23 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if (forbid_farm or wait1_only)
                     else g_tm1[:n_sp]
                 )
+                pm_sp_in = g_pm1[:n_sp]
+                if forbid_subbrf_farm_p2 and (not forbid_subbrf_p1_rust):
+                    assert obs1_priv is not None
+                    tm_sp_in, p2_sp_in, rp2_sp_in = apply_subbrf_farm_p2_mask_gpu(
+                        tm_sp_in,
+                        pm_sp_in[:, 1],
+                        pm_sp_in[:, 13],
+                        obs1_priv[:n_sp],
+                        bit_masks_24=bit_masks_24,
+                    )
+                    pm_sp_in = _replace_pm_p2_cols(pm_sp_in, p2_sp_in, rp2_sp_in)
                 at_s, a1_s, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
                     pol_inf,
                     g_obs1_act_all[:n_sp],
                     None,
                     tm_sp_in,
-                    g_pm1[:n_sp],
+                    pm_sp_in,
                     g_pb1[:n_sp],
                     g_mi1_all[:n_sp],
                     g_aw1_all[:n_sp],
@@ -4774,12 +4938,23 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             if (forbid_farm or wait1_only)
                             else g_tm1[n_sp:n_ext]
                         )
+                        pm_fb = g_pm1[n_sp:n_ext]
+                        if forbid_subbrf_farm_p2 and (not forbid_subbrf_p1_rust):
+                            assert g_obs1_priv_all is not None
+                            tm_fb, p2_fb, rp2_fb = apply_subbrf_farm_p2_mask_gpu(
+                                tm_fb,
+                                pm_fb[:, 1],
+                                pm_fb[:, 13],
+                                g_obs1_priv_all[n_sp:n_ext],
+                                bit_masks_24=bit_masks_24,
+                            )
+                            pm_fb = _replace_pm_p2_cols(pm_fb, p2_fb, rp2_fb)
                         at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
                             pol_inf,
                             g_obs1_act_all[n_sp:n_ext],
                             None,
                             tm_fb,
-                            g_pm1[n_sp:n_ext],
+                            pm_fb,
                             g_pb1[n_sp:n_ext],
                             g_mi1_all[n_sp:n_ext],
                             g_aw1_all[n_sp:n_ext],
@@ -4816,13 +4991,25 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     g_hi = n_sp + hi_s
                     n_s = hi_s - lo_s
                     tm_s = g_tm1[g_lo:g_hi] & pfsp_slot_tmask_and[s_i]
+                    pm_s = g_pm1[g_lo:g_hi]
+                    if not forbid_subbrf_p1_rust:
+                        assert g_obs1_priv_all is not None
+                        tm_s, p2_s, rp2_s = apply_subbrf_farm_p2_mask_gpu(
+                            tm_s,
+                            pm_s[:, 1],
+                            pm_s[:, 13],
+                            g_obs1_priv_all[g_lo:g_hi],
+                            pfsp_slot_forbid_subbrf[s_i],
+                            bit_masks_24=bit_masks_24,
+                        )
+                        pm_s = _replace_pm_p2_cols(pm_s, p2_s, rp2_s)
                     z_s = pfsp_slot_z[s_i].unsqueeze(0).expand(n_s, -1) if pfsp_slot_z is not None else None
                     at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
                         m_opp,
                         g_obs1_act_all[g_lo:g_hi],
                         None,
                         tm_s,
-                        g_pm1[g_lo:g_hi],
+                        pm_s,
                         g_pb1[g_lo:g_hi],
                         g_mi1_all[g_lo:g_hi],
                         g_aw1_all[g_lo:g_hi],
@@ -4969,7 +5156,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     print(
         f"[V5-PPO] arch={place_mode} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim}), L={L}) "
         f"| T={T} (T_cap={T_cap}) | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
-        f"| z={strat_z_mode} forbid_farm={forbid_farm} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
+        f"| z={strat_z_mode} forbid_farm={forbid_farm} forbid_subbrf_farm_p2={forbid_subbrf_farm_p2} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
         f"| sim_hash={sim_hash_val[:12]} | device={device}",
         flush=True,
@@ -6186,6 +6373,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 if (forbid_farm or wait1_only)
                                 else tm1_all[:n_sp]
                             )
+                            pm1_sp = pm1_all[:n_sp]
+                            if forbid_subbrf_farm_p2 and (not forbid_subbrf_p1_rust):
+                                tm1_sp, p2_sp_e, rp2_sp_e = apply_subbrf_farm_p2_mask_gpu(
+                                    tm1_sp,
+                                    pm1_sp[:, 1],
+                                    pm1_sp[:, 13],
+                                    obs1_priv_all[:n_sp],
+                                    bit_masks_24=bit_masks_24,
+                                )
+                                pm1_sp = _replace_pm_p2_cols(pm1_sp, p2_sp_e, rp2_sp_e)
                             if dual_sp and z_learner is not None:
                                 z_p1_sp = z_learner[N:L]
                             elif z_learner is not None:
@@ -6200,7 +6397,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 obs_actor_gpu=obs1_act_all[:n_sp],
                                 obs_priv_gpu=obs1_priv_all[:n_sp] if dual_sp else None,
                                 tmask_gpu=tm1_sp,
-                                pmask_gpu=pm1_all[:n_sp],
+                                pmask_gpu=pm1_sp,
                                 place_bits_gpu=pb1_all[:n_sp],
                                 map_ids_gpu=mi1_all[:n_sp],
                                 awake_mask_gpu=None if wait1_only else aw1_in_all_gpu[:n_sp],
@@ -6256,7 +6453,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             obs1_act_all[:n_sp],
                                             obs1_priv_all[:n_sp],
                                             tm1_sp,
-                                            pm1_all[:n_sp, 1],
+                                            pm1_sp[:, 1],
                                             bit_masks_24,
                                             use_cuda_amp=use_cuda,
                                             amp_dtype=amp_dtype,
@@ -6277,7 +6474,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 buf_tmask[t, N:L].copy_(tm1_sp)
                                 buf_ptr_bits[t, N:L].copy_(out1_sp["ptr_bits_sel"])
                                 if buf_p2_ptr_bits is not None:
-                                    buf_p2_ptr_bits[t, N:L].copy_(pm1_all[:n_sp, 1])
+                                    buf_p2_ptr_bits[t, N:L].copy_(pm1_sp[:, 1])
                                 buf_place_bits[t, N:L].copy_(out1_sp["place_bits_sel"])
                                 if buf_micro_bits is not None:
                                     buf_micro_bits[t, N:L].copy_(out1_sp["micro_bits_sel"])
@@ -6311,6 +6508,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     wait1_only=wait1_only,
                                     inplace=True,
                                 )
+                                pm_pf_fb = pm1_all.index_select(0, pfsp_idx_t)
+                                if forbid_subbrf_farm_p2 and (not forbid_subbrf_p1_rust):
+                                    tm_pf_fb, p2_fb_e, rp2_fb_e = apply_subbrf_farm_p2_mask_gpu(
+                                        tm_pf_fb,
+                                        pm_pf_fb[:, 1],
+                                        pm_pf_fb[:, 13],
+                                        obs1_priv_all.index_select(0, pfsp_idx_t),
+                                        bit_masks_24=bit_masks_24,
+                                    )
+                                    pm_pf_fb = _replace_pm_p2_cols(pm_pf_fb, p2_fb_e, rp2_fb_e)
                                 out_opp = act_v5_batch(
                                     model=pol_inf,
                                     env=env,
@@ -6319,7 +6526,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     obs_actor_gpu=obs1_act_all.index_select(0, pfsp_idx_t),
                                     obs_priv_gpu=None,
                                     tmask_gpu=tm_pf_fb,
-                                    pmask_gpu=pm1_all.index_select(0, pfsp_idx_t),
+                                    pmask_gpu=pm_pf_fb,
                                     place_bits_gpu=pb1_all.index_select(0, pfsp_idx_t),
                                     map_ids_gpu=mi1_all.index_select(0, pfsp_idx_t),
                                     awake_mask_gpu=None if wait1_only_p1 else aw1_in_all_gpu.index_select(0, pfsp_idx_t),
@@ -6353,6 +6560,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     opp_li = slot_active_idx[s_i]
                                     opp_z_role = league_z_roles[opp_li] if (0 <= opp_li < len(league_z_roles)) else ""
                                     opp_ff = league_forbid_farm[opp_li] if (0 <= opp_li < len(league_forbid_farm)) else False
+                                    opp_fsb = (
+                                        league_forbid_subbrf_farm_p2[opp_li]
+                                        if (0 <= opp_li < len(league_forbid_subbrf_farm_p2))
+                                        else False
+                                    )
                                     opp_dr = league_disable_reserve[opp_li] if (0 <= opp_li < len(league_disable_reserve)) else False
                                     opp_w1 = league_wait1_only[opp_li] if (0 <= opp_li < len(league_wait1_only)) else False
                                     tm_opp_sel = tm1_all[g_lo:g_hi].clone()
@@ -6363,6 +6575,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         tm_opp_sel[:, 18:24] = False
                                     if opp_w1:
                                         tm_opp_sel[:, 1:3] = False
+                                    pm_opp_sel = pm1_all[g_lo:g_hi]
+                                    if opp_fsb and (not forbid_subbrf_p1_rust):
+                                        tm_opp_sel, p2_opp_e, rp2_opp_e = apply_subbrf_farm_p2_mask_gpu(
+                                            tm_opp_sel,
+                                            pm_opp_sel[:, 1],
+                                            pm_opp_sel[:, 13],
+                                            obs1_priv_all[g_lo:g_hi],
+                                            bit_masks_24=bit_masks_24,
+                                        )
+                                        pm_opp_sel = _replace_pm_p2_cols(pm_opp_sel, p2_opp_e, rp2_opp_e)
                                     opp_z_g = (
                                         make_strategy_z_tensor(opp_z_role, n_s, opp_m.z_dim, device, amp_dtype)
                                         if (opp_z_role and opp_m.z_dim > 0)
@@ -6376,7 +6598,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         obs_actor_gpu=obs1_act_all[g_lo:g_hi],
                                         obs_priv_gpu=None,
                                         tmask_gpu=tm_opp_sel,
-                                        pmask_gpu=pm1_all[g_lo:g_hi],
+                                        pmask_gpu=pm_opp_sel,
                                         place_bits_gpu=pb1_all[g_lo:g_hi],
                                         map_ids_gpu=mi1_all[g_lo:g_hi],
                                         awake_mask_gpu=None if wait1_only_p1 else aw1_in_all_gpu[g_lo:g_hi],
@@ -7226,6 +7448,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 )
             search_env.set_disable_reserve(disable_reserve)
             search_env.set_wait1_only(wait1_only)
+            if forbid_subbrf_farm_p2 and hasattr(search_env, "set_forbid_subbrf_farm_p2"):
+                search_env.set_forbid_subbrf_farm_p2(True)
             _sync_bf16_copy(model, pol_inf)
             ds_search = run_counterfactual_search(
                 roots_batch, pol_inf,
@@ -7270,6 +7494,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     "tag": f"cycle_{cyc_idx}",
                     "strategy_z": strat_z_mode,
                     "forbid_farm": forbid_farm,
+                    "forbid_subbrf_farm_p2": bool(forbid_subbrf_farm_p2),
                     "disable_reserve": disable_reserve,
                     "wait1_only": wait1_only,
                 },
@@ -7298,6 +7523,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_names.append(cyc_path.stem)
             league_z_roles.append("uncond" if strat_z_mode == "mix" else strat_z_mode)
             league_forbid_farm.append(forbid_farm)
+            league_forbid_subbrf_farm_p2.append(bool(forbid_subbrf_farm_p2))
             league_disable_reserve.append(disable_reserve)
             league_wait1_only.append(wait1_only)
             league_wins.append(0.0)
@@ -7584,6 +7810,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "tag": args.run_name or place_mode,
                 "strategy_z": strat_z_mode,
                 "forbid_farm": forbid_farm,
+                "forbid_subbrf_farm_p2": bool(forbid_subbrf_farm_p2),
                 "disable_reserve": disable_reserve,
                 "wait1_only": wait1_only,
                 "has_ep_locked_feature": bool(model.has_ep_locked_feature),
@@ -7788,6 +8015,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
+    p.add_argument(
+        "--forbid-subbrf-farm-p2",
+        action="store_true",
+        default=False,
+        help="Hard action mask forbidding UpgradeP2 & ReserveUpgradeP2 on own BananaFarm slots strictly below BRF (path1 < 4); preserves 4-0 -> 4-1 -> 4-2 BRF.",
+    )
     p.add_argument("--disable-reserve", action="store_true", default=True, help="Mask out V5 Reserve actions 18..=23 (default: True)")
     p.add_argument("--enable-reserve", action="store_true", help="Re-enable V5 Reserve actions 18..=23")
     p.add_argument("--wait1-only", action="store_true", default=True, help="Mask out Wait4/Wait12 types 1..=2 for V5-min (default: True)")

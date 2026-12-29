@@ -334,6 +334,7 @@ def load_v5_policy(
     meta["wait1_only"] = bool(meta.get("wait1_only", False))
     meta["disable_reserve"] = bool(meta.get("disable_reserve", False))
     meta["forbid_farm"] = bool(meta.get("forbid_farm", False))
+    meta["forbid_subbrf_farm_p2"] = bool(meta.get("forbid_subbrf_farm_p2", False))
     if label_override:
         meta["label"] = label_override
     else:
@@ -381,6 +382,7 @@ class V5PolicyRunner:
         self._cg_cache: Dict[Tuple[int, bool, bool, bool, bool], _V5OracleSingleGraphRunner] = {}
 
         self.forbid_farm = bool(self.meta.get("forbid_farm", False))
+        self.forbid_subbrf_farm_p2 = bool(self.meta.get("forbid_subbrf_farm_p2", False))
         self.disable_reserve = bool(self.meta.get("disable_reserve", False))
         self.wait1_only = bool(self.meta.get("wait1_only", False))
         self.map_summary_dim = int(getattr(self.model, "map_summary_dim", 0))
@@ -1319,6 +1321,11 @@ def eval_vs_bot(
         env.set_disable_reserve(True)
     if subject.meta.get("wait1_only", False):
         env.set_wait1_only(True)
+    fsb_sub = bool(subject.meta.get("forbid_subbrf_farm_p2", False))
+    if hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+        env.set_forbid_subbrf_farm_p2_split(fsb_sub, False)
+    elif fsb_sub and hasattr(env, "set_forbid_subbrf_farm_p2"):
+        env.set_forbid_subbrf_farm_p2(True)
 
     bm64 = _make_bit_masks_64(device)
     bm24 = _make_bit_masks_24(device)
@@ -1515,6 +1522,11 @@ def eval_self_play(
         env.set_disable_reserve(True)
     if subject.meta.get("wait1_only", False):
         env.set_wait1_only(True)
+    fsb_sub = bool(subject.meta.get("forbid_subbrf_farm_p2", False))
+    if hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+        env.set_forbid_subbrf_farm_p2_split(fsb_sub, fsb_sub)
+    elif fsb_sub and hasattr(env, "set_forbid_subbrf_farm_p2"):
+        env.set_forbid_subbrf_farm_p2(True)
 
     bm64 = _make_bit_masks_64(device)
     bm24 = _make_bit_masks_24(device)
@@ -1884,6 +1896,11 @@ def eval_vs_v4_paired(
             env.set_wait1_only_split(w1_sub if subj_is_p0 else False, False if subj_is_p0 else w1_sub)
         elif w1_sub:
             env.set_wait1_only(True)
+        fsb_sub = bool(subject.meta.get("forbid_subbrf_farm_p2", False))
+        if hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+            env.set_forbid_subbrf_farm_p2_split(fsb_sub if subj_is_p0 else False, False if subj_is_p0 else fsb_sub)
+        elif fsb_sub and hasattr(env, "set_forbid_subbrf_farm_p2"):
+            env.set_forbid_subbrf_farm_p2(True)
 
         if runner is None:
             sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype)
@@ -2173,6 +2190,8 @@ def eval_vs_v5_paired(
     both_dis_res = bool(subject.meta.get("disable_reserve", False)) and bool(opponent.meta.get("disable_reserve", False))
     w1_sub = bool(subject.meta.get("wait1_only", False))
     w1_opp = bool(opponent.meta.get("wait1_only", False))
+    fsb_sub = bool(subject.meta.get("forbid_subbrf_farm_p2", False))
+    fsb_opp = bool(opponent.meta.get("forbid_subbrf_farm_p2", False))
 
     # Pre-allocate pinned host buffers once and reuse across BOTH seat halves
     obs0_pin, obs0_np = _pin_np((eff_batch, V5_OBS_DIM), torch.bfloat16, use_cuda, np.uint16)
@@ -2224,6 +2243,12 @@ def eval_vs_v5_paired(
             env.set_wait1_only_split(w1_p0, w1_p1)
         elif w1_p0 and w1_p1:
             env.set_wait1_only(True)
+        fsb_p0 = fsb_sub if subj_is_p0 else fsb_opp
+        fsb_p1 = fsb_opp if subj_is_p0 else fsb_sub
+        if hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+            env.set_forbid_subbrf_farm_p2_split(fsb_p0, fsb_p1)
+        elif fsb_p0 and fsb_p1 and hasattr(env, "set_forbid_subbrf_farm_p2"):
+            env.set_forbid_subbrf_farm_p2(True)
 
         if run_sub is None or run_opp is None:
             run_sub = V5PolicyRunner(
@@ -2693,7 +2718,7 @@ def render_markdown_scorecard(report: Dict[str, Any]) -> str:
     lines.append(
         f"- **Checkpoint:** `{meta['label']}` (`{meta['path']}`) | **Update:** `{meta['update']}` | "
         f"**Arch:** `{meta['spatial_arch']}` | `obs_dim={meta['obs_dim']}` (`ep_locked={meta['has_ep_locked_feature']}`) | "
-        f"`map_summary_dim={meta['map_summary_dim']}` | `wait1_only={meta['wait1_only']}` | `disable_reserve={meta['disable_reserve']}`"
+        f"`map_summary_dim={meta['map_summary_dim']}` | `wait1_only={meta['wait1_only']}` | `disable_reserve={meta['disable_reserve']}` | `forbid_subbrf_farm_p2={meta.get('forbid_subbrf_farm_p2', False)}`"
     )
     lines.append(
         f"- **PlaceFarm Bias:** `actor_type.bias[4]={bias['bias_place_farm']:+.4f}` "
@@ -3011,6 +3036,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         f"Loaded '{subject.label}' | arch={subject.meta['spatial_arch']} obs_dim={subject.meta['obs_dim']} "
         f"map_summary_dim={subject.meta['map_summary_dim']} ep_locked={subject.meta['has_ep_locked_feature']} "
         f"wait1_only={subject.meta['wait1_only']} disable_reserve={subject.meta['disable_reserve']} "
+        f"forbid_subbrf_farm_p2={subject.meta['forbid_subbrf_farm_p2']} "
         f"bias[4]={bias_info['bias_place_farm']:+.4f} (rank {bias_info['rank_place_farm']}/{bias_info['num_types']})"
     )
 

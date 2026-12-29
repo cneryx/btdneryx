@@ -389,6 +389,7 @@ def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "")
         "label": label,
         "strategy_z": eff_z,
         "forbid_farm": bool(ckpt.get("forbid_farm", False)),
+        "forbid_subbrf_farm_p2": bool(ckpt.get("forbid_subbrf_farm_p2", False)),
         "disable_reserve": bool(ckpt.get("disable_reserve", False)),
         "wait1_only": bool(ckpt.get("wait1_only", False)),
         "has_ep_locked_feature": bool(getattr(model, "has_ep_locked_feature", ckpt.get("has_ep_locked_feature", False))),
@@ -1185,6 +1186,7 @@ def evaluate_v5_vs_bot(
     amp_dtype: Any,
     strategy_z: str = "",
     forbid_farm: bool = False,
+    forbid_subbrf_farm_p2: bool = False,
     disable_reserve: bool = False,
     wait1_only: bool = False,
     seed: int = 0,
@@ -1211,6 +1213,10 @@ def evaluate_v5_vs_bot(
         env.set_disable_reserve(True)
     if wait1_only:
         env.set_wait1_only(True)
+    if hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+        env.set_forbid_subbrf_farm_p2_split(bool(forbid_subbrf_farm_p2), False)
+    elif forbid_subbrf_farm_p2 and hasattr(env, "set_forbid_subbrf_farm_p2"):
+        env.set_forbid_subbrf_farm_p2(True)
 
     bit_masks_64 = _make_bit_masks_64(device)
     bit_masks_24 = _make_bit_masks_24(device)
@@ -1478,6 +1484,8 @@ def evaluate_v5_h2h_half(
     z_p1: str = "",
     forbid_farm_p0: bool = False,
     forbid_farm_p1: bool = False,
+    forbid_subbrf_farm_p2_p0: bool = False,
+    forbid_subbrf_farm_p2_p1: bool = False,
     disable_reserve_p0: bool = False,
     disable_reserve_p1: bool = False,
     wait1_only_p0: bool = False,
@@ -1523,6 +1531,10 @@ def evaluate_v5_h2h_half(
         env.set_wait1_only_split(bool(wait1_only_p0), bool(wait1_only_p1))
     elif wait1_only_p0 and wait1_only_p1:
         env.set_wait1_only(True)
+    if hasattr(env, "set_forbid_subbrf_farm_p2_split"):
+        env.set_forbid_subbrf_farm_p2_split(bool(forbid_subbrf_farm_p2_p0), bool(forbid_subbrf_farm_p2_p1))
+    elif forbid_subbrf_farm_p2_p0 and forbid_subbrf_farm_p2_p1 and hasattr(env, "set_forbid_subbrf_farm_p2"):
+        env.set_forbid_subbrf_farm_p2(True)
 
     bit_masks_64 = _make_bit_masks_64(device)
     bit_masks_24 = _make_bit_masks_24(device)
@@ -1821,6 +1833,8 @@ def evaluate_v5_h2h_pair(
     z_b: str = "",
     forbid_farm_a: bool = False,
     forbid_farm_b: bool = False,
+    forbid_subbrf_farm_p2_a: bool = False,
+    forbid_subbrf_farm_p2_b: bool = False,
     disable_reserve_a: bool = False,
     disable_reserve_b: bool = False,
     wait1_only_a: bool = False,
@@ -1837,6 +1851,7 @@ def evaluate_v5_h2h_pair(
         model_a, model_b, data_dir, map_paths, n_ab, batch_size, frame_skip, max_ticks,
         greedy, sim2real_mask, device, amp_dtype, z_p0=z_a, z_p1=z_b,
         forbid_farm_p0=forbid_farm_a, forbid_farm_p1=forbid_farm_b,
+        forbid_subbrf_farm_p2_p0=forbid_subbrf_farm_p2_a, forbid_subbrf_farm_p2_p1=forbid_subbrf_farm_p2_b,
         disable_reserve_p0=disable_reserve_a, disable_reserve_p1=disable_reserve_b,
         wait1_only_p0=wait1_only_a, wait1_only_p1=wait1_only_b,
         seed=seed_ab,
@@ -1846,6 +1861,7 @@ def evaluate_v5_h2h_pair(
         model_b, model_a, data_dir, map_paths, n_ba, batch_size, frame_skip, max_ticks,
         greedy, sim2real_mask, device, amp_dtype, z_p0=z_b, z_p1=z_a,
         forbid_farm_p0=forbid_farm_b, forbid_farm_p1=forbid_farm_a,
+        forbid_subbrf_farm_p2_p0=forbid_subbrf_farm_p2_b, forbid_subbrf_farm_p2_p1=forbid_subbrf_farm_p2_a,
         disable_reserve_p0=disable_reserve_b, disable_reserve_p1=disable_reserve_a,
         wait1_only_p0=wait1_only_b, wait1_only_p1=wait1_only_a,
         seed=seed_ba,
@@ -2225,6 +2241,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     amp_dtype=amp_dtype,
                     strategy_z=meta.get("strategy_z", ""),
                     forbid_farm=bool(meta.get("forbid_farm", False)),
+                    forbid_subbrf_farm_p2=bool(meta.get("forbid_subbrf_farm_p2", False)),
                     disable_reserve=bool(meta.get("disable_reserve", False)),
                     wait1_only=bool(meta.get("wait1_only", False)),
                     seed=int(args.seed) + idx * 1009,
@@ -2270,6 +2287,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     z_b=metas[j].get("strategy_z", ""),
                     forbid_farm_a=bool(metas[i].get("forbid_farm", False)),
                     forbid_farm_b=bool(metas[j].get("forbid_farm", False)),
+                    forbid_subbrf_farm_p2_a=bool(metas[i].get("forbid_subbrf_farm_p2", False)),
+                    forbid_subbrf_farm_p2_b=bool(metas[j].get("forbid_subbrf_farm_p2", False)),
                     disable_reserve_a=bool(metas[i].get("disable_reserve", False)),
                     disable_reserve_b=bool(metas[j].get("disable_reserve", False)),
                     wait1_only_a=bool(metas[i].get("wait1_only", False)),

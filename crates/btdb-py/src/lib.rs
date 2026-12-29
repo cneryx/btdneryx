@@ -1818,6 +1818,10 @@ pub struct VecOffsideEnv {
     /// When true for player `p`, V5 multi-step Wait4/Wait12 (types 1..=2) are masked out for player `p` (V5-min Wait1-only mode).
     wait1_only_p0: bool,
     wait1_only_p1: bool,
+    /// When true for player `p`, V5 Path-2 upgrades (`UpgradeP2` / `ReserveUpgradeP2`) on Banana Farms
+    /// with `path1 < 4` (`0-0..3-2` sub-BRF Farms) are masked out, while `4-0 -> 4-1 -> 4-2` BRFs stay legal.
+    forbid_subbrf_farm_p2_p0: bool,
+    forbid_subbrf_farm_p2_p1: bool,
     /// Optional rush-lock filter config for Rust scripted bots (0 = disabled).
     rush_lock_until_round: u32,
     rush_lock_send_mask: u64,
@@ -2416,6 +2420,8 @@ impl VecOffsideEnv {
             disable_reserve: false,
             wait1_only_p0: false,
             wait1_only_p1: false,
+            forbid_subbrf_farm_p2_p0: false,
+            forbid_subbrf_farm_p2_p1: false,
             rush_lock_until_round: 0,
             rush_lock_send_mask: 0,
             external_p1_mask,
@@ -2542,6 +2548,42 @@ impl VecOffsideEnv {
     #[getter]
     pub fn wait1_only_p1(&self) -> bool {
         self.wait1_only_p1
+    }
+
+    /// Enables or disables V5 sub-BRF (`path1 < 4`) Banana Farm Path-2 masking for BOTH players.
+    pub fn set_forbid_subbrf_farm_p2(&mut self, forbid: bool) {
+        self.set_forbid_subbrf_farm_p2_split(forbid, forbid);
+    }
+
+    /// Enables or disables V5 sub-BRF (`path1 < 4`) Banana Farm Path-2 masking independently for P0 and P1.
+    pub fn set_forbid_subbrf_farm_p2_split(&mut self, p0: bool, p1: bool) {
+        self.forbid_subbrf_farm_p2_p0 = p0;
+        self.forbid_subbrf_farm_p2_p1 = p1;
+        if p0 || p1 {
+            for slot in &mut self.envs {
+                if p0 {
+                    clear_forbidden_subbrf_farm_p2_intent(slot, 0);
+                }
+                if p1 {
+                    clear_forbidden_subbrf_farm_p2_intent(slot, 1);
+                }
+            }
+        }
+    }
+
+    #[getter]
+    pub fn forbid_subbrf_farm_p2(&self) -> bool {
+        self.forbid_subbrf_farm_p2_p0 && self.forbid_subbrf_farm_p2_p1
+    }
+
+    #[getter]
+    pub fn forbid_subbrf_farm_p2_p0(&self) -> bool {
+        self.forbid_subbrf_farm_p2_p0
+    }
+
+    #[getter]
+    pub fn forbid_subbrf_farm_p2_p1(&self) -> bool {
+        self.forbid_subbrf_farm_p2_p1
     }
 
     /// Configures per-env rush-lock filtering on Rust scripted bots so any locked
@@ -6424,6 +6466,8 @@ impl VecOffsideEnv {
         let disable_reserve = self.disable_reserve;
         let wait1_only_p0 = self.wait1_only_p0;
         let wait1_only_p1 = self.wait1_only_p1;
+        let forbid_subbrf_farm_p2_p0 = self.forbid_subbrf_farm_p2_p0;
+        let forbid_subbrf_farm_p2_p1 = self.forbid_subbrf_farm_p2_p1;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -6550,7 +6594,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only_p0, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                                slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only_p0, forbid_subbrf_farm_p2_p0, tm0_row, pm0_row, cand0_opt, cb0_opt,
                             );
 
                             match p1_out_layout {
@@ -6573,7 +6617,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, forbid_subbrf_farm_p2_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -6596,7 +6640,7 @@ impl VecOffsideEnv {
                                             None
                                         };
                                         write_v5_player_masks(
-                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                            slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, forbid_subbrf_farm_p2_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                                         );
                                         extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                                     } else {
@@ -6773,6 +6817,11 @@ impl VecOffsideEnv {
         let ext_indices = &self.external_p1_indices;
         let disable_reserve = self.disable_reserve;
         let wait1_only = if pi == 0 { self.wait1_only_p0 } else { self.wait1_only_p1 };
+        let forbid_subbrf_farm_p2 = if pi == 0 {
+            self.forbid_subbrf_farm_p2_p0
+        } else {
+            self.forbid_subbrf_farm_p2_p1
+        };
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
 
         py.allow_threads(|| {
@@ -6800,6 +6849,9 @@ impl VecOffsideEnv {
                     &mut tmask_v5,
                     &mut pmask_v5,
                 );
+                if forbid_subbrf_farm_p2 {
+                    apply_forbid_subbrf_farm_p2_mask(&slot.state, pi, &mut tmask_v5, &mut pmask_v5);
+                }
 
                 let at4 = unsafe { at_ptr.read_at(r) }.max(0) as usize;
                 let ac4 = unsafe { ac_ptr.read_at(r) }.max(0) as usize;
@@ -7160,6 +7212,8 @@ impl VecOffsideEnv {
         let disable_reserve = self.disable_reserve;
         let wait1_only_p0 = self.wait1_only_p0;
         let wait1_only_p1 = self.wait1_only_p1;
+        let forbid_subbrf_farm_p2_p0 = self.forbid_subbrf_farm_p2_p0;
+        let forbid_subbrf_farm_p2_p1 = self.forbid_subbrf_farm_p2_p1;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
         let done_counter = AtomicUsize::new(0);
 
@@ -7423,8 +7477,8 @@ impl VecOffsideEnv {
                     let cb0 = if has_cb0 { Some(unsafe { cb0_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }) } else { None };
                     let cb1 = if has_cb1 { Some(unsafe { cb1_ptr.slice_mut(idx * 3 * SPATIAL_WORDS, 3 * SPATIAL_WORDS) }) } else { None };
 
-                    write_v5_player_masks(slot, 0, pmode, cache_post, oracle_post, disable_reserve, wait1_only_p0, tm0_row, pm0_row, c0, cb0);
-                    write_v5_player_masks(slot, 1, pmode, cache_post, oracle_post, disable_reserve, wait1_only_p1, tm1_row, pm1_row, c1, cb1);
+                    write_v5_player_masks(slot, 0, pmode, cache_post, oracle_post, disable_reserve, wait1_only_p0, forbid_subbrf_farm_p2_p0, tm0_row, pm0_row, c0, cb0);
+                    write_v5_player_masks(slot, 1, pmode, cache_post, oracle_post, disable_reserve, wait1_only_p1, forbid_subbrf_farm_p2_p1, tm1_row, pm1_row, c1, cb1);
                     extract_v5_slot_pair_bf16(slot, cache_post, o0_row, Some(o1_row), false);
 
                     unsafe {
@@ -7645,6 +7699,11 @@ impl VecOffsideEnv {
         let ext_indices = &self.external_p1_indices;
         let disable_reserve = self.disable_reserve;
         let wait1_only = if pi == 0 { self.wait1_only_p0 } else { self.wait1_only_p1 };
+        let forbid_subbrf_farm_p2 = if pi == 0 {
+            self.forbid_subbrf_farm_p2_p0
+        } else {
+            self.forbid_subbrf_farm_p2_p1
+        };
 
         let raw_cnt = AtomicUsize::new(0);
         let mapped_cnt = AtomicUsize::new(0);
@@ -7677,6 +7736,9 @@ impl VecOffsideEnv {
                 &mut tmask_v5,
                 &mut pmask_v5,
             );
+            if forbid_subbrf_farm_p2 {
+                apply_forbid_subbrf_farm_p2_mask(&slot.state, pi, &mut tmask_v5, &mut pmask_v5);
+            }
 
             let mut raw_acts = Vec::with_capacity(4);
             teacher.decide_into_with_oracle(&slot.state, pi, oracle_opt, &mut raw_acts);
@@ -7917,6 +7979,8 @@ impl VecOffsideEnv {
         let disable_reserve = self.disable_reserve;
         let wait1_only_p0 = self.wait1_only_p0;
         let wait1_only_p1 = self.wait1_only_p1;
+        let forbid_subbrf_farm_p2_p0 = self.forbid_subbrf_farm_p2_p0;
+        let forbid_subbrf_farm_p2_p1 = self.forbid_subbrf_farm_p2_p1;
         let envs_ptr = SendMutPtr(self.envs.as_mut_ptr());
 
         py.allow_threads(|| {
@@ -7941,7 +8005,7 @@ impl VecOffsideEnv {
                     None
                 };
                 write_v5_player_masks(
-                    slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only_p0, tm0_row, pm0_row, cand0_opt, cb0_opt,
+                    slot, 0, pmode, cache, oracle_opt, disable_reserve, wait1_only_p0, forbid_subbrf_farm_p2_p0, tm0_row, pm0_row, cand0_opt, cb0_opt,
                 );
 
                 let ext_i = slot_to_ext[idx];
@@ -7963,7 +8027,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, forbid_subbrf_farm_p2_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -7986,7 +8050,7 @@ impl VecOffsideEnv {
                                 None
                             };
                             write_v5_player_masks(
-                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
+                                slot, 1, pmode, cache, oracle_opt, disable_reserve, wait1_only_p1, forbid_subbrf_farm_p2_p1, tm1_row, pm1_row, cand1_opt, cb1_opt,
                             );
                             extract_v5_slot_pair_bf16(slot, cache, o0_row, Some(o1_row), p1_compact);
                         } else {
@@ -8537,6 +8601,54 @@ fn process_v5_intent_tick_mixed(
     }
 }
 
+/// Clears any active `ReserveTarget::Upgrade { path: 1 }` targeting a sub-BRF (`path1 < 4`) Banana Farm.
+#[inline]
+fn clear_forbidden_subbrf_farm_p2_intent(slot: &mut EnvSlot, pi: usize) {
+    if let Some(btdb_sim::ReserveTarget::Upgrade {
+        tower_slot,
+        path: 1,
+        ..
+    }) = slot.v5_mdp[pi].reserved_intent
+    {
+        if let Some(t) = slot.state.players[pi].tower_by_slot(tower_slot as usize) {
+            if t.kind == TowerKind::BananaFarm && t.path1 < 4 {
+                slot.v5_mdp[pi].reserved_intent = None;
+            }
+        }
+    }
+}
+
+/// Masks out V5 Path-2 upgrades (`UpgradeP2` = type 7 / `ptr_masks[1]`, and `ReserveUpgradeP2` = type 19 / `ptr_masks[13]`)
+/// on any `TowerKind::BananaFarm` with `path1 < 4` (`0-0..3-2` sub-BRF Farms), while keeping `4-0 -> 4-1 -> 4-2` BRFs
+/// (`path1 == 4`) and all Dart/Ace Path-2 upgrades 100% untouched.
+#[inline]
+fn apply_forbid_subbrf_farm_p2_mask(
+    state: &MatchState,
+    player_idx: usize,
+    type_mask: &mut [bool],
+    ptr_masks: &mut [u32],
+) {
+    debug_assert!(type_mask.len() >= V5_NUM_TYPES);
+    debug_assert!(ptr_masks.len() >= V5_NUM_PTR_TYPES);
+    if (ptr_masks[1] | ptr_masks[13]) != 0 {
+        let p = &state.players[player_idx];
+        let mut forbid_bits = 0u32;
+        for slot in 0..24 {
+            if let Some(t) = p.tower_by_slot(slot) {
+                if t.kind == TowerKind::BananaFarm && t.path1 < 4 {
+                    forbid_bits |= 1u32 << slot;
+                }
+            }
+        }
+        if forbid_bits != 0 {
+            ptr_masks[1] &= !forbid_bits;
+            ptr_masks[13] &= !forbid_bits;
+        }
+    }
+    type_mask[7] = type_mask[7] && (ptr_masks[1] != 0);
+    type_mask[19] = type_mask[19] && (ptr_masks[13] != 0);
+}
+
 #[inline]
 #[allow(clippy::too_many_arguments)]
 fn write_v5_player_masks(
@@ -8547,6 +8659,7 @@ fn write_v5_player_masks(
     oracle_opt: Option<&V5OracleCandidates>,
     disable_reserve: bool,
     wait1_only: bool,
+    forbid_subbrf_farm_p2: bool,
     type_mask_out: &mut [bool],
     ptr_mask_out: &mut [u32],
     cand_bits_out: Option<&mut [u64]>,
@@ -8572,6 +8685,9 @@ fn write_v5_player_masks(
         type_mask_out,
         ptr_mask_out,
     );
+    if forbid_subbrf_farm_p2 {
+        apply_forbid_subbrf_farm_p2_mask(&slot.state, player_idx, type_mask_out, ptr_mask_out);
+    }
     if let Some(cb) = cand_bits_out {
         if place_mode == V5PlaceMode::OraclePtr {
             let cm = &slot.v5_mdp[player_idx].cand_masks;
@@ -9766,7 +9882,7 @@ mod tests {
         assert!((slot.state.players[0].ace_path_toggle_cd_s - 1.70).abs() < 1e-4);
         let mut tmask = [false; V5_NUM_TYPES];
         let mut pmask = [0u32; V5_NUM_PTR_TYPES];
-        write_v5_player_masks(&mut slot, 0, V5PlaceMode::ResUNetMicro, &map_pool[0].cache, None, false, false, &mut tmask, &mut pmask, None, None);
+        write_v5_player_masks(&mut slot, 0, V5PlaceMode::ResUNetMicro, &map_pool[0].cache, None, false, false, false, &mut tmask, &mut pmask, None, None);
         assert!(!tmask[13] && !tmask[14] && !tmask[15], "SetAce* must be masked during 2.0s RL cooldown");
     }
 
@@ -10196,6 +10312,9 @@ mod tests {
                     &mut tmask,
                     &mut pmask,
                 );
+                if env.forbid_subbrf_farm_p2_p0 {
+                    apply_forbid_subbrf_farm_p2_mask(&slot.state, 0, &mut tmask, &mut pmask);
+                }
                 assert!(at5 < V5_NUM_TYPES && tmask[at5], "Env {i} emitted illegal V5 type {at5}!");
                 if (3..=5).contains(&at5) {
                     let k = at5 - 3;

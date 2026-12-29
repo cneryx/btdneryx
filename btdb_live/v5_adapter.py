@@ -826,6 +826,7 @@ def build_v5_live_masks(
     disable_reserve: bool = True,
     wait1_only: bool = False,
     forbid_farm: bool = False,
+    forbid_subbrf_farm_p2: bool = False,
     reserved_intent: Optional[V5ReserveIntent] = None,
     slot_towers: Optional[Sequence[Optional[TrackedTower]]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -900,7 +901,8 @@ def build_v5_live_masks(
 
         # ptr 1 (type 7): UpgradeP2 | ptr 13 (type 19): ReserveUpgradeP2
         c2 = t.upgrade_cost(1, tracker.specs)
-        if c2 is not None and tracker._upg_cooldown_until.get((t.tower_id, 1), 0.0) <= tracker.time_s:
+        block_subbrf_p2 = bool(forbid_subbrf_farm_p2) and (t.kind == KIND_FARM) and (t.path1 < 4)
+        if (not block_subbrf_p2) and c2 is not None and tracker._upg_cooldown_until.get((t.tower_id, 1), 0.0) <= tracker.time_s:
             if (not pending_lock) and cash_eps >= float(c2):
                 blocked_farm = (
                     saving_active
@@ -1039,6 +1041,7 @@ class _LoadedV5Member:
     oracle_keys_cache: Dict[str, Tuple[torch.Tensor, torch.Tensor]]
     map_summary_dim: int = 0
     map_summary_cache: Dict[str, torch.Tensor] = field(default_factory=dict)
+    forbid_subbrf_farm_p2: bool = False
 
 
 def _infer_map_summary_dim(
@@ -1286,6 +1289,7 @@ def _load_v5_member(
             oracle_keys_cache=shared_oracle_cache,
             map_summary_dim=info["map_summary_dim"],
             map_summary_cache=shared_map_summary_cache,
+            forbid_subbrf_farm_p2=info["forbid_subbrf_farm_p2"],
         )
 
     from rl.train_v5 import V5DFAGruPolicy
@@ -1342,6 +1346,7 @@ def _load_v5_member(
         "disable_reserve": bool(ckpt.get("disable_reserve", True)),
         "wait1_only": bool(ckpt.get("wait1_only", False)),
         "forbid_farm": bool(ckpt.get("forbid_farm", False)),
+        "forbid_subbrf_farm_p2": bool(ckpt.get("forbid_subbrf_farm_p2", False)),
         "map_summary_dim": map_summary_dim,
     }
     if model_cache is not None:
@@ -1363,6 +1368,7 @@ def _load_v5_member(
         oracle_keys_cache=shared_oracle_cache,
         map_summary_dim=map_summary_dim,
         map_summary_cache=shared_map_summary_cache,
+        forbid_subbrf_farm_p2=info["forbid_subbrf_farm_p2"],
     )
 
 
@@ -1388,6 +1394,7 @@ class V5LiveAgent:
         disable_reserve: Optional[bool] = None,
         wait1_only: Optional[bool] = None,
         forbid_farm: Optional[bool] = None,
+        forbid_subbrf_farm_p2: Optional[bool] = None,
         strategy_z: Optional[str] = None,
         seed: Optional[int] = None,
         specs: Optional[LiveGameSpecs] = None,
@@ -1408,6 +1415,7 @@ class V5LiveAgent:
         self._override_disable_reserve = disable_reserve
         self._override_wait1_only = wait1_only
         self._override_forbid_farm = forbid_farm
+        self._override_forbid_subbrf_farm_p2 = forbid_subbrf_farm_p2
         self._override_strategy_z = strategy_z
 
         self.is_router: bool = False
@@ -1514,6 +1522,12 @@ class V5LiveAgent:
         if self._override_forbid_farm is not None:
             return bool(self._override_forbid_farm)
         return self.active_member.forbid_farm
+
+    @property
+    def forbid_subbrf_farm_p2(self) -> bool:
+        if self._override_forbid_subbrf_farm_p2 is not None:
+            return bool(self._override_forbid_subbrf_farm_p2)
+        return self.active_member.forbid_subbrf_farm_p2
 
     def _ensure_oracle_keys_cached(self, slug: str) -> None:
         cand_feats_t = torch.from_numpy(self.oracle_table.cand_feats).unsqueeze(0).to(
@@ -1871,6 +1885,7 @@ class V5LiveAgent:
             disable_reserve=self.disable_reserve,
             wait1_only=self.wait1_only,
             forbid_farm=self.forbid_farm,
+            forbid_subbrf_farm_p2=self.forbid_subbrf_farm_p2,
             reserved_intent=self.reserved_intent,
             slot_towers=slots,
         )
