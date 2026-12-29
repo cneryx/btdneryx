@@ -131,6 +131,300 @@ class FarmEconLutBuffers(nn.Module):
 
 
 # ---------------------------------------------------------------------------
+# Precomputed Per-Device Read-Only FP32 / Index LUTs (Opt #2 — Zero Cast Pollution)
+# ---------------------------------------------------------------------------
+# Column layout of `farm_static_lut` (26 rows: 0..24 = p1*5+p2, 25 = non-farm zeros):
+#   0: is_f            1: is_00_10       2: is_20          3: is_30
+#   4: is_40           5: is_x2_vb       6: is_bank3       7: is_bia4
+#   8: ban_cash        9: bk_eco        10: invested      11: dead_ll
+#  12: bk_gain_zero   13: is_bk_any     14: bk_dep        15: bk_rate
+#  16: bk_cap         17: next_p1_gain  18: next_p2_gain  19: bk_gain_zero_s
+#  20: bk_int_zero_s  21: roi_eff_zero  22: ban_cash_s    23: bk_dep_s
+#  24: bk_eco_s       25: invested_s    26: next_p1_s     27: next_p2_s
+
+_FS_COL_IS_F: int = 0
+_FS_COL_IS_BANK3: int = 6
+_FS_COL_IS_BIA4: int = 7
+_FS_COL_BAN_CASH: int = 8
+_FS_COL_BK_ECO: int = 9
+_FS_COL_INVESTED: int = 10
+_FS_COL_DEAD_LL: int = 11
+_FS_COL_BK_GAIN_ZERO: int = 12
+_FS_COL_IS_BK_ANY: int = 13
+_FS_COL_BK_DEP: int = 14
+_FS_COL_BK_RATE: int = 15
+_FS_COL_BK_CAP: int = 16
+_FS_COL_NEXT_P1: int = 17
+_FS_COL_NEXT_P2: int = 18
+_FS_COL_BK_GAIN_ZERO_S: int = 19
+_FS_COL_BK_INT_ZERO_S: int = 20
+_FS_COL_ROI_EFF_ZERO: int = 21
+_FS_COL_BAN_CASH_S: int = 22
+_FS_COL_BK_DEP_S: int = 23
+_FS_COL_BK_ECO_S: int = 24
+_FS_COL_INVESTED_S: int = 25
+_FS_COL_NEXT_P1_S: int = 26
+_FS_COL_NEXT_P2_S: int = 27
+
+_FARM_SLOT16_COL_TUPLE: Tuple[int, ...] = (10, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 16, 18, 20, 21, 22)
+
+
+class _FastTowerLuts:
+    """
+    Per-device cached read-only `float32` / `int64` LUTs for Stage-11 Opt #2/#3/#4.
+    Kept outside `nn.Module` buffers so:
+      1. `model.to(dtype=torch.bfloat16)` NEVER degrades FP32 dollar LUTs to BF16.
+      2. Zero checkpoint `state_dict` keys are added (`FarmEconLutBuffers` stays pure `int32`).
+      3. All models on the same device share fixed GPU addresses (100% CUDA-Graph safe).
+    """
+
+    def __init__(self, device: torch.device) -> None:
+        p1_grid = torch.arange(5, dtype=torch.long).repeat_interleave(5)  # 0..24
+        p2_grid = torch.arange(5, dtype=torch.long).repeat(5)             # 0..24
+
+        p1_cum = torch.tensor(FARM_P1_CUM_COST_TUPLE, dtype=torch.float32)
+        p2_cum = torch.tensor(FARM_P2_CUM_COST_TUPLE, dtype=torch.float32)
+        p1_inc = torch.tensor(FARM_P1_BASE_INC_TUPLE, dtype=torch.float32)
+        bk_dep_tab = torch.tensor(BANK_DEP_BY_P1_TUPLE, dtype=torch.float32)
+        bia_dep_tab = torch.tensor(BIA_DEP_BY_P1_TUPLE, dtype=torch.float32)
+
+        is_f = torch.ones((25,), dtype=torch.float32)
+        is_nonbk = (p2_grid <= 2).float()
+        is_00_10 = ((p1_grid <= 1) & (p2_grid <= 2)).float()
+        is_20 = ((p1_grid == 2) & (p2_grid <= 2)).float()
+        is_30 = ((p1_grid == 3) & (p2_grid <= 2)).float()
+        is_40 = (p1_grid == 4).float()
+        is_x2_vb = (p2_grid == 2).float()
+        is_bank3 = (p2_grid == 3).float()
+        is_bia4 = (p2_grid == 4).float()
+        is_bk_any = is_bank3 + is_bia4
+
+        vb_mult = torch.where(p2_grid == 2, 1.50, 1.00)
+        base_inc = p1_inc[p1_grid]
+        ban_cash = is_nonbk * base_inc * vb_mult
+
+        bk_dep_p1 = bk_dep_tab[p1_grid]
+        bia_dep_p1 = bia_dep_tab[p1_grid]
+        bk_dep = is_bank3 * bk_dep_p1 + is_bia4 * bia_dep_p1
+        bk_rate = is_bank3 * BANK_INTEREST_RATE + is_bia4 * BIA_INTEREST_RATE
+        bk_cap = is_bank3 * BANK_CAPACITY + is_bia4 * BIA_CAPACITY
+        bk_eco = is_bank3 * BANK_ECO_PER_ROUND + is_bia4 * BIA_ECO_PER_ROUND
+
+        invested = float(FARM_BASE_COST) + p1_cum[p1_grid] + p2_cum[p2_grid]
+        dead_ll = ((p2_grid == 1) & (p1_grid < 4)).float()
+
+        # Exact zero-balance bank gain/interest/ROI (used for sim2real opponent actor obs where bk_norm == 0)
+        bk_next_zero = torch.minimum(bk_dep * (1.0 + bk_rate), bk_cap)
+        bk_gain_zero = is_bk_any * bk_next_zero.clamp_min(0.0)
+        bk_dep_room_zero = torch.minimum(bk_dep, bk_cap.clamp_min(0.0))
+        bk_int_zero = is_bk_any * (bk_gain_zero - bk_dep_room_zero).clamp_min(0.0)
+        roi_eff_zero = (ban_cash + bk_gain_zero) / invested.clamp_min(1.0)
+
+        can_p1 = (p1_grid < 4) & ~((p1_grid >= 2) & (p2_grid >= 3))
+        p1_next = (p1_grid + 1).clamp(max=4)
+        delta_nonbk_p1 = (p1_inc[p1_next] - base_inc) * vb_mult
+        delta_bank_p1 = bk_dep_tab[p1_next] - bk_dep_p1
+        delta_bia_p1 = bia_dep_tab[p1_next] - bia_dep_p1
+        next_p1_gain = torch.where(
+            can_p1,
+            is_nonbk * delta_nonbk_p1 + is_bank3 * delta_bank_p1 + is_bia4 * delta_bia_p1,
+            torch.zeros_like(ban_cash),
+        )
+
+        next_p2_gain = torch.zeros_like(ban_cash)
+        next_p2_gain = torch.where(p2_grid == 1, 0.50 * base_inc, next_p2_gain)
+        next_p2_gain = torch.where(
+            (p2_grid == 2) & (p1_grid <= 2),
+            (bk_dep_p1 - 1.50 * base_inc).clamp_min(0.0),
+            next_p2_gain,
+        )
+        next_p2_gain = torch.where(
+            (p2_grid == 3) & (p1_grid <= 2),
+            (bia_dep_p1 - bk_dep_p1).clamp_min(0.0),
+            next_p2_gain,
+        )
+
+        rows_25 = torch.stack(
+            (
+                is_f,
+                is_00_10,
+                is_20,
+                is_30,
+                is_40,
+                is_x2_vb,
+                is_bank3,
+                is_bia4,
+                ban_cash,
+                bk_eco,
+                invested,
+                dead_ll,
+                bk_gain_zero,
+                is_bk_any,
+                bk_dep,
+                bk_rate,
+                bk_cap,
+                next_p1_gain,
+                next_p2_gain,
+            ),
+            dim=-1,
+        )  # (25, 19)
+        farm_lut = torch.cat((rows_25, torch.zeros((1, rows_25.shape[1]), dtype=torch.float32)), dim=0)
+
+        # Compact 17-col core LUT for _extract_core_features (summary 0..12 + dyn bank params 13..16)
+        farm_core_lut = farm_lut[:, :17].contiguous()
+
+        # Pre-scaled static farm entity feature columns (26 x 7):
+        # [dead_ll, ban_cash/5400, bk_dep/2000, bk_eco/80, invested/22450, next_p1/3000, next_p2/2000]
+        farm_feat_static_25 = torch.stack(
+            (
+                dead_ll,
+                ban_cash * (1.0 / 5400.0),
+                bk_dep * (1.0 / 2000.0),
+                bk_eco * (1.0 / 80.0),
+                invested * (1.0 / 22450.0),
+                next_p1_gain * (1.0 / 3000.0),
+                next_p2_gain * (1.0 / 2000.0),
+            ),
+            dim=-1,
+        )
+        farm_feat_static_f32 = torch.cat(
+            (farm_feat_static_25, torch.zeros((1, 7), dtype=torch.float32)), dim=0
+        )
+
+        # Pre-scaled sim2real opp zero-balance bank columns (26 x 3):
+        # [bk_gain_zero/4000, bk_int_zero/3333, roi_eff_zero]
+        farm_opp_zero_25 = torch.stack(
+            (
+                bk_gain_zero * (1.0 / 4000.0),
+                bk_int_zero * (1.0 / 3333.0),
+                roi_eff_zero,
+            ),
+            dim=-1,
+        )
+        farm_opp_zero_f32 = torch.cat(
+            (farm_opp_zero_25, torch.zeros((1, 3), dtype=torch.float32)), dim=0
+        )
+
+        p1p2_oh_25 = torch.stack(
+            (
+                (p1_grid == 1).float(),
+                (p1_grid == 2).float(),
+                (p1_grid == 3).float(),
+                (p1_grid == 4).float(),
+                (p2_grid == 1).float(),
+                (p2_grid == 2).float(),
+                (p2_grid == 3).float(),
+                (p2_grid == 4).float(),
+            ),
+            dim=-1,
+        )  # (25, 8)
+        p1p2_oh = torch.cat((p1p2_oh_25, torch.zeros((1, 8), dtype=torch.float32)), dim=0)
+
+        tgt_oh = torch.tensor(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+            ],
+            dtype=torch.float32,
+        )
+        fp_oh = torch.tensor(
+            [
+                [0.0, 0.0],
+                [1.0, 0.0],
+                [0.0, 1.0],
+            ],
+            dtype=torch.float32,
+        )
+
+        is_own_2_24 = torch.zeros((2, NUM_SLOTS_PER_PLAYER, 1), dtype=torch.float32)
+        is_own_2_24[0, :, 0] = 1.0
+
+        summary_scales_16 = torch.tensor(
+            [
+                1.0 / 16.0,
+                1.0 / 16.0,
+                1.0 / 16.0,
+                1.0 / 16.0,
+                1.0 / 16.0,
+                1.0 / 16.0,
+                1.0 / 8.0,
+                1.0 / 8.0,
+                1.0 / 10000.0,
+                1.0 / 10000.0,
+                1.0 / 400.0,
+                1.0 / 40000.0,
+                1.0 / 8.0,
+                1.0 / 40000.0,
+                1.0,
+                1.0 / 16.0,
+            ],
+            dtype=torch.float32,
+        )
+
+        # Sim2Real opponent entity keep masks: row 0 (own) = all 1.0; row 1 (opp) zeroes masked private cols
+        s2r_dart = torch.ones((2, 1, 16), dtype=torch.float32)
+        s2r_dart[1, 0, 10] = 0.0
+        s2r_dart[1, 0, 12] = 0.0
+        s2r_dart[1, 0, 13] = 0.0
+        s2r_dart[1, 0, 14] = 0.0
+
+        s2r_ace = torch.ones((2, 1, 16), dtype=torch.float32)
+        s2r_ace[1, 0, 10] = 0.0
+        s2r_ace[1, 0, 13] = 0.0
+        s2r_ace[1, 0, 14] = 0.0
+
+        self.farm_static_lut = farm_lut.to(device=device).contiguous()
+        self.farm_core_lut = farm_core_lut.to(device=device).contiguous()
+        self.p1p2_oh_lut = p1p2_oh.to(device=device).contiguous()
+        self.tgt_oh_lut = tgt_oh.to(device=device).contiguous()
+        self.fp_oh_lut = fp_oh.to(device=device).contiguous()
+        self.is_own_2_24 = is_own_2_24.to(device=device).contiguous()
+        self.farm_feat_static_f32 = farm_feat_static_f32.to(device=device).contiguous()
+        self.farm_opp_zero_f32 = farm_opp_zero_f32.to(device=device).contiguous()
+        self.summary_scales_16 = summary_scales_16.to(device=device).contiguous()
+        self.farm_slot16_col_idx = torch.tensor(_FARM_SLOT16_COL_TUPLE, dtype=torch.long, device=device)
+        self.idx_25 = torch.tensor(25, dtype=torch.long, device=device)
+        self.zero_f32 = torch.tensor(0.0, dtype=torch.float32, device=device)
+
+        def _make_dt_bundle(dtype: torch.dtype) -> Tuple[torch.Tensor, ...]:
+            return (
+                self.p1p2_oh_lut.to(dtype=dtype).contiguous(),
+                self.tgt_oh_lut.to(dtype=dtype).contiguous(),
+                self.fp_oh_lut.to(dtype=dtype).contiguous(),
+                self.is_own_2_24.to(dtype=dtype).contiguous(),
+                self.farm_feat_static_f32.to(dtype=dtype).contiguous(),
+                self.farm_opp_zero_f32.to(dtype=dtype).contiguous(),
+                s2r_dart.to(device=device, dtype=dtype).contiguous(),
+                s2r_ace.to(device=device, dtype=dtype).contiguous(),
+            )
+
+        self._dt_bundles: Dict[torch.dtype, Tuple[torch.Tensor, ...]] = {
+            torch.float32: _make_dt_bundle(torch.float32),
+            torch.bfloat16: _make_dt_bundle(torch.bfloat16),
+        }
+
+    def get_dt_bundle(self, dtype: torch.dtype) -> Tuple[torch.Tensor, ...]:
+        b = self._dt_bundles.get(dtype)
+        if b is None:
+            b = tuple(t.to(dtype=dtype).contiguous() for t in self._dt_bundles[torch.float32])
+            self._dt_bundles[dtype] = b
+        return b
+
+
+_FAST_TOWER_LUTS_CACHE: Dict[torch.device, _FastTowerLuts] = {}
+
+
+def _get_fast_tower_luts(device: torch.device) -> _FastTowerLuts:
+    cached = _FAST_TOWER_LUTS_CACHE.get(device)
+    if cached is None:
+        cached = _FastTowerLuts(device)
+        _FAST_TOWER_LUTS_CACHE[device] = cached
+    return cached
+
+
+# ---------------------------------------------------------------------------
 # Vectorized Live Farm Economics & Tower Feature Extraction (FP32 Math)
 # ---------------------------------------------------------------------------
 
@@ -143,7 +437,7 @@ def extract_live_farm_economics(
     Computes exact BTDB1 v6.24 live Banana Farm economic quantities in `float32` for any tower
     tensor of shape `(..., S, 12)` (e.g., `(B, 2, 24, 12)` or `(B, 24, 12)`).
 
-    All dollar arithmetic executes in `float32` using `int32` LUTs:
+    Backed by precomputed 26-row `FARM_STATIC_LUT` (Opt #2) with exact `0.00e+00` FP32 parity:
       - `p2 == 1` (Long Life Bananas) adds EXACT `$0.00/round` (`ban_cash(p1, 1) == ban_cash(p1, 0)`)
         and strictly lowers `roi_eff` because invested cost increases by `$250`.
       - `p2 == 2` (Valuable Bananas) multiplies non-bank cash by exact `1.50x`.
@@ -151,6 +445,8 @@ def extract_live_farm_economics(
       - `p2 == 4` (BIA): deposit `[1500, 1560, 1770]`, `20%` interest, `$20,000` cap, `+80` eco/r.
       - `next_p2_gain == 0.0` identically on ALL `x-0 -> x-1` farms (`p2 == 0`).
     """
+    del luts  # Exact BTDB1 constants live in per-device FP32 _FastTowerLuts (immune to BF16 cast)
+    fl = _get_fast_tower_luts(towers.device)
     t_f = towers.float()
     present = t_f[..., 0] > 0.5
     is_dart = present & (t_f[..., 1] > 0.5)
@@ -160,25 +456,25 @@ def extract_live_farm_economics(
 
     p1_i = torch.round(t_f[..., 6] * 4.0).long().clamp(0, 4)
     p2_i = torch.round(t_f[..., 7] * 4.0).long().clamp(0, 4)
+    p1p2_idx = p1_i * 5 + p2_i
+    farm_idx = torch.where(is_farm, p1p2_idx, fl.idx_25)
 
-    is_f = is_farm.float()
-    is_nonbk = is_f * (p2_i <= 2).float()
-    is_bank3 = is_f * (p2_i == 3).float()
-    is_bia4 = is_f * (p2_i == 4).float()
-    is_bk_any = is_bank3 + is_bia4
+    fs = fl.farm_static_lut[farm_idx]
+    is_f = fs[..., _FS_COL_IS_F]
+    is_bank3 = fs[..., _FS_COL_IS_BANK3]
+    is_bia4 = fs[..., _FS_COL_IS_BIA4]
+    is_bk_any = fs[..., _FS_COL_IS_BK_ANY]
+    is_nonbk = is_f - is_bk_any
 
-    # 1. Non-bank banana cash/round (p2 == 1 adds exact 0.0)
-    vb_mult = torch.where(p2_i == 2, 1.50, 1.00)
-    base_inc = luts.farm_p1_base_inc[p1_i].float()
-    ban_cash = is_nonbk * base_inc * vb_mult
-
-    # 2. Bank (x-3) & BIA (x-4) deposit, stored balance (obs slot +10), compound interest, cap, eco
-    bk_dep_p1 = luts.bank_dep_by_p1[p1_i].float()
-    bia_dep_p1 = luts.bia_dep_by_p1[p1_i].float()
-    bk_dep = is_bank3 * bk_dep_p1 + is_bia4 * bia_dep_p1
-    bk_rate = is_bank3 * BANK_INTEREST_RATE + is_bia4 * BIA_INTEREST_RATE
-    bk_cap = is_bank3 * BANK_CAPACITY + is_bia4 * BIA_CAPACITY
-    bk_eco = is_bank3 * BANK_ECO_PER_ROUND + is_bia4 * BIA_ECO_PER_ROUND
+    ban_cash = fs[..., _FS_COL_BAN_CASH]
+    bk_dep = fs[..., _FS_COL_BK_DEP]
+    bk_rate = fs[..., _FS_COL_BK_RATE]
+    bk_cap = fs[..., _FS_COL_BK_CAP]
+    bk_eco = fs[..., _FS_COL_BK_ECO]
+    invested = fs[..., _FS_COL_INVESTED]
+    dead_ll = fs[..., _FS_COL_DEAD_LL]
+    next_p1_gain = fs[..., _FS_COL_NEXT_P1]
+    next_p2_gain = fs[..., _FS_COL_NEXT_P2]
 
     bk_norm = is_bk_any * t_f[..., 10].clamp(0.0, 1.0)
     bk_bal = bk_norm * bk_cap
@@ -188,41 +484,8 @@ def extract_live_farm_economics(
     bk_dep_room = torch.minimum(bk_dep, (bk_cap - bk_bal).clamp_min(0.0))
     bk_int = is_bk_any * (bk_gain - bk_dep_room).clamp_min(0.0)
 
-    # 3. Invested cost & ROI efficiency (strictly drops on x-1, rises on P1/VB/Bank/BIA)
-    invested = is_f * (
-        float(FARM_BASE_COST)
-        + luts.farm_p1_cum_cost[p1_i].float()
-        + luts.farm_p2_cum_cost[p2_i].float()
-    )
     eff_cash = ban_cash + bk_gain
-    roi_eff = torch.where(is_farm, eff_cash / invested.clamp_min(1.0), torch.zeros_like(eff_cash))
-    dead_ll = is_f * ((p2_i == 1) & (p1_i < 4)).float()
-
-    # 4. Marginal cash/round gain of next legal Path-1 / Path-2 click
-    #    (next_p2_gain == 0.0 on ALL x-0 -> x-1!)
-    can_p1 = is_farm & (p1_i < 4) & ~((p1_i >= 2) & (p2_i >= 3))
-    p1_next = (p1_i + 1).clamp(max=4)
-    delta_nonbk_p1 = (luts.farm_p1_base_inc[p1_next].float() - base_inc) * vb_mult
-    delta_bank_p1 = luts.bank_dep_by_p1[p1_next].float() - bk_dep_p1
-    delta_bia_p1 = luts.bia_dep_by_p1[p1_next].float() - bia_dep_p1
-    next_p1_gain = torch.where(
-        can_p1,
-        is_nonbk * delta_nonbk_p1 + is_bank3 * delta_bank_p1 + is_bia4 * delta_bia_p1,
-        torch.zeros_like(ban_cash),
-    )
-
-    next_p2_gain = torch.zeros_like(ban_cash)
-    next_p2_gain = torch.where(is_farm & (p2_i == 1), 0.50 * base_inc, next_p2_gain)
-    next_p2_gain = torch.where(
-        is_farm & (p2_i == 2) & (p1_i <= 2),
-        (bk_dep_p1 - 1.50 * base_inc).clamp_min(0.0),
-        next_p2_gain,
-    )
-    next_p2_gain = torch.where(
-        is_farm & (p2_i == 3) & (p1_i <= 2),
-        (bia_dep_p1 - bk_dep_p1).clamp_min(0.0),
-        next_p2_gain,
-    )
+    roi_eff = eff_cash / invested.clamp_min(1.0)
 
     return {
         "t_f": t_f,
@@ -233,6 +496,8 @@ def extract_live_farm_economics(
         "is_other": is_other,
         "p1_i": p1_i,
         "p2_i": p2_i,
+        "p1p2_idx": p1p2_idx,
+        "fs": fs,
         "is_f": is_f,
         "is_nonbk": is_nonbk,
         "is_bank3": is_bank3,
@@ -259,55 +524,39 @@ def build_farm_econ_summary_32(
     out_dtype: torch.dtype,
 ) -> torch.Tensor:
     """
-    Aggregates `(..., 2, 24)` live farm economic tensors into `(..., 32)` (Own 0..15, Opp 16..31).
+    Aggregates `(..., 2, 24)` live farm economic tensors into `(..., 32)` (Own 0..15, Opp 16..31)
+    via a single packed `.sum(dim=-2)` reduction (Opt #2).
     """
     is_f = econ["is_f"]       # (..., 2, 24)
-    p1_i = econ["p1_i"]
-    p2_i = econ["p2_i"]
+    fl = _get_fast_tower_luts(is_f.device)
+    fs = econ.get("fs")
+    if fs is None:
+        p1p2_idx = econ["p1_i"] * 5 + econ["p2_i"]
+        farm_idx = torch.where(econ["is_farm"], p1p2_idx, fl.idx_25)
+        fs = fl.farm_static_lut[farm_idx]
 
-    n_farms = is_f.sum(dim=-1)
-    n_00_10 = (is_f * ((p1_i <= 1) & (p2_i <= 2)).float()).sum(dim=-1)
-    n_20 = (is_f * ((p1_i == 2) & (p2_i <= 2)).float()).sum(dim=-1)
-    n_30 = (is_f * ((p1_i == 3) & (p2_i <= 2)).float()).sum(dim=-1)
-    n_40 = (is_f * (p1_i == 4).float()).sum(dim=-1)
-    n_x2_vb = (is_f * (p2_i == 2).float()).sum(dim=-1)
-    n_bank3 = econ["is_bank3"].sum(dim=-1)
-    n_bia4 = econ["is_bia4"].sum(dim=-1)
-
-    tot_ban_cash = econ["ban_cash"].sum(dim=-1)
-    tot_bk_gain = econ["bk_gain"].sum(dim=-1)
-    tot_bk_eco = econ["bk_eco"].sum(dim=-1)
-    tot_bk_bal = econ["bk_bal"].sum(dim=-1)
-    n_bk_full = econ["bk_full"].sum(dim=-1)
-    tot_invested = econ["invested"].sum(dim=-1)
+    dyn_3 = torch.stack((econ["bk_gain"], econ["bk_bal"], econ["bk_full"]), dim=-1)
+    sums = torch.cat((fs[..., :12], dyn_3), dim=-1).sum(dim=-2)  # (..., 2, 15)
     tot_roi_eff = torch.where(
-        n_farms > 0.5,
-        (tot_ban_cash + tot_bk_gain) / tot_invested.clamp_min(1.0),
-        torch.zeros_like(tot_invested),
+        sums[..., 0] > 0.5,
+        (sums[..., 8] + sums[..., 12]) / sums[..., 10].clamp_min(1.0),
+        fl.zero_f32,
     )
-    n_dead_ll = econ["dead_ll"].sum(dim=-1)
-
-    per_player = torch.stack(
-        (
-            n_farms * (1.0 / 16.0),
-            n_00_10 * (1.0 / 16.0),
-            n_20 * (1.0 / 16.0),
-            n_30 * (1.0 / 16.0),
-            n_40 * (1.0 / 16.0),
-            n_x2_vb * (1.0 / 16.0),
-            n_bank3 * (1.0 / 8.0),
-            n_bia4 * (1.0 / 8.0),
-            tot_ban_cash * (1.0 / 10000.0),
-            tot_bk_gain * (1.0 / 10000.0),
-            tot_bk_eco * (1.0 / 400.0),
-            tot_bk_bal * (1.0 / 40000.0),
-            n_bk_full * (1.0 / 8.0),
-            tot_invested * (1.0 / 40000.0),
-            tot_roi_eff,
-            n_dead_ll * (1.0 / 16.0),
-        ),
-        dim=-1,
-    )  # (..., 2, 16)
+    per_player = (
+        torch.cat(
+            (
+                sums[..., :9],
+                sums[..., 12:13],
+                sums[..., 9:10],
+                sums[..., 13:15],
+                sums[..., 10:11],
+                tot_roi_eff.unsqueeze(-1),
+                sums[..., 11:12],
+            ),
+            dim=-1,
+        )
+        * fl.summary_scales_16
+    )
     return per_player.reshape(*per_player.shape[:-2], FARM_ECON_SUMMARY_DIM).to(dtype=out_dtype)
 
 
@@ -316,91 +565,58 @@ def build_per_type_entity_features(
     out_dtype: torch.dtype,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """
-    Constructs per-slot type-specific entity feature tensors for `(..., 2, 24)` slots:
+    Constructs per-slot type-specific entity feature tensors for `(..., 2, 24)` slots using
+    precomputed `P1P2_OH_LUT`, `TGT_OH_LUT`, `FP_OH_LUT`, and pre-scaled static Farm LUTs (Opt #2):
       - `dart_feats`: `(..., 2, 24, 16)`
       - `farm_feats`: `(..., 2, 24, 24)`
       - `ace_feats` : `(..., 2, 24, 16)`
     All masked cleanly by their respective type flags.
     """
     t_f = econ["t_f"]           # (..., 2, 24, 12)
-    p1_i = econ["p1_i"]         # (..., 2, 24)
-    p2_i = econ["p2_i"]         # (..., 2, 24)
-    x_pos = t_f[..., 4]
-    y_pos = t_f[..., 5]
+    fl = _get_fast_tower_luts(t_f.device)
+    lead = t_f.shape[:-3]
+    p1p2_idx = econ.get("p1p2_idx")
+    if p1p2_idx is None:
+        p1p2_idx = econ["p1_i"] * 5 + econ["p2_i"]
+    fs = econ.get("fs")
+    if fs is None:
+        farm_idx = torch.where(econ["is_farm"], p1p2_idx, fl.idx_25)
+        fs = fl.farm_static_lut[farm_idx]
 
-    p1_1 = (p1_i == 1).float()
-    p1_2 = (p1_i == 2).float()
-    p1_3 = (p1_i == 3).float()
-    p1_4 = (p1_i == 4).float()
-
-    p2_1 = (p2_i == 1).float()
-    p2_2 = (p2_i == 2).float()
-    p2_3 = (p2_i == 3).float()
-    p2_4 = (p2_i == 4).float()
-
-    # Player ownership indicator: 1.0 for own (index 0), 0.0 for opp (index 1)
-    is_own = torch.zeros_like(x_pos)
-    is_own[..., 0, :] = 1.0
+    p1p2_oh = fl.p1p2_oh_lut[p1p2_idx]  # (..., 2, 24, 8)
+    xy = t_f[..., 4:6]                  # (..., 2, 24, 2)
+    is_own = fl.is_own_2_24.expand(*lead, 2, NUM_SLOTS_PER_PLAYER, 1)
 
     # Dart (16d): [x, y, p1_oh[1..4], p2_oh[1..4], ab_ready, smfc_active, tgt_oh[1..3], is_own]
     tgt_i = torch.round(t_f[..., 11] * 3.0).long().clamp(0, 3)
-    dart_raw = torch.stack(
-        (
-            x_pos, y_pos,
-            p1_1, p1_2, p1_3, p1_4,
-            p2_1, p2_2, p2_3, p2_4,
-            t_f[..., 8],
-            t_f[..., 9],
-            (tgt_i == 1).float(),
-            (tgt_i == 2).float(),
-            (tgt_i == 3).float(),
-            is_own,
-        ),
-        dim=-1,
-    )
+    tgt_oh = fl.tgt_oh_lut[tgt_i]
+    dart_raw = torch.cat((xy, p1p2_oh, t_f[..., 8:10], tgt_oh, is_own), dim=-1)
     dart_mask = (econ["is_dart"] | econ["is_other"]).float().unsqueeze(-1)
     dart_feats = (dart_raw * dart_mask).to(dtype=out_dtype)
 
     # Ace (16d): [x, y, p1_oh[1..4], p2_oh[1..4], ab_ready, plane_x, plane_y, fp_oh[1..2], is_own]
     fp_i = torch.round(t_f[..., 11] * 2.0).long().clamp(0, 2)
-    ace_raw = torch.stack(
-        (
-            x_pos, y_pos,
-            p1_1, p1_2, p1_3, p1_4,
-            p2_1, p2_2, p2_3, p2_4,
-            t_f[..., 8],
-            t_f[..., 9],
-            t_f[..., 10],
-            (fp_i == 1).float(),
-            (fp_i == 2).float(),
-            is_own,
-        ),
-        dim=-1,
-    )
+    fp_oh = fl.fp_oh_lut[fp_i]
+    ace_raw = torch.cat((xy, p1p2_oh, t_f[..., 8:11], fp_oh, is_own), dim=-1)
     ace_mask = econ["is_ace"].float().unsqueeze(-1)
     ace_feats = (ace_raw * ace_mask).to(dtype=out_dtype)
 
-    # Farm (24d): [x, y, p1_oh[1..4], p2_oh[1..4], dead_ll, ban_cash/5400, bk_dep/2000,
-    #              bk_gain/4000, bk_int/3333, bk_eco/80, bk_norm, bk_bal/20000, bk_full,
-    #              invested/22450, roi_eff, next_p1_gain/3000, next_p2_gain/2000, is_own]
-    farm_raw = torch.stack(
+    # Farm (24d)
+    f_stat = fl.farm_feat_static_f32[torch.where(econ["is_farm"], p1p2_idx, fl.idx_25)]
+    farm_raw = torch.cat(
         (
-            x_pos, y_pos,
-            p1_1, p1_2, p1_3, p1_4,
-            p2_1, p2_2, p2_3, p2_4,
-            econ["dead_ll"],
-            econ["ban_cash"] * (1.0 / 5400.0),
-            econ["bk_dep"] * (1.0 / 2000.0),
-            econ["bk_gain"] * (1.0 / 4000.0),
-            econ["bk_int"] * (1.0 / 3333.0),
-            econ["bk_eco"] * (1.0 / 80.0),
-            econ["bk_norm"],
-            econ["bk_bal"] * (1.0 / 20000.0),
-            econ["bk_full"],
-            econ["invested"] * (1.0 / 22450.0),
-            econ["roi_eff"],
-            econ["next_p1_gain"] * (1.0 / 3000.0),
-            econ["next_p2_gain"] * (1.0 / 2000.0),
+            xy,
+            p1p2_oh,
+            f_stat[..., 0:3],
+            (econ["bk_gain"] * (1.0 / 4000.0)).unsqueeze(-1),
+            (econ["bk_int"] * (1.0 / 3333.0)).unsqueeze(-1),
+            f_stat[..., 3:4],
+            econ["bk_norm"].unsqueeze(-1),
+            (econ["bk_bal"] * (1.0 / 20000.0)).unsqueeze(-1),
+            econ["bk_full"].unsqueeze(-1),
+            f_stat[..., 4:5],
+            econ["roi_eff"].unsqueeze(-1),
+            f_stat[..., 5:7],
             is_own,
         ),
         dim=-1,
@@ -418,52 +634,81 @@ def build_farm_key_econ_slot_16(
     Constructs the `(..., 24, 16)` per-slot own Banana Farm economic feature tensor consumed by
     `DecoupledTowerKeyHead.farm_key_econ_res`. Strictly masked to `0.0` on all non-Farm slots.
     """
-    p1_i = econ_own["p1_i"]
-    p2_i = econ_own["p2_i"]
-    raw = torch.stack(
+    is_f = econ_own["is_f"]
+    fl = _get_fast_tower_luts(is_f.device)
+    p1p2_idx = econ_own.get("p1p2_idx")
+    if p1p2_idx is None:
+        p1p2_idx = econ_own["p1_i"] * 5 + econ_own["p2_i"]
+    farm_idx = torch.where(econ_own["is_farm"], p1p2_idx, fl.idx_25)
+    f_stat = fl.farm_feat_static_f32[farm_idx]
+    p1p2_oh = fl.p1p2_oh_lut[p1p2_idx]
+    raw = torch.cat(
         (
-            econ_own["dead_ll"],
-            (p1_i == 1).float(),
-            (p1_i == 2).float(),
-            (p1_i == 3).float(),
-            (p1_i == 4).float(),
-            (p2_i == 1).float(),
-            (p2_i == 2).float(),
-            (p2_i == 3).float(),
-            (p2_i == 4).float(),
-            econ_own["ban_cash"] * (1.0 / 5400.0),
-            econ_own["bk_gain"] * (1.0 / 4000.0),
-            econ_own["bk_norm"],
-            econ_own["bk_full"],
-            econ_own["roi_eff"],
-            econ_own["next_p1_gain"] * (1.0 / 3000.0),
-            econ_own["next_p2_gain"] * (1.0 / 2000.0),
+            f_stat[..., 0:1],
+            p1p2_oh,
+            f_stat[..., 1:2],
+            (econ_own["bk_gain"] * (1.0 / 4000.0)).unsqueeze(-1),
+            econ_own["bk_norm"].unsqueeze(-1),
+            econ_own["bk_full"].unsqueeze(-1),
+            econ_own["roi_eff"].unsqueeze(-1),
+            f_stat[..., 5:7],
         ),
         dim=-1,
     )
-    return (raw * econ_own["is_f"].unsqueeze(-1)).to(dtype=out_dtype)
+    return (raw * is_f.unsqueeze(-1)).to(dtype=out_dtype)
 
 
-def extract_decoupled_tower_features(
+def _extract_core_features(
     obs: torch.Tensor,
-    luts: FarmEconLutBuffers,
-) -> Dict[str, torch.Tensor]:
+    fl: _FastTowerLuts,
+    *,
+    obs_act_sim2real: Optional[torch.Tensor] = None,
+) -> Tuple[Dict[str, torch.Tensor], Optional[Dict[str, torch.Tensor]]]:
     """
-    Single-pass vectorized extractor producing all inputs needed by the decoupled trunk:
-      - `t_dart_flat`, `t_farm_flat`, `t_ace_flat`: `(..., 576)` type-gated raw slot vectors
-      - `farm_econ_32`: `(..., 32)` live own+opp Banana Farm economic summary
-      - `dart_feats`, `farm_feats`, `ace_feats`: per-type entity features for `PerTypeTowerPoolResidual`
-      - `is_dart_or_other`, `is_farm`, `is_ace`: `(..., 2, 24)` exact boolean masks
+    Ultra-fast fused extractor (Opt #2 + Opt #3):
+      - All dollar / Bank / BIA / ROI math runs in exact `float32` via compact `farm_core_lut` (17 cols).
+      - Entity feature tensors (`dart_feats`, `ace_feats`, `farm_feats`) assemble directly in `obs.dtype`
+        using pre-cast LUT bundles (50% less DRAM traffic in BF16, exact `0.00e+00` bit parity!).
+      - Single packed `.sum(dim=-2)` reduction for all additive `farm_econ_32` terms (+ static
+        zero-balance `bk_gain_zero` when `obs_act_sim2real is not None`).
+      - When `obs_act_sim2real` is provided, derives the exact `--sim2real` actor feature dict in
+        O(1) ops without re-running any farm/LUT extraction!
     """
     lead = obs.shape[:-1]
     dt = obs.dtype
     t_raw = obs[..., TOWERS_START:TOWERS_END].reshape(*lead, 2, NUM_SLOTS_PER_PLAYER, TOWER_FEAT_DIM)
-    econ = extract_live_farm_economics(t_raw, luts)
 
-    is_dart_or_other = econ["is_dart"] | econ["is_other"]
-    is_farm = econ["is_farm"]
-    is_ace = econ["is_ace"]
+    # Exact type masks directly from t_raw (> 0.5 is exact in both FP32 & BF16!)
+    present = t_raw[..., 0] > 0.5
+    is_farm = present & (t_raw[..., 2] > 0.5)
+    is_ace = present & (t_raw[..., 3] > 0.5)
+    is_dart_or_other = present & ~(is_farm | is_ace)
 
+    # Exact upgrade/mode integer indices in FP32
+    p1_i = torch.round(t_raw[..., 6].float() * 4.0).long().clamp(0, 4)
+    p2_i = torch.round(t_raw[..., 7].float() * 4.0).long().clamp(0, 4)
+    p1p2_idx = p1_i * 5 + p2_i
+    farm_idx = torch.where(is_farm, p1p2_idx, fl.idx_25)
+
+    # Compact FP32 dollar / bank / ROI math (17 cols vs 28 -> 40% less memory bandwidth!)
+    fs = fl.farm_core_lut[farm_idx]  # (..., 2, 24, 17) float32
+    is_bk_any = fs[..., _FS_COL_IS_BK_ANY]
+    ban_cash = fs[..., _FS_COL_BAN_CASH]
+    bk_dep = fs[..., _FS_COL_BK_DEP]
+    bk_rate = fs[..., _FS_COL_BK_RATE]
+    bk_cap = fs[..., _FS_COL_BK_CAP]
+    invested = fs[..., _FS_COL_INVESTED]
+
+    bk_norm = is_bk_any * t_raw[..., 10].float().clamp(0.0, 1.0)
+    bk_bal = bk_norm * bk_cap
+    bk_full = is_bk_any * (bk_norm >= 0.995).float()
+    bk_next = torch.minimum((bk_bal + bk_dep) * (1.0 + bk_rate), bk_cap)
+    bk_gain = is_bk_any * (bk_next - bk_bal).clamp_min(0.0)
+    bk_dep_room = torch.minimum(bk_dep, (bk_cap - bk_bal).clamp_min(0.0))
+    bk_int = is_bk_any * (bk_gain - bk_dep_room).clamp_min(0.0)
+    roi_eff = (ban_cash + bk_gain) / invested.clamp_min(1.0)
+
+    # Type-gated flat tower vectors (576d each, directly in dt)
     m_d = is_dart_or_other.to(dtype=dt).unsqueeze(-1)
     m_f = is_farm.to(dtype=dt).unsqueeze(-1)
     m_a = is_ace.to(dtype=dt).unsqueeze(-1)
@@ -472,10 +717,84 @@ def extract_decoupled_tower_features(
     t_farm_flat = (t_raw * m_f).reshape(*lead, TOWERS_TOTAL_DIM)
     t_ace_flat = (t_raw * m_a).reshape(*lead, TOWERS_TOTAL_DIM)
 
-    farm_econ_32 = build_farm_econ_summary_32(econ, out_dtype=dt)
-    dart_feats, farm_feats, ace_feats = build_per_type_entity_features(econ, out_dtype=dt)
+    # Single packed reduction for farm_econ_32 (+ col 12 bk_gain_zero when dual sim2real!)
+    dyn_3 = torch.stack((bk_gain, bk_bal, bk_full), dim=-1)
+    if obs_act_sim2real is not None:
+        sums = torch.cat((fs[..., :13], dyn_3), dim=-1).sum(dim=-2)  # (..., 2, 16)
+        s_gain = sums[..., 13:14]
+        s_bal_full = sums[..., 14:16]
+    else:
+        sums = torch.cat((fs[..., :12], dyn_3), dim=-1).sum(dim=-2)  # (..., 2, 15)
+        s_gain = sums[..., 12:13]
+        s_bal_full = sums[..., 13:15]
 
-    return {
+    tot_roi_eff = torch.where(
+        sums[..., 0] > 0.5,
+        (sums[..., 8] + s_gain.squeeze(-1)) / sums[..., 10].clamp_min(1.0),
+        fl.zero_f32,
+    )
+    per_player = (
+        torch.cat(
+            (
+                sums[..., :9],
+                s_gain,
+                sums[..., 9:10],
+                s_bal_full,
+                sums[..., 10:11],
+                tot_roi_eff.unsqueeze(-1),
+                sums[..., 11:12],
+            ),
+            dim=-1,
+        )
+        * fl.summary_scales_16
+    )
+    farm_econ_32 = per_player.reshape(*lead, FARM_ECON_SUMMARY_DIM).to(dtype=dt)
+
+    # Per-type entity features assembled directly in `dt` (zero wasted FP32 buffer traffic!)
+    p1p2_oh_dt, tgt_oh_dt, fp_oh_dt, is_own_dt, f_stat_dt, f_opp_zero_dt, _, _ = fl.get_dt_bundle(dt)
+    p1p2_oh = p1p2_oh_dt[p1p2_idx]  # (..., 2, 24, 8) dt
+    xy = t_raw[..., 4:6]            # (..., 2, 24, 2) dt
+    is_own = is_own_dt.expand(*lead, 2, NUM_SLOTS_PER_PLAYER, 1)
+
+    t11_f = t_raw[..., 11].float()
+    tgt_i = torch.round(t11_f * 3.0).long().clamp(0, 3)
+    dart_feats = torch.cat((xy, p1p2_oh, t_raw[..., 8:10], tgt_oh_dt[tgt_i], is_own), dim=-1) * m_d
+
+    fp_i = torch.round(t11_f * 2.0).long().clamp(0, 2)
+    ace_feats = torch.cat((xy, p1p2_oh, t_raw[..., 8:11], fp_oh_dt[fp_i], is_own), dim=-1) * m_a
+
+    f_stat = f_stat_dt[farm_idx]  # (..., 2, 24, 7) dt
+    f_dyn_dt = torch.stack(
+        (
+            bk_gain * (1.0 / 4000.0),
+            bk_int * (1.0 / 3333.0),
+            bk_norm,
+            bk_bal * (1.0 / 20000.0),
+            bk_full,
+            roi_eff,
+        ),
+        dim=-1,
+    ).to(dtype=dt)
+    farm_feats = (
+        torch.cat(
+            (
+                xy,
+                p1p2_oh,
+                f_stat[..., 0:3],
+                f_dyn_dt[..., 0:2],
+                f_stat[..., 3:4],
+                f_dyn_dt[..., 2:5],
+                f_stat[..., 4:5],
+                f_dyn_dt[..., 5:6],
+                f_stat[..., 5:7],
+                is_own,
+            ),
+            dim=-1,
+        )
+        * m_f
+    )
+
+    feats_priv: Dict[str, torch.Tensor] = {
         "t_dart_flat": t_dart_flat,
         "t_farm_flat": t_farm_flat,
         "t_ace_flat": t_ace_flat,
@@ -486,8 +805,216 @@ def extract_decoupled_tower_features(
         "is_dart_or_other": is_dart_or_other,
         "is_farm": is_farm,
         "is_ace": is_ace,
-        "econ": econ,
     }
+
+    if obs_act_sim2real is None:
+        return feats_priv, None
+
+    # Derive exact `--sim2real` actor features from `feats_priv` exploiting exact tower invariance
+    dt_act = obs_act_sim2real.dtype
+    _, _, _, _, _, f_opp_zero_act, s2r_dart_keep, s2r_ace_keep = fl.get_dt_bundle(dt_act)
+    t_raw_act = obs_act_sim2real[..., TOWERS_START:TOWERS_END].reshape(
+        *lead, 2, NUM_SLOTS_PER_PLAYER, TOWER_FEAT_DIM
+    )
+    if dt_act == dt:
+        m_d_a, m_f_a, m_a_a = m_d, m_f, m_a
+    else:
+        m_d_a = is_dart_or_other.to(dtype=dt_act).unsqueeze(-1)
+        m_f_a = is_farm.to(dtype=dt_act).unsqueeze(-1)
+        m_a_a = is_ace.to(dtype=dt_act).unsqueeze(-1)
+
+    t_dart_flat_act = (t_raw_act * m_d_a).reshape(*lead, TOWERS_TOTAL_DIM)
+    t_farm_flat_act = (t_raw_act * m_f_a).reshape(*lead, TOWERS_TOTAL_DIM)
+    t_ace_flat_act = (t_raw_act * m_a_a).reshape(*lead, TOWERS_TOTAL_DIM)
+
+    # Opp farm_econ_32 under sim2real: static zero-balance bank gain/ROI, zero bank balance/full
+    opp_roi_zero = torch.where(
+        sums[..., 1, 0] > 0.5,
+        (sums[..., 1, 8] + sums[..., 1, 12]) / sums[..., 1, 10].clamp_min(1.0),
+        fl.zero_f32,
+    )
+    farm_econ_32_act = farm_econ_32.to(dtype=dt_act).clone()
+    farm_econ_32_act[..., 25] = (sums[..., 1, 12] * (1.0 / 10000.0)).to(dtype=dt_act)
+    farm_econ_32_act[..., 27:29] = 0
+    farm_econ_32_act[..., 30] = opp_roi_zero.to(dtype=dt_act)
+
+    # Opp Dart/Ace entity features: one elementwise keep-mask multiply
+    dart_feats_act = (dart_feats if dt_act == dt else dart_feats.to(dtype=dt_act)) * s2r_dart_keep
+    ace_feats_act = (ace_feats if dt_act == dt else ace_feats.to(dtype=dt_act)) * s2r_ace_keep
+
+    # Opp Farm entity features: replace opp dynamic bank columns [13, 14, 16..18, 20] with pre-cast LUTs
+    farm_feats_act = (farm_feats if dt_act == dt else farm_feats.to(dtype=dt_act)).clone()
+    opp_z = f_opp_zero_act[farm_idx[..., 1, :]]  # (..., 24, 3) dt_act
+    opp_ff = farm_feats_act[..., 1, :, :]
+    opp_ff[..., 13:15] = opp_z[..., 0:2]
+    opp_ff[..., 16:19] = 0
+    opp_ff[..., 20] = opp_z[..., 2]
+
+    feats_act: Dict[str, torch.Tensor] = {
+        "t_dart_flat": t_dart_flat_act,
+        "t_farm_flat": t_farm_flat_act,
+        "t_ace_flat": t_ace_flat_act,
+        "farm_econ_32": farm_econ_32_act,
+        "dart_feats": dart_feats_act,
+        "farm_feats": farm_feats_act,
+        "ace_feats": ace_feats_act,
+        "is_dart_or_other": is_dart_or_other,
+        "is_farm": is_farm,
+        "is_ace": is_ace,
+    }
+    return feats_priv, feats_act
+
+
+def extract_decoupled_tower_features(
+    obs: torch.Tensor,
+    luts: FarmEconLutBuffers,
+) -> Dict[str, torch.Tensor]:
+    """
+    Single-pass vectorized LUT extractor producing all inputs needed by the decoupled trunk:
+      - `t_dart_flat`, `t_farm_flat`, `t_ace_flat`: `(..., 576)` type-gated raw slot vectors
+      - `farm_econ_32`: `(..., 32)` live own+opp Banana Farm economic summary
+      - `dart_feats`, `farm_feats`, `ace_feats`: per-type entity features for `PerTypeTowerPoolResidual`
+      - `is_dart_or_other`, `is_farm`, `is_ace`: `(..., 2, 24)` exact boolean masks
+    """
+    del luts
+    fl = _get_fast_tower_luts(obs.device)
+    feats, _ = _extract_core_features(obs, fl, obs_act_sim2real=None)
+    return feats
+
+
+def extract_decoupled_tower_features_dual(
+    obs_priv: torch.Tensor,
+    obs_act: torch.Tensor,
+    luts: FarmEconLutBuffers,
+    *,
+    sim2real: bool = False,
+    precompute_sparse: bool = False,
+) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
+    """
+    Shared dual Actor+Critic extractor (Opt #3):
+      - When `obs_priv is obs_act`: extracts ONCE and returns `(feats, feats)` (zero duplicate work!).
+      - When `sim2real=True`: extracts `obs_priv` ONCE and derives `feats_act` in O(1) ops exploiting
+        exact `--sim2real` tower invariance (bit-exact `0.00e+00` parity!).
+      - When `sim2real=False` and `obs_priv is not obs_act`: cleanly extracts both independently so
+        arbitrary non-sim2real `(obs_priv, obs_act)` pairs always produce exact results.
+      - When `precompute_sparse=True` (packed PPO training only, NEVER in CUDA Graphs): computes
+        active-slot `(nz, row_idx)` tuples ONCE and attaches them to both dicts when masks match.
+    """
+    del luts
+    fl = _get_fast_tower_luts(obs_priv.device)
+    if obs_priv is obs_act:
+        feats, _ = _extract_core_features(obs_priv, fl, obs_act_sim2real=None)
+        if precompute_sparse:
+            si = _compute_sparse_indices(feats["is_dart_or_other"], feats["is_farm"], feats["is_ace"])
+            feats["_sparse_indices"] = si
+        return feats, feats
+    if sim2real:
+        feats_priv, feats_act = _extract_core_features(obs_priv, fl, obs_act_sim2real=obs_act)
+        assert feats_act is not None
+        if precompute_sparse:
+            si = _compute_sparse_indices(feats_priv["is_dart_or_other"], feats_priv["is_farm"], feats_priv["is_ace"])
+            feats_priv["_sparse_indices"] = si
+            feats_act["_sparse_indices"] = si
+        return feats_priv, feats_act
+    feats_priv, _ = _extract_core_features(obs_priv, fl, obs_act_sim2real=None)
+    feats_act, _ = _extract_core_features(obs_act, fl, obs_act_sim2real=None)
+    if precompute_sparse:
+        feats_priv["_sparse_indices"] = _compute_sparse_indices(
+            feats_priv["is_dart_or_other"], feats_priv["is_farm"], feats_priv["is_ace"]
+        )
+        feats_act["_sparse_indices"] = _compute_sparse_indices(
+            feats_act["is_dart_or_other"], feats_act["is_farm"], feats_act["is_ace"]
+        )
+    return feats_priv, feats_act
+
+
+def _compute_sparse_indices(
+    is_dart_or_other: torch.Tensor,
+    is_farm: torch.Tensor,
+    is_ace: torch.Tensor,
+) -> Tuple[
+    Tuple[torch.Tensor, torch.Tensor],
+    Tuple[torch.Tensor, torch.Tensor],
+    Tuple[torch.Tensor, torch.Tensor],
+]:
+    n_slots = int(is_dart_or_other.shape[-1])
+
+    def _one(m: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        nz = m.reshape(-1).nonzero(as_tuple=False).squeeze(-1)
+        row = torch.div(nz, n_slots, rounding_mode="floor") if nz.numel() > 0 else nz
+        return nz, row
+
+    return _one(is_dart_or_other), _one(is_farm), _one(is_ace)
+
+
+_CORE_FEAT_KEYS: Tuple[str, ...] = (
+    "t_dart_flat",
+    "t_farm_flat",
+    "t_ace_flat",
+    "farm_econ_32",
+    "dart_feats",
+    "farm_feats",
+    "ace_feats",
+    "is_dart_or_other",
+    "is_farm",
+    "is_ace",
+)
+
+
+def slice_decoupled_tower_features(
+    feats: Mapping[str, torch.Tensor],
+    lo: int,
+    hi: int,
+) -> Dict[str, torch.Tensor]:
+    """Zero-copy batch-dim slice `[lo:hi]` across all extracted decoupled tower feature tensors (Opt #5)."""
+    return {k: feats[k][lo:hi] for k in _CORE_FEAT_KEYS}
+
+
+def index_select_own_tower_features(
+    feats: Mapping[str, torch.Tensor],
+    indices: torch.Tensor,
+) -> Dict[str, torch.Tensor]:
+    """
+    Lightweight own-player-only `index_select` for `DecoupledTowerKeyHead(..., preextracted=...)` (Opt #4),
+    avoiding indexing opponent or trunk-only tensors on sparse pointer minibatches.
+    """
+    farm_own = feats["farm_feats"][:, 0]
+    fl = _get_fast_tower_luts(farm_own.device)
+    return {
+        "is_dart_own": feats["is_dart_or_other"][:, 0].index_select(0, indices),
+        "is_farm_own": feats["is_farm"][:, 0].index_select(0, indices),
+        "is_ace_own": feats["is_ace"][:, 0].index_select(0, indices),
+        "farm_slot_16": farm_own.index_select(0, indices).index_select(-1, fl.farm_slot16_col_idx),
+    }
+
+
+def copy_decoupled_tower_features_into(
+    dst: Dict[str, torch.Tensor],
+    src: Mapping[str, torch.Tensor],
+) -> None:
+    """In-place copy into pre-allocated static GPU feature buffers (CUDA-Graph-safe Opt #5)."""
+    for k in _CORE_FEAT_KEYS:
+        dst[k].copy_(src[k])
+
+
+def reset_critic_farm_residuals_init(policy: nn.Module) -> None:
+    """
+    Stage-11.0 surgical critic warm-start reset (`--reset-critic-farm-residuals-init`) for
+    `decoupled_v1 -> decoupled_v1` transitions:
+      - `policy.critic_farm_inc_res.reset_zero_init()`
+      - `policy.critic_tower_pool_res.reset_zero_init()`
+      - `policy.critic_enc_farm.weight[:, 7::12].zero_()`
+    Leaves ALL actor weights strictly bit-identical (`0.00e+00`).
+    """
+    if getattr(policy, "tower_encoder_mode", "flat") != "decoupled_v1":
+        raise ValueError(
+            f"reset_critic_farm_residuals_init requires tower_encoder_mode='decoupled_v1', "
+            f"got {getattr(policy, 'tower_encoder_mode', None)!r}"
+        )
+    with torch.no_grad():
+        policy.critic_farm_inc_res.reset_zero_init()
+        policy.critic_tower_pool_res.reset_zero_init()
+        policy.critic_enc_farm.weight[:, 7::TOWER_FEAT_DIM].zero_()
 
 
 # ---------------------------------------------------------------------------
@@ -575,6 +1102,60 @@ class PerTypeTowerPoolResidual(nn.Module):
         mx = torch.where(has_any, mx_raw, torch.zeros_like(mx_raw))
         return s, mx
 
+    @staticmethod
+    def _masked_sum_max_sparse(
+        net: nn.Module,
+        feats: torch.Tensor,
+        mask: torch.Tensor,
+        precomputed_nz_row: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        Opt #1: Sparse active-slot MLP + scatter `sum/4.0` & `amax` pooling for packed PPO training.
+        Runs `net` ONLY on active `(mask == True)` slots `(K_active, F)` instead of all `N*48` slots.
+        Exact forward & backward gradient parity with dense `_masked_sum_max`.
+        NOT for CUDA Graphs (uses dynamic `nonzero`); keep `sparse=False` inside CUDA Graphs.
+        """
+        lead = mask.shape[:-2]
+        n_players = int(mask.shape[-2])
+        n_slots = int(mask.shape[-1])
+        feat_dim = int(feats.shape[-1])
+        n_rows = int(math.prod(lead)) * n_players
+
+        feats_2d = feats.reshape(n_rows * n_slots, feat_dim)
+        if precomputed_nz_row is not None:
+            nz, row_idx = precomputed_nz_row
+        else:
+            nz = mask.reshape(n_rows * n_slots).nonzero(as_tuple=False).squeeze(-1)
+            row_idx = torch.div(nz, n_slots, rounding_mode="floor") if nz.numel() > 0 else nz
+        if nz.numel() == 0:
+            # Keep autograd graph connected to `net` with exact 0.0 gradient even when K_active == 0
+            empty_emb = net(feats_2d[:0])
+            out_dtype = empty_emb.dtype
+            emb_dim = int(empty_emb.shape[-1])
+            zero_anchor = empty_emb.sum()
+            s = feats.new_zeros((n_rows, emb_dim), dtype=out_dtype) + zero_anchor
+            mx = feats.new_zeros((n_rows, emb_dim), dtype=out_dtype)
+            return s.reshape(*lead, n_players, emb_dim), mx.reshape(*lead, n_players, emb_dim)
+
+        active_emb = net(feats_2d.index_select(0, nz))
+        out_dtype = active_emb.dtype
+        emb_dim = int(active_emb.shape[-1])
+
+        # Accumulate sum in FP32 when BF16 to match dense sum(dim=-2) accumulation precision
+        if out_dtype == torch.bfloat16:
+            s_f32 = active_emb.new_zeros((n_rows, emb_dim), dtype=torch.float32).index_add(
+                0, row_idx, active_emb.float()
+            )
+            s = (s_f32 * 0.25).to(dtype=out_dtype)
+        else:
+            s = active_emb.new_zeros((n_rows, emb_dim)).index_add(0, row_idx, active_emb) * 0.25
+
+        idx_exp = row_idx.unsqueeze(1).expand(-1, emb_dim)
+        mx = active_emb.new_zeros((n_rows, emb_dim)).scatter_reduce(
+            0, idx_exp, active_emb, reduce="amax", include_self=False
+        )
+        return s.reshape(*lead, n_players, emb_dim), mx.reshape(*lead, n_players, emb_dim)
+
     def forward(
         self,
         dart_feats: torch.Tensor,
@@ -583,10 +1164,25 @@ class PerTypeTowerPoolResidual(nn.Module):
         is_dart_or_other: torch.Tensor,
         is_farm: torch.Tensor,
         is_ace: torch.Tensor,
+        *,
+        sparse: bool = False,
+        sparse_indices: Optional[
+            Tuple[
+                Tuple[torch.Tensor, torch.Tensor],
+                Tuple[torch.Tensor, torch.Tensor],
+                Tuple[torch.Tensor, torch.Tensor],
+            ]
+        ] = None,
     ) -> torch.Tensor:
-        d_s, d_m = self._masked_sum_max(self.dart_enc(dart_feats), is_dart_or_other)
-        f_s, f_m = self._masked_sum_max(self.farm_enc(farm_feats), is_farm)
-        a_s, a_m = self._masked_sum_max(self.ace_enc(ace_feats), is_ace)
+        if sparse:
+            si_d, si_f, si_a = sparse_indices if sparse_indices is not None else (None, None, None)
+            d_s, d_m = self._masked_sum_max_sparse(self.dart_enc, dart_feats, is_dart_or_other, si_d)
+            f_s, f_m = self._masked_sum_max_sparse(self.farm_enc, farm_feats, is_farm, si_f)
+            a_s, a_m = self._masked_sum_max_sparse(self.ace_enc, ace_feats, is_ace, si_a)
+        else:
+            d_s, d_m = self._masked_sum_max(self.dart_enc(dart_feats), is_dart_or_other)
+            f_s, f_m = self._masked_sum_max(self.farm_enc(farm_feats), is_farm)
+            a_s, a_m = self._masked_sum_max(self.ace_enc(ace_feats), is_ace)
         lead = d_s.shape[:-2]
         # Each is (..., 2, E) -> concat along feature dim -> (..., 2, 6*E) -> flatten to (..., 12*E)
         pooled = torch.cat((d_s, d_m, f_s, f_m, a_s, a_m), dim=-1).reshape(*lead, 12 * self.emb_dim)
@@ -642,19 +1238,42 @@ class DecoupledTowerKeyHead(nn.Module):
         nn.init.zeros_(self.farm_key_econ_res[3].weight)
         nn.init.zeros_(self.farm_key_econ_res[3].bias)
 
-    def forward(self, t_own: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        t_own: torch.Tensor,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
+    ) -> torch.Tensor:
         """
         `t_own`: `(K, 24, 12)` own tower slots -> `(K, 24, ptr_dim)` decoupled tower keys.
         Exact `0.00e+00` cross-type gradient leakage between Dart, Farm, and Ace slots.
+        When `preextracted` is supplied (Opt #4), reuses own-tower masks & `farm_slot_16` directly
+        from the actor trunk extraction instead of re-running `extract_live_farm_economics`.
         """
         dt = t_own.dtype
-        econ_own = extract_live_farm_economics(t_own, self.luts)
-        m_dart = (econ_own["is_dart"] | econ_own["is_other"]).to(dtype=dt).unsqueeze(-1)
-        m_farm = econ_own["is_farm"].to(dtype=dt).unsqueeze(-1)
-        m_ace = econ_own["is_ace"].to(dtype=dt).unsqueeze(-1)
+        if preextracted is not None:
+            if "farm_slot_16" in preextracted:
+                m_dart = preextracted["is_dart_own"].to(dtype=dt).unsqueeze(-1)
+                m_farm = preextracted["is_farm_own"].to(dtype=dt).unsqueeze(-1)
+                m_ace = preextracted["is_ace_own"].to(dtype=dt).unsqueeze(-1)
+                farm_slot_16 = preextracted["farm_slot_16"].to(dtype=dt)
+            else:
+                fl = _get_fast_tower_luts(t_own.device)
+                m_dart = preextracted["is_dart_or_other"][..., 0, :].to(dtype=dt).unsqueeze(-1)
+                m_farm = preextracted["is_farm"][..., 0, :].to(dtype=dt).unsqueeze(-1)
+                m_ace = preextracted["is_ace"][..., 0, :].to(dtype=dt).unsqueeze(-1)
+                farm_slot_16 = (
+                    preextracted["farm_feats"][..., 0, :, :]
+                    .index_select(-1, fl.farm_slot16_col_idx)
+                    .to(dtype=dt)
+                )
+        else:
+            econ_own = extract_live_farm_economics(t_own, self.luts)
+            m_dart = (econ_own["is_dart"] | econ_own["is_other"]).to(dtype=dt).unsqueeze(-1)
+            m_farm = econ_own["is_farm"].to(dtype=dt).unsqueeze(-1)
+            m_ace = econ_own["is_ace"].to(dtype=dt).unsqueeze(-1)
+            farm_slot_16 = build_farm_key_econ_slot_16(econ_own, out_dtype=dt)
 
         k_dart = self.dart_key_mlp(t_own * m_dart)
-        farm_slot_16 = build_farm_key_econ_slot_16(econ_own, out_dtype=dt)
         k_farm = self.farm_key_mlp(t_own * m_farm) + self.farm_key_econ_res(farm_slot_16)
         k_ace = self.ace_key_mlp(t_own * m_ace)
         return m_dart * k_dart + m_farm * k_farm + m_ace * k_ace
@@ -672,15 +1291,18 @@ def fused_decoupled_trunk_forward(
     farm_inc_res: FarmIncomeResidual,
     tower_pool_res: PerTypeTowerPoolResidual,
     luts: FarmEconLutBuffers,
+    *,
+    preextracted: Optional[Mapping[str, torch.Tensor]] = None,
+    sparse: bool = False,
 ) -> torch.Tensor:
     """
     Executes the decoupled trunk as ONE fused BF16/FP32 TensorCore GEMM plus the two zero-init
     residuals (`farm_inc_res` and `tower_pool_res`):
 
         pre = F.linear(cat(x_nt_z, t_dart, t_farm, t_ace), cat(W_nt, W_dart, W_farm, W_ace), b_nt)
-        out = SiLU(LN(pre)) + farm_inc_res(farm_econ_32) + tower_pool_res(...)
+        out = SiLU(LN(pre)) + farm_inc_res(farm_econ_32) + tower_pool_res(..., sparse=sparse)
     """
-    feats = extract_decoupled_tower_features(obs, luts)
+    feats = preextracted if preextracted is not None else extract_decoupled_tower_features(obs, luts)
 
     x_nt_left = obs[..., :TOWERS_START]
     x_nt_right = obs[..., TOWERS_END:]
@@ -716,6 +1338,7 @@ def fused_decoupled_trunk_forward(
     pre = F.linear(x_cat, w_cat, enc_nontower.bias)
     base = F.silu(enc_ln(pre))
     res_inc = farm_inc_res(feats["farm_econ_32"])
+    sparse_indices = feats.get("_sparse_indices") if sparse else None
     res_pool = tower_pool_res(
         feats["dart_feats"],
         feats["farm_feats"],
@@ -723,6 +1346,8 @@ def fused_decoupled_trunk_forward(
         feats["is_dart_or_other"],
         feats["is_farm"],
         feats["is_ace"],
+        sparse=sparse,
+        sparse_indices=sparse_indices,
     )
     return base + res_inc + res_pool
 

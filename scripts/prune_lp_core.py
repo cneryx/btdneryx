@@ -2,23 +2,25 @@
 """
 Efficiency Pass Item #2 — Lossless Active LP Core Pruning Utility (`scripts/prune_lp_core.py`).
 
-Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s7/payoff_42x42_lp.json`)
+Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s10/payoff_28x28_lp.json`)
 and optional `payoff_cache.json`, identifies a compact, strictly lossless active LP core
-(~16-20 agents out of 42), verifies exact LP equivalence (<= 0.001% / 0.00 pp delta)
-across ALL LP variants:
-  1. All-Main Exact LP
-  2. All-Mains >=65%-Farm Exact LP
-  3. Vetted >=65%-Farm Exact LP
-  4a. 100% Farm-Only Exact LP (All Farming Mains)
-  4b. 100% Farm-Only Exact LP (Vetted Farming Mains)
-  5. Symmetric Zero-Sum Nash LP (bonus check)
+(e.g. 19 agents out of 28 for Stage 11, or 20 out of 42 for Stage 8), verifies exact LP
+equivalence (<= 1e-6 pp / 0.000000 pp delta) across ALL 7 minimax LP variants + Symmetric Nash:
+  1. All-Main Exact LP (`all_main_lp`)
+  2. All-Mains >=75%-Farm Exact LP (`all_mains_ge75_farm_lp`)
+  3. Canonical [75-80%]F Deploy LP (`canonical_deploy_75_80_lp`, when canonical defender present)
+  4. All-Mains >=65%-Farm Exact LP (`all_mains_ge65_farm_lp`)
+  5. Vetted/Canonical >=65%-Farm Exact LP (`vetted_ge65_farm_lp`)
+  6. 100% Farm-Only Exact LP — All Farming Mains (`farming_only_all_lp`)
+  7. 100% Farm-Only Exact LP — Vetted/Canonical Farming Mains (`farming_only_vetted_lp`)
+  8. Symmetric Zero-Sum Nash LP (`symmetric_nash`)
 
-Iteratively restores any pruned agent that shifts ANY LP variant by > `--tol-pp`
-(or causes any full-pool attacker leakage > `--tol-pp`), verifies `payoff_cache.json`
-integrity for every kept agent, and emits a self-contained manifest JSON (default:
-`logs/offside_farm_s7/active_lp_core_s8.json`).
+Iteratively auto-restores any pruned agent that carries primal or dual support in ANY of the
+7 LP variants (or Symmetric Nash), or shifts ANY LP variant / full-pool attacker leakage by
+> `--tol-pp`, verifies `payoff_cache.json` coverage & `forbid_subbrf_farm_p2 == False` metadata
+for every kept checkpoint, and emits a self-contained manifest JSON.
 
-Strictly CPU-only (pure NumPy / Python).
+Strictly CPU-only (pure NumPy / Python; CPU-only `torch.load` for checkpoint metadata check).
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ import numpy as np
 
 from rl.nash_psro import (
     PayoffMatrixCache,
+    _simplex_min_lp,
     sha256_file,
     solve_basin_floored_deploy_minimax,
     solve_restricted_minimax_deploy,
@@ -77,8 +80,39 @@ DEFAULT_KEEP_EXPLOITERS: Tuple[str, ...] = (
     "exp_r17a_self",
 )
 
+# Default Stage-11 Active LP Core seed categories (19 agents out of 28)
+STAGE11_KEEP_FARMING_MAINS: Tuple[str, ...] = (
+    "farm_s10_flagship",
+    "farm_s10_aggro_punisher",
+    "farm_s10_wB",
+    "farm_s8_flagship",
+    "farm_s8_jugg_tempo",
+    "farm_s8_wB",
+    "farm_s7_wB",
+    "farm_s5_jugg_def",
+)
+
+STAGE11_KEEP_ANCHOR_MAINS: Tuple[str, ...] = (
+    "offside_s10_defender",
+    "r17_s1_gen",
+    "r16_s6_counter_b",
+)
+
+STAGE11_KEEP_EXPLOITERS: Tuple[str, ...] = (
+    "exp_farm10_self",
+    "exp_farm10_cross",
+    "exp_farm9_self",
+    "exp_farm9_cross",
+    "exp_farm8_self",
+    "exp_farm8_cross",
+    "exp_farm7_self",
+    "exp_farm7_cross",
+)
+
 MINIMAX_LP_VARIANTS: Tuple[str, ...] = (
     "all_main_lp",
+    "all_mains_ge75_farm_lp",
+    "canonical_deploy_75_80_lp",
     "all_mains_ge65_farm_lp",
     "vetted_ge65_farm_lp",
     "farming_only_all_lp",
@@ -114,13 +148,32 @@ def load_payoff_data(payoff_json: Path) -> Dict[str, Any]:
         if lbl not in roles_map:
             roles_map[lbl] = "exploiter" if lbl.startswith("exp_") else "main"
 
-    vetted_pool: Set[str] = set(
-        str(x) for x in meta.get("vetted_farming_only_lp", {}).get("vetted_pool", [])
-    )
-    if not vetted_pool:
+    vetted_pool_source = "vetted_pool"
+    canon_pool_raw = meta.get("farming_only_canonical_lp", {}).get("canonical_farm_pool", [])
+    if canon_pool_raw:
+        vetted_pool: Set[str] = {str(x) for x in canon_pool_raw if str(x) in names}
+        vetted_pool_source = "canonical_farm_pool"
+    else:
         vetted_pool = {
-            nm for nm in names if _is_farming_main(nm, roles_map[nm]) and nm.startswith(("farm_s6_", "farm_s7_"))
+            str(x) for x in meta.get("vetted_farming_only_lp", {}).get("vetted_pool", []) if str(x) in names
         }
+    if not vetted_pool:
+        vetted_pool_source = "fallback_prefix"
+        vetted_pool = {
+            nm for nm in names if _is_farming_main(nm, roles_map[nm]) and nm.startswith(("farm_s6_", "farm_s7_", "farm_s8_", "farm_s10_"))
+        }
+
+    # Detect canonical defender (e.g. offside_s10_defender) for Canonical [75-80%]F LP
+    canonical_defender: Optional[str] = None
+    cd_meta = meta.get("canonical_deploy_75_80_lp") or {}
+    if isinstance(cd_meta, Mapping):
+        for nm in cd_meta.get("weights_pct", {}).keys():
+            s_nm = str(nm)
+            if s_nm in names and not s_nm.startswith("farm_") and roles_map.get(s_nm) == "main":
+                canonical_defender = s_nm
+                break
+    if canonical_defender is None and "offside_s10_defender" in names:
+        canonical_defender = "offside_s10_defender"
 
     mat_dict = raw["h2h"]["matrix"]
     M = np.full((n, n), 0.5, dtype=np.float64)
@@ -150,10 +203,130 @@ def load_payoff_data(payoff_json: Path) -> Dict[str, Any]:
         "roles": roles_map,
         "paths": paths_map,
         "vetted_pool": vetted_pool,
+        "vetted_pool_source": vetted_pool_source,
+        "canonical_defender": canonical_defender,
         "matrix": M,
         "sim_hash": str(meta.get("sim_hash") or raw.get("env", {}).get("sim_hash", "")),
         "mask_version": str(meta.get("mask_version") or raw.get("env", {}).get("mask_version", "")),
         "games_per_pair": int(meta.get("games_per_pair") or raw.get("h2h", {}).get("games_per_pair", 400)),
+    }
+
+
+def _solve_canonical_deploy_75_80_lp(
+    M: np.ndarray,
+    subset_indices: Sequence[int],
+    farm_indices: Sequence[int],
+    defender_idx: int,
+    names: Sequence[str],
+    *,
+    farm_floor: float = 0.75,
+    farm_ceil: float = 0.80,
+) -> Optional[Dict[str, Any]]:
+    """
+    Exact Canonical [75-80%]F Deploy LP (matching `run_offside_farm_stage10.py`):
+      - Eligible defenders: `subset_indices` = `farm_indices | {defender_idx}`
+      - Defender weight in `[1 - farm_ceil, 1 - farm_floor]` = `[0.20, 0.25]`
+      - Farming share in `[farm_floor, farm_ceil]` = `[0.75, 0.80]`
+      - Minimizes worst-case attacker WR across ALL rows of `M`.
+    """
+    S = sorted(set(int(i) for i in subset_indices))
+    if defender_idx not in S or not any(int(i) in S for i in farm_indices):
+        return None
+    ns = len(S)
+    na = int(M.shape[0])
+    lb = np.array([0.0 if g != defender_idx else (1.0 - float(farm_ceil)) for g in S], dtype=np.float64)
+    ub = np.array([1.0 if g != defender_idx else (1.0 - float(farm_floor)) for g in S], dtype=np.float64)
+    cap_q = np.maximum(ub - lb, 0.0)
+    rem_sum = 1.0 - float(lb.sum())
+    if rem_sum < -1e-9 or rem_sum > float(cap_q.sum()) + 1e-9:
+        return None
+
+    farm_set = set(int(i) for i in farm_indices)
+    f_loc = [k for k, g in enumerate(S) if g in farm_set]
+    lb_f = float(sum(lb[k] for k in f_loc))
+    cap_f = float(sum(cap_q[k] for k in f_loc))
+
+    q_f_lo = max(0.0, float(farm_floor) - lb_f)
+    q_f_hi = float(farm_ceil) - lb_f
+    if q_f_hi < -1e-9 or q_f_lo > cap_f + 1e-9 or q_f_lo > q_f_hi + 1e-9:
+        return None
+    use_f_lo = (0 < len(f_loc) < ns) and (q_f_lo > 1e-12)
+    use_f_hi = (0 < len(f_loc) < ns) and (q_f_hi < min(rem_sum, cap_f) - 1e-12)
+
+    M_AS = M[:, S].astype(np.float64)
+    base_att = M_AS @ lb
+    n_extra = int(use_f_lo) + int(use_f_hi)
+    n_vars = ns + 1 + na + ns + n_extra
+    n_rows = na + 1 + ns + n_extra
+
+    c = np.zeros((n_vars,), dtype=np.float64)
+    c[ns] = 1.0
+    A_eq = np.zeros((n_rows, n_vars), dtype=np.float64)
+    b_eq = np.zeros((n_rows,), dtype=np.float64)
+
+    A_eq[:na, :ns] = -M_AS
+    A_eq[:na, ns] = 1.0
+    A_eq[:na, ns + 1 : ns + 1 + na] = -np.eye(na, dtype=np.float64)
+    b_eq[:na] = 2.0 - base_att
+
+    A_eq[na, :ns] = 1.0
+    b_eq[na] = max(0.0, rem_sum)
+
+    A_eq[na + 1 : na + 1 + ns, :ns] = np.eye(ns, dtype=np.float64)
+    A_eq[na + 1 : na + 1 + ns, ns + 1 + na : ns + 1 + na + ns] = np.eye(ns, dtype=np.float64)
+    b_eq[na + 1 : na + 1 + ns] = cap_q
+
+    row_cur = na + 1 + ns
+    var_cur = ns + 1 + na + ns
+    if use_f_lo:
+        for k in f_loc:
+            A_eq[row_cur, k] = 1.0
+        A_eq[row_cur, var_cur] = -1.0
+        b_eq[row_cur] = q_f_lo
+        row_cur += 1
+        var_cur += 1
+    if use_f_hi:
+        for k in f_loc:
+            A_eq[row_cur, k] = 1.0
+        A_eq[row_cur, var_cur] = 1.0
+        b_eq[row_cur] = max(0.0, q_f_hi)
+        row_cur += 1
+        var_cur += 1
+
+    sol = _simplex_min_lp(c, A_eq, b_eq)
+    if sol is None:
+        return None
+
+    q = np.clip(sol[:ns], 0.0, cap_q)
+    p_sub = lb + q
+    s_p = float(p_sub.sum())
+    if s_p <= 1e-12:
+        return None
+    p_sub /= s_p
+    f_share = float(sum(p_sub[k] for k in f_loc))
+    if f_share < float(farm_floor) - 1e-5 or f_share > float(farm_ceil) + 1e-5:
+        return None
+    if np.any(p_sub > ub + 1e-5) or np.any(p_sub < lb - 1e-5):
+        return None
+
+    att_wrs = M_AS @ p_sub
+    worst_idx = int(np.argmax(att_wrs))
+    v_val = float(att_wrs[worst_idx])
+    eff_sup = float(1.0 / np.sum(np.square(p_sub)))
+    w_full = np.zeros((na,), dtype=np.float64)
+    for k, g in enumerate(S):
+        w_full[g] = float(p_sub[k])
+    return {
+        "minimax_attacker_wr": v_val,
+        "minimax_attacker_wr_pct": round(100.0 * v_val, 4),
+        "worst_attacker_idx": worst_idx,
+        "worst_attacker_name": str(names[worst_idx]),
+        "eff_support": eff_sup,
+        "farm_share_pct": round(100.0 * f_share, 4),
+        "defender_share_pct": round(100.0 * (1.0 - f_share), 4),
+        "weights": w_full,
+        "weights_by_name": {str(names[i]): float(w_full[i]) for i in range(na)},
+        "attacker_wr_by_name": {str(names[i]): float(att_wrs[i]) for i in range(na)},
     }
 
 
@@ -163,15 +336,18 @@ def solve_all_lp_variants(
     sub_names: Sequence[str],
     roles: Mapping[str, str],
     vetted_pool: Set[str],
+    canonical_defender: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Solves ALL 5 exact minimax deploy LP variants + Symmetric Zero-Sum Nash on `sub_names`:
-      1. `all_main_lp`            : All Mains eligible vs all attackers in `sub_names`
-      2. `all_mains_ge65_farm_lp` : All Mains with FarmShare >= 65%
-      3. `vetted_ge65_farm_lp`    : Vetted Farming Mains + Non-Farming Mains with FarmShare >= 65%
-      4. `farming_only_all_lp`    : 100% Farm-Only (All Farming Mains)
-      5. `farming_only_vetted_lp` : 100% Farm-Only (Vetted Farming Mains)
-      6. `symmetric_nash`         : Exact symmetric zero-sum Nash over `sub_names`
+    Solves ALL 7 exact minimax deploy LP variants + Symmetric Zero-Sum Nash on `sub_names`:
+      1. `all_main_lp`              : All Mains eligible vs all attackers in `sub_names`
+      2. `all_mains_ge75_farm_lp`   : All Mains with FarmShare >= 75%
+      3. `canonical_deploy_75_80_lp`: Canonical [75-80%]F (Vetted/Canon Farm + Canonical Defender)
+      4. `all_mains_ge65_farm_lp`   : All Mains with FarmShare >= 65%
+      5. `vetted_ge65_farm_lp`      : Vetted/Canon Farming + Non-Farming Mains with FarmShare >= 65%
+      6. `farming_only_all_lp`      : 100% Farm-Only (All Farming Mains)
+      7. `farming_only_vetted_lp`   : 100% Farm-Only (Vetted/Canon Farming Mains)
+      8. `symmetric_nash`           : Exact symmetric zero-sum Nash over `sub_names`
     """
     name_to_full_idx = {nm: i for i, nm in enumerate(full_names)}
     sub_idx = [name_to_full_idx[nm] for nm in sub_names]
@@ -185,46 +361,85 @@ def solve_all_lp_variants(
     elig_vetted_farm = [i for i, nm in enumerate(sub_names) if nm in vetted_pool]
     elig_vetted_plus_nonfarm = sorted(set(elig_vetted_farm) | set(elig_nonfarm_mains))
 
-    if not elig_all_mains:
-        raise ValueError("Subset contains no main agents")
-    if not elig_farm_mains:
-        raise ValueError("Subset contains no farming main agents")
-    if not elig_vetted_farm:
-        raise ValueError("Subset contains no vetted farming main agents")
-
-    dm_all = solve_restricted_minimax_deploy(Ms, eligible_indices=elig_all_mains, names=list(sub_names))
-    dm_ge65_all = solve_basin_floored_deploy_minimax(
-        Ms,
-        eligible_indices=elig_all_mains,
-        basin_groups={"farming": elig_farm_mains},
-        min_basin_weight=0.65,
-        hard_basins=["farming"],
-        max_penalty_pp=100.0,
-        attacker_indices=all_att,
-        names=list(sub_names),
+    out: Dict[str, Any] = {}
+    out["all_main_lp"] = (
+        solve_restricted_minimax_deploy(Ms, eligible_indices=elig_all_mains, names=list(sub_names))
+        if elig_all_mains
+        else None
     )
-    dm_ge65_vet = solve_basin_floored_deploy_minimax(
-        Ms,
-        eligible_indices=elig_vetted_plus_nonfarm,
-        basin_groups={"farming": elig_vetted_farm},
-        min_basin_weight=0.65,
-        hard_basins=["farming"],
-        max_penalty_pp=100.0,
-        attacker_indices=all_att,
-        names=list(sub_names),
+    out["all_mains_ge75_farm_lp"] = (
+        solve_basin_floored_deploy_minimax(
+            Ms,
+            eligible_indices=elig_all_mains,
+            basin_groups={"farming": elig_farm_mains},
+            min_basin_weight=0.75,
+            hard_basins=["farming"],
+            max_penalty_pp=100.0,
+            attacker_indices=all_att,
+            names=list(sub_names),
+        )
+        if (elig_all_mains and elig_farm_mains)
+        else None
     )
-    dm_farm_all = solve_restricted_minimax_deploy(Ms, eligible_indices=elig_farm_mains, names=list(sub_names))
-    dm_farm_vet = solve_restricted_minimax_deploy(Ms, eligible_indices=elig_vetted_farm, names=list(sub_names))
-    sym_nash = solve_symmetric_nash(Ms, n_boot=0)
+    if canonical_defender is not None:
+        if canonical_defender in sub_names and elig_vetted_farm:
+            def_sub_idx = list(sub_names).index(canonical_defender)
+            elig_canon_dep = sorted(set(elig_vetted_farm) | {def_sub_idx})
+            out["canonical_deploy_75_80_lp"] = _solve_canonical_deploy_75_80_lp(
+                Ms,
+                subset_indices=elig_canon_dep,
+                farm_indices=elig_vetted_farm,
+                defender_idx=def_sub_idx,
+                names=list(sub_names),
+                farm_floor=0.75,
+                farm_ceil=0.80,
+            )
+        else:
+            out["canonical_deploy_75_80_lp"] = None
+    out["all_mains_ge65_farm_lp"] = (
+        solve_basin_floored_deploy_minimax(
+            Ms,
+            eligible_indices=elig_all_mains,
+            basin_groups={"farming": elig_farm_mains},
+            min_basin_weight=0.65,
+            hard_basins=["farming"],
+            max_penalty_pp=100.0,
+            attacker_indices=all_att,
+            names=list(sub_names),
+        )
+        if (elig_all_mains and elig_farm_mains)
+        else None
+    )
+    out["vetted_ge65_farm_lp"] = (
+        solve_basin_floored_deploy_minimax(
+            Ms,
+            eligible_indices=elig_vetted_plus_nonfarm,
+            basin_groups={"farming": elig_vetted_farm},
+            min_basin_weight=0.65,
+            hard_basins=["farming"],
+            max_penalty_pp=100.0,
+            attacker_indices=all_att,
+            names=list(sub_names),
+        )
+        if elig_vetted_farm
+        else None
+    )
+    out["farming_only_all_lp"] = (
+        solve_restricted_minimax_deploy(Ms, eligible_indices=elig_farm_mains, names=list(sub_names))
+        if elig_farm_mains
+        else None
+    )
+    out["farming_only_vetted_lp"] = (
+        solve_restricted_minimax_deploy(Ms, eligible_indices=elig_vetted_farm, names=list(sub_names))
+        if elig_vetted_farm
+        else None
+    )
+    out["symmetric_nash"] = solve_symmetric_nash(Ms, n_boot=0)
+    return out
 
-    return {
-        "all_main_lp": dm_all,
-        "all_mains_ge65_farm_lp": dm_ge65_all,
-        "vetted_ge65_farm_lp": dm_ge65_vet,
-        "farming_only_all_lp": dm_farm_all,
-        "farming_only_vetted_lp": dm_farm_vet,
-        "symmetric_nash": sym_nash,
-    }
+
+def _active_minimax_variants(full_sols: Mapping[str, Any]) -> List[str]:
+    return [k for k in MINIMAX_LP_VARIANTS if full_sols.get(k) is not None]
 
 
 def evaluate_core_vs_full(
@@ -236,12 +451,14 @@ def evaluate_core_vs_full(
     tol_pp: float,
 ) -> Dict[str, Any]:
     """
-    Compares every LP variant solved on `core_names` against the full `N x N` reference:
+    Compares every active LP variant solved on `core_names` against the full `N x N` reference:
       - `delta_pp` = `core_minimax_wr_pct - full_minimax_wr_pct`
       - `max_weight_delta_pp` = max absolute deploy weight difference over all `N` agents
       - `full_pool_leakage_pp` = max attacker WR over ALL `N` agents against `w_core` minus `full_minimax_wr_pct`
+      - `missing_support_agents` = any pruned agent carrying primal or dual support in `full_sols[key]`
     """
     name_to_full_idx = {nm: i for i, nm in enumerate(full_names)}
+    core_set = set(core_names)
     n = len(full_names)
     variants_report: Dict[str, Any] = {}
     max_abs_delta_pp = 0.0
@@ -249,14 +466,41 @@ def evaluate_core_vs_full(
     max_leakage_pp = 0.0
     all_ok = True
 
-    for key in MINIMAX_LP_VARIANTS:
+    for key in _active_minimax_variants(full_sols):
         sf = full_sols[key]
-        sc = core_sols[key]
+        sc = core_sols.get(key)
         full_wr_pct = 100.0 * float(sf["minimax_attacker_wr"])
+        wf = {str(k): float(v) for k, v in sf["weights_by_name"].items()}
+        full_dw = {str(k): float(v) for k, v in sf.get("attacker_weights_by_name", {}).items()}
+        missing_primal = [nm for nm, w in wf.items() if w > 1e-6 and nm not in core_set]
+        missing_dual = [nm for nm, w in full_dw.items() if w > 1e-6 and nm not in core_set]
+        missing_support = sorted(set(missing_primal) | set(missing_dual))
+
+        if sc is None:
+            all_ok = False
+            max_abs_delta_pp = max(max_abs_delta_pp, 100.0)
+            max_weight_delta_pp = max(max_weight_delta_pp, 100.0)
+            max_leakage_pp = max(max_leakage_pp, 100.0)
+            variants_report[key] = {
+                "full_minimax_wr_pct": round(full_wr_pct, 4),
+                "core_minimax_wr_pct": None,
+                "delta_pp": 100.0,
+                "max_weight_delta_pp": 100.0,
+                "full_worst_attacker": str(sf["worst_attacker_name"]),
+                "core_worst_attacker": None,
+                "full_pool_worst_attacker_vs_core": str(sf["worst_attacker_name"]),
+                "full_pool_worst_attacker_vs_core_pct": 100.0,
+                "full_pool_leakage_pp": 100.0,
+                "full_weights_pct": {k: round(100.0 * v, 4) for k, v in wf.items() if v > 1e-4},
+                "core_weights_pct": {},
+                "missing_support_agents": missing_support,
+                "lossless_ok": False,
+            }
+            continue
+
         core_wr_pct = 100.0 * float(sc["minimax_attacker_wr"])
         delta_pp = core_wr_pct - full_wr_pct
 
-        wf = {str(k): float(v) for k, v in sf["weights_by_name"].items()}
         wc = {str(k): float(v) for k, v in sc["weights_by_name"].items()}
         w_diff_pp = 100.0 * max(abs(wf.get(nm, 0.0) - wc.get(nm, 0.0)) for nm in full_names)
 
@@ -270,7 +514,7 @@ def evaluate_core_vs_full(
         worst_full_wr_pct = 100.0 * float(att_wrs_vs_core[worst_full_idx])
         leakage_pp = worst_full_wr_pct - full_wr_pct
 
-        ok = (abs(delta_pp) <= tol_pp) and (abs(leakage_pp) <= tol_pp)
+        ok = (abs(delta_pp) <= tol_pp) and (abs(leakage_pp) <= tol_pp) and (len(missing_support) == 0)
         all_ok = all_ok and ok
         max_abs_delta_pp = max(max_abs_delta_pp, abs(delta_pp))
         max_weight_delta_pp = max(max_weight_delta_pp, w_diff_pp)
@@ -288,6 +532,7 @@ def evaluate_core_vs_full(
             "full_pool_leakage_pp": round(leakage_pp, 6),
             "full_weights_pct": {k: round(100.0 * v, 4) for k, v in wf.items() if v > 1e-4},
             "core_weights_pct": {k: round(100.0 * v, 4) for k, v in wc.items() if v > 1e-4},
+            "missing_support_agents": missing_support,
             "lossless_ok": ok,
         }
 
@@ -296,10 +541,11 @@ def evaluate_core_vs_full(
     nc = core_sols["symmetric_nash"]
     nf_w = {nm: float(w) for nm, w in zip(full_names, nf.weights.tolist())}
     nc_w = {nm: float(w) for nm, w in zip(core_names, nc.weights.tolist())}
+    nash_missing = [nm for nm, w in nf_w.items() if w > 1e-6 and nm not in core_set]
     nash_w_diff_pp = 100.0 * max(abs(nf_w.get(nm, 0.0) - nc_w.get(nm, 0.0)) for nm in full_names)
     w_nash_full = np.array([nc_w.get(nm, 0.0) for nm in full_names], dtype=np.float64)
     nash_expl_vs_full_pp = 100.0 * max(0.0, float(np.max(M_full @ w_nash_full) - 0.5))
-    nash_ok = nash_expl_vs_full_pp <= tol_pp
+    nash_ok = (nash_expl_vs_full_pp <= tol_pp) and (len(nash_missing) == 0)
     all_ok = all_ok and nash_ok
     variants_report["symmetric_nash"] = {
         "full_exploitability_pp": round(100.0 * float(nf.exploitability), 6),
@@ -308,6 +554,7 @@ def evaluate_core_vs_full(
         "max_weight_delta_pp": round(nash_w_diff_pp, 6),
         "full_weights_pct": {k: round(100.0 * v, 4) for k, v in nf_w.items() if v > 1e-4},
         "core_weights_pct": {k: round(100.0 * v, 4) for k, v in nc_w.items() if v > 1e-4},
+        "missing_support_agents": nash_missing,
         "lossless_ok": nash_ok,
     }
 
@@ -323,16 +570,18 @@ def evaluate_core_vs_full(
 def prune_to_lossless_core(
     data: Mapping[str, Any],
     seed_keep_names: Sequence[str],
-    tol_pp: float = 0.001,
+    tol_pp: float = 1e-6,
+    canonical_defender: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Starts from `seed_keep_names` and iteratively restores any pruned agent needed
-    to achieve exact losslessness (`<= tol_pp` across ALL 5 minimax LP variants,
-    full-pool attacker leakage, and Symmetric Nash).
+    to achieve exact losslessness (`<= tol_pp` across ALL 7 minimax LP variants,
+    full-pool attacker leakage, Symmetric Nash, and zero missing primal/dual support).
     """
     full_names: List[str] = list(data["names"])
     roles: Dict[str, str] = dict(data["roles"])
     vetted_pool: Set[str] = set(data["vetted_pool"])
+    canon_def: Optional[str] = canonical_defender if canonical_defender is not None else data.get("canonical_defender")
     M_full: np.ndarray = data["matrix"]
 
     full_set = set(full_names)
@@ -340,7 +589,10 @@ def prune_to_lossless_core(
     if unknown:
         raise ValueError(f"Requested seed keep agents not in payoff matrix: {unknown}")
 
-    full_sols = solve_all_lp_variants(M_full, full_names, full_names, roles, vetted_pool)
+    full_sols = solve_all_lp_variants(
+        M_full, full_names, full_names, roles, vetted_pool, canonical_defender=canon_def
+    )
+    active_variants = _active_minimax_variants(full_sols)
 
     kept_set: Set[str] = set(seed_keep_names)
     restored: List[Dict[str, Any]] = []
@@ -348,7 +600,9 @@ def prune_to_lossless_core(
     while True:
         # Preserve original ordering from full_names for deterministic matrices
         core_names = [nm for nm in full_names if nm in kept_set]
-        core_sols = solve_all_lp_variants(M_full, full_names, core_names, roles, vetted_pool)
+        core_sols = solve_all_lp_variants(
+            M_full, full_names, core_names, roles, vetted_pool, canonical_defender=canon_def
+        )
         cmp_res = evaluate_core_vs_full(M_full, full_names, core_names, full_sols, core_sols, tol_pp)
 
         if cmp_res["all_ok"]:
@@ -369,25 +623,25 @@ def prune_to_lossless_core(
         chosen: Optional[str] = None
         chosen_reason: str = ""
 
-        # Priority 1: Any pruned agent with positive primal weight in a failing full LP
+        # Priority 1: Any pruned agent with positive primal or dual support in ANY failing LP
         # or worst full-pool attacker violating core_sols!
-        for key in MINIMAX_LP_VARIANTS:
+        for key in active_variants:
             vr = cmp_res["variants"][key]
             if vr["lossless_ok"]:
                 continue
-            # Check worst full-pool attacker leakage first
-            worst_att = vr["full_pool_worst_attacker_vs_core"]
-            if vr["full_pool_leakage_pp"] > tol_pp and worst_att not in kept_set:
-                chosen = worst_att
-                chosen_reason = f"attacker_leakage({key}: +{vr['full_pool_leakage_pp']:.4f}pp)"
-                break
-            # Check missing primal support from full LP
+            # Check missing primal support from full LP first (also repairs infeasible subsets)
             full_w = full_sols[key]["weights_by_name"]
             missing_primal = [(float(w), nm) for nm, w in full_w.items() if float(w) > 1e-6 and nm not in kept_set]
             if missing_primal:
                 missing_primal.sort(reverse=True)
                 chosen = missing_primal[0][1]
                 chosen_reason = f"primal_support({key}: w={100.0 * missing_primal[0][0]:.2f}%)"
+                break
+            # Check worst full-pool attacker leakage
+            worst_att = vr["full_pool_worst_attacker_vs_core"]
+            if vr["full_pool_leakage_pp"] > tol_pp and worst_att not in kept_set:
+                chosen = worst_att
+                chosen_reason = f"attacker_leakage({key}: +{vr['full_pool_leakage_pp']:.4f}pp)"
                 break
             # Check missing dual attacker support from full LP
             full_dw = full_sols[key].get("attacker_weights_by_name", {})
@@ -396,6 +650,19 @@ def prune_to_lossless_core(
                 missing_dual.sort(reverse=True)
                 chosen = missing_dual[0][1]
                 chosen_reason = f"dual_support({key}: w={100.0 * missing_dual[0][0]:.2f}%)"
+                break
+            # Check binding attacker support (for constrained LPs without explicit dual vector)
+            full_awr = full_sols[key].get("attacker_wr_by_name", {})
+            v_star = float(full_sols[key]["minimax_attacker_wr"])
+            missing_binding = [
+                (float(w), nm)
+                for nm, w in full_awr.items()
+                if float(w) >= v_star - 1e-6 and nm not in kept_set
+            ]
+            if missing_binding:
+                missing_binding.sort(reverse=True)
+                chosen = missing_binding[0][1]
+                chosen_reason = f"binding_attacker({key}: wr={100.0 * missing_binding[0][0]:.2f}%)"
                 break
 
         # Priority 2: Symmetric Nash missing support / worst exploiters
@@ -417,7 +684,9 @@ def prune_to_lossless_core(
             for cand in pruned_candidates:
                 trial_set = kept_set | {cand}
                 trial_names = [nm for nm in full_names if nm in trial_set]
-                trial_sols = solve_all_lp_variants(M_full, full_names, trial_names, roles, vetted_pool)
+                trial_sols = solve_all_lp_variants(
+                    M_full, full_names, trial_names, roles, vetted_pool, canonical_defender=canon_def
+                )
                 trial_cmp = evaluate_core_vs_full(M_full, full_names, trial_names, full_sols, trial_sols, tol_pp)
                 score = max(trial_cmp["max_abs_delta_pp"], trial_cmp["max_leakage_pp"])
                 if score < best_score - 1e-12:
@@ -548,14 +817,59 @@ def _categorize_kept(
     return "farming_main" if _is_farming_main(name, role) else role
 
 
+def _inspect_kept_checkpoints_cpu(
+    core_names: Sequence[str],
+    paths: Mapping[str, str],
+) -> Dict[str, Any]:
+    """CPU-only verification that every kept checkpoint exists on disk and has `forbid_subbrf_farm_p2 == False`."""
+    try:
+        import torch
+    except Exception:
+        torch = None
+
+    exists_map: Dict[str, bool] = {}
+    forbid_map: Dict[str, Optional[bool]] = {}
+    missing_core: List[str] = []
+    masked_core: List[str] = []
+
+    for nm in core_names:
+        p = Path(paths[nm])
+        ex = p.exists()
+        exists_map[nm] = ex
+        if not ex:
+            missing_core.append(nm)
+            forbid_map[nm] = None
+            continue
+        if torch is not None:
+            ck = torch.load(str(p), map_location="cpu", weights_only=False)
+            is_forbid = bool(ck.get("forbid_subbrf_farm_p2", False))
+            forbid_map[nm] = is_forbid
+            if is_forbid:
+                masked_core.append(nm)
+        else:
+            forbid_map[nm] = None
+
+    all_checked = all(forbid_map[nm] is not None for nm in core_names)
+    return {
+        "exists_map": exists_map,
+        "forbid_subbrf_farm_p2_map": forbid_map,
+        "missing_kept_files": missing_core,
+        "masked_kept_agents": masked_core,
+        "all_kept_exist_on_disk": len(missing_core) == 0,
+        "all_kept_unmasked": (len(missing_core) == 0 and all_checked and len(masked_core) == 0),
+    }
+
+
 def build_active_lp_core_manifest(
     payoff_json: Path,
     *,
     payoff_cache: Optional[Path] = None,
-    keep_farming_mains: Sequence[str] = DEFAULT_KEEP_FARMING_MAINS,
-    keep_anchor_mains: Sequence[str] = DEFAULT_KEEP_ANCHOR_MAINS,
-    keep_exploiters: Sequence[str] = DEFAULT_KEEP_EXPLOITERS,
-    tol_pp: float = 0.001,
+    keep_farming_mains: Optional[Sequence[str]] = None,
+    keep_anchor_mains: Optional[Sequence[str]] = None,
+    keep_exploiters: Optional[Sequence[str]] = None,
+    canonical_defender: Optional[str] = None,
+    require_unmasked: bool = False,
+    tol_pp: float = 1e-6,
     new_agents_per_stage: int = 5,
     seed_start: int = 110001,
     seed_end: int = 110200,
@@ -566,6 +880,15 @@ def build_active_lp_core_manifest(
     paths = data["paths"]
     vetted_pool = data["vetted_pool"]
     meta = data["meta"]
+    canon_def = canonical_defender if canonical_defender is not None else data.get("canonical_defender")
+
+    is_s10_plus = any(nm.startswith("farm_s10_") for nm in full_names)
+    if keep_farming_mains is None:
+        keep_farming_mains = STAGE11_KEEP_FARMING_MAINS if is_s10_plus else DEFAULT_KEEP_FARMING_MAINS
+    if keep_anchor_mains is None:
+        keep_anchor_mains = STAGE11_KEEP_ANCHOR_MAINS if is_s10_plus else DEFAULT_KEEP_ANCHOR_MAINS
+    if keep_exploiters is None:
+        keep_exploiters = STAGE11_KEEP_EXPLOITERS if is_s10_plus else DEFAULT_KEEP_EXPLOITERS
 
     full_set = set(full_names)
     farming_keep = [nm for nm in keep_farming_mains if nm in full_set]
@@ -573,7 +896,7 @@ def build_active_lp_core_manifest(
     exp_keep = [nm for nm in keep_exploiters if nm in full_set]
     seed_keep = list(dict.fromkeys(farming_keep + anchor_keep + exp_keep))
 
-    res = prune_to_lossless_core(data, seed_keep, tol_pp=tol_pp)
+    res = prune_to_lossless_core(data, seed_keep, tol_pp=tol_pp, canonical_defender=canon_def)
     core_names: List[str] = res["core_names"]
     pruned_names: List[str] = res["pruned_names"]
     restored: List[Dict[str, Any]] = res["restored"]
@@ -583,13 +906,21 @@ def build_active_lp_core_manifest(
     recorded_checks: Dict[str, float] = {}
     meta_pairs = [
         ("all_main_lp", meta.get("deploy_minimax", {}).get("minimax_attacker_wr_pct")),
-        ("all_mains_ge65_farm_lp", meta.get("constrained_ge65_farm_lp", {}).get("minimax_attacker_wr_pct")),
-        ("vetted_ge65_farm_lp", meta.get("vetted_ge65_farm_lp", {}).get("minimax_attacker_wr_pct")),
-        ("farming_only_all_lp", meta.get("farming_only_lp", {}).get("minimax_attacker_wr_pct")),
-        ("farming_only_vetted_lp", meta.get("vetted_farming_only_lp", {}).get("minimax_attacker_wr_pct")),
+        ("all_mains_ge75_farm_lp", (meta.get("constrained_ge75_farm_all_lp") or {}).get("minimax_attacker_wr_pct")),
+        ("canonical_deploy_75_80_lp", (meta.get("canonical_deploy_75_80_lp") or {}).get("minimax_attacker_wr_pct")),
+        ("all_mains_ge65_farm_lp", (meta.get("constrained_ge65_farm_lp") or {}).get("minimax_attacker_wr_pct")),
+        ("vetted_ge65_farm_lp", (meta.get("vetted_ge65_farm_lp") or {}).get("minimax_attacker_wr_pct")),
+        (
+            "farming_only_all_lp",
+            (meta.get("farming_only_all_lp") or meta.get("farming_only_lp") or {}).get("minimax_attacker_wr_pct"),
+        ),
+        (
+            "farming_only_vetted_lp",
+            (meta.get("farming_only_canonical_lp") or meta.get("vetted_farming_only_lp") or {}).get("minimax_attacker_wr_pct"),
+        ),
     ]
     for vkey, rec_val in meta_pairs:
-        if rec_val is not None:
+        if rec_val is not None and vkey in cmp_res["variants"]:
             recomp = float(cmp_res["variants"][vkey]["full_minimax_wr_pct"])
             recorded_checks[vkey] = round(recomp - float(rec_val), 6)
 
@@ -604,6 +935,13 @@ def build_active_lp_core_manifest(
         seed_start=seed_start,
         seed_end=seed_end,
     )
+    ckpt_meta_info = _inspect_kept_checkpoints_cpu(core_names, paths)
+    if require_unmasked and not ckpt_meta_info["all_kept_unmasked"]:
+        raise RuntimeError(
+            f"Unmasked checkpoint verification failed: missing={ckpt_meta_info['missing_kept_files']}, "
+            f"masked={ckpt_meta_info['masked_kept_agents']}"
+        )
+
     shas = cache_info["shas"]
     savings = compute_h2h_pair_savings(
         len(full_names),
@@ -630,6 +968,8 @@ def build_active_lp_core_manifest(
                 "is_farming_main": _is_farming_main(nm, roles[nm]),
                 "is_vetted_farming": nm in vetted_pool,
                 "path": paths[nm],
+                "exists_on_disk": ckpt_meta_info["exists_map"].get(nm, False),
+                "forbid_subbrf_farm_p2": ckpt_meta_info["forbid_subbrf_farm_p2_map"].get(nm),
                 "sha256": shas.get(nm, ""),
                 "vs_full_deploy_wr_pct": round(100.0 * float(dep_wr_map[nm]), 2) if nm in dep_wr_map else None,
             }
@@ -670,12 +1010,19 @@ def build_active_lp_core_manifest(
             "core_anchor_mains_count": sum(1 for a in kept_agents if a["role"] == "main" and not a["is_farming_main"]),
             "core_exploiters_count": sum(1 for a in kept_agents if a["role"] == "exploiter"),
             "tol_pp": float(tol_pp),
+            "lp_variants_checked": len(_active_minimax_variants(res["full_sols"])),
+            "vetted_pool_source": data.get("vetted_pool_source", "vetted_pool"),
+            "canonical_defender": canon_def,
             "lossless_verified": bool(cmp_res["all_ok"]),
             "max_lp_delta_pp": round(float(cmp_res["max_abs_delta_pp"]), 6),
             "max_weight_delta_pp": round(float(cmp_res["max_weight_delta_pp"]), 6),
             "max_full_pool_leakage_pp": round(float(cmp_res["max_leakage_pp"]), 6),
             "restored_count": len(restored),
             "restored_agents": restored,
+            "all_kept_exist_on_disk": bool(ckpt_meta_info["all_kept_exist_on_disk"]),
+            "all_kept_unmasked": bool(ckpt_meta_info["all_kept_unmasked"]),
+            "missing_kept_files": ckpt_meta_info["missing_kept_files"],
+            "masked_kept_agents": ckpt_meta_info["masked_kept_agents"],
             "cache_verified": bool(cache_info.get("cache_verified", False)),
             "cache_missing_pairs_core": cache_info.get("cache_missing_pairs_core"),
             "cache_missing_pairs_full": cache_info.get("cache_missing_pairs_full"),
@@ -700,42 +1047,53 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     p.add_argument(
         "--payoff-json",
-        default="logs/offside_farm_s7/payoff_42x42_lp.json",
-        help="Input full payoff matrix JSON (default: logs/offside_farm_s7/payoff_42x42_lp.json)",
+        default="logs/offside_farm_s10/payoff_28x28_lp.json",
+        help="Input full payoff matrix JSON (default: logs/offside_farm_s10/payoff_28x28_lp.json)",
     )
     p.add_argument(
         "--payoff-cache",
-        default="logs/offside_farm_s7/payoff_cache.json",
+        default="logs/offside_farm_s10/payoff_cache.json",
         help="Optional payoff_cache.json to verify 0 missing pairs & SHA-256 integrity",
     )
     p.add_argument(
         "--out-json",
-        default="logs/offside_farm_s7/active_lp_core_s8.json",
+        default="logs/offside_farm_s10/active_lp_core_s11.json",
         help="Output active LP core manifest JSON path",
     )
     p.add_argument(
         "--tol-pp",
         type=float,
-        default=0.001,
-        help="Max allowed LP delta in percentage points across ALL LP variants (default: 0.001)",
+        default=1e-6,
+        help="Max allowed LP delta in percentage points across ALL LP variants (default: 1e-6)",
     )
     p.add_argument(
         "--keep-farming-mains",
         nargs="+",
-        default=list(DEFAULT_KEEP_FARMING_MAINS),
-        help="Seed recent vetted/top Farming mains to retain in the active LP core",
+        default=None,
+        help="Seed recent vetted/top Farming mains to retain in the active LP core (auto-selected if omitted)",
     )
     p.add_argument(
         "--keep-anchor-mains",
         nargs="+",
-        default=list(DEFAULT_KEEP_ANCHOR_MAINS),
-        help="Seed orthogonal 0-Farm M4/Anchor mains to retain in the active LP core",
+        default=None,
+        help="Seed orthogonal 0-Farm M4/Anchor & canonical defender mains to retain (auto-selected if omitted)",
     )
     p.add_argument(
         "--keep-exploiters",
         nargs="+",
-        default=list(DEFAULT_KEEP_EXPLOITERS),
-        help="Seed active/top exploiters to retain in the active LP core",
+        default=None,
+        help="Seed active/top exploiters to retain in the active LP core (auto-selected if omitted)",
+    )
+    p.add_argument(
+        "--canonical-defender",
+        default=None,
+        help="Optional canonical defender name for Canonical [75-80%%]F LP (auto-detected if omitted)",
+    )
+    p.add_argument(
+        "--require-unmasked",
+        action="store_true",
+        default=False,
+        help="Fail if any kept checkpoint is missing or has forbid_subbrf_farm_p2 != False",
     )
     p.add_argument(
         "--new-agents-per-stage",
@@ -758,6 +1116,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         keep_farming_mains=args.keep_farming_mains,
         keep_anchor_mains=args.keep_anchor_mains,
         keep_exploiters=args.keep_exploiters,
+        canonical_defender=args.canonical_defender,
+        require_unmasked=bool(args.require_unmasked),
         tol_pp=float(args.tol_pp),
         new_agents_per_stage=int(args.new_agents_per_stage),
     )
@@ -771,29 +1131,32 @@ def main(argv: Optional[List[str]] = None) -> int:
     sav = manifest["h2h_pair_savings"]
     print(
         f"[LP-CORE-PRUNE] {s['full_agent_count']} -> {s['core_agent_count']} agents "
-        f"({s['core_farming_mains_count']} farm mains + {s['core_anchor_mains_count']} anchor mains "
+        f"({s['core_farming_mains_count']} farm mains + {s['core_anchor_mains_count']} anchor/def mains "
         f"+ {s['core_exploiters_count']} exploiters; {s['pruned_agent_count']} pruned, "
-        f"{s['restored_count']} restored) | lossless={s['lossless_verified']} "
-        f"| max_delta={s['max_lp_delta_pp']:.6f}pp | max_w_delta={s['max_weight_delta_pp']:.6f}pp "
-        f"| max_leakage={s['max_full_pool_leakage_pp']:.6f}pp | cache_ok={s['cache_verified']}"
+        f"{s['restored_count']} restored) | lp_variants={s['lp_variants_checked']}+Nash "
+        f"| lossless={s['lossless_verified']} | max_delta={s['max_lp_delta_pp']:.6f}pp "
+        f"| max_w_delta={s['max_weight_delta_pp']:.6f}pp | max_leakage={s['max_full_pool_leakage_pp']:.6f}pp "
+        f"| unmasked_ok={s['all_kept_unmasked']} | cache_ok={s['cache_verified']}"
     )
     for key in MINIMAX_LP_VARIANTS:
+        if key not in manifest["lp_verification"]:
+            continue
         vr = manifest["lp_verification"][key]
         print(
-            f"  - {key:24s}: full={vr['full_minimax_wr_pct']:6.4f}% | core={vr['core_minimax_wr_pct']:6.4f}% "
+            f"  - {key:26s}: full={vr['full_minimax_wr_pct']:6.4f}% | core={vr['core_minimax_wr_pct']:6.4f}% "
             f"| delta={vr['delta_pp']:+.6f}pp | w_diff={vr['max_weight_delta_pp']:.6f}pp "
             f"| full_leak={vr['full_pool_leakage_pp']:+.6f}pp | worst={vr['core_worst_attacker']}"
         )
     sn = manifest["lp_verification"]["symmetric_nash"]
     print(
-        f"  - {'symmetric_nash':24s}: core_expl_vs_full={sn['core_exploitability_vs_full_pool_pp']:.6f}pp "
+        f"  - {'symmetric_nash':26s}: core_expl_vs_full={sn['core_exploitability_vs_full_pool_pp']:.6f}pp "
         f"| w_diff={sn['max_weight_delta_pp']:.6f}pp"
     )
     print(
         f"[H2H-SAVINGS] Core pairs={sav['core_existing_pairs']}/{sav['full_existing_pairs']} "
-        f"| per 1st new S8 agent: {sav['pairs_saved_per_new_agent']} pairs saved "
+        f"| per 1st new agent: {sav['pairs_saved_per_new_agent']} pairs saved "
         f"({sav['pairs_saved_per_new_agent_pct']:.2f}%, {sav['games_saved_per_new_agent']:,} games) "
-        f"| per {sav['default_stage_new_agents']}-agent S8 stage: "
+        f"| per {sav['default_stage_new_agents']}-agent stage: "
         f"{sav['default_stage_core_new_pairs']} vs {sav['default_stage_full_new_pairs']} pairs "
         f"({sav['default_stage_pairs_saved']} pairs saved, {sav['default_stage_pairs_saved_pct']:.2f}%, "
         f"{sav['default_stage_games_saved']:,} games)"

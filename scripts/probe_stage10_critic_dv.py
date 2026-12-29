@@ -48,6 +48,7 @@ from rl.train_v5 import (
     run_v5_training,
     save_v5_checkpoint,
 )
+from scripts.build_fork_archive import load_fork_archive
 from scripts.eval_offside_farm_suite import (
     BOT_MODE_DFA_REF,
     BOT_MODE_R13_PUNISHER,
@@ -60,6 +61,7 @@ from scripts.eval_offside_farm_suite import (
 EXPECTED_SIM_HASH = "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7"
 DEFAULT_SRC_CKPT = "checkpoints_offside_farm_s8/farm_s8_flagship/ckpt_u750.pt"
 DEFAULT_LEAGUE_DIR = "checkpoints_offside_farm_s8/league_core_20"
+DEFAULT_LATEGAME_ARCHIVE = "data/fork_archives/offside_v2026_5_r18_28_brf_gz_eval.btdbarch"
 OFFSIDE_MAP = "data/maps/offside.toml"
 
 ACT_UPGRADE_P1 = 6
@@ -465,15 +467,150 @@ def run_gate3_prior_bias_audit(
 
 
 @torch.no_grad()
+def harvest_lategame_brf_states(
+    archive_path: str = DEFAULT_LATEGAME_ARCHIVE,
+    *,
+    min_round: int = 20,
+    max_round: int = 26,
+    device: torch.device,
+    expected_sim_hash: str = EXPECTED_SIM_HASH,
+) -> Dict[str, Any]:
+    """
+    Harvests authentic late-game R20-R26 Offside states directly from a frozen `BTDBARCHv1`
+    fork archive (default: `data/fork_archives/offside_v2026_5_r18_28_brf_gz_eval.btdbarch`)
+    with 0-tick exact V5 observation extraction (`extract_obs_v5_into_bf16`).
+
+    Keeps every R20-R26 state where P0 has >= 1 Banana Farm, selecting the highest-tier own
+    farm slot `(p1, p2)` (prioritizing real 4-x BRFs, then 3-x Factories, then 2-x Plantations).
+    """
+    snaps, _hdr = load_fork_archive(
+        archive_path,
+        expected_sim_hash=expected_sim_hash,
+        min_round=int(min_round),
+        max_round=int(max_round),
+    )
+    n_total = len(snaps)
+    if n_total == 0:
+        raise ValueError(f"No R{min_round}-R{max_round} snapshots found in {archive_path}")
+
+    env = btdb_env.VecOffsideEnv(
+        "data", n_total, 6, 20000, BOT_MODE_DFA_REF, 0.0, False, [OFFSIDE_MAP], 0, True, False, 202611
+    )
+    env.set_disable_reserve(True)
+    env.set_wait1_only(True)
+    if hasattr(env, "set_forbid_subbrf_farm_p2"):
+        env.set_forbid_subbrf_farm_p2(False)
+
+    cf_np, _cxy_np = env.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+    cf_g = torch.from_numpy(cf_np).to(device=device, dtype=torch.float32)
+    ms_1 = build_cand_map_summary(cf_g).to(device=device, dtype=torch.float32)[0:1].detach().cpu()
+
+    obs_u16 = np.empty((n_total, V5_OBS_DIM), dtype=np.uint16)
+    tm_np = np.empty((n_total, V5_NUM_TYPES), dtype=np.bool_)
+    pm_np = np.empty((n_total, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    pb_np = np.empty((n_total, 3, 2), dtype=np.uint64)
+    mi_np = np.zeros((n_total,), dtype=np.int64)
+
+    env.reset_v5_into_bf16(
+        obs_u16, tm_np, pm_np, place_mode="oracle_ptr", cand_bits_p0=pb_np, map_ids=mi_np
+    )
+    for i, sn in enumerate(snaps):
+        env.restore_env(i, sn)
+    env.extract_obs_v5_into_bf16(
+        obs_u16, tm_np, pm_np, place_mode="oracle_ptr", cand_bits_p0=pb_np, map_ids=mi_np
+    )
+
+    obs_f32 = (obs_u16.astype(np.uint32) << np.uint32(16)).view(np.float32)
+    tw_all = obs_f32[:, OWN_TOWERS_START : OWN_TOWERS_START + NUM_TOWER_SLOTS * TOWER_FEAT_DIM].reshape(
+        n_total, NUM_TOWER_SLOTS, TOWER_FEAT_DIM
+    )
+
+    keep_obs: List[np.ndarray] = []
+    keep_slots: List[int] = []
+    keep_rounds: List[int] = []
+    keep_orig_p1: List[int] = []
+    keep_orig_p2: List[int] = []
+
+    for i in range(n_total):
+        tw_i = tw_all[i]
+        is_farm = (tw_i[:, 0] > 0.5) & (tw_i[:, 2] > 0.5)
+        if not is_farm.any():
+            continue
+        p1_i = np.rint(tw_i[:, 6] * 4.0).astype(np.int32)
+        p2_i = np.rint(tw_i[:, 7] * 4.0).astype(np.int32)
+        f_idxs = np.flatnonzero(is_farm)
+        best_slot = int(max(f_idxs, key=lambda s: (int(p1_i[s]), int(p2_i[s]))))
+        keep_obs.append(obs_f32[i].copy())
+        keep_slots.append(best_slot)
+        keep_rounds.append(int(snaps[i].round))
+        keep_orig_p1.append(int(p1_i[best_slot]))
+        keep_orig_p2.append(int(p2_i[best_slot]))
+
+    if not keep_obs:
+        raise ValueError(f"No R{min_round}-R{max_round} states with own Banana Farms found in {archive_path}")
+
+    orig_p1_arr = np.asarray(keep_orig_p1, dtype=np.int64)
+    return {
+        "archive_path": str(archive_path),
+        "min_round": int(min_round),
+        "max_round": int(max_round),
+        "n_total_snaps": int(n_total),
+        "n_farm_states": len(keep_obs),
+        "n_real_brf_states": int((orig_p1_arr >= 4).sum()),
+        "obs": np.stack(keep_obs, axis=0),
+        "farm_slot": np.asarray(keep_slots, dtype=np.int64),
+        "rounds": np.asarray(keep_rounds, dtype=np.int64),
+        "orig_p1": orig_p1_arr,
+        "orig_p2": np.asarray(keep_orig_p2, dtype=np.int64),
+        "map_summary_1": ms_1,
+    }
+
+
+def _pack_dv_decomposition(
+    dv_net: np.ndarray,
+    dv_gross: np.ndarray,
+    dv_cash_only: np.ndarray,
+    *,
+    cost: float,
+    n_boot: int,
+    seed: int,
+) -> Dict[str, Any]:
+    """
+    Packs backward-compatible `dV_net` top-level keys (`n`, `mean`, `median`, `ci95`, `pct_pos`)
+    alongside explicit `dV_net`, `dV_gross` ($0 cash deducted), and `dV_cash_only` diagnostics.
+    """
+    s_net = _bootstrap_mean_ci(dv_net, n_boot=n_boot, seed=seed)
+    s_gross = _bootstrap_mean_ci(dv_gross, n_boot=n_boot, seed=seed + 1000)
+    s_cash = _bootstrap_mean_ci(dv_cash_only, n_boot=n_boot, seed=seed + 2000)
+    out = dict(s_net)
+    out["cost"] = round(float(cost), 2)
+    out["dV_net"] = s_net
+    out["dV_gross"] = s_gross
+    out["dV_cash_only"] = s_cash
+    return out
+
+
+@torch.no_grad()
 def run_gate4_counterfactual_dv_probe(
     critic_models: Dict[str, V5DFAGruPolicy],
     harvested: Dict[str, Any],
     device: torch.device,
     n_boot: int = 5000,
+    *,
+    lategame_harvested: Optional[Dict[str, Any]] = None,
+    lategame_archive: Optional[str] = DEFAULT_LATEGAME_ARCHIVE,
+    lategame_min_round: int = 20,
+    lategame_max_round: int = 26,
 ) -> Dict[str, Any]:
     """
     Gate #4: Exact single-step counterfactual critic dV = V(s') - V(s) on 400 real A_pre20_only states
-    with synced critic hidden states `hc` and bit-identical `obs.rs` cash / liquidity / income updates.
+    (synced critic hidden states `hc`) PLUS authentic late-game R20-R26 BRF states from
+    `offside_v2026_5_r18_28_brf_gz_eval.btdbarch`.
+
+    For every counterfactual upgrade, reports:
+      - `dV_net` (top-level keys `mean`/`median`/`ci95`/`pct_pos` preserved for 100% backward compat)
+      - `dV_gross` (upgrade applied with $0 cash deducted -> pure economic value)
+      - `dV_cash_only` (tower unchanged, $cost cash deducted -> pure cash-cushion opportunity cost)
     """
     base_obs = harvested["obs"]
     f_slots = harvested["farm_slot"]
@@ -498,13 +635,20 @@ def run_gate4_counterfactual_dv_probe(
     results: Dict[str, Dict[str, Any]] = {k: {} for k in critic_models}
     for s_idx, (pname, kind, pre_p1, pre_p2, post_p1, post_p2, cost, r_ov) in enumerate(specs):
         obs_pre = base_obs.copy()
-        obs_post = base_obs.copy()
+        obs_post_net = base_obs.copy()
+        obs_post_gross = base_obs.copy()
+        obs_cash_only = base_obs.copy()
         for i in range(n):
             sl = int(f_slots[i]) if kind == "farm" else (
                 int(d_slots[i]) if int(d_slots[i]) >= 0 else ((int(f_slots[i]) + 1) % NUM_TOWER_SLOTS)
             )
             off = OWN_TOWERS_START + sl * TOWER_FEAT_DIM
-            for arr, p1, p2 in ((obs_pre, pre_p1, pre_p2), (obs_post, post_p1, post_p2)):
+            for arr, p1, p2 in (
+                (obs_pre, pre_p1, pre_p2),
+                (obs_post_net, post_p1, post_p2),
+                (obs_post_gross, post_p1, post_p2),
+                (obs_cash_only, pre_p1, pre_p2),
+            ):
                 arr[i, off + 0] = 1.0
                 arr[i, off + 1] = 1.0 if kind == "dart" else 0.0
                 arr[i, off + 2] = 1.0 if kind == "farm" else 0.0
@@ -518,25 +662,144 @@ def run_gate4_counterfactual_dv_probe(
                 if r_ov is not None:
                     arr[i, 0] = float(r_ov) / 40.0
             c_pre = max(_get_cash_from_obs(obs_pre[i]), cost + 250.0)
+            c_post = max(0.0, c_pre - cost)
             _set_cash_in_obs(obs_pre[i], c_pre)
-            _set_cash_in_obs(obs_post[i], max(0.0, c_pre - cost))
+            _set_cash_in_obs(obs_post_net[i], c_post)
+            _set_cash_in_obs(obs_post_gross[i], c_pre)
+            _set_cash_in_obs(obs_cash_only[i], c_post)
             _recompute_own_farm_econ_tail(obs_pre[i])
-            _recompute_own_farm_econ_tail(obs_post[i])
+            _recompute_own_farm_econ_tail(obs_post_net[i])
+            _recompute_own_farm_econ_tail(obs_post_gross[i])
+            _recompute_own_farm_econ_tail(obs_cash_only[i])
 
         pre_g = torch.from_numpy(obs_pre).to(device=device, dtype=torch.float32)
-        post_g = torch.from_numpy(obs_post).to(device=device, dtype=torch.float32)
+        post_net_g = torch.from_numpy(obs_post_net).to(device=device, dtype=torch.float32)
+        post_gross_g = torch.from_numpy(obs_post_gross).to(device=device, dtype=torch.float32)
+        cash_only_g = torch.from_numpy(obs_cash_only).to(device=device, dtype=torch.float32)
 
         for mk, cm in critic_models.items():
             hc_k = harvested["hcs"][mk].to(device=device, dtype=torch.float32)
             ms_use = ms_n if cm.map_summary_dim > 0 else None
             v_pre = cm.value_from_raw(cm.forward_critic_step(pre_g, hc_k, z=None, map_summary=ms_use)[0]).cpu().numpy()
-            v_post = cm.value_from_raw(cm.forward_critic_step(post_g, hc_k, z=None, map_summary=ms_use)[0]).cpu().numpy()
-            dv = v_post - v_pre
-            results[mk][pname] = _bootstrap_mean_ci(dv, n_boot=n_boot, seed=10101 + s_idx)
+            v_post_net = cm.value_from_raw(cm.forward_critic_step(post_net_g, hc_k, z=None, map_summary=ms_use)[0]).cpu().numpy()
+            v_post_gross = cm.value_from_raw(cm.forward_critic_step(post_gross_g, hc_k, z=None, map_summary=ms_use)[0]).cpu().numpy()
+            v_cash_only = cm.value_from_raw(cm.forward_critic_step(cash_only_g, hc_k, z=None, map_summary=ms_use)[0]).cpu().numpy()
+            results[mk][pname] = _pack_dv_decomposition(
+                v_post_net - v_pre,
+                v_post_gross - v_pre,
+                v_cash_only - v_pre,
+                cost=cost,
+                n_boot=n_boot,
+                seed=10101 + s_idx,
+            )
 
-    # Evaluate Gate #4 pass checks on dec_u100
-    dec_res = results["dec_u100"]
-    flat_res = results["flat_s8"]
+    # Late-game R20-R26 BRF probe on real states from offside_v2026_5_r18_28_brf_gz_eval.btdbarch
+    lg_data = lategame_harvested
+    if lg_data is None and lategame_archive and Path(lategame_archive).exists():
+        lg_data = harvest_lategame_brf_states(
+            lategame_archive,
+            min_round=lategame_min_round,
+            max_round=lategame_max_round,
+            device=device,
+        )
+
+    lategame_meta: Optional[Dict[str, Any]] = None
+    if lg_data is not None:
+        lg_obs = lg_data["obs"]
+        lg_slots = lg_data["farm_slot"]
+        lg_rounds = lg_data["rounds"]
+        lg_orig_p1 = lg_data["orig_p1"]
+        n_lg = int(lg_obs.shape[0])
+        ms_lg = lg_data["map_summary_1"].to(device=device, dtype=torch.float32).expand(n_lg, -1)
+        real_4x_mask = lg_orig_p1 >= 4
+        r20_24_mask = lg_rounds <= 24
+        r25_26_mask = lg_rounds >= 25
+
+        lategame_specs = [
+            ("brf_40_to_42_lategame", 4, 0, 4, 2, 3750.0),
+            ("brf_41_to_42_lategame", 4, 1, 4, 2, 3500.0),
+        ]
+        for lg_idx, (pname, pre_p1, pre_p2, post_p1, post_p2, cost) in enumerate(lategame_specs):
+            obs_pre = lg_obs.copy()
+            obs_post_net = lg_obs.copy()
+            obs_post_gross = lg_obs.copy()
+            obs_cash_only = lg_obs.copy()
+            for i in range(n_lg):
+                off = OWN_TOWERS_START + int(lg_slots[i]) * TOWER_FEAT_DIM
+                for arr, p1, p2 in (
+                    (obs_pre, pre_p1, pre_p2),
+                    (obs_post_net, post_p1, post_p2),
+                    (obs_post_gross, post_p1, post_p2),
+                    (obs_cash_only, pre_p1, pre_p2),
+                ):
+                    arr[i, off + 0] = 1.0
+                    arr[i, off + 1] = 0.0
+                    arr[i, off + 2] = 1.0
+                    arr[i, off + 3] = 0.0
+                    arr[i, off + 6] = p1 * 0.25
+                    arr[i, off + 7] = p2 * 0.25
+                    arr[i, off + 10] = 0.0
+                c_pre = max(_get_cash_from_obs(obs_pre[i]), cost + 250.0)
+                c_post = max(0.0, c_pre - cost)
+                _set_cash_in_obs(obs_pre[i], c_pre)
+                _set_cash_in_obs(obs_post_net[i], c_post)
+                _set_cash_in_obs(obs_post_gross[i], c_pre)
+                _set_cash_in_obs(obs_cash_only[i], c_post)
+                _recompute_own_farm_econ_tail(obs_pre[i])
+                _recompute_own_farm_econ_tail(obs_post_net[i])
+                _recompute_own_farm_econ_tail(obs_post_gross[i])
+                _recompute_own_farm_econ_tail(obs_cash_only[i])
+
+            pre_g = torch.from_numpy(obs_pre).to(device=device, dtype=torch.float32)
+            post_net_g = torch.from_numpy(obs_post_net).to(device=device, dtype=torch.float32)
+            post_gross_g = torch.from_numpy(obs_post_gross).to(device=device, dtype=torch.float32)
+            cash_only_g = torch.from_numpy(obs_cash_only).to(device=device, dtype=torch.float32)
+
+            for mk, cm in critic_models.items():
+                hc_lg = cm.init_critic_hidden(n_lg, device, dtype=torch.float32)
+                ms_use = ms_lg if cm.map_summary_dim > 0 else None
+                v_pre = cm.value_from_raw(cm.forward_critic_step(pre_g, hc_lg, z=None, map_summary=ms_use)[0]).cpu().numpy()
+                v_post_net = cm.value_from_raw(cm.forward_critic_step(post_net_g, hc_lg, z=None, map_summary=ms_use)[0]).cpu().numpy()
+                v_post_gross = cm.value_from_raw(cm.forward_critic_step(post_gross_g, hc_lg, z=None, map_summary=ms_use)[0]).cpu().numpy()
+                v_cash_only = cm.value_from_raw(cm.forward_critic_step(cash_only_g, hc_lg, z=None, map_summary=ms_use)[0]).cpu().numpy()
+                dvn = v_post_net - v_pre
+                dvg = v_post_gross - v_pre
+                dvc = v_cash_only - v_pre
+                entry = _pack_dv_decomposition(
+                    dvn, dvg, dvc, cost=cost, n_boot=n_boot, seed=20201 + lg_idx
+                )
+                entry["subsets"] = {
+                    "real_4x_brf": _pack_dv_decomposition(
+                        dvn[real_4x_mask], dvg[real_4x_mask], dvc[real_4x_mask],
+                        cost=cost, n_boot=n_boot, seed=20301 + lg_idx,
+                    ),
+                    "r20_24": _pack_dv_decomposition(
+                        dvn[r20_24_mask], dvg[r20_24_mask], dvc[r20_24_mask],
+                        cost=cost, n_boot=n_boot, seed=20401 + lg_idx,
+                    ),
+                    "r25_26": _pack_dv_decomposition(
+                        dvn[r25_26_mask], dvg[r25_26_mask], dvc[r25_26_mask],
+                        cost=cost, n_boot=n_boot, seed=20501 + lg_idx,
+                    ),
+                }
+                results[mk][pname] = entry
+
+        lategame_meta = {
+            "archive": str(lg_data["archive_path"]),
+            "min_round": int(lg_data["min_round"]),
+            "max_round": int(lg_data["max_round"]),
+            "n_total_snaps": int(lg_data["n_total_snaps"]),
+            "n_states": int(n_lg),
+            "n_real_brf_states": int(lg_data["n_real_brf_states"]),
+            "n_r20_24_states": int(r20_24_mask.sum()),
+            "n_r25_26_states": int(r25_26_mask.sum()),
+        }
+
+    # Evaluate Gate #4 pass checks on dec_u100 (backward compatible)
+    dec_key = "dec_u100" if "dec_u100" in results else list(results.keys())[-1]
+    flat_key = "flat_s8" if "flat_s8" in results else list(results.keys())[0]
+    dec_res = results[dec_key]
+    flat_res = results[flat_key]
     checks = {
         "dv_00_01_le_0": dec_res["farm_00_to_01"]["mean"] <= 0.002 and dec_res["farm_00_to_01"]["pct_pos"] < flat_res["farm_00_to_01"]["pct_pos"],
         "dv_10_11_le_0": dec_res["farm_10_to_11"]["mean"] <= 0.002 and dec_res["farm_10_to_11"]["pct_pos"] < flat_res["farm_10_to_11"]["pct_pos"],
@@ -549,12 +812,15 @@ def run_gate4_counterfactual_dv_probe(
         "dv_brf_41_42_gt_0": dec_res["brf_41_to_42"]["mean"] > 0.0,
         "dv_trip_dart_gt_0": dec_res["dart_02_to_03_trip"]["mean"] > 0.0,
     }
-    return {
+    out_payload: Dict[str, Any] = {
         "n_states": n,
         "models": results,
         "checks": checks,
         "all_passed": all(checks.values()),
     }
+    if lategame_meta is not None:
+        out_payload["lategame_brf_meta"] = lategame_meta
+    return out_payload
 
 
 def _run_20g_rollout_comparison(
@@ -631,20 +897,32 @@ def main() -> int:
     ap.add_argument("--skip-train", action="store_true", default=False)
     ap.add_argument("--keep-ckpts", action="store_true", default=False)
     ap.add_argument("--seed", type=int, default=10101)
+    ap.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
+    ap.add_argument("--probe-ckpt", default="", help="Optional existing checkpoint to probe directly (skips training)")
+    ap.add_argument("--lategame-archive", default=DEFAULT_LATEGAME_ARCHIVE)
+    ap.add_argument("--lategame-min-round", type=int, default=20)
+    ap.add_argument("--lategame-max-round", type=int, default=26)
     args = ap.parse_args()
 
     t0 = time.perf_counter()
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if args.device == "cpu":
+        device = torch.device("cpu")
+    elif args.device == "cuda":
+        device = torch.device("cuda")
+    else:
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     sim_h = str(btdb_env.sim_hash("data"))
     assert sim_h == EXPECTED_SIM_HASH, f"sim_hash drift: {sim_h} != {EXPECTED_SIM_HASH}"
 
+    use_direct_probe_ckpt = bool(str(args.probe_ckpt).strip())
     probe_dir = Path(args.probe_dir)
-    probe_dir.mkdir(parents=True, exist_ok=True)
+    if not use_direct_probe_ckpt:
+        probe_dir.mkdir(parents=True, exist_ok=True)
     out_json_path = Path(args.out_json)
     out_json_path.parent.mkdir(parents=True, exist_ok=True)
 
     # 1. Load source flat Stage-8 model & expand to decoupled_v1 u0
-    print(f"[STAGE10-PROBE] Loading flat source: {args.src_ckpt}", flush=True)
+    print(f"[STAGE10-PROBE] Loading flat source: {args.src_ckpt} (device={device})", flush=True)
     flat_model, src_ckpt = load_v5_model(
         args.src_ckpt, device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False
     )
@@ -666,21 +944,22 @@ def main() -> int:
     load_decoupled_from_flat_strict_compat(
         dec_u0, flat_model.state_dict(), zero_critic_farm_p2_init=True, zero_actor_farm_p2_init=False
     )
-    u0_ckpt_path = probe_dir / "ckpt_u0.pt"
-    save_v5_checkpoint(
-        str(u0_ckpt_path), dec_u0, None, None, 0, 0, EXPECTED_SIM_HASH,
-        extra={
-            "tag": "stage10_probe_u0",
-            "forbid_subbrf_farm_p2": False,
-            "disable_reserve": True,
-            "wait1_only": True,
-        },
-    )
+    if not use_direct_probe_ckpt:
+        u0_ckpt_path = probe_dir / "ckpt_u0.pt"
+        save_v5_checkpoint(
+            str(u0_ckpt_path), dec_u0, None, None, 0, 0, EXPECTED_SIM_HASH,
+            extra={
+                "tag": "stage10_probe_u0",
+                "forbid_subbrf_farm_p2": False,
+                "disable_reserve": True,
+                "wait1_only": True,
+            },
+        )
 
     # 2. Run 100u Unrestricted Critic-Warmup + Pure RL (u1..u100, forbid_subbrf_farm_p2=False!)
-    u100_ckpt_path = probe_dir / "latest.pt"
+    u100_ckpt_path = Path(args.probe_ckpt) if use_direct_probe_ckpt else (probe_dir / "latest.pt")
     t_train_start = time.perf_counter()
-    if not args.skip_train:
+    if (not args.skip_train) and (not use_direct_probe_ckpt):
         print(
             f"[STAGE10-PROBE] Running {args.updates}u unrestricted decoupled_v1 training "
             f"(critic_warmup={args.critic_warmup}, forbid_subbrf_farm_p2=False, shaping=0.0)...",
@@ -727,8 +1006,9 @@ def main() -> int:
         str(u100_ckpt_path), device, expected_sim_hash=EXPECTED_SIM_HASH, allow_hash_mismatch=False
     )
     dec_u100.eval()
-    assert dec_u100.tower_encoder_mode == "decoupled_v1"
-    assert not bool(u100_meta.get("forbid_subbrf_farm_p2", True))
+    if not use_direct_probe_ckpt:
+        assert dec_u100.tower_encoder_mode == "decoupled_v1"
+    assert not bool(u100_meta.get("forbid_subbrf_farm_p2", False))
 
     # 3. Harvest 400 authentic A_pre20_only Offside states with synced actor & critic hidden states
     print(f"[STAGE10-PROBE] Harvesting {args.n_states} real A_pre20_only Offside states...", flush=True)
@@ -737,6 +1017,26 @@ def main() -> int:
         flat_model, critic_map, target_n=int(args.n_states), device=device, seed=int(args.seed) + 7
     )
     print(f"[STAGE10-PROBE] Harvested {harvested['obs'].shape[0]} A_pre20_only states.", flush=True)
+
+    lategame_harvested: Optional[Dict[str, Any]] = None
+    if str(args.lategame_archive).strip() and Path(args.lategame_archive).exists():
+        print(
+            f"[STAGE10-PROBE] Harvesting real R{args.lategame_min_round}-R{args.lategame_max_round} "
+            f"late-game BRF states from {args.lategame_archive}...",
+            flush=True,
+        )
+        lategame_harvested = harvest_lategame_brf_states(
+            args.lategame_archive,
+            min_round=int(args.lategame_min_round),
+            max_round=int(args.lategame_max_round),
+            device=device,
+            expected_sim_hash=sim_h,
+        )
+        print(
+            f"[STAGE10-PROBE] Harvested {lategame_harvested['n_farm_states']} R{args.lategame_min_round}-"
+            f"R{args.lategame_max_round} farm states ({lategame_harvested['n_real_brf_states']} native 4-x BRF).",
+            flush=True,
+        )
 
     # 4. Gate #3: Step-0 Prior-Bias Audit
     print("[STAGE10-PROBE] Running Gate #3: Step-0 Prior-Bias Audit...", flush=True)
@@ -755,48 +1055,80 @@ def main() -> int:
         )
 
     # 5. Gate #4: Counterfactual Critic dV Probe (flat_s8 vs dec_u0 vs dec_u100)
-    print("[STAGE10-PROBE] Running Gate #4: Counterfactual Critic dV Probe (400 A_pre20_only states)...", flush=True)
-    gate4_dv = run_gate4_counterfactual_dv_probe(critic_map, harvested, device=device, n_boot=5000)
-    print("[GATE-4] Counterfactual Critic dV Summary (mean dV [% > 0]):", flush=True)
+    print("[STAGE10-PROBE] Running Gate #4: Counterfactual Critic dV Probe (A_pre20_only + R20-R26 BRF)...", flush=True)
+    gate4_dv = run_gate4_counterfactual_dv_probe(
+        critic_map,
+        harvested,
+        device=device,
+        n_boot=5000,
+        lategame_harvested=lategame_harvested,
+        lategame_archive=args.lategame_archive,
+        lategame_min_round=int(args.lategame_min_round),
+        lategame_max_round=int(args.lategame_max_round),
+    )
+    probe_lbl = "probe_ckpt" if use_direct_probe_ckpt else "dec_u100"
+    print(
+        f"[GATE-4] Counterfactual Critic dV Summary (dV_net / dV_gross / dV_cash_only) [{probe_lbl}={u100_ckpt_path}]:",
+        flush=True,
+    )
     for pname in gate4_dv["models"]["flat_s8"].keys():
         f_r = gate4_dv["models"]["flat_s8"][pname]
         d0_r = gate4_dv["models"]["dec_u0"][pname]
         d1_r = gate4_dv["models"]["dec_u100"][pname]
         print(
-            f"  {pname:20s} | flat_s8={f_r['mean']:+.5f} ({f_r['pct_pos']:5.1f}%>0) | "
-            f"dec_u0={d0_r['mean']:+.5f} ({d0_r['pct_pos']:5.1f}%>0) | "
-            f"dec_u100={d1_r['mean']:+.5f} [{d1_r['ci95'][0]:+.5f}, {d1_r['ci95'][1]:+.5f}] ({d1_r['pct_pos']:5.1f}%>0)",
+            f"  {pname:22s} | flat_s8 net={f_r['mean']:+.5f} gross={f_r['dV_gross']['mean']:+.5f} | "
+            f"dec_u0 net={d0_r['mean']:+.5f} gross={d0_r['dV_gross']['mean']:+.5f} | "
+            f"{probe_lbl} net={d1_r['mean']:+.5f} ({d1_r['pct_pos']:5.1f}%>0) "
+            f"gross={d1_r['dV_gross']['mean']:+.5f} ({d1_r['dV_gross']['pct_pos']:5.1f}%>0) "
+            f"cash={d1_r['dV_cash_only']['mean']:+.5f}",
             flush=True,
         )
+        if "subsets" in d1_r:
+            rb = d1_r["subsets"]["real_4x_brf"]
+            r20 = d1_r["subsets"]["r20_24"]
+            r25 = d1_r["subsets"]["r25_26"]
+            print(
+                f"    -> {pname} subsets ({probe_lbl}): "
+                f"real_4x_brf(n={rb['n']}): net={rb['mean']:+.5f} ({rb['pct_pos']:5.1f}%>0) gross={rb['dV_gross']['mean']:+.5f} ({rb['dV_gross']['pct_pos']:5.1f}%>0) cash={rb['dV_cash_only']['mean']:+.5f} | "
+                f"R20-24(n={r20['n']}): net={r20['mean']:+.5f} gross={r20['dV_gross']['mean']:+.5f} | "
+                f"R25-26(n={r25['n']}): net={r25['mean']:+.5f} gross={r25['dV_gross']['mean']:+.5f}",
+                flush=True,
+            )
     print(f"[GATE-4] Checks: {gate4_dv['checks']} -> all_passed={gate4_dv['all_passed']}", flush=True)
 
     # 6. 20g Live Rollout Farm Upgrade Breakdown (flat_s8 vs dec_u100)
-    print(
-        f"[STAGE10-PROBE] Running {args.eval_games}g DfaRef + {args.eval_games}g R13Punisher rollout comparison...",
-        flush=True,
-    )
-    rollout_flat = _run_20g_rollout_comparison(
-        args.src_ckpt, "flat_s8_flagship", device=device, seed=int(args.seed) + 500, n_games=int(args.eval_games)
-    )
-    rollout_dec = _run_20g_rollout_comparison(
-        str(u100_ckpt_path), "decoupled_v1_u100", device=device, seed=int(args.seed) + 500, n_games=int(args.eval_games)
-    )
-    for rblock in (rollout_flat, rollout_dec):
-        pt = rblock["pooled_telemetry"]
+    rollout_comparison: Dict[str, Any] = {}
+    if int(args.eval_games) > 0:
         print(
-            f"[ROLLOUT {rblock['label']}] DfaRef={rblock['dfa_ref_wr_pct']:.1f}% R13={rblock['r13_punisher_wr_pct']:.1f}% | "
-            f"EF={pt['early_farm_pct']:.1f}% Max20+={pt['max_20_plus']:.2f} | "
-            f"FP1(10/20/30/40)={pt['upg_f_00_10']:.2f}/{pt['upg_f_10_20']:.2f}/{pt['upg_f_20_30']:.2f}/{pt['upg_f_30_40']:.2f} | "
-            f"Wasted(01_11={pt['upg_f_wasted_01_11']:.2f}, 21_31={pt['upg_f_wasted_21_31']:.2f}, strand={100.0*pt['stranded_x1_frac']:.1f}%) | "
-            f"VB={pt['upg_f_vb_x2']:.2f} Bank={pt['upg_f_bank_x3']:.2f} BIA={pt['upg_f_bia_x4']:.2f} "
-            f"CB={pt['collect_bank_cnt']:.2f} BRF(41/42)={pt['upg_f_brf_41']:.2f}/{pt['upg_f_brf_42']:.2f}",
+            f"[STAGE10-PROBE] Running {args.eval_games}g DfaRef + {args.eval_games}g R13Punisher rollout comparison...",
             flush=True,
         )
+        rollout_flat = _run_20g_rollout_comparison(
+            args.src_ckpt, "flat_s8_flagship", device=device, seed=int(args.seed) + 500, n_games=int(args.eval_games)
+        )
+        rollout_dec = _run_20g_rollout_comparison(
+            str(u100_ckpt_path), "decoupled_v1_u100", device=device, seed=int(args.seed) + 500, n_games=int(args.eval_games)
+        )
+        rollout_comparison = {
+            "flat_s8_flagship": rollout_flat,
+            "decoupled_v1_u100": rollout_dec,
+        }
+        for rblock in (rollout_flat, rollout_dec):
+            pt = rblock["pooled_telemetry"]
+            print(
+                f"[ROLLOUT {rblock['label']}] DfaRef={rblock['dfa_ref_wr_pct']:.1f}% R13={rblock['r13_punisher_wr_pct']:.1f}% | "
+                f"EF={pt['early_farm_pct']:.1f}% Max20+={pt['max_20_plus']:.2f} | "
+                f"FP1(10/20/30/40)={pt['upg_f_00_10']:.2f}/{pt['upg_f_10_20']:.2f}/{pt['upg_f_20_30']:.2f}/{pt['upg_f_30_40']:.2f} | "
+                f"Wasted(01_11={pt['upg_f_wasted_01_11']:.2f}, 21_31={pt['upg_f_wasted_21_31']:.2f}, strand={100.0*pt['stranded_x1_frac']:.1f}%) | "
+                f"VB={pt['upg_f_vb_x2']:.2f} Bank={pt['upg_f_bank_x3']:.2f} BIA={pt['upg_f_bia_x4']:.2f} "
+                f"CB={pt['collect_bank_cnt']:.2f} BRF(41/42)={pt['upg_f_brf_41']:.2f}/{pt['upg_f_brf_42']:.2f}",
+                flush=True,
+            )
 
     # Read training metrics tail for trend visibility
     train_metrics_tail: List[Dict[str, Any]] = []
     tm_path = probe_dir / "train_metrics.jsonl"
-    if tm_path.exists():
+    if (not use_direct_probe_ckpt) and tm_path.exists():
         for line in tm_path.read_text(encoding="utf-8").strip().splitlines():
             if line.strip():
                 train_metrics_tail.append(json.loads(line))
@@ -805,6 +1137,7 @@ def main() -> int:
         "schema": "stage10_critic_dv_gate_v1",
         "sim_hash": sim_h,
         "src_ckpt": str(args.src_ckpt),
+        "probe_ckpt": str(u100_ckpt_path),
         "league_dir": str(args.league_dir),
         "updates": int(args.updates),
         "critic_warmup_updates": int(args.critic_warmup),
@@ -814,10 +1147,7 @@ def main() -> int:
         "total_elapsed_s": round(time.perf_counter() - t0, 2),
         "gate3_prior_bias": gate3,
         "gate4_counterfactual_dv": gate4_dv,
-        "rollout_comparison": {
-            "flat_s8_flagship": rollout_flat,
-            "decoupled_v1_u100": rollout_dec,
-        },
+        "rollout_comparison": rollout_comparison,
         "train_metrics_summary": [
             {
                 "update": r["update"],
@@ -841,7 +1171,7 @@ def main() -> int:
     out_json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(f"[STAGE10-PROBE] Saved full report -> {out_json_path}", flush=True)
 
-    if not args.keep_ckpts:
+    if (not args.keep_ckpts) and (not use_direct_probe_ckpt):
         shutil.rmtree(probe_dir, ignore_errors=True)
         print(f"[STAGE10-PROBE] Cleaned up temporary probe directory: {probe_dir}", flush=True)
     return 0

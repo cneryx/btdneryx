@@ -60,10 +60,16 @@ from rl.decoupled_tower_encoder import (
     PerTypeTowerPoolResidual,
     TOWERS_TOTAL_DIM,
     VALID_TOWER_ENCODER_MODES,
+    copy_decoupled_tower_features_into,
     expand_flat_to_decoupled_v1_state_dict,
+    extract_decoupled_tower_features,
+    extract_decoupled_tower_features_dual,
     fused_decoupled_trunk_forward,
+    index_select_own_tower_features,
     infer_tower_encoder_mode,
     load_decoupled_from_flat_strict_compat,
+    reset_critic_farm_residuals_init,
+    slice_decoupled_tower_features,
 )
 from rl.map_partitions import assert_zero_leakage
 
@@ -878,7 +884,14 @@ class V5DFAGruPolicy(nn.Module):
 
     # ---- Actor & Critic Trunk ----
 
-    def _encode_actor_trunk(self, obs: torch.Tensor, z: Optional[torch.Tensor]) -> torch.Tensor:
+    def _encode_actor_trunk(
+        self,
+        obs: torch.Tensor,
+        z: Optional[torch.Tensor],
+        *,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
+        sparse: bool = False,
+    ) -> torch.Tensor:
         if self.tower_encoder_mode == "decoupled_v1":
             return fused_decoupled_trunk_forward(
                 self._prepare_obs(obs),
@@ -892,10 +905,19 @@ class V5DFAGruPolicy(nn.Module):
                 self.actor_farm_inc_res,
                 self.actor_tower_pool_res,
                 self.farm_econ_luts,
+                preextracted=preextracted,
+                sparse=sparse,
             )
         return self.enc(self._concat_z(obs, z))
 
-    def _encode_critic_trunk(self, obs_priv: torch.Tensor, z: Optional[torch.Tensor]) -> torch.Tensor:
+    def _encode_critic_trunk(
+        self,
+        obs_priv: torch.Tensor,
+        z: Optional[torch.Tensor],
+        *,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
+        sparse: bool = False,
+    ) -> torch.Tensor:
         if self.tower_encoder_mode == "decoupled_v1":
             return fused_decoupled_trunk_forward(
                 self._prepare_obs(obs_priv),
@@ -909,6 +931,8 @@ class V5DFAGruPolicy(nn.Module):
                 self.critic_farm_inc_res,
                 self.critic_tower_pool_res,
                 self.farm_econ_luts,
+                preextracted=preextracted,
+                sparse=sparse,
             )
         return self.critic_enc(self._concat_z(obs_priv, z))
 
@@ -918,11 +942,13 @@ class V5DFAGruPolicy(nn.Module):
         h: torch.Tensor,
         z: Optional[torch.Tensor] = None,
         map_summary: Optional[torch.Tensor] = None,
+        *,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Single-step actor forward: `(type_logits, h_out, h_new)`."""
+        """Single-step actor forward: `(type_logits, h_out, h_new)` (static dense CUDA-Graph safe)."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
-        x = self._encode_actor_trunk(obs, z)
+        x = self._encode_actor_trunk(obs, z, preextracted=preextracted, sparse=False)
         if self.actor_map_res is not None:
             assert map_summary is not None
             x = self.actor_map_res(map_summary, base=x)
@@ -935,11 +961,13 @@ class V5DFAGruPolicy(nn.Module):
         hc: torch.Tensor,
         z: Optional[torch.Tensor] = None,
         map_summary: Optional[torch.Tensor] = None,
+        *,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Single-step privileged critic forward: `(raw_val, hc_new)`."""
+        """Single-step privileged critic forward: `(raw_val, hc_new)` (static dense CUDA-Graph safe)."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
-        xc = self._encode_critic_trunk(obs_priv, z)
+        xc = self._encode_critic_trunk(obs_priv, z, preextracted=preextracted, sparse=False)
         if self.critic_map_res is not None:
             assert map_summary is not None
             xc = self.critic_map_res(map_summary, base=xc)
@@ -955,13 +983,16 @@ class V5DFAGruPolicy(nn.Module):
         z_packed: Optional[torch.Tensor] = None,
         use_bf16: bool = False,
         map_summary: Optional[torch.Tensor] = None,
+        *,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
+        sparse: bool = True,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """PackedSequence actor forward -> `(type_logits, h_out)`."""
+        """PackedSequence actor forward -> `(type_logits, h_out)` (Opt #1 sparse pooling by default)."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
         if use_bf16 and obs_packed.is_cuda:
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                x = self._encode_actor_trunk(obs_packed, z_packed)
+                x = self._encode_actor_trunk(obs_packed, z_packed, preextracted=preextracted, sparse=sparse)
                 if self.actor_map_res is not None:
                     assert map_summary is not None
                     x = self.actor_map_res(map_summary, base=x)
@@ -982,7 +1013,7 @@ class V5DFAGruPolicy(nn.Module):
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 type_logits = self.actor_type(h_out)
             return type_logits, h_out
-        x = self._encode_actor_trunk(obs_packed, z_packed)
+        x = self._encode_actor_trunk(obs_packed, z_packed, preextracted=preextracted, sparse=sparse)
         if self.actor_map_res is not None:
             assert map_summary is not None
             x = self.actor_map_res(map_summary, base=x)
@@ -998,13 +1029,16 @@ class V5DFAGruPolicy(nn.Module):
         z_packed: Optional[torch.Tensor] = None,
         use_bf16: bool = False,
         map_summary: Optional[torch.Tensor] = None,
+        *,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
+        sparse: bool = True,
     ) -> torch.Tensor:
-        """PackedSequence privileged critic forward -> `raw_val (N_tok,)`."""
+        """PackedSequence privileged critic forward -> `raw_val (N_tok,)` (Opt #1 sparse pooling by default)."""
         if self.map_summary_dim > 0 and map_summary is None:
             raise ValueError("map_summary is required when map_summary_dim > 0")
         if use_bf16 and obs_priv_packed.is_cuda:
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                xc = self._encode_critic_trunk(obs_priv_packed, z_packed)
+                xc = self._encode_critic_trunk(obs_priv_packed, z_packed, preextracted=preextracted, sparse=sparse)
                 if self.critic_map_res is not None:
                     assert map_summary is not None
                     xc = self.critic_map_res(map_summary, base=xc)
@@ -1024,7 +1058,7 @@ class V5DFAGruPolicy(nn.Module):
             )
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 return self.critic_head(hc_out).squeeze(-1)
-        xc = self._encode_critic_trunk(obs_priv_packed, z_packed)
+        xc = self._encode_critic_trunk(obs_priv_packed, z_packed, preextracted=preextracted, sparse=sparse)
         if self.critic_map_res is not None:
             assert map_summary is not None
             xc = self.critic_map_res(map_summary, base=xc)
@@ -1038,12 +1072,14 @@ class V5DFAGruPolicy(nn.Module):
         h_ptr: torch.Tensor,     # (K, gru_dim)
         obs_ptr: torch.Tensor,   # (K, obs_dim)
         verb_idx: torch.Tensor,  # (K,) int64 in 0..13
+        *,
+        preextracted: Optional[Mapping[str, torch.Tensor]] = None,
     ) -> torch.Tensor:
         """Computes `(K, 24)` tower-slot pointer logits for pointer verbs `a_type in 6..19`."""
         K = h_ptr.shape[0]
         towers = obs_ptr[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(K, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
         if self.tower_encoder_mode == "decoupled_v1":
-            keys = self.actor_tower_key(towers)  # (K, 24, 64)
+            keys = self.actor_tower_key(towers, preextracted=preextracted)  # (K, 24, 64)
         else:
             keys = self.tower_key_mlp(towers)  # (K, 24, 64)
         v_emb = self.ptr_verb_emb(verb_idx)
@@ -1290,6 +1326,32 @@ def detect_sub_brf_farm_slots(obs: torch.Tensor) -> torch.Tensor:
     return is_farm & (p1 < 4.0)
 
 
+DEAD_LL_UNCONV_CASH_THRESHOLD: float = 3750.0
+
+
+def detect_dead_ll_unconv_farm_slots(
+    obs: torch.Tensor,
+    cash_threshold: float = DEAD_LL_UNCONV_CASH_THRESHOLD,
+) -> torch.Tensor:
+    """
+    Stage-11.0 surgical mask (`--kl-anchor-dead-ll-only`):
+    Returns `(..., 24)` bool mask of own BananaFarm slots that would take an un-convertible
+    dead Long-Life upgrade (`x-0 -> x-1` without cash to immediately convert to Valuable Bananas):
+        `is_farm & (p1 < 4) & (p2 == 0) & (own_cash < 3750.0)`
+    Decodes `own_cash = expm1(obs[..., 7] * 12.0)` matching `crates/btdb-sim/src/obs.rs` (`out[7]`).
+    Leaves `x-1->x-2` VB, `x-2->x-3` Bank, `x-3->x-4` BIA, `CollectBank`, `4-0/4-1->4-2` BRF,
+    AND `x-0->x-1` whenever `own_cash >= $3750` 100% untouched.
+    """
+    tw = obs[..., OWN_TOWERS_START:OWN_TOWERS_END].float().view(*obs.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    is_farm = tw[..., 2] > 0.5
+    p1 = torch.round(tw[..., 6] * 4.0)
+    p2 = torch.round(tw[..., 7] * 4.0)
+    own_cash = torch.expm1(obs[..., 7].float() * 12.0).clamp_min(0.0)
+    # 1e-2 margin prevents FP32 log/expm1 rounding of exact $3750.0 (3749.9985) from misclassifying
+    low_cash = (own_cash < (float(cash_threshold) - 1e-2)).unsqueeze(-1)
+    return is_farm & (p1 < 4.0) & (p2 < 0.5) & low_cash
+
+
 def detect_farm_conv_defer_mask(obs: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Returns `(defer_new_farm, has_sub30_farm)` bool tensors of shape `obs.shape[:-1]`:
@@ -1360,15 +1422,21 @@ def _project_eager_anchor_subbrf_p2(
     *,
     use_cuda_amp: bool,
     amp_dtype: torch.dtype,
+    dead_ll_only: bool = False,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Computes unmodified `p_anc_raw(Wait1)` BEFORE projection, then applies exact Head-1 marginal
-    projection removing `(UpgradeP2, sub-BRF Farm)` mass on active rows only (eager path).
+    projection removing `(UpgradeP2, sub-BRF Farm)` (or un-convertible dead-LL only when
+    `dead_ll_only=True`) mass on active rows only (eager path).
     Returns `(anc_tl_proj, raw_w1)`.
     """
     raw_w1 = F.softmax(anc_tl.float().masked_fill(~tm, -1e9), dim=-1)[:, 0]
     p2_mask = unpack_u32_bits_24(pm_p2_bits, bit_masks_24)
-    subbrf = detect_sub_brf_farm_slots(obs_priv)
+    subbrf = (
+        detect_dead_ll_unconv_farm_slots(obs_priv)
+        if dead_ll_only
+        else detect_sub_brf_farm_slots(obs_priv)
+    )
     has_sub = tm[:, 7] & (p2_mask & subbrf).any(dim=-1)
     if not bool(has_sub.any()):
         return anc_tl, raw_w1
@@ -1404,28 +1472,52 @@ def compute_subbrf_p2_complementary_nll(
     valid_grad: Optional[torch.Tensor] = None,
     use_cuda_amp: bool = False,
     amp_dtype: torch.dtype = torch.bfloat16,
+    dead_ll_only: bool = False,
+    preextracted_act: Optional[Mapping[str, torch.Tensor]] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor, bool]:
     """
-    Self-normalized complementary NLL suppressing `(UpgradeP2, sub-BRF Farm)` across ALL rounds:
-      `P_sub = p_cur(UpgradeP2) * sum_{s in p2_mask & subbrf_farm} p_cur(s | UpgradeP2)`
+    Self-normalized complementary NLL suppressing `(UpgradeP2, target_farm)` across ALL rounds:
+      - Default (`dead_ll_only=False`): all sub-BRF Farm slots (`is_farm & (p1 < 4)`).
+      - Stage-11.0 (`dead_ll_only=True`): strictly un-convertible dead Long-Life slots
+        (`is_farm & (p1 < 4) & (p2 == 0) & (own_cash < 3750.0)`), leaving VB/Bank/BIA/BRF/high-cash
+        100% untouched with exact `0.0` loss and `0.0` gradient!
+      `P_sub = p_cur(UpgradeP2) * sum_{s in p2_mask & target_farm} p_cur(s | UpgradeP2)`
       `loss  = (-log(1.0 - P_sub.clamp(0, 1 - 1e-6) + 1e-6)).mean()` over ONLY active rows `M`.
     Gradients flow through BOTH `cur_tlogits` (Head 1) and `model.tower_ptr_logits` (Head 2).
     Returns `(loss_subbrf, mean_p_sub_detached, has_active)`. When `M == 0`, returns `(0.0, 0.0, False)`.
     """
-    subbrf_mb = detect_sub_brf_farm_slots(obs_priv)
+    subbrf_mb = (
+        detect_dead_ll_unconv_farm_slots(obs_priv)
+        if dead_ll_only
+        else detect_sub_brf_farm_slots(obs_priv)
+    )
     has_sub = t_mask[:, 7] & (p2_mask & subbrf_mb).any(dim=-1) & (t_mask.sum(dim=-1) >= 2)
     if valid_grad is not None:
         has_sub = has_sub & (valid_grad > 0.5)
     if not bool(has_sub.any()):
         zero = cur_tlogits.new_zeros((), dtype=torch.float32)
         return zero, zero, False
-    p_cur_7 = F.softmax(cur_tlogits[has_sub].float().masked_fill(~t_mask[has_sub], -1e9), dim=-1)[:, 7]
-    m_rows = int(p_cur_7.shape[0])
+    idx_sub = has_sub.nonzero(as_tuple=False).squeeze(-1)
+    p_cur_7 = F.softmax(
+        cur_tlogits.index_select(0, idx_sub).float().masked_fill(~t_mask.index_select(0, idx_sub), -1e9),
+        dim=-1,
+    )[:, 7]
+    m_rows = int(idx_sub.shape[0])
     verb_p2 = torch.ones((m_rows,), dtype=torch.int64, device=cur_tlogits.device)
+    pre_sub = (
+        index_select_own_tower_features(preextracted_act, idx_sub)
+        if (preextracted_act is not None and model.tower_encoder_mode == "decoupled_v1")
+        else None
+    )
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda_amp):
-        cur_p2_pl = model.tower_ptr_logits(h_out[has_sub], obs_act[has_sub], verb_p2)
-    p2_m_sub = p2_mask[has_sub]
-    sub_m_sub = subbrf_mb[has_sub]
+        cur_p2_pl = model.tower_ptr_logits(
+            h_out.index_select(0, idx_sub),
+            obs_act.index_select(0, idx_sub),
+            verb_p2,
+            preextracted=pre_sub,
+        )
+    p2_m_sub = p2_mask.index_select(0, idx_sub)
+    sub_m_sub = subbrf_mb.index_select(0, idx_sub)
     p_sub_given_7 = (
         F.softmax(cur_p2_pl.float().masked_fill(~p2_m_sub, -1e9), dim=-1)
         * (p2_m_sub & sub_m_sub).float()
@@ -1435,14 +1527,20 @@ def compute_subbrf_p2_complementary_nll(
     return loss_subbrf, p_sub.detach().mean(), True
 
 
-def has_affordable_non_subbrf_p2_upgrade(obs: torch.Tensor) -> torch.Tensor:
+def has_affordable_non_subbrf_p2_upgrade(
+    obs: torch.Tensor,
+    *,
+    dead_ll_only: bool = False,
+) -> torch.Tensor:
     """
-    Returns `(...,)` bool mask: True iff at least one own non-sub-BRF tower can legally and affordably
+    Returns `(...,)` bool mask: True iff at least one own non-target tower can legally and affordably
     take `UpgradeP2` (action type 7) using exact `data/towers.toml` Path-2 costs and BTDB1's 2-path
     4-tier rule (`(p2 < 2) | ((p2 < 4) & (p1 <= 2))`):
       - DartMonkey (`+1 > 0.5`): `p2 < 2` or `(p2 < 4 and p1 <= 2)` with `cash >= _DART_P2_COSTS[p2]`
       - MonkeyAce  (`+3 > 0.5`): `p2 < 2` or `(p2 < 4 and p1 <= 2)` with `cash >= _ACE_P2_COSTS[p2]`
       - BRF Farm   (`+2 > 0.5` and `p1 == 4`): `p2 < 2` with `cash >= _FARM_P2_COSTS[p2]`
+      - When `dead_ll_only=True`: also treats sub-BRF Farm P2 upgrades that are NOT un-convertible
+        dead-LL (`(p2 >= 1) | (cash >= 3750.0)`) as valid non-target P2 upgrades!
     Decodes `cash = expm1(obs[..., 7] * 12.0)` matching `crates/btdb-sim/src/obs.rs`.
     """
     cash = torch.expm1(obs[..., 7].float() * 12.0).clamp_min(0.0)
@@ -1468,6 +1566,15 @@ def has_affordable_non_subbrf_p2_upgrade(obs: torch.Tensor) -> torch.Tensor:
     dart_ok = is_dart & can_p2_general & (eff_cash_s >= dart_costs)
     ace_ok = is_ace & can_p2_general & (eff_cash_s >= ace_costs)
     brf_ok = can_p2_brf & (eff_cash_s >= farm_costs)
+    if dead_ll_only:
+        non_dead_subbrf_farm = (
+            is_farm
+            & (p1 < 4)
+            & can_p2_general
+            & ((p2 >= 1) | (cash.unsqueeze(-1) >= (DEAD_LL_UNCONV_CASH_THRESHOLD - 1e-2)))
+            & (eff_cash_s >= farm_costs)
+        )
+        return (dart_ok | ace_ok | brf_ok | non_dead_subbrf_farm).any(dim=-1)
     return (dart_ok | ace_ok | brf_ok).any(dim=-1)
 
 
@@ -1672,6 +1779,7 @@ def compute_masked_kl_anchor(
     nonwait_mult: float = 1.0,
     obs: Optional[torch.Tensor] = None,
     mask_subbrf_farm_p2: bool = False,
+    dead_ll_only: bool = False,
     farm_conv_steer: float = 0.0,
     p_anc_wait1_raw: Optional[torch.Tensor] = None,
     anc_p2_preprojected: bool = False,
@@ -1685,8 +1793,7 @@ def compute_masked_kl_anchor(
     pre-mask `anchor_logits` (or `p_anc_wait1_raw` when `anchor_logits` was pre-projected at
     rollout time):
       `w = 1.0 + (nonwait_mult - 1.0) * (1.0 - p_anc_raw(Wait1)).clamp(0.0, 1.0)`
-    optional `--kl-anchor-mask-subbrf-farm-p2` (exact rollout-time marginal projection or
-    fallback obs-based `UpgradeP2` masking when `anc_p2_preprojected=False`), and optional
+    optional `--kl-anchor-mask-subbrf-farm-p2` (and `--kl-anchor-dead-ll-only`), and optional
     `--kl-anchor-farm-conv-steer` (`R <= 18` anchor-only `PlaceFarm` -> `UpgradeP1` shift).
     """
     neg_inf = -1e9
@@ -1712,7 +1819,7 @@ def compute_masked_kl_anchor(
         if obs is None:
             raise ValueError("obs is required when mask_subbrf_farm_p2=True in compute_masked_kl_anchor")
         if a_masked.shape[-1] > 7:
-            has_non_subbrf_p2 = has_affordable_non_subbrf_p2_upgrade(obs)
+            has_non_subbrf_p2 = has_affordable_non_subbrf_p2_upgrade(obs, dead_ll_only=dead_ll_only)
             # Only suppress anchor UpgradeP2 (idx 7) when >=1 other legal action exists (e.g. Wait1)
             # so no row ever becomes all -1e9.
             suppress_p2 = t_mask[..., 7] & (~has_non_subbrf_p2) & (t_mask.sum(dim=-1) >= 2)
@@ -1788,6 +1895,7 @@ def compute_masked_ptr_kl_anchor(
     return_has_active: bool = False,
     obs: Optional[torch.Tensor] = None,
     mask_subbrf_farm_p2: bool = False,
+    dead_ll_only: bool = False,
     farm_p1_bonus: float = 0.0,
     max_round: int = 0,
 ):
@@ -1796,7 +1904,8 @@ def compute_masked_ptr_kl_anchor(
     UpgradeP1 (6) and UpgradeP2 (7) tokens with `>= 2` legal slots (and `valid_grad > 0.5`).
     Optional anchor-only transforms (never alter real env masks or PPO rewards):
       - `mask_subbrf_farm_p2`: on `at == 7` (`UpgradeP2`), masks `anc_ptr_logits` at sub-BRF Farm
-        slots (`is_farm & p1 < 4`) to `-1e9` whenever `ptr_mask & (~subbrf_farm)` has `>= 1` legal slot.
+        slots (`is_farm & p1 < 4`, or un-convertible dead-LL only when `dead_ll_only=True`) to
+        `-1e9` whenever `ptr_mask & (~target_farm)` has `>= 1` legal slot.
       - `farm_p1_bonus > 0.0`: on `at == 6` (`UpgradeP1`) and `round <= (max_round if >0 else 18)`,
         adds `+farm_p1_bonus` to `anc_ptr_logits` on legal Farm slots with `p1 in {0, 1, 2}`.
     Returns exact `0.0` (and zero gradient) when no tokens are active.
@@ -1816,7 +1925,11 @@ def compute_masked_ptr_kl_anchor(
         is_farm = tw[..., 2] > 0.5
         p1 = torch.round(tw[..., 6] * 4.0)
         if mask_subbrf_farm_p2:
-            subbrf_farm = is_farm & (p1 < 4.0)
+            subbrf_farm = (
+                detect_dead_ll_unconv_farm_slots(obs)
+                if dead_ll_only
+                else (is_farm & (p1 < 4.0))
+            )
             has_non_subbrf_slot = (ptr_mask & (~subbrf_farm)).any(dim=-1)
             slot_suppress = (action_types == 7).unsqueeze(1) & has_non_subbrf_slot.unsqueeze(1) & subbrf_farm
             anc_eff = anc_eff.masked_fill(slot_suppress, -1e9)
@@ -2282,10 +2395,26 @@ def act_v5_batch(
     if model.map_summary_dim > 0 and ms_gpu is None:
         raise ValueError("map_summary is required when map_summary_dim > 0")
 
+    feats_act_e = None
+    feats_priv_e = None
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        t_logits, h_out, h_cand = model.forward_actor_step(obs_actor_gpu, h, z=z_gpu, map_summary=ms_gpu)
+        if model.tower_encoder_mode == "decoupled_v1":
+            if obs_priv_gpu is not None and hc is not None:
+                feats_priv_e, feats_act_e = extract_decoupled_tower_features_dual(
+                    obs_priv_gpu,
+                    obs_actor_gpu,
+                    model.farm_econ_luts,
+                    sim2real=False,
+                )
+            else:
+                feats_act_e = extract_decoupled_tower_features(obs_actor_gpu, model.farm_econ_luts)
+        t_logits, h_out, h_cand = model.forward_actor_step(
+            obs_actor_gpu, h, z=z_gpu, map_summary=ms_gpu, preextracted=feats_act_e
+        )
         if obs_priv_gpu is not None and hc is not None:
-            raw_val, hc_cand = model.forward_critic_step(obs_priv_gpu, hc, z=z_gpu, map_summary=ms_gpu)
+            raw_val, hc_cand = model.forward_critic_step(
+                obs_priv_gpu, hc, z=z_gpu, map_summary=ms_gpu, preextracted=feats_priv_e
+            )
             val = model.value_from_raw(raw_val)
         else:
             val = None
@@ -2343,11 +2472,17 @@ def act_v5_batch(
         verbs = at_g.index_select(0, ptr_idx) - V5_PTR_TYPE_START
         p_bits = pmask_gpu.index_select(0, ptr_idx).gather(1, verbs.unsqueeze(1)).squeeze(1)
         p_mask = unpack_u32_bits_24(p_bits, bit_masks_24)
+        pre_ptr_e = (
+            index_select_own_tower_features(feats_act_e, ptr_idx)
+            if (feats_act_e is not None and model.tower_encoder_mode == "decoupled_v1")
+            else None
+        )
         with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
             p_logits = model.tower_ptr_logits(
                 h_use.index_select(0, ptr_idx),
                 obs_actor_gpu.index_select(0, ptr_idx),
                 verbs,
+                preextracted=pre_ptr_e,
             )
         if compute_logp:
             slot_act_g, lp_s = _masked_sample(p_logits, p_mask, greedy=greedy)
@@ -3207,6 +3342,10 @@ def _v5_oracle_step_static(
     update_hidden_inplace: bool = True,
     type_explore_eps: Optional[Union[float, torch.Tensor]] = None,
     map_summaries: Optional[torch.Tensor] = None,
+    *,
+    preextracted_act: Optional[Mapping[str, torch.Tensor]] = None,
+    preextracted_priv: Optional[Mapping[str, torch.Tensor]] = None,
+    sim2real: bool = False,
 ) -> Tuple[
     torch.Tensor,           # at_g (B,) i64
     torch.Tensor,           # arg1_g (B,) i64
@@ -3222,6 +3361,7 @@ def _v5_oracle_step_static(
     """
     100% static-shape, sync-free, CUDA-Graph-safe V5 `oracle_ptr` step with exact mathematical
     parity to `act_v5_batch` (including Semi-MDP GRU freezing and masked sampling).
+    Exploits Opt #3/#4/#5 shared tower feature extraction when `tower_encoder_mode == 'decoupled_v1'`.
     """
     B = obs_act.shape[0]
     use_cuda = obs_act.is_cuda
@@ -3232,10 +3372,29 @@ def _v5_oracle_step_static(
     )
     if model.map_summary_dim > 0 and ms_step is None:
         raise ValueError("map_summary is required when map_summary_dim > 0")
+
+    feats_act = preextracted_act
+    feats_priv = preextracted_priv
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        t_logits, _, h_cand = model.forward_actor_step(obs_act, h, z=z, map_summary=ms_step)
+        if model.tower_encoder_mode == "decoupled_v1":
+            if obs_priv is not None and hc is not None:
+                if feats_act is None and feats_priv is None:
+                    feats_priv, feats_act = extract_decoupled_tower_features_dual(
+                        obs_priv,
+                        obs_act,
+                        model.farm_econ_luts,
+                        sim2real=sim2real,
+                    )
+            elif feats_act is None:
+                feats_act = extract_decoupled_tower_features(obs_act, model.farm_econ_luts)
+
+        t_logits, _, h_cand = model.forward_actor_step(
+            obs_act, h, z=z, map_summary=ms_step, preextracted=feats_act
+        )
         if obs_priv is not None and hc is not None:
-            raw_val, hc_cand = model.forward_critic_step(obs_priv, hc, z=z, map_summary=ms_step)
+            raw_val, hc_cand = model.forward_critic_step(
+                obs_priv, hc, z=z, map_summary=ms_step, preextracted=feats_priv
+            )
             val = model.value_from_raw(raw_val)
         else:
             val = None
@@ -3263,7 +3422,7 @@ def _v5_oracle_step_static(
     p_bits = pmask.gather(1, verbs.unsqueeze(1)).squeeze(1)
     p_mask = unpack_u32_bits_24(p_bits, bit_masks_24)
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        p_logits = model.tower_ptr_logits(h_use, obs_act, verbs)
+        p_logits = model.tower_ptr_logits(h_use, obs_act, verbs, preextracted=feats_act)
     if compute_logp:
         slot_act, lp_s = _masked_sample(p_logits, p_mask, greedy=False)
     else:
@@ -3871,6 +4030,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     f"{model_map_summary_dim} (mode={ws_report.mode}, zero_init={list(ws_report.zero_initialized_modules)})",
                     flush=True,
                 )
+            if (
+                model_tower_mode == "decoupled_v1"
+                and loaded_ckpt_tower_mode == "decoupled_v1"
+                and bool(getattr(args, "reset_critic_farm_residuals_init", False))
+                and (not bool(args.resume))
+            ):
+                reset_critic_farm_residuals_init(model)
+                print(
+                    "[V5-TOWER-ENC] Reset critic farm residuals & critic_enc_farm p2 cols on warm-start",
+                    flush=True,
+                )
         del loaded_init_model
 
     pol_inf = V5DFAGruPolicy(
@@ -3900,6 +4070,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_nonwait_mult = max(1.0, float(getattr(args, "kl_anchor_nonwait_mult", 1.0)))
     kl_anchor_ptr_coef = max(0.0, float(getattr(args, "kl_anchor_ptr_coef", 0.0)))
     kl_anchor_mask_subbrf_farm_p2 = bool(getattr(args, "kl_anchor_mask_subbrf_farm_p2", False))
+    kl_anchor_dead_ll_only = bool(getattr(args, "kl_anchor_dead_ll_only", False))
     kl_anchor_farm_p1_bonus = max(0.0, float(getattr(args, "kl_anchor_farm_p1_bonus", 0.0)))
     kl_anchor_subbrf_p2_beta = max(0.0, float(getattr(args, "kl_anchor_subbrf_p2_beta", 0.0)))
     kl_anchor_subbrf_p2_hold_frac = max(0.0, min(0.95, float(getattr(args, "kl_anchor_subbrf_p2_hold_frac", 0.60))))
@@ -3932,6 +4103,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         nw_mult_str = f" nw_mult={kl_anchor_nonwait_mult:g}" if kl_anchor_nonwait_mult > 1.0 else ""
         ptr_c_str = f" ptr_c={kl_anchor_ptr_coef:g}" if kl_anchor_ptr_coef > 0.0 else ""
         subbrf_str = " mask_subbrf_p2=1" if kl_anchor_mask_subbrf_farm_p2 else ""
+        dead_ll_str = " dead_ll_only=1" if kl_anchor_dead_ll_only else ""
         fp1_str = f" farm_p1_bonus={kl_anchor_farm_p1_bonus:g}" if kl_anchor_farm_p1_bonus > 0.0 else ""
         sub_beta_str = f" subbrf_beta={kl_anchor_subbrf_p2_beta:g}(hold={kl_anchor_subbrf_p2_hold_frac:.2f})" if kl_anchor_subbrf_p2_beta > 0.0 else ""
         conv_str = f" conv_steer={kl_anchor_farm_conv_steer:g}" if kl_anchor_farm_conv_steer > 0.0 else ""
@@ -3941,12 +4113,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{fp1_str}{sub_beta_str}{conv_str}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{dead_ll_str}{fp1_str}{sub_beta_str}{conv_str}",
             flush=True,
         )
     elif kl_anchor_subbrf_p2_beta > 0.0:
+        dead_ll_str = " dead_ll_only=1" if kl_anchor_dead_ll_only else ""
         print(
-            f"[V5-SUBBRF-P2] Enabled standalone complementary NLL beta={kl_anchor_subbrf_p2_beta:g} "
+            f"[V5-SUBBRF-P2] Enabled standalone complementary NLL beta={kl_anchor_subbrf_p2_beta:g}{dead_ll_str} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)}",
             flush=True,
         )
@@ -4941,7 +5114,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             # 3. Single batched Learner pol_inf forward + sample
             at_l, a1_l, lpt_l, lpptr_l, lpp1_l, val_l, ptrb_l, plb_l, _, tlog_l = _v5_oracle_step_static(
                 pol_inf,
-                g_learn_obs_act,
+                (g_learn_obs_act if sim2real_mask is not None else g_learn_obs_priv),
                 g_learn_obs_priv,
                 g_learn_tm,
                 pm_all_l,
@@ -4959,6 +5132,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 amp_dtype=amp_dtype,
                 type_explore_eps=(cur_type_explore_eps_t if type_explore_eps_enabled else None),
                 map_summaries=map_summaries_gpu,
+                sim2real=(sim2real_mask is not None),
             )
             g_act_pack[:B_learn].copy_(at_l)
             g_act_pack[off_a1_learn : off_a1_learn + B_learn].copy_(a1_l)
@@ -5099,23 +5273,35 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     else None
                 )
                 with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=True):
+                    anc_pre = (
+                        extract_decoupled_tower_features(g_learn_obs_act, anchor_model.farm_econ_luts)
+                        if anchor_model.tower_encoder_mode == "decoupled_v1"
+                        else None
+                    )
                     anc_tl, anc_ho, anc_hn = anchor_model.forward_actor_step(
                         g_learn_obs_act,
                         h_anchor_cg,
                         z=z_anchor_cg,
                         map_summary=anc_ms,
+                        preextracted=anc_pre,
                     )
                     if g_anchor_p_logits is not None:
                         anc_verb = (g_act_pack[:B_learn] - V5_PTR_TYPE_START).clamp(0, 1)
-                        anc_pl = anchor_model.tower_ptr_logits(anc_ho, g_learn_obs_act, anc_verb)
+                        anc_pl = anchor_model.tower_ptr_logits(anc_ho, g_learn_obs_act, anc_verb, preextracted=anc_pre)
                         g_anchor_p_logits.copy_(anc_pl.to(amp_dtype))
                     if kl_anchor_mask_subbrf_farm_p2 and g_ones_verb_cg is not None:
                         if g_anchor_raw_w1 is not None:
                             raw_w1_cg = F.softmax(anc_tl.float().masked_fill(~g_learn_tm, -1e9), dim=-1)[:, 0]
                             g_anchor_raw_w1.copy_(raw_w1_cg.to(amp_dtype))
-                        anc_p2_pl_cg = anchor_model.tower_ptr_logits(anc_ho, g_learn_obs_act, g_ones_verb_cg)
+                        anc_p2_pl_cg = anchor_model.tower_ptr_logits(
+                            anc_ho, g_learn_obs_act, g_ones_verb_cg, preextracted=anc_pre
+                        )
                         p2_mask_cg = unpack_u32_bits_24(g_learn_p2_bits, bit_masks_24)
-                        subbrf_cg = detect_sub_brf_farm_slots(g_learn_obs_priv)
+                        subbrf_cg = (
+                            detect_dead_ll_unconv_farm_slots(g_learn_obs_priv)
+                            if kl_anchor_dead_ll_only
+                            else detect_sub_brf_farm_slots(g_learn_obs_priv)
+                        )
                         anc_tl = project_anchor_subbrf_p2_logits(
                             anc_tl, anc_p2_pl_cg, g_learn_tm, p2_mask_cg, subbrf_cg
                         )
@@ -5165,10 +5351,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
         g_pfsp_all: Optional[torch.cuda.CUDAGraph] = None
         g_pfsp_all_mode: Optional[str] = None
         g_pfsp_slot: List[Dict[str, torch.cuda.CUDAGraph]] = [{} for _ in range(k_sim)]
+        g_pfsp_slot_batched: List[Optional[torch.cuda.CUDAGraph]] = [None] * k_sim
+        g_pfsp_dec_extract: Optional[torch.cuda.CUDAGraph] = None
+        g_pfsp_feats_all: Optional[Dict[str, torch.Tensor]] = None
         g_pfsp_fb: Optional[torch.cuda.CUDAGraph] = None
 
         def _ensure_pfsp_graphs_captured() -> None:
-            nonlocal g_pfsp_all, g_pfsp_all_mode, g_pfsp_fb
+            nonlocal g_pfsp_all, g_pfsp_all_mode, g_pfsp_fb, g_pfsp_dec_extract, g_pfsp_feats_all
             if n_pfsp <= 0:
                 return
             assert h_pfsp is not None
@@ -5235,6 +5424,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                 @torch.no_grad()
                 def _cg_pfsp_all() -> None:
+                    # Opt #5: Extract decoupled tower features ONCE for all PFSP decoupled_v1 slots!
+                    pfsp_feats_batched = (
+                        extract_decoupled_tower_features(
+                            g_obs1_act_all[n_sp:n_ext], slots_u[0].farm_econ_luts
+                        )
+                        if (u_mode == "decoupled_v1" and k_sim >= 2)
+                        else None
+                    )
                     for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
                         m_opp = slots_u[s_i]
                         ok_opp = keys_u[s_i]
@@ -5256,6 +5453,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             )
                             pm_s = _replace_pm_p2_cols(pm_s, p2_s, rp2_s)
                         z_s = pfsp_slot_z[s_i].unsqueeze(0).expand(n_s, -1) if pfsp_slot_z is not None else None
+                        pre_s = (
+                            slice_decoupled_tower_features(pfsp_feats_batched, lo_s, hi_s)
+                            if pfsp_feats_batched is not None
+                            else None
+                        )
                         at_p, a1_p, _, _, _, _, _, _, _, _ = _v5_oracle_step_static(
                             m_opp,
                             g_obs1_act_all[g_lo:g_hi],
@@ -5276,6 +5478,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             amp_dtype=amp_dtype,
                             update_hidden_inplace=True,
                             map_summaries=map_summaries_gpu,
+                            preextracted_act=pre_s,
                         )
                         g_act_pack[off_at_pfsp + lo_s : off_at_pfsp + hi_s].copy_(at_p)
                         g_act_pack[off_a1_pfsp + lo_s : off_a1_pfsp + hi_s].copy_(a1_p)
@@ -5285,13 +5488,27 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 return
 
             # Mixed-architecture league (flat + decoupled_v1): capture per-slot per-mode static graphs
+            # plus a single batched decoupled_v1 extractor graph (Opt #5) used whenever >=2 slots are decoupled_v1!
+            if "decoupled_v1" in present_modes and k_sim >= 2 and g_pfsp_dec_extract is None:
+                _ensure_opp_slots_allocated("decoupled_v1")
+                dec_luts = opp_slots_by_mode["decoupled_v1"][0].farm_econ_luts
+                with torch.no_grad():
+                    init_feats = extract_decoupled_tower_features(g_obs1_act_all[n_sp:n_ext], dec_luts)
+                    g_pfsp_feats_all = {k: v.clone() for k, v in init_feats.items()}
+
+                @torch.no_grad()
+                def _cg_pfsp_dec_extract() -> None:
+                    assert g_pfsp_feats_all is not None
+                    feats_cur = extract_decoupled_tower_features(g_obs1_act_all[n_sp:n_ext], dec_luts)
+                    copy_decoupled_tower_features_into(g_pfsp_feats_all, feats_cur)
+
+                g_pfsp_dec_extract = _capture_graph(_cg_pfsp_dec_extract, [])
+
             for tmode in present_modes:
                 _ensure_opp_slots_allocated(tmode)
                 slots_m = opp_slots_by_mode[tmode]
                 keys_m = opp_static_keys_by_mode[tmode]
                 for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
-                    if tmode in g_pfsp_slot[s_i]:
-                        continue
                     m_opp = slots_m[s_i]
                     ok_opp = keys_m[s_i]
                     assert m_opp is not None and ok_opp is not None
@@ -5302,6 +5519,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         _hi: int,
                         _m_opp: V5DFAGruPolicy,
                         _ok_opp: torch.Tensor,
+                        _pre_feats: Optional[Mapping[str, torch.Tensor]],
                     ):
                         @torch.no_grad()
                         def _cg_pfsp_one_slot() -> None:
@@ -5342,16 +5560,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 amp_dtype=amp_dtype,
                                 update_hidden_inplace=True,
                                 map_summaries=map_summaries_gpu,
+                                preextracted_act=_pre_feats,
                             )
                             g_act_pack[off_at_pfsp + _lo : off_at_pfsp + _hi].copy_(at_p)
                             g_act_pack[off_a1_pfsp + _lo : off_a1_pfsp + _hi].copy_(a1_p)
 
                         return _cg_pfsp_one_slot
 
-                    g_pfsp_slot[s_i][tmode] = _capture_graph(
-                        _make_slot_fn(s_i, lo_s, hi_s, m_opp, ok_opp),
-                        [h_pfsp],
-                    )
+                    if tmode not in g_pfsp_slot[s_i]:
+                        g_pfsp_slot[s_i][tmode] = _capture_graph(
+                            _make_slot_fn(s_i, lo_s, hi_s, m_opp, ok_opp, None),
+                            [h_pfsp],
+                        )
+                    if (
+                        tmode == "decoupled_v1"
+                        and g_pfsp_feats_all is not None
+                        and g_pfsp_slot_batched[s_i] is None
+                    ):
+                        pre_s_view = slice_decoupled_tower_features(g_pfsp_feats_all, lo_s, hi_s)
+                        g_pfsp_slot_batched[s_i] = _capture_graph(
+                            _make_slot_fn(s_i, lo_s, hi_s, m_opp, ok_opp, pre_s_view),
+                            [h_pfsp],
+                        )
 
         if n_pfsp > 0:
             _ensure_pfsp_graphs_captured()
@@ -5865,8 +6095,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         elif g_pfsp_all is not None and all(m == g_pfsp_all_mode for m in slot_active_mode):
                             g_pfsp_all.replay()
                         else:
-                            for s_i in range(k_sim):
-                                g_pfsp_slot[s_i][slot_active_mode[s_i]].replay()
+                            n_dec_pfsp = sum(1 for m in slot_active_mode if m == "decoupled_v1")
+                            if n_dec_pfsp >= 2 and g_pfsp_dec_extract is not None:
+                                g_pfsp_dec_extract.replay()
+                                for s_i in range(k_sim):
+                                    sm = slot_active_mode[s_i]
+                                    if sm == "decoupled_v1" and g_pfsp_slot_batched[s_i] is not None:
+                                        g_pfsp_slot_batched[s_i].replay()
+                                    else:
+                                        g_pfsp_slot[s_i][sm].replay()
+                            else:
+                                for s_i in range(k_sim):
+                                    g_pfsp_slot[s_i][slot_active_mode[s_i]].replay()
 
                     # 3. Single async D2H of all actions + record event BEFORE GPU rollout buffer copies
                     #    so GPU buffer copies execute IN PARALLEL while CPU steps Rust!
@@ -6403,6 +6643,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 bit_masks_24,
                                 use_cuda_amp=use_cuda,
                                 amp_dtype=amp_dtype,
+                                dead_ll_only=kl_anchor_dead_ll_only,
                             )
                             if buf_anchor_raw_w1 is not None:
                                 buf_anchor_raw_w1[t, :N_v5].copy_(raw_w1_v5.to(amp_dtype))
@@ -6585,6 +6826,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     bit_masks_24,
                                     use_cuda_amp=use_cuda,
                                     amp_dtype=amp_dtype,
+                                    dead_ll_only=kl_anchor_dead_ll_only,
                                 )
                                 if buf_anchor_raw_w1 is not None:
                                     buf_anchor_raw_w1[t, N_v5:N].copy_(raw_w1_v4.to(amp_dtype))
@@ -6782,6 +7024,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             bit_masks_24,
                                             use_cuda_amp=use_cuda,
                                             amp_dtype=amp_dtype,
+                                            dead_ll_only=kl_anchor_dead_ll_only,
                                         )
                                         if buf_anchor_raw_w1 is not None:
                                             buf_anchor_raw_w1[t, N:L].copy_(raw_w1_sp.to(amp_dtype))
@@ -7473,10 +7716,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     h_in[0].index_copy_(0, idst_t, h0_init[0].index_select(0, isrc_t))
 
                 if use_cuda:
-                    obs_p_act = apply_sim2real_obs_mask(obs_p_priv, sim2real_mask)
+                    obs_p_priv_in = obs_p_priv
+                    obs_p_act = apply_sim2real_obs_mask(obs_p_priv_in, sim2real_mask)
                 else:
-                    obs_f = obs_p_priv.float()
-                    obs_p_act = apply_sim2real_obs_mask(obs_f, sim2real_mask_f32)
+                    obs_p_priv_in = obs_p_priv.float()
+                    obs_p_act = apply_sim2real_obs_mask(obs_p_priv_in, sim2real_mask_f32)
 
                 tm_p = tm_flat.index_select(0, f_idx)
                 at_p = at_flat.index_select(0, f_idx)
@@ -7487,6 +7731,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 opt_critic.zero_grad(set_to_none=True)
 
                 z_p_in = (z_p if use_cuda else z_p.float()) if z_p is not None else None
+                # Opt #3: Shared single-pass dual actor+critic tower extraction per minibatch!
+                if model.tower_encoder_mode == "decoupled_v1":
+                    feats_priv_mb, feats_act_mb = extract_decoupled_tower_features_dual(
+                        obs_p_priv_in,
+                        obs_p_act,
+                        model.farm_econ_luts,
+                        sim2real=(sim2real_mask is not None),
+                        precompute_sparse=True,
+                    )
+                else:
+                    feats_priv_mb = None
+                    feats_act_mb = None
+
                 t_logits, h_out = model.forward_actor_packed(
                     obs_p_act,
                     bs_cpu,
@@ -7494,6 +7751,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     z_packed=z_p_in,
                     use_bf16=use_cuda,
                     map_summary=ms_p,
+                    preextracted=feats_act_mb,
+                    sparse=True,
                 )
 
                 # Head 1: Action Type (51) — masked strictly by burn-in `vg_p` when enabled
@@ -7546,11 +7805,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     old_lp_ptr = lpptr_flat.index_select(0, f_ptr)
                     adv_ptr = adv_p.index_select(0, ptr_loc)
                     p_mask = unpack_u32_bits_24(ptrb_flat.index_select(0, f_ptr), bit_masks_24)
+                    pre_ptr_mb = (
+                        index_select_own_tower_features(feats_act_mb, ptr_loc)
+                        if feats_act_mb is not None
+                        else None
+                    )
                     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                         p_logits = model.tower_ptr_logits(
                             h_out.index_select(0, ptr_loc),
                             obs_p_act.index_select(0, ptr_loc),
                             verbs,
+                            preextracted=pre_ptr_mb,
                         )
                     lp_ptr, ent_ptr = _masked_logp_and_ent(p_logits, p_mask, a1_ptr)
                     r_ptr = (lp_ptr - old_lp_ptr).clamp(-20.0, 20.0).exp()
@@ -7580,6 +7845,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             return_has_active=True,
                             obs=obs_ptr_priv,
                             mask_subbrf_farm_p2=kl_anchor_mask_subbrf_farm_p2,
+                            dead_ll_only=kl_anchor_dead_ll_only,
                             farm_p1_bonus=kl_anchor_farm_p1_bonus,
                             max_round=kl_anchor_max_round,
                         )
@@ -7651,12 +7917,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                 # Separate Privileged Critic Forward (unmasked obs_priv, BCE, burn-in masked)
                 raw_val = model.forward_critic_packed(
-                    obs_p_priv if use_cuda else obs_p_priv.float(),
+                    obs_p_priv_in,
                     bs_cpu,
                     hc_in if use_cuda else hc_in.float(),
                     z_packed=z_p_in,
                     use_bf16=use_cuda,
                     map_summary=ms_p,
+                    preextracted=feats_priv_mb,
+                    sparse=True,
                 )
                 if vg_p is not None:
                     vf_per = F.binary_cross_entropy_with_logits(raw_val.float(), ret_p.clamp(0.0, 1.0), reduction="none")
@@ -7680,12 +7948,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         nonwait_mult=kl_anchor_nonwait_mult,
                         obs=obs_p_priv,
                         mask_subbrf_farm_p2=kl_anchor_mask_subbrf_farm_p2,
+                        dead_ll_only=kl_anchor_dead_ll_only,
                         farm_conv_steer=cur_farm_conv_steer,
                         p_anc_wait1_raw=anc_raw_w1_p,
                         anc_p2_preprojected=(anc_raw_w1_flat is not None),
                     )
 
-                # Optional Self-Normalized Complementary NLL suppressing (UpgradeP2, sub-BRF Farm) across ALL rounds
+                # Optional Self-Normalized Complementary NLL suppressing (UpgradeP2, sub-BRF Farm / dead-LL) across ALL rounds
                 subbrf_nll_loss = None
                 if cur_subbrf_beta > 0.0 and p2b_flat is not None:
                     p2_mask_mb = unpack_u32_bits_24(p2b_flat.index_select(0, f_idx), bit_masks_24)
@@ -7700,6 +7969,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         valid_grad=vg_p,
                         use_cuda_amp=use_cuda,
                         amp_dtype=amp_dtype,
+                        dead_ll_only=kl_anchor_dead_ll_only,
+                        preextracted_act=feats_act_mb,
                     )
                     if subbrf_has_act:
                         subbrf_nll_loss = subbrf_loss_mb
@@ -8262,6 +8533,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=False,
         help="Optional: also zero actor enc_farm.weight[:, 7::12] during flat -> decoupled_v1 expansion (default: False for exact 0.00e+00 step-0 parity).",
     )
+    p.add_argument(
+        "--reset-critic-farm-residuals-init",
+        action="store_true",
+        default=False,
+        help="On decoupled_v1 -> decoupled_v1 warm-start (NOT on --resume), cleanly re-zero critic_farm_inc_res, critic_tower_pool_res, and critic_enc_farm.weight[:, 7::12] while keeping actor weights bit-identical.",
+    )
     p.add_argument("--init-ckpt", "--warm-start", dest="init_ckpt", default="")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--league-dir", default="")
@@ -8381,6 +8658,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         default=False,
         help="Inside KL-to-anchor loss only: mask anchor UpgradeP2 (Head-1 when only sub-BRF farms can afford P2; Head-2 sub-BRF farm slots when >=1 non-sub-BRF slot is legal). Automatically 0 when KLA=0.",
+    )
+    p.add_argument(
+        "--kl-anchor-dead-ll-only",
+        action="store_true",
+        default=False,
+        help="Stage-11.0 surgical refinement: restricts --kl-anchor-mask-subbrf-farm-p2 and --kl-anchor-subbrf-p2-beta strictly to un-convertible dead Long-Life (is_farm & p1<4 & p2==0 & own_cash<3750), leaving VB/Bank/BIA/BRF and >=$3750 x-0->x-1 100% untouched.",
     )
     p.add_argument(
         "--kl-anchor-farm-p1-bonus",
