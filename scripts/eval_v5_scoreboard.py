@@ -626,6 +626,550 @@ def _summarize_v5_bot_telemetry(
     }
 
 
+def _decode_bf16_u16_to_f32(arr_u16: np.ndarray) -> np.ndarray:
+    """Bit-exact vectorized CPU decode of IEEE bfloat16 stored as uint16 -> float32 (zero GPU sync)."""
+    return (np.asarray(arr_u16, dtype=np.uint32) << np.uint32(16)).view(np.float32)
+
+
+def _pin_np(
+    shape: Tuple[int, ...],
+    torch_dtype: Any,
+    pin_memory: bool,
+    np_view_dtype: Any = None,
+) -> Tuple[Any, np.ndarray]:
+    """Allocates a pinned host tensor (when `pin_memory=True`) and exposes a zero-copy NumPy view."""
+    import torch
+
+    alloc_dtype = torch.int16 if torch_dtype == torch.bfloat16 else torch_dtype
+    t_raw = torch.empty(shape, dtype=alloc_dtype, pin_memory=pin_memory)
+    arr = t_raw.numpy()
+    if np_view_dtype is not None:
+        arr = arr.view(np_view_dtype)
+    t_out = t_raw.view(torch.bfloat16) if torch_dtype == torch.bfloat16 else t_raw
+    return t_out, arr
+
+
+def _capture_cuda_graph(
+    fn: Any,
+    save_tensors: Sequence[Any],
+    pool: Any = None,
+) -> Any:
+    """Safely warms up on a side stream, captures `fn` into a static CUDA Graph, and restores `save_tensors`."""
+    import torch
+
+    saved = [t.clone() for t in save_tensors]
+    cap_s = torch.cuda.Stream()
+    cap_s.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(cap_s):
+        for _ in range(3):
+            fn()
+    torch.cuda.current_stream().wait_stream(cap_s)
+    gr = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(gr, pool=pool):
+        fn()
+    torch.cuda.current_stream().synchronize()
+    for t, s_val in zip(save_tensors, saved):
+        t.copy_(s_val)
+    return gr
+
+
+def _v5_oracle_eval_step_static(
+    model: Any,
+    obs_raw: Any,                # (B, V5_OBS_DIM) amp_dtype
+    sim2real_mask: Optional[Any],
+    tmask_raw: Any,              # (B, V5_NUM_TYPES) bool
+    pmask: Any,                  # (B, V5_NUM_PTR_TYPES) int32
+    place_bits: Any,             # (B, 3, 2) int64
+    map_ids: Any,                # (B,) int64
+    awake_mask: Any,             # (B,) bool
+    rst_mask: Any,               # (B,) bool (resets h BEFORE forward step)
+    h: Any,                      # (1, B, gru_dim) amp_dtype (updated IN-PLACE)
+    z: Optional[Any],            # (B, z_dim) amp_dtype or None
+    oracle_static_keys: Any,     # (M, 3, 128, ptr_dim) amp_dtype
+    oracle_cand_xy: Any,         # (M, 3, 128, 2) f32
+    map_summaries: Optional[Any],# (M, map_summary_dim) amp_dtype or None
+    bit_masks_64: Any,
+    bit_masks_24: Any,
+    *,
+    greedy: bool,
+    forbid_farm: bool,
+    disable_reserve: bool,
+    wait1_only: bool,
+    amp_dtype: Any,
+) -> Tuple[Any, Any, Any, Any]:
+    """
+    100% static-shape, sync-free, CUDA-Graph-safe V5 `oracle_ptr` evaluation step supporting
+    both `greedy=True` and `greedy=False` (T=1.0), per-game GRU reset, Semi-MDP GRU freezing,
+    sim2real masking, per-seat action masks, `map_summary_dim=0|48`, and `has_ep_locked_feature`.
+    Returns `(at_g, arg1_g, t_logits, tm_use)`.
+    """
+    import torch
+    from rl.train_v5 import (
+        V5_NUM_PTR_TYPES,
+        V5_PTR_TYPE_START,
+        _masked_sample_only,
+        apply_sim2real_obs_mask,
+        unpack_u32_bits_24,
+        unpack_u64_bits_128,
+    )
+
+    B = int(obs_raw.shape[0])
+    use_cuda = bool(obs_raw.is_cuda)
+    obs_act = apply_sim2real_obs_mask(obs_raw, sim2real_mask)
+
+    if forbid_farm or disable_reserve or wait1_only:
+        tm_use = tmask_raw.clone()
+        if forbid_farm:
+            tm_use[:, 4] = False
+            tm_use[:, 21] = False
+        if disable_reserve:
+            tm_use[:, 18:24] = False
+        if wait1_only:
+            tm_use[:, 1:3] = False
+    else:
+        tm_use = tmask_raw
+
+    ms_step = None
+    if int(getattr(model, "map_summary_dim", 0)) > 0:
+        if map_summaries is None:
+            raise ValueError("map_summaries is required when map_summary_dim > 0")
+        if map_summaries.shape[0] == 1:
+            ms_step = map_summaries[0:1].expand(B, -1)
+        else:
+            ms_step = map_summaries.index_select(0, map_ids)
+
+    h_in = torch.where(rst_mask.view(1, B, 1), torch.zeros_like(h), h)
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+        t_logits, _, h_cand = model.forward_actor_step(obs_act, h_in, z=z, map_summary=ms_step)
+
+    aw3 = awake_mask.view(1, B, 1)
+    h_new = torch.where(aw3, h_cand, h_in)
+    h.copy_(h_new)
+    h_use = h_new.squeeze(0)
+
+    at_g = _masked_sample_only(t_logits, tm_use, greedy=greedy)
+
+    # Pointer-targeted verbs (6..=19)
+    is_ptr = awake_mask & (at_g >= V5_PTR_TYPE_START) & (at_g < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
+    verbs = (at_g - V5_PTR_TYPE_START).clamp(0, V5_NUM_PTR_TYPES - 1)
+    p_bits = pmask.gather(1, verbs.unsqueeze(1)).squeeze(1)
+    p_mask = unpack_u32_bits_24(p_bits, bit_masks_24)
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+        p_logits = model.tower_ptr_logits(h_use, obs_act, verbs)
+    slot_act = _masked_sample_only(p_logits, p_mask, greedy=greedy)
+
+    # Oracle placement actions (3..=5)
+    is_pl = awake_mask & (at_g >= 3) & (at_g <= 5)
+    slots = (at_g - 3).clamp(0, 2)
+    pb_sel = place_bits.gather(1, slots.view(B, 1, 1).expand(B, 1, 2)).squeeze(1)
+    cmask = unpack_u64_bits_128(pb_sel, bit_masks_64)
+    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+        o_logits = model.oracle_place_logits(h_use, obs_act, slots, map_ids, oracle_static_keys, oracle_cand_xy)
+    c_act = _masked_sample_only(o_logits, cmask, greedy=greedy)
+
+    z_i64 = torch.zeros_like(at_g)
+    arg1_g = torch.where(is_ptr, slot_act, torch.where(is_pl, c_act, z_i64))
+    return at_g, arg1_g, t_logits, tm_use
+
+
+class _V5OracleSingleGraphRunner:
+    """
+    Static CUDA Graph + pre-allocated pinned host D2H runner for single-policy V5 `oracle_ptr`
+    evaluation (bot matches, standalone `V5PolicyRunner`, parity tests).
+    """
+
+    def __init__(
+        self,
+        model: Any,
+        *,
+        batch_size: int,
+        device: Any,
+        amp_dtype: Any,
+        sim2real_mask: Optional[Any],
+        oracle_static_keys: Any,
+        oracle_cand_xy: Any,
+        map_summaries: Optional[Any],
+        bit_masks_64: Any,
+        bit_masks_24: Any,
+        z_gpu: Optional[Any],
+        greedy: bool,
+        forbid_farm: bool,
+        disable_reserve: bool,
+        wait1_only: bool,
+        track_r14_pf_prob: bool = False,
+        capture_logits: bool = False,
+    ) -> None:
+        import torch
+        from rl.train_v5 import V5_NUM_PTR_TYPES, V5_NUM_TYPES, V5_OBS_DIM
+
+        B = int(batch_size)
+        self.B = B
+        self.device = device
+        self.amp_dtype = amp_dtype
+        self.track_r14_pf_prob = bool(track_r14_pf_prob)
+        self.capture_logits = bool(capture_logits)
+
+        self.h = model.init_hidden(B, device, dtype=amp_dtype)
+        self.g_obs = torch.zeros((B, V5_OBS_DIM), dtype=amp_dtype, device=device)
+        self.g_tm = torch.ones((B, V5_NUM_TYPES), dtype=torch.bool, device=device)
+        self.g_pm = torch.ones((B, V5_NUM_PTR_TYPES), dtype=torch.int32, device=device)
+        self.g_pb = torch.ones((B, 3, 2), dtype=torch.int64, device=device)
+        self.g_mi = torch.zeros((B,), dtype=torch.int64, device=device)
+        self.g_aw_u8 = torch.ones((B,), dtype=torch.uint8, device=device)
+        self.g_rst = torch.zeros((B,), dtype=torch.bool, device=device)
+
+        self.g_probe_r14 = (
+            torch.zeros((B,), dtype=torch.bool, device=device) if self.track_r14_pf_prob else None
+        )
+        self.g_pf_prob_sum = (
+            torch.zeros((), dtype=torch.float64, device=device) if self.track_r14_pf_prob else None
+        )
+        self.g_t_logits_out = (
+            torch.zeros((B, V5_NUM_TYPES), dtype=torch.float32, device=device) if self.capture_logits else None
+        )
+
+        self.g_act_pack = torch.zeros((2 * B,), dtype=torch.int64, device=device)
+        self.act_d2h_pin, self.act_d2h_np = _pin_np((2 * B,), torch.int64, pin_memory=True)
+        self.d2h_event = torch.cuda.Event()
+        self.arg2_zeros = np.zeros((B,), dtype=np.int64)
+
+        self._pool = torch.cuda.graph_pool_handle()
+
+        @torch.no_grad()
+        def _step_fn() -> None:
+            at_g, a1_g, t_logits, tm_use = _v5_oracle_eval_step_static(
+                model,
+                self.g_obs,
+                sim2real_mask,
+                self.g_tm,
+                self.g_pm,
+                self.g_pb,
+                self.g_mi,
+                self.g_aw_u8 > 0,
+                self.g_rst,
+                self.h,
+                z_gpu,
+                oracle_static_keys,
+                oracle_cand_xy,
+                map_summaries,
+                bit_masks_64,
+                bit_masks_24,
+                greedy=greedy,
+                forbid_farm=forbid_farm,
+                disable_reserve=disable_reserve,
+                wait1_only=wait1_only,
+                amp_dtype=amp_dtype,
+            )
+            self.g_act_pack[:B].copy_(at_g)
+            self.g_act_pack[B:].copy_(a1_g)
+            if self.g_t_logits_out is not None:
+                self.g_t_logits_out.copy_(t_logits.float())
+            if self.g_probe_r14 is not None and self.g_pf_prob_sum is not None:
+                tl_f = t_logits.float().masked_fill(~tm_use, -1e9)
+                p_pf = torch.softmax(tl_f, dim=-1)[:, 4]
+                self.g_pf_prob_sum.add_((p_pf * self.g_probe_r14.to(torch.float32)).sum().to(torch.float64))
+
+        save_list = [self.h]
+        if self.g_pf_prob_sum is not None:
+            save_list.append(self.g_pf_prob_sum)
+        # Keep every tensor referenced inside the captured CUDA Graph alive for the runner's lifetime!
+        self._keepalive = (
+            model,
+            sim2real_mask,
+            oracle_static_keys,
+            oracle_cand_xy,
+            map_summaries,
+            bit_masks_64,
+            bit_masks_24,
+            z_gpu,
+            _step_fn,
+        )
+        self.graph = _capture_cuda_graph(_step_fn, save_list, pool=self._pool)
+
+    def reset_state(self) -> None:
+        self.h.zero_()
+        self.g_rst.zero_()
+        if self.g_pf_prob_sum is not None:
+            self.g_pf_prob_sum.zero_()
+
+    def read_pf_prob_sum(self) -> float:
+        if self.g_pf_prob_sum is None:
+            return 0.0
+        return float(self.g_pf_prob_sum.item())
+
+    def step(
+        self,
+        obs_pin: Any,
+        tm_pin: Any,
+        pm_pin: Any,
+        pb_pin: Any,
+        mi_pin: Any,
+        aw_pin: Any,
+        rst_pin: Any,
+        probe_r14_pin: Optional[Any] = None,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        self.g_obs.copy_(obs_pin, non_blocking=True)
+        self.g_tm.copy_(tm_pin, non_blocking=True)
+        self.g_pm.copy_(pm_pin, non_blocking=True)
+        self.g_pb.copy_(pb_pin, non_blocking=True)
+        self.g_mi.copy_(mi_pin, non_blocking=True)
+        self.g_aw_u8.copy_(aw_pin, non_blocking=True)
+        self.g_rst.copy_(rst_pin, non_blocking=True)
+        if self.g_probe_r14 is not None and probe_r14_pin is not None:
+            self.g_probe_r14.copy_(probe_r14_pin, non_blocking=True)
+        self.graph.replay()
+        self.act_d2h_pin.copy_(self.g_act_pack, non_blocking=True)
+        self.d2h_event.record()
+        self.d2h_event.synchronize()
+        B = self.B
+        return self.act_d2h_np[:B], self.act_d2h_np[B:], self.arg2_zeros
+
+
+class _V5OracleDualGraphRunner:
+    """
+    Single fused static CUDA Graph executing BOTH P0 and P1 V5 `oracle_ptr` policies in one
+    replay + one packed `(4*B,)` D2H transfer (with optional compact 46-dim P1 GPU reconstruction).
+    """
+
+    def __init__(
+        self,
+        model_p0: Any,
+        model_p1: Any,
+        *,
+        batch_size: int,
+        device: Any,
+        amp_dtype: Any,
+        sim2real_mask: Optional[Any],
+        oracle_keys_p0: Any,
+        oracle_keys_p1: Any,
+        oracle_cand_xy: Any,
+        map_summaries: Optional[Any],
+        bit_masks_64: Any,
+        bit_masks_24: Any,
+        z0_gpu: Optional[Any],
+        z1_gpu: Optional[Any],
+        greedy: bool,
+        forbid_farm_p0: bool,
+        forbid_farm_p1: bool,
+        disable_reserve_p0: bool,
+        disable_reserve_p1: bool,
+        wait1_only_p0: bool,
+        wait1_only_p1: bool,
+        use_compact_p1: bool = True,
+        track_r14_pf_prob_seat: Optional[int] = None,
+        capture_logits: bool = False,
+    ) -> None:
+        import torch
+        from rl.train_v5 import (
+            V5_NUM_PTR_TYPES,
+            V5_NUM_TYPES,
+            V5_OBS_DIM,
+            V5_P1_COMPACT_DIM,
+            _make_v5_swap_cols,
+            reconstruct_v5_p1_from_compact,
+        )
+
+        B = int(batch_size)
+        self.B = B
+        self.device = device
+        self.amp_dtype = amp_dtype
+        self.use_compact_p1 = bool(use_compact_p1)
+        self.track_r14_pf_prob_seat = track_r14_pf_prob_seat
+        self.capture_logits = bool(capture_logits)
+
+        self.h0 = model_p0.init_hidden(B, device, dtype=amp_dtype)
+        self.h1 = model_p1.init_hidden(B, device, dtype=amp_dtype)
+
+        self.g_obs0 = torch.zeros((B, V5_OBS_DIM), dtype=amp_dtype, device=device)
+        self.g_obs1 = torch.zeros(
+            (B, V5_P1_COMPACT_DIM if self.use_compact_p1 else V5_OBS_DIM),
+            dtype=amp_dtype,
+            device=device,
+        )
+        self.g_tm0 = torch.ones((B, V5_NUM_TYPES), dtype=torch.bool, device=device)
+        self.g_tm1 = torch.ones((B, V5_NUM_TYPES), dtype=torch.bool, device=device)
+        self.g_pm0 = torch.ones((B, V5_NUM_PTR_TYPES), dtype=torch.int32, device=device)
+        self.g_pm1 = torch.ones((B, V5_NUM_PTR_TYPES), dtype=torch.int32, device=device)
+        self.g_pb0 = torch.ones((B, 3, 2), dtype=torch.int64, device=device)
+        self.g_pb1 = torch.ones((B, 3, 2), dtype=torch.int64, device=device)
+        self.g_mi = torch.zeros((B,), dtype=torch.int64, device=device)
+        self.g_aw0_u8 = torch.ones((B,), dtype=torch.uint8, device=device)
+        self.g_aw1_u8 = torch.ones((B,), dtype=torch.uint8, device=device)
+        self.g_rst = torch.zeros((B,), dtype=torch.bool, device=device)
+
+        if self.use_compact_p1:
+            v4_swap_cols, tail_swap_cols = _make_v5_swap_cols(device)
+        else:
+            v4_swap_cols = tail_swap_cols = None
+
+        self.g_probe_r14 = (
+            torch.zeros((B,), dtype=torch.bool, device=device)
+            if track_r14_pf_prob_seat in (0, 1)
+            else None
+        )
+        self.g_pf_prob_sum = (
+            torch.zeros((), dtype=torch.float64, device=device)
+            if track_r14_pf_prob_seat in (0, 1)
+            else None
+        )
+        self.g_t0_logits_out = (
+            torch.zeros((B, V5_NUM_TYPES), dtype=torch.float32, device=device) if self.capture_logits else None
+        )
+        self.g_t1_logits_out = (
+            torch.zeros((B, V5_NUM_TYPES), dtype=torch.float32, device=device) if self.capture_logits else None
+        )
+
+        self.g_act_pack = torch.zeros((4 * B,), dtype=torch.int64, device=device)
+        self.act_d2h_pin, self.act_d2h_np = _pin_np((4 * B,), torch.int64, pin_memory=True)
+        self.d2h_event = torch.cuda.Event()
+        self.arg2_zeros = np.zeros((B,), dtype=np.int64)
+        self._pool = torch.cuda.graph_pool_handle()
+
+        @torch.no_grad()
+        def _step_fn() -> None:
+            obs1_full = (
+                reconstruct_v5_p1_from_compact(self.g_obs0, self.g_obs1, v4_swap_cols, tail_swap_cols)
+                if self.use_compact_p1
+                else self.g_obs1
+            )
+            at0, a10, tl0, tm0_u = _v5_oracle_eval_step_static(
+                model_p0,
+                self.g_obs0,
+                sim2real_mask,
+                self.g_tm0,
+                self.g_pm0,
+                self.g_pb0,
+                self.g_mi,
+                self.g_aw0_u8 > 0,
+                self.g_rst,
+                self.h0,
+                z0_gpu,
+                oracle_keys_p0,
+                oracle_cand_xy,
+                map_summaries,
+                bit_masks_64,
+                bit_masks_24,
+                greedy=greedy,
+                forbid_farm=forbid_farm_p0,
+                disable_reserve=disable_reserve_p0,
+                wait1_only=wait1_only_p0,
+                amp_dtype=amp_dtype,
+            )
+            at1, a11, tl1, tm1_u = _v5_oracle_eval_step_static(
+                model_p1,
+                obs1_full,
+                sim2real_mask,
+                self.g_tm1,
+                self.g_pm1,
+                self.g_pb1,
+                self.g_mi,
+                self.g_aw1_u8 > 0,
+                self.g_rst,
+                self.h1,
+                z1_gpu,
+                oracle_keys_p1,
+                oracle_cand_xy,
+                map_summaries,
+                bit_masks_64,
+                bit_masks_24,
+                greedy=greedy,
+                forbid_farm=forbid_farm_p1,
+                disable_reserve=disable_reserve_p1,
+                wait1_only=wait1_only_p1,
+                amp_dtype=amp_dtype,
+            )
+            self.g_act_pack[0:B].copy_(at0)
+            self.g_act_pack[B : 2 * B].copy_(a10)
+            self.g_act_pack[2 * B : 3 * B].copy_(at1)
+            self.g_act_pack[3 * B : 4 * B].copy_(a11)
+            if self.g_t0_logits_out is not None and self.g_t1_logits_out is not None:
+                self.g_t0_logits_out.copy_(tl0.float())
+                self.g_t1_logits_out.copy_(tl1.float())
+            if self.g_probe_r14 is not None and self.g_pf_prob_sum is not None:
+                tl_s, tm_s = (tl0, tm0_u) if track_r14_pf_prob_seat == 0 else (tl1, tm1_u)
+                tl_f = tl_s.float().masked_fill(~tm_s, -1e9)
+                p_pf = torch.softmax(tl_f, dim=-1)[:, 4]
+                self.g_pf_prob_sum.add_((p_pf * self.g_probe_r14.to(torch.float32)).sum().to(torch.float64))
+
+        save_list = [self.h0, self.h1]
+        if self.g_pf_prob_sum is not None:
+            save_list.append(self.g_pf_prob_sum)
+        # Keep every tensor referenced inside the captured CUDA Graph alive for the runner's lifetime!
+        self._keepalive = (
+            model_p0,
+            model_p1,
+            sim2real_mask,
+            oracle_keys_p0,
+            oracle_keys_p1,
+            oracle_cand_xy,
+            map_summaries,
+            bit_masks_64,
+            bit_masks_24,
+            z0_gpu,
+            z1_gpu,
+            v4_swap_cols,
+            tail_swap_cols,
+            _step_fn,
+        )
+        self.graph = _capture_cuda_graph(_step_fn, save_list, pool=self._pool)
+
+    def reset_state(self) -> None:
+        self.h0.zero_()
+        self.h1.zero_()
+        self.g_rst.zero_()
+        if self.g_pf_prob_sum is not None:
+            self.g_pf_prob_sum.zero_()
+
+    def read_pf_prob_sum(self) -> float:
+        if self.g_pf_prob_sum is None:
+            return 0.0
+        return float(self.g_pf_prob_sum.item())
+
+    def step(
+        self,
+        obs0_pin: Any,
+        tm0_pin: Any,
+        pm0_pin: Any,
+        pb0_pin: Any,
+        aw0_pin: Any,
+        obs1_pin: Any,
+        tm1_pin: Any,
+        pm1_pin: Any,
+        pb1_pin: Any,
+        aw1_pin: Any,
+        mi_pin: Any,
+        rst_pin: Any,
+        probe_r14_pin: Optional[Any] = None,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        self.g_obs0.copy_(obs0_pin, non_blocking=True)
+        self.g_obs1.copy_(obs1_pin, non_blocking=True)
+        self.g_tm0.copy_(tm0_pin, non_blocking=True)
+        self.g_tm1.copy_(tm1_pin, non_blocking=True)
+        self.g_pm0.copy_(pm0_pin, non_blocking=True)
+        self.g_pm1.copy_(pm1_pin, non_blocking=True)
+        self.g_pb0.copy_(pb0_pin, non_blocking=True)
+        self.g_pb1.copy_(pb1_pin, non_blocking=True)
+        self.g_mi.copy_(mi_pin, non_blocking=True)
+        self.g_aw0_u8.copy_(aw0_pin, non_blocking=True)
+        self.g_aw1_u8.copy_(aw1_pin, non_blocking=True)
+        self.g_rst.copy_(rst_pin, non_blocking=True)
+        if self.g_probe_r14 is not None and probe_r14_pin is not None:
+            self.g_probe_r14.copy_(probe_r14_pin, non_blocking=True)
+        self.graph.replay()
+        self.act_d2h_pin.copy_(self.g_act_pack, non_blocking=True)
+        self.d2h_event.record()
+        self.d2h_event.synchronize()
+        B = self.B
+        return (
+            self.act_d2h_np[0:B],
+            self.act_d2h_np[B : 2 * B],
+            self.arg2_zeros,
+            self.act_d2h_np[2 * B : 3 * B],
+            self.act_d2h_np[3 * B : 4 * B],
+            self.arg2_zeros,
+        )
+
+
 def evaluate_v5_vs_bot(
     model: Any,
     data_dir: str,
@@ -644,6 +1188,7 @@ def evaluate_v5_vs_bot(
     disable_reserve: bool = False,
     wait1_only: bool = False,
     seed: int = 0,
+    use_cuda_graph: bool = True,
 ) -> Dict[str, Any]:
     import torch
     import btdb_env
@@ -656,6 +1201,7 @@ def evaluate_v5_vs_bot(
 
     place_mode = model.spatial_arch
     eff_batch = max(1, min(int(batch_size), int(n_games)))
+    use_cuda = device.type == "cuda"
     z_gpu = make_strategy_z_tensor(strategy_z, eff_batch, int(getattr(model, "z_dim", 0)), device, amp_dtype) if strategy_z else None
     env_seed = (int(seed) * 1000003 + int(bot_mode) * 97 + 1) & 0xFFFFFFFFFFFFFFFF
     env = btdb_env.VecOffsideEnv(
@@ -688,18 +1234,46 @@ def evaluate_v5_vs_bot(
             sp_tab = torch.from_numpy(env.map_spatial_table()).to(device, dtype=amp_dtype)
             static_grid = model.build_static_map_grid(sp_tab)
 
-    obs_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
-    tm_np = np.empty((eff_batch, V5_NUM_TYPES), dtype=np.bool_)
-    pm_np = np.empty((eff_batch, V5_NUM_PTR_TYPES), dtype=np.uint32)
-    cand_np = np.empty((eff_batch, 3, 2), dtype=np.uint64) if place_mode == "oracle_ptr" else None
-    cb_np = np.empty((eff_batch, 3, SPATIAL_WORDS), dtype=np.uint64) if place_mode == "resunet_micro" else None
+    obs_pin, obs_np = _pin_np((eff_batch, V5_OBS_DIM), torch.bfloat16, use_cuda, np.uint16)
+    tm_pin, tm_np = _pin_np((eff_batch, V5_NUM_TYPES), torch.bool, use_cuda)
+    pm_pin, pm_np = _pin_np((eff_batch, V5_NUM_PTR_TYPES), torch.int32, use_cuda, np.uint32)
+    if place_mode == "oracle_ptr":
+        pb_pin, cand_np = _pin_np((eff_batch, 3, 2), torch.int64, use_cuda, np.uint64)
+        cb_np = None
+    else:
+        pb_pin, cb_np = _pin_np((eff_batch, 3, SPATIAL_WORDS), torch.int64, use_cuda, np.uint64)
+        cand_np = None
     rew_np = np.empty((eff_batch,), dtype=np.float32)
     done_np = np.empty((eff_batch,), dtype=np.float32)
     rnd_np = np.empty((eff_batch,), dtype=np.int32)
     win_np = np.empty((eff_batch,), dtype=np.int32)
-    aw_np = np.ones((eff_batch,), dtype=np.uint8)
+    aw_pin, aw_np = _pin_np((eff_batch,), torch.uint8, use_cuda)
+    aw_np.fill(1)
     dt_np = np.ones((eff_batch,), dtype=np.uint8)
-    mids_np = np.empty((eff_batch,), dtype=np.int64)
+    mids_pin, mids_np = _pin_np((eff_batch,), torch.int64, use_cuda)
+    rst_pin, rst_np = _pin_np((eff_batch,), torch.bool, use_cuda)
+    rst_np.fill(False)
+
+    cg_runner: Optional[_V5OracleSingleGraphRunner] = None
+    if bool(use_cuda_graph) and use_cuda and place_mode == "oracle_ptr":
+        cg_runner = _V5OracleSingleGraphRunner(
+            model,
+            batch_size=eff_batch,
+            device=device,
+            amp_dtype=amp_dtype,
+            sim2real_mask=sim2real_mask,
+            oracle_static_keys=oracle_keys,
+            oracle_cand_xy=cand_xy_g,
+            map_summaries=map_summaries_g,
+            bit_masks_64=bit_masks_64,
+            bit_masks_24=bit_masks_24,
+            z_gpu=z_gpu,
+            greedy=bool(greedy),
+            forbid_farm=bool(forbid_farm),
+            disable_reserve=bool(disable_reserve),
+            wait1_only=bool(wait1_only),
+            track_r14_pf_prob=False,
+        )
 
     wins = draws = losses = 0
     rounds_list: List[int] = []
@@ -726,7 +1300,12 @@ def evaluate_v5_vs_bot(
                 map_ids=mids_np,
             )
             aw_np.fill(1)
-            h = model.init_hidden(eff_batch, device, dtype=amp_dtype)
+            rst_np.fill(False)
+            if cg_runner is not None:
+                cg_runner.reset_state()
+                h = None
+            else:
+                h = model.init_hidden(eff_batch, device, dtype=amp_dtype)
 
             finished = np.zeros(eff_batch, dtype=bool)
             if take < eff_batch:
@@ -738,23 +1317,12 @@ def evaluate_v5_vs_bot(
             has_prev_step = np.zeros(eff_batch, dtype=bool)
 
             for _ in range(max_steps):
-                obs_priv_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                obs_act_g = apply_sim2real_obs_mask(obs_priv_g, sim2real_mask)
-                tm_g = torch.from_numpy(tm_np).to(device, non_blocking=True)
-                if forbid_farm:
-                    tm_g[:, 4] = False
-                    tm_g[:, 21] = False
-                pm_g = torch.from_numpy(pm_np.view(np.int32)).to(device, non_blocking=True)
-                pb_src = cand_np if place_mode == "oracle_ptr" else cb_np
-                pb_g = torch.from_numpy(pb_src.view(np.int64)).to(device, non_blocking=True)
-                mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
                 aw_bool = aw_np > 0
-                aw_g = torch.from_numpy(aw_bool).to(device, non_blocking=True)
 
-                # Track exact live simultaneous Farms, 2-0+ Plantations & Farm P1 upgrades from obs[:, 220:508]
-                tw = obs_priv_g[:, OWN_TOWERS_START:OWN_TOWERS_END].view(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM).float()
-                cur_is_farm = ((tw[..., 0] > 0.5) & (tw[..., 2] > 0.5)).cpu().numpy()
-                cur_p1 = torch.round(tw[..., 6] * 4.0).to(torch.int32).cpu().numpy()
+                # Track exact live simultaneous Farms, 2-0+ Plantations & Farm P1 upgrades directly from CPU obs_np (zero GPU sync!)
+                tw_u16 = obs_np[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+                cur_is_farm = (_decode_bf16_u16_to_f32(tw_u16[..., 0]) > 0.5) & (_decode_bf16_u16_to_f32(tw_u16[..., 2]) > 0.5)
+                cur_p1 = np.rint(_decode_bf16_u16_to_f32(tw_u16[..., 6]) * 4.0).astype(np.int32)
                 cur_farms_live = cur_is_farm.sum(axis=1).astype(np.int32)
                 cur_f20_live = (cur_is_farm & (cur_p1 >= 2)).sum(axis=1).astype(np.int32)
                 active_env = ~finished
@@ -769,36 +1337,53 @@ def evaluate_v5_vs_bot(
                 prev_p1 = cur_p1
                 has_prev_step |= active_env
 
-                out = _call_act_v5_batch_with_map_summaries(
-                    act_v5_batch,
-                    map_summaries=map_summaries_g,
-                    model=model,
-                    env=env,
-                    player_idx=0,
-                    env_indices_np=None,
-                    obs_actor_gpu=obs_act_g,
-                    obs_priv_gpu=None,
-                    tmask_gpu=tm_g,
-                    pmask_gpu=pm_g,
-                    place_bits_gpu=pb_g,
-                    map_ids_gpu=mi_g,
-                    awake_mask_gpu=aw_g,
-                    h=h,
-                    hc=None,
-                    bit_masks_64=bit_masks_64,
-                    bit_masks_24=bit_masks_24,
-                    bit_masks_16=bit_masks_16,
-                    oracle_static_keys=oracle_keys,
-                    oracle_cand_xy=cand_xy_g,
-                    static_map_grid=static_grid,
-                    z_gpu=z_gpu,
-                    greedy=greedy,
-                    compute_logp=False,
-                    amp_dtype=amp_dtype,
-                )
-                h = out["h"]
-                at_np = out["at_np"]
-                arg1_np = out["arg1_np"]
+                if cg_runner is not None:
+                    at_np, arg1_np, arg2_np = cg_runner.step(
+                        obs_pin, tm_pin, pm_pin, pb_pin, mids_pin, aw_pin, rst_pin
+                    )
+                else:
+                    obs_priv_g = obs_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    obs_act_g = apply_sim2real_obs_mask(obs_priv_g, sim2real_mask)
+                    tm_g = tm_pin.to(device, non_blocking=use_cuda)
+                    if forbid_farm:
+                        tm_g[:, 4] = False
+                        tm_g[:, 21] = False
+                    pm_g = pm_pin.to(device, non_blocking=use_cuda)
+                    pb_g = pb_pin.to(device, non_blocking=use_cuda)
+                    mi_g = mids_pin.to(device, non_blocking=use_cuda)
+                    aw_g = aw_pin.to(device, non_blocking=use_cuda) > 0
+                    out = _call_act_v5_batch_with_map_summaries(
+                        act_v5_batch,
+                        map_summaries=map_summaries_g,
+                        model=model,
+                        env=env,
+                        player_idx=0,
+                        env_indices_np=None,
+                        obs_actor_gpu=obs_act_g,
+                        obs_priv_gpu=None,
+                        tmask_gpu=tm_g,
+                        pmask_gpu=pm_g,
+                        place_bits_gpu=pb_g,
+                        map_ids_gpu=mi_g,
+                        awake_mask_gpu=aw_g,
+                        awake_mask_cpu=aw_bool,
+                        h=h,
+                        hc=None,
+                        bit_masks_64=bit_masks_64,
+                        bit_masks_24=bit_masks_24,
+                        bit_masks_16=bit_masks_16,
+                        oracle_static_keys=oracle_keys,
+                        oracle_cand_xy=cand_xy_g,
+                        static_map_grid=static_grid,
+                        z_gpu=z_gpu,
+                        greedy=greedy,
+                        compute_logp=False,
+                        amp_dtype=amp_dtype,
+                    )
+                    h = out["h"]
+                    at_np = out["at_np"]
+                    arg1_np = out["arg1_np"]
+                    arg2_np = out["arg2_np"]
 
                 active_aw = active_env & aw_bool
                 direct_ufp1_step = np.zeros(eff_batch, dtype=np.int32)
@@ -825,7 +1410,7 @@ def evaluate_v5_vs_bot(
                         direct_ufp1_step[u1_idx[cur_is_farm[u1_idx, sl_u1]]] = 1
 
                 env.step_v5_into_bf16(
-                    at_np, out["arg1_np"], out["arg2_np"],
+                    at_np, arg1_np, arg2_np,
                     None, None, None,
                     obs_np, tm_np, pm_np,
                     rew_np, done_np, rnd_np, win_np, aw_np, dt_np,
@@ -836,6 +1421,8 @@ def evaluate_v5_vs_bot(
                 )
 
                 done_mask = done_np > 0.5
+                if cg_runner is not None:
+                    rst_np[:] = done_mask
                 if done_mask.any():
                     just_done = done_mask & (~finished)
                     if just_done.any():
@@ -857,12 +1444,16 @@ def evaluate_v5_vs_bot(
                                 game_scores.append(0.5)
                             for k in stat_keys:
                                 game_stats[k].append(float(counters[k][i]))
-                    h[:, torch.from_numpy(done_mask).to(device), :] = 0.0
+                    if cg_runner is None:
+                        h[:, torch.from_numpy(done_mask).to(device), :] = 0.0
 
                 if finished.all():
                     break
 
             remaining -= take
+
+    if cg_runner is not None:
+        del cg_runner
 
     return _summarize_v5_bot_telemetry(
         wins, draws, losses, rounds_list, game_stats, action_hist, total_awake_steps, V5_ACTION_NAMES,
@@ -892,16 +1483,20 @@ def evaluate_v5_h2h_half(
     wait1_only_p0: bool = False,
     wait1_only_p1: bool = False,
     seed: int = 0,
+    use_cuda_graph: bool = True,
 ) -> Dict[str, Any]:
     """
     Runs `n_games` batched GPU matches with `model_p0` as P0 vs `model_p1` as P1.
     Supports BOTH same-arch (`oracle_ptr` vs `oracle_ptr`, `resunet_micro` vs `resunet_micro`)
     AND mixed-arch (`oracle_ptr` vs `resunet_micro` simultaneously), plus per-side `z`!
+    Uses static CUDA Graph inference + pinned host buffers + compact P1 obs reconstruction
+    when running `oracle_ptr` vs `oracle_ptr` on CUDA (with clean eager fallback).
     """
     import torch
     import btdb_env
     from rl.train_v5 import (
         SPATIAL_WORDS, V5_NUM_PTR_TYPES, V5_NUM_TYPES, V5_OBS_DIM, V5_ORACLE_K_DEFAULT,
+        V5_P1_COMPACT_DIM,
         _make_bit_masks_16, _make_bit_masks_24, _make_bit_masks_64, act_v5_batch,
         apply_sim2real_obs_mask, make_strategy_z_tensor,
     )
@@ -913,6 +1508,8 @@ def evaluate_v5_h2h_half(
     arch1 = model_p1.spatial_arch
     mixed_arch = (arch0 != arch1)
     env_place_mode = "resunet_micro" if mixed_arch else arch0
+    use_cuda = device.type == "cuda"
+    use_cg = bool(use_cuda_graph) and use_cuda and (arch0 == "oracle_ptr") and (arch1 == "oracle_ptr")
 
     eff_batch = max(1, min(int(batch_size), int(n_games)))
     z0_gpu = make_strategy_z_tensor(z_p0, eff_batch, int(getattr(model_p0, "z_dim", 0)), device, amp_dtype) if z_p0 else None
@@ -922,7 +1519,9 @@ def evaluate_v5_h2h_half(
     )
     if disable_reserve_p0 and disable_reserve_p1:
         env.set_disable_reserve(True)
-    if wait1_only_p0 and wait1_only_p1:
+    if hasattr(env, "set_wait1_only_split"):
+        env.set_wait1_only_split(bool(wait1_only_p0), bool(wait1_only_p1))
+    elif wait1_only_p0 and wait1_only_p1:
         env.set_wait1_only(True)
 
     bit_masks_64 = _make_bit_masks_64(device)
@@ -953,27 +1552,64 @@ def evaluate_v5_h2h_half(
         sg0 = model_p0.build_static_map_grid(sp_tab) if arch0 == "resunet_micro" else None
         sg1 = model_p1.build_static_map_grid(sp_tab) if arch1 == "resunet_micro" else None
 
-    obs0_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
-    tm0_np = np.empty((eff_batch, V5_NUM_TYPES), dtype=np.bool_)
-    pm0_np = np.empty((eff_batch, V5_NUM_PTR_TYPES), dtype=np.uint32)
-    obs1_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
-    tm1_np = np.empty((eff_batch, V5_NUM_TYPES), dtype=np.bool_)
-    pm1_np = np.empty((eff_batch, V5_NUM_PTR_TYPES), dtype=np.uint32)
+    obs0_pin, obs0_np = _pin_np((eff_batch, V5_OBS_DIM), torch.bfloat16, use_cuda, np.uint16)
+    tm0_pin, tm0_np = _pin_np((eff_batch, V5_NUM_TYPES), torch.bool, use_cuda)
+    pm0_pin, pm0_np = _pin_np((eff_batch, V5_NUM_PTR_TYPES), torch.int32, use_cuda, np.uint32)
+    obs1_cols = V5_P1_COMPACT_DIM if use_cg else V5_OBS_DIM
+    obs1_pin, obs1_np = _pin_np((eff_batch, obs1_cols), torch.bfloat16, use_cuda, np.uint16)
+    tm1_pin, tm1_np = _pin_np((eff_batch, V5_NUM_TYPES), torch.bool, use_cuda)
+    pm1_pin, pm1_np = _pin_np((eff_batch, V5_NUM_PTR_TYPES), torch.int32, use_cuda, np.uint32)
 
-    cand0_np = np.empty((eff_batch, 3, 2), dtype=np.uint64) if env_place_mode == "oracle_ptr" else None
-    cand1_np = np.empty((eff_batch, 3, 2), dtype=np.uint64) if env_place_mode == "oracle_ptr" else None
-    cb0_np = np.empty((eff_batch, 3, SPATIAL_WORDS), dtype=np.uint64) if env_place_mode == "resunet_micro" else None
-    cb1_np = np.empty((eff_batch, 3, SPATIAL_WORDS), dtype=np.uint64) if env_place_mode == "resunet_micro" else None
+    if env_place_mode == "oracle_ptr":
+        pb0_pin, cand0_np = _pin_np((eff_batch, 3, 2), torch.int64, use_cuda, np.uint64)
+        pb1_pin, cand1_np = _pin_np((eff_batch, 3, 2), torch.int64, use_cuda, np.uint64)
+        cb0_np = cb1_np = None
+    else:
+        pb0_pin, cb0_np = _pin_np((eff_batch, 3, SPATIAL_WORDS), torch.int64, use_cuda, np.uint64)
+        pb1_pin, cb1_np = _pin_np((eff_batch, 3, SPATIAL_WORDS), torch.int64, use_cuda, np.uint64)
+        cand0_np = cand1_np = None
 
     rew_np = np.empty((eff_batch,), dtype=np.float32)
     done_np = np.empty((eff_batch,), dtype=np.float32)
     rnd_np = np.empty((eff_batch,), dtype=np.int32)
     win_np = np.empty((eff_batch,), dtype=np.int32)
-    aw0_np = np.ones((eff_batch,), dtype=np.uint8)
+    aw0_pin, aw0_np = _pin_np((eff_batch,), torch.uint8, use_cuda)
+    aw0_np.fill(1)
     dt0_np = np.ones((eff_batch,), dtype=np.uint8)
-    aw1_np = np.ones((eff_batch,), dtype=np.uint8)
+    aw1_pin, aw1_np = _pin_np((eff_batch,), torch.uint8, use_cuda)
+    aw1_np.fill(1)
     dt1_np = np.ones((eff_batch,), dtype=np.uint8)
-    mids_np = np.empty((eff_batch,), dtype=np.int64)
+    mids_pin, mids_np = _pin_np((eff_batch,), torch.int64, use_cuda)
+    rst_pin, rst_np = _pin_np((eff_batch,), torch.bool, use_cuda)
+    rst_np.fill(False)
+
+    cg_dual: Optional[_V5OracleDualGraphRunner] = None
+    if use_cg:
+        cg_dual = _V5OracleDualGraphRunner(
+            model_p0,
+            model_p1,
+            batch_size=eff_batch,
+            device=device,
+            amp_dtype=amp_dtype,
+            sim2real_mask=sim2real_mask,
+            oracle_keys_p0=ok0,
+            oracle_keys_p1=ok1,
+            oracle_cand_xy=cand_xy_g,
+            map_summaries=map_summaries_g,
+            bit_masks_64=bit_masks_64,
+            bit_masks_24=bit_masks_24,
+            z0_gpu=z0_gpu,
+            z1_gpu=z1_gpu,
+            greedy=bool(greedy),
+            forbid_farm_p0=bool(forbid_farm_p0),
+            forbid_farm_p1=bool(forbid_farm_p1),
+            disable_reserve_p0=bool(disable_reserve_p0),
+            disable_reserve_p1=bool(disable_reserve_p1),
+            wait1_only_p0=bool(wait1_only_p0),
+            wait1_only_p1=bool(wait1_only_p1),
+            use_compact_p1=True,
+            track_r14_pf_prob_seat=None,
+        )
 
     p0_wins = draws = p1_wins = 0
     slot_rounds = np.zeros((int(n_games),), dtype=np.int32)
@@ -1000,94 +1636,108 @@ def evaluate_v5_h2h_half(
             )
             aw0_np.fill(1)
             aw1_np.fill(1)
-            h0 = model_p0.init_hidden(eff_batch, device, dtype=amp_dtype)
-            h1 = model_p1.init_hidden(eff_batch, device, dtype=amp_dtype)
+            rst_np.fill(False)
+            if cg_dual is not None:
+                cg_dual.reset_state()
+                h0 = h1 = None
+            else:
+                h0 = model_p0.init_hidden(eff_batch, device, dtype=amp_dtype)
+                h1 = model_p1.init_hidden(eff_batch, device, dtype=amp_dtype)
 
             finished = np.zeros(eff_batch, dtype=bool)
             if take < eff_batch:
                 finished[take:] = True
 
             for _ in range(max_steps):
-                o0_priv = torch.from_numpy(obs0_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                o1_priv = torch.from_numpy(obs1_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-                o0_act = apply_sim2real_obs_mask(o0_priv, sim2real_mask)
-                o1_act = apply_sim2real_obs_mask(o1_priv, sim2real_mask)
-
-                tm0_g = torch.from_numpy(tm0_np).to(device, non_blocking=True)
-                tm1_g = torch.from_numpy(tm1_np).to(device, non_blocking=True)
-                if forbid_farm_p0:
-                    tm0_g[:, 4] = False
-                    tm0_g[:, 21] = False
-                if forbid_farm_p1:
-                    tm1_g[:, 4] = False
-                    tm1_g[:, 21] = False
-                if disable_reserve_p0:
-                    tm0_g[:, 18:24] = False
-                if disable_reserve_p1:
-                    tm1_g[:, 18:24] = False
-                if wait1_only_p0:
-                    tm0_g[:, 1:3] = False
-                if wait1_only_p1:
-                    tm1_g[:, 1:3] = False
-                pm0_g = torch.from_numpy(pm0_np.view(np.int32)).to(device, non_blocking=True)
-                pm1_g = torch.from_numpy(pm1_np.view(np.int32)).to(device, non_blocking=True)
-                mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
-                aw0_g = torch.from_numpy(aw0_np > 0).to(device, non_blocking=True)
-                aw1_g = torch.from_numpy(aw1_np > 0).to(device, non_blocking=True)
-
-                if env_place_mode == "oracle_ptr":
-                    pb0_g = torch.from_numpy(cand0_np.view(np.int64)).to(device, non_blocking=True)
-                    pb1_g = torch.from_numpy(cand1_np.view(np.int64)).to(device, non_blocking=True)
+                if cg_dual is not None:
+                    at0, a10, a20, at1, a11, a21 = cg_dual.step(
+                        obs0_pin, tm0_pin, pm0_pin, pb0_pin, aw0_pin,
+                        obs1_pin, tm1_pin, pm1_pin, pb1_pin, aw1_pin,
+                        mids_pin, rst_pin,
+                    )
                 else:
-                    cb0_g = torch.from_numpy(cb0_np.view(np.int64)).to(device, non_blocking=True)
-                    cb1_g = torch.from_numpy(cb1_np.view(np.int64)).to(device, non_blocking=True)
-                    if arch0 == "oracle_ptr":
-                        pb0_g, has0 = _compute_live_oracle_bits_from_obs(
-                            o0_priv, mi_g, cand_feats_g, cand_xy_g, cb0_g, bit_masks_64
-                        )
-                        tm0_g[:, 3:6] = tm0_g[:, 3:6] & has0
-                    else:
-                        pb0_g = cb0_g
-                    if arch1 == "oracle_ptr":
-                        pb1_g, has1 = _compute_live_oracle_bits_from_obs(
-                            o1_priv, mi_g, cand_feats_g, cand_xy_g, cb1_g, bit_masks_64
-                        )
-                        tm1_g[:, 3:6] = tm1_g[:, 3:6] & has1
-                    else:
-                        pb1_g = cb1_g
+                    o0_priv = obs0_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    o1_priv = obs1_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                    o0_act = apply_sim2real_obs_mask(o0_priv, sim2real_mask)
+                    o1_act = apply_sim2real_obs_mask(o1_priv, sim2real_mask)
 
-                out0 = _call_act_v5_batch_with_map_summaries(
-                    act_v5_batch, map_summaries=map_summaries_g,
-                    model=model_p0, env=env, player_idx=0, env_indices_np=None,
-                    obs_actor_gpu=o0_act, obs_priv_gpu=None,
-                    tmask_gpu=tm0_g, pmask_gpu=pm0_g, place_bits_gpu=pb0_g, map_ids_gpu=mi_g,
-                    awake_mask_gpu=aw0_g, h=h0, hc=None,
-                    bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
-                    oracle_static_keys=ok0, oracle_cand_xy=cand_xy_g, static_map_grid=sg0,
-                    z_gpu=z0_gpu,
-                    greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
-                )
-                out1 = _call_act_v5_batch_with_map_summaries(
-                    act_v5_batch, map_summaries=map_summaries_g,
-                    model=model_p1, env=env, player_idx=1, env_indices_np=None,
-                    obs_actor_gpu=o1_act, obs_priv_gpu=None,
-                    tmask_gpu=tm1_g, pmask_gpu=pm1_g, place_bits_gpu=pb1_g, map_ids_gpu=mi_g,
-                    awake_mask_gpu=aw1_g, h=h1, hc=None,
-                    bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
-                    oracle_static_keys=ok1, oracle_cand_xy=cand_xy_g, static_map_grid=sg1,
-                    z_gpu=z1_gpu,
-                    greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
-                )
-                h0 = out0["h"]
-                h1 = out1["h"]
+                    tm0_g = tm0_pin.to(device, non_blocking=use_cuda)
+                    tm1_g = tm1_pin.to(device, non_blocking=use_cuda)
+                    if forbid_farm_p0:
+                        tm0_g[:, 4] = False
+                        tm0_g[:, 21] = False
+                    if forbid_farm_p1:
+                        tm1_g[:, 4] = False
+                        tm1_g[:, 21] = False
+                    if disable_reserve_p0:
+                        tm0_g[:, 18:24] = False
+                    if disable_reserve_p1:
+                        tm1_g[:, 18:24] = False
+                    if wait1_only_p0:
+                        tm0_g[:, 1:3] = False
+                    if wait1_only_p1:
+                        tm1_g[:, 1:3] = False
+                    pm0_g = pm0_pin.to(device, non_blocking=use_cuda)
+                    pm1_g = pm1_pin.to(device, non_blocking=use_cuda)
+                    mi_g = mids_pin.to(device, non_blocking=use_cuda)
+                    aw0_bool = aw0_np > 0
+                    aw1_bool = aw1_np > 0
+                    aw0_g = aw0_pin.to(device, non_blocking=use_cuda) > 0
+                    aw1_g = aw1_pin.to(device, non_blocking=use_cuda) > 0
 
-                at0, a10, a20 = out0["at_np"], out0["arg1_np"], out0["arg2_np"]
-                at1, a11, a21 = out1["at_np"], out1["arg1_np"], out1["arg2_np"]
-                if mixed_arch:
-                    if arch0 == "oracle_ptr":
-                        a10, a20 = _oracle_actions_to_resunet_coords(at0, a10, a20, mids_np, cand_xy_np)
-                    if arch1 == "oracle_ptr":
-                        a11, a21 = _oracle_actions_to_resunet_coords(at1, a11, a21, mids_np, cand_xy_np)
+                    if env_place_mode == "oracle_ptr":
+                        pb0_g = pb0_pin.to(device, non_blocking=use_cuda)
+                        pb1_g = pb1_pin.to(device, non_blocking=use_cuda)
+                    else:
+                        cb0_g = pb0_pin.to(device, non_blocking=use_cuda)
+                        cb1_g = pb1_pin.to(device, non_blocking=use_cuda)
+                        if arch0 == "oracle_ptr":
+                            pb0_g, has0 = _compute_live_oracle_bits_from_obs(
+                                o0_priv, mi_g, cand_feats_g, cand_xy_g, cb0_g, bit_masks_64
+                            )
+                            tm0_g[:, 3:6] = tm0_g[:, 3:6] & has0
+                        else:
+                            pb0_g = cb0_g
+                        if arch1 == "oracle_ptr":
+                            pb1_g, has1 = _compute_live_oracle_bits_from_obs(
+                                o1_priv, mi_g, cand_feats_g, cand_xy_g, cb1_g, bit_masks_64
+                            )
+                            tm1_g[:, 3:6] = tm1_g[:, 3:6] & has1
+                        else:
+                            pb1_g = cb1_g
+
+                    out0 = _call_act_v5_batch_with_map_summaries(
+                        act_v5_batch, map_summaries=map_summaries_g,
+                        model=model_p0, env=env, player_idx=0, env_indices_np=None,
+                        obs_actor_gpu=o0_act, obs_priv_gpu=None,
+                        tmask_gpu=tm0_g, pmask_gpu=pm0_g, place_bits_gpu=pb0_g, map_ids_gpu=mi_g,
+                        awake_mask_gpu=aw0_g, awake_mask_cpu=aw0_bool, h=h0, hc=None,
+                        bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
+                        oracle_static_keys=ok0, oracle_cand_xy=cand_xy_g, static_map_grid=sg0,
+                        z_gpu=z0_gpu,
+                        greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
+                    )
+                    out1 = _call_act_v5_batch_with_map_summaries(
+                        act_v5_batch, map_summaries=map_summaries_g,
+                        model=model_p1, env=env, player_idx=1, env_indices_np=None,
+                        obs_actor_gpu=o1_act, obs_priv_gpu=None,
+                        tmask_gpu=tm1_g, pmask_gpu=pm1_g, place_bits_gpu=pb1_g, map_ids_gpu=mi_g,
+                        awake_mask_gpu=aw1_g, awake_mask_cpu=aw1_bool, h=h1, hc=None,
+                        bit_masks_64=bit_masks_64, bit_masks_24=bit_masks_24, bit_masks_16=bit_masks_16,
+                        oracle_static_keys=ok1, oracle_cand_xy=cand_xy_g, static_map_grid=sg1,
+                        z_gpu=z1_gpu,
+                        greedy=greedy, compute_logp=False, amp_dtype=amp_dtype,
+                    )
+                    h0 = out0["h"]
+                    h1 = out1["h"]
+
+                    at0, a10, a20 = out0["at_np"], out0["arg1_np"], out0["arg2_np"]
+                    at1, a11, a21 = out1["at_np"], out1["arg1_np"], out1["arg2_np"]
+                    if mixed_arch:
+                        if arch0 == "oracle_ptr":
+                            a10, a20 = _oracle_actions_to_resunet_coords(at0, a10, a20, mids_np, cand_xy_np)
+                        if arch1 == "oracle_ptr":
+                            a11, a21 = _oracle_actions_to_resunet_coords(at1, a11, a21, mids_np, cand_xy_np)
 
                 env.step_v5_into_bf16(
                     at0, a10, a20,
@@ -1108,6 +1758,8 @@ def evaluate_v5_h2h_half(
                 )
 
                 done_mask = done_np > 0.5
+                if cg_dual is not None:
+                    rst_np[:] = done_mask
                 if done_mask.any():
                     just_done = done_mask & (~finished)
                     if just_done.any():
@@ -1126,15 +1778,19 @@ def evaluate_v5_h2h_half(
                             else:
                                 draws += 1
                                 slot_p0_scores[g_idx] = 0.5
-                    d_gpu = torch.from_numpy(done_mask).to(device)
-                    h0[:, d_gpu, :] = 0.0
-                    h1[:, d_gpu, :] = 0.0
+                    if cg_dual is None:
+                        d_gpu = torch.from_numpy(done_mask).to(device)
+                        h0[:, d_gpu, :] = 0.0
+                        h1[:, d_gpu, :] = 0.0
 
                 if finished.all():
                     break
 
             batch_offset += take
             remaining -= take
+
+    if cg_dual is not None:
+        del cg_dual
 
     rounds_list = slot_rounds[slot_filled].tolist()
     p0_scores_list = slot_p0_scores[slot_filled].tolist()
@@ -1170,6 +1826,7 @@ def evaluate_v5_h2h_pair(
     wait1_only_a: bool = False,
     wait1_only_b: bool = False,
     seed: int = 0,
+    use_cuda_graph: bool = True,
 ) -> Dict[str, Any]:
     n_ab = n_games // 2
     n_ba = n_games - n_ab
@@ -1183,6 +1840,7 @@ def evaluate_v5_h2h_pair(
         disable_reserve_p0=disable_reserve_a, disable_reserve_p1=disable_reserve_b,
         wait1_only_p0=wait1_only_a, wait1_only_p1=wait1_only_b,
         seed=seed_ab,
+        use_cuda_graph=use_cuda_graph,
     )
     ba = evaluate_v5_h2h_half(
         model_b, model_a, data_dir, map_paths, n_ba, batch_size, frame_skip, max_ticks,
@@ -1191,6 +1849,7 @@ def evaluate_v5_h2h_pair(
         disable_reserve_p0=disable_reserve_b, disable_reserve_p1=disable_reserve_a,
         wait1_only_p0=wait1_only_b, wait1_only_p1=wait1_only_a,
         seed=seed_ba,
+        use_cuda_graph=use_cuda_graph,
     )
     a_wins = ab["p0_wins"] + ba["p1_wins"]
     b_wins = ab["p1_wins"] + ba["p0_wins"]
@@ -1463,6 +2122,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--allow-hash-mismatch", action="store_true")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="auto", choices=("auto", "cuda", "cpu"))
+    p.add_argument(
+        "--no-cuda-graph",
+        action="store_false",
+        dest="use_cuda_graph",
+        default=True,
+        help="Disable static CUDA Graph inference (fall back to eager PyTorch for parity debugging).",
+    )
     p.add_argument("--out-json", type=str, default="")
     p.add_argument("--out-md", type=str, default="")
     return p.parse_args(argv)
@@ -1562,6 +2228,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     disable_reserve=bool(meta.get("disable_reserve", False)),
                     wait1_only=bool(meta.get("wait1_only", False)),
                     seed=int(args.seed) + idx * 1009,
+                    use_cuda_graph=bool(args.use_cuda_graph),
                 )
                 per_bot[bname] = res
                 print(
@@ -1608,6 +2275,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     wait1_only_a=bool(metas[i].get("wait1_only", False)),
                     wait1_only_b=bool(metas[j].get("wait1_only", False)),
                     seed=int(args.seed) + i * 1009 + j * 37,
+                    use_cuda_graph=bool(args.use_cuda_graph),
                 )
                 wr_ji, lo_ji, hi_ji = wilson_ci(res_ij["b_wins"] + 0.5 * res_ij["draws"], res_ij["completed"])
                 j_p0_wr = round(100.0 - res_ij["a_as_p1_wr_pct"], 2)

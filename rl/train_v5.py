@@ -1155,11 +1155,12 @@ def compute_subbrf_p2_beta(
     critic_warmup_updates: int,
     anneal_end: int,
     total_updates: int,
+    hold_frac: float = 0.60,
 ) -> float:
     """
     Hold-then-linear-decay schedule for `--kl-anchor-subbrf-p2-beta`:
       - `u_idx <= critic_warmup_updates` or `u_idx >= eff_end` or `beta_init <= 0.0` -> `0.0`
-      - `hold_end = max(critic_warmup_updates + 1, int(round(0.60 * eff_end)))`
+      - `hold_end = max(critic_warmup_updates + 1, int(round(hold_frac * eff_end)))`
       - `critic_warmup_updates < u_idx <= hold_end` -> `beta_init`
       - `hold_end < u_idx < eff_end` -> linear decay from `beta_init` to `0.0` (exact `0.0` at `u_idx >= eff_end`)
     """
@@ -1171,7 +1172,10 @@ def compute_subbrf_p2_beta(
     u = int(u_idx)
     if u <= wu or u >= eff_end or eff_end <= wu:
         return 0.0
-    hold_end = max(wu + 1, int(round(0.60 * float(eff_end))))
+    hf = max(0.0, min(0.95, float(hold_frac)))
+    hold_end = max(wu + 1, int(round(hf * float(eff_end))))
+    if hold_end >= eff_end:
+        hold_end = max(wu + 1, eff_end - 1)
     if u <= hold_end:
         return b0
     denom = max(1, eff_end - hold_end)
@@ -3068,10 +3072,118 @@ class _V4FineHeadBatcher:
         return out
 
 
+# ---- Fail-Fast Early Stopping for Runaway Exploiters (Efficiency Pass Item #5) ----
+
+EXPLOITER_EARLY_STOP_MIN_SAFE_WR: float = 0.88
+EXPLOITER_EARLY_STOP_MIN_EPISODES: int = 100
+
+
+def validate_exploiter_early_stop_config(
+    wr_threshold: float,
+    min_upd: int = 250,
+    streak_required: int = 50,
+    min_episodes: int = EXPLOITER_EARLY_STOP_MIN_EPISODES,
+) -> None:
+    """
+    Validates fail-fast runaway exploiter early-stopping parameters.
+
+    Strict Graduation Integrity Safeguard:
+      - `wr_threshold <= 0.0` disables early stopping (default; 100% unchanged).
+      - `0.0 < wr_threshold < 0.88` raises `ValueError`: early-stopping is strictly
+        reserved for clearly runaway / failing exploiters (`>= 0.88`, typically
+        `0.90-0.95` WR sustained for `50u+` post-U250) and Round-1.5 mini-exploiters.
+        Any exploiter at `<= 85%` WR MUST ALWAYS run the full 650u schedule so passing
+        graduation audits remain 100% strict.
+    """
+    wr = float(wr_threshold)
+    if not math.isfinite(wr):
+        raise ValueError(f"--exploiter-early-stop-wr must be finite, got {wr_threshold!r}")
+    if wr <= 0.0:
+        return
+    if wr < EXPLOITER_EARLY_STOP_MIN_SAFE_WR:
+        raise ValueError(
+            f"Unsafe --exploiter-early-stop-wr={wr:.4f} (< {EXPLOITER_EARLY_STOP_MIN_SAFE_WR:.2f}). "
+            f"Graduation Integrity Safeguard: early stopping is strictly restricted to runaway "
+            f"exploiters (>= {EXPLOITER_EARLY_STOP_MIN_SAFE_WR:.2f} WR) so passing graduation audits "
+            f"(<= 0.85 WR) always run the full update budget."
+        )
+    if wr > 1.0:
+        raise ValueError(f"--exploiter-early-stop-wr must be in [0.88, 1.0] (or <=0 to disable), got {wr:.4f}")
+    if int(min_upd) < 1:
+        raise ValueError(f"--exploiter-early-stop-min-upd must be >= 1, got {min_upd}")
+    if int(streak_required) < 1:
+        raise ValueError(f"--exploiter-early-stop-streak must be >= 1, got {streak_required}")
+    if int(min_episodes) < 1:
+        raise ValueError(f"min_episodes must be >= 1, got {min_episodes}")
+
+
+class ExploiterEarlyStopTracker:
+    """
+    Tracks consecutive post-warmup updates where a rolling exploiter win rate stays
+    at or above `wr_threshold` with at least `min_episodes` completed episodes in window.
+    """
+
+    def __init__(
+        self,
+        wr_threshold: float = 0.0,
+        min_upd: int = 250,
+        streak_required: int = 50,
+        min_episodes: int = EXPLOITER_EARLY_STOP_MIN_EPISODES,
+    ) -> None:
+        validate_exploiter_early_stop_config(
+            wr_threshold,
+            min_upd=min_upd,
+            streak_required=streak_required,
+            min_episodes=min_episodes,
+        )
+        self.wr_threshold: float = float(wr_threshold)
+        self.enabled: bool = self.wr_threshold > 0.0
+        self.min_upd: int = int(min_upd)
+        self.streak_required: int = int(streak_required)
+        self.min_episodes: int = int(min_episodes)
+        self.streak: int = 0
+        self.triggered: bool = False
+        self.trigger_upd: Optional[int] = None
+        self.trigger_wr: Optional[float] = None
+        self.trigger_episodes: int = 0
+
+    def update(self, upd: int, wr_frac: float, n_episodes: int) -> bool:
+        """
+        Records one completed training update.
+        Returns `True` iff early stopping is triggered on (or prior to) this update.
+        """
+        if not self.enabled:
+            return False
+        if self.triggered:
+            return True
+        upd_i = int(upd)
+        n_ep = int(n_episodes)
+        wr_f = float(wr_frac)
+        if upd_i < self.min_upd:
+            self.streak = 0
+            return False
+        if n_ep >= self.min_episodes and math.isfinite(wr_f) and wr_f >= self.wr_threshold:
+            self.streak += 1
+        else:
+            self.streak = 0
+        if self.streak >= self.streak_required:
+            self.triggered = True
+            self.trigger_upd = upd_i
+            self.trigger_wr = wr_f
+            self.trigger_episodes = n_ep
+            return True
+        return False
+
+
 # ---- Main Pure-RL V5 PPO Trainer ----
 
 
 def run_v5_training(args: argparse.Namespace) -> None:
+    early_stop_tracker = ExploiterEarlyStopTracker(
+        wr_threshold=float(getattr(args, "exploiter_early_stop_wr", 0.0)),
+        min_upd=int(getattr(args, "exploiter_early_stop_min_upd", 250)),
+        streak_required=int(getattr(args, "exploiter_early_stop_streak", 50)),
+    )
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     if torch.cuda.is_available():
@@ -3439,6 +3551,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_mask_subbrf_farm_p2 = bool(getattr(args, "kl_anchor_mask_subbrf_farm_p2", False))
     kl_anchor_farm_p1_bonus = max(0.0, float(getattr(args, "kl_anchor_farm_p1_bonus", 0.0)))
     kl_anchor_subbrf_p2_beta = max(0.0, float(getattr(args, "kl_anchor_subbrf_p2_beta", 0.0)))
+    kl_anchor_subbrf_p2_hold_frac = max(0.0, min(0.95, float(getattr(args, "kl_anchor_subbrf_p2_hold_frac", 0.60))))
     kl_anchor_farm_conv_steer = max(0.0, float(getattr(args, "kl_anchor_farm_conv_steer", 0.0)))
     if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
@@ -3469,7 +3582,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         ptr_c_str = f" ptr_c={kl_anchor_ptr_coef:g}" if kl_anchor_ptr_coef > 0.0 else ""
         subbrf_str = " mask_subbrf_p2=1" if kl_anchor_mask_subbrf_farm_p2 else ""
         fp1_str = f" farm_p1_bonus={kl_anchor_farm_p1_bonus:g}" if kl_anchor_farm_p1_bonus > 0.0 else ""
-        sub_beta_str = f" subbrf_beta={kl_anchor_subbrf_p2_beta:g}" if kl_anchor_subbrf_p2_beta > 0.0 else ""
+        sub_beta_str = f" subbrf_beta={kl_anchor_subbrf_p2_beta:g}(hold={kl_anchor_subbrf_p2_hold_frac:.2f})" if kl_anchor_subbrf_p2_beta > 0.0 else ""
         conv_str = f" conv_steer={kl_anchor_farm_conv_steer:g}" if kl_anchor_farm_conv_steer > 0.0 else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
@@ -4951,6 +5064,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 warmup_upds,
                 kl_anchor_anneal_end,
                 n_updates,
+                hold_frac=kl_anchor_subbrf_p2_hold_frac,
             )
             if kl_anchor_subbrf_p2_beta > 0.0
             else 0.0
@@ -7085,7 +7199,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
             (max_game_ticks_budget > 0 and total_env_game_ticks >= max_game_ticks_budget)
             or (max_wall_seconds_budget > 0.0 and elapsed_now >= max_wall_seconds_budget)
         )
-        is_final_upd = (u_idx == n_updates) or budget_reached
+        ep_n_now = len(ep_wins_w)
+        wr_frac_now = (sum(ep_wins_w) / ep_n_now) if ep_n_now > 0 else 0.0
+        early_stopped_now = early_stop_tracker.update(upd, wr_frac_now, ep_n_now)
+        is_final_upd = (u_idx == n_updates) or budget_reached or early_stopped_now
+        if early_stopped_now:
+            print(
+                f"[V5-EARLY-STOP] Triggered at upd={upd} | WR={100.0 * wr_frac_now:.2f}% "
+                f"(threshold={100.0 * early_stop_tracker.wr_threshold:.2f}%, n={ep_n_now}) | "
+                f"streak={early_stop_tracker.streak}/{early_stop_tracker.streak_required} "
+                f"(min_upd={early_stop_tracker.min_upd}) | saving latest.pt and exiting cleanly.",
+                flush=True,
+            )
 
         # Optional periodic Gumbel Counterfactual Search + Distill round
         if search_enabled and (not critic_only) and (upd % search_every == 0) and len(search_root_buf) > 0:
@@ -7368,6 +7493,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if cur_subbrf_beta > 0.0:
                 rec["subbrf_p2_beta"] = round(float(cur_subbrf_beta), 6)
                 rec["subbrf_p2_prob"] = round(float(subp2_avg), 6)
+            if early_stopped_now:
+                rec["early_stopped"] = True
+                rec["early_stop_upd"] = int(upd)
+                rec["early_stop_wr_pct"] = round(100.0 * wr_frac_now, 2)
+                rec["early_stop_streak"] = int(early_stop_tracker.streak)
+                rec["early_stop_ep_window"] = int(ep_n_now)
             with open(log_jsonl, "a", encoding="utf-8") as fj:
                 fj.write(json.dumps(rec) + "\n")
             try:
@@ -7469,6 +7600,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "last_mean_dt": round(mean_dt_per_dec, 4),
                 "elapsed_s": round(time.perf_counter() - t_train_start, 2),
             }
+            if early_stopped_now:
+                ckpt_meta["early_stopped"] = True
+                ckpt_meta["early_stop_upd"] = int(upd)
+                ckpt_meta["early_stop_wr_pct"] = round(100.0 * wr_frac_now, 2)
+                ckpt_meta["early_stop_streak"] = int(early_stop_tracker.streak)
+                ckpt_meta["early_stop_ep_window"] = int(ep_n_now)
             save_v5_checkpoint(
                 str(save_dir / f"ckpt_u{upd}.pt"),
                 model, opt_actor, opt_critic, upd, total_steps, sim_hash_val, extra=ckpt_meta,
@@ -7478,14 +7615,15 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 model, opt_actor, opt_critic, upd, total_steps, sim_hash_val, extra=ckpt_meta,
             )
 
-        if budget_reached:
+        if budget_reached or early_stopped_now:
             break
 
     total_wall = time.perf_counter() - t_train_start
+    es_done_str = f" | early_stopped=True(u={early_stop_tracker.trigger_upd})" if early_stop_tracker.triggered else ""
     print(
         f"[V5-PPO DONE] arch={place_mode} | updates={updates_completed} | "
         f"env_ticks={total_env_game_ticks} | awake_dec={total_steps} | "
-        f"W/D/L={total_ep_wins}/{total_ep_draws}/{total_ep_losses} | wall={total_wall:.1f}s | saved={save_dir / 'latest.pt'}",
+        f"W/D/L={total_ep_wins}/{total_ep_draws}/{total_ep_losses} | wall={total_wall:.1f}s{es_done_str} | saved={save_dir / 'latest.pt'}",
         flush=True,
     )
 
@@ -7634,7 +7772,13 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--kl-anchor-subbrf-p2-beta",
         type=float,
         default=0.0,
-        help="Self-normalized complementary NLL coefficient suppressing (UpgradeP2, sub-BRF Farm) across ALL rounds (holds through 0.60*kl_anchor_anneal_end, linearly decays to exact 0.0 at kl_anchor_anneal_end; default: 0.0).",
+        help="Self-normalized complementary NLL coefficient suppressing (UpgradeP2, sub-BRF Farm) across ALL rounds (holds through hold_frac*kl_anchor_anneal_end, linearly decays to exact 0.0 at kl_anchor_anneal_end; default: 0.0).",
+    )
+    p.add_argument(
+        "--kl-anchor-subbrf-p2-hold-frac",
+        type=float,
+        default=0.60,
+        help="Flat hold fraction of kl_anchor_anneal_end for --kl-anchor-subbrf-p2-beta before linear decay to 0.0 (default: 0.60; clamped to [0.0, 0.95]).",
     )
     p.add_argument(
         "--kl-anchor-farm-conv-steer",
@@ -7651,6 +7795,25 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--rollout-cap-mult", type=float, default=4.0, help="Max rollout buffer multiplier when collecting T awake decisions under --enable-multi-wait (default: 4.0)")
     p.add_argument("--max-game-ticks", type=int, default=0, help="Optional hard cap on simulated env game ticks (0=unlimited)")
     p.add_argument("--max-wall-seconds", type=float, default=0.0, help="Optional wall-clock budget in seconds (0=unlimited)")
+    # Fail-fast early stopping for runaway exploiters (Efficiency Pass Item #5; disabled by default)
+    p.add_argument(
+        "--exploiter-early-stop-wr",
+        type=float,
+        default=0.0,
+        help="Optional fail-fast early-stop WR threshold in [0.88, 1.0] for runaway exploiters (<=0.0 disables; <0.88 raises ValueError for graduation audit integrity).",
+    )
+    p.add_argument(
+        "--exploiter-early-stop-min-upd",
+        type=int,
+        default=250,
+        help="Minimum update index before --exploiter-early-stop-wr streak begins counting (default: 250).",
+    )
+    p.add_argument(
+        "--exploiter-early-stop-streak",
+        type=int,
+        default=50,
+        help="Consecutive post-min-upd updates with WR >= threshold and >=100 completed episodes required to early-stop (default: 50).",
+    )
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
     p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash", "nash_adapt"), default="hard")
@@ -7673,7 +7836,13 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--rand-lock-min-unlocked-tail", type=int, default=400, help="Minimum final unlocked full-rules updates required at end of RandLock schedule (default: 400)")
     p.add_argument("--rand-lock-no-obs-flag", action="store_true", default=False, help="Keep obs_dim=1102 (do NOT append ep_locked_feature bit) when --rand-lock is enabled")
     p.add_argument("--log-file", default="", help="Optional path to tee full CLI command, sim_hash, and stdout/stderr")
-    return p.parse_args(argv)
+    ns = p.parse_args(argv)
+    validate_exploiter_early_stop_config(
+        ns.exploiter_early_stop_wr,
+        min_upd=ns.exploiter_early_stop_min_upd,
+        streak_required=ns.exploiter_early_stop_streak,
+    )
+    return ns
 
 
 class _TeeStream:
