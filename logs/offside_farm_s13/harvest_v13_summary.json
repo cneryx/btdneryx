@@ -1,0 +1,432 @@
+{
+  "timestamp_utc": "2026-12-29T21:58:51Z",
+  "smoke": false,
+  "seed": 202613,
+  "wall_clock_s": 272.43,
+  "model_encoder_modes": {
+    "farm_s12_flagship": "decoupled_v1",
+    "farm_s12_wB": "decoupled_v1",
+    "farm_s11_wB": "decoupled_v1",
+    "offside_s12_jugg_defender": "decoupled_v1",
+    "exp_farm12_cross": "decoupled_v1",
+    "offside_s12_rush_defender": "decoupled_v1",
+    "exp_farm11_cross": "decoupled_v1"
+  },
+  "model_wait1_flags": {
+    "farm_s12_flagship": true,
+    "farm_s12_wB": true,
+    "farm_s11_wB": true,
+    "offside_s12_jugg_defender": true,
+    "exp_farm12_cross": true,
+    "offside_s12_rush_defender": true,
+    "exp_farm11_cross": true
+  },
+  "r17_topups_for_scarce_r18_19": {},
+  "archive": {
+    "path": "data/fork_archives/offside_v2026_13_r11_20_anticross_train.btdbarch",
+    "sha256": "0b0f3f5cd023a3626b2864b377aedd5845ec39fe894b792e6ca36b3ac1cd3f57",
+    "size_mb": 5.303,
+    "size_bytes": 5560310,
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "num_records": 2400,
+    "base_pairs": 1200,
+    "consecutive_base_twin_pairs_verified": true,
+    "min_lives_seen": 40.0,
+    "unique_source_episodes": 937,
+    "unique_inner_states": 2400,
+    "duplicate_inner_states": 0,
+    "rounds": {
+      "R11": 360,
+      "R13": 390,
+      "R14": 210,
+      "R15": 312,
+      "R16": 328,
+      "R17": 200,
+      "R18": 372,
+      "R19": 228
+    },
+    "strata": {
+      "r11_zebra_bait": 360,
+      "r13_14_rush_wave": 600,
+      "r15_17_lead_attrition_trap": 840,
+      "r18_19_moab_lead_finisher": 600
+    },
+    "defenders": {
+      "farm_s11_wB": 360,
+      "farm_s12_flagship": 960,
+      "farm_s12_wB": 720,
+      "offside_s12_jugg_defender": 360
+    },
+    "opponents": {
+      "exp_farm11_cross": 240,
+      "exp_farm12_cross": 1320,
+      "offside_s12_jugg_defender": 240,
+      "offside_s12_rush_defender": 600
+    },
+    "sources": {
+      "farm_s11_wB_vs_exp_farm11_cross": 36,
+      "farm_s11_wB_vs_exp_farm12_cross": 198,
+      "farm_s11_wB_vs_offside_s12_jugg_defender": 36,
+      "farm_s11_wB_vs_offside_s12_rush_defender": 90,
+      "farm_s12_flagship_vs_exp_farm11_cross": 96,
+      "farm_s12_flagship_vs_exp_farm12_cross": 528,
+      "farm_s12_flagship_vs_offside_s12_jugg_defender": 96,
+      "farm_s12_flagship_vs_offside_s12_rush_defender": 240,
+      "farm_s12_wB_vs_exp_farm11_cross": 72,
+      "farm_s12_wB_vs_exp_farm12_cross": 396,
+      "farm_s12_wB_vs_offside_s12_jugg_defender": 72,
+      "farm_s12_wB_vs_offside_s12_rush_defender": 180,
+      "offside_s12_jugg_defender_vs_exp_farm11_cross": 36,
+      "offside_s12_jugg_defender_vs_exp_farm12_cross": 198,
+      "offside_s12_jugg_defender_vs_offside_s12_jugg_defender": 36,
+      "offside_s12_jugg_defender_vs_offside_s12_rush_defender": 90
+    },
+    "mean_starting_per_player": {
+      "cash": 1033.2836,
+      "lives": 123.6558,
+      "eco": 391.5819,
+      "net_worth": 11870.8086,
+      "farms": 0.2675,
+      "farms_20_plus": 0.2196,
+      "farms_30_plus": 0.0092,
+      "jugg": 0.8683,
+      "jugg_42": 0.4292,
+      "spult": 0.0371,
+      "trip": 4.65,
+      "ace": 0.0146,
+      "sent_moab": 0.425,
+      "any_moab": 0.425,
+      "sent_lead": 2.6967,
+      "any_lead": 2.6967,
+      "sent_high_rush": 4.6342,
+      "sent_zebra": 0.385,
+      "sent_rush_all": 7.8646,
+      "sent_boosted_rush": 2.6358,
+      "sent_camo_regrow": 0.295,
+      "sent_camo_or_regrow": 0.3088
+    },
+    "defender_side_stats": {
+      "mean_farms": 0.535,
+      "mean_farms_20_plus": 0.4392,
+      "mean_jugg": 0.8258,
+      "mean_jugg_42": 0.6892,
+      "pct_ge_1_jugg": 80.17,
+      "pct_ge_1_jugg_42": 66.5,
+      "pct_ge_1_plantation": 42.67,
+      "pct_ge_2_plantations": 1.25,
+      "mean_cash": 1228.8,
+      "mean_net_worth": 13378.66,
+      "pct_active_sent_zebra": 9.5,
+      "pct_active_sent_lead": 35.42,
+      "pct_active_any_lead": 35.42,
+      "pct_active_sent_moab": 15.17,
+      "pct_active_any_moab": 15.17,
+      "pct_active_sent_rainbow_or_ceramic": 31.25,
+      "pct_active_camo_regrow": 6.25,
+      "pct_active_bloon_boost": 32.75,
+      "pct_active_any_sent_rush_or_queued": 68.5
+    },
+    "per_defender_stats": {
+      "farm_s12_flagship": {
+        "snaps": 960,
+        "base_pairs": 480,
+        "mean_farms": 0.6312,
+        "mean_farms_20_plus": 0.5292,
+        "mean_jugg": 0.8771,
+        "mean_net_worth": 13635.94,
+        "pct_active_zebra": 10.21,
+        "pct_active_lead": 34.58,
+        "pct_active_moab": 14.79,
+        "pct_active_rb_ceram": 31.88,
+        "pct_active_camo_regrow": 7.5,
+        "pct_active_bb": 30.62
+      },
+      "farm_s12_wB": {
+        "snaps": 720,
+        "base_pairs": 360,
+        "mean_farms": 0.5722,
+        "mean_farms_20_plus": 0.4417,
+        "mean_jugg": 0.6444,
+        "mean_net_worth": 12878.48,
+        "pct_active_zebra": 14.44,
+        "pct_active_lead": 47.22,
+        "pct_active_moab": 10.83,
+        "pct_active_rb_ceram": 36.67,
+        "pct_active_camo_regrow": 5.28,
+        "pct_active_bb": 34.44
+      },
+      "farm_s11_wB": {
+        "snaps": 360,
+        "base_pairs": 180,
+        "mean_farms": 0.7389,
+        "mean_farms_20_plus": 0.6333,
+        "mean_jugg": 0.9444,
+        "mean_net_worth": 14193.64,
+        "pct_active_zebra": 7.22,
+        "pct_active_lead": 26.67,
+        "pct_active_moab": 15.0,
+        "pct_active_rb_ceram": 26.67,
+        "pct_active_camo_regrow": 9.44,
+        "pct_active_bb": 31.11
+      },
+      "offside_s12_jugg_defender": {
+        "snaps": 360,
+        "base_pairs": 180,
+        "mean_farms": 0.0,
+        "mean_farms_20_plus": 0.0,
+        "mean_jugg": 0.9333,
+        "mean_net_worth": 12877.92,
+        "pct_active_zebra": 0.0,
+        "pct_active_lead": 22.78,
+        "pct_active_moab": 25.0,
+        "pct_active_rb_ceram": 23.33,
+        "pct_active_camo_regrow": 1.67,
+        "pct_active_bb": 36.67
+      }
+    },
+    "per_stratum_stats": {
+      "r11_zebra_bait": {
+        "snaps": 360,
+        "base_pairs": 180,
+        "elapsed_min_s": 0.6,
+        "elapsed_mean_s": 3.58,
+        "elapsed_max_s": 8.05,
+        "pct_def_jugg": 90.56,
+        "pct_def_jugg_42": 36.11,
+        "pct_active_zebra": 22.78,
+        "pct_active_sent_lead": 1.11,
+        "pct_active_any_lead": 1.11,
+        "pct_active_sent_moab": 0.0,
+        "pct_active_any_moab": 0.0,
+        "pct_active_rb_ceram": 0.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 7.22
+      },
+      "r13_14_rush_wave": {
+        "snaps": 600,
+        "base_pairs": 300,
+        "elapsed_min_s": 0.45,
+        "elapsed_mean_s": 3.39,
+        "elapsed_max_s": 7.4,
+        "pct_def_jugg": 75.0,
+        "pct_def_jugg_42": 62.33,
+        "pct_active_zebra": 1.33,
+        "pct_active_sent_lead": 56.33,
+        "pct_active_any_lead": 56.33,
+        "pct_active_sent_moab": 0.0,
+        "pct_active_any_moab": 0.0,
+        "pct_active_rb_ceram": 94.33,
+        "pct_active_camo_regrow": 25.0,
+        "pct_active_bb": 62.0
+      },
+      "r15_17_lead_attrition_trap": {
+        "snaps": 840,
+        "base_pairs": 420,
+        "elapsed_min_s": 0.4,
+        "elapsed_mean_s": 5.17,
+        "elapsed_max_s": 13.55,
+        "pct_def_jugg": 77.86,
+        "pct_def_jugg_42": 72.38,
+        "pct_active_zebra": 11.19,
+        "pct_active_sent_lead": 24.29,
+        "pct_active_any_lead": 24.29,
+        "pct_active_sent_moab": 0.0,
+        "pct_active_any_moab": 0.0,
+        "pct_active_rb_ceram": 19.76,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 21.43
+      },
+      "r18_19_moab_lead_finisher": {
+        "snaps": 600,
+        "base_pairs": 300,
+        "elapsed_min_s": 0.4,
+        "elapsed_mean_s": 3.99,
+        "elapsed_max_s": 13.9,
+        "pct_def_jugg": 82.33,
+        "pct_def_jugg_42": 80.67,
+        "pct_active_zebra": 7.33,
+        "pct_active_sent_lead": 50.67,
+        "pct_active_any_lead": 50.67,
+        "pct_active_sent_moab": 60.67,
+        "pct_active_any_moab": 60.67,
+        "pct_active_rb_ceram": 3.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 34.67
+      }
+    },
+    "by_opponent_stratum_snaps": {
+      "exp_farm12_cross": {
+        "r11_zebra_bait": 80,
+        "r13_14_rush_wave": 40,
+        "r15_17_lead_attrition_trap": 760,
+        "r18_19_moab_lead_finisher": 440
+      },
+      "offside_s12_rush_defender": {
+        "r11_zebra_bait": 200,
+        "r13_14_rush_wave": 400,
+        "r15_17_lead_attrition_trap": 0,
+        "r18_19_moab_lead_finisher": 0
+      },
+      "exp_farm11_cross": {
+        "r11_zebra_bait": 80,
+        "r13_14_rush_wave": 160,
+        "r15_17_lead_attrition_trap": 0,
+        "r18_19_moab_lead_finisher": 0
+      },
+      "offside_s12_jugg_defender": {
+        "r11_zebra_bait": 0,
+        "r13_14_rush_wave": 0,
+        "r15_17_lead_attrition_trap": 80,
+        "r18_19_moab_lead_finisher": 160
+      }
+    },
+    "by_defender_stratum_snaps": {
+      "farm_s12_flagship": {
+        "r11_zebra_bait": 144,
+        "r13_14_rush_wave": 240,
+        "r15_17_lead_attrition_trap": 336,
+        "r18_19_moab_lead_finisher": 240
+      },
+      "farm_s12_wB": {
+        "r11_zebra_bait": 108,
+        "r13_14_rush_wave": 180,
+        "r15_17_lead_attrition_trap": 252,
+        "r18_19_moab_lead_finisher": 180
+      },
+      "farm_s11_wB": {
+        "r11_zebra_bait": 54,
+        "r13_14_rush_wave": 90,
+        "r15_17_lead_attrition_trap": 126,
+        "r18_19_moab_lead_finisher": 90
+      },
+      "offside_s12_jugg_defender": {
+        "r11_zebra_bait": 54,
+        "r13_14_rush_wave": 90,
+        "r15_17_lead_attrition_trap": 126,
+        "r18_19_moab_lead_finisher": 90
+      }
+    },
+    "max_abs_seat_skew": 0.0
+  },
+  "live_check": {
+    "live_restore_twin_pass": true,
+    "pair_checks": {
+      "farm_s12_flagship": {
+        "round": 16,
+        "base_cash": [
+          810.7,
+          12.9
+        ],
+        "twin_cash": [
+          12.9,
+          810.7
+        ],
+        "base_lives": [
+          125,
+          142
+        ],
+        "twin_lives": [
+          142,
+          125
+        ]
+      },
+      "farm_s12_wB": {
+        "round": 18,
+        "base_cash": [
+          5784.5,
+          1416.4
+        ],
+        "twin_cash": [
+          1416.4,
+          5784.5
+        ],
+        "base_lives": [
+          116,
+          121
+        ],
+        "twin_lives": [
+          121,
+          116
+        ]
+      },
+      "farm_s11_wB": {
+        "round": 18,
+        "base_cash": [
+          8924.6,
+          142.2
+        ],
+        "twin_cash": [
+          142.2,
+          8924.6
+        ],
+        "base_lives": [
+          49,
+          144
+        ],
+        "twin_lives": [
+          144,
+          49
+        ]
+      },
+      "offside_s12_jugg_defender": {
+        "round": 15,
+        "base_cash": [
+          2277.1,
+          890.5
+        ],
+        "twin_cash": [
+          890.5,
+          2277.1
+        ],
+        "base_lives": [
+          147,
+          141
+        ],
+        "twin_lives": [
+          141,
+          147
+        ]
+      }
+    },
+    "smoke_20step_pass": true,
+    "smoke_20step_post_restore_rounds": [
+      18,
+      13,
+      18,
+      16,
+      17,
+      18,
+      13,
+      11
+    ],
+    "smoke_20step_post_20step_rounds": [
+      18,
+      13,
+      18,
+      16,
+      17,
+      18,
+      13,
+      11
+    ],
+    "standalone_fork_reset_rounds": [
+      11,
+      16,
+      19,
+      18
+    ],
+    "scheduler_3arch_archives": [
+      "data/fork_archives/offside_v2026_13_r11_20_anticross_train.btdbarch",
+      "data/fork_archives/offside_v2026_4_r16_28_train.btdbarch",
+      "data/fork_archives/offside_v2026_5_r18_28_brf_gz_train.btdbarch"
+    ],
+    "scheduler_3arch_stage_snaps": 8193,
+    "scheduler_3arch_reset_rounds": [
+      28,
+      28,
+      22,
+      16
+    ]
+  }
+}
