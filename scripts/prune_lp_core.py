@@ -2,11 +2,12 @@
 """
 Efficiency Pass Item #2 — Lossless Active LP Core Pruning Utility (`scripts/prune_lp_core.py`).
 
-Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s14/payoff_20x20_lp.json`)
+Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s15/payoff_20x20_lp.json`)
 and optional `payoff_cache.json`, identifies a compact, strictly lossless active LP core
-(e.g. 14 agents out of 20 for Stage 15, 14 out of 20 for Stage 14, 14 out of 24 for Stage 13,
-17 out of 25 for Stage 12, 19 out of 28 for Stage 11, or 20 out of 42 for Stage 8), verifies
-exact LP equivalence (<= 1e-6 pp / 0.000000 pp delta) across ALL minimax LP variants + Symmetric Nash:
+(e.g. 14 agents out of 20 for Stage 16, 14 out of 20 for Stage 15, 14 out of 20 for Stage 14,
+14 out of 24 for Stage 13, 17 out of 25 for Stage 12, 19 out of 28 for Stage 11, or
+20 out of 42 for Stage 8), verifies exact LP equivalence (<= 1e-6 pp / 0.000000 pp delta)
+across ALL minimax LP variants + Symmetric Nash:
   1. All-Main Exact LP (`all_main_lp`)
   2. All-Mains >=75%-Farm Exact LP (`all_mains_ge75_farm_lp`)
   3. Canonical [75-85%]F Deploy LP (`canonical_deploy_75_85_lp`, when present in metadata)
@@ -211,6 +212,30 @@ STAGE15_KEEP_EXPLOITERS: Tuple[str, ...] = (
     "exp_farm12_cross",
 )
 
+# Default Stage-16 Active LP Core seed categories (14 agents out of 20)
+STAGE16_KEEP_FARMING_MAINS: Tuple[str, ...] = (
+    "farm_s15_wB",
+    "farm_s15_flagship",
+    "farm_s15_counter",
+    "farm_s14_wB",
+    "farm_s14_flagship",
+    "farm_s13_flagship",
+    "farm_s13_wB",
+)
+
+STAGE16_KEEP_ANCHOR_MAINS: Tuple[str, ...] = (
+    "offside_s15_rush_defender",
+    "offside_s14_jugg_defender",
+    "offside_s12_rush_defender",
+)
+
+STAGE16_KEEP_EXPLOITERS: Tuple[str, ...] = (
+    "exp_farm15_self",
+    "exp_farm15_cross",
+    "exp_farm14_self",
+    "exp_farm14_cross",
+)
+
 STAGE_PRESETS: Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...], Tuple[str, ...]]] = {
     8: (DEFAULT_KEEP_FARMING_MAINS, DEFAULT_KEEP_ANCHOR_MAINS, DEFAULT_KEEP_EXPLOITERS),
     11: (STAGE11_KEEP_FARMING_MAINS, STAGE11_KEEP_ANCHOR_MAINS, STAGE11_KEEP_EXPLOITERS),
@@ -218,6 +243,7 @@ STAGE_PRESETS: Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...], Tuple[str, ...]
     13: (STAGE13_KEEP_FARMING_MAINS, STAGE13_KEEP_ANCHOR_MAINS, STAGE13_KEEP_EXPLOITERS),
     14: (STAGE14_KEEP_FARMING_MAINS, STAGE14_KEEP_ANCHOR_MAINS, STAGE14_KEEP_EXPLOITERS),
     15: (STAGE15_KEEP_FARMING_MAINS, STAGE15_KEEP_ANCHOR_MAINS, STAGE15_KEEP_EXPLOITERS),
+    16: (STAGE16_KEEP_FARMING_MAINS, STAGE16_KEEP_ANCHOR_MAINS, STAGE16_KEEP_EXPLOITERS),
 }
 
 MINIMAX_LP_VARIANTS: Tuple[str, ...] = (
@@ -277,7 +303,17 @@ def load_payoff_data(payoff_json: Path) -> Dict[str, Any]:
             for nm in names
             if _is_farming_main(nm, roles_map[nm])
             and nm.startswith(
-                ("farm_s6_", "farm_s7_", "farm_s8_", "farm_s10_", "farm_s11_", "farm_s12_", "farm_s13_", "farm_s14_")
+                (
+                    "farm_s6_",
+                    "farm_s7_",
+                    "farm_s8_",
+                    "farm_s10_",
+                    "farm_s11_",
+                    "farm_s12_",
+                    "farm_s13_",
+                    "farm_s14_",
+                    "farm_s15_",
+                )
             )
         }
 
@@ -1081,12 +1117,15 @@ def build_active_lp_core_manifest(
             raise ValueError(f"Unsupported --target-stage {target_stage}; supported: {sorted(STAGE_PRESETS)}")
         preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[int(target_stage)]
     else:
+        is_s15_plus = any(nm.startswith("farm_s15_") for nm in full_names)
         is_s14_plus = any(nm.startswith("farm_s14_") for nm in full_names)
         is_s13_plus = any(nm.startswith("farm_s13_") for nm in full_names)
         is_s12_plus = any(nm.startswith("farm_s12_") for nm in full_names)
         is_s11_plus = any(nm.startswith("farm_s11_") for nm in full_names)
         is_s10_plus = any(nm.startswith("farm_s10_") for nm in full_names)
-        if is_s14_plus:
+        if is_s15_plus:
+            preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[16]
+        elif is_s14_plus:
             preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[15]
         elif is_s13_plus:
             preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[14]
@@ -1316,13 +1355,19 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=int,
         choices=sorted(STAGE_PRESETS.keys()),
         default=None,
-        help="Optional explicit stage preset (8, 11, 12, 13, 14, 15); auto-detected from payoff JSON if omitted",
+        help="Optional explicit stage preset (8, 11, 12, 13, 14, 15, 16); auto-detected from payoff JSON if omitted",
     )
     p.add_argument(
         "--stage15-preset",
         action="store_true",
         default=False,
         help="Shorthand for --target-stage 15 (14-agent Lossless Stage-15 Active Core)",
+    )
+    p.add_argument(
+        "--stage16-preset",
+        action="store_true",
+        default=False,
+        help="Shorthand for --target-stage 16 (14-agent Lossless Stage-16 Active Core)",
     )
     p.add_argument(
         "--force-keep",
@@ -1356,7 +1401,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     payoff_cache = Path(args.payoff_cache) if str(args.payoff_cache).strip() else None
     out_json = Path(args.out_json)
 
-    target_stage = 15 if bool(args.stage15_preset) else args.target_stage
+    if bool(args.stage16_preset) and bool(args.stage15_preset):
+        raise ValueError("Cannot specify both --stage15-preset and --stage16-preset")
+    if bool(args.stage16_preset):
+        target_stage = 16
+    elif bool(args.stage15_preset):
+        target_stage = 15
+    else:
+        target_stage = args.target_stage
 
     manifest = build_active_lp_core_manifest(
         payoff_json,
