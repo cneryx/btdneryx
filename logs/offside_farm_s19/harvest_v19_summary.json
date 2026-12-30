@@ -1,0 +1,540 @@
+{
+  "timestamp_utc": "2026-12-30T23:37:57Z",
+  "smoke": false,
+  "seed": 202619,
+  "wall_clock_s": 381.07,
+  "model_encoder_modes": {
+    "farm_s18_wB": "decoupled_v1",
+    "farm_s18_counter": "decoupled_v1",
+    "farm_s17_counter": "decoupled_v1",
+    "farm_s16_wB": "decoupled_v1",
+    "offside_s14_jugg_defender": "decoupled_v1",
+    "offside_s18_rush_defender": "decoupled_v1",
+    "exp_farm18_self": "decoupled_v1",
+    "exp_farm18_cross": "decoupled_v1"
+  },
+  "model_wait1_flags": {
+    "farm_s18_wB": true,
+    "farm_s18_counter": true,
+    "farm_s17_counter": true,
+    "farm_s16_wB": true,
+    "offside_s14_jugg_defender": true,
+    "offside_s18_rush_defender": true,
+    "exp_farm18_self": true,
+    "exp_farm18_cross": true
+  },
+  "s4_r26_plus_fallbacks": {},
+  "archive": {
+    "path": "data/fork_archives/offside_v2026_19_r11_40_s18exp_train.btdbarch",
+    "sha256": "5d88beab2fe71bc1ea18189ed256f32fed44908305d4588141137b0cb9d051ca",
+    "size_mb": 7.932,
+    "size_bytes": 8316892,
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "dfa_only": true,
+    "num_records": 2400,
+    "base_pairs": 1200,
+    "consecutive_base_twin_pairs_verified": true,
+    "min_lives_seen": 40.0,
+    "unique_source_episodes": 958,
+    "unique_inner_states": 2400,
+    "duplicate_inner_states": 0,
+    "r28_plus_snaps": 600,
+    "r32_plus_snaps": 320,
+    "r36_plus_snaps": 90,
+    "rounds": {
+      "R11": 258,
+      "R12": 202,
+      "R13": 140,
+      "R14": 214,
+      "R15": 250,
+      "R16": 136,
+      "R17": 208,
+      "R18": 232,
+      "R19": 124,
+      "R20": 36,
+      "R28": 66,
+      "R29": 62,
+      "R30": 76,
+      "R31": 76,
+      "R32": 66,
+      "R33": 70,
+      "R34": 60,
+      "R35": 34,
+      "R36": 28,
+      "R37": 26,
+      "R38": 18,
+      "R39": 12,
+      "R40": 6
+    },
+    "strata": {
+      "S1_r11_13_zebra_rainbow_tempo": 600,
+      "S2_r14_16_rainbow_lead_strip": 600,
+      "S3_r17_21_refarm_double_moab": 600,
+      "S4_r28_40_juggwall_zomg_endgame": 600
+    },
+    "defenders": {
+      "farm_s16_wB": 360,
+      "farm_s17_counter": 360,
+      "farm_s18_counter": 480,
+      "farm_s18_wB": 600,
+      "offside_s14_jugg_defender": 360,
+      "offside_s18_rush_defender": 240
+    },
+    "opponents": {
+      "exp_farm18_cross": 1080,
+      "exp_farm18_self": 1320
+    },
+    "sources": {
+      "farm_s16_wB_vs_exp_farm18_cross": 280,
+      "farm_s16_wB_vs_exp_farm18_self": 80,
+      "farm_s17_counter_vs_exp_farm18_cross": 40,
+      "farm_s17_counter_vs_exp_farm18_self": 320,
+      "farm_s18_counter_vs_exp_farm18_cross": 240,
+      "farm_s18_counter_vs_exp_farm18_self": 240,
+      "farm_s18_wB_vs_exp_farm18_cross": 280,
+      "farm_s18_wB_vs_exp_farm18_self": 320,
+      "offside_s14_jugg_defender_vs_exp_farm18_cross": 120,
+      "offside_s14_jugg_defender_vs_exp_farm18_self": 240,
+      "offside_s18_rush_defender_vs_exp_farm18_cross": 120,
+      "offside_s18_rush_defender_vs_exp_farm18_self": 120
+    },
+    "mean_starting_per_player": {
+      "cash": 1761.8182,
+      "lives": 135.7525,
+      "eco": 390.4184,
+      "net_worth": 21032.6744,
+      "farms": 0.3262,
+      "farms_20_plus": 0.2838,
+      "farms_30_plus": 0.1054,
+      "farms_40_plus": 0.0,
+      "jugg": 1.7808,
+      "jugg_42": 1.5342,
+      "spult": 0.1404,
+      "trip": 7.0883,
+      "smfc": 0.4021,
+      "ace": 0.0088,
+      "gz": 0.0,
+      "sent_moab": 0.8683,
+      "sent_bfb_zomg": 0.7267,
+      "sent_high_rush": 1.2092,
+      "sent_zebra": 0.6375,
+      "sent_lead": 1.5354,
+      "sent_rush_all": 4.8271,
+      "sent_boosted_rush": 1.0292,
+      "sent_camo_regrow": 0.0467,
+      "sent_camo_or_regrow": 0.0583
+    },
+    "defender_side_stats": {
+      "mean_farms": 0.2533,
+      "mean_farms_20_plus": 0.2342,
+      "mean_farms_40_plus": 0.0,
+      "mean_jugg": 1.4342,
+      "mean_smfc": 0.4692,
+      "mean_gz": 0.0,
+      "pct_ge_1_plantation": 20.92,
+      "pct_ge_2_plantations": 2.5,
+      "pct_ge_1_brf": 0.0,
+      "pct_ge_1_gz": 0.0,
+      "mean_cash": 1872.04,
+      "mean_net_worth": 20937.85,
+      "pct_active_sent_lead": 31.58,
+      "pct_active_sent_zebra": 8.17,
+      "pct_active_sent_rainbow_or_ceramic": 5.92,
+      "pct_active_sent_moab": 13.75,
+      "pct_active_sent_bfb_zomg": 8.67,
+      "pct_active_camo_regrow": 0.0,
+      "pct_active_bloon_boost": 10.67,
+      "pct_active_any_sent_rush_or_queued": 71.58
+    },
+    "per_defender_stats": {
+      "farm_s18_wB": {
+        "snaps": 600,
+        "base_pairs": 300,
+        "mean_farms": 0.2767,
+        "mean_farms_20_plus": 0.2633,
+        "mean_net_worth": 21295.25,
+        "pct_active_any_rush": 85.0,
+        "pct_active_lead": 36.67,
+        "pct_active_zebra": 7.67,
+        "pct_active_rb_ceram": 0.33,
+        "pct_active_moab": 13.33,
+        "pct_active_bfb_zomg": 8.33,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 11.0
+      },
+      "farm_s18_counter": {
+        "snaps": 480,
+        "base_pairs": 240,
+        "mean_farms": 0.5958,
+        "mean_farms_20_plus": 0.575,
+        "mean_net_worth": 21170.9,
+        "pct_active_any_rush": 72.5,
+        "pct_active_lead": 28.33,
+        "pct_active_zebra": 10.83,
+        "pct_active_rb_ceram": 17.08,
+        "pct_active_moab": 9.58,
+        "pct_active_bfb_zomg": 9.58,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 18.75
+      },
+      "farm_s17_counter": {
+        "snaps": 360,
+        "base_pairs": 180,
+        "mean_farms": 0.2,
+        "mean_farms_20_plus": 0.1944,
+        "mean_net_worth": 39852.72,
+        "pct_active_any_rush": 77.22,
+        "pct_active_lead": 38.33,
+        "pct_active_zebra": 1.67,
+        "pct_active_rb_ceram": 0.0,
+        "pct_active_moab": 23.33,
+        "pct_active_bfb_zomg": 21.11,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 4.44
+      },
+      "farm_s16_wB": {
+        "snaps": 360,
+        "base_pairs": 180,
+        "mean_farms": 0.2333,
+        "mean_farms_20_plus": 0.1611,
+        "mean_net_worth": 19290.56,
+        "pct_active_any_rush": 87.78,
+        "pct_active_lead": 37.78,
+        "pct_active_zebra": 16.67,
+        "pct_active_rb_ceram": 7.78,
+        "pct_active_moab": 14.44,
+        "pct_active_bfb_zomg": 10.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 11.67
+      },
+      "offside_s14_jugg_defender": {
+        "snaps": 360,
+        "base_pairs": 180,
+        "mean_farms": 0.0,
+        "mean_farms_20_plus": 0.0,
+        "mean_net_worth": 10915.67,
+        "pct_active_any_rush": 64.44,
+        "pct_active_lead": 27.22,
+        "pct_active_zebra": 8.89,
+        "pct_active_rb_ceram": 8.33,
+        "pct_active_moab": 18.89,
+        "pct_active_bfb_zomg": 0.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 11.67
+      },
+      "offside_s18_rush_defender": {
+        "snaps": 240,
+        "base_pairs": 120,
+        "mean_farms": 0.0,
+        "mean_farms_20_plus": 0.0,
+        "mean_net_worth": 8710.16,
+        "pct_active_any_rush": 14.17,
+        "pct_active_lead": 12.5,
+        "pct_active_zebra": 0.0,
+        "pct_active_rb_ceram": 0.0,
+        "pct_active_moab": 0.0,
+        "pct_active_bfb_zomg": 0.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 0.0
+      }
+    },
+    "per_stratum_stats": {
+      "S1_r11_13_zebra_rainbow_tempo": {
+        "snaps": 600,
+        "base_pairs": 300,
+        "elapsed_min_s": 0.4,
+        "elapsed_mean_s": 3.72,
+        "elapsed_max_s": 12.75,
+        "mean_def_farms": 0.2833,
+        "pct_def_jugg": 75.0,
+        "pct_def_smfc": 0.0,
+        "pct_def_gz": 0.0,
+        "pct_def_brf": 0.0,
+        "pct_def_tb_left_ge_1": 100.0,
+        "pct_active_any_rush": 54.33,
+        "pct_active_lead": 25.33,
+        "pct_active_zebra": 26.33,
+        "pct_active_rb_ceram": 6.0,
+        "pct_active_moab": 0.0,
+        "pct_active_bfb_zomg": 0.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 9.67
+      },
+      "S2_r14_16_rainbow_lead_strip": {
+        "snaps": 600,
+        "base_pairs": 300,
+        "elapsed_min_s": 0.45,
+        "elapsed_mean_s": 4.4,
+        "elapsed_max_s": 13.6,
+        "mean_def_farms": 0.34,
+        "pct_def_jugg": 92.67,
+        "pct_def_smfc": 6.67,
+        "pct_def_gz": 0.0,
+        "pct_def_brf": 0.0,
+        "pct_def_tb_left_ge_1": 100.0,
+        "pct_active_any_rush": 72.67,
+        "pct_active_lead": 36.67,
+        "pct_active_zebra": 5.0,
+        "pct_active_rb_ceram": 17.67,
+        "pct_active_moab": 0.0,
+        "pct_active_bfb_zomg": 0.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 22.67
+      },
+      "S3_r17_21_refarm_double_moab": {
+        "snaps": 600,
+        "base_pairs": 300,
+        "elapsed_min_s": 0.4,
+        "elapsed_mean_s": 4.6,
+        "elapsed_max_s": 13.65,
+        "mean_def_farms": 0.3567,
+        "pct_def_jugg": 96.67,
+        "pct_def_smfc": 22.67,
+        "pct_def_gz": 0.0,
+        "pct_def_brf": 0.0,
+        "pct_def_tb_left_ge_1": 100.0,
+        "pct_active_any_rush": 90.67,
+        "pct_active_lead": 14.0,
+        "pct_active_zebra": 1.0,
+        "pct_active_rb_ceram": 0.0,
+        "pct_active_moab": 20.0,
+        "pct_active_bfb_zomg": 0.0,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 10.33
+      },
+      "S4_r28_40_juggwall_zomg_endgame": {
+        "snaps": 600,
+        "base_pairs": 300,
+        "elapsed_min_s": 0.65,
+        "elapsed_mean_s": 5.69,
+        "elapsed_max_s": 13.8,
+        "mean_def_farms": 0.0333,
+        "pct_def_jugg": 100.0,
+        "pct_def_smfc": 96.33,
+        "pct_def_gz": 0.0,
+        "pct_def_brf": 0.0,
+        "pct_def_tb_left_ge_1": 98.0,
+        "pct_active_any_rush": 68.67,
+        "pct_active_lead": 50.33,
+        "pct_active_zebra": 0.33,
+        "pct_active_rb_ceram": 0.0,
+        "pct_active_moab": 35.0,
+        "pct_active_bfb_zomg": 34.67,
+        "pct_active_camo_regrow": 0.0,
+        "pct_active_bb": 0.0
+      }
+    },
+    "by_opponent_stratum_snaps": {
+      "exp_farm18_self": {
+        "S1_r11_13_zebra_rainbow_tempo": 120,
+        "S2_r14_16_rainbow_lead_strip": 200,
+        "S3_r17_21_refarm_double_moab": 400,
+        "S4_r28_40_juggwall_zomg_endgame": 600
+      },
+      "exp_farm18_cross": {
+        "S1_r11_13_zebra_rainbow_tempo": 480,
+        "S2_r14_16_rainbow_lead_strip": 400,
+        "S3_r17_21_refarm_double_moab": 200,
+        "S4_r28_40_juggwall_zomg_endgame": 0
+      }
+    },
+    "by_defender_stratum_snaps": {
+      "farm_s18_wB": {
+        "S1_r11_13_zebra_rainbow_tempo": 80,
+        "S2_r14_16_rainbow_lead_strip": 200,
+        "S3_r17_21_refarm_double_moab": 200,
+        "S4_r28_40_juggwall_zomg_endgame": 120
+      },
+      "farm_s18_counter": {
+        "S1_r11_13_zebra_rainbow_tempo": 80,
+        "S2_r14_16_rainbow_lead_strip": 160,
+        "S3_r17_21_refarm_double_moab": 80,
+        "S4_r28_40_juggwall_zomg_endgame": 160
+      },
+      "farm_s17_counter": {
+        "S1_r11_13_zebra_rainbow_tempo": 0,
+        "S2_r14_16_rainbow_lead_strip": 0,
+        "S3_r17_21_refarm_double_moab": 120,
+        "S4_r28_40_juggwall_zomg_endgame": 240
+      },
+      "farm_s16_wB": {
+        "S1_r11_13_zebra_rainbow_tempo": 80,
+        "S2_r14_16_rainbow_lead_strip": 120,
+        "S3_r17_21_refarm_double_moab": 80,
+        "S4_r28_40_juggwall_zomg_endgame": 80
+      },
+      "offside_s14_jugg_defender": {
+        "S1_r11_13_zebra_rainbow_tempo": 120,
+        "S2_r14_16_rainbow_lead_strip": 120,
+        "S3_r17_21_refarm_double_moab": 120,
+        "S4_r28_40_juggwall_zomg_endgame": 0
+      },
+      "offside_s18_rush_defender": {
+        "S1_r11_13_zebra_rainbow_tempo": 240,
+        "S2_r14_16_rainbow_lead_strip": 0,
+        "S3_r17_21_refarm_double_moab": 0,
+        "S4_r28_40_juggwall_zomg_endgame": 0
+      }
+    },
+    "max_abs_seat_skew": 0.0
+  },
+  "live_check": {
+    "live_restore_twin_pass": true,
+    "pair_checks": {
+      "farm_s18_wB": {
+        "round": 14,
+        "base_cash": [
+          2121.6,
+          2681.7
+        ],
+        "twin_cash": [
+          2681.7,
+          2121.6
+        ],
+        "base_lives": [
+          142,
+          149
+        ],
+        "twin_lives": [
+          149,
+          142
+        ]
+      },
+      "farm_s18_counter": {
+        "round": 28,
+        "base_cash": [
+          2198.3,
+          940.0
+        ],
+        "twin_cash": [
+          940.0,
+          2198.3
+        ],
+        "base_lives": [
+          142,
+          141
+        ],
+        "twin_lives": [
+          141,
+          142
+        ]
+      },
+      "farm_s17_counter": {
+        "round": 40,
+        "base_cash": [
+          2880.5,
+          2051.7
+        ],
+        "twin_cash": [
+          2051.7,
+          2880.5
+        ],
+        "base_lives": [
+          141,
+          150
+        ],
+        "twin_lives": [
+          150,
+          141
+        ]
+      },
+      "farm_s16_wB": {
+        "round": 33,
+        "base_cash": [
+          4283.8,
+          4267.1
+        ],
+        "twin_cash": [
+          4267.1,
+          4283.8
+        ],
+        "base_lives": [
+          146,
+          150
+        ],
+        "twin_lives": [
+          150,
+          146
+        ]
+      },
+      "offside_s14_jugg_defender": {
+        "round": 17,
+        "base_cash": [
+          3548.7,
+          2316.4
+        ],
+        "twin_cash": [
+          2316.4,
+          3548.7
+        ],
+        "base_lives": [
+          147,
+          136
+        ],
+        "twin_lives": [
+          136,
+          147
+        ]
+      },
+      "offside_s18_rush_defender": {
+        "round": 11,
+        "base_cash": [
+          4697.1,
+          200.6
+        ],
+        "twin_cash": [
+          200.6,
+          4697.1
+        ],
+        "base_lives": [
+          143,
+          144
+        ],
+        "twin_lives": [
+          144,
+          143
+        ]
+      }
+    },
+    "smoke_20step_pass": true,
+    "smoke_20step_post_restore_rounds": [
+      14,
+      14,
+      19,
+      15,
+      18,
+      18,
+      14,
+      12
+    ],
+    "smoke_20step_post_20step_rounds": [
+      14,
+      14,
+      19,
+      15,
+      18,
+      18,
+      14,
+      12
+    ],
+    "standalone_fork_reset_rounds": [
+      16,
+      15,
+      12,
+      16
+    ],
+    "scheduler_archives": [
+      "data/fork_archives/offside_v2026_19_r11_40_s18exp_train.btdbarch",
+      "data/fork_archives/offside_v2026_18_r12_42_s17exp_train.btdbarch",
+      "data/fork_archives/offside_v2026_16_r10_22_s15exp_train.btdbarch"
+    ],
+    "scheduler_stage_snaps": 7200,
+    "scheduler_reset_rounds": [
+      33,
+      14,
+      13,
+      13
+    ]
+  }
+}
