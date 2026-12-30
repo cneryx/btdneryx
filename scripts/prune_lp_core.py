@@ -2,25 +2,26 @@
 """
 Efficiency Pass Item #2 — Lossless Active LP Core Pruning Utility (`scripts/prune_lp_core.py`).
 
-Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s12/payoff_24x24_lp.json`)
+Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s13/payoff_20x20_lp.json`)
 and optional `payoff_cache.json`, identifies a compact, strictly lossless active LP core
-(e.g. 14 agents out of 24 for Stage 13, 17 out of 25 for Stage 12, 19 out of 28 for Stage 11,
-or 20 out of 42 for Stage 8), verifies exact LP equivalence (<= 1e-6 pp / 0.000000 pp delta)
-across ALL minimax LP variants + Symmetric Nash:
+(e.g. 14 agents out of 20 for Stage 14, 14 out of 24 for Stage 13, 17 out of 25 for Stage 12,
+19 out of 28 for Stage 11, or 20 out of 42 for Stage 8), verifies exact LP equivalence
+(<= 1e-6 pp / 0.000000 pp delta) across ALL minimax LP variants + Symmetric Nash:
   1. All-Main Exact LP (`all_main_lp`)
   2. All-Mains >=75%-Farm Exact LP (`all_mains_ge75_farm_lp`)
-  3. Canonical [80-85%]F Deploy LP (`canonical_deploy_80_85_lp`, when present in metadata)
-  4. Canonical [75-80%]F Deploy LP (`canonical_deploy_75_80_lp`, when canonical defender present)
-  5. All-Mains >=65%-Farm Exact LP (`all_mains_ge65_farm_lp`)
-  6. Vetted/Canonical >=65%-Farm Exact LP (`vetted_ge65_farm_lp`)
-  7. 100% Farm-Only Exact LP — All Farming Mains (`farming_only_all_lp`)
-  8. 100% Farm-Only Exact LP — Vetted/Canonical Farming Mains (`farming_only_vetted_lp`)
-  9. Symmetric Zero-Sum Nash LP (`symmetric_nash`)
+  3. Canonical [75-85%]F Deploy LP (`canonical_deploy_75_85_lp`, when present in metadata)
+  4. Canonical [80-85%]F Deploy LP (`canonical_deploy_80_85_lp`, when present in metadata)
+  5. Canonical [75-80%]F Deploy LP (`canonical_deploy_75_80_lp`, when canonical defender present)
+  6. All-Mains >=65%-Farm Exact LP (`all_mains_ge65_farm_lp`)
+  7. Vetted/Canonical >=65%-Farm Exact LP (`vetted_ge65_farm_lp`)
+  8. 100% Farm-Only Exact LP — All Farming Mains (`farming_only_all_lp`)
+  9. 100% Farm-Only Exact LP — Vetted/Canonical Farming Mains (`farming_only_vetted_lp`)
+ 10. Symmetric Zero-Sum Nash LP (`symmetric_nash`)
 
 Iteratively auto-restores any pruned agent that carries primal or dual support in ANY of the
-7 LP variants (or Symmetric Nash), or shifts ANY LP variant / full-pool attacker leakage by
-> `--tol-pp`, verifies `payoff_cache.json` coverage & `forbid_subbrf_farm_p2 == False` metadata
-for every kept checkpoint, and emits a self-contained manifest JSON.
+active minimax LP variants (or Symmetric Nash), or shifts ANY LP variant / full-pool attacker
+leakage by > `--tol-pp`, verifies `payoff_cache.json` coverage & `forbid_subbrf_farm_p2 == False`
+metadata for every kept checkpoint, and emits a self-contained manifest JSON.
 
 Strictly CPU-only (pure NumPy / Python; CPU-only `torch.load` for checkpoint metadata check).
 """
@@ -33,7 +34,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
@@ -162,9 +163,34 @@ STAGE13_KEEP_EXPLOITERS: Tuple[str, ...] = (
     "exp_farm9_self",
 )
 
+# Default Stage-14 Active LP Core seed categories (14 agents out of 20)
+STAGE14_KEEP_FARMING_MAINS: Tuple[str, ...] = (
+    "farm_s13_flagship",
+    "farm_s13_moab_counter",
+    "farm_s13_wB",
+    "farm_s11_wB",
+    "farm_s5_jugg_def",
+)
+
+STAGE14_KEEP_ANCHOR_MAINS: Tuple[str, ...] = (
+    "offside_s12_rush_defender",
+    "offside_s12_jugg_defender",
+    "offside_s13_jugg_defender",
+    "r16_s6_counter_b",
+)
+
+STAGE14_KEEP_EXPLOITERS: Tuple[str, ...] = (
+    "exp_farm13_self",
+    "exp_farm13_cross",
+    "exp_farm12_self",
+    "exp_farm12_cross",
+    "exp_farm11_cross",
+)
+
 MINIMAX_LP_VARIANTS: Tuple[str, ...] = (
     "all_main_lp",
     "all_mains_ge75_farm_lp",
+    "canonical_deploy_75_85_lp",
     "canonical_deploy_80_85_lp",
     "canonical_deploy_75_80_lp",
     "all_mains_ge65_farm_lp",
@@ -217,23 +243,28 @@ def load_payoff_data(payoff_json: Path) -> Dict[str, Any]:
             nm
             for nm in names
             if _is_farming_main(nm, roles_map[nm])
-            and nm.startswith(("farm_s6_", "farm_s7_", "farm_s8_", "farm_s10_", "farm_s11_", "farm_s12_"))
+            and nm.startswith(("farm_s6_", "farm_s7_", "farm_s8_", "farm_s10_", "farm_s11_", "farm_s12_", "farm_s13_"))
         }
 
-    # Detect canonical defender (e.g. offside_s12_rush_defender or offside_s10_defender) for Canonical Deploy LPs
+    # Detect canonical defender(s) per Canonical Deploy LP variant from metadata
+    canonical_defenders_by_variant: Dict[str, List[str]] = {}
     canonical_defender: Optional[str] = None
-    for cd_key in ("canonical_deploy_75_80_lp", "canonical_deploy_80_85_lp"):
+    for cd_key in ("canonical_deploy_75_85_lp", "canonical_deploy_80_85_lp", "canonical_deploy_75_80_lp"):
         cd_meta = meta.get(cd_key) or {}
+        defs: List[str] = []
         if isinstance(cd_meta, Mapping):
             for nm in cd_meta.get("weights_pct", {}).keys():
                 s_nm = str(nm)
                 if s_nm in names and not s_nm.startswith("farm_") and roles_map.get(s_nm) == "main":
-                    canonical_defender = s_nm
-                    break
-        if canonical_defender is not None:
-            break
+                    if s_nm not in defs:
+                        defs.append(s_nm)
+        if defs:
+            canonical_defenders_by_variant[cd_key] = defs
+            if canonical_defender is None:
+                canonical_defender = defs[0]
     if canonical_defender is None and "offside_s10_defender" in names:
         canonical_defender = "offside_s10_defender"
+    has_canonical_deploy_75_85 = bool(meta.get("canonical_deploy_75_85_lp"))
     has_canonical_deploy_80_85 = bool(meta.get("canonical_deploy_80_85_lp"))
 
     mat_dict = raw["h2h"]["matrix"]
@@ -266,6 +297,8 @@ def load_payoff_data(payoff_json: Path) -> Dict[str, Any]:
         "vetted_pool": vetted_pool,
         "vetted_pool_source": vetted_pool_source,
         "canonical_defender": canonical_defender,
+        "canonical_defenders_by_variant": canonical_defenders_by_variant,
+        "has_canonical_deploy_75_85": has_canonical_deploy_75_85,
         "has_canonical_deploy_80_85": has_canonical_deploy_80_85,
         "matrix": M,
         "sim_hash": str(meta.get("sim_hash") or raw.get("env", {}).get("sim_hash", "")),
@@ -278,26 +311,35 @@ def _solve_canonical_deploy_75_80_lp(
     M: np.ndarray,
     subset_indices: Sequence[int],
     farm_indices: Sequence[int],
-    defender_idx: int,
+    defender_idx: Union[int, Sequence[int]],
     names: Sequence[str],
     *,
     farm_floor: float = 0.75,
     farm_ceil: float = 0.80,
 ) -> Optional[Dict[str, Any]]:
     """
-    Exact Canonical [75-80%]F Deploy LP (matching `run_offside_farm_stage10.py`):
-      - Eligible defenders: `subset_indices` = `farm_indices | {defender_idx}`
-      - Defender weight in `[1 - farm_ceil, 1 - farm_floor]` = `[0.20, 0.25]`
-      - Farming share in `[farm_floor, farm_ceil]` = `[0.75, 0.80]`
+    Exact Canonical [farm_floor, farm_ceil]F Deploy LP (matching Stage 10-13 runners):
+      - Eligible defenders: `subset_indices` = `farm_indices | defender_indices`
+      - Defender(s) total weight in `[1 - farm_ceil, 1 - farm_floor]`
+      - Farming share in `[farm_floor, farm_ceil]`
       - Minimizes worst-case attacker WR across ALL rows of `M`.
     """
+    if isinstance(defender_idx, (int, np.integer)):
+        def_set = {int(defender_idx)}
+    else:
+        def_set = {int(i) for i in defender_idx}
     S = sorted(set(int(i) for i in subset_indices))
-    if defender_idx not in S or not any(int(i) in S for i in farm_indices):
+    if not def_set or not any(d in S for d in def_set) or not any(int(i) in S for i in farm_indices):
         return None
     ns = len(S)
     na = int(M.shape[0])
-    lb = np.array([0.0 if g != defender_idx else (1.0 - float(farm_ceil)) for g in S], dtype=np.float64)
-    ub = np.array([1.0 if g != defender_idx else (1.0 - float(farm_floor)) for g in S], dtype=np.float64)
+    if len(def_set) == 1:
+        only_d = next(iter(def_set))
+        lb = np.array([0.0 if g != only_d else (1.0 - float(farm_ceil)) for g in S], dtype=np.float64)
+        ub = np.array([1.0 if g != only_d else (1.0 - float(farm_floor)) for g in S], dtype=np.float64)
+    else:
+        lb = np.zeros((ns,), dtype=np.float64)
+        ub = np.ones((ns,), dtype=np.float64)
     cap_q = np.maximum(ub - lb, 0.0)
     rem_sum = 1.0 - float(lb.sum())
     if rem_sum < -1e-9 or rem_sum > float(cap_q.sum()) + 1e-9:
@@ -400,18 +442,21 @@ def solve_all_lp_variants(
     vetted_pool: Set[str],
     canonical_defender: Optional[str] = None,
     include_canonical_80_85: bool = False,
+    include_canonical_75_85: bool = False,
+    canonical_defenders_by_variant: Optional[Mapping[str, Sequence[str]]] = None,
 ) -> Dict[str, Any]:
     """
     Solves ALL exact minimax deploy LP variants + Symmetric Zero-Sum Nash on `sub_names`:
       1. `all_main_lp`              : All Mains eligible vs all attackers in `sub_names`
       2. `all_mains_ge75_farm_lp`   : All Mains with FarmShare >= 75%
-      3. `canonical_deploy_80_85_lp`: Canonical [80-85%]F (Vetted/Canon Farm + Canonical Defender; when enabled)
-      4. `canonical_deploy_75_80_lp`: Canonical [75-80%]F (Vetted/Canon Farm + Canonical Defender)
-      5. `all_mains_ge65_farm_lp`   : All Mains with FarmShare >= 65%
-      6. `vetted_ge65_farm_lp`      : Vetted/Canon Farming + Non-Farming Mains with FarmShare >= 65%
-      7. `farming_only_all_lp`      : 100% Farm-Only (All Farming Mains)
-      8. `farming_only_vetted_lp`   : 100% Farm-Only (Vetted/Canon Farming Mains)
-      9. `symmetric_nash`           : Exact symmetric zero-sum Nash over `sub_names`
+      3. `canonical_deploy_75_85_lp`: Canonical [75-85%]F (Vetted/Canon Farm + Canonical Defender(s); when enabled)
+      4. `canonical_deploy_80_85_lp`: Canonical [80-85%]F (Vetted/Canon Farm + Canonical Defender(s); when enabled)
+      5. `canonical_deploy_75_80_lp`: Canonical [75-80%]F (Vetted/Canon Farm + Canonical Defender(s))
+      6. `all_mains_ge65_farm_lp`   : All Mains with FarmShare >= 65%
+      7. `vetted_ge65_farm_lp`      : Vetted/Canon Farming + Non-Farming Mains with FarmShare >= 65%
+      8. `farming_only_all_lp`      : 100% Farm-Only (All Farming Mains)
+      9. `farming_only_vetted_lp`   : 100% Farm-Only (Vetted/Canon Farming Mains)
+     10. `symmetric_nash`           : Exact symmetric zero-sum Nash over `sub_names`
     """
     name_to_full_idx = {nm: i for i, nm in enumerate(full_names)}
     sub_idx = [name_to_full_idx[nm] for nm in sub_names]
@@ -445,33 +490,37 @@ def solve_all_lp_variants(
         if (elig_all_mains and elig_farm_mains)
         else None
     )
-    if canonical_defender is not None:
-        if canonical_defender in sub_names and elig_vetted_farm:
-            def_sub_idx = list(sub_names).index(canonical_defender)
-            elig_canon_dep = sorted(set(elig_vetted_farm) | {def_sub_idx})
-            if include_canonical_80_85:
-                out["canonical_deploy_80_85_lp"] = _solve_canonical_deploy_75_80_lp(
-                    Ms,
-                    subset_indices=elig_canon_dep,
-                    farm_indices=elig_vetted_farm,
-                    defender_idx=def_sub_idx,
-                    names=list(sub_names),
-                    farm_floor=0.80,
-                    farm_ceil=0.85,
-                )
-            out["canonical_deploy_75_80_lp"] = _solve_canonical_deploy_75_80_lp(
-                Ms,
-                subset_indices=elig_canon_dep,
-                farm_indices=elig_vetted_farm,
-                defender_idx=def_sub_idx,
-                names=list(sub_names),
-                farm_floor=0.75,
-                farm_ceil=0.80,
-            )
-        else:
-            if include_canonical_80_85:
-                out["canonical_deploy_80_85_lp"] = None
-            out["canonical_deploy_75_80_lp"] = None
+
+    def _solve_canon_variant(var_key: str, f_lo: float, f_hi: float) -> Optional[Dict[str, Any]]:
+        var_defs = (
+            list(canonical_defenders_by_variant.get(var_key, ()))
+            if canonical_defenders_by_variant is not None
+            else []
+        )
+        if not var_defs and canonical_defender is not None:
+            var_defs = [canonical_defender]
+        if not var_defs or not elig_vetted_farm:
+            return None
+        def_sub_indices = [list(sub_names).index(d) for d in var_defs if d in sub_names]
+        if not def_sub_indices:
+            return None
+        elig_canon_dep = sorted(set(elig_vetted_farm) | set(def_sub_indices))
+        return _solve_canonical_deploy_75_80_lp(
+            Ms,
+            subset_indices=elig_canon_dep,
+            farm_indices=elig_vetted_farm,
+            defender_idx=def_sub_indices[0] if len(def_sub_indices) == 1 else def_sub_indices,
+            names=list(sub_names),
+            farm_floor=f_lo,
+            farm_ceil=f_hi,
+        )
+
+    if canonical_defender is not None or canonical_defenders_by_variant:
+        if include_canonical_75_85:
+            out["canonical_deploy_75_85_lp"] = _solve_canon_variant("canonical_deploy_75_85_lp", 0.75, 0.85)
+        if include_canonical_80_85:
+            out["canonical_deploy_80_85_lp"] = _solve_canon_variant("canonical_deploy_80_85_lp", 0.80, 0.85)
+        out["canonical_deploy_75_80_lp"] = _solve_canon_variant("canonical_deploy_75_80_lp", 0.75, 0.80)
     out["all_mains_ge65_farm_lp"] = (
         solve_basin_floored_deploy_minimax(
             Ms,
@@ -658,6 +707,10 @@ def prune_to_lossless_core(
     roles: Dict[str, str] = dict(data["roles"])
     vetted_pool: Set[str] = set(data["vetted_pool"])
     canon_def: Optional[str] = canonical_defender if canonical_defender is not None else data.get("canonical_defender")
+    canon_defs_by_var: Optional[Dict[str, List[str]]] = (
+        None if canonical_defender is not None else dict(data.get("canonical_defenders_by_variant") or {})
+    )
+    include_canon_75_85: bool = bool(data.get("has_canonical_deploy_75_85", False))
     include_canon_80_85: bool = bool(data.get("has_canonical_deploy_80_85", False))
     M_full: np.ndarray = data["matrix"]
 
@@ -674,6 +727,8 @@ def prune_to_lossless_core(
         vetted_pool,
         canonical_defender=canon_def,
         include_canonical_80_85=include_canon_80_85,
+        include_canonical_75_85=include_canon_75_85,
+        canonical_defenders_by_variant=canon_defs_by_var,
     )
     active_variants = _active_minimax_variants(full_sols)
 
@@ -691,6 +746,8 @@ def prune_to_lossless_core(
             vetted_pool,
             canonical_defender=canon_def,
             include_canonical_80_85=include_canon_80_85,
+            include_canonical_75_85=include_canon_75_85,
+            canonical_defenders_by_variant=canon_defs_by_var,
         )
         cmp_res = evaluate_core_vs_full(M_full, full_names, core_names, full_sols, core_sols, tol_pp)
 
@@ -781,6 +838,8 @@ def prune_to_lossless_core(
                     vetted_pool,
                     canonical_defender=canon_def,
                     include_canonical_80_85=include_canon_80_85,
+                    include_canonical_75_85=include_canon_75_85,
+                    canonical_defenders_by_variant=canon_defs_by_var,
                 )
                 trial_cmp = evaluate_core_vs_full(M_full, full_names, trial_names, full_sols, trial_sols, tol_pp)
                 score = max(trial_cmp["max_abs_delta_pp"], trial_cmp["max_leakage_pp"])
@@ -981,11 +1040,14 @@ def build_active_lp_core_manifest(
     meta = data["meta"]
     canon_def = canonical_defender if canonical_defender is not None else data.get("canonical_defender")
 
+    is_s13_plus = any(nm.startswith("farm_s13_") for nm in full_names)
     is_s12_plus = any(nm.startswith("farm_s12_") for nm in full_names)
     is_s11_plus = any(nm.startswith("farm_s11_") for nm in full_names)
     is_s10_plus = any(nm.startswith("farm_s10_") for nm in full_names)
     if keep_farming_mains is None:
-        if is_s12_plus:
+        if is_s13_plus:
+            keep_farming_mains = STAGE14_KEEP_FARMING_MAINS
+        elif is_s12_plus:
             keep_farming_mains = STAGE13_KEEP_FARMING_MAINS
         elif is_s11_plus:
             keep_farming_mains = STAGE12_KEEP_FARMING_MAINS
@@ -994,7 +1056,9 @@ def build_active_lp_core_manifest(
         else:
             keep_farming_mains = DEFAULT_KEEP_FARMING_MAINS
     if keep_anchor_mains is None:
-        if is_s12_plus:
+        if is_s13_plus:
+            keep_anchor_mains = STAGE14_KEEP_ANCHOR_MAINS
+        elif is_s12_plus:
             keep_anchor_mains = STAGE13_KEEP_ANCHOR_MAINS
         elif is_s11_plus:
             keep_anchor_mains = STAGE12_KEEP_ANCHOR_MAINS
@@ -1003,7 +1067,9 @@ def build_active_lp_core_manifest(
         else:
             keep_anchor_mains = DEFAULT_KEEP_ANCHOR_MAINS
     if keep_exploiters is None:
-        if is_s12_plus:
+        if is_s13_plus:
+            keep_exploiters = STAGE14_KEEP_EXPLOITERS
+        elif is_s12_plus:
             keep_exploiters = STAGE13_KEEP_EXPLOITERS
         elif is_s11_plus:
             keep_exploiters = STAGE12_KEEP_EXPLOITERS
@@ -1024,7 +1090,7 @@ def build_active_lp_core_manifest(
         extra_force_keep = list(dict.fromkeys(force_keep))
     seed_keep = list(dict.fromkeys(farming_keep + anchor_keep + exp_keep + extra_force_keep))
 
-    res = prune_to_lossless_core(data, seed_keep, tol_pp=tol_pp, canonical_defender=canon_def)
+    res = prune_to_lossless_core(data, seed_keep, tol_pp=tol_pp, canonical_defender=canonical_defender)
     core_names: List[str] = res["core_names"]
     pruned_names: List[str] = res["pruned_names"]
     restored: List[Dict[str, Any]] = res["restored"]
@@ -1035,6 +1101,7 @@ def build_active_lp_core_manifest(
     meta_pairs = [
         ("all_main_lp", meta.get("deploy_minimax", {}).get("minimax_attacker_wr_pct")),
         ("all_mains_ge75_farm_lp", (meta.get("constrained_ge75_farm_all_lp") or {}).get("minimax_attacker_wr_pct")),
+        ("canonical_deploy_75_85_lp", (meta.get("canonical_deploy_75_85_lp") or {}).get("minimax_attacker_wr_pct")),
         ("canonical_deploy_80_85_lp", (meta.get("canonical_deploy_80_85_lp") or {}).get("minimax_attacker_wr_pct")),
         ("canonical_deploy_75_80_lp", (meta.get("canonical_deploy_75_80_lp") or {}).get("minimax_attacker_wr_pct")),
         ("all_mains_ge65_farm_lp", (meta.get("constrained_ge65_farm_lp") or {}).get("minimax_attacker_wr_pct")),
