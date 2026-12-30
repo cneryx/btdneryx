@@ -1352,7 +1352,10 @@ def detect_dead_ll_unconv_farm_slots(
     return is_farm & (p1 < 4.0) & (p2 < 0.5) & low_cash
 
 
-def detect_farm_conv_defer_mask(obs: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+def detect_farm_conv_defer_mask(
+    obs: torch.Tensor,
+    cash_gate: bool = False,
+) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Returns `(defer_new_farm, has_sub30_farm)` bool tensors of shape `obs.shape[:-1]`:
       - `round = round(obs[..., 0] * 40.0)`
@@ -1360,8 +1363,17 @@ def detect_farm_conv_defer_mask(obs: torch.Tensor) -> Tuple[torch.Tensor, torch.
       - `n_20_farms    = (is_farm & (p1 == 2)).sum(dim=-1)`
       - `n_30_farms    = (is_farm & (p1 >= 3)).sum(dim=-1)`
       - `defer_new_farm = (round <= 18) & ((n_sub20_farms >= 1) | ((round >= 13) & (n_20_farms >= 1) & (n_30_farms == 0)))`
-      - `has_sub30_farm = (n_sub20_farms + n_20_farms) >= 1`
+      - Legacy (`cash_gate=False`):
+        `has_sub30_farm = (n_sub20_farms + n_20_farms) >= 1`
+      - Stage-17.0B (`cash_gate=True`, `--kl-anchor-conv-steer-cash-gate`):
+        Gates `has_sub30_farm` by exact BTDB1 v6.24 Banana Farm Path-1 upgrade affordability
+        (`data/towers.toml`: `$400` `0-x->1-x`, `$1,500` `1-x->2-x`, `$3,200` `2-0/2-1/2-2->3-x`,
+        excluding locked `2-3`/`2-4` Banks with `p2 >= 3`), using `own_cash = expm1(obs[..., 7] * 12.0)`:
+        `((n_00_farms >= 1) & (own_cash >= 399.99)) | ((n_10_farms >= 1) & (own_cash >= 1499.99)) | ((round >= 13) & (n_30_farms == 0) & (n_20_farms_upg >= 1) & (own_cash >= 3199.99))`
+        while keeping `defer_new_farm` unchanged so `pen_place_farm` still prevents horizontal
+        3-Plantation cash drain while saving for a Republic.
     When `n_farms == 0` (e.g. R1-R4 opening), `defer_new_farm` is ALWAYS False.
+    Pure static-shape tensor ops (100% CUDA-Graph-safe, zero host syncs).
     """
     rnd = torch.round(obs[..., 0].float() * 40.0)
     tw = obs[..., OWN_TOWERS_START:OWN_TOWERS_END].float().view(*obs.shape[:-1], NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
@@ -1373,7 +1385,19 @@ def detect_farm_conv_defer_mask(obs: torch.Tensor) -> Tuple[torch.Tensor, torch.
     defer_new_farm = (rnd <= 18.0) & (
         (n_sub20_farms >= 1) | ((rnd >= 13.0) & (n_20_farms >= 1) & (n_30_farms == 0))
     )
-    has_sub30_farm = (n_sub20_farms + n_20_farms) >= 1
+    if not cash_gate:
+        has_sub30_farm = (n_sub20_farms + n_20_farms) >= 1
+        return defer_new_farm, has_sub30_farm
+    p2 = torch.round(tw[..., 7] * 4.0)
+    own_cash = torch.expm1(obs[..., 7].float() * 12.0).clamp_min(0.0)
+    n_00_farms = (is_farm & (p1 < 0.5)).sum(dim=-1)
+    n_10_farms = (is_farm & (p1 > 0.5) & (p1 < 1.5)).sum(dim=-1)
+    n_20_farms_upg = (is_farm & (p1 > 1.5) & (p1 < 2.5) & (p2 < 2.5)).sum(dim=-1)
+    has_sub30_farm = (
+        ((n_00_farms >= 1) & (own_cash >= 399.99))
+        | ((n_10_farms >= 1) & (own_cash >= 1499.99))
+        | ((rnd >= 13.0) & (n_30_farms == 0) & (n_20_farms_upg >= 1) & (own_cash >= 3199.99))
+    )
     return defer_new_farm, has_sub30_farm
 
 
@@ -1510,12 +1534,19 @@ def compute_subbrf_p2_complementary_nll(
         else None
     )
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda_amp):
-        cur_p2_pl = model.tower_ptr_logits(
-            h_out.index_select(0, idx_sub),
-            obs_act.index_select(0, idx_sub),
-            verb_p2,
-            preextracted=pre_sub,
-        )
+        if pre_sub is not None:
+            cur_p2_pl = model.tower_ptr_logits(
+                h_out.index_select(0, idx_sub),
+                obs_act.index_select(0, idx_sub),
+                verb_p2,
+                preextracted=pre_sub,
+            )
+        else:
+            cur_p2_pl = model.tower_ptr_logits(
+                h_out.index_select(0, idx_sub),
+                obs_act.index_select(0, idx_sub),
+                verb_p2,
+            )
     p2_m_sub = p2_mask.index_select(0, idx_sub)
     sub_m_sub = subbrf_mb.index_select(0, idx_sub)
     p_sub_given_7 = (
@@ -1781,6 +1812,7 @@ def compute_masked_kl_anchor(
     mask_subbrf_farm_p2: bool = False,
     dead_ll_only: bool = False,
     farm_conv_steer: float = 0.0,
+    conv_steer_cash_gate: bool = False,
     p_anc_wait1_raw: Optional[torch.Tensor] = None,
     anc_p2_preprojected: bool = False,
 ) -> torch.Tensor:
@@ -1833,7 +1865,10 @@ def compute_masked_kl_anchor(
         if obs is None:
             raise ValueError("obs is required when farm_conv_steer > 0.0 in compute_masked_kl_anchor")
         if a_masked.shape[-1] > 6:
-            defer_new_farm, has_sub30_farm = detect_farm_conv_defer_mask(obs)
+            defer_new_farm, has_sub30_farm = detect_farm_conv_defer_mask(
+                obs,
+                cash_gate=bool(conv_steer_cash_gate),
+            )
             pen_place_farm = defer_new_farm & t_mask[..., 4] & (t_mask.sum(dim=-1) >= 2)
             a_masked[..., 4] = torch.where(
                 pen_place_farm,
@@ -4075,6 +4110,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     kl_anchor_subbrf_p2_beta = max(0.0, float(getattr(args, "kl_anchor_subbrf_p2_beta", 0.0)))
     kl_anchor_subbrf_p2_hold_frac = max(0.0, min(0.95, float(getattr(args, "kl_anchor_subbrf_p2_hold_frac", 0.60))))
     kl_anchor_farm_conv_steer = max(0.0, float(getattr(args, "kl_anchor_farm_conv_steer", 0.0)))
+    kl_anchor_conv_steer_cash_gate = bool(getattr(args, "kl_anchor_conv_steer_cash_gate", False))
     if (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0) and not kl_anchor_ckpt:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
     kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
@@ -4107,13 +4143,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
         fp1_str = f" farm_p1_bonus={kl_anchor_farm_p1_bonus:g}" if kl_anchor_farm_p1_bonus > 0.0 else ""
         sub_beta_str = f" subbrf_beta={kl_anchor_subbrf_p2_beta:g}(hold={kl_anchor_subbrf_p2_hold_frac:.2f})" if kl_anchor_subbrf_p2_beta > 0.0 else ""
         conv_str = f" conv_steer={kl_anchor_farm_conv_steer:g}" if kl_anchor_farm_conv_steer > 0.0 else ""
+        conv_cg_str = " conv_cash_gate=1" if kl_anchor_conv_steer_cash_gate else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
             f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{dead_ll_str}{fp1_str}{sub_beta_str}{conv_str}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{dead_ll_str}{fp1_str}{sub_beta_str}{conv_str}{conv_cg_str}",
             flush=True,
         )
     elif kl_anchor_subbrf_p2_beta > 0.0:
@@ -7950,6 +7987,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         mask_subbrf_farm_p2=kl_anchor_mask_subbrf_farm_p2,
                         dead_ll_only=kl_anchor_dead_ll_only,
                         farm_conv_steer=cur_farm_conv_steer,
+                        conv_steer_cash_gate=kl_anchor_conv_steer_cash_gate,
                         p_anc_wait1_raw=anc_raw_w1_p,
                         anc_p2_preprojected=(anc_raw_w1_flat is not None),
                     )
@@ -8356,6 +8394,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     rec["kl_anchor_ptr"] = round(float(kla_ptr_avg), 6)
                 if kl_anchor_farm_conv_steer > 0.0:
                     rec["kl_anchor_farm_conv_steer"] = round(float(cur_farm_conv_steer), 6)
+                    if kl_anchor_conv_steer_cash_gate:
+                        rec["kl_anchor_conv_steer_cash_gate"] = True
             if cur_subbrf_beta > 0.0:
                 rec["subbrf_p2_beta"] = round(float(cur_subbrf_beta), 6)
                 rec["subbrf_p2_prob"] = round(float(subp2_avg), 6)
@@ -8467,6 +8507,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 "last_mean_dt": round(mean_dt_per_dec, 4),
                 "elapsed_s": round(time.perf_counter() - t_train_start, 2),
             }
+            if kl_anchor_conv_steer_cash_gate:
+                ckpt_meta["kl_anchor_conv_steer_cash_gate"] = True
             if early_stopped_now:
                 ckpt_meta["early_stopped"] = True
                 ckpt_meta["early_stop_upd"] = int(upd)
@@ -8688,6 +8730,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         type=float,
         default=0.0,
         help="Anchor-only R<=18 Farm conversion/Republic steering logit shift inside compute_masked_kl_anchor (PlaceFarm -= steer, UpgradeP1 += steer when defer_new_farm; linearly decays to exact 0.0 at kl_anchor_anneal_end; default: 0.0).",
+    )
+    p.add_argument(
+        "--kl-anchor-conv-steer-cash-gate",
+        action="store_true",
+        default=False,
+        help="Stage-17.0B cash gate for --kl-anchor-farm-conv-steer: gates UpgradeP1 boost strictly on exact BTDB1 Farm Path-1 upgrade affordability ($400 0-x->1-x, $1,500 1-x->2-x, $3,200 2-0/2-1/2-2->3-x in R13..18 with 0 Republics, excluding locked 2-3/2-4 Banks), eliminating Dart/Ace Path-1 leakage while keeping PlaceFarm deferral active (default: False).",
     )
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "mix", "zero"), default="zero", help="Strategy latent conditioning (default: zero/disabled)")
     p.add_argument("--forbid-farm", action="store_true", help="Clean action-mask ablation forbidding PlaceFarm & ReservePlaceFarm")
