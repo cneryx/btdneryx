@@ -2,11 +2,11 @@
 """
 Efficiency Pass Item #2 — Lossless Active LP Core Pruning Utility (`scripts/prune_lp_core.py`).
 
-Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s13/payoff_20x20_lp.json`)
+Reads a full V5 payoff matrix JSON (e.g. `logs/offside_farm_s14/payoff_20x20_lp.json`)
 and optional `payoff_cache.json`, identifies a compact, strictly lossless active LP core
-(e.g. 14 agents out of 20 for Stage 14, 14 out of 24 for Stage 13, 17 out of 25 for Stage 12,
-19 out of 28 for Stage 11, or 20 out of 42 for Stage 8), verifies exact LP equivalence
-(<= 1e-6 pp / 0.000000 pp delta) across ALL minimax LP variants + Symmetric Nash:
+(e.g. 14 agents out of 20 for Stage 15, 14 out of 20 for Stage 14, 14 out of 24 for Stage 13,
+17 out of 25 for Stage 12, 19 out of 28 for Stage 11, or 20 out of 42 for Stage 8), verifies
+exact LP equivalence (<= 1e-6 pp / 0.000000 pp delta) across ALL minimax LP variants + Symmetric Nash:
   1. All-Main Exact LP (`all_main_lp`)
   2. All-Mains >=75%-Farm Exact LP (`all_mains_ge75_farm_lp`)
   3. Canonical [75-85%]F Deploy LP (`canonical_deploy_75_85_lp`, when present in metadata)
@@ -187,6 +187,39 @@ STAGE14_KEEP_EXPLOITERS: Tuple[str, ...] = (
     "exp_farm11_cross",
 )
 
+# Default Stage-15 Active LP Core seed categories (14 agents out of 20)
+STAGE15_KEEP_FARMING_MAINS: Tuple[str, ...] = (
+    "farm_s14_flagship",
+    "farm_s14_counter",
+    "farm_s14_wB",
+    "farm_s13_wB",
+    "farm_s13_flagship",
+)
+
+STAGE15_KEEP_ANCHOR_MAINS: Tuple[str, ...] = (
+    "offside_s14_jugg_defender",
+    "offside_s12_jugg_defender",
+    "r16_s6_counter_b",
+    "offside_s12_rush_defender",
+)
+
+STAGE15_KEEP_EXPLOITERS: Tuple[str, ...] = (
+    "exp_farm14_self",
+    "exp_farm14_cross",
+    "exp_farm13_self",
+    "exp_farm13_cross",
+    "exp_farm12_cross",
+)
+
+STAGE_PRESETS: Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...], Tuple[str, ...]]] = {
+    8: (DEFAULT_KEEP_FARMING_MAINS, DEFAULT_KEEP_ANCHOR_MAINS, DEFAULT_KEEP_EXPLOITERS),
+    11: (STAGE11_KEEP_FARMING_MAINS, STAGE11_KEEP_ANCHOR_MAINS, STAGE11_KEEP_EXPLOITERS),
+    12: (STAGE12_KEEP_FARMING_MAINS, STAGE12_KEEP_ANCHOR_MAINS, STAGE12_KEEP_EXPLOITERS),
+    13: (STAGE13_KEEP_FARMING_MAINS, STAGE13_KEEP_ANCHOR_MAINS, STAGE13_KEEP_EXPLOITERS),
+    14: (STAGE14_KEEP_FARMING_MAINS, STAGE14_KEEP_ANCHOR_MAINS, STAGE14_KEEP_EXPLOITERS),
+    15: (STAGE15_KEEP_FARMING_MAINS, STAGE15_KEEP_ANCHOR_MAINS, STAGE15_KEEP_EXPLOITERS),
+}
+
 MINIMAX_LP_VARIANTS: Tuple[str, ...] = (
     "all_main_lp",
     "all_mains_ge75_farm_lp",
@@ -243,7 +276,9 @@ def load_payoff_data(payoff_json: Path) -> Dict[str, Any]:
             nm
             for nm in names
             if _is_farming_main(nm, roles_map[nm])
-            and nm.startswith(("farm_s6_", "farm_s7_", "farm_s8_", "farm_s10_", "farm_s11_", "farm_s12_", "farm_s13_"))
+            and nm.startswith(
+                ("farm_s6_", "farm_s7_", "farm_s8_", "farm_s10_", "farm_s11_", "farm_s12_", "farm_s13_", "farm_s14_")
+            )
         }
 
     # Detect canonical defender(s) per Canonical Deploy LP variant from metadata
@@ -1025,6 +1060,7 @@ def build_active_lp_core_manifest(
     keep_anchor_mains: Optional[Sequence[str]] = None,
     keep_exploiters: Optional[Sequence[str]] = None,
     force_keep: Optional[Sequence[str]] = None,
+    target_stage: Optional[int] = None,
     canonical_defender: Optional[str] = None,
     require_unmasked: bool = False,
     tol_pp: float = 1e-6,
@@ -1040,43 +1076,35 @@ def build_active_lp_core_manifest(
     meta = data["meta"]
     canon_def = canonical_defender if canonical_defender is not None else data.get("canonical_defender")
 
-    is_s13_plus = any(nm.startswith("farm_s13_") for nm in full_names)
-    is_s12_plus = any(nm.startswith("farm_s12_") for nm in full_names)
-    is_s11_plus = any(nm.startswith("farm_s11_") for nm in full_names)
-    is_s10_plus = any(nm.startswith("farm_s10_") for nm in full_names)
+    if target_stage is not None:
+        if int(target_stage) not in STAGE_PRESETS:
+            raise ValueError(f"Unsupported --target-stage {target_stage}; supported: {sorted(STAGE_PRESETS)}")
+        preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[int(target_stage)]
+    else:
+        is_s14_plus = any(nm.startswith("farm_s14_") for nm in full_names)
+        is_s13_plus = any(nm.startswith("farm_s13_") for nm in full_names)
+        is_s12_plus = any(nm.startswith("farm_s12_") for nm in full_names)
+        is_s11_plus = any(nm.startswith("farm_s11_") for nm in full_names)
+        is_s10_plus = any(nm.startswith("farm_s10_") for nm in full_names)
+        if is_s14_plus:
+            preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[15]
+        elif is_s13_plus:
+            preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[14]
+        elif is_s12_plus:
+            preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[13]
+        elif is_s11_plus:
+            preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[12]
+        elif is_s10_plus:
+            preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[11]
+        else:
+            preset_farm, preset_anchor, preset_exp = STAGE_PRESETS[8]
+
     if keep_farming_mains is None:
-        if is_s13_plus:
-            keep_farming_mains = STAGE14_KEEP_FARMING_MAINS
-        elif is_s12_plus:
-            keep_farming_mains = STAGE13_KEEP_FARMING_MAINS
-        elif is_s11_plus:
-            keep_farming_mains = STAGE12_KEEP_FARMING_MAINS
-        elif is_s10_plus:
-            keep_farming_mains = STAGE11_KEEP_FARMING_MAINS
-        else:
-            keep_farming_mains = DEFAULT_KEEP_FARMING_MAINS
+        keep_farming_mains = preset_farm
     if keep_anchor_mains is None:
-        if is_s13_plus:
-            keep_anchor_mains = STAGE14_KEEP_ANCHOR_MAINS
-        elif is_s12_plus:
-            keep_anchor_mains = STAGE13_KEEP_ANCHOR_MAINS
-        elif is_s11_plus:
-            keep_anchor_mains = STAGE12_KEEP_ANCHOR_MAINS
-        elif is_s10_plus:
-            keep_anchor_mains = STAGE11_KEEP_ANCHOR_MAINS
-        else:
-            keep_anchor_mains = DEFAULT_KEEP_ANCHOR_MAINS
+        keep_anchor_mains = preset_anchor
     if keep_exploiters is None:
-        if is_s13_plus:
-            keep_exploiters = STAGE14_KEEP_EXPLOITERS
-        elif is_s12_plus:
-            keep_exploiters = STAGE13_KEEP_EXPLOITERS
-        elif is_s11_plus:
-            keep_exploiters = STAGE12_KEEP_EXPLOITERS
-        elif is_s10_plus:
-            keep_exploiters = STAGE11_KEEP_EXPLOITERS
-        else:
-            keep_exploiters = DEFAULT_KEEP_EXPLOITERS
+        keep_exploiters = preset_exp
 
     full_set = set(full_names)
     farming_keep = [nm for nm in keep_farming_mains if nm in full_set]
@@ -1249,6 +1277,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     p.add_argument(
         "--payoff-cache",
+        "--cache-json",
+        dest="payoff_cache",
         default="logs/offside_farm_s10/payoff_cache.json",
         help="Optional payoff_cache.json to verify 0 missing pairs & SHA-256 integrity",
     )
@@ -1282,6 +1312,19 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Seed active/top exploiters to retain in the active LP core (auto-selected if omitted)",
     )
     p.add_argument(
+        "--target-stage",
+        type=int,
+        choices=sorted(STAGE_PRESETS.keys()),
+        default=None,
+        help="Optional explicit stage preset (8, 11, 12, 13, 14, 15); auto-detected from payoff JSON if omitted",
+    )
+    p.add_argument(
+        "--stage15-preset",
+        action="store_true",
+        default=False,
+        help="Shorthand for --target-stage 15 (14-agent Lossless Stage-15 Active Core)",
+    )
+    p.add_argument(
         "--force-keep",
         nargs="+",
         default=None,
@@ -1313,6 +1356,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     payoff_cache = Path(args.payoff_cache) if str(args.payoff_cache).strip() else None
     out_json = Path(args.out_json)
 
+    target_stage = 15 if bool(args.stage15_preset) else args.target_stage
+
     manifest = build_active_lp_core_manifest(
         payoff_json,
         payoff_cache=payoff_cache,
@@ -1320,6 +1365,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         keep_anchor_mains=args.keep_anchor_mains,
         keep_exploiters=args.keep_exploiters,
         force_keep=args.force_keep,
+        target_stage=target_stage,
         canonical_defender=args.canonical_defender,
         require_unmasked=bool(args.require_unmasked),
         tol_pp=float(args.tol_pp),
