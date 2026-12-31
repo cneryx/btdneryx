@@ -312,9 +312,16 @@ def run_h2h_worker(job_json_path: Path) -> int:
                 torch.cuda.empty_cache()
             res = evaluate_v5_h2h_pair(**kw, use_cuda_graph=False)
         results[str(pair["label"])] = {
-            "wr_pct": float(res["wr_pct"]), "wdl": f"{res['wins']}-{res['draws']}-{res['losses']}",
-            "games": int(res["completed"]), "seat_skew_pp": float(res.get("seat_skew_pp", 0.0)),
-            "paired_ci95_pct": res.get("paired_ci95_pct"), "avg_round": float(res.get("avg_round", 0.0)),
+            "wr_pct": float(res["wr_pct"]),
+            "wdl": f"{res['a_wins']}-{res['draws']}-{res['b_wins']}",
+            "games": int(res["completed"]),
+            "seat_skew_pp": float(res.get("seat_skew_pp", 0.0)),
+            "paired_ci95_pct": (
+                [float(res["paired_ci_lo_pct"]), float(res["paired_ci_hi_pct"])]
+                if ("paired_ci_lo_pct" in res and "paired_ci_hi_pct" in res)
+                else res.get("paired_ci95_pct")
+            ),
+            "avg_round": float(res.get("avg_round", 0.0)),
         }
     _write_json_atomic(Path(spec["out_json"]), {"timestamp_utc": _utc_now(), "results": results})
     return 0
