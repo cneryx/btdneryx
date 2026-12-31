@@ -190,73 +190,304 @@ M5_FORK_OPPONENTS_FULL: Tuple[Dict[str, str], ...] = (
 
 M5_FORK_FAST_LABELS: Tuple[str, ...] = ("v5_randlock_anchor",)
 
-
-# Centralized Acceptance Gate Thresholds
-GATE_THRESHOLDS: Dict[str, Dict[str, Any]] = {
-    "seed": {
-        "early_farm_pct_min": 85.0,
-        "max_20_plus_min": 1.70,
-        "upg_farm_p1_min": 3.00,
-        "dfa_ref_wr_min": 35.0,
-    },
-    "fast": {
-        "early_farm_pct_min": 60.0,
-        "max_20_plus_min": 1.50,
-        "conv_ratio_min": 0.65,
-        "upg_farm_p1_min": 2.50,
-        "dfa_ref_wr_min": 60.0,
-        "r13_punisher_wr_min": 65.0,
-        "m3_v4_macro_v1_wr_min": 55.0,
-        "m3_c3_t128_fork25_wr_min": 50.0,
-        "m4_top4_mean_wr_min": 45.0,
-        "m4_top4_farmed_wr_min": 45.0,
-        "m5_v5_randlock_wr_min": 50.0,
-    },
-    "tier1_pass": {
-        "early_farm_pct_min": 75.0,
-        "farm_pct_min": 85.0,
-        "max_20_plus_min": 1.80,
-        "conv_ratio_min": 0.70,
-        "upg_farm_p1_min": 3.50,
-        "mean_first_20_round_r8_max": 8.50,
-        "peak_30_plus_r18_min": 0.80,
-        "dfa_ref_wr_min": 75.0,
-        "r13_punisher_wr_min": 75.0,
-        "gauntlet_macro_wr_min": 90.0,
-        "gauntlet_worst_bot_wr_min": 75.0,
-        "m3a_farmers_mean_wr_min": 65.0,
-        "m3b_rushers_mean_wr_min": 60.0,
-        "m4_mean_wr_min": 50.0,
-        "m4_farmed_wr_min": 50.0,
-        "m4_farmed_rate_min": 65.0,
-        "m4_max_abs_seat_skew_max": 8.0,
-        "m5_v5_randlock_wr_min": 55.0,
-        "m5_c3_t256_wr_min": 60.0,
-        "m5_mean_abs_seat_skew_max": 6.0,
-    },
-    "tier2_stretch": {
-        "early_farm_pct_min": 85.0,
-        "max_20_plus_min": 2.20,
-        "conv_ratio_min": 0.80,
-        "upg_farm_p1_min": 4.50,
-        "mean_first_20_round_r8_max": 7.50,
-        "peak_30_plus_r18_min": 1.50,
-        "peak_42_brf_r22_min": 0.50,
-        "farm_sell_to_defend_pct_min": 40.0,
-        "dfa_ref_wr_min": 85.0,
-        "r13_punisher_wr_min": 85.0,
-        "gauntlet_macro_wr_min": 95.0,
-        "m3a_farmers_mean_wr_min": 80.0,
-        "m3b_rushers_mean_wr_min": 75.0,
-        "m4_mean_wr_min": 60.0,
-        "m4_farmed_wr_min": 60.0,
-        "m4_farmed_rate_min": 80.0,
-        "m4_worst_member_wr_min": 45.0,
-        "m5_v5_randlock_wr_min": 65.0,
-        "m5_c3_t256_wr_min": 75.0,
-        "m5_r16_s6_ref_wr_min": 55.0,
-    },
+# Canonical `--tier fast` opponent subset (used to emit `pooled_fast_subset` inside `--tier full`
+# JSON outputs so fast-vs-full tail-drift comparisons are strictly apples-to-apples).
+FAST_SUBSET_OPPONENTS: Dict[str, Tuple[str, ...]] = {
+    "m1_self_play": ("self_play",),
+    "m2_bots": ("dfa_ref", "r13_punisher"),
+    "m3_v4": M3_FAST_LABELS,
+    "m4_v5": M4_V5_TOP4_LABELS,
+    "m5_forks": M5_FORK_FAST_LABELS,
 }
+
+
+# =============================================================================
+# Single-Source-of-Truth Acceptance Gate Thresholds & Specifications
+# =============================================================================
+# External Council Audit Defect #4 reconciliation:
+#   Both `evaluate_all_gates(...)` AND Markdown/JSON report table renderers consume
+#   these EXACT canonical dicts (`SEED_THRESHOLDS`, `FAST_THRESHOLDS`, `TIER1_THRESHOLDS`,
+#   `TIER2_THRESHOLDS`) via `GATE_SPECS`. Prior hand-written Markdown tables drifted on
+#   4 Tier-1 cells (`85/70` vs canonical `90/75` 10-Bot Gauntlet, `75` vs canonical `60`
+#   M5 `c3_t256_fork25`, and `8pp` vs canonical `6pp` M5 mean |seat_skew_pp|). The frozen
+#   evaluator values below are the single authoritative source of truth.
+
+SEED_THRESHOLDS: Dict[str, float] = {
+    "early_farm_pct_min": 85.0,
+    "max_20_plus_min": 1.70,
+    "upg_farm_p1_min": 3.00,
+    "dfa_ref_wr_min": 35.0,
+}
+
+FAST_THRESHOLDS: Dict[str, float] = {
+    "early_farm_pct_min": 60.0,
+    "max_20_plus_min": 1.50,
+    "conv_ratio_min": 0.65,
+    "upg_farm_p1_min": 2.50,
+    "dfa_ref_wr_min": 60.0,
+    "r13_punisher_wr_min": 65.0,
+    "m3_v4_macro_v1_wr_min": 55.0,
+    "m3_c3_t128_fork25_wr_min": 50.0,
+    "m4_top4_mean_wr_min": 45.0,
+    "m4_top4_farmed_wr_min": 45.0,
+    "m5_v5_randlock_wr_min": 50.0,
+}
+
+TIER1_THRESHOLDS: Dict[str, float] = {
+    "early_farm_pct_min": 75.0,
+    "farm_pct_min": 85.0,
+    "max_20_plus_min": 1.80,
+    "conv_ratio_min": 0.70,
+    "upg_farm_p1_min": 3.50,
+    "mean_first_20_round_r8_max": 8.50,
+    "peak_30_plus_r18_min": 0.80,
+    "dfa_ref_wr_min": 75.0,
+    "r13_punisher_wr_min": 75.0,
+    "gauntlet_macro_wr_min": 90.0,
+    "gauntlet_worst_bot_wr_min": 75.0,
+    "m3a_farmers_mean_wr_min": 65.0,
+    "m3b_rushers_mean_wr_min": 60.0,
+    "m4_mean_wr_min": 50.0,
+    "m4_farmed_wr_min": 50.0,
+    "m4_farmed_rate_min": 65.0,
+    "m4_max_abs_seat_skew_max": 8.0,
+    "m5_v5_randlock_wr_min": 55.0,
+    "m5_c3_t256_wr_min": 60.0,
+    "m5_mean_abs_seat_skew_max": 6.0,
+}
+
+TIER2_THRESHOLDS: Dict[str, float] = {
+    "early_farm_pct_min": 85.0,
+    "max_20_plus_min": 2.20,
+    "conv_ratio_min": 0.80,
+    "upg_farm_p1_min": 4.50,
+    "mean_first_20_round_r8_max": 7.50,
+    "peak_30_plus_r18_min": 1.50,
+    "peak_42_brf_r22_min": 0.50,
+    "farm_sell_to_defend_pct_min": 40.0,
+    "dfa_ref_wr_min": 85.0,
+    "r13_punisher_wr_min": 85.0,
+    "gauntlet_macro_wr_min": 95.0,
+    "m3a_farmers_mean_wr_min": 80.0,
+    "m3b_rushers_mean_wr_min": 75.0,
+    "m4_mean_wr_min": 60.0,
+    "m4_farmed_wr_min": 60.0,
+    "m4_farmed_rate_min": 80.0,
+    "m4_worst_member_wr_min": 45.0,
+    "m5_v5_randlock_wr_min": 65.0,
+    "m5_c3_t256_wr_min": 75.0,
+    "m5_r16_s6_ref_wr_min": 55.0,
+}
+
+# Backward-compatible unified mapping referencing the exact canonical dicts above
+GATE_THRESHOLDS: Dict[str, Dict[str, float]] = {
+    "seed": SEED_THRESHOLDS,
+    "fast": FAST_THRESHOLDS,
+    "tier1_pass": TIER1_THRESHOLDS,
+    "tier2_stretch": TIER2_THRESHOLDS,
+}
+
+# Gate block key (in report["gates"]) -> threshold dict key (in GATE_THRESHOLDS)
+GATE_BLOCK_TO_THRESHOLD_KEY: Dict[str, str] = {
+    "seed_gate": "seed",
+    "fast_stop_gate": "fast",
+    "tier1_pass": "tier1_pass",
+    "tier2_stretch": "tier2_stretch",
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class GateSpec:
+    key: str
+    name: str
+    op: str
+    unit: str = ""
+    allow_na_pass: bool = False
+
+
+GATE_SPECS: Dict[str, Tuple[GateSpec, ...]] = {
+    "seed": (
+        GateSpec("early_farm_pct_min", "M1 EarlyFarm% (<=R5)", ">=", "%"),
+        GateSpec("max_20_plus_min", "M1 Max 2-0+ Plantations/g", ">=", "/g"),
+        GateSpec("upg_farm_p1_min", "M1 UpgFarmP1/g", ">=", "/g"),
+        GateSpec("dfa_ref_wr_min", "M2 DfaRef (mode=26) WR%", ">=", "%"),
+    ),
+    "fast": (
+        GateSpec("early_farm_pct_min", "M1 EarlyFarm% (<=R5)", ">=", "%"),
+        GateSpec("max_20_plus_min", "M1 Max 2-0+ Plantations/g", ">=", "/g"),
+        GateSpec("conv_ratio_min", "M1 ConvRatio (anti-dummy)", ">=", ""),
+        GateSpec("upg_farm_p1_min", "M1 UpgFarmP1/g", ">=", "/g"),
+        GateSpec("dfa_ref_wr_min", "M2 DfaRef (mode=26) WR%", ">=", "%"),
+        GateSpec("r13_punisher_wr_min", "M2 R13Punisher (mode=32) WR%", ">=", "%"),
+        GateSpec("m3_v4_macro_v1_wr_min", "M3 vs v4_macro_v1 WR%", ">=", "%"),
+        GateSpec("m3_c3_t128_fork25_wr_min", "M3 vs c3_t128_fork25 WR%", ">=", "%"),
+        GateSpec("m4_top4_mean_wr_min", "M4 V5 Gauntlet Mean WR%", ">=", "%"),
+        GateSpec("m4_top4_farmed_wr_min", "M4 WR% | Farmed (2-0+ >= 1)", ">=", "%"),
+        GateSpec("m5_v5_randlock_wr_min", "M5 Fork vs v5_randlock WR%", ">=", "%"),
+    ),
+    "tier1_pass": (
+        GateSpec("early_farm_pct_min", "M1 EarlyFarm% (<=R5)", ">=", "%"),
+        GateSpec("farm_pct_min", "M1 Farm%", ">=", "%"),
+        GateSpec("max_20_plus_min", "M1 Max 2-0+ Plantations/g", ">=", "/g"),
+        GateSpec("conv_ratio_min", "M1 ConvRatio (anti-dummy)", ">=", ""),
+        GateSpec("upg_farm_p1_min", "M1 UpgFarmP1/g", ">=", "/g"),
+        GateSpec("mean_first_20_round_r8_max", "M1 Mean 1st 2-0 Round (R8+)", "<=", "R"),
+        GateSpec("peak_30_plus_r18_min", "M1 Peak 3-0+ Republics/g | R18+", ">=", "/g"),
+        GateSpec("dfa_ref_wr_min", "M2 DfaRef (mode=26) WR%", ">=", "%"),
+        GateSpec("r13_punisher_wr_min", "M2 R13Punisher (mode=32) WR%", ">=", "%"),
+        GateSpec("gauntlet_macro_wr_min", "M2 10-Bot Gauntlet Macro WR%", ">=", "%"),
+        GateSpec("gauntlet_worst_bot_wr_min", "M2 10-Bot Gauntlet Worst Bot WR%", ">=", "%"),
+        GateSpec("m3a_farmers_mean_wr_min", "M3a True V4 Farmers Mean WR%", ">=", "%"),
+        GateSpec("m3b_rushers_mean_wr_min", "M3b 0-Farm V4 Rushers Mean WR%", ">=", "%"),
+        GateSpec("m4_mean_wr_min", "M4 10-V5 Gauntlet Mean WR%", ">=", "%"),
+        GateSpec("m4_farmed_wr_min", "M4 WR% | Farmed (Max 2-0+ >= 1)", ">=", "%"),
+        GateSpec("m4_farmed_rate_min", "M4 Farmed Rate (Max 2-0+ >= 1)", ">=", "%"),
+        GateSpec("m4_max_abs_seat_skew_max", "M4 Max |seat_skew_pp|", "<=", "pp"),
+        GateSpec("m5_v5_randlock_wr_min", "M5 Fork vs v5_randlock_anchor WR%", ">=", "%"),
+        GateSpec("m5_c3_t256_wr_min", "M5 Fork vs c3_t256_fork25 WR%", ">=", "%"),
+        GateSpec("m5_mean_abs_seat_skew_max", "M5 Mean |seat_skew_pp|", "<=", "pp"),
+    ),
+    "tier2_stretch": (
+        GateSpec("early_farm_pct_min", "M1 EarlyFarm% (<=R5)", ">=", "%"),
+        GateSpec("max_20_plus_min", "M1 Max 2-0+ Plantations/g", ">=", "/g"),
+        GateSpec("conv_ratio_min", "M1 ConvRatio (anti-dummy)", ">=", ""),
+        GateSpec("upg_farm_p1_min", "M1 UpgFarmP1/g", ">=", "/g"),
+        GateSpec("mean_first_20_round_r8_max", "M1 Mean 1st 2-0 Round (R8+)", "<=", "R"),
+        GateSpec("peak_30_plus_r18_min", "M1 Peak 3-0+ Republics/g | R18+", ">=", "/g"),
+        GateSpec("peak_42_brf_r22_min", "M1 Peak 4-2 BRFs/g | R22+", ">=", "/g"),
+        GateSpec("farm_sell_to_defend_pct_min", "M1 Farm-Sell-to-Defend%", ">=", "%", allow_na_pass=False),
+        GateSpec("dfa_ref_wr_min", "M2 DfaRef (mode=26) WR%", ">=", "%"),
+        GateSpec("r13_punisher_wr_min", "M2 R13Punisher (mode=32) WR%", ">=", "%"),
+        GateSpec("gauntlet_macro_wr_min", "M2 10-Bot Gauntlet Macro WR%", ">=", "%"),
+        GateSpec("m3a_farmers_mean_wr_min", "M3a True V4 Farmers Mean WR%", ">=", "%"),
+        GateSpec("m3b_rushers_mean_wr_min", "M3b 0-Farm V4 Rushers Mean WR%", ">=", "%"),
+        GateSpec("m4_mean_wr_min", "M4 10-V5 Gauntlet Mean WR%", ">=", "%"),
+        GateSpec("m4_farmed_wr_min", "M4 WR% | Farmed (Max 2-0+ >= 1)", ">=", "%"),
+        GateSpec("m4_farmed_rate_min", "M4 Farmed Rate (Max 2-0+ >= 1)", ">=", "%"),
+        GateSpec("m4_worst_member_wr_min", "M4 Worst Member WR%", ">=", "%"),
+        GateSpec("m5_v5_randlock_wr_min", "M5 Fork vs v5_randlock_anchor WR%", ">=", "%"),
+        GateSpec("m5_c3_t256_wr_min", "M5 Fork vs c3_t256_fork25 WR%", ">=", "%"),
+        GateSpec("m5_r16_s6_ref_wr_min", "M5 Fork vs r16_s6_counter_b (ref) WR%", ">=", "%"),
+    ),
+}
+
+
+def format_gate_target(op: str, threshold: float, unit: str = "") -> str:
+    """Single canonical formatter for gate target strings in Markdown/JSON reports."""
+    return f"{op} {round(float(threshold), 3)}{unit}"
+
+
+def render_gate_thresholds_table_md(tier_key: str) -> str:
+    """Renders the canonical Markdown threshold table directly from `GATE_SPECS` + `GATE_THRESHOLDS`."""
+    if tier_key not in GATE_SPECS or tier_key not in GATE_THRESHOLDS:
+        raise KeyError(f"Unknown gate tier_key={tier_key!r}")
+    th = GATE_THRESHOLDS[tier_key]
+    lines = [
+        "| # | Gate | Key | Target |",
+        "| ---: | :--- | :--- | ---: |",
+    ]
+    for idx, spec in enumerate(GATE_SPECS[tier_key], start=1):
+        tgt = format_gate_target(spec.op, th[spec.key], spec.unit)
+        gname_md = spec.name.replace("|", "\\|")
+        lines.append(f"| {idx} | {gname_md} | `{spec.key}` | `{tgt}` |")
+    return "\n".join(lines) + "\n"
+
+
+def build_pooled_fast_subset_summary(
+    *,
+    st_sp: GameTelemetryStore,
+    st_dfa: GameTelemetryStore,
+    st_r13: GameTelemetryStore,
+    m3_stores_by_label: Mapping[str, GameTelemetryStore],
+    m4_stores_by_label: Mapping[str, GameTelemetryStore],
+    res_dfa: Mapping[str, Any],
+    res_r13: Mapping[str, Any],
+    m3_matches: Mapping[str, Mapping[str, Any]],
+    m4_matches: Mapping[str, Mapping[str, Any]],
+    m5_opponents: Mapping[str, Mapping[str, Any]],
+    bias_info: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Computes the exact `--tier fast` opponent-subset summary block inside a `--tier full` run:
+      - Full-game telemetry strictly over:
+          M1 Self-Play + M2 (DfaRef, R13Punisher) + M3 (`v4_macro_v1`, `c3_t128_fork25`) +
+          M4 top-4 (`exp_r17a_self`, `r17_s4_jugg_macro`, `r17_s2_jugg_def`, `r17_s3_tempo_jugg`)
+      - Late-game fork subset strictly over M5 (`v5_randlock_anchor`).
+    """
+    fast_full_stores: List[GameTelemetryStore] = [st_dfa, st_r13, st_sp]
+    per_matchup_telems: List[Dict[str, Any]] = [
+        summarize_telemetry(st_dfa),
+        summarize_telemetry(st_r13),
+        summarize_telemetry(st_sp),
+    ]
+
+    for lbl in M3_FAST_LABELS:
+        if lbl in m3_stores_by_label:
+            fast_full_stores.append(m3_stores_by_label[lbl])
+            per_matchup_telems.append(summarize_telemetry(m3_stores_by_label[lbl]))
+
+    m4_fast_stores: List[GameTelemetryStore] = []
+    m4_fast_scores: Dict[str, float] = {}
+    for lbl in M4_V5_TOP4_LABELS:
+        if lbl in m4_stores_by_label:
+            m4_fast_stores.append(m4_stores_by_label[lbl])
+            fast_full_stores.append(m4_stores_by_label[lbl])
+            per_matchup_telems.append(summarize_telemetry(m4_stores_by_label[lbl]))
+        if lbl in m4_matches and m4_matches[lbl].get("score_pct") is not None:
+            m4_fast_scores[lbl] = float(m4_matches[lbl]["score_pct"])
+
+    cat_fast = GameTelemetryStore.concat(fast_full_stores)
+    fast_telem = summarize_telemetry(cat_fast, bias_info=bias_info)
+
+    # Equal-weight (1/9 per matchup) diagnostic means matching `--tier fast`'s uniform 100g/matchup weighting
+    valid_mt = [t for t in per_matchup_telems if int(t.get("games", 0)) > 0]
+    equal_means: Dict[str, Optional[float]] = {}
+    for fld in ("early_farm_pct", "farm_pct", "max_20_plus", "conv_ratio", "upg_farm_p1", "avg_round"):
+        vals = [float(t[fld]) for t in valid_mt if t.get(fld) is not None]
+        equal_means[fld] = round(float(np.mean(vals)), 3) if vals else None
+
+    cat_m4_fast = GameTelemetryStore.concat(m4_fast_stores)
+    worst_m4_lbl = min(m4_fast_scores.keys(), key=lambda k: m4_fast_scores[k]) if m4_fast_scores else None
+
+    m5_fast_block: Dict[str, Any] = {}
+    for lbl in M5_FORK_FAST_LABELS:
+        if lbl in m5_opponents:
+            rec = m5_opponents[lbl]
+            m5_fast_block[lbl] = {
+                "score_pct": rec.get("score_pct"),
+                "wdl": rec.get("wdl"),
+                "games": rec.get("games"),
+                "seat_skew_pp": rec.get("seat_skew_pp"),
+                "telemetry": rec.get("telemetry"),
+            }
+
+    return {
+        "subset_tier": "fast",
+        "opponent_subset": {k: list(v) for k, v in FAST_SUBSET_OPPONENTS.items()},
+        "full_game_matchups": len(valid_mt),
+        "games": int(fast_telem.get("games", 0)),
+        "telemetry": fast_telem,
+        "equal_matchup_weighted_means": equal_means,
+        "m2_bot_combat": {
+            "dfa_ref_wr_pct": res_dfa.get("wr_pct"),
+            "r13_punisher_wr_pct": res_r13.get("wr_pct"),
+        },
+        "m3_v4_suite": {
+            lbl: m3_matches[lbl].get("score_pct")
+            for lbl in M3_FAST_LABELS
+            if lbl in m3_matches
+        },
+        "m4_v5_top4": {
+            "num_members": len(m4_fast_scores),
+            "members": list(m4_fast_scores.keys()),
+            "mean_score_pct": round(float(np.mean(list(m4_fast_scores.values()))), 2) if m4_fast_scores else None,
+            "worst_member": worst_m4_lbl,
+            "worst_member_score_pct": m4_fast_scores[worst_m4_lbl] if worst_m4_lbl is not None else None,
+            "pooled_telemetry": summarize_telemetry(cat_m4_fast),
+            "pooled_farmed_vs_zero_farm": summarize_farmed_vs_zero_farm(cat_m4_fast),
+        },
+        "m5_late_forks": m5_fast_block,
+    }
 
 
 # =============================================================================
@@ -2683,14 +2914,17 @@ def _check_gate(
     unit: str = "",
     note: str = "",
     allow_na_pass: bool = False,
+    key: str = "",
 ) -> Dict[str, Any]:
     if actual is None:
         return {
+            "key": key,
             "name": name,
             "actual": None,
-            "threshold": threshold,
+            "threshold": round(float(threshold), 3),
             "op": op,
             "unit": unit,
+            "target_str": format_gate_target(op, threshold, unit),
             "status": "N/A",
             "passed": bool(allow_na_pass),
             "note": note or "metric unavailable (0 qualifying games/events)",
@@ -2702,15 +2936,38 @@ def _check_gate(
     else:
         raise ValueError(f"Unsupported gate op: {op}")
     return {
+        "key": key,
         "name": name,
         "actual": round(float(actual), 3),
         "threshold": round(float(threshold), 3),
         "op": op,
         "unit": unit,
+        "target_str": format_gate_target(op, threshold, unit),
         "status": "PASS" if ok else "FAIL",
         "passed": bool(ok),
         "note": note,
     }
+
+
+def _evaluate_gate_specs(
+    tier_key: str,
+    actuals: Mapping[str, Optional[float]],
+) -> Dict[str, Any]:
+    """Evaluates every `GateSpec` for `tier_key` strictly from `GATE_THRESHOLDS[tier_key]`."""
+    th = GATE_THRESHOLDS[tier_key]
+    checks = [
+        _check_gate(
+            spec.name,
+            actuals.get(spec.key),
+            th[spec.key],
+            spec.op,
+            spec.unit,
+            allow_na_pass=spec.allow_na_pass,
+            key=spec.key,
+        )
+        for spec in GATE_SPECS[tier_key]
+    ]
+    return _pack_gate_block(checks)
 
 
 def _pack_gate_block(checks: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -2740,123 +2997,98 @@ def evaluate_all_gates(
     gaunt = m2.get("gauntlet_10bot")
 
     gates_out: Dict[str, Any] = {}
+    active_thresholds: Dict[str, Dict[str, float]] = {}
 
     # 1. Seed Gate (always evaluated as baseline sanity)
-    t_seed = GATE_THRESHOLDS["seed"]
-    seed_checks = [
-        _check_gate("M1 EarlyFarm% (<=R5)", m1.get("early_farm_pct"), t_seed["early_farm_pct_min"], ">=", "%"),
-        _check_gate("M1 Max 2-0+ Plantations/g", m1.get("max_20_plus"), t_seed["max_20_plus_min"], ">=", "/g"),
-        _check_gate("M1 UpgFarmP1/g", m1.get("upg_farm_p1"), t_seed["upg_farm_p1_min"], ">=", "/g"),
-        _check_gate("M2 DfaRef (mode=26) WR%", dfa_wr, t_seed["dfa_ref_wr_min"], ">=", "%"),
-    ]
-    gates_out["seed_gate"] = _pack_gate_block(seed_checks)
+    seed_actuals: Dict[str, Optional[float]] = {
+        "early_farm_pct_min": m1.get("early_farm_pct"),
+        "max_20_plus_min": m1.get("max_20_plus"),
+        "upg_farm_p1_min": m1.get("upg_farm_p1"),
+        "dfa_ref_wr_min": dfa_wr,
+    }
+    gates_out["seed_gate"] = _evaluate_gate_specs("seed", seed_actuals)
+    active_thresholds["seed"] = dict(SEED_THRESHOLDS)
 
     # 2. Fast Stop-Gate (evaluated on fast & full)
     if tier in ("fast", "full"):
-        t_fast = GATE_THRESHOLDS["fast"]
         m3_matches = m3.get("matches") or {}
-        v4_macro_wr = m3_matches.get("v4_macro_v1", {}).get("score_pct")
-        c3_t128_wr = m3_matches.get("c3_t128_fork25", {}).get("score_pct")
-        m4_mean_wr = m4.get("mean_score_pct")
-        m4_farmed_wr = (m4.get("pooled_farmed_vs_zero_farm") or {}).get("farmed", {}).get("wr_pct")
-        m5_randlock_wr = (m5.get("opponents") or {}).get("v5_randlock_anchor", {}).get("score_pct")
-
-        fast_checks = [
-            _check_gate("M1 EarlyFarm% (<=R5)", m1.get("early_farm_pct"), t_fast["early_farm_pct_min"], ">=", "%"),
-            _check_gate("M1 Max 2-0+ Plantations/g", m1.get("max_20_plus"), t_fast["max_20_plus_min"], ">=", "/g"),
-            _check_gate("M1 ConvRatio (anti-dummy)", m1.get("conv_ratio"), t_fast["conv_ratio_min"], ">="),
-            _check_gate("M1 UpgFarmP1/g", m1.get("upg_farm_p1"), t_fast["upg_farm_p1_min"], ">=", "/g"),
-            _check_gate("M2 DfaRef (mode=26) WR%", dfa_wr, t_fast["dfa_ref_wr_min"], ">=", "%"),
-            _check_gate("M2 R13Punisher (mode=32) WR%", r13_wr, t_fast["r13_punisher_wr_min"], ">=", "%"),
-            _check_gate("M3 vs v4_macro_v1 WR%", v4_macro_wr, t_fast["m3_v4_macro_v1_wr_min"], ">=", "%"),
-            _check_gate("M3 vs c3_t128_fork25 WR%", c3_t128_wr, t_fast["m3_c3_t128_fork25_wr_min"], ">=", "%"),
-            _check_gate("M4 V5 Gauntlet Mean WR%", m4_mean_wr, t_fast["m4_top4_mean_wr_min"], ">=", "%"),
-            _check_gate("M4 WR% | Farmed (2-0+ >= 1)", m4_farmed_wr, t_fast["m4_top4_farmed_wr_min"], ">=", "%"),
-            _check_gate("M5 Fork vs v5_randlock WR%", m5_randlock_wr, t_fast["m5_v5_randlock_wr_min"], ">=", "%"),
-        ]
-        gates_out["fast_stop_gate"] = _pack_gate_block(fast_checks)
+        fast_actuals: Dict[str, Optional[float]] = {
+            "early_farm_pct_min": m1.get("early_farm_pct"),
+            "max_20_plus_min": m1.get("max_20_plus"),
+            "conv_ratio_min": m1.get("conv_ratio"),
+            "upg_farm_p1_min": m1.get("upg_farm_p1"),
+            "dfa_ref_wr_min": dfa_wr,
+            "r13_punisher_wr_min": r13_wr,
+            "m3_v4_macro_v1_wr_min": m3_matches.get("v4_macro_v1", {}).get("score_pct"),
+            "m3_c3_t128_fork25_wr_min": m3_matches.get("c3_t128_fork25", {}).get("score_pct"),
+            "m4_top4_mean_wr_min": m4.get("mean_score_pct"),
+            "m4_top4_farmed_wr_min": (m4.get("pooled_farmed_vs_zero_farm") or {}).get("farmed", {}).get("wr_pct"),
+            "m5_v5_randlock_wr_min": (m5.get("opponents") or {}).get("v5_randlock_anchor", {}).get("score_pct"),
+        }
+        gates_out["fast_stop_gate"] = _evaluate_gate_specs("fast", fast_actuals)
+        active_thresholds["fast"] = dict(FAST_THRESHOLDS)
 
     # 3. Official Tier-1 PASS & Tier-2 STRETCH Gates (full audit)
     if tier == "full":
-        t1 = GATE_THRESHOLDS["tier1_pass"]
-        t2 = GATE_THRESHOLDS["tier2_stretch"]
-
-        m3a_mean = m3.get("v4_farmers_mean_score_pct")
-        m3b_mean = m3.get("v4_rushers_mean_score_pct")
-        m4_mean = m4.get("mean_score_pct")
-        m4_worst = m4.get("worst_member_score_pct")
         m4_farmed_block = (m4.get("pooled_farmed_vs_zero_farm") or {}).get("farmed", {})
-        m4_farmed_wr = m4_farmed_block.get("wr_pct")
-        m4_farmed_rate = m4_farmed_block.get("share_pct")
-        m4_max_skew = m4.get("max_abs_seat_skew_pp")
-
         m5_ops = m5.get("opponents") or {}
-        m5_rand_wr = m5_ops.get("v5_randlock_anchor", {}).get("score_pct")
-        m5_c3_wr = m5_ops.get("c3_t256_fork25", {}).get("score_pct")
-        m5_r16_wr = m5_ops.get("r16_s6_counter_b", {}).get("score_pct")
-        m5_mean_skew = m5.get("mean_abs_seat_skew_pp")
-
         g_macro = gaunt.get("macro_wr_pct") if gaunt else None
         g_worst = gaunt.get("worst_bot_wr_pct") if gaunt else None
 
-        t1_checks = [
-            _check_gate("M1 EarlyFarm% (<=R5)", m1.get("early_farm_pct"), t1["early_farm_pct_min"], ">=", "%"),
-            _check_gate("M1 Farm%", m1.get("farm_pct"), t1["farm_pct_min"], ">=", "%"),
-            _check_gate("M1 Max 2-0+ Plantations/g", m1.get("max_20_plus"), t1["max_20_plus_min"], ">=", "/g"),
-            _check_gate("M1 ConvRatio (anti-dummy)", m1.get("conv_ratio"), t1["conv_ratio_min"], ">="),
-            _check_gate("M1 UpgFarmP1/g", m1.get("upg_farm_p1"), t1["upg_farm_p1_min"], ">=", "/g"),
-            _check_gate("M1 Mean 1st 2-0 Round (R8+)", m1.get("mean_first_20_round_r8"), t1["mean_first_20_round_r8_max"], "<=", "R"),
-            _check_gate("M1 Peak 3-0+ Republics/g | R18+", m1.get("peak_30_plus_r18"), t1["peak_30_plus_r18_min"], ">=", "/g"),
-            _check_gate("M2 DfaRef (mode=26) WR%", dfa_wr, t1["dfa_ref_wr_min"], ">=", "%"),
-            _check_gate("M2 R13Punisher (mode=32) WR%", r13_wr, t1["r13_punisher_wr_min"], ">=", "%"),
-            _check_gate("M2 10-Bot Gauntlet Macro WR%", g_macro, t1["gauntlet_macro_wr_min"], ">=", "%"),
-            _check_gate("M2 10-Bot Gauntlet Worst Bot WR%", g_worst, t1["gauntlet_worst_bot_wr_min"], ">=", "%"),
-            _check_gate("M3a True V4 Farmers Mean WR%", m3a_mean, t1["m3a_farmers_mean_wr_min"], ">=", "%"),
-            _check_gate("M3b 0-Farm V4 Rushers Mean WR%", m3b_mean, t1["m3b_rushers_mean_wr_min"], ">=", "%"),
-            _check_gate("M4 10-V5 Gauntlet Mean WR%", m4_mean, t1["m4_mean_wr_min"], ">=", "%"),
-            _check_gate("M4 WR% | Farmed (Max 2-0+ >= 1)", m4_farmed_wr, t1["m4_farmed_wr_min"], ">=", "%"),
-            _check_gate("M4 Farmed Rate (Max 2-0+ >= 1)", m4_farmed_rate, t1["m4_farmed_rate_min"], ">=", "%"),
-            _check_gate("M4 Max |seat_skew_pp|", m4_max_skew, t1["m4_max_abs_seat_skew_max"], "<=", "pp"),
-            _check_gate("M5 Fork vs v5_randlock_anchor WR%", m5_rand_wr, t1["m5_v5_randlock_wr_min"], ">=", "%"),
-            _check_gate("M5 Fork vs c3_t256_fork25 WR%", m5_c3_wr, t1["m5_c3_t256_wr_min"], ">=", "%"),
-            _check_gate("M5 Mean |seat_skew_pp|", m5_mean_skew, t1["m5_mean_abs_seat_skew_max"], "<=", "pp"),
-        ]
-        gates_out["tier1_pass"] = _pack_gate_block(t1_checks)
+        t1_actuals: Dict[str, Optional[float]] = {
+            "early_farm_pct_min": m1.get("early_farm_pct"),
+            "farm_pct_min": m1.get("farm_pct"),
+            "max_20_plus_min": m1.get("max_20_plus"),
+            "conv_ratio_min": m1.get("conv_ratio"),
+            "upg_farm_p1_min": m1.get("upg_farm_p1"),
+            "mean_first_20_round_r8_max": m1.get("mean_first_20_round_r8"),
+            "peak_30_plus_r18_min": m1.get("peak_30_plus_r18"),
+            "dfa_ref_wr_min": dfa_wr,
+            "r13_punisher_wr_min": r13_wr,
+            "gauntlet_macro_wr_min": g_macro,
+            "gauntlet_worst_bot_wr_min": g_worst,
+            "m3a_farmers_mean_wr_min": m3.get("v4_farmers_mean_score_pct"),
+            "m3b_rushers_mean_wr_min": m3.get("v4_rushers_mean_score_pct"),
+            "m4_mean_wr_min": m4.get("mean_score_pct"),
+            "m4_farmed_wr_min": m4_farmed_block.get("wr_pct"),
+            "m4_farmed_rate_min": m4_farmed_block.get("share_pct"),
+            "m4_max_abs_seat_skew_max": m4.get("max_abs_seat_skew_pp"),
+            "m5_v5_randlock_wr_min": m5_ops.get("v5_randlock_anchor", {}).get("score_pct"),
+            "m5_c3_t256_wr_min": m5_ops.get("c3_t256_fork25", {}).get("score_pct"),
+            "m5_mean_abs_seat_skew_max": m5.get("mean_abs_seat_skew_pp"),
+        }
+        gates_out["tier1_pass"] = _evaluate_gate_specs("tier1_pass", t1_actuals)
+        active_thresholds["tier1_pass"] = dict(TIER1_THRESHOLDS)
 
-        t2_checks = [
-            _check_gate("M1 EarlyFarm% (<=R5)", m1.get("early_farm_pct"), t2["early_farm_pct_min"], ">=", "%"),
-            _check_gate("M1 Max 2-0+ Plantations/g", m1.get("max_20_plus"), t2["max_20_plus_min"], ">=", "/g"),
-            _check_gate("M1 ConvRatio (anti-dummy)", m1.get("conv_ratio"), t2["conv_ratio_min"], ">="),
-            _check_gate("M1 UpgFarmP1/g", m1.get("upg_farm_p1"), t2["upg_farm_p1_min"], ">=", "/g"),
-            _check_gate("M1 Mean 1st 2-0 Round (R8+)", m1.get("mean_first_20_round_r8"), t2["mean_first_20_round_r8_max"], "<=", "R"),
-            _check_gate("M1 Peak 3-0+ Republics/g | R18+", m1.get("peak_30_plus_r18"), t2["peak_30_plus_r18_min"], ">=", "/g"),
-            _check_gate("M1 Peak 4-2 BRFs/g | R22+", m1.get("peak_42_brf_r22"), t2["peak_42_brf_r22_min"], ">=", "/g"),
-            _check_gate(
-                "M1 Farm-Sell-to-Defend%",
-                m1.get("farm_sell_to_defend_pct"),
-                t2["farm_sell_to_defend_pct_min"],
-                ">=",
-                "%",
-                allow_na_pass=False,
-            ),
-            _check_gate("M2 DfaRef (mode=26) WR%", dfa_wr, t2["dfa_ref_wr_min"], ">=", "%"),
-            _check_gate("M2 R13Punisher (mode=32) WR%", r13_wr, t2["r13_punisher_wr_min"], ">=", "%"),
-            _check_gate("M2 10-Bot Gauntlet Macro WR%", g_macro, t2["gauntlet_macro_wr_min"], ">=", "%"),
-            _check_gate("M3a True V4 Farmers Mean WR%", m3a_mean, t2["m3a_farmers_mean_wr_min"], ">=", "%"),
-            _check_gate("M3b 0-Farm V4 Rushers Mean WR%", m3b_mean, t2["m3b_rushers_mean_wr_min"], ">=", "%"),
-            _check_gate("M4 10-V5 Gauntlet Mean WR%", m4_mean, t2["m4_mean_wr_min"], ">=", "%"),
-            _check_gate("M4 WR% | Farmed (Max 2-0+ >= 1)", m4_farmed_wr, t2["m4_farmed_wr_min"], ">=", "%"),
-            _check_gate("M4 Farmed Rate (Max 2-0+ >= 1)", m4_farmed_rate, t2["m4_farmed_rate_min"], ">=", "%"),
-            _check_gate("M4 Worst Member WR%", m4_worst, t2["m4_worst_member_wr_min"], ">=", "%"),
-            _check_gate("M5 Fork vs v5_randlock_anchor WR%", m5_rand_wr, t2["m5_v5_randlock_wr_min"], ">=", "%"),
-            _check_gate("M5 Fork vs c3_t256_fork25 WR%", m5_c3_wr, t2["m5_c3_t256_wr_min"], ">=", "%"),
-            _check_gate("M5 Fork vs r16_s6_counter_b (ref) WR%", m5_r16_wr, t2["m5_r16_s6_ref_wr_min"], ">=", "%"),
-        ]
-        gates_out["tier2_stretch"] = _pack_gate_block(t2_checks)
+        t2_actuals: Dict[str, Optional[float]] = {
+            "early_farm_pct_min": m1.get("early_farm_pct"),
+            "max_20_plus_min": m1.get("max_20_plus"),
+            "conv_ratio_min": m1.get("conv_ratio"),
+            "upg_farm_p1_min": m1.get("upg_farm_p1"),
+            "mean_first_20_round_r8_max": m1.get("mean_first_20_round_r8"),
+            "peak_30_plus_r18_min": m1.get("peak_30_plus_r18"),
+            "peak_42_brf_r22_min": m1.get("peak_42_brf_r22"),
+            "farm_sell_to_defend_pct_min": m1.get("farm_sell_to_defend_pct"),
+            "dfa_ref_wr_min": dfa_wr,
+            "r13_punisher_wr_min": r13_wr,
+            "gauntlet_macro_wr_min": g_macro,
+            "m3a_farmers_mean_wr_min": m3.get("v4_farmers_mean_score_pct"),
+            "m3b_rushers_mean_wr_min": m3.get("v4_rushers_mean_score_pct"),
+            "m4_mean_wr_min": m4.get("mean_score_pct"),
+            "m4_farmed_wr_min": m4_farmed_block.get("wr_pct"),
+            "m4_farmed_rate_min": m4_farmed_block.get("share_pct"),
+            "m4_worst_member_wr_min": m4.get("worst_member_score_pct"),
+            "m5_v5_randlock_wr_min": m5_ops.get("v5_randlock_anchor", {}).get("score_pct"),
+            "m5_c3_t256_wr_min": m5_ops.get("c3_t256_fork25", {}).get("score_pct"),
+            "m5_r16_s6_ref_wr_min": m5_ops.get("r16_s6_counter_b", {}).get("score_pct"),
+        }
+        gates_out["tier2_stretch"] = _evaluate_gate_specs("tier2_stretch", t2_actuals)
+        active_thresholds["tier2_stretch"] = dict(TIER2_THRESHOLDS)
 
     primary_key = {"seed": "seed_gate", "fast": "fast_stop_gate", "full": "tier1_pass"}[tier]
     gates_out["primary_gate_key"] = primary_key
     gates_out["primary_passed"] = bool(gates_out[primary_key]["passed"])
+    gates_out["thresholds"] = active_thresholds
     return gates_out
 
 
@@ -2902,7 +3134,7 @@ def render_markdown_scorecard(report: Dict[str, Any]) -> str:
     )
     lines.append("")
 
-    # Gate Verdict Summary
+    # Gate Verdict Summary (targets rendered directly from single-source-of-truth GATE_THRESHOLDS)
     lines.append("## Acceptance Gate Verdict")
     lines.append("")
     for gkey, gtitle in (
@@ -2914,6 +3146,8 @@ def render_markdown_scorecard(report: Dict[str, Any]) -> str:
         if gkey not in gates:
             continue
         gb = gates[gkey]
+        th_key = GATE_BLOCK_TO_THRESHOLD_KEY[gkey]
+        th_map = GATE_THRESHOLDS[th_key]
         badge = "PASS" if gb["passed"] else "FAIL"
         lines.append(f"### {gtitle}: **{badge}** (`{gb['passed_count']}/{gb['total_count']}` passed)")
         lines.append("")
@@ -2921,7 +3155,9 @@ def render_markdown_scorecard(report: Dict[str, Any]) -> str:
         lines.append("| :--- | ---: | ---: | :---: |")
         for c in gb["checks"]:
             act_s = f"{c['actual']}{c['unit']}" if c["actual"] is not None else "N/A"
-            tgt_s = f"{c['op']} {c['threshold']}{c['unit']}"
+            ckey = c.get("key")
+            canonical_th = th_map[ckey] if (ckey and ckey in th_map) else c["threshold"]
+            tgt_s = format_gate_target(c["op"], canonical_th, c["unit"])
             gname_md = str(c["name"]).replace("|", "\\|")
             lines.append(f"| {gname_md} | {act_s} | {tgt_s} | **{c['status']}** |")
         lines.append("")
@@ -2941,6 +3177,8 @@ def render_markdown_scorecard(report: Dict[str, Any]) -> str:
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |"
     )
     m1_rows: List[Tuple[str, Dict[str, Any]]] = [("Pooled Full Games", m1p)]
+    if isinstance(m1_all.get("pooled_fast_subset"), Mapping):
+        m1_rows.append(("Pooled Fast Subset", dict(m1_all["pooled_fast_subset"])))
     for k_mod, v_mod in (m1_all.get("by_module") or {}).items():
         m1_rows.append((k_mod, v_mod))
     for r_label, t in m1_rows:
@@ -3399,6 +3637,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # M3: Split Offside V4 Suite (fast / full)
     # =========================================================================
     m3_out: Optional[Dict[str, Any]] = None
+    m3_stores_by_label: Dict[str, GameTelemetryStore] = {}
     v4_model_cache: Dict[str, Any] = {}
     if tier in ("fast", "full"):
         all_v4_specs = list(M3A_V4_FARMERS) + list(M3B_V4_RUSHERS)
@@ -3447,6 +3686,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             r_v4["group"] = spec["group"]
             r_v4["opp_path"] = str(vp)
             m3_matches[spec["label"]] = r_v4
+            m3_stores_by_label[spec["label"]] = st_v4
             full_game_stores.append(st_v4)
             module_stores["M3_V4"].append(st_v4)
 
@@ -3475,6 +3715,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # M4: Curated Offside 0-Farm V5 Gauntlet (fast Top-4 / full 10-Member)
     # =========================================================================
     m4_out: Optional[Dict[str, Any]] = None
+    m4_stores_by_label: Dict[str, GameTelemetryStore] = {}
     v5_opp_cache: Dict[str, LoadedV5Policy] = {}
     if tier in ("fast", "full"):
         active_m4_specs = (
@@ -3519,6 +3760,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             r_m4["opp_path"] = opp_pol.meta["path"]
             m4_matches[spec["label"]] = r_m4
+            m4_stores_by_label[spec["label"]] = st_m4
             m4_stores.append(st_m4)
             full_game_stores.append(st_m4)
             module_stores["M4_V5_Gauntlet"].append(st_m4)
@@ -3682,6 +3924,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "self_play": res_sp,
         "by_module": by_module_telem,
     }
+    pooled_fast_subset: Optional[Dict[str, Any]] = None
+    if tier == "full":
+        pooled_fast_subset = build_pooled_fast_subset_summary(
+            st_sp=st_sp,
+            st_dfa=st_dfa,
+            st_r13=st_r13,
+            m3_stores_by_label=m3_stores_by_label,
+            m4_stores_by_label=m4_stores_by_label,
+            res_dfa=res_dfa,
+            res_r13=res_r13,
+            m3_matches=(m3_out or {}).get("matches") or {},
+            m4_matches=(m4_out or {}).get("matches") or {},
+            m5_opponents=(m5_out or {}).get("opponents") or {},
+            bias_info=bias_info,
+        )
+        m1_out["pooled_fast_subset"] = pooled_fast_subset["telemetry"]
 
     modules: Dict[str, Any] = {
         "m1_farming_telemetry": m1_out,
@@ -3733,6 +3991,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "gates": gates,
         "modules": modules,
     }
+    if pooled_fast_subset is not None:
+        report["pooled_fast_subset"] = pooled_fast_subset
 
     md = render_markdown_scorecard(report)
     if args.out_json:

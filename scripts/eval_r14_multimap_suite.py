@@ -75,6 +75,7 @@ from rl.map_partitions import (
     HELD_OUT_OOD9_SET,
     HOME_MAP,
     OOD25,
+    TRAIN_R14,
     resolve_map_paths,
 )
 from rl.train_spatial import (
@@ -123,7 +124,7 @@ from scripts.eval_v5_scoreboard import (
 # =============================================================================
 
 DEFAULT_SUITES: Tuple[str, ...] = ("ood9", "dfa_ref", "gauntlet", "v4_heldout", "forks")
-ALL_VALID_SUITES: Tuple[str, ...] = DEFAULT_SUITES + ("ood_ext", "ood25")
+ALL_VALID_SUITES: Tuple[str, ...] = DEFAULT_SUITES + ("ood_ext", "ood25", "train_r14")
 
 OFFSIDE_MAP = resolve_map_paths([HOME_MAP])[0]
 DEFAULT_FORK_ARCHIVE = "data/fork_archives/offside_v2026_4_r16_28_eval.btdbarch"
@@ -151,6 +152,9 @@ OOD_EXT_MAPS: List[Dict[str, Any]] = _build_map_entries(HELD_OUT_EXTENDED, "held
 
 # Full 25-map strictly held-out OOD25 benchmark (HELD_OUT_OOD9 + HELD_OUT_BP + HELD_OUT_EXTENDED)
 OOD25_MAPS: List[Dict[str, Any]] = _build_map_entries(OOD25, "held_out_ood25")
+
+# Canonical 16-map in-pool TRAIN_R14 suite (sourced directly from rl.map_partitions)
+TRAIN_R14_MAPS: List[Dict[str, Any]] = _build_map_entries(TRAIN_R14, "train_r14")
 
 OOD_BOTS: List[Tuple[str, int]] = [
     ("Grandmaster", 21),
@@ -889,6 +893,12 @@ def eval_subject_vs_bot_single_map(
     rounds = np.zeros((int(n_games),), dtype=np.int32)
     max_farms = np.zeros((int(n_games),), dtype=np.int32)
     max_20 = np.zeros((int(n_games),), dtype=np.int32)
+    peak_30_plus = np.zeros((int(n_games),), dtype=np.int32)
+    peak_42_brf = np.zeros((int(n_games),), dtype=np.int32)
+    brf_40_plus = np.zeros((int(n_games),), dtype=np.int32)
+    has_ace = np.zeros((int(n_games),), dtype=np.bool_)
+    gz_per_g_arr = np.zeros((int(n_games),), dtype=np.int32)
+    smfc_per_g_arr = np.zeros((int(n_games),), dtype=np.int32)
     upg_farm_p1 = np.zeros((int(n_games),), dtype=np.int32)
 
     max_steps = (max_ticks // max(frame_skip, 1)) + 16
@@ -915,6 +925,14 @@ def eval_subject_vs_bot_single_map(
 
         c_max_farms = np.zeros(eff_batch, dtype=np.int32)
         c_max_20 = np.zeros(eff_batch, dtype=np.int32)
+        c_max_30 = np.zeros(eff_batch, dtype=np.int32)
+        c_max_42 = np.zeros(eff_batch, dtype=np.int32)
+        c_max_40 = np.zeros(eff_batch, dtype=np.int32)
+        c_has_ace = np.zeros(eff_batch, dtype=bool)
+        c_max_04_ace = np.zeros(eff_batch, dtype=np.int32)
+        c_max_x4_dart = np.zeros(eff_batch, dtype=np.int32)
+        c_gz_ab = np.zeros(eff_batch, dtype=np.int32)
+        c_smfc_ab = np.zeros(eff_batch, dtype=np.int32)
         c_upg_fp1 = np.zeros(eff_batch, dtype=np.int32)
         prev_is_farm = np.zeros((eff_batch, NUM_TOWER_SLOTS), dtype=bool)
         prev_p1 = np.zeros((eff_batch, NUM_TOWER_SLOTS), dtype=np.int32)
@@ -933,16 +951,46 @@ def eval_subject_vs_bot_single_map(
             aw_bool = aw_np > 0
             aw_g = torch.from_numpy(aw_bool).to(device, non_blocking=True)
 
-            # Live simultaneous farm & 2-0+ Plantation tracking from own towers slice
+            # Live simultaneous farm, BRF, Ace, GZ & SMFC tracking from own towers slice
             tw = obs_priv_g[:, OWN_TOWERS_START:OWN_TOWERS_END].view(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM).float()
-            cur_is_farm = ((tw[..., 0] > 0.5) & (tw[..., 2] > 0.5)).cpu().numpy()
+            present_np = (tw[..., 0] > 0.5).cpu().numpy()
+            cur_is_dart = present_np & (tw[..., 1] > 0.5).cpu().numpy()
+            cur_is_farm = present_np & (tw[..., 2] > 0.5).cpu().numpy()
+            cur_is_ace = present_np & (tw[..., 3] > 0.5).cpu().numpy()
             cur_p1 = torch.round(tw[..., 6] * 4.0).to(torch.int32).cpu().numpy()
+            cur_p2 = torch.round(tw[..., 7] * 4.0).to(torch.int32).cpu().numpy()
             active = ~finished
             np.maximum(c_max_farms, cur_is_farm.sum(axis=1).astype(np.int32) * active, out=c_max_farms)
             np.maximum(
                 c_max_20,
                 (cur_is_farm & (cur_p1 >= 2)).sum(axis=1).astype(np.int32) * active,
                 out=c_max_20,
+            )
+            np.maximum(
+                c_max_30,
+                (cur_is_farm & (cur_p1 >= 3)).sum(axis=1).astype(np.int32) * active,
+                out=c_max_30,
+            )
+            np.maximum(
+                c_max_42,
+                (cur_is_farm & (cur_p1 >= 4) & (cur_p2 >= 2)).sum(axis=1).astype(np.int32) * active,
+                out=c_max_42,
+            )
+            np.maximum(
+                c_max_40,
+                (cur_is_farm & (cur_p1 >= 4)).sum(axis=1).astype(np.int32) * active,
+                out=c_max_40,
+            )
+            c_has_ace |= active & cur_is_ace.any(axis=1)
+            np.maximum(
+                c_max_04_ace,
+                (cur_is_ace & (cur_p2 >= 4)).sum(axis=1).astype(np.int32) * active,
+                out=c_max_04_ace,
+            )
+            np.maximum(
+                c_max_x4_dart,
+                (cur_is_dart & (cur_p2 >= 4)).sum(axis=1).astype(np.int32) * active,
+                out=c_max_x4_dart,
             )
             same_live = active & has_prev
             if same_live.any():
@@ -974,6 +1022,15 @@ def eval_subject_vs_bot_single_map(
             if u1_idx.size > 0:
                 sl = np.clip(a1_np[u1_idx], 0, NUM_TOWER_SLOTS - 1)
                 direct_u1[u1_idx[cur_is_farm[u1_idx, sl]]] = 1
+            ab_idx = np.flatnonzero(active & aw_bool & (at_np == ACT_ABILITY))
+            if ab_idx.size > 0:
+                for i in ab_idx:
+                    sl_ab = int(a1_np[i])
+                    if 0 <= sl_ab < NUM_TOWER_SLOTS:
+                        if cur_is_dart[i, sl_ab]:
+                            c_smfc_ab[i] += 1
+                        elif cur_is_ace[i, sl_ab]:
+                            c_gz_ab[i] += 1
 
             env.step_v5_into_bf16(
                 at_np,
@@ -1010,6 +1067,12 @@ def eval_subject_vs_bot_single_map(
                     rounds[g_idx] = int(rnd_np[i])
                     max_farms[g_idx] = int(c_max_farms[i])
                     max_20[g_idx] = int(c_max_20[i])
+                    peak_30_plus[g_idx] = int(c_max_30[i])
+                    peak_42_brf[g_idx] = int(c_max_42[i])
+                    brf_40_plus[g_idx] = int(c_max_40[i])
+                    has_ace[g_idx] = bool(c_has_ace[i])
+                    gz_per_g_arr[g_idx] = int(max(c_gz_ab[i], c_max_04_ace[i]))
+                    smfc_per_g_arr[g_idx] = int(max(c_smfc_ab[i], c_max_x4_dart[i]))
                     upg_farm_p1[g_idx] = int(c_upg_fp1[i])
                 ctx.reset_done_hidden(bstate, done_mask)
 
@@ -1027,12 +1090,24 @@ def eval_subject_vs_bot_single_map(
         "farm_pct": round(100.0 * float((max_farms >= 1).mean()) if max_farms.size > 0 else 0.0, 2),
         "max_farms": round(float(max_farms.mean()) if max_farms.size > 0 else 0.0, 3),
         "max_20": round(float(max_20.mean()) if max_20.size > 0 else 0.0, 3),
+        "peak_30_plus": round(float(peak_30_plus.mean()) if peak_30_plus.size > 0 else 0.0, 3),
+        "peak_42_brf": round(float(peak_42_brf.mean()) if peak_42_brf.size > 0 else 0.0, 3),
+        "brf_40_plus": round(float(brf_40_plus.mean()) if brf_40_plus.size > 0 else 0.0, 3),
+        "ace_pct": round(100.0 * float(has_ace.mean()) if has_ace.size > 0 else 0.0, 2),
+        "gz_per_game": round(float(gz_per_g_arr.mean()) if gz_per_g_arr.size > 0 else 0.0, 3),
+        "smfc_per_game": round(float(smfc_per_g_arr.mean()) if smfc_per_g_arr.size > 0 else 0.0, 3),
         "upg_farm_p1": round(float(upg_farm_p1.mean()) if upg_farm_p1.size > 0 else 0.0, 3),
         "_raw_outcomes": outcomes,
         "_raw_rounds": rounds,
         "_raw_member_idx": all_member_idx,
         "_raw_max_farms": max_farms,
         "_raw_max_20": max_20,
+        "_raw_peak_30_plus": peak_30_plus,
+        "_raw_peak_42_brf": peak_42_brf,
+        "_raw_brf_40_plus": brf_40_plus,
+        "_raw_has_ace": has_ace,
+        "_raw_gz": gz_per_g_arr,
+        "_raw_smfc": smfc_per_g_arr,
         "_raw_upg_farm_p1": upg_farm_p1,
     }
     pm = summarize_ensemble_members(subject, all_member_idx, outcomes, rounds=rounds)
@@ -1161,6 +1236,10 @@ def run_suite_ood(
         comb_r = np.concatenate(map_rounds)
         comb_sum = summarize_wdl_scores(comb_o, n_boot=n_boot, boot_seed=int(seed) + 14500 + m_idx)
         comb_sum["avg_round"] = round(float(comb_r.mean()), 2)
+        for tkey in ("peak_30_plus", "peak_42_brf", "brf_40_plus", "ace_pct", "gz_per_game", "smfc_per_game", "max_20"):
+            vals = [float(map_res[kp][tkey]) for kp in ("gm", "pf") if kp in map_res and tkey in map_res[kp]]
+            if vals:
+                comb_sum[tkey] = round(float(np.mean(vals)), 3 if tkey != "ace_pct" else 2)
         map_res["combined"] = comb_sum
         per_map[slug] = map_res
         if reuse_raw_by_map is not None:
@@ -1182,6 +1261,11 @@ def run_suite_ood(
 
     total_sum = summarize_wdl_scores(all_o, n_boot=n_boot, boot_seed=int(seed) + 14900)
     total_sum["avg_round"] = round(float(all_r.mean()), 2)
+    for tkey in ("peak_30_plus", "peak_42_brf", "brf_40_plus", "ace_pct", "gz_per_game", "smfc_per_game", "max_20"):
+        vals = [float(per_map[s]["combined"][tkey]) for s in per_map if tkey in per_map[s].get("combined", {})]
+        if vals:
+            total_sum[tkey] = round(float(np.mean(vals)), 3 if tkey != "ace_pct" else 2)
+    worst_slug = min(per_map.keys(), key=lambda s: float(per_map[s]["combined"]["wr_pct"])) if per_map else ""
 
     out: Dict[str, Any] = {
         "suite": suite_name,
@@ -1191,6 +1275,8 @@ def run_suite_ood(
         "bots": [b[0] for b in OOD_BOTS],
         "by_bot": by_bot,
         "total": total_sum,
+        "worst_map": worst_slug,
+        "worst_map_wr_pct": float(per_map[worst_slug]["combined"]["wr_pct"]) if worst_slug else 0.0,
         "per_map": per_map,
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }
@@ -1249,6 +1335,13 @@ def run_suite_ood(
     elif suite_name == "ood_ext":
         _log(
             f"[{suite_name}] {subject.label}: OOD_EXT15={out['ood_ext15']['wr_pct']:.2f}% ({out['ood_ext15']['wdl']}) ({out['elapsed_s']:.1f}s)"
+        )
+    elif suite_name == "train_r14":
+        _log(
+            f"[{suite_name}] {subject.label}: TRAIN_R14={total_sum['wr_pct']:.2f}% ({total_sum['wdl']}) "
+            f"| Worst={out['worst_map']} ({out['worst_map_wr_pct']:.1f}%) "
+            f"| 3-0+={total_sum.get('peak_30_plus', 0.0):.2f} 4-2={total_sum.get('peak_42_brf', 0.0):.2f} "
+            f"Ace%={total_sum.get('ace_pct', 0.0):.1f}% GZ/g={total_sum.get('gz_per_game', 0.0):.2f} ({out['elapsed_s']:.1f}s)"
         )
     else:
         _log(
@@ -2667,6 +2760,24 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
                 lines.append(f"| `{slug}` | " + " | ".join(cells) + " |")
             lines.append("")
 
+    # Optional TRAIN_R14 (16 canonical in-pool maps)
+    if "train_r14" in suites_run:
+        lines.append("## 1d. In-Pool `TRAIN_R14` 16-Map Suite (`Grandmaster` + `ProFarm`, `seat=P0`)")
+        lines.append("")
+        lines.append("| Subject | `TRAIN_R14` `W-D-L` \\| WR% [Wilson 95% CI] | Worst Map | 3-0+/g | 4-2 BRF/g | Ace% | GZ/g | SMFC/g |")
+        lines.append("| :--- | :---: | :---: | ---: | ---: | ---: | ---: | ---: |")
+        for sub in subjects:
+            tr = sub["suites"]["train_r14"]
+            t = tr["total"]
+            lines.append(
+                f"| `{sub['meta']['label']}` | `{t['wdl']}` \\| **{t['wr_pct']:.2f}%** "
+                f"[{t['wilson_ci95_pct'][0]:.1f}, {t['wilson_ci95_pct'][1]:.1f}] | "
+                f"`{tr['worst_map']}` ({tr['worst_map_wr_pct']:.1f}%) | "
+                f"{t.get('peak_30_plus', 0.0):.2f} | {t.get('peak_42_brf', 0.0):.2f} | "
+                f"{t.get('ace_pct', 0.0):.1f}% | {t.get('gz_per_game', 0.0):.2f} | {t.get('smfc_per_game', 0.0):.2f} |"
+            )
+        lines.append("")
+
     # Suite 2: Native Rust DfaReferenceBot (seat=P0)
     if "dfa_ref" in suites_run:
         lines.append("## 2. Native Rust `DfaReferenceBot` (`mode=26`, explicitly `seat=P0`)")
@@ -2794,7 +2905,7 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
                 emitted_names.append("ood25")
             for sname in emitted_names:
                 sdata = sub["suites"][sname]
-                if sname in ("ood9", "ood_ext", "ood25", "gauntlet"):
+                if sname in ("ood9", "ood_ext", "ood25", "train_r14", "gauntlet"):
                     _emit_pm(sname, sdata.get("per_member"))
                 elif sname == "dfa_ref":
                     for mslug, md in sdata["per_map"].items():
@@ -2866,7 +2977,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         "--suites",
         type=str,
         default="all",
-        help="Comma-separated suites: `all` (ood9,dfa_ref,gauntlet,v4_heldout,forks) or subset (+ optional `ood_ext`, `ood25`).",
+        help="Comma-separated suites: `all` (ood9,dfa_ref,gauntlet,v4_heldout,forks) or subset (+ optional `ood_ext`, `ood25`, `train_r14`).",
     )
     p.add_argument(
         "--games",
@@ -2874,7 +2985,14 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default=0,
         help="Optional global game-count override for every sub-eval (0 = use canonical production defaults).",
     )
-    p.add_argument("--ood-games-per-map", type=int, default=50, help="Games/map/bot for OOD9 & OOD_EXT (default: 50).")
+    p.add_argument(
+        "--ood-games-per-map",
+        "--ood-games",
+        dest="ood_games_per_map",
+        type=int,
+        default=50,
+        help="Games/map/bot for OOD9, OOD_EXT, OOD25 & TRAIN_R14 (default: 50).",
+    )
     p.add_argument("--dfa-offside-games", type=int, default=400, help="Games on offside for dfa_ref (default: 400).")
     p.add_argument("--dfa-map-games", type=int, default=100, help="Games/map on secondary dfa_ref maps (default: 100).")
     p.add_argument("--gauntlet-games-per-bot", type=int, default=200, help="Games/bot for 10-Bot Gauntlet (default: 200).")
@@ -3128,6 +3246,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 seed=int(args.seed) + 900,
                 n_boot=int(args.boot_resamples),
                 reuse_raw_by_map=ood_raw_cache,
+            )
+
+        if "train_r14" in suites:
+            suite_results["train_r14"] = run_suite_ood(
+                subj,
+                maps_spec=TRAIN_R14_MAPS,
+                suite_name="train_r14",
+                data_dir=args.data_dir,
+                games_per_map=ood_g,
+                batch_size=args.batch_size,
+                frame_skip=args.frame_skip,
+                max_ticks=args.max_ticks,
+                greedy=args.greedy,
+                sim2real_mask=v5_s2r_mask,
+                device=device,
+                amp_dtype=amp_dtype,
+                seed=int(args.seed) + 1200,
+                n_boot=int(args.boot_resamples),
+                reuse_raw_by_map=None,
             )
 
         if "dfa_ref" in suites:

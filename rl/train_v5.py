@@ -1919,6 +1919,38 @@ def build_kl_anchor_valid_mask(
     return round_mask if valid_grad is None else (valid_grad * round_mask)
 
 
+def check_kl_anchor_conv_steer_r13_dead_code(
+    *,
+    kl_anchor_max_round: int,
+    kl_anchor_farm_conv_steer: float,
+    kl_anchor_conv_steer_cash_gate: bool,
+    kl_anchor_enabled: bool = True,
+) -> Tuple[bool, Optional[str]]:
+    """
+    External Council Audit Defect #3 hygiene guard:
+    Detects when `--kl-anchor-conv-steer-cash-gate` or `--kl-anchor-farm-conv-steer > 0`
+    is enabled while `0 < --kl-anchor-max-round < 13`. Because `build_kl_anchor_valid_mask`
+    zeroes out the entire KL-to-anchor loss past `kl_anchor_max_round`, the R13..R18 Republic
+    (`2-0 -> 3-0`, $3,200) conversion boost inside `compute_masked_kl_anchor` is silent dead code.
+
+    Returns `(is_dead_code, warning_message_or_None)`. Pure metadata/warning helper with zero
+    impact on forward/loss math or `sim_hash`.
+    """
+    max_r = int(kl_anchor_max_round)
+    steer = float(kl_anchor_farm_conv_steer)
+    cash_gate = bool(kl_anchor_conv_steer_cash_gate)
+    if bool(kl_anchor_enabled) and (0 < max_r < 13) and (cash_gate or steer > 0.0):
+        msg = (
+            f"[V5-KL-ANCHOR][WARN] R13+ Republic conv-steer dead code: "
+            f"kl_anchor_max_round={max_r} (< 13) disables the entire KL-to-anchor loss past R{max_r}, "
+            f"so R13..R18 Republic (2-0->3-0, $3,200) cash-gate/conv-steer boost is 100% inactive "
+            f"(kl_anchor_farm_conv_steer={steer:g}, kl_anchor_conv_steer_cash_gate={cash_gate}). "
+            f"Set --kl-anchor-max-round 0 or >= 18 if R13+ Republic steering is intended."
+        )
+        return True, msg
+    return False, None
+
+
 def compute_masked_ptr_kl_anchor(
     cur_ptr_logits: torch.Tensor,
     anc_ptr_logits: torch.Tensor,
@@ -2038,6 +2070,16 @@ def compute_fork_prob(
 
 
 _FORK_INCLUDE_BOTS_WARNED = False
+_FORK_MATCH_MAP_WARNED = False
+
+
+def _build_fork_snaps_by_slug(snaps: Sequence[Any]) -> Dict[str, List[Any]]:
+    by_slug: Dict[str, List[Any]] = {}
+    for sn in snaps:
+        slug = str(getattr(sn, "map_slug", "") or "")
+        if slug:
+            by_slug.setdefault(slug, []).append(sn)
+    return by_slug
 
 
 def _set_env_fork_archive_compat(
@@ -2046,12 +2088,13 @@ def _set_env_fork_archive_compat(
     prob: float,
     *,
     include_bots: bool = False,
+    match_map: bool = False,
 ) -> None:
     """
     Sets or clears `env`'s replay-fork archive safely across both pre- and post-rebuild
-    Rust `btdb_env` signatures (`include_bots` kwarg fallback).
+    Rust `btdb_env` signatures (`include_bots` and `match_map` kwarg fallbacks).
     """
-    global _FORK_INCLUDE_BOTS_WARNED
+    global _FORK_INCLUDE_BOTS_WARNED, _FORK_MATCH_MAP_WARNED
     p_val = max(0.0, min(1.0, float(prob)))
     if p_val <= 0.0 or len(snaps) == 0:
         if hasattr(env, "clear_fork_archive"):
@@ -2060,6 +2103,25 @@ def _set_env_fork_archive_compat(
             env.set_fork_archive([], 0.0)
         return
     snaps_list = list(snaps)
+    if match_map:
+        try:
+            env.set_fork_archive(
+                snaps_list,
+                p_val,
+                include_bots=bool(include_bots),
+                match_map=True,
+                drop_unmatched=True,
+            )
+            return
+        except TypeError:
+            if not _FORK_MATCH_MAP_WARNED:
+                _FORK_MATCH_MAP_WARNED = True
+                print(
+                    "[WARN][V5-FORK] btdb_env.VecOffsideEnv.set_fork_archive does not yet accept "
+                    "match_map=True; falling back without match_map.",
+                    file=sys.stderr,
+                    flush=True,
+                )
     if include_bots:
         try:
             env.set_fork_archive(snaps_list, p_val, include_bots=True)
@@ -3891,6 +3953,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     fork_stages_json = str(getattr(args, "fork_stages_json", "") or "").strip()
     fork_schedule = str(getattr(args, "fork_schedule", "linear")).strip().lower()
     fork_include_bots = bool(getattr(args, "fork_include_bots", False))
+    fork_match_map = bool(getattr(args, "fork_match_map", False))
     fork_prob_start = max(0.0, min(1.0, float(args.fork_prob)))
     fork_prob_end = float(getattr(args, "fork_prob_end", -1.0))
     fork_anneal_start = int(getattr(args, "fork_anneal_start", 0))
@@ -3903,6 +3966,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
     fork_enabled = bool(args.fork_archive) or (fork_stages_sched is not None)
     fork_burnin = int(args.fork_burnin) if fork_enabled else 0
     fork_snaps_list: List[object] = []
+    fork_snaps_by_slug: Dict[str, List[Any]] = {}
+    env_v4_map_slugs: List[str] = (
+        list(env_v4.map_slugs()) if (env_v4 is not None and hasattr(env_v4, "map_slugs")) else []
+    )
     cur_fork_prob = 0.0
     cur_v4_fork_prob = 0.0
     last_applied_fork_stage_idx = -1
@@ -3931,12 +3998,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
         last_applied_fork_stage_idx = int(st0["stage_idx"])
         last_applied_fork_prob = cur_fork_prob
         fork_snaps_list = fork_stages_sched.get_stage_snaps(last_applied_fork_stage_idx)
-        _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+        fork_snaps_by_slug = _build_fork_snaps_by_slug(fork_snaps_list) if fork_match_map else {}
+        _set_env_fork_archive_compat(
+            env,
+            fork_snaps_list,
+            cur_fork_prob,
+            include_bots=fork_include_bots,
+            match_map=fork_match_map,
+        )
         print(
             f"[V5-FORK-LADDER] Loaded {len(fork_stages_sched.stages)} stages from {fork_stages_json} "
             f"(cached_files={len(fork_stages_sched.archive_cache)}, stage_snaps={stage_counts}, "
             f"init_stage={last_applied_fork_stage_idx}, init_prob={cur_fork_prob:.2f}, "
-            f"burnin={fork_burnin}, include_bots={fork_include_bots})",
+            f"burnin={fork_burnin}, include_bots={fork_include_bots}, match_map={fork_match_map})",
             flush=True,
         )
     elif args.fork_archive:
@@ -3954,17 +4028,24 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 flush=True,
             )
         fork_snaps_list = list(fork_snaps)
+        fork_snaps_by_slug = _build_fork_snaps_by_slug(fork_snaps_list) if fork_match_map else {}
         cur_fork_prob = compute_fork_prob(
             0, fork_prob_start, fork_prob_end, fork_anneal_start, fork_anneal_end, int(args.updates), fork_schedule
         )
         cur_v4_fork_prob = cur_fork_prob
         last_applied_fork_prob = cur_fork_prob
-        _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+        _set_env_fork_archive_compat(
+            env,
+            fork_snaps_list,
+            cur_fork_prob,
+            include_bots=fork_include_bots,
+            match_map=fork_match_map,
+        )
         print(
             f"[V5-FORK] Loaded {len(fork_snaps)} snaps from {args.fork_archive} "
             f"(prob={cur_fork_prob:.2f}->{fork_prob_end if fork_prob_end >= 0.0 else cur_fork_prob:.2f}, "
-            f"sched={fork_schedule}, include_bots={fork_include_bots}, burnin={fork_burnin}, "
-            f"v4_forks={use_v4_sparring}, buckets={fork_hdr.get('buckets', {})})",
+            f"sched={fork_schedule}, include_bots={fork_include_bots}, match_map={fork_match_map}, "
+            f"burnin={fork_burnin}, v4_forks={use_v4_sparring}, buckets={fork_hdr.get('buckets', {})})",
             flush=True,
         )
 
@@ -4115,6 +4196,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
         raise ValueError("--kl-anchor-coef / --kl-anchor-coef-end > 0 requires --kl-anchor-ckpt")
     kl_anchor_enabled = bool(kl_anchor_ckpt) and (kl_anchor_coef_start > 0.0 or kl_anchor_coef_end > 0.0)
     kl_anchor_ptr_enabled = kl_anchor_enabled and (kl_anchor_ptr_coef > 0.0)
+    kl_anchor_conv_steer_r13_dead_code, kl_anchor_r13_dead_warn = check_kl_anchor_conv_steer_r13_dead_code(
+        kl_anchor_max_round=kl_anchor_max_round,
+        kl_anchor_farm_conv_steer=kl_anchor_farm_conv_steer,
+        kl_anchor_conv_steer_cash_gate=kl_anchor_conv_steer_cash_gate,
+        kl_anchor_enabled=kl_anchor_enabled,
+    )
     anchor_model: Optional[V5DFAGruPolicy] = None
     if kl_anchor_enabled:
         anchor_model, anchor_ckpt_meta = load_v5_model(
@@ -4144,15 +4231,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
         sub_beta_str = f" subbrf_beta={kl_anchor_subbrf_p2_beta:g}(hold={kl_anchor_subbrf_p2_hold_frac:.2f})" if kl_anchor_subbrf_p2_beta > 0.0 else ""
         conv_str = f" conv_steer={kl_anchor_farm_conv_steer:g}" if kl_anchor_farm_conv_steer > 0.0 else ""
         conv_cg_str = " conv_cash_gate=1" if kl_anchor_conv_steer_cash_gate else ""
+        r13_dead_str = " r13_dead_code=1" if kl_anchor_conv_steer_r13_dead_code else ""
         print(
             f"[V5-KL-ANCHOR] Loaded frozen anchor={kl_anchor_ckpt} "
             f"(obs_dim={anchor_model.obs_dim}, map_sum={anchor_model.map_summary_dim}, "
             f"upd={anchor_ckpt_meta.get('update', -1)}) | "
             f"coef={kl_anchor_coef_start:.4f}->{kl_anchor_coef_end:.4f} "
             f"anneal_end={kl_anchor_anneal_end if kl_anchor_anneal_end > 0 else int(args.updates)} "
-            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{dead_ll_str}{fp1_str}{sub_beta_str}{conv_str}{conv_cg_str}",
+            f"mode={'reverse_kl' if kl_anchor_reverse else 'forward_kl'}{max_r_str}{nw_mult_str}{ptr_c_str}{subbrf_str}{dead_ll_str}{fp1_str}{sub_beta_str}{conv_str}{conv_cg_str}{r13_dead_str}",
             flush=True,
         )
+        if kl_anchor_conv_steer_r13_dead_code and kl_anchor_r13_dead_warn:
+            print(kl_anchor_r13_dead_warn, flush=True)
     elif kl_anchor_subbrf_p2_beta > 0.0:
         dead_ll_str = " dead_ll_only=1" if kl_anchor_dead_ll_only else ""
         print(
@@ -5866,7 +5956,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
             if st_idx_now != last_applied_fork_stage_idx:
                 active_snaps = fork_stages_sched.get_stage_snaps(st_idx_now)
                 fork_snaps_list = active_snaps
-                _set_env_fork_archive_compat(env, active_snaps, cur_fork_prob, include_bots=fork_include_bots)
+                fork_snaps_by_slug = _build_fork_snaps_by_slug(active_snaps) if fork_match_map else {}
+                _set_env_fork_archive_compat(
+                    env,
+                    active_snaps,
+                    cur_fork_prob,
+                    include_bots=fork_include_bots,
+                    match_map=fork_match_map,
+                )
                 cur_v4_fork_prob = cur_fork_prob
                 print(
                     f"[V5-FORK-STAGE] U{upd} -> stage {st_idx_now} ({st_now['stage_name']}) "
@@ -5879,7 +5976,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if hasattr(env, "set_fork_prob"):
                     env.set_fork_prob(float(cur_fork_prob))
                 else:
-                    _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+                    _set_env_fork_archive_compat(
+                        env,
+                        fork_snaps_list,
+                        cur_fork_prob,
+                        include_bots=fork_include_bots,
+                        match_map=fork_match_map,
+                    )
                 cur_v4_fork_prob = cur_fork_prob
                 last_applied_fork_prob = cur_fork_prob
             if st_now["type_explore_eps"] is not None:
@@ -5905,7 +6008,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if hasattr(env, "set_fork_prob"):
                     env.set_fork_prob(float(cur_fork_prob))
                 else:
-                    _set_env_fork_archive_compat(env, fork_snaps_list, cur_fork_prob, include_bots=fork_include_bots)
+                    _set_env_fork_archive_compat(
+                        env,
+                        fork_snaps_list,
+                        cur_fork_prob,
+                        include_bots=fork_include_bots,
+                        match_map=fork_match_map,
+                    )
                 cur_v4_fork_prob = cur_fork_prob
                 last_applied_fork_prob = cur_fork_prob
 
@@ -6507,9 +6616,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             probs_v4 = _compute_v4_pfsp_probs()
                             v4_env_opp[ei_i] = int(v4_pfsp_rng.choice(M_v4, p=probs_v4))
 
-                            if fork_enabled and cur_v4_fork_prob > 0.0 and fork_snaps_list and (v4_fork_rng.random() < cur_v4_fork_prob):
-                                fi = int(v4_fork_rng.integers(0, len(fork_snaps_list)))
-                                env_v4.restore_env(ei_i, fork_snaps_list[fi])
+                            if fork_match_map and env_v4_map_slugs:
+                                mid_v4_i = int(mids_v4_np[ei_i])
+                                slug_v4_i = (
+                                    env_v4_map_slugs[mid_v4_i]
+                                    if 0 <= mid_v4_i < len(env_v4_map_slugs)
+                                    else ""
+                                )
+                                v4_cand_snaps = fork_snaps_by_slug.get(slug_v4_i, [])
+                            else:
+                                v4_cand_snaps = fork_snaps_list
+                            if fork_enabled and cur_v4_fork_prob > 0.0 and v4_cand_snaps and (v4_fork_rng.random() < cur_v4_fork_prob):
+                                fi = int(v4_fork_rng.integers(0, len(v4_cand_snaps)))
+                                env_v4.restore_env(ei_i, v4_cand_snaps[fi])
                                 is_forked_v4_np[ei_i] = 1
                                 v4_ep_is_forked[ei_i] = True
                                 aw0_v4_np[ei_i] = 1
@@ -7438,9 +7557,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                 v4_env_opp[ei_i] = int(v4_pfsp_rng.choice(M_v4, p=probs_v4))
 
                                 # Apply neural-only fork_prob cleanly on env_v4 episode resets
-                                if fork_enabled and cur_v4_fork_prob > 0.0 and fork_snaps_list and (v4_fork_rng.random() < cur_v4_fork_prob):
-                                    fi = int(v4_fork_rng.integers(0, len(fork_snaps_list)))
-                                    env_v4.restore_env(ei_i, fork_snaps_list[fi])
+                                if fork_match_map and env_v4_map_slugs:
+                                    mid_v4_i = int(mids_v4_np[ei_i])
+                                    slug_v4_i = (
+                                        env_v4_map_slugs[mid_v4_i]
+                                        if 0 <= mid_v4_i < len(env_v4_map_slugs)
+                                        else ""
+                                    )
+                                    v4_cand_snaps = fork_snaps_by_slug.get(slug_v4_i, [])
+                                else:
+                                    v4_cand_snaps = fork_snaps_list
+                                if fork_enabled and cur_v4_fork_prob > 0.0 and v4_cand_snaps and (v4_fork_rng.random() < cur_v4_fork_prob):
+                                    fi = int(v4_fork_rng.integers(0, len(v4_cand_snaps)))
+                                    env_v4.restore_env(ei_i, v4_cand_snaps[fi])
                                     is_forked_v4_np[ei_i] = 1
                                     v4_ep_is_forked[ei_i] = True
                                     aw0_v4_np[ei_i] = 1
@@ -8396,6 +8525,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     rec["kl_anchor_farm_conv_steer"] = round(float(cur_farm_conv_steer), 6)
                     if kl_anchor_conv_steer_cash_gate:
                         rec["kl_anchor_conv_steer_cash_gate"] = True
+                if kl_anchor_conv_steer_r13_dead_code:
+                    rec["kl_anchor_conv_steer_r13_dead_code"] = True
             if cur_subbrf_beta > 0.0:
                 rec["subbrf_p2_beta"] = round(float(cur_subbrf_beta), 6)
                 rec["subbrf_p2_prob"] = round(float(subp2_avg), 6)
@@ -8474,6 +8605,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     "latest": v5_pt,
                     "history": v5_history[-800:],
                 }
+                if kl_anchor_conv_steer_r13_dead_code:
+                    v5_payload["kl_anchor_conv_steer_r13_dead_code"] = True
                 encoded_v5 = json.dumps(v5_payload)
                 tmp_v5 = v5_status_path.with_suffix(f".{os.getpid()}.tmp")
                 tmp_v5.write_text(encoded_v5, encoding="utf-8")
@@ -8509,6 +8642,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             }
             if kl_anchor_conv_steer_cash_gate:
                 ckpt_meta["kl_anchor_conv_steer_cash_gate"] = True
+            if kl_anchor_conv_steer_r13_dead_code:
+                ckpt_meta["kl_anchor_conv_steer_r13_dead_code"] = True
             if early_stopped_now:
                 ckpt_meta["early_stopped"] = True
                 ckpt_meta["early_stop_upd"] = int(upd)
@@ -8673,6 +8808,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--fork-anneal-end", type=int, default=0, help="Update index where --fork-prob reaches end (<=0 means --updates)")
     p.add_argument("--fork-schedule", choices=("linear", "cosine"), default="linear", help="Fork annealing schedule (default: linear)")
     p.add_argument("--fork-include-bots", action="store_true", help="Pass include_bots=True to env.set_fork_archive so bot-mode slots fork too")
+    p.add_argument(
+        "--fork-match-map",
+        action="store_true",
+        default=False,
+        help="Pass match_map=True (drop_unmatched=True) to env.set_fork_archive so each map only forks from its own map_slug snapshots without hijacking map-pool weights",
+    )
     p.add_argument("--fork-stages-json", default="", help="Optional JSON file specifying hot-swappable multi-stage reverse-curriculum fork stages")
     p.add_argument("--fork-burnin", type=int, default=12, help="GRU burn-in awake steps with zero loss/grad after fork")
     p.add_argument("--rev-kl-coef", type=float, default=0.0, help="Symmetric Reverse-KL (log-barrier) floor coefficient on Head 1 legal action types (default: 0.0)")

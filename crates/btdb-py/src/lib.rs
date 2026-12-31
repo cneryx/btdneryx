@@ -896,8 +896,18 @@ impl EnvSlot {
         map_pool: &[MapEntry],
         mode: u8,
     ) -> Result<(), String> {
-        let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
-            idx
+        let target_map_idx = if !snap.map_slug.is_empty() {
+            map_pool
+                .iter()
+                .position(|e| e.map.slug == snap.map_slug)
+                .ok_or_else(|| {
+                    format!(
+                        "Snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                        snap.map_slug,
+                        snap.map_idx,
+                        map_pool.len()
+                    )
+                })?
         } else if snap.map_idx < map_pool.len() {
             snap.map_idx
         } else {
@@ -1086,6 +1096,96 @@ impl EnvSlot {
         self.invalidate_caches_and_v5();
         self.reset_opponent(mode);
         self.prev_round = self.state.round;
+    }
+
+    /// Episode-end reset or fork handler shared by `step_slot_spatial` and `step_slot_v5`.
+    /// When `fork_match_map` is true, picks `next_m` from `map_pool` FIRST (preserving 100% exact
+    /// map-pool sampling weights) and only forks from `fork_archive_by_map[next_m]` if non-empty.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn finish_episode_reset_or_fork(
+        &mut self,
+        cfg: &GameConfig,
+        map_pool: &[MapEntry],
+        mode: u8,
+        allow_fork_slot: bool,
+        fork_archive: &[MatchStateSnapshot],
+        fork_archive_maps: &[usize],
+        fork_archive_by_map: &[Vec<usize>],
+        fork_prob: f32,
+        fork_include_bots: bool,
+        fork_match_map: bool,
+    ) -> (u8, u16) {
+        if fork_match_map {
+            let next_m = self.next_rand_map(map_pool.len());
+            let bucket = fork_archive_by_map
+                .get(next_m)
+                .map(|v| v.as_slice())
+                .unwrap_or(&[]);
+            if allow_fork_slot
+                && !bucket.is_empty()
+                && fork_prob > 0.0
+                && self.next_rand_f32() < fork_prob
+            {
+                let fi = bucket[(self.next_rand_u64() as usize) % bucket.len()];
+                self.restore_from_fork_state(
+                    &fork_archive[fi],
+                    next_m,
+                    map_pool,
+                    mode,
+                    fork_include_bots,
+                );
+                let work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
+                    .min(u16::MAX as usize) as u16;
+                (1, work)
+            } else {
+                self.map_idx = next_m;
+                if map_pool.len() > 1 {
+                    self.state
+                        .reset_with_map(map_pool[next_m].map.clone(), self.start_round);
+                } else {
+                    self.state.reset_at_round(self.start_round);
+                }
+                self.episode_ticks = 0;
+                self.invalidate_caches_and_v5();
+                self.reset_opponent(mode);
+                self.prev_round = self.state.round;
+                let work = if self.start_round >= 17 {
+                    32
+                } else if self.start_round >= 11 {
+                    16
+                } else {
+                    0
+                };
+                (0, work)
+            }
+        } else if allow_fork_slot
+            && !fork_archive.is_empty()
+            && fork_prob > 0.0
+            && self.next_rand_f32() < fork_prob
+        {
+            let fi = (self.next_rand_u64() as usize) % fork_archive.len();
+            self.restore_from_fork_state(
+                &fork_archive[fi],
+                fork_archive_maps[fi],
+                map_pool,
+                mode,
+                fork_include_bots,
+            );
+            let work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
+                .min(u16::MAX as usize) as u16;
+            (1, work)
+        } else {
+            self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
+            let work = if self.start_round >= 17 {
+                32
+            } else if self.start_round >= 11 {
+                16
+            } else {
+                0
+            };
+            (0, work)
+        }
     }
 
     /// Advances this slot by `frame_skip` ticks and computes rewards/done/reset.
@@ -1811,8 +1911,11 @@ pub struct VecOffsideEnv {
     /// Stratified replay-forked state archive for Step 2 mid/late-game RL training.
     fork_archive: Vec<MatchStateSnapshot>,
     fork_archive_maps: Vec<usize>,
+    /// Per-map-pool-slot snapshot index buckets for strict `match_map=true` multi-map forking.
+    fork_archive_by_map: Vec<Vec<usize>>,
     fork_prob: f32,
     fork_include_bots: bool,
+    fork_match_map: bool,
     /// When true, V5 Purchase Intent Reserve actions (18..=23, ptr_masks[12..=13]) are masked out.
     disable_reserve: bool,
     /// When true for player `p`, V5 multi-step Wait4/Wait12 (types 1..=2) are masked out for player `p` (V5-min Wait1-only mode).
@@ -2415,8 +2518,10 @@ impl VecOffsideEnv {
             dfa_ref_teachers: Vec::new(),
             fork_archive: Vec::new(),
             fork_archive_maps: Vec::new(),
+            fork_archive_by_map: vec![Vec::new(); pool_len],
             fork_prob: 0.0,
             fork_include_bots: false,
+            fork_match_map: false,
             disable_reserve: false,
             wait1_only_p0: false,
             wait1_only_p1: false,
@@ -2450,6 +2555,10 @@ impl VecOffsideEnv {
 
     pub fn map_names(&self) -> Vec<String> {
         self.map_pool.iter().map(|e| e.map.name.clone()).collect()
+    }
+
+    pub fn map_slugs(&self) -> Vec<String> {
+        self.map_pool.iter().map(|e| e.map.slug.clone()).collect()
     }
 
     /// Deterministic 64-char SHA-256 hex digest over `SIM_PHYSICS_VERSION`, all canonical configs,
@@ -2764,39 +2873,77 @@ impl VecOffsideEnv {
     /// with probability `fork_prob` the slot is restored to a uniformly random archive snapshot instead of R1.
     /// By default (`include_bots = false`), only ExternalPolicy (neural) slots fork; set `include_bots = true`
     /// to also fork scripted bot slots (cleanly resetting bot internal state after snapshot restore).
-    #[pyo3(signature = (snaps, fork_prob, include_bots = false))]
+    /// When `match_map = true`, episode-end resets pick the next map from `map_pool` FIRST (preserving exact
+    /// map-pool sampling weights) and only fork from snapshots whose `map_slug` strictly matches that map
+    /// (dropping unmatched archive snapshots by default unless `drop_unmatched = False` is explicitly passed).
+    #[pyo3(signature = (snaps, fork_prob, include_bots = false, match_map = false, drop_unmatched = None))]
     pub fn set_fork_archive(
         &mut self,
         snaps: Vec<PyRef<'_, EnvSnapshot>>,
         fork_prob: f32,
         include_bots: bool,
+        match_map: bool,
+        drop_unmatched: Option<bool>,
     ) -> PyResult<()> {
+        let drop_unm = drop_unmatched.unwrap_or(match_map);
+        let pool_len = self.map_pool.len();
         let mut states = Vec::with_capacity(snaps.len());
         let mut maps = Vec::with_capacity(snaps.len());
+        let mut by_map: Vec<Vec<usize>> = vec![Vec::new(); pool_len];
+
         for snap in &snaps {
-            let target_map_idx = if let Some(idx) = self.map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
-                idx
-            } else if snap.map_idx < self.map_pool.len() {
-                snap.map_idx
+            if !snap.map_slug.is_empty() {
+                let mut first_match: Option<usize> = None;
+                let snap_idx_out = states.len();
+                for (m_idx, entry) in self.map_pool.iter().enumerate() {
+                    if entry.map.slug == snap.map_slug {
+                        if first_match.is_none() {
+                            first_match = Some(m_idx);
+                        }
+                        by_map[m_idx].push(snap_idx_out);
+                    }
+                }
+                if let Some(target_map_idx) = first_match {
+                    states.push(snap.state.clone());
+                    maps.push(target_map_idx);
+                } else if drop_unm {
+                    continue;
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "Fork archive snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                        snap.map_slug,
+                        snap.map_idx,
+                        pool_len
+                    )));
+                }
+            } else if !match_map && snap.map_idx < pool_len {
+                // Legacy pre-slug snapshot fallback (disabled when match_map=true)
+                let target_map_idx = snap.map_idx;
+                let snap_idx_out = states.len();
+                states.push(snap.state.clone());
+                maps.push(target_map_idx);
+                by_map[target_map_idx].push(snap_idx_out);
+            } else if drop_unm {
+                continue;
             } else {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
                     "Fork archive snapshot map '{}' (idx {}) not found in env map_pool (len {})",
                     snap.map_slug,
                     snap.map_idx,
-                    self.map_pool.len()
+                    pool_len
                 )));
-            };
-            states.push(snap.state.clone());
-            maps.push(target_map_idx);
+            }
         }
         self.fork_archive = states;
         self.fork_archive_maps = maps;
+        self.fork_archive_by_map = by_map;
         self.fork_prob = if self.fork_archive.is_empty() {
             0.0
         } else {
             fork_prob.clamp(0.0, 1.0)
         };
         self.fork_include_bots = include_bots;
+        self.fork_match_map = match_map;
         Ok(())
     }
 
@@ -2817,8 +2964,12 @@ impl VecOffsideEnv {
     pub fn clear_fork_archive(&mut self) {
         self.fork_archive.clear();
         self.fork_archive_maps.clear();
+        for b in &mut self.fork_archive_by_map {
+            b.clear();
+        }
         self.fork_prob = 0.0;
         self.fork_include_bots = false;
+        self.fork_match_map = false;
     }
 
     /// Number of snapshots currently loaded in the fork archive.
@@ -2831,6 +2982,17 @@ impl VecOffsideEnv {
     #[getter]
     pub fn fork_include_bots(&self) -> bool {
         self.fork_include_bots
+    }
+
+    /// Whether episode-end forking strictly matches each slot's newly sampled map_slug.
+    #[getter]
+    pub fn fork_match_map(&self) -> bool {
+        self.fork_match_map
+    }
+
+    /// Per-map-pool-slot snapshot counts indexed by `map_pool` position.
+    pub fn fork_archive_map_counts(&self) -> Vec<usize> {
+        self.fork_archive_by_map.iter().map(|v| v.len()).collect()
     }
 
     /// Rayon-parallel clone of `B = snaps.len()` root snapshots into `B * group_size` consecutive
@@ -2862,8 +3024,18 @@ impl VecOffsideEnv {
         let mut resolved: Vec<(EnvSnapshot, usize)> = Vec::with_capacity(b_cnt);
         let mut group_works: Vec<u16> = Vec::with_capacity(b_cnt);
         for snap in &snaps {
-            let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
-                idx
+            let target_map_idx = if !snap.map_slug.is_empty() {
+                map_pool
+                    .iter()
+                    .position(|e| e.map.slug == snap.map_slug)
+                    .ok_or_else(|| {
+                        pyo3::exceptions::PyValueError::new_err(format!(
+                            "Snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                            snap.map_slug,
+                            snap.map_idx,
+                            map_pool.len()
+                        ))
+                    })?
             } else if snap.map_idx < map_pool.len() {
                 snap.map_idx
             } else {
@@ -2926,8 +3098,18 @@ impl VecOffsideEnv {
         let n = self.envs.len();
         let map_pool = &self.map_pool;
         let modes = &self.env_modes;
-        let target_map_idx = if let Some(idx) = map_pool.iter().position(|e| e.map.slug == snap.map_slug) {
-            idx
+        let target_map_idx = if !snap.map_slug.is_empty() {
+            map_pool
+                .iter()
+                .position(|e| e.map.slug == snap.map_slug)
+                .ok_or_else(|| {
+                    pyo3::exceptions::PyValueError::new_err(format!(
+                        "Snapshot map '{}' (idx {}) not found in env map_pool (len {})",
+                        snap.map_slug,
+                        snap.map_idx,
+                        map_pool.len()
+                    ))
+                })?
         } else if snap.map_idx < map_pool.len() {
             snap.map_idx
         } else {
@@ -5467,8 +5649,10 @@ impl VecOffsideEnv {
         let v5_oracles = &self.v5_oracles;
         let fork_archive = &self.fork_archive;
         let fork_archive_maps = &self.fork_archive_maps;
+        let fork_archive_by_map = &self.fork_archive_by_map;
         let fork_prob = self.fork_prob;
         let fork_include_bots = self.fork_include_bots;
+        let fork_match_map = self.fork_match_map;
         let modes = &self.env_modes;
         let slot_to_ext = &self.slot_to_ext_idx;
         let exec_order = &self.exec_order;
@@ -5543,8 +5727,10 @@ impl VecOffsideEnv {
                                 v5_oracles,
                                 fork_archive,
                                 fork_archive_maps,
+                                fork_archive_by_map,
                                 fork_prob,
                                 fork_include_bots,
+                                fork_match_map,
                                 scratch,
                             );
 
@@ -6461,8 +6647,10 @@ impl VecOffsideEnv {
         let v5_oracles = &self.v5_oracles;
         let fork_archive = &self.fork_archive;
         let fork_archive_maps = &self.fork_archive_maps;
+        let fork_archive_by_map = &self.fork_archive_by_map;
         let fork_prob = self.fork_prob;
         let fork_include_bots = self.fork_include_bots;
+        let fork_match_map = self.fork_match_map;
         let disable_reserve = self.disable_reserve;
         let wait1_only_p0 = self.wait1_only_p0;
         let wait1_only_p1 = self.wait1_only_p1;
@@ -6555,8 +6743,10 @@ impl VecOffsideEnv {
                                     v5_oracles,
                                     fork_archive,
                                     fork_archive_maps,
+                                    fork_archive_by_map,
                                     fork_prob,
                                     fork_include_bots,
+                                    fork_match_map,
                                     force_wake,
                                     scratch,
                                 );
@@ -8135,8 +8325,10 @@ impl EnvSlot {
         v5_oracles: &[Option<V5OracleCandidates>],
         fork_archive: &[MatchStateSnapshot],
         fork_archive_maps: &[usize],
+        fork_archive_by_map: &[Vec<usize>],
         fork_prob: f32,
         fork_include_bots: bool,
+        fork_match_map: bool,
         scratch: &mut SpatialScratch,
     ) -> (f32, bool, i32, i32, u16, u8) {
         let cache = &map_pool[self.map_idx].cache;
@@ -8246,16 +8438,20 @@ impl EnvSlot {
             }
             let allow_fork_slot = is_external
                 || (fork_include_bots && !matches!(self.opponent, OpponentKind::ScriptedMeta(_)));
-            if allow_fork_slot && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
-                let fi = (self.next_rand_u64() as usize) % fork_archive.len();
-                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode, fork_include_bots);
-                is_forked = 1;
-                work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
-                    .min(u16::MAX as usize) as u16;
-            } else {
-                self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
-                work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
-            }
+            let (fk, wk) = self.finish_episode_reset_or_fork(
+                cfg,
+                map_pool,
+                mode,
+                allow_fork_slot,
+                fork_archive,
+                fork_archive_maps,
+                fork_archive_by_map,
+                fork_prob,
+                fork_include_bots,
+                fork_match_map,
+            );
+            is_forked = fk;
+            work = wk;
         } else {
             let p0s = &self.state.players[0];
             let p1s = &self.state.players[1];
@@ -8321,8 +8517,10 @@ impl EnvSlot {
         v5_oracles: &[Option<V5OracleCandidates>],
         fork_archive: &[MatchStateSnapshot],
         fork_archive_maps: &[usize],
+        fork_archive_by_map: &[Vec<usize>],
         fork_prob: f32,
         fork_include_bots: bool,
+        fork_match_map: bool,
         force_wake: bool,
         scratch: &mut SpatialScratch,
     ) -> (f32, f32, bool, i32, i32, u8, u8, u8, u8, u16, u8) {
@@ -8506,16 +8704,20 @@ impl EnvSlot {
             }
             let allow_fork_slot = is_external
                 || (fork_include_bots && !matches!(self.opponent, OpponentKind::ScriptedMeta(_)));
-            if allow_fork_slot && !fork_archive.is_empty() && fork_prob > 0.0 && self.next_rand_f32() < fork_prob {
-                let fi = (self.next_rand_u64() as usize) % fork_archive.len();
-                self.restore_from_fork_state(&fork_archive[fi], fork_archive_maps[fi], map_pool, mode, fork_include_bots);
-                is_forked = 1;
-                work = (self.state.players[0].bloons.len() + self.state.players[1].bloons.len())
-                    .min(u16::MAX as usize) as u16;
-            } else {
-                self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
-                work = if self.start_round >= 17 { 32 } else if self.start_round >= 11 { 16 } else { 0 };
-            }
+            let (fk, wk) = self.finish_episode_reset_or_fork(
+                cfg,
+                map_pool,
+                mode,
+                allow_fork_slot,
+                fork_archive,
+                fork_archive_maps,
+                fork_archive_by_map,
+                fork_prob,
+                fork_include_bots,
+                fork_match_map,
+            );
+            is_forked = fk;
+            work = wk;
         } else {
             if is_external {
                 if force_wake {
@@ -9735,7 +9937,7 @@ mod tests {
         // Execute CycleAcePath (action_type = 13) for 1 macro step (frame_skip = 6 -> 0.30s)
         let mut scratch = SpatialScratch::new();
         slot.step_slot_spatial(
-            (13, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+            (13, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], &[], 0.0, false, false, &mut scratch,
         );
         // After 0.30s: sim t.ace_path_cd_s (0.20s) has already expired, BUT V4 RL mask cooldown (2.0s) keeps mask[13] == false!
         assert_eq!(slot.state.players[0].towers[0].ace_path_cd_s, 0.0);
@@ -9746,7 +9948,7 @@ mod tests {
         // Advance 5 more macro steps (total 1.80s < 2.0s): still masked!
         for _ in 0..5 {
             slot.step_slot_spatial(
-                (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+                (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], &[], 0.0, false, false, &mut scratch,
             );
         }
         write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
@@ -9754,7 +9956,7 @@ mod tests {
 
         // Advance 1 more macro step (total 2.10s >= 2.0s): legal again!
         slot.step_slot_spatial(
-            (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+            (0, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], &[], 0.0, false, false, &mut scratch,
         );
         write_spatial_player_masks(&mut slot, 0, &map_pool[0].cache, &mut tmask, None);
         assert!(tmask[13], "CycleAcePath must unlock after >= 2.0s");
@@ -9792,7 +9994,7 @@ mod tests {
         let mut bot_slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 999, 5, 1);
         bot_slot.state.players[0].lives = 0; // force immediate termination
         let (_, done, _, _, _, is_forked) = bot_slot.step_slot_spatial(
-            (0, 0, 0), (0, 0, 0), 5, 1, 20000, 0.0, &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, &mut scratch,
+            (0, 0, 0), (0, 0, 0), 5, 1, 20000, 0.0, &cfg, &map_pool, &[None], &archive, &archive_maps, &[], 1.0, false, false, &mut scratch,
         );
         assert!(done);
         assert_eq!(is_forked, 0, "Scripted bot slot must NEVER fork when include_bots=false");
@@ -9807,7 +10009,7 @@ mod tests {
         bot_v5.state.players[0].lives = 0;
         let (_, _, done_v5, _, _, _, _, _, _, _, is_forked_v5) = bot_v5.step_slot_v5(
             V5Action::default(), V5Action::default(), V5PlaceMode::OraclePtr, 22, 1, 20000, 0.0,
-            &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, false, &mut scratch,
+            &cfg, &map_pool, &[None], &archive, &archive_maps, &[], 1.0, false, false, false, &mut scratch,
         );
         assert!(done_v5);
         assert_eq!(is_forked_v5, 0, "ScriptedDfaRef slot must not fork when include_bots=false");
@@ -9816,7 +10018,7 @@ mod tests {
         bot_v5.state.players[0].lives = 0;
         let (_, _, done_v5_inc, _, _, _, _, _, _, _, is_forked_v5_inc) = bot_v5.step_slot_v5(
             V5Action::default(), V5Action::default(), V5PlaceMode::OraclePtr, 22, 1, 20000, 0.0,
-            &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, true, false, &mut scratch,
+            &cfg, &map_pool, &[None], &archive, &archive_maps, &[], 1.0, true, false, false, &mut scratch,
         );
         assert!(done_v5_inc);
         assert_eq!(is_forked_v5_inc, 1, "ScriptedDfaRef slot MUST fork when include_bots=true");
@@ -9826,7 +10028,7 @@ mod tests {
         let mut neural_slot = EnvSlot::new(cfg.clone(), &map_pool, 0, 999, 0, 1);
         neural_slot.state.players[0].lives = 0;
         let (_, done_n, _, _, _, is_forked_n) = neural_slot.step_slot_spatial(
-            (0, 0, 0), (0, 0, 0), 0, 1, 20000, 0.0, &cfg, &map_pool, &[None], &archive, &archive_maps, 1.0, false, &mut scratch,
+            (0, 0, 0), (0, 0, 0), 0, 1, 20000, 0.0, &cfg, &map_pool, &[None], &archive, &archive_maps, &[], 1.0, false, false, &mut scratch,
         );
         assert!(done_n);
         assert_eq!(is_forked_n, 1, "Neural external slot must fork when fork_prob=1.0");
@@ -9852,7 +10054,7 @@ mod tests {
             V5Action { action_type: 11, arg1: dart_slot, arg2: 0 },
             V5Action::default(),
             V5PlaceMode::ResUNetMicro,
-            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, false, &mut scratch,
+            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], &[], 0.0, false, false, false, &mut scratch,
         );
         // Post-step apply_rl_toggle_cooldowns: after 1 macro step (6 ticks = 0.30s), 1.5 - 0.30 = 1.20s
         let cd_after_1 = slot.state.players[0].target_toggle_cd_s;
@@ -9864,7 +10066,7 @@ mod tests {
         slot_v4.state.players[0].cash = 50_000.0;
         assert_eq!(slot_v4.state.apply_action(0, Action::Place { kind: TowerKind::DartMonkey, x: dspot.0, y: dspot.1 }), btdb_sim::ActionResult::Applied);
         slot_v4.step_slot_spatial(
-            (44, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, &mut scratch,
+            (44, 0, 0), (0, 0, 0), 0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], &[], 0.0, false, false, &mut scratch,
         );
         assert_eq!(
             slot.state.players[0].target_toggle_cd_s.to_bits(),
@@ -9877,7 +10079,7 @@ mod tests {
             V5Action { action_type: 14, arg1: ace_slot, arg2: 0 },
             V5Action::default(),
             V5PlaceMode::ResUNetMicro,
-            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], 0.0, false, false, &mut scratch,
+            0, 6, 20000, 0.0, &cfg, &map_pool, &[None], &[], &[], &[], 0.0, false, false, false, &mut scratch,
         );
         assert!((slot.state.players[0].ace_path_toggle_cd_s - 1.70).abs() < 1e-4);
         let mut tmask = [false; V5_NUM_TYPES];
