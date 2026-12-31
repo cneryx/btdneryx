@@ -484,33 +484,102 @@ class TestCycle7ArchAndPfsp(unittest.TestCase):
         self.assertAlmostEqual(float(fs["stages"][1]["prob_start"]), 0.30)
         self.assertAlmostEqual(float(fs["stages"][1]["prob_end"]), 0.10)
 
-        proc = subprocess.run(
-            [sys.executable, str(orch_p), "--dry-run", "--fork-stages-json", str(fs_p)],
-            cwd=str(REPO_ROOT),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        out = json.loads(proc.stdout)
-        self.assertEqual(out["dry_run"], "PASS")
-        self.assertFalse(out["btdb_env_imported"])
-        self.assertEqual(out["next_cycle"], 7)
-        self.assertEqual(out["mode"], 30)
-        self.assertEqual(out["max_ticks"], 28000)
-        self.assertEqual(out["pfsp_offside_slots"], 2)
-        self.assertTrue(out["decoupled_ptr_query"])
-        self.assertTrue(out["legal_target_cond"])
-        self.assertIn("cycle7_weights_off", out)
-        self.assertIn("cycle7_weights_mm", out)
-        w_off = out["cycle7_weights_off"]
-        w_mm = out["cycle7_weights_mm"]
-        self.assertAlmostEqual(sum(w_off.values()), 1.0, places=5)
-        self.assertAlmostEqual(sum(w_mm.values()), 1.0, places=5)
-        # Offside-specific threat jugg_defender (78% Offside) must rank higher in weights_off
-        self.assertGreater(w_off["offside_s14_jugg_defender"], w_off["exp_farm18_cross"])
-        self.assertIn("exp_league_c3", out["evicted_on_sync"])
-        self.assertIn("audit_s3_rush_c3", out["evicted_on_sync"])
-        self.assertEqual(out["ood25_leakage_count"], 0)
+        # Hermetic Cycle-7 dry-run check (isolated synthetic C6 state in temp log-root)
+        with tempfile.TemporaryDirectory() as td:
+            c6_state = {
+                "schema": "v5_multimap_league_state_v1",
+                "completed_cycle": 6,
+                "main_latest": str(REPO_ROOT / "checkpoints_multimap_league" / "main_c6.pt"),
+                "anchors": {},
+                "main_snaps": [{"name": "main_c6_snap", "path": str(REPO_ROOT / "checkpoints_multimap_league" / "main_c6.pt"), "cycle": 6}],
+                "promoted_exploiters": [
+                    {"name": "exp_league_c3", "path": "x.pt", "cycle": 3, "role": "exp_league", "threat_wr": 32.0, "threat_multimap_wr": 21.67, "avg_round": 23.4},
+                    {"name": "audit_s3_rush_c6", "path": "r6.pt", "cycle": 6, "role": "audit_rush", "threat_wr": 62.5, "threat_multimap_wr": 62.5, "avg_round": 15.9, "offside_avg_round": 14.39},
+                    {"name": "audit_s3_rush_c3", "path": "r3.pt", "cycle": 3, "role": "audit_rush", "threat_wr": 47.0, "threat_multimap_wr": 25.0, "avg_round": 14.2, "offside_avg_round": 13.8},
+                ],
+                "known_offside_wrs": {"offside_s14_jugg_defender": 78.0, "exp_farm18_cross": 26.5, "audit_s3_rush_c6": 59.0, "audit_s3_rush_c3": 47.0},
+                "known_multimap_wrs": {"offside_s14_jugg_defender": 23.33, "exp_farm18_cross": 17.0},
+                "cycles": {},
+            }
+            (Path(td) / "state.json").write_text(json.dumps(c6_state), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(orch_p), "--dry-run", "--log-root", td, "--fork-stages-json", str(fs_p)],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            out = json.loads(proc.stdout)
+            self.assertEqual(out["dry_run"], "PASS")
+            self.assertFalse(out["btdb_env_imported"])
+            self.assertEqual(out["next_cycle"], 7)
+            self.assertEqual(out["mode"], 30)
+            self.assertEqual(out["max_ticks"], 28000)
+            self.assertEqual(out["pfsp_offside_slots"], 2)
+            self.assertTrue(out["decoupled_ptr_query"])
+            self.assertTrue(out["legal_target_cond"])
+            self.assertIn("cycle7_weights_off", out)
+            self.assertIn("cycle7_weights_mm", out)
+            w_off = out["cycle7_weights_off"]
+            w_mm = out["cycle7_weights_mm"]
+            self.assertAlmostEqual(sum(w_off.values()), 1.0, places=5)
+            self.assertAlmostEqual(sum(w_mm.values()), 1.0, places=5)
+            self.assertGreater(w_off["offside_s14_jugg_defender"], w_off["exp_farm18_cross"])
+            self.assertIn("exp_league_c3", out["evicted_on_sync"])
+            # Top-2 R13 rushers permanently protected even when beaten < 50%
+            self.assertNotIn("audit_s3_rush_c3", out["evicted_on_sync"])
+            self.assertNotIn("audit_s3_rush_c6", out["evicted_on_sync"])
+            self.assertEqual(out["ood25_leakage_count"], 0)
+
+        # Cycle-10+ hermetic dry-run check: mode=31, switch=1, floor=0.02, no --fork-include-bots, permanent rush floors
+        fs10_p = REPO_ROOT / "logs" / "multimap_league" / "fork_stages_multimap_brf_gz_c10.json"
+        self.assertTrue(fs10_p.is_file(), f"Missing {fs10_p}")
+        with tempfile.TemporaryDirectory() as td10:
+            c9_state = {
+                "schema": "v5_multimap_league_state_v1",
+                "completed_cycle": 9,
+                "main_latest": str(REPO_ROOT / "checkpoints_multimap_league" / "main_c9.pt"),
+                "anchors": {},
+                "main_snaps": [
+                    {"name": "main_c8_snap", "path": "s8.pt", "cycle": 8},
+                    {"name": "main_c9_snap", "path": "s9.pt", "cycle": 9},
+                ],
+                "promoted_exploiters": [
+                    {"name": "audit_s3_rush_c9", "path": "r9.pt", "cycle": 9, "role": "audit_rush", "threat_wr": 95.0, "threat_multimap_wr": 57.0, "avg_round": 17.66, "offside_avg_round": 13.9},
+                    {"name": "audit_s3_rush_c6", "path": "r6.pt", "cycle": 6, "role": "audit_rush", "threat_wr": 32.0, "threat_multimap_wr": 19.17, "avg_round": 15.9, "offside_avg_round": 14.39},
+                ],
+                "known_offside_wrs": {
+                    "audit_s3_rush_c9": 95.0, "offside_s18_rush_defender": 71.0, "audit_s3_rush_c6": 32.0,
+                    "offside_s14_jugg_defender": 51.0, "exp_farm18_self": 65.0, "exp_farm18_cross": 33.0,
+                    "farm_s13_flagship": 12.0, "farm_s16_wB": 7.0, "farm_s17_wB": 15.0, "farm_s18_counter": 24.0,
+                    "main_c8_snap": 47.0, "main_c9_snap": 50.5,
+                },
+                "known_multimap_wrs": {"audit_s3_rush_c9": 57.0, "audit_s3_rush_c6": 19.17, "offside_s18_rush_defender": 17.5},
+                "cycles": {},
+            }
+            (Path(td10) / "state.json").write_text(json.dumps(c9_state), encoding="utf-8")
+            proc10 = subprocess.run(
+                [sys.executable, str(orch_p), "--dry-run", "--log-root", td10, "--fork-stages-json", str(fs10_p)],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            out10 = json.loads(proc10.stdout)
+            self.assertEqual(out10["dry_run"], "PASS")
+            self.assertEqual(out10["next_cycle"], 10)
+            self.assertEqual(out10["mode"], 31)
+            self.assertEqual(out10["pfsp_offside_slots"], 2)
+            self.assertEqual(out10["pfsp_switch_every"], 1)
+            self.assertAlmostEqual(out10["pfsp_nash_min_floor"], 0.02)
+            self.assertFalse(out10["fork_include_bots"])
+            self.assertEqual(out10["evicted_on_sync"], [])
+            w10_off = out10["cycle10_weights_off"]
+            self.assertAlmostEqual(sum(w10_off.values()), 1.0, places=5)
+            self.assertGreaterEqual(w10_off["audit_s3_rush_c9"], 0.20)
+            self.assertGreaterEqual(w10_off["offside_s18_rush_defender"], 0.20)
+            self.assertGreaterEqual(w10_off["audit_s3_rush_c6"], 0.08 - 1e-6)
+            self.assertGreaterEqual(w10_off["offside_s14_jugg_defender"], 0.06 - 1e-6)
 
 
 if __name__ == "__main__":

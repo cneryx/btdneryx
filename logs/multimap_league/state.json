@@ -33,7 +33,18 @@
       "role": "audit_rush",
       "threat_wr": 95.0,
       "threat_multimap_wr": 57.0,
-      "avg_round": 17.66
+      "avg_round": 17.66,
+      "offside_avg_round": 13.9
+    },
+    {
+      "name": "audit_s3_rush_c6",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s3_rush_c6.pt",
+      "cycle": 6,
+      "role": "audit_rush",
+      "threat_wr": 32.0,
+      "threat_multimap_wr": 19.17,
+      "avg_round": 15.9,
+      "offside_avg_round": 14.39
     }
   ],
   "known_offside_wrs": {
@@ -51,7 +62,8 @@
     "main_c9_snap": 50.5,
     "offside_s14_jugg_defender": 51.0,
     "offside_s18_rush_defender": 71.0,
-    "audit_s3_rush_c9": 95.0
+    "audit_s3_rush_c9": 95.0,
+    "audit_s3_rush_c6": 32.0
   },
   "cycles": {
     "1": {
@@ -1246,6 +1258,7 @@
     "exp_league_c8": 30.83,
     "exp_main_c8": 45.0,
     "exp_main_c7": 41.67,
-    "audit_s3_rush_c9": 57.0
+    "audit_s3_rush_c9": 57.0,
+    "audit_s3_rush_c6": 19.17
   }
 }

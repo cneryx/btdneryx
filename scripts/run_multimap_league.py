@@ -39,18 +39,13 @@ SEED_POOL_SPECS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
 SEED_ANCHOR_NAMES: Tuple[str, ...] = tuple(name for name, _ in SEED_POOL_SPECS)
 DEFAULT_WARM_START = "checkpoints_offside_farm_s16/farm_s16_wB/ckpt_u700.pt"
 LONG_ENDURANCE_MAPS: Tuple[str, ...] = ("vortex", "mondrian", "race_track", "marsh")
-REMAINING_R14_PEERS: Tuple[str, ...] = (
-    "battle_sands", "water_hazard", "roadblock", "concrete_alley", "lily_pads",
-    "dreadbloon", "circuit_board", "inlets", "in_ruins", "area_52", "a_game",
-)
-STRATEGIC_RESERVE_MAPS: Tuple[str, ...] = (
-    "glacier_melt", "industrial_zone", "bloonarius", "farmyard", "riverside", "shapes", "sprinkler", "ghostly_coast",
-)
-TRAIN_POOL_SLOTS: Tuple[str, ...] = (
-    ("offside",) * 5 + tuple(m for m in LONG_ENDURANCE_MAPS for _ in range(2)) + REMAINING_R14_PEERS + STRATEGIC_RESERVE_MAPS
-)
+REMAINING_R14_PEERS: Tuple[str, ...] = ("battle_sands", "water_hazard", "roadblock", "concrete_alley", "lily_pads", "dreadbloon", "circuit_board", "inlets", "in_ruins", "area_52", "a_game")
+STRATEGIC_RESERVE_MAPS: Tuple[str, ...] = ("glacier_melt", "industrial_zone", "bloonarius", "farmyard", "riverside", "shapes", "sprinkler", "ghostly_coast")
+TRAIN_POOL_SLOTS: Tuple[str, ...] = ("offside",) * 5 + tuple(m for m in LONG_ENDURANCE_MAPS for _ in range(2)) + REMAINING_R14_PEERS + STRATEGIC_RESERVE_MAPS
 UNIQUE_TRAIN_MAPS: Tuple[str, ...] = tuple(dict.fromkeys(TRAIN_POOL_SLOTS))
-MAX_ACTIVE_POOL, MAX_MAIN_SNAPS, H2H_CHUNK_SIZE = 24, 2, 24
+MAX_ACTIVE_POOL, MAX_MAIN_SNAPS, H2H_CHUNK_SIZE, RUSH_PROTECT_SLOTS = 24, 2, 24, 2
+OFFSIDE_RUSH_ANCHORS: Tuple[str, ...] = ("offside_s18_rush_defender",)
+OFFSIDE_TEMPO_ANCHORS: Tuple[str, ...] = ("offside_s14_jugg_defender",)
 AUDIT_ITERATES: Tuple[int, ...] = (100, 200, 300, 400)
 AUDIT_ROLE_MAP: Dict[str, str] = {"s1_main": "audit_main", "s2_cross": "audit_cross", "s3_rush": "audit_rush"}
 
@@ -101,13 +96,23 @@ def _link_or_copy(src: Path, dst: Path) -> None:
     except OSError: shutil.copy2(src, dst)
 
 
-def _upsert_promoted(state: Dict[str, Any], *, name: str, src: Path, ckpt_root: Path, cycle: int, role: str, wr_pct: float, avg_round: float) -> Path:
+def _is_r13_rusher(e: Mapping[str, Any]) -> bool:
+    off_r, mm_r = float(e.get("offside_avg_round", 0.0) or 0.0), float(e.get("avg_round", 99.0) or 99.0)
+    return (0.0 < (off_r if off_r > 0.0 else mm_r) <= 15.0) or str(e.get("role", "")) == "audit_rush" or "rush" in str(e.get("name", ""))
+
+
+def _upsert_promoted(
+    state: Dict[str, Any], *, name: str, src: Path, ckpt_root: Path, cycle: int, role: str,
+    wr_pct: float, avg_round: float, offside_avg_round: float = 0.0, threat_wr: Optional[float] = None,
+) -> Path:
     dst = ckpt_root / "promoted" / f"{name}.pt"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
+    tw = float(wr_pct) if threat_wr is None else float(threat_wr)
     state["promoted_exploiters"] = [e for e in state["promoted_exploiters"] if e["name"] != name] + [{
-        "name": name, "path": str(dst), "cycle": cycle, "role": role,
-        "threat_wr": round(float(wr_pct), 2), "threat_multimap_wr": round(float(wr_pct), 2), "avg_round": round(float(avg_round), 2),
+        "name": name, "path": str(dst), "cycle": cycle, "role": role, "threat_wr": round(tw, 2),
+        "threat_multimap_wr": round(float(wr_pct), 2), "avg_round": round(float(avg_round), 2),
+        "offside_avg_round": round(float(offside_avg_round), 2),
     }]
     return dst
 
@@ -154,12 +159,13 @@ def build_train_v5_cmd(
 ) -> List[str]:
     if is_main:
         if int(cycle) >= 7:
+            sw_ev, nash_fl = ("1", "0.02") if int(cycle) >= 10 else ("2", "0.01")
             role_flags = [
                 "--lr", "1.2e-4", "--lr-end", "4.0e-5", "--critic-lr", "3.5e-4",
                 "--ent-coef", "0.0020", "--ent-coef-end", "0.0005", "--sub-ent-mult", "0.05",
                 "--num-envs", "256", "--rollout-steps", "512", "--critic-warmup-updates", "10",
-                "--pfsp-switch-every", "2", "--pfsp-offside-slots", "2", "--pfsp-continuous-severity",
-                "--pfsp-nash-min-floor", "0.01", "--pfsp-nash-single-cap", "0.22",
+                "--pfsp-switch-every", sw_ev, "--pfsp-offside-slots", "2", "--pfsp-continuous-severity",
+                "--pfsp-nash-min-floor", nash_fl, "--pfsp-nash-single-cap", "0.22",
                 "--pfsp-nash-min-explore", "30", "--pfsp-offside-track",
                 "--decoupled-ptr-query", "--legal-target-cond",
             ]
@@ -185,7 +191,7 @@ def build_train_v5_cmd(
         *BASE_PPO_FLAGS, *role_flags,
     ]
     if payoff_json is not None: cmd.extend(["--payoff-json", str(payoff_json)])
-    if fork_stages_json: cmd.extend(["--fork-stages-json", fork_stages_json, "--fork-match-map", "--fork-include-bots", "--fork-burnin", str(int(fork_burnin))])
+    if fork_stages_json: cmd.extend(["--fork-stages-json", fork_stages_json, "--fork-match-map", *([] if (is_main and int(cycle) >= 10) else ["--fork-include-bots"]), "--fork-burnin", str(int(fork_burnin))])
     if float(early_stop_wr) > 0.0: cmd.extend(["--exploiter-early-stop-wr", f"{float(early_stop_wr):.4f}", "--exploiter-early-stop-min-upd", str(int(early_stop_min_upd)), "--exploiter-early-stop-streak", str(int(early_stop_streak))])
     if log_file is not None: cmd.extend(["--log-file", str(log_file)])
     return cmd
@@ -218,13 +224,12 @@ def enforce_pool_cap(state: Dict[str, Any]) -> List[str]:
     state["main_snaps"] = snaps
     exp_cap = max(0, MAX_ACTIVE_POOL - len(SEED_ANCHOR_NAMES) - len(snaps))
     exps = list(state.get("promoted_exploiters", []))
-    live = [e for e in exps if float(e.get("threat_wr", 50.0)) >= 50.0]
     key_fn = lambda x: (float(x.get("threat_wr", 50.0)), int(x.get("cycle", 0)))
-    rushers = sorted([e for e in live if 0.0 < float(e.get("avg_round", 99.0)) <= 15.0], key=key_fn, reverse=True)
-    prot_names = {str(e["name"]) for e in rushers[: min(1, exp_cap)]}
-    protected = [e for e in live if str(e["name"]) in prot_names]
-    others = sorted([e for e in live if str(e["name"]) not in prot_names], key=key_fn, reverse=True)
-    keep = protected + others[: max(0, exp_cap - len(protected))]
+    rushers = sorted([e for e in exps if _is_r13_rusher(e)], key=key_fn, reverse=True)
+    prot_names = {str(e["name"]) for e in rushers[: min(RUSH_PROTECT_SLOTS, exp_cap)]}
+    protected = [e for e in rushers if str(e["name"]) in prot_names]
+    live_others = sorted([e for e in exps if str(e["name"]) not in prot_names and float(e.get("threat_wr", 50.0)) >= 50.0], key=key_fn, reverse=True)
+    keep = protected + live_others[: max(0, exp_cap - len(protected))]
     keep_names = {str(e["name"]) for e in keep}
     state["promoted_exploiters"] = keep
     return [str(e["name"]) for e in exps if str(e["name"]) not in keep_names]
@@ -269,7 +274,7 @@ def _pool_threat_wrs(state: Mapping[str, Any], regime: str = "pooled") -> Dict[s
 
 
 def compute_main_prior_weights(state: Mapping[str, Any], cycle: int, regime: str = "pooled") -> Dict[str, float]:
-    """Empirical threat prior for pooled/offside/multimap: sev=max(0,(w-35)/65)^2, fresh 1.25x, snap 1.15x, bounded [0.01,0.22]."""
+    """Empirical threat prior for pooled/offside/multimap with C10+ permanent Offside rush maintenance floor."""
     pool = sorted(active_pool_entries(state).keys())
     k = len(pool)
     if k == 0: return {}
@@ -279,13 +284,19 @@ def compute_main_prior_weights(state: Mapping[str, Any], cycle: int, regime: str
     raw = {nm: (max(0.0, (threats[nm] - 35.0) / 65.0) ** 2) * (1.25 if (nm in exp_by and int(exp_by[nm].get("cycle", 0)) >= max(1, int(cycle) - 1)) else (1.15 if nm in snaps else 1.0)) for nm in pool}
     s_raw = sum(raw.values())
     q = {nm: 0.85 * ((raw[nm] / s_raw) if s_raw > 0.0 else (1.0 / k)) + 0.15 / k for nm in pool}
-    min_fl, max_cap = (0.01, 0.22) if int(cycle) >= 7 else (0.03, 0.14)
-    lo, hi = min(min_fl, 0.5 / k), max(max_cap, 1.0 / k + 1e-6)
+    min_fl, max_cap = (0.02, 0.22) if int(cycle) >= 10 else ((0.01, 0.22) if int(cycle) >= 7 else (0.03, 0.14))
+    base_lo, hi = min(min_fl, 0.5 / k), max(max_cap, 1.0 / k + 1e-6)
+    if int(cycle) >= 10 and regime == "offside":
+        lo_map = {nm: (0.08 if (nm in OFFSIDE_RUSH_ANCHORS or (nm in exp_by and _is_r13_rusher(exp_by[nm]))) else (0.06 if nm in OFFSIDE_TEMPO_ANCHORS else base_lo)) for nm in pool}
+        s_lm = sum(lo_map.values())
+        if s_lm > 0.85: lo_map = {nm: v * (0.85 / s_lm) for nm, v in lo_map.items()}
+    else:
+        lo_map = {nm: base_lo for nm in pool}
     s_lo, s_hi = 0.0, hi / max(min(q.values()), 1e-12)
     for _ in range(64):
         mid = 0.5 * (s_lo + s_hi)
-        s_lo, s_hi = (mid, s_hi) if sum(max(lo, min(hi, mid * q[nm])) for nm in pool) < 1.0 else (s_lo, mid)
-    w = {nm: max(lo, min(hi, 0.5 * (s_lo + s_hi) * q[nm])) for nm in pool}
+        s_lo, s_hi = (mid, s_hi) if sum(max(lo_map[nm], min(hi, mid * q[nm])) for nm in pool) < 1.0 else (s_lo, mid)
+    w = {nm: max(lo_map[nm], min(hi, 0.5 * (s_lo + s_hi) * q[nm])) for nm in pool}
     tot = sum(w.values())
     return {nm: round(w[nm] / tot, 8) for nm in pool}
 
@@ -320,16 +331,15 @@ def run_h2h_worker(job_json_path: Path) -> int:
     offside_hash = str(btdb_env.sim_hash(data_dir, ["data/maps/offside.toml"]))
     cache: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
 
-    def _get(p_str: str) -> Tuple[Any, Dict[str, Any]]:
-        k = str(Path(p_str).resolve())
-        if k not in cache:
-            cache[k] = _load_v5_for_eval(Path(p_str), device, amp_dtype, expected_sim_hash=offside_hash, allow_hash_mismatch=True)
-        return cache[k]
+def _get_h2h_cached(cache: Dict[str, Tuple[Any, Dict[str, Any]]], p_str: str, device: Any, amp_dtype: Any, offside_hash: str, loader: Any) -> Tuple[Any, Dict[str, Any]]:
+    k = str(Path(p_str).resolve())
+    if k not in cache: cache[k] = loader(Path(p_str), device, amp_dtype, expected_sim_hash=offside_hash, allow_hash_mismatch=True)
+    return cache[k]
 
     results: Dict[str, Any] = {}
     for pair in spec["pairs"]:
-        m_a, meta_a = _get(pair["ckpt_a"])
-        m_b, meta_b = _get(pair["ckpt_b"])
+        m_a, meta_a = _get_h2h_cached(cache, pair["ckpt_a"], device, amp_dtype, offside_hash, _load_v5_for_eval)
+        m_b, meta_b = _get_h2h_cached(cache, pair["ckpt_b"], device, amp_dtype, offside_hash, _load_v5_for_eval)
         kw = dict(
             model_a=m_a, model_b=m_b, data_dir=data_dir, map_paths=list(pair["map_paths"]),
             n_games=int(pair["n_games"]), batch_size=int(pair.get("batch_size", 120)),
@@ -339,11 +349,9 @@ def run_h2h_worker(job_json_path: Path) -> int:
             disable_reserve_a=bool(meta_a.get("disable_reserve", True)), disable_reserve_b=bool(meta_b.get("disable_reserve", True)),
             wait1_only_a=bool(meta_a.get("wait1_only", True)), wait1_only_b=bool(meta_b.get("wait1_only", True)), seed=int(pair.get("seed", 202601)),
         )
-        try:
-            res = evaluate_v5_h2h_pair(**kw, use_cuda_graph=(device.type == "cuda"))
+        try: res = evaluate_v5_h2h_pair(**kw, use_cuda_graph=(device.type == "cuda"))
         except RuntimeError:
-            if device.type == "cuda":
-                torch.cuda.empty_cache()
+            if device.type == "cuda": torch.cuda.empty_cache()
             res = evaluate_v5_h2h_pair(**kw, use_cuda_graph=False)
         results[str(pair["label"])] = {
             "wr_pct": float(res["wr_pct"]), "wdl": f"{res['a_wins']}-{res['draws']}-{res['b_wins']}",
@@ -425,7 +433,7 @@ def render_progress_md(history: Sequence[Mapping[str, Any]], state: Mapping[str,
 
 def _train_and_gate_exploiter(
     *, role: str, cycle: int, init_ckpt: Path, target_dir: Path, pfsp_mode: str, pfsp_k_sim: int,
-    main_ckpt: Path, slot_paths: Sequence[str], unique_paths: Sequence[str], args: argparse.Namespace,
+    main_ckpt: Path, slot_paths: Sequence[str], unique_paths: Sequence[str], offside_map: Sequence[str], args: argparse.Namespace,
     state: Dict[str, Any], ckpt_root: Path, c_ckpt_dir: Path, c_log_dir: Path, seed_off: int, campaign_log: Path,
     early_stop_wr: float = 0.94,
 ) -> Tuple[Dict[str, Any], Optional[str]]:
@@ -443,16 +451,22 @@ def _train_and_gate_exploiter(
         dt = run_subprocess(cmd, label=f"c{cycle}:{role}")
         _log(f"[C{cycle} {role}] trained ({dt:.1f}s, init={init_ckpt.name})", campaign_log)
     lbl = f"{role}_c{cycle}"
-    h2h = run_h2h_pairs_chunked(
+    h2h_all = run_h2h_pairs_chunked(
         [{"label": lbl, "ckpt_a": str(exp_ckpt), "ckpt_b": str(main_ckpt), "map_paths": list(unique_paths),
-          "n_games": args.exp_eval_games, "batch_size": 120, "seed": args.seed + cycle * 1000 + seed_off * 10}],
+          "n_games": args.exp_eval_games, "batch_size": 120, "seed": args.seed + cycle * 1000 + seed_off * 10},
+         {"label": f"{lbl}_off", "ckpt_a": str(exp_ckpt), "ckpt_b": str(main_ckpt), "map_paths": list(offside_map),
+          "n_games": args.pool_h2h_games, "batch_size": 100, "seed": args.seed + cycle * 1000 + seed_off * 10 + 5}],
         work_dir=c_log_dir / "h2h", tag=role, data_dir=args.data_dir, log_file=campaign_log,
-    )[lbl]
+    )
+    h2h, h2h_off = h2h_all[lbl], h2h_all[f"{lbl}_off"]
+    h2h["offside_wr_pct"], h2h["offside_wdl"], h2h["offside_avg_round"] = float(h2h_off["wr_pct"]), str(h2h_off["wdl"]), float(h2h_off.get("avg_round", 0.0))
+    eff_wr = max(float(h2h["wr_pct"]), float(h2h_off["wr_pct"]))
     promoted_name: Optional[str] = None
-    if float(h2h["wr_pct"]) >= float(args.promote_wr_pct):
-        _upsert_promoted(state, name=lbl, src=exp_ckpt, ckpt_root=ckpt_root, cycle=cycle, role=role, wr_pct=float(h2h["wr_pct"]), avg_round=float(h2h.get("avg_round", 0.0)))
+    if eff_wr >= float(args.promote_wr_pct):
+        _upsert_promoted(state, name=lbl, src=exp_ckpt, ckpt_root=ckpt_root, cycle=cycle, role=role, wr_pct=float(h2h["wr_pct"]),
+                         avg_round=float(h2h.get("avg_round", 0.0)), offside_avg_round=float(h2h_off.get("avg_round", 0.0)), threat_wr=eff_wr)
         promoted_name = lbl
-    _log(f"[C{cycle} {role}] vs main_c{cycle} (24-map {args.exp_eval_games}g): {h2h['wr_pct']:.2f}% ({h2h['wdl']}) -> {'PROMOTED' if promoted_name else 'skipped'}", campaign_log)
+    _log(f"[C{cycle} {role}] vs main_c{cycle}: 24m={h2h['wr_pct']:.2f}% ({h2h['wdl']}) off={h2h_off['wr_pct']:.2f}% ({h2h_off['wdl']}) -> {'PROMOTED' if promoted_name else 'skipped'}", campaign_log)
     return h2h, promoted_name
 
 
@@ -468,9 +482,10 @@ def run_cycle(
     enforce_pool_cap(state)
     sync_league_dir(active_pool_entries(state), pool_dir)
 
-    # Step A: Main Unified (Cycle 7+: 600u, mode=30, league_frac=0.85, nash_adapt, k_sim=8, 2 offside + 6 mm, 256x512)
+    # Step A: Main Unified (C10+: mode=31, lfrac=0.85, sw=1, fl=0.02, pure-R1 bots; C7-C9: mode=30, lfrac=0.85)
     is_full = (cycle % 3 == 0) or bool(args.force_full_audit)
-    main_mode, main_lfrac = (30, 0.85) if int(cycle) >= 7 else (31, 0.80)
+    main_mode, main_lfrac = (31, 0.85) if int(cycle) >= 10 else ((30, 0.85) if int(cycle) >= 7 else (31, 0.80))
+    offside_map = resolve_map_paths(["offside"], maps_dir=str(Path(args.data_dir) / "maps"))
     main_ckpt = ckpt_root / f"main_c{cycle}.pt"
     if not main_ckpt.is_file():
         main_init = init_override if init_override is not None else Path(state["main_latest"])
@@ -505,7 +520,7 @@ def run_cycle(
     sync_league_dir({f"main_c{cycle}": str(main_ckpt)}, exp_main_target)
     h2h_b, prom_b = _train_and_gate_exploiter(
         role="exp_main", cycle=cycle, init_ckpt=main_ckpt, target_dir=exp_main_target, pfsp_mode="uniform", pfsp_k_sim=1,
-        main_ckpt=main_ckpt, slot_paths=slot_paths, unique_paths=unique_paths, args=args, state=state,
+        main_ckpt=main_ckpt, slot_paths=slot_paths, unique_paths=unique_paths, offside_map=offside_map, args=args, state=state,
         ckpt_root=ckpt_root, c_ckpt_dir=c_ckpt_dir, c_log_dir=c_log_dir, seed_off=2, campaign_log=campaign_log,
         early_stop_wr=(0.0 if is_full else 0.94),
     )
@@ -515,7 +530,7 @@ def run_cycle(
     el_init = seeds["exp_farm18_cross"] if cycle % 3 == 1 else (seeds["offside_s18_rush_defender"] if cycle % 3 == 2 else main_ckpt)
     h2h_c, prom_c = _train_and_gate_exploiter(
         role="exp_league", cycle=cycle, init_ckpt=el_init, target_dir=exp_league_targets, pfsp_mode="hard", pfsp_k_sim=6,
-        main_ckpt=main_ckpt, slot_paths=slot_paths, unique_paths=unique_paths, args=args, state=state,
+        main_ckpt=main_ckpt, slot_paths=slot_paths, unique_paths=unique_paths, offside_map=offside_map, args=args, state=state,
         ckpt_root=ckpt_root, c_ckpt_dir=c_ckpt_dir, c_log_dir=c_log_dir, seed_off=3, campaign_log=campaign_log,
     )
     promoted = [p for p in (prom_b, prom_c) if p]
@@ -547,7 +562,6 @@ def run_cycle(
         )
     off_summary = summarize_offside_eval(json.loads(off_json_p.read_text(encoding="utf-8")))
 
-    offside_map = resolve_map_paths(["offside"], maps_dir=str(Path(args.data_dir) / "maps"))
     pool_now = active_pool_entries(state)
     pool_pairs = [
         {"label": nm, "ckpt_a": str(p), "ckpt_b": str(main_ckpt), "map_paths": offside_map,
@@ -572,10 +586,9 @@ def run_cycle(
     for ex in state["promoted_exploiters"]:
         nm = str(ex["name"])
         m_vals = [v for v in (known_wrs.get(nm), known_mm.get(nm)) if v is not None]
-        if m_vals:
-            ex["threat_wr"] = round(max(m_vals), 2)
-        if nm in known_mm:
-            ex["threat_multimap_wr"], ex["avg_round"] = known_mm[nm], mm_avg_rnd[nm]
+        if m_vals: ex["threat_wr"] = round(max(m_vals), 2)
+        if nm in known_mm: ex["threat_multimap_wr"], ex["avg_round"] = known_mm[nm], mm_avg_rnd[nm]
+        if nm in pool_h2h: ex["offside_avg_round"] = round(float(pool_h2h[nm].get("avg_round", 0.0)), 2)
     known_worst = max(known_wrs, key=lambda k: known_wrs[k]) if known_wrs else ""
     known_max_wr = float(known_wrs.get(known_worst, 0.0))
 
@@ -610,32 +623,29 @@ def run_cycle(
         for lbl, r in audit_h2h.items():
             sn, it = lbl.split(":", 1)
             fresh_wrs.setdefault(sn, {})[it] = round(float(r["wr_pct"]), 2)
-        new_audit_off_pairs: List[Dict[str, Any]] = []
+        best_meta: Dict[str, Tuple[str, str, float, Path, float]] = {}
+        audit_off_pairs: List[Dict[str, Any]] = []
         for s_nm, it_map in sorted(fresh_wrs.items()):
             best_it = max(it_map, key=lambda k: it_map[k])
             best_wr = float(it_map[best_it])
-            if best_wr >= float(args.promote_wr_pct):
-                # Avoid cloning Step B exp_main_c{c} when s1_main reuses it: upgrade exp_main_c{c} in-place!
-                a_lbl = f"exp_main_c{cycle}" if (s_nm == "s1_main" and prom_b) else f"audit_{s_nm}_c{cycle}"
-                dst_p = _upsert_promoted(
-                    state, name=a_lbl, src=iter_paths[f"{s_nm}:{best_it}"], ckpt_root=ckpt_root, cycle=cycle,
-                    role=("exp_main" if a_lbl == f"exp_main_c{cycle}" else AUDIT_ROLE_MAP.get(s_nm, f"audit_{s_nm}")),
-                    wr_pct=best_wr, avg_round=float(audit_h2h[f"{s_nm}:{best_it}"].get("avg_round", 0.0)),
-                )
-                state["known_multimap_wrs"][a_lbl] = round(best_wr, 2)
-                if a_lbl not in promoted:
-                    promoted.append(a_lbl)
-                if a_lbl.startswith("audit_"):
-                    new_audit_off_pairs.append({"label": a_lbl, "ckpt_a": str(dst_p), "ckpt_b": str(main_ckpt),
-                                                "map_paths": offside_map, "n_games": args.pool_h2h_games, "batch_size": 100,
-                                                "seed": args.seed + cycle * 1000 + 850 + len(new_audit_off_pairs)})
-        if new_audit_off_pairs:
-            for nm_a, r_a in run_h2h_pairs_chunked(new_audit_off_pairs, work_dir=c_log_dir / "h2h", tag="step_d3_audit_offside", data_dir=args.data_dir, log_file=campaign_log).items():
-                off_w = round(float(r_a["wr_pct"]), 2)
-                state["known_offside_wrs"][nm_a] = off_w
-                for ex in state["promoted_exploiters"]:
-                    if ex["name"] == nm_a:
-                        ex["threat_wr"] = round(max(float(ex["threat_wr"]), off_w), 2)
+            a_lbl = f"exp_main_c{cycle}" if (s_nm == "s1_main" and prom_b) else f"audit_{s_nm}_c{cycle}"
+            it_p = iter_paths[f"{s_nm}:{best_it}"]
+            best_meta[a_lbl] = (s_nm, best_it, best_wr, it_p, float(audit_h2h[f"{s_nm}:{best_it}"].get("avg_round", 0.0)))
+            audit_off_pairs.append({"label": a_lbl, "ckpt_a": str(it_p), "ckpt_b": str(main_ckpt), "map_paths": offside_map,
+                                    "n_games": args.pool_h2h_games, "batch_size": 100, "seed": args.seed + cycle * 1000 + 850 + len(audit_off_pairs)})
+        for a_lbl, r_a in run_h2h_pairs_chunked(audit_off_pairs, work_dir=c_log_dir / "h2h", tag="step_d3_audit_offside", data_dir=args.data_dir, log_file=campaign_log).items():
+            s_nm, _, best_wr, it_p, mm_r = best_meta[a_lbl]
+            off_w, off_r = round(float(r_a["wr_pct"]), 2), round(float(r_a.get("avg_round", 0.0)), 2)
+            known_wrs[a_lbl] = max(float(known_wrs.get(a_lbl, 0.0)), off_w)
+            state["known_offside_wrs"][a_lbl] = known_wrs[a_lbl]
+            state["known_multimap_wrs"][a_lbl] = round(best_wr, 2)
+            if max(best_wr, off_w) >= float(args.promote_wr_pct):
+                _upsert_promoted(state, name=a_lbl, src=it_p, ckpt_root=ckpt_root, cycle=cycle,
+                                 role=("exp_main" if a_lbl == f"exp_main_c{cycle}" else AUDIT_ROLE_MAP.get(s_nm, f"audit_{s_nm}")),
+                                 wr_pct=best_wr, avg_round=mm_r, offside_avg_round=off_r, threat_wr=max(best_wr, known_wrs[a_lbl]))
+                if a_lbl not in promoted: promoted.append(a_lbl)
+        known_worst = max(known_wrs, key=lambda k: known_wrs[k]) if known_wrs else ""
+        known_max_wr = float(known_wrs.get(known_worst, 0.0))
         evicted.extend(enforce_pool_cap(state))
         sync_league_dir(active_pool_entries(state), pool_dir)
         audit_verdict = evaluate_single_policy_verdict(
@@ -719,7 +729,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         prior_mm = compute_main_prior_weights(st_sim, cycle=next_c, regime="multimap")
         for pw_chk in (prior_w, prior_off, prior_mm):
             assert abs(sum(pw_chk.values()) - 1.0) < 1e-6 and set(pw_chk.keys()) == set(active_pool_entries(st_sim).keys())
-        m_mode, m_lfrac = (30, 0.85) if next_c >= 7 else (31, 0.80)
+        m_mode, m_lfrac = (31, 0.85) if next_c >= 10 else ((30, 0.85) if next_c >= 7 else (31, 0.80))
         cmd_a = build_train_v5_cmd(
             run_name=f"main_unified_c{next_c}", save_dir=ckpt_root / f"cycle_{next_c}" / "main_unified", init_ckpt=(override_init or Path(st_sim["main_latest"])),
             map_paths=slot_paths, updates=args.main_updates, mode=m_mode, league_dir=pool_dir, league_frac=m_lfrac, pfsp_mode="nash_adapt", pfsp_k_sim=8,
@@ -744,13 +754,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         assert "--no-zero-critic-farm-p2-init" not in cmd_a and "--pfsp-offside-track" in cmd_a and "--no-zero-critic-farm-p2-init" in cmd_b
         assert cmd_a[cmd_a.index("--num-envs") + 1] == "256" and cmd_a[cmd_a.index("--rollout-steps") + 1] == "512" and cmd_b[cmd_b.index("--num-envs") + 1] == "512"
         if next_c >= 7:
-            assert cmd_a[cmd_a.index("--mode") + 1] == "30" and cmd_a[cmd_a.index("--pfsp-offside-slots") + 1] == "2"
+            assert cmd_a[cmd_a.index("--mode") + 1] == ("31" if next_c >= 10 else "30") and cmd_a[cmd_a.index("--pfsp-offside-slots") + 1] == "2"
             assert "--pfsp-continuous-severity" in cmd_a and "--decoupled-ptr-query" in cmd_a and "--legal-target-cond" in cmd_a
             assert "--reset-critic-farm-residuals-init" not in cmd_a
+        if next_c >= 10:
+            assert cmd_a[cmd_a.index("--pfsp-switch-every") + 1] == "1" and cmd_a[cmd_a.index("--pfsp-nash-min-floor") + 1] == "0.02"
+            assert "--fork-include-bots" not in cmd_a
         print(json.dumps({
             "dry_run": "PASS", "btdb_env_imported": "btdb_env" in sys.modules, "seed_count": len(seeds), "next_cycle": next_c,
             "active_pool_size": len(prior_w), "evicted_on_sync": ev_sim, "warm_start": str(warm_start),
             "mode": m_mode, "max_ticks": 28000, "pfsp_offside_slots": (2 if next_c >= 7 else 0),
+            "pfsp_switch_every": (1 if next_c >= 10 else (2 if next_c >= 7 else 1)),
+            "pfsp_nash_min_floor": (0.02 if next_c >= 10 else (0.01 if next_c >= 7 else 0.03)),
+            "fork_include_bots": ("--fork-include-bots" in cmd_a),
             "decoupled_ptr_query": (next_c >= 7), "legal_target_cond": (next_c >= 7),
             "train_pool_slots": leak_audit["total_slots"], "train_pool_unique_maps": leak_audit["unique_maps"],
             "ood25_leakage_count": len(leak_audit["offending_slugs"]), "offside_slots": leak_audit["offside_slots"],

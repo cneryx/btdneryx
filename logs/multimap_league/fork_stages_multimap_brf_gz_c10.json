@@ -1,0 +1,34 @@
+{
+  "schema": "v5_fork_stages_v1",
+  "description": "Cycle-10+ 5-map (Offside + Vortex/Mondrian/Race Track/Marsh) BRF/GZ fork curriculum for 600u main_unified cycles: Stage 0 (upd 0..300) held at prob=0.20, Stage 1 (upd 300..600) linearly annealed 0.20 -> 0.05 on MM PFSP/SP slots while all 96 bot envs (--fork-include-bots dropped) and 2 Offside-pinned PFSP slots (forbid_fork=True) stay 100% pure R1.",
+  "stages": [
+    {
+      "name": "multimap_brf_gz_c10_hold",
+      "start_upd": 0,
+      "end_upd": 300,
+      "schedule": "linear",
+      "prob_start": 0.20,
+      "prob_end": 0.20,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_5map_brf_gz_ready_train.btdbarch",
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "name": "multimap_brf_gz_c10_anneal_floor05",
+      "start_upd": 300,
+      "end_upd": 600,
+      "schedule": "linear",
+      "prob_start": 0.20,
+      "prob_end": 0.05,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_5map_brf_gz_ready_train.btdbarch",
+          "weight": 1.0
+        }
+      ]
+    }
+  ]
+}
