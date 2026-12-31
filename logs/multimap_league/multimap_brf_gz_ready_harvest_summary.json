@@ -1,0 +1,724 @@
+{
+  "timestamp_utc": "2026-12-31T05:32:12Z",
+  "smoke": false,
+  "seed": 202641,
+  "elapsed_s": 273.74,
+  "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "expected_offside_sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+  "sim_physics_version": "btdb-sim-v2026.5-parity",
+  "per_map_sim_hashes": {
+    "offside": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "vortex": "86e1519362b1a4b4dad114b932f327fdf26f57d71754b309c95a3fa34b069d55",
+    "mondrian": "d6662328ede7ac2fc39e2cbb80e95fc1d384dfd4548dafa4bf26a05ef08442ed",
+    "race_track": "1f00ff2a57cc07809fe132037e4202254a794bdc5d31948190d2cd36a4375aaf",
+    "marsh": "99ef46108d6afa2a830cc29a3fb8c12cdf50f2c9c277727bb677f608632889b5"
+  },
+  "zero_leakage_audit": {
+    "ok": true,
+    "allow_held_out": false,
+    "total_slots": 5,
+    "unique_maps": 5,
+    "offside_slots": 1,
+    "offside_frac": 0.2,
+    "unique_slugs": [
+      "marsh",
+      "mondrian",
+      "offside",
+      "race_track",
+      "vortex"
+    ],
+    "slug_counts": {
+      "marsh": 1,
+      "mondrian": 1,
+      "offside": 1,
+      "race_track": 1,
+      "vortex": 1
+    },
+    "offending_slugs": [],
+    "offending_by_split": {
+      "HELD_OUT_OOD9": [],
+      "HELD_OUT_BP": [],
+      "HELD_OUT_EXTENDED": []
+    },
+    "unknown_slugs": []
+  },
+  "bucket_target_fracs": {
+    "brf_ready": 0.4,
+    "gz_ready": 0.3,
+    "brf42_or_zomg": 0.3
+  },
+  "raw_pool_by_map": {
+    "vortex": {
+      "raw_base_pairs": 483,
+      "raw_buckets": {
+        "brf_ready": 193,
+        "gz_ready": 145,
+        "brf42_or_zomg": 145
+      },
+      "selected_base_pairs": 250,
+      "selected_buckets": {
+        "brf_ready": 100,
+        "gz_ready": 75,
+        "brf42_or_zomg": 75
+      }
+    },
+    "mondrian": {
+      "raw_base_pairs": 483,
+      "raw_buckets": {
+        "brf_ready": 193,
+        "gz_ready": 145,
+        "brf42_or_zomg": 145
+      },
+      "selected_base_pairs": 250,
+      "selected_buckets": {
+        "brf_ready": 100,
+        "gz_ready": 75,
+        "brf42_or_zomg": 75
+      }
+    },
+    "race_track": {
+      "raw_base_pairs": 468,
+      "raw_buckets": {
+        "brf_ready": 193,
+        "gz_ready": 145,
+        "brf42_or_zomg": 130
+      },
+      "selected_base_pairs": 250,
+      "selected_buckets": {
+        "brf_ready": 100,
+        "gz_ready": 75,
+        "brf42_or_zomg": 75
+      }
+    },
+    "marsh": {
+      "raw_base_pairs": 483,
+      "raw_buckets": {
+        "brf_ready": 193,
+        "gz_ready": 145,
+        "brf42_or_zomg": 145
+      },
+      "selected_base_pairs": 250,
+      "selected_buckets": {
+        "brf_ready": 100,
+        "gz_ready": 75,
+        "brf42_or_zomg": 75
+      }
+    }
+  },
+  "long4_archive": {
+    "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+    "sha256": "28ca697e32b7bbba7f0980ad2d0e938c0bdc9543d7e981ebf12432e87ba73704",
+    "size_mb": 12.686,
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "num_records": 2000,
+    "base_pairs": 1000,
+    "consecutive_base_twin_pairs_verified": true,
+    "unique_source_episodes": 648,
+    "unique_inner_states": 2000,
+    "max_abs_seat_skew": 0.0,
+    "mean_per_player": {
+      "cash": 8891.0625,
+      "lives": 144.839,
+      "net_worth": 54724.74,
+      "towers": 12.825,
+      "farms": 2.784,
+      "farms_30_plus": 2.063,
+      "brf_4x": 0.492,
+      "brf_42": 0.349,
+      "ace_any": 0.999,
+      "ace_ods": 0.9625,
+      "gz": 0.032,
+      "smfc": 0.7625,
+      "bfb_zomg_count": 0.281,
+      "total_moab_hp_norm": 0.1464
+    },
+    "per_map": {
+      "vortex": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 36,
+          "21": 14,
+          "22": 138,
+          "23": 96,
+          "24": 62,
+          "25": 134,
+          "26": 10,
+          "27": 6,
+          "28": 4
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 8371.836,
+          "lives": 148.006,
+          "net_worth": 52628.286,
+          "towers": 12.894,
+          "farms": 2.746,
+          "farms_30_plus": 1.724,
+          "brf_4x": 0.456,
+          "brf_42": 0.364,
+          "ace_any": 1.0,
+          "ace_ods": 0.978,
+          "gz": 0.02,
+          "smfc": 0.806,
+          "bfb_zomg_count": 0.412,
+          "total_moab_hp_norm": 0.2413
+        },
+        "pct_brf_ready_9k": 75.2,
+        "pct_brf_ready_13500": 16.4,
+        "pct_gz_ready_13k": 30.0,
+        "pct_gz_ready_ods_14k": 19.2,
+        "pct_brf_need_42_ready": 16.0,
+        "pct_any_brf_42": 39.6,
+        "pct_any_gz": 4.0
+      },
+      "mondrian": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 50,
+          "21": 150,
+          "22": 118,
+          "23": 96,
+          "24": 48,
+          "25": 34,
+          "26": 4
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 8674.688,
+          "lives": 146.754,
+          "net_worth": 56612.228,
+          "towers": 12.986,
+          "farms": 2.898,
+          "farms_30_plus": 2.638,
+          "brf_4x": 0.498,
+          "brf_42": 0.316,
+          "ace_any": 1.0,
+          "ace_ods": 0.97,
+          "gz": 0.028,
+          "smfc": 0.744,
+          "bfb_zomg_count": 0.25,
+          "total_moab_hp_norm": 0.1418
+        },
+        "pct_brf_ready_9k": 75.2,
+        "pct_brf_ready_13500": 25.6,
+        "pct_gz_ready_13k": 36.4,
+        "pct_gz_ready_ods_14k": 25.6,
+        "pct_brf_need_42_ready": 23.6,
+        "pct_any_brf_42": 32.4,
+        "pct_any_gz": 4.8
+      },
+      "race_track": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 48,
+          "21": 22,
+          "22": 158,
+          "23": 206,
+          "24": 66
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 8601.826,
+          "lives": 134.596,
+          "net_worth": 49283.766,
+          "towers": 12.676,
+          "farms": 2.732,
+          "farms_30_plus": 1.678,
+          "brf_4x": 0.326,
+          "brf_42": 0.102,
+          "ace_any": 1.0,
+          "ace_ods": 0.952,
+          "gz": 0.04,
+          "smfc": 0.702,
+          "bfb_zomg_count": 0.068,
+          "total_moab_hp_norm": 0.0145
+        },
+        "pct_brf_ready_9k": 67.6,
+        "pct_brf_ready_13500": 17.6,
+        "pct_gz_ready_13k": 33.6,
+        "pct_gz_ready_ods_14k": 22.4,
+        "pct_brf_need_42_ready": 31.6,
+        "pct_any_brf_42": 13.2,
+        "pct_any_gz": 8.0
+      },
+      "marsh": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 34,
+          "21": 86,
+          "22": 74,
+          "23": 144,
+          "24": 82,
+          "25": 66,
+          "26": 4,
+          "27": 2,
+          "28": 8
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 9915.9,
+          "lives": 150.0,
+          "net_worth": 60374.68,
+          "towers": 12.744,
+          "farms": 2.76,
+          "farms_30_plus": 2.212,
+          "brf_4x": 0.688,
+          "brf_42": 0.614,
+          "ace_any": 0.996,
+          "ace_ods": 0.95,
+          "gz": 0.04,
+          "smfc": 0.798,
+          "bfb_zomg_count": 0.394,
+          "total_moab_hp_norm": 0.1881
+        },
+        "pct_brf_ready_9k": 80.0,
+        "pct_brf_ready_13500": 32.4,
+        "pct_gz_ready_13k": 44.8,
+        "pct_gz_ready_ods_14k": 31.2,
+        "pct_brf_need_42_ready": 13.2,
+        "pct_any_brf_42": 49.2,
+        "pct_any_gz": 7.6
+      }
+    }
+  },
+  "merged5_archive": {
+    "path": "data/fork_archives/multimap_5map_brf_gz_ready_train.btdbarch",
+    "sha256": "af7bfe3aab11e17796f871b9fdabc92e4ad69b2121a99ebd4d33e29501880653",
+    "size_mb": 15.679,
+    "sim_hash": "1978f5d76379096deb806be6d4bd4d9ad12676d44e38e1c998e270b089ddc7e7",
+    "num_records": 2500,
+    "base_pairs": 1250,
+    "consecutive_base_twin_pairs_verified": true,
+    "unique_source_episodes": 810,
+    "unique_inner_states": 2500,
+    "max_abs_seat_skew": 0.0,
+    "mean_per_player": {
+      "cash": 8045.4814,
+      "lives": 141.882,
+      "net_worth": 54218.5454,
+      "towers": 12.6528,
+      "farms": 2.6396,
+      "farms_30_plus": 1.9196,
+      "brf_4x": 0.5184,
+      "brf_42": 0.3988,
+      "ace_any": 1.0048,
+      "ace_ods": 0.9256,
+      "gz": 0.0652,
+      "smfc": 0.7712,
+      "bfb_zomg_count": 0.346,
+      "total_moab_hp_norm": 0.2128
+    },
+    "per_map": {
+      "offside": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "21": 10,
+          "22": 2,
+          "24": 6,
+          "25": 192,
+          "26": 198,
+          "27": 78,
+          "28": 14
+        },
+        "buckets": {
+          "brf42_or_zomg": 294,
+          "brf_ready": 60,
+          "gz_ready": 56,
+          "offside_near_ready": 90
+        },
+        "source_groups": {
+          "offside_v2026_5": 500
+        },
+        "mean_per_player": {
+          "cash": 4663.1568,
+          "lives": 130.054,
+          "net_worth": 52193.7668,
+          "towers": 11.964,
+          "farms": 2.062,
+          "farms_30_plus": 1.346,
+          "brf_4x": 0.624,
+          "brf_42": 0.598,
+          "ace_any": 1.028,
+          "ace_ods": 0.778,
+          "gz": 0.198,
+          "smfc": 0.806,
+          "bfb_zomg_count": 0.606,
+          "total_moab_hp_norm": 0.4784
+        },
+        "pct_brf_ready_9k": 19.2,
+        "pct_brf_ready_13500": 8.0,
+        "pct_gz_ready_13k": 11.2,
+        "pct_gz_ready_ods_14k": 6.0,
+        "pct_brf_need_42_ready": 5.2,
+        "pct_any_brf_42": 73.6,
+        "pct_any_gz": 37.6
+      },
+      "vortex": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 36,
+          "21": 14,
+          "22": 138,
+          "23": 96,
+          "24": 62,
+          "25": 134,
+          "26": 10,
+          "27": 6,
+          "28": 4
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 8371.836,
+          "lives": 148.006,
+          "net_worth": 52628.286,
+          "towers": 12.894,
+          "farms": 2.746,
+          "farms_30_plus": 1.724,
+          "brf_4x": 0.456,
+          "brf_42": 0.364,
+          "ace_any": 1.0,
+          "ace_ods": 0.978,
+          "gz": 0.02,
+          "smfc": 0.806,
+          "bfb_zomg_count": 0.412,
+          "total_moab_hp_norm": 0.2413
+        },
+        "pct_brf_ready_9k": 75.2,
+        "pct_brf_ready_13500": 16.4,
+        "pct_gz_ready_13k": 30.0,
+        "pct_gz_ready_ods_14k": 19.2,
+        "pct_brf_need_42_ready": 16.0,
+        "pct_any_brf_42": 39.6,
+        "pct_any_gz": 4.0
+      },
+      "mondrian": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 50,
+          "21": 150,
+          "22": 118,
+          "23": 96,
+          "24": 48,
+          "25": 34,
+          "26": 4
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 8674.688,
+          "lives": 146.754,
+          "net_worth": 56612.228,
+          "towers": 12.986,
+          "farms": 2.898,
+          "farms_30_plus": 2.638,
+          "brf_4x": 0.498,
+          "brf_42": 0.316,
+          "ace_any": 1.0,
+          "ace_ods": 0.97,
+          "gz": 0.028,
+          "smfc": 0.744,
+          "bfb_zomg_count": 0.25,
+          "total_moab_hp_norm": 0.1418
+        },
+        "pct_brf_ready_9k": 75.2,
+        "pct_brf_ready_13500": 25.6,
+        "pct_gz_ready_13k": 36.4,
+        "pct_gz_ready_ods_14k": 25.6,
+        "pct_brf_need_42_ready": 23.6,
+        "pct_any_brf_42": 32.4,
+        "pct_any_gz": 4.8
+      },
+      "race_track": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 48,
+          "21": 22,
+          "22": 158,
+          "23": 206,
+          "24": 66
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 8601.826,
+          "lives": 134.596,
+          "net_worth": 49283.766,
+          "towers": 12.676,
+          "farms": 2.732,
+          "farms_30_plus": 1.678,
+          "brf_4x": 0.326,
+          "brf_42": 0.102,
+          "ace_any": 1.0,
+          "ace_ods": 0.952,
+          "gz": 0.04,
+          "smfc": 0.702,
+          "bfb_zomg_count": 0.068,
+          "total_moab_hp_norm": 0.0145
+        },
+        "pct_brf_ready_9k": 67.6,
+        "pct_brf_ready_13500": 17.6,
+        "pct_gz_ready_13k": 33.6,
+        "pct_gz_ready_ods_14k": 22.4,
+        "pct_brf_need_42_ready": 31.6,
+        "pct_any_brf_42": 13.2,
+        "pct_any_gz": 8.0
+      },
+      "marsh": {
+        "num_snapshots": 500,
+        "num_twin_pairs": 250,
+        "max_abs_seat_skew": 0.0,
+        "round_dist": {
+          "20": 34,
+          "21": 86,
+          "22": 74,
+          "23": 144,
+          "24": 82,
+          "25": 66,
+          "26": 4,
+          "27": 2,
+          "28": 8
+        },
+        "buckets": {
+          "brf42_or_zomg": 150,
+          "brf_ready": 200,
+          "gz_ready": 150
+        },
+        "source_groups": {
+          "dfa_ref_mirror": 274,
+          "dfa_ref_vs_gm": 126,
+          "dfa_ref_vs_profarm": 100
+        },
+        "mean_per_player": {
+          "cash": 9915.9,
+          "lives": 150.0,
+          "net_worth": 60374.68,
+          "towers": 12.744,
+          "farms": 2.76,
+          "farms_30_plus": 2.212,
+          "brf_4x": 0.688,
+          "brf_42": 0.614,
+          "ace_any": 0.996,
+          "ace_ods": 0.95,
+          "gz": 0.04,
+          "smfc": 0.798,
+          "bfb_zomg_count": 0.394,
+          "total_moab_hp_norm": 0.1881
+        },
+        "pct_brf_ready_9k": 80.0,
+        "pct_brf_ready_13500": 32.4,
+        "pct_gz_ready_13k": 44.8,
+        "pct_gz_ready_ods_14k": 31.2,
+        "pct_brf_need_42_ready": 13.2,
+        "pct_any_brf_42": 49.2,
+        "pct_any_gz": 7.6
+      }
+    }
+  },
+  "match_map_32slot_verification": {
+    "pass": true,
+    "pool_slots": 32,
+    "matched_maps_count": 5,
+    "unmatched_maps_zero_count": 19,
+    "dropped_unmatched_snapshots": 0,
+    "ood25_leakage_count": 0,
+    "slot_counts_32": [
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      500,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "per_unique_map_counts": {
+      "offside": 500,
+      "vortex": 500,
+      "mondrian": 500,
+      "race_track": 500,
+      "marsh": 500,
+      "battle_sands": 0,
+      "water_hazard": 0,
+      "roadblock": 0,
+      "concrete_alley": 0,
+      "lily_pads": 0,
+      "dreadbloon": 0,
+      "circuit_board": 0,
+      "inlets": 0,
+      "in_ruins": 0,
+      "area_52": 0,
+      "a_game": 0,
+      "glacier_melt": 0,
+      "industrial_zone": 0,
+      "bloonarius": 0,
+      "farmyard": 0,
+      "riverside": 0,
+      "shapes": 0,
+      "sprinkler": 0,
+      "ghostly_coast": 0
+    },
+    "live_restore_twin_check": {
+      "marsh": {
+        "pass": true,
+        "round": 21,
+        "base_lives": [
+          150,
+          150
+        ],
+        "twin_lives": [
+          150,
+          150
+        ]
+      },
+      "mondrian": {
+        "pass": true,
+        "round": 21,
+        "base_lives": [
+          146,
+          146
+        ],
+        "twin_lives": [
+          146,
+          146
+        ]
+      },
+      "offside": {
+        "pass": true,
+        "round": 25,
+        "base_lives": [
+          150,
+          148
+        ],
+        "twin_lives": [
+          148,
+          150
+        ]
+      },
+      "race_track": {
+        "pass": true,
+        "round": 24,
+        "base_lives": [
+          132,
+          132
+        ],
+        "twin_lives": [
+          132,
+          132
+        ]
+      },
+      "vortex": {
+        "pass": true,
+        "round": 22,
+        "base_lives": [
+          150,
+          150
+        ],
+        "twin_lives": [
+          150,
+          150
+        ]
+      }
+    }
+  }
+}

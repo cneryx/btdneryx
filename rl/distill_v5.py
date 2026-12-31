@@ -65,6 +65,170 @@ from rl.train_v5 import (
 # PlaceFarm(4), PlaceAce(5), UpgradeP1(6), UpgradeP2(7), Ability(16)
 MACRO_BOOST_ACTION_TYPES: Tuple[int, ...] = (4, 5, 6, 7, 16)
 
+READY_BANK_CATS: Tuple[Tuple[str, float], ...] = (
+    ("brf_30_40", 0.28),
+    ("brf_4x_42", 0.16),
+    ("gz_03_04", 0.28),
+    ("gz_abil", 0.10),
+    ("ace_0x_03", 0.10),
+    ("place_ace", 0.08),
+)
+
+
+def _build_ready_transition_bank(
+    data_dir: str,
+    macro_maps: Sequence[str],
+    fork_snaps: Sequence[Any],
+    *,
+    disable_reserve: bool,
+    wait1_only: bool,
+    roll_steps: int = 25,
+    device: torch.device,
+    amp_dtype: torch.dtype,
+) -> Dict[str, Any]:
+    """
+    Rolls cash-ready `fork_snaps` forward `roll_steps` ticks under native `DfaReferenceBot`
+    to harvest a balanced bank of exact late-game BRF/Ace/GZ transitions across all macro maps.
+    """
+    slug_to_mid = {Path(mp).stem: idx for idx, mp in enumerate(macro_maps)}
+    by_slug: Dict[str, List[Any]] = {}
+    for sn in fork_snaps:
+        sl = str(sn.map_slug)
+        if sl in slug_to_mid:
+            by_slug.setdefault(sl, []).append(sn)
+
+    obs_l: List[np.ndarray] = []
+    tm_l: List[np.ndarray] = []
+    pb_l: List[int] = []
+    cb_l: List[np.ndarray] = []
+    mid_l: List[int] = []
+    at_l: List[int] = []
+    a1_l: List[int] = []
+    cat_l: List[int] = []
+    cat_names = [c for (c, _) in READY_BANK_CATS]
+    cat_to_id = {c: i for i, c in enumerate(cat_names)}
+
+    for slug, slist in sorted(by_slug.items()):
+        mid = int(slug_to_mid[slug])
+        n = len(slist)
+        if n == 0:
+            continue
+        mp = macro_maps[mid]
+        env = btdb_env.VecOffsideEnv(
+            data_dir, n, 6, 30000, 26, 0.0, False, [mp], 0, True, False, 7701 + mid * 37
+        )
+        env.set_disable_reserve(disable_reserve)
+        if hasattr(env, "set_wait1_only"):
+            env.set_wait1_only(wait1_only)
+
+        obs_u16 = np.empty((n, int(V5_OBS_DIM)), dtype=np.uint16)
+        tm_np = np.empty((n, int(V5_NUM_TYPES)), dtype=np.bool_)
+        pm_np = np.empty((n, int(V5_NUM_PTR_TYPES)), dtype=np.uint32)
+        cb_np = np.empty((n, 3, 2), dtype=np.uint64)
+        mids_np = np.empty((n,), dtype=np.int64)
+        rew = np.empty((n,), dtype=np.float32)
+        done = np.empty((n,), dtype=np.float32)
+        rnd = np.empty((n,), dtype=np.int32)
+        win = np.empty((n,), dtype=np.int32)
+        aw = np.ones((n,), dtype=np.uint8)
+        dt = np.ones((n,), dtype=np.uint8)
+        at_np = np.zeros((n,), dtype=np.int64)
+        a1_np = np.zeros((n,), dtype=np.int64)
+        a2_np = np.zeros((n,), dtype=np.int64)
+
+        env.reset_v5_into_bf16(obs_u16, tm_np, pm_np, place_mode="oracle_ptr", cand_bits_p0=cb_np, map_ids=mids_np)
+        for i, sn in enumerate(slist):
+            env.restore_env(i, sn)
+        env.extract_obs_v5_into_bf16(obs_u16, tm_np, pm_np, place_mode="oracle_ptr", cand_bits_p0=cb_np, map_ids=mids_np)
+
+        for _stp in range(int(roll_steps)):
+            env.expert_dfa_ref_v5_labels_into(0, at_np, a1_np)
+            o32 = (obs_u16.astype(np.uint32) << 16).view(np.float32)
+            tw = o32[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(n, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+            for i in range(n):
+                if aw[i] == 0:
+                    continue
+                t, p = int(at_np[i]), int(a1_np[i])
+                if not (0 <= t < int(V5_NUM_TYPES) and tm_np[i, t]):
+                    continue
+                cat_name = ""
+                if t == 0:
+                    # Surgical cash-saving Wait1 ONLY while saving for a not-yet-affordable BRF or GZ
+                    pres_i = tw[i, :, 0] > 0.5
+                    is_f_i = pres_i & (tw[i, :, 2] > 0.5)
+                    is_a_i = pres_i & (tw[i, :, 3] > 0.5)
+                    p1_i = np.rint(tw[i, :, 6] * 4.0)
+                    p2_i = np.rint(tw[i, :, 7] * 4.0)
+                    has_30 = bool(np.any(is_f_i & (p1_i == 3.0)))
+                    has_03 = bool(np.any(is_a_i & (p2_i == 3.0)))
+                    c_obs = float(o32[i, 7])
+                    # ln(1+2500)/12=0.652, ln(1+3500)/12=0.680, ln(1+13800)/12=0.794
+                    pm1 = int(pm_np[i, 0])
+                    pm2 = int(pm_np[i, 1])
+                    brf_leg = any(bool(is_f_i[k] and p1_i[k] == 3.0 and ((pm1 >> k) & 1)) for k in range(24))
+                    gz_leg = any(bool(is_a_i[k] and p2_i[k] == 3.0 and ((pm2 >> k) & 1)) for k in range(24))
+                    own_moab = float(o32[i, 28:124].reshape(16, 6)[:, 5].sum() + o32[i, 802:898].reshape(16, 6)[:, 5].sum())
+                    if own_moab < 0.35 and (
+                        (has_30 and not brf_leg and 0.620 <= c_obs < 0.796)
+                        or (has_03 and not gz_leg and 0.660 <= c_obs < 0.805)
+                    ):
+                        cat_name = "save_wait"
+                elif t == 5:
+                    n_aces = int(np.sum((tw[i, :, 0] > 0.5) & (tw[i, :, 3] > 0.5)))
+                    if n_aces < 2 and 0 <= p < 128:
+                        w_idx, b_idx = p // 64, p % 64
+                        if (int(cb_np[i, 2, w_idx]) >> b_idx) & 1:
+                            cat_name = "place_ace"
+                elif t in (6, 7, 16) and 0 <= p < 24:
+                    verb = t - V5_PTR_TYPE_START
+                    if ((int(pm_np[i, verb]) >> p) & 1) == 0:
+                        continue
+                    is_f = tw[i, p, 2] > 0.5
+                    is_a = tw[i, p, 3] > 0.5
+                    p1 = int(round(float(tw[i, p, 6]) * 4.0))
+                    p2 = int(round(float(tw[i, p, 7]) * 4.0))
+                    if t == 6 and is_f and p1 == 3:
+                        cat_name = "brf_30_40"
+                    elif t == 7 and is_f and p1 == 4 and p2 < 2:
+                        cat_name = "brf_4x_42"
+                    elif t == 7 and is_a and p2 == 3:
+                        cat_name = "gz_03_04"
+                    elif t == 7 and is_a and p2 < 3:
+                        cat_name = "ace_0x_03"
+                    elif t == 16 and is_a and p2 == 4:
+                        cat_name = "gz_abil"
+                if not cat_name or cat_name not in cat_to_id:
+                    continue
+                obs_l.append(obs_u16[i].copy())
+                tm_l.append(tm_np[i].copy())
+                pb_l.append(int(pm_np[i, t - V5_PTR_TYPE_START]) if (V5_PTR_TYPE_START <= t < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES) else 0)
+                cb_l.append(cb_np[i, t - 3].copy() if (3 <= t <= 5) else np.zeros((2,), dtype=np.uint64))
+                mid_l.append(mid)
+                at_l.append(t)
+                a1_l.append(p)
+                cat_l.append(cat_to_id[cat_name])
+            env.step_v5_into_bf16(
+                at_np, a1_np, a2_np, None, None, None,
+                obs_u16, tm_np, pm_np, rew, done, rnd, win, aw, dt,
+                place_mode="oracle_ptr", cand_bits_p0=cb_np, map_ids=mids_np,
+            )
+
+    if not obs_l:
+        return {}
+    cat_arr = np.array(cat_l, dtype=np.int64)
+    cat_indices = {c: np.flatnonzero(cat_arr == i) for i, c in enumerate(cat_names)}
+    return {
+        "obs": torch.from_numpy(np.stack(obs_l, axis=0)).view(torch.bfloat16).to(device, dtype=amp_dtype),
+        "tmask": torch.from_numpy(np.stack(tm_l, axis=0)).to(device),
+        "ptr_bits": torch.from_numpy(np.array(pb_l, dtype=np.uint32).view(np.int32)).to(device),
+        "cand_bits": torch.from_numpy(np.stack(cb_l, axis=0).view(np.int64)).to(device),
+        "mids": torch.from_numpy(np.array(mid_l, dtype=np.int64)).to(device),
+        "at": torch.from_numpy(np.array(at_l, dtype=np.int64)).to(device),
+        "a1": torch.from_numpy(np.array(a1_l, dtype=np.int64)).to(device),
+        "cat_indices": cat_indices,
+        "counts": {c: int(cat_indices[c].size) for c in cat_names},
+    }
+
 
 def _resolve_map_list(raw_paths: Sequence[str], data_dir: str) -> List[str]:
     """Resolves a mix of `.toml` paths and bare map slugs into valid `.toml` paths."""
@@ -474,6 +638,25 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
         envs[s_i].reset_v5_into_bf16(
             o, tm_a, pm_a, place_mode="oracle_ptr", cand_bits_p0=cb_a, map_ids=mi_a
         )
+        # Seed initial macro envs from fork_archive right away so iter 1 sees R19-R28 transitions immediately
+        if slot_specs[s_i][0] and fork_snaps and float(args.fork_prob) > 0.0:
+            n_seed_fork = int(round(ne * float(args.fork_prob)))
+            if n_seed_fork > 0:
+                snaps_by_slug: Dict[str, List[Any]] = {}
+                for sn in fork_snaps:
+                    snaps_by_slug.setdefault(str(sn.map_slug), []).append(sn)
+                rng_init = np.random.default_rng(int(args.seed) + s_i * 313 + 7)
+                restored_any = False
+                for j in range(min(n_seed_fork, ne)):
+                    m_slug = Path(macro_maps[int(mi_a[j]) % len(macro_maps)]).stem
+                    pool_j = snaps_by_slug.get(m_slug) if bool(getattr(args, "fork_match_map", False)) else fork_snaps
+                    if pool_j:
+                        envs[s_i].restore_env(j, pool_j[int(rng_init.integers(0, len(pool_j)))])
+                        restored_any = True
+                if restored_any:
+                    envs[s_i].extract_obs_v5_into_bf16(
+                        o, tm_a, pm_a, place_mode="oracle_ptr", cand_bits_p0=cb_a, map_ids=mi_a
+                    )
         r_a = np.array([envs[s_i].snapshot_env_round(j) for j in range(ne)], dtype=np.int32)
         obs_list.append(o)
         tm_list.append(tm_a)
@@ -501,6 +684,8 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
     buf_at = torch.empty((T, N_tot), dtype=torch.int64, device=device)
     buf_a1 = torch.zeros((T, N_tot), dtype=torch.int64, device=device)
     buf_is_macro = torch.zeros((T, N_tot), dtype=torch.bool, device=device)
+    buf_macro_w = torch.ones((T, N_tot), dtype=torch.float32, device=device)
+    buf_pres_w = torch.ones((T, N_tot), dtype=torch.float32, device=device)
     buf_tp_type = torch.zeros((T, N_tot, V5_NUM_TYPES), dtype=amp_dtype, device=device)
     buf_tp_ptr = torch.zeros((T, N_tot, 24), dtype=amp_dtype, device=device)
     buf_tp_cand = torch.zeros((T, N_tot, 128), dtype=amp_dtype, device=device)
@@ -520,6 +705,10 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
     mb_envs = N_tot // n_mbs
 
     macro_min_round = int(getattr(args, "macro_min_round", 18))
+    macro_max_round = int(getattr(args, "macro_max_round", 99))
+    macro_active_only = bool(getattr(args, "macro_active_only", False))
+    use_ready_bank = bool(getattr(args, "use_ready_bank", False)) or macro_active_only
+    save_every_iters = int(getattr(args, "save_every_iters", 0))
     macro_boost = float(getattr(args, "macro_nonwait_boost", 3.0))
     preserve_kl_coef = float(getattr(args, "preserve_kl_coef", 1.0))
     stu_prob_start = float(getattr(args, "stu_prob_start", 0.0))
@@ -528,12 +717,37 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
         stu_prob_end = float(args.stu_prob_max)
     boost_types_g = torch.tensor(MACRO_BOOST_ACTION_TYPES, dtype=torch.int64, device=device)
 
+    ready_bank: Dict[str, Any] = {}
+    if use_ready_bank and fork_snaps:
+        tb0 = time.perf_counter()
+        ready_bank = _build_ready_transition_bank(
+            args.data_dir, macro_maps, fork_snaps,
+            disable_reserve=disable_reserve, wait1_only=wait1_only,
+            roll_steps=25, device=device, amp_dtype=amp_dtype,
+        )
+        print(
+            f"[V5-DISTILL-DFAREF] Ready transition bank built in {time.perf_counter() - tb0:.1f}s | "
+            f"counts={ready_bank.get('counts', {})}",
+            flush=True,
+        )
+    bank_rng = np.random.default_rng(int(args.seed) + 99991)
+    bank_batch_size = 64
+    pres_long4_mid_set = {
+        idx for idx, mp in enumerate(preserve_maps)
+        if Path(mp).stem in ("vortex", "mondrian", "race_track", "marsh")
+    }
+    pres_long4_mids_g = (
+        torch.tensor(sorted(pres_long4_mid_set), dtype=torch.int64, device=device)
+        if pres_long4_mid_set
+        else None
+    )
+
     t0 = time.perf_counter()
     print(
         f"[V5-DISTILL-DFAREF] init={init_path.name} mode={student.tower_encoder_mode} msd={student.map_summary_dim} | "
         f"macro_maps={len(macro_maps)} preserve_maps={len(preserve_maps)} slots={n_slots}x{ne}={N_tot} | "
-        f"macro_r>={macro_min_round} rush_lock={rush_lock_round} boost={macro_boost} pres_kl={preserve_kl_coef} | "
-        f"stu_p={stu_prob_start:.2f}->{stu_prob_end:.2f} vf_coef=0.0 | out={args.out}",
+        f"macro_r>={macro_min_round} active_only={macro_active_only} rush_lock={rush_lock_round} boost={macro_boost} "
+        f"pres_kl={preserve_kl_coef} ptr={args.ptr_coef} | stu_p={stu_prob_start:.2f}->{stu_prob_end:.2f} vf_coef=0.0 | out={args.out}",
         flush=True,
     )
 
@@ -550,6 +764,7 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
         n_macro_steps = 0
         n_brf_labels = 0
         n_gz_labels = 0
+        n_gz_upg_labels = 0
         n_ace_labels = 0
         rnd_sum = 0.0
         rnd_cnt = 0
@@ -616,11 +831,22 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                         safe_a1_c = ref_a1_g.clamp(0, 127)
                         legal_c = (~is_pl_r) | ((ref_a1_g >= 0) & (ref_a1_g < 128) & cmask_r.gather(1, safe_a1_c.unsqueeze(1)).squeeze(1))
 
-                        is_r_macro = torch.from_numpy((rnd_list[s_i] >= macro_min_round) & aw_bool).to(device)
+                        is_r_macro = torch.from_numpy(
+                            (rnd_list[s_i] >= macro_min_round) & (rnd_list[s_i] <= macro_max_round) & aw_bool
+                        ).to(device)
                         macro_valid = is_r_macro & legal_t & legal_p & legal_c
+                        macro_loss_mask = macro_valid & (safe_at != 8)
+                        macro_row_w = torch.ones((ne,), dtype=torch.float32, device=device)
+                        is_r19_all = torch.from_numpy(
+                            (rnd_list[s_i] >= 19) & (rnd_list[s_i] <= macro_max_round) & aw_bool
+                        ).to(device)
+                        pres_row_w = torch.where(
+                            is_r19_all,
+                            torch.full((ne,), 0.25 if macro_active_only else 1.0, dtype=torch.float32, device=device),
+                            torch.ones((ne,), dtype=torch.float32, device=device),
+                        )
 
                         if macro_valid.any():
-                            n_macro_steps += int(macro_valid.sum().item())
                             tw = o_priv[:, OWN_TOWERS_START:OWN_TOWERS_END].float().view(ne, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
                             tw_sel = tw.gather(1, safe_a1_p.view(ne, 1, 1).expand(ne, 1, TOWER_FEAT_DIM)).squeeze(1)
                             is_farm_t = tw_sel[:, 2] > 0.5
@@ -631,32 +857,130 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                                 ((safe_at == 6) & is_farm_t & (p1_t == 3.0))
                                 | ((safe_at == 7) & is_farm_t & (p1_t == 4.0) & (p2_t < 2.0))
                             )
-                            gz_m = macro_valid & (
-                                ((safe_at == 7) & is_ace_t & (p2_t == 3.0))
-                                | ((safe_at == 16) & is_ace_t & (p2_t == 4.0))
+                            gz_upg_m = macro_valid & (safe_at == 7) & is_ace_t & (p2_t == 3.0)
+                            gz_ab_m = macro_valid & (safe_at == 16) & is_ace_t & (p2_t == 4.0)
+                            gz_m = gz_upg_m | gz_ab_m
+                            tw_pres = tw[:, :, 0] > 0.5
+                            n_own_farms = (tw_pres & (tw[:, :, 2] > 0.5)).sum(dim=1)
+                            n_own_aces = (tw_pres & (tw[:, :, 3] > 0.5)).sum(dim=1)
+                            is_r19 = torch.from_numpy((rnd_list[s_i] >= 19) & aw_bool).to(device)
+                            is_r20 = torch.from_numpy((rnd_list[s_i] >= 20) & aw_bool).to(device)
+                            is_le24 = torch.from_numpy((rnd_list[s_i] <= 24) & aw_bool).to(device)
+                            ace_m = macro_valid & (safe_at == 5) & is_r20 & (n_own_aces < 2)
+                            ace_prep_m = ace_m | (
+                                macro_valid
+                                & (((safe_at == 7) & is_ace_t & (p2_t < 3.0)) | ((safe_at == 6) & is_ace_t & (p1_t == 0.0)))
                             )
-                            ace_m = macro_valid & (safe_at == 5)
+                            # Build up to 4 Republics (0-0 -> 1-0 -> 2-0 -> 3-0) during R18-R24 so income crosses $14k rapidly
+                            farm_rep_m = macro_valid & (
+                                ((safe_at == 6) & is_farm_t & (p1_t < 3.0))
+                                | ((safe_at == 4) & is_le24 & (n_own_farms < 4))
+                            )
+
+                            # Surgical cash-saving Wait1 ONLY when R19+ calm (own_moab < 0.35) & saving for BRF/GZ
+                            tw_f20 = tw_pres & (tw[:, :, 2] > 0.5) & (torch.round(tw[:, :, 6] * 4.0) == 2.0)
+                            tw_f30 = tw_pres & (tw[:, :, 2] > 0.5) & (torch.round(tw[:, :, 6] * 4.0) == 3.0)
+                            tw_a03 = tw_pres & (tw[:, :, 3] > 0.5) & (torch.round(tw[:, :, 7] * 4.0) == 3.0)
+                            pm_upg1 = unpack_u32_bits_24(pmask_g[:, 0], bit_masks_24)
+                            pm_upg2 = unpack_u32_bits_24(pmask_g[:, 1], bit_masks_24)
+                            brf_leg_now = tmask_g[:, 6] & (tw_f30 & pm_upg1).any(dim=1)
+                            gz_leg_now = tmask_g[:, 7] & (tw_a03 & pm_upg2).any(dim=1)
+                            c_own = o_priv[:, 7].float()
+                            own_moab = (
+                                o_priv[:, 28:124].float().view(ne, 16, 6)[:, :, 5].sum(dim=1)
+                                + o_priv[:, 802:898].float().view(ne, 16, 6)[:, :, 5].sum(dim=1)
+                            )
+                            save_wait_m = (
+                                macro_valid
+                                & is_r19
+                                & (safe_at == 0)
+                                & (own_moab < 0.35)
+                                & (
+                                    (tw_f30.any(dim=1) & (~brf_leg_now) & (c_own >= 0.620) & (c_own < 0.796))
+                                    | (tw_a03.any(dim=1) & (~gz_leg_now) & (c_own >= 0.660) & (c_own < 0.805))
+                                    | (tw_f20.any(dim=1) & (c_own >= 0.580) & (c_own < 0.675))
+                                )
+                            )
+
+                            if macro_active_only:
+                                macro_loss_mask = brf_m | gz_m | ace_prep_m | farm_rep_m | save_wait_m
+                                macro_row_w = torch.where(
+                                    brf_m | gz_upg_m,
+                                    torch.full((ne,), macro_boost, dtype=torch.float32, device=device),
+                                    torch.where(
+                                        save_wait_m,
+                                        torch.full((ne,), 1.5, dtype=torch.float32, device=device),
+                                        torch.ones((ne,), dtype=torch.float32, device=device),
+                                    ),
+                                )
+                            else:
+                                is_b_row = (safe_at.unsqueeze(1) == boost_types_g.unsqueeze(0)).any(dim=1)
+                                macro_row_w = torch.where(
+                                    is_b_row,
+                                    torch.full((ne,), macro_boost, dtype=torch.float32, device=device),
+                                    torch.ones((ne,), dtype=torch.float32, device=device),
+                                )
+
+                            n_macro_steps += int(macro_loss_mask.sum().item())
                             n_brf_labels += int(brf_m.sum().item())
                             n_gz_labels += int(gz_m.sum().item())
+                            n_gz_upg_labels += int(gz_upg_m.sum().item())
                             n_ace_labels += int(ace_m.sum().item())
 
-                        tea_at = torch.where(macro_valid, safe_at, init_out["at"])
-                        tea_a1 = torch.where(macro_valid, ref_a1_g, init_out["arg1"])
-                        ptr_bits_store = torch.where(macro_valid, torch.where(is_ptr_r, pbits_r, torch.zeros_like(pbits_r)), init_out["ptr_bits_sel"])
-                        cand_bits_store = torch.where(macro_valid.unsqueeze(1), torch.where(is_pl_r.unsqueeze(1), cb_r, torch.zeros_like(cb_r)), init_out["cand_bits_sel"])
+                        # Pilot rollout with full DfaRef on R18+ macro slots so games reach BRF/ODS/GZ;
+                        # store training labels using macro_loss_mask so Wait1/Dart/Send stay KL-preserved!
+                        rollout_tea_at = torch.where(macro_valid, safe_at, init_out["at"])
+                        rollout_tea_a1 = torch.where(macro_valid, ref_a1_g, init_out["arg1"])
+                        tea_at = torch.where(macro_loss_mask, safe_at, init_out["at"])
+                        tea_a1 = torch.where(macro_loss_mask, ref_a1_g, init_out["arg1"])
+                        ptr_bits_store = torch.where(
+                            macro_loss_mask,
+                            torch.where(is_ptr_r, pbits_r, torch.zeros_like(pbits_r)),
+                            init_out["ptr_bits_sel"],
+                        )
+                        cand_bits_store = torch.where(
+                            macro_loss_mask.unsqueeze(1),
+                            torch.where(is_pl_r.unsqueeze(1), cb_r, torch.zeros_like(cb_r)),
+                            init_out["cand_bits_sel"],
+                        )
                     else:
-                        macro_valid = torch.zeros((ne,), dtype=torch.bool, device=device)
+                        macro_loss_mask = torch.zeros((ne,), dtype=torch.bool, device=device)
+                        macro_row_w = torch.ones((ne,), dtype=torch.float32, device=device)
+                        if pres_long4_mids_g is not None and macro_max_round < 99:
+                            # Remove R18-R25 KL tug-of-war on the 4 long endurance maps ONLY;
+                            # keep 100% KL on Offside, all 19 short/mid maps, R1-R17, and R26+ ZOMG combat!
+                            local_mid_g = torch.from_numpy(mid_list[s_i]).to(device)
+                            is_long4_p = (local_mid_g.unsqueeze(1) == pres_long4_mids_g.unsqueeze(0)).any(dim=1)
+                            is_win_p = torch.from_numpy(
+                                (rnd_list[s_i] >= macro_min_round) & (rnd_list[s_i] <= macro_max_round) & aw_bool
+                            ).to(device)
+                            pres_row_w = torch.where(
+                                is_long4_p & is_win_p,
+                                torch.zeros((ne,), dtype=torch.float32, device=device),
+                                torch.ones((ne,), dtype=torch.float32, device=device),
+                            )
+                        elif macro_active_only:
+                            is_r19_p = torch.from_numpy((rnd_list[s_i] >= 19) & aw_bool).to(device)
+                            pres_row_w = torch.where(
+                                is_r19_p,
+                                torch.full((ne,), 0.35, dtype=torch.float32, device=device),
+                                torch.ones((ne,), dtype=torch.float32, device=device),
+                            )
+                        else:
+                            pres_row_w = torch.ones((ne,), dtype=torch.float32, device=device)
+                        rollout_tea_at = init_out["at"]
+                        rollout_tea_a1 = init_out["arg1"]
                         tea_at = init_out["at"]
                         tea_a1 = init_out["arg1"]
                         ptr_bits_store = init_out["ptr_bits_sel"]
                         cand_bits_store = init_out["cand_bits_sel"]
 
                     if use_s is not None:
-                        exec_at = torch.where(use_s, stu_out["at"], tea_at)
-                        exec_a1 = torch.where(use_s, stu_out["arg1"], tea_a1)
+                        exec_at = torch.where(use_s, stu_out["at"], rollout_tea_at)
+                        exec_a1 = torch.where(use_s, stu_out["arg1"], rollout_tea_a1)
                     else:
-                        exec_at = tea_at
-                        exec_a1 = tea_a1
+                        exec_at = rollout_tea_at
+                        exec_a1 = rollout_tea_a1
 
                     buf_obs[step, sl].copy_(o_priv)
                     if buf_z is not None and z_slot is not None:
@@ -667,7 +991,9 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     buf_mids[step, sl].copy_(mi_g)
                     buf_at[step, sl].copy_(tea_at)
                     buf_a1[step, sl].copy_(tea_a1)
-                    buf_is_macro[step, sl].copy_(macro_valid)
+                    buf_is_macro[step, sl].copy_(macro_loss_mask)
+                    buf_macro_w[step, sl].copy_(macro_row_w)
+                    buf_pres_w[step, sl].copy_(pres_row_w)
                     buf_tp_type[step, sl].copy_(init_out["t_probs_type"].to(amp_dtype))
                     buf_tp_ptr[step, sl].copy_(init_out["t_probs_ptr"].to(amp_dtype))
                     buf_tp_cand[step, sl].copy_(init_out["t_probs_cand"].to(amp_dtype))
@@ -704,6 +1030,8 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
         at_flat = buf_at.view(-1)
         a1_flat = buf_a1.view(-1)
         is_m_flat = buf_is_macro.view(-1)
+        mw_flat = buf_macro_w.view(-1)
+        pw_flat = buf_pres_w.view(-1)
         tpt_flat = buf_tp_type.view(-1, V5_NUM_TYPES)
         tpp_flat = buf_tp_ptr.view(-1, 24)
         tpc_flat = buf_tp_cand.view(-1, 128)
@@ -802,8 +1130,7 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                         ce_c = _masked_ce_per_row(o_logits, a1_p.index_select(0, ml_loc), cmask)
                         ce_tok = ce_tok.index_add(0, ml_sub, float(args.cand_coef) * ce_c)
 
-                    is_boost = (at_m.unsqueeze(1) == boost_types_g.unsqueeze(0)).any(dim=1)
-                    w_m = torch.where(is_boost, torch.full_like(ce_tok, macro_boost), torch.ones_like(ce_tok))
+                    w_m = mw_flat.index_select(0, f_idx.index_select(0, m_loc))
                     ce_macro = (ce_tok * w_m).sum() / w_m.sum().clamp_min(1.0)
                     ce_m_sum += float(ce_macro.item())
                     n_ce_mbs += 1
@@ -811,11 +1138,13 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                 kl_preserve = torch.zeros((), dtype=torch.float32, device=device)
                 if p_loc.numel() > 0 and preserve_kl_coef > 0.0:
                     f_pr = f_idx.index_select(0, p_loc)
-                    kl_t = _masked_kl_forward(
+                    w_pr = pw_flat.index_select(0, f_pr)
+                    kl_t_vec = _masked_kl_forward(
                         t_logits.index_select(0, p_loc),
                         tpt_flat.index_select(0, f_pr),
                         tm_p.index_select(0, p_loc),
-                    ).mean()
+                    )
+                    kl_t = (kl_t_vec * w_pr).sum() / w_pr.sum().clamp_min(1.0)
                     at_pr = at_p.index_select(0, p_loc)
                     kl_ptr = torch.zeros((), dtype=torch.float32, device=device)
                     pp_sub = torch.nonzero(
@@ -850,7 +1179,75 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     kl_p_sum += float(kl_preserve.item())
                     n_kl_mbs += 1
 
-                loss = ce_macro + preserve_kl_coef * kl_preserve
+                ce_bank = torch.zeros((), dtype=torch.float32, device=device)
+                if ready_bank:
+                    b_idxs: List[np.ndarray] = []
+                    for c_nm, c_frac in READY_BANK_CATS:
+                        pool_c = ready_bank["cat_indices"].get(c_nm)
+                        if pool_c is not None and pool_c.size > 0:
+                            k_c = max(2, int(round(bank_batch_size * c_frac)))
+                            b_idxs.append(pool_c[bank_rng.integers(0, pool_c.size, size=k_c)])
+                    if b_idxs:
+                        bi_t = torch.from_numpy(np.concatenate(b_idxs, axis=0)).to(device)
+                        nb = int(bi_t.numel())
+                        b_priv = ready_bank["obs"].index_select(0, bi_t)
+                        b_act = apply_sim2real_obs_mask(b_priv, s2r_inf) if use_cuda else apply_sim2real_obs_mask(b_priv.float(), s2r_f32)
+                        b_tm = ready_bank["tmask"].index_select(0, bi_t)
+                        b_at = ready_bank["at"].index_select(0, bi_t)
+                        b_a1 = ready_bank["a1"].index_select(0, bi_t)
+                        b_mids = ready_bank["mids"].index_select(0, bi_t)
+                        b_ms = (
+                            (map_summaries_inf if use_cuda else map_summaries_f32).index_select(0, b_mids)
+                            if student.map_summary_dim > 0
+                            else None
+                        )
+                        b_z = (
+                            make_strategy_z_tensor(z_role, nb, student.z_dim, device, dtype=(amp_dtype if use_cuda else torch.float32))
+                            if student.z_dim > 0
+                            else None
+                        )
+                        b_h0 = student.init_hidden(nb, device, dtype=(amp_dtype if use_cuda else torch.float32))
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            bt_logits, _, bh_new = student.forward_actor_step(b_act, b_h0, z=b_z, map_summary=b_ms)
+                        bh_use = bh_new.squeeze(0)
+                        b_ce = _masked_ce_per_row(bt_logits, b_at, b_tm)
+                        bp_sub = torch.nonzero(
+                            (b_at >= V5_PTR_TYPE_START) & (b_at < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES),
+                            as_tuple=False,
+                        ).squeeze(-1)
+                        if bp_sub.numel() > 0:
+                            b_verbs = b_at.index_select(0, bp_sub) - V5_PTR_TYPE_START
+                            b_pmask = unpack_u32_bits_24(ready_bank["ptr_bits"].index_select(0, bi_t.index_select(0, bp_sub)), bit_masks_24)
+                            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                                bp_logits = student.tower_ptr_logits(bh_use.index_select(0, bp_sub), b_act.index_select(0, bp_sub), b_verbs)
+                            b_ce = b_ce.index_add(0, bp_sub, float(args.ptr_coef) * _masked_ce_per_row(bp_logits, b_a1.index_select(0, bp_sub), b_pmask))
+                        bl_sub = torch.nonzero((b_at >= 3) & (b_at <= 5), as_tuple=False).squeeze(-1)
+                        if bl_sub.numel() > 0:
+                            if o_static is None:
+                                with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                                    o_static = student.encode_oracle_static_keys(cand_feats_inf if use_cuda else cand_feats_f32)
+                            b_slots = b_at.index_select(0, bl_sub) - 3
+                            b_cmask = unpack_u64_bits_128(ready_bank["cand_bits"].index_select(0, bi_t.index_select(0, bl_sub)), bit_masks_64)
+                            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                                bo_logits = student.oracle_place_logits(
+                                    bh_use.index_select(0, bl_sub), b_act.index_select(0, bl_sub),
+                                    b_slots, b_mids.index_select(0, bl_sub), o_static, cand_xy_g,
+                                )
+                            b_ce = b_ce.index_add(0, bl_sub, float(args.cand_coef) * _masked_ce_per_row(bo_logits, b_a1.index_select(0, bl_sub), b_cmask))
+                        ce_bank = b_ce.mean()
+                        if m_loc.numel() == 0:
+                            ce_m_sum += float(ce_bank.item())
+                            n_ce_mbs += 1
+
+                if ready_bank and m_loc.numel() > 0:
+                    if macro_active_only:
+                        loss = 0.5 * ce_macro + 0.5 * ce_bank + preserve_kl_coef * kl_preserve
+                    else:
+                        loss = ce_macro + 0.40 * ce_bank + preserve_kl_coef * kl_preserve
+                elif ready_bank:
+                    loss = ce_bank + preserve_kl_coef * kl_preserve
+                else:
+                    loss = ce_macro + preserve_kl_coef * kl_preserve
                 if loss.requires_grad:
                     loss.backward()
                     torch.nn.utils.clip_grad_norm_(actor_params, float(args.max_grad_norm))
@@ -868,6 +1265,7 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
             "n_macro_steps": int(n_macro_steps),
             "n_brf_labels": int(n_brf_labels),
             "n_gz_labels": int(n_gz_labels),
+            "n_gz_upg_labels": int(n_gz_upg_labels),
             "n_ace_labels": int(n_ace_labels),
             "avg_round": round(avg_rnd, 2),
         }
@@ -877,9 +1275,25 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
             print(
                 f"[V5-DISTILL-DFAREF {it:3d}/{args.iters}] ({el:5.1f}s) stu_p={stu_prob:.2f} | "
                 f"ce_macro={ce_avg:.4f} kl_preserve={kl_avg:.4f} | "
-                f"macro_steps={n_macro_steps} brf={n_brf_labels} gz={n_gz_labels} ace={n_ace_labels} | "
+                f"macro_steps={n_macro_steps} brf={n_brf_labels} gz={n_gz_labels}(upg={n_gz_upg_labels}) ace={n_ace_labels} | "
                 f"avg_round={avg_rnd:.2f}",
                 flush=True,
+            )
+        if save_every_iters > 0 and (it % save_every_iters == 0) and it < int(args.iters):
+            out_p = Path(args.out)
+            snap_out = out_p.with_name(f"{out_p.stem}_it{it}{out_p.suffix}")
+            save_v5_checkpoint(
+                str(snap_out), student, opt_actor, None,
+                int(init_ck.get("update", 0)), int(init_ck.get("total_steps", 0)), sim_hash_val,
+                extra={
+                    "tag": f"{args.tag or 'v5_dfa_ref_macro_seed'}_it{it}",
+                    "sim2real": bool(args.sim2real), "forbid_farm": forbid_farm,
+                    "disable_reserve": disable_reserve, "wait1_only": wait1_only,
+                    "strategy_z": z_role, "dfa_ref_teacher": True,
+                    "macro_min_round": macro_min_round, "macro_max_round": macro_max_round,
+                    "macro_map_paths": macro_maps, "preserve_map_paths": preserve_maps,
+                    "distill_iters": int(it),
+                },
             )
 
     save_v5_checkpoint(
@@ -1396,6 +1810,10 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--macro-map-paths", nargs="+", default=[], help="Macro map slugs/paths for --dfa-ref-teacher")
     p.add_argument("--preserve-map-paths", nargs="+", default=[], help="Optional 24-map preservation slots (50/50 split)")
     p.add_argument("--macro-min-round", type=int, default=18, help="Min round inclusive to apply DfaReferenceBot CE loss")
+    p.add_argument("--macro-max-round", type=int, default=99, help="Max round inclusive to apply DfaReferenceBot CE loss (R>max uses KL preservation)")
+    p.add_argument("--macro-active-only", action="store_true", default=False, help="Apply DfaRef CE ONLY on genuine BRF/Ace/GZ macro transitions; KL-preserve Wait1/Dart/Send")
+    p.add_argument("--use-ready-bank", action="store_true", default=False, help="Augment macro CE with a balanced cash-ready BRF/GZ transition bank from --fork-archive")
+    p.add_argument("--save-every-iters", type=int, default=0, help="Optional intermediate checkpoint interval in iters")
     p.add_argument("--macro-nonwait-boost", type=float, default=3.0, help="Upweight PlaceFarm/PlaceAce/UpgradeP1/UpgradeP2/Ability CE")
     p.add_argument("--rush-lock-round", type=int, default=25, help="Bot rush-lock unlock round on macro envs (0=off)")
     p.add_argument("--fork-archive", default="", help="Optional .btdbarch replay-fork archive for macro envs")
