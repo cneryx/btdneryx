@@ -331,15 +331,15 @@ def run_h2h_worker(job_json_path: Path) -> int:
     offside_hash = str(btdb_env.sim_hash(data_dir, ["data/maps/offside.toml"]))
     cache: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
 
-def _get_h2h_cached(cache: Dict[str, Tuple[Any, Dict[str, Any]]], p_str: str, device: Any, amp_dtype: Any, offside_hash: str, loader: Any) -> Tuple[Any, Dict[str, Any]]:
-    k = str(Path(p_str).resolve())
-    if k not in cache: cache[k] = loader(Path(p_str), device, amp_dtype, expected_sim_hash=offside_hash, allow_hash_mismatch=True)
-    return cache[k]
+    def _get(p_str: str) -> Tuple[Any, Dict[str, Any]]:
+        k = str(Path(p_str).resolve())
+        if k not in cache: cache[k] = _load_v5_for_eval(Path(p_str), device, amp_dtype, expected_sim_hash=offside_hash, allow_hash_mismatch=True)
+        return cache[k]
 
     results: Dict[str, Any] = {}
     for pair in spec["pairs"]:
-        m_a, meta_a = _get_h2h_cached(cache, pair["ckpt_a"], device, amp_dtype, offside_hash, _load_v5_for_eval)
-        m_b, meta_b = _get_h2h_cached(cache, pair["ckpt_b"], device, amp_dtype, offside_hash, _load_v5_for_eval)
+        m_a, meta_a = _get(pair["ckpt_a"])
+        m_b, meta_b = _get(pair["ckpt_b"])
         kw = dict(
             model_a=m_a, model_b=m_b, data_dir=data_dir, map_paths=list(pair["map_paths"]),
             n_games=int(pair["n_games"]), batch_size=int(pair.get("batch_size", 120)),
