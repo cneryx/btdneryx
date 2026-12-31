@@ -1,0 +1,197 @@
+{
+  "schema": "btdb_live_c7_smoke_v1",
+  "timestamp_utc": "2026-12-31T13:42:20Z",
+  "all_gates_passed": true,
+  "maps_tested": [
+    "offside",
+    "bloon_circles",
+    "battle_park",
+    "battle_river",
+    "a_game"
+  ],
+  "offline_dry_run": {
+    "command": "-m btdb_live.run_live --arch v5 --v5-ckpt checkpoints_multimap_league/main_c6_c7seed.pt --offline calibration/offside_live_frame.png --dry-run --cpu --max-steps 5",
+    "returncode": 0,
+    "elapsed_s": 2.856,
+    "passed": true,
+    "stdout_tail": [
+      "[btdb_live] Loading V5 oracle_ptr agent: checkpoints_multimap_league/main_c6_c7seed.pt on cpu (map_slug=offside)",
+      "[btdb_live] Arch=v5-OraclePtr(main_c6_c7seed) | Mode=auto | Map=offside | Side=auto | HoverVerify=False | TemporalTrack=True(20Hz) | Control=DRY-RUN (no clicks) | Rate=4.0Hz | Kill-switch: F9 or mouse top-left corner",
+      "[btdb_live] Auto-detected map='Offside' (corr=0.781, side=left, empirical_lut=True)",
+      "[step 0000 | FG] R01 T=  9.0s $   725 E=  75 L=150v150 Tow= 0 OT= 0 Bln= 5 | Act=PlaceDart[c15](224,286) V=+0.722 (86+8+7.7ms)"
+    ],
+    "stderr_tail": []
+  },
+  "checkpoints": {
+    "main_c6": {
+      "ckpt": "checkpoints_multimap_league/main_c6.pt",
+      "tower_encoder_mode": "decoupled_v1",
+      "map_summary_dim": 48,
+      "decoupled_ptr_query": false,
+      "legal_target_cond": false,
+      "forbid_subbrf_farm_p2": false,
+      "total_steps": 60,
+      "max_abs_type_diff": 0.0,
+      "max_abs_ptr_diff": 0.0,
+      "max_abs_cand_diff": 0.0,
+      "max_abs_val_diff": 0.0,
+      "oob_clicks": 0,
+      "illegal_actions": 0,
+      "cpu_latency_ms": {
+        "p50": 3.759,
+        "p95": 4.376,
+        "p99": 4.677,
+        "max": 4.727,
+        "budget_ms": 300.0
+      },
+      "gates": {
+        "parity_lt_1e5": true,
+        "zero_oob_clicks": true,
+        "zero_illegal_actions": true,
+        "cpu_p99_lt_300ms": true
+      },
+      "per_map": {
+        "offside": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.935,
+          "p99_ms": 4.717
+        },
+        "bloon_circles": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.924,
+          "p99_ms": 4.47
+        },
+        "battle_park": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.664,
+          "p99_ms": 3.974
+        },
+        "battle_river": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.722,
+          "p99_ms": 4.226
+        },
+        "a_game": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.737,
+          "p99_ms": 4.277
+        }
+      }
+    },
+    "main_c6_c7seed": {
+      "ckpt": "checkpoints_multimap_league/main_c6_c7seed.pt",
+      "tower_encoder_mode": "decoupled_v1",
+      "map_summary_dim": 48,
+      "decoupled_ptr_query": true,
+      "legal_target_cond": true,
+      "forbid_subbrf_farm_p2": false,
+      "total_steps": 60,
+      "max_abs_type_diff": 0.0,
+      "max_abs_ptr_diff": 0.0,
+      "max_abs_cand_diff": 0.0,
+      "max_abs_val_diff": 0.0,
+      "oob_clicks": 0,
+      "illegal_actions": 0,
+      "cpu_latency_ms": {
+        "p50": 3.664,
+        "p95": 4.333,
+        "p99": 4.958,
+        "max": 5.615,
+        "budget_ms": 300.0
+      },
+      "gates": {
+        "parity_lt_1e5": true,
+        "zero_oob_clicks": true,
+        "zero_illegal_actions": true,
+        "cpu_p99_lt_300ms": true
+      },
+      "per_map": {
+        "offside": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.517,
+          "p99_ms": 4.482
+        },
+        "bloon_circles": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.67,
+          "p99_ms": 4.22
+        },
+        "battle_park": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.5,
+          "p99_ms": 4.407
+        },
+        "battle_river": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.444,
+          "p99_ms": 4.178
+        },
+        "a_game": {
+          "steps": 12,
+          "max_abs_type_diff": 0.0,
+          "max_abs_ptr_diff": 0.0,
+          "max_abs_cand_diff": 0.0,
+          "max_abs_val_diff": 0.0,
+          "oob_clicks": 0,
+          "illegal_actions": 0,
+          "p50_ms": 3.824,
+          "p99_ms": 5.47
+        }
+      }
+    }
+  }
+}

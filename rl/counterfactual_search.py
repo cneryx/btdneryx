@@ -213,9 +213,15 @@ def _forward_actor_step_compat(
     h: torch.Tensor,
     z: Optional[torch.Tensor] = None,
     map_summary: Optional[torch.Tensor] = None,
+    ptr_mask: Optional[torch.Tensor] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    use_ptr = (ptr_mask is not None) and bool(getattr(model, "legal_target_cond", False))
     if map_summary is not None:
+        if use_ptr:
+            return model.forward_actor_step(obs, h, z=z, map_summary=map_summary, ptr_mask=ptr_mask)
         return model.forward_actor_step(obs, h, z=z, map_summary=map_summary)
+    if use_ptr:
+        return model.forward_actor_step(obs, h, z=z, ptr_mask=ptr_mask)
     return model.forward_actor_step(obs, h, z=z)
 
 
@@ -792,7 +798,7 @@ def _act_v5_crn_batch(
 
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
         t_logits, _, h_cand = _forward_actor_step_compat(
-            model, obs_actor_gpu, h, z=z_gpu, map_summary=map_summary_gpu
+            model, obs_actor_gpu, h, z=z_gpu, map_summary=map_summary_gpu, ptr_mask=pmask_gpu
         )
         if obs_priv_gpu is not None and hc is not None:
             _, hc_cand = _forward_critic_step_compat(
@@ -1069,7 +1075,7 @@ def run_counterfactual_search(
 
     with torch.amp.autocast("cuda", dtype=dt_amp, enabled=use_cuda):
         root_type_logits, root_h_out, _ = _forward_actor_step_compat(
-            pol, obs_act_root, h_root, z=z_root, map_summary=ms_root
+            pol, obs_act_root, h_root, z=z_root, map_summary=ms_root, ptr_mask=pm_root
         )
         root_raw_v, _ = _forward_critic_step_compat(
             pol, obs_priv_root, hc_root, z=z_root, map_summary=ms_root
@@ -1378,6 +1384,7 @@ def run_counterfactual_search(
         "h_init": h_root.detach(),
         "hc_init": hc_root.detach(),
         "type_mask": tm_root.detach(),
+        "ptr_mask_p12": pm_root[:, :2].detach(),
         "pi_search_type": pi_search_type.detach(),
         "pi_prior_type": cq["pi_prior"].detach(),
         "q_completed": q_completed.detach(),
@@ -1445,7 +1452,9 @@ def compute_search_distill_loss(
     else:
         ms_in = _resolve_map_summary(model, map_summaries, map_ids, B, dev, torch.float32)
 
-    t_logits, _, _ = _forward_actor_step_compat(model, obs_act, h_init, z=z, map_summary=ms_in)
+    ds_pm = dataset.get("ptr_mask_p12", dataset.get("ptr_mask"))
+    pm_in = ds_pm.to(dev) if ds_pm is not None else None
+    t_logits, _, _ = _forward_actor_step_compat(model, obs_act, h_init, z=z, map_summary=ms_in, ptr_mask=pm_in)
     kl_loss, kl_metrics = compute_soft_kl_distill_loss(
         t_logits,
         pi_target,
@@ -1687,7 +1696,9 @@ def harvest_roots_from_policy(
         # Check trigger BEFORE stepping so captured snapshot & (h0, hc0, h1) match exact pre-action state!
         if step >= 8:
             with torch.amp.autocast("cuda", dtype=dt_amp, enabled=use_cuda):
-                t_logits, _, _ = _forward_actor_step_compat(model, o0_act, h0, map_summary=ms_step)
+                t_logits, _, _ = _forward_actor_step_compat(
+                    model, o0_act, h0, map_summary=ms_step, ptr_mask=pm0_g
+                )
             hits = trig.select_indices(
                 o0_act, t_logits, tm0_g, rnd, aw0 > 0,
                 max_triggers=n_roots - len(roots),

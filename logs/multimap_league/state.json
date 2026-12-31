@@ -146,8 +146,10 @@
     }
   ],
   "known_offside_wrs": {
+    "audit_s1_main_c6": 60.0,
     "audit_s2_cross_c3": 21.0,
     "audit_s3_rush_c3": 47.0,
+    "audit_s3_rush_c6": 97.0,
     "exp_farm18_cross": 26.5,
     "exp_farm18_self": 56.0,
     "exp_league_c2": 72.0,

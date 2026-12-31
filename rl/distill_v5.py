@@ -100,6 +100,7 @@ def _build_ready_transition_bank(
     obs_l: List[np.ndarray] = []
     tm_l: List[np.ndarray] = []
     pb_l: List[int] = []
+    p12_l: List[np.ndarray] = []
     cb_l: List[np.ndarray] = []
     mid_l: List[int] = []
     at_l: List[int] = []
@@ -202,6 +203,7 @@ def _build_ready_transition_bank(
                 obs_l.append(obs_u16[i].copy())
                 tm_l.append(tm_np[i].copy())
                 pb_l.append(int(pm_np[i, t - V5_PTR_TYPE_START]) if (V5_PTR_TYPE_START <= t < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES) else 0)
+                p12_l.append(pm_np[i, :2].copy())
                 cb_l.append(cb_np[i, t - 3].copy() if (3 <= t <= 5) else np.zeros((2,), dtype=np.uint64))
                 mid_l.append(mid)
                 at_l.append(t)
@@ -221,6 +223,7 @@ def _build_ready_transition_bank(
         "obs": torch.from_numpy(np.stack(obs_l, axis=0)).view(torch.bfloat16).to(device, dtype=amp_dtype),
         "tmask": torch.from_numpy(np.stack(tm_l, axis=0)).to(device),
         "ptr_bits": torch.from_numpy(np.array(pb_l, dtype=np.uint32).view(np.int32)).to(device),
+        "p12_bits": torch.from_numpy(np.stack(p12_l, axis=0).view(np.int32)).to(device),
         "cand_bits": torch.from_numpy(np.stack(cb_l, axis=0).view(np.int64)).to(device),
         "mids": torch.from_numpy(np.array(mid_l, dtype=np.int64)).to(device),
         "at": torch.from_numpy(np.array(at_l, dtype=np.int64)).to(device),
@@ -1224,8 +1227,15 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                             else None
                         )
                         b_h0 = student.init_hidden(nb, device, dtype=(amp_dtype if use_cuda else torch.float32))
+                        b_p12 = (
+                            ready_bank["p12_bits"].index_select(0, bi_t)
+                            if (bool(getattr(student, "legal_target_cond", False)) and "p12_bits" in ready_bank)
+                            else None
+                        )
                         with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-                            bt_logits, _, bh_new = student.forward_actor_step(b_act, b_h0, z=b_z, map_summary=b_ms)
+                            bt_logits, _, bh_new = student.forward_actor_step(
+                                b_act, b_h0, z=b_z, map_summary=b_ms, ptr_mask=b_p12
+                            )
                         bh_use = bh_new.squeeze(0)
                         b_ce = _masked_ce_per_row(bt_logits, b_at, b_tm)
                         bp_sub = torch.nonzero(

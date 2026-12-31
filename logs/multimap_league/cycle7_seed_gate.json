@@ -1,0 +1,381 @@
+{
+  "schema": "v5_cycle7_seed_gate_v1",
+  "timestamp_utc": "2026-12-31T13:41:49Z",
+  "all_gates_passed": true,
+  "init_ckpt": "checkpoints_multimap_league/main_c6.pt",
+  "selected_ckpt": "checkpoints_multimap_league/main_c6_c7seed.pt",
+  "source_run_ckpt": "checkpoints_multimap_league/stage1_c6_refresh_kl8/main_c6_refresh_kl8.pt",
+  "training_config": {
+    "script": "rl/distill_v5.py",
+    "dfa_ref_teacher": true,
+    "use_ready_bank": true,
+    "decoupled_ptr_query": true,
+    "legal_target_cond": true,
+    "macro_maps": [
+      "vortex",
+      "mondrian",
+      "race_track",
+      "marsh",
+      "offside"
+    ],
+    "preserve_maps_count": 24,
+    "macro_min_round": 18,
+    "macro_max_round": 25,
+    "macro_nonwait_boost": 4.0,
+    "ptr_coef": 1.5,
+    "cand_coef": 0.5,
+    "vf_coef": 0.0,
+    "rush_lock_round": 25,
+    "fork_archive": "data/fork_archives/multimap_5map_brf_gz_ready_train.btdbarch",
+    "fork_prob": 0.5,
+    "fork_match_map": true,
+    "preserve_kl_coef": 8.0,
+    "lr": 0.0001,
+    "stu_prob_schedule": "0.0 -> 0.25 over 15 iters",
+    "iters": 15,
+    "wait1_only": true,
+    "disable_reserve": true,
+    "forbid_subbrf_farm_p2": false
+  },
+  "gates": {
+    "critic_invariance_exact": true,
+    "flags_decoupled_ptr_query_true": true,
+    "flags_legal_target_cond_true": true,
+    "flags_forbid_subbrf_farm_p2_false": true,
+    "mondrian_joint_brf_30_40_ge_15pct": true,
+    "mondrian_joint_gz_03_04_ge_25pct": true,
+    "mondrian_ptr_ace_given_upgp2_ge_60pct": true,
+    "mondrian_joint_brf_4x_42_ge_40pct": true,
+    "train_r14_ge_94pct": true,
+    "ood25_ge_91pct": true
+  },
+  "check1_mondrian_probe": {
+    "archive": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+    "map_slug": "mondrian",
+    "n_map_snaps": 500,
+    "baseline_main_c6": {
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_c6.pt",
+      "decoupled_ptr_query": false,
+      "legal_target_cond": false,
+      "forbid_subbrf_farm_p2": false,
+      "tower_encoder_mode": "decoupled_v1",
+      "map_summary_dim": 48,
+      "brf_30_to_40": {
+        "n_legal": 109,
+        "p_type_pct": 1.06,
+        "p_ptr_given_type_pct": 80.6533,
+        "joint_p_pct": 0.8067,
+        "p_wait1_pct": 1.0832
+      },
+      "gz_03_to_04": {
+        "n_legal": 33,
+        "p_type_pct": 78.8316,
+        "p_ptr_given_type_pct": 0.0489,
+        "joint_p_pct": 0.0436,
+        "p_wait1_pct": 0.2046
+      },
+      "brf_4x_to_42": {
+        "n_legal": 30,
+        "p_type_pct": 70.119,
+        "p_ptr_given_type_pct": 3.1838,
+        "joint_p_pct": 2.0939,
+        "p_wait1_pct": 0.889
+      },
+      "critic_v_mean": 0.483509,
+      "critic_v_std": 0.158861
+    },
+    "main_c6_c7seed": {
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\stage1_c6_refresh_kl8\\main_c6_refresh_kl8.pt",
+      "decoupled_ptr_query": true,
+      "legal_target_cond": true,
+      "forbid_subbrf_farm_p2": false,
+      "tower_encoder_mode": "decoupled_v1",
+      "map_summary_dim": 48,
+      "brf_30_to_40": {
+        "n_legal": 109,
+        "p_type_pct": 23.7276,
+        "p_ptr_given_type_pct": 62.0919,
+        "joint_p_pct": 19.5282,
+        "p_wait1_pct": 3.243
+      },
+      "gz_03_to_04": {
+        "n_legal": 33,
+        "p_type_pct": 73.2817,
+        "p_ptr_given_type_pct": 97.3128,
+        "joint_p_pct": 73.064,
+        "p_wait1_pct": 0.7248
+      },
+      "brf_4x_to_42": {
+        "n_legal": 30,
+        "p_type_pct": 80.4111,
+        "p_ptr_given_type_pct": 90.6905,
+        "joint_p_pct": 71.7062,
+        "p_wait1_pct": 3.2066
+      },
+      "critic_v_mean": 0.483509,
+      "critic_v_std": 0.158861,
+      "critic_max_abs_v_diff": 0.0,
+      "gates": {
+        "critic_invariance_exact": true,
+        "flags_exact": true,
+        "joint_brf_30_40_ge_15pct": true,
+        "joint_gz_03_04_ge_25pct": true,
+        "ptr_ace_given_upgp2_ge_60pct": true,
+        "joint_brf_4x_42_ge_40pct": true
+      },
+      "all_probe_gates_pass": true
+    },
+    "critic_max_abs_v_diff": 0.0
+  },
+  "check2_multimap_full_r1_eval": {
+    "max_ticks": 28000,
+    "ood_games_per_bot": 20,
+    "train_r14": {
+      "total": {
+        "games": 640,
+        "wins": 610,
+        "draws": 0,
+        "losses": 30,
+        "wdl": "610-0-30",
+        "wr_pct": 95.31,
+        "wilson_ci95_pct": [
+          93.39,
+          96.7
+        ],
+        "boot_ci95_pct": [
+          93.59,
+          96.88
+        ],
+        "avg_round": 21.88,
+        "peak_30_plus": 0.93,
+        "peak_42_brf": 0.0,
+        "brf_40_plus": 0.0,
+        "ace_pct": 23.91,
+        "gz_per_game": 0.0,
+        "smfc_per_game": 3.759,
+        "max_20": 1.553
+      },
+      "worst_map": "inlets",
+      "worst_map_wr_pct": 77.5
+    },
+    "ood25": {
+      "OOD25": {
+        "games": 1000,
+        "wins": 950,
+        "draws": 1,
+        "losses": 49,
+        "wdl": "950-1-49",
+        "wr_pct": 95.05,
+        "wilson_ci95_pct": [
+          93.52,
+          96.23
+        ],
+        "boot_ci95_pct": [
+          93.65,
+          96.35
+        ],
+        "avg_round": 19.5,
+        "peak_30_plus": 0.727,
+        "peak_42_brf": 0.0,
+        "brf_40_plus": 0.0,
+        "ace_pct": 14.4,
+        "gz_per_game": 0.0,
+        "smfc_per_game": 2.583,
+        "max_20": 1.353
+      },
+      "OOD9": {
+        "games": 360,
+        "wins": 348,
+        "draws": 0,
+        "losses": 12,
+        "wdl": "348-0-12",
+        "wr_pct": 96.67,
+        "wilson_ci95_pct": [
+          94.26,
+          98.08
+        ],
+        "boot_ci95_pct": [
+          94.72,
+          98.33
+        ]
+      },
+      "OOD8": {
+        "games": 320,
+        "wins": 308,
+        "draws": 0,
+        "losses": 12,
+        "wdl": "308-0-12",
+        "wr_pct": 96.25,
+        "wilson_ci95_pct": [
+          93.56,
+          97.84
+        ],
+        "boot_ci95_pct": [
+          94.06,
+          98.12
+        ]
+      },
+      "OOD7": {
+        "games": 280,
+        "wins": 271,
+        "draws": 0,
+        "losses": 9,
+        "wdl": "271-0-9",
+        "wr_pct": 96.79,
+        "wilson_ci95_pct": [
+          94.01,
+          98.3
+        ],
+        "boot_ci95_pct": [
+          94.64,
+          98.57
+        ]
+      },
+      "OOD_EXT15": {
+        "games": 600,
+        "wins": 564,
+        "draws": 1,
+        "losses": 35,
+        "wdl": "564-1-35",
+        "wr_pct": 94.08,
+        "wilson_ci95_pct": [
+          91.9,
+          95.71
+        ],
+        "boot_ci95_pct": [
+          92.08,
+          95.92
+        ]
+      },
+      "bloon_circles": {
+        "games": 40,
+        "wins": 40,
+        "draws": 0,
+        "losses": 0,
+        "wdl": "40-0-0",
+        "wr_pct": 100.0,
+        "wilson_ci95_pct": [
+          91.24,
+          100.0
+        ],
+        "boot_ci95_pct": [
+          100.0,
+          100.0
+        ],
+        "avg_round": 31.65,
+        "peak_30_plus": 1.125,
+        "peak_42_brf": 0.0,
+        "brf_40_plus": 0.0,
+        "ace_pct": 50.0,
+        "gz_per_game": 0.0,
+        "smfc_per_game": 15.3,
+        "max_20": 1.95
+      },
+      "battle_park": {
+        "games": 40,
+        "wins": 38,
+        "draws": 0,
+        "losses": 2,
+        "wdl": "38-0-2",
+        "wr_pct": 95.0,
+        "wilson_ci95_pct": [
+          83.5,
+          98.62
+        ],
+        "boot_ci95_pct": [
+          87.5,
+          100.0
+        ],
+        "avg_round": 26.6,
+        "peak_30_plus": 1.025,
+        "peak_42_brf": 0.0,
+        "brf_40_plus": 0.0,
+        "ace_pct": 40.0,
+        "gz_per_game": 0.0,
+        "smfc_per_game": 8.85,
+        "max_20": 1.675
+      },
+      "battle_river": {
+        "games": 40,
+        "wins": 37,
+        "draws": 0,
+        "losses": 3,
+        "wdl": "37-0-3",
+        "wr_pct": 92.5,
+        "wilson_ci95_pct": [
+          80.14,
+          97.42
+        ],
+        "boot_ci95_pct": [
+          82.5,
+          100.0
+        ],
+        "avg_round": 26.7,
+        "peak_30_plus": 0.975,
+        "peak_42_brf": 0.0,
+        "brf_40_plus": 0.0,
+        "ace_pct": 42.5,
+        "gz_per_game": 0.0,
+        "smfc_per_game": 9.025,
+        "max_20": 1.85
+      }
+    }
+  },
+  "pareto_candidates": [
+    {
+      "candidate": "kl45_it10",
+      "selected": false,
+      "brf_30_40_joint_pct": 22.7041,
+      "gz_03_04_joint_pct": 73.9304,
+      "gz_ptr_given_upgp2_pct": 98.6509,
+      "brf_4x_42_joint_pct": 63.3107,
+      "critic_max_abs_v_diff": 0.0,
+      "train_r14_wr_pct": 93.28,
+      "ood25_wr_pct": 92.9
+    },
+    {
+      "candidate": "kl45_it15",
+      "selected": false,
+      "brf_30_40_joint_pct": 22.8315,
+      "gz_03_04_joint_pct": 72.1443,
+      "gz_ptr_given_upgp2_pct": 97.8541,
+      "brf_4x_42_joint_pct": 64.8288,
+      "critic_max_abs_v_diff": 0.0,
+      "train_r14_wr_pct": 93.91,
+      "ood25_wr_pct": 92.0
+    },
+    {
+      "candidate": "kl8_it5",
+      "selected": false,
+      "brf_30_40_joint_pct": 11.9057,
+      "gz_03_04_joint_pct": 67.7386,
+      "gz_ptr_given_upgp2_pct": 96.9445,
+      "brf_4x_42_joint_pct": 62.7993,
+      "critic_max_abs_v_diff": 0.0,
+      "train_r14_wr_pct": 90.31,
+      "ood25_wr_pct": 91.1
+    },
+    {
+      "candidate": "kl8_it10",
+      "selected": false,
+      "brf_30_40_joint_pct": 22.6643,
+      "gz_03_04_joint_pct": 69.2596,
+      "gz_ptr_given_upgp2_pct": 97.2485,
+      "brf_4x_42_joint_pct": 62.3689,
+      "critic_max_abs_v_diff": 0.0,
+      "train_r14_wr_pct": 94.45,
+      "ood25_wr_pct": 92.0
+    },
+    {
+      "candidate": "kl8_it15",
+      "selected": true,
+      "brf_30_40_joint_pct": 19.5282,
+      "gz_03_04_joint_pct": 73.064,
+      "gz_ptr_given_upgp2_pct": 97.3128,
+      "brf_4x_42_joint_pct": 71.7062,
+      "critic_max_abs_v_diff": 0.0,
+      "train_r14_wr_pct": 95.31,
+      "ood25_wr_pct": 95.05
+    }
+  ]
+}

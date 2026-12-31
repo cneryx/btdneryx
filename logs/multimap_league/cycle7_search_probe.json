@@ -1,0 +1,752 @@
+{
+  "schema": "cycle7_search_probe_v1",
+  "timestamp_utc": "2026-12-31T13:44:08Z",
+  "subject_ckpt": "checkpoints_multimap_league/main_c6_c7seed.pt",
+  "subject_flags": {
+    "decoupled_ptr_query": true,
+    "legal_target_cond": true,
+    "map_summary_dim": 48
+  },
+  "config": {
+    "B": 16,
+    "K": 8,
+    "R": 8,
+    "H_values": [
+      48,
+      96
+    ],
+    "max_ticks": 28000,
+    "weight_mutation": false
+  },
+  "regimes": {
+    "regime_a_r22_35_late_grind": {
+      "label": "R22-R35 Late-Game Grind vs audit_s1_main_c6",
+      "opp_ckpt": "checkpoints_multimap_league\\promoted\\audit_s1_main_c6.pt",
+      "maps": [
+        "vortex",
+        "mondrian",
+        "marsh",
+        "offside"
+      ],
+      "round_window": [
+        22,
+        35
+      ],
+      "n_roots_harvested": 16,
+      "harvest_s": 48.52,
+      "roots": [
+        {
+          "round": 22,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 8082
+        },
+        {
+          "round": 22,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 8172
+        },
+        {
+          "round": 22,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 8172
+        },
+        {
+          "round": 22,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 8268
+        },
+        {
+          "round": 25,
+          "map": "vortex",
+          "reason": "rush_threat",
+          "tick": 10134
+        },
+        {
+          "round": 25,
+          "map": "vortex",
+          "reason": "round_R25",
+          "tick": 10200
+        },
+        {
+          "round": 25,
+          "map": "marsh",
+          "reason": "rush_threat",
+          "tick": 10200
+        },
+        {
+          "round": 25,
+          "map": "vortex",
+          "reason": "rush_threat",
+          "tick": 10236
+        },
+        {
+          "round": 28,
+          "map": "vortex",
+          "reason": "rush_threat",
+          "tick": 11454
+        },
+        {
+          "round": 28,
+          "map": "marsh",
+          "reason": "round_R28",
+          "tick": 11478
+        },
+        {
+          "round": 28,
+          "map": "marsh",
+          "reason": "rush_threat",
+          "tick": 11586
+        },
+        {
+          "round": 28,
+          "map": "mondrian",
+          "reason": "rush_threat",
+          "tick": 11646
+        },
+        {
+          "round": 31,
+          "map": "marsh",
+          "reason": "rush_threat",
+          "tick": 12708
+        },
+        {
+          "round": 31,
+          "map": "mondrian",
+          "reason": "rush_threat",
+          "tick": 12780
+        },
+        {
+          "round": 31,
+          "map": "mondrian",
+          "reason": "rush_threat",
+          "tick": 12882
+        },
+        {
+          "round": 31,
+          "map": "mondrian",
+          "reason": "entropy",
+          "tick": 12888
+        }
+      ],
+      "horizons": {
+        "H48": {
+          "B": 16,
+          "K": 8,
+          "R": 8,
+          "H": 48,
+          "wall_clock_s": 2.045,
+          "q_spread_mean": 0.057144,
+          "q_spread_max": 0.133203,
+          "term_frac": 0.0,
+          "kl_prior_to_search": 0.000118,
+          "v_mix_mean": 0.420508,
+          "v_target_mean": 0.420501,
+          "target_entropy": 0.458163,
+          "top5_abs_shifts": [
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": 0.001412,
+              "prior_prob": 0.291556,
+              "search_prob": 0.292967
+            },
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": -0.000632,
+              "prior_prob": 0.522748,
+              "search_prob": 0.522116
+            },
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.000562,
+              "prior_prob": 0.028755,
+              "search_prob": 0.028194
+            },
+            {
+              "act_type": 3,
+              "act_name": "PlaceDart",
+              "delta_prob": 0.000314,
+              "prior_prob": 0.008455,
+              "search_prob": 0.008769
+            },
+            {
+              "act_type": 9,
+              "act_name": "SetTargetFirst",
+              "delta_prob": -0.000304,
+              "prior_prob": 0.057074,
+              "search_prob": 0.056769
+            }
+          ],
+          "top5_positive_shifts": [
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": 0.001412,
+              "prior_prob": 0.291556,
+              "search_prob": 0.292967
+            },
+            {
+              "act_type": 3,
+              "act_name": "PlaceDart",
+              "delta_prob": 0.000314,
+              "prior_prob": 0.008455,
+              "search_prob": 0.008769
+            },
+            {
+              "act_type": 12,
+              "act_name": "SetTargetClose",
+              "delta_prob": 0.000133,
+              "prior_prob": 0.003813,
+              "search_prob": 0.003946
+            },
+            {
+              "act_type": 11,
+              "act_name": "SetTargetStrong",
+              "delta_prob": 3.9e-05,
+              "prior_prob": 0.004676,
+              "search_prob": 0.004715
+            },
+            {
+              "act_type": 8,
+              "act_name": "Sell",
+              "delta_prob": 3.6e-05,
+              "prior_prob": 0.001314,
+              "search_prob": 0.00135
+            }
+          ],
+          "top5_negative_shifts": [
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": -0.000632,
+              "prior_prob": 0.522748,
+              "search_prob": 0.522116
+            },
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.000562,
+              "prior_prob": 0.028755,
+              "search_prob": 0.028194
+            },
+            {
+              "act_type": 9,
+              "act_name": "SetTargetFirst",
+              "delta_prob": -0.000304,
+              "prior_prob": 0.057074,
+              "search_prob": 0.056769
+            },
+            {
+              "act_type": 16,
+              "act_name": "Ability",
+              "delta_prob": -0.000299,
+              "prior_prob": 0.00799,
+              "search_prob": 0.007691
+            },
+            {
+              "act_type": 48,
+              "act_name": "SendFastCooldownBfb",
+              "delta_prob": -0.000101,
+              "prior_prob": 0.001042,
+              "search_prob": 0.00094
+            }
+          ]
+        },
+        "H96": {
+          "B": 16,
+          "K": 8,
+          "R": 8,
+          "H": 96,
+          "wall_clock_s": 3.632,
+          "q_spread_mean": 0.079694,
+          "q_spread_max": 0.211836,
+          "term_frac": 0.012695,
+          "kl_prior_to_search": 0.000139,
+          "v_mix_mean": 0.412702,
+          "v_target_mean": 0.412529,
+          "target_entropy": 0.456473,
+          "top5_abs_shifts": [
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": 0.002124,
+              "prior_prob": 0.522748,
+              "search_prob": 0.524872
+            },
+            {
+              "act_type": 6,
+              "act_name": "UpgradeP1",
+              "delta_prob": -0.001338,
+              "prior_prob": 0.010958,
+              "search_prob": 0.00962
+            },
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": -0.000365,
+              "prior_prob": 0.291556,
+              "search_prob": 0.29119
+            },
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.000303,
+              "prior_prob": 0.028755,
+              "search_prob": 0.028452
+            },
+            {
+              "act_type": 9,
+              "act_name": "SetTargetFirst",
+              "delta_prob": -0.000197,
+              "prior_prob": 0.057074,
+              "search_prob": 0.056876
+            }
+          ],
+          "top5_positive_shifts": [
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": 0.002124,
+              "prior_prob": 0.522748,
+              "search_prob": 0.524872
+            },
+            {
+              "act_type": 12,
+              "act_name": "SetTargetClose",
+              "delta_prob": 0.000163,
+              "prior_prob": 0.003813,
+              "search_prob": 0.003976
+            },
+            {
+              "act_type": 3,
+              "act_name": "PlaceDart",
+              "delta_prob": 0.000157,
+              "prior_prob": 0.008455,
+              "search_prob": 0.008612
+            },
+            {
+              "act_type": 8,
+              "act_name": "Sell",
+              "delta_prob": 3.1e-05,
+              "prior_prob": 0.001314,
+              "search_prob": 0.001346
+            },
+            {
+              "act_type": 47,
+              "act_name": "SendBfb",
+              "delta_prob": 0.0,
+              "prior_prob": 6e-06,
+              "search_prob": 6e-06
+            }
+          ],
+          "top5_negative_shifts": [
+            {
+              "act_type": 6,
+              "act_name": "UpgradeP1",
+              "delta_prob": -0.001338,
+              "prior_prob": 0.010958,
+              "search_prob": 0.00962
+            },
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": -0.000365,
+              "prior_prob": 0.291556,
+              "search_prob": 0.29119
+            },
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.000303,
+              "prior_prob": 0.028755,
+              "search_prob": 0.028452
+            },
+            {
+              "act_type": 9,
+              "act_name": "SetTargetFirst",
+              "delta_prob": -0.000197,
+              "prior_prob": 0.057074,
+              "search_prob": 0.056876
+            },
+            {
+              "act_type": 16,
+              "act_name": "Ability",
+              "delta_prob": -0.00013,
+              "prior_prob": 0.00799,
+              "search_prob": 0.007859
+            }
+          ]
+        }
+      }
+    },
+    "regime_b_r12_22_offside_jugg": {
+      "label": "R12-R22 Offside Jugg Pressure vs offside_s14_jugg_defender",
+      "opp_ckpt": "checkpoints_offside_farm_s14\\offside_s14_jugg_defender\\ckpt_u450.pt",
+      "maps": [
+        "offside"
+      ],
+      "round_window": [
+        12,
+        22
+      ],
+      "n_roots_harvested": 16,
+      "harvest_s": 24.29,
+      "roots": [
+        {
+          "round": 12,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 3906
+        },
+        {
+          "round": 12,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 3930
+        },
+        {
+          "round": 12,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 3936
+        },
+        {
+          "round": 12,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 3936
+        },
+        {
+          "round": 14,
+          "map": "offside",
+          "reason": "entropy",
+          "tick": 4656
+        },
+        {
+          "round": 14,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 4704
+        },
+        {
+          "round": 14,
+          "map": "offside",
+          "reason": "entropy",
+          "tick": 4710
+        },
+        {
+          "round": 14,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 4716
+        },
+        {
+          "round": 17,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 5922
+        },
+        {
+          "round": 17,
+          "map": "offside",
+          "reason": "entropy",
+          "tick": 5958
+        },
+        {
+          "round": 17,
+          "map": "offside",
+          "reason": "entropy",
+          "tick": 5964
+        },
+        {
+          "round": 17,
+          "map": "offside",
+          "reason": "entropy",
+          "tick": 5964
+        },
+        {
+          "round": 20,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 7098
+        },
+        {
+          "round": 20,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 7152
+        },
+        {
+          "round": 20,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 7158
+        },
+        {
+          "round": 20,
+          "map": "offside",
+          "reason": "rush_threat",
+          "tick": 7170
+        }
+      ],
+      "horizons": {
+        "H48": {
+          "B": 16,
+          "K": 8,
+          "R": 8,
+          "H": 48,
+          "wall_clock_s": 1.714,
+          "q_spread_mean": 0.060169,
+          "q_spread_max": 0.16209,
+          "term_frac": 0.0625,
+          "kl_prior_to_search": 0.000658,
+          "v_mix_mean": 0.388599,
+          "v_target_mean": 0.389365,
+          "target_entropy": 0.368054,
+          "top5_abs_shifts": [
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": 0.002226,
+              "prior_prob": 0.759117,
+              "search_prob": 0.761344
+            },
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.001673,
+              "prior_prob": 0.013936,
+              "search_prob": 0.012263
+            },
+            {
+              "act_type": 6,
+              "act_name": "UpgradeP1",
+              "delta_prob": 0.001487,
+              "prior_prob": 0.03932,
+              "search_prob": 0.040807
+            },
+            {
+              "act_type": 12,
+              "act_name": "SetTargetClose",
+              "delta_prob": -0.001118,
+              "prior_prob": 0.011924,
+              "search_prob": 0.010805
+            },
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": -0.000971,
+              "prior_prob": 0.068977,
+              "search_prob": 0.068005
+            }
+          ],
+          "top5_positive_shifts": [
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": 0.002226,
+              "prior_prob": 0.759117,
+              "search_prob": 0.761344
+            },
+            {
+              "act_type": 6,
+              "act_name": "UpgradeP1",
+              "delta_prob": 0.001487,
+              "prior_prob": 0.03932,
+              "search_prob": 0.040807
+            },
+            {
+              "act_type": 11,
+              "act_name": "SetTargetStrong",
+              "delta_prob": 0.000336,
+              "prior_prob": 0.100817,
+              "search_prob": 0.101153
+            },
+            {
+              "act_type": 8,
+              "act_name": "Sell",
+              "delta_prob": 3e-06,
+              "prior_prob": 7e-06,
+              "search_prob": 1e-05
+            },
+            {
+              "act_type": 4,
+              "act_name": "PlaceFarm",
+              "delta_prob": 1e-06,
+              "prior_prob": 0.000164,
+              "search_prob": 0.000165
+            }
+          ],
+          "top5_negative_shifts": [
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.001673,
+              "prior_prob": 0.013936,
+              "search_prob": 0.012263
+            },
+            {
+              "act_type": 12,
+              "act_name": "SetTargetClose",
+              "delta_prob": -0.001118,
+              "prior_prob": 0.011924,
+              "search_prob": 0.010805
+            },
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": -0.000971,
+              "prior_prob": 0.068977,
+              "search_prob": 0.068005
+            },
+            {
+              "act_type": 26,
+              "act_name": "PlaceSpikesSentExit",
+              "delta_prob": -0.000131,
+              "prior_prob": 0.001798,
+              "search_prob": 0.001666
+            },
+            {
+              "act_type": 27,
+              "act_name": "PlaceSpikesAiExit",
+              "delta_prob": -6.9e-05,
+              "prior_prob": 0.002067,
+              "search_prob": 0.001998
+            }
+          ]
+        },
+        "H96": {
+          "B": 16,
+          "K": 8,
+          "R": 8,
+          "H": 96,
+          "wall_clock_s": 3.509,
+          "q_spread_mean": 0.180719,
+          "q_spread_max": 0.478545,
+          "term_frac": 0.25,
+          "kl_prior_to_search": 0.00243,
+          "v_mix_mean": 0.362714,
+          "v_target_mean": 0.363963,
+          "target_entropy": 0.353233,
+          "top5_abs_shifts": [
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": 0.010182,
+              "prior_prob": 0.759117,
+              "search_prob": 0.769299
+            },
+            {
+              "act_type": 6,
+              "act_name": "UpgradeP1",
+              "delta_prob": -0.004359,
+              "prior_prob": 0.03932,
+              "search_prob": 0.03496
+            },
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.002884,
+              "prior_prob": 0.013936,
+              "search_prob": 0.011052
+            },
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": -0.00217,
+              "prior_prob": 0.068977,
+              "search_prob": 0.066807
+            },
+            {
+              "act_type": 12,
+              "act_name": "SetTargetClose",
+              "delta_prob": -0.000655,
+              "prior_prob": 0.011924,
+              "search_prob": 0.011268
+            }
+          ],
+          "top5_positive_shifts": [
+            {
+              "act_type": 0,
+              "act_name": "Wait1",
+              "delta_prob": 0.010182,
+              "prior_prob": 0.759117,
+              "search_prob": 0.769299
+            },
+            {
+              "act_type": 11,
+              "act_name": "SetTargetStrong",
+              "delta_prob": 0.000402,
+              "prior_prob": 0.100817,
+              "search_prob": 0.101219
+            },
+            {
+              "act_type": 4,
+              "act_name": "PlaceFarm",
+              "delta_prob": 2.7e-05,
+              "prior_prob": 0.000164,
+              "search_prob": 0.000191
+            },
+            {
+              "act_type": 8,
+              "act_name": "Sell",
+              "delta_prob": 8e-06,
+              "prior_prob": 7e-06,
+              "search_prob": 1.5e-05
+            },
+            {
+              "act_type": 35,
+              "act_name": "SendSpacedWhites",
+              "delta_prob": 5e-06,
+              "prior_prob": 2.7e-05,
+              "search_prob": 3.2e-05
+            }
+          ],
+          "top5_negative_shifts": [
+            {
+              "act_type": 6,
+              "act_name": "UpgradeP1",
+              "delta_prob": -0.004359,
+              "prior_prob": 0.03932,
+              "search_prob": 0.03496
+            },
+            {
+              "act_type": 10,
+              "act_name": "SetTargetLast",
+              "delta_prob": -0.002884,
+              "prior_prob": 0.013936,
+              "search_prob": 0.011052
+            },
+            {
+              "act_type": 37,
+              "act_name": "SendSpacedLeads",
+              "delta_prob": -0.00217,
+              "prior_prob": 0.068977,
+              "search_prob": 0.066807
+            },
+            {
+              "act_type": 12,
+              "act_name": "SetTargetClose",
+              "delta_prob": -0.000655,
+              "prior_prob": 0.011924,
+              "search_prob": 0.011268
+            },
+            {
+              "act_type": 27,
+              "act_name": "PlaceSpikesAiExit",
+              "delta_prob": -0.000345,
+              "prior_prob": 0.002067,
+              "search_prob": 0.001722
+            }
+          ]
+        }
+      }
+    }
+  }
+}
