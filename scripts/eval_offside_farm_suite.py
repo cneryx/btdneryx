@@ -562,6 +562,8 @@ def load_v5_policy(
     )
     meta = dict(meta)
     meta["tower_encoder_mode"] = str(getattr(model, "tower_encoder_mode", meta.get("tower_encoder_mode", "flat")))
+    meta["decoupled_ptr_query"] = bool(getattr(model, "decoupled_ptr_query", meta.get("decoupled_ptr_query", False)))
+    meta["legal_target_cond"] = bool(getattr(model, "legal_target_cond", meta.get("legal_target_cond", False)))
     meta["map_summary_dim"] = int(getattr(model, "map_summary_dim", 0))
     meta["has_ep_locked_feature"] = bool(getattr(model, "has_ep_locked_feature", meta.get("has_ep_locked_feature", False)))
     meta["wait1_only"] = bool(meta.get("wait1_only", False))

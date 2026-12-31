@@ -1391,10 +1391,21 @@ def expand_flat_to_decoupled_v1_state_dict(
             f"got {getattr(target_model, 'tower_encoder_mode', None)!r}"
         )
 
-    # Already a decoupled_v1 state dict -> pass through cleanly with cand_map_summary compat
+    # Already a decoupled_v1 state dict -> pass through cleanly with cand_map_summary & ptr_query/legal_target compat
     if "enc_farm.weight" in flat_sd and "enc_nontower.weight" in flat_sd:
         adapted = adapt_state_dict_for_cand_map_summary(target_model, flat_sd)
-        out = {k: v.clone() for k, v in adapted.items()}
+        out = {k: v.clone() for k, v in target_model.state_dict().items()}
+        for k, v in adapted.items():
+            if k in out:
+                out[k] = v.clone().to(dtype=out[k].dtype, device=out[k].device)
+        if "ptr_query.weight" in adapted and "ptr_query_dart.weight" in out:
+            for br in ("ptr_query_dart", "ptr_query_farm", "ptr_query_ace"):
+                out[f"{br}.weight"] = adapted["ptr_query.weight"].clone().to(
+                    dtype=out[f"{br}.weight"].dtype, device=out[f"{br}.weight"].device
+                )
+                out[f"{br}.bias"] = adapted["ptr_query.bias"].clone().to(
+                    dtype=out[f"{br}.bias"].dtype, device=out[f"{br}.bias"].device
+                )
         return out, DecoupledExpansionReport(
             mode="direct_decoupled_v1",
             zero_critic_farm_p2_init=False,
@@ -1490,7 +1501,7 @@ def expand_flat_to_decoupled_v1_state_dict(
                 dst_k = f"actor_tower_key.{branch}.{layer_idx}.{param_kind}"
                 out[dst_k] = src[src_k].clone().to(dtype=out[dst_k].dtype, device=out[dst_k].device)
 
-    # Copy all remaining shared keys verbatim
+    # Copy all remaining shared keys verbatim (plus ptr_query -> decoupled ptr_query_{dart,farm,ace} if enabled)
     copied_keys = 14 + 12  # split trunk + 3 pointer branches
     skip_prefixes = ("enc.", "critic_enc.", "tower_key_mlp.")
     for k, v in src.items():
@@ -1503,6 +1514,15 @@ def expand_flat_to_decoupled_v1_state_dict(
                 )
             out[k] = v.clone().to(dtype=out[k].dtype, device=out[k].device)
             copied_keys += 1
+    if "ptr_query.weight" in src and "ptr_query_dart.weight" in out:
+        for br in ("ptr_query_dart", "ptr_query_farm", "ptr_query_ace"):
+            out[f"{br}.weight"] = src["ptr_query.weight"].clone().to(
+                dtype=out[f"{br}.weight"].dtype, device=out[f"{br}.weight"].device
+            )
+            out[f"{br}.bias"] = src["ptr_query.bias"].clone().to(
+                dtype=out[f"{br}.bias"].dtype, device=out[f"{br}.bias"].device
+            )
+            copied_keys += 2
 
     zero_mods = (
         "actor_farm_inc_res",

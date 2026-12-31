@@ -3551,7 +3551,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--fork-v5-ckpt", type=str, default=DEFAULT_FORK_V5_CKPT)
     p.add_argument("--batch-size", type=int, default=128, help="Concurrent VecOffsideEnv batch size (default: 128).")
     p.add_argument("--frame-skip", type=int, default=6)
-    p.add_argument("--max-ticks", type=int, default=20000)
+    p.add_argument("--max-ticks", type=int, default=28000)
     p.add_argument("--data-dir", type=str, default="data")
     p.add_argument("--strategy-z", type=str, default="", choices=("", "uncond", "rush", "farm", "macro", "zero"))
     p.add_argument("--no-sim2real", action="store_true", help="Disable sim2real obs mask (default: sim2real=True).")

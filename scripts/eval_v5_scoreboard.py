@@ -398,6 +398,8 @@ def _extract_ckpt_meta(path: Path, ckpt: dict, model: Any, strategy_z: str = "")
         "arch": str(ckpt.get("arch", "v5_dfa_gru")),
         "spatial_arch": str(getattr(model, "spatial_arch", ckpt.get("spatial_arch", "oracle_ptr"))),
         "tower_encoder_mode": str(getattr(model, "tower_encoder_mode", ckpt.get("tower_encoder_mode", "flat"))),
+        "decoupled_ptr_query": bool(getattr(model, "decoupled_ptr_query", ckpt.get("decoupled_ptr_query", False))),
+        "legal_target_cond": bool(getattr(model, "legal_target_cond", ckpt.get("legal_target_cond", False))),
         "obs_dim": int(getattr(model, "obs_dim", ckpt.get("obs_dim", int(btdb_env.V5_OBS_DIM)))),
         "num_types": int(getattr(model, "num_types", ckpt.get("num_types", 51))),
         "z_dim": int(getattr(model, "z_dim", ckpt.get("z_dim", 4))),
@@ -742,7 +744,7 @@ def _v5_oracle_eval_step_static(
 
     h_in = torch.where(rst_mask.view(1, B, 1), torch.zeros_like(h), h)
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        t_logits, _, h_cand = model.forward_actor_step(obs_act, h_in, z=z, map_summary=ms_step)
+        t_logits, _, h_cand = model.forward_actor_step(obs_act, h_in, z=z, map_summary=ms_step, ptr_mask=pmask)
 
     aw3 = awake_mask.view(1, B, 1)
     h_new = torch.where(aw3, h_cand, h_in)

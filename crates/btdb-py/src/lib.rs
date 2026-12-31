@@ -811,6 +811,10 @@ struct EnvSlot {
     /// Optional per-slot rush-lock filter for Rust scripted bots (0 = disabled).
     bot_rush_lock_until_round: u32,
     bot_rush_lock_send_mask: u64,
+    /// Optional per-slot map lock (-1 = normal random rotation across `map_pool`).
+    fixed_map_idx: i32,
+    /// When true, episode-end resets always perform a clean R1 reset and never fork from `fork_archive`.
+    forbid_fork: bool,
 }
 
 impl EnvSlot {
@@ -873,6 +877,8 @@ impl EnvSlot {
             v5_mdp: [V5PlayerMdpState::new(); 2],
             bot_rush_lock_until_round: 0,
             bot_rush_lock_send_mask: 0,
+            fixed_map_idx: -1,
+            forbid_fork: false,
         }
     }
 
@@ -1074,7 +1080,8 @@ impl EnvSlot {
     }
 
     /// Zero-allocation in-place reset preserving Vec capacities inside MatchState.
-    /// When `map_pool.len() > 1`, rotates to a fresh map from `map_pool`!
+    /// When `self.fixed_map_idx >= 0`, always pins to that map without consuming RNG.
+    /// Otherwise, when `rotate_map && map_pool.len() > 1`, rotates to a fresh map from `map_pool`!
     #[inline]
     fn reset_in_place(
         &mut self,
@@ -1085,7 +1092,16 @@ impl EnvSlot {
         rotate_map: bool,
     ) {
         self.start_round = start_round;
-        if rotate_map && map_pool.len() > 1 {
+        if self.fixed_map_idx >= 0 {
+            let next_m = (self.fixed_map_idx as usize).min(map_pool.len().saturating_sub(1));
+            if self.map_idx != next_m {
+                self.map_idx = next_m;
+                self.state
+                    .reset_with_map(map_pool[next_m].map.clone(), start_round);
+            } else {
+                self.state.reset_at_round(start_round);
+            }
+        } else if rotate_map && map_pool.len() > 1 {
             let next_m = self.next_rand_map(map_pool.len());
             self.map_idx = next_m;
             self.state.reset_with_map(map_pool[next_m].map.clone(), start_round);
@@ -1101,6 +1117,8 @@ impl EnvSlot {
     /// Episode-end reset or fork handler shared by `step_slot_spatial` and `step_slot_v5`.
     /// When `fork_match_map` is true, picks `next_m` from `map_pool` FIRST (preserving 100% exact
     /// map-pool sampling weights) and only forks from `fork_archive_by_map[next_m]` if non-empty.
+    /// Per-slot `fixed_map_idx >= 0` pins `next_m` without RNG consumption, and `forbid_fork`
+    /// guarantees a clean R1 reset (never forking from `fork_archive`).
     #[inline]
     #[allow(clippy::too_many_arguments)]
     fn finish_episode_reset_or_fork(
@@ -1116,13 +1134,18 @@ impl EnvSlot {
         fork_include_bots: bool,
         fork_match_map: bool,
     ) -> (u8, u16) {
-        if fork_match_map {
-            let next_m = self.next_rand_map(map_pool.len());
+        let can_fork = allow_fork_slot && !self.forbid_fork;
+        if fork_match_map || self.fixed_map_idx >= 0 {
+            let next_m = if self.fixed_map_idx >= 0 {
+                (self.fixed_map_idx as usize).min(map_pool.len().saturating_sub(1))
+            } else {
+                self.next_rand_map(map_pool.len())
+            };
             let bucket = fork_archive_by_map
                 .get(next_m)
                 .map(|v| v.as_slice())
                 .unwrap_or(&[]);
-            if allow_fork_slot
+            if can_fork
                 && !bucket.is_empty()
                 && fork_prob > 0.0
                 && self.next_rand_f32() < fork_prob
@@ -1139,27 +1162,32 @@ impl EnvSlot {
                     .min(u16::MAX as usize) as u16;
                 (1, work)
             } else {
-                self.map_idx = next_m;
-                if map_pool.len() > 1 {
-                    self.state
-                        .reset_with_map(map_pool[next_m].map.clone(), self.start_round);
+                let reset_round = if self.forbid_fork { 1 } else { self.start_round };
+                if self.map_idx != next_m || (self.fixed_map_idx < 0 && map_pool.len() > 1) {
+                    self.map_idx = next_m;
+                    if map_pool.len() > 1 {
+                        self.state
+                            .reset_with_map(map_pool[next_m].map.clone(), reset_round);
+                    } else {
+                        self.state.reset_at_round(reset_round);
+                    }
                 } else {
-                    self.state.reset_at_round(self.start_round);
+                    self.state.reset_at_round(reset_round);
                 }
                 self.episode_ticks = 0;
                 self.invalidate_caches_and_v5();
                 self.reset_opponent(mode);
                 self.prev_round = self.state.round;
-                let work = if self.start_round >= 17 {
+                let work = if reset_round >= 17 {
                     32
-                } else if self.start_round >= 11 {
+                } else if reset_round >= 11 {
                     16
                 } else {
                     0
                 };
                 (0, work)
             }
-        } else if allow_fork_slot
+        } else if can_fork
             && !fork_archive.is_empty()
             && fork_prob > 0.0
             && self.next_rand_f32() < fork_prob
@@ -1176,10 +1204,11 @@ impl EnvSlot {
                 .min(u16::MAX as usize) as u16;
             (1, work)
         } else {
-            self.reset_in_place(cfg, map_pool, mode, self.start_round, true);
-            let work = if self.start_round >= 17 {
+            let reset_round = if self.forbid_fork { 1 } else { self.start_round };
+            self.reset_in_place(cfg, map_pool, mode, reset_round, true);
+            let work = if reset_round >= 17 {
                 32
-            } else if self.start_round >= 11 {
+            } else if reset_round >= 11 {
                 16
             } else {
                 0
@@ -2993,6 +3022,64 @@ impl VecOffsideEnv {
     /// Per-map-pool-slot snapshot counts indexed by `map_pool` position.
     pub fn fork_archive_map_counts(&self) -> Vec<usize> {
         self.fork_archive_by_map.iter().map(|v| v.len()).collect()
+    }
+
+    /// Pins specific env slots to a fixed `map_pool` index (or `-1` to unlock rotation) and
+    /// optionally forbids fork-archive restores (`forbid_fork = true` => clean R1 resets only).
+    /// Immediately resets any locked slot currently on a different map onto `map_idx` at R1.
+    #[pyo3(signature = (env_indices, map_idx, forbid_fork = true))]
+    pub fn set_env_map_locks(
+        &mut self,
+        env_indices: Vec<usize>,
+        map_idx: i32,
+        forbid_fork: bool,
+    ) -> PyResult<()> {
+        if map_idx >= 0 && (map_idx as usize) >= self.map_pool.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "map_idx {} out of range for map_pool len {}",
+                map_idx,
+                self.map_pool.len()
+            )));
+        }
+        let n = self.envs.len();
+        for &ei in &env_indices {
+            if ei >= n {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "env_idx {} out of range for num_envs {}",
+                    ei, n
+                )));
+            }
+        }
+        let norm_map = if map_idx < 0 { -1 } else { map_idx };
+        let cfg = &self.config;
+        let map_pool = &self.map_pool;
+        for &ei in &env_indices {
+            let slot = &mut self.envs[ei];
+            slot.fixed_map_idx = norm_map;
+            slot.forbid_fork = forbid_fork;
+            if norm_map >= 0 && slot.map_idx != (norm_map as usize) {
+                let sr = if forbid_fork { 1 } else { self.env_start_rounds[ei] };
+                slot.reset_in_place(cfg, map_pool, self.env_modes[ei], sr, false);
+                self.last_work[ei] = if sr >= 17 { 32 } else if sr >= 11 { 16 } else { 0 };
+            }
+        }
+        Ok(())
+    }
+
+    /// Clears all per-env map locks and fork-forbid flags, restoring normal map rotation & forking.
+    pub fn clear_env_map_locks(&mut self) {
+        for slot in &mut self.envs {
+            slot.fixed_map_idx = -1;
+            slot.forbid_fork = false;
+        }
+    }
+
+    /// Returns `(fixed_map_idx, forbid_fork)` for every env slot.
+    pub fn env_map_locks(&self) -> Vec<(i32, bool)> {
+        self.envs
+            .iter()
+            .map(|slot| (slot.fixed_map_idx, slot.forbid_fork))
+            .collect()
     }
 
     /// Rayon-parallel clone of `B = snaps.len()` root snapshots into `B * group_size` consecutive

@@ -581,6 +581,8 @@ class V5DFAGruPolicy(nn.Module):
         has_ep_locked_feature: bool = False,
         map_summary_dim: int = 0,
         tower_encoder_mode: str = "flat",
+        decoupled_ptr_query: bool = False,
+        legal_target_cond: bool = False,
     ):
         super().__init__()
         if spatial_arch not in ("oracle_ptr", "resunet_micro"):
@@ -604,8 +606,15 @@ class V5DFAGruPolicy(nn.Module):
         self.spatial_feat_dim = int(spatial_feat_dim)
         self.map_summary_dim = int(map_summary_dim)
         self.tower_encoder_mode = str(tower_encoder_mode)
+        self.decoupled_ptr_query = bool(decoupled_ptr_query)
+        self.legal_target_cond = bool(legal_target_cond)
         self.vf_loss = "bce"
         self.ptr_scale = ptr_dim ** -0.5
+        self.register_buffer(
+            "_bit_masks_24",
+            (1 << torch.arange(NUM_TOWER_SLOTS, dtype=torch.int32)).view(1, NUM_TOWER_SLOTS),
+            persistent=False,
+        )
 
         in_dim = self.obs_dim + self.z_dim
 
@@ -638,6 +647,9 @@ class V5DFAGruPolicy(nn.Module):
         )
         self.gru = nn.GRU(hidden, gru_dim, batch_first=False)
         self.actor_type = nn.Linear(gru_dim, num_types)
+        self.actor_legal_target_res: Optional[nn.Linear] = (
+            nn.Linear(12, num_types) if self.legal_target_cond else None
+        )
 
         # 24-Slot Tower Pointer Head (types 6..=19)
         if self.tower_encoder_mode == "decoupled_v1":
@@ -649,7 +661,12 @@ class V5DFAGruPolicy(nn.Module):
                 nn.Linear(ptr_dim, ptr_dim),
             )
         self.ptr_verb_emb = nn.Embedding(V5_NUM_PTR_TYPES, 32)
-        self.ptr_query = nn.Linear(gru_dim + 32, ptr_dim)
+        if self.decoupled_ptr_query:
+            self.ptr_query_dart = nn.Linear(gru_dim + 32, ptr_dim)
+            self.ptr_query_farm = nn.Linear(gru_dim + 32, ptr_dim)
+            self.ptr_query_ace = nn.Linear(gru_dim + 32, ptr_dim)
+        else:
+            self.ptr_query = nn.Linear(gru_dim + 32, ptr_dim)
 
         # Separate Privileged GRU Critic (BCE win-prob; ALL params prefixed "critic_"!)
         if self.tower_encoder_mode == "decoupled_v1":
@@ -782,6 +799,9 @@ class V5DFAGruPolicy(nn.Module):
                 nn.init.zeros_(p)
         nn.init.orthogonal_(self.actor_type.weight, gain=0.05)
         nn.init.zeros_(self.actor_type.bias)
+        if self.actor_legal_target_res is not None:
+            nn.init.zeros_(self.actor_legal_target_res.weight)
+            nn.init.zeros_(self.actor_legal_target_res.bias)
 
         # Tower pointer head
         if self.tower_encoder_mode == "decoupled_v1":
@@ -792,8 +812,13 @@ class V5DFAGruPolicy(nn.Module):
                     nn.init.orthogonal_(m.weight, gain=math.sqrt(2.0))
                     nn.init.zeros_(m.bias)
         nn.init.normal_(self.ptr_verb_emb.weight, mean=0.0, std=0.1)
-        nn.init.orthogonal_(self.ptr_query.weight, gain=0.5)
-        nn.init.zeros_(self.ptr_query.bias)
+        if self.decoupled_ptr_query:
+            for pq in (self.ptr_query_dart, self.ptr_query_farm, self.ptr_query_ace):
+                nn.init.orthogonal_(pq.weight, gain=0.5)
+                nn.init.zeros_(pq.bias)
+        else:
+            nn.init.orthogonal_(self.ptr_query.weight, gain=0.5)
+            nn.init.zeros_(self.ptr_query.bias)
 
         # Separate privileged critic (BCE)
         if self.tower_encoder_mode == "decoupled_v1":
@@ -936,6 +961,65 @@ class V5DFAGruPolicy(nn.Module):
             )
         return self.critic_enc(self._concat_z(obs_priv, z))
 
+    def compute_legal_target_type_feats(
+        self,
+        obs_actor: torch.Tensor,
+        ptr_mask: Optional[torch.Tensor],
+    ) -> torch.Tensor:
+        """
+        Pure-RL Head-1 legal-target-type conditioning (12 dims in `[0, 1]`):
+        Strictly derives legal UpgradeP1 (verb 0) and UpgradeP2 (verb 1) target-tower type flags
+        from ALREADY-LEGAL `ptr_mask` + own tower slots in `obs_actor` (zero extra info, zero
+        `sim_hash` change, CUDA-Graph safe with zero Python data-dependent branching).
+        Supports `ptr_mask` as:
+          - `None` -> zero tensor `(B, 12)`
+          - `(B, V>=2)` int32/int64 packed 24-bit bitmasks (verbs 0=UpgradeP1, 1=UpgradeP2)
+          - `(B, V>=2, 24)` bool/float unpacked masks (verbs 0=UpgradeP1, 1=UpgradeP2)
+        """
+        B = int(obs_actor.shape[0])
+        if ptr_mask is None:
+            return obs_actor.new_zeros((B, 12))
+        if ptr_mask.ndim == 2:
+            bm24 = self._bit_masks_24
+            pm_p1 = (ptr_mask[:, 0].to(torch.int32).unsqueeze(-1) & bm24) != 0
+            pm_p2 = (ptr_mask[:, 1].to(torch.int32).unsqueeze(-1) & bm24) != 0
+        elif ptr_mask.ndim == 3:
+            if ptr_mask.dtype == torch.bool:
+                pm_p1 = ptr_mask[:, 0]
+                pm_p2 = ptr_mask[:, 1]
+            else:
+                pm_p1 = ptr_mask[:, 0] > 0.5
+                pm_p2 = ptr_mask[:, 1] > 0.5
+        else:
+            raise ValueError(f"Unsupported ptr_mask shape {tuple(ptr_mask.shape)}; expected (B, V) or (B, V, 24)")
+
+        tw = obs_actor[:, OWN_TOWERS_START:OWN_TOWERS_END].float().reshape(B, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+        is_dart = tw[..., 1] > 0.5
+        is_farm = tw[..., 2] > 0.5
+        is_ace = tw[..., 3] > 0.5
+        p1 = torch.round(tw[..., 6] * 4.0)
+        p2 = torch.round(tw[..., 7] * 4.0)
+
+        inv8 = 1.0 / 8.0
+        feats = torch.stack(
+            (
+                (pm_p1 & is_dart).any(dim=-1).float(),
+                (pm_p1 & is_farm & (p1 < 3.0)).any(dim=-1).float(),
+                (pm_p1 & is_farm & (p1 >= 3.0)).any(dim=-1).float(),
+                (pm_p1 & is_ace).any(dim=-1).float(),
+                (pm_p1.float().sum(dim=-1) * inv8).clamp(0.0, 1.0),
+                (pm_p2 & is_dart & (p2 < 3.0)).any(dim=-1).float(),
+                (pm_p2 & is_dart & (p2 >= 3.0)).any(dim=-1).float(),
+                (pm_p2 & is_farm & (p1 < 4.0)).any(dim=-1).float(),
+                (pm_p2 & is_farm & (p1 >= 4.0)).any(dim=-1).float(),
+                (pm_p2 & is_ace & (p2 < 3.0)).any(dim=-1).float(),
+                (pm_p2 & is_ace & (p2 >= 3.0)).any(dim=-1).float(),
+                (pm_p2.float().sum(dim=-1) * inv8).clamp(0.0, 1.0),
+            ),
+            dim=-1,
+        )
+        return feats.to(dtype=obs_actor.dtype)
+
     def forward_actor_step(
         self,
         obs: torch.Tensor,
@@ -944,6 +1028,7 @@ class V5DFAGruPolicy(nn.Module):
         map_summary: Optional[torch.Tensor] = None,
         *,
         preextracted: Optional[Mapping[str, torch.Tensor]] = None,
+        ptr_mask: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Single-step actor forward: `(type_logits, h_out, h_new)` (static dense CUDA-Graph safe)."""
         if self.map_summary_dim > 0 and map_summary is None:
@@ -953,7 +1038,11 @@ class V5DFAGruPolicy(nn.Module):
             assert map_summary is not None
             x = self.actor_map_res(map_summary, base=x)
         h_out = _gru_step_fast(self.gru, x, h.squeeze(0))
-        return self.actor_type(h_out), h_out, h_out.unsqueeze(0)
+        type_logits = self.actor_type(h_out)
+        if self.actor_legal_target_res is not None:
+            lt_feats = self.compute_legal_target_type_feats(obs, ptr_mask).to(dtype=h_out.dtype)
+            type_logits = type_logits + self.actor_legal_target_res(lt_feats)
+        return type_logits, h_out, h_out.unsqueeze(0)
 
     def forward_critic_step(
         self,
@@ -986,6 +1075,7 @@ class V5DFAGruPolicy(nn.Module):
         *,
         preextracted: Optional[Mapping[str, torch.Tensor]] = None,
         sparse: bool = True,
+        ptr_mask: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """PackedSequence actor forward -> `(type_logits, h_out)` (Opt #1 sparse pooling by default)."""
         if self.map_summary_dim > 0 and map_summary is None:
@@ -1012,6 +1102,9 @@ class V5DFAGruPolicy(nn.Module):
             )
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 type_logits = self.actor_type(h_out)
+                if self.actor_legal_target_res is not None:
+                    lt_feats = self.compute_legal_target_type_feats(obs_packed, ptr_mask).to(dtype=h_out.dtype)
+                    type_logits = type_logits + self.actor_legal_target_res(lt_feats)
             return type_logits, h_out
         x = self._encode_actor_trunk(obs_packed, z_packed, preextracted=preextracted, sparse=sparse)
         if self.actor_map_res is not None:
@@ -1019,7 +1112,11 @@ class V5DFAGruPolicy(nn.Module):
             x = self.actor_map_res(map_summary, base=x)
         packed_out, _ = self.gru(PackedSequence(x, batch_sizes_cpu, None, None), h_init)
         h_out = packed_out.data
-        return self.actor_type(h_out), h_out
+        type_logits = self.actor_type(h_out)
+        if self.actor_legal_target_res is not None:
+            lt_feats = self.compute_legal_target_type_feats(obs_packed, ptr_mask).to(dtype=h_out.dtype)
+            type_logits = type_logits + self.actor_legal_target_res(lt_feats)
+        return type_logits, h_out
 
     def forward_critic_packed(
         self,
@@ -1083,7 +1180,19 @@ class V5DFAGruPolicy(nn.Module):
         else:
             keys = self.tower_key_mlp(towers)  # (K, 24, 64)
         v_emb = self.ptr_verb_emb(verb_idx)
-        q = self.ptr_query(torch.cat((h_ptr, v_emb), dim=-1))  # (K, 64)
+        hv = torch.cat((h_ptr, v_emb), dim=-1)  # (K, gru_dim + 32)
+        if self.decoupled_ptr_query:
+            q_dart = self.ptr_query_dart(hv)  # (K, 64)
+            q_farm = self.ptr_query_farm(hv)  # (K, 64)
+            q_ace = self.ptr_query_ace(hv)    # (K, 64)
+            s_dart = torch.bmm(keys, q_dart.unsqueeze(-1)).squeeze(-1)
+            s_farm = torch.bmm(keys, q_farm.unsqueeze(-1)).squeeze(-1)
+            s_ace = torch.bmm(keys, q_ace.unsqueeze(-1)).squeeze(-1)
+            is_farm = towers[..., 2] > 0.5
+            is_ace = towers[..., 3] > 0.5
+            scores = torch.where(is_farm, s_farm, torch.where(is_ace, s_ace, s_dart))
+            return scores * self.ptr_scale
+        q = self.ptr_query(hv)  # (K, 64)
         return torch.bmm(keys, q.unsqueeze(-1)).squeeze(-1) * self.ptr_scale
 
     # ---- Option A: Oracle Pointer Placement Head ----
@@ -2506,7 +2615,7 @@ def act_v5_batch(
             else:
                 feats_act_e = extract_decoupled_tower_features(obs_actor_gpu, model.farm_econ_luts)
         t_logits, h_out, h_cand = model.forward_actor_step(
-            obs_actor_gpu, h, z=z_gpu, map_summary=ms_gpu, preextracted=feats_act_e
+            obs_actor_gpu, h, z=z_gpu, map_summary=ms_gpu, preextracted=feats_act_e, ptr_mask=pmask_gpu
         )
         if obs_priv_gpu is not None and hc is not None:
             raw_val, hc_cand = model.forward_critic_step(
@@ -2765,8 +2874,64 @@ def _sync_bf16_copy(src: V5DFAGruPolicy, dst: V5DFAGruPolicy) -> None:
             pd.data.copy_(ps.data)
 
 
+def infer_ckpt_decoupled_ptr_query(
+    ckpt: Optional[Mapping[str, Any]] = None,
+    state_dict: Optional[Mapping[str, torch.Tensor]] = None,
+) -> bool:
+    if ckpt is not None and "decoupled_ptr_query" in ckpt and ckpt["decoupled_ptr_query"] is not None:
+        return bool(ckpt["decoupled_ptr_query"])
+    sd = state_dict if state_dict is not None else (ckpt.get("model") if ckpt is not None else None)
+    if isinstance(sd, Mapping):
+        return "ptr_query_dart.weight" in sd
+    return False
+
+
+def infer_ckpt_legal_target_cond(
+    ckpt: Optional[Mapping[str, Any]] = None,
+    state_dict: Optional[Mapping[str, torch.Tensor]] = None,
+) -> bool:
+    if ckpt is not None and "legal_target_cond" in ckpt and ckpt["legal_target_cond"] is not None:
+        return bool(ckpt["legal_target_cond"])
+    sd = state_dict if state_dict is not None else (ckpt.get("model") if ckpt is not None else None)
+    if isinstance(sd, Mapping):
+        return "actor_legal_target_res.weight" in sd
+    return False
+
+
+def adapt_v5_upgrade_state_dict(
+    dst: V5DFAGruPolicy,
+    sd: Mapping[str, torch.Tensor],
+) -> Dict[str, torch.Tensor]:
+    """
+    Weight-preserving state_dict adapter for Cycle-7 Pure-RL upgrades:
+      1. `decoupled_ptr_query`: copies legacy `ptr_query.{weight,bias}` identically into
+         `ptr_query_dart`, `ptr_query_farm`, and `ptr_query_ace` (step-0 bit-exact parity).
+      2. `legal_target_cond`: zero-initializes `actor_legal_target_res.{weight,bias}` when
+         warm-starting from a legacy checkpoint without it (step-0 exact `0.0` drift).
+    """
+    out: Dict[str, torch.Tensor] = dict(sd)
+    dst_sd = dst.state_dict()
+    if bool(getattr(dst, "decoupled_ptr_query", False)):
+        if "ptr_query.weight" in out and "ptr_query_dart.weight" not in out:
+            pq_w = out.pop("ptr_query.weight")
+            pq_b = out.pop("ptr_query.bias")
+            for br in ("ptr_query_dart", "ptr_query_farm", "ptr_query_ace"):
+                out[f"{br}.weight"] = pq_w.clone().to(dtype=dst_sd[f"{br}.weight"].dtype, device=pq_w.device)
+                out[f"{br}.bias"] = pq_b.clone().to(dtype=dst_sd[f"{br}.bias"].dtype, device=pq_b.device)
+    if bool(getattr(dst, "legal_target_cond", False)):
+        if "actor_legal_target_res.weight" not in out:
+            ref_t = next(iter(out.values()), dst_sd["actor_legal_target_res.weight"])
+            out["actor_legal_target_res.weight"] = torch.zeros_like(
+                dst_sd["actor_legal_target_res.weight"], device=ref_t.device
+            )
+            out["actor_legal_target_res.bias"] = torch.zeros_like(
+                dst_sd["actor_legal_target_res.bias"], device=ref_t.device
+            )
+    return out
+
+
 def _load_sd_inplace(dst: V5DFAGruPolicy, sd: Mapping[str, torch.Tensor]) -> None:
-    sd_eff = adapt_state_dict_for_cand_map_summary(dst, sd)
+    sd_eff = adapt_v5_upgrade_state_dict(dst, adapt_state_dict_for_cand_map_summary(dst, sd))
     with torch.no_grad():
         for name, p in dst.named_parameters():
             if name in sd_eff:
@@ -2812,6 +2977,8 @@ def save_v5_checkpoint(
         "arch": "v5_dfa_gru",
         "spatial_arch": model.spatial_arch,
         "tower_encoder_mode": str(getattr(model, "tower_encoder_mode", "flat")),
+        "decoupled_ptr_query": bool(getattr(model, "decoupled_ptr_query", False)),
+        "legal_target_cond": bool(getattr(model, "legal_target_cond", False)),
         "obs_dim": model.obs_dim,
         "has_ep_locked_feature": bool(getattr(model, "has_ep_locked_feature", False)),
         "num_types": model.num_types,
@@ -2901,6 +3068,8 @@ def load_v5_model(
     allow_hash_mismatch: bool = False,
     drop_ep_locked: bool = False,
     map_summary_dim: Optional[int] = None,
+    decoupled_ptr_query: Optional[bool] = None,
+    legal_target_cond: Optional[bool] = None,
 ) -> Tuple[V5DFAGruPolicy, dict]:
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     if expected_sim_hash:
@@ -2929,6 +3098,10 @@ def load_v5_model(
     z_dim = int(ckpt.get("z_dim", 4))
     ckpt_map_summary_dim = _infer_ckpt_map_summary_dim(ckpt)
     ckpt_tower_mode = _infer_ckpt_tower_encoder_mode(ckpt)
+    ckpt_decoupled_pq = infer_ckpt_decoupled_ptr_query(ckpt=ckpt)
+    ckpt_legal_tc = infer_ckpt_legal_target_cond(ckpt=ckpt)
+    eff_decoupled_pq = ckpt_decoupled_pq if decoupled_ptr_query is None else (ckpt_decoupled_pq or bool(decoupled_ptr_query))
+    eff_legal_tc = ckpt_legal_tc if legal_target_cond is None else (ckpt_legal_tc or bool(legal_target_cond))
     eff_map_summary_dim = (
         ckpt_map_summary_dim
         if map_summary_dim is None
@@ -2953,6 +3126,8 @@ def load_v5_model(
         has_ep_locked_feature=has_ep_locked,
         map_summary_dim=eff_map_summary_dim,
         tower_encoder_mode=ckpt_tower_mode,
+        decoupled_ptr_query=eff_decoupled_pq,
+        legal_target_cond=eff_legal_tc,
     ).to(device)
     sd_adapted = _adapt_v5_state_dict(
         ckpt["model"],
@@ -2960,6 +3135,7 @@ def load_v5_model(
         z_dim=z_dim,
         allow_drop_ep_locked=bool(drop_ep_locked and ckpt_has_ep_locked and obs_dim == V5_OBS_DIM),
     )
+    sd_adapted = adapt_v5_upgrade_state_dict(model, sd_adapted)
     load_cand_map_summary_state_strict_compat(model, sd_adapted)
     return model, ckpt
 
@@ -3081,6 +3257,7 @@ def compute_nash_adapt_probs(
     games_offside: Optional[np.ndarray] = None,
     offside_min_games: int = 10,
     min_games_explore: int = 0,
+    continuous_severity: bool = False,
 ) -> np.ndarray:
     """
     Adaptive Nash PFSP (`--pfsp-mode nash_adapt`):
@@ -3153,17 +3330,39 @@ def compute_nash_adapt_probs(
     is_hard = (~is_solved) & (g >= float(hard_min_games)) & (eff_ema < float(hard_wr))
     explore_min = max(0, int(min_games_explore))
 
-    for i in range(k):
-        if bool(is_solved[i]):
-            p[i] = min(float(p[i]), eff_solved_cap)
-            hi[i] = eff_solved_cap
-        elif bool(is_hard[i]):
-            boosted = min(eff_cap, max(float(p[i]) * float(hard_boost), eff_solved_cap))
-            p[i] = boosted
-            lo[i] = max(eff_floor, boosted)
-        if explore_min > 0 and float(g[i]) < float(explore_min):
-            p[i] = max(float(p[i]), min(eff_cap, 1.5 / float(k)))
-            lo[i] = min(hi[i], max(lo[i], min(eff_cap, 0.75 / float(k))))
+    if continuous_severity:
+        # Smooth continuous severity (Cycle-7 fix for binary `is_hard` lo-crowding wall):
+        # Never forces `lo[i] >= 0.08` on 16 opponents at once; allocates mass quadratically
+        # with `(0.72 - eff_ema) / 0.52` while keeping `[eff_floor, eff_cap]` & exploration floor.
+        vis_min = float(min(max(1, int(hard_min_games)), max(1, int(offside_min_games))))
+        visited = g >= vis_min
+        sev = np.where(
+            visited,
+            np.clip((0.72 - eff_ema) / 0.52, 0.0, 1.0) ** 2,
+            0.0,
+        )
+        sev_sum = float(sev.sum())
+        if sev_sum > 1e-12:
+            p = 0.35 * p + 0.65 * (sev / sev_sum)
+        for i in range(k):
+            if bool(is_solved[i]):
+                p[i] = min(float(p[i]), eff_solved_cap)
+                hi[i] = eff_solved_cap
+            if explore_min > 0 and float(g[i]) < float(explore_min):
+                p[i] = max(float(p[i]), min(eff_cap, 1.5 / float(k)))
+                lo[i] = min(hi[i], max(lo[i], min(eff_cap, 0.75 / float(k))))
+    else:
+        for i in range(k):
+            if bool(is_solved[i]):
+                p[i] = min(float(p[i]), eff_solved_cap)
+                hi[i] = eff_solved_cap
+            elif bool(is_hard[i]):
+                boosted = min(eff_cap, max(float(p[i]) * float(hard_boost), eff_solved_cap))
+                p[i] = boosted
+                lo[i] = max(eff_floor, boosted)
+            if explore_min > 0 and float(g[i]) < float(explore_min):
+                p[i] = max(float(p[i]), min(eff_cap, 1.5 / float(k)))
+                lo[i] = min(hi[i], max(lo[i], min(eff_cap, 0.75 / float(k))))
 
     # Ensure simplex feasibility `sum(lo) <= 1.0 <= sum(hi)` in edge cases (e.g. all solved / many hard / K=2)
     if float(hi.sum()) < 1.0 + 1e-12:
@@ -3543,7 +3742,7 @@ def _v5_oracle_step_static(
                 feats_act = extract_decoupled_tower_features(obs_act, model.farm_econ_luts)
 
         t_logits, _, h_cand = model.forward_actor_step(
-            obs_act, h, z=z, map_summary=ms_step, preextracted=feats_act
+            obs_act, h, z=z, map_summary=ms_step, preextracted=feats_act, ptr_mask=pmask
         )
         if obs_priv is not None and hc is not None:
             raw_val, hc_cand = model.forward_critic_step(
@@ -4133,6 +4332,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     loaded_init_model: Optional[V5DFAGruPolicy] = None
     loaded_ckpt_map_summary_dim = 0
     loaded_ckpt_tower_mode = "flat"
+    loaded_ckpt_decoupled_pq = False
+    loaded_ckpt_legal_tc = False
     if args.init_ckpt:
         loaded_init_model, init_ckpt_dict = load_v5_model(
             args.init_ckpt,
@@ -4146,6 +4347,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             raise ValueError(f"init_ckpt spatial_arch={loaded_init_model.spatial_arch} != {place_mode}")
         loaded_ckpt_map_summary_dim = int(loaded_init_model.map_summary_dim)
         loaded_ckpt_tower_mode = str(getattr(loaded_init_model, "tower_encoder_mode", "flat"))
+        loaded_ckpt_decoupled_pq = bool(getattr(loaded_init_model, "decoupled_ptr_query", False))
+        loaded_ckpt_legal_tc = bool(getattr(loaded_init_model, "legal_target_cond", False))
         if args.resume:
             start_upd = int(init_ckpt_dict.get("update", 0))
             total_steps = int(init_ckpt_dict.get("total_steps", 0))
@@ -4163,6 +4366,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 f"init_ckpt has tower_encoder_mode='decoupled_v1', cannot downgrade to --tower-encoder-mode flat"
             )
     model_tower_mode = req_tower_mode
+    model_decoupled_pq = bool(getattr(args, "decoupled_ptr_query", False)) or loaded_ckpt_decoupled_pq
+    model_legal_tc = bool(getattr(args, "legal_target_cond", False)) or loaded_ckpt_legal_tc
 
     # Build FP32 training model + BF16 inference mirror
     model = V5DFAGruPolicy(
@@ -4176,6 +4381,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         has_ep_locked_feature=use_rand_lock_obs_flag,
         map_summary_dim=model_map_summary_dim,
         tower_encoder_mode=model_tower_mode,
+        decoupled_ptr_query=model_decoupled_pq,
+        legal_target_cond=model_legal_tc,
     ).to(device)
 
     if loaded_init_model is not None:
@@ -4196,11 +4403,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 flush=True,
             )
         else:
-            ws_report = load_cand_map_summary_state_strict_compat(model, loaded_init_model.state_dict())
+            init_sd_adapted = adapt_v5_upgrade_state_dict(model, loaded_init_model.state_dict())
+            ws_report = load_cand_map_summary_state_strict_compat(model, init_sd_adapted)
             if ws_report.zero_initialized_modules:
                 print(
                     f"[V5-MAP-SUMMARY] Warm-started legacy map_summary_dim={loaded_ckpt_map_summary_dim} -> "
                     f"{model_map_summary_dim} (mode={ws_report.mode}, zero_init={list(ws_report.zero_initialized_modules)})",
+                    flush=True,
+                )
+            if (model_decoupled_pq and not loaded_ckpt_decoupled_pq) or (model_legal_tc and not loaded_ckpt_legal_tc):
+                print(
+                    f"[V5-ARCH-UPGRADE] Weight-preserving warm-start: "
+                    f"decoupled_ptr_query={loaded_ckpt_decoupled_pq}->{model_decoupled_pq}, "
+                    f"legal_target_cond={loaded_ckpt_legal_tc}->{model_legal_tc}",
                     flush=True,
                 )
             if (
@@ -4227,6 +4442,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         has_ep_locked_feature=use_rand_lock_obs_flag,
         map_summary_dim=model_map_summary_dim,
         tower_encoder_mode=model_tower_mode,
+        decoupled_ptr_query=model_decoupled_pq,
+        legal_target_cond=model_legal_tc,
     ).to(device=device, dtype=amp_dtype).eval()
     _sync_bf16_copy(model, pol_inf)
     if use_cuda:
@@ -4324,10 +4541,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
     if args.resume and init_ckpt_dict is not None:
         ckpt_msd = _infer_ckpt_map_summary_dim(init_ckpt_dict)
         ckpt_tm = _infer_ckpt_tower_encoder_mode(init_ckpt_dict)
+        ckpt_dpq = infer_ckpt_decoupled_ptr_query(ckpt=init_ckpt_dict)
+        ckpt_ltc = infer_ckpt_legal_target_cond(ckpt=init_ckpt_dict)
         if (
             int(init_ckpt_dict.get("obs_dim", model_obs_dim)) == model_obs_dim
             and int(ckpt_msd) == model.map_summary_dim
             and str(ckpt_tm) == str(model.tower_encoder_mode)
+            and bool(ckpt_dpq) == bool(model.decoupled_ptr_query)
+            and bool(ckpt_ltc) == bool(model.legal_target_cond)
         ):
             if "opt_actor" in init_ckpt_dict:
                 opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
@@ -4339,7 +4560,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
             print(
                 f"[V5] Checkpoint dims/arch changed (obs_dim: {init_ckpt_dict.get('obs_dim')} -> {model_obs_dim}, "
                 f"map_summary_dim: {ckpt_msd} -> {model.map_summary_dim}, "
-                f"tower_encoder_mode: {ckpt_tm} -> {model.tower_encoder_mode}); "
+                f"tower_encoder_mode: {ckpt_tm} -> {model.tower_encoder_mode}, "
+                f"decoupled_ptr_query: {ckpt_dpq} -> {model.decoupled_ptr_query}, "
+                f"legal_target_cond: {ckpt_ltc} -> {model.legal_target_cond}); "
                 "starting fresh AdamW optimizer moments for adapted checkpoint.",
                 flush=True,
             )
@@ -4358,15 +4581,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_ema_wr: List[float] = []
     league_offside_games: List[float] = []
     league_offside_ema_wr: List[float] = []
+    league_non_offside_games: List[float] = []
+    league_non_offside_ema_wr: List[float] = []
     league_wins_r1: List[float] = []
     league_games_r1: List[float] = []
     league_wins_fork: List[float] = []
     league_games_fork: List[float] = []
     pfsp_offside_track = bool(getattr(args, "pfsp_offside_track", False))
+    pfsp_continuous_severity = bool(getattr(args, "pfsp_continuous_severity", False))
     offside_map_ids = {i for i, mp in enumerate(map_paths) if Path(mp).stem.lower() == "offside"}
     env_v5_ep_is_forked = np.zeros((N_v5,), dtype=np.bool_)
     opp_obs_dim = model_obs_dim
     opp_map_summary_dim = int(model.map_summary_dim)
+    opp_decoupled_pq = bool(int(args.cycle_updates) > 0 and model.decoupled_ptr_query)
+    opp_legal_tc = bool(int(args.cycle_updates) > 0 and model.legal_target_cond)
     league_dir = Path(args.league_dir) if args.league_dir else (Path(args.save_dir) / "league")
     if args.league_dir and league_dir.exists():
         loaded_league_models: List[Tuple[V5DFAGruPolicy, dict, str]] = []
@@ -4397,6 +4625,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 )
             opp_obs_dim = max(opp_obs_dim, int(m_lg.obs_dim))
             opp_map_summary_dim = max(opp_map_summary_dim, int(m_lg.map_summary_dim))
+            opp_decoupled_pq = opp_decoupled_pq or bool(getattr(m_lg, "decoupled_ptr_query", False))
+            opp_legal_tc = opp_legal_tc or bool(getattr(m_lg, "legal_target_cond", False))
             loaded_league_models.append((m_lg, ck, fp))
 
         if opp_map_summary_dim > 0 and place_mode != "oracle_ptr":
@@ -4420,9 +4650,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
                     map_summary_dim=opp_map_summary_dim,
                     tower_encoder_mode=lg_tmode,
+                    decoupled_ptr_query=opp_decoupled_pq,
+                    legal_target_cond=opp_legal_tc,
                 )
             sd_lg = _adapt_v5_state_dict(m_lg.state_dict(), target_obs_dim=opp_obs_dim, z_dim=m_lg.z_dim)
             sd_lg = adapt_state_dict_for_cand_map_summary(opp_slot_templates[lg_tmode], sd_lg)
+            sd_lg = adapt_v5_upgrade_state_dict(opp_slot_templates[lg_tmode], sd_lg)
             league_sds.append({k: v.to(dtype=amp_dtype) for k, v in sd_lg.items()})
             league_names.append(Path(fp).stem)
             league_tower_modes.append(lg_tmode)
@@ -4441,6 +4674,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_ema_wr.append(0.5)
             league_offside_games.append(0.0)
             league_offside_ema_wr.append(0.5)
+            league_non_offside_games.append(0.0)
+            league_non_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -4459,6 +4694,24 @@ def run_v5_training(args: argparse.Namespace) -> None:
     # Simultaneous K_sim-slot PFSP opponent models (supports uniform OR mixed flat+decoupled_v1 leagues!)
     k_sim = resolve_pfsp_k_sim(int(getattr(args, "pfsp_k_sim", 4)), n_pfsp)
     pfsp_slot_slices: List[Tuple[int, int]] = partition_pfsp_slices(n_pfsp, k_sim)
+    req_offside_slots = max(0, int(getattr(args, "pfsp_offside_slots", 0)))
+    pfsp_offside_slots = (
+        req_offside_slots
+        if (req_offside_slots > 0 and len(offside_map_ids) > 0 and k_sim > 1 and req_offside_slots < k_sim)
+        else 0
+    )
+    if pfsp_offside_slots > 0:
+        offside_pfsp_env_indices: List[int] = []
+        for s_i in range(pfsp_offside_slots):
+            lo_s, hi_s = pfsp_slot_slices[s_i]
+            offside_pfsp_env_indices.extend(int(ext_p1_idx[n_sp + k_e]) for k_e in range(lo_s, hi_s))
+        if offside_pfsp_env_indices and hasattr(env, "set_env_map_locks"):
+            env.set_env_map_locks(offside_pfsp_env_indices, int(min(offside_map_ids)), forbid_fork=True)
+            print(
+                f"[V5-PFSP-OFFSIDE-LOCK] Locked {len(offside_pfsp_env_indices)} envs across "
+                f"slots 0..{pfsp_offside_slots - 1} to map_id={int(min(offside_map_ids))} (forbid_fork=True)",
+                flush=True,
+            )
     opp_slots_by_mode: Dict[str, List[Optional[V5DFAGruPolicy]]] = {
         tm: [None] * k_sim for tm in VALID_TOWER_ENCODER_MODES
     }
@@ -4495,6 +4748,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
                     map_summary_dim=opp_map_summary_dim,
                     tower_encoder_mode=tmode,
+                    decoupled_ptr_query=opp_decoupled_pq,
+                    legal_target_cond=opp_legal_tc,
                 ).to(device=device, dtype=amp_dtype).eval()
                 if use_cuda:
                     m_opp.gru.flatten_parameters()
@@ -4556,6 +4811,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     # Optional payoff-matrix JSON (from eval_v5_scoreboard.py --h2h --out-json ...) for PFSP weighting
     payoff_wr_by_name: Dict[str, float] = {}
     payoff_nash_by_name: Dict[str, float] = {}
+    payoff_nash_off_by_name: Dict[str, float] = {}
+    payoff_nash_mm_by_name: Dict[str, float] = {}
     if args.payoff_json:
         p_json = json.loads(Path(args.payoff_json).read_text(encoding="utf-8"))
         h2h_data = p_json.get("h2h") or {}
@@ -4612,6 +4869,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 for lb, w in nash_block["weights"].items():
                     for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
                         payoff_nash_by_name[ak] = float(w)
+                if isinstance(nash_block.get("weights_off"), dict):
+                    for lb, w in nash_block["weights_off"].items():
+                        for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
+                            payoff_nash_off_by_name[ak] = float(w)
+                if isinstance(nash_block.get("weights_mm"), dict):
+                    for lb, w in nash_block["weights_mm"].items():
+                        for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
+                            payoff_nash_mm_by_name[ak] = float(w)
             elif m_sz >= 2:
                 from scripts.eval_v5_scoreboard import solve_zero_sum_nash
 
@@ -4639,17 +4904,33 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 f"{missing_nash} (available: {sorted(payoff_nash_by_name.keys())})"
             )
 
-    nash_base_probs: Optional[np.ndarray] = None
-    if pfsp_mode == "nash_adapt" and len(league_names) > 0:
-        raw_nw = np.array([max(0.0, float(payoff_nash_by_name[nm])) for nm in league_names], dtype=np.float64)
-        nw_sum = float(raw_nw.sum())
-        nash_base_probs = (
-            (raw_nw / nw_sum)
-            if nw_sum > 0.0
-            else np.full((len(league_names),), 1.0 / float(len(league_names)), dtype=np.float64)
+    def _build_base_p(w_map: Mapping[str, float], fallback_map: Mapping[str, float]) -> Optional[np.ndarray]:
+        if len(league_names) == 0:
+            return None
+        raw_nw = np.array(
+            [max(0.0, float(w_map.get(nm, fallback_map.get(nm, 0.0)))) for nm in league_names],
+            dtype=np.float64,
         )
+        nw_sum = float(raw_nw.sum())
+        return (raw_nw / nw_sum) if nw_sum > 0.0 else np.full((len(league_names),), 1.0 / float(len(league_names)), dtype=np.float64)
 
-    def _compute_pfsp_probs() -> np.ndarray:
+    nash_base_probs: Optional[np.ndarray] = (
+        _build_base_p(payoff_nash_by_name, payoff_nash_by_name)
+        if pfsp_mode == "nash_adapt" and len(league_names) > 0
+        else None
+    )
+    nash_base_probs_off: Optional[np.ndarray] = (
+        _build_base_p(payoff_nash_off_by_name or payoff_nash_by_name, payoff_nash_by_name)
+        if pfsp_mode == "nash_adapt" and len(league_names) > 0
+        else None
+    )
+    nash_base_probs_mm: Optional[np.ndarray] = (
+        _build_base_p(payoff_nash_mm_by_name or payoff_nash_by_name, payoff_nash_by_name)
+        if pfsp_mode == "nash_adapt" and len(league_names) > 0
+        else None
+    )
+
+    def _compute_pfsp_probs(regime: str = "pooled") -> np.ndarray:
         M = len(league_sds)
         if M == 0:
             return np.empty((0,), dtype=np.float64)
@@ -4662,7 +4943,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     f"--pfsp-mode nash: unmatched league opponent(s) missing from --payoff-json Nash weights: "
                     f"{missing_now} (available: {sorted(payoff_nash_by_name.keys())})"
                 )
-            weights = np.array([float(payoff_nash_by_name[nm]) for nm in league_names], dtype=np.float64)
+            src_map = (
+                (payoff_nash_off_by_name or payoff_nash_by_name)
+                if regime == "offside"
+                else ((payoff_nash_mm_by_name or payoff_nash_by_name) if regime == "multimap" else payoff_nash_by_name)
+            )
+            weights = np.array([float(src_map.get(nm, payoff_nash_by_name[nm])) for nm in league_names], dtype=np.float64)
             return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
         if pfsp_mode == "nash_adapt":
             missing_now = [nm for nm in league_names if nm not in payoff_nash_by_name]
@@ -4671,12 +4957,40 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     f"--pfsp-mode nash_adapt: unmatched league opponent(s) missing from --payoff-json Nash weights: "
                     f"{missing_now} (available: {sorted(payoff_nash_by_name.keys())})"
                 )
+            if regime == "offside":
+                base_p = (
+                    nash_base_probs_off
+                    if (nash_base_probs_off is not None and int(nash_base_probs_off.size) == M)
+                    else _build_base_p(payoff_nash_off_by_name or payoff_nash_by_name, payoff_nash_by_name)
+                )
+                return compute_nash_adapt_probs(
+                    base_p,
+                    np.asarray(league_offside_ema_wr, dtype=np.float64),
+                    np.asarray(league_offside_games, dtype=np.float64),
+                    single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                    min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
+                    min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
+                    continuous_severity=pfsp_continuous_severity,
+                )
+            if regime == "multimap":
+                base_p = (
+                    nash_base_probs_mm
+                    if (nash_base_probs_mm is not None and int(nash_base_probs_mm.size) == M)
+                    else _build_base_p(payoff_nash_mm_by_name or payoff_nash_by_name, payoff_nash_by_name)
+                )
+                return compute_nash_adapt_probs(
+                    base_p,
+                    np.asarray(league_non_offside_ema_wr, dtype=np.float64),
+                    np.asarray(league_non_offside_games, dtype=np.float64),
+                    single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                    min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
+                    min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
+                    continuous_severity=pfsp_continuous_severity,
+                )
             if nash_base_probs is not None and int(nash_base_probs.size) == M:
                 base_p = nash_base_probs
             else:
-                raw_nw = np.array([max(0.0, float(payoff_nash_by_name[nm])) for nm in league_names], dtype=np.float64)
-                nw_sum = float(raw_nw.sum())
-                base_p = (raw_nw / nw_sum) if nw_sum > 0.0 else np.full((M,), 1.0 / float(M), dtype=np.float64)
+                base_p = _build_base_p(payoff_nash_by_name, payoff_nash_by_name)
             return compute_nash_adapt_probs(
                 base_p,
                 np.asarray(league_ema_wr, dtype=np.float64),
@@ -4686,19 +5000,25 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 ema_offside_wrs=(np.asarray(league_offside_ema_wr, dtype=np.float64) if pfsp_offside_track else None),
                 games_offside=(np.asarray(league_offside_games, dtype=np.float64) if pfsp_offside_track else None),
                 min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
+                continuous_severity=pfsp_continuous_severity,
             )
         weights = np.empty((M,), dtype=np.float64)
         for i, name in enumerate(league_names):
-            n_live = float(league_games[i])
-            if n_live >= 10.0:
-                wr = float(league_wins[i]) / n_live
-            elif name in payoff_wr_by_name:
-                prior_w = 10.0 - n_live
-                wr = (prior_w * payoff_wr_by_name[name] + float(league_wins[i])) / 10.0
-            elif n_live > 0.0:
-                wr = (5.0 + float(league_wins[i])) / (10.0 + n_live)
+            if regime == "offside" and float(league_offside_games[i]) >= 5.0:
+                wr = float(league_offside_ema_wr[i])
+            elif regime == "multimap" and float(league_non_offside_games[i]) >= 5.0:
+                wr = float(league_non_offside_ema_wr[i])
             else:
-                wr = 0.5
+                n_live = float(league_games[i])
+                if n_live >= 10.0:
+                    wr = float(league_wins[i]) / n_live
+                elif name in payoff_wr_by_name:
+                    prior_w = 10.0 - n_live
+                    wr = (prior_w * payoff_wr_by_name[name] + float(league_wins[i])) / 10.0
+                elif n_live > 0.0:
+                    wr = (5.0 + float(league_wins[i])) / (10.0 + n_live)
+                else:
+                    wr = 0.5
             if pfsp_mode == "var":
                 weights[i] = wr * (1.0 - wr)
             else:
@@ -4707,15 +5027,30 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
     pfsp_rng = np.random.default_rng(int(args.seed) + 31337)
     if n_pfsp > 0 and k_sim > 0 and len(league_sds) > 0:
-        p_start = _compute_pfsp_probs()
-        start_indices = select_startup_pfsp_k_slots(p_start, k_sim=k_sim, rng=pfsp_rng)
-        for s_i, l_idx in enumerate(start_indices):
-            _load_pfsp_into_slot(s_i, l_idx)
-        slot_desc = ", ".join(
-            f"slot{s_i}={league_names[l_idx]}({100.0 * float(p_start[l_idx]):.1f}%, envs={hi_s - lo_s})"
-            for s_i, (l_idx, (lo_s, hi_s)) in enumerate(zip(start_indices, pfsp_slot_slices))
-        )
-        print(f"[V5-PFSP] Startup K_sim={k_sim} slots: {slot_desc}", flush=True)
+        if pfsp_offside_slots > 0:
+            p_off_start = _compute_pfsp_probs("offside")
+            p_mm_start = _compute_pfsp_probs("multimap")
+            start_off = select_startup_pfsp_k_slots(p_off_start, k_sim=pfsp_offside_slots, rng=pfsp_rng)
+            start_mm = select_startup_pfsp_k_slots(p_mm_start, k_sim=k_sim - pfsp_offside_slots, rng=pfsp_rng)
+            start_indices = start_off + start_mm
+            for s_i, l_idx in enumerate(start_indices):
+                _load_pfsp_into_slot(s_i, l_idx)
+            slot_desc = ", ".join(
+                f"slot{s_i}[{'OFF' if s_i < pfsp_offside_slots else 'MM'}]={league_names[l_idx]}"
+                f"({100.0 * float((p_off_start if s_i < pfsp_offside_slots else p_mm_start)[l_idx]):.1f}%, envs={hi_s - lo_s})"
+                for s_i, (l_idx, (lo_s, hi_s)) in enumerate(zip(start_indices, pfsp_slot_slices))
+            )
+            print(f"[V5-PFSP] Startup K_sim={k_sim} slots (offside_slots={pfsp_offside_slots}): {slot_desc}", flush=True)
+        else:
+            p_start = _compute_pfsp_probs("pooled")
+            start_indices = select_startup_pfsp_k_slots(p_start, k_sim=k_sim, rng=pfsp_rng)
+            for s_i, l_idx in enumerate(start_indices):
+                _load_pfsp_into_slot(s_i, l_idx)
+            slot_desc = ", ".join(
+                f"slot{s_i}={league_names[l_idx]}({100.0 * float(p_start[l_idx]):.1f}%, envs={hi_s - lo_s})"
+                for s_i, (l_idx, (lo_s, hi_s)) in enumerate(zip(start_indices, pfsp_slot_slices))
+            )
+            print(f"[V5-PFSP] Startup K_sim={k_sim} slots: {slot_desc}", flush=True)
 
     def _reset_pfsp_slot_hidden(slot_i: int) -> None:
         if not (0 <= slot_i < len(pfsp_slot_slices)):
@@ -4730,7 +5065,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
         nonlocal slot_next_rotate
         if n_pfsp <= 0 or k_sim <= 0 or len(league_sds) <= 1:
             return
-        probs = _compute_pfsp_probs()
+        target_slot = int(slot_next_rotate) % k_sim
+        if pfsp_offside_slots > 0:
+            regime_s = "offside" if target_slot < pfsp_offside_slots else "multimap"
+            probs = _compute_pfsp_probs(regime_s)
+            reg_tag = f"[{'OFF' if regime_s == 'offside' else 'MM'}]"
+        else:
+            probs = _compute_pfsp_probs("pooled")
+            reg_tag = ""
         s_rot, new_idx, slot_next_rotate, changed = rotate_pfsp_slot_round_robin(
             slot_active_idx, slot_next_rotate, probs, pfsp_rng
         )
@@ -4742,7 +5084,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             _load_pfsp_into_slot(s_rot, new_idx)
             _reset_pfsp_slot_hidden(s_rot)
         print(
-            f"[V5-PFSP] Rotate@U{upd}: slot{s_rot} {old_name}->{new_name} "
+            f"[V5-PFSP] Rotate@U{upd}: slot{s_rot}{reg_tag} {old_name}->{new_name} "
             f"({'swapped' if changed else 'noop'}, p={100.0 * float(probs[new_idx]):.1f}%, envs={hi_s - lo_s})",
             flush=True,
         )
@@ -5014,6 +5356,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         buf_z.copy_(z_learner.unsqueeze(0))
     buf_tmask = torch.empty((T_cap, L, V5_NUM_TYPES), dtype=torch.bool, device=device)
     buf_ptr_bits = torch.zeros((T_cap, L), dtype=torch.int32, device=device)
+    buf_p12_ptr_bits = (
+        torch.zeros((T_cap, L, 2), dtype=torch.int32, device=device)
+        if bool(model.legal_target_cond)
+        else None
+    )
     buf_p2_ptr_bits = (
         torch.zeros((T_cap, L), dtype=torch.int32, device=device)
         if (kl_anchor_subbrf_p2_beta > 0.0 or (kl_anchor_enabled and kl_anchor_mask_subbrf_farm_p2))
@@ -5214,6 +5561,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         g_learn_lp_p1 = torch.zeros((B_learn,), dtype=torch.float32, device=device)
         g_learn_val = torch.zeros((B_learn,), dtype=torch.float32, device=device)
         g_learn_ptr_bits = torch.zeros((B_learn,), dtype=torch.int32, device=device)
+        g_learn_p12_bits = torch.zeros((B_learn, 2), dtype=torch.int32, device=device)
         g_learn_p2_bits = torch.zeros((B_learn,), dtype=torch.int32, device=device)
         g_learn_place_bits = torch.zeros((B_learn, 2), dtype=torch.int64, device=device)
         g_v4_h_out = torch.zeros((N_v4, h_v4_p1.shape[2]), dtype=amp_dtype, device=device) if (use_v4_sparring and h_v4_p1 is not None) else None
@@ -5339,6 +5687,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             g_learn_lp_p1.copy_(lpp1_l)
             g_learn_val.copy_(val_l)
             g_learn_ptr_bits.copy_(ptrb_l)
+            g_learn_p12_bits.copy_(pm_all_l[:, :2])
             g_learn_p2_bits.copy_(pm_all_l[:, 1])
             g_learn_place_bits.copy_(plb_l)
             g_learn_t_logits.copy_(tlog_l.to(amp_dtype))
@@ -5482,6 +5831,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         z=z_anchor_cg,
                         map_summary=anc_ms,
                         preextracted=anc_pre,
+                        ptr_mask=g_learn_p12_bits,
                     )
                     if g_anchor_p_logits is not None:
                         anc_verb = (g_act_pack[:B_learn] - V5_PTR_TYPE_START).clamp(0, 1)
@@ -5877,6 +6227,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             "g_learn_lp_p1": g_learn_lp_p1,
             "g_learn_val": g_learn_val,
             "g_learn_ptr_bits": g_learn_ptr_bits,
+            "g_learn_p12_bits": g_learn_p12_bits,
             "g_learn_p2_bits": g_learn_p2_bits,
             "g_learn_place_bits": g_learn_place_bits,
             "g_v4_h_out": g_v4_h_out,
@@ -5905,7 +6256,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     log_jsonl.parent.mkdir(parents=True, exist_ok=True)
 
     print(
-        f"[V5-PPO] arch={place_mode} tower_enc={model.tower_encoder_mode} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim}), L={L}) "
+        f"[V5-PPO] arch={place_mode} tower_enc={model.tower_encoder_mode} dpq={int(model.decoupled_ptr_query)} ltc={int(model.legal_target_cond)} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim},off={pfsp_offside_slots},csev={int(pfsp_continuous_severity)}), L={L}) "
         f"| T={T} (T_cap={T_cap}) | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
         f"| z={strat_z_mode} forbid_farm={forbid_farm} forbid_subbrf_farm_p2={forbid_subbrf_farm_p2} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
@@ -5913,12 +6264,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
         flush=True,
     )
     if len(league_sds) > 0:
-        p_init = _compute_pfsp_probs()
-        lg_str = ", ".join(
-            f"{nm}(z={zr or 'none'}):{100.0*pw:.1f}%"
-            for nm, zr, pw in zip(league_names, league_z_roles, p_init.tolist())
-        )
-        print(f"[V5-PFSP] Initial league probs ({pfsp_mode}): {lg_str}", flush=True)
+        if pfsp_offside_slots > 0:
+            p_init_off = _compute_pfsp_probs("offside")
+            p_init_mm = _compute_pfsp_probs("multimap")
+            lg_str = ", ".join(
+                f"{nm}(z={zr or 'none'}):off={100.0*po:.1f}%,mm={100.0*pm:.1f}%"
+                for nm, zr, po, pm in zip(league_names, league_z_roles, p_init_off.tolist(), p_init_mm.tolist())
+            )
+            print(f"[V5-PFSP] Initial split league probs ({pfsp_mode}, off_slots={pfsp_offside_slots}): {lg_str}", flush=True)
+        else:
+            p_init = _compute_pfsp_probs("pooled")
+            lg_str = ", ".join(
+                f"{nm}(z={zr or 'none'}):{100.0*pw:.1f}%"
+                for nm, zr, pw in zip(league_names, league_z_roles, p_init.tolist())
+            )
+            print(f"[V5-PFSP] Initial league probs ({pfsp_mode}): {lg_str}", flush=True)
 
     t_train_start = time.perf_counter()
     wall_start = time.time()
@@ -6213,6 +6573,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 _g_learn_lp_p1 = cg_state["g_learn_lp_p1"]
                 _g_learn_val = cg_state["g_learn_val"]
                 _g_learn_ptr_bits = cg_state["g_learn_ptr_bits"]
+                _g_learn_p12_bits = cg_state["g_learn_p12_bits"]
                 _g_learn_p2_bits = cg_state["g_learn_p2_bits"]
                 _g_learn_place_bits = cg_state["g_learn_place_bits"]
                 _g_v4_h_out = cg_state["g_v4_h_out"]
@@ -6335,6 +6696,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         buf_z[t].copy_(z_learner)
                     buf_tmask[t].copy_(_g_learn_tm)
                     buf_ptr_bits[t].copy_(_g_learn_ptr_bits)
+                    if buf_p12_ptr_bits is not None:
+                        buf_p12_ptr_bits[t].copy_(_g_learn_p12_bits)
                     if buf_p2_ptr_bits is not None:
                         buf_p2_ptr_bits[t].copy_(_g_learn_p2_bits)
                     buf_place_bits[t].copy_(_g_learn_place_bits)
@@ -6646,13 +7009,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                                 else:
                                                     league_games_r1[l_idx] += 1.0
                                                     league_wins_r1[l_idx] += sc_pf
-                                                    if pfsp_offside_track and int(env_v5_ep_map_id[ei]) in offside_map_ids:
+                                                    if (pfsp_offside_track or pfsp_offside_slots > 0) and int(env_v5_ep_map_id[ei]) in offside_map_ids:
                                                         league_offside_games[l_idx] += 1.0
                                                         eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
                                                         league_offside_ema_wr[l_idx] = (
                                                             (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
                                                             + eff_a_off * sc_pf
                                                         )
+                                                if int(env_v5_ep_map_id[ei]) not in offside_map_ids:
+                                                    league_non_offside_games[l_idx] += 1.0
+                                                    eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
+                                                    league_non_offside_ema_wr[l_idx] = (
+                                                        (1.0 - eff_a_mm) * league_non_offside_ema_wr[l_idx]
+                                                        + eff_a_mm * sc_pf
+                                                    )
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
                         else:
@@ -6862,7 +7232,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         )
                         with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                             anc_tl_v5, anc_ho_v5, anc_hn_v5 = anchor_model.forward_actor_step(
-                                obs0_act_g, h_anchor_eager[:, :N_v5, :], z=z_anc_v5, map_summary=anc_ms_v5
+                                obs0_act_g, h_anchor_eager[:, :N_v5, :], z=z_anc_v5, map_summary=anc_ms_v5, ptr_mask=pm0_g
                             )
                             if buf_anchor_plogits is not None:
                                 anc_verb_v5 = (out0["at"] - V5_PTR_TYPE_START).clamp(0, 1)
@@ -6940,6 +7310,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         buf_z[t, :N_v5].copy_(z_p0_v5_g)
                     buf_tmask[t, :N_v5].copy_(tm0_g)
                     buf_ptr_bits[t, :N_v5].copy_(out0["ptr_bits_sel"])
+                    if buf_p12_ptr_bits is not None:
+                        buf_p12_ptr_bits[t, :N_v5].copy_(pm0_g[:, :2])
                     if buf_p2_ptr_bits is not None:
                         buf_p2_ptr_bits[t, :N_v5].copy_(pm0_g[:, 1])
                     buf_place_bits[t, :N_v5].copy_(out0["place_bits_sel"])
@@ -7052,7 +7424,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             )
                             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                                 anc_tl_v4, anc_ho_v4, anc_hn_v4 = anchor_model.forward_actor_step(
-                                    obs0_v4_act_g, h_anchor_eager[:, N_v5:N, :], z=z_anc_v4, map_summary=anc_ms_v4
+                                    obs0_v4_act_g, h_anchor_eager[:, N_v5:N, :], z=z_anc_v4, map_summary=anc_ms_v4, ptr_mask=pm0_v4_g
                                 )
                                 if buf_anchor_plogits is not None:
                                     anc_verb_v4 = (out0_v4["at"] - V5_PTR_TYPE_START).clamp(0, 1)
@@ -7094,6 +7466,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             buf_z[t, N_v5:N].copy_(z_p0_v4_g)
                         buf_tmask[t, N_v5:N].copy_(tm0_v4_g)
                         buf_ptr_bits[t, N_v5:N].copy_(out0_v4["ptr_bits_sel"])
+                        if buf_p12_ptr_bits is not None:
+                            buf_p12_ptr_bits[t, N_v5:N].copy_(pm0_v4_g[:, :2])
                         if buf_p2_ptr_bits is not None:
                             buf_p2_ptr_bits[t, N_v5:N].copy_(pm0_v4_g[:, 1])
                         buf_place_bits[t, N_v5:N].copy_(out0_v4["place_bits_sel"])
@@ -7249,7 +7623,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     )
                                     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
                                         anc_tl_sp, anc_ho_sp, anc_hn_sp = anchor_model.forward_actor_step(
-                                            obs1_act_all[:n_sp], h_anchor_eager[:, N:L, :], z=z_anc_sp, map_summary=anc_ms_sp
+                                            obs1_act_all[:n_sp], h_anchor_eager[:, N:L, :], z=z_anc_sp, map_summary=anc_ms_sp, ptr_mask=pm1_sp
                                         )
                                         if buf_anchor_plogits is not None:
                                             anc_verb_sp = (out1_sp["at"] - V5_PTR_TYPE_START).clamp(0, 1)
@@ -7291,6 +7665,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     buf_z[t, N:L].copy_(z_p1_sp)
                                 buf_tmask[t, N:L].copy_(tm1_sp)
                                 buf_ptr_bits[t, N:L].copy_(out1_sp["ptr_bits_sel"])
+                                if buf_p12_ptr_bits is not None:
+                                    buf_p12_ptr_bits[t, N:L].copy_(pm1_sp[:, :2])
                                 if buf_p2_ptr_bits is not None:
                                     buf_p2_ptr_bits[t, N:L].copy_(pm1_sp[:, 1])
                                 buf_place_bits[t, N:L].copy_(out1_sp["place_bits_sel"])
@@ -7570,13 +7946,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             else:
                                                 league_games_r1[l_idx] += 1.0
                                                 league_wins_r1[l_idx] += sc_pf
-                                                if pfsp_offside_track and int(env_v5_ep_map_id[ei]) in offside_map_ids:
+                                                if (pfsp_offside_track or pfsp_offside_slots > 0) and int(env_v5_ep_map_id[ei]) in offside_map_ids:
                                                     league_offside_games[l_idx] += 1.0
                                                     eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
                                                     league_offside_ema_wr[l_idx] = (
                                                         (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
                                                         + eff_a_off * sc_pf
                                                     )
+                                            if int(env_v5_ep_map_id[ei]) not in offside_map_ids:
+                                                league_non_offside_games[l_idx] += 1.0
+                                                eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
+                                                league_non_offside_ema_wr[l_idx] = (
+                                                    (1.0 - eff_a_mm) * league_non_offside_ema_wr[l_idx]
+                                                    + eff_a_mm * sc_pf
+                                                )
                         # Record whether the newly reset env_v5 episode started from a fork snapshot
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
@@ -7836,6 +8219,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         vg_flat = buf_valid_grad[:T_act].reshape(-1)
         tm_flat = buf_tmask[:T_act].reshape(-1, V5_NUM_TYPES)
         ptrb_flat = buf_ptr_bits[:T_act].reshape(-1)
+        p12_flat = (
+            buf_p12_ptr_bits[:T_act].reshape(-1, 2)
+            if buf_p12_ptr_bits is not None
+            else None
+        )
         p2b_flat = (
             buf_p2_ptr_bits[:T_act].reshape(-1)
             if (cur_subbrf_beta > 0.0 and buf_p2_ptr_bits is not None)
@@ -8013,6 +8401,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     feats_priv_mb = None
                     feats_act_mb = None
 
+                p12_p = p12_flat.index_select(0, f_idx) if p12_flat is not None else None
                 t_logits, h_out = model.forward_actor_packed(
                     obs_p_act,
                     bs_cpu,
@@ -8022,6 +8411,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     map_summary=ms_p,
                     preextracted=feats_act_mb,
                     sparse=True,
+                    ptr_mask=p12_p,
                 )
 
                 # Head 1: Action Type (51) — masked strictly by burn-in `vg_p` when enabled
@@ -8405,8 +8795,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
                         map_summary_dim=opp_map_summary_dim,
                         tower_encoder_mode=cyc_tmode,
+                        decoupled_ptr_query=opp_decoupled_pq,
+                        legal_target_cond=opp_legal_tc,
                     )
                 cyc_sd = adapt_state_dict_for_cand_map_summary(opp_tmpl, cyc_sd)
+                cyc_sd = adapt_v5_upgrade_state_dict(opp_tmpl, cyc_sd)
             league_sds.append({k: v.detach().cpu().to(dtype=amp_dtype) for k, v in cyc_sd.items()})
             league_names.append(cyc_path.stem)
             league_tower_modes.append(cyc_tmode)
@@ -8420,6 +8813,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_ema_wr.append(0.5)
             league_offside_games.append(0.0)
             league_offside_ema_wr.append(0.5)
+            league_non_offside_games.append(0.0)
+            league_non_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -8534,19 +8929,29 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 print(f"[V4-PFSP@upd={upd}] " + " | ".join(v4_parts), flush=True)
             v5_pfsp_rec = None
             if n_pfsp > 0 and len(league_names) > 0:
-                probs_v5 = _compute_pfsp_probs()
+                probs_v5 = _compute_pfsp_probs("pooled")
+                probs_v5_off = _compute_pfsp_probs("offside") if pfsp_offside_slots > 0 else None
+                probs_v5_mm = _compute_pfsp_probs("multimap") if pfsp_offside_slots > 0 else None
                 v5_pfsp_rec = {}
                 v5_parts = []
-                for nm, ema, w, g, wr1, gr1, wfk, gfk, off_ema, off_g, pr in zip(
+                for i_lg, (nm, ema, w, g, wr1, gr1, wfk, gfk, off_ema, off_g, mm_ema, mm_g, pr) in enumerate(zip(
                     league_names, league_ema_wr, league_wins, league_games,
                     league_wins_r1, league_games_r1, league_wins_fork, league_games_fork,
                     league_offside_ema_wr, league_offside_games,
+                    league_non_offside_ema_wr, league_non_offside_games,
                     probs_v5.tolist(),
-                ):
+                )):
                     cum_pct = 100.0 * w / max(g, 1.0)
-                    off_str = f",off={100.0*off_ema:.1f}%/{int(off_g)}" if (pfsp_offside_track and off_g > 0.0) else ""
+                    if pfsp_offside_slots > 0 and probs_v5_off is not None and probs_v5_mm is not None:
+                        po_i = float(probs_v5_off[i_lg])
+                        pm_i = float(probs_v5_mm[i_lg])
+                        off_str = f",off={100.0*off_ema:.1f}%/{int(off_g)},mm={100.0*mm_ema:.1f}%/{int(mm_g)}"
+                        p_str = f"p_off={100.0*po_i:.1f}%,p_mm={100.0*pm_i:.1f}%"
+                    else:
+                        off_str = f",off={100.0*off_ema:.1f}%/{int(off_g)}" if (pfsp_offside_track and off_g > 0.0) else ""
+                        p_str = f"p={100.0*pr:.1f}%"
                     v5_parts.append(
-                        f"{nm}:ema={100.0*ema:.1f}%,cum={cum_pct:.1f}%(n={int(g)}{off_str},p={100.0*pr:.1f}%)"
+                        f"{nm}:ema={100.0*ema:.1f}%,cum={cum_pct:.1f}%(n={int(g)}{off_str},{p_str})"
                     )
                     rec_i = {
                         "games": int(g),
@@ -8558,9 +8963,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         "fork_wr_pct": round(100.0 * wfk / max(gfk, 1.0), 2) if gfk > 0 else 0.0,
                         "prob_pct": round(100.0 * pr, 2),
                     }
-                    if pfsp_offside_track:
+                    if pfsp_offside_track or pfsp_offside_slots > 0:
                         rec_i["offside_games"] = int(off_g)
                         rec_i["offside_ema_wr_pct"] = round(100.0 * off_ema, 2)
+                    if pfsp_offside_slots > 0 and probs_v5_off is not None and probs_v5_mm is not None:
+                        rec_i["non_offside_games"] = int(mm_g)
+                        rec_i["non_offside_ema_wr_pct"] = round(100.0 * mm_ema, 2)
+                        rec_i["prob_off_pct"] = round(100.0 * float(probs_v5_off[i_lg]), 2)
+                        rec_i["prob_mm_pct"] = round(100.0 * float(probs_v5_mm[i_lg]), 2)
                     v5_pfsp_rec[nm] = rec_i
                 print(f"[V5-PFSP@upd={upd}] " + " | ".join(v5_parts), flush=True)
             rec = {
@@ -8805,6 +9215,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         choices=VALID_TOWER_ENCODER_MODES,
         default="flat",
         help="Tower feature encoder architecture: 'flat' (legacy) or 'decoupled_v1' (Stage-10 per-type decoupled + live farm income).",
+    )
+    p.add_argument(
+        "--decoupled-ptr-query",
+        action="store_true",
+        default=False,
+        help="Cycle-7 Pure-RL Upgrade 1A: decouple 24-slot pointer query into per-tower-type modules (ptr_query_{dart,farm,ace}) with weight-preserving warm-start.",
+    )
+    p.add_argument(
+        "--legal-target-cond",
+        action="store_true",
+        default=False,
+        help="Cycle-7 Pure-RL Upgrade 1B: add zero-initialized 12-dim legal UpgradeP1/UpgradeP2 target-type residual directly to Head-1 action type logits.",
     )
     p.add_argument(
         "--zero-critic-farm-p2-init",
@@ -9052,6 +9474,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         default=False,
         help="Track Offside-specific R1 EMA win rates and feed min(ema_pooled, ema_offside) into nash_adapt PFSP",
+    )
+    p.add_argument(
+        "--pfsp-continuous-severity",
+        action="store_true",
+        default=False,
+        help="Use smooth continuous quadratic severity in nash_adapt PFSP instead of binary is_hard lo>=0.08 crowding wall (default: False).",
+    )
+    p.add_argument(
+        "--pfsp-offside-slots",
+        type=int,
+        default=0,
+        help="Number of PFSP slots (0..K-1) locked to Offside R1-only (forbid_fork=True) with independent Offside vs Multi-Map EMA & Nash sampling (default: 0).",
     )
     p.add_argument("--search-every", type=int, default=0, help="Run Gumbel counterfactual search + distill every N updates (0=off)")
     p.add_argument("--allow-broken-search", action="store_true", help="Deprecated no-op flag retained for backward compatibility")

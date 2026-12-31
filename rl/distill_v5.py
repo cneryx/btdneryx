@@ -275,6 +275,8 @@ def _build_policy_mirror(
         has_ep_locked_feature=student.has_ep_locked_feature,
         map_summary_dim=student.map_summary_dim,
         tower_encoder_mode=student.tower_encoder_mode,
+        decoupled_ptr_query=bool(getattr(student, "decoupled_ptr_query", False)),
+        legal_target_cond=bool(getattr(student, "legal_target_cond", False)),
     ).to(device=device, dtype=dtype).eval()
     _sync_bf16_copy(student, mirror)
     for p in mirror.parameters():
@@ -292,15 +294,19 @@ def _load_student_with_overrides(
     expected_sim_hash: str,
     allow_hash_mismatch: bool,
 ) -> Tuple[V5DFAGruPolicy, dict]:
-    """Loads V5 student checkpoint honoring optional `--map-summary-dim` & `--tower-encoder-mode`."""
+    """Loads V5 student checkpoint honoring optional `--map-summary-dim`, `--tower-encoder-mode`, `--decoupled-ptr-query`, & `--legal-target-cond`."""
     req_msd_raw = int(getattr(args, "map_summary_dim", -1))
     req_msd = None if req_msd_raw < 0 else req_msd_raw
+    req_dpq = bool(getattr(args, "decoupled_ptr_query", False))
+    req_ltc = bool(getattr(args, "legal_target_cond", False))
     student, init_ck = load_v5_model(
         str(init_path),
         device,
         expected_sim_hash=expected_sim_hash,
         allow_hash_mismatch=allow_hash_mismatch,
         map_summary_dim=req_msd,
+        decoupled_ptr_query=(True if req_dpq else None),
+        legal_target_cond=(True if req_ltc else None),
     )
     if student.spatial_arch != "oracle_ptr":
         raise ValueError(f"Student init {init_path} must be oracle_ptr, got {student.spatial_arch}")
@@ -323,6 +329,8 @@ def _load_student_with_overrides(
                     has_ep_locked_feature=student.has_ep_locked_feature,
                     map_summary_dim=student.map_summary_dim,
                     tower_encoder_mode="decoupled_v1",
+                    decoupled_ptr_query=bool(getattr(student, "decoupled_ptr_query", False)),
+                    legal_target_cond=bool(getattr(student, "legal_target_cond", False)),
                 ).to(device)
                 load_decoupled_from_flat_strict_compat(
                     expanded, student.state_dict(), zero_critic_farm_p2_init=False
@@ -396,7 +404,7 @@ def _teacher_step_full_targets(
     ms_in = map_summary if (teacher.map_summary_dim > 0 and map_summary is not None) else None
 
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        t_logits, _, h_cand = teacher.forward_actor_step(obs_act, h, z=z_gpu, map_summary=ms_in)
+        t_logits, _, h_cand = teacher.forward_actor_step(obs_act, h, z=z_gpu, map_summary=ms_in, ptr_mask=pmask)
         raw_v, hc_cand = teacher.forward_critic_step(obs_priv, hc, z=z_gpu, map_summary=ms_in)
         t_val = teacher.value_from_raw(raw_v)
 
@@ -679,6 +687,11 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
     buf_z = torch.zeros((T, N_tot, student.z_dim), dtype=amp_dtype, device=device) if student.z_dim > 0 else None
     buf_tmask = torch.empty((T, N_tot, V5_NUM_TYPES), dtype=torch.bool, device=device)
     buf_ptr_bits = torch.zeros((T, N_tot), dtype=torch.int32, device=device)
+    buf_p12_bits = (
+        torch.zeros((T, N_tot, 2), dtype=torch.int32, device=device)
+        if bool(getattr(student, "legal_target_cond", False))
+        else None
+    )
     buf_cand_bits = torch.zeros((T, N_tot, 2), dtype=torch.int64, device=device)
     buf_mids = torch.empty((T, N_tot), dtype=torch.int64, device=device)
     buf_at = torch.empty((T, N_tot), dtype=torch.int64, device=device)
@@ -987,6 +1000,8 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                         buf_z[step, sl].copy_(z_slot)
                     buf_tmask[step, sl].copy_(tmask_g)
                     buf_ptr_bits[step, sl].copy_(ptr_bits_store)
+                    if buf_p12_bits is not None:
+                        buf_p12_bits[step, sl].copy_(pmask_g[:, :2])
                     buf_cand_bits[step, sl].copy_(cand_bits_store)
                     buf_mids[step, sl].copy_(mi_g)
                     buf_at[step, sl].copy_(tea_at)
@@ -1025,6 +1040,7 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
         z_flat = buf_z.view(-1, student.z_dim) if buf_z is not None else None
         tm_flat = buf_tmask.view(-1, V5_NUM_TYPES)
         ptrb_flat = buf_ptr_bits.view(-1)
+        p12_flat = buf_p12_bits.view(-1, 2) if buf_p12_bits is not None else None
         candb_flat = buf_cand_bits.view(-1, 2)
         mi_flat = buf_mids.view(-1)
         at_flat = buf_at.view(-1)
@@ -1074,9 +1090,10 @@ def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     h_in[0].index_copy_(0, idst_t, hs_init[0].index_select(0, isrc_t))
 
                 opt_actor.zero_grad(set_to_none=True)
+                p12_p = p12_flat.index_select(0, f_idx) if p12_flat is not None else None
                 t_logits, h_out = student.forward_actor_packed(
                     obs_p_act, bs_cpu, h_in if use_cuda else h_in.float(),
-                    z_packed=z_p_in, use_bf16=use_cuda, map_summary=ms_p,
+                    z_packed=z_p_in, use_bf16=use_cuda, map_summary=ms_p, ptr_mask=p12_p,
                 )
 
                 tm_p = tm_flat.index_select(0, f_idx)
@@ -1466,6 +1483,11 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
     buf_z = torch.zeros((T, N_tot, student.z_dim), dtype=amp_dtype, device=device) if student.z_dim > 0 else None
     buf_tmask = torch.empty((T, N_tot, V5_NUM_TYPES), dtype=torch.bool, device=device)
     buf_ptr_bits = torch.zeros((T, N_tot), dtype=torch.int32, device=device)
+    buf_p12_bits = (
+        torch.zeros((T, N_tot, 2), dtype=torch.int32, device=device)
+        if bool(getattr(student, "legal_target_cond", False))
+        else None
+    )
     buf_cand_bits = torch.zeros((T, N_tot, 2), dtype=torch.int64, device=device)
     buf_mids = torch.empty((T, N_tot), dtype=torch.int64, device=device)
     buf_at = torch.empty((T, N_tot), dtype=torch.int64, device=device)
@@ -1560,6 +1582,8 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                         buf_z[step, sl].copy_(z_stu_slot[s_i])
                     buf_tmask[step, sl].copy_(tmask_g)
                     buf_ptr_bits[step, sl].copy_(tea_out["ptr_bits_sel"])
+                    if buf_p12_bits is not None:
+                        buf_p12_bits[step, sl].copy_(pmask_g[:, :2])
                     buf_cand_bits[step, sl].copy_(tea_out["cand_bits_sel"])
                     buf_mids[step, sl].copy_(mi_g)
                     buf_at[step, sl].copy_(tea_out["at"])
@@ -1592,6 +1616,7 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
         z_flat = buf_z.view(-1, student.z_dim) if buf_z is not None else None
         tm_flat = buf_tmask.view(-1, V5_NUM_TYPES)
         ptrb_flat = buf_ptr_bits.view(-1)
+        p12_flat = buf_p12_bits.view(-1, 2) if buf_p12_bits is not None else None
         candb_flat = buf_cand_bits.view(-1, 2)
         mi_flat = buf_mids.view(-1)
         at_flat = buf_at.view(-1)
@@ -1644,9 +1669,10 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     else None
                 )
 
+                p12_p = p12_flat.index_select(0, f_idx) if p12_flat is not None else None
                 t_logits, h_out = student.forward_actor_packed(
                     obs_p_act, bs_cpu, h_in if use_cuda else h_in.float(),
-                    z_packed=z_p_in, use_bf16=use_cuda, map_summary=ms_p,
+                    z_packed=z_p_in, use_bf16=use_cuda, map_summary=ms_p, ptr_mask=p12_p,
                 )
                 tm_p = tm_flat.index_select(0, f_idx)
                 tpt_p = tpt_flat.index_select(0, f_idx)
@@ -1804,6 +1830,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--teacher-z-mode", choices=("role", "zero"), default="role")
     p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "zero"), default="zero")
     p.add_argument("--tower-encoder-mode", default="", help="Optional override ('' = infer from student checkpoint)")
+    p.add_argument("--decoupled-ptr-query", action="store_true", default=False, help="Enable Cycle-7 decoupled per-tower-type pointer queries")
+    p.add_argument("--legal-target-cond", action="store_true", default=False, help="Enable Cycle-7 Head-1 legal-target-type conditioning residual")
     p.add_argument("--map-summary-dim", type=int, default=-1, help="Optional override (-1 = infer from student checkpoint)")
     # Dual-Regime R18+ Macro Warm-Seed (--dfa-ref-teacher)
     p.add_argument("--dfa-ref-teacher", action="store_true", default=False, help="Enable dual-regime R18+ DfaReferenceBot macro warm-seed")

@@ -1043,6 +1043,8 @@ class _LoadedV5Member:
     map_summary_cache: Dict[str, torch.Tensor] = field(default_factory=dict)
     forbid_subbrf_farm_p2: bool = False
     tower_encoder_mode: str = "flat"
+    decoupled_ptr_query: bool = False
+    legal_target_cond: bool = False
 
 
 def _infer_map_summary_dim(
@@ -1292,10 +1294,16 @@ def _load_v5_member(
             map_summary_cache=shared_map_summary_cache,
             forbid_subbrf_farm_p2=info["forbid_subbrf_farm_p2"],
             tower_encoder_mode=info.get("tower_encoder_mode", "flat"),
+            decoupled_ptr_query=bool(info.get("decoupled_ptr_query", False)),
+            legal_target_cond=bool(info.get("legal_target_cond", False)),
         )
 
     from rl.decoupled_tower_encoder import TOWERS_TOTAL_DIM, infer_tower_encoder_mode
-    from rl.train_v5 import V5DFAGruPolicy
+    from rl.train_v5 import (
+        V5DFAGruPolicy,
+        infer_ckpt_decoupled_ptr_query,
+        infer_ckpt_legal_target_cond,
+    )
 
     ckpt = torch.load(str(abs_path), map_location="cpu", weights_only=False)
     state_dict = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
@@ -1304,6 +1312,8 @@ def _load_v5_member(
 
     # Detect tower_encoder_mode FIRST before inferring obs_dim from first-layer weight shape
     tower_encoder_mode = infer_tower_encoder_mode(ckpt=ckpt, state_dict=state_dict)
+    decoupled_ptr_query = infer_ckpt_decoupled_ptr_query(ckpt=ckpt, state_dict=state_dict)
+    legal_target_cond = infer_ckpt_legal_target_cond(ckpt=ckpt, state_dict=state_dict)
 
     # Infer architecture safely from metadata with state_dict shape fallbacks
     z_dim = int(ckpt.get("z_dim", 4))
@@ -1345,6 +1355,8 @@ def _load_v5_member(
         has_ep_locked_feature=has_ep_locked,
         map_summary_dim=map_summary_dim,
         tower_encoder_mode=tower_encoder_mode,
+        decoupled_ptr_query=decoupled_ptr_query,
+        legal_target_cond=legal_target_cond,
     ).to(device)
     load_sd = _adapt_map_summary_keys_for_model(model, state_dict)
     model.load_state_dict(load_sd, strict=True)
@@ -1364,6 +1376,8 @@ def _load_v5_member(
         "forbid_subbrf_farm_p2": bool(ckpt.get("forbid_subbrf_farm_p2", False)),
         "map_summary_dim": map_summary_dim,
         "tower_encoder_mode": tower_encoder_mode,
+        "decoupled_ptr_query": decoupled_ptr_query,
+        "legal_target_cond": legal_target_cond,
     }
     if model_cache is not None:
         model_cache[abs_path] = (model, info, shared_oracle_cache, shared_map_summary_cache)
@@ -1386,6 +1400,8 @@ def _load_v5_member(
         map_summary_cache=shared_map_summary_cache,
         forbid_subbrf_farm_p2=info["forbid_subbrf_farm_p2"],
         tower_encoder_mode=tower_encoder_mode,
+        decoupled_ptr_query=decoupled_ptr_query,
+        legal_target_cond=legal_target_cond,
     )
 
 
@@ -1674,8 +1690,13 @@ class V5LiveAgent:
                 )
 
         # Actor & diagnostic critic forward (maintains GRU state across all ticks of the match)
+        ptr_mask_t = (
+            torch.from_numpy(np.asarray(ptr_masks[:2], dtype=np.bool_)).unsqueeze(0).to(self.device)
+            if m.legal_target_cond
+            else None
+        )
         type_logits, h_out, self.hx = m.model.forward_actor_step(
-            obs_t, self.hx, z=z_t, map_summary=member_map_summary
+            obs_t, self.hx, z=z_t, map_summary=member_map_summary, ptr_mask=ptr_mask_t
         )
         raw_val, self.hc = m.model.forward_critic_step(
             obs_t, self.hc, z=z_t, map_summary=member_map_summary
