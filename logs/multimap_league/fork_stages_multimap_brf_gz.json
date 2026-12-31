@@ -1,0 +1,34 @@
+{
+  "schema": "v5_fork_stages_v1",
+  "description": "Multi-map 5-map (Offside + Vortex/Mondrian/Race Track/Marsh) R18-R28 BRF/GZ/ZOMG fork curriculum for 500u main_unified cycles: updates 1..350 held at prob=0.25, updates 351..500 linearly annealed 0.25 -> 0.0 (finishing on pure R1).",
+  "stages": [
+    {
+      "name": "multimap_brf_gz_hold",
+      "start_upd": 0,
+      "end_upd": 350,
+      "schedule": "linear",
+      "prob_start": 0.25,
+      "prob_end": 0.25,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_5map_r18_28_brf_gz_train.btdbarch",
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "name": "multimap_brf_gz_anneal",
+      "start_upd": 350,
+      "end_upd": 500,
+      "schedule": "linear",
+      "prob_start": 0.25,
+      "prob_end": 0.0,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_5map_r18_28_brf_gz_train.btdbarch",
+          "weight": 1.0
+        }
+      ]
+    }
+  ]
+}
