@@ -3077,20 +3077,28 @@ def compute_nash_adapt_probs(
     hard_boost: float = 2.0,
     single_cap: float = 0.28,
     min_floor: float = 0.01,
+    ema_offside_wrs: Optional[np.ndarray] = None,
+    games_offside: Optional[np.ndarray] = None,
+    offside_min_games: int = 10,
+    min_games_explore: int = 0,
 ) -> np.ndarray:
     """
     Adaptive Nash PFSP (`--pfsp-mode nash_adapt`):
       - Starts from `p = base_probs.copy()` (exact `payoff_json` Nash weights).
+      - Optionally merges Offside-specific R1 EMA win rates via worst-case
+        `eff_ema = min(ema, ema_offside)` whenever `games_offside >= offside_min_games`.
       - For each opponent `i`:
-          * Solved (`games[i] >= solved_min_games` and `ema_wrs[i] > solved_wr`):
+          * Solved (`games[i] >= solved_min_games` and `eff_ema[i] > solved_wr`):
               caps `p[i] <= solved_cap` (stops wasting GPU on already-solved threats).
-          * Hard/collapsing (`games[i] >= hard_min_games` and `ema_wrs[i] < hard_wr`):
+          * Hard/collapsing (`games[i] >= hard_min_games` and `eff_ema[i] < hard_wr`):
               boosts `p[i]` to `min(eff_cap, max(p[i] * hard_boost, solved_cap))` so forgotten/collapsing
               threats immediately recover mass up to `single_cap`.
-      - Enforces simplex-feasible `[eff_floor, eff_cap]` where:
-          `eff_floor = min(max(min_floor, 0.0), 0.5 / K)`
-          `eff_cap   = max(single_cap, 1.0 / K + 1e-6)`
-        and projects cleanly onto the bounded simplex so `sum(p) == 1.0` exact with zero NaNs.
+          * Under-explored (`min_games_explore > 0` and `games[i] < min_games_explore`):
+              boosts `p[i]` to at least `min(eff_cap, 1.5 / K)` so no opponent starves at `n=0`.
+      - Proportionally shrinks lower-bound excess above `eff_floor` when `sum(lo) > 1.0`
+        (never wiping hard-opponent lower bounds back to `eff_floor`) and projects onto the
+        bounded simplex via multiplicative scaling `clip(p_pos * exp(log_s), lo, hi)` so
+        `sum(p) == 1.0` exact with zero NaNs and exact cold-start parity.
     """
     p_raw = np.asarray(base_probs, dtype=np.float64).reshape(-1)
     k = int(p_raw.size)
@@ -3116,14 +3124,34 @@ def compute_nash_adapt_probs(
     ema = np.clip(np.nan_to_num(ema, nan=0.5, posinf=1.0, neginf=0.0), 0.0, 1.0)
     g = np.maximum(0.0, np.nan_to_num(g, nan=0.0, posinf=1e9, neginf=0.0))
 
+    eff_ema = ema.copy()
+    if ema_offside_wrs is not None and games_offside is not None:
+        eo = np.clip(
+            np.nan_to_num(np.asarray(ema_offside_wrs, dtype=np.float64).reshape(-1), nan=0.5, posinf=1.0, neginf=0.0),
+            0.0,
+            1.0,
+        )
+        go = np.maximum(
+            0.0,
+            np.nan_to_num(np.asarray(games_offside, dtype=np.float64).reshape(-1), nan=0.0, posinf=1e9, neginf=0.0),
+        )
+        if int(eo.size) != k or int(go.size) != k:
+            raise ValueError(
+                f"compute_nash_adapt_probs offside length mismatch: base_probs={k}, "
+                f"ema_offside_wrs={eo.size}, games_offside={go.size}"
+            )
+        mask_o = go >= float(offside_min_games)
+        eff_ema[mask_o] = np.minimum(eff_ema[mask_o], eo[mask_o])
+
     eff_floor = float(min(max(float(min_floor), 0.0), 0.5 / float(k)))
     eff_cap = float(min(1.0, max(float(single_cap), 1.0 / float(k) + 1e-6)))
     eff_solved_cap = float(min(eff_cap, max(eff_floor, float(solved_cap))))
 
     lo = np.full((k,), eff_floor, dtype=np.float64)
     hi = np.full((k,), eff_cap, dtype=np.float64)
-    is_solved = (g >= float(solved_min_games)) & (ema > float(solved_wr))
-    is_hard = (~is_solved) & (g >= float(hard_min_games)) & (ema < float(hard_wr))
+    is_solved = (g >= float(solved_min_games)) & (eff_ema > float(solved_wr))
+    is_hard = (~is_solved) & (g >= float(hard_min_games)) & (eff_ema < float(hard_wr))
+    explore_min = max(0, int(min_games_explore))
 
     for i in range(k):
         if bool(is_solved[i]):
@@ -3133,8 +3161,11 @@ def compute_nash_adapt_probs(
             boosted = min(eff_cap, max(float(p[i]) * float(hard_boost), eff_solved_cap))
             p[i] = boosted
             lo[i] = max(eff_floor, boosted)
+        if explore_min > 0 and float(g[i]) < float(explore_min):
+            p[i] = max(float(p[i]), min(eff_cap, 1.5 / float(k)))
+            lo[i] = min(hi[i], max(lo[i], min(eff_cap, 0.75 / float(k))))
 
-    # Ensure simplex feasibility `sum(lo) <= 1.0 <= sum(hi)` in edge cases (e.g. all solved / all hard / K=2)
+    # Ensure simplex feasibility `sum(lo) <= 1.0 <= sum(hi)` in edge cases (e.g. all solved / many hard / K=2)
     if float(hi.sum()) < 1.0 + 1e-12:
         if bool(is_solved.any()):
             need = (1.0 - float(hi.sum())) + 1e-9
@@ -3142,19 +3173,45 @@ def compute_nash_adapt_probs(
         if float(hi.sum()) < 1.0 + 1e-12:
             hi[:] = eff_cap
     if float(lo.sum()) > 1.0 - 1e-12:
-        lo[:] = eff_floor
-
-    # Exact Euclidean projection onto the bounded simplex {x : lo <= x <= hi, sum(x) == 1.0}
-    t_lo = float(np.min(lo - p)) - 1.0
-    t_hi = float(np.max(hi - p)) + 1.0
-    for _ in range(80):
-        t_mid = 0.5 * (t_lo + t_hi)
-        s_mid = float(np.clip(p + t_mid, lo, hi).sum())
-        if s_mid < 1.0:
-            t_lo = t_mid
+        excess = np.maximum(0.0, lo - eff_floor)
+        avail = max(0.0, 1.0 - eff_floor * float(k))
+        if float(excess.sum()) > 1e-12:
+            lo = eff_floor + excess * (avail / float(excess.sum()))
         else:
-            t_hi = t_mid
-    out = np.clip(p + 0.5 * (t_lo + t_hi), lo, hi)
+            lo = np.full((k,), eff_floor, dtype=np.float64)
+    lo = np.minimum(lo, hi)
+
+    # Multiplicative bounded simplex projection: out = clip(p_pos * exp(log_s), lo, hi), sum(out) == 1.0
+    p_pos = np.maximum(p, 1e-12)
+    log_lo = -30.0
+    log_hi = 30.0
+    while float(np.clip(p_pos * math.exp(log_lo), lo, hi).sum()) > 1.0 + 1e-12 and log_lo > -60.0:
+        log_lo -= 30.0
+    while float(np.clip(p_pos * math.exp(log_hi), lo, hi).sum()) < 1.0 - 1e-12 and log_hi < 60.0:
+        log_hi += 30.0
+    for _ in range(80):
+        log_mid = 0.5 * (log_lo + log_hi)
+        s_mid = float(np.clip(p_pos * math.exp(log_mid), lo, hi).sum())
+        if s_mid < 1.0:
+            log_lo = log_mid
+        else:
+            log_hi = log_mid
+    out = np.clip(p_pos * math.exp(0.5 * (log_lo + log_hi)), lo, hi)
+    err = 1.0 - float(out.sum())
+    if abs(err) > 1e-15:
+        if err > 0.0:
+            room = np.maximum(0.0, hi - out)
+            rsum = float(room.sum())
+            if rsum > 1e-15:
+                out = np.clip(out + err * (room / rsum), lo, hi)
+        else:
+            room = np.maximum(0.0, out - lo)
+            rsum = float(room.sum())
+            if rsum > 1e-15:
+                out = np.clip(out + err * (room / rsum), lo, hi)
+    s_out = float(out.sum())
+    if s_out > 0.0 and abs(s_out - 1.0) > 1e-14:
+        out = out / s_out
     return out
 
 
@@ -4299,10 +4356,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_wins: List[float] = []
     league_games: List[float] = []
     league_ema_wr: List[float] = []
+    league_offside_games: List[float] = []
+    league_offside_ema_wr: List[float] = []
     league_wins_r1: List[float] = []
     league_games_r1: List[float] = []
     league_wins_fork: List[float] = []
     league_games_fork: List[float] = []
+    pfsp_offside_track = bool(getattr(args, "pfsp_offside_track", False))
+    offside_map_ids = {i for i, mp in enumerate(map_paths) if Path(mp).stem.lower() == "offside"}
     env_v5_ep_is_forked = np.zeros((N_v5,), dtype=np.bool_)
     opp_obs_dim = model_obs_dim
     opp_map_summary_dim = int(model.map_summary_dim)
@@ -4378,6 +4439,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_wins.append(0.0)
             league_games.append(0.0)
             league_ema_wr.append(0.5)
+            league_offside_games.append(0.0)
+            league_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -4618,6 +4681,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 base_p,
                 np.asarray(league_ema_wr, dtype=np.float64),
                 np.asarray(league_games, dtype=np.float64),
+                single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
+                ema_offside_wrs=(np.asarray(league_offside_ema_wr, dtype=np.float64) if pfsp_offside_track else None),
+                games_offside=(np.asarray(league_offside_games, dtype=np.float64) if pfsp_offside_track else None),
+                min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
             )
         weights = np.empty((M,), dtype=np.float64)
         for i, name in enumerate(league_names):
@@ -4796,6 +4864,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         coarse_bits_p1=cb1_np,
         map_ids=mids_np,
     )
+    env_v5_ep_map_id = mids_np.copy()
     if use_v4_sparring:
         assert env_v4 is not None
         env_v4.reset_v5_into_bf16(
@@ -4907,29 +4976,31 @@ def run_v5_training(args: argparse.Namespace) -> None:
     # Per-learner GRU burn-in counter for forked mid-game episodes
     burnin_rem = np.zeros((L,), dtype=np.int32)
 
-    # Optional periodic Gumbel Counterfactual Search state (snapshots from env_v5)
+    # Optional periodic Gumbel Counterfactual Search state (snapshots from env_v5 live self-play slots only)
     search_every = int(args.search_every)
-    if search_every > 0:
-        if not bool(getattr(args, "allow_broken_search", False)):
-            raise ValueError(
-                f"--search-every={search_every} requested, but inline Gumbel counterfactual search has unresolved "
-                "R6 audit blockers (truncated K=8 forward KL, argmax pl_loss entropy collapse, foreign opp_model "
-                "roots, step-indexed CRN). Keep --search-every 0, or pass --allow-broken-search explicitly for "
-                "debugging/tests only."
-            )
-        print(
-            f"[WARN][SEARCH] --search-every={search_every} enabled via --allow-broken-search (known R6 blockers).",
-            file=sys.stderr,
-            flush=True,
-        )
     search_enabled = (search_every > 0) and (place_mode == "oracle_ptr")
     search_trigger = None
+    search_sp_mask = np.zeros((N_v5,), dtype=np.bool_)
+    if n_sp > 0:
+        search_sp_mask[ext_p1_idx[:n_sp]] = True
+    search_distill_opt = None
     search_root_buf: deque = deque(maxlen=max(1, int(args.search_roots)))
     search_env = None
     if search_enabled:
-        from rl.counterfactual_search import ConsequentialTrigger
+        from rl.counterfactual_search import ConsequentialTrigger, build_distill_optimizer
 
-        search_trigger = ConsequentialTrigger(N_v5, entropy_thresh=0.30, cooldown_steps=15)
+        search_trigger = ConsequentialTrigger(
+            N_v5,
+            entropy_thresh=0.30,
+            cooldown_steps=15,
+            default_selfplay_mask=search_sp_mask,
+        )
+        search_distill_opt = build_distill_optimizer(
+            model,
+            actor_lr=float(args.lr) * 0.5,
+            critic_lr=float(critic_lr_init) * 0.5,
+            eps=1e-5,
+        )
 
     # Rollout storage on GPU (shape (T_cap, L, ...))
     # Under --enable-multi-wait, sleeping frames do NOT cut off the rollout at T*0.30s:
@@ -6329,6 +6400,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         hits = search_trigger.select_indices(
                             _g_learn_obs_act[:N_v5], _g_learn_t_logits[:N_v5], _g_learn_tm[:N_v5], rnd_np, aw0_trig,
                             max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
+                            is_selfplay_mask=search_sp_mask,
                         )
                         for ei, reason in hits:
                             if burnin_rem[ei] > 0:
@@ -6351,6 +6423,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     round=int(env.snapshot_env_round(ei)),
                                     map_id=int(mids_np[ei]),
                                     trigger_reason=reason,
+                                    is_selfplay=True,
+                                    map_summary=(
+                                        map_summaries_gpu[int(mids_np[ei])].detach().float().cpu().clone()
+                                        if map_summaries_gpu is not None
+                                        else None
+                                    ),
                                 )
                             )
 
@@ -6524,6 +6602,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             else:
                                 ep_wins_w.append(0.5)
                                 total_ep_draws += 1
+                        rnd_np[d0_bool] = 1
 
                         if n_ext > 0:
                             d_ext = d0_bool[ext_p1_idx]
@@ -6567,10 +6646,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                                 else:
                                                     league_games_r1[l_idx] += 1.0
                                                     league_wins_r1[l_idx] += sc_pf
+                                                    if pfsp_offside_track and int(env_v5_ep_map_id[ei]) in offside_map_ids:
+                                                        league_offside_games[l_idx] += 1.0
+                                                        eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
+                                                        league_offside_ema_wr[l_idx] = (
+                                                            (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
+                                                            + eff_a_off * sc_pf
+                                                        )
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
                         else:
                             env_v5_ep_is_forked[d0_bool] = False
+                        env_v5_ep_map_id[d0_bool] = mids_np[d0_bool]
                         if rand_lock_v5 is not None:
                             rand_lock_v5.reset_episodes(np.flatnonzero(d0_bool), upd=upd - 1)
                             if hasattr(env, "set_rush_lock_per_env"):
@@ -6813,6 +6900,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         hits = search_trigger.select_indices(
                             obs0_act_g, out0["t_logits"], tm0_g, rnd_np, aw0_trig,
                             max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
+                            is_selfplay_mask=search_sp_mask,
                         )
                         for ei, reason in hits:
                             if burnin_rem[ei] > 0:
@@ -6829,6 +6917,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                     round=int(env.snapshot_env_round(ei)),
                                     map_id=int(mids_np[ei]),
                                     trigger_reason=reason,
+                                    is_selfplay=True,
+                                    map_summary=(
+                                        map_summaries_gpu[int(mids_np[ei])].detach().float().cpu().clone()
+                                        if map_summaries_gpu is not None
+                                        else None
+                                    ),
                                 )
                             )
 
@@ -7435,6 +7529,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             else:
                                 ep_wins_w.append(0.5)
                                 total_ep_draws += 1
+                        rnd_np[d0_bool] = 1
 
                         if n_ext > 0:
                             d_ext = d0_bool[ext_p1_idx]
@@ -7475,11 +7570,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             else:
                                                 league_games_r1[l_idx] += 1.0
                                                 league_wins_r1[l_idx] += sc_pf
+                                                if pfsp_offside_track and int(env_v5_ep_map_id[ei]) in offside_map_ids:
+                                                    league_offside_games[l_idx] += 1.0
+                                                    eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
+                                                    league_offside_ema_wr[l_idx] = (
+                                                        (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
+                                                        + eff_a_off * sc_pf
+                                                    )
                         # Record whether the newly reset env_v5 episode started from a fork snapshot
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
                         else:
                             env_v5_ep_is_forked[d0_bool] = False
+                        env_v5_ep_map_id[d0_bool] = mids_np[d0_bool]
                         # Resample RandLock per-episode state and sync Rust scripted-bot filter
                         if rand_lock_v5 is not None:
                             rand_lock_v5.reset_episodes(np.flatnonzero(d0_bool), upd=upd - 1)
@@ -8241,14 +8344,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 seed=int(args.seed) + upd, search_env=search_env,
                 forbid_farm=forbid_farm, disable_reserve=disable_reserve,
                 wait1_only=wait1_only,
+                map_summaries=map_summaries_gpu,
+                forbid_subbrf_farm_p2=forbid_subbrf_farm_p2,
             )
             d_res = distill_search_targets(
-                model, opt_actor, opt_critic, ds_search,
+                model,
+                dataset=ds_search,
                 steps=int(args.search_distill_steps),
                 vf_coef=float(args.vf_coef),
                 max_grad_norm=float(args.max_grad_norm),
-                oracle_cand_feats=cand_feats_gpu,
-                oracle_cand_xy=cand_xy_gpu,
+                distill_optimizer=search_distill_opt,
+                map_summaries=map_summaries_gpu,
             )
             st_s = ds_search["stats"]
             print(
@@ -8312,6 +8418,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_wins.append(0.0)
             league_games.append(0.0)
             league_ema_wr.append(0.5)
+            league_offside_games.append(0.0)
+            league_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -8429,16 +8537,18 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 probs_v5 = _compute_pfsp_probs()
                 v5_pfsp_rec = {}
                 v5_parts = []
-                for nm, ema, w, g, wr1, gr1, wfk, gfk, pr in zip(
+                for nm, ema, w, g, wr1, gr1, wfk, gfk, off_ema, off_g, pr in zip(
                     league_names, league_ema_wr, league_wins, league_games,
                     league_wins_r1, league_games_r1, league_wins_fork, league_games_fork,
+                    league_offside_ema_wr, league_offside_games,
                     probs_v5.tolist(),
                 ):
                     cum_pct = 100.0 * w / max(g, 1.0)
+                    off_str = f",off={100.0*off_ema:.1f}%/{int(off_g)}" if (pfsp_offside_track and off_g > 0.0) else ""
                     v5_parts.append(
-                        f"{nm}:ema={100.0*ema:.1f}%,cum={cum_pct:.1f}%(n={int(g)},p={100.0*pr:.1f}%)"
+                        f"{nm}:ema={100.0*ema:.1f}%,cum={cum_pct:.1f}%(n={int(g)}{off_str},p={100.0*pr:.1f}%)"
                     )
-                    v5_pfsp_rec[nm] = {
+                    rec_i = {
                         "games": int(g),
                         "ema_wr_pct": round(100.0 * ema, 2),
                         "cum_wr_pct": round(cum_pct, 2),
@@ -8448,6 +8558,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         "fork_wr_pct": round(100.0 * wfk / max(gfk, 1.0), 2) if gfk > 0 else 0.0,
                         "prob_pct": round(100.0 * pr, 2),
                     }
+                    if pfsp_offside_track:
+                        rec_i["offside_games"] = int(off_g)
+                        rec_i["offside_ema_wr_pct"] = round(100.0 * off_ema, 2)
+                    v5_pfsp_rec[nm] = rec_i
                 print(f"[V5-PFSP@upd={upd}] " + " | ".join(v5_parts), flush=True)
             rec = {
                 "update": upd,
@@ -8915,11 +9029,35 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
     p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash", "nash_adapt"), default="hard")
+    p.add_argument(
+        "--pfsp-nash-min-floor",
+        type=float,
+        default=0.01,
+        help="Minimum per-opponent sampling floor for --pfsp-mode nash_adapt (default: 0.01)",
+    )
+    p.add_argument(
+        "--pfsp-nash-single-cap",
+        type=float,
+        default=0.28,
+        help="Maximum single-opponent sampling cap for --pfsp-mode nash_adapt (default: 0.28)",
+    )
+    p.add_argument(
+        "--pfsp-nash-min-explore",
+        type=int,
+        default=0,
+        help="Minimum completed games per opponent before exploration boost stops in --pfsp-mode nash_adapt (0=off, default: 0)",
+    )
+    p.add_argument(
+        "--pfsp-offside-track",
+        action="store_true",
+        default=False,
+        help="Track Offside-specific R1 EMA win rates and feed min(ema_pooled, ema_offside) into nash_adapt PFSP",
+    )
     p.add_argument("--search-every", type=int, default=0, help="Run Gumbel counterfactual search + distill every N updates (0=off)")
-    p.add_argument("--allow-broken-search", action="store_true", help="Explicitly permit --search-every > 0 despite known R6 audit blockers (tests/debug only)")
+    p.add_argument("--allow-broken-search", action="store_true", help="Deprecated no-op flag retained for backward compatibility")
     p.add_argument("--search-roots", type=int, default=16)
     p.add_argument("--search-k", type=int, default=8)
-    p.add_argument("--search-r", type=int, default=2)
+    p.add_argument("--search-r", type=int, default=8)
     p.add_argument("--search-h", type=int, default=48)
     p.add_argument("--search-distill-steps", type=int, default=2)
     p.add_argument("--force-macro-probe", action="store_true", default=True)

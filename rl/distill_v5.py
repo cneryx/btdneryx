@@ -29,13 +29,21 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import btdb_env
+from rl.map_partitions import resolve_map_paths
+from rl.rand_lock import resolve_rand_lock_action_indices
 from rl.train_v5 import (
+    CAND_MAP_SUMMARY_DIM,
+    NUM_TOWER_SLOTS,
+    OWN_TOWERS_END,
+    OWN_TOWERS_START,
     STRATEGY_Z_MAP,
+    TOWER_FEAT_DIM,
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
     V5_OBS_DIM,
     V5_ORACLE_K_DEFAULT,
     V5_PTR_TYPE_START,
+    VALID_TOWER_ENCODER_MODES,
     V5DFAGruPolicy,
     _make_adamw_groups,
     _make_bit_masks_24,
@@ -43,13 +51,125 @@ from rl.train_v5 import (
     _sync_bf16_copy,
     apply_sim2real_obs_mask,
     build_awake_packed_plan,
+    build_cand_map_summary,
     build_sim2real_obs_mask,
+    load_decoupled_from_flat_strict_compat,
     load_v5_model,
     make_strategy_z_tensor,
     save_v5_checkpoint,
     unpack_u32_bits_24,
     unpack_u64_bits_128,
 )
+
+# Non-Wait1 macro actions boosted in --dfa-ref-teacher mode:
+# PlaceFarm(4), PlaceAce(5), UpgradeP1(6), UpgradeP2(7), Ability(16)
+MACRO_BOOST_ACTION_TYPES: Tuple[int, ...] = (4, 5, 6, 7, 16)
+
+
+def _resolve_map_list(raw_paths: Sequence[str], data_dir: str) -> List[str]:
+    """Resolves a mix of `.toml` paths and bare map slugs into valid `.toml` paths."""
+    maps_dir = str(Path(data_dir) / "maps")
+    out: List[str] = []
+    for raw in raw_paths:
+        s = str(raw).strip()
+        if not s:
+            continue
+        if s.endswith(".toml") or Path(s).is_file() or (REPO_ROOT / s).is_file():
+            out.append(s)
+        else:
+            out.extend(resolve_map_paths([s], maps_dir=maps_dir))
+    return out
+
+
+def _masked_ce_per_row(
+    student_logits: torch.Tensor,  # (N, C)
+    targets: torch.Tensor,         # (N,) int64
+    mask: torch.Tensor,            # (N, C) bool
+) -> torch.Tensor:
+    """Exact masked cross-entropy `-log p_student(target)` per row -> `(N,)`."""
+    l_s = student_logits.float().masked_fill(~mask, -1e9)
+    logp_s = F.log_softmax(l_s, dim=-1)
+    return -logp_s.gather(1, targets.unsqueeze(1)).squeeze(1)
+
+
+def _build_policy_mirror(
+    student: V5DFAGruPolicy,
+    device: torch.device,
+    dtype: torch.dtype,
+) -> V5DFAGruPolicy:
+    """Builds a rollout/reference mirror preserving `tower_encoder_mode` and `map_summary_dim`."""
+    mirror = V5DFAGruPolicy(
+        obs_dim=student.obs_dim,
+        num_types=student.num_types,
+        spatial_arch=student.spatial_arch,
+        z_dim=student.z_dim,
+        hidden=student.hidden,
+        gru_dim=student.gru_dim,
+        ptr_dim=student.ptr_dim,
+        oracle_feat_dim=student.oracle_feat_dim,
+        spatial_feat_dim=student.spatial_feat_dim,
+        has_ep_locked_feature=student.has_ep_locked_feature,
+        map_summary_dim=student.map_summary_dim,
+        tower_encoder_mode=student.tower_encoder_mode,
+    ).to(device=device, dtype=dtype).eval()
+    _sync_bf16_copy(student, mirror)
+    for p in mirror.parameters():
+        p.requires_grad_(False)
+    if device.type == "cuda":
+        mirror.gru.flatten_parameters()
+        mirror.critic_gru.flatten_parameters()
+    return mirror
+
+
+def _load_student_with_overrides(
+    init_path: Path,
+    args: argparse.Namespace,
+    device: torch.device,
+    expected_sim_hash: str,
+    allow_hash_mismatch: bool,
+) -> Tuple[V5DFAGruPolicy, dict]:
+    """Loads V5 student checkpoint honoring optional `--map-summary-dim` & `--tower-encoder-mode`."""
+    req_msd_raw = int(getattr(args, "map_summary_dim", -1))
+    req_msd = None if req_msd_raw < 0 else req_msd_raw
+    student, init_ck = load_v5_model(
+        str(init_path),
+        device,
+        expected_sim_hash=expected_sim_hash,
+        allow_hash_mismatch=allow_hash_mismatch,
+        map_summary_dim=req_msd,
+    )
+    if student.spatial_arch != "oracle_ptr":
+        raise ValueError(f"Student init {init_path} must be oracle_ptr, got {student.spatial_arch}")
+    req_mode = str(getattr(args, "tower_encoder_mode", "") or "").strip()
+    if req_mode:
+        if req_mode not in VALID_TOWER_ENCODER_MODES:
+            raise ValueError(f"Invalid --tower-encoder-mode={req_mode!r}; valid={VALID_TOWER_ENCODER_MODES}")
+        if req_mode != student.tower_encoder_mode:
+            if student.tower_encoder_mode == "flat" and req_mode == "decoupled_v1":
+                expanded = V5DFAGruPolicy(
+                    obs_dim=student.obs_dim,
+                    num_types=student.num_types,
+                    spatial_arch=student.spatial_arch,
+                    z_dim=student.z_dim,
+                    hidden=student.hidden,
+                    gru_dim=student.gru_dim,
+                    ptr_dim=student.ptr_dim,
+                    oracle_feat_dim=student.oracle_feat_dim,
+                    spatial_feat_dim=student.spatial_feat_dim,
+                    has_ep_locked_feature=student.has_ep_locked_feature,
+                    map_summary_dim=student.map_summary_dim,
+                    tower_encoder_mode="decoupled_v1",
+                ).to(device)
+                load_decoupled_from_flat_strict_compat(
+                    expanded, student.state_dict(), zero_critic_farm_p2_init=False
+                )
+                student = expanded
+            else:
+                raise ValueError(
+                    f"--tower-encoder-mode={req_mode!r} incompatible with checkpoint mode "
+                    f"{student.tower_encoder_mode!r}"
+                )
+    return student.to(device=device, dtype=torch.float32), init_ck
 
 
 def _masked_kl_forward(
@@ -97,6 +217,7 @@ def _teacher_step_full_targets(
     temp: float,
     amp_dtype: torch.dtype,
     exec_at_override: Optional[torch.Tensor] = None,
+    map_summary: Optional[torch.Tensor] = None,
 ) -> Dict[str, Any]:
     """
     Runs one teacher step and computes exact target distributions across ALL factored heads:
@@ -108,10 +229,11 @@ def _teacher_step_full_targets(
     B = obs_act.shape[0]
     dev = obs_act.device
     use_cuda = dev.type == "cuda"
+    ms_in = map_summary if (teacher.map_summary_dim > 0 and map_summary is not None) else None
 
     with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
-        t_logits, _, h_cand = teacher.forward_actor_step(obs_act, h, z=z_gpu)
-        raw_v, hc_cand = teacher.forward_critic_step(obs_priv, hc, z=z_gpu)
+        t_logits, _, h_cand = teacher.forward_actor_step(obs_act, h, z=z_gpu, map_summary=ms_in)
+        raw_v, hc_cand = teacher.forward_critic_step(obs_priv, hc, z=z_gpu, map_summary=ms_in)
         t_val = teacher.value_from_raw(raw_v)
 
     aw3 = awake_mask.view(1, B, 1)
@@ -214,8 +336,17 @@ def _resolve_teacher_specs(args: argparse.Namespace) -> List[Tuple[str, Path]]:
     return specs
 
 
-def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
-    """Runs online multi-teacher strategy-conditioned DAgger-KL distillation for V5 `oracle_ptr`."""
+def _run_dfa_ref_distill(args: argparse.Namespace) -> Dict[str, Any]:
+    """
+    Stage-1 Dual-Regime R18+ Macro Warm-Seed (`--dfa-ref-teacher`):
+      - Macro slots (round >= macro_min_round): masked cross-entropy against native Rust
+        `DfaReferenceBot` across Head-1 + Head-2 + Placement with `macro_nonwait_boost`
+        weighting on macro actions (`PlaceFarm`, `PlaceAce`, `UpgradeP1`, `UpgradeP2`, `Ability`).
+      - Preservation slots (all rounds) + macro slots (round < macro_min_round): forward KL
+        preservation `KL(pi_init || pi_student)` against the frozen initial checkpoint across
+        Head-1 + Head-2 + Placement so R1-R17 farming, R13 rush defense, and 24-map combat stay intact.
+      - Critic is NOT updated (`vf_coef = 0.0`) so scripted bot returns never corrupt value calibration.
+    """
     torch.manual_seed(int(args.seed))
     np.random.seed(int(args.seed))
     if torch.cuda.is_available():
@@ -224,7 +355,573 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
     device = torch.device("cuda" if (args.device != "cpu" and torch.cuda.is_available()) else "cpu")
     use_cuda = device.type == "cuda"
     amp_dtype = torch.bfloat16 if use_cuda else torch.float32
-    map_paths = list(args.map_paths)
+
+    init_raw = str(getattr(args, "init_from", "") or getattr(args, "main_teacher", "")).strip()
+    if not init_raw:
+        raise ValueError("--dfa-ref-teacher requires --init-from (student checkpoint to warm-seed)")
+    init_path = Path(init_raw)
+    if not init_path.is_file():
+        raise FileNotFoundError(f"Student init checkpoint not found: {init_path}")
+
+    macro_maps = _resolve_map_list(
+        args.macro_map_paths if getattr(args, "macro_map_paths", None) else args.map_paths,
+        args.data_dir,
+    )
+    preserve_maps = _resolve_map_list(getattr(args, "preserve_map_paths", []) or [], args.data_dir)
+    if not macro_maps:
+        raise ValueError("No macro maps resolved for --dfa-ref-teacher")
+
+    expected_sim_hash = str(btdb_env.sim_hash(args.data_dir, macro_maps))
+    allow_hash_mismatch = bool(getattr(args, "allow_hash_mismatch", False))
+    disable_reserve = bool(getattr(args, "disable_reserve", True)) and (not bool(getattr(args, "enable_reserve", False)))
+    wait1_only = bool(getattr(args, "wait1_only", True)) and (not bool(getattr(args, "enable_multi_wait", False)))
+    forbid_farm = bool(getattr(args, "forbid_farm", False))
+
+    student, init_ck = _load_student_with_overrides(
+        init_path, args, device, expected_sim_hash, allow_hash_mismatch
+    )
+    init_inf = _build_policy_mirror(student, device, amp_dtype)
+    stu_inf = _build_policy_mirror(student, device, amp_dtype)
+
+    opp_modes = [int(x) for x in str(args.opp_modes).split(",") if x.strip()] or [5, 17, 21]
+    slot_specs: List[Tuple[bool, int]] = [(True, om) for om in opp_modes]
+    if preserve_maps:
+        slot_specs.extend([(False, om) for om in opp_modes])
+
+    n_slots = len(slot_specs)
+    ne = int(args.envs_per_slot)
+    N_tot = n_slots * ne
+    T = int(args.rollout_steps)
+    rush_lock_round = int(getattr(args, "rush_lock_round", 25))
+    rl_send_indices: List[int] = []
+    if rush_lock_round > 0:
+        _, rl_send_indices, _ = resolve_rand_lock_action_indices("v5", data_dir=args.data_dir)
+
+    fork_snaps: List[Any] = []
+    fork_archive_path = str(getattr(args, "fork_archive", "") or "").strip()
+    if fork_archive_path:
+        from scripts.build_fork_archive import load_fork_archive
+        fork_snaps, _hdr = load_fork_archive(
+            fork_archive_path,
+            expected_sim_hash=(None if allow_hash_mismatch else expected_sim_hash),
+        )
+
+    envs = []
+    for s_idx, (is_macro, om) in enumerate(slot_specs):
+        s_maps = macro_maps if is_macro else preserve_maps
+        e = btdb_env.VecOffsideEnv(
+            args.data_dir, ne, int(args.frame_skip), int(args.max_ticks), om,
+            0.0, False, s_maps, 0, True, False, int(args.seed) + s_idx * 1009,
+        )
+        e.set_disable_reserve(disable_reserve)
+        if hasattr(e, "set_wait1_only"):
+            e.set_wait1_only(wait1_only)
+        if is_macro and rush_lock_round > 0 and rl_send_indices:
+            e.set_rush_lock_filter(rush_lock_round, locked_send_indices=list(rl_send_indices))
+        if is_macro and fork_snaps and float(args.fork_prob) > 0.0:
+            e.set_fork_archive(
+                fork_snaps,
+                float(args.fork_prob),
+                include_bots=True,
+                match_map=bool(getattr(args, "fork_match_map", False)),
+            )
+        envs.append(e)
+    sim_hash_val = str(envs[0].sim_hash())
+
+    # Unified oracle table + static map summaries across macro (+ optional preserve) map pools
+    cf_macro, cxy_macro = envs[0].v5_oracle_table(V5_ORACLE_K_DEFAULT)
+    pres_map_offset = int(cf_macro.shape[0])
+    if preserve_maps:
+        first_pres_idx = next(i for i, (is_m, _) in enumerate(slot_specs) if not is_m)
+        cf_pres, cxy_pres = envs[first_pres_idx].v5_oracle_table(V5_ORACLE_K_DEFAULT)
+        cf_np = np.concatenate([cf_macro, cf_pres], axis=0)
+        cxy_np = np.concatenate([cxy_macro, cxy_pres], axis=0)
+    else:
+        cf_np, cxy_np = cf_macro, cxy_macro
+    slot_map_offset = [0 if is_m else pres_map_offset for (is_m, _) in slot_specs]
+
+    bit_masks_64 = _make_bit_masks_64(device)
+    bit_masks_24 = _make_bit_masks_24(device)
+    s2r_inf = build_sim2real_obs_mask(V5_OBS_DIM, device, amp_dtype) if args.sim2real else None
+    s2r_f32 = build_sim2real_obs_mask(V5_OBS_DIM, device, torch.float32) if args.sim2real else None
+
+    cand_feats_inf = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
+    cand_feats_f32 = torch.from_numpy(cf_np).to(device, dtype=torch.float32)
+    cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
+    map_summaries_f32 = (
+        build_cand_map_summary(cand_feats_f32).to(device, dtype=torch.float32)
+        if student.map_summary_dim > 0
+        else None
+    )
+    map_summaries_inf = map_summaries_f32.to(dtype=amp_dtype) if map_summaries_f32 is not None else None
+
+    with torch.no_grad():
+        init_ok = init_inf.encode_oracle_static_keys(cand_feats_inf)
+
+    obs_list, tm_list, pm_list, cb_list, aw_list, dt_list, mid_list, rnd_list = [], [], [], [], [], [], [], []
+    hi_list, hci_list, hs_list, hcs_list = [], [], [], []
+    z_role = str(getattr(args, "strategy_z", "zero") or "zero")
+    z_slot = make_strategy_z_tensor(z_role, ne, student.z_dim, device, dtype=amp_dtype)
+
+    for s_i in range(n_slots):
+        o = np.empty((ne, V5_OBS_DIM), dtype=np.uint16)
+        tm_a = np.empty((ne, V5_NUM_TYPES), dtype=np.bool_)
+        pm_a = np.empty((ne, V5_NUM_PTR_TYPES), dtype=np.uint32)
+        cb_a = np.empty((ne, 3, 2), dtype=np.uint64)
+        aw_a = np.ones((ne,), dtype=np.uint8)
+        dt_a = np.ones((ne,), dtype=np.uint8)
+        mi_a = np.empty((ne,), dtype=np.int64)
+        envs[s_i].reset_v5_into_bf16(
+            o, tm_a, pm_a, place_mode="oracle_ptr", cand_bits_p0=cb_a, map_ids=mi_a
+        )
+        r_a = np.array([envs[s_i].snapshot_env_round(j) for j in range(ne)], dtype=np.int32)
+        obs_list.append(o)
+        tm_list.append(tm_a)
+        pm_list.append(pm_a)
+        cb_list.append(cb_a)
+        aw_list.append(aw_a)
+        dt_list.append(dt_a)
+        mid_list.append(mi_a)
+        rnd_list.append(r_a)
+        hi_list.append(init_inf.init_hidden(ne, device, dtype=amp_dtype))
+        hci_list.append(init_inf.init_critic_hidden(ne, device, dtype=amp_dtype))
+        hs_list.append(stu_inf.init_hidden(ne, device, dtype=amp_dtype))
+        hcs_list.append(stu_inf.init_critic_hidden(ne, device, dtype=amp_dtype))
+
+    # Actor-only optimizer (vf_coef=0.0 in --dfa-ref-teacher mode)
+    actor_groups, actor_params = _make_adamw_groups(student, select_critic=False, lr=float(args.lr), weight_decay=1e-4)
+    opt_actor = torch.optim.AdamW(actor_groups, eps=1e-5)
+
+    buf_obs = torch.empty((T, N_tot, V5_OBS_DIM), dtype=amp_dtype, device=device)
+    buf_z = torch.zeros((T, N_tot, student.z_dim), dtype=amp_dtype, device=device) if student.z_dim > 0 else None
+    buf_tmask = torch.empty((T, N_tot, V5_NUM_TYPES), dtype=torch.bool, device=device)
+    buf_ptr_bits = torch.zeros((T, N_tot), dtype=torch.int32, device=device)
+    buf_cand_bits = torch.zeros((T, N_tot, 2), dtype=torch.int64, device=device)
+    buf_mids = torch.empty((T, N_tot), dtype=torch.int64, device=device)
+    buf_at = torch.empty((T, N_tot), dtype=torch.int64, device=device)
+    buf_a1 = torch.zeros((T, N_tot), dtype=torch.int64, device=device)
+    buf_is_macro = torch.zeros((T, N_tot), dtype=torch.bool, device=device)
+    buf_tp_type = torch.zeros((T, N_tot, V5_NUM_TYPES), dtype=amp_dtype, device=device)
+    buf_tp_ptr = torch.zeros((T, N_tot, 24), dtype=amp_dtype, device=device)
+    buf_tp_cand = torch.zeros((T, N_tot, 128), dtype=amp_dtype, device=device)
+    buf_done_cpu = np.zeros((T, N_tot), dtype=np.bool_)
+    buf_awake_cpu = np.ones((T, N_tot), dtype=np.bool_)
+
+    rew_tmp = np.empty((ne,), dtype=np.float32)
+    done_tmp = np.empty((ne,), dtype=np.float32)
+    rnd_tmp = np.empty((ne,), dtype=np.int32)
+    win_tmp = np.empty((ne,), dtype=np.int32)
+    ref_at_np = np.empty((ne,), dtype=np.int64)
+    ref_a1_np = np.empty((ne,), dtype=np.int64)
+
+    n_mbs = max(1, min(int(args.minibatches), N_tot))
+    while n_mbs > 1 and (N_tot % n_mbs) != 0:
+        n_mbs -= 1
+    mb_envs = N_tot // n_mbs
+
+    macro_min_round = int(getattr(args, "macro_min_round", 18))
+    macro_boost = float(getattr(args, "macro_nonwait_boost", 3.0))
+    preserve_kl_coef = float(getattr(args, "preserve_kl_coef", 1.0))
+    stu_prob_start = float(getattr(args, "stu_prob_start", 0.0))
+    stu_prob_end = float(getattr(args, "stu_prob_end", -1.0))
+    if stu_prob_end < 0.0:
+        stu_prob_end = float(args.stu_prob_max)
+    boost_types_g = torch.tensor(MACRO_BOOST_ACTION_TYPES, dtype=torch.int64, device=device)
+
+    t0 = time.perf_counter()
+    print(
+        f"[V5-DISTILL-DFAREF] init={init_path.name} mode={student.tower_encoder_mode} msd={student.map_summary_dim} | "
+        f"macro_maps={len(macro_maps)} preserve_maps={len(preserve_maps)} slots={n_slots}x{ne}={N_tot} | "
+        f"macro_r>={macro_min_round} rush_lock={rush_lock_round} boost={macro_boost} pres_kl={preserve_kl_coef} | "
+        f"stu_p={stu_prob_start:.2f}->{stu_prob_end:.2f} vf_coef=0.0 | out={args.out}",
+        flush=True,
+    )
+
+    history: List[Dict[str, float]] = []
+
+    for it in range(1, int(args.iters) + 1):
+        frac = float(it - 1) / float(max(1, int(args.iters) - 1)) if int(args.iters) > 1 else 0.0
+        stu_prob = stu_prob_start + frac * (stu_prob_end - stu_prob_start)
+        _sync_bf16_copy(student, stu_inf)
+        with torch.no_grad():
+            stu_ok = stu_inf.encode_oracle_static_keys(cand_feats_inf)
+
+        hs_init = torch.cat(hs_list, dim=1).clone()
+        n_macro_steps = 0
+        n_brf_labels = 0
+        n_gz_labels = 0
+        n_ace_labels = 0
+        rnd_sum = 0.0
+        rnd_cnt = 0
+
+        # ---- Dual-Regime Online DAgger Rollout ----
+        with torch.no_grad():
+            for step in range(T):
+                for s_i, (is_macro_slot, _om) in enumerate(slot_specs):
+                    sl = slice(s_i * ne, (s_i + 1) * ne)
+                    o_priv = torch.from_numpy(obs_list[s_i]).view(torch.bfloat16).to(device, dtype=amp_dtype)
+                    o_act = apply_sim2real_obs_mask(o_priv, s2r_inf)
+                    tmask_g = torch.from_numpy(tm_list[s_i]).to(device)
+                    if forbid_farm:
+                        tmask_g[:, 4] = False
+                        tmask_g[:, 21] = False
+                    pmask_g = torch.from_numpy(pm_list[s_i].view(np.int32)).to(device)
+                    cb_g = torch.from_numpy(cb_list[s_i].view(np.int64)).to(device)
+                    mi_g = torch.from_numpy(mid_list[s_i]).to(device) + slot_map_offset[s_i]
+                    ms_g = map_summaries_inf.index_select(0, mi_g) if map_summaries_inf is not None else None
+                    aw_bool = aw_list[s_i] > 0
+                    aw_g = torch.from_numpy(aw_bool).to(device)
+
+                    if aw_bool.any():
+                        rnd_sum += float(rnd_list[s_i][aw_bool].sum())
+                        rnd_cnt += int(aw_bool.sum())
+
+                    stu_out = _teacher_step_full_targets(
+                        stu_inf, o_act, o_priv, tmask_g, pmask_g, cb_g, mi_g, aw_g,
+                        hs_list[s_i], hcs_list[s_i], z_slot, stu_ok, cand_xy_g,
+                        bit_masks_64, bit_masks_24, temp=1.0, amp_dtype=amp_dtype, map_summary=ms_g,
+                    )
+                    hs_list[s_i].copy_(stu_out["h"])
+                    hcs_list[s_i].copy_(stu_out["hc"])
+
+                    init_out = _teacher_step_full_targets(
+                        init_inf, o_act, o_priv, tmask_g, pmask_g, cb_g, mi_g, aw_g,
+                        hi_list[s_i], hci_list[s_i], z_slot, init_ok, cand_xy_g,
+                        bit_masks_64, bit_masks_24, temp=float(args.temp), amp_dtype=amp_dtype, map_summary=ms_g,
+                    )
+                    hi_list[s_i].copy_(init_out["h"])
+                    hci_list[s_i].copy_(init_out["hc"])
+
+                    use_s = (torch.rand((ne,), device=device) < stu_prob) if stu_prob > 0.0 else None
+
+                    if is_macro_slot:
+                        envs[s_i].expert_dfa_ref_v5_labels_into(0, ref_at_np, ref_a1_np)
+                        ref_at_g = torch.from_numpy(ref_at_np).to(device=device, dtype=torch.int64)
+                        ref_a1_g = torch.from_numpy(ref_a1_np).to(device=device, dtype=torch.int64)
+                        in_range = (ref_at_g >= 0) & (ref_at_g < V5_NUM_TYPES)
+                        safe_at = ref_at_g.clamp(0, V5_NUM_TYPES - 1)
+                        legal_t = in_range & tmask_g.gather(1, safe_at.unsqueeze(1)).squeeze(1)
+
+                        is_ptr_r = (safe_at >= V5_PTR_TYPE_START) & (safe_at < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES)
+                        verbs_r = (safe_at - V5_PTR_TYPE_START).clamp(0, V5_NUM_PTR_TYPES - 1)
+                        pbits_r = pmask_g.gather(1, verbs_r.unsqueeze(1)).squeeze(1)
+                        pmask_r = unpack_u32_bits_24(pbits_r, bit_masks_24)
+                        safe_a1_p = ref_a1_g.clamp(0, 23)
+                        legal_p = (~is_ptr_r) | ((ref_a1_g >= 0) & (ref_a1_g < 24) & pmask_r.gather(1, safe_a1_p.unsqueeze(1)).squeeze(1))
+
+                        is_pl_r = (safe_at >= 3) & (safe_at <= 5)
+                        slots_r = (safe_at - 3).clamp(0, 2)
+                        cb_r = cb_g.gather(1, slots_r.view(-1, 1, 1).expand(-1, 1, 2)).squeeze(1)
+                        cmask_r = unpack_u64_bits_128(cb_r, bit_masks_64)
+                        safe_a1_c = ref_a1_g.clamp(0, 127)
+                        legal_c = (~is_pl_r) | ((ref_a1_g >= 0) & (ref_a1_g < 128) & cmask_r.gather(1, safe_a1_c.unsqueeze(1)).squeeze(1))
+
+                        is_r_macro = torch.from_numpy((rnd_list[s_i] >= macro_min_round) & aw_bool).to(device)
+                        macro_valid = is_r_macro & legal_t & legal_p & legal_c
+
+                        if macro_valid.any():
+                            n_macro_steps += int(macro_valid.sum().item())
+                            tw = o_priv[:, OWN_TOWERS_START:OWN_TOWERS_END].float().view(ne, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+                            tw_sel = tw.gather(1, safe_a1_p.view(ne, 1, 1).expand(ne, 1, TOWER_FEAT_DIM)).squeeze(1)
+                            is_farm_t = tw_sel[:, 2] > 0.5
+                            is_ace_t = tw_sel[:, 3] > 0.5
+                            p1_t = torch.round(tw_sel[:, 6] * 4.0)
+                            p2_t = torch.round(tw_sel[:, 7] * 4.0)
+                            brf_m = macro_valid & (
+                                ((safe_at == 6) & is_farm_t & (p1_t == 3.0))
+                                | ((safe_at == 7) & is_farm_t & (p1_t == 4.0) & (p2_t < 2.0))
+                            )
+                            gz_m = macro_valid & (
+                                ((safe_at == 7) & is_ace_t & (p2_t == 3.0))
+                                | ((safe_at == 16) & is_ace_t & (p2_t == 4.0))
+                            )
+                            ace_m = macro_valid & (safe_at == 5)
+                            n_brf_labels += int(brf_m.sum().item())
+                            n_gz_labels += int(gz_m.sum().item())
+                            n_ace_labels += int(ace_m.sum().item())
+
+                        tea_at = torch.where(macro_valid, safe_at, init_out["at"])
+                        tea_a1 = torch.where(macro_valid, ref_a1_g, init_out["arg1"])
+                        ptr_bits_store = torch.where(macro_valid, torch.where(is_ptr_r, pbits_r, torch.zeros_like(pbits_r)), init_out["ptr_bits_sel"])
+                        cand_bits_store = torch.where(macro_valid.unsqueeze(1), torch.where(is_pl_r.unsqueeze(1), cb_r, torch.zeros_like(cb_r)), init_out["cand_bits_sel"])
+                    else:
+                        macro_valid = torch.zeros((ne,), dtype=torch.bool, device=device)
+                        tea_at = init_out["at"]
+                        tea_a1 = init_out["arg1"]
+                        ptr_bits_store = init_out["ptr_bits_sel"]
+                        cand_bits_store = init_out["cand_bits_sel"]
+
+                    if use_s is not None:
+                        exec_at = torch.where(use_s, stu_out["at"], tea_at)
+                        exec_a1 = torch.where(use_s, stu_out["arg1"], tea_a1)
+                    else:
+                        exec_at = tea_at
+                        exec_a1 = tea_a1
+
+                    buf_obs[step, sl].copy_(o_priv)
+                    if buf_z is not None and z_slot is not None:
+                        buf_z[step, sl].copy_(z_slot)
+                    buf_tmask[step, sl].copy_(tmask_g)
+                    buf_ptr_bits[step, sl].copy_(ptr_bits_store)
+                    buf_cand_bits[step, sl].copy_(cand_bits_store)
+                    buf_mids[step, sl].copy_(mi_g)
+                    buf_at[step, sl].copy_(tea_at)
+                    buf_a1[step, sl].copy_(tea_a1)
+                    buf_is_macro[step, sl].copy_(macro_valid)
+                    buf_tp_type[step, sl].copy_(init_out["t_probs_type"].to(amp_dtype))
+                    buf_tp_ptr[step, sl].copy_(init_out["t_probs_ptr"].to(amp_dtype))
+                    buf_tp_cand[step, sl].copy_(init_out["t_probs_cand"].to(amp_dtype))
+                    buf_awake_cpu[step, sl] = aw_bool
+
+                    at_np = np.ascontiguousarray(exec_at.cpu().numpy(), dtype=np.int64)
+                    a1_np = np.ascontiguousarray(exec_a1.cpu().numpy(), dtype=np.int64)
+                    a2_np = np.zeros((ne,), dtype=np.int64)
+                    envs[s_i].step_v5_into_bf16(
+                        at_np, a1_np, a2_np, None, None, None,
+                        obs_list[s_i], tm_list[s_i], pm_list[s_i],
+                        rew_tmp, done_tmp, rnd_tmp, win_tmp, aw_list[s_i], dt_list[s_i],
+                        place_mode="oracle_ptr", cand_bits_p0=cb_list[s_i], map_ids=mid_list[s_i],
+                    )
+                    rnd_list[s_i][:] = rnd_tmp
+                    d_m = done_tmp > 0.5
+                    buf_done_cpu[step, sl] = d_m
+                    if d_m.any():
+                        d_g = torch.from_numpy(d_m).to(device)
+                        hi_list[s_i][:, d_g, :] = 0.0
+                        hci_list[s_i][:, d_g, :] = 0.0
+                        hs_list[s_i][:, d_g, :] = 0.0
+                        hcs_list[s_i][:, d_g, :] = 0.0
+                        for di in np.flatnonzero(d_m):
+                            rnd_list[s_i][di] = envs[s_i].snapshot_env_round(int(di))
+
+        # ---- Dual-Regime Awake-Only PackedSequence Update (Macro CE + Init KL Preservation, vf_coef=0) ----
+        obs_flat = buf_obs.view(-1, V5_OBS_DIM)
+        z_flat = buf_z.view(-1, student.z_dim) if buf_z is not None else None
+        tm_flat = buf_tmask.view(-1, V5_NUM_TYPES)
+        ptrb_flat = buf_ptr_bits.view(-1)
+        candb_flat = buf_cand_bits.view(-1, 2)
+        mi_flat = buf_mids.view(-1)
+        at_flat = buf_at.view(-1)
+        a1_flat = buf_a1.view(-1)
+        is_m_flat = buf_is_macro.view(-1)
+        tpt_flat = buf_tp_type.view(-1, V5_NUM_TYPES)
+        tpp_flat = buf_tp_ptr.view(-1, 24)
+        tpc_flat = buf_tp_cand.view(-1, 128)
+
+        student.train()
+        ce_m_sum = kl_p_sum = 0.0
+        n_ce_mbs = n_kl_mbs = 0
+
+        for _ep in range(int(args.epochs)):
+            perm = np.random.permutation(N_tot)
+            for mb in range(n_mbs):
+                mb_idx = perm[mb * mb_envs : (mb + 1) * mb_envs].astype(np.int64)
+                n_seg, f_src_np, bs_np, isrc_np, idst_np = build_awake_packed_plan(
+                    buf_done_cpu, buf_awake_cpu, mb_idx
+                )
+                if n_seg == 0 or f_src_np.size == 0:
+                    continue
+
+                f_idx = torch.from_numpy(f_src_np).to(device)
+                bs_cpu = torch.from_numpy(bs_np)
+                isrc_t = torch.from_numpy(isrc_np).to(device) if isrc_np.size > 0 else None
+                idst_t = torch.from_numpy(idst_np).to(device) if idst_np.size > 0 else None
+
+                obs_p_priv = obs_flat.index_select(0, f_idx)
+                z_p = z_flat.index_select(0, f_idx) if z_flat is not None else None
+                if use_cuda:
+                    obs_p_act = apply_sim2real_obs_mask(obs_p_priv, s2r_inf)
+                    z_p_in = z_p
+                else:
+                    obs_p_act = apply_sim2real_obs_mask(obs_p_priv.float(), s2r_f32)
+                    z_p_in = z_p.float() if z_p is not None else None
+
+                ms_p = (
+                    (map_summaries_inf if use_cuda else map_summaries_f32).index_select(0, mi_flat.index_select(0, f_idx))
+                    if student.map_summary_dim > 0
+                    else None
+                )
+                h_in = torch.zeros((1, n_seg, student.gru_dim), dtype=amp_dtype, device=device)
+                if isrc_t is not None and idst_t is not None:
+                    h_in[0].index_copy_(0, idst_t, hs_init[0].index_select(0, isrc_t))
+
+                opt_actor.zero_grad(set_to_none=True)
+                t_logits, h_out = student.forward_actor_packed(
+                    obs_p_act, bs_cpu, h_in if use_cuda else h_in.float(),
+                    z_packed=z_p_in, use_bf16=use_cuda, map_summary=ms_p,
+                )
+
+                tm_p = tm_flat.index_select(0, f_idx)
+                at_p = at_flat.index_select(0, f_idx)
+                a1_p = a1_flat.index_select(0, f_idx)
+                is_m = is_m_flat.index_select(0, f_idx)
+                m_loc = torch.nonzero(is_m, as_tuple=False).squeeze(-1)
+                p_loc = torch.nonzero(~is_m, as_tuple=False).squeeze(-1)
+
+                need_pl = bool(((at_p >= 3) & (at_p <= 5)).any().item())
+                o_static = None
+                if need_pl:
+                    with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                        o_static = student.encode_oracle_static_keys(cand_feats_inf if use_cuda else cand_feats_f32)
+
+                ce_macro = torch.zeros((), dtype=torch.float32, device=device)
+                if m_loc.numel() > 0:
+                    at_m = at_p.index_select(0, m_loc)
+                    ce_tok = _masked_ce_per_row(
+                        t_logits.index_select(0, m_loc), at_m, tm_p.index_select(0, m_loc)
+                    )
+                    # Macro pointer CE
+                    mp_sub = torch.nonzero(
+                        (at_m >= V5_PTR_TYPE_START) & (at_m < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES),
+                        as_tuple=False,
+                    ).squeeze(-1)
+                    if mp_sub.numel() > 0:
+                        mp_loc = m_loc.index_select(0, mp_sub)
+                        f_mp = f_idx.index_select(0, mp_loc)
+                        verbs = at_p.index_select(0, mp_loc) - V5_PTR_TYPE_START
+                        p_mask = unpack_u32_bits_24(ptrb_flat.index_select(0, f_mp), bit_masks_24)
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            p_logits = student.tower_ptr_logits(
+                                h_out.index_select(0, mp_loc), obs_p_act.index_select(0, mp_loc), verbs
+                            )
+                        ce_p = _masked_ce_per_row(p_logits, a1_p.index_select(0, mp_loc), p_mask)
+                        ce_tok = ce_tok.index_add(0, mp_sub, float(args.ptr_coef) * ce_p)
+                    # Macro placement CE
+                    ml_sub = torch.nonzero((at_m >= 3) & (at_m <= 5), as_tuple=False).squeeze(-1)
+                    if ml_sub.numel() > 0 and o_static is not None:
+                        ml_loc = m_loc.index_select(0, ml_sub)
+                        f_ml = f_idx.index_select(0, ml_loc)
+                        slots = at_p.index_select(0, ml_loc) - 3
+                        mids_s = mi_flat.index_select(0, f_ml)
+                        cmask = unpack_u64_bits_128(candb_flat.index_select(0, f_ml), bit_masks_64)
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            o_logits = student.oracle_place_logits(
+                                h_out.index_select(0, ml_loc), obs_p_act.index_select(0, ml_loc),
+                                slots, mids_s, o_static, cand_xy_g,
+                            )
+                        ce_c = _masked_ce_per_row(o_logits, a1_p.index_select(0, ml_loc), cmask)
+                        ce_tok = ce_tok.index_add(0, ml_sub, float(args.cand_coef) * ce_c)
+
+                    is_boost = (at_m.unsqueeze(1) == boost_types_g.unsqueeze(0)).any(dim=1)
+                    w_m = torch.where(is_boost, torch.full_like(ce_tok, macro_boost), torch.ones_like(ce_tok))
+                    ce_macro = (ce_tok * w_m).sum() / w_m.sum().clamp_min(1.0)
+                    ce_m_sum += float(ce_macro.item())
+                    n_ce_mbs += 1
+
+                kl_preserve = torch.zeros((), dtype=torch.float32, device=device)
+                if p_loc.numel() > 0 and preserve_kl_coef > 0.0:
+                    f_pr = f_idx.index_select(0, p_loc)
+                    kl_t = _masked_kl_forward(
+                        t_logits.index_select(0, p_loc),
+                        tpt_flat.index_select(0, f_pr),
+                        tm_p.index_select(0, p_loc),
+                    ).mean()
+                    at_pr = at_p.index_select(0, p_loc)
+                    kl_ptr = torch.zeros((), dtype=torch.float32, device=device)
+                    pp_sub = torch.nonzero(
+                        (at_pr >= V5_PTR_TYPE_START) & (at_pr < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES),
+                        as_tuple=False,
+                    ).squeeze(-1)
+                    if pp_sub.numel() > 0:
+                        pp_loc = p_loc.index_select(0, pp_sub)
+                        f_pp = f_idx.index_select(0, pp_loc)
+                        verbs = at_p.index_select(0, pp_loc) - V5_PTR_TYPE_START
+                        p_mask = unpack_u32_bits_24(ptrb_flat.index_select(0, f_pp), bit_masks_24)
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            p_logits = student.tower_ptr_logits(
+                                h_out.index_select(0, pp_loc), obs_p_act.index_select(0, pp_loc), verbs
+                            )
+                        kl_ptr = _masked_kl_forward(p_logits, tpp_flat.index_select(0, f_pp), p_mask).mean()
+                    kl_cand = torch.zeros((), dtype=torch.float32, device=device)
+                    pl_sub = torch.nonzero((at_pr >= 3) & (at_pr <= 5), as_tuple=False).squeeze(-1)
+                    if pl_sub.numel() > 0 and o_static is not None:
+                        pl_loc = p_loc.index_select(0, pl_sub)
+                        f_pl = f_idx.index_select(0, pl_loc)
+                        slots = at_p.index_select(0, pl_loc) - 3
+                        mids_s = mi_flat.index_select(0, f_pl)
+                        cmask = unpack_u64_bits_128(candb_flat.index_select(0, f_pl), bit_masks_64)
+                        with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_cuda):
+                            o_logits = student.oracle_place_logits(
+                                h_out.index_select(0, pl_loc), obs_p_act.index_select(0, pl_loc),
+                                slots, mids_s, o_static, cand_xy_g,
+                            )
+                        kl_cand = _masked_kl_forward(o_logits, tpc_flat.index_select(0, f_pl), cmask).mean()
+                    kl_preserve = kl_t + float(args.ptr_coef) * kl_ptr + float(args.cand_coef) * kl_cand
+                    kl_p_sum += float(kl_preserve.item())
+                    n_kl_mbs += 1
+
+                loss = ce_macro + preserve_kl_coef * kl_preserve
+                if loss.requires_grad:
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(actor_params, float(args.max_grad_norm))
+                    opt_actor.step()
+
+        ce_avg = (ce_m_sum / n_ce_mbs) if n_ce_mbs > 0 else 0.0
+        kl_avg = (kl_p_sum / n_kl_mbs) if n_kl_mbs > 0 else 0.0
+        avg_rnd = (rnd_sum / max(rnd_cnt, 1))
+        rec = {
+            "iter": it,
+            "stu_prob": round(stu_prob, 3),
+            "ce_macro": ce_avg,
+            "kl_preserve": kl_avg,
+            "total_loss": ce_avg + preserve_kl_coef * kl_avg,
+            "n_macro_steps": int(n_macro_steps),
+            "n_brf_labels": int(n_brf_labels),
+            "n_gz_labels": int(n_gz_labels),
+            "n_ace_labels": int(n_ace_labels),
+            "avg_round": round(avg_rnd, 2),
+        }
+        history.append(rec)
+        if it == 1 or it % max(1, int(args.log_every)) == 0 or it == int(args.iters):
+            el = time.perf_counter() - t0
+            print(
+                f"[V5-DISTILL-DFAREF {it:3d}/{args.iters}] ({el:5.1f}s) stu_p={stu_prob:.2f} | "
+                f"ce_macro={ce_avg:.4f} kl_preserve={kl_avg:.4f} | "
+                f"macro_steps={n_macro_steps} brf={n_brf_labels} gz={n_gz_labels} ace={n_ace_labels} | "
+                f"avg_round={avg_rnd:.2f}",
+                flush=True,
+            )
+
+    save_v5_checkpoint(
+        str(args.out),
+        student,
+        opt_actor,
+        None,
+        int(init_ck.get("update", 0)),
+        int(init_ck.get("total_steps", 0)),
+        sim_hash_val,
+        extra={
+            "tag": args.tag or "v5_dfa_ref_macro_seed",
+            "sim2real": bool(args.sim2real),
+            "forbid_farm": forbid_farm,
+            "disable_reserve": disable_reserve,
+            "wait1_only": wait1_only,
+            "strategy_z": z_role,
+            "dfa_ref_teacher": True,
+            "macro_min_round": macro_min_round,
+            "macro_map_paths": macro_maps,
+            "preserve_map_paths": preserve_maps,
+            "distill_iters": int(args.iters),
+        },
+    )
+    print(f"[V5-DISTILL-DFAREF DONE] Saved -> {args.out} ({time.perf_counter() - t0:.1f}s)", flush=True)
+    return {"out": str(args.out), "history": history, "sim_hash": sim_hash_val}
+
+
+def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
+    """Runs online multi-teacher strategy-conditioned DAgger-KL distillation for V5 `oracle_ptr`."""
+    if bool(getattr(args, "dfa_ref_teacher", False)):
+        return _run_dfa_ref_distill(args)
+
+    torch.manual_seed(int(args.seed))
+    np.random.seed(int(args.seed))
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(int(args.seed))
+
+    device = torch.device("cuda" if (args.device != "cpu" and torch.cuda.is_available()) else "cpu")
+    use_cuda = device.type == "cuda"
+    amp_dtype = torch.bfloat16 if use_cuda else torch.float32
+    map_paths = _resolve_map_list(args.map_paths, args.data_dir)
 
     teacher_specs = _resolve_teacher_specs(args)
     expected_sim_hash = str(btdb_env.sim_hash(args.data_dir, map_paths))
@@ -253,31 +950,12 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
         max_upd = max(max_upd, int(ck.get("update", 0)))
         teachers.append((role, tm, ck, path.stem))
 
-    # Build FP32 student + BF16 rollout mirror
+    # Build FP32 student + BF16 rollout mirror (preserving decoupled_v1 + map_summary_dim)
     init_path = Path(args.init_from) if args.init_from else teacher_specs[0][1]
-    student, init_ck = load_v5_model(
-        str(init_path),
-        device,
-        expected_sim_hash=expected_sim_hash,
-        allow_hash_mismatch=allow_hash_mismatch,
+    student, init_ck = _load_student_with_overrides(
+        init_path, args, device, expected_sim_hash, allow_hash_mismatch
     )
-    if student.spatial_arch != "oracle_ptr":
-        raise ValueError(f"Student init {init_path} must be oracle_ptr, got {student.spatial_arch}")
-    student = student.to(device=device, dtype=torch.float32)
-
-    stu_inf = V5DFAGruPolicy(
-        obs_dim=student.obs_dim,
-        num_types=student.num_types,
-        spatial_arch="oracle_ptr",
-        z_dim=student.z_dim,
-        hidden=student.hidden,
-        gru_dim=student.gru_dim,
-        ptr_dim=student.ptr_dim,
-    ).to(device=device, dtype=amp_dtype).eval()
-    _sync_bf16_copy(student, stu_inf)
-    if use_cuda:
-        stu_inf.gru.flatten_parameters()
-        stu_inf.critic_gru.flatten_parameters()
+    stu_inf = _build_policy_mirror(student, device, amp_dtype)
 
     # Build diverse opponent slots per teacher (ProFarm=5, FarmAllOut=17, Grandmaster=21, NFM=9, NIV=14)
     opp_modes = [int(x) for x in str(args.opp_modes).split(",") if x.strip()]
@@ -295,6 +973,7 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
     N_tot = n_slots * ne
     T = int(args.rollout_steps)
 
+    wait1_only = bool(getattr(args, "wait1_only", True)) and (not bool(getattr(args, "enable_multi_wait", False)))
     envs = []
     for s_idx, (t_i, _, om) in enumerate(slot_specs):
         e = btdb_env.VecOffsideEnv(
@@ -303,6 +982,8 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
         )
         t_dr = bool(teachers[t_i][2].get("disable_reserve", disable_reserve))
         e.set_disable_reserve(disable_reserve or t_dr)
+        if hasattr(e, "set_wait1_only"):
+            e.set_wait1_only(wait1_only)
         envs.append(e)
     sim_hash_val = str(envs[0].sim_hash())
 
@@ -315,6 +996,11 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
     cand_feats_inf = torch.from_numpy(cf_np).to(device, dtype=amp_dtype)
     cand_feats_f32 = torch.from_numpy(cf_np).to(device, dtype=torch.float32)
     cand_xy_g = torch.from_numpy(cxy_np).to(device, dtype=torch.float32)
+    need_ms = (student.map_summary_dim > 0) or any(tm.map_summary_dim > 0 for (_, tm, _, _) in teachers)
+    map_summaries_f32 = (
+        build_cand_map_summary(cand_feats_f32).to(device, dtype=torch.float32) if need_ms else None
+    )
+    map_summaries_inf = map_summaries_f32.to(dtype=amp_dtype) if map_summaries_f32 is not None else None
 
     with torch.no_grad():
         teacher_ok = [tm.encode_oracle_static_keys(cand_feats_inf) for (_, tm, _, _) in teachers]
@@ -424,6 +1110,7 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     pmask_g = torch.from_numpy(pm_list[s_i].view(np.int32)).to(device)
                     cb_g = torch.from_numpy(cb_list[s_i].view(np.int64)).to(device)
                     mi_g = torch.from_numpy(mid_list[s_i]).to(device)
+                    ms_g = map_summaries_inf.index_select(0, mi_g) if map_summaries_inf is not None else None
                     aw_bool = aw_list[s_i] > 0
                     aw_g = torch.from_numpy(aw_bool).to(device)
 
@@ -431,7 +1118,7 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     stu_out = _teacher_step_full_targets(
                         stu_inf, o_act, o_priv, tmask_g, pmask_g, cb_g, mi_g, aw_g,
                         hs_list[s_i], hcs_list[s_i], z_stu_slot[s_i], stu_ok, cand_xy_g,
-                        bit_masks_64, bit_masks_24, temp=1.0, amp_dtype=amp_dtype,
+                        bit_masks_64, bit_masks_24, temp=1.0, amp_dtype=amp_dtype, map_summary=ms_g,
                     )
                     hs_list[s_i].copy_(stu_out["h"])
                     hcs_list[s_i].copy_(stu_out["hc"])
@@ -441,7 +1128,7 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     tea_out = _teacher_step_full_targets(
                         tm_pol, o_act, o_priv, tmask_g, pmask_g, cb_g, mi_g, aw_g,
                         ht_list[s_i], hct_list[s_i], z_tea_slot[s_i], teacher_ok[t_i], cand_xy_g,
-                        bit_masks_64, bit_masks_24, temp=float(args.temp), amp_dtype=amp_dtype,
+                        bit_masks_64, bit_masks_24, temp=float(args.temp), amp_dtype=amp_dtype, map_summary=ms_g,
                     )
                     ht_list[s_i].copy_(tea_out["h"])
                     hct_list[s_i].copy_(tea_out["hc"])
@@ -537,9 +1224,15 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
 
                 opt_actor.zero_grad(set_to_none=True)
                 opt_critic.zero_grad(set_to_none=True)
+                ms_p = (
+                    (map_summaries_inf if use_cuda else map_summaries_f32).index_select(0, mi_flat.index_select(0, f_idx))
+                    if student.map_summary_dim > 0
+                    else None
+                )
 
                 t_logits, h_out = student.forward_actor_packed(
-                    obs_p_act, bs_cpu, h_in if use_cuda else h_in.float(), z_packed=z_p_in, use_bf16=use_cuda
+                    obs_p_act, bs_cpu, h_in if use_cuda else h_in.float(),
+                    z_packed=z_p_in, use_bf16=use_cuda, map_summary=ms_p,
                 )
                 tm_p = tm_flat.index_select(0, f_idx)
                 tpt_p = tpt_flat.index_select(0, f_idx)
@@ -596,6 +1289,7 @@ def run_v5_distill(args: argparse.Namespace) -> Dict[str, Any]:
                     hc_in if use_cuda else hc_in.float(),
                     z_packed=z_p_in,
                     use_bf16=use_cuda,
+                    map_summary=ms_p,
                 )
                 tv_p = tval_flat.index_select(0, f_idx).clamp(0.0, 1.0)
                 vf_bce = F.binary_cross_entropy_with_logits(raw_v.float(), tv_p)
@@ -690,10 +1384,28 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--vf-coef", type=float, default=0.50)
     p.add_argument("--max-grad-norm", type=float, default=0.5)
     p.add_argument("--stu-prob-max", type=float, default=0.50)
+    p.add_argument("--stu-prob-start", type=float, default=0.0)
+    p.add_argument("--stu-prob-end", type=float, default=-1.0)
     p.add_argument("--temp", type=float, default=1.0)
     p.add_argument("--teacher-z-mode", choices=("role", "zero"), default="role")
+    p.add_argument("--strategy-z", choices=("uncond", "rush", "farm", "macro", "zero"), default="zero")
+    p.add_argument("--tower-encoder-mode", default="", help="Optional override ('' = infer from student checkpoint)")
+    p.add_argument("--map-summary-dim", type=int, default=-1, help="Optional override (-1 = infer from student checkpoint)")
+    # Dual-Regime R18+ Macro Warm-Seed (--dfa-ref-teacher)
+    p.add_argument("--dfa-ref-teacher", action="store_true", default=False, help="Enable dual-regime R18+ DfaReferenceBot macro warm-seed")
+    p.add_argument("--macro-map-paths", nargs="+", default=[], help="Macro map slugs/paths for --dfa-ref-teacher")
+    p.add_argument("--preserve-map-paths", nargs="+", default=[], help="Optional 24-map preservation slots (50/50 split)")
+    p.add_argument("--macro-min-round", type=int, default=18, help="Min round inclusive to apply DfaReferenceBot CE loss")
+    p.add_argument("--macro-nonwait-boost", type=float, default=3.0, help="Upweight PlaceFarm/PlaceAce/UpgradeP1/UpgradeP2/Ability CE")
+    p.add_argument("--rush-lock-round", type=int, default=25, help="Bot rush-lock unlock round on macro envs (0=off)")
+    p.add_argument("--fork-archive", default="", help="Optional .btdbarch replay-fork archive for macro envs")
+    p.add_argument("--fork-prob", type=float, default=0.50, help="Fork probability on macro envs when --fork-archive is set")
+    p.add_argument("--fork-match-map", action="store_true", default=False, help="Enforce strict map_slug matching on macro forks")
+    p.add_argument("--preserve-kl-coef", type=float, default=1.0, help="Forward KL(pi_init || pi_student) preservation weight")
     p.add_argument("--sim2real", action="store_true", default=True)
     p.add_argument("--forbid-farm", action="store_true")
+    p.add_argument("--wait1-only", action="store_true", default=True)
+    p.add_argument("--enable-multi-wait", action="store_true")
     p.add_argument("--disable-reserve", action="store_true", default=True)
     p.add_argument("--enable-reserve", action="store_true")
     p.add_argument("--allow-hash-mismatch", action="store_true")

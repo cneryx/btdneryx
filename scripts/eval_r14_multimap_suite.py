@@ -110,9 +110,12 @@ from scripts.build_fork_archive import load_fork_archive
 from scripts.eval_v5_scoreboard import (
     BOT_MODE_REGISTRY,
     DEFAULT_BOT_POOL,
+    _V5OracleSingleGraphRunner,
     _compute_live_oracle_bits_from_obs,
+    _decode_bf16_u16_to_f32,
     _load_v5_for_eval,
     _oracle_actions_to_resunet_coords,
+    _pin_np,
     parse_ckpt_z_spec,
     two_proportion_z,
     wilson_ci,
@@ -835,6 +838,159 @@ def load_ensemble_from_payoff_json(
 # Core Vectorized Evaluators (Bot P0, Mirrored V4 H2H, Mirrored Forks)
 # =============================================================================
 
+_U64_MASK = 0xFFFFFFFFFFFFFFFF
+
+
+def _vec_slot_seed(env_seed: int, slot_idx: int) -> int:
+    """
+    Exact Python mirror of `VecOffsideEnv` per-slot SplitMix64 seed derivation
+    (`crates/btdb-py/src/lib.rs`, `VecOffsideEnv::new` / `set_seed`).
+    """
+    s = int(env_seed) & _U64_MASK
+    idx = int(slot_idx) & _U64_MASK
+    if s == 0:
+        return (idx + 1) & _U64_MASK
+    z = ((s * 0x9E3779B97F4A7C15) + (idx + 1)) & _U64_MASK
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _U64_MASK
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _U64_MASK
+    return (z ^ (z >> 31)) & _U64_MASK
+
+
+def _decode_own_tower_telemetry_cpu(
+    obs_np: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Zero-GPU-sync CPU decode of own-tower type flags and upgrade tiers from bf16-encoded `obs_np`.
+    Bit-exact with GPU `obs_priv_g[:, OWN_TOWERS_START:OWN_TOWERS_END].float().cpu().numpy()`.
+    """
+    eff_batch = int(obs_np.shape[0])
+    tw_u16 = obs_np[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM)
+    present_np = _decode_bf16_u16_to_f32(tw_u16[..., 0]) > 0.5
+    cur_is_dart = present_np & (_decode_bf16_u16_to_f32(tw_u16[..., 1]) > 0.5)
+    cur_is_farm = present_np & (_decode_bf16_u16_to_f32(tw_u16[..., 2]) > 0.5)
+    cur_is_ace = present_np & (_decode_bf16_u16_to_f32(tw_u16[..., 3]) > 0.5)
+    cur_p1 = np.rint(_decode_bf16_u16_to_f32(tw_u16[..., 6]) * 4.0).astype(np.int32)
+    cur_p2 = np.rint(_decode_bf16_u16_to_f32(tw_u16[..., 7]) * 4.0).astype(np.int32)
+    return cur_is_dart, cur_is_farm, cur_is_ace, cur_p1, cur_p2
+
+
+def _maybe_build_single_oracle_graph_runner(
+    subject: PolicySubject,
+    ctx: SubjectBatchContext,
+    *,
+    batch_size: int,
+    place_mode: str,
+    use_cuda_graph: bool,
+    device: torch.device,
+    amp_dtype: torch.dtype,
+    sim2real_mask: Optional[torch.Tensor],
+    greedy: bool,
+) -> Optional[_V5OracleSingleGraphRunner]:
+    """
+    Builds a static CUDA Graph runner for single-member `oracle_ptr` subjects on CUDA,
+    falling back gracefully to eager inference on CPU, ensembles, `resunet_micro`, or `RuntimeError`.
+    """
+    if (
+        not bool(use_cuda_graph)
+        or device.type != "cuda"
+        or place_mode != "oracle_ptr"
+        or subject.is_ensemble
+        or len(subject.members) != 1
+    ):
+        return None
+    mem = subject.members[0]
+    if getattr(mem.model, "spatial_arch", "") != "oracle_ptr":
+        return None
+    strat_z = str(mem.meta.get("strategy_z", ""))
+    z_gpu = (
+        make_strategy_z_tensor(
+            strat_z, int(batch_size), int(getattr(mem.model, "z_dim", 0)), device, amp_dtype
+        )
+        if strat_z
+        else None
+    )
+    try:
+        return _V5OracleSingleGraphRunner(
+            mem.model,
+            batch_size=int(batch_size),
+            device=device,
+            amp_dtype=amp_dtype,
+            sim2real_mask=sim2real_mask,
+            oracle_static_keys=ctx.oracle_keys[0],
+            oracle_cand_xy=ctx.cand_xy_g,
+            map_summaries=ctx.map_summaries_g,
+            bit_masks_64=ctx.bit_masks_64,
+            bit_masks_24=ctx.bit_masks_24,
+            z_gpu=z_gpu,
+            greedy=bool(greedy),
+            forbid_farm=bool(mem.meta.get("forbid_farm", False)),
+            disable_reserve=bool(mem.meta.get("disable_reserve", False)),
+            wait1_only=bool(mem.meta.get("wait1_only", False)),
+            track_r14_pf_prob=False,
+        )
+    except RuntimeError as exc:
+        _log(f"[WARN] CUDA Graph capture failed ({exc}); falling back to eager inference.")
+        return None
+
+
+def _summarize_single_map_bot_result(
+    subject: PolicySubject,
+    *,
+    bot_mode: int,
+    seed: int,
+    n_boot: int,
+    outcomes: np.ndarray,
+    rounds: np.ndarray,
+    all_member_idx: np.ndarray,
+    max_farms: np.ndarray,
+    max_20: np.ndarray,
+    peak_30_plus: np.ndarray,
+    peak_42_brf: np.ndarray,
+    brf_40_plus: np.ndarray,
+    has_ace: np.ndarray,
+    gz_per_g_arr: np.ndarray,
+    smfc_per_g_arr: np.ndarray,
+    upg_farm_p1: np.ndarray,
+) -> Dict[str, Any]:
+    """Builds the canonical per-map bot summary dictionary + `_raw_*` telemetry arrays."""
+    base = summarize_wdl_scores(outcomes, n_boot=n_boot, boot_seed=int(seed) + int(bot_mode) * 31)
+    r_f = rounds.astype(np.float64)
+    out: Dict[str, Any] = {
+        "seat": "P0",
+        **base,
+        "avg_round": round(float(r_f.mean()) if r_f.size > 0 else 0.0, 2),
+        "r18_pct": round(100.0 * float((r_f >= 18.0).mean()) if r_f.size > 0 else 0.0, 2),
+        "r20_pct": round(100.0 * float((r_f >= 20.0).mean()) if r_f.size > 0 else 0.0, 2),
+        "r25_pct": round(100.0 * float((r_f >= 25.0).mean()) if r_f.size > 0 else 0.0, 2),
+        "farm_pct": round(100.0 * float((max_farms >= 1).mean()) if max_farms.size > 0 else 0.0, 2),
+        "max_farms": round(float(max_farms.mean()) if max_farms.size > 0 else 0.0, 3),
+        "max_20": round(float(max_20.mean()) if max_20.size > 0 else 0.0, 3),
+        "peak_30_plus": round(float(peak_30_plus.mean()) if peak_30_plus.size > 0 else 0.0, 3),
+        "peak_42_brf": round(float(peak_42_brf.mean()) if peak_42_brf.size > 0 else 0.0, 3),
+        "brf_40_plus": round(float(brf_40_plus.mean()) if brf_40_plus.size > 0 else 0.0, 3),
+        "ace_pct": round(100.0 * float(has_ace.mean()) if has_ace.size > 0 else 0.0, 2),
+        "gz_per_game": round(float(gz_per_g_arr.mean()) if gz_per_g_arr.size > 0 else 0.0, 3),
+        "smfc_per_game": round(float(smfc_per_g_arr.mean()) if smfc_per_g_arr.size > 0 else 0.0, 3),
+        "upg_farm_p1": round(float(upg_farm_p1.mean()) if upg_farm_p1.size > 0 else 0.0, 3),
+        "_raw_outcomes": outcomes,
+        "_raw_rounds": rounds,
+        "_raw_member_idx": all_member_idx,
+        "_raw_max_farms": max_farms,
+        "_raw_max_20": max_20,
+        "_raw_peak_30_plus": peak_30_plus,
+        "_raw_peak_42_brf": peak_42_brf,
+        "_raw_brf_40_plus": brf_40_plus,
+        "_raw_has_ace": has_ace,
+        "_raw_gz": gz_per_g_arr,
+        "_raw_smfc": smfc_per_g_arr,
+        "_raw_upg_farm_p1": upg_farm_p1,
+    }
+    pm = summarize_ensemble_members(subject, all_member_idx, outcomes, rounds=rounds)
+    if pm is not None:
+        out["per_member"] = pm
+    return out
+
+
 @torch.no_grad()
 def eval_subject_vs_bot_single_map(
     subject: PolicySubject,
@@ -852,14 +1008,18 @@ def eval_subject_vs_bot_single_map(
     amp_dtype: torch.dtype,
     seed: int,
     n_boot: int,
+    use_cuda_graph: bool = True,
 ) -> Dict[str, Any]:
     """
     Runs `n_games` with `subject` as P0 vs native Rust scripted bot (`bot_mode`) as P1.
     Explicitly labeled `seat="P0"`. For ensembles, samples an active member independently per game.
+    Uses zero-GPU-sync CPU bf16 tower telemetry decoding, pinned host buffers, and static CUDA Graph
+    inference (`_V5OracleSingleGraphRunner`) for single-member `oracle_ptr` subjects on CUDA.
     """
     eff_batch = max(1, min(int(batch_size), int(n_games)))
     place_mode = subject.env_place_mode
-    env_seed = (int(seed) * 1000003 + int(bot_mode) * 97 + 1) & 0xFFFFFFFFFFFFFFFF
+    use_cuda = device.type == "cuda"
+    env_seed = (int(seed) * 1000003 + int(bot_mode) * 97 + 1) & _U64_MASK
     env = btdb_env.VecOffsideEnv(
         data_dir, eff_batch, frame_skip, max_ticks, bot_mode, 0.0, False, [map_path], 0, True, False, env_seed
     )
@@ -873,18 +1033,37 @@ def eval_subject_vs_bot_single_map(
     bm16 = _make_bit_masks_16(device)
     ctx = SubjectBatchContext(subject, env, place_mode, device, amp_dtype, bm64, bm24, bm16)
 
-    obs_np = np.empty((eff_batch, V5_OBS_DIM), dtype=np.uint16)
-    tm_np = np.empty((eff_batch, V5_NUM_TYPES), dtype=np.bool_)
-    pm_np = np.empty((eff_batch, V5_NUM_PTR_TYPES), dtype=np.uint32)
-    cand_np = np.empty((eff_batch, 3, 2), dtype=np.uint64) if place_mode == "oracle_ptr" else None
-    cb_np = np.empty((eff_batch, 3, SPATIAL_WORDS), dtype=np.uint64) if place_mode == "resunet_micro" else None
+    obs_pin, obs_np = _pin_np((eff_batch, V5_OBS_DIM), torch.bfloat16, use_cuda, np.uint16)
+    tm_pin, tm_np = _pin_np((eff_batch, V5_NUM_TYPES), torch.bool, use_cuda)
+    pm_pin, pm_np = _pin_np((eff_batch, V5_NUM_PTR_TYPES), torch.int32, use_cuda, np.uint32)
+    if place_mode == "oracle_ptr":
+        pb_pin, cand_np = _pin_np((eff_batch, 3, 2), torch.int64, use_cuda, np.uint64)
+        cb_np = None
+    else:
+        pb_pin, cb_np = _pin_np((eff_batch, 3, SPATIAL_WORDS), torch.int64, use_cuda, np.uint64)
+        cand_np = None
     rew_np = np.empty((eff_batch,), dtype=np.float32)
     done_np = np.empty((eff_batch,), dtype=np.float32)
     rnd_np = np.empty((eff_batch,), dtype=np.int32)
     win_np = np.empty((eff_batch,), dtype=np.int32)
-    aw_np = np.ones((eff_batch,), dtype=np.uint8)
+    aw_pin, aw_np = _pin_np((eff_batch,), torch.uint8, use_cuda)
+    aw_np.fill(1)
     dt_np = np.ones((eff_batch,), dtype=np.uint8)
-    mids_np = np.empty((eff_batch,), dtype=np.int64)
+    mids_pin, mids_np = _pin_np((eff_batch,), torch.int64, use_cuda)
+    rst_pin, rst_np = _pin_np((eff_batch,), torch.bool, use_cuda)
+    rst_np.fill(False)
+
+    cg_runner = _maybe_build_single_oracle_graph_runner(
+        subject,
+        ctx,
+        batch_size=eff_batch,
+        place_mode=place_mode,
+        use_cuda_graph=use_cuda_graph,
+        device=device,
+        amp_dtype=amp_dtype,
+        sim2real_mask=sim2real_mask,
+        greedy=greedy,
+    )
 
     rng_ens = np.random.default_rng((int(seed) ^ (int(bot_mode) * 0x9E3779B1)) & 0xFFFFFFFF)
     all_member_idx = subject.sample_member_indices(int(n_games), rng_ens)
@@ -907,7 +1086,7 @@ def eval_subject_vs_bot_single_map(
         take = min(eff_batch, int(n_games) - cursor)
         slot_mem = np.zeros((eff_batch,), dtype=np.int32)
         slot_mem[:take] = all_member_idx[cursor : cursor + take]
-        bstate = ctx.init_batch_state(slot_mem)
+        bstate = ctx.init_batch_state(slot_mem) if cg_runner is None else None
 
         env.reset_v5_into_bf16(
             obs_np,
@@ -919,6 +1098,10 @@ def eval_subject_vs_bot_single_map(
             map_ids=mids_np,
         )
         aw_np.fill(1)
+        rst_np.fill(False)
+        if cg_runner is not None:
+            cg_runner.reset_state()
+
         finished = np.zeros(eff_batch, dtype=bool)
         if take < eff_batch:
             finished[take:] = True
@@ -941,24 +1124,10 @@ def eval_subject_vs_bot_single_map(
         for _ in range(max_steps):
             if finished.all():
                 break
-            obs_priv_g = torch.from_numpy(obs_np).view(torch.bfloat16).to(device, dtype=amp_dtype, non_blocking=True)
-            obs_act_g = apply_v5_sim2real(obs_priv_g, sim2real_mask)
-            tm_g = torch.from_numpy(tm_np).to(device, non_blocking=True)
-            pm_g = torch.from_numpy(pm_np.view(np.int32)).to(device, non_blocking=True)
-            pb_src = cand_np if place_mode == "oracle_ptr" else cb_np
-            pb_g = torch.from_numpy(pb_src.view(np.int64)).to(device, non_blocking=True)
-            mi_g = torch.from_numpy(mids_np).to(device, non_blocking=True)
             aw_bool = aw_np > 0
-            aw_g = torch.from_numpy(aw_bool).to(device, non_blocking=True)
 
-            # Live simultaneous farm, BRF, Ace, GZ & SMFC tracking from own towers slice
-            tw = obs_priv_g[:, OWN_TOWERS_START:OWN_TOWERS_END].view(eff_batch, NUM_TOWER_SLOTS, TOWER_FEAT_DIM).float()
-            present_np = (tw[..., 0] > 0.5).cpu().numpy()
-            cur_is_dart = present_np & (tw[..., 1] > 0.5).cpu().numpy()
-            cur_is_farm = present_np & (tw[..., 2] > 0.5).cpu().numpy()
-            cur_is_ace = present_np & (tw[..., 3] > 0.5).cpu().numpy()
-            cur_p1 = torch.round(tw[..., 6] * 4.0).to(torch.int32).cpu().numpy()
-            cur_p2 = torch.round(tw[..., 7] * 4.0).to(torch.int32).cpu().numpy()
+            # Live simultaneous farm, BRF, Ace, GZ & SMFC tracking directly from CPU obs_np (zero GPU sync!)
+            cur_is_dart, cur_is_farm, cur_is_ace, cur_p1, cur_p2 = _decode_own_tower_telemetry_cpu(obs_np)
             active = ~finished
             np.maximum(c_max_farms, cur_is_farm.sum(axis=1).astype(np.int32) * active, out=c_max_farms)
             np.maximum(
@@ -1001,21 +1170,34 @@ def eval_subject_vs_bot_single_map(
             prev_p1 = cur_p1
             has_prev |= active
 
-            at_np, a1_np, a2_np = ctx.act(
-                bstate,
-                env,
-                0,
-                obs_priv_g,
-                obs_act_g,
-                tm_g,
-                pm_g,
-                pb_g,
-                mi_g,
-                mids_np,
-                aw_bool,
-                aw_g,
-                greedy,
-            )
+            if cg_runner is not None:
+                at_np, a1_np, a2_np = cg_runner.step(
+                    obs_pin, tm_pin, pm_pin, pb_pin, mids_pin, aw_pin, rst_pin
+                )
+            else:
+                assert bstate is not None
+                obs_priv_g = obs_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+                obs_act_g = apply_v5_sim2real(obs_priv_g, sim2real_mask)
+                tm_g = tm_pin.to(device, non_blocking=use_cuda)
+                pm_g = pm_pin.to(device, non_blocking=use_cuda)
+                pb_g = pb_pin.to(device, non_blocking=use_cuda)
+                mi_g = mids_pin.to(device, non_blocking=use_cuda)
+                aw_g = aw_pin.to(device, non_blocking=use_cuda) > 0
+                at_np, a1_np, a2_np = ctx.act(
+                    bstate,
+                    env,
+                    0,
+                    obs_priv_g,
+                    obs_act_g,
+                    tm_g,
+                    pm_g,
+                    pb_g,
+                    mi_g,
+                    mids_np,
+                    aw_bool,
+                    aw_g,
+                    greedy,
+                )
 
             direct_u1 = np.zeros(eff_batch, dtype=np.int32)
             u1_idx = np.flatnonzero(active & aw_bool & (at_np == ACT_UPGRADE_P1))
@@ -1055,6 +1237,8 @@ def eval_subject_vs_bot_single_map(
             )
 
             done_mask = done_np > 0.5
+            if cg_runner is not None:
+                rst_np[:] = done_mask
             if done_mask.any():
                 just_done = done_mask & (~finished)
                 for i in np.flatnonzero(just_done):
@@ -1074,46 +1258,354 @@ def eval_subject_vs_bot_single_map(
                     gz_per_g_arr[g_idx] = int(max(c_gz_ab[i], c_max_04_ace[i]))
                     smfc_per_g_arr[g_idx] = int(max(c_smfc_ab[i], c_max_x4_dart[i]))
                     upg_farm_p1[g_idx] = int(c_upg_fp1[i])
-                ctx.reset_done_hidden(bstate, done_mask)
+                if cg_runner is None:
+                    assert bstate is not None
+                    ctx.reset_done_hidden(bstate, done_mask)
 
         cursor += take
 
-    base = summarize_wdl_scores(outcomes, n_boot=n_boot, boot_seed=int(seed) + int(bot_mode) * 31)
-    r_f = rounds.astype(np.float64)
-    out: Dict[str, Any] = {
-        "seat": "P0",
-        **base,
-        "avg_round": round(float(r_f.mean()) if r_f.size > 0 else 0.0, 2),
-        "r18_pct": round(100.0 * float((r_f >= 18.0).mean()) if r_f.size > 0 else 0.0, 2),
-        "r20_pct": round(100.0 * float((r_f >= 20.0).mean()) if r_f.size > 0 else 0.0, 2),
-        "r25_pct": round(100.0 * float((r_f >= 25.0).mean()) if r_f.size > 0 else 0.0, 2),
-        "farm_pct": round(100.0 * float((max_farms >= 1).mean()) if max_farms.size > 0 else 0.0, 2),
-        "max_farms": round(float(max_farms.mean()) if max_farms.size > 0 else 0.0, 3),
-        "max_20": round(float(max_20.mean()) if max_20.size > 0 else 0.0, 3),
-        "peak_30_plus": round(float(peak_30_plus.mean()) if peak_30_plus.size > 0 else 0.0, 3),
-        "peak_42_brf": round(float(peak_42_brf.mean()) if peak_42_brf.size > 0 else 0.0, 3),
-        "brf_40_plus": round(float(brf_40_plus.mean()) if brf_40_plus.size > 0 else 0.0, 3),
-        "ace_pct": round(100.0 * float(has_ace.mean()) if has_ace.size > 0 else 0.0, 2),
-        "gz_per_game": round(float(gz_per_g_arr.mean()) if gz_per_g_arr.size > 0 else 0.0, 3),
-        "smfc_per_game": round(float(smfc_per_g_arr.mean()) if smfc_per_g_arr.size > 0 else 0.0, 3),
-        "upg_farm_p1": round(float(upg_farm_p1.mean()) if upg_farm_p1.size > 0 else 0.0, 3),
-        "_raw_outcomes": outcomes,
-        "_raw_rounds": rounds,
-        "_raw_member_idx": all_member_idx,
-        "_raw_max_farms": max_farms,
-        "_raw_max_20": max_20,
-        "_raw_peak_30_plus": peak_30_plus,
-        "_raw_peak_42_brf": peak_42_brf,
-        "_raw_brf_40_plus": brf_40_plus,
-        "_raw_has_ace": has_ace,
-        "_raw_gz": gz_per_g_arr,
-        "_raw_smfc": smfc_per_g_arr,
-        "_raw_upg_farm_p1": upg_farm_p1,
-    }
-    pm = summarize_ensemble_members(subject, all_member_idx, outcomes, rounds=rounds)
-    if pm is not None:
-        out["per_member"] = pm
-    return out
+    if cg_runner is not None:
+        del cg_runner
+
+    return _summarize_single_map_bot_result(
+        subject,
+        bot_mode=bot_mode,
+        seed=seed,
+        n_boot=n_boot,
+        outcomes=outcomes,
+        rounds=rounds,
+        all_member_idx=all_member_idx,
+        max_farms=max_farms,
+        max_20=max_20,
+        peak_30_plus=peak_30_plus,
+        peak_42_brf=peak_42_brf,
+        brf_40_plus=brf_40_plus,
+        has_ace=has_ace,
+        gz_per_g_arr=gz_per_g_arr,
+        smfc_per_g_arr=smfc_per_g_arr,
+        upg_farm_p1=upg_farm_p1,
+    )
+
+
+@torch.no_grad()
+def eval_subject_vs_bot_multimap_chunk(
+    subject: PolicySubject,
+    *,
+    data_dir: str,
+    map_paths: Sequence[str],
+    seeds_per_map: Sequence[int],
+    bot_mode: int,
+    games_per_map: int,
+    frame_skip: int,
+    max_ticks: int,
+    greedy: bool,
+    sim2real_mask: Optional[torch.Tensor],
+    device: torch.device,
+    amp_dtype: torch.dtype,
+    n_boot: int,
+    use_cuda_graph: bool = True,
+) -> List[Dict[str, Any]]:
+    """
+    Evaluates a chunk of `M_chunk` maps concurrently in a single `VecOffsideEnv` of size
+    `eff_batch = M_chunk * games_per_map` for a single-member `oracle_ptr` subject.
+
+    Preserves 100% exact per-slot RNG / scripted-bot seed parity with serial single-map
+    `eval_subject_vs_bot_single_map`: slot `i = g * M_chunk + m` plays strictly 1 game on
+    `map_paths[m]` seeded identically to slot `g` of `VecOffsideEnv(..., [map_paths[m]], seed=env_seed_m)`
+    via `env.reseed_env_opponents(slot_seeds)` prior to `reset_v5_into_bf16(...)`.
+    """
+    m_chunk = len(map_paths)
+    g_per_map = int(games_per_map)
+    if m_chunk == 0:
+        return []
+    if len(seeds_per_map) != m_chunk:
+        raise ValueError(f"seeds_per_map length ({len(seeds_per_map)}) != map_paths length ({m_chunk})")
+
+    eff_batch = m_chunk * g_per_map
+    place_mode = subject.env_place_mode
+    use_cuda = device.type == "cuda"
+
+    env_seeds = [(int(s) * 1000003 + int(bot_mode) * 97 + 1) & _U64_MASK for s in seeds_per_map]
+    env = btdb_env.VecOffsideEnv(
+        data_dir,
+        eff_batch,
+        frame_skip,
+        max_ticks,
+        bot_mode,
+        0.0,
+        False,
+        list(map_paths),
+        0,
+        True,
+        False,
+        env_seeds[0],
+    )
+    if subject.all_disable_reserve:
+        env.set_disable_reserve(True)
+    if subject.all_wait1_only:
+        env.set_wait1_only(True)
+
+    # Exact 1-to-1 per-slot seed mapping: slot i = g * M_chunk + m has map_idx == m and game == g
+    slot_seeds = [0] * eff_batch
+    for g in range(g_per_map):
+        base_i = g * m_chunk
+        for m in range(m_chunk):
+            slot_seeds[base_i + m] = _vec_slot_seed(env_seeds[m], g)
+    env.reseed_env_opponents(slot_seeds)
+
+    bm64 = _make_bit_masks_64(device)
+    bm24 = _make_bit_masks_24(device)
+    bm16 = _make_bit_masks_16(device)
+    ctx = SubjectBatchContext(subject, env, place_mode, device, amp_dtype, bm64, bm24, bm16)
+
+    obs_pin, obs_np = _pin_np((eff_batch, V5_OBS_DIM), torch.bfloat16, use_cuda, np.uint16)
+    tm_pin, tm_np = _pin_np((eff_batch, V5_NUM_TYPES), torch.bool, use_cuda)
+    pm_pin, pm_np = _pin_np((eff_batch, V5_NUM_PTR_TYPES), torch.int32, use_cuda, np.uint32)
+    if place_mode == "oracle_ptr":
+        pb_pin, cand_np = _pin_np((eff_batch, 3, 2), torch.int64, use_cuda, np.uint64)
+        cb_np = None
+    else:
+        pb_pin, cb_np = _pin_np((eff_batch, 3, SPATIAL_WORDS), torch.int64, use_cuda, np.uint64)
+        cand_np = None
+    rew_np = np.empty((eff_batch,), dtype=np.float32)
+    done_np = np.empty((eff_batch,), dtype=np.float32)
+    rnd_np = np.empty((eff_batch,), dtype=np.int32)
+    win_np = np.empty((eff_batch,), dtype=np.int32)
+    aw_pin, aw_np = _pin_np((eff_batch,), torch.uint8, use_cuda)
+    aw_np.fill(1)
+    dt_np = np.ones((eff_batch,), dtype=np.uint8)
+    mids_pin, mids_np = _pin_np((eff_batch,), torch.int64, use_cuda)
+    rst_pin, rst_np = _pin_np((eff_batch,), torch.bool, use_cuda)
+    rst_np.fill(False)
+
+    cg_runner = _maybe_build_single_oracle_graph_runner(
+        subject,
+        ctx,
+        batch_size=eff_batch,
+        place_mode=place_mode,
+        use_cuda_graph=use_cuda_graph,
+        device=device,
+        amp_dtype=amp_dtype,
+        sim2real_mask=sim2real_mask,
+        greedy=greedy,
+    )
+    bstate = ctx.init_batch_state(np.zeros((eff_batch,), dtype=np.int32)) if cg_runner is None else None
+
+    env.reset_v5_into_bf16(
+        obs_np,
+        tm_np,
+        pm_np,
+        place_mode=place_mode,
+        cand_bits_p0=cand_np,
+        coarse_bits_p0=cb_np,
+        map_ids=mids_np,
+    )
+    expected_mids = np.arange(eff_batch, dtype=np.int64) % m_chunk
+    if not np.array_equal(mids_np, expected_mids):
+        raise RuntimeError(
+            f"Multi-map chunk map_ids mismatch after reset: expected i % {m_chunk} layout."
+        )
+    aw_np.fill(1)
+    rst_np.fill(False)
+    if cg_runner is not None:
+        cg_runner.reset_state()
+
+    outcomes = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    rounds = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    max_farms = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    max_20 = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    peak_30_plus = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    peak_42_brf = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    brf_40_plus = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    has_ace = np.zeros((m_chunk, g_per_map), dtype=np.bool_)
+    gz_per_g_arr = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    smfc_per_g_arr = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+    upg_farm_p1 = np.zeros((m_chunk, g_per_map), dtype=np.int32)
+
+    finished = np.zeros(eff_batch, dtype=bool)
+    c_max_farms = np.zeros(eff_batch, dtype=np.int32)
+    c_max_20 = np.zeros(eff_batch, dtype=np.int32)
+    c_max_30 = np.zeros(eff_batch, dtype=np.int32)
+    c_max_42 = np.zeros(eff_batch, dtype=np.int32)
+    c_max_40 = np.zeros(eff_batch, dtype=np.int32)
+    c_has_ace = np.zeros(eff_batch, dtype=bool)
+    c_max_04_ace = np.zeros(eff_batch, dtype=np.int32)
+    c_max_x4_dart = np.zeros(eff_batch, dtype=np.int32)
+    c_gz_ab = np.zeros(eff_batch, dtype=np.int32)
+    c_smfc_ab = np.zeros(eff_batch, dtype=np.int32)
+    c_upg_fp1 = np.zeros(eff_batch, dtype=np.int32)
+    prev_is_farm = np.zeros((eff_batch, NUM_TOWER_SLOTS), dtype=bool)
+    prev_p1 = np.zeros((eff_batch, NUM_TOWER_SLOTS), dtype=np.int32)
+    has_prev = np.zeros(eff_batch, dtype=bool)
+
+    max_steps = (max_ticks // max(frame_skip, 1)) + 16
+    for _ in range(max_steps):
+        if finished.all():
+            break
+        aw_bool = aw_np > 0
+
+        cur_is_dart, cur_is_farm, cur_is_ace, cur_p1, cur_p2 = _decode_own_tower_telemetry_cpu(obs_np)
+        active = ~finished
+        np.maximum(c_max_farms, cur_is_farm.sum(axis=1).astype(np.int32) * active, out=c_max_farms)
+        np.maximum(
+            c_max_20,
+            (cur_is_farm & (cur_p1 >= 2)).sum(axis=1).astype(np.int32) * active,
+            out=c_max_20,
+        )
+        np.maximum(
+            c_max_30,
+            (cur_is_farm & (cur_p1 >= 3)).sum(axis=1).astype(np.int32) * active,
+            out=c_max_30,
+        )
+        np.maximum(
+            c_max_42,
+            (cur_is_farm & (cur_p1 >= 4) & (cur_p2 >= 2)).sum(axis=1).astype(np.int32) * active,
+            out=c_max_42,
+        )
+        np.maximum(
+            c_max_40,
+            (cur_is_farm & (cur_p1 >= 4)).sum(axis=1).astype(np.int32) * active,
+            out=c_max_40,
+        )
+        c_has_ace |= active & cur_is_ace.any(axis=1)
+        np.maximum(
+            c_max_04_ace,
+            (cur_is_ace & (cur_p2 >= 4)).sum(axis=1).astype(np.int32) * active,
+            out=c_max_04_ace,
+        )
+        np.maximum(
+            c_max_x4_dart,
+            (cur_is_dart & (cur_p2 >= 4)).sum(axis=1).astype(np.int32) * active,
+            out=c_max_x4_dart,
+        )
+        same_live = active & has_prev
+        if same_live.any():
+            s_idx = np.flatnonzero(same_live)
+            delta = np.maximum(0, cur_p1[s_idx] - prev_p1[s_idx]) * (prev_is_farm[s_idx] & cur_is_farm[s_idx])
+            c_upg_fp1[s_idx] += delta.sum(axis=1).astype(np.int32)
+        prev_is_farm = cur_is_farm
+        prev_p1 = cur_p1
+        has_prev |= active
+
+        if cg_runner is not None:
+            at_np, a1_np, a2_np = cg_runner.step(
+                obs_pin, tm_pin, pm_pin, pb_pin, mids_pin, aw_pin, rst_pin
+            )
+        else:
+            assert bstate is not None
+            obs_priv_g = obs_pin.to(device, dtype=amp_dtype, non_blocking=use_cuda)
+            obs_act_g = apply_v5_sim2real(obs_priv_g, sim2real_mask)
+            tm_g = tm_pin.to(device, non_blocking=use_cuda)
+            pm_g = pm_pin.to(device, non_blocking=use_cuda)
+            pb_g = pb_pin.to(device, non_blocking=use_cuda)
+            mi_g = mids_pin.to(device, non_blocking=use_cuda)
+            aw_g = aw_pin.to(device, non_blocking=use_cuda) > 0
+            at_np, a1_np, a2_np = ctx.act(
+                bstate,
+                env,
+                0,
+                obs_priv_g,
+                obs_act_g,
+                tm_g,
+                pm_g,
+                pb_g,
+                mi_g,
+                mids_np,
+                aw_bool,
+                aw_g,
+                greedy,
+            )
+
+        direct_u1 = np.zeros(eff_batch, dtype=np.int32)
+        u1_idx = np.flatnonzero(active & aw_bool & (at_np == ACT_UPGRADE_P1))
+        if u1_idx.size > 0:
+            sl = np.clip(a1_np[u1_idx], 0, NUM_TOWER_SLOTS - 1)
+            direct_u1[u1_idx[cur_is_farm[u1_idx, sl]]] = 1
+        ab_idx = np.flatnonzero(active & aw_bool & (at_np == ACT_ABILITY))
+        if ab_idx.size > 0:
+            for i in ab_idx:
+                sl_ab = int(a1_np[i])
+                if 0 <= sl_ab < NUM_TOWER_SLOTS:
+                    if cur_is_dart[i, sl_ab]:
+                        c_smfc_ab[i] += 1
+                    elif cur_is_ace[i, sl_ab]:
+                        c_gz_ab[i] += 1
+
+        env.step_v5_into_bf16(
+            at_np,
+            a1_np,
+            a2_np,
+            None,
+            None,
+            None,
+            obs_np,
+            tm_np,
+            pm_np,
+            rew_np,
+            done_np,
+            rnd_np,
+            win_np,
+            aw_np,
+            dt_np,
+            place_mode=place_mode,
+            cand_bits_p0=cand_np,
+            coarse_bits_p0=cb_np,
+            map_ids=mids_np,
+        )
+
+        done_mask = done_np > 0.5
+        if cg_runner is not None:
+            rst_np[:] = done_mask
+        if done_mask.any():
+            just_done = done_mask & (~finished)
+            for i in np.flatnonzero(just_done):
+                finished[i] = True
+                has_prev[i] = False
+                if direct_u1[i] > 0:
+                    c_upg_fp1[i] += direct_u1[i]
+                m = int(i % m_chunk)
+                g = int(i // m_chunk)
+                outcomes[m, g] = int(win_np[i])
+                rounds[m, g] = int(rnd_np[i])
+                max_farms[m, g] = int(c_max_farms[i])
+                max_20[m, g] = int(c_max_20[i])
+                peak_30_plus[m, g] = int(c_max_30[i])
+                peak_42_brf[m, g] = int(c_max_42[i])
+                brf_40_plus[m, g] = int(c_max_40[i])
+                has_ace[m, g] = bool(c_has_ace[i])
+                gz_per_g_arr[m, g] = int(max(c_gz_ab[i], c_max_04_ace[i]))
+                smfc_per_g_arr[m, g] = int(max(c_smfc_ab[i], c_max_x4_dart[i]))
+                upg_farm_p1[m, g] = int(c_upg_fp1[i])
+            if cg_runner is None:
+                assert bstate is not None
+                ctx.reset_done_hidden(bstate, done_mask)
+
+    if cg_runner is not None:
+        del cg_runner
+
+    results: List[Dict[str, Any]] = []
+    for m in range(m_chunk):
+        results.append(
+            _summarize_single_map_bot_result(
+                subject,
+                bot_mode=bot_mode,
+                seed=int(seeds_per_map[m]),
+                n_boot=n_boot,
+                outcomes=outcomes[m],
+                rounds=rounds[m],
+                all_member_idx=np.zeros((g_per_map,), dtype=np.int32),
+                max_farms=max_farms[m],
+                max_20=max_20[m],
+                peak_30_plus=peak_30_plus[m],
+                peak_42_brf=peak_42_brf[m],
+                brf_40_plus=brf_40_plus[m],
+                has_ace=has_ace[m],
+                gz_per_g_arr=gz_per_g_arr[m],
+                smfc_per_g_arr=smfc_per_g_arr[m],
+                upg_farm_p1=upg_farm_p1[m],
+            )
+        )
+    return results
 
 
 def _strip_raw(d: Dict[str, Any]) -> Dict[str, Any]:
@@ -1141,6 +1633,8 @@ def run_suite_ood(
     seed: int,
     n_boot: int,
     reuse_raw_by_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    use_cuda_graph: bool = True,
+    use_multimap_batch: bool = True,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     per_map: Dict[str, Dict[str, Any]] = {}
@@ -1154,6 +1648,52 @@ def run_suite_ood(
     ood7_outcomes: List[np.ndarray] = []
     ood_ext15_outcomes: List[np.ndarray] = []
     bp_outcomes: List[np.ndarray] = []
+
+    # Pre-evaluate uncached maps in multi-map chunks when eligible (single-member oracle_ptr),
+    # preserving exact per-map RNG seeds & original maps_spec aggregation order!
+    precomputed_by_slug: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    uncached_entries: List[Tuple[int, Dict[str, Any]]] = [
+        (m_idx, minfo)
+        for m_idx, minfo in enumerate(maps_spec)
+        if not (reuse_raw_by_map is not None and minfo["slug"] in reuse_raw_by_map)
+    ]
+    max_chunk_envs = max(int(batch_size), 512)
+    can_multimap = (
+        bool(use_multimap_batch)
+        and (not subject.is_ensemble)
+        and len(subject.members) == 1
+        and subject.env_place_mode == "oracle_ptr"
+        and len(uncached_entries) >= 2
+        and int(games_per_map) <= max_chunk_envs
+    )
+    if can_multimap:
+        max_maps_per_chunk = max(1, max_chunk_envs // max(int(games_per_map), 1))
+        for start in range(0, len(uncached_entries), max_maps_per_chunk):
+            chunk = uncached_entries[start : start + max_maps_per_chunk]
+            chunk_paths = [minfo["path"] for _, minfo in chunk]
+            chunk_slugs = [minfo["slug"] for _, minfo in chunk]
+            for sl in chunk_slugs:
+                precomputed_by_slug[sl] = {}
+            for b_idx, (bname, bmode) in enumerate(OOD_BOTS):
+                chunk_seeds = [int(seed) + 14000 + b_idx * 1000 + m_idx * 37 for m_idx, _ in chunk]
+                chunk_res = eval_subject_vs_bot_multimap_chunk(
+                    subject,
+                    data_dir=data_dir,
+                    map_paths=chunk_paths,
+                    seeds_per_map=chunk_seeds,
+                    bot_mode=bmode,
+                    games_per_map=games_per_map,
+                    frame_skip=frame_skip,
+                    max_ticks=max_ticks,
+                    greedy=greedy,
+                    sim2real_mask=sim2real_mask,
+                    device=device,
+                    amp_dtype=amp_dtype,
+                    n_boot=n_boot,
+                    use_cuda_graph=use_cuda_graph,
+                )
+                for sl, r_sub in zip(chunk_slugs, chunk_res):
+                    precomputed_by_slug[sl][bname] = r_sub
 
     for m_idx, minfo in enumerate(maps_spec):
         slug = minfo["slug"]
@@ -1190,22 +1730,26 @@ def run_suite_ood(
         raw_bot_m: Dict[str, np.ndarray] = {}
 
         for b_idx, (bname, bmode) in enumerate(OOD_BOTS):
-            r_sub = eval_subject_vs_bot_single_map(
-                subject,
-                data_dir=data_dir,
-                map_path=mpath,
-                bot_mode=bmode,
-                n_games=games_per_map,
-                batch_size=batch_size,
-                frame_skip=frame_skip,
-                max_ticks=max_ticks,
-                greedy=greedy,
-                sim2real_mask=sim2real_mask,
-                device=device,
-                amp_dtype=amp_dtype,
-                seed=int(seed) + 14000 + b_idx * 1000 + m_idx * 37,
-                n_boot=n_boot,
-            )
+            if slug in precomputed_by_slug and bname in precomputed_by_slug[slug]:
+                r_sub = precomputed_by_slug[slug][bname]
+            else:
+                r_sub = eval_subject_vs_bot_single_map(
+                    subject,
+                    data_dir=data_dir,
+                    map_path=mpath,
+                    bot_mode=bmode,
+                    n_games=games_per_map,
+                    batch_size=batch_size,
+                    frame_skip=frame_skip,
+                    max_ticks=max_ticks,
+                    greedy=greedy,
+                    sim2real_mask=sim2real_mask,
+                    device=device,
+                    amp_dtype=amp_dtype,
+                    seed=int(seed) + 14000 + b_idx * 1000 + m_idx * 37,
+                    n_boot=n_boot,
+                    use_cuda_graph=use_cuda_graph,
+                )
             key_pref = "gm" if bname == "Grandmaster" else "pf"
             map_res[key_pref] = _strip_raw(r_sub)
             o_vec = r_sub["_raw_outcomes"]
@@ -1394,6 +1938,7 @@ def run_suite_dfa_ref(
     amp_dtype: torch.dtype,
     seed: int,
     n_boot: int,
+    use_cuda_graph: bool = True,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     per_map: Dict[str, Any] = {}
@@ -1419,6 +1964,7 @@ def run_suite_dfa_ref(
             amp_dtype=amp_dtype,
             seed=int(seed) + 26000 + m_idx * 101,
             n_boot=n_boot,
+            use_cuda_graph=use_cuda_graph,
         )
         all_o.append(res["_raw_outcomes"])
         all_r.append(res["_raw_rounds"])
@@ -1466,6 +2012,7 @@ def run_suite_gauntlet(
     amp_dtype: torch.dtype,
     seed: int,
     n_boot: int,
+    use_cuda_graph: bool = True,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     per_bot: Dict[str, Any] = {}
@@ -1493,6 +2040,7 @@ def run_suite_gauntlet(
             amp_dtype=amp_dtype,
             seed=int(seed) + 30000 + b_idx * 53,
             n_boot=n_boot,
+            use_cuda_graph=use_cuda_graph,
         )
         all_o.append(res["_raw_outcomes"])
         all_r.append(res["_raw_rounds"])
@@ -3013,6 +3561,16 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="Match each V4 opponent's sim2real mask to its saved checkpoint metadata.",
     )
     p.add_argument("--greedy", action="store_true")
+    p.add_argument(
+        "--no-multimap-batch",
+        action="store_true",
+        help="Disable multi-map VecOffsideEnv batching in OOD/TRAIN_R14 suites (debug/parity mode).",
+    )
+    p.add_argument(
+        "--no-cuda-graph",
+        action="store_true",
+        help="Disable static CUDA Graph inference in bot evaluators (debug/parity mode).",
+    )
     p.add_argument("--strict-sim-hash", action="store_true", help="Reject checkpoints with mismatched sim_hash.")
     p.add_argument("--boot-resamples", type=int, default=5000)
     p.add_argument("--seed", type=int, default=202614)
@@ -3029,6 +3587,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     suites = parse_suites(args.suites)
     sim2real = not bool(args.no_sim2real)
+    use_cuda_graph = not bool(args.no_cuda_graph)
+    use_multimap_batch = not bool(args.no_multimap_batch)
     allow_hash_mismatch = not bool(args.strict_sim_hash)
 
     # Resolve per-suite game counts (honoring global --games override when > 0)
@@ -3208,6 +3768,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 seed=int(args.seed),
                 n_boot=int(args.boot_resamples),
                 reuse_raw_by_map=ood_raw_cache,
+                use_cuda_graph=use_cuda_graph,
+                use_multimap_batch=use_multimap_batch,
             )
 
         if "ood_ext" in suites:
@@ -3227,6 +3789,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 seed=int(args.seed) + 500,
                 n_boot=int(args.boot_resamples),
                 reuse_raw_by_map=ood_raw_cache,
+                use_cuda_graph=use_cuda_graph,
+                use_multimap_batch=use_multimap_batch,
             )
 
         if "ood25" in suites or ("ood9" in suites and "ood_ext" in suites):
@@ -3246,6 +3810,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 seed=int(args.seed) + 900,
                 n_boot=int(args.boot_resamples),
                 reuse_raw_by_map=ood_raw_cache,
+                use_cuda_graph=use_cuda_graph,
+                use_multimap_batch=use_multimap_batch,
             )
 
         if "train_r14" in suites:
@@ -3265,6 +3831,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 seed=int(args.seed) + 1200,
                 n_boot=int(args.boot_resamples),
                 reuse_raw_by_map=None,
+                use_cuda_graph=use_cuda_graph,
+                use_multimap_batch=use_multimap_batch,
             )
 
         if "dfa_ref" in suites:
@@ -3282,6 +3850,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 amp_dtype=amp_dtype,
                 seed=int(args.seed),
                 n_boot=int(args.boot_resamples),
+                use_cuda_graph=use_cuda_graph,
             )
 
         if "gauntlet" in suites:
@@ -3298,6 +3867,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 amp_dtype=amp_dtype,
                 seed=int(args.seed),
                 n_boot=int(args.boot_resamples),
+                use_cuda_graph=use_cuda_graph,
             )
 
         if "v4_heldout" in suites:
@@ -3374,6 +3944,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "max_ticks": int(args.max_ticks),
             "sim2real": sim2real,
             "greedy": bool(args.greedy),
+            "use_cuda_graph": bool(use_cuda_graph),
+            "use_multimap_batch": bool(use_multimap_batch),
             "seed": int(args.seed),
             "boot_resamples": int(args.boot_resamples),
         },

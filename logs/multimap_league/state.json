@@ -65,6 +65,24 @@
       "cycle": 3,
       "role": "exp_league",
       "threat_wr": 65.0
+    },
+    {
+      "name": "audit_s3_rush_c3",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s3_rush_c3.pt",
+      "cycle": 3,
+      "role": "audit_rush",
+      "threat_wr": 90.5,
+      "threat_multimap_wr": 90.5,
+      "avg_round": 13.4
+    },
+    {
+      "name": "audit_s2_cross_c3",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s2_cross_c3.pt",
+      "cycle": 3,
+      "role": "audit_cross",
+      "threat_wr": 72.0,
+      "threat_multimap_wr": 72.0,
+      "avg_round": 16.9
     }
   ],
   "known_offside_wrs": {
