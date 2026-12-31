@@ -2931,7 +2931,7 @@ def adapt_v5_upgrade_state_dict(
 
 
 def _load_sd_inplace(dst: V5DFAGruPolicy, sd: Mapping[str, torch.Tensor]) -> None:
-    sd_eff = adapt_v5_upgrade_state_dict(dst, adapt_state_dict_for_cand_map_summary(dst, sd))
+    sd_eff = adapt_state_dict_for_cand_map_summary(dst, adapt_v5_upgrade_state_dict(dst, sd))
     with torch.no_grad():
         for name, p in dst.named_parameters():
             if name in sd_eff:
@@ -4654,8 +4654,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     legal_target_cond=opp_legal_tc,
                 )
             sd_lg = _adapt_v5_state_dict(m_lg.state_dict(), target_obs_dim=opp_obs_dim, z_dim=m_lg.z_dim)
-            sd_lg = adapt_state_dict_for_cand_map_summary(opp_slot_templates[lg_tmode], sd_lg)
             sd_lg = adapt_v5_upgrade_state_dict(opp_slot_templates[lg_tmode], sd_lg)
+            sd_lg = adapt_state_dict_for_cand_map_summary(opp_slot_templates[lg_tmode], sd_lg)
             league_sds.append({k: v.to(dtype=amp_dtype) for k, v in sd_lg.items()})
             league_names.append(Path(fp).stem)
             league_tower_modes.append(lg_tmode)
@@ -8781,7 +8781,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 z_dim=model.z_dim,
             )
             cyc_tmode = str(model.tower_encoder_mode)
-            if opp_map_summary_dim > 0 and int(model.map_summary_dim) < opp_map_summary_dim:
+            if (
+                (opp_map_summary_dim > 0 and int(model.map_summary_dim) < opp_map_summary_dim)
+                or (opp_decoupled_pq and not bool(model.decoupled_ptr_query))
+                or (opp_legal_tc and not bool(model.legal_target_cond))
+            ):
                 opp_tmpl = opp_slots_by_mode[cyc_tmode][0] if opp_slots_by_mode[cyc_tmode] else None
                 if opp_tmpl is None:
                     opp_tmpl = V5DFAGruPolicy(
@@ -8798,8 +8802,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         decoupled_ptr_query=opp_decoupled_pq,
                         legal_target_cond=opp_legal_tc,
                     )
-                cyc_sd = adapt_state_dict_for_cand_map_summary(opp_tmpl, cyc_sd)
                 cyc_sd = adapt_v5_upgrade_state_dict(opp_tmpl, cyc_sd)
+                cyc_sd = adapt_state_dict_for_cand_map_summary(opp_tmpl, cyc_sd)
             league_sds.append({k: v.detach().cpu().to(dtype=amp_dtype) for k, v in cyc_sd.items()})
             league_names.append(cyc_path.stem)
             league_tower_modes.append(cyc_tmode)

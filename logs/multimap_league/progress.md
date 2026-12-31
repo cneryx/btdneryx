@@ -1,8 +1,8 @@
 # Continuous Multi-Map Pure-RL League Progress
 
-- **Updated (UTC):** `2026-12-31T12:47:17Z` | **Completed Cycles:** `6`
-- **Active Pool:** `24/24` (`8` anchors + `4` snaps + `12` exploiters)
-- **Single Main Policy:** `C:\Users\Chris\.t3\projects\btdneryx\checkpoints_multimap_league\main_c6.pt`
+- **Updated (UTC):** `2026-12-31T18:28:19Z` | **Completed Cycles:** `9`
+- **Active Pool:** `11/24` (`8` anchors + `2` snaps + `1` exploiters)
+- **Single Main Policy:** `C:\Users\Chris\.t3\projects\btdneryx\checkpoints_multimap_league\main_c9.pt`
 
 | Cycle | TRAIN_R14 (Worst) | OOD9 / OOD25 (Worst) | Long 4-2 BRF / 3-0+ / GZ / Ace% / SMFC | Offside DfaRef / M4 | Pool Max Atk | 3-Seed Best-Iter (Eff Worst / Verdict) | Promoted |
 | :---: | :---: | :---: | :---: | :---: | ---: | :---: | :--- |
@@ -12,3 +12,6 @@
 | C4 | **98.4%** (`battle_sands` 92.5%) | 96.7% / **96.2%** (`the_rift` 80.0%) | 0.00 / 1.09 / 0.00 / 30.6% / 5.36 | 100.0% / 89.0% | 90.0% | — | `exp_main_c4, exp_league_c4` |
 | C5 | **95.9%** (`dreadbloon` 85.0%) | 94.7% / **91.5%** (`the_rift` 47.5%) | 0.00 / 0.83 / 0.00 / 16.2% / 6.68 | 97.0% / 83.5% | 83.0% | — | `exp_main_c5` |
 | C6 | **96.8%** (`inlets` 86.0%) | 95.4% / **94.8%** (`the_rift` 73.0%) | 0.00 / 1.24 / 0.00 / 18.8% / 6.25 | 99.2% / 84.8% | 78.0% | 76.8% (`eff=78.0%` **FAIL**) | `exp_main_c6, exp_league_c6, audit_s1_main_c6, audit_s3_rush_c6` |
+| C7 | **92.3%** (`inlets` 77.5%) | 97.8% / **92.1%** (`temple` 65.0%) | 0.00 / 0.95 / 0.00 / 37.5% / 8.57 | 99.0% / 85.2% | 79.0% | — | `exp_main_c7` |
+| C8 | **95.9%** (`inlets` 80.0%) | 97.2% / **94.0%** (`wizard_s_keep` 62.5%) | 0.00 / 0.93 / 0.00 / 21.9% / 6.05 | 100.0% / 91.5% | 87.0% | — | `exp_main_c8, exp_league_c8` |
+| C9 | **94.1%** (`battle_sands` 86.0%) | 93.8% / **90.3%** (`wizard_s_keep` 46.0%) | 0.00 / 0.91 / 0.00 / 16.0% / 7.41 | 98.2% / 89.7% | 71.0% | 57.0% (`eff=95.0%` **FAIL**) | `audit_s3_rush_c9` |
