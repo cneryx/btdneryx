@@ -1,8 +1,8 @@
 {
   "schema": "v5_multimap_league_state_v1",
   "created_utc": "2026-12-31T00:40:20Z",
-  "completed_cycle": 11,
-  "main_latest": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_c11.pt",
+  "completed_cycle": 13,
+  "main_latest": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_c13.pt",
   "anchors": {
     "exp_farm18_self": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s18\\exp_farm18_self\\latest.pt",
     "exp_farm18_cross": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_offside_farm_s18\\exp_farm18_cross\\latest.pt",
@@ -15,95 +15,98 @@
   },
   "main_snaps": [
     {
-      "name": "main_c10_snap",
-      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_snaps\\main_c10_snap.pt",
-      "cycle": 10
+      "name": "main_c12_snap",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_snaps\\main_c12_snap.pt",
+      "cycle": 12
     },
     {
-      "name": "main_c11_snap",
-      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_snaps\\main_c11_snap.pt",
-      "cycle": 11
+      "name": "main_c13_snap",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_snaps\\main_c13_snap.pt",
+      "cycle": 13
     }
   ],
   "promoted_exploiters": [
     {
-      "name": "audit_s3_rush_c11",
-      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s3_rush_c11.pt",
-      "cycle": 11,
+      "name": "audit_s3_rush_c13",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s3_rush_c13.pt",
+      "cycle": 13,
       "role": "audit_rush",
-      "threat_wr": 85.0,
-      "threat_multimap_wr": 65.0,
-      "avg_round": 18.16,
-      "offside_avg_round": 14.15
-    },
-    {
-      "name": "exp_league_c11",
-      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\exp_league_c11.pt",
-      "cycle": 11,
-      "role": "exp_league",
-      "threat_wr": 83.0,
-      "threat_multimap_wr": 54.79,
-      "avg_round": 17.12,
-      "offside_avg_round": 13.92
-    },
-    {
-      "name": "audit_s2_cross_c11",
-      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s2_cross_c11.pt",
-      "cycle": 11,
-      "role": "audit_cross",
-      "threat_wr": 79.0,
-      "threat_multimap_wr": 77.25,
-      "avg_round": 21.16,
-      "offside_avg_round": 20.53
-    },
-    {
-      "name": "exp_main_c11",
-      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\exp_main_c11.pt",
-      "cycle": 11,
-      "role": "exp_main",
-      "threat_wr": 69.5,
-      "threat_multimap_wr": 69.5,
-      "avg_round": 33.76,
-      "offside_avg_round": 29.87
+      "threat_wr": 59.0,
+      "threat_multimap_wr": 48.0,
+      "avg_round": 17.35,
+      "offside_avg_round": 15.73
     },
     {
       "name": "audit_s3_rush_c9",
       "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s3_rush_c9.pt",
       "cycle": 9,
       "role": "audit_rush",
-      "threat_wr": 64.0,
-      "threat_multimap_wr": 43.75,
-      "avg_round": 19.1,
-      "offside_avg_round": 14.33
+      "threat_wr": 21.67,
+      "threat_multimap_wr": 21.67,
+      "avg_round": 22.92,
+      "offside_avg_round": 15.68
     },
     {
-      "name": "exp_main_c10",
-      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\exp_main_c10.pt",
-      "cycle": 10,
+      "name": "audit_s3_rush_c11",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s3_rush_c11.pt",
+      "cycle": 11,
+      "role": "audit_rush",
+      "threat_wr": 17.5,
+      "threat_multimap_wr": 17.5,
+      "avg_round": 24.79,
+      "offside_avg_round": 18.48
+    },
+    {
+      "name": "audit_s2_cross_c13",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\audit_s2_cross_c13.pt",
+      "cycle": 13,
+      "role": "audit_cross",
+      "threat_wr": 85.0,
+      "threat_multimap_wr": 45.0,
+      "avg_round": 16.68,
+      "offside_avg_round": 15.63
+    },
+    {
+      "name": "exp_main_c13",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\exp_main_c13.pt",
+      "cycle": 13,
       "role": "exp_main",
-      "threat_wr": 63.75,
-      "threat_multimap_wr": 63.75,
-      "avg_round": 33.98,
-      "offside_avg_round": 30.78
+      "threat_wr": 70.0,
+      "threat_multimap_wr": 60.25,
+      "avg_round": 35.36,
+      "offside_avg_round": 38.43
+    },
+    {
+      "name": "exp_league_c13",
+      "path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\promoted\\exp_league_c13.pt",
+      "cycle": 13,
+      "role": "exp_league",
+      "threat_wr": 60.0,
+      "threat_multimap_wr": 31.67,
+      "avg_round": 25.79,
+      "offside_avg_round": 23.56
     }
   ],
   "known_offside_wrs": {
-    "audit_s3_rush_c9": 64.0,
-    "exp_farm18_cross": 49.0,
-    "exp_farm18_self": 67.0,
-    "exp_league_c11": 83.0,
-    "exp_main_c10": 29.0,
-    "exp_main_c11": 56.0,
-    "farm_s13_flagship": 37.0,
-    "farm_s16_wB": 25.0,
-    "farm_s17_wB": 32.0,
-    "farm_s18_counter": 57.0,
-    "main_c10_snap": 62.0,
-    "main_c11_snap": 52.5,
-    "offside_s14_jugg_defender": 71.0,
-    "offside_s18_rush_defender": 33.0,
-    "audit_s2_cross_c11": 79.0,
-    "audit_s3_rush_c11": 85.0
+    "audit_s1_main_c12": 47.5,
+    "audit_s2_cross_c12": 4.0,
+    "audit_s3_rush_c11": 13.0,
+    "audit_s3_rush_c12": 11.0,
+    "audit_s3_rush_c9": 10.0,
+    "exp_farm18_cross": 33.0,
+    "exp_farm18_self": 56.0,
+    "exp_league_c13": 60.0,
+    "exp_main_c13": 70.0,
+    "farm_s13_flagship": 11.0,
+    "farm_s16_wB": 8.0,
+    "farm_s17_wB": 8.0,
+    "farm_s18_counter": 30.0,
+    "main_c12_snap": 55.0,
+    "main_c13_snap": 46.5,
+    "offside_s14_jugg_defender": 20.0,
+    "offside_s18_rush_defender": 8.0,
+    "audit_s2_cross_c13": 85.0,
+    "audit_s3_rush_c13": 59.0
   },
   "cycles": {
     "1": {
@@ -1589,18 +1592,417 @@
           "Fresh exploiter 's2_cross' (best iterate=u400) achieved 77.25 > threshold 68.00 (pct)."
         ]
       }
+    },
+    "12": {
+      "cycle": 12,
+      "timestamp_utc": "2027-01-01T00:33:35Z",
+      "main_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_c12.pt",
+      "promoted": [
+        "audit_s1_main_c12",
+        "audit_s2_cross_c12",
+        "audit_s3_rush_c12"
+      ],
+      "evicted": [
+        "exp_league_c11",
+        "audit_s2_cross_c11",
+        "exp_main_c11",
+        "exp_main_c10"
+      ],
+      "active_pool_size": 15,
+      "exp_main_h2h": {
+        "wr_pct": 51.25,
+        "wdl": "122-2-116",
+        "games": 240,
+        "seat_skew_pp": 5.83,
+        "paired_ci95_pct": [
+          44.583,
+          57.917
+        ],
+        "avg_round": 36.49,
+        "offside_wr_pct": 46.0,
+        "offside_wdl": "46-0-54",
+        "offside_avg_round": 37.43
+      },
+      "exp_league_h2h": {
+        "wr_pct": 51.25,
+        "wdl": "122-2-116",
+        "games": 240,
+        "seat_skew_pp": -0.83,
+        "paired_ci95_pct": [
+          44.375,
+          58.125
+        ],
+        "avg_round": 37.0,
+        "offside_wr_pct": 44.0,
+        "offside_wdl": "44-0-56",
+        "offside_avg_round": 38.66
+      },
+      "multimap_eval": {
+        "train_r14_mean_wr": 97.44,
+        "train_r14_worst_map": "lily_pads",
+        "train_r14_worst_wr": 91.0,
+        "long_maps": {
+          "peak_42_brf": 0.003,
+          "peak_30_plus": 0.96,
+          "brf_40_plus": 0.003,
+          "gz_per_game": 0.0,
+          "ace_pct": 8.0,
+          "smfc_per_game": 8.33,
+          "wr_pct": 97.25
+        },
+        "ood9_mean_wr": 94.89,
+        "ood25_mean_wr": 96.44,
+        "ood25_worst_map": "indoor_pools",
+        "ood25_worst_wr": 65.0,
+        "ood_bc_bp": {
+          "peak_42_brf": 0.005,
+          "peak_30_plus": 1.185,
+          "brf_40_plus": 0.005,
+          "gz_per_game": 0.0,
+          "ace_pct": 5.5,
+          "smfc_per_game": 11.65,
+          "wr_pct": 100.0
+        }
+      },
+      "offside_eval": {
+        "tier": "full",
+        "dfa_ref_wr": 99.25,
+        "r13_punisher_wr": 95.25,
+        "m4_mean_wr": 84.74,
+        "max_20_plus": 1.135,
+        "peak_30_plus_r18": 0.409,
+        "gates_passed": false
+      },
+      "known_pool_max_wr": 84.0,
+      "known_pool_worst_attacker": "audit_s3_rush_c12",
+      "known_pool_attacker_wrs": {
+        "audit_s2_cross_c11": 3.0,
+        "audit_s3_rush_c11": 38.0,
+        "audit_s3_rush_c9": 18.0,
+        "exp_farm18_cross": 17.0,
+        "exp_farm18_self": 66.0,
+        "exp_league_c11": 16.0,
+        "exp_main_c10": 22.0,
+        "exp_main_c11": 41.0,
+        "farm_s13_flagship": 8.0,
+        "farm_s16_wB": 5.0,
+        "farm_s17_wB": 14.0,
+        "farm_s18_counter": 39.0,
+        "main_c11_snap": 25.0,
+        "main_c12_snap": 56.5,
+        "offside_s14_jugg_defender": 35.0,
+        "offside_s18_rush_defender": 23.0,
+        "audit_s1_main_c12": 63.0,
+        "audit_s2_cross_c12": 67.0,
+        "audit_s3_rush_c12": 84.0
+      },
+      "known_multimap_wrs": {
+        "exp_farm18_self": 19.17,
+        "main_c12_snap": 51.67,
+        "exp_main_c11": 29.58,
+        "farm_s18_counter": 8.33,
+        "audit_s3_rush_c11": 30.83,
+        "offside_s14_jugg_defender": 25.83,
+        "exp_league_c11": 16.67,
+        "audit_s3_rush_c9": 24.17,
+        "audit_s2_cross_c11": 7.5,
+        "exp_main_c10": 37.08,
+        "audit_s1_main_c12": 57.75,
+        "audit_s2_cross_c12": 45.5,
+        "audit_s3_rush_c12": 61.0
+      },
+      "audit_verdict": {
+        "verdict_type": "single_policy",
+        "policy_name": "main_c12",
+        "wr_unit": "pct",
+        "threshold": 68.0,
+        "passed": false,
+        "status": "FAIL",
+        "known_pool_count": 19,
+        "known_pool_max_wr": 84.0,
+        "known_pool_worst_attacker": "audit_s3_rush_c12",
+        "known_pool_passed": false,
+        "known_pool_exceeding_threshold": [
+          {
+            "attacker": "audit_s3_rush_c12",
+            "wr": 84.0
+          }
+        ],
+        "fresh_exploit_max_wr": 61.0,
+        "fresh_exploit_mean_best_iterate_wr": 54.75,
+        "fresh_exploit_worst_seed": "s3_rush",
+        "fresh_exploit_passed": true,
+        "effective_worst_attacker_wr": 84.0,
+        "effective_worst_attacker_source": "known_pool",
+        "effective_worst_attacker_name": "audit_s3_rush_c12",
+        "multiseed_summary": {
+          "wr_unit": "pct",
+          "num_seeds": 3,
+          "mean_best_iterate_wr": 54.75,
+          "max_best_iterate_wr": 61.0,
+          "min_best_iterate_wr": 45.5,
+          "worst_seed": "s3_rush",
+          "worst_seed_iterate": "u400",
+          "per_seed": {
+            "s1_main": {
+              "best_wr": 57.75,
+              "best_iterate": "u400",
+              "final_wr": 57.75,
+              "final_iterate": "u400",
+              "num_iterates": 4,
+              "iterates": {
+                "u100": 47.0,
+                "u200": 53.0,
+                "u300": 55.75,
+                "u400": 57.75
+              }
+            },
+            "s2_cross": {
+              "best_wr": 45.5,
+              "best_iterate": "u300",
+              "final_wr": 43.25,
+              "final_iterate": "u400",
+              "num_iterates": 4,
+              "iterates": {
+                "u100": 39.25,
+                "u200": 42.25,
+                "u300": 45.5,
+                "u400": 43.25
+              }
+            },
+            "s3_rush": {
+              "best_wr": 61.0,
+              "best_iterate": "u400",
+              "final_wr": 61.0,
+              "final_iterate": "u400",
+              "num_iterates": 4,
+              "iterates": {
+                "u100": 46.0,
+                "u200": 55.0,
+                "u300": 59.5,
+                "u400": 61.0
+              }
+            }
+          }
+        },
+        "failure_reasons": [
+          "Known pool attacker 'audit_s3_rush_c12' achieved 84.00 > threshold 68.00 (pct)."
+        ]
+      }
+    },
+    "13": {
+      "cycle": 13,
+      "timestamp_utc": "2027-01-01T02:32:32Z",
+      "main_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_multimap_league\\main_c13.pt",
+      "promoted": [
+        "exp_main_c13",
+        "exp_league_c13",
+        "audit_s2_cross_c13",
+        "audit_s3_rush_c13"
+      ],
+      "evicted": [
+        "audit_s3_rush_c12",
+        "audit_s2_cross_c12",
+        "audit_s1_main_c12"
+      ],
+      "active_pool_size": 16,
+      "exp_main_h2h": {
+        "wr_pct": 57.292,
+        "wdl": "137-1-102",
+        "games": 240,
+        "seat_skew_pp": 4.58,
+        "paired_ci95_pct": [
+          50.625,
+          63.958
+        ],
+        "avg_round": 36.92,
+        "offside_wr_pct": 51.0,
+        "offside_wdl": "51-0-49",
+        "offside_avg_round": 39.28
+      },
+      "exp_league_h2h": {
+        "wr_pct": 31.667,
+        "wdl": "76-0-164",
+        "games": 240,
+        "seat_skew_pp": -1.67,
+        "paired_ci95_pct": [
+          25.0,
+          38.333
+        ],
+        "avg_round": 25.79,
+        "offside_wr_pct": 57.0,
+        "offside_wdl": "57-0-43",
+        "offside_avg_round": 23.09
+      },
+      "multimap_eval": {
+        "train_r14_mean_wr": 98.31,
+        "train_r14_worst_map": "lily_pads",
+        "train_r14_worst_wr": 96.0,
+        "long_maps": {
+          "peak_42_brf": 0.003,
+          "peak_30_plus": 1.25,
+          "brf_40_plus": 0.003,
+          "gz_per_game": 0.0,
+          "ace_pct": 5.25,
+          "smfc_per_game": 7.905,
+          "wr_pct": 99.0
+        },
+        "ood9_mean_wr": 88.44,
+        "ood25_mean_wr": 93.08,
+        "ood25_worst_map": "indoor_pools",
+        "ood25_worst_wr": 11.0,
+        "ood_bc_bp": {
+          "peak_42_brf": 0.0,
+          "peak_30_plus": 1.28,
+          "brf_40_plus": 0.0,
+          "gz_per_game": 0.0,
+          "ace_pct": 4.5,
+          "smfc_per_game": 11.475,
+          "wr_pct": 99.5
+        }
+      },
+      "offside_eval": {
+        "tier": "full",
+        "dfa_ref_wr": 98.5,
+        "r13_punisher_wr": 99.5,
+        "m4_mean_wr": 93.58,
+        "max_20_plus": 1.116,
+        "peak_30_plus_r18": 0.638,
+        "gates_passed": false
+      },
+      "known_pool_max_wr": 85.0,
+      "known_pool_worst_attacker": "audit_s2_cross_c13",
+      "known_pool_attacker_wrs": {
+        "audit_s1_main_c12": 47.5,
+        "audit_s2_cross_c12": 4.0,
+        "audit_s3_rush_c11": 13.0,
+        "audit_s3_rush_c12": 11.0,
+        "audit_s3_rush_c9": 10.0,
+        "exp_farm18_cross": 33.0,
+        "exp_farm18_self": 56.0,
+        "exp_league_c13": 60.0,
+        "exp_main_c13": 70.0,
+        "farm_s13_flagship": 11.0,
+        "farm_s16_wB": 8.0,
+        "farm_s17_wB": 8.0,
+        "farm_s18_counter": 30.0,
+        "main_c12_snap": 55.0,
+        "main_c13_snap": 46.5,
+        "offside_s14_jugg_defender": 20.0,
+        "offside_s18_rush_defender": 8.0,
+        "audit_s2_cross_c13": 85.0,
+        "audit_s3_rush_c13": 59.0
+      },
+      "known_multimap_wrs": {
+        "exp_main_c13": 60.25,
+        "exp_league_c13": 31.67,
+        "exp_farm18_self": 7.5,
+        "main_c12_snap": 50.0,
+        "audit_s1_main_c12": 44.58,
+        "main_c13_snap": 44.58,
+        "audit_s3_rush_c12": 9.58,
+        "audit_s3_rush_c11": 17.5,
+        "audit_s3_rush_c9": 21.67,
+        "audit_s2_cross_c12": 4.17,
+        "audit_s2_cross_c13": 45.0,
+        "audit_s3_rush_c13": 48.0
+      },
+      "audit_verdict": {
+        "verdict_type": "single_policy",
+        "policy_name": "main_c13",
+        "wr_unit": "pct",
+        "threshold": 68.0,
+        "passed": false,
+        "status": "FAIL",
+        "known_pool_count": 19,
+        "known_pool_max_wr": 85.0,
+        "known_pool_worst_attacker": "audit_s2_cross_c13",
+        "known_pool_passed": false,
+        "known_pool_exceeding_threshold": [
+          {
+            "attacker": "audit_s2_cross_c13",
+            "wr": 85.0
+          },
+          {
+            "attacker": "exp_main_c13",
+            "wr": 70.0
+          }
+        ],
+        "fresh_exploit_max_wr": 60.25,
+        "fresh_exploit_mean_best_iterate_wr": 51.0833,
+        "fresh_exploit_worst_seed": "s1_main",
+        "fresh_exploit_passed": true,
+        "effective_worst_attacker_wr": 85.0,
+        "effective_worst_attacker_source": "known_pool",
+        "effective_worst_attacker_name": "audit_s2_cross_c13",
+        "multiseed_summary": {
+          "wr_unit": "pct",
+          "num_seeds": 3,
+          "mean_best_iterate_wr": 51.0833,
+          "max_best_iterate_wr": 60.25,
+          "min_best_iterate_wr": 45.0,
+          "worst_seed": "s1_main",
+          "worst_seed_iterate": "u100",
+          "per_seed": {
+            "s1_main": {
+              "best_wr": 60.25,
+              "best_iterate": "u100",
+              "final_wr": 55.0,
+              "final_iterate": "u400",
+              "num_iterates": 4,
+              "iterates": {
+                "u100": 60.25,
+                "u200": 54.25,
+                "u300": 57.25,
+                "u400": 55.0
+              }
+            },
+            "s2_cross": {
+              "best_wr": 45.0,
+              "best_iterate": "u400",
+              "final_wr": 45.0,
+              "final_iterate": "u400",
+              "num_iterates": 4,
+              "iterates": {
+                "u100": 18.0,
+                "u200": 24.0,
+                "u300": 31.75,
+                "u400": 45.0
+              }
+            },
+            "s3_rush": {
+              "best_wr": 48.0,
+              "best_iterate": "u400",
+              "final_wr": 48.0,
+              "final_iterate": "u400",
+              "num_iterates": 4,
+              "iterates": {
+                "u100": 24.5,
+                "u200": 30.0,
+                "u300": 36.0,
+                "u400": 48.0
+              }
+            }
+          }
+        },
+        "failure_reasons": [
+          "Known pool attacker 'audit_s2_cross_c13' achieved 85.00 > threshold 68.00 (pct)."
+        ]
+      }
     }
   },
   "known_multimap_wrs": {
-    "exp_main_c11": 69.5,
-    "exp_league_c11": 54.79,
-    "offside_s14_jugg_defender": 44.17,
-    "exp_farm18_self": 35.83,
-    "audit_s3_rush_c9": 43.75,
-    "main_c10_snap": 60.0,
-    "farm_s18_counter": 13.33,
-    "exp_main_c10": 63.75,
-    "audit_s2_cross_c11": 77.25,
-    "audit_s3_rush_c11": 65.0
+    "exp_main_c13": 60.25,
+    "exp_league_c13": 31.67,
+    "exp_farm18_self": 7.5,
+    "main_c12_snap": 50.0,
+    "audit_s1_main_c12": 44.58,
+    "main_c13_snap": 44.58,
+    "audit_s3_rush_c12": 9.58,
+    "audit_s3_rush_c11": 17.5,
+    "audit_s3_rush_c9": 21.67,
+    "audit_s2_cross_c12": 4.17,
+    "audit_s2_cross_c13": 45.0,
+    "audit_s3_rush_c13": 48.0
   }
 }
