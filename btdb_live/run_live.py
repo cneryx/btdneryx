@@ -46,7 +46,7 @@ from .v5_adapter import V5LiveAgent
 from .vision import OffsideVision, build_bloon_hist, split_ai_vs_sent_bloons
 
 
-DEFAULT_V5_RELEASE_ROUTER = PROJECT_ROOT / "logs" / "phase2_search_v4" / "deploy_router_s16_release.json"
+DEFAULT_V5_RELEASE_ROUTER = PROJECT_ROOT / "logs" / "portfolio_v1" / "deploy_router_portfolio_v1.json"
 DEFAULT_V5_RELEASE_CKPT = PROJECT_ROOT / "checkpoints_phase2_v4" / "main_s16_search_v4.pt"
 
 
