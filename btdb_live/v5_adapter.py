@@ -759,6 +759,8 @@ def build_v5_live_obs(
             py = float(ot.y if py_raw is None else py_raw)
             obs[base + 9] = min(1.5, max(-0.5, px * inv_w))
             obs[base + 10] = min(1.5, max(-0.5, py * inv_h))
+        elif bool(getattr(ot, "smfc_active", False)):
+            obs[base + 9] = 1.0
         opp_cap_mask |= _dfa_capability_mask_5(ot.kind, ot.path1, ot.path2)
 
     # 5. [796..802) 6 Map geometry scalars

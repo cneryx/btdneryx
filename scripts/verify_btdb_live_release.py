@@ -45,6 +45,9 @@ from btdb_live.vision import DetectedBloon, DetectedOppTower, map_has_same_paths
 from rl.cand_map_summary import build_cand_map_summary
 from rl.map_partitions import ALL_ACTIVE_MAPS
 from rl.train_v5 import V5_ORACLE_K_DEFAULT, apply_sim2real_obs_mask, build_sim2real_obs_mask, load_v5_model, make_strategy_z_tensor
+from scripts.build_fork_archive import load_fork_archive
+
+DEFAULT_LATEGAME_FORK_ARCHIVE = REPO_ROOT / "data" / "fork_archives" / "multimap_long4_brf_gz_ready_train.btdbarch"
 
 
 _BLOON_NAME_TO_IDX: Dict[str, int] = {name.lower(): idx for idx, name in enumerate(BLOON_NAMES)}
@@ -57,6 +60,11 @@ _STATIC_FRAME_UNOBSERVED_INDICES: Tuple[int, ...] = (1013, 1014, 1024, 1026, 102
 
 def _decode_env_snapshot_json(raw_bytes: bytes) -> Dict[str, Any]:
     """Decode Rust `MatchStateSnapshot` JSON payload from `EnvSnapshot.to_bytes()`."""
+    magic = b"BTDBSNAP\x01"
+    if raw_bytes.startswith(magic) and len(raw_bytes) >= len(magic) + 24:
+        slug_len = int.from_bytes(raw_bytes[len(magic) + 20 : len(magic) + 24], "little")
+        json_start = len(magic) + 24 + slug_len
+        return json.loads(raw_bytes[json_start:].decode("utf-8"))
     json_start = raw_bytes.index(b"{")
     return json.loads(raw_bytes[json_start:].decode("utf-8"))
 
@@ -200,6 +208,7 @@ def _populate_live_tracker_from_rust_snapshot(
                 obs_slot=(int(t["obs_slot"]) if int(t["obs_slot"]) < 24 else -1),
                 plane_x=float(t.get("plane_x", t["x"])),
                 plane_y=float(t.get("plane_y", t["y"])),
+                smfc_active=bool(float(t.get("smfc_remaining_s", 0.0)) > 0.0),
             )
         )
     tracker.opp_towers = opp_towers
@@ -269,6 +278,76 @@ def run_gate4_offline_dry_run(*, v5_ckpt: str, v5_ensemble_json: str, offline_fr
     }
 
 
+def _select_lategame_fork_snapshots(
+    archive_path: Path,
+    target_maps: Sequence[str] = ("mondrian", "vortex"),
+) -> List[Tuple[str, int, Any, Dict[str, Any]]]:
+    """
+    Deterministically pick the richest R20+ late-game snapshot per requested map (with 3-0/4-0/4-2
+    Farms or Banks, x-3/x-4 Aces, Darts/SMFCs, and live bloons/MOABs) from a `.btdbarch` archive.
+    """
+    snaps, _ = load_fork_archive(str(archive_path))
+    best_by_map: Dict[str, Tuple[int, int, Any, Dict[str, Any]]] = {}
+    want = {s.strip().lower() for s in target_maps}
+    for idx, sn in enumerate(snaps):
+        slug = str(getattr(sn, "map_slug", "")).strip().lower()
+        if slug not in want:
+            continue
+        d = _decode_env_snapshot_json(sn.to_bytes())
+        rnd = int(d.get("round", 0))
+        if rnd < 20:
+            continue
+        p0, p1 = d["players"][0], d["players"][1]
+        t0, t1 = p0.get("towers", ()), p1.get("towers", ())
+        b0, b1 = p0.get("bloons", ()), p1.get("bloons", ())
+        farms = [t for t in t0 if t["kind"] == "BananaFarm"]
+        brfs = [t for t in farms if int(t["path1"]) >= 4]
+        f30 = [t for t in farms if int(t["path1"]) == 3]
+        banks = [t for t in farms if int(t["path2"]) >= 3]
+        aces = [t for t in t0 if t["kind"] == "MonkeyAce"]
+        hi_aces = [t for t in aces if int(t["path2"]) >= 3 or int(t["path1"]) >= 3]
+        darts = [t for t in t0 if t["kind"] == "DartMonkey"]
+        smfcs = [t for t in darts if int(t["path2"]) >= 4]
+        moabs0 = [b for b in b0 if str(b["kind"]).lower() in ("moab", "bfb", "zomg")]
+        moabs1 = [b for b in b1 if str(b["kind"]).lower() in ("moab", "bfb", "zomg")]
+        if (len(brfs) + len(f30) + len(banks)) < 2 or len(hi_aces) < 1 or len(darts) < 2 or (len(moabs0) + len(moabs1)) < 1:
+            continue
+        opp_smfc = sum(1 for t in t1 if t["kind"] == "DartMonkey" and float(t.get("smfc_remaining_s", 0.0)) > 0.0)
+        score = (
+            len(brfs) * 12
+            + len(f30) * 5
+            + len(banks) * 15
+            + len(hi_aces) * 12
+            + len(smfcs) * 15
+            + (len(moabs0) + len(moabs1)) * 8
+            + (10 if opp_smfc > 0 else 0)
+            + min(len(b0), 15)
+            + min(len(b1), 15)
+        )
+        prev = best_by_map.get(slug)
+        if prev is None or score > prev[0]:
+            summary = {
+                "snapshot_idx": idx,
+                "map_slug": slug,
+                "init_round": rnd,
+                "n_brf": len(brfs),
+                "n_farm_30": len(f30),
+                "n_bank": len(banks),
+                "n_hi_ace": len(hi_aces),
+                "n_smfc": len(smfcs),
+                "n_opp_smfc_active": opp_smfc,
+                "n_moabs_init": len(moabs0) + len(moabs1),
+            }
+            best_by_map[slug] = (score, idx, sn, summary)
+    out: List[Tuple[str, int, Any, Dict[str, Any]]] = []
+    for slug in target_maps:
+        k = slug.strip().lower()
+        if k in best_by_map:
+            _, idx, sn, summary = best_by_map[k]
+            out.append((k, idx, sn, summary))
+    return out
+
+
 def run_gate5_rust_parity(
     agent: V5LiveAgent,
     parity_maps: Sequence[str],
@@ -276,6 +355,8 @@ def run_gate5_rust_parity(
     steps_per_map: int = 120,
     tol: float = 1e-5,
     live_obs_tol: float = 1.5e-2,
+    lategame_fork_archive: Optional[Path] = DEFAULT_LATEGAME_FORK_ARCHIVE,
+    lategame_steps_per_snap: int = 45,
 ) -> Dict[str, Any]:
     import btdb_env
 
@@ -457,6 +538,190 @@ def run_gate5_rust_parity(
             "argmax_match_pct": round(100.0 * m_match / max(m_aw, 1), 2),
         }
 
+    # Late-game R20+ fork snapshot parity (BRFs/Plantations/Aces/SMFCs/MOABs/ZOMGs on Mondrian & Vortex)
+    lg_steps, lg_match, lg_ill = 0, 0, 0
+    lg_max_abs_diff, lg_max_live_obs_diff = 0.0, 0.0
+    lg_tmask_err, lg_pmask_err, lg_cmask_err = 0, 0, 0
+    lg_min_round, lg_max_round = 9999, 0
+    lg_details: Dict[str, Any] = {}
+    if lategame_fork_archive is not None and Path(lategame_fork_archive).is_file():
+        lg_snaps = _select_lategame_fork_snapshots(Path(lategame_fork_archive), target_maps=("mondrian", "vortex"))
+        for si, (slug, snap_idx, snap_obj, snap_meta) in enumerate(lg_snaps):
+            mprof = load_map_profile(slug, legacy_offside=False)
+            ai_lens = _polyline_lengths(mprof.ai_paths)
+            sent_lens = _polyline_lengths(mprof.sent_paths)
+            agent.set_map(slug)
+            agent.reset_match()
+            mem = agent.active_member
+            ckp = mem.ckpt_path.resolve()
+            if ckp not in ref_cache:
+                rm, rc = load_v5_model(str(ckp), dev, allow_hash_mismatch=True)
+                ref_cache[ckp] = (rm.to(device=dev, dtype=torch.float32).eval(), rc)
+            ref_m, ref_ck = ref_cache[ckp]
+
+            env_lg = btdb_env.VecOffsideEnv(
+                str(DATA_DIR), 1, 6, 42000, 21, 0.0, False,
+                [str(DATA_DIR / "maps" / f"{slug}.toml")], 0, True, False, 270001 + si * 41,
+            )
+            env_lg.set_disable_reserve(bool(agent.disable_reserve))
+            if hasattr(env_lg, "set_wait1_only"):
+                env_lg.set_wait1_only(bool(agent.wait1_only))
+            if hasattr(env_lg, "set_forbid_subbrf_farm_p2"):
+                env_lg.set_forbid_subbrf_farm_p2(bool(agent.forbid_subbrf_farm_p2))
+            cf_np, cxy_np = env_lg.v5_oracle_table(V5_ORACLE_K_DEFAULT)
+            cf_t, cxy_t = torch.from_numpy(cf_np).float(), torch.from_numpy(cxy_np).float()
+            ms_ref = build_cand_map_summary(cf_t).float() if mem.map_summary_dim > 0 else None
+            sk_ref, ms_ad = ref_m.encode_oracle_static_keys(cf_t), (mem.map_summary_cache[slug] if mem.map_summary_dim > 0 else None)
+
+            obs_u16 = np.empty((1, V5_OBS_DIM), np.uint16)
+            tm_np = np.empty((1, V5_NUM_TYPES), np.bool_)
+            pm_np = np.empty((1, V5_NUM_PTR_TYPES), np.uint32)
+            cand_np = np.empty((1, 3, 2), np.uint64)
+            rew_np, done_np = np.empty((1,), np.float32), np.empty((1,), np.float32)
+            rnd_np, win_np = np.empty((1,), np.int32), np.empty((1,), np.int32)
+            aw_np, dt_np, mids_np = np.ones((1,), np.uint8), np.ones((1,), np.uint8), np.empty((1,), np.int64)
+
+            env_lg.restore_env(0, snap_obj)
+            env_lg.extract_obs_v5_into_bf16(obs_u16, tm_np, pm_np, place_mode="oracle_ptr", cand_bits_p0=cand_np, map_ids=mids_np)
+            aw_np.fill(1)
+            agent.hx, agent.hc = mem.model.init_hidden(1, dev, torch.float32), mem.model.init_critic_hidden(1, dev, torch.float32)
+            z_role = str(ref_ck.get("strategy_z", "") or "")
+            z_ref = make_strategy_z_tensor(z_role, 1, int(getattr(ref_m, "z_dim", 0)), dev, torch.float32) if z_role else None
+
+            s_aw, s_match, s_ill = 0, 0, 0
+            s_diff, s_live_diff = 0.0, 0.0
+            s_tm_err, s_pm_err, s_cm_err = 0, 0, 0
+            s_rmin, s_rmax = 9999, 0
+
+            for _ in range(lategame_steps_per_snap * 12):
+                if s_aw >= lategame_steps_per_snap:
+                    break
+                if aw_np[0] == 0:
+                    env_lg.step_v5_into_bf16(
+                        np.zeros(1, np.int64), np.zeros(1, np.int64), np.zeros(1, np.int64), None, None, None,
+                        obs_u16, tm_np, pm_np, rew_np, done_np, rnd_np, win_np, aw_np, dt_np,
+                        place_mode="oracle_ptr", cand_bits_p0=cand_np, map_ids=mids_np,
+                    )
+                    if done_np[0] > 0.5:
+                        break
+                    continue
+
+                obs_raw = torch.from_numpy(obs_u16).view(torch.bfloat16).float()
+                obs_ref, obs_ad_np = apply_sim2real_obs_mask(obs_raw, s2r), apply_v5_sim2real_mask_np(obs_raw[0].numpy())
+                s_diff = max(s_diff, float(np.max(np.abs(obs_ad_np - obs_ref[0].numpy()))))
+                tmask = tm_np[0].copy()
+                if agent.disable_reserve: tmask[18:24] = False
+                if agent.wait1_only: tmask[1:3] = False
+                if agent.forbid_farm: tmask[4] = tmask[21] = False
+                pmasks, cmasks = _unpack_ptr_u32(pm_np[0]), _unpack_cand_u64(cand_np[0])
+
+                snap_json = _decode_env_snapshot_json(env_lg.snapshot_env(0).to_bytes())
+                cur_r = int(snap_json["round"])
+                s_rmin, s_rmax = min(s_rmin, cur_r), max(s_rmax, cur_r)
+                tr_live, s_ai, s_sent, o_ai, o_sent, o_towers, q_sends = _populate_live_tracker_from_rust_snapshot(
+                    snap_json, specs, mprof, ai_lens, sent_lens
+                )
+                slots_live = sync_stable_tower_slots(tr_live.towers)
+                live_obs = build_v5_live_obs(
+                    tr_live,
+                    self_ai_bloons=s_ai,
+                    self_sent_bloons=s_sent,
+                    opp_ai_bloons=o_ai,
+                    opp_sent_bloons=o_sent,
+                    opp_towers=o_towers,
+                    map_profile=mprof,
+                    own_queued_sends=q_sends,
+                    slot_towers=slots_live,
+                )
+                live_tmask, live_pmasks, live_cmasks = build_v5_live_masks(
+                    tr_live,
+                    agent.oracle_table,
+                    allow_sends=True,
+                    disable_reserve=bool(agent.disable_reserve),
+                    wait1_only=bool(agent.wait1_only),
+                    forbid_farm=bool(agent.forbid_farm),
+                    forbid_subbrf_farm_p2=bool(agent.forbid_subbrf_farm_p2),
+                    slot_towers=slots_live,
+                )
+                live_obs_bf16 = torch.from_numpy(live_obs).to(torch.bfloat16).float().numpy()
+                obs_ref_np = obs_ref[0].numpy()
+                step_live_diff = float(np.max(np.abs(live_obs_bf16[live_obs_cmp_mask] - obs_ref_np[live_obs_cmp_mask])))
+                s_live_diff = max(s_live_diff, step_live_diff)
+                s_tm_err += int(np.count_nonzero(live_tmask != tmask))
+                s_pm_err += int(np.count_nonzero(live_pmasks != pmasks))
+                s_cm_err += int(np.count_nonzero(live_cmasks != cmasks))
+
+                pm_c = torch.from_numpy(np.asarray(pmasks[:2], np.bool_)).unsqueeze(0) if mem.legal_target_cond else None
+                hx0, hc0 = agent.hx.clone(), agent.hc.clone()
+                with torch.no_grad():
+                    r_tl, r_ho, r_hx = ref_m.forward_actor_step(obs_ref, hx0, z=z_ref, map_summary=ms_ref, ptr_mask=pm_c)
+                    r_rv, r_hc = ref_m.forward_critic_step(obs_ref, hc0, z=z_ref, map_summary=ms_ref)
+                    r_val, r_at = float(ref_m.value_from_raw(r_rv).item()), _masked_argmax(r_tl[0], tmask)
+                    ad_obs = torch.from_numpy(obs_ad_np).unsqueeze(0)
+                    a_tl, a_ho, _ = mem.model.forward_actor_step(ad_obs, hx0, z=agent._strategy_z_tensor(mem), map_summary=ms_ad, ptr_mask=pm_c)
+                    s_diff = max(s_diff, float((a_tl - r_tl).abs().max().item()))
+                dec = agent.act(obs_ad_np, tmask, pmasks, cmasks, map_profile=mprof, deterministic=True)
+                s_diff = max(s_diff, float((agent.hx - r_hx).abs().max().item()), float((agent.hc - r_hc).abs().max().item()), abs(float(dec.value_est) - r_val))
+                ok, match, arg1 = (0 <= dec.act_type < V5_NUM_TYPES and bool(tmask[dec.act_type])), (dec.act_type == r_at), 0
+                if dec.act_type in V5_PLACE_TYPES:
+                    ks, ci = dec.act_type - 3, int(dec.oracle_cand_idx or 0)
+                    ok = ok and (0 <= ci < V5_ORACLE_K) and bool(cmasks[ks, ci])
+                    with torch.no_grad():
+                        ts, m0 = torch.tensor([ks], dtype=torch.long), torch.tensor([0], dtype=torch.long)
+                        r_cl = ref_m.oracle_place_logits(r_ho, obs_ref[:, :V5_OBS_DIM], ts, m0, sk_ref, cxy_t)
+                        a_sk, a_cxy = mem.oracle_keys_cache[slug]
+                        a_cl = mem.model.oracle_place_logits(a_ho, ad_obs[:, :V5_OBS_DIM], ts, m0, a_sk, a_cxy)
+                    s_diff, match, arg1 = max(s_diff, float((a_cl - r_cl).abs().max().item())), (match and ci == _masked_argmax(r_cl[0], cmasks[ks])), ci
+                elif V5_PTR_TYPE_START <= dec.act_type < V5_PTR_TYPE_START + V5_NUM_PTR_TYPES:
+                    vi, ps = dec.act_type - V5_PTR_TYPE_START, int(dec.ptr_slot or 0)
+                    ok = ok and (0 <= ps < 24) and bool(pmasks[vi, ps])
+                    with torch.no_grad():
+                        vt = torch.tensor([vi], dtype=torch.long)
+                        r_pl, a_pl = ref_m.tower_ptr_logits(r_ho, obs_ref[:, :V5_OBS_DIM], vt), mem.model.tower_ptr_logits(a_ho, ad_obs[:, :V5_OBS_DIM], vt)
+                    s_diff, match, arg1 = max(s_diff, float((a_pl - r_pl).abs().max().item())), (match and ps == _masked_argmax(r_pl[0], pmasks[vi])), ps
+
+                s_aw, s_match, s_ill = s_aw + 1, s_match + int(match), s_ill + int(not ok)
+                env_lg.step_v5_into_bf16(
+                    np.array([dec.act_type], np.int64), np.array([arg1], np.int64), np.zeros(1, np.int64), None, None, None,
+                    obs_u16, tm_np, pm_np, rew_np, done_np, rnd_np, win_np, aw_np, dt_np,
+                    place_mode="oracle_ptr", cand_bits_p0=cand_np, map_ids=mids_np,
+                )
+                if done_np[0] > 0.5:
+                    break
+
+            lg_steps += s_aw
+            lg_match += s_match
+            lg_ill += s_ill
+            lg_max_abs_diff = max(lg_max_abs_diff, s_diff)
+            lg_max_live_obs_diff = max(lg_max_live_obs_diff, s_live_diff)
+            lg_tmask_err += s_tm_err
+            lg_pmask_err += s_pm_err
+            lg_cmask_err += s_cm_err
+            if s_aw > 0:
+                lg_min_round = min(lg_min_round, s_rmin)
+                lg_max_round = max(lg_max_round, s_rmax)
+            lg_details[f"{slug}_snap{snap_idx}"] = {
+                **snap_meta,
+                "awake_steps": s_aw,
+                "round_range": f"R{s_rmin}..R{s_rmax}" if s_aw > 0 else "none",
+                "max_abs_diff": s_diff,
+                "max_live_obs_diff": s_live_diff,
+                "live_type_mask_mismatches": s_tm_err,
+                "live_ptr_mask_mismatches": s_pm_err,
+                "live_cand_mask_mismatches": s_cm_err,
+                "illegal_actions": s_ill,
+                "argmax_match_pct": round(100.0 * s_match / max(s_aw, 1), 2),
+            }
+
+    lg_mask_mismatches = lg_tmask_err + lg_pmask_err + lg_cmask_err
+    lg_round_range = f"R{lg_min_round}..R{lg_max_round}" if lg_steps > 0 else "none"
+    max_diff = max(max_diff, lg_max_abs_diff)
+    max_live_obs_diff = max(max_live_obs_diff, lg_max_live_obs_diff)
+    tot_tmask_err += lg_tmask_err
+    tot_pmask_err += lg_pmask_err
+    tot_cmask_err += lg_cmask_err
+    tot_ill += lg_ill
+
     return {
         "maps_tested": len(parity_maps),
         "total_awake_steps": tot_aw,
@@ -468,19 +733,31 @@ def run_gate5_rust_parity(
         "live_ptr_mask_mismatches": tot_pmask_err,
         "live_cand_mask_mismatches": tot_cmask_err,
         "spikes_cd_4s_parity_ok": spikes_cd_parity_ok,
+        "lategame_fork_steps": lg_steps,
+        "lategame_max_abs_diff": lg_max_abs_diff,
+        "lategame_max_live_obs_diff": lg_max_live_obs_diff,
+        "lategame_mask_mismatches": lg_mask_mismatches,
+        "lategame_round_range": lg_round_range,
+        "lategame_illegal_actions": lg_ill,
+        "lategame_argmax_match_pct": round(100.0 * lg_match / max(lg_steps, 1), 2),
+        "lategame_snapshots": lg_details,
         "illegal_actions": tot_ill,
-        "argmax_match_pct": round(100.0 * tot_match / max(tot_aw, 1), 2),
+        "argmax_match_pct": round(100.0 * (tot_match + lg_match) / max(tot_aw + lg_steps, 1), 2),
         "per_map": per_map,
         "passed": (
             tot_aw > 0
+            and lg_steps > 0
             and max_diff < tol
-            and max_live_obs_diff < live_obs_tol
+            and max_live_obs_diff == 0.0
+            and lg_max_live_obs_diff == 0.0
             and tot_tmask_err == 0
             and tot_pmask_err == 0
             and tot_cmask_err == 0
+            and lg_mask_mismatches == 0
             and spikes_cd_parity_ok
             and tot_ill == 0
             and tot_match == tot_aw
+            and lg_match == lg_steps
         ),
     }
 
@@ -490,6 +767,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--v5-ckpt", type=str, default=""); ap.add_argument("--v5-ensemble-json", type=str, default="")
     ap.add_argument("--ticks-per-map", type=int, default=10); ap.add_argument("--parity-steps", type=int, default=120)
     ap.add_argument("--parity-maps", type=str, default="offside,bloon_circles,battle_park,battle_river,a_game")
+    ap.add_argument("--lategame-fork-archive", type=str, default=str(DEFAULT_LATEGAME_FORK_ARCHIVE))
+    ap.add_argument("--lategame-steps", type=int, default=45)
     ap.add_argument("--offline-frame", type=str, default=str(DEFAULT_OFFLINE_FRAME)); ap.add_argument("--budget-ms", type=float, default=300.0)
     ap.add_argument("--out-json", type=str, default="")
     args = ap.parse_args(argv)
@@ -500,7 +779,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     g2 = benchmark_agent_across_maps(agent, ALL_ACTIVE_MAPS, ticks_per_map=args.ticks_per_map, specs=specs, budget_ms=args.budget_ms)
     g3 = verify_52_action_decoding_all_maps(agent, ALL_ACTIVE_MAPS, specs=specs)
     g4 = run_gate4_offline_dry_run(v5_ckpt=args.v5_ckpt, v5_ensemble_json=args.v5_ensemble_json, offline_frame=Path(args.offline_frame))
-    g5 = run_gate5_rust_parity(agent, [s.strip() for s in args.parity_maps.split(",") if s.strip()], steps_per_map=args.parity_steps)
+    g5 = run_gate5_rust_parity(
+        agent,
+        [s.strip() for s in args.parity_maps.split(",") if s.strip()],
+        steps_per_map=args.parity_steps,
+        lategame_fork_archive=(Path(args.lategame_fork_archive) if args.lategame_fork_archive else None),
+        lategame_steps_per_snap=int(args.lategame_steps),
+    )
     rep = {"timestamp_utc": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "target": args.v5_ckpt or args.v5_ensemble_json,
            "device": "cpu", "wall_s": round(time.perf_counter() - t0, 2), "all_passed": all(g["passed"] for g in (g1, g2, g3, g4, g5)),
            "gate1_cold_oracle_summary": g1, "gate2_agent_66map_bench": g2, "gate3_52action_decode": g3, "gate4_offline_dry_run": g4, "gate5_rust_btdb_env_parity": g5}
@@ -518,6 +803,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "max_live_obs_diff": g5["max_live_obs_diff"],
             "mask_mismatches": g5["live_type_mask_mismatches"] + g5["live_ptr_mask_mismatches"] + g5["live_cand_mask_mismatches"],
             "spikes_cd_4s_ok": g5["spikes_cd_4s_parity_ok"],
+            "lategame_fork_steps": g5["lategame_fork_steps"],
+            "lategame_max_live_obs_diff": g5["lategame_max_live_obs_diff"],
+            "lategame_mask_mismatches": g5["lategame_mask_mismatches"],
+            "lategame_round_range": g5["lategame_round_range"],
             "illegal": g5["illegal_actions"],
             "argmax_pct": g5["argmax_match_pct"],
         },

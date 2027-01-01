@@ -3050,9 +3050,12 @@ def restore_search_distill_opt_from_ckpt(
                     flush=True,
                 )
                 return False
+        cur_lr = [pg.get("lr") for pg in search_distill_opt.param_groups]
         cur_eps = [pg.get("eps") for pg in search_distill_opt.param_groups]
         search_distill_opt.load_state_dict(dict(sd))
-        for pg, eps_v in zip(search_distill_opt.param_groups, cur_eps):
+        for pg, lr_v, eps_v in zip(search_distill_opt.param_groups, cur_lr, cur_eps):
+            if lr_v is not None:
+                pg["lr"] = lr_v
             if eps_v is not None:
                 pg["eps"] = eps_v
         return True
@@ -3333,6 +3336,16 @@ def _validate_single_cap_value(val: Any, name: str) -> float:
     return f
 
 
+def validate_pfsp_mode_regime_scoped(pfsp_mode: str, pfsp_regime_scoped: bool) -> None:
+    """Reject incompatible `--pfsp-mode nash` + `pfsp_regime_scoped=True` combinations fast."""
+    if str(pfsp_mode) == "nash" and bool(pfsp_regime_scoped):
+        raise ValueError(
+            "--pfsp-mode nash is incompatible with pfsp_regime_scoped=True "
+            "(regime-scoped sub-simplex projection is implemented for --pfsp-mode nash_adapt, "
+            "not static nash; failing fast instead of silently ignoring)."
+        )
+
+
 def load_and_validate_pfsp_init_weights(
     iw_data: Mapping[str, Any],
     *,
@@ -3340,11 +3353,13 @@ def load_and_validate_pfsp_init_weights(
     default_single_cap: float = 0.28,
     default_regime_scoped: bool = False,
     allow_unknown_keys: bool = False,
+    pfsp_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Validates `--pfsp-init-weights-json` payloads strictly against `PFSP_INIT_WEIGHTS_ALLOWED_KEYS`,
-    checks per-regime `single_cap` bounds (`0.0 < cap <= 1.0`), and rejects unknown/typo'd opponent
-    keys inside weight dicts (unless `allow_unknown_keys=True`).
+    checks per-regime `single_cap` bounds (`0.0 < cap <= 1.0`), rejects unknown/typo'd opponent
+    keys inside weight dicts (unless `allow_unknown_keys=True`), and rejects all-zero regime dicts
+    when `regime_scoped=True`.
     """
     if not isinstance(iw_data, Mapping):
         raise ValueError(f"pfsp_init_weights_json root must be a JSON object, got {type(iw_data).__name__}.")
@@ -3381,6 +3396,8 @@ def load_and_validate_pfsp_init_weights(
         cap_mm = _validate_single_cap_value(iw_data["single_cap_mm"], "single_cap_mm")
 
     regime_scoped = bool(default_regime_scoped) or bool(iw_data.get("regime_scoped", False))
+    if pfsp_mode is not None:
+        validate_pfsp_mode_regime_scoped(pfsp_mode, regime_scoped)
     league_set = set(str(nm) for nm in league_names)
 
     parsed: Dict[str, Dict[str, float]] = {
@@ -3418,6 +3435,16 @@ def load_and_validate_pfsp_init_weights(
                 if (not math.isfinite(wf)) or wf < 0.0:
                     raise ValueError(f"Invalid weight in {k_w}[{lb!r}]: {w!r} (must be finite and >= 0.0)")
                 parsed[dst_key][str(lb)] = wf
+            if regime_scoped:
+                active_sum = sum(
+                    w for lb, w in parsed[dst_key].items() if (not league_set or lb in league_set)
+                )
+                if active_sum <= 0.0:
+                    raise ValueError(
+                        f"--pfsp-init-weights-json[{k_w!r}] sums to {active_sum} <= 0.0 "
+                        f"under pfsp_regime_scoped=True (all-zero regime dict); "
+                        "refusing to silently fall back to uniform."
+                    )
             break
 
     return {
@@ -3456,12 +3483,14 @@ def update_pfsp_episode_stats(
     league_non_offside_games: List[float],
     league_non_offside_ema_wr: List[float],
     league_long4_fork_skipped: Optional[List[int]] = None,
+    league_non_offside_fork_skipped: Optional[List[int]] = None,
 ) -> bool:
     """
     Updates per-opponent PFSP episode statistics on episode completion.
-    Gates `league_offside_{games,ema_wr}` AND `league_long4_{games,ema_wr}` strictly on pure-R1
-    episodes (`not ep_was_forked`) so Long-4 fork wins never inflate pure-R1 endurance EMA and
-    starve pure-R1 Long-4 opponents. Returns True if a forked Long-4 episode EMA update was skipped.
+    Gates `league_offside_{games,ema_wr}`, `league_long4_{games,ema_wr}`, AND
+    `league_non_offside_{games,ema_wr}` strictly on pure-R1 episodes (`not ep_was_forked`) so
+    fork wins never bias pure-R1 Offside / Long-4 / Multi-Map EMAs. Returns True if a forked
+    Long-4 episode EMA update was skipped.
     """
     league_games[l_idx] += 1.0
     league_wins[l_idx] += sc_pf
@@ -3476,6 +3505,9 @@ def update_pfsp_episode_stats(
             skipped_l4_fork = True
             if league_long4_fork_skipped is not None and l_idx < len(league_long4_fork_skipped):
                 league_long4_fork_skipped[l_idx] += 1
+        if (ep_map_id not in offside_map_ids) and (not is_l4_slot):
+            if league_non_offside_fork_skipped is not None and l_idx < len(league_non_offside_fork_skipped):
+                league_non_offside_fork_skipped[l_idx] += 1
     else:
         league_games_r1[l_idx] += 1.0
         league_wins_r1[l_idx] += sc_pf
@@ -3493,13 +3525,13 @@ def update_pfsp_episode_stats(
                 (1.0 - eff_a_l4) * league_long4_ema_wr[l_idx]
                 + eff_a_l4 * sc_pf
             )
-    if (ep_map_id not in offside_map_ids) and (not is_l4_slot):
-        league_non_offside_games[l_idx] += 1.0
-        eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
-        league_non_offside_ema_wr[l_idx] = (
-            (1.0 - eff_a_mm) * league_non_offside_ema_wr[l_idx]
-            + eff_a_mm * sc_pf
-        )
+        if (ep_map_id not in offside_map_ids) and (not is_l4_slot):
+            league_non_offside_games[l_idx] += 1.0
+            eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
+            league_non_offside_ema_wr[l_idx] = (
+                (1.0 - eff_a_mm) * league_non_offside_ema_wr[l_idx]
+                + eff_a_mm * sc_pf
+            )
     return skipped_l4_fork
 
 
@@ -3545,14 +3577,25 @@ def compute_nash_adapt_probs(
     k = int(p_raw.size)
     if k == 0:
         return np.empty((0,), dtype=np.float64)
+    if active_mask is not None:
+        am_check = np.asarray(active_mask, dtype=np.bool_).reshape(-1)
+        if int(am_check.size) != k:
+            raise ValueError(
+                f"compute_nash_adapt_probs active_mask length mismatch: base_probs={k}, active_mask={am_check.size}"
+            )
+        if not bool(am_check.any()):
+            raise ValueError(
+                "compute_nash_adapt_probs: active_mask is all-False (0 active opponents); "
+                "refusing to silently ignore active_mask."
+            )
     if k == 1:
         if cap_val < 1.0 - 1e-12:
-            warnings.warn(
-                f"compute_nash_adapt_probs: single_cap={cap_val:.4f} < 1/K_act=1.0000 (K_act=1); "
-                "clamping safely to 1.0000.",
-                UserWarning,
-                stacklevel=2,
+            warn_msg = (
+                f"[PFSP-WARN] compute_nash_adapt_probs: single_cap={cap_val:.4f} < 1/K_act=1.0000 "
+                "(K_act=1) -> UNIFORM COLLAPSE (clamping safely to 1.0000)."
             )
+            print(warn_msg, flush=True)
+            warnings.warn(warn_msg, RuntimeWarning, stacklevel=2)
         return np.array([1.0], dtype=np.float64)
 
     ema = np.asarray(ema_wrs, dtype=np.float64).reshape(-1)
@@ -3563,12 +3606,8 @@ def compute_nash_adapt_probs(
         )
 
     if active_mask is not None:
-        am = np.asarray(active_mask, dtype=np.bool_).reshape(-1)
-        if int(am.size) != k:
-            raise ValueError(
-                f"compute_nash_adapt_probs active_mask length mismatch: base_probs={k}, active_mask={am.size}"
-            )
-        if bool(am.any()) and not bool(am.all()):
+        am = am_check
+        if not bool(am.all()):
             eo_sub = None
             go_sub = None
             if ema_offside_wrs is not None and games_offside is not None:
@@ -3636,12 +3675,13 @@ def compute_nash_adapt_probs(
     eff_floor = float(min(max(float(min_floor), 0.0), 0.5 / float(k)))
     min_feasible_cap = 1.0 / float(k)
     if cap_val < min_feasible_cap - 1e-12:
-        warnings.warn(
-            f"compute_nash_adapt_probs: single_cap={cap_val:.4f} < 1/K_act={min_feasible_cap:.4f} "
-            f"(K_act={k}); clamping safely to {min_feasible_cap:.4f}.",
-            UserWarning,
-            stacklevel=2,
+        warn_msg = (
+            f"[PFSP-WARN] compute_nash_adapt_probs: single_cap={cap_val:.4f} < 1/K_act={min_feasible_cap:.4f} "
+            f"(K_act={k}) -> UNIFORM COLLAPSE across all {k} active opponents "
+            f"(clamping safely to {min_feasible_cap:.4f})."
         )
+        print(warn_msg, flush=True)
+        warnings.warn(warn_msg, RuntimeWarning, stacklevel=2)
     eff_cap = float(min(1.0, max(cap_val, min_feasible_cap + 1e-6)))
     eff_solved_cap = float(min(eff_cap, max(eff_floor, float(solved_cap))))
 
@@ -4933,6 +4973,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_long4_fork_skipped: List[int] = []
     league_non_offside_games: List[float] = []
     league_non_offside_ema_wr: List[float] = []
+    league_non_offside_fork_skipped: List[int] = []
     league_wins_r1: List[float] = []
     league_games_r1: List[float] = []
     league_wins_fork: List[float] = []
@@ -5033,6 +5074,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_long4_fork_skipped.append(0)
             league_non_offside_games.append(0.0)
             league_non_offside_ema_wr.append(0.5)
+            league_non_offside_fork_skipped.append(0)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -5327,6 +5369,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         payoff_nash_l4_by_name.update(iw_parsed["long4_weights"])
 
     pfsp_mode = str(args.pfsp_mode)
+    validate_pfsp_mode_regime_scoped(pfsp_mode, pfsp_regime_scoped)
     if pfsp_mode in ("nash", "nash_adapt"):
         if (not args.payoff_json and not pfsp_init_weights_json) or not payoff_nash_by_name:
             raise ValueError(
@@ -5343,6 +5386,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     def _build_base_p(
         w_map: Mapping[str, float],
         fallback_map: Optional[Mapping[str, float]],
+        label: str = "regime",
     ) -> Optional[np.ndarray]:
         if len(league_names) == 0:
             return None
@@ -5357,10 +5401,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 dtype=np.float64,
             )
         nw_sum = float(raw_nw.sum())
-        return (raw_nw / nw_sum) if nw_sum > 0.0 else np.full((len(league_names),), 1.0 / float(len(league_names)), dtype=np.float64)
+        if nw_sum <= 0.0:
+            if pfsp_regime_scoped:
+                raise ValueError(
+                    f"_build_base_p({label}): regime weights sum to {nw_sum} <= 0.0 across league_names "
+                    "under pfsp_regime_scoped=True; refusing to silently collapse to uniform."
+                )
+            return np.full((len(league_names),), 1.0 / float(len(league_names)), dtype=np.float64)
+        return raw_nw / nw_sum
 
     nash_base_probs: Optional[np.ndarray] = (
-        _build_base_p(payoff_nash_by_name, None if pfsp_regime_scoped else payoff_nash_by_name)
+        _build_base_p(payoff_nash_by_name, None if pfsp_regime_scoped else payoff_nash_by_name, label="pooled")
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
     )
@@ -5368,6 +5419,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         _build_base_p(
             payoff_nash_off_by_name or payoff_nash_by_name,
             None if (pfsp_regime_scoped and bool(payoff_nash_off_by_name)) else payoff_nash_by_name,
+            label="offside",
         )
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
@@ -5376,6 +5428,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
         _build_base_p(
             payoff_nash_mm_by_name or payoff_nash_by_name,
             None if (pfsp_regime_scoped and bool(payoff_nash_mm_by_name)) else payoff_nash_by_name,
+            label="multimap",
         )
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
@@ -5386,6 +5439,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             None
             if (pfsp_regime_scoped and bool(payoff_nash_l4_by_name))
             else (payoff_nash_mm_by_name or payoff_nash_by_name),
+            label="long4",
         )
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
@@ -5399,11 +5453,13 @@ def run_v5_training(args: argparse.Namespace) -> None:
             min_feas = 1.0 / float(k_act)
             if cap < min_feas - 1e-12:
                 clamped = float(min(1.0, min_feas))
-                print(
-                    f"[V5-PFSP][WARN] {label}: single_cap={cap:.4f} < 1/K_act={min_feas:.4f} "
-                    f"(K_act={k_act}); clamping safely to {clamped:.4f}.",
-                    flush=True,
+                warn_msg = (
+                    f"[PFSP-WARN] {label}: single_cap={cap:.4f} < 1/K_act={min_feas:.4f} "
+                    f"(K_act={k_act}) -> UNIFORM COLLAPSE across all {k_act} active opponents "
+                    f"(clamping safely to {clamped:.4f})."
                 )
+                print(warn_msg, flush=True)
+                warnings.warn(warn_msg, RuntimeWarning, stacklevel=2)
                 return clamped
         return cap
 
@@ -7908,6 +7964,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                                     league_non_offside_games=league_non_offside_games,
                                                     league_non_offside_ema_wr=league_non_offside_ema_wr,
                                                     league_long4_fork_skipped=league_long4_fork_skipped,
+                                                    league_non_offside_fork_skipped=league_non_offside_fork_skipped,
                                                 )
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
@@ -8846,6 +8903,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                                 league_non_offside_games=league_non_offside_games,
                                                 league_non_offside_ema_wr=league_non_offside_ema_wr,
                                                 league_long4_fork_skipped=league_long4_fork_skipped,
+                                                league_non_offside_fork_skipped=league_non_offside_fork_skipped,
                                             )
                         # Record whether the newly reset env_v5 episode started from a fork snapshot
                         if fork_enabled:
@@ -9843,6 +9901,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_long4_fork_skipped.append(0)
             league_non_offside_games.append(0.0)
             league_non_offside_ema_wr.append(0.5)
+            league_non_offside_fork_skipped.append(0)
             league_wins_r1.append(0.0)
             league_games_r1.append(0.0)
             league_wins_fork.append(0.0)
@@ -10020,6 +10079,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if has_regime_split and probs_v5_off is not None and probs_v5_mm is not None:
                         rec_i["non_offside_games"] = int(mm_g)
                         rec_i["non_offside_ema_wr_pct"] = round(100.0 * mm_ema, 2)
+                        rec_i["non_offside_fork_skipped"] = int(league_non_offside_fork_skipped[i_lg]) if i_lg < len(league_non_offside_fork_skipped) else 0
                         rec_i["prob_off_pct"] = round(100.0 * float(probs_v5_off[i_lg]), 2)
                         rec_i["prob_mm_pct"] = round(100.0 * float(probs_v5_mm[i_lg]), 2)
                     v5_pfsp_rec[nm] = rec_i
@@ -10033,7 +10093,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         flush=True,
                     )
                 if has_regime_split:
-                    print(f"[PFSP-MM@upd={upd}] " + " | ".join(mm_parts), flush=True)
+                    mm_fork_skip_tot = int(sum(league_non_offside_fork_skipped))
+                    print(
+                        f"[PFSP-MM@upd={upd}] (fork_skipped={mm_fork_skip_tot}) " + " | ".join(mm_parts),
+                        flush=True,
+                    )
             rec = {
                 "update": upd,
                 "elapsed_s": round(elapsed, 2),

@@ -72,6 +72,7 @@ from rl.train_v5 import (
     save_v5_checkpoint,
     select_startup_pfsp_k_slots,
     update_pfsp_episode_stats,
+    validate_pfsp_mode_regime_scoped,
 )
 from scripts.eval_verdict_utils import evaluate_dual_layer_verdict
 
@@ -1625,11 +1626,14 @@ class TestCouncilStep4SearchV7Bugfixes(unittest.TestCase):
             ck_new = torch.load(ckpt_path, map_location="cpu", weights_only=False)
             self.assertIn("search_distill_opt", ck_new)
 
-            # 1. Exact round-trip restore onto a fresh optimizer (and preserves new actor_eps=7e-3!)
+        # 1. Exact round-trip restore onto a fresh optimizer (preserves BOTH CLI lr AND eps!)
             opt_d_resumed = build_distill_optimizer(model, actor_lr=1e-4, critic_lr=2e-4, eps=1e-5, actor_eps=7e-3)
             ok = restore_search_distill_opt_from_ckpt(opt_d_resumed, ck_new, dims_matched=True)
             self.assertTrue(ok)
+            self.assertAlmostEqual(float(opt_d_resumed.param_groups[0]["lr"]), 1e-4, places=12)
+            self.assertAlmostEqual(float(opt_d_resumed.param_groups[1]["lr"]), 2e-4, places=12)
             self.assertAlmostEqual(float(opt_d_resumed.param_groups[0]["eps"]), 7e-3, places=9)
+            self.assertAlmostEqual(float(opt_d_resumed.param_groups[1]["eps"]), 1e-5, places=9)
             resumed_state = opt_d_resumed.state_dict()["state"]
             self.assertEqual(set(resumed_state.keys()), set(saved_state_before.keys()))
             for pid, st_exp in saved_state_before.items():
@@ -1753,6 +1757,174 @@ class TestCouncilStep4SearchV7Bugfixes(unittest.TestCase):
         self.assertFalse(v_g4_mask["passed"])
         self.assertFalse(v_g4_mask["gate_4_passed"])
         self.assertIn("live_obs_parity", v_g4_mask["gate_4"]["failed_checks"])
+
+
+class TestCouncilFollowUpHardeningPatches(unittest.TestCase):
+    """Covers Council Follow-Up Hardening Patches (strict PFSP guards, distill LR preserve, non-offside fork gate, opp SMFC obs)."""
+
+    def test_strict_active_mask_all_zero_regime_dicts_nash_reject_and_uniform_collapse_warning(self) -> None:
+        league = ["opp_a", "opp_b", "opp_c", "opp_d"]
+
+        # 1. All-False active_mask MUST raise ValueError (for both k>=2 and k==1)
+        with self.assertRaises(ValueError) as ctx_am:
+            compute_nash_adapt_probs(
+                np.array([0.25, 0.25, 0.25, 0.25]),
+                np.array([0.5, 0.5, 0.5, 0.5]),
+                np.array([10.0, 10.0, 10.0, 10.0]),
+                active_mask=np.zeros(4, dtype=bool),
+            )
+        self.assertIn("all-False", str(ctx_am.exception))
+
+        with self.assertRaises(ValueError):
+            compute_nash_adapt_probs(
+                np.array([1.0]),
+                np.array([0.5]),
+                np.array([10.0]),
+                active_mask=np.array([False]),
+            )
+
+        # 2. All-zero regime weight dict under regime_scoped=True MUST raise ValueError
+        base_valid = {
+            "regime_scoped": True,
+            "weights": {"opp_a": 0.5, "opp_b": 0.5, "opp_c": 0.0, "opp_d": 0.0},
+            "weights_off": {"opp_a": 0.6, "opp_b": 0.4},
+            "weights_l4": {"opp_c": 0.5, "opp_d": 0.5},
+            "weights_mm": {"opp_a": 0.5, "opp_c": 0.5},
+        }
+        for bad_key in ("weights_off", "weights_l4", "weights_mm", "weights"):
+            bad_payload = dict(base_valid)
+            bad_payload[bad_key] = {"opp_a": 0.0, "opp_b": 0.0}
+            with self.assertRaises(ValueError) as ctx_z:
+                load_and_validate_pfsp_init_weights(bad_payload, league_names=league)
+            self.assertIn("<= 0.0", str(ctx_z.exception))
+
+            # Also fails if regime_scoped comes from default_regime_scoped=True instead of JSON key
+            bad_payload_cli = dict(bad_payload)
+            bad_payload_cli.pop("regime_scoped", None)
+            with self.assertRaises(ValueError):
+                load_and_validate_pfsp_init_weights(
+                    bad_payload_cli, league_names=league, default_regime_scoped=True
+                )
+
+        # 3. pfsp_mode == "nash" + pfsp_regime_scoped=True MUST raise ValueError (fail fast!)
+        with self.assertRaises(ValueError) as ctx_n:
+            validate_pfsp_mode_regime_scoped("nash", True)
+        self.assertIn("nash_adapt", str(ctx_n.exception))
+        with self.assertRaises(ValueError):
+            load_and_validate_pfsp_init_weights(base_valid, league_names=league, pfsp_mode="nash")
+        # Valid combinations do NOT raise:
+        validate_pfsp_mode_regime_scoped("nash", False)
+        validate_pfsp_mode_regime_scoped("nash_adapt", True)
+        validate_pfsp_mode_regime_scoped("nash_adapt", False)
+
+        # 4. single_cap < 1/K_act emits loud RuntimeWarning with UNIFORM COLLAPSE
+        base = np.array([0.7, 0.3, 0.0, 0.0], dtype=np.float64)
+        ema = np.array([0.3, 0.7, 0.5, 0.5], dtype=np.float64)
+        games = np.array([30.0, 30.0, 0.0, 0.0], dtype=np.float64)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            probs = compute_nash_adapt_probs(base, ema, games, single_cap=0.25, active_mask=(base > 0.0))
+        self.assertTrue(
+            any(issubclass(w.category, RuntimeWarning) and "UNIFORM COLLAPSE" in str(w.message) for w in caught),
+            f"Expected RuntimeWarning with UNIFORM COLLAPSE, got: {[(w.category, str(w.message)) for w in caught]}",
+        )
+        self.assertAlmostEqual(float(probs[0]), 0.5, places=4)
+        self.assertAlmostEqual(float(probs[1]), 0.5, places=4)
+        self.assertTrue(np.all(probs[2:] == 0.0))
+
+    def test_update_pfsp_episode_stats_gates_both_long4_and_non_offside_on_fork(self) -> None:
+        league_games = [0.0, 0.0]
+        league_wins = [0.0, 0.0]
+        league_ema_wr = [0.5, 0.5]
+        league_games_r1 = [0.0, 0.0]
+        league_wins_r1 = [0.0, 0.0]
+        league_games_fork = [0.0, 0.0]
+        league_wins_fork = [0.0, 0.0]
+        league_offside_games = [0.0, 0.0]
+        league_offside_ema_wr = [0.5, 0.5]
+        league_long4_games = [0.0, 0.0]
+        league_long4_ema_wr = [0.5, 0.5]
+        league_non_offside_games = [0.0, 0.0]
+        league_non_offside_ema_wr = [0.5, 0.5]
+        league_long4_fork_skipped = [0, 0]
+        league_non_offside_fork_skipped = [0, 0]
+
+        common = dict(
+            offside_map_ids={0},
+            long4_map_ids={1, 2, 3, 4},
+            pfsp_offside_track=True,
+            pfsp_offside_slots=1,
+            pfsp_long4_slots=2,
+            league_games=league_games,
+            league_wins=league_wins,
+            league_ema_wr=league_ema_wr,
+            league_games_r1=league_games_r1,
+            league_wins_r1=league_wins_r1,
+            league_games_fork=league_games_fork,
+            league_wins_fork=league_wins_fork,
+            league_offside_games=league_offside_games,
+            league_offside_ema_wr=league_offside_ema_wr,
+            league_long4_games=league_long4_games,
+            league_long4_ema_wr=league_long4_ema_wr,
+            league_non_offside_games=league_non_offside_games,
+            league_non_offside_ema_wr=league_non_offside_ema_wr,
+            league_long4_fork_skipped=league_long4_fork_skipped,
+            league_non_offside_fork_skipped=league_non_offside_fork_skipped,
+        )
+
+        # 1. Forked episode on a non-Offside / MM slot (map_id=5, is_l4_slot=False) -> MUST NOT touch league_non_offside_*!
+        for _ in range(6):
+            update_pfsp_episode_stats(
+                0, 1.0, ep_map_id=5, ep_was_forked=True, is_l4_slot=False, **common
+            )
+        self.assertEqual(league_non_offside_games[0], 0.0)
+        self.assertAlmostEqual(league_non_offside_ema_wr[0], 0.5, places=6)
+        self.assertEqual(league_non_offside_fork_skipped[0], 6)
+        self.assertEqual(league_games_fork[0], 6.0)
+
+        # 2. Forked episode on a Long-4 map in an MM slot (map_id=2, is_l4_slot=False) -> skips BOTH long4 AND non_offside!
+        skipped = update_pfsp_episode_stats(
+            0, 1.0, ep_map_id=2, ep_was_forked=True, is_l4_slot=False, **common
+        )
+        self.assertTrue(skipped)
+        self.assertEqual(league_long4_games[0], 0.0)
+        self.assertEqual(league_non_offside_games[0], 0.0)
+        self.assertEqual(league_long4_fork_skipped[0], 1)
+        self.assertEqual(league_non_offside_fork_skipped[0], 7)
+
+        # 3. Pure-R1 episode on non-Offside MM slot (map_id=5, is_l4_slot=False, ep_was_forked=False) -> updates non_offside!
+        for _ in range(4):
+            update_pfsp_episode_stats(
+                0, 0.0, ep_map_id=5, ep_was_forked=False, is_l4_slot=False, **common
+            )
+        self.assertEqual(league_non_offside_games[0], 4.0)
+        self.assertAlmostEqual(league_non_offside_ema_wr[0], 0.0, places=6)
+        self.assertEqual(league_non_offside_fork_skipped[0], 7)
+
+        # 4. Pure-R1 episode on Long-4 slot (map_id=3, is_l4_slot=True, ep_was_forked=False) -> updates long4 only!
+        for _ in range(2):
+            update_pfsp_episode_stats(
+                1, 1.0, ep_map_id=3, ep_was_forked=False, is_l4_slot=True, **common
+            )
+        self.assertEqual(league_long4_games[1], 2.0)
+        self.assertAlmostEqual(league_long4_ema_wr[1], 1.0, places=6)
+        self.assertEqual(league_non_offside_games[1], 0.0)
+
+    def test_build_v5_live_obs_sets_opp_smfc_active_slot_plus_9(self) -> None:
+        from btdb_live.config import load_specs
+        from btdb_live.state_tracker import KIND_DART, LiveStateTracker
+        from btdb_live.v5_adapter import build_v5_live_obs
+        from btdb_live.vision import DetectedOppTower
+
+        specs = load_specs()
+        tr = LiveStateTracker(specs, practice_mode=False, old_school=False)
+        opp_towers = [
+            DetectedOppTower(kind=KIND_DART, x=200.0, y=200.0, path1=2, path2=4, obs_slot=0, smfc_active=True),
+            DetectedOppTower(kind=KIND_DART, x=240.0, y=200.0, path1=2, path2=3, obs_slot=1, smfc_active=False),
+        ]
+        obs = build_v5_live_obs(tr, opp_towers=opp_towers)
+        self.assertEqual(float(obs[508 + 0 * 12 + 9]), 1.0)
+        self.assertEqual(float(obs[508 + 1 * 12 + 9]), 0.0)
 
 
 if __name__ == "__main__":

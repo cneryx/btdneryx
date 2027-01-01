@@ -79,6 +79,7 @@ class DetectedOppTower:
     obs_slot: int = -1
     plane_x: Optional[float] = None
     plane_y: Optional[float] = None
+    smfc_active: bool = False
 
 
 def map_has_same_paths(map_profile: Any) -> bool:
