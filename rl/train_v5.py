@@ -3260,6 +3260,7 @@ def compute_nash_adapt_probs(
     offside_min_games: int = 10,
     min_games_explore: int = 0,
     continuous_severity: bool = False,
+    active_mask: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """
     Adaptive Nash PFSP (`--pfsp-mode nash_adapt`):
@@ -3292,6 +3293,48 @@ def compute_nash_adapt_probs(
         raise ValueError(
             f"compute_nash_adapt_probs length mismatch: base_probs={k}, ema_wrs={ema.size}, games={g.size}"
         )
+
+    if active_mask is not None:
+        am = np.asarray(active_mask, dtype=np.bool_).reshape(-1)
+        if int(am.size) != k:
+            raise ValueError(
+                f"compute_nash_adapt_probs active_mask length mismatch: base_probs={k}, active_mask={am.size}"
+            )
+        if bool(am.any()) and not bool(am.all()):
+            eo_sub = None
+            go_sub = None
+            if ema_offside_wrs is not None and games_offside is not None:
+                eo_arr = np.asarray(ema_offside_wrs, dtype=np.float64).reshape(-1)
+                go_arr = np.asarray(games_offside, dtype=np.float64).reshape(-1)
+                if int(eo_arr.size) != k or int(go_arr.size) != k:
+                    raise ValueError(
+                        f"compute_nash_adapt_probs offside length mismatch: base_probs={k}, "
+                        f"ema_offside_wrs={eo_arr.size}, games_offside={go_arr.size}"
+                    )
+                eo_sub = eo_arr[am]
+                go_sub = go_arr[am]
+            sub_out = compute_nash_adapt_probs(
+                p_raw[am],
+                ema[am],
+                g[am],
+                solved_wr=solved_wr,
+                solved_min_games=solved_min_games,
+                solved_cap=solved_cap,
+                hard_wr=hard_wr,
+                hard_min_games=hard_min_games,
+                hard_boost=hard_boost,
+                single_cap=single_cap,
+                min_floor=min_floor,
+                ema_offside_wrs=eo_sub,
+                games_offside=go_sub,
+                offside_min_games=offside_min_games,
+                min_games_explore=min_games_explore,
+                continuous_severity=continuous_severity,
+                active_mask=None,
+            )
+            out_full = np.zeros((k,), dtype=np.float64)
+            out_full[am] = sub_out
+            return out_full
 
     p = np.maximum(0.0, np.nan_to_num(p_raw, nan=0.0, posinf=1.0, neginf=0.0)).copy()
     p_sum = float(p.sum())
@@ -3511,17 +3554,20 @@ def select_startup_pfsp_k_slots(
         raise ValueError("probs must be non-empty")
     gen = rng if rng is not None else np.random.default_rng(0)
     tie_jitter = gen.random(m)
-    order = sorted(range(m), key=lambda i: (round(float(p[i]), 9), float(tie_jitter[i])), reverse=True)
-    if m >= k_sim:
+    pos = np.flatnonzero(p > 0.0)
+    cand = [int(i) for i in pos.tolist()] if pos.size > 0 else list(range(m))
+    order = sorted(cand, key=lambda i: (round(float(p[i]), 9), float(tie_jitter[i])), reverse=True)
+    m_eff = len(order)
+    if m_eff >= k_sim:
         return [int(order[s]) for s in range(k_sim)]
-    selected = [int(order[i]) for i in range(m)]
-    counts = [1] * m
-    p_sum = float(p.sum())
-    p_norm = (p / p_sum) if p_sum > 0.0 else np.full((m,), 1.0 / m, dtype=np.float64)
+    selected = [int(order[i]) for i in range(m_eff)]
+    counts = {int(i): 1 for i in order}
+    p_sum = float(sum(float(p[i]) for i in order))
+    p_norm = {int(i): (float(p[i]) / p_sum if p_sum > 0.0 else 1.0 / float(m_eff)) for i in order}
     while len(selected) < k_sim:
         best = max(
-            range(m),
-            key=lambda i: (round(float(p_norm[i]) / float(counts[i] + 1), 12), float(tie_jitter[i])),
+            order,
+            key=lambda i: (round(p_norm[i] / float(counts[i] + 1), 12), float(tie_jitter[i])),
         )
         selected.append(int(best))
         counts[best] += 1
@@ -4973,9 +5019,25 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
                         payoff_nash_by_name[ak] = float(w)
 
+    pfsp_regime_scoped = bool(getattr(args, "pfsp_regime_scoped", False))
+    pfsp_single_cap_default = float(getattr(args, "pfsp_nash_single_cap", 0.28))
+    pfsp_single_cap_off = pfsp_single_cap_default
+    pfsp_single_cap_l4 = pfsp_single_cap_default
+    pfsp_single_cap_mm = pfsp_single_cap_default
+
     pfsp_init_weights_json = str(getattr(args, "pfsp_init_weights_json", "") or "").strip()
     if pfsp_init_weights_json:
         iw_data = json.loads(Path(pfsp_init_weights_json).read_text(encoding="utf-8"))
+        if iw_data.get("regime_scoped", False):
+            pfsp_regime_scoped = True
+        if iw_data.get("single_cap_off") is not None:
+            pfsp_single_cap_off = float(iw_data["single_cap_off"])
+        if iw_data.get("single_cap_l4") is not None:
+            pfsp_single_cap_l4 = float(iw_data["single_cap_l4"])
+        elif iw_data.get("single_cap_long4") is not None:
+            pfsp_single_cap_l4 = float(iw_data["single_cap_long4"])
+        if iw_data.get("single_cap_mm") is not None:
+            pfsp_single_cap_mm = float(iw_data["single_cap_mm"])
         for key_list, dst_map in (
             (("weights", "pooled_weights"), payoff_nash_by_name),
             (("off_weights", "weights_off", "offside_weights"), payoff_nash_off_by_name),
@@ -5003,35 +5065,52 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 f"{missing_nash} (available: {sorted(payoff_nash_by_name.keys())})"
             )
 
-    def _build_base_p(w_map: Mapping[str, float], fallback_map: Mapping[str, float]) -> Optional[np.ndarray]:
+    def _build_base_p(
+        w_map: Mapping[str, float],
+        fallback_map: Optional[Mapping[str, float]],
+    ) -> Optional[np.ndarray]:
         if len(league_names) == 0:
             return None
-        raw_nw = np.array(
-            [max(0.0, float(w_map.get(nm, fallback_map.get(nm, 0.0)))) for nm in league_names],
-            dtype=np.float64,
-        )
+        if fallback_map is None:
+            raw_nw = np.array(
+                [max(0.0, float(w_map.get(nm, 0.0))) for nm in league_names],
+                dtype=np.float64,
+            )
+        else:
+            raw_nw = np.array(
+                [max(0.0, float(w_map.get(nm, fallback_map.get(nm, 0.0)))) for nm in league_names],
+                dtype=np.float64,
+            )
         nw_sum = float(raw_nw.sum())
         return (raw_nw / nw_sum) if nw_sum > 0.0 else np.full((len(league_names),), 1.0 / float(len(league_names)), dtype=np.float64)
 
     nash_base_probs: Optional[np.ndarray] = (
-        _build_base_p(payoff_nash_by_name, payoff_nash_by_name)
+        _build_base_p(payoff_nash_by_name, None if pfsp_regime_scoped else payoff_nash_by_name)
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
     )
     nash_base_probs_off: Optional[np.ndarray] = (
-        _build_base_p(payoff_nash_off_by_name or payoff_nash_by_name, payoff_nash_by_name)
+        _build_base_p(
+            payoff_nash_off_by_name or payoff_nash_by_name,
+            None if (pfsp_regime_scoped and bool(payoff_nash_off_by_name)) else payoff_nash_by_name,
+        )
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
     )
     nash_base_probs_mm: Optional[np.ndarray] = (
-        _build_base_p(payoff_nash_mm_by_name or payoff_nash_by_name, payoff_nash_by_name)
+        _build_base_p(
+            payoff_nash_mm_by_name or payoff_nash_by_name,
+            None if (pfsp_regime_scoped and bool(payoff_nash_mm_by_name)) else payoff_nash_by_name,
+        )
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
     )
     nash_base_probs_l4: Optional[np.ndarray] = (
         _build_base_p(
             payoff_nash_l4_by_name or payoff_nash_mm_by_name or payoff_nash_by_name,
-            payoff_nash_mm_by_name or payoff_nash_by_name,
+            None
+            if (pfsp_regime_scoped and bool(payoff_nash_l4_by_name))
+            else (payoff_nash_mm_by_name or payoff_nash_by_name),
         )
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
@@ -5078,16 +5157,20 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 base_p = (
                     nash_base_probs_off
                     if (nash_base_probs_off is not None and int(nash_base_probs_off.size) == M)
-                    else _build_base_p(payoff_nash_off_by_name or payoff_nash_by_name, payoff_nash_by_name)
+                    else _build_base_p(
+                        payoff_nash_off_by_name or payoff_nash_by_name,
+                        None if (pfsp_regime_scoped and bool(payoff_nash_off_by_name)) else payoff_nash_by_name,
+                    )
                 )
                 return compute_nash_adapt_probs(
                     base_p,
                     np.asarray(league_offside_ema_wr, dtype=np.float64),
                     np.asarray(league_offside_games, dtype=np.float64),
-                    single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                    single_cap=pfsp_single_cap_off,
                     min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
                     min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
                     continuous_severity=pfsp_continuous_severity,
+                    active_mask=(base_p > 0.0) if pfsp_regime_scoped else None,
                 )
             if regime == "long4":
                 base_p = (
@@ -5095,47 +5178,55 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if (nash_base_probs_l4 is not None and int(nash_base_probs_l4.size) == M)
                     else _build_base_p(
                         payoff_nash_l4_by_name or payoff_nash_mm_by_name or payoff_nash_by_name,
-                        payoff_nash_mm_by_name or payoff_nash_by_name,
+                        None
+                        if (pfsp_regime_scoped and bool(payoff_nash_l4_by_name))
+                        else (payoff_nash_mm_by_name or payoff_nash_by_name),
                     )
                 )
                 return compute_nash_adapt_probs(
                     base_p,
                     np.asarray(league_long4_ema_wr, dtype=np.float64),
                     np.asarray(league_long4_games, dtype=np.float64),
-                    single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                    single_cap=pfsp_single_cap_l4,
                     min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
                     min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
                     continuous_severity=pfsp_continuous_severity,
+                    active_mask=(base_p > 0.0) if pfsp_regime_scoped else None,
                 )
             if regime == "multimap":
                 base_p = (
                     nash_base_probs_mm
                     if (nash_base_probs_mm is not None and int(nash_base_probs_mm.size) == M)
-                    else _build_base_p(payoff_nash_mm_by_name or payoff_nash_by_name, payoff_nash_by_name)
+                    else _build_base_p(
+                        payoff_nash_mm_by_name or payoff_nash_by_name,
+                        None if (pfsp_regime_scoped and bool(payoff_nash_mm_by_name)) else payoff_nash_by_name,
+                    )
                 )
                 return compute_nash_adapt_probs(
                     base_p,
                     np.asarray(league_non_offside_ema_wr, dtype=np.float64),
                     np.asarray(league_non_offside_games, dtype=np.float64),
-                    single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                    single_cap=pfsp_single_cap_mm,
                     min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
                     min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
                     continuous_severity=pfsp_continuous_severity,
+                    active_mask=(base_p > 0.0) if pfsp_regime_scoped else None,
                 )
             if nash_base_probs is not None and int(nash_base_probs.size) == M:
                 base_p = nash_base_probs
             else:
-                base_p = _build_base_p(payoff_nash_by_name, payoff_nash_by_name)
+                base_p = _build_base_p(payoff_nash_by_name, None if pfsp_regime_scoped else payoff_nash_by_name)
             return compute_nash_adapt_probs(
                 base_p,
                 np.asarray(league_ema_wr, dtype=np.float64),
                 np.asarray(league_games, dtype=np.float64),
-                single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                single_cap=pfsp_single_cap_default,
                 min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
                 ema_offside_wrs=(np.asarray(league_offside_ema_wr, dtype=np.float64) if pfsp_offside_track else None),
                 games_offside=(np.asarray(league_offside_games, dtype=np.float64) if pfsp_offside_track else None),
                 min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
                 continuous_severity=pfsp_continuous_severity,
+                active_mask=(base_p > 0.0) if pfsp_regime_scoped else None,
             )
         weights = np.empty((M,), dtype=np.float64)
         for i, name in enumerate(league_names):
@@ -6509,8 +6600,27 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     f"{nm}(z={zr or 'none'}):off={100.0*po:.1f}%,mm={100.0*pm:.1f}%"
                     for nm, zr, po, pm in zip(league_names, league_z_roles, p_init_off.tolist(), p_init_mm.tolist())
                 )
+            k_tot = len(league_names)
+            k_off = int(np.count_nonzero(p_init_off > 0.0))
+            k_mm = int(np.count_nonzero(p_init_mm > 0.0))
+            k_l4 = int(np.count_nonzero(p_init_l4 > 0.0)) if p_init_l4 is not None else 0
             print(
-                f"[V5-PFSP] Initial split league probs ({pfsp_mode}, off_slots={pfsp_offside_slots}, l4_slots={pfsp_long4_slots}): {lg_str}",
+                f"[V5-PFSP] Initial split league probs ({pfsp_mode}, regime_scoped={int(pfsp_regime_scoped)}, "
+                f"off_slots={pfsp_offside_slots}, l4_slots={pfsp_long4_slots}): {lg_str}",
+                flush=True,
+            )
+            if pfsp_offside_slots > 0:
+                print(
+                    f"[PFSP-OFF] active={k_off}/{k_tot} single_cap={pfsp_single_cap_off:.3f} regime_scoped={int(pfsp_regime_scoped)}",
+                    flush=True,
+                )
+            if pfsp_long4_slots > 0 and p_init_l4 is not None:
+                print(
+                    f"[PFSP-L4] active={k_l4}/{k_tot} single_cap={pfsp_single_cap_l4:.3f} regime_scoped={int(pfsp_regime_scoped)}",
+                    flush=True,
+                )
+            print(
+                f"[PFSP-MM] active={k_mm}/{k_tot} single_cap={pfsp_single_cap_mm:.3f} regime_scoped={int(pfsp_regime_scoped)}",
                 flush=True,
             )
         else:
@@ -10110,7 +10220,13 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument(
         "--pfsp-init-weights-json",
         default="",
-        help="Optional JSON seeding PFSP regime prior weights (weights, off_weights, mm_weights, long4_weights).",
+        help="Optional JSON seeding PFSP regime prior weights (weights, off_weights, mm_weights, long4_weights) and optional regime_scoped / single_cap_{off,l4,mm}.",
+    )
+    p.add_argument(
+        "--pfsp-regime-scoped",
+        action="store_true",
+        default=False,
+        help="Scope nash_adapt PFSP per regime (OFF/L4/MM) via active_mask=(base_p > 0.0) so 0-weight opponents stay strictly at 0.0 probability (default: False).",
     )
     p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash", "nash_adapt"), default="hard")
     p.add_argument(

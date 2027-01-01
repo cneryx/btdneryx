@@ -61,8 +61,10 @@ from rl.train_v5 import (
     V5DFAGruPolicy,
     _is_critic_param,
     build_pfsp_slot_tmask_and,
+    compute_nash_adapt_probs,
     load_v5_model,
     parse_args,
+    select_startup_pfsp_k_slots,
 )
 
 MAIN_S16_CKPT = REPO_ROOT / "checkpoints_phase2_v4" / "main_s16_search_v4.pt"
@@ -975,6 +977,7 @@ class TestTrainV5SearchV5CLIDefaults(unittest.TestCase):
         self.assertAlmostEqual(ns_def.search_ptr_c_scale, -1.0)
         self.assertAlmostEqual(ns_def.search_ptr_kl_weight, 1.0)
         self.assertFalse(ns_def.search_probe_ptr)
+        self.assertFalse(ns_def.pfsp_regime_scoped)
         self.assertAlmostEqual(ns_def.search_distill_actor_lr, -1.0)
         self.assertAlmostEqual(ns_def.search_distill_critic_lr, -1.0)
 
@@ -982,6 +985,7 @@ class TestTrainV5SearchV5CLIDefaults(unittest.TestCase):
             "--reset-critic-farm-inc-res-only",
             "--reset-ace-p2-crater-lift", "22.0",
             "--pfsp-long4-slots", "2",
+            "--pfsp-regime-scoped",
             "--search-pfsp-roots", "12",
             "--search-pfsp-offside-roots", "4",
             "--search-pfsp-long4-roots", "4",
@@ -996,6 +1000,7 @@ class TestTrainV5SearchV5CLIDefaults(unittest.TestCase):
         self.assertTrue(ns_v5.reset_critic_farm_inc_res_only)
         self.assertAlmostEqual(ns_v5.reset_ace_p2_crater_lift, 22.0)
         self.assertEqual(ns_v5.pfsp_long4_slots, 2)
+        self.assertTrue(ns_v5.pfsp_regime_scoped)
         self.assertEqual(ns_v5.search_pfsp_roots, 12)
         self.assertEqual(ns_v5.search_pfsp_offside_roots, 4)
         self.assertEqual(ns_v5.search_pfsp_long4_roots, 4)
@@ -1006,6 +1011,247 @@ class TestTrainV5SearchV5CLIDefaults(unittest.TestCase):
         self.assertTrue(ns_v5.search_probe_ptr)
         self.assertAlmostEqual(ns_v5.search_distill_actor_lr, 1.5e-4)
         self.assertAlmostEqual(ns_v5.search_distill_critic_lr, 2.5e-4)
+
+
+class TestSearchV7Upgrades(unittest.TestCase):
+    """Tests Search v7 surgical upgrades: regime-scoped PFSP, startup guard, and R12+ Bank/BIA ptr probe."""
+
+    def test_compute_nash_adapt_probs_active_mask_exact_zero_and_legacy_parity(self) -> None:
+        base = np.array([0.30, 0.0, 0.25, 0.0, 0.25, 0.20, 0.0], dtype=np.float64)
+        ema = np.array([0.45, 0.10, 0.72, 0.05, 0.95, 0.60, 0.20], dtype=np.float64)
+        games = np.array([5.0, 0.0, 40.0, 0.0, 80.0, 10.0, 0.0], dtype=np.float64)
+        mask = base > 0.0
+
+        # 1. Legacy active_mask=None parity: masked 0-weight opps get lifted by min_floor/min_games_explore
+        p_legacy = compute_nash_adapt_probs(
+            base, ema, games, single_cap=0.30, min_floor=0.015, min_games_explore=25
+        )
+        self.assertTrue(np.all(p_legacy > 0.0))
+        p_all_true = compute_nash_adapt_probs(
+            base, ema, games, single_cap=0.30, min_floor=0.015, min_games_explore=25, active_mask=np.ones(7, dtype=bool)
+        )
+        self.assertTrue(np.allclose(p_legacy, p_all_true, atol=1e-15))
+
+        # 2. active_mask enforces exact 0.000000 on masked entries even with min_floor=0.015 & min_games_explore=25
+        for csev in (False, True):
+            p_scoped = compute_nash_adapt_probs(
+                base,
+                ema,
+                games,
+                single_cap=0.30,
+                min_floor=0.015,
+                min_games_explore=25,
+                continuous_severity=csev,
+                active_mask=mask,
+            )
+            self.assertTrue(np.isfinite(p_scoped).all())
+            self.assertTrue(np.all(p_scoped[~mask] == 0.0), f"Masked opp leaked non-zero prob: {p_scoped}")
+            self.assertAlmostEqual(float(p_scoped[mask].sum()), 1.0, places=12)
+            self.assertAlmostEqual(float(p_scoped.sum()), 1.0, places=12)
+            self.assertLessEqual(float(p_scoped[mask].max()), 0.30 + 1e-12)
+            self.assertGreaterEqual(float(p_scoped[mask].min()), 0.015 - 1e-12)
+            # Matches direct call on active slice identically
+            p_direct = compute_nash_adapt_probs(
+                base[mask],
+                ema[mask],
+                games[mask],
+                single_cap=0.30,
+                min_floor=0.015,
+                min_games_explore=25,
+                continuous_severity=csev,
+            )
+            self.assertTrue(np.allclose(p_scoped[mask], p_direct, atol=1e-15))
+
+        # 3. Single active opponent edge case
+        mask1 = np.array([False, False, True, False, False, False, False], dtype=bool)
+        p_one = compute_nash_adapt_probs(
+            base, ema, games, min_floor=0.015, min_games_explore=25, active_mask=mask1
+        )
+        self.assertEqual(float(p_one[2]), 1.0)
+        self.assertTrue(np.all(p_one[~mask1] == 0.0))
+
+        # 4. Works cleanly with ema_offside_wrs & games_offside
+        p_off = compute_nash_adapt_probs(
+            base,
+            ema,
+            games,
+            ema_offside_wrs=np.array([0.40, 0.0, 0.50, 0.0, 0.90, 0.55, 0.0]),
+            games_offside=np.array([15.0, 0.0, 20.0, 0.0, 30.0, 12.0, 0.0]),
+            min_floor=0.015,
+            min_games_explore=25,
+            active_mask=mask,
+        )
+        self.assertTrue(np.all(p_off[~mask] == 0.0))
+        self.assertAlmostEqual(float(p_off.sum()), 1.0, places=12)
+
+    def test_select_startup_pfsp_k_slots_never_picks_zero_prob_opp(self) -> None:
+        # K_act = 2 < k_sim = 5: must NEVER pick any 0.0-prob index!
+        probs = np.array([0.0, 0.70, 0.0, 0.30, 0.0, 0.0], dtype=np.float64)
+        for seed in range(10):
+            chosen = select_startup_pfsp_k_slots(probs, k_sim=5, rng=np.random.default_rng(seed))
+            self.assertEqual(len(chosen), 5)
+            self.assertTrue(all(idx in (1, 3) for idx in chosen), f"Picked masked opp: {chosen}")
+            self.assertIn(1, chosen)
+            self.assertIn(3, chosen)
+
+        # K_act = 1 < k_sim = 3
+        probs1 = np.array([0.0, 0.0, 1.0, 0.0], dtype=np.float64)
+        chosen1 = select_startup_pfsp_k_slots(probs1, k_sim=3, rng=np.random.default_rng(0))
+        self.assertEqual(chosen1, [2, 2, 2])
+
+        # K_act = 3 >= k_sim = 2
+        probs3 = np.array([0.0, 0.20, 0.50, 0.0, 0.30, 0.0], dtype=np.float64)
+        chosen3 = select_startup_pfsp_k_slots(probs3, k_sim=2, rng=np.random.default_rng(0))
+        self.assertEqual(chosen3, [2, 4])
+
+    def test_probe_ptr_alternatives_bank_bia_r12_gate_and_aa_null(self) -> None:
+        torch.manual_seed(77)
+        model = V5DFAGruPolicy(
+            obs_dim=V5_OBS_DIM,
+            map_summary_dim=48,
+            tower_encoder_mode="decoupled_v1",
+            decoupled_ptr_query=True,
+            legal_target_cond=True,
+            hidden=64,
+            gru_dim=32,
+            ptr_dim=16,
+        )
+        with torch.no_grad():
+            model.critic_head[2].weight.zero_()
+            model.critic_head[2].bias.zero_()
+            # Make Dart towers have much higher UpgradeP2 pointer logit than Farm towers
+            # so Farm 2-x is NEVER the primary or 2nd-highest-logit fallback unless bank_2x fires!
+            model.ptr_query_dart.weight.zero_()
+            model.ptr_query_dart.bias.fill_(3.0)
+            model.ptr_query_farm.weight.zero_()
+            model.ptr_query_farm.bias.fill_(-3.0)
+
+        class _BankLadderMockEnv(_MockPointerVecEnv):
+            """
+            Tower layout (no Ace, no 4-x BRF):
+              - slot 0: Dart 2-2 (x=0.35, y=0.45)  [Dart, high logit]
+              - slot 1: Dart 2-1 (x=0.65, y=0.55)  [Dart, high logit]
+              - slot 2: Farm 0-0
+              - slot 3: Farm 1-0
+              - slot 4: Farm 3-0 (dead P2 branch for Bank)
+              - slot 5: optional Farm 2-0 (when include_farm20=True)
+            """
+
+            def __init__(self, num_envs: int, include_farm20: bool = True, round_num: int = 12):
+                super().__init__(num_envs=num_envs, num_maps=2, constant_outcome=0)
+                self.include_farm20 = bool(include_farm20)
+                self.round_num = int(round_num)
+
+            def restore_groups_from_snapshots(self, snapshots: Sequence[Any], group_size: int) -> None:
+                B = len(snapshots)
+                assert B * int(group_size) == self.num_envs
+                self._first_at.fill(-1)
+                self._first_a1.fill(-1)
+                for b, snap in enumerate(snapshots):
+                    lo = b * int(group_size)
+                    hi = lo + int(group_size)
+                    mid = int(snap.get("map_id", 0)) if isinstance(snap, dict) else 0
+                    self._map_ids[lo:hi] = mid % self.num_maps
+                    obs_row = torch.zeros((1, V5_OBS_DIM), dtype=torch.float32)
+                    obs_row[0, 0] = float(self.round_num) / 35.0
+                    obs_row[0, 7] = math.log(8001.0) / 12.0
+                    _set_own_tower(obs_row, 0, 0, kind="dart", p1=2, p2=2, x=0.35, y=0.45)
+                    _set_own_tower(obs_row, 0, 1, kind="dart", p1=2, p2=1, x=0.65, y=0.55)
+                    _set_own_tower(obs_row, 0, 2, kind="farm", p1=0, p2=0, x=0.15, y=0.20)
+                    _set_own_tower(obs_row, 0, 3, kind="farm", p1=1, p2=0, x=0.20, y=0.20)
+                    _set_own_tower(obs_row, 0, 4, kind="farm", p1=3, p2=0, x=0.25, y=0.20)
+                    if self.include_farm20:
+                        _set_own_tower(obs_row, 0, 5, kind="farm", p1=2, p2=0, x=0.30, y=0.20)
+                    self._root_obs_f32[lo:hi] = obs_row[0].numpy()
+
+            def _write_obs(self, obs_np, tm_np, pm_np, cand_bits, map_ids) -> None:
+                super()._write_obs(obs_np, tm_np, pm_np, cand_bits, map_ids)
+                p2_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4)
+                if self.include_farm20:
+                    p2_mask |= (1 << 5)
+                pm_np[:, 1] = np.uint32(p2_mask)
+
+        def _p2_probed_slots(ds: Dict[str, Any]) -> set[int]:
+            ct = ds["cand_types"][0]
+            cv = ds["cand_valid"][0]
+            ca1 = ds["cand_arg1"][0]
+            return {int(ca1[k].item()) for k in range(ct.shape[0]) if bool(cv[k]) and int(ct[k].item()) == 7}
+
+        # Case A: round=12 with Farm 2-0 (slot 5) -> MUST probe slot 5 (2-0 Farm) alongside primary Dart!
+        env_r12 = _BankLadderMockEnv(num_envs=1 * 8 * 4, include_farm20=True, round_num=12)
+        ds_r12 = run_counterfactual_search(
+            [_make_root(gru_dim=32, round_num=12, map_id=0)],
+            model,
+            K=8,
+            R=4,
+            H=2,
+            min_rollouts=4,
+            search_env=env_r12,
+            c_scale=0.6,
+            c_scale_ptr=1.0,
+            probe_ptr_alternatives=True,
+            device=torch.device("cpu"),
+            amp_dtype=torch.float32,
+            seed=91,
+        )
+        slots_r12 = _p2_probed_slots(ds_r12)
+        self.assertIn(5, slots_r12, f"Expected Farm 2-0 (slot 5) probed at round=12, got {slots_r12}")
+        self.assertEqual(len(slots_r12), 2)
+
+        # Verify exact < 1e-6 A/A null on BOTH Head-1 and Head-2 when Bank/BIA probe fires!
+        _, m_h1 = compute_soft_kl_distill_loss(
+            ds_r12["pi_prior_type"].clamp_min(1e-12).log(), ds_r12["pi_search_type"], ds_r12["type_mask"]
+        )
+        self.assertLess(float(m_h1["kl_raw"]), 1e-6, f"Head-1 A/A null failed: {m_h1['kl_raw']}")
+        with torch.no_grad():
+            _, h_out, _ = model.forward_actor_step(
+                ds_r12["obs_actor"], ds_r12["h_init"], z=ds_r12["z"], map_summary=ds_r12["map_summary"], ptr_mask=ds_r12["ptr_mask_p12"]
+            )
+            p2_logits = model.tower_ptr_logits(h_out, ds_r12["obs_actor"], torch.tensor([1], dtype=torch.long))
+            _, m_h2 = compute_soft_kl_distill_loss(
+                p2_logits, ds_r12["pi_search_ptr"][:, 1], ds_r12["ptr_masks_p12"][:, 1]
+            )
+            self.assertLess(float(m_h2["kl_raw"]), 1e-6, f"Head-2 A/A null failed: {m_h2['kl_raw']}")
+
+        # Case B: round=11 (r < 12) with Farm 2-0 -> MUST NOT probe Farm 2-0; picks both Dart slots {0, 1}!
+        env_r11 = _BankLadderMockEnv(num_envs=1 * 8 * 4, include_farm20=True, round_num=11)
+        ds_r11 = run_counterfactual_search(
+            [_make_root(gru_dim=32, round_num=11, map_id=0)],
+            model,
+            K=8,
+            R=4,
+            H=2,
+            min_rollouts=4,
+            search_env=env_r11,
+            c_scale=0.6,
+            c_scale_ptr=1.0,
+            probe_ptr_alternatives=True,
+            device=torch.device("cpu"),
+            amp_dtype=torch.float32,
+            seed=91,
+        )
+        slots_r11 = _p2_probed_slots(ds_r11)
+        self.assertEqual(slots_r11, {0, 1}, f"Expected no Bank probe at round=11 (only Darts 0,1), got {slots_r11}")
+
+        # Case C: round=16 WITHOUT Farm 2-0 (only 0-0, 1-0, 3-0 Farms + Darts) -> MUST NOT probe 0-0/1-0/3-0!
+        env_no20 = _BankLadderMockEnv(num_envs=1 * 8 * 4, include_farm20=False, round_num=16)
+        ds_no20 = run_counterfactual_search(
+            [_make_root(gru_dim=32, round_num=16, map_id=0)],
+            model,
+            K=8,
+            R=4,
+            H=2,
+            min_rollouts=4,
+            search_env=env_no20,
+            c_scale=0.6,
+            c_scale_ptr=1.0,
+            probe_ptr_alternatives=True,
+            device=torch.device("cpu"),
+            amp_dtype=torch.float32,
+            seed=91,
+        )
+        slots_no20 = _p2_probed_slots(ds_no20)
+        self.assertEqual(slots_no20, {0, 1}, f"Expected 0-0/1-0/3-0 Farms NOT prioritized at round=16, got {slots_no20}")
 
 
 if __name__ == "__main__":

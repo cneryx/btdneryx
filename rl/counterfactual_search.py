@@ -1336,12 +1336,19 @@ def run_counterfactual_search(
                 ace_03 = [s for s in alt_pool_p2 if tw_is_ace[b, s] and int(tw_p2[b, s]) == 3]
                 ace_any = [s for s in alt_pool_p2 if tw_is_ace[b, s]] if r_b >= 18 else []
                 brf_4x = [s for s in alt_pool_p2 if tw_is_farm[b, s] and int(tw_p1[b, s]) >= 4]
+                bank_2x = (
+                    [s for s in alt_pool_p2 if tw_is_farm[b, s] and int(tw_p1[b, s]) == 2 and int(tw_p2[b, s]) <= 3]
+                    if r_b >= 12
+                    else []
+                )
                 if ace_03:
                     alt_p2 = max(ace_03, key=lambda s: float(pl2_cpu[b, s]))
                 elif ace_any:
                     alt_p2 = max(ace_any, key=lambda s: float(pl2_cpu[b, s]))
                 elif brf_4x:
                     alt_p2 = max(brf_4x, key=lambda s: float(pl2_cpu[b, s]))
+                elif bank_2x:
+                    alt_p2 = max(bank_2x, key=lambda s: float(pl2_cpu[b, s]))
                 else:
                     alt_p2 = max(alt_pool_p2, key=lambda s: float(pl2_cpu[b, s]))
 
