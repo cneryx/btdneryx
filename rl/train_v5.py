@@ -4614,7 +4614,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_games_fork: List[float] = []
     pfsp_offside_track = bool(getattr(args, "pfsp_offside_track", False))
     pfsp_continuous_severity = bool(getattr(args, "pfsp_continuous_severity", False))
-    offside_map_ids = {i for i, mp in enumerate(map_paths) if Path(mp).stem.lower() == "offside"}
+    offside_map_ids_list = [i for i, mp in enumerate(map_paths) if Path(mp).stem.lower() == "offside"]
+    offside_map_ids = set(offside_map_ids_list)
     _LONG4_MAP_SLUGS = frozenset(("vortex", "mondrian", "race_track", "marsh"))
     long4_map_ids_list = [i for i, mp in enumerate(map_paths) if Path(mp).stem.lower() in _LONG4_MAP_SLUGS]
     long4_map_ids = set(long4_map_ids_list)
@@ -4742,15 +4743,26 @@ def run_v5_training(args: argparse.Namespace) -> None:
         else 0
     )
     if pfsp_offside_slots > 0:
-        offside_pfsp_env_indices: List[int] = []
+        off_envs_by_mid: Dict[int, List[int]] = {mid: [] for mid in offside_map_ids_list}
+        off_tot_envs = 0
         for s_i in range(pfsp_offside_slots):
             lo_s, hi_s = pfsp_slot_slices[s_i]
-            offside_pfsp_env_indices.extend(int(ext_p1_idx[n_sp + k_e]) for k_e in range(lo_s, hi_s))
-        if offside_pfsp_env_indices and hasattr(env, "set_env_map_locks"):
-            env.set_env_map_locks(offside_pfsp_env_indices, int(min(offside_map_ids)), forbid_fork=True)
+            for idx_in_slot, k_e in enumerate(range(lo_s, hi_s)):
+                mid_off = int(offside_map_ids_list[idx_in_slot % len(offside_map_ids_list)])
+                off_envs_by_mid[mid_off].append(int(ext_p1_idx[n_sp + k_e]))
+                off_tot_envs += 1
+        if off_tot_envs > 0 and hasattr(env, "set_env_map_locks"):
+            for mid_off, e_list in off_envs_by_mid.items():
+                if e_list:
+                    env.set_env_map_locks(e_list, int(mid_off), forbid_fork=True)
+            off_names_str = ",".join(
+                f"map_id={mid_off}({len(e_list)})"
+                for mid_off, e_list in off_envs_by_mid.items()
+                if e_list
+            )
             print(
-                f"[V5-PFSP-OFFSIDE-LOCK] Locked {len(offside_pfsp_env_indices)} envs across "
-                f"slots 0..{pfsp_offside_slots - 1} to map_id={int(min(offside_map_ids))} (forbid_fork=True)",
+                f"[V5-PFSP-OFFSIDE-LOCK] Locked {off_tot_envs} envs across "
+                f"slots 0..{pfsp_offside_slots - 1} round-robin to [{off_names_str}] (forbid_fork=True)",
                 flush=True,
             )
     if pfsp_long4_slots > 0:
@@ -5495,10 +5507,41 @@ def run_v5_training(args: argparse.Namespace) -> None:
     search_pfsp_mask = np.zeros((N_v5,), dtype=np.bool_)
     if n_pfsp > 0:
         search_pfsp_mask[ext_p1_idx[n_sp : n_sp + n_pfsp]] = True
+    search_pfsp_off_mask = np.zeros((N_v5,), dtype=np.bool_)
+    search_pfsp_l4_mask = np.zeros((N_v5,), dtype=np.bool_)
+    search_pfsp_mm_mask = np.zeros((N_v5,), dtype=np.bool_)
+    if n_pfsp > 0:
+        for s_i, (lo_s, hi_s) in enumerate(pfsp_slot_slices):
+            e_slice = ext_p1_idx[n_sp + lo_s : n_sp + hi_s]
+            if pfsp_offside_slots > 0 and s_i < pfsp_offside_slots:
+                search_pfsp_off_mask[e_slice] = True
+            elif pfsp_long4_slots > 0 and s_i < pfsp_offside_slots + pfsp_long4_slots:
+                search_pfsp_l4_mask[e_slice] = True
+            else:
+                search_pfsp_mm_mask[e_slice] = True
+    search_pfsp_off_q = (
+        min(max(0, int(getattr(args, "search_pfsp_offside_roots", 0))), search_pfsp_target)
+        if pfsp_offside_slots > 0
+        else 0
+    )
+    search_pfsp_l4_q = (
+        min(
+            max(0, int(getattr(args, "search_pfsp_long4_roots", 0))),
+            max(0, search_pfsp_target - search_pfsp_off_q),
+        )
+        if pfsp_long4_slots > 0
+        else 0
+    )
+    search_pfsp_other_q = max(0, search_pfsp_target - search_pfsp_off_q - search_pfsp_l4_q)
+    search_pfsp_use_regime_quotas = (search_pfsp_off_q > 0) or (search_pfsp_l4_q > 0)
     search_distill_opt = None
     search_sp_buf: List[Any] = []
     search_pfsp_buf: List[Any] = []
-    search_map_counts: Dict[int, int] = {}
+    search_sp_map_counts: Dict[int, int] = {}
+    search_pfsp_map_counts: Dict[int, int] = {}
+    pfsp_off_cnt = 0
+    pfsp_l4_cnt = 0
+    pfsp_other_cnt = 0
     search_sp_last_step = -999999
     search_pfsp_last_step = -999999
     search_global_step = 0
@@ -6711,6 +6754,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
         def _harvest_roots_after_step(
             *,
+            step_t: int,
             need_sp: bool,
             need_pf: bool,
             obs_act_v5: torch.Tensor,
@@ -6724,18 +6768,53 @@ def run_v5_training(args: argparse.Namespace) -> None:
             z_p0_v5: Optional[torch.Tensor],
         ) -> None:
             nonlocal search_sp_last_step, search_pfsp_last_step
+            nonlocal pfsp_off_cnt, pfsp_l4_cnt, pfsp_other_cnt
             from rl.counterfactual_search import SearchRoot
+
+            if is_search_upd:
+                off_cap_now = search_pfsp_off_q
+                l4_cap_now = search_pfsp_l4_q
+                other_cap_now = search_pfsp_other_q
+            else:
+                off_cap_now = (
+                    int(math.ceil(float(search_pfsp_off_q * _pos_in_win) / float(search_every)))
+                    if search_pfsp_off_q > 0
+                    else 0
+                )
+                l4_cap_now = (
+                    int(math.ceil(float(search_pfsp_l4_q * _pos_in_win) / float(search_every)))
+                    if search_pfsp_l4_q > 0
+                    else 0
+                )
+                other_cap_now = (
+                    int(math.ceil(float(search_pfsp_other_q * _pos_in_win) / float(search_every)))
+                    if search_pfsp_other_q > 0
+                    else 0
+                )
+            relax_pfsp_quotas = (not search_pfsp_use_regime_quotas) or (
+                is_search_upd and step_t >= (T * 3) // 4
+            )
+
+            def _pfsp_regime_allows(ei: int) -> bool:
+                if relax_pfsp_quotas:
+                    return True
+                if search_pfsp_off_mask[ei]:
+                    return pfsp_off_cnt < off_cap_now
+                if search_pfsp_l4_mask[ei]:
+                    return pfsp_l4_cnt < l4_cap_now
+                return pfsp_other_cnt < other_cap_now
 
             def _try_collect(
                 *,
                 trig: Any,
                 mask_np: np.ndarray,
                 dst_buf: List[Any],
+                map_counts: Dict[int, int],
                 cap_now: int,
                 is_sp_kind: bool,
             ) -> bool:
                 rem = cap_now - len(dst_buf)
-                if rem <= 0:
+                if rem <= 0 or (not mask_np.any()):
                     return False
                 hits = trig.select_indices(
                     obs_act_v5,
@@ -6755,23 +6834,35 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         break
                     if burnin_rem[ei] > 0:
                         continue
+                    if (not is_sp_kind) and (not _pfsp_regime_allows(ei)):
+                        continue
                     mid_i = int(mids_np[ei])
-                    if search_map_counts.get(mid_i, 0) >= search_max_per_map:
+                    if map_counts.get(mid_i, 0) >= search_max_per_map:
                         if is_search_upd:
                             deferred.append((ei, reason, mid_i))
                         continue
-                    if _append_one_root(ei, reason, mid_i, dst_buf, is_sp_kind):
+                    if _append_one_root(ei, reason, mid_i, dst_buf, map_counts, is_sp_kind):
                         accepted_any = True
                 if is_search_upd and len(dst_buf) < cap_now and deferred:
-                    deferred.sort(key=lambda x: search_map_counts.get(x[2], 0))
+                    deferred.sort(key=lambda x: map_counts.get(x[2], 0))
                     for ei, reason, mid_i in deferred:
                         if len(dst_buf) >= cap_now:
                             break
-                        if _append_one_root(ei, reason, mid_i, dst_buf, is_sp_kind):
+                        if (not is_sp_kind) and (not _pfsp_regime_allows(ei)):
+                            continue
+                        if _append_one_root(ei, reason, mid_i, dst_buf, map_counts, is_sp_kind):
                             accepted_any = True
                 return accepted_any
 
-            def _append_one_root(ei: int, reason: str, mid_i: int, dst_buf: List[Any], is_sp_kind: bool) -> bool:
+            def _append_one_root(
+                ei: int,
+                reason: str,
+                mid_i: int,
+                dst_buf: List[Any],
+                map_counts: Dict[int, int],
+                is_sp_kind: bool,
+            ) -> bool:
+                nonlocal pfsp_off_cnt, pfsp_l4_cnt, pfsp_other_cnt
                 ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
                 has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
                 h_p1_root = None
@@ -6822,7 +6913,14 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         opp_slot_idx=opp_sl_i,
                     )
                 )
-                search_map_counts[mid_i] = search_map_counts.get(mid_i, 0) + 1
+                map_counts[mid_i] = map_counts.get(mid_i, 0) + 1
+                if not is_sp_kind:
+                    if search_pfsp_off_mask[ei]:
+                        pfsp_off_cnt += 1
+                    elif search_pfsp_l4_mask[ei]:
+                        pfsp_l4_cnt += 1
+                    else:
+                        pfsp_other_cnt += 1
                 return True
 
             if need_sp and search_trigger is not None:
@@ -6831,16 +6929,28 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     trig=search_trigger,
                     mask_np=search_sp_mask,
                     dst_buf=search_sp_buf,
+                    map_counts=search_sp_map_counts,
                     cap_now=cap_sp,
                     is_sp_kind=True,
                 ):
                     search_sp_last_step = search_global_step
             if need_pf and search_pfsp_trigger is not None:
                 cap_pf = search_pfsp_target if is_search_upd else search_pfsp_win_cap
+                if relax_pfsp_quotas:
+                    eff_pfsp_mask = search_pfsp_mask
+                else:
+                    eff_pfsp_mask = np.zeros((N_v5,), dtype=np.bool_)
+                    if pfsp_off_cnt < off_cap_now:
+                        eff_pfsp_mask |= search_pfsp_off_mask
+                    if pfsp_l4_cnt < l4_cap_now:
+                        eff_pfsp_mask |= search_pfsp_l4_mask
+                    if pfsp_other_cnt < other_cap_now:
+                        eff_pfsp_mask |= search_pfsp_mm_mask
                 if _try_collect(
                     trig=search_pfsp_trigger,
-                    mask_np=search_pfsp_mask,
+                    mask_np=eff_pfsp_mask,
                     dst_buf=search_pfsp_buf,
+                    map_counts=search_pfsp_map_counts,
                     cap_now=cap_pf,
                     is_sp_kind=False,
                 ):
@@ -7126,6 +7236,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if need_search_pre:
                         aw0_trig = aw0_in_bool if aw0_in_bool is not None else np.ones((N_v5,), dtype=np.bool_)
                         _harvest_roots_after_step(
+                            step_t=t,
                             need_sp=need_search_sp_pre,
                             need_pf=need_search_pfsp_pre,
                             obs_act_v5=_g_learn_obs_act[:N_v5],
@@ -7632,6 +7743,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if need_search_pre:
                         aw0_trig = aw0_in_bool if aw0_in_bool is not None else np.ones((N_v5,), dtype=np.bool_)
                         _harvest_roots_after_step(
+                            step_t=t,
                             need_sp=need_search_sp_pre,
                             need_pf=need_search_pfsp_pre,
                             obs_act_v5=obs0_act_g,
@@ -9087,9 +9199,16 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
             sp_roots_batch = list(search_sp_buf)
             pfsp_roots_batch = list(search_pfsp_buf)
+            pfsp_off_batch_cnt = int(pfsp_off_cnt)
+            pfsp_l4_batch_cnt = int(pfsp_l4_cnt)
+            pfsp_mm_batch_cnt = int(pfsp_other_cnt)
             search_sp_buf.clear()
             search_pfsp_buf.clear()
-            search_map_counts.clear()
+            search_sp_map_counts.clear()
+            search_pfsp_map_counts.clear()
+            pfsp_off_cnt = 0
+            pfsp_l4_cnt = 0
+            pfsp_other_cnt = 0
 
             _sync_bf16_copy(model, pol_inf)
             datasets_all: List[Dict[str, Any]] = []
@@ -9235,7 +9354,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 unique_maps = len({int(m) for m in ds_search["map_ids"].detach().cpu().tolist()})
                 n_ptr_t = int(d_res.get("n_ptr_targets", st_s.get("n_ptr_targets", 0)))
                 print(
-                    f"  [SEARCH U{upd}] B={st_s['B']} (sp_roots={len(sp_roots_batch)}, pfsp_roots={len(pfsp_roots_batch)}, unique_maps={unique_maps}) "
+                    f"  [SEARCH U{upd}] B={st_s['B']} (sp_roots={len(sp_roots_batch)}, "
+                    f"pfsp_roots={len(pfsp_roots_batch)} [off={pfsp_off_batch_cnt}, l4={pfsp_l4_batch_cnt}, mm={pfsp_mm_batch_cnt}], "
+                    f"unique_maps={unique_maps}) "
                     f"K={st_s['K']} R={st_s['R']} H={st_s['H']} "
                     f"| Q_spread={st_s['q_spread_mean']:.4f} (max {st_s['q_spread_max']:.4f}) "
                     f"| n_ptr_targets={n_ptr_t} "
@@ -10038,6 +10159,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--allow-broken-search", action="store_true", help="Deprecated no-op flag retained for backward compatibility")
     p.add_argument("--search-roots", type=int, default=16)
     p.add_argument("--search-pfsp-roots", type=int, default=0, help="Number of PFSP opponent-matched search roots harvested per search window (default: 0)")
+    p.add_argument("--search-pfsp-offside-roots", type=int, default=0, help="Guaranteed Offside PFSP root quota out of --search-pfsp-roots per search window (default: 0)")
+    p.add_argument("--search-pfsp-long4-roots", type=int, default=0, help="Guaranteed Long-4 PFSP root quota out of --search-pfsp-roots per search window (default: 0)")
     p.add_argument("--search-max-per-map", type=int, default=2, help="Maximum search roots per map within a search window before final-update relaxation (default: 2)")
     p.add_argument("--search-k", type=int, default=8)
     p.add_argument("--search-r", type=int, default=8)

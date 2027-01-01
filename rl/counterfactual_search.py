@@ -69,8 +69,8 @@ from rl.train_v5 import (
     unpack_u64_bits_128,
 )
 
-# High-leverage BTDB1 Offside transition rounds (early defense, eco/farm breaks, R13/R18/R20/R22/R24+)
-HIGH_LEVERAGE_ROUNDS = frozenset((1, 3, 5, 8, 11, 13, 18, 20, 22))
+# High-leverage BTDB1 transition rounds (early defense, eco/farm breaks, R13-R16 Offside kill window, R18-R24+ post-MOAB re-farm & late-game)
+HIGH_LEVERAGE_ROUNDS = frozenset((1, 3, 5, 8, 11, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23))
 
 # Cash threshold (>= $250): obs[:, 7] = ln(cash + 1) / 12.0
 CASH_250_NORM = math.log(251.0) / 12.0
@@ -719,6 +719,8 @@ def _select_gumbel_topk_candidates_impl(
     force_macro_probe: bool = True,
     generator: Optional[torch.Generator] = None,
     rounds: Optional[Sequence[int]] = None,
+    n_farms: Optional[Union[Sequence[int], torch.Tensor]] = None,
+    n_aces: Optional[Union[Sequence[int], torch.Tensor]] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """
     Internal implementation of round-aware Gumbel-Top-K sampling without replacement over legal
@@ -742,6 +744,24 @@ def _select_gumbel_topk_candidates_impl(
     if force_macro_probe and K_eff >= 2:
         if rounds is not None and len(rounds) != B:
             raise ValueError(f"rounds length mismatch: got {len(rounds)}, expected {B}")
+        n_farms_cpu: Optional[np.ndarray] = None
+        if n_farms is not None:
+            n_farms_cpu = (
+                n_farms.detach().to(dtype=torch.int64).cpu().numpy().reshape(-1)
+                if isinstance(n_farms, torch.Tensor)
+                else np.asarray(n_farms, dtype=np.int64).reshape(-1)
+            )
+            if n_farms_cpu.shape[0] != B:
+                raise ValueError(f"n_farms length mismatch: got {n_farms_cpu.shape[0]}, expected {B}")
+        n_aces_cpu: Optional[np.ndarray] = None
+        if n_aces is not None:
+            n_aces_cpu = (
+                n_aces.detach().to(dtype=torch.int64).cpu().numpy().reshape(-1)
+                if isinstance(n_aces, torch.Tensor)
+                else np.asarray(n_aces, dtype=np.int64).reshape(-1)
+            )
+            if n_aces_cpu.shape[0] != B:
+                raise ValueError(f"n_aces length mismatch: got {n_aces_cpu.shape[0]}, expected {B}")
         tm_cpu = type_mask.cpu().numpy()
         ct_cpu = cand_types.cpu().numpy()
         cv_cpu = valid.cpu().numpy()
@@ -805,6 +825,25 @@ def _select_gumbel_topk_candidates_impl(
                     else:
                         _inject_one(MACRO_PROBE_MID_PRIORITY)
 
+                # Search v6 unshadowed R20+ PlaceFarm(4) & PlaceAce(5) probing (strictly gated to r >= 20)
+                if r >= 20 and K_eff >= 6:
+                    def _ensure_macro_present(act_id: int) -> None:
+                        if not (act_id < A and tm_cpu[b, act_id]):
+                            return
+                        if act_id in chosen:
+                            for k in range(K_eff):
+                                if cv_cpu[b, k] and int(ct_cpu[b, k]) == act_id:
+                                    protected.add(k)
+                                    probed_cpu[b, k] = True
+                                    break
+                        else:
+                            _inject_one((act_id,))
+
+                    if n_farms_cpu is not None and int(n_farms_cpu[b]) < 4:
+                        _ensure_macro_present(4)
+                    if n_aces_cpu is not None and int(n_aces_cpu[b]) == 0:
+                        _ensure_macro_present(5)
+
         cand_types = torch.from_numpy(ct_cpu).to(dev)
         valid = torch.from_numpy(cv_cpu).to(dev)
 
@@ -820,6 +859,8 @@ def select_gumbel_topk_candidates(
     force_macro_probe: bool = True,
     generator: Optional[torch.Generator] = None,
     rounds: Optional[Sequence[int]] = None,
+    n_farms: Optional[Union[Sequence[int], torch.Tensor]] = None,
+    n_aces: Optional[Union[Sequence[int], torch.Tensor]] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Round-aware Gumbel-Top-K sampling without replacement over legal V5 action types.
@@ -829,6 +870,9 @@ def select_gumbel_topk_candidates(
       - `r <= 15`: priority `(4, 6, 5, 7, 21, 19, 20, 22, 18)` (1 probe)
       - `16 <= r <= 23`: priority `(6, 7, 5, 4)` (1 probe, or both 6 & 7 when `K >= 6` and both legal & absent)
       - `r >= 24`: up to 2 probes when `K >= 6` — first from `(6, 4)`, second from `(7, 5)`; else 1 from `(6, 7, 5, 4)`
+      - `r >= 20` and `K >= 6`: additionally ensures unshadowed `PlaceFarm (4)` when `n_farms < 4`
+        and `PlaceAce (5)` when `n_aces == 0` (when legal and absent), without overwriting rank-0
+        or already-protected probed slots.
 
     Returns:
       - `cand_types`: `(B, K)` int64 legal action types
@@ -841,6 +885,8 @@ def select_gumbel_topk_candidates(
         force_macro_probe=force_macro_probe,
         generator=generator,
         rounds=rounds,
+        n_farms=n_farms,
+        n_aces=n_aces,
     )
     return cand_types, valid
 
@@ -1185,6 +1231,10 @@ def run_counterfactual_search(
 
     # 2. Select K distinct legal candidates per root via round-aware Gumbel-Top-K (+ forced macro probe)
     root_rounds = [int(rt.round) for rt in roots_use]
+    tw_own_root = obs_act_root[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(B, 24, TOWER_FEAT_DIM).float()
+    tw_present_root = tw_own_root[..., 0] > 0.5
+    root_n_farms = (tw_present_root & (tw_own_root[..., 2] > 0.5)).sum(dim=-1)
+    root_n_aces = (tw_present_root & (tw_own_root[..., 3] > 0.5)).sum(dim=-1)
     cand_types, cand_valid, macro_probed_mask = _select_gumbel_topk_candidates_impl(
         root_type_logits,
         tm_root,
@@ -1192,6 +1242,8 @@ def run_counterfactual_search(
         force_macro_probe=force_macro_probe,
         generator=gen,
         rounds=root_rounds,
+        n_farms=root_n_farms,
+        n_aces=root_n_aces,
     )  # (B, K)
 
     # Resolve arg1 (pointer slot or oracle candidate) once per (b, k) using policy argmax

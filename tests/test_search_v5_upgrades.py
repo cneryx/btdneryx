@@ -35,6 +35,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from rl.counterfactual_search import (
+    HIGH_LEVERAGE_ROUNDS,
     SearchRoot,
     build_distill_optimizer,
     compute_completed_q_policy_target,
@@ -570,6 +571,84 @@ class TestRoundAwareMacroProbe(unittest.TestCase):
         self.assertEqual(int(ct_none[0, 0].item()), 0)
         self.assertIn(4, ct_none[0][cv_none[0]].tolist())
 
+    def test_search_v6_high_leverage_rounds_expansion(self) -> None:
+        for r in (1, 3, 5, 8, 11, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23):
+            self.assertIn(r, HIGH_LEVERAGE_ROUNDS, f"Expected R{r} in HIGH_LEVERAGE_ROUNDS")
+
+    def test_search_v6_unshadowed_r20_place_farm_and_ace_probes(self) -> None:
+        logits, mask = self._make_logits_favoring_sends(B=1)
+
+        # r=19 (r < 20): strictly NO change when n_farms=1, n_aces=0!
+        # With same seed, results with (n_farms=[1], n_aces=[0]) must be bit-identical to (None, None).
+        ct_r19_base, cv_r19_base = select_gumbel_topk_candidates(
+            logits, mask, K=8, force_macro_probe=True, generator=torch.Generator().manual_seed(123), rounds=[19]
+        )
+        ct_r19_v6, cv_r19_v6 = select_gumbel_topk_candidates(
+            logits,
+            mask,
+            K=8,
+            force_macro_probe=True,
+            generator=torch.Generator().manual_seed(123),
+            rounds=[19],
+            n_farms=[1],
+            n_aces=[0],
+        )
+        self.assertTrue(torch.equal(ct_r19_base, ct_r19_v6), "r < 20 must be 100% untouched by R20+ probes")
+        self.assertTrue(torch.equal(cv_r19_base, cv_r19_v6))
+        self.assertNotIn(4, ct_r19_v6[0][cv_r19_v6[0]].tolist())
+        self.assertNotIn(5, ct_r19_v6[0][cv_r19_v6[0]].tolist())
+
+        # Also check r=14 (pre-R20 Offside) is bit-identical
+        ct_r14_base, _ = select_gumbel_topk_candidates(
+            logits, mask, K=8, force_macro_probe=True, generator=torch.Generator().manual_seed(123), rounds=[14]
+        )
+        ct_r14_v6, _ = select_gumbel_topk_candidates(
+            logits,
+            mask,
+            K=8,
+            force_macro_probe=True,
+            generator=torch.Generator().manual_seed(123),
+            rounds=[14],
+            n_farms=[0],
+            n_aces=[0],
+        )
+        self.assertTrue(torch.equal(ct_r14_base, ct_r14_v6))
+
+        # r=20 and r=25 with K=8, n_farms=2 (<4), n_aces=0 (==0), 6 & 7 legal:
+        # Must inject 4 AND 5 alongside 6 & 7 without overwriting rank-0 or 6/7!
+        for r_test in (20, 21, 25):
+            ct_r, cv_r = select_gumbel_topk_candidates(
+                logits,
+                mask,
+                K=8,
+                force_macro_probe=True,
+                generator=torch.Generator().manual_seed(99),
+                rounds=[r_test],
+                n_farms=torch.tensor([2]),
+                n_aces=torch.tensor([0]),
+            )
+            self.assertEqual(int(ct_r[0, 0].item()), 0, f"Rank-0 overwritten at R{r_test}")
+            chosen_set = set(ct_r[0][cv_r[0]].tolist())
+            for req_a in (4, 5, 6, 7):
+                self.assertIn(req_a, chosen_set, f"Missing unshadowed macro verb {req_a} at R{r_test}")
+
+        # r=22 when n_farms=4 (>=4) and n_aces=1 (>0): neither 4 nor 5 injected!
+        ct_full, cv_full = select_gumbel_topk_candidates(
+            logits,
+            mask,
+            K=8,
+            force_macro_probe=True,
+            generator=torch.Generator().manual_seed(99),
+            rounds=[22],
+            n_farms=[4],
+            n_aces=[1],
+        )
+        full_set = set(ct_full[0][cv_full[0]].tolist())
+        self.assertIn(6, full_set)
+        self.assertIn(7, full_set)
+        self.assertNotIn(4, full_set)
+        self.assertNotIn(5, full_set)
+
 
 class TestTwoLevelCompletedQAndPointerDistill(unittest.TestCase):
     """Tests Two-Level Completed-Q A/A null, signal lift, single-weight dedup, Head-2 grad, and concat."""
@@ -749,6 +828,69 @@ class TestTwoLevelCompletedQAndPointerDistill(unittest.TestCase):
         self.assertLess(dres["kl_after"], dres["kl_before"])
         self.assertGreater(float((model.ptr_query_ace.weight.detach() - ace_w_before).abs().max().item()), 1e-5)
 
+    def test_two_level_completed_q_exact_aa_null_with_r20_unshadowed_probes(self) -> None:
+        """Verifies exact <1e-6 A/A null on Head-1 and Head-2 when R20+ PlaceFarm(4) & PlaceAce(5) probes fire."""
+        model = self._build_small_decoupled_model(seed=109)
+        with torch.no_grad():
+            model.critic_head[2].weight.zero_()
+            model.critic_head[2].bias.zero_()
+
+        class _NoAceLowFarmMockEnv(_MockPointerVecEnv):
+            def restore_groups_from_snapshots(self, snapshots: Sequence[Any], group_size: int) -> None:
+                super().restore_groups_from_snapshots(snapshots, group_size)
+                # Remove Ace (slot 3) so n_farms=2 (<4) and n_aces=0 (==0), triggering BOTH R20+ probes!
+                for b in range(len(snapshots)):
+                    lo = b * int(group_size)
+                    hi = lo + int(group_size)
+                    base3 = OWN_TOWERS_START + 3 * TOWER_FEAT_DIM
+                    self._root_obs_f32[lo:hi, base3 : base3 + TOWER_FEAT_DIM] = 0.0
+
+        roots = [_make_root(gru_dim=32, round_num=21, map_id=0), _make_root(gru_dim=32, round_num=25, map_id=1)]
+        mock_env = _NoAceLowFarmMockEnv(num_envs=2 * 8 * 4, num_maps=2, constant_outcome=0)
+        ds = run_counterfactual_search(
+            roots,
+            model,
+            K=8,
+            R=4,
+            H=2,
+            min_rollouts=4,
+            search_env=mock_env,
+            c_scale=0.5,
+            c_scale_ptr=0.8,
+            force_macro_probe=True,
+            probe_ptr_alternatives=True,
+            device=torch.device("cpu"),
+            amp_dtype=torch.float32,
+            seed=79,
+        )
+        # Verify BOTH PlaceFarm(4) and PlaceAce(5) were actively probed into candidates on both roots
+        for b in range(2):
+            cset = set(ds["cand_types"][b][ds["cand_valid"][b]].tolist())
+            self.assertIn(4, cset)
+            self.assertIn(5, cset)
+            self.assertIn(6, cset)
+            self.assertIn(7, cset)
+
+        # Head-1 exact A/A null
+        kl_h1_val, m_h1 = compute_soft_kl_distill_loss(
+            ds["pi_prior_type"].clamp_min(1e-12).log(), ds["pi_search_type"], ds["type_mask"]
+        )
+        self.assertLess(float(m_h1["kl_raw"]), 1e-6, f"Head-1 A/A null failed with R20+ probes: KL={m_h1['kl_raw']}")
+        self.assertLess(float((ds["pi_search_type"] - ds["pi_prior_type"]).abs().max().item()), 1e-5)
+
+        # Head-2 exact A/A null
+        with torch.no_grad():
+            _, h_out, _ = model.forward_actor_step(
+                ds["obs_actor"], ds["h_init"], z=ds["z"], map_summary=ds["map_summary"], ptr_mask=ds["ptr_mask_p12"]
+            )
+            for v in (0, 1):
+                if bool(ds["ptr_has_target"][:, v].any().item()):
+                    p_logits = model.tower_ptr_logits(h_out, ds["obs_actor"], torch.full((2,), v, dtype=torch.long))
+                    _, m_ptr = compute_soft_kl_distill_loss(
+                        p_logits, ds["pi_search_ptr"][:, v], ds["ptr_masks_p12"][:, v]
+                    )
+                    self.assertLess(float(m_ptr["kl_raw"]), 1e-6, f"Head-2 A/A null failed on verb {v}: KL={m_ptr['kl_raw']}")
+
     def test_concat_search_datasets_sp_and_pfsp_roundtrip(self) -> None:
         model = self._build_small_decoupled_model(seed=303)
         opp_model = self._build_small_decoupled_model(seed=404)
@@ -826,6 +968,8 @@ class TestTrainV5SearchV5CLIDefaults(unittest.TestCase):
         self.assertEqual(ns_def.pfsp_long4_slots, 0)
         self.assertEqual(ns_def.pfsp_init_weights_json, "")
         self.assertEqual(ns_def.search_pfsp_roots, 0)
+        self.assertEqual(ns_def.search_pfsp_offside_roots, 0)
+        self.assertEqual(ns_def.search_pfsp_long4_roots, 0)
         self.assertEqual(ns_def.search_max_per_map, 2)
         self.assertAlmostEqual(ns_def.search_c_scale, 0.1)
         self.assertAlmostEqual(ns_def.search_ptr_c_scale, -1.0)
@@ -838,7 +982,9 @@ class TestTrainV5SearchV5CLIDefaults(unittest.TestCase):
             "--reset-critic-farm-inc-res-only",
             "--reset-ace-p2-crater-lift", "22.0",
             "--pfsp-long4-slots", "2",
-            "--search-pfsp-roots", "8",
+            "--search-pfsp-roots", "12",
+            "--search-pfsp-offside-roots", "4",
+            "--search-pfsp-long4-roots", "4",
             "--search-max-per-map", "3",
             "--search-c-scale", "0.4",
             "--search-ptr-c-scale", "0.6",
@@ -850,7 +996,9 @@ class TestTrainV5SearchV5CLIDefaults(unittest.TestCase):
         self.assertTrue(ns_v5.reset_critic_farm_inc_res_only)
         self.assertAlmostEqual(ns_v5.reset_ace_p2_crater_lift, 22.0)
         self.assertEqual(ns_v5.pfsp_long4_slots, 2)
-        self.assertEqual(ns_v5.search_pfsp_roots, 8)
+        self.assertEqual(ns_v5.search_pfsp_roots, 12)
+        self.assertEqual(ns_v5.search_pfsp_offside_roots, 4)
+        self.assertEqual(ns_v5.search_pfsp_long4_roots, 4)
         self.assertEqual(ns_v5.search_max_per_map, 3)
         self.assertAlmostEqual(ns_v5.search_c_scale, 0.4)
         self.assertAlmostEqual(ns_v5.search_ptr_c_scale, 0.6)
