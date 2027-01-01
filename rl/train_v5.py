@@ -6663,6 +6663,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if need_search_pre:
                         h_p0_v5_pre = _h_learn[:, :N_v5, :].clone()
                         hc_p0_v5_pre = _hc_learn[:, :N_v5, :].clone()
+                        h_p1_sp_pre = (
+                            (_h_learn[:, N:L, :] if dual_sp else _h_sp_only).clone()
+                            if n_sp > 0
+                            else None
+                        )
 
                     # 2. Replay static CUDA Graphs (ALL learners + V4 pool + K_sim PFSP opponents, ZERO intermediate syncs!)
                     _g_step_main.replay()
@@ -6773,7 +6778,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             h_p1_root = None
                             if has_ext_i:
                                 if ext_pos_i < n_sp:
-                                    h_p1_root = (_h_learn[0, N + ext_pos_i] if dual_sp else _h_sp_only[0, ext_pos_i]).detach().float().cpu().clone()
+                                    h_p1_root = h_p1_sp_pre[0, ext_pos_i].detach().float().cpu().clone()
                                 elif _h_pfsp is not None:
                                     h_p1_root = _h_pfsp[0, ext_pos_i - n_sp].detach().float().cpu().clone()
                             search_root_buf.append(
@@ -8737,6 +8742,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 map_summaries=map_summaries_gpu,
                 forbid_subbrf_farm_p2=forbid_subbrf_farm_p2,
             )
+            if search_distill_opt is not None:
+                if len(search_distill_opt.param_groups) >= 1:
+                    search_distill_opt.param_groups[0]["lr"] = 0.5 * float(cur_lr)
+                if len(search_distill_opt.param_groups) >= 2:
+                    search_distill_opt.param_groups[1]["lr"] = 0.5 * float(cur_critic_lr)
             d_res = distill_search_targets(
                 model,
                 dataset=ds_search,
