@@ -1,0 +1,47 @@
+{
+  "schema": "v5_fork_stages_v1",
+  "description": "Phase-2 Search v6 3-stage strictly Long-4 BRF/GZ fork curriculum (ZERO Offside, ZERO OOD25): Stage 0 (u0..110, 0.14->0.08, 60% R20-28 bridge + 40% cash-ready), Stage 1 (u110..210, 0.08->0.00, 100% cash-ready), Stage 2 (u210..450, 0.00->0.00, archives=[], 240 consecutive pure-R1 updates).",
+  "stages": [
+    {
+      "name": "stage0_long4_r20_28_and_ready",
+      "start_upd": 0,
+      "end_upd": 110,
+      "schedule": "linear",
+      "prob_start": 0.14,
+      "prob_end": 0.08,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_r20_28_brf_gz_train.btdbarch",
+          "weight": 0.6
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.4
+        }
+      ]
+    },
+    {
+      "name": "stage1_long4_ready_anneal",
+      "start_upd": 110,
+      "end_upd": 210,
+      "schedule": "linear",
+      "prob_start": 0.08,
+      "prob_end": 0.0,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "name": "stage2_pure_r1_tail",
+      "start_upd": 210,
+      "end_upd": 450,
+      "schedule": "linear",
+      "prob_start": 0.0,
+      "prob_end": 0.0,
+      "archives": []
+    }
+  ]
+}
