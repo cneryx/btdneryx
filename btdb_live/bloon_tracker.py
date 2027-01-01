@@ -475,7 +475,7 @@ class TemporalBloonTracker:
         n_tr = len(self.tracks)
         candidates: List[Tuple[float, int, int]] = []
         for ti, tr in enumerate(self.tracks):
-            spd = self.physics.speed_px_s(tr.kind, bloon_boosted=bloon_boost_active)
+            spd = self.physics.speed_px_s(tr.kind, bloon_boosted=(bloon_boost_active and tr.is_sent))
             # Forward/backward positional gate scales cleanly with speed & frame dt
             gate_px = max(36.0, spd * max(dt, 0.05) * 1.45 + 26.0)
             for di, det in enumerate(detections):
@@ -529,11 +529,14 @@ class TemporalBloonTracker:
             tr.hits += 1
             tr.missed_s = 0.0
 
-            # Sticky Camo / Regrow memory: once detected on this bloon (e.g. isolated at entrance), never lose it mid-pile!
+            # Sticky Camo / Regrow / is_sent memory: once detected on this bloon (e.g. isolated at entrance
+            # or injected via enqueue_known_send), never lose it mid-pile!
             if det.camo:
                 tr.camo = True
             if det.regrow:
                 tr.regrow = True
+            if bool(getattr(det, "is_sent", False)):
+                tr.is_sent = True
 
             # Handle layer change (pop-down vs transient color flicker)
             if det.kind == tr.kind:
@@ -619,6 +622,8 @@ class TemporalBloonTracker:
                         tr.camo = True
                     if det.regrow:
                         tr.regrow = True
+                    if bool(getattr(det, "is_sent", False)):
+                        tr.is_sent = True
                     dup = True
                     break
             if dup:
@@ -638,7 +643,7 @@ class TemporalBloonTracker:
                 count=max(1.0, float(det.count_est)),
                 camo=bool(det.camo),
                 regrow=bool(det.regrow),
-                is_sent=bool(self.is_opponent),
+                is_sent=bool(getattr(det, "is_sent", False)),
                 hits=init_hits,
                 x=det.x,
                 y=det.y,
@@ -678,7 +683,7 @@ class TemporalBloonTracker:
                         count=max(1.0, excess),
                         camo=bool(det.camo),
                         regrow=bool(det.regrow),
-                        is_sent=bool(self.is_opponent),
+                        is_sent=bool(getattr(det, "is_sent", False)),
                         hits=2,
                         x=det.x,
                         y=det.y,
@@ -745,6 +750,7 @@ class TemporalBloonTracker:
                     regrow=tr.regrow,
                     lane_idx=tr.lane_idx,
                     track_id=tr.track_id,
+                    is_sent=bool(tr.is_sent),
                 )
             )
 

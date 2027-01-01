@@ -353,7 +353,20 @@ def load_v5_oracle_table(
         if toml_path is not None:
             import btdb_env
 
-            env = btdb_env.VecOffsideEnv(1, data_dir=str(data_dir), map_paths=[str(toml_path)])
+            env = btdb_env.VecOffsideEnv(
+                str(data_dir),
+                num_envs=1,
+                frame_skip=6,
+                max_ticks=12000,
+                mode=0,
+                shaping_weight=0.0,
+                drill_mix=False,
+                map_paths=[str(toml_path)],
+                num_synthetic_maps=0,
+                use_v3_obs=True,
+                use_legacy_offside_zones=False,
+                seed=1,
+            )
             feats_np, xy_np = env.v5_oracle_table(V5_ORACLE_K)
             # Re-read from freshly written disk cache if present, else construct directly from arrays
             if cache_dir.exists():
@@ -487,7 +500,8 @@ def build_bloon_hist_from_detections(bloons: Sequence[DetectedBloon]) -> np.ndar
         if b.regrow:
             regrow_cnt[idx] += c
         if BLOON_IS_MOAB[k]:
-            moab_hp[idx] += c * float(BLOON_MOAB_HP[k]) / 4000.0
+            hp_val = float(b.moab_hp_override) if getattr(b, "moab_hp_override", None) is not None else (c * float(BLOON_MOAB_HP[k]))
+            moab_hp[idx] += hp_val / 4000.0
 
     for idx in range(TRACK_BUCKETS):
         c = float(counts[idx])
@@ -614,7 +628,8 @@ def build_v5_live_obs(
 
     # 1. [0..28) Global scalars
     round_elapsed = max(0.0, float(tracker.time_s) - float(tracker.round_start_time_s))
-    eco_timer = 6.0 - (float(tracker.time_s) % 6.0)
+    eco_override = getattr(tracker, "eco_timer_s", None)
+    eco_timer = float(eco_override) if eco_override is not None else (6.0 - (float(tracker.time_s) % 6.0))
     opp_tb_act = float(getattr(tracker, "opp_tower_boost_active_s", 0.0))
     opp_bb_act = float(getattr(tracker, "opp_bloon_boost_active_s", 0.0))
 
@@ -685,8 +700,10 @@ def build_v5_live_obs(
         has_ab = t.has_activated_ability()
         obs[base + 8] = 1.0 if (has_ab and t.ability_cd <= 0.0) else 0.0
         if t.kind == KIND_ACE:
-            px = float(getattr(t, "plane_x", t.x))
-            py = float(getattr(t, "plane_y", t.y))
+            px_raw = getattr(t, "plane_x", None)
+            py_raw = getattr(t, "plane_y", None)
+            px = float(t.x if px_raw is None else px_raw)
+            py = float(t.y if py_raw is None else py_raw)
             obs[base + 9] = min(1.5, max(-0.5, px * inv_w))
             obs[base + 10] = min(1.5, max(-0.5, py * inv_h))
             obs[base + 11] = float(t.ace_path) * 0.5
@@ -706,7 +723,26 @@ def build_v5_live_obs(
     # 4. [508..796) Opponent 24 visible tower slots
     t1_start = t0_start + PLAYER_TOWERS_DIM  # 508
     opp_cap_mask = 0
-    for slot_idx, ot in enumerate(o_towers[:MAX_OBS_TOWERS]):
+    opp_slots: List[Optional[DetectedOppTower]] = [None] * MAX_OBS_TOWERS
+    opp_unassigned: List[DetectedOppTower] = []
+    for ot in o_towers:
+        s_raw = int(getattr(ot, "obs_slot", -1))
+        if 0 <= s_raw < MAX_OBS_TOWERS and opp_slots[s_raw] is None:
+            opp_slots[s_raw] = ot
+        else:
+            opp_unassigned.append(ot)
+    opp_free = 0
+    for ot in opp_unassigned:
+        while opp_free < MAX_OBS_TOWERS and opp_slots[opp_free] is not None:
+            opp_free += 1
+        if opp_free >= MAX_OBS_TOWERS:
+            break
+        opp_slots[opp_free] = ot
+        opp_free += 1
+    for slot_idx in range(MAX_OBS_TOWERS):
+        ot = opp_slots[slot_idx]
+        if ot is None:
+            continue
         base = t1_start + slot_idx * TOWER_FEAT_DIM
         obs[base] = 1.0
         if 0 <= ot.kind <= 2:
@@ -717,8 +753,10 @@ def build_v5_live_obs(
         obs[base + 7] = float(ot.path2) * 0.25
         # +8 (ability_ready) and +11 (target_mode/ace_path) stay 0.0 in sim2real
         if ot.kind == KIND_ACE:
-            px = float(getattr(ot, "plane_x", ot.x))
-            py = float(getattr(ot, "plane_y", ot.y))
+            px_raw = getattr(ot, "plane_x", None)
+            py_raw = getattr(ot, "plane_y", None)
+            px = float(ot.x if px_raw is None else px_raw)
+            py = float(ot.y if py_raw is None else py_raw)
             obs[base + 9] = min(1.5, max(-0.5, px * inv_w))
             obs[base + 10] = min(1.5, max(-0.5, py * inv_h))
         opp_cap_mask |= _dfa_capability_mask_5(ot.kind, ot.path1, ot.path2)
@@ -975,7 +1013,11 @@ def build_v5_live_masks(
         and (tracker.bloon_boosts_left > 0)
         and (tracker.bloon_boost_cd_s <= 0.0)
     )
-    can_spikes = (not in_pregame) and (tracker.spikes_left > 0)
+    can_spikes = (
+        (not in_pregame)
+        and (tracker.spikes_left > 0)
+        and (float(getattr(tracker, "spikes_cd_s", 0.0)) <= 0.0)
+    )
     type_mask[26] = can_spikes
     type_mask[27] = can_spikes
 
@@ -1435,7 +1477,7 @@ class V5LiveAgent:
         router_json: Optional[Union[str, Path]] = None,
         map_slug: str = "offside",
         device: Union[str, torch.device] = "cpu",
-        deterministic: bool = True,
+        deterministic: bool = False,
         disable_reserve: Optional[bool] = None,
         wait1_only: Optional[bool] = None,
         forbid_farm: Optional[bool] = None,
@@ -2184,26 +2226,80 @@ class V5LiveAgent:
             self.reserved_intent = None
             return plan
 
-        # Boosts (24..25)
+        # Boosts (24..25) — enforce authentic BTDB1 4.0s global power cooldown floor across powers
         if decoded.act_type == 24 and tracker.tower_boosts_left > 0 and tracker.tower_boost_cd_s <= 0.0:
+            prev_tb_left = tracker.tower_boosts_left
+            prev_tb_act = tracker.tower_boost_active_s
+            prev_tb_cd = tracker.tower_boost_cd_s
+            prev_bb_cd = tracker.bloon_boost_cd_s
+            prev_sp_cd = float(getattr(tracker, "spikes_cd_s", 0.0))
             tracker.tower_boosts_left -= 1
             tracker.tower_boost_active_s = tracker.specs.tb_dur
             tracker.tower_boost_cd_s = tracker.specs.tb_cd
-            return {"action_id": decoded.act_type, "type": "tower_boost"}
+            tracker.bloon_boost_cd_s = max(tracker.bloon_boost_cd_s, tracker.specs.spikes_cd)
+            tracker.spikes_cd_s = max(prev_sp_cd, tracker.specs.spikes_cd)
+            return {
+                "action_id": decoded.act_type,
+                "type": "tower_boost",
+                "prev_tower_boosts_left": prev_tb_left,
+                "prev_tower_boost_active_s": prev_tb_act,
+                "prev_tower_boost_cd_s": prev_tb_cd,
+                "prev_bloon_boost_cd_s": prev_bb_cd,
+                "prev_spikes_cd_s": prev_sp_cd,
+            }
         if decoded.act_type == 25 and tracker.bloon_boosts_left > 0 and tracker.bloon_boost_cd_s <= 0.0:
+            prev_bb_left = tracker.bloon_boosts_left
+            prev_bb_act = tracker.bloon_boost_active_s
+            prev_bb_cd = tracker.bloon_boost_cd_s
+            prev_tb_cd = tracker.tower_boost_cd_s
+            prev_sp_cd = float(getattr(tracker, "spikes_cd_s", 0.0))
             tracker.bloon_boosts_left -= 1
             tracker.bloon_boost_active_s = tracker.specs.bb_dur
             tracker.bloon_boost_cd_s = tracker.specs.bb_cd
-            return {"action_id": decoded.act_type, "type": "bloon_boost"}
+            tracker.tower_boost_cd_s = max(tracker.tower_boost_cd_s, tracker.specs.spikes_cd)
+            tracker.spikes_cd_s = max(prev_sp_cd, tracker.specs.spikes_cd)
+            return {
+                "action_id": decoded.act_type,
+                "type": "bloon_boost",
+                "prev_bloon_boosts_left": prev_bb_left,
+                "prev_bloon_boost_active_s": prev_bb_act,
+                "prev_bloon_boost_cd_s": prev_bb_cd,
+                "prev_tower_boost_cd_s": prev_tb_cd,
+                "prev_spikes_cd_s": prev_sp_cd,
+            }
 
-        # Spikes (26..27)
-        if decoded.act_type in (26, 27) and tracker.spikes_left > 0:
+        # Spikes (26..27) — enforce exact 4.0s Road Spikes global power cooldown matching btdb-sim
+        if (
+            decoded.act_type in (26, 27)
+            and tracker.spikes_left > 0
+            and float(getattr(tracker, "spikes_cd_s", 0.0)) <= 0.0
+        ):
             mprof = map_profile if map_profile is not None else tracker.map_profile
             sx, sy, frac = sample_spike_xy(decoded.act_type, mprof, tracker.specs)
+            prev_sp_left = tracker.spikes_left
+            prev_sp_cd = float(getattr(tracker, "spikes_cd_s", 0.0))
+            prev_pierce = tracker.active_spike_pierce
+            prev_tb_cd = tracker.tower_boost_cd_s
+            prev_bb_cd = tracker.bloon_boost_cd_s
             tracker.spikes_left -= 1
+            tracker.spikes_cd_s = tracker.specs.spikes_cd
+            tracker.tower_boost_cd_s = max(tracker.tower_boost_cd_s, tracker.specs.spikes_cd)
+            tracker.bloon_boost_cd_s = max(tracker.bloon_boost_cd_s, tracker.specs.spikes_cd)
             tracker.active_spike_pierce = min(60.0, tracker.active_spike_pierce + 20.0)
             tracker.spike_piles_xyr.append((sx, sy, tracker.round_num))
-            return {"action_id": decoded.act_type, "type": "spikes", "x": sx, "y": sy, "track_frac": frac}
+            return {
+                "action_id": decoded.act_type,
+                "type": "spikes",
+                "x": sx,
+                "y": sy,
+                "track_frac": frac,
+                "prev_spikes_left": prev_sp_left,
+                "prev_spikes_cd_s": prev_sp_cd,
+                "prev_active_spike_pierce": prev_pierce,
+                "prev_tower_boost_cd_s": prev_tb_cd,
+                "prev_bloon_boost_cd_s": prev_bb_cd,
+                "pushed_spike_pile": True,
+            }
 
         # Bloon Sends (28..51, send_idx 0..23 including #24 GroupedRainbows)
         if V5_SEND_TYPE_START <= decoded.act_type < V5_SEND_TYPE_START + V5_NUM_SENDS:

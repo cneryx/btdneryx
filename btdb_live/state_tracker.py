@@ -176,6 +176,7 @@ class LiveStateTracker:
         self.bloon_boost_active_s: float = 0.0
         self.bloon_boost_cd_s: float = 0.0
         self.spikes_left: int = 0 if self.old_school else 3
+        self.spikes_cd_s: float = 0.0
         self.active_spike_pierce: float = 0.0
 
         self.opp_tower_boosts_left: int = 0 if self.old_school else 3
@@ -228,6 +229,7 @@ class LiveStateTracker:
         self.tower_boost_cd_s = max(0.0, self.tower_boost_cd_s - dt)
         self.bloon_boost_active_s = max(0.0, self.bloon_boost_active_s - dt)
         self.bloon_boost_cd_s = max(0.0, self.bloon_boost_cd_s - dt)
+        self.spikes_cd_s = max(0.0, self.spikes_cd_s - dt)
         self.opp_tower_boost_active_s = max(0.0, self.opp_tower_boost_active_s - dt)
         self.opp_bloon_boost_active_s = max(0.0, self.opp_bloon_boost_active_s - dt)
         self.target_toggle_cd_s = max(0.0, self.target_toggle_cd_s - dt)
@@ -404,6 +406,37 @@ class LiveStateTracker:
                 self._pending = None
                 self.sync_ability_order()
                 return True
+
+        if ptype == "spikes":
+            if "prev_spikes_left" in plan:
+                self.spikes_left = int(plan["prev_spikes_left"])
+            if "prev_spikes_cd_s" in plan:
+                self.spikes_cd_s = float(plan["prev_spikes_cd_s"])
+            if "prev_active_spike_pierce" in plan:
+                self.active_spike_pierce = float(plan["prev_active_spike_pierce"])
+            if "prev_tower_boost_cd_s" in plan:
+                self.tower_boost_cd_s = float(plan["prev_tower_boost_cd_s"])
+            if "prev_bloon_boost_cd_s" in plan:
+                self.bloon_boost_cd_s = float(plan["prev_bloon_boost_cd_s"])
+            if self.spike_piles_xyr and plan.get("pushed_spike_pile", False):
+                self.spike_piles_xyr.pop()
+            return True
+
+        if ptype == "tower_boost" and "prev_tower_boosts_left" in plan:
+            self.tower_boosts_left = int(plan["prev_tower_boosts_left"])
+            self.tower_boost_active_s = float(plan.get("prev_tower_boost_active_s", 0.0))
+            self.tower_boost_cd_s = float(plan.get("prev_tower_boost_cd_s", 0.0))
+            self.bloon_boost_cd_s = float(plan.get("prev_bloon_boost_cd_s", self.bloon_boost_cd_s))
+            self.spikes_cd_s = float(plan.get("prev_spikes_cd_s", self.spikes_cd_s))
+            return True
+
+        if ptype == "bloon_boost" and "prev_bloon_boosts_left" in plan:
+            self.bloon_boosts_left = int(plan["prev_bloon_boosts_left"])
+            self.bloon_boost_active_s = float(plan.get("prev_bloon_boost_active_s", 0.0))
+            self.bloon_boost_cd_s = float(plan.get("prev_bloon_boost_cd_s", 0.0))
+            self.tower_boost_cd_s = float(plan.get("prev_tower_boost_cd_s", self.tower_boost_cd_s))
+            self.spikes_cd_s = float(plan.get("prev_spikes_cd_s", self.spikes_cd_s))
+            return True
 
         if p is not None and tid is not None and p.tower_id == int(tid):
             self._pending = None
@@ -1019,8 +1052,8 @@ class LiveStateTracker:
                 if spec.is_available(self.round_num) and self.send_cooldowns[i] <= 0.0 and cash_eps >= spec.cost:
                     mask[act_id] = True
 
-        # Red Hot Spikes 59..60
-        can_spikes = (not in_pregame) and self.spikes_left > 0
+        # Red Hot Spikes 59..60 (enforces 4.0s global power cooldown matching btdb-sim)
+        can_spikes = (not in_pregame) and self.spikes_left > 0 and self.spikes_cd_s <= 0.0
         mask[59] = can_spikes
         mask[60] = can_spikes
         return mask
@@ -1176,16 +1209,46 @@ class LiveStateTracker:
             return plan
 
         if action_id == 34 and self.tower_boosts_left > 0 and self.tower_boost_cd_s <= 0.0:
+            prev_tb_left = self.tower_boosts_left
+            prev_tb_act = self.tower_boost_active_s
+            prev_tb_cd = self.tower_boost_cd_s
+            prev_bb_cd = self.bloon_boost_cd_s
+            prev_sp_cd = self.spikes_cd_s
             self.tower_boosts_left -= 1
             self.tower_boost_active_s = self.specs.tb_dur
             self.tower_boost_cd_s = self.specs.tb_cd
-            return {"action_id": action_id, "type": "tower_boost"}
+            self.bloon_boost_cd_s = max(self.bloon_boost_cd_s, self.specs.spikes_cd)
+            self.spikes_cd_s = max(self.spikes_cd_s, self.specs.spikes_cd)
+            return {
+                "action_id": action_id,
+                "type": "tower_boost",
+                "prev_tower_boosts_left": prev_tb_left,
+                "prev_tower_boost_active_s": prev_tb_act,
+                "prev_tower_boost_cd_s": prev_tb_cd,
+                "prev_bloon_boost_cd_s": prev_bb_cd,
+                "prev_spikes_cd_s": prev_sp_cd,
+            }
 
         if action_id == 35 and self.bloon_boosts_left > 0 and self.bloon_boost_cd_s <= 0.0:
+            prev_bb_left = self.bloon_boosts_left
+            prev_bb_act = self.bloon_boost_active_s
+            prev_bb_cd = self.bloon_boost_cd_s
+            prev_tb_cd = self.tower_boost_cd_s
+            prev_sp_cd = self.spikes_cd_s
             self.bloon_boosts_left -= 1
             self.bloon_boost_active_s = self.specs.bb_dur
             self.bloon_boost_cd_s = self.specs.bb_cd
-            return {"action_id": action_id, "type": "bloon_boost"}
+            self.tower_boost_cd_s = max(self.tower_boost_cd_s, self.specs.spikes_cd)
+            self.spikes_cd_s = max(self.spikes_cd_s, self.specs.spikes_cd)
+            return {
+                "action_id": action_id,
+                "type": "bloon_boost",
+                "prev_bloon_boosts_left": prev_bb_left,
+                "prev_bloon_boost_active_s": prev_bb_act,
+                "prev_bloon_boost_cd_s": prev_bb_cd,
+                "prev_tower_boost_cd_s": prev_tb_cd,
+                "prev_spikes_cd_s": prev_sp_cd,
+            }
 
         if 36 <= action_id <= 58:
             idx = action_id - 36
@@ -1198,16 +1261,36 @@ class LiveStateTracker:
             self.enqueue_own_send(spec, idx)
             return {"action_id": action_id, "type": "send", "send_idx": idx, "spec": spec}
 
-        if action_id in (59, 60) and self.spikes_left > 0:
+        if action_id in (59, 60) and self.spikes_left > 0 and self.spikes_cd_s <= 0.0:
             frac = 0.94 if action_id == 59 else 0.65
             if self.map_profile is not None:
                 sx, sy = self.map_profile.point_at_frac(frac)
             else:
                 sx, sy = self.specs.point_at_frac(frac)
+            prev_sp_left = self.spikes_left
+            prev_sp_cd = self.spikes_cd_s
+            prev_pierce = self.active_spike_pierce
+            prev_tb_cd = self.tower_boost_cd_s
+            prev_bb_cd = self.bloon_boost_cd_s
             self.spikes_left -= 1
+            self.spikes_cd_s = self.specs.spikes_cd
+            self.tower_boost_cd_s = max(self.tower_boost_cd_s, self.specs.spikes_cd)
+            self.bloon_boost_cd_s = max(self.bloon_boost_cd_s, self.specs.spikes_cd)
             self.active_spike_pierce = min(60.0, self.active_spike_pierce + 20.0)
             self.spike_piles_xyr.append((sx, sy, self.round_num))
-            return {"action_id": action_id, "type": "spikes", "x": sx, "y": sy, "track_frac": frac}
+            return {
+                "action_id": action_id,
+                "type": "spikes",
+                "x": sx,
+                "y": sy,
+                "track_frac": frac,
+                "prev_spikes_left": prev_sp_left,
+                "prev_spikes_cd_s": prev_sp_cd,
+                "prev_active_spike_pierce": prev_pierce,
+                "prev_tower_boost_cd_s": prev_tb_cd,
+                "prev_bloon_boost_cd_s": prev_bb_cd,
+                "pushed_spike_pile": True,
+            }
 
         if action_id == 62:
             t = self.pick_toggle_dart_target()

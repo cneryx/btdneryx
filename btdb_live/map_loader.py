@@ -9,12 +9,99 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
 from .config import CALIB_DIR, DATA_DIR, LEFT_PITCH_UV, MAP_HEIGHT, MAP_WIDTH, RIGHT_PITCH_UV
+
+
+# Downsampled template matching dimensions (exact 1:4 scale of 480x640 canonical pitch)
+_DETECT_W = 120
+_DETECT_H = 160
+_MAP_REF_CACHE: Optional[Tuple[List[str], np.ndarray]] = None
+
+
+def build_hud_free_mask(width: int = _DETECT_W, height: int = _DETECT_H) -> np.ndarray:
+    """
+    Build a boolean `(height, width)` mask excluding ALL BTDB1 HUD overlay regions baked into
+    captured `calibration/maps/*_left.png` templates and live left/mirrored-right arena crops:
+      - Top player name / lives / signal bar (`y < 48 / 640`)
+      - Top-right Tower Boost / Round / Pregame / Bloon Boost circles (`y < 156 / 640, x >= 364 / 480`)
+      - Top-left mirrored spectator / thumbs-up widget (`y < 100 / 640, x < 80 / 480`)
+      - Bottom-right hourglass / match-timer capsule (`y >= 560 / 640, x >= 396 / 480`)
+      - 4px outer wall / border seam trim
+    Ensures varying live usernames, lives bars, boost counts, Old School HUDs, and right-side
+    mirroring have ZERO influence on map auto-detection correlation.
+    """
+    w = max(8, int(width))
+    h = max(8, int(height))
+    mask = np.ones((h, w), dtype=np.bool_)
+    top_y = int(round(48.0 * h / float(MAP_HEIGHT)))
+    tr_y = int(round(156.0 * h / float(MAP_HEIGHT)))
+    tr_x = int(round(364.0 * w / float(MAP_WIDTH)))
+    tl_y = int(round(100.0 * h / float(MAP_HEIGHT)))
+    tl_x = int(round(80.0 * w / float(MAP_WIDTH)))
+    br_y = int(round(560.0 * h / float(MAP_HEIGHT)))
+    br_x = int(round(396.0 * w / float(MAP_WIDTH)))
+    bx = max(1, int(round(4.0 * w / float(MAP_WIDTH))))
+    by = max(1, int(round(8.0 * h / float(MAP_HEIGHT))))
+
+    mask[:top_y, :] = False
+    mask[:tr_y, tr_x:] = False
+    mask[:tl_y, :tl_x] = False
+    mask[br_y:, br_x:] = False
+    mask[:, :bx] = False
+    mask[:, -bx:] = False
+    mask[-by:, :] = False
+    return mask
+
+
+def clear_map_ref_cache() -> None:
+    """Clear the cached HUD-masked reference bank (useful for tests or after updating map refs)."""
+    global _MAP_REF_CACHE
+    _MAP_REF_CACHE = None
+
+
+def _load_masked_map_ref_bank() -> Tuple[List[str], np.ndarray]:
+    """Load and cache L2-normalized zero-mean HUD-free feature vectors for all calibrated maps."""
+    global _MAP_REF_CACHE
+    if _MAP_REF_CACHE is not None:
+        return _MAP_REF_CACHE
+
+    mask = build_hud_free_mask(_DETECT_W, _DETECT_H)
+    candidates: List[Tuple[str, Path]] = []
+    maps_calib = CALIB_DIR / "maps"
+    if maps_calib.exists():
+        for png in sorted(maps_calib.glob("*_left.png")):
+            slug = png.stem[:-5] if png.stem.endswith("_left") else png.stem
+            if (DATA_DIR / "maps" / f"{slug}.toml").exists() or (DATA_DIR / f"{slug}.toml").exists():
+                candidates.append((slug, png))
+    # Prefer clean HUD-free `calibration/offside_left.png` if no maps/offside_left.png exists
+    for p in (CALIB_DIR / "offside_left.png", CALIB_DIR / "offside_live_bg.png"):
+        if p.exists() and not any(s == "offside" for s, _ in candidates):
+            candidates.append(("offside", p))
+            break
+
+    slugs: List[str] = []
+    vecs: List[np.ndarray] = []
+    for slug, png_path in candidates:
+        ref = cv2.imread(str(png_path))
+        if ref is None:
+            continue
+        ref_small = cv2.resize(ref, (_DETECT_W, _DETECT_H), interpolation=cv2.INTER_AREA).astype(np.float32)
+        v = ref_small[mask].reshape(-1)
+        v = v - float(v.mean())
+        norm = float(np.linalg.norm(v))
+        if norm < 1e-6:
+            continue
+        slugs.append(slug)
+        vecs.append(v / norm)
+
+    mat = np.stack(vecs, axis=0) if vecs else np.zeros((0, int(mask.sum()) * 3), dtype=np.float32)
+    _MAP_REF_CACHE = (slugs, mat)
+    return _MAP_REF_CACHE
 
 
 @dataclass
@@ -158,40 +245,30 @@ def auto_detect_map(
     min_score: float = 0.50,
 ) -> Optional[Tuple[str, float]]:
     """
-    Fast (<2ms) pregame map identification against every calibrated `calibration/maps/<slug>_left.png`
-    (plus legacy `calibration/offside_live_bg.png` / `offside_left.png`).
+    Fast (<1ms) HUD-free pregame map identification against every calibrated
+    `calibration/maps/<slug>_left.png` (plus legacy `calibration/offside_left.png`).
+    Applies `build_hud_free_mask` to BOTH live pitch and reference templates before zero-mean
+    normalized cross-correlation so varying usernames, lives bars, round/pregame badges, boost
+    counts, and right-side mirroring never corrupt map detection.
     Returns `(slug, correlation_score)` or None if no confident match.
     """
+    if frame_bgr is None or frame_bgr.size == 0:
+        return None
+    slugs, ref_mat = _load_masked_map_ref_bank()
+    if len(slugs) == 0:
+        return None
+
     pitch = _crop_pitch_bgr(frame_bgr, right_side=(side == "right"))
-    pitch_small = cv2.resize(pitch, (120, 160), interpolation=cv2.INTER_AREA).astype(np.float32)
-
-    candidates: List[Tuple[str, Path]] = []
-    maps_calib = CALIB_DIR / "maps"
-    if maps_calib.exists():
-        for png in sorted(maps_calib.glob("*_left.png")):
-            slug = png.stem[:-5] if png.stem.endswith("_left") else png.stem
-            # Only match maps that also have a TOML config
-            if (DATA_DIR / "maps" / f"{slug}.toml").exists() or (DATA_DIR / f"{slug}.toml").exists():
-                candidates.append((slug, png))
-    # Always include legacy Offside reference as fallback
-    for p in (CALIB_DIR / "offside_live_bg.png", CALIB_DIR / "offside_left.png"):
-        if p.exists() and not any(s == "offside" for s, _ in candidates):
-            candidates.append(("offside", p))
-            break
-
-    best_slug: Optional[str] = None
-    best_score = -1.0
-    for slug, png_path in candidates:
-        ref = cv2.imread(str(png_path))
-        if ref is None:
-            continue
-        ref_small = cv2.resize(ref, (120, 160), interpolation=cv2.INTER_AREA).astype(np.float32)
-        res = cv2.matchTemplate(pitch_small, ref_small, cv2.TM_CCOEFF_NORMED)
-        score = float(res[0, 0])
-        if score > best_score:
-            best_score = score
-            best_slug = slug
-
-    if best_slug is not None and best_score >= min_score:
-        return best_slug, best_score
+    pitch_small = cv2.resize(pitch, (_DETECT_W, _DETECT_H), interpolation=cv2.INTER_AREA).astype(np.float32)
+    mask = build_hud_free_mask(_DETECT_W, _DETECT_H)
+    pv = pitch_small[mask].reshape(-1)
+    pv = pv - float(pv.mean())
+    norm = float(np.linalg.norm(pv))
+    if norm < 1e-6:
+        return None
+    scores = ref_mat @ (pv / norm)
+    best_i = int(np.argmax(scores))
+    best_score = float(scores[best_i])
+    if best_score >= float(min_score):
+        return slugs[best_i], best_score
     return None

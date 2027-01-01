@@ -317,6 +317,7 @@ class LiveGameSpecs:
     smfc_cd: float
     smfc_dur: float
     gz_cd: float
+    spikes_cd: float = 4.0
     farm_bunches_per_round: Tuple[int, ...] = (2, 3, 7, 15, 6)
     farm_value_per_bunch: Tuple[float, ...] = (60.0, 60.0, 60.0, 60.0, 600.0)
     farm_valuable_mult: float = 1.50
@@ -452,6 +453,7 @@ def load_specs() -> LiveGameSpecs:
         smfc_cd=float(t["dart_monkey"]["smfc_ability_cooldown_s"]),
         smfc_dur=float(t["dart_monkey"]["smfc_duration_s"]),
         gz_cd=float(t["monkey_ace"]["gz_ability_cooldown_s"]),
+        spikes_cd=float(b.get("spikes_cooldown_s", 4.0)),
         farm_bunches_per_round=tuple(int(x) for x in t["banana_farm"]["bunches_per_round"]),
         farm_value_per_bunch=tuple(float(x) for x in t["banana_farm"]["value_per_bunch"]),
         farm_valuable_mult=float(t["banana_farm"]["valuable_bananas_mult"]),

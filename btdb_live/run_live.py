@@ -126,6 +126,52 @@ def load_policy(ckpt_path: Path, device: torch.device):
     return policy, is_v3
 
 
+class MapDetectionGuard:
+    """
+    Safety gate for `--map auto` live control:
+      - While `map_confirmed` is False, live mouse/hotkey execution MUST NOT fire (`allow_live_clicks == False`).
+      - Explicit `--map <slug>` starts with `map_confirmed=True` immediately.
+      - After `max_attempts` failed foreground detection frames under live control (`not dry_run` and `not offline`),
+        signals `should_abort=True` rather than silently falling back to Offside coordinates on an unknown map!
+    """
+
+    def __init__(
+        self,
+        *,
+        explicit_map: bool,
+        dry_run: bool,
+        offline: bool = False,
+        max_attempts: int = 20,
+    ) -> None:
+        self.explicit_map = bool(explicit_map)
+        self.dry_run = bool(dry_run)
+        self.offline = bool(offline)
+        self.max_attempts = max(1, int(max_attempts))
+        self.map_confirmed: bool = bool(explicit_map)
+        self.attempts: int = 0
+        self.aborted: bool = False
+        self.detected_slug: Optional[str] = None
+        self.detected_score: float = 0.0
+
+    @property
+    def allow_live_clicks(self) -> bool:
+        return (not self.dry_run) and (not self.offline) and self.map_confirmed and (not self.aborted)
+
+    def record_success(self, slug: str, score: float) -> None:
+        self.map_confirmed = True
+        self.detected_slug = str(slug)
+        self.detected_score = float(score)
+
+    def record_failure(self) -> bool:
+        """Record a failed map-detection frame. Returns True iff live control must abort cleanly."""
+        self.attempts += 1
+        if self.attempts >= self.max_attempts:
+            if (not self.dry_run) and (not self.offline):
+                self.aborted = True
+                return True
+        return False
+
+
 def resolve_live_launch_config(
     args: argparse.Namespace,
     *,
@@ -133,7 +179,9 @@ def resolve_live_launch_config(
     release_ckpt: Path = DEFAULT_V5_RELEASE_CKPT,
 ) -> dict:
     """
-    Resolve effective live architecture, checkpoint/router path, and decision cadence (`0.30s`
+    Resolve effective live architecture, checkpoint/router path, sampling mode
+    (native `T=1.0` stochastic sampling by default for V5; argmax for legacy V2/V3 unless
+    overridden via `--stochastic`/`--deterministic`), and decision cadence (`0.30s`
     for V5 matching `frame_skip=6` at 20 Hz, `0.25s` for legacy V2/V3) from CLI args.
     """
     v5_router_json = str(getattr(args, "v5_router_json", "") or "")
@@ -173,6 +221,18 @@ def resolve_live_launch_config(
     else:
         resolved_legacy_ckpt = Path(ckpt) if ckpt else _default_checkpoint(old_school=old_school, arch=arch)
 
+    # Explicit --deterministic / --stochastic handling:
+    # V5 defaults to native T=1.0 stochastic sampling (deterministic=False) matching training/eval
+    # and preventing deterministic argmax loops; legacy V2/V3 keeps argmax default unless --stochastic.
+    det_arg = getattr(args, "deterministic", None)
+    stoch_arg = getattr(args, "stochastic", None)
+    if det_arg is True:
+        deterministic = True
+    elif stoch_arg is True or det_arg is False:
+        deterministic = False
+    else:
+        deterministic = not use_v5
+
     decision_dt = override_dt if override_dt > 0.0 else (V5_DECISION_DT if use_v5 else DECISION_DT)
     return {
         "use_v5": use_v5,
@@ -181,6 +241,7 @@ def resolve_live_launch_config(
         "v5_ckpt": resolved_v5_ckpt,
         "legacy_ckpt": resolved_legacy_ckpt,
         "decision_dt": float(decision_dt),
+        "deterministic": bool(deterministic),
     }
 
 
@@ -202,8 +263,20 @@ def main() -> None:
     ap.add_argument("--old-school", action="store_true", help="Old School ruleset (0 boosts, 0 spikes, 0 energy)")
     ap.add_argument("--live", action="store_true", help="Enable live mouse/hotkey control (omit for safe --dry-run)")
     ap.add_argument("--dry-run", action="store_true", help="Read-only advisor mode (prints AI actions, never clicks)")
-    ap.add_argument("--deterministic", action="store_true", default=True, help="Argmax action selection (default True)")
-    ap.add_argument("--stochastic", action="store_true", help="Sample from policy distribution instead of argmax")
+    sampling_grp = ap.add_mutually_exclusive_group()
+    sampling_grp.add_argument(
+        "--stochastic",
+        action="store_true",
+        default=None,
+        help="Sample from native T=1.0 policy distribution (default for V5 live play)",
+    )
+    sampling_grp.add_argument(
+        "--deterministic",
+        action="store_true",
+        default=None,
+        help="Greedy argmax action selection (useful for advisor/debugging; default for legacy V2/V3)",
+    )
+    ap.add_argument("--max-map-detect-attempts", type=int, default=20, help="Max auto-detect frames before aborting live control on unknown map (default: 20)")
     ap.add_argument("--offline", type=str, default="", help="Test offline on an image (.png) or video (.mp4)")
     ap.add_argument("--max-steps", type=int, default=0, help="Stop after N steps (0 = unlimited)")
     ap.add_argument("--ocr-every", type=int, default=1, help="Run HUD OCR every K steps (default 1 = 4Hz)")
@@ -227,7 +300,6 @@ def main() -> None:
         sys.stderr = _Tee(sys.stderr, _lf)
 
     dry_run = (not args.live) or args.dry_run or bool(args.offline)
-    deterministic = not args.stochastic
     device = torch.device("cpu" if (args.cpu or not torch.cuda.is_available()) else "cuda")
 
     specs = load_specs()
@@ -236,6 +308,7 @@ def main() -> None:
     launch_cfg = resolve_live_launch_config(args)
     use_v5 = bool(launch_cfg["use_v5"])
     decision_dt = float(launch_cfg["decision_dt"])
+    deterministic = bool(launch_cfg["deterministic"])
     v5_router_json = str(launch_cfg["v5_router_json"])
     v5_ensemble_json = str(launch_cfg["v5_ensemble_json"])
     v5_spec_json = v5_router_json or v5_ensemble_json
@@ -271,16 +344,20 @@ def main() -> None:
     player_side = "left" if args.side == "auto" else args.side
     hover_verify = bool(args.hover_verify and (not args.no_hover_verify) and (not dry_run))
 
-    # Load initial map profile if explicitly specified (or Offside/map-slug default until auto-detected on frame 0)
+    # Load initial map profile if explicitly specified (or Offside/map-slug placeholder until auto-detected).
+    # Under `--map auto` in live control mode, MapDetectionGuard blocks ALL clicks until confident detection!
     map_profile = None
-    map_resolved = False
+    explicit_map = (args.map != "auto") or (use_v5 and args.map_slug != "offside")
+    map_guard = MapDetectionGuard(
+        explicit_map=explicit_map,
+        dry_run=dry_run,
+        offline=bool(args.offline),
+        max_attempts=int(args.max_map_detect_attempts),
+    )
     if args.map != "auto":
         map_profile = load_map_profile(args.map, legacy_offside=(not use_v5 and not is_v3_policy and args.map.lower() == "offside"))
-        map_resolved = True
     else:
         map_profile = load_map_profile(initial_map_slug, legacy_offside=(not use_v5 and not is_v3_policy and initial_map_slug.lower() == "offside"))
-        if use_v5 and args.map_slug != "offside":
-            map_resolved = True
 
     vision = OffsideVision(specs, enable_ocr=True)
     vision.set_map_profile(map_profile, player_side=player_side)
@@ -319,8 +396,8 @@ def main() -> None:
         else ""
     )
     print(
-        f"[btdb_live] Arch={arch_label}{route_tag} | Mode={args.mode}"
-        f"{' (OLD SCHOOL)' if args.old_school else ''} | Map={map_profile.slug} | Side={args.side} | "
+        f"[btdb_live] Arch={arch_label}{route_tag} | Policy={'ARGMAX' if deterministic else 'STOCHASTIC(T=1.0)'} | Mode={args.mode}"
+        f"{' (OLD SCHOOL)' if args.old_school else ''} | Map={map_profile.slug}{'' if map_guard.map_confirmed else ' (unconfirmed: waiting for auto-detect)'} | Side={args.side} | "
         f"HoverVerify={hover_verify} | TemporalTrack={use_temporal}({args.track_hz:.0f}Hz) | "
         f"Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
         f"Rate={1.0/decision_dt:.2f}Hz ({decision_dt*1000.0:.0f}ms) | Kill-switch: F9 or mouse top-left corner"
@@ -343,7 +420,6 @@ def main() -> None:
 
     step_idx = 0
     side_resolved = (args.side != "auto")
-    map_detect_attempts = 0
     zero_lives_steps = 0
     last_hud = None
     last_wall = time.perf_counter()
@@ -371,15 +447,14 @@ def main() -> None:
             last_wall = now_wall
             tracker.advance_timers(dt)
 
-            # 0. Foreground Side + Map Auto-Detection (retries cleanly if BTDB1 starts behind another window or mid-fade!)
-            if (args.offline or rect.is_foreground) and ((not side_resolved) or (not map_resolved)):
+            # 0. Foreground Side + Map Auto-Detection (strict no-click until confirmed; aborts live mode on unknown map!)
+            if (args.offline or rect.is_foreground) and ((not side_resolved) or (not map_guard.map_confirmed)):
                 if not side_resolved:
                     player_side = detect_player_side(frame, practice_mode=(True if args.mode == "practice" else None))
                     vision.player_side = player_side
                     executor.player_side = player_side
                     side_resolved = True
-                if not map_resolved:
-                    map_detect_attempts += 1
+                if not map_guard.map_confirmed:
                     det = auto_detect_map(frame, side=player_side)
                     if det is not None:
                         det_slug, det_score = det
@@ -402,6 +477,7 @@ def main() -> None:
                                 clean_bg_bgr=vision.ref_bgr,
                                 player_side=player_side,
                             )
+                            map_guard.record_success(map_profile.slug, det_score)
                             print(
                                 f"[btdb_live] Auto-detected map='{map_profile.name}' (corr={det_score:.3f}, "
                                 f"side={player_side}, empirical_lut={map_profile.has_empirical_terrain})"
@@ -411,13 +487,32 @@ def main() -> None:
                                     f"[btdb_live] Map-Router active: Map={map_profile.slug} | "
                                     f"Route={v5_agent.active_route_label} | Member={v5_agent.active_member.name}"
                                 )
-                            map_resolved = True
                         except Exception as e:
-                            print(f"[btdb_live] Auto-map load fallback ({det_slug}): {e}")
-                            map_resolved = True
-                    elif map_detect_attempts >= 20 or args.offline:
-                        print(f"[btdb_live] Auto-map fallback to '{map_profile.name}' after {map_detect_attempts} frames.")
-                        map_resolved = True
+                            print(f"[btdb_live] WARNING: Auto-map load failed for {det_slug!r}: {e}")
+                            if map_guard.record_failure():
+                                print(
+                                    f"[btdb_live] ABORT: Unknown/unloadable map after {map_guard.attempts} frames "
+                                    f"(zero clicks emitted). Pass --map <slug> explicitly to override."
+                                )
+                                break
+                    else:
+                        should_abort = map_guard.record_failure()
+                        if should_abort:
+                            print(
+                                f"[btdb_live] ABORT: Unknown map — auto-detection failed after {map_guard.attempts} frames "
+                                f"(zero clicks emitted). Pass --map <slug> explicitly to override."
+                            )
+                            break
+                        if args.offline:
+                            print(
+                                f"[btdb_live] WARNING: Offline frame map unrecognized — staying in dry-run advisor mode "
+                                f"with placeholder '{map_profile.name}' (zero clicks emitted)."
+                            )
+                        elif map_guard.attempts == 1 or map_guard.attempts % 5 == 0:
+                            print(
+                                f"[btdb_live] WARNING: Map not yet identified (attempt {map_guard.attempts}/"
+                                f"{map_guard.max_attempts}) — live clicks BLOCKED until map is confirmed."
+                            )
 
             # 1. HUD OCR (sync cash, eco, lives, round, timer, mode)
             t_ocr0 = time.perf_counter()
@@ -549,7 +644,7 @@ def main() -> None:
                 nn_ms = (time.perf_counter() - t_nn0) * 1000.0
 
                 is_active_action = (not decoded.sleeping) and (decoded.act_type not in (0, 1, 2))
-                if is_active_action and (not dry_run) and rect.is_foreground:
+                if is_active_action and map_guard.allow_live_clicks and rect.is_foreground:
                     plan = v5_agent.apply_decoded_action(decoded, tracker, map_profile=map_profile)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
                     if not did_exec:
@@ -575,7 +670,7 @@ def main() -> None:
                 act_str = action_name(action_id, specs)
 
                 # 6. Execute action (or log in dry-run)
-                if action_id != 0 and (not dry_run) and rect.is_foreground:
+                if action_id != 0 and map_guard.allow_live_clicks and rect.is_foreground:
                     plan = tracker.apply_action_optimistic(action_id)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
                     if not did_exec:
@@ -588,7 +683,7 @@ def main() -> None:
                             if 0 <= send_idx < len(specs.sends):
                                 bloon_tracker_p1.enqueue_known_send(specs.sends[send_idx])
 
-            if not dry_run and rect.is_foreground:
+            if map_guard.allow_live_clicks and rect.is_foreground:
                 urgent_defense = bool(
                     did_exec
                     or len(self_sent_bloons) > 0

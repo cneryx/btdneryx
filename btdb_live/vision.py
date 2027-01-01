@@ -66,6 +66,7 @@ class DetectedBloon:
     lane_idx: int = 0
     track_id: int = 0
     is_sent: bool = False
+    moab_hp_override: Optional[float] = None
 
 
 @dataclass
@@ -75,6 +76,9 @@ class DetectedOppTower:
     y: float
     path1: int = 0
     path2: int = 0
+    obs_slot: int = -1
+    plane_x: Optional[float] = None
+    plane_y: Optional[float] = None
 
 
 def map_has_same_paths(map_profile: Any) -> bool:
@@ -137,11 +141,11 @@ def _max_natural_ai_kind_for_round(round_num: int) -> int:
         return 9   # Rainbow (R18..R21; NO natural Ceramics/MOABs/BFBs!)
     if r <= 26:
         return 10  # Ceramic (R22..R26; NO natural MOABs/BFBs/ZOMGs!)
-    if r <= 30:
-        return 11  # MOAB (R27..R30; NO natural BFBs/ZOMGs!)
-    if r <= 31:
-        return 12  # BFB
-    return 13      # ZOMG
+    if r <= 32:
+        return 11  # MOAB (R27..R32; first natural BFB is R33!)
+    if r <= 42:
+        return 12  # BFB (R33..R42; first natural ZOMG is R43!)
+    return 13      # ZOMG (R43+)
 
 
 def _is_conservative_shared_path_sent(b: DetectedBloon, round_num: int) -> bool:
@@ -158,21 +162,33 @@ def _is_conservative_shared_path_sent(b: DetectedBloon, round_num: int) -> bool:
     if b.camo:
         if r < 12:
             return True
-        # Natural AI camos: R12 Green(2), R17 Yellow(3), R19 White(6), R24/R27 Pink(4)
-        if k >= 7:  # Camo Lead / Zebra / Rainbow / Ceramic / Blimp are always sent before late game
+        # Natural AI camos (`data/rounds.toml`):
+        #   R12 Green(2), R17 Yellow(3), R19 White(6) [pops->Pink(4)], R24/R27 Pink(4), R30 Lead(7) [pops->Black(5)]
+        if k >= 8:  # Camo Zebra / Rainbow / Ceramic / Blimp never spawn as natural AI
             return True
-        if k == 4 and r < 24:
+        if k == 7 and r < 30:  # Natural R30 spawns 28 Camo Leads!
             return True
         if k in (5, 6) and r < 19:
+            return True
+        if k == 4 and r < 19:
+            return True
+        if k == 3 and r < 17:
             return True
     # 3. Regrow bloons when natural AI has no regrow for that round/kind
     if b.regrow:
         if r < 9:
             return True
-        # Natural AI regrows: R9/R10/R13 Yellow(3), R15 Pink(4), R16 Zebra(8), R25/R26 Rainbow(9)
-        if k >= 9 and r < 25:
+        # Natural AI regrows (`data/rounds.toml`):
+        #   R9/R10/R13 Yellow(3), R15 Pink(4), R16/R31 Zebra(8), R25/R26/R40 Rainbow(9), R35 Ceramic(10)
+        if k >= 11:
+            return True
+        if k == 10 and r < 35:
+            return True
+        if k == 9 and r < 25:
             return True
         if k in (5, 6, 7, 8) and r < 16:
+            return True
+        if k == 4 and r < 15:
             return True
     return False
 
@@ -244,7 +260,8 @@ def build_bloon_hist(bloons: Sequence[DetectedBloon]) -> np.ndarray:
         if b.regrow:
             regrow_cnt[b_idx] += cnt_est
         if BLOON_IS_MOAB[kind]:
-            moab_hp[b_idx] += (BLOON_MOAB_HP[kind] * cnt_est) / 4000.0
+            hp = float(b.moab_hp_override) if b.moab_hp_override is not None else (BLOON_MOAB_HP[kind] * cnt_est)
+            moab_hp[b_idx] += hp / 4000.0
 
     for idx in range(TRACK_BUCKETS):
         c = float(counts[idx])
@@ -420,9 +437,12 @@ class OffsideVision:
         self.track_mask[:, -12:] = 0
 
         self.opp_tower_mask = np.zeros((int(MAP_HEIGHT), int(MAP_WIDTH)), dtype=np.uint8)
-        cv2.rectangle(self.opp_tower_mask, (14, 22), (int(MAP_WIDTH) - 14, int(MAP_HEIGHT) - 22), 255, thickness=-1)
+        cv2.rectangle(self.opp_tower_mask, (14, 48), (int(MAP_WIDTH) - 14, int(MAP_HEIGHT) - 22), 255, thickness=-1)
         self.opp_tower_mask = cv2.bitwise_and(self.opp_tower_mask, cv2.bitwise_not(wide_track))
-        self.opp_tower_mask[:95, :76] = 0
+        # Mask out HUD overlays (mirrored top-left spectator widget, top-right boost/round circles, bottom-right timer)
+        self.opp_tower_mask[:100, :80] = 0
+        self.opp_tower_mask[:156, 364:] = 0
+        self.opp_tower_mask[560:, 396:] = 0
 
         # Precompute fast multi-lane polyline projection tables (BOTH AI + Sent lanes so split-lane sends project cleanly!)
         lanes_proj = []
