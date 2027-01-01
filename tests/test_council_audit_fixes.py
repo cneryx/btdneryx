@@ -112,6 +112,7 @@ from scripts.eval_offside_farm_suite import (
 from scripts.eval_verdict_utils import (
     attacker_wrs_from_defender_wrs,
     compute_matched_tail_drift,
+    evaluate_dual_layer_verdict,
     evaluate_portfolio_verdict,
     evaluate_single_policy_verdict,
     summarize_multiseed_exploiters,
@@ -826,6 +827,70 @@ class TestDefect3TrainV5DeadCodeGuard(unittest.TestCase):
             "tests/test_council_audit_fixes.py",
         ):
             py_compile.compile(str(REPO_ROOT / rel), doraise=True)
+
+
+class TestCouncilStep4DualLayerVerdict(unittest.TestCase):
+    """Tests widened Gate 2A / Gate 2B / Gate 4 dual-layer verdict evaluation."""
+
+    def test_dual_layer_verdict_portfolio_matrix_and_missing_regime_guards(self) -> None:
+        weights = {"main_a": 0.5, "def_b": 0.5}
+        v = evaluate_dual_layer_verdict(
+            policy_name="portfolio_v7",
+            portfolio_weights=weights,
+            known_offside={"off100_s3_rush": {"main_a": 72.0, "def_b": 56.0}},  # mix = 64.0
+            known_mm24={"audit_s1_main_s18": {"main_a": 54.0, "def_b": 66.0}},  # mix = 60.0
+            known_long4_42k={"long4_endurance": {"main_a": 78.0, "def_b": 64.0}},  # mix = 71.0 > 68!
+            fresh_3seed_mm24={"s1": 60.0, "s2": 62.0, "s3": 61.0},
+            fresh_3seed_offside={"s1": 59.0, "s2": 63.0, "s3": 60.0},
+            gate2b_routes={
+                "off100_s3_rush": {"mode": 0, "best_wr": 63.0},
+                "off100_s1_main": {"mode": 0, "best_wr": 61.0},
+                "long4_endurance_42k": {"mode": 0, "best_wr": 64.0},
+            },
+            gate4={
+                "A_pre20": True,
+                "R7": True,
+                "BRF": True,
+                "GZ": True,
+                "mirror_r35_45": True,
+                "live_obs_parity": {"max_live_obs_diff": 0.0, "mask_mismatches": 0},
+            },
+            threshold=68.0,
+        )
+        self.assertFalse(v["passed"])
+        self.assertFalse(v["gate_2a_passed"])
+        self.assertTrue(v["gate_2b_passed"])
+        self.assertTrue(v["gate_4_passed"])
+        self.assertAlmostEqual(v["effective_worst_attacker_wr"], 71.0, places=4)
+        self.assertEqual(v["worst_regime"], "known_long4_42k")
+        self.assertEqual(v["worst_attacker_name"], "long4_endurance")
+        self.assertEqual(len(v["attackers_over_threshold"]), 1)
+
+        # Missing required regime (known_long4_42k=None) MUST fail cleanly!
+        v_miss = evaluate_dual_layer_verdict(
+            policy_name="incomplete",
+            known_offside={"off100_s3_rush": 60.0},
+            known_mm24={"audit_s1_main_s18": 60.0},
+            known_long4_42k=None,
+            fresh_3seed_mm24={"s1": 60.0, "s2": 60.0, "s3": 60.0},
+            fresh_3seed_offside={"s1": 60.0, "s2": 60.0, "s3": 60.0},
+            gate2b_routes={
+                "off100_s3_rush": 60.0,
+                "off100_s1_main": 60.0,
+                "long4_endurance_42k": 60.0,
+            },
+            gate4={
+                "A_pre20": True,
+                "R7": True,
+                "BRF": True,
+                "GZ": True,
+                "mirror_r35_45": True,
+                "live_obs_parity": {"max_live_obs_diff": 0.0, "mask_mismatches": 0},
+            },
+        )
+        self.assertFalse(v_miss["passed"])
+        self.assertFalse(v_miss["gate_2a_passed"])
+        self.assertTrue(v_miss["gate_2a"]["per_regime"]["known_long4_42k"]["missing"])
 
 
 if __name__ == "__main__":

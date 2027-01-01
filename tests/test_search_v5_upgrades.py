@@ -20,9 +20,12 @@ Covers:
 
 from __future__ import annotations
 
+import json
 import math
 import sys
+import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
@@ -62,10 +65,15 @@ from rl.train_v5 import (
     _is_critic_param,
     build_pfsp_slot_tmask_and,
     compute_nash_adapt_probs,
+    load_and_validate_pfsp_init_weights,
     load_v5_model,
     parse_args,
+    restore_search_distill_opt_from_ckpt,
+    save_v5_checkpoint,
     select_startup_pfsp_k_slots,
+    update_pfsp_episode_stats,
 )
+from scripts.eval_verdict_utils import evaluate_dual_layer_verdict
 
 MAIN_S16_CKPT = REPO_ROOT / "checkpoints_phase2_v4" / "main_s16_search_v4.pt"
 LONG4_ARCHIVE = REPO_ROOT / "data" / "fork_archives" / "multimap_long4_brf_gz_ready_train.btdbarch"
@@ -1177,8 +1185,22 @@ class TestSearchV7Upgrades(unittest.TestCase):
             ca1 = ds["cand_arg1"][0]
             return {int(ca1[k].item()) for k in range(ct.shape[0]) if bool(cv[k]) and int(ct[k].item()) == 7}
 
-        # Case A: round=12 with Farm 2-0 (slot 5) -> MUST probe slot 5 (2-0 Farm) alongside primary Dart!
-        env_r12 = _BankLadderMockEnv(num_envs=1 * 8 * 4, include_farm20=True, round_num=12)
+        # Case A: round=12 with Farm 2-2 (Bank-ready, slot 5) -> MUST probe slot 5 alongside primary Dart!
+        class _BankReadyMockEnv(_BankLadderMockEnv):
+            def __init__(self, num_envs: int, farm5_p2: int = 2, round_num: int = 12):
+                super().__init__(num_envs=num_envs, include_farm20=True, round_num=round_num)
+                self.farm5_p2 = int(farm5_p2)
+
+            def restore_groups_from_snapshots(self, snapshots: Sequence[Any], group_size: int) -> None:
+                super().restore_groups_from_snapshots(snapshots, group_size)
+                for b in range(len(snapshots)):
+                    lo = b * int(group_size)
+                    hi = lo + int(group_size)
+                    obs_row = torch.from_numpy(self._root_obs_f32[lo : lo + 1].copy())
+                    _set_own_tower(obs_row, 0, 5, kind="farm", p1=2, p2=self.farm5_p2, x=0.30, y=0.20)
+                    self._root_obs_f32[lo:hi] = obs_row[0].numpy()
+
+        env_r12 = _BankReadyMockEnv(num_envs=1 * 8 * 4, farm5_p2=2, round_num=12)
         ds_r12 = run_counterfactual_search(
             [_make_root(gru_dim=32, round_num=12, map_id=0)],
             model,
@@ -1195,7 +1217,7 @@ class TestSearchV7Upgrades(unittest.TestCase):
             seed=91,
         )
         slots_r12 = _p2_probed_slots(ds_r12)
-        self.assertIn(5, slots_r12, f"Expected Farm 2-0 (slot 5) probed at round=12, got {slots_r12}")
+        self.assertIn(5, slots_r12, f"Expected Farm 2-2 Bank-ready (slot 5) probed at round=12, got {slots_r12}")
         self.assertEqual(len(slots_r12), 2)
 
         # Verify exact < 1e-6 A/A null on BOTH Head-1 and Head-2 when Bank/BIA probe fires!
@@ -1213,8 +1235,28 @@ class TestSearchV7Upgrades(unittest.TestCase):
             )
             self.assertLess(float(m_h2["kl_raw"]), 1e-6, f"Head-2 A/A null failed: {m_h2['kl_raw']}")
 
-        # Case B: round=11 (r < 12) with Farm 2-0 -> MUST NOT probe Farm 2-0; picks both Dart slots {0, 1}!
-        env_r11 = _BankLadderMockEnv(num_envs=1 * 8 * 4, include_farm20=True, round_num=11)
+        # Case A2: round=12 with dead Farm 2-0 (p2 == 0, 2-0 -> 2-1 Long Life) -> MUST NOT probe slot 5!
+        env_dead20 = _BankLadderMockEnv(num_envs=1 * 8 * 4, include_farm20=True, round_num=12)
+        ds_dead20 = run_counterfactual_search(
+            [_make_root(gru_dim=32, round_num=12, map_id=0)],
+            model,
+            K=8,
+            R=4,
+            H=2,
+            min_rollouts=4,
+            search_env=env_dead20,
+            c_scale=0.6,
+            c_scale_ptr=1.0,
+            probe_ptr_alternatives=True,
+            device=torch.device("cpu"),
+            amp_dtype=torch.float32,
+            seed=91,
+        )
+        slots_dead20 = _p2_probed_slots(ds_dead20)
+        self.assertEqual(slots_dead20, {0, 1}, f"Dead Farm 2-0 (p2=0) must NOT be probed, got {slots_dead20}")
+
+        # Case B: round=11 (r < 12) with Farm 2-2 -> MUST NOT probe Farm 2-2; picks both Dart slots {0, 1}!
+        env_r11 = _BankReadyMockEnv(num_envs=1 * 8 * 4, farm5_p2=2, round_num=11)
         ds_r11 = run_counterfactual_search(
             [_make_root(gru_dim=32, round_num=11, map_id=0)],
             model,
@@ -1233,7 +1275,7 @@ class TestSearchV7Upgrades(unittest.TestCase):
         slots_r11 = _p2_probed_slots(ds_r11)
         self.assertEqual(slots_r11, {0, 1}, f"Expected no Bank probe at round=11 (only Darts 0,1), got {slots_r11}")
 
-        # Case C: round=16 WITHOUT Farm 2-0 (only 0-0, 1-0, 3-0 Farms + Darts) -> MUST NOT probe 0-0/1-0/3-0!
+        # Case C: round=16 WITHOUT Farm 2-1/2-2/2-3 (only 0-0, 1-0, 3-0 Farms + Darts) -> MUST NOT probe 0-0/1-0/3-0!
         env_no20 = _BankLadderMockEnv(num_envs=1 * 8 * 4, include_farm20=False, round_num=16)
         ds_no20 = run_counterfactual_search(
             [_make_root(gru_dim=32, round_num=16, map_id=0)],
@@ -1252,6 +1294,465 @@ class TestSearchV7Upgrades(unittest.TestCase):
         )
         slots_no20 = _p2_probed_slots(ds_no20)
         self.assertEqual(slots_no20, {0, 1}, f"Expected 0-0/1-0/3-0 Farms NOT prioritized at round=16, got {slots_no20}")
+
+
+class TestCouncilStep4SearchV7Bugfixes(unittest.TestCase):
+    """Covers all 5 Council Step-4 Search v7 & Runner bugfixes (CPU-only)."""
+
+    def test_long4_ema_fork_gating_skips_forked_and_counts_pure_r1(self) -> None:
+        league_games = [0.0, 0.0]
+        league_wins = [0.0, 0.0]
+        league_ema_wr = [0.5, 0.5]
+        league_games_r1 = [0.0, 0.0]
+        league_wins_r1 = [0.0, 0.0]
+        league_games_fork = [0.0, 0.0]
+        league_wins_fork = [0.0, 0.0]
+        league_offside_games = [0.0, 0.0]
+        league_offside_ema_wr = [0.5, 0.5]
+        league_long4_games = [0.0, 0.0]
+        league_long4_ema_wr = [0.5, 0.5]
+        league_non_offside_games = [0.0, 0.0]
+        league_non_offside_ema_wr = [0.5, 0.5]
+        league_long4_fork_skipped = [0, 0]
+
+        common = dict(
+            offside_map_ids={0},
+            long4_map_ids={1, 2, 3, 4},
+            pfsp_offside_track=True,
+            pfsp_offside_slots=1,
+            pfsp_long4_slots=2,
+            league_games=league_games,
+            league_wins=league_wins,
+            league_ema_wr=league_ema_wr,
+            league_games_r1=league_games_r1,
+            league_wins_r1=league_wins_r1,
+            league_games_fork=league_games_fork,
+            league_wins_fork=league_wins_fork,
+            league_offside_games=league_offside_games,
+            league_offside_ema_wr=league_offside_ema_wr,
+            league_long4_games=league_long4_games,
+            league_long4_ema_wr=league_long4_ema_wr,
+            league_non_offside_games=league_non_offside_games,
+            league_non_offside_ema_wr=league_non_offside_ema_wr,
+            league_long4_fork_skipped=league_long4_fork_skipped,
+        )
+
+        # 1. 10 forked wins on Long-4 map (map_id=2) against opp 0 -> MUST NOT inflate league_long4_ema_wr/games!
+        for _ in range(10):
+            skipped = update_pfsp_episode_stats(
+                0, 1.0, ep_map_id=2, ep_was_forked=True, is_l4_slot=True, **common
+            )
+            self.assertTrue(skipped)
+
+        self.assertEqual(league_long4_games[0], 0.0)
+        self.assertAlmostEqual(league_long4_ema_wr[0], 0.5, places=6)
+        self.assertEqual(league_long4_fork_skipped[0], 10)
+        self.assertEqual(league_games_fork[0], 10.0)
+        self.assertEqual(league_wins_fork[0], 10.0)
+        self.assertEqual(league_games_r1[0], 0.0)
+
+        # 2. 4 pure-R1 losses on Long-4 map against opp 0 -> MUST update league_long4_games & drop EMA to 0.0!
+        for _ in range(4):
+            skipped = update_pfsp_episode_stats(
+                0, 0.0, ep_map_id=3, ep_was_forked=False, is_l4_slot=True, **common
+            )
+            self.assertFalse(skipped)
+
+        self.assertEqual(league_long4_games[0], 4.0)
+        self.assertAlmostEqual(league_long4_ema_wr[0], 0.0, places=6)
+        self.assertEqual(league_long4_fork_skipped[0], 10)
+        self.assertEqual(league_games_r1[0], 4.0)
+
+        # 3. 1 pure-R1 win on Long-4 map -> EMA updates accurately: (1 - 1/5)*0.0 + (1/5)*1.0 = 0.2
+        skipped = update_pfsp_episode_stats(
+            0, 1.0, ep_map_id=4, ep_was_forked=False, is_l4_slot=True, **common
+        )
+        self.assertFalse(skipped)
+        self.assertEqual(league_long4_games[0], 5.0)
+        self.assertAlmostEqual(league_long4_ema_wr[0], 0.2, places=6)
+
+        # 4. Forked Offside episode also skipped from offside EMA and NOT counted as Long-4 fork skip
+        skipped_off = update_pfsp_episode_stats(
+            1, 1.0, ep_map_id=0, ep_was_forked=True, is_l4_slot=False, **common
+        )
+        self.assertFalse(skipped_off)
+        self.assertEqual(league_offside_games[1], 0.0)
+        self.assertEqual(league_long4_fork_skipped[1], 0)
+
+    def test_pfsp_init_weights_validation_rejects_typos_and_guards_single_cap(self) -> None:
+        league = ["opp_a", "opp_b", "opp_c", "opp_d"]
+        valid_payload = {
+            "regime_scoped": True,
+            "single_cap_off": 0.40,
+            "single_cap_l4": 0.50,
+            "single_cap_mm": 0.35,
+            "weights": {"opp_a": 0.25, "opp_b": 0.25, "opp_c": 0.25, "opp_d": 0.25},
+            "off_weights": {"opp_a": 0.6, "opp_b": 0.4, "opp_c": 0.0, "opp_d": 0.0},
+            "long4_weights": {"opp_c": 0.5, "opp_d": 0.5},
+            "mm_weights": {"opp_a": 0.3, "opp_b": 0.3, "opp_c": 0.4},
+        }
+        parsed = load_and_validate_pfsp_init_weights(valid_payload, league_names=league)
+        self.assertTrue(parsed["regime_scoped"])
+        self.assertAlmostEqual(parsed["single_cap_off"], 0.40)
+        self.assertAlmostEqual(parsed["single_cap_l4"], 0.50)
+        self.assertAlmostEqual(parsed["single_cap_mm"], 0.35)
+
+        # 1. Reject typo'd top-level key (`single_cap_l4_typo`)
+        bad_top = dict(valid_payload, single_cap_l4_typo=0.30)
+        with self.assertRaises(ValueError) as ctx_top:
+            load_and_validate_pfsp_init_weights(bad_top, league_names=league)
+        self.assertIn("single_cap_l4_typo", str(ctx_top.exception))
+
+        # 2. Reject typo'd opponent name inside weight dict by default (strict!)
+        bad_opp = dict(valid_payload)
+        bad_opp["long4_weights"] = {"opp_c": 0.5, "opp_d_typo": 0.5}
+        with self.assertRaises(ValueError) as ctx_opp:
+            load_and_validate_pfsp_init_weights(bad_opp, league_names=league)
+        self.assertIn("opp_d_typo", str(ctx_opp.exception))
+
+        # Allowed only when allow_unknown_keys=True (--pfsp-allow-unknown-keys)
+        parsed_relaxed = load_and_validate_pfsp_init_weights(
+            bad_opp, league_names=league, allow_unknown_keys=True
+        )
+        self.assertIn("opp_d_typo", parsed_relaxed["long4_weights"])
+
+        # CLI default for --pfsp-allow-unknown-keys is False (strict!)
+        self.assertFalse(parse_args([]).pfsp_allow_unknown_keys)
+        self.assertTrue(parse_args(["--pfsp-allow-unknown-keys"]).pfsp_allow_unknown_keys)
+
+        # 3. Validate single_cap bounds (0.0 < cap <= 1.0) in JSON AND compute_nash_adapt_probs
+        for bad_cap in (0.0, -0.1, 1.05, float("nan"), float("inf"), True):
+            bad_cap_payload = dict(valid_payload, single_cap_off=bad_cap)
+            with self.assertRaises(ValueError):
+                load_and_validate_pfsp_init_weights(bad_cap_payload, league_names=league)
+            with self.assertRaises(ValueError):
+                compute_nash_adapt_probs(
+                    np.array([0.5, 0.5]), np.array([0.5, 0.5]), np.array([10.0, 10.0]), single_cap=bad_cap
+                )
+
+        # 4. Guard single_cap < 1.0 / K_act with warning + safe clamp to feasible simplex!
+        base = np.array([0.6, 0.4, 0.0, 0.0], dtype=np.float64)
+        ema = np.array([0.3, 0.7, 0.5, 0.5], dtype=np.float64)
+        games = np.array([30.0, 30.0, 0.0, 0.0], dtype=np.float64)
+        # K_act = 2 -> 1 / K_act = 0.50; single_cap=0.25 < 0.50 MUST warn & clamp safely!
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            probs = compute_nash_adapt_probs(
+                base, ema, games, single_cap=0.25, active_mask=(base > 0.0)
+            )
+        self.assertGreaterEqual(len(caught), 1, "Expected UserWarning when single_cap < 1/K_act")
+        self.assertIn("clamping safely", str(caught[0].message))
+        self.assertTrue(np.isfinite(probs).all())
+        self.assertAlmostEqual(float(probs.sum()), 1.0, places=12)
+        self.assertTrue(np.all(probs[2:] == 0.0))
+        self.assertAlmostEqual(float(probs[0]), 0.5, places=4)
+        self.assertAlmostEqual(float(probs[1]), 0.5, places=4)
+
+        # 5. All existing repo pfsp_init_weights*.json files pass strict top-level validation cleanly!
+        for jf in sorted((REPO_ROOT / "logs").glob("phase2_search_v*/pfsp_init_weights*.json")):
+            data = json.loads(jf.read_text(encoding="utf-8"))
+            pool = data.get("pool_names") or list((data.get("weights") or {}).keys())
+            res = load_and_validate_pfsp_init_weights(data, league_names=pool)
+            self.assertGreater(len(res["weights"]), 0, f"Empty weights in {jf}")
+
+    def test_bank_2x_priority_order_and_excludes_dead_20_to_21(self) -> None:
+        torch.manual_seed(177)
+        model = V5DFAGruPolicy(
+            obs_dim=V5_OBS_DIM,
+            map_summary_dim=48,
+            tower_encoder_mode="decoupled_v1",
+            decoupled_ptr_query=True,
+            legal_target_cond=True,
+            hidden=64,
+            gru_dim=32,
+            ptr_dim=16,
+        )
+        with torch.no_grad():
+            model.critic_head[2].weight.zero_()
+            model.critic_head[2].bias.zero_()
+            # Make Dart strictly highest logit so Dart(0) is always primary, and Dart(1) is always fallback
+            model.ptr_query_dart.weight.zero_()
+            model.ptr_query_dart.bias.fill_(4.0)
+            model.ptr_query_farm.weight.zero_()
+            model.ptr_query_farm.bias.fill_(-3.0)
+            model.ptr_query_ace.weight.zero_()
+            model.ptr_query_ace.bias.fill_(-3.0)
+
+        class _PriorityMockEnv(_MockPointerVecEnv):
+            def __init__(self, num_envs: int, towers: Dict[int, Tuple[str, int, int]], round_num: int):
+                super().__init__(num_envs=num_envs, num_maps=2, constant_outcome=0)
+                self.towers = dict(towers)
+                self.round_num = int(round_num)
+
+            def restore_groups_from_snapshots(self, snapshots: Sequence[Any], group_size: int) -> None:
+                B = len(snapshots)
+                assert B * int(group_size) == self.num_envs
+                self._first_at.fill(-1)
+                self._first_a1.fill(-1)
+                for b, snap in enumerate(snapshots):
+                    lo = b * int(group_size)
+                    hi = lo + int(group_size)
+                    mid = int(snap.get("map_id", 0)) if isinstance(snap, dict) else 0
+                    self._map_ids[lo:hi] = mid % self.num_maps
+                    obs_row = torch.zeros((1, V5_OBS_DIM), dtype=torch.float32)
+                    obs_row[0, 0] = float(self.round_num) / 35.0
+                    obs_row[0, 7] = math.log(20001.0) / 12.0
+                    for sl, (kind, p1, p2) in self.towers.items():
+                        _set_own_tower(
+                            obs_row, 0, sl, kind=kind, p1=p1, p2=p2,
+                            x=0.15 + 0.05 * sl, y=0.25 + 0.03 * sl,
+                        )
+                    self._root_obs_f32[lo:hi] = obs_row[0].numpy()
+
+            def _write_obs(self, obs_np, tm_np, pm_np, cand_bits, map_ids) -> None:
+                super()._write_obs(obs_np, tm_np, pm_np, cand_bits, map_ids)
+                p2_mask = 0
+                for sl in self.towers:
+                    p2_mask |= (1 << sl)
+                pm_np[:, 1] = np.uint32(p2_mask)
+
+        def _probe_alt(towers: Dict[int, Tuple[str, int, int]], round_num: int = 20) -> Tuple[set[int], Dict[str, Any]]:
+            env = _PriorityMockEnv(num_envs=1 * 8 * 4, towers=towers, round_num=round_num)
+            ds = run_counterfactual_search(
+                [_make_root(gru_dim=32, round_num=round_num, map_id=0)],
+                model,
+                K=8,
+                R=4,
+                H=2,
+                min_rollouts=4,
+                search_env=env,
+                c_scale=0.6,
+                c_scale_ptr=1.0,
+                probe_ptr_alternatives=True,
+                device=torch.device("cpu"),
+                amp_dtype=torch.float32,
+                seed=95,
+            )
+            ct = ds["cand_types"][0]
+            cv = ds["cand_valid"][0]
+            ca1 = ds["cand_arg1"][0]
+            slots = {int(ca1[k].item()) for k in range(ct.shape[0]) if bool(cv[k]) and int(ct[k].item()) == 7}
+            return slots, ds
+
+        # Full priority chain at R20:
+        # ace_03 (slot 2) > farm_brf (slot 3) > bia_23 (slot 4) > bank_22 (slot 5) > ace_other (slot 6) > vb_21 (slot 7) > fallback Dart (slot 1)
+        # while dead Farm 2-0 (slot 8) is NEVER prioritized!
+        full_towers: Dict[int, Tuple[str, int, int]] = {
+            0: ("dart", 2, 2),
+            1: ("dart", 2, 1),
+            2: ("ace", 0, 3),    # ace_03 (0-3 -> 0-4 GZ)
+            3: ("farm", 4, 0),   # farm_brf (4-0 -> 4-1 BRF)
+            4: ("farm", 2, 3),   # bia_23 (2-3 -> 2-4 BIA)
+            5: ("farm", 2, 2),   # bank_22 (2-2 -> 2-3 Bank)
+            6: ("ace", 0, 1),    # ace_other (r >= 18)
+            7: ("farm", 2, 1),   # vb_21 (2-1 -> 2-2 VB)
+            8: ("farm", 2, 0),   # DEAD 2-0 -> 2-1 (excluded!)
+        }
+        expected_chain = [
+            (2, "ace_03"),
+            (3, "farm_brf"),
+            (4, "bia_23"),
+            (5, "bank_22"),
+            (6, "ace_other"),
+            (7, "vb_21"),
+        ]
+        cur_towers = dict(full_towers)
+        for expected_slot, label in expected_chain:
+            slots, ds = _probe_alt(cur_towers, round_num=20)
+            self.assertIn(
+                expected_slot, slots,
+                f"Priority step '{label}' failed: expected slot {expected_slot} in {slots}",
+            )
+            # Verify < 1e-6 A/A null on both heads at every step
+            _, m_h1 = compute_soft_kl_distill_loss(
+                ds["pi_prior_type"].clamp_min(1e-12).log(), ds["pi_search_type"], ds["type_mask"]
+            )
+            self.assertLess(float(m_h1["kl_raw"]), 1e-6, f"Head-1 A/A null failed on {label}")
+            del cur_towers[expected_slot]
+
+        # Only Dart(0), Dart(1), and dead Farm 2-0(8) remain -> MUST pick fallback Dart(1), NOT dead Farm 2-0(8)!
+        slots_fallback, _ = _probe_alt(cur_towers, round_num=20)
+        self.assertEqual(slots_fallback, {0, 1}, f"Dead Farm 2-0 (slot 8) leaked into probe: {slots_fallback}")
+
+        # At R15 (12 <= r < 18): ace_other is disabled, so vb_21 (slot 7) beats ace_other (slot 6)!
+        r15_towers = {
+            0: ("dart", 2, 2),
+            1: ("dart", 2, 1),
+            6: ("ace", 0, 1),
+            7: ("farm", 2, 1),
+            8: ("farm", 2, 0),
+        }
+        slots_r15, _ = _probe_alt(r15_towers, round_num=15)
+        self.assertIn(7, slots_r15, f"Expected vb_21 (slot 7) at R15 over ace_other, got {slots_r15}")
+
+    def test_search_distill_opt_save_resume_roundtrip_and_legacy_fallback(self) -> None:
+        torch.manual_seed(55)
+        model = V5DFAGruPolicy(
+            obs_dim=V5_OBS_DIM,
+            map_summary_dim=48,
+            tower_encoder_mode="decoupled_v1",
+            decoupled_ptr_query=True,
+            legal_target_cond=True,
+            hidden=64,
+            gru_dim=32,
+            ptr_dim=16,
+        )
+        opt_d = build_distill_optimizer(model, actor_lr=1.5e-4, critic_lr=2.5e-4, eps=1e-5, actor_eps=5e-3)
+        # Perform one dummy optimizer step so Adam state (step, exp_avg, exp_avg_sq) is populated!
+        dummy_loss = sum((p ** 2).sum() for p in model.parameters() if p.requires_grad)
+        opt_d.zero_grad(set_to_none=True)
+        dummy_loss.backward()
+        opt_d.step()
+
+        saved_state_before = {
+            k: {sk: sv.detach().clone() if torch.is_tensor(sv) else sv for sk, sv in v.items()}
+            for k, v in opt_d.state_dict()["state"].items()
+        }
+        self.assertGreater(len(saved_state_before), 0)
+
+        with tempfile.TemporaryDirectory() as td:
+            ckpt_path = str(Path(td) / "ckpt_with_distill_opt.pt")
+            legacy_path = str(Path(td) / "ckpt_legacy.pt")
+
+            save_v5_checkpoint(
+                ckpt_path, model, None, None, update=10, total_steps=1000, sim_hash="deadbeef",
+                search_distill_opt=opt_d,
+            )
+            save_v5_checkpoint(
+                legacy_path, model, None, None, update=10, total_steps=1000, sim_hash="deadbeef",
+            )
+
+            ck_new = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+            self.assertIn("search_distill_opt", ck_new)
+
+            # 1. Exact round-trip restore onto a fresh optimizer (and preserves new actor_eps=7e-3!)
+            opt_d_resumed = build_distill_optimizer(model, actor_lr=1e-4, critic_lr=2e-4, eps=1e-5, actor_eps=7e-3)
+            ok = restore_search_distill_opt_from_ckpt(opt_d_resumed, ck_new, dims_matched=True)
+            self.assertTrue(ok)
+            self.assertAlmostEqual(float(opt_d_resumed.param_groups[0]["eps"]), 7e-3, places=9)
+            resumed_state = opt_d_resumed.state_dict()["state"]
+            self.assertEqual(set(resumed_state.keys()), set(saved_state_before.keys()))
+            for pid, st_exp in saved_state_before.items():
+                for sk, sv in st_exp.items():
+                    if torch.is_tensor(sv):
+                        self.assertTrue(torch.allclose(resumed_state[pid][sk], sv, atol=0.0))
+
+            # 2. Legacy checkpoint lacking search_distill_opt -> cleanly returns False without raising
+            ck_legacy = torch.load(legacy_path, map_location="cpu", weights_only=False)
+            self.assertNotIn("search_distill_opt", ck_legacy)
+            opt_d_leg = build_distill_optimizer(model, actor_lr=1e-4, critic_lr=2e-4)
+            self.assertFalse(restore_search_distill_opt_from_ckpt(opt_d_leg, ck_legacy, dims_matched=True))
+            self.assertEqual(len(opt_d_leg.state_dict()["state"]), 0)
+
+            # 3. dims_matched=False -> cleanly skips restore
+            self.assertFalse(restore_search_distill_opt_from_ckpt(opt_d_leg, ck_new, dims_matched=False))
+
+            # 4. Param-group mismatch -> cleanly skips restore without crashing
+            opt_mismatch = torch.optim.AdamW([next(model.parameters())], lr=1e-4)
+            self.assertFalse(restore_search_distill_opt_from_ckpt(opt_mismatch, ck_new, dims_matched=True))
+
+    def test_evaluate_dual_layer_verdict_catches_all_regime_and_parity_failures(self) -> None:
+        base_kwargs: Dict[str, Any] = dict(
+            policy_name="cand_search_v7",
+            known_offside={"off100_s3_rush": 61.0, "audit_s3_rush_s18": 58.0},
+            known_mm24={"audit_s1_main_s18": 60.0, "main_s17_snap": 55.0},
+            known_long4_42k={"long4_endurance": 63.0, "redteam_long4_endurance_s18": 64.5},
+            fresh_3seed_mm24={"s1": {"u250": 55.0, "u500": 62.0}, "s2": 60.0, "s3": 61.5},
+            fresh_3seed_offside={"s1": 59.0, "s2": {"u250": 58.0, "u500": 63.0}, "s3": 60.5},
+            gate2b_routes={
+                "off100_s3_rush": {"mode": 0, "iterates": {"u250": 56.0, "u500": 64.0}},
+                "off100_s1_main": {"mode": 0, "best_wr": 62.0},
+                "long4_endurance_42k": {"mode": 0, "best_wr": 65.0},
+            },
+            gate4={
+                "A_pre20": True,
+                "R7": {"passed": True, "value": 92.0},
+                "BRF": {"value": 0.45, "min": 0.30},
+                "GZ": {"actual": 0.60, "target": 0.40},
+                "mirror_r35_45": True,
+                "live_obs_parity": {"max_live_obs_diff": 0.0, "mask_mismatches": 0},
+            },
+            threshold=68.0,
+        )
+
+        # 1. Clean PASS across Gate 2A, Gate 2B, and Gate 4
+        v_pass = evaluate_dual_layer_verdict(**base_kwargs)
+        self.assertTrue(v_pass["passed"])
+        self.assertEqual(v_pass["status"], "PASS")
+        self.assertTrue(v_pass["gate_2a_passed"])
+        self.assertTrue(v_pass["gate_2b_passed"])
+        self.assertTrue(v_pass["gate_4_passed"])
+        self.assertAlmostEqual(v_pass["effective_worst_attacker_wr"], 64.5, places=4)
+        self.assertEqual(v_pass["worst_attacker_name"], "redteam_long4_endurance_s18")
+        self.assertEqual(v_pass["worst_regime"], "known_long4_42k")
+        self.assertEqual(v_pass["attackers_over_threshold"], [])
+
+        # 2. Catches Offside failure
+        kw_off = dict(base_kwargs, known_offside={"off100_s3_rush": 73.5, "audit_s3_rush_s18": 58.0})
+        v_off = evaluate_dual_layer_verdict(**kw_off)
+        self.assertFalse(v_off["passed"])
+        self.assertFalse(v_off["gate_2a_passed"])
+        self.assertEqual(v_off["worst_regime"], "known_offside")
+        self.assertEqual(v_off["worst_attacker_name"], "off100_s3_rush")
+        self.assertAlmostEqual(v_off["effective_worst_attacker_wr"], 73.5, places=4)
+        self.assertEqual(len(v_off["attackers_over_threshold"]), 1)
+
+        # 3. Catches 24m known & fresh failure
+        kw_mm = dict(base_kwargs, known_mm24={"audit_s1_main_s18": 71.0, "main_s17_snap": 55.0})
+        v_mm = evaluate_dual_layer_verdict(**kw_mm)
+        self.assertFalse(v_mm["passed"])
+        self.assertEqual(v_mm["worst_regime"], "known_mm24")
+
+        # 4. Catches Long-4 @ 42k failure
+        kw_l4 = dict(base_kwargs, known_long4_42k={"long4_endurance": 63.0, "redteam_long4_endurance_s18": 79.0})
+        v_l4 = evaluate_dual_layer_verdict(**kw_l4)
+        self.assertFalse(v_l4["passed"])
+        self.assertEqual(v_l4["worst_regime"], "known_long4_42k")
+        self.assertAlmostEqual(v_l4["effective_worst_attacker_wr"], 79.0, places=4)
+
+        # 5. Catches Gate 2B mode=0 specialist red-team WR failure AND non-zero mode violation
+        kw_2b_wr = dict(
+            base_kwargs,
+            gate2b_routes={
+                **base_kwargs["gate2b_routes"],
+                "long4_endurance_42k": {"mode": 0, "iterates": {"u250": 62.0, "u500": 72.5, "u750": 64.0}},
+            },
+        )
+        v_2b_wr = evaluate_dual_layer_verdict(**kw_2b_wr)
+        self.assertFalse(v_2b_wr["passed"])
+        self.assertTrue(v_2b_wr["gate_2a_passed"])
+        self.assertFalse(v_2b_wr["gate_2b_passed"])
+        self.assertEqual(v_2b_wr["gate_2b"]["worst_route"], "long4_endurance_42k")
+
+        kw_2b_mode = dict(
+            base_kwargs,
+            gate2b_routes={
+                **base_kwargs["gate2b_routes"],
+                "off100_s3_rush": {"mode": 17, "best_wr": 55.0},
+            },
+        )
+        v_2b_mode = evaluate_dual_layer_verdict(**kw_2b_mode)
+        self.assertFalse(v_2b_mode["passed"])
+        self.assertFalse(v_2b_mode["gate_2b_passed"])
+
+        # 6. Catches Gate 4 live_obs_parity failures (diff > 0 OR mask_mismatches > 0)
+        kw_g4_diff = dict(
+            base_kwargs,
+            gate4={**base_kwargs["gate4"], "live_obs_parity": {"max_live_obs_diff": 1e-6, "mask_mismatches": 0}},
+        )
+        v_g4_diff = evaluate_dual_layer_verdict(**kw_g4_diff)
+        self.assertFalse(v_g4_diff["passed"])
+        self.assertFalse(v_g4_diff["gate_4_passed"])
+        self.assertIn("live_obs_parity", v_g4_diff["gate_4"]["failed_checks"])
+
+        kw_g4_mask = dict(
+            base_kwargs,
+            gate4={**base_kwargs["gate4"], "live_obs_parity": {"max_live_obs_diff": 0.0, "mask_mismatches": 1}},
+        )
+        v_g4_mask = evaluate_dual_layer_verdict(**kw_g4_mask)
+        self.assertFalse(v_g4_mask["passed"])
+        self.assertFalse(v_g4_mask["gate_4_passed"])
+        self.assertIn("live_obs_parity", v_g4_mask["gate_4"]["failed_checks"])
 
 
 if __name__ == "__main__":

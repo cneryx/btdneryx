@@ -29,9 +29,10 @@ import os
 import re
 import sys
 import time
+import warnings
 from collections import deque
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -2971,6 +2972,7 @@ def save_v5_checkpoint(
     total_steps: int,
     sim_hash: str,
     extra: Optional[dict] = None,
+    search_distill_opt: Optional[torch.optim.Optimizer] = None,
 ) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -3005,12 +3007,62 @@ def save_v5_checkpoint(
         payload["opt_actor"] = opt_actor.state_dict()
     if opt_critic is not None:
         payload["opt_critic"] = opt_critic.state_dict()
+    if search_distill_opt is not None:
+        payload["search_distill_opt"] = search_distill_opt.state_dict()
     if extra:
         payload.update(extra)
     payload["forbid_subbrf_farm_p2"] = bool(payload.get("forbid_subbrf_farm_p2", False))
     tmp = str(p) + ".tmp"
     torch.save(payload, tmp)
     os.replace(tmp, str(p))
+
+
+def restore_search_distill_opt_from_ckpt(
+    search_distill_opt: Optional[torch.optim.Optimizer],
+    ckpt: Optional[Mapping[str, Any]],
+    *,
+    dims_matched: bool = True,
+) -> bool:
+    """
+    Safely restores `search_distill_opt` state_dict from a checkpoint on `--resume`.
+    Returns True if restored, False if skipped (legacy checkpoint missing key, dims changed,
+    or param-group mismatch).
+    """
+    if search_distill_opt is None or ckpt is None or (not dims_matched):
+        return False
+    sd = ckpt.get("search_distill_opt")
+    if not isinstance(sd, Mapping):
+        return False
+    try:
+        saved_groups = sd.get("param_groups")
+        if not isinstance(saved_groups, list) or len(saved_groups) != len(search_distill_opt.param_groups):
+            print(
+                "[V5-SEARCH][WARN] Skipping search_distill_opt restore: param_groups count mismatch "
+                f"(ckpt={len(saved_groups) if isinstance(saved_groups, list) else 'invalid'} vs "
+                f"cur={len(search_distill_opt.param_groups)}).",
+                flush=True,
+            )
+            return False
+        for gi, (sg, cg) in enumerate(zip(saved_groups, search_distill_opt.param_groups)):
+            if not isinstance(sg, Mapping) or len(sg.get("params", ())) != len(cg.get("params", ())):
+                print(
+                    f"[V5-SEARCH][WARN] Skipping search_distill_opt restore: param_group[{gi}] length mismatch.",
+                    flush=True,
+                )
+                return False
+        cur_eps = [pg.get("eps") for pg in search_distill_opt.param_groups]
+        search_distill_opt.load_state_dict(dict(sd))
+        for pg, eps_v in zip(search_distill_opt.param_groups, cur_eps):
+            if eps_v is not None:
+                pg["eps"] = eps_v
+        return True
+    except Exception as exc:
+        print(
+            f"[V5-SEARCH][WARN] Failed to restore search_distill_opt from checkpoint ({exc}); "
+            "starting fresh distill moments.",
+            flush=True,
+        )
+        return False
 
 
 def _adapt_v5_state_dict(
@@ -3243,6 +3295,214 @@ def compute_pfsp_probs_with_mix(
     return p / float(p.sum())
 
 
+PFSP_INIT_WEIGHTS_ALLOWED_KEYS = frozenset((
+    "schema",
+    "created_utc",
+    "notes",
+    "description",
+    "meta",
+    "pool_count",
+    "pool_size",
+    "pool_names",
+    "active_counts",
+    "regime_scoped",
+    "single_cap_off",
+    "single_cap_l4",
+    "single_cap_long4",
+    "single_cap_mm",
+    "weights",
+    "pooled_weights",
+    "off_weights",
+    "weights_off",
+    "offside_weights",
+    "mm_weights",
+    "weights_mm",
+    "multimap_weights",
+    "long4_weights",
+    "weights_l4",
+    "l4_weights",
+))
+
+
+def _validate_single_cap_value(val: Any, name: str) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ValueError(f"Invalid {name}={val!r}: expected float in (0.0, 1.0].")
+    f = float(val)
+    if (not math.isfinite(f)) or f <= 0.0 or f > 1.0:
+        raise ValueError(f"Invalid {name}={val!r}: must satisfy 0.0 < cap <= 1.0.")
+    return f
+
+
+def load_and_validate_pfsp_init_weights(
+    iw_data: Mapping[str, Any],
+    *,
+    league_names: Sequence[str],
+    default_single_cap: float = 0.28,
+    default_regime_scoped: bool = False,
+    allow_unknown_keys: bool = False,
+) -> Dict[str, Any]:
+    """
+    Validates `--pfsp-init-weights-json` payloads strictly against `PFSP_INIT_WEIGHTS_ALLOWED_KEYS`,
+    checks per-regime `single_cap` bounds (`0.0 < cap <= 1.0`), and rejects unknown/typo'd opponent
+    keys inside weight dicts (unless `allow_unknown_keys=True`).
+    """
+    if not isinstance(iw_data, Mapping):
+        raise ValueError(f"pfsp_init_weights_json root must be a JSON object, got {type(iw_data).__name__}.")
+
+    unknown_top = sorted(set(str(k) for k in iw_data.keys()) - PFSP_INIT_WEIGHTS_ALLOWED_KEYS)
+    if unknown_top:
+        raise ValueError(
+            f"Unknown/typo'd top-level key(s) in --pfsp-init-weights-json: {unknown_top}. "
+            f"Allowed keys: {sorted(PFSP_INIT_WEIGHTS_ALLOWED_KEYS)}"
+        )
+
+    cap_def = _validate_single_cap_value(default_single_cap, "pfsp_nash_single_cap")
+    cap_off = cap_def
+    cap_l4 = cap_def
+    cap_mm = cap_def
+
+    if iw_data.get("single_cap_off") is not None:
+        cap_off = _validate_single_cap_value(iw_data["single_cap_off"], "single_cap_off")
+    has_l4 = iw_data.get("single_cap_l4") is not None
+    has_long4 = iw_data.get("single_cap_long4") is not None
+    if has_l4 and has_long4:
+        c1 = _validate_single_cap_value(iw_data["single_cap_l4"], "single_cap_l4")
+        c2 = _validate_single_cap_value(iw_data["single_cap_long4"], "single_cap_long4")
+        if abs(c1 - c2) > 1e-9:
+            raise ValueError(
+                f"Conflicting single_cap_l4={c1} and single_cap_long4={c2} in --pfsp-init-weights-json."
+            )
+        cap_l4 = c1
+    elif has_l4:
+        cap_l4 = _validate_single_cap_value(iw_data["single_cap_l4"], "single_cap_l4")
+    elif has_long4:
+        cap_l4 = _validate_single_cap_value(iw_data["single_cap_long4"], "single_cap_long4")
+    if iw_data.get("single_cap_mm") is not None:
+        cap_mm = _validate_single_cap_value(iw_data["single_cap_mm"], "single_cap_mm")
+
+    regime_scoped = bool(default_regime_scoped) or bool(iw_data.get("regime_scoped", False))
+    league_set = set(str(nm) for nm in league_names)
+
+    parsed: Dict[str, Dict[str, float]] = {
+        "weights": {},
+        "off_weights": {},
+        "mm_weights": {},
+        "long4_weights": {},
+    }
+    for dst_key, key_list in (
+        ("weights", ("weights", "pooled_weights")),
+        ("off_weights", ("off_weights", "weights_off", "offside_weights")),
+        ("mm_weights", ("mm_weights", "weights_mm", "multimap_weights")),
+        ("long4_weights", ("long4_weights", "weights_l4", "l4_weights")),
+    ):
+        for k_w in key_list:
+            if k_w not in iw_data or iw_data[k_w] is None:
+                continue
+            blk = iw_data[k_w]
+            if not isinstance(blk, Mapping):
+                raise ValueError(
+                    f"--pfsp-init-weights-json key {k_w!r} must be a dict mapping opponent->weight, "
+                    f"got {type(blk).__name__}."
+                )
+            if league_set and (not allow_unknown_keys):
+                unknown_opps = sorted(str(lb) for lb in blk.keys() if str(lb) not in league_set)
+                if unknown_opps:
+                    raise ValueError(
+                        f"Unknown/typo'd opponent name(s) in --pfsp-init-weights-json[{k_w!r}]: {unknown_opps}. "
+                        f"Pass --pfsp-allow-unknown-keys to bypass strict validation."
+                    )
+            for lb, w in blk.items():
+                if isinstance(w, bool) or not isinstance(w, (int, float)):
+                    raise ValueError(f"Non-numeric weight in {k_w}[{lb!r}]: {w!r}")
+                wf = float(w)
+                if (not math.isfinite(wf)) or wf < 0.0:
+                    raise ValueError(f"Invalid weight in {k_w}[{lb!r}]: {w!r} (must be finite and >= 0.0)")
+                parsed[dst_key][str(lb)] = wf
+            break
+
+    return {
+        "regime_scoped": regime_scoped,
+        "single_cap_default": cap_def,
+        "single_cap_off": cap_off,
+        "single_cap_l4": cap_l4,
+        "single_cap_mm": cap_mm,
+        **parsed,
+    }
+
+
+def update_pfsp_episode_stats(
+    l_idx: int,
+    sc_pf: float,
+    *,
+    ep_map_id: int,
+    ep_was_forked: bool,
+    is_l4_slot: bool,
+    offside_map_ids: Collection[int],
+    long4_map_ids: Collection[int],
+    pfsp_offside_track: bool,
+    pfsp_offside_slots: int,
+    pfsp_long4_slots: int,
+    league_games: List[float],
+    league_wins: List[float],
+    league_ema_wr: List[float],
+    league_games_r1: List[float],
+    league_wins_r1: List[float],
+    league_games_fork: List[float],
+    league_wins_fork: List[float],
+    league_offside_games: List[float],
+    league_offside_ema_wr: List[float],
+    league_long4_games: List[float],
+    league_long4_ema_wr: List[float],
+    league_non_offside_games: List[float],
+    league_non_offside_ema_wr: List[float],
+    league_long4_fork_skipped: Optional[List[int]] = None,
+) -> bool:
+    """
+    Updates per-opponent PFSP episode statistics on episode completion.
+    Gates `league_offside_{games,ema_wr}` AND `league_long4_{games,ema_wr}` strictly on pure-R1
+    episodes (`not ep_was_forked`) so Long-4 fork wins never inflate pure-R1 endurance EMA and
+    starve pure-R1 Long-4 opponents. Returns True if a forked Long-4 episode EMA update was skipped.
+    """
+    league_games[l_idx] += 1.0
+    league_wins[l_idx] += sc_pf
+    eff_a_v5 = max(0.02, 1.0 / float(league_games[l_idx]))
+    league_ema_wr[l_idx] = (1.0 - eff_a_v5) * league_ema_wr[l_idx] + eff_a_v5 * sc_pf
+
+    skipped_l4_fork = False
+    if ep_was_forked:
+        league_games_fork[l_idx] += 1.0
+        league_wins_fork[l_idx] += sc_pf
+        if pfsp_long4_slots > 0 and ep_map_id in long4_map_ids:
+            skipped_l4_fork = True
+            if league_long4_fork_skipped is not None and l_idx < len(league_long4_fork_skipped):
+                league_long4_fork_skipped[l_idx] += 1
+    else:
+        league_games_r1[l_idx] += 1.0
+        league_wins_r1[l_idx] += sc_pf
+        if (pfsp_offside_track or pfsp_offside_slots > 0) and ep_map_id in offside_map_ids:
+            league_offside_games[l_idx] += 1.0
+            eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
+            league_offside_ema_wr[l_idx] = (
+                (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
+                + eff_a_off * sc_pf
+            )
+        if pfsp_long4_slots > 0 and ep_map_id in long4_map_ids:
+            league_long4_games[l_idx] += 1.0
+            eff_a_l4 = max(0.03, 1.0 / float(league_long4_games[l_idx]))
+            league_long4_ema_wr[l_idx] = (
+                (1.0 - eff_a_l4) * league_long4_ema_wr[l_idx]
+                + eff_a_l4 * sc_pf
+            )
+    if (ep_map_id not in offside_map_ids) and (not is_l4_slot):
+        league_non_offside_games[l_idx] += 1.0
+        eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
+        league_non_offside_ema_wr[l_idx] = (
+            (1.0 - eff_a_mm) * league_non_offside_ema_wr[l_idx]
+            + eff_a_mm * sc_pf
+        )
+    return skipped_l4_fork
+
+
 def compute_nash_adapt_probs(
     base_probs: np.ndarray,
     ema_wrs: np.ndarray,
@@ -3280,11 +3540,19 @@ def compute_nash_adapt_probs(
         bounded simplex via multiplicative scaling `clip(p_pos * exp(log_s), lo, hi)` so
         `sum(p) == 1.0` exact with zero NaNs and exact cold-start parity.
     """
+    cap_val = _validate_single_cap_value(single_cap, "single_cap")
     p_raw = np.asarray(base_probs, dtype=np.float64).reshape(-1)
     k = int(p_raw.size)
     if k == 0:
         return np.empty((0,), dtype=np.float64)
     if k == 1:
+        if cap_val < 1.0 - 1e-12:
+            warnings.warn(
+                f"compute_nash_adapt_probs: single_cap={cap_val:.4f} < 1/K_act=1.0000 (K_act=1); "
+                "clamping safely to 1.0000.",
+                UserWarning,
+                stacklevel=2,
+            )
         return np.array([1.0], dtype=np.float64)
 
     ema = np.asarray(ema_wrs, dtype=np.float64).reshape(-1)
@@ -3366,7 +3634,15 @@ def compute_nash_adapt_probs(
         eff_ema[mask_o] = np.minimum(eff_ema[mask_o], eo[mask_o])
 
     eff_floor = float(min(max(float(min_floor), 0.0), 0.5 / float(k)))
-    eff_cap = float(min(1.0, max(float(single_cap), 1.0 / float(k) + 1e-6)))
+    min_feasible_cap = 1.0 / float(k)
+    if cap_val < min_feasible_cap - 1e-12:
+        warnings.warn(
+            f"compute_nash_adapt_probs: single_cap={cap_val:.4f} < 1/K_act={min_feasible_cap:.4f} "
+            f"(K_act={k}); clamping safely to {min_feasible_cap:.4f}.",
+            UserWarning,
+            stacklevel=2,
+        )
+    eff_cap = float(min(1.0, max(cap_val, min_feasible_cap + 1e-6)))
     eff_solved_cap = float(min(eff_cap, max(eff_floor, float(solved_cap))))
 
     lo = np.full((k,), eff_floor, dtype=np.float64)
@@ -4607,6 +4883,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     opt_actor = torch.optim.AdamW(actor_groups, **actor_adam_kwargs)
     opt_critic = torch.optim.AdamW(critic_groups, **critic_adam_kwargs)
 
+    resume_dims_matched = False
     if args.resume and init_ckpt_dict is not None:
         ckpt_msd = _infer_ckpt_map_summary_dim(init_ckpt_dict)
         ckpt_tm = _infer_ckpt_tower_encoder_mode(init_ckpt_dict)
@@ -4619,6 +4896,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             and bool(ckpt_dpq) == bool(model.decoupled_ptr_query)
             and bool(ckpt_ltc) == bool(model.legal_target_cond)
         ):
+            resume_dims_matched = True
             if "opt_actor" in init_ckpt_dict:
                 opt_actor.load_state_dict(init_ckpt_dict["opt_actor"])
                 for pg in opt_actor.param_groups:
@@ -4652,6 +4930,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_offside_ema_wr: List[float] = []
     league_long4_games: List[float] = []
     league_long4_ema_wr: List[float] = []
+    league_long4_fork_skipped: List[int] = []
     league_non_offside_games: List[float] = []
     league_non_offside_ema_wr: List[float] = []
     league_wins_r1: List[float] = []
@@ -4751,6 +5030,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_offside_ema_wr.append(0.5)
             league_long4_games.append(0.0)
             league_long4_ema_wr.append(0.5)
+            league_long4_fork_skipped.append(0)
             league_non_offside_games.append(0.0)
             league_non_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
@@ -5020,7 +5300,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         payoff_nash_by_name[ak] = float(w)
 
     pfsp_regime_scoped = bool(getattr(args, "pfsp_regime_scoped", False))
-    pfsp_single_cap_default = float(getattr(args, "pfsp_nash_single_cap", 0.28))
+    pfsp_single_cap_default = _validate_single_cap_value(
+        float(getattr(args, "pfsp_nash_single_cap", 0.28)), "pfsp_nash_single_cap"
+    )
     pfsp_single_cap_off = pfsp_single_cap_default
     pfsp_single_cap_l4 = pfsp_single_cap_default
     pfsp_single_cap_mm = pfsp_single_cap_default
@@ -5028,28 +5310,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
     pfsp_init_weights_json = str(getattr(args, "pfsp_init_weights_json", "") or "").strip()
     if pfsp_init_weights_json:
         iw_data = json.loads(Path(pfsp_init_weights_json).read_text(encoding="utf-8"))
-        if iw_data.get("regime_scoped", False):
-            pfsp_regime_scoped = True
-        if iw_data.get("single_cap_off") is not None:
-            pfsp_single_cap_off = float(iw_data["single_cap_off"])
-        if iw_data.get("single_cap_l4") is not None:
-            pfsp_single_cap_l4 = float(iw_data["single_cap_l4"])
-        elif iw_data.get("single_cap_long4") is not None:
-            pfsp_single_cap_l4 = float(iw_data["single_cap_long4"])
-        if iw_data.get("single_cap_mm") is not None:
-            pfsp_single_cap_mm = float(iw_data["single_cap_mm"])
-        for key_list, dst_map in (
-            (("weights", "pooled_weights"), payoff_nash_by_name),
-            (("off_weights", "weights_off", "offside_weights"), payoff_nash_off_by_name),
-            (("mm_weights", "weights_mm", "multimap_weights"), payoff_nash_mm_by_name),
-            (("long4_weights", "weights_l4", "l4_weights"), payoff_nash_l4_by_name),
-        ):
-            for k_w in key_list:
-                blk = iw_data.get(k_w)
-                if isinstance(blk, dict):
-                    for lb, w in blk.items():
-                        dst_map[str(lb)] = float(w)
-                    break
+        iw_parsed = load_and_validate_pfsp_init_weights(
+            iw_data,
+            league_names=league_names,
+            default_single_cap=pfsp_single_cap_default,
+            default_regime_scoped=pfsp_regime_scoped,
+            allow_unknown_keys=bool(getattr(args, "pfsp_allow_unknown_keys", False)),
+        )
+        pfsp_regime_scoped = bool(iw_parsed["regime_scoped"])
+        pfsp_single_cap_off = float(iw_parsed["single_cap_off"])
+        pfsp_single_cap_l4 = float(iw_parsed["single_cap_l4"])
+        pfsp_single_cap_mm = float(iw_parsed["single_cap_mm"])
+        payoff_nash_by_name.update(iw_parsed["weights"])
+        payoff_nash_off_by_name.update(iw_parsed["off_weights"])
+        payoff_nash_mm_by_name.update(iw_parsed["mm_weights"])
+        payoff_nash_l4_by_name.update(iw_parsed["long4_weights"])
 
     pfsp_mode = str(args.pfsp_mode)
     if pfsp_mode in ("nash", "nash_adapt"):
@@ -5115,6 +5390,31 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
     )
+
+    def _guard_regime_single_cap(cap: float, base_p: Optional[np.ndarray], label: str) -> float:
+        if base_p is None or int(base_p.size) == 0:
+            return cap
+        k_act = int(np.count_nonzero(base_p > 0.0)) if pfsp_regime_scoped else int(base_p.size)
+        if k_act > 0:
+            min_feas = 1.0 / float(k_act)
+            if cap < min_feas - 1e-12:
+                clamped = float(min(1.0, min_feas))
+                print(
+                    f"[V5-PFSP][WARN] {label}: single_cap={cap:.4f} < 1/K_act={min_feas:.4f} "
+                    f"(K_act={k_act}); clamping safely to {clamped:.4f}.",
+                    flush=True,
+                )
+                return clamped
+        return cap
+
+    if pfsp_mode == "nash_adapt" and len(league_names) > 0:
+        pfsp_single_cap_default = _guard_regime_single_cap(pfsp_single_cap_default, nash_base_probs, "PFSP-POOLED")
+        if pfsp_offside_slots > 0:
+            pfsp_single_cap_off = _guard_regime_single_cap(pfsp_single_cap_off, nash_base_probs_off, "PFSP-OFF")
+        if pfsp_long4_slots > 0:
+            pfsp_single_cap_l4 = _guard_regime_single_cap(pfsp_single_cap_l4, nash_base_probs_l4, "PFSP-L4")
+        if pfsp_offside_slots > 0 or pfsp_long4_slots > 0:
+            pfsp_single_cap_mm = _guard_regime_single_cap(pfsp_single_cap_mm, nash_base_probs_mm, "PFSP-MM")
 
     def _pfsp_slot_regime(s_i: int) -> str:
         if pfsp_offside_slots > 0 and s_i < pfsp_offside_slots:
@@ -5463,6 +5763,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
         map_ids=mids_np,
     )
     env_v5_ep_map_id = mids_np.copy()
+    if fork_enabled:
+        r0_init = np.rint(((obs0_np[:, 0].astype(np.uint32) << 16).view(np.float32)) * 40.0).astype(np.int32)
+        env_v5_ep_is_forked[:] = (r0_init > 1)
+    else:
+        env_v5_ep_is_forked[:] = False
     if use_v4_sparring:
         assert env_v4 is not None
         env_v4.reset_v5_into_bf16(
@@ -5663,6 +5968,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
             eps=1e-5,
             actor_eps=(5e-3 if search_distill_actor_lr > 0.0 else 1e-5),
         )
+        if args.resume and init_ckpt_dict is not None:
+            if restore_search_distill_opt_from_ckpt(
+                search_distill_opt, init_ckpt_dict, dims_matched=resume_dims_matched
+            ):
+                print("[V5-SEARCH] Restored search_distill_opt state from resume checkpoint.", flush=True)
 
     # Rollout storage on GPU (shape (T_cap, L, ...))
     # Under --enable-multi-wait, sleeping frames do NOT cut off the rollout at T*0.30s:
@@ -7569,41 +7879,36 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             if 0 <= l_idx < len(league_games):
                                                 wc = int(win_np[ei])
                                                 sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
-                                                league_games[l_idx] += 1.0
-                                                league_wins[l_idx] += sc_pf
-                                                eff_a_v5 = max(0.02, 1.0 / float(league_games[l_idx]))
-                                                league_ema_wr[l_idx] = (1.0 - eff_a_v5) * league_ema_wr[l_idx] + eff_a_v5 * sc_pf
                                                 ep_mid = int(env_v5_ep_map_id[ei])
                                                 is_l4_slot = (pfsp_long4_slots > 0) and (
                                                     pfsp_offside_slots <= sl < pfsp_offside_slots + pfsp_long4_slots
                                                 )
-                                                if env_v5_ep_is_forked[ei]:
-                                                    league_games_fork[l_idx] += 1.0
-                                                    league_wins_fork[l_idx] += sc_pf
-                                                else:
-                                                    league_games_r1[l_idx] += 1.0
-                                                    league_wins_r1[l_idx] += sc_pf
-                                                    if (pfsp_offside_track or pfsp_offside_slots > 0) and ep_mid in offside_map_ids:
-                                                        league_offside_games[l_idx] += 1.0
-                                                        eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
-                                                        league_offside_ema_wr[l_idx] = (
-                                                            (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
-                                                            + eff_a_off * sc_pf
-                                                        )
-                                                if pfsp_long4_slots > 0 and ep_mid in long4_map_ids:
-                                                    league_long4_games[l_idx] += 1.0
-                                                    eff_a_l4 = max(0.03, 1.0 / float(league_long4_games[l_idx]))
-                                                    league_long4_ema_wr[l_idx] = (
-                                                        (1.0 - eff_a_l4) * league_long4_ema_wr[l_idx]
-                                                        + eff_a_l4 * sc_pf
-                                                    )
-                                                if (ep_mid not in offside_map_ids) and (not is_l4_slot):
-                                                    league_non_offside_games[l_idx] += 1.0
-                                                    eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
-                                                    league_non_offside_ema_wr[l_idx] = (
-                                                        (1.0 - eff_a_mm) * league_non_offside_ema_wr[l_idx]
-                                                        + eff_a_mm * sc_pf
-                                                    )
+                                                update_pfsp_episode_stats(
+                                                    l_idx,
+                                                    sc_pf,
+                                                    ep_map_id=ep_mid,
+                                                    ep_was_forked=bool(env_v5_ep_is_forked[ei]),
+                                                    is_l4_slot=is_l4_slot,
+                                                    offside_map_ids=offside_map_ids,
+                                                    long4_map_ids=long4_map_ids,
+                                                    pfsp_offside_track=pfsp_offside_track,
+                                                    pfsp_offside_slots=pfsp_offside_slots,
+                                                    pfsp_long4_slots=pfsp_long4_slots,
+                                                    league_games=league_games,
+                                                    league_wins=league_wins,
+                                                    league_ema_wr=league_ema_wr,
+                                                    league_games_r1=league_games_r1,
+                                                    league_wins_r1=league_wins_r1,
+                                                    league_games_fork=league_games_fork,
+                                                    league_wins_fork=league_wins_fork,
+                                                    league_offside_games=league_offside_games,
+                                                    league_offside_ema_wr=league_offside_ema_wr,
+                                                    league_long4_games=league_long4_games,
+                                                    league_long4_ema_wr=league_long4_ema_wr,
+                                                    league_non_offside_games=league_non_offside_games,
+                                                    league_non_offside_ema_wr=league_non_offside_ema_wr,
+                                                    league_long4_fork_skipped=league_long4_fork_skipped,
+                                                )
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
                         else:
@@ -8512,41 +8817,36 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                         if 0 <= l_idx < len(league_games):
                                             wc = int(win_np[ei])
                                             sc_pf = 1.0 if wc > 0 else (0.5 if wc == 0 else 0.0)
-                                            league_games[l_idx] += 1.0
-                                            league_wins[l_idx] += sc_pf
-                                            eff_a_v5 = max(0.02, 1.0 / float(league_games[l_idx]))
-                                            league_ema_wr[l_idx] = (1.0 - eff_a_v5) * league_ema_wr[l_idx] + eff_a_v5 * sc_pf
                                             ep_mid = int(env_v5_ep_map_id[ei])
                                             is_l4_slot = (pfsp_long4_slots > 0) and (
                                                 pfsp_offside_slots <= sl < pfsp_offside_slots + pfsp_long4_slots
                                             )
-                                            if env_v5_ep_is_forked[ei]:
-                                                league_games_fork[l_idx] += 1.0
-                                                league_wins_fork[l_idx] += sc_pf
-                                            else:
-                                                league_games_r1[l_idx] += 1.0
-                                                league_wins_r1[l_idx] += sc_pf
-                                                if (pfsp_offside_track or pfsp_offside_slots > 0) and ep_mid in offside_map_ids:
-                                                    league_offside_games[l_idx] += 1.0
-                                                    eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
-                                                    league_offside_ema_wr[l_idx] = (
-                                                        (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
-                                                        + eff_a_off * sc_pf
-                                                    )
-                                            if pfsp_long4_slots > 0 and ep_mid in long4_map_ids:
-                                                league_long4_games[l_idx] += 1.0
-                                                eff_a_l4 = max(0.03, 1.0 / float(league_long4_games[l_idx]))
-                                                league_long4_ema_wr[l_idx] = (
-                                                    (1.0 - eff_a_l4) * league_long4_ema_wr[l_idx]
-                                                    + eff_a_l4 * sc_pf
-                                                )
-                                            if (ep_mid not in offside_map_ids) and (not is_l4_slot):
-                                                league_non_offside_games[l_idx] += 1.0
-                                                eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
-                                                league_non_offside_ema_wr[l_idx] = (
-                                                    (1.0 - eff_a_mm) * league_non_offside_ema_wr[l_idx]
-                                                    + eff_a_mm * sc_pf
-                                                )
+                                            update_pfsp_episode_stats(
+                                                l_idx,
+                                                sc_pf,
+                                                ep_map_id=ep_mid,
+                                                ep_was_forked=bool(env_v5_ep_is_forked[ei]),
+                                                is_l4_slot=is_l4_slot,
+                                                offside_map_ids=offside_map_ids,
+                                                long4_map_ids=long4_map_ids,
+                                                pfsp_offside_track=pfsp_offside_track,
+                                                pfsp_offside_slots=pfsp_offside_slots,
+                                                pfsp_long4_slots=pfsp_long4_slots,
+                                                league_games=league_games,
+                                                league_wins=league_wins,
+                                                league_ema_wr=league_ema_wr,
+                                                league_games_r1=league_games_r1,
+                                                league_wins_r1=league_wins_r1,
+                                                league_games_fork=league_games_fork,
+                                                league_wins_fork=league_wins_fork,
+                                                league_offside_games=league_offside_games,
+                                                league_offside_ema_wr=league_offside_ema_wr,
+                                                league_long4_games=league_long4_games,
+                                                league_long4_ema_wr=league_long4_ema_wr,
+                                                league_non_offside_games=league_non_offside_games,
+                                                league_non_offside_ema_wr=league_non_offside_ema_wr,
+                                                league_long4_fork_skipped=league_long4_fork_skipped,
+                                            )
                         # Record whether the newly reset env_v5 episode started from a fork snapshot
                         if fork_enabled:
                             env_v5_ep_is_forked[d0_bool] = (is_forked_np[d0_bool] > 0)
@@ -9540,6 +9840,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_offside_ema_wr.append(0.5)
             league_long4_games.append(0.0)
             league_long4_ema_wr.append(0.5)
+            league_long4_fork_skipped.append(0)
             league_non_offside_games.append(0.0)
             league_non_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
@@ -9714,6 +10015,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if pfsp_long4_slots > 0 and probs_v5_l4 is not None:
                         rec_i["long4_games"] = int(l4_g)
                         rec_i["long4_ema_wr_pct"] = round(100.0 * l4_ema, 2)
+                        rec_i["long4_fork_skipped"] = int(league_long4_fork_skipped[i_lg]) if i_lg < len(league_long4_fork_skipped) else 0
                         rec_i["prob_l4_pct"] = round(100.0 * float(probs_v5_l4[i_lg]), 2)
                     if has_regime_split and probs_v5_off is not None and probs_v5_mm is not None:
                         rec_i["non_offside_games"] = int(mm_g)
@@ -9725,7 +10027,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 if pfsp_offside_slots > 0:
                     print(f"[PFSP-OFF@upd={upd}] " + " | ".join(off_parts), flush=True)
                 if pfsp_long4_slots > 0:
-                    print(f"[PFSP-L4@upd={upd}] " + " | ".join(l4_parts), flush=True)
+                    l4_fork_skip_tot = int(sum(league_long4_fork_skipped))
+                    print(
+                        f"[PFSP-L4@upd={upd}] (fork_skipped={l4_fork_skip_tot}) " + " | ".join(l4_parts),
+                        flush=True,
+                    )
                 if has_regime_split:
                     print(f"[PFSP-MM@upd={upd}] " + " | ".join(mm_parts), flush=True)
             rec = {
@@ -9932,10 +10238,12 @@ def run_v5_training(args: argparse.Namespace) -> None:
             save_v5_checkpoint(
                 str(save_dir / f"ckpt_u{upd}.pt"),
                 model, opt_actor, opt_critic, upd, total_steps, sim_hash_val, extra=ckpt_meta,
+                search_distill_opt=search_distill_opt,
             )
             save_v5_checkpoint(
                 str(save_dir / "latest.pt"),
                 model, opt_actor, opt_critic, upd, total_steps, sim_hash_val, extra=ckpt_meta,
+                search_distill_opt=search_distill_opt,
             )
 
         if budget_reached or early_stopped_now:
@@ -10221,6 +10529,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--pfsp-init-weights-json",
         default="",
         help="Optional JSON seeding PFSP regime prior weights (weights, off_weights, mm_weights, long4_weights) and optional regime_scoped / single_cap_{off,l4,mm}.",
+    )
+    p.add_argument(
+        "--pfsp-allow-unknown-keys",
+        action="store_true",
+        default=False,
+        help="Allow unknown/extra opponent names inside --pfsp-init-weights-json weight dicts instead of raising ValueError (default: False, strict).",
     )
     p.add_argument(
         "--pfsp-regime-scoped",

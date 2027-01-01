@@ -602,3 +602,623 @@ def compute_matched_tail_drift(
         "matchup_deltas": matchup_deltas,
         "warning": warning_msg,
     }
+
+
+# =============================================================================
+# Council Step-4: Widened Gate 2A / Gate 2B / Gate 4 Dual-Layer Verification
+# =============================================================================
+
+GATE2A_KNOWN_REGIMES: Tuple[str, ...] = (
+    "known_offside",
+    "known_mm24",
+    "known_long4_42k",
+)
+GATE2A_FRESH_REGIMES: Tuple[str, ...] = (
+    "fresh_3seed_mm24",
+    "fresh_3seed_offside",
+)
+GATE2A_REQUIRED_REGIMES: Tuple[str, ...] = GATE2A_KNOWN_REGIMES + GATE2A_FRESH_REGIMES
+
+GATE2B_DEFAULT_REQUIRED_ROUTES: Tuple[str, ...] = (
+    "off100_s3_rush",
+    "off100_s1_main",
+    "long4_endurance_42k",
+)
+
+GATE4_REQUIRED_CAPABILITY_CHECKS: Tuple[str, ...] = (
+    "A_pre20",
+    "R7",
+    "BRF",
+    "GZ",
+    "mirror_r35_45",
+)
+GATE4_ALL_REQUIRED_CHECKS: Tuple[str, ...] = GATE4_REQUIRED_CAPABILITY_CHECKS + ("live_obs_parity",)
+
+
+def _normalize_portfolio_weights(portfolio_weights: Mapping[str, float]) -> Dict[str, float]:
+    if not portfolio_weights:
+        raise ValueError("portfolio_weights cannot be empty.")
+    cleaned: Dict[str, float] = {}
+    w_sum = 0.0
+    for d_name, w in portfolio_weights.items():
+        wf = float(w)
+        if not math.isfinite(wf) or wf < -1e-9:
+            raise ValueError(f"Invalid portfolio weight for {d_name!r}: {w!r}")
+        wf = max(0.0, wf)
+        cleaned[str(d_name)] = wf
+        w_sum += wf
+    if abs(w_sum - 1.0) > 1e-4:
+        raise ValueError(f"portfolio_weights must sum to 1.0 (got {w_sum:.6f}).")
+    return {d: wf / w_sum for d, wf in cleaned.items()}
+
+
+def _resolve_known_regime_wrs(
+    regime_name: str,
+    raw_map: Mapping[str, Union[float, Mapping[str, float]]],
+    *,
+    wr_unit: str,
+    active_defenders: Optional[Mapping[str, float]] = None,
+) -> Dict[str, float]:
+    resolved: Dict[str, float] = {}
+    for attacker, val in raw_map.items():
+        a_name = str(attacker)
+        if isinstance(val, Mapping):
+            if not active_defenders:
+                raise ValueError(
+                    f"Gate 2A regime {regime_name!r} attacker {a_name!r} provided a defender payoff dict "
+                    "without portfolio_weights."
+                )
+            mix_wr = 0.0
+            for d_name, wf in active_defenders.items():
+                if d_name not in val:
+                    raise ValueError(
+                        f"Missing payoff entry in {regime_name!r} for attacker {a_name!r} "
+                        f"vs active portfolio defender {d_name!r} (weight={wf:.4f})."
+                    )
+                cell = _validate_wr(val[d_name], f"{regime_name}[{a_name}][{d_name}]", wr_unit)
+                mix_wr += wf * cell
+            resolved[a_name] = round(mix_wr, 4)
+        else:
+            resolved[a_name] = round(_validate_wr(val, f"{regime_name}[{a_name}]", wr_unit), 4)
+    return resolved
+
+
+def evaluate_gate_2a(
+    *,
+    known_offside: Optional[Mapping[str, Union[float, Mapping[str, float]]]] = None,
+    known_mm24: Optional[Mapping[str, Union[float, Mapping[str, float]]]] = None,
+    known_long4_42k: Optional[Mapping[str, Union[float, Mapping[str, float]]]] = None,
+    fresh_3seed_mm24: Optional[Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]] = None,
+    fresh_3seed_offside: Optional[Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]] = None,
+    portfolio_weights: Optional[Mapping[str, float]] = None,
+    threshold: Optional[float] = None,
+    wr_unit: str = "pct",
+    min_fresh_seeds: int = 3,
+    extra_known_regimes: Optional[Mapping[str, Mapping[str, Union[float, Mapping[str, float]]]]] = None,
+    extra_fresh_regimes: Optional[Mapping[str, Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]]] = None,
+) -> Dict[str, Any]:
+    """
+    Widened Gate 2A evaluator across ALL 5 required regimes:
+      - `known_offside`
+      - `known_mm24`
+      - `known_long4_42k`
+      - `fresh_3seed_mm24`
+      - `fresh_3seed_offside`
+    Reports `effective_worst_attacker_wr`, `worst_attacker_name`, `worst_regime`, and EVERY
+    individual attacker strictly exceeding `threshold`.
+    """
+    unit = _canonical_unit(wr_unit)
+    thresh = _resolve_threshold(threshold, unit)
+    tol = 1e-9
+
+    active_defenders: Optional[Dict[str, float]] = None
+    if portfolio_weights is not None:
+        norm_w = _normalize_portfolio_weights(portfolio_weights)
+        active_defenders = {d: w for d, w in norm_w.items() if w > 1e-9}
+
+    known_inputs: List[Tuple[str, Optional[Mapping[str, Union[float, Mapping[str, float]]]], bool]] = [
+        ("known_offside", known_offside, True),
+        ("known_mm24", known_mm24, True),
+        ("known_long4_42k", known_long4_42k, True),
+    ]
+    if extra_known_regimes:
+        for rname, rmap in extra_known_regimes.items():
+            known_inputs.append((str(rname), rmap, False))
+
+    fresh_inputs: List[Tuple[str, Optional[Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]], bool]] = [
+        ("fresh_3seed_mm24", fresh_3seed_mm24, True),
+        ("fresh_3seed_offside", fresh_3seed_offside, True),
+    ]
+    if extra_fresh_regimes:
+        for rname, rdata in extra_fresh_regimes.items():
+            fresh_inputs.append((str(rname), rdata, False))
+
+    per_regime: Dict[str, Dict[str, Any]] = {}
+    attackers_over_threshold: List[Dict[str, Any]] = []
+    failure_reasons: List[str] = []
+
+    worst_wr = -1.0
+    worst_attacker = ""
+    worst_regime = ""
+    all_passed = True
+
+    for rname, rmap, is_required in known_inputs:
+        if rmap is None or len(rmap) == 0:
+            if is_required:
+                all_passed = False
+                msg = f"Gate 2A missing or empty required known regime {rname!r}."
+                failure_reasons.append(msg)
+                per_regime[rname] = {
+                    "kind": "known",
+                    "passed": False,
+                    "missing": True,
+                    "count": 0,
+                    "max_wr": None,
+                    "worst_attacker": None,
+                    "exceeding_threshold": [],
+                }
+            continue
+        resolved = _resolve_known_regime_wrs(rname, rmap, wr_unit=unit, active_defenders=active_defenders)
+        r_worst_name = max(resolved.keys(), key=lambda k: resolved[k])
+        r_max_wr = float(resolved[r_worst_name])
+        exceeding = [
+            {"regime": rname, "attacker": k, "wr": round(v, 4)}
+            for k, v in sorted(resolved.items(), key=lambda kv: -kv[1])
+            if v > thresh + tol
+        ]
+        r_passed = (r_max_wr <= thresh + tol)
+        if not r_passed:
+            all_passed = False
+            failure_reasons.append(
+                f"Gate 2A [{rname}] attacker '{r_worst_name}' achieved {r_max_wr:.2f} > threshold {thresh:.2f} ({unit})."
+            )
+        attackers_over_threshold.extend(exceeding)
+        if r_max_wr > worst_wr:
+            worst_wr = r_max_wr
+            worst_attacker = r_worst_name
+            worst_regime = rname
+        per_regime[rname] = {
+            "kind": "known",
+            "passed": r_passed,
+            "missing": False,
+            "count": len(resolved),
+            "max_wr": round(r_max_wr, 4),
+            "worst_attacker": r_worst_name,
+            "per_attacker_wrs": resolved,
+            "exceeding_threshold": exceeding,
+        }
+
+    for rname, rdata, is_required in fresh_inputs:
+        if rdata is None or (isinstance(rdata, (Mapping, Sequence)) and len(rdata) == 0):
+            if is_required:
+                all_passed = False
+                failure_reasons.append(f"Gate 2A missing or empty required fresh regime {rname!r}.")
+                per_regime[rname] = {
+                    "kind": "fresh",
+                    "passed": False,
+                    "missing": True,
+                    "num_seeds": 0,
+                    "max_wr": None,
+                    "worst_attacker": None,
+                    "exceeding_threshold": [],
+                }
+            continue
+        ms = summarize_multiseed_exploiters(rdata, wr_unit=unit)
+        n_seeds = int(ms["num_seeds"])
+        r_max_wr = float(ms["max_best_iterate_wr"]) if ms["max_best_iterate_wr"] is not None else 0.0
+        w_seed = ms["worst_seed"]
+        w_iter = ms["worst_seed_iterate"]
+        r_worst_name = f"{w_seed}:{w_iter}" if (w_seed and w_iter) else str(w_seed or "")
+
+        exceeding = []
+        for s_key, s_info in sorted(ms["per_seed"].items(), key=lambda kv: -float(kv[1]["best_wr"])):
+            bw = float(s_info["best_wr"])
+            if bw > thresh + tol:
+                lbl = f"{s_key}:{s_info['best_iterate']}"
+                exceeding.append({"regime": rname, "attacker": lbl, "wr": round(bw, 4)})
+        attackers_over_threshold.extend(exceeding)
+
+        seeds_ok = n_seeds >= int(min_fresh_seeds)
+        wr_ok = (n_seeds > 0) and (r_max_wr <= thresh + tol)
+        r_passed = bool(seeds_ok and wr_ok)
+        if not seeds_ok:
+            all_passed = False
+            failure_reasons.append(
+                f"Gate 2A [{rname}] insufficient fresh seeds: got {n_seeds} < min_fresh_seeds={int(min_fresh_seeds)}."
+            )
+        if n_seeds > 0 and not wr_ok:
+            all_passed = False
+            failure_reasons.append(
+                f"Gate 2A [{rname}] fresh exploiter '{r_worst_name}' achieved {r_max_wr:.2f} > threshold {thresh:.2f} ({unit})."
+            )
+        if n_seeds > 0 and r_max_wr > worst_wr:
+            worst_wr = r_max_wr
+            worst_attacker = r_worst_name
+            worst_regime = rname
+
+        per_regime[rname] = {
+            "kind": "fresh",
+            "passed": r_passed,
+            "missing": False,
+            "num_seeds": n_seeds,
+            "max_wr": round(r_max_wr, 4) if n_seeds > 0 else None,
+            "mean_best_iterate_wr": ms["mean_best_iterate_wr"],
+            "worst_attacker": r_worst_name if n_seeds > 0 else None,
+            "multiseed_summary": ms,
+            "exceeding_threshold": exceeding,
+        }
+
+    attackers_over_threshold.sort(key=lambda item: (-float(item["wr"]), str(item["regime"]), str(item["attacker"])))
+    eff_worst = round(worst_wr, 4) if worst_wr >= 0.0 else 0.0
+
+    return {
+        "gate": "gate_2a",
+        "wr_unit": unit,
+        "threshold": round(float(thresh), 4),
+        "passed": bool(all_passed),
+        "status": "PASS" if all_passed else "FAIL",
+        "effective_worst_attacker_wr": eff_worst,
+        "worst_attacker_name": worst_attacker,
+        "worst_regime": worst_regime,
+        "attackers_over_threshold": attackers_over_threshold,
+        "per_regime": per_regime,
+        "failure_reasons": failure_reasons,
+    }
+
+
+def evaluate_gate_2b(
+    gate2b_routes: Optional[Mapping[str, Any]],
+    *,
+    threshold: Optional[float] = None,
+    wr_unit: str = "pct",
+    required_routes: Sequence[str] = GATE2B_DEFAULT_REQUIRED_ROUTES,
+) -> Dict[str, Any]:
+    """
+    Evaluates Gate 2B across ALL `mode=0` specialist red-team routes (e.g.,
+    `off100_s3_rush`, `off100_s1_main`, `long4_endurance_42k`).
+    Rejects any route reporting `mode != 0` (must be pure neural `mode=0` red-team).
+    """
+    unit = _canonical_unit(wr_unit)
+    thresh = _resolve_threshold(threshold, unit)
+    tol = 1e-9
+
+    routes_map: Dict[str, Any] = dict(gate2b_routes) if gate2b_routes is not None else {}
+    all_route_names: List[str] = list(dict.fromkeys([str(r) for r in required_routes] + [str(k) for k in routes_map.keys()]))
+
+    per_route: Dict[str, Dict[str, Any]] = {}
+    routes_over_threshold: List[Dict[str, Any]] = []
+    failure_reasons: List[str] = []
+    all_passed = True
+    worst_wr = -1.0
+    worst_route = ""
+
+    if not all_route_names:
+        all_passed = False
+        failure_reasons.append("Gate 2B has no evaluated mode=0 specialist red-team routes.")
+
+    for rname in all_route_names:
+        is_req = rname in required_routes
+        if rname not in routes_map or routes_map[rname] is None:
+            if is_req:
+                all_passed = False
+                failure_reasons.append(f"Gate 2B missing required mode=0 red-team route {rname!r}.")
+                per_route[rname] = {"passed": False, "missing": True, "best_wr": None, "mode": None}
+            continue
+
+        raw = routes_map[rname]
+        mode_val = 0
+        best_iter = "best"
+        if isinstance(raw, Mapping):
+            if "mode" in raw and raw["mode"] is not None:
+                mode_val = int(raw["mode"])
+            if "iterates" in raw or "wrs" in raw or "best_wr" in raw or "wr" in raw:
+                ms = summarize_multiseed_exploiters([{"seed": rname, **raw}], wr_unit=unit)
+                best_wr = float(ms["max_best_iterate_wr"])
+                best_iter = str(ms["worst_seed_iterate"] or "best")
+            elif all(isinstance(v, (int, float)) for v in raw.values()) and len(raw) > 0:
+                ms = summarize_multiseed_exploiters({rname: raw}, wr_unit=unit)
+                best_wr = float(ms["max_best_iterate_wr"])
+                best_iter = str(ms["worst_seed_iterate"] or "best")
+            else:
+                ms = summarize_multiseed_exploiters(raw, wr_unit=unit)
+                if ms["num_seeds"] == 0:
+                    all_passed = False
+                    failure_reasons.append(f"Gate 2B route {rname!r} has 0 evaluated iterates/seeds.")
+                    per_route[rname] = {"passed": False, "missing": True, "best_wr": None, "mode": mode_val}
+                    continue
+                best_wr = float(ms["max_best_iterate_wr"])
+                best_iter = f"{ms['worst_seed']}:{ms['worst_seed_iterate']}"
+        elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+            ms = summarize_multiseed_exploiters({rname: raw}, wr_unit=unit)
+            best_wr = float(ms["max_best_iterate_wr"])
+            best_iter = str(ms["worst_seed_iterate"] or "best")
+        else:
+            best_wr = _validate_wr(raw, f"gate2b[{rname}]", unit)
+
+        mode_ok = (mode_val == 0)
+        wr_ok = (best_wr <= thresh + tol)
+        r_passed = bool(mode_ok and wr_ok)
+        if not mode_ok:
+            all_passed = False
+            failure_reasons.append(
+                f"Gate 2B route '{rname}' ran with mode={mode_val} (expected mode=0 neural red-team)."
+            )
+        if not wr_ok:
+            all_passed = False
+            routes_over_threshold.append(
+                {"route": rname, "wr": round(best_wr, 4), "best_iterate": best_iter, "mode": mode_val}
+            )
+            failure_reasons.append(
+                f"Gate 2B route '{rname}' ({best_iter}) achieved {best_wr:.2f} > threshold {thresh:.2f} ({unit})."
+            )
+        if best_wr > worst_wr:
+            worst_wr = best_wr
+            worst_route = rname
+
+        per_route[rname] = {
+            "passed": r_passed,
+            "missing": False,
+            "mode": mode_val,
+            "best_wr": round(best_wr, 4),
+            "best_iterate": best_iter,
+        }
+
+    routes_over_threshold.sort(key=lambda item: (-float(item["wr"]), str(item["route"])))
+    return {
+        "gate": "gate_2b",
+        "wr_unit": unit,
+        "threshold": round(float(thresh), 4),
+        "passed": bool(all_passed),
+        "status": "PASS" if all_passed else "FAIL",
+        "worst_route": worst_route,
+        "worst_route_wr": round(worst_wr, 4) if worst_wr >= 0.0 else 0.0,
+        "routes_over_threshold": routes_over_threshold,
+        "per_route": per_route,
+        "failure_reasons": failure_reasons,
+    }
+
+
+def _eval_gate4_single_check(
+    name: str,
+    raw: Any,
+    thresh_spec: Any = None,
+) -> Tuple[bool, Dict[str, Any], Optional[str]]:
+    if raw is None:
+        return False, {"passed": False, "missing": True}, f"Gate 4 missing required check {name!r}."
+    if isinstance(raw, bool):
+        passed = bool(raw)
+        reason = None if passed else f"Gate 4 check {name!r} failed (passed=False)."
+        return passed, {"passed": passed}, reason
+    if isinstance(raw, Mapping):
+        rec = dict(raw)
+        if "passed" in rec:
+            passed = bool(rec["passed"])
+            reason = None if passed else f"Gate 4 check {name!r} failed ({rec})."
+            rec["passed"] = passed
+            return passed, rec, reason
+        if "value" in rec and ("min" in rec or "max" in rec):
+            val = float(rec["value"])
+            if not math.isfinite(val):
+                raise ValueError(f"Non-finite Gate 4 value for {name!r}: {val!r}")
+            ok = True
+            if "min" in rec:
+                ok = ok and (val >= float(rec["min"]) - 1e-9)
+            if "max" in rec:
+                ok = ok and (val <= float(rec["max"]) + 1e-9)
+            rec["passed"] = bool(ok)
+            reason = None if ok else f"Gate 4 check {name!r} value={val} failed bounds ({rec})."
+            return bool(ok), rec, reason
+        if "actual" in rec and "target" in rec:
+            val = float(rec["actual"])
+            tgt = float(rec["target"])
+            if not (math.isfinite(val) and math.isfinite(tgt)):
+                raise ValueError(f"Non-finite Gate 4 actual/target for {name!r}.")
+            op = str(rec.get("op", ">=")).strip()
+            ok = (val <= tgt + 1e-9) if op in ("<=", "le") else (val >= tgt - 1e-9)
+            rec["passed"] = bool(ok)
+            reason = None if ok else f"Gate 4 check {name!r} actual={val} failed {op} target={tgt}."
+            return bool(ok), rec, reason
+        raise ValueError(
+            f"Gate 4 check {name!r} mapping must contain 'passed', ('value' & 'min'/'max'), or ('actual' & 'target')."
+        )
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        if not math.isfinite(val):
+            raise ValueError(f"Non-finite Gate 4 numeric value for {name!r}: {raw!r}")
+        if thresh_spec is None:
+            raise ValueError(
+                f"Gate 4 numeric check {name!r}={val} requires a threshold in gate4_thresholds or a dict/bool."
+            )
+        if isinstance(thresh_spec, Mapping):
+            op = str(thresh_spec.get("op", ">=")).strip()
+            tgt = float(thresh_spec.get("target", thresh_spec.get("min", thresh_spec.get("max"))))
+        elif isinstance(thresh_spec, (tuple, list)) and len(thresh_spec) == 2:
+            op = str(thresh_spec[0]).strip()
+            tgt = float(thresh_spec[1])
+        else:
+            op = ">="
+            tgt = float(thresh_spec)
+        ok = (val <= tgt + 1e-9) if op in ("<=", "le") else (val >= tgt - 1e-9)
+        reason = None if ok else f"Gate 4 check {name!r} value={val} failed {op} {tgt}."
+        return bool(ok), {"passed": bool(ok), "value": val, "op": op, "target": tgt}, reason
+    raise ValueError(f"Unsupported Gate 4 check {name!r} type: {type(raw).__name__}")
+
+
+def evaluate_gate_4(
+    gate4: Optional[Mapping[str, Any]],
+    *,
+    gate4_thresholds: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Evaluates Gate 4 across:
+      - `A_pre20`, `R7`, `BRF`, `GZ`, `mirror_r35_45`
+      - `live_obs_parity`: strictly requires `max_live_obs_diff == 0.0` AND `mask_mismatches == 0`.
+    """
+    g4_map: Dict[str, Any] = dict(gate4) if gate4 is not None else {}
+    th_map: Dict[str, Any] = dict(gate4_thresholds) if gate4_thresholds is not None else {}
+
+    checks: Dict[str, Dict[str, Any]] = {}
+    failed_checks: List[str] = []
+    failure_reasons: List[str] = []
+
+    for cname in GATE4_REQUIRED_CAPABILITY_CHECKS:
+        ok, rec, reason = _eval_gate4_single_check(cname, g4_map.get(cname), th_map.get(cname))
+        checks[cname] = rec
+        if not ok:
+            failed_checks.append(cname)
+            if reason:
+                failure_reasons.append(reason)
+
+    # Strict live_obs_parity check (max_live_obs_diff == 0.0 and mask_mismatches == 0)
+    lop_raw = g4_map.get("live_obs_parity")
+    if not isinstance(lop_raw, Mapping):
+        lop_rec: Dict[str, Any] = {
+            "passed": False,
+            "missing": True,
+            "max_live_obs_diff": None,
+            "mask_mismatches": None,
+        }
+        failed_checks.append("live_obs_parity")
+        failure_reasons.append("Gate 4 missing required 'live_obs_parity' dict.")
+    else:
+        has_diff = "max_live_obs_diff" in lop_raw and lop_raw["max_live_obs_diff"] is not None
+        has_mm = "mask_mismatches" in lop_raw and lop_raw["mask_mismatches"] is not None
+        if not (has_diff and has_mm):
+            lop_rec = {
+                **dict(lop_raw),
+                "passed": False,
+                "max_live_obs_diff": lop_raw.get("max_live_obs_diff"),
+                "mask_mismatches": lop_raw.get("mask_mismatches"),
+            }
+            failed_checks.append("live_obs_parity")
+            failure_reasons.append(
+                "Gate 4 'live_obs_parity' must include both 'max_live_obs_diff' and 'mask_mismatches'."
+            )
+        else:
+            diff_v = float(lop_raw["max_live_obs_diff"])
+            mm_raw = lop_raw["mask_mismatches"]
+            if isinstance(mm_raw, bool):
+                raise ValueError(f"live_obs_parity.mask_mismatches must be int, got bool {mm_raw!r}")
+            mm_v = int(mm_raw)
+            explicit_ok = bool(lop_raw.get("passed", True))
+            diff_ok = math.isfinite(diff_v) and (abs(diff_v) == 0.0)
+            mm_ok = (mm_v == 0)
+            lop_ok = bool(explicit_ok and diff_ok and mm_ok)
+            lop_rec = {
+                **dict(lop_raw),
+                "passed": lop_ok,
+                "max_live_obs_diff": diff_v,
+                "mask_mismatches": mm_v,
+            }
+            if not lop_ok:
+                failed_checks.append("live_obs_parity")
+                if not diff_ok:
+                    failure_reasons.append(
+                        f"Gate 4 live_obs_parity failed: max_live_obs_diff={diff_v!r} != 0.0."
+                    )
+                if not mm_ok:
+                    failure_reasons.append(
+                        f"Gate 4 live_obs_parity failed: mask_mismatches={mm_v} != 0."
+                    )
+                if not explicit_ok and diff_ok and mm_ok:
+                    failure_reasons.append("Gate 4 live_obs_parity explicitly marked passed=False.")
+
+    checks["live_obs_parity"] = lop_rec
+    passed = len(failed_checks) == 0
+
+    return {
+        "gate": "gate_4",
+        "passed": passed,
+        "status": "PASS" if passed else "FAIL",
+        "checks": checks,
+        "live_obs_parity": lop_rec,
+        "failed_checks": failed_checks,
+        "failure_reasons": failure_reasons,
+    }
+
+
+def evaluate_dual_layer_verdict(
+    *,
+    policy_name: str = "",
+    known_offside: Optional[Mapping[str, Union[float, Mapping[str, float]]]] = None,
+    known_mm24: Optional[Mapping[str, Union[float, Mapping[str, float]]]] = None,
+    known_long4_42k: Optional[Mapping[str, Union[float, Mapping[str, float]]]] = None,
+    fresh_3seed_mm24: Optional[Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]] = None,
+    fresh_3seed_offside: Optional[Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]] = None,
+    gate2b_routes: Optional[Mapping[str, Any]] = None,
+    gate4: Optional[Mapping[str, Any]] = None,
+    portfolio_weights: Optional[Mapping[str, float]] = None,
+    threshold_2a: Optional[float] = None,
+    threshold_2b: Optional[float] = None,
+    threshold: Optional[float] = None,
+    wr_unit: str = "pct",
+    min_fresh_seeds: int = 3,
+    required_gate2b_routes: Sequence[str] = GATE2B_DEFAULT_REQUIRED_ROUTES,
+    gate4_thresholds: Optional[Mapping[str, Any]] = None,
+    extra_known_regimes: Optional[Mapping[str, Mapping[str, Union[float, Mapping[str, float]]]]] = None,
+    extra_fresh_regimes: Optional[Mapping[str, Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]]] = None,
+) -> Dict[str, Any]:
+    """
+    Unified Dual-Layer Promotion Verdict evaluating:
+      - Widened **Gate 2A** across ALL 5 regimes (`known_offside`, `known_mm24`, `known_long4_42k`,
+        `fresh_3seed_mm24`, `fresh_3seed_offside`), reporting `effective_worst_attacker_wr`,
+        `worst_attacker_name`, `worst_regime`, and every individual attacker over threshold;
+      - **Gate 2B** across ALL `mode=0` specialist red-team routes (e.g., `off100_s3_rush`,
+        `off100_s1_main`, `long4_endurance_42k`);
+      - **Gate 4** across `A_pre20`, `R7`, `BRF`, `GZ`, `mirror_r35_45`, and strict
+        `live_obs_parity` (`max_live_obs_diff == 0.0`, `mask_mismatches == 0`).
+
+    Passes ONLY when Gate 2A, Gate 2B, AND Gate 4 all pass simultaneously.
+    """
+    unit = _canonical_unit(wr_unit)
+    t_2a = threshold_2a if threshold_2a is not None else threshold
+    t_2b = threshold_2b if threshold_2b is not None else t_2a
+
+    g2a = evaluate_gate_2a(
+        known_offside=known_offside,
+        known_mm24=known_mm24,
+        known_long4_42k=known_long4_42k,
+        fresh_3seed_mm24=fresh_3seed_mm24,
+        fresh_3seed_offside=fresh_3seed_offside,
+        portfolio_weights=portfolio_weights,
+        threshold=t_2a,
+        wr_unit=unit,
+        min_fresh_seeds=min_fresh_seeds,
+        extra_known_regimes=extra_known_regimes,
+        extra_fresh_regimes=extra_fresh_regimes,
+    )
+    g2b = evaluate_gate_2b(
+        gate2b_routes,
+        threshold=t_2b,
+        wr_unit=unit,
+        required_routes=required_gate2b_routes,
+    )
+    g4 = evaluate_gate_4(
+        gate4,
+        gate4_thresholds=gate4_thresholds,
+    )
+
+    passed = bool(g2a["passed"] and g2b["passed"] and g4["passed"])
+    failure_reasons = list(g2a["failure_reasons"]) + list(g2b["failure_reasons"]) + list(g4["failure_reasons"])
+
+    return {
+        "verdict_type": "dual_layer",
+        "policy_name": str(policy_name),
+        "wr_unit": unit,
+        "passed": passed,
+        "status": "PASS" if passed else "FAIL",
+        "gate_2a_passed": bool(g2a["passed"]),
+        "gate_2b_passed": bool(g2b["passed"]),
+        "gate_4_passed": bool(g4["passed"]),
+        "effective_worst_attacker_wr": g2a["effective_worst_attacker_wr"],
+        "worst_attacker_name": g2a["worst_attacker_name"],
+        "worst_regime": g2a["worst_regime"],
+        "attackers_over_threshold": g2a["attackers_over_threshold"],
+        "overall_worst_attacker_wr": round(
+            max(float(g2a["effective_worst_attacker_wr"]), float(g2b["worst_route_wr"])), 4
+        ),
+        "gate_2a": g2a,
+        "gate_2b": g2b,
+        "gate_4": g4,
+        "failure_reasons": failure_reasons,
+    }
