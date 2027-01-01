@@ -21,7 +21,35 @@ import numpy as np
 
 from .capture import ClientRect
 from .config import LEFT_PITCH_UV, LiveGameSpecs, MAP_HEIGHT, MAP_WIDTH, RIGHT_PITCH_UV, UI_UV, VK_CODES
+from .map_loader import build_hud_free_mask
 from .state_tracker import KIND_ACE, KIND_DART, KIND_FARM, TrackedTower
+
+
+# Named Win32 / BTDB1 input settle delays (seconds).
+# Keeps safe non-zero OS/OpenGL settle floors (>= 5ms) while keeping every action comfortably
+# inside the 300ms V5 live decision cadence (`V5_DECISION_DT = 0.30s`):
+#   - Normal actions (place, upgrade, sell, bank_collect, spikes, abilities, banana_sweep): < 120ms
+#   - Worst-case multi-modifier page-flip send (even 2 page flips + camo + regrow):         < 180ms
+DEFAULT_CLICK_DELAY_S: float = 0.006
+MOUSE_MOVE_SETTLE_S: float = 0.006
+MOUSE_PRE_CLICK_SETTLE_S: float = 0.005
+MOUSE_CLICK_HOLD_S: float = 0.007
+KEY_HOLD_S: float = 0.012
+KEY_POST_DELAY_S: float = 0.008
+PLACE_PRE_KEY_SETTLE_S: float = 0.006
+PLACE_POST_KEY_SETTLE_S: float = 0.010
+PLACE_NO_VERIFY_SETTLE_S: float = 0.006
+PANEL_SELECT_SETTLE_S: float = 0.015
+SEND_PAGE_FLIP_SETTLE_S: float = 0.024
+HOVER_VERIFY_SETTLE_S: float = 0.016
+HOVER_VERIFY_MAX_PROBES: int = 9
+
+# Hover-Verify ring & self-occlusion geometry (canonical 480x640 pixels)
+HOVER_RING_INNER_R: int = 18
+HOVER_RING_OUTER_R: int = 30
+HOVER_CURSOR_MASK_W: int = 16
+HOVER_CURSOR_MASK_H: int = 24
+MIN_HOVER_MASK_PIXELS: int = 24
 
 
 user32 = ctypes.windll.user32
@@ -129,21 +157,64 @@ _NUDGE_SPIRAL: Tuple[Tuple[float, float], ...] = (
 )
 
 
-def classify_hover_ring(patch_bgr: np.ndarray, bg_patch_bgr: np.ndarray, ring_mask: np.ndarray) -> str:
+def build_hover_bg_valid_mask(pad_r: int = 32) -> np.ndarray:
+    """
+    Build the `(MAP_HEIGHT + 2*pad_r, MAP_WIDTH + 2*pad_r)` boolean validity mask aligned with
+    `LiveExecutor._bg_pad`:
+      - Outer `pad_r`-pixel out-of-playfield padding is strictly `False` (never contaminates hover
+        verification with `BORDER_REPLICATE` artifacts or window bezel / divider / bottom HUD).
+      - Interior `[pad_r : pad_r + MAP_HEIGHT, pad_r : pad_r + MAP_WIDTH]` uses `build_hud_free_mask`
+        to exclude top lives/sandbox banners, top-right boost/round/pregame circles, top-left
+        mirrored spectator widget, bottom-right timer capsule, and outer wall seams.
+    """
+    r = max(0, int(pad_r))
+    h, w = int(MAP_HEIGHT), int(MAP_WIDTH)
+    valid_pad = np.zeros((h + 2 * r, w + 2 * r), dtype=np.bool_)
+    valid_pad[r : r + h, r : r + w] = build_hud_free_mask(w, h)
+    return valid_pad
+
+
+def build_hover_ring_mask(r_can: int = 32, player_side: str = "left") -> np.ndarray:
+    """
+    Build the `(2*r_can+1, 2*r_can+1)` boolean range-ring annulus mask excluding:
+      - Center tower sprite (`r < HOVER_RING_INNER_R`) and exterior (`r > HOVER_RING_OUTER_R`),
+      - Windows arrow cursor tail self-occlusion (down-right on left pitch; horizontally mirrored
+        to down-left on right pitch after `cv2.flip(sub_bgr, 1)`).
+    """
+    r = int(r_can)
+    yy, xx = np.ogrid[-r : r + 1, -r : r + 1]
+    r2 = xx * xx + yy * yy
+    mask = (r2 >= HOVER_RING_INNER_R * HOVER_RING_INNER_R) & (r2 <= HOVER_RING_OUTER_R * HOVER_RING_OUTER_R)
+    if player_side == "right":
+        cursor_mask = (xx >= -HOVER_CURSOR_MASK_W) & (xx <= 0) & (yy >= 0) & (yy <= HOVER_CURSOR_MASK_H)
+    else:
+        cursor_mask = (xx >= 0) & (xx <= HOVER_CURSOR_MASK_W) & (yy >= 0) & (yy <= HOVER_CURSOR_MASK_H)
+    return mask & (~cursor_mask)
+
+
+def classify_hover_ring(
+    patch_bgr: np.ndarray,
+    bg_patch_bgr: np.ndarray,
+    ring_mask: np.ndarray,
+    valid_mask: Optional[np.ndarray] = None,
+) -> str:
     """Exact OpenGL alpha-blend classifier (RED=blocked, DARK-GRAY=legal, NONE=no circle)."""
+    eff_mask = ring_mask if valid_mask is None else (ring_mask & valid_mask)
+    if int(np.count_nonzero(eff_mask)) < MIN_HOVER_MASK_PIXELS:
+        return "none"
     cur = patch_bgr.astype(np.float32)
     bg = bg_patch_bgr.astype(np.float32)
     delta = cur - bg
-    db = float(np.median(delta[:, :, 0][ring_mask]))
-    dg = float(np.median(delta[:, :, 1][ring_mask]))
-    dr = float(np.median(delta[:, :, 2][ring_mask]))
-    med_cur_r = float(np.median(cur[:, :, 2][ring_mask]))
+    db = float(np.median(delta[:, :, 0][eff_mask]))
+    dg = float(np.median(delta[:, :, 1][eff_mask]))
+    dr = float(np.median(delta[:, :, 2][eff_mask]))
+    med_cur_r = float(np.median(cur[:, :, 2][eff_mask]))
     if (dr > 12.0 or med_cur_r > 85.0) and dr > -2.0 and (dr - dg) > 24.0 and (dr - db) > 18.0:
         return "blocked"
     cur_l = 0.114 * cur[:, :, 0] + 0.587 * cur[:, :, 1] + 0.299 * cur[:, :, 2]
     bg_l = 0.114 * bg[:, :, 0] + 0.587 * bg[:, :, 1] + 0.299 * bg[:, :, 2]
-    med_bg_l = float(np.median(bg_l[ring_mask]))
-    rel_dark = (float(np.median(cur_l[ring_mask])) - med_bg_l) / max(med_bg_l, 15.0)
+    med_bg_l = float(np.median(bg_l[eff_mask]))
+    rel_dark = (float(np.median(cur_l[eff_mask])) - med_bg_l) / max(med_bg_l, 15.0)
     if rel_dark < -0.18:
         return "legal"
     return "none"
@@ -155,7 +226,7 @@ class LiveExecutor:
     def __init__(
         self,
         dry_run: bool = True,
-        click_delay_s: float = 0.022,
+        click_delay_s: float = DEFAULT_CLICK_DELAY_S,
         old_school: bool = False,
         player_side: str = "left",
         hover_verify: bool = False,
@@ -175,8 +246,8 @@ class LiveExecutor:
         self._bg_pad: Optional[np.ndarray] = None
         self._map_slug: str = "offside"
         self._hover_r_can: int = 32
-        yy, xx = np.ogrid[-32:33, -32:33]
-        self._hover_ring_mask = (xx * xx + yy * yy >= 18 * 18) & (xx * xx + yy * yy <= 30 * 30)
+        self._bg_valid_pad: np.ndarray = build_hover_bg_valid_mask(self._hover_r_can)
+        self._hover_ring_mask: np.ndarray = build_hover_ring_mask(self._hover_r_can, self.player_side)
 
     def set_map_context(
         self,
@@ -187,12 +258,31 @@ class LiveExecutor:
         self._map_slug = map_slug
         if player_side is not None:
             self.player_side = player_side
+        r = self._hover_r_can
+        self._hover_ring_mask = build_hover_ring_mask(r, self.player_side)
+        self._bg_valid_pad = build_hover_bg_valid_mask(r)
         if clean_bg_bgr is not None:
             bg = clean_bg_bgr
             if bg.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
                 bg = cv2.resize(bg, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
-            r = self._hover_r_can
-            self._bg_pad = cv2.copyMakeBorder(bg, r, r, r, r, cv2.BORDER_REPLICATE)
+            bg_pad = cv2.copyMakeBorder(bg, r, r, r, r, cv2.BORDER_REPLICATE)
+            # Physically scrub HUD overlays & out-of-playfield padding from `_bg_pad`
+            bg_pad[~self._bg_valid_pad] = 0
+            self._bg_pad = bg_pad
+
+    def build_hover_patch_mask(self, cx: float, cy: float) -> np.ndarray:
+        """
+        Return the effective `(2*r+1, 2*r+1)` boolean mask for `classify_hover_ring` at canonical
+        `(cx, cy)`, intersecting the cursor-masked range ring with `_bg_valid_pad` so out-of-playfield
+        regions, HUD overlays, and cursor/center self-occlusion are completely excluded.
+        """
+        r = self._hover_r_can
+        patch_sz = 2 * r + 1
+        icx = int(np.clip(round(cx), 0, int(MAP_WIDTH) - 1))
+        icy = int(np.clip(round(cy), 0, int(MAP_HEIGHT) - 1))
+        ring_mask = build_hover_ring_mask(r, self.player_side)
+        valid_patch = self._bg_valid_pad[icy : icy + patch_sz, icx : icx + patch_sz]
+        return ring_mask & valid_patch
 
     def check_kill_switch(self) -> bool:
         """Return True if F9 is pressed or mouse is in top-left corner (x<=8, y<=8)."""
@@ -212,7 +302,7 @@ class LiveExecutor:
         if self.check_kill_switch():
             raise KillSwitchTriggered("Emergency kill switch triggered (F9 or top-left corner)")
 
-    def _send_key(self, vk: int, hold_s: float = 0.032) -> None:
+    def _send_key(self, vk: int, hold_s: float = KEY_HOLD_S) -> None:
         """Send a Win32 hardware-scancode keystroke (required by BTDB1 Steam OpenGL/DirectInput)."""
         self._guard()
         if self.dry_run:
@@ -225,21 +315,21 @@ class LiveExecutor:
         user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT))
         time.sleep(hold_s)
         user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
-        time.sleep(max(self.click_delay_s, 0.030))
+        time.sleep(max(self.click_delay_s, KEY_POST_DELAY_S))
 
     def _move(self, sx: int, sy: int) -> None:
         self._guard()
         if self.dry_run:
             return
         user32.SetCursorPos(int(sx), int(sy))
-        time.sleep(0.010)
+        time.sleep(MOUSE_MOVE_SETTLE_S)
 
     def _click(self, sx: int, sy: int, right: bool = False) -> None:
         self._guard()
         if self.dry_run:
             return
         user32.SetCursorPos(int(sx), int(sy))
-        time.sleep(0.014)
+        time.sleep(MOUSE_PRE_CLICK_SETTLE_S)
         down_flag = MOUSEEVENTF_RIGHTDOWN if right else MOUSEEVENTF_LEFTDOWN
         up_flag = MOUSEEVENTF_RIGHTUP if right else MOUSEEVENTF_LEFTUP
         down = _INPUT(type=INPUT_MOUSE)
@@ -247,7 +337,7 @@ class LiveExecutor:
         up = _INPUT(type=INPUT_MOUSE)
         up.union.mi = _MOUSEINPUT(dx=0, dy=0, mouseData=0, dwFlags=up_flag, time=0, dwExtraInfo=None)
         user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT))
-        time.sleep(0.014)
+        time.sleep(MOUSE_CLICK_HOLD_S)
         user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
         time.sleep(self.click_delay_s)
 
@@ -283,13 +373,17 @@ class LiveExecutor:
         x: float,
         y: float,
         kind: int,
-        settle_s: float = 0.036,
+        settle_s: float = HOVER_VERIFY_SETTLE_S,
+        max_probes: Optional[int] = HOVER_VERIFY_MAX_PROBES,
     ) -> Optional[Tuple[float, float]]:
         """
         Closed-loop live Hover-Verify-Nudge:
         Checks if the currently held tower's OpenGL range preview at `(x, y)` is GRAY (legal) or RED (blocked).
-        If RED, runs a fast expanding 2px spiral search and caches the winning `(dx, dy)` offset per map spot!
-        Returns canonical `(placed_x, placed_y)` if legal, or `None` if every spiral offset stayed RED.
+        Applies `_bg_valid_pad` (playfield bounds + HUD-free mask) and side-aware cursor exclusion so HUD
+        overlays, out-of-playfield borders, and cursor/center self-occlusion never contaminate verification.
+        If RED, runs a fast expanding 2px spiral search (bounded by `max_probes`) and caches the winning
+        `(dx, dy)` offset per map spot!
+        Returns canonical `(placed_x, placed_y)` if legal, or `None` if every probed spiral offset stayed RED.
         """
         if cap_sct is None or self._bg_pad is None:
             return (x, y)
@@ -310,6 +404,8 @@ class LiveExecutor:
         for off in _NUDGE_SPIRAL:
             if off != cached:
                 offsets.append(off)
+        if max_probes is not None:
+            offsets = offsets[: max(1, int(max_probes))]
 
         for dx, dy in offsets:
             cx = float(np.clip(x + dx, 8.0, MAP_WIDTH - 9.0))
@@ -330,7 +426,8 @@ class LiveExecutor:
             patch = cv2.resize(sub_bgr, (patch_sz, patch_sz), interpolation=cv2.INTER_LINEAR)
             icx, icy = int(round(cx)), int(round(cy))
             bg_patch = self._bg_pad[icy : icy + patch_sz, icx : icx + patch_sz]
-            status = classify_hover_ring(patch, bg_patch, self._hover_ring_mask)
+            eff_mask = self.build_hover_patch_mask(cx, cy)
+            status = classify_hover_ring(patch, bg_patch, eff_mask)
             if status == "legal":
                 if (dx, dy) != (0.0, 0.0):
                     self._nudge_cache[cache_key] = (dx, dy)
@@ -355,9 +452,9 @@ class LiveExecutor:
             px, py = float(plan["x"]), float(plan["y"])
             sx, sy = self._to_screen(rect, px, py)
             self._move(sx, sy)
-            time.sleep(0.020)
+            time.sleep(PLACE_PRE_KEY_SETTLE_S)
             self._send_key(hk)
-            time.sleep(0.025)
+            time.sleep(PLACE_POST_KEY_SETTLE_S)
 
             if self.hover_verify and cap_sct is not None and self._bg_pad is not None:
                 verified = self._hover_verify_and_nudge(rect, cap_sct, px, py, kind)
@@ -370,7 +467,7 @@ class LiveExecutor:
                 plan["x"], plan["y"] = px, py
                 sx, sy = self._to_screen(rect, px, py)
             else:
-                time.sleep(0.015)
+                time.sleep(PLACE_NO_VERIFY_SETTLE_S)
 
             self._click(sx, sy)
             # Right-click neutral divider cleanly cancels if placement was blocked & deselects tower
@@ -381,7 +478,7 @@ class LiveExecutor:
 
         if ptype == "upgrade":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
-            time.sleep(0.040)
+            time.sleep(PANEL_SELECT_SETTLE_S)
             vk = VK_CODES["comma"] if int(plan["path"]) == 0 else VK_CODES["period"]
             self._send_key(vk)
             if plan.get("auto_last", False):
@@ -392,21 +489,21 @@ class LiveExecutor:
 
         if ptype == "sell":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
-            time.sleep(0.040)
+            time.sleep(PANEL_SELECT_SETTLE_S)
             self._send_key(VK_CODES["backspace"])
             self._deselect(rect)
             return True
 
         if ptype == "collect_bank":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
-            time.sleep(0.040)
+            time.sleep(PANEL_SELECT_SETTLE_S)
             self._click_uv(rect, UI_UV["panel_upg_p2"], mirror_on_right=True)
             self._deselect(rect)
             return True
 
         if ptype == "cycle_ace":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
-            time.sleep(0.040)
+            time.sleep(PANEL_SELECT_SETTLE_S)
             for _ in range(int(plan.get("tabs", 1))):
                 self._send_key(VK_CODES["tab"])
             self._deselect(rect)
@@ -414,7 +511,7 @@ class LiveExecutor:
 
         if ptype == "toggle_target":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
-            time.sleep(0.040)
+            time.sleep(PANEL_SELECT_SETTLE_S)
             for _ in range(int(plan.get("tabs", 1))):
                 self._send_key(VK_CODES["tab"])
             self._deselect(rect)
@@ -458,11 +555,11 @@ class LiveExecutor:
             target_page, slot_idx = resolve_send_ui_page_slot(send_idx)
             while self._send_page < target_page:
                 self._click_uv(rect, UI_UV["send_next"], mirror_on_right=True)
-                time.sleep(0.16)
+                time.sleep(SEND_PAGE_FLIP_SETTLE_S)
                 self._send_page += 1
             while self._send_page > target_page:
                 self._click_uv(rect, UI_UV["send_prev"], mirror_on_right=True)
-                time.sleep(0.16)
+                time.sleep(SEND_PAGE_FLIP_SETTLE_S)
                 self._send_page -= 1
             if spec.camo:
                 self._click_uv(rect, CAMO_MOD_UV, mirror_on_right=True)
