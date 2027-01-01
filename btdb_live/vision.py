@@ -289,8 +289,46 @@ def _crop_uv(frame: np.ndarray, uv: Tuple[float, float, float, float]) -> np.nda
     return frame[y0:y1, x0:x1]
 
 
+def _compute_rainbow_camo_features(roi_hsv: np.ndarray, roi_mask: np.ndarray) -> Tuple[float, float]:
+    """
+    Compute interior camo texture features for multi-hue Rainbow blobs:
+      - `camo_patch_frac`: fraction of interior foreground pixels darkened (`V < 110`)
+        or desaturated (`S < 95`), characteristic of BTDB1's dark/muted camo blotches.
+      - `v_hf_std`: local high-frequency luminance RMS residual against a 5x5 masked
+        neighborhood mean, separating mottled camo splotches from smooth rainbow stripes.
+    Erodes the 1px contour rim when interior has >= 16 pixels so normal bloon outlines
+    never trigger false-positive camo on plain Rainbows.
+    """
+    mask_bool = roi_mask > 0
+    if int(np.count_nonzero(mask_bool)) < 16:
+        return 0.0, 0.0
+    kernel = np.ones((3, 3), dtype=np.uint8)
+    eroded = cv2.erode((mask_bool.astype(np.uint8) * 255), kernel, iterations=1) > 0
+    eval_mask = eroded if int(np.count_nonzero(eroded)) >= 16 else mask_bool
+
+    s_vals = roi_hsv[:, :, 1][eval_mask]
+    v_vals = roi_hsv[:, :, 2][eval_mask]
+    camo_patch_frac = float(np.mean((s_vals < 95) | (v_vals < 110)))
+
+    m_f = mask_bool.astype(np.float32)
+    v_f = roi_hsv[:, :, 2].astype(np.float32)
+    v_sum = cv2.blur(v_f * m_f, (5, 5))
+    m_sum = cv2.blur(m_f, (5, 5))
+    v_local_mean = np.divide(v_sum, np.maximum(m_sum, 1e-4))
+    v_resid = (v_f - v_local_mean)[eval_mask]
+    v_hf_std = float(np.sqrt(np.mean(v_resid * v_resid))) if v_resid.size > 0 else 0.0
+    return camo_patch_frac, v_hf_std
+
+
 def _classify_bloon_hsv(
-    h_deg: float, s: float, v: float, area: float, circ_std_rad: float, round_num: int = 99
+    h_deg: float,
+    s: float,
+    v: float,
+    area: float,
+    circ_std_rad: float,
+    round_num: int = 99,
+    camo_patch_frac: float = 0.0,
+    v_hf_std: float = 0.0,
 ) -> Tuple[int, float, bool]:
     """
     Classify a track foreground blob into (bloon_kind_idx [0..13], count_est, is_camo),
@@ -310,9 +348,16 @@ def _classify_bloon_hsv(
     count_est = max(1.0, min(25.0, round(area / single_area)))
     is_camo = (round_num >= 11) and (circ_std_rad > 0.65 and s > 40.0)
 
-    # High circular hue dispersion across many colors -> Rainbow (kind=9, legal R13+, -1 buffer)
-    if round_num >= 12 and circ_std_rad > 1.15 and s > 100.0 and v > 120.0:
-        return 9, count_est, False
+    # High circular hue dispersion across many colors -> Rainbow (kind=9, legal R13+, -1 buffer).
+    # Distinguish Camo (Regrow) Rainbows from plain Rainbows via interior desaturated/dark camo
+    # patch fraction and high-frequency luminance mottling (plain stripes have smooth bright V/S).
+    if round_num >= 12 and circ_std_rad > 1.15 and s > 90.0 and v > 105.0:
+        rainbow_camo = (
+            (camo_patch_frac >= 0.14)
+            or (v_hf_std >= 22.0 and camo_patch_frac >= 0.06)
+            or (v_hf_std >= 30.0)
+        )
+        return 9, count_est, bool(rainbow_camo)
 
     # Low saturation: Black (5, R6+), White (6, R8+), Lead (7, R10+), Zebra (8, R11+)
     if s < 55.0:
@@ -710,7 +755,21 @@ class OffsideVision:
             if round_elapsed_s < 2.2 and cx >= 315.0 and 205.0 <= cy <= 325.0 and 10.0 <= mean_h <= 34.0:
                 continue
 
-            kind, cnt_est, is_camo = _classify_bloon_hsv(mean_h, med_s, med_v, area, circ_std, round_num=round_num)
+            camo_patch_frac = 0.0
+            v_hf_std = 0.0
+            if round_num >= 12 and circ_std > 1.15 and med_s > 90.0 and med_v > 105.0:
+                camo_patch_frac, v_hf_std = _compute_rainbow_camo_features(roi_hsv, roi_mask)
+
+            kind, cnt_est, is_camo = _classify_bloon_hsv(
+                mean_h,
+                med_s,
+                med_v,
+                area,
+                circ_std,
+                round_num=round_num,
+                camo_patch_frac=camo_patch_frac,
+                v_hf_std=v_hf_std,
+            )
             if kind < 0:
                 continue
             pts.append((cx, cy))

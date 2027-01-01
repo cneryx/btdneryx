@@ -684,6 +684,9 @@ def build_v5_live_obs(
     inv_h = 1.0 / float(MAP_HEIGHT)
     own_max_smfc = 0.0
     own_min_ab_cd = float("inf")
+    own_ace_vx = 0.0
+    own_ace_vy = 0.0
+    own_ace_cnt = 0
     own_cap_mask = 0
     for slot_idx in range(MAX_OBS_TOWERS):
         t = slots[slot_idx] if slot_idx < len(slots) else None
@@ -707,6 +710,9 @@ def build_v5_live_obs(
             obs[base + 9] = min(1.5, max(-0.5, px * inv_w))
             obs[base + 10] = min(1.5, max(-0.5, py * inv_h))
             obs[base + 11] = float(t.ace_path) * 0.5
+            own_ace_vx += float(getattr(t, "ace_vel_x", 0.0))
+            own_ace_vy += float(getattr(t, "ace_vel_y", 0.0))
+            own_ace_cnt += 1
         else:
             obs[base + 9] = 1.0 if t.smfc_rem > 0.0 else 0.0
             if t.is_bank():
@@ -806,8 +812,13 @@ def build_v5_live_obs(
     obs[c0 + 6] = min(1.0, max(0.0, float(tracker.bloon_boost_active_s) / 15.0))
     obs[c0 + 7] = min(1.0, max(0.0, own_max_smfc / 15.0))
     obs[c0 + 8] = min(1.0, max(0.0, own_min_ab_cd / 50.0)) if math.isfinite(own_min_ab_cd) else 1.0
-    obs[c0 + 9] = 0.0   # ace_vel_x_mean (unobserved on static frame unless tracked)
-    obs[c0 + 10] = 0.0  # ace_vel_y_mean
+    if own_ace_cnt > 0:
+        inv_ace = 1.0 / float(own_ace_cnt)
+        obs[c0 + 9] = min(1.0, max(-1.0, own_ace_vx * inv_ace))
+        obs[c0 + 10] = min(1.0, max(-1.0, own_ace_vy * inv_ace))
+    else:
+        obs[c0 + 9] = 0.0
+        obs[c0 + 10] = 0.0
     self_sent_lc = any(b.camo or int(b.kind) == BLOON_KIND_LEAD for b in self_sent_bloons)
     if not self_sent_lc and h_self_sent is not None:
         # Also detect camo from sent histogram channel 3 if raw list wasn't supplied
@@ -913,7 +924,8 @@ def build_v5_live_masks(
         type_mask[5] = (cash_eps >= ace_cost) and has_spot[2]
 
     # 6..=19: 14 Pointer-Targeted Verbs across 24 stable tower slots
-    can_sell = (not pending_lock) and (float(tracker.sell_cd_s) <= 0.0)
+    # V5 matches crates/btdb-sim/src/v5_mdp.rs (0.0s sell cooldown for instant multi-farm liquidation!)
+    can_sell = not pending_lock
     target_cd_ok = float(tracker.target_toggle_cd_s) <= 0.0
     ace_toggle_cd_ok = float(getattr(tracker, "ace_path_toggle_cd_s", 0.0)) <= 0.0
 
@@ -2064,6 +2076,10 @@ class V5LiveAgent:
                     placed_round=tracker.round_num,
                     placed_time=tracker.time_s,
                     obs_slot=free_slot,
+                    plane_x=(float(x) + float(tracker.specs.ace_circle_radius) if kind == KIND_ACE else None),
+                    plane_y=(float(y) if kind == KIND_ACE else None),
+                    ace_vel_x=0.0,
+                    ace_vel_y=-1.0,
                 )
             )
             tracker.cash = max(0.0, cash_before - cost)
@@ -2124,7 +2140,6 @@ class V5LiveAgent:
                 tracker._upg_cooldown_until.pop((t.tower_id, p_idx), None)
             tracker.sync_ability_order()
             tracker.cash += t.total_invested * tracker.specs.sell_ratio + t.bank_balance
-            tracker.sell_cd_s = 1.5
             return {"action_id": decoded.act_type, "type": "sell", "kind": t.kind, "x": t.x, "y": t.y, "tower_id": t.tower_id}
 
         # SetTargetFirst/Last/Strong/Close (1.5s RL cooldown)
@@ -2158,7 +2173,7 @@ class V5LiveAgent:
             if prev == nxt:
                 return plan
             tabs = (nxt - prev) % 3
-            t.ace_path = nxt
+            t.set_ace_path(nxt)
             t.ace_path_cd = 0.20
             tracker.ace_path_toggle_cd_s = V5_ACE_PATH_MASK_COOLDOWN_S
             return {
@@ -2176,8 +2191,26 @@ class V5LiveAgent:
             if t is None or not t.has_activated_ability() or t.ability_cd > 0.0:
                 return plan
             if t.kind == KIND_DART:
+                prev_ability_cd = float(t.ability_cd)
                 t.ability_cd = tracker.specs.smfc_cd
-                t.smfc_rem = tracker.specs.smfc_dur
+                ox, oy = float(t.x), float(t.y)
+                r_sq = float(tracker.specs.smfc_radius) ** 2
+                max_targets = int(tracker.specs.smfc_max_targets)
+                candidates = [
+                    (
+                        (float(dt_t.x) - ox) ** 2 + (float(dt_t.y) - oy) ** 2,
+                        int(dt_t.tower_id),
+                        dt_t,
+                    )
+                    for dt_t in tracker.towers
+                    if dt_t.kind == KIND_DART and int(dt_t.path1) < 3
+                ]
+                candidates = [c for c in candidates if c[0] <= r_sq]
+                candidates.sort(key=lambda c: (c[0], c[1]))
+                affected = candidates[:max_targets]
+                prev_smfc_rems = [(int(dt_t.tower_id), float(dt_t.smfc_rem)) for _, _, dt_t in affected]
+                for _, _, dt_t in affected:
+                    dt_t.smfc_rem = float(tracker.specs.smfc_dur)
                 slot_idx = tracker.get_ability_slot("smfc")
                 return {
                     "action_id": decoded.act_type,
@@ -2185,8 +2218,11 @@ class V5LiveAgent:
                     "tower_id": t.tower_id,
                     "ability_slot": slot_idx,
                     "ability_order": list(tracker.ability_order),
+                    "prev_ability_cd": prev_ability_cd,
+                    "prev_smfc_rems": prev_smfc_rems,
                 }
             if t.kind == KIND_ACE:
+                prev_ability_cd = float(t.ability_cd)
                 t.ability_cd = tracker.specs.gz_cd
                 slot_idx = tracker.get_ability_slot("gz")
                 return {
@@ -2195,6 +2231,7 @@ class V5LiveAgent:
                     "tower_id": t.tower_id,
                     "ability_slot": slot_idx,
                     "ability_order": list(tracker.ability_order),
+                    "prev_ability_cd": prev_ability_cd,
                 }
             return plan
 

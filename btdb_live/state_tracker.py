@@ -62,6 +62,152 @@ class TrackedTower:
     placed_round: int = 1
     placed_time: float = 0.0
     obs_slot: int = -1     # Stable 0..23 V5 tower slot (-1 = unassigned)
+    plane_x: Optional[float] = None
+    plane_y: Optional[float] = None
+    ace_phase: float = 0.0
+    ace_vel_x: float = 0.0
+    ace_vel_y: float = -1.0
+    ace_lobe: int = 0
+    ace_lobe_armed: bool = False
+
+    def __post_init__(self) -> None:
+        if self.kind == KIND_ACE:
+            if self.plane_x is None:
+                self.plane_x = float(self.x) + 196.0
+            if self.plane_y is None:
+                self.plane_y = float(self.y)
+
+    def set_ace_path(self, path: int) -> None:
+        """Switch Monkey Ace flight path continuously matching `crates/btdb-sim/src/tower.rs::set_ace_path`."""
+        self.ace_path = int(path)
+        px = float(self.x if self.plane_x is None else self.plane_x)
+        py = float(self.y if self.plane_y is None else self.plane_y)
+        if self.ace_path == 2:  # FigureEight
+            self.ace_lobe = 0 if py <= self.y else 1
+            self.ace_lobe_armed = False
+        elif self.ace_path == 1:  # FigureInfinite
+            self.ace_lobe = 0 if px <= self.x else 1
+            self.ace_lobe_armed = False
+        else:  # Circle (0) or CenteredPath (3)
+            self.ace_lobe = 0
+            self.ace_lobe_armed = False
+
+    def step_ace_flight(self, dt: float, specs: LiveGameSpecs) -> None:
+        """
+        Dead-reckon own Monkey Ace flight using exact `crates/btdb-sim/src/tower.rs::step_ace_flight`
+        constant-speed, bounded turn-rate midpoint orbit guidance (sub-stepped at 0.05s = 20Hz).
+        """
+        if self.kind != KIND_ACE or dt <= 0.0:
+            return
+        v = float(specs.ace_flight_speed)
+        r_circle = max(1.0, float(specs.ace_circle_radius))
+        r_fig = max(1.0, float(specs.ace_figure_radius))
+        r_turn = max(1.0, float(specs.ace_turn_radius))
+        if self.plane_x is None:
+            self.plane_x = float(self.x) + r_circle
+        if self.plane_y is None:
+            self.plane_y = float(self.y)
+
+        rem = float(dt)
+        while rem > 1e-7:
+            sub_dt = 0.05 if rem > 0.05 else rem
+            rem -= sub_dt
+            max_turn = (v / r_turn) * sub_dt
+
+            h2 = self.ace_vel_x * self.ace_vel_x + self.ace_vel_y * self.ace_vel_y
+            if h2 > 1e-8:
+                if abs(h2 - 1.0) < 1e-3:
+                    inv_n = 0.5 * (3.0 - h2)
+                else:
+                    inv_n = 1.0 / math.sqrt(h2)
+                hx = self.ace_vel_x * inv_n
+                hy = self.ace_vel_y * inv_n
+            else:
+                hx, hy = 0.0, 1.0
+
+            if self.ace_path == 0:  # Circle
+                lx, ly, r, direction = self.x, self.y, r_circle, -1.0
+            elif self.ace_path == 3:  # CenteredPath
+                lx, ly, r, direction = MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5, r_circle, -1.0
+            elif self.ace_path == 2:  # FigureEight
+                pdx = self.plane_x - self.x
+                pdy = self.plane_y - self.y
+                pad_d2 = pdx * pdx + pdy * pdy
+                arm_r = 0.45 * r_fig
+                flip_r = 0.28 * r_fig
+                if not self.ace_lobe_armed:
+                    if pad_d2 > arm_r * arm_r:
+                        self.ace_lobe_armed = True
+                elif pad_d2 < flip_r * flip_r and (pdx * hx + pdy * hy) >= 0.0:
+                    self.ace_lobe ^= 1
+                    self.ace_lobe_armed = False
+                if self.ace_lobe == 0:
+                    lx, ly, r, direction = self.x, self.y - r_fig, r_fig, 1.0
+                else:
+                    lx, ly, r, direction = self.x, self.y + r_fig, r_fig, -1.0
+            else:  # FigureInfinite (1)
+                pdx = self.plane_x - self.x
+                pdy = self.plane_y - self.y
+                pad_d2 = pdx * pdx + pdy * pdy
+                arm_r = 0.45 * r_fig
+                flip_r = 0.28 * r_fig
+                if not self.ace_lobe_armed:
+                    if pad_d2 > arm_r * arm_r:
+                        self.ace_lobe_armed = True
+                elif pad_d2 < flip_r * flip_r and (pdx * hx + pdy * hy) >= 0.0:
+                    self.ace_lobe ^= 1
+                    self.ace_lobe_armed = False
+                if self.ace_lobe == 0:
+                    lx, ly, r, direction = self.x - r_fig, self.y, r_fig, 1.0
+                else:
+                    lx, ly, r, direction = self.x + r_fig, self.y, r_fig, -1.0
+
+            half_step = 0.5 * v * sub_dt
+            rx = self.plane_x + hx * half_step - lx
+            ry = self.plane_y + hy * half_step - ly
+            dist_sq = rx * rx + ry * ry
+            if dist_sq > 1e-4:
+                inv_d = 1.0 / math.sqrt(dist_sq)
+                ux = rx * inv_d
+                uy = ry * inv_d
+                dist = dist_sq * inv_d
+            else:
+                ux, uy, dist = 1.0, 0.0, 0.0
+
+            tx = -direction * uy
+            ty = direction * ux
+            k_rad = max(-1.0, min(1.0, ((dist - r) / r) * 2.5))
+            dx_des = tx - k_rad * ux
+            dy_des = ty - k_rad * uy
+            d_len2 = dx_des * dx_des + dy_des * dy_des
+            if d_len2 > 1e-6:
+                inv_l = 1.0 / math.sqrt(d_len2)
+                ndx = dx_des * inv_l
+                ndy = dy_des * inv_l
+            else:
+                ndx, ndy = tx, ty
+
+            dot = hx * ndx + hy * ndy
+            cross = hx * ndy - hy * ndx
+            if dot < 0.0:
+                dtheta = max_turn if cross >= 0.0 else -max_turn
+            else:
+                dtheta = max(-max_turn, min(max_turn, cross))
+            dt2 = dtheta * dtheta
+            sd = dtheta * (1.0 - dt2 * (1.0 / 6.0))
+            cd = 1.0 - 0.5 * dt2
+            nhx = hx * cd - hy * sd
+            nhy = hy * cd + hx * sd
+            inv_h = 0.5 * (3.0 - (nhx * nhx + nhy * nhy))
+            hx = nhx * inv_h
+            hy = nhy * inv_h
+
+            self.ace_vel_x = hx
+            self.ace_vel_y = hy
+            self.plane_x += hx * v * sub_dt
+            self.plane_y += hy * v * sub_dt
+
+        self.ace_phase = math.atan2(self.plane_y - self.y, self.plane_x - self.x) % (2.0 * math.pi)
 
     def is_bank(self) -> bool:
         return self.kind == KIND_FARM and self.path2 >= 3
@@ -153,8 +299,15 @@ class LiveStateTracker:
     def update_tower_pos(self, tower_id: int, x: float, y: float) -> None:
         for t in self.towers:
             if t.tower_id == tower_id:
+                dx = float(x) - t.x
+                dy = float(y) - t.y
                 t.x = float(x)
                 t.y = float(y)
+                if t.kind == KIND_ACE:
+                    if t.plane_x is not None:
+                        t.plane_x += dx
+                    if t.plane_y is not None:
+                        t.plane_y += dy
                 break
 
     def reset(self, practice_mode: Optional[bool] = None) -> None:
@@ -261,6 +414,8 @@ class LiveStateTracker:
                 t.smfc_rem = max(0.0, t.smfc_rem - dt)
             if t.ace_path_cd > 0.0:
                 t.ace_path_cd = max(0.0, t.ace_path_cd - dt)
+            if t.kind == KIND_ACE:
+                t.step_ace_flight(dt, self.specs)
         self.prune_econ_histories()
 
     # ------------------------------------------------------------------
@@ -437,6 +592,30 @@ class LiveStateTracker:
             self.tower_boost_cd_s = float(plan.get("prev_tower_boost_cd_s", self.tower_boost_cd_s))
             self.spikes_cd_s = float(plan.get("prev_spikes_cd_s", self.spikes_cd_s))
             return True
+
+        if ptype == "ability_smfc":
+            restored = False
+            if tid is not None and "prev_ability_cd" in plan:
+                for t in self.towers:
+                    if t.tower_id == int(tid):
+                        t.ability_cd = float(plan["prev_ability_cd"])
+                        restored = True
+                        break
+            if "prev_smfc_rems" in plan:
+                rem_map = {int(dt_id): float(prev_rem) for dt_id, prev_rem in plan["prev_smfc_rems"]}
+                for t in self.towers:
+                    if t.tower_id in rem_map:
+                        t.smfc_rem = rem_map[t.tower_id]
+                        restored = True
+            return restored
+
+        if ptype == "ability_gz":
+            if tid is not None and "prev_ability_cd" in plan:
+                for t in self.towers:
+                    if t.tower_id == int(tid):
+                        t.ability_cd = float(plan["prev_ability_cd"])
+                        return True
+            return False
 
         if p is not None and tid is not None and p.tower_id == int(tid):
             self._pending = None
@@ -822,13 +1001,19 @@ class LiveStateTracker:
                     ]
                     if not self.spike_piles_xyr:
                         self.active_spike_pierce = 0.0
-                    # Update estimated Monkey Bank / BIA balances on round transition
+                    # Update estimated Monkey Bank / BIA balances on round transition (exact parity with state.rs)
                     for t in self.towers:
                         if t.is_bank() and t.placed_round < self.round_num:
+                            p1_idx = min(2, max(0, int(t.path1)))
                             if t.path2 == 3:
-                                t.bank_balance = min(5000.0, (t.bank_balance + 675.0) * 1.10)
+                                deposit = float(self.specs.farm_bank_income_by_p1[p1_idx])
+                                rate = float(self.specs.farm_bank_interest_rate)
+                                cap = float(self.specs.farm_bank_capacity)
                             else:
-                                t.bank_balance = min(20000.0, (t.bank_balance + 1500.0) * 1.20)
+                                deposit = float(self.specs.farm_bia_income_by_p1[p1_idx])
+                                rate = float(self.specs.farm_bia_interest_rate)
+                                cap = float(self.specs.farm_bia_capacity)
+                            t.bank_balance = min(cap, float(math.floor((t.bank_balance + deposit) * (1.0 + rate))))
             else:
                 self._pending_round_cand = None
                 self._pending_round_hits = 0
@@ -1102,7 +1287,19 @@ class LiveStateTracker:
             tid = self._next_tower_id
             self._next_tower_id += 1
             self.towers.append(
-                TrackedTower(tid, KIND_ACE, x, y, total_invested=cost, placed_round=self.round_num, placed_time=self.time_s)
+                TrackedTower(
+                    tid,
+                    KIND_ACE,
+                    x,
+                    y,
+                    total_invested=cost,
+                    placed_round=self.round_num,
+                    placed_time=self.time_s,
+                    plane_x=float(x) + float(self.specs.ace_circle_radius),
+                    plane_y=float(y),
+                    ace_vel_x=0.0,
+                    ace_vel_y=-1.0,
+                )
             )
             self.cash = max(0.0, self.cash - cost)
             self._pending = PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=action_id)
@@ -1175,7 +1372,7 @@ class LiveStateTracker:
             if not aces:
                 return plan
             t = aces[0]
-            t.ace_path = (t.ace_path + 1) % 3
+            t.set_ace_path((t.ace_path + 1) % 3)
             t.ace_path_cd = 1.5
             return {"action_id": action_id, "type": "cycle_ace", "x": t.x, "y": t.y, "tower_id": t.tower_id}
 

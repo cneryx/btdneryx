@@ -286,7 +286,7 @@ class SendSpec:
     def is_available(self, round_num: int) -> bool:
         if round_num < self.unlock_round:
             return False
-        if self.lock_round > 0 and round_num >= self.lock_round:
+        if self.lock_round is not None and self.lock_round > 0 and round_num > self.lock_round:
             return False
         return True
 
@@ -325,12 +325,22 @@ class LiveGameSpecs:
     smfc_cd: float
     smfc_dur: float
     gz_cd: float
+    smfc_max_targets: int = 7
+    smfc_radius: float = 9999.0
     spikes_cd: float = 4.0
     farm_bunches_per_round: Tuple[int, ...] = (2, 3, 7, 15, 6)
     farm_value_per_bunch: Tuple[float, ...] = (60.0, 60.0, 60.0, 60.0, 600.0)
     farm_valuable_mult: float = 1.50
     farm_bank_income_by_p1: Tuple[float, ...] = (675.0, 735.0, 945.0)
+    farm_bank_interest_rate: float = 0.10
+    farm_bank_capacity: float = 5000.0
     farm_bia_income_by_p1: Tuple[float, ...] = (1500.0, 1560.0, 1770.0)
+    farm_bia_interest_rate: float = 0.20
+    farm_bia_capacity: float = 20000.0
+    ace_flight_speed: float = 185.0
+    ace_circle_radius: float = 196.0
+    ace_figure_radius: float = 128.0
+    ace_turn_radius: float = 105.0
     all_sends: List[SendSpec] = None  # Full 24-send V5 table (including send #24 GroupedRainbows)
 
     def __post_init__(self) -> None:
@@ -460,13 +470,23 @@ def load_specs() -> LiveGameSpecs:
         bb_dur=float(b["bloon_boost_duration_s"]),
         smfc_cd=float(t["dart_monkey"]["smfc_ability_cooldown_s"]),
         smfc_dur=float(t["dart_monkey"]["smfc_duration_s"]),
+        smfc_max_targets=int(t["dart_monkey"].get("smfc_max_targets", 7)),
+        smfc_radius=float(t["dart_monkey"].get("smfc_radius", 9999.0)),
         gz_cd=float(t["monkey_ace"]["gz_ability_cooldown_s"]),
         spikes_cd=float(b.get("spikes_cooldown_s", 4.0)),
         farm_bunches_per_round=tuple(int(x) for x in t["banana_farm"]["bunches_per_round"]),
         farm_value_per_bunch=tuple(float(x) for x in t["banana_farm"]["value_per_bunch"]),
         farm_valuable_mult=float(t["banana_farm"]["valuable_bananas_mult"]),
         farm_bank_income_by_p1=tuple(float(x) for x in t["banana_farm"]["bank_income_by_p1"]),
+        farm_bank_interest_rate=float(t["banana_farm"].get("bank_interest_rate", 0.10)),
+        farm_bank_capacity=float(t["banana_farm"].get("bank_capacity", 5000.0)),
         farm_bia_income_by_p1=tuple(float(x) for x in t["banana_farm"]["bia_income_by_p1"]),
+        farm_bia_interest_rate=float(t["banana_farm"].get("bia_interest_rate", 0.20)),
+        farm_bia_capacity=float(t["banana_farm"].get("bia_capacity", 20000.0)),
+        ace_flight_speed=float(t["monkey_ace"].get("flight_speed", 185.0)),
+        ace_circle_radius=float(t["monkey_ace"].get("circle_radius", 196.0)),
+        ace_figure_radius=float(t["monkey_ace"].get("figure_radius", 128.0)),
+        ace_turn_radius=float(t["monkey_ace"].get("turn_radius", 105.0)),
         all_sends=all_sends,
     )
 
