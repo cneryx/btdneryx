@@ -14,13 +14,13 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
 
 from .capture import ClientRect
-from .config import LEFT_PITCH_UV, MAP_HEIGHT, MAP_WIDTH, RIGHT_PITCH_UV, UI_UV, VK_CODES
+from .config import LEFT_PITCH_UV, LiveGameSpecs, MAP_HEIGHT, MAP_WIDTH, RIGHT_PITCH_UV, UI_UV, VK_CODES
 from .state_tracker import KIND_ACE, KIND_DART, KIND_FARM, TrackedTower
 
 
@@ -83,11 +83,14 @@ PRIVATE_SEND_UI_UV: List[Tuple[float, float]] = [
 CAMO_MOD_UV = (0.838, 0.875)
 REGROW_MOD_UV = (0.838, 0.950)
 
-# Special-case live BTDB1 Private Battle send-bar page/slot overrides for sends appended after
-# index 22 (keeping checkpoint send indices 0..22 invariant).
-# `send_idx=23` (`GroupedRainbows`, unlocked R13, camo=False, regrow=False) shares the exact
-# Page 1 Slot 6 base button as `RegrowRainbows` (`send_idx=14`), clicked with no modifier toggles.
+# Special-case live BTDB1 Private Battle send-bar page/slot overrides for modifier variants and
+# sends appended after index 22 (keeping checkpoint send indices 0..23 invariant):
+#   - `send_idx=12` (`CamoLeads`, R12, camo=True) -> Page 1 Slot 1 (SpacedLeads button + Camo mod)
+#   - `send_idx=15` (`CamoRegrowRainbows`, R13, camo=True, regrow=True) -> Page 1 Slot 6 (Rainbows button + Camo + Regrow)
+#   - `send_idx=23` (`GroupedRainbows`, R13, camo=False, regrow=False) -> Page 1 Slot 6 (Rainbows button, no mods)
 SEND_UI_PAGE_SLOT_OVERRIDES: Dict[int, Tuple[int, int]] = {
+    12: (1, 1),
+    15: (1, 6),
     23: (1, 6),
 }
 
@@ -99,6 +102,15 @@ def resolve_send_ui_page_slot(send_idx: int) -> Tuple[int, int]:
         return SEND_UI_PAGE_SLOT_OVERRIDES[idx]
     n_slots = len(PRIVATE_SEND_UI_UV)
     return min(2, idx // n_slots), idx % n_slots
+
+
+def resolve_send_ui_spec(send_idx: int, specs: LiveGameSpecs) -> Tuple[int, int, bool, bool]:
+    """Return `(page, slot, camo, regrow)` for `send_idx` (0..23) using `specs.all_sends`."""
+    idx = int(send_idx)
+    page, slot = resolve_send_ui_page_slot(idx)
+    all_sends = getattr(specs, "all_sends", specs.sends)
+    spec = all_sends[idx]
+    return page, slot, bool(spec.camo), bool(spec.regrow)
 
 
 class KillSwitchTriggered(Exception):
@@ -154,7 +166,9 @@ class LiveExecutor:
         self.player_side = player_side  # "left" or "right"
         self.hover_verify = hover_verify
         self._last_banana_sweep_t: float = 0.0
+        self._banana_sweep_cursor: int = 0
         self._send_page: int = 0
+        self.ability_order: List[str] = []
         self._killed: bool = False
         # Per-map, per-spot cached (dx, dy) canonical nudge learned automatically from Hover-Verify-Nudge
         self._nudge_cache: Dict[Tuple[str, int, int, int], Tuple[float, float]] = {}
@@ -386,7 +400,7 @@ class LiveExecutor:
         if ptype == "collect_bank":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
             time.sleep(0.040)
-            self._click_uv(rect, UI_UV["panel_upg_p2"])
+            self._click_uv(rect, UI_UV["panel_upg_p2"], mirror_on_right=True)
             self._deselect(rect)
             return True
 
@@ -410,7 +424,8 @@ class LiveExecutor:
             if self.old_school:
                 self._click_uv(rect, UI_UV["ability_smfc_os"], mirror_on_right=True)
             else:
-                self._click_uv(rect, UI_UV["ability_0"], mirror_on_right=True)
+                slot_idx = self.resolve_ability_slot("smfc", plan)
+                self._click_uv(rect, UI_UV[f"ability_{slot_idx}"], mirror_on_right=True)
             return True
 
         if ptype == "ability_gz":
@@ -418,8 +433,8 @@ class LiveExecutor:
                 # Old School places Ground Zero strictly under Ace slot (avoids Monkey Farmer in middle!)
                 self._click_uv(rect, UI_UV["ability_gz_os"], mirror_on_right=True)
             else:
-                self._click_uv(rect, UI_UV["ability_1"], mirror_on_right=True)
-                self._click_uv(rect, UI_UV["ability_0"], mirror_on_right=True)
+                slot_idx = self.resolve_ability_slot("gz", plan)
+                self._click_uv(rect, UI_UV[f"ability_{slot_idx}"], mirror_on_right=True)
             return True
 
         if ptype == "tower_boost":
@@ -463,15 +478,36 @@ class LiveExecutor:
 
         return False
 
+    def set_ability_order(self, order: Sequence[str]) -> None:
+        """Update cached BTDB1 activated-ability tray order (e.g. `['smfc', 'gz']` or `['gz', 'smfc']`)."""
+        self.ability_order = [str(x) for x in order if str(x) in ("smfc", "gz")]
+
+    def resolve_ability_slot(self, ability_name: str, plan: Optional[dict] = None) -> int:
+        """Resolve exact 0-based ability tray slot (`0..3`) for `ability_name`, with safe fallback to `0`."""
+        if plan is not None:
+            if "ability_order" in plan and plan["ability_order"] is not None:
+                self.set_ability_order(plan["ability_order"])
+            if "ability_slot" in plan and plan["ability_slot"] is not None:
+                return max(0, min(3, int(plan["ability_slot"])))
+        if ability_name in self.ability_order:
+            return max(0, min(3, self.ability_order.index(ability_name)))
+        return 0
+
     def maybe_sweep_bananas(
         self,
         rect: ClientRect,
         towers: List[TrackedTower],
         now_s: float,
         interval_s: float = 2.0,
+        max_farms_per_tick: int = 2,
+        urgent_defense: bool = False,
     ) -> bool:
-        """Rapidly sweep cursor across non-bank Banana Farms every `interval_s` seconds to collect bunches."""
-        if self.dry_run or not rect.is_foreground:
+        """
+        Staggered non-blocking cursor sweep across non-bank Banana Farms to collect bunches/crates.
+        Sweeps at most `max_farms_per_tick` (1-2) farms round-robin per idle tick (skipping sweeps
+        on urgent active-defense ticks) and widens sweep reach to `±34 px` for `4-2` BRF green crates.
+        """
+        if self.dry_run or not rect.is_foreground or urgent_defense:
             return False
         if now_s - self._last_banana_sweep_t < interval_s:
             return False
@@ -479,9 +515,22 @@ class LiveExecutor:
         if not farms:
             return False
         self._last_banana_sweep_t = now_s
-        for f in farms:
-            # Sweep 3 points around each farm's drop radius so bunches are cleanly collected
-            for dx, dy in ((-22.0, 0.0), (0.0, 14.0), (22.0, -8.0)):
-                sx, sy = self._to_screen(rect, f.x + dx, f.y + dy)
+        n_farms = len(farms)
+        budget = max(1, min(int(max_farms_per_tick), n_farms))
+        start = self._banana_sweep_cursor % n_farms
+        self._banana_sweep_cursor = (start + budget) % n_farms
+
+        for offset_i in range(budget):
+            f = farms[(start + offset_i) % n_farms]
+            # Widen drop sweep radius to ±34 px for 4-2 BRF green crates (regular farms ±24 px)
+            pts = (
+                ((-34.0, 0.0), (0.0, 24.0), (34.0, -14.0))
+                if f.path1 >= 4
+                else ((-24.0, 0.0), (0.0, 16.0), (24.0, -10.0))
+            )
+            for dx, dy in pts:
+                cx = float(np.clip(f.x + dx, 4.0, MAP_WIDTH - 4.0))
+                cy = float(np.clip(f.y + dy, 4.0, MAP_HEIGHT - 4.0))
+                sx, sy = self._to_screen(rect, cx, cy)
                 self._move(sx, sy)
         return True

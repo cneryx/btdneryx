@@ -98,7 +98,7 @@ from .state_tracker import (
     PendingExpectation,
     TrackedTower,
 )
-from .vision import DetectedBloon, DetectedOppTower
+from .vision import DetectedBloon, DetectedOppTower, map_has_same_paths
 
 
 BLOON_HIST_DIM = TRACK_BUCKETS * BUCKET_FEAT_DIM  # 96
@@ -157,14 +157,20 @@ def sample_spike_xy(
     specs: LiveGameSpecs,
 ) -> Tuple[float, float, float]:
     """
-    Resolve canonical `(x, y, track_frac)` for V5 road-spike actions:
+    Resolve canonical `(x, y, track_frac)` for V5 road-spike actions matching
+    `crates/btdb-sim/src/v5_mdp.rs:1039-1050`:
       - `act_type == 26` (`PlaceSpikesSentExit`): samples `frac=0.94` on `map_profile.sent_paths[0]`
         (falling back safely to `map_profile.ai_paths[0]` via `point_at_frac` only if `sent_paths` is empty).
-      - `act_type == 27` (`PlaceSpikesAiExit`): samples `frac=0.65` on `map_profile.ai_paths[0]`.
+      - `act_type == 27` (`PlaceSpikesAiExit`): samples `frac=0.94` on `map_profile.ai_paths[0]`
+        on split-path maps (`not map_has_same_paths(map_profile)`), and `frac=0.65` on shared-path
+        maps (`map_has_same_paths(map_profile)`).
     Coordinates are clamped to `[0, MAP_WIDTH] x [0, MAP_HEIGHT]`.
     """
     is_sent_exit = int(act_type) == 26
-    frac = 0.94 if is_sent_exit else 0.65
+    if is_sent_exit:
+        frac = 0.94
+    else:
+        frac = 0.65 if map_has_same_paths(map_profile) else 0.94
     if map_profile is not None:
         if is_sent_exit:
             sent_paths = getattr(map_profile, "sent_paths", None)
@@ -1902,6 +1908,7 @@ class V5LiveAgent:
         opp_sent_bloons: Sequence[DetectedBloon] = (),
         opp_towers: Optional[List[DetectedOppTower]] = None,
         map_profile: Any = None,
+        own_queued_sends: Optional[Sequence[SendSpec]] = None,
         allow_sends: Optional[bool] = None,
         respect_wait_cadence: bool = True,
         deterministic: Optional[bool] = None,
@@ -1912,6 +1919,7 @@ class V5LiveAgent:
         `(decoded_action, obs_np, type_mask)`.
         """
         slots = sync_stable_tower_slots(tracker.towers)
+        eff_queued_sends = tracker.own_queued_sends if own_queued_sends is None else own_queued_sends
         obs_np = build_v5_live_obs(
             tracker,
             self_ai_hist=self_ai_hist,
@@ -1925,6 +1933,7 @@ class V5LiveAgent:
             opp_towers=opp_towers,
             map_profile=map_profile,
             reserved_intent=self.reserved_intent,
+            own_queued_sends=eff_queued_sends,
             slot_towers=slots,
         )
         type_mask, ptr_masks, cand_masks = build_v5_live_masks(
@@ -2043,6 +2052,7 @@ class V5LiveAgent:
                 t.path2 += 1
             t.total_invested += float(cost)
             tracker.cash = max(0.0, cash_before - float(cost))
+            tracker.sync_ability_order()
             # Map V5 upgrade action_id to legacy 22..27 so PendingExpectation rollback path_idx stays exact
             legacy_aid = 22 + t.kind * 2 + path
             tracker._pending = PendingExpectation(
@@ -2068,6 +2078,7 @@ class V5LiveAgent:
             for p_idx in (0, 1):
                 tracker._upg_fail_counts.pop((t.tower_id, p_idx), None)
                 tracker._upg_cooldown_until.pop((t.tower_id, p_idx), None)
+            tracker.sync_ability_order()
             tracker.cash += t.total_invested * tracker.specs.sell_ratio + t.bank_balance
             tracker.sell_cd_s = 1.5
             return {"action_id": decoded.act_type, "type": "sell", "kind": t.kind, "x": t.x, "y": t.y, "tower_id": t.tower_id}
@@ -2123,10 +2134,24 @@ class V5LiveAgent:
             if t.kind == KIND_DART:
                 t.ability_cd = tracker.specs.smfc_cd
                 t.smfc_rem = tracker.specs.smfc_dur
-                return {"action_id": decoded.act_type, "type": "ability_smfc", "tower_id": t.tower_id}
+                slot_idx = tracker.get_ability_slot("smfc")
+                return {
+                    "action_id": decoded.act_type,
+                    "type": "ability_smfc",
+                    "tower_id": t.tower_id,
+                    "ability_slot": slot_idx,
+                    "ability_order": list(tracker.ability_order),
+                }
             if t.kind == KIND_ACE:
                 t.ability_cd = tracker.specs.gz_cd
-                return {"action_id": decoded.act_type, "type": "ability_gz", "tower_id": t.tower_id}
+                slot_idx = tracker.get_ability_slot("gz")
+                return {
+                    "action_id": decoded.act_type,
+                    "type": "ability_gz",
+                    "tower_id": t.tower_id,
+                    "ability_slot": slot_idx,
+                    "ability_order": list(tracker.ability_order),
+                }
             return plan
 
         # CollectBank
@@ -2189,10 +2214,7 @@ class V5LiveAgent:
                 tracker.cash = max(0.0, cash_before - float(spec.cost))
                 if tracker._pending is not None:
                     tracker._pending.other_spend += float(spec.cost)
-                if spec.cooldown_s >= 5.0 and s_idx < len(tracker.send_cooldowns):
-                    tracker.send_cooldowns[s_idx] = float(spec.cooldown_s)
-                load_s = max(float(spec.cooldown_s), float(spec.count) * float(spec.spacing_s))
-                tracker.send_queue.append(load_s)
+                tracker.enqueue_own_send(spec, s_idx)
                 return {"action_id": decoded.act_type, "type": "send", "send_idx": s_idx, "spec": spec}
 
         return plan

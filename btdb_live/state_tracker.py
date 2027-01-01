@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 from .config import (
     ACE_ZONES,
     BLOON_KIND_LEAD,
+    BLOON_NAMES,
     BUCKET_FEAT_DIM,
     DART_ZONES,
     FARM_SLOTS,
@@ -40,6 +41,7 @@ KIND_DART = 0
 KIND_FARM = 1
 KIND_ACE = 2
 MAX_SEND_QUEUE = 5
+_BLOON_NAME_TO_KIND: Dict[str, int] = {name.lower(): idx for idx, name in enumerate(BLOON_NAMES)}
 
 
 @dataclass
@@ -183,16 +185,20 @@ class LiveStateTracker:
         n_sends_total = max(NUM_SENDS, len(self.specs.sends), len(getattr(self.specs, "all_sends", self.specs.sends)))
         self.send_cooldowns: List[float] = [0.0] * n_sends_total
         self.send_queue: List[float] = []  # Shared 5-slot FIFO load_remaining_s queue matching btdb-sim
+        self.queued_send_entries: List[Tuple[float, SendSpec]] = []  # Parallel (rem_s, SendSpec) for obs[1017..1022)
         self.target_toggle_cd_s: float = 0.0
         self.ace_path_toggle_cd_s: float = 0.0
         self.sell_cd_s: float = 0.0
 
         self.towers: List[TrackedTower] = []
+        self.ability_order: List[str] = []  # Exact BTDB1 tray order of owned tier-4 abilities ("smfc", "gz")
         self.opp_towers: List[DetectedOppTower] = []
         # Screen-legal Priority #3 rolling event histories (exact parity with crates/btdb-sim/src/state.rs)
         self.opp_farm_sells_history: List[Tuple[float, float]] = []   # (time_s, visible_sell_val)
         self.opp_sent_groups_history: List[Tuple[float, float]] = []  # (time_s, send_cost)
         self.opp_cum_visible_eco_gain: float = 0.0
+        self._seen_opp_sent_track_ids: Dict[int, float] = {}
+        self._prev_untracked_sent_counts: Dict[Tuple[int, int, bool, bool], float] = {}
         self._prev_opp_farms: List[DetectedOppTower] = []
         self.spike_piles_xyr: List[Tuple[float, float, int]] = []  # (x, y, placed_round)
         self._next_tower_id: int = 1
@@ -237,6 +243,15 @@ class LiveStateTracker:
                 rem_q = 0.0
             else:
                 rem_q -= self.send_queue.pop(0)
+        rem_qs = dt
+        while self.queued_send_entries and rem_qs > 0.0:
+            head_rem, head_spec = self.queued_send_entries[0]
+            if head_rem > rem_qs:
+                self.queued_send_entries[0] = (head_rem - rem_qs, head_spec)
+                rem_qs = 0.0
+            else:
+                rem_qs -= head_rem
+                self.queued_send_entries.pop(0)
         for t in self.towers:
             if t.ability_cd > 0.0:
                 t.ability_cd = max(0.0, t.ability_cd - dt)
@@ -245,6 +260,155 @@ class LiveStateTracker:
             if t.ace_path_cd > 0.0:
                 t.ace_path_cd = max(0.0, t.ace_path_cd - dt)
         self.prune_econ_histories()
+
+    # ------------------------------------------------------------------
+    # Activated Ability Tray Order & Send-Queue / Rollback Helpers
+    # ------------------------------------------------------------------
+
+    def sync_ability_order(self) -> List[str]:
+        """
+        Keep `self.ability_order` synchronized with currently owned tier-4 abilities
+        (`"smfc"` for x-4 Dart, `"gz"` for x-4 Ace) in exact first-acquisition order.
+        Removes an ability type only when the last tower of that tier-4 type is sold/rolled back.
+        """
+        has_smfc = any(t.kind == KIND_DART and t.path2 == 4 for t in self.towers)
+        has_gz = any(t.kind == KIND_ACE and t.path2 == 4 for t in self.towers)
+        self.ability_order = [
+            ab for ab in self.ability_order
+            if (ab == "smfc" and has_smfc) or (ab == "gz" and has_gz)
+        ]
+        if has_smfc and "smfc" not in self.ability_order:
+            self.ability_order.append("smfc")
+        if has_gz and "gz" not in self.ability_order:
+            self.ability_order.append("gz")
+        return self.ability_order
+
+    def get_ability_slot(self, ability_name: str) -> int:
+        """Return exact 0-based BTDB1 ability tray slot for `ability_name` (`'smfc'` or `'gz'`)."""
+        self.sync_ability_order()
+        if ability_name in self.ability_order:
+            return self.ability_order.index(ability_name)
+        return 0
+
+    def enqueue_own_send(self, spec: SendSpec, send_idx: int) -> float:
+        """Record an outgoing own bloon send in `send_cooldowns`, `send_queue`, and `queued_send_entries`."""
+        if spec.cooldown_s >= 5.0 and 0 <= send_idx < len(self.send_cooldowns):
+            self.send_cooldowns[send_idx] = float(spec.cooldown_s)
+        load_s = max(float(spec.cooldown_s), float(spec.count) * float(spec.spacing_s))
+        self.send_queue.append(load_s)
+        self.queued_send_entries.append((load_s, spec))
+        return load_s
+
+    @property
+    def own_queued_sends(self) -> List[SendSpec]:
+        """Active outgoing `SendSpec` entries currently queued in the send window for `obs[1017..1022)`."""
+        return [spec for (_rem, spec) in self.queued_send_entries]
+
+    def _estimate_send_spec_for_bloon(self, b: DetectedBloon) -> Optional[SendSpec]:
+        """Match a visibly detected enemy-sent bloon to the closest `SendSpec` available on `self.round_num`."""
+        all_sends = getattr(self.specs, "all_sends", self.specs.sends)
+        exact_avail: List[SendSpec] = []
+        exact_any: List[SendSpec] = []
+        kind_any: List[SendSpec] = []
+        for sp in all_sends:
+            sk = _BLOON_NAME_TO_KIND.get(sp.bloon.lower(), -1)
+            if sk != int(b.kind):
+                continue
+            kind_any.append(sp)
+            if bool(sp.camo) == bool(b.camo) and bool(sp.regrow) == bool(b.regrow):
+                exact_any.append(sp)
+                if sp.is_available(self.round_num):
+                    exact_avail.append(sp)
+        pool = exact_avail or exact_any or kind_any
+        if not pool:
+            return None
+        # Prefer non-FC or standard send first (lowest cost when multiple variants share bloon+mods)
+        return min(pool, key=lambda sp: sp.cost)
+
+    def observe_self_sent_bloons(self, self_sent_bloons: Sequence[DetectedBloon]) -> int:
+        """
+        Detect newly appearing enemy-sent rush bloons on our half-field and record them via
+        `record_opp_visible_send(...)` so `obs[1098..1099]` (`opp_visible_send_spend_last_6s`
+        and `opp_cum_visible_eco_gain`) stays live without double-counting across frames.
+        Returns the number of new send events recorded.
+        """
+        now = self.time_s
+        if self._seen_opp_sent_track_ids:
+            self._seen_opp_sent_track_ids = {
+                tid: ts for tid, ts in self._seen_opp_sent_track_ids.items() if (now - ts) <= 12.0
+            }
+        recorded = 0
+        cur_untracked: Dict[Tuple[int, int, bool, bool], float] = {}
+        for b in self_sent_bloons:
+            cnt = float(max(0.0, b.count_est))
+            if cnt <= 0.0:
+                continue
+            tid = int(getattr(b, "track_id", 0))
+            if tid > 0:
+                if tid in self._seen_opp_sent_track_ids:
+                    self._seen_opp_sent_track_ids[tid] = now
+                    continue
+                self._seen_opp_sent_track_ids[tid] = now
+                spec = self._estimate_send_spec_for_bloon(b)
+                if spec is not None:
+                    frac_group = min(1.0, max(1.0 / max(float(spec.count), 1.0), cnt / max(float(spec.count), 1.0)))
+                    self.record_opp_visible_send(spec.cost * frac_group, eco_delta=spec.eco_delta * frac_group)
+                    recorded += 1
+            else:
+                key = (int(b.bucket), int(b.kind), bool(b.camo), bool(b.regrow))
+                cur_untracked[key] = cur_untracked.get(key, 0.0) + cnt
+
+        for key, cur_cnt in cur_untracked.items():
+            prev_cnt = self._prev_untracked_sent_counts.get(key, 0.0)
+            delta = cur_cnt - prev_cnt
+            if delta > 0.25:
+                bkt, kind, camo, regrow = key
+                probe = DetectedBloon(0.0, 0.0, 0.0, bkt, kind, delta, 950.0 * delta, camo=camo, regrow=regrow)
+                spec = self._estimate_send_spec_for_bloon(probe)
+                if spec is not None:
+                    frac_group = min(1.0, max(1.0 / max(float(spec.count), 1.0), delta / max(float(spec.count), 1.0)))
+                    self.record_opp_visible_send(spec.cost * frac_group, eco_delta=spec.eco_delta * frac_group)
+                    recorded += 1
+        self._prev_untracked_sent_counts = cur_untracked
+        return recorded
+
+    def rollback_failed_plan(self, plan: dict) -> bool:
+        """
+        Immediately roll back an optimistic action whose execution failed (e.g., `hover_verify`
+        rejected a placement so `executor.execute_plan` returned `False`), restoring `towers`,
+        `cash`, `ability_order`, and clearing `_pending` without a 0.35-0.90s lockout.
+        """
+        if not plan:
+            return False
+        ptype = plan.get("type", "noop")
+        tid = plan.get("tower_id")
+        p = self._pending
+
+        if ptype == "place" and tid is not None:
+            before_n = len(self.towers)
+            self.towers = [t for t in self.towers if t.tower_id != int(tid)]
+            if p is not None and p.kind == "place" and p.tower_id == int(tid):
+                self.cash = max(self.cash, float(p.cash_before) - float(p.other_spend))
+                self._pending = None
+            return len(self.towers) < before_n
+
+        if ptype == "upgrade" and tid is not None:
+            if p is not None and p.kind == "upgrade" and p.tower_id == int(tid):
+                for t in self.towers:
+                    if t.tower_id == int(tid):
+                        t.path1 = p.prev_p1
+                        t.path2 = p.prev_p2
+                        t.total_invested = max(0.0, t.total_invested - p.expected_cost)
+                        break
+                self.cash = max(self.cash, float(p.cash_before) - float(p.other_spend))
+                self._pending = None
+                self.sync_ability_order()
+                return True
+
+        if p is not None and tid is not None and p.tower_id == int(tid):
+            self._pending = None
+            return True
+        return False
 
     # ------------------------------------------------------------------
     # Screen-legal Priority #3 helpers (exact parity with obs.rs/state.rs)
@@ -691,6 +855,7 @@ class LiveStateTracker:
                                     t.path1 = p.prev_p1
                                     t.path2 = p.prev_p2
                                     t.total_invested = max(0.0, t.total_invested - p.expected_cost)
+                                    self.sync_ability_order()
                                     if ufc >= 3:
                                         self._upg_cooldown_until[ukey] = self.time_s + 15.0
                                         self._upg_fail_counts[ukey] = 0
@@ -934,6 +1099,7 @@ class LiveStateTracker:
                 t.target_mode = 1  # Last
             t.total_invested += cost
             self.cash = max(0.0, self.cash - cost)
+            self.sync_ability_order()
             self._pending = PendingExpectation(
                 "upgrade", t.tower_id, cost, cash_before, self.time_s, action_id=action_id, prev_p1=prev_p1, prev_p2=prev_p2
             )
@@ -957,6 +1123,7 @@ class LiveStateTracker:
             for p_idx in (0, 1):
                 self._upg_fail_counts.pop((t.tower_id, p_idx), None)
                 self._upg_cooldown_until.pop((t.tower_id, p_idx), None)
+            self.sync_ability_order()
             self.cash += t.total_invested * self.specs.sell_ratio + t.bank_balance
             self.sell_cd_s = 1.5
             return {"action_id": action_id, "type": "sell", "kind": kind, "x": t.x, "y": t.y, "tower_id": t.tower_id}
@@ -984,14 +1151,28 @@ class LiveStateTracker:
                 if t.kind == KIND_DART and t.path2 == 4 and t.ability_cd <= 0.0:
                     t.ability_cd = self.specs.smfc_cd
                     t.smfc_rem = self.specs.smfc_dur
-                    return {"action_id": action_id, "type": "ability_smfc", "tower_id": t.tower_id}
+                    slot_idx = self.get_ability_slot("smfc")
+                    return {
+                        "action_id": action_id,
+                        "type": "ability_smfc",
+                        "tower_id": t.tower_id,
+                        "ability_slot": slot_idx,
+                        "ability_order": list(self.ability_order),
+                    }
             return plan
 
         if action_id == 33:
             for t in self.towers:
                 if t.kind == KIND_ACE and t.path2 == 4 and t.ability_cd <= 0.0:
                     t.ability_cd = self.specs.gz_cd
-                    return {"action_id": action_id, "type": "ability_gz", "tower_id": t.tower_id}
+                    slot_idx = self.get_ability_slot("gz")
+                    return {
+                        "action_id": action_id,
+                        "type": "ability_gz",
+                        "tower_id": t.tower_id,
+                        "ability_slot": slot_idx,
+                        "ability_order": list(self.ability_order),
+                    }
             return plan
 
         if action_id == 34 and self.tower_boosts_left > 0 and self.tower_boost_cd_s <= 0.0:
@@ -1014,10 +1195,7 @@ class LiveStateTracker:
                 self._pending.other_spend += spec.cost
             # Match crates/btdb-sim/src/state.rs: only long-cooldown blimps (MOAB/BFB/ZOMG, cd >= 5.0s)
             # get a per-send cooldown; eco/rush sends queue sequentially in the shared 5-slot FIFO queue!
-            if spec.cooldown_s >= 5.0:
-                self.send_cooldowns[idx] = spec.cooldown_s
-            load_s = max(spec.cooldown_s, float(spec.count) * spec.spacing_s)
-            self.send_queue.append(load_s)
+            self.enqueue_own_send(spec, idx)
             return {"action_id": action_id, "type": "send", "send_idx": idx, "spec": spec}
 
         if action_id in (59, 60) and self.spikes_left > 0:

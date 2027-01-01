@@ -116,6 +116,9 @@ V5_ACTION_NAMES: Tuple[str, ...] = (
 )
 DECISION_HZ = 4.0
 DECISION_DT = 1.0 / DECISION_HZ
+# V5 live decision cadence matching btdb-sim frame_skip=6 at 20 Hz (300 ms)
+V5_DECISION_DT = 0.30
+V5_DECISION_HZ = 1.0 / V5_DECISION_DT
 
 # Exact Offside logical half-field dimensions (matches data/offside.toml & Assets/Textures/High/offside.xml)
 MAP_WIDTH = 480.0

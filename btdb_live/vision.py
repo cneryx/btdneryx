@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -65,6 +65,7 @@ class DetectedBloon:
     regrow: bool = False
     lane_idx: int = 0
     track_id: int = 0
+    is_sent: bool = False
 
 
 @dataclass
@@ -74,6 +75,189 @@ class DetectedOppTower:
     y: float
     path1: int = 0
     path2: int = 0
+
+
+def map_has_same_paths(map_profile: Any) -> bool:
+    """
+    Return True iff the map's AI and Sent paths are identical (`BattleMap::same_paths` in
+    `crates/btdb-sim/src/map.rs`). Respects an explicit `map_profile.same_paths` attribute
+    when present, otherwise compares `ai_paths` vs `sent_paths` elementwise.
+    """
+    if map_profile is None:
+        return False
+    explicit = getattr(map_profile, "same_paths", None)
+    if explicit is not None:
+        return bool(explicit)
+    ai_paths = getattr(map_profile, "ai_paths", None) or []
+    sent_paths = getattr(map_profile, "sent_paths", None) or []
+    if not ai_paths or not sent_paths or len(ai_paths) != len(sent_paths):
+        return False
+    for a, s in zip(ai_paths, sent_paths):
+        a_arr = np.asarray(a, dtype=np.float32)
+        s_arr = np.asarray(s, dtype=np.float32)
+        if a_arr.shape != s_arr.shape or not np.allclose(a_arr, s_arr, atol=1.0):
+            return False
+    return True
+
+
+def _count_unique_ai_lanes(map_profile: Any) -> int:
+    """Count deduplicated AI lanes matching `OffsideVision.set_map_profile` lane indexing."""
+    if map_profile is None:
+        return 1
+    seen: List[np.ndarray] = []
+    for wp in getattr(map_profile, "ai_paths", None) or []:
+        arr = np.asarray(wp, dtype=np.float32)
+        if len(arr) < 2:
+            continue
+        if any(arr.shape == prev.shape and np.allclose(arr, prev, atol=1.0) for prev in seen):
+            continue
+        seen.append(arr)
+    return len(seen)
+
+
+def _max_natural_ai_kind_for_round(round_num: int) -> int:
+    """
+    Conservative upper bound on natural AI bloon kind (0..13) for `round_num` from `data/rounds.toml`
+    (with +1 round lag safety where natural AI escalates, so popped AI children are never mis-tagged).
+    """
+    r = max(1, int(round_num))
+    if r <= 1:
+        return 0   # Red
+    if r <= 3:
+        return 1   # Blue
+    if r <= 5:
+        return 2   # Green
+    if r <= 7:
+        return 3   # Yellow
+    if r <= 15:
+        return 4   # Pink (natural AI has NO Black/White/Lead/Zebra/Rainbow on R8..R15!)
+    if r <= 17:
+        return 8   # Zebra (R16 Zebra, R17 Yellow Camo; keep Zebra for R16->R17 carryover)
+    if r <= 21:
+        return 9   # Rainbow (R18..R21; NO natural Ceramics/MOABs/BFBs!)
+    if r <= 26:
+        return 10  # Ceramic (R22..R26; NO natural MOABs/BFBs/ZOMGs!)
+    if r <= 30:
+        return 11  # MOAB (R27..R30; NO natural BFBs/ZOMGs!)
+    if r <= 31:
+        return 12  # BFB
+    return 13      # ZOMG
+
+
+def _is_conservative_shared_path_sent(b: DetectedBloon, round_num: int) -> bool:
+    """
+    Conservatively classify a bloon as player-sent on shared/overlapping tracks without
+    false-triggering on natural AI rounds (`data/rounds.toml`).
+    """
+    r = max(1, int(round_num))
+    k = int(b.kind)
+    # 1. Bloon tier strictly above any natural AI bloon legal on this round (or its popped children)
+    if k > _max_natural_ai_kind_for_round(r):
+        return True
+    # 2. Camo bloons when natural AI has no camo for that round/kind
+    if b.camo:
+        if r < 12:
+            return True
+        # Natural AI camos: R12 Green(2), R17 Yellow(3), R19 White(6), R24/R27 Pink(4)
+        if k >= 7:  # Camo Lead / Zebra / Rainbow / Ceramic / Blimp are always sent before late game
+            return True
+        if k == 4 and r < 24:
+            return True
+        if k in (5, 6) and r < 19:
+            return True
+    # 3. Regrow bloons when natural AI has no regrow for that round/kind
+    if b.regrow:
+        if r < 9:
+            return True
+        # Natural AI regrows: R9/R10/R13 Yellow(3), R15 Pink(4), R16 Zebra(8), R25/R26 Rainbow(9)
+        if k >= 9 and r < 25:
+            return True
+        if k in (5, 6, 7, 8) and r < 16:
+            return True
+    return False
+
+
+def split_ai_vs_sent_bloons(
+    bloons: Sequence[DetectedBloon],
+    map_profile: Any,
+    round_num: int,
+) -> Tuple[List[DetectedBloon], List[DetectedBloon]]:
+    """
+    Partition detected bloons on one half-field into disjoint `(ai_bloons, sent_bloons)` lists
+    with zero double-counting:
+      - Bloons explicitly marked `is_sent=True` go to `sent_bloons`.
+      - On split-path maps (`not map_has_same_paths(map_profile)`), bloons projected onto a
+        sent-only lane (`lane_idx >= n_ai_lanes`) go to `sent_bloons`.
+      - On shared-path maps (or overlapping reverse-geometry tracks where `lane_idx < n_ai_lanes`),
+        out-of-round / non-AI Camo / non-AI Regrow / early-blimp rush bloons are conservatively
+        assigned to `sent_bloons`.
+    """
+    ai_bloons: List[DetectedBloon] = []
+    sent_bloons: List[DetectedBloon] = []
+    if not bloons:
+        return ai_bloons, sent_bloons
+
+    same_paths = map_has_same_paths(map_profile)
+    n_ai_lanes = _count_unique_ai_lanes(map_profile)
+
+    for b in bloons:
+        if bool(getattr(b, "is_sent", False)):
+            sent_bloons.append(b)
+        elif (not same_paths) and n_ai_lanes > 0 and int(b.lane_idx) >= n_ai_lanes:
+            sent_bloons.append(b)
+        elif _is_conservative_shared_path_sent(b, round_num):
+            sent_bloons.append(b)
+        else:
+            ai_bloons.append(b)
+    return ai_bloons, sent_bloons
+
+
+def build_bloon_hist(bloons: Sequence[DetectedBloon]) -> np.ndarray:
+    """
+    Build exact `(96,)` float32 16-bucket x 6-feature track histogram matching
+    `OffsideVision.extract_bloons` and `crates/btdb-sim/src/obs.rs`.
+    """
+    hist = np.zeros((TRACK_BUCKETS * BUCKET_FEAT_DIM,), dtype=np.float32)
+    if not bloons:
+        return hist
+    rbe = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+    counts = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+    max_layer = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+    camo_cnt = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+    regrow_cnt = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+    moab_hp = np.zeros((TRACK_BUCKETS,), dtype=np.float32)
+    inv_bloon_kinds = 1.0 / float(len(BLOON_NAMES))
+
+    for b in bloons:
+        b_idx = max(0, min(TRACK_BUCKETS - 1, int(b.bucket)))
+        kind = max(0, min(len(BLOON_NAMES) - 1, int(b.kind)))
+        cnt_est = float(max(0.0, b.count_est))
+        if cnt_est <= 0.0:
+            continue
+        rbe[b_idx] += BLOON_RBE[kind] * cnt_est
+        counts[b_idx] += cnt_est
+        layer_norm = (kind + 1.0) * inv_bloon_kinds
+        if layer_norm > max_layer[b_idx]:
+            max_layer[b_idx] = layer_norm
+        if b.camo:
+            camo_cnt[b_idx] += cnt_est
+        if b.regrow:
+            regrow_cnt[b_idx] += cnt_est
+        if BLOON_IS_MOAB[kind]:
+            moab_hp[b_idx] += (BLOON_MOAB_HP[kind] * cnt_est) / 4000.0
+
+    for idx in range(TRACK_BUCKETS):
+        c = float(counts[idx])
+        if c > 0.0:
+            base = idx * BUCKET_FEAT_DIM
+            inv_c = 1.0 / c
+            hist[base] = float(np.log(rbe[idx] + 1.0)) * 0.1
+            hist[base + 1] = float(np.log(c + 1.0)) * 0.2
+            hist[base + 2] = float(max_layer[idx])
+            hist[base + 3] = float(camo_cnt[idx] * inv_c)
+            hist[base + 4] = float(regrow_cnt[idx] * inv_c)
+            hist[base + 5] = float(min(5.0, moab_hp[idx]))
+    return hist
 
 
 def _crop_uv(frame: np.ndarray, uv: Tuple[float, float, float, float]) -> np.ndarray:
@@ -546,7 +730,13 @@ class OffsideVision:
         return hist, detected
 
     def extract_opp_towers(self, right_pitch_mirrored_bgr: np.ndarray) -> List[DetectedOppTower]:
-        """Coarse visual detector for opponent Dart/Farm/Ace towers on the mirrored right half-field."""
+        """
+        Visual detector + conservative upgrade-tier estimator for opponent Dart/Farm/Ace towers
+        on the mirrored right half-field. Distinguishes upgraded Farms (`3-0` Republic, `4-0`/`4-2`
+        BRF, `x-3`/`x-4` Bank/BIA), upgraded Darts (`2-x` Camo, `4-x` Juggernaut, `x-4` SMFC),
+        and upgraded Aces (`x-2` Spy Plane, `3-x` ODS, `4-x` Spectre, `x-4` GZ) while keeping
+        0-0 starter towers and empty calibration frames strictly conservative.
+        """
         diff = np.abs(right_pitch_mirrored_bgr.astype(np.int16) - self.ref_right_f32)
         diff_sum = diff[:, :, 0] + diff[:, :, 1] + diff[:, :, 2]
         fg = (diff_sum > 105).astype(np.uint8) * 255
@@ -568,19 +758,81 @@ class OffsideVision:
             cy = float(m["m01"] / m["m00"])
             x, y, bw, bh = cv2.boundingRect(cnt)
             roi_hsv = hsv[y : y + bh, x : x + bw]
-            med_s = float(np.median(roi_hsv[:, :, 1]))
-            yellow_frac = float(np.mean((roi_hsv[:, :, 0] >= 18) & (roi_hsv[:, :, 0] <= 38) & (roi_hsv[:, :, 1] >= 90)))
+            roi_mask = np.zeros((bh, bw), dtype=np.uint8)
+            cv2.drawContours(roi_mask, [cnt - np.array([[[x, y]]])], -1, 255, thickness=-1)
+            fg_pix = roi_hsv[roi_mask > 0]
+            if len(fg_pix) == 0:
+                fg_pix = roi_hsv.reshape(-1, 3)
 
-            if area >= 1350.0 and (yellow_frac > 0.08 or med_s > 75.0):
+            h_ch = fg_pix[:, 0]
+            s_ch = fg_pix[:, 1]
+            v_ch = fg_pix[:, 2]
+            med_s = float(np.median(s_ch))
+
+            yellow_frac = float(np.mean((h_ch >= 18) & (h_ch <= 38) & (s_ch >= 90) & (v_ch >= 100)))
+            cyan_frac = float(np.mean((h_ch >= 85) & (h_ch <= 115) & (s_ch >= 80) & (v_ch >= 110)))
+            blue_frac = float(np.mean((h_ch >= 100) & (h_ch <= 132) & (s_ch >= 100) & (v_ch >= 90)))
+            neon_green_frac = float(np.mean((h_ch >= 48) & (h_ch <= 82) & (s_ch >= 140) & (v_ch >= 150)))
+            red_frac = float(np.mean(((h_ch <= 12) | (h_ch >= 166)) & (s_ch >= 115) & (v_ch >= 85)))
+            white_marble_frac = float(np.mean((s_ch <= 48) & (v_ch >= 175)))
+            metal_grey_frac = float(np.mean((s_ch <= 55) & (v_ch >= 45) & (v_ch <= 155)))
+            dark_frac = float(np.mean(v_ch <= 75))
+
+            is_gz_ace_visual = area >= 1050.0 and med_s < 75.0 and dark_frac >= 0.25 and yellow_frac >= 0.10
+            is_bank_visual = area >= 1550.0 and white_marble_frac >= 0.20 and yellow_frac >= 0.05
+            is_brf_visual = area >= 1850.0 and cyan_frac >= 0.14
+            is_farm_visual = (not is_gz_ace_visual) and (
+                is_brf_visual
+                or is_bank_visual
+                or (area >= 1350.0 and (yellow_frac > 0.08 or med_s > 75.0))
+            )
+
+            if is_farm_visual:
                 kind = 1  # Banana Farm
-                p1 = 2 if yellow_frac > 0.22 else (1 if yellow_frac > 0.12 else 0)
-                p2 = 0
-            elif area >= 1050.0 and med_s < 75.0:
+                if is_brf_visual:
+                    # 4-0 / 4-2 Banana Research Facility (cyan glass lab + optional 4-2 green crate glow)
+                    p1 = 4
+                    p2 = 2 if neon_green_frac >= 0.08 else 0
+                elif is_bank_visual:
+                    # x-3 Monkey Bank / x-4 BIA (marble white facade + gold dollar trim)
+                    p1 = 2 if yellow_frac >= 0.14 else (1 if yellow_frac >= 0.09 else 0)
+                    p2 = 4 if area >= 3000.0 else 3
+                elif area >= 1850.0 and red_frac >= 0.14:
+                    # 3-0 Banana Republic (large terracotta/red-roofed building)
+                    p1 = 3
+                    p2 = 0
+                else:
+                    p1 = 2 if yellow_frac > 0.22 else (1 if yellow_frac > 0.12 else 0)
+                    p2 = 0
+            elif area >= 1050.0 and (med_s < 75.0 or is_gz_ace_visual):
                 kind = 2  # Monkey Ace runway
-                p1, p2 = 0, 0
+                if is_gz_ace_visual or (yellow_frac >= 0.10 and dark_frac >= 0.18):
+                    # x-4 Ground Zero nuclear hazard pad
+                    p1, p2 = 0, 4
+                elif area >= 2000.0 and dark_frac >= 0.30 and red_frac >= 0.08:
+                    # 4-x Spectre stealth pad
+                    p1, p2 = 4, 0
+                elif red_frac >= 0.10:
+                    # 3-x Operation Dart Storm red trim
+                    p1, p2 = 3, 0
+                elif dark_frac >= 0.35 and area >= 1200.0:
+                    # x-2 Spy Plane dark radar/trim
+                    p1, p2 = 0, 2
+                else:
+                    p1, p2 = 0, 0
             else:
                 kind = 0  # Dart Monkey
-                p1, p2 = 0, 0
+                if blue_frac >= 0.14 and red_frac >= 0.08:
+                    # x-4 Super Monkey Fan Club (bright blue cape + red emblem)
+                    p1, p2 = 2, 4
+                elif area >= 650.0 and metal_grey_frac >= 0.22:
+                    # 4-x Juggernaut (large metallic iron catapult/spiked ball)
+                    p1, p2 = 4, 0
+                elif red_frac >= 0.12:
+                    # 2-x Enhanced Eyesight (red camo headband/wristbands)
+                    p1, p2 = 2, 0
+                else:
+                    p1, p2 = 0, 0
             towers.append(DetectedOppTower(kind=kind, x=cx, y=cy, path1=p1, path2=p2))
 
         towers.sort(key=lambda t: (t.kind, t.y, t.x))

@@ -38,15 +38,36 @@ from rl.train_ppo import OffsideDFAGruPolicy, UniversalDFAGruPolicy, V3_OBS_DIM
 
 from .bloon_tracker import TemporalBloonTracker, load_bloon_physics
 from .capture import OfflineFrameSource, WindowCapture
-from .config import DECISION_DT, NUM_ACTIONS, OBS_DIM, action_name, load_specs
+from .config import DECISION_DT, NUM_ACTIONS, OBS_DIM, V5_DECISION_DT, action_name, load_specs
 from .executor import KillSwitchTriggered, LiveExecutor
 from .map_loader import auto_detect_map, detect_player_side, load_map_profile
 from .state_tracker import LiveStateTracker
 from .v5_adapter import V5LiveAgent
-from .vision import OffsideVision
+from .vision import OffsideVision, build_bloon_hist, split_ai_vs_sent_bloons
 
 
-def _default_checkpoint(old_school: bool = False) -> Path:
+DEFAULT_V5_RELEASE_ROUTER = PROJECT_ROOT / "logs" / "phase2_search_v4" / "deploy_router_s16_release.json"
+DEFAULT_V5_RELEASE_CKPT = PROJECT_ROOT / "checkpoints_phase2_v4" / "main_s16_search_v4.pt"
+
+
+def _default_v5_release(
+    *,
+    router_path: Path = DEFAULT_V5_RELEASE_ROUTER,
+    ckpt_path: Path = DEFAULT_V5_RELEASE_CKPT,
+) -> Optional[tuple[str, Path]]:
+    """Return preferred V5 release entry point: `('router', path)` or `('ckpt', path)` if present."""
+    if router_path.exists():
+        return ("router", router_path)
+    if ckpt_path.exists():
+        return ("ckpt", ckpt_path)
+    return None
+
+
+def _default_checkpoint(old_school: bool = False, arch: str = "auto") -> Path:
+    if (not old_school) and arch in ("auto", "v5"):
+        rel = _default_v5_release()
+        if rel is not None:
+            return rel[1]
     candidates = []
     if old_school:
         candidates.append(PROJECT_ROOT / "checkpoints_archive" / "v2_oldschool_c5.pt")
@@ -105,15 +126,74 @@ def load_policy(ckpt_path: Path, device: torch.device):
     return policy, is_v3
 
 
+def resolve_live_launch_config(
+    args: argparse.Namespace,
+    *,
+    release_router: Path = DEFAULT_V5_RELEASE_ROUTER,
+    release_ckpt: Path = DEFAULT_V5_RELEASE_CKPT,
+) -> dict:
+    """
+    Resolve effective live architecture, checkpoint/router path, and decision cadence (`0.30s`
+    for V5 matching `frame_skip=6` at 20 Hz, `0.25s` for legacy V2/V3) from CLI args.
+    """
+    v5_router_json = str(getattr(args, "v5_router_json", "") or "")
+    v5_ensemble_json = str(getattr(args, "v5_ensemble_json", "") or "")
+    v5_ckpt = str(getattr(args, "v5_ckpt", "") or "")
+    ckpt = str(getattr(args, "ckpt", "") or "")
+    arch = str(getattr(args, "arch", "auto") or "auto")
+    old_school = bool(getattr(args, "old_school", False))
+    override_dt = float(getattr(args, "decision_dt", 0.0) or 0.0)
+
+    explicit_v5 = (arch == "v5") or bool(v5_ckpt) or bool(v5_router_json) or bool(v5_ensemble_json)
+    explicit_legacy = (arch in ("v2", "v3")) or (arch == "auto" and bool(ckpt) and not explicit_v5)
+    v5_rel = _default_v5_release(router_path=release_router, ckpt_path=release_ckpt)
+
+    if explicit_v5:
+        use_v5 = True
+    elif explicit_legacy or old_school:
+        use_v5 = False
+    else:
+        use_v5 = v5_rel is not None
+
+    resolved_router = v5_router_json
+    resolved_ensemble = v5_ensemble_json
+    resolved_v5_ckpt = v5_ckpt
+    resolved_legacy_ckpt: Optional[Path] = None
+
+    if use_v5:
+        if not resolved_router and not resolved_ensemble and not resolved_v5_ckpt:
+            if ckpt:
+                resolved_v5_ckpt = ckpt
+            elif v5_rel is not None:
+                kind, path = v5_rel
+                if kind == "router":
+                    resolved_router = str(path)
+                else:
+                    resolved_v5_ckpt = str(path)
+    else:
+        resolved_legacy_ckpt = Path(ckpt) if ckpt else _default_checkpoint(old_school=old_school, arch=arch)
+
+    decision_dt = override_dt if override_dt > 0.0 else (V5_DECISION_DT if use_v5 else DECISION_DT)
+    return {
+        "use_v5": use_v5,
+        "v5_router_json": resolved_router,
+        "v5_ensemble_json": resolved_ensemble,
+        "v5_ckpt": resolved_v5_ckpt,
+        "legacy_ckpt": resolved_legacy_ckpt,
+        "decision_dt": float(decision_dt),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Live BTDB1 Offside DFA AI Driver (Practice / Private Battle)")
-    ap.add_argument("--arch", choices=["auto", "v2", "v3", "v5"], default="auto", help="Policy architecture (default: auto; use 'v5' for 1102-dim oracle_ptr)")
+    ap.add_argument("--arch", choices=["auto", "v2", "v3", "v5"], default="auto", help="Policy architecture (default: auto -> prefers V5 release router when present; use 'v2'/'v3' for legacy)")
     ap.add_argument("--ckpt", type=str, default="", help="Path to legacy v2/v3 GRU policy .pt checkpoint (or fallback for --arch v5)")
     ap.add_argument("--v5-ckpt", type=str, default="", help="Path to V5 1102/1103-dim oracle_ptr .pt checkpoint")
     ap.add_argument("--v5-ensemble-json", type=str, default="", help="Path to deploy_bundle.json, payoff_*_deploy_minimax.json, or v5_deploy_router_v1 JSON")
     ap.add_argument("--v5-router-json", type=str, default="", help="Alias for --v5-ensemble-json pointing to a v5_deploy_router_v1 map-aware router JSON")
     ap.add_argument("--map-slug", type=str, default="offside", help="Map slug for V5 oracle_ptr table (default: offside)")
     ap.add_argument("--disable-reserve", action="store_true", default=None, help="Force-mask V5 Reserve actions 18..23 (default: follow checkpoint metadata)")
+    ap.add_argument("--decision-dt", type=float, default=0.0, help="Decision loop period in seconds (default: 0.30s for V5, 0.25s for legacy V2/V3)")
     ap.add_argument("--mode", choices=["auto", "practice", "private"], default="auto", help="Match mode")
     ap.add_argument("--map", type=str, default="auto", help="Map slug, .toml path, or 'auto' for pregame visual detection")
     ap.add_argument("--side", choices=["auto", "left", "right"], default="auto", help="Arena side (auto-mirrors right side!)")
@@ -153,8 +233,12 @@ def main() -> None:
     specs = load_specs()
     if args.v5_ensemble_json and args.v5_router_json:
         ap.error("Provide at most one of --v5-ensemble-json or --v5-router-json")
-    v5_spec_json = args.v5_router_json or args.v5_ensemble_json
-    use_v5 = (args.arch == "v5") or bool(args.v5_ckpt) or bool(v5_spec_json)
+    launch_cfg = resolve_live_launch_config(args)
+    use_v5 = bool(launch_cfg["use_v5"])
+    decision_dt = float(launch_cfg["decision_dt"])
+    v5_router_json = str(launch_cfg["v5_router_json"])
+    v5_ensemble_json = str(launch_cfg["v5_ensemble_json"])
+    v5_spec_json = v5_router_json or v5_ensemble_json
     v5_agent: Optional[V5LiveAgent] = None
     policy = None
     is_v3_policy = False
@@ -163,15 +247,15 @@ def main() -> None:
     initial_map_slug = args.map if args.map != "auto" else args.map_slug
 
     if use_v5:
-        v5_ckpt = args.v5_ckpt or (args.ckpt if not v5_spec_json else "")
+        v5_ckpt = str(launch_cfg["v5_ckpt"])
         if not v5_ckpt and not v5_spec_json:
             ap.error("--arch v5 requires --v5-ckpt <path> (or --ckpt), --v5-ensemble-json <path>, or --v5-router-json <path>")
         src_desc = v5_spec_json if v5_spec_json else v5_ckpt
         print(f"[btdb_live] Loading V5 oracle_ptr agent: {src_desc} on {device} (map_slug={initial_map_slug})")
         v5_agent = V5LiveAgent(
             ckpt_path=(v5_ckpt if not v5_spec_json else None),
-            ensemble_json=(args.v5_ensemble_json if args.v5_ensemble_json else None),
-            router_json=(args.v5_router_json if args.v5_router_json else None),
+            ensemble_json=(v5_ensemble_json if v5_ensemble_json else None),
+            router_json=(v5_router_json if v5_router_json else None),
             map_slug=initial_map_slug,
             device=device,
             deterministic=deterministic,
@@ -179,7 +263,7 @@ def main() -> None:
             specs=specs,
         )
     else:
-        ckpt_path = Path(args.ckpt) if args.ckpt else _default_checkpoint(old_school=args.old_school)
+        ckpt_path = launch_cfg["legacy_ckpt"]
         print(f"[btdb_live] Loading policy: {ckpt_path} on {device}")
         policy, is_v3_policy = load_policy(ckpt_path, device)
         hx = policy.init_hidden(1, device=device, dtype=torch.float32)
@@ -201,7 +285,7 @@ def main() -> None:
     vision = OffsideVision(specs, enable_ocr=True)
     vision.set_map_profile(map_profile, player_side=player_side)
     use_temporal = not args.no_temporal_tracker
-    bloon_physics = load_bloon_physics()
+    bloon_physics = load_bloon_physics(map_path=map_profile.toml_path)
     bloon_tracker_p0 = TemporalBloonTracker(specs, physics=bloon_physics, is_opponent=False)
     bloon_tracker_p1 = TemporalBloonTracker(specs, physics=bloon_physics, is_opponent=True)
     bloon_tracker_p0.set_map_profile(map_profile)
@@ -222,7 +306,7 @@ def main() -> None:
     )
     executor.set_map_context(map_profile.slug, clean_bg_bgr=vision.ref_bgr, player_side=player_side)
 
-    source = OfflineFrameSource(args.offline, step_s=DECISION_DT) if args.offline else WindowCapture()
+    source = OfflineFrameSource(args.offline, step_s=decision_dt) if args.offline else WindowCapture()
 
     arch_label = (
         f"v5-OraclePtr({v5_agent.active_member.name})"
@@ -239,7 +323,7 @@ def main() -> None:
         f"{' (OLD SCHOOL)' if args.old_school else ''} | Map={map_profile.slug} | Side={args.side} | "
         f"HoverVerify={hover_verify} | TemporalTrack={use_temporal}({args.track_hz:.0f}Hz) | "
         f"Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
-        f"Rate={1.0/DECISION_DT:.1f}Hz | Kill-switch: F9 or mouse top-left corner"
+        f"Rate={1.0/decision_dt:.2f}Hz ({decision_dt*1000.0:.0f}ms) | Kill-switch: F9 or mouse top-left corner"
     )
     if not args.offline:
         print("[btdb_live] Make sure Dart=Slot 1, Farm=Slot 2, Ace=Slot 3!")
@@ -283,7 +367,7 @@ def main() -> None:
                 continue
 
             now_wall = time.perf_counter()
-            dt = DECISION_DT if args.offline else min(1.0, max(0.05, now_wall - last_wall))
+            dt = decision_dt if args.offline else min(1.0, max(0.05, now_wall - last_wall))
             last_wall = now_wall
             tracker.advance_timers(dt)
 
@@ -306,6 +390,9 @@ def main() -> None:
                             )
                             vision.set_map_profile(map_profile, player_side=player_side)
                             tracker.set_map_profile(map_profile)
+                            bloon_physics = load_bloon_physics(map_path=map_profile.toml_path)
+                            bloon_tracker_p0.physics = bloon_physics
+                            bloon_tracker_p1.physics = bloon_physics
                             bloon_tracker_p0.set_map_profile(map_profile)
                             bloon_tracker_p1.set_map_profile(map_profile)
                             if v5_agent is not None:
@@ -366,7 +453,7 @@ def main() -> None:
             ] + [(sx, sy, 26.0) for (sx, sy, _r) in tracker.spike_piles_xyr]
             round_elapsed = max(0.0, tracker.time_s - tracker.round_start_time_s)
             now_vis = time.perf_counter()
-            vis_dt = DECISION_DT if args.offline else min(1.0, max(0.01, now_vis - last_vis_wall))
+            vis_dt = decision_dt if args.offline else min(1.0, max(0.01, now_vis - last_vis_wall))
             last_vis_wall = now_vis
 
             raw_hist_p0, raw_bloons_p0 = vision.extract_bloons(
@@ -413,18 +500,46 @@ def main() -> None:
                 tracker.update_opp_towers(opp_towers)
             vis_ms = (time.perf_counter() - t_vis0) * 1000.0
 
+            # Separate AI vs Sent bloons on each side (zero double-counting) and update visible enemy send spend
+            if tracker.practice_mode:
+                self_ai_bloons, self_sent_bloons = list(bloons_p0), []
+                self_ai_hist = hist_p0
+                self_sent_hist = np.zeros_like(hist_p0)
+                opp_ai_bloons, opp_sent_bloons = [], []
+                opp_ai_hist = None
+                opp_sent_hist = None
+            else:
+                self_ai_bloons, self_sent_bloons = split_ai_vs_sent_bloons(bloons_p0, map_profile, tracker.round_num)
+                self_ai_hist = build_bloon_hist(self_ai_bloons)
+                self_sent_hist = build_bloon_hist(self_sent_bloons)
+                if self_sent_bloons:
+                    tracker.observe_self_sent_bloons(self_sent_bloons)
+                if right_pitch is not None:
+                    opp_ai_bloons, opp_sent_bloons = split_ai_vs_sent_bloons(bloons_p1, map_profile, tracker.round_num)
+                    opp_ai_hist = build_bloon_hist(opp_ai_bloons)
+                    opp_sent_hist = build_bloon_hist(opp_sent_bloons)
+                else:
+                    opp_ai_bloons, opp_sent_bloons = [], []
+                    opp_ai_hist = None
+                    opp_sent_hist = None
+
             # 4 & 5. Build observation + mask and run policy forward pass (V5 oracle_ptr OR legacy V2/V3)
             t_nn0 = time.perf_counter()
             did_exec = False
             if v5_agent is not None:
                 decoded, _obs_v5, _tmask_v5 = v5_agent.step_live(
                     tracker,
-                    self_ai_hist=hist_p0,
-                    opp_ai_hist=hist_p1,
-                    self_ai_bloons=bloons_p0,
-                    opp_ai_bloons=bloons_p1,
+                    self_ai_hist=self_ai_hist,
+                    self_sent_hist=self_sent_hist,
+                    opp_ai_hist=opp_ai_hist,
+                    opp_sent_hist=opp_sent_hist,
+                    self_ai_bloons=self_ai_bloons,
+                    self_sent_bloons=self_sent_bloons,
+                    opp_ai_bloons=opp_ai_bloons,
+                    opp_sent_bloons=opp_sent_bloons,
                     opp_towers=opp_towers,
                     map_profile=map_profile,
+                    own_queued_sends=tracker.own_queued_sends,
                     respect_wait_cadence=(not is_offline_image),
                     deterministic=deterministic,
                 )
@@ -437,12 +552,15 @@ def main() -> None:
                 if is_active_action and (not dry_run) and rect.is_foreground:
                     plan = v5_agent.apply_decoded_action(decoded, tracker, map_profile=map_profile)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
-                    if did_exec and plan.get("type") == "place" and "tower_id" in plan:
-                        tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
-                    if did_exec and use_temporal and (not tracker.practice_mode) and plan.get("type") == "send":
-                        send_spec = plan.get("spec")
-                        if send_spec is not None:
-                            bloon_tracker_p1.enqueue_known_send(send_spec)
+                    if not did_exec:
+                        tracker.rollback_failed_plan(plan)
+                    else:
+                        if plan.get("type") == "place" and "tower_id" in plan:
+                            tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
+                        if use_temporal and (not tracker.practice_mode) and plan.get("type") == "send":
+                            send_spec = plan.get("spec")
+                            if send_spec is not None:
+                                bloon_tracker_p1.enqueue_known_send(send_spec)
             else:
                 obs_np = tracker.build_observation(hist_p0, bloon_hist_p1=hist_p1, opp_towers=opp_towers)
                 mask_np = tracker.compute_action_mask()
@@ -460,15 +578,30 @@ def main() -> None:
                 if action_id != 0 and (not dry_run) and rect.is_foreground:
                     plan = tracker.apply_action_optimistic(action_id)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
-                    if did_exec and plan.get("type") == "place" and "tower_id" in plan:
-                        tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
-                    if did_exec and use_temporal and (not tracker.practice_mode) and 36 <= action_id <= 58:
-                        send_idx = action_id - 36
-                        if 0 <= send_idx < len(specs.sends):
-                            bloon_tracker_p1.enqueue_known_send(specs.sends[send_idx])
+                    if not did_exec:
+                        tracker.rollback_failed_plan(plan)
+                    else:
+                        if plan.get("type") == "place" and "tower_id" in plan:
+                            tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
+                        if use_temporal and (not tracker.practice_mode) and 36 <= action_id <= 58:
+                            send_idx = action_id - 36
+                            if 0 <= send_idx < len(specs.sends):
+                                bloon_tracker_p1.enqueue_known_send(specs.sends[send_idx])
 
             if not dry_run and rect.is_foreground:
-                executor.maybe_sweep_bananas(rect, tracker.towers, time.perf_counter(), interval_s=2.0)
+                urgent_defense = bool(
+                    did_exec
+                    or len(self_sent_bloons) > 0
+                    or any(b.track_frac >= 0.65 for b in bloons_p0)
+                )
+                executor.maybe_sweep_bananas(
+                    rect,
+                    tracker.towers,
+                    time.perf_counter(),
+                    interval_s=0.75,
+                    max_farms_per_tick=2,
+                    urgent_defense=urgent_defense,
+                )
 
             # Save annotated debug overlay if requested
             if args.save_overlay and (step_idx == 0 or (args.max_steps > 0 and step_idx == args.max_steps - 1)):
@@ -503,10 +636,10 @@ def main() -> None:
             if args.offline and not Path(args.offline).suffix.lower() in {".mp4", ".avi", ".mkv", ".mov"}:
                 break
 
-            # Maintain exact 4.0 Hz policy cadence while sub-stepping temporal bloon tracking at --track-hz
+            # Maintain exact policy cadence while sub-stepping temporal bloon tracking at --track-hz
             if not args.offline:
-                sub_dt = (1.0 / args.track_hz) if (use_temporal and args.track_hz > 4.0) else 0.0
-                target_next = t_loop_start + DECISION_DT
+                sub_dt = (1.0 / args.track_hz) if (use_temporal and args.track_hz > (1.0 / decision_dt)) else 0.0
+                target_next = t_loop_start + decision_dt
                 if sub_dt > 0.0 and rect.is_foreground:
                     while True:
                         now_sub = time.perf_counter()

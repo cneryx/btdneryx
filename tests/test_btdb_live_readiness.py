@@ -239,8 +239,11 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
         """
         self.assertEqual(resolve_send_ui_page_slot(23), (1, 6))
         self.assertEqual(resolve_send_ui_page_slot(14), (1, 6))
-        self.assertEqual(resolve_send_ui_page_slot(15), (1, 7))
+        self.assertEqual(resolve_send_ui_page_slot(15), (1, 6))
+        self.assertEqual(resolve_send_ui_page_slot(12), (1, 1))
         for idx in range(23):
+            if idx in (12, 15):
+                continue
             self.assertEqual(resolve_send_ui_page_slot(idx), (min(2, idx // 8), idx % 8))
 
         spec_gr = self.specs.all_sends[23]
@@ -299,7 +302,7 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                 )
                 self.assertNotIn(_expected_click(CAMO_MOD_UV), ex.clicks)
 
-                # 3. Already on Page 1 -> CamoRegrowRainbows (send_idx=15): Camo+Regrow ON, Slot 7, OFF
+                # 3. Already on Page 1 -> CamoRegrowRainbows (send_idx=15): Camo+Regrow ON, Slot 6 (Rainbows), OFF
                 ex.clear_events()
                 ok = ex.execute_plan({"type": "send", "send_idx": 15, "spec": spec_crr}, rect)
                 self.assertTrue(ok)
@@ -309,7 +312,7 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                     [
                         _expected_click(CAMO_MOD_UV),
                         _expected_click(REGROW_MOD_UV),
-                        _expected_click(PRIVATE_SEND_UI_UV[7]),
+                        _expected_click(PRIVATE_SEND_UI_UV[6]),
                         _expected_click(CAMO_MOD_UV),
                         _expected_click(REGROW_MOD_UV),
                     ],
@@ -381,8 +384,9 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
             self.assertAlmostEqual(plan["y"], exp_sent_y, places=4)
             self.assertAlmostEqual(plan["track_frac"], 0.94, places=6)
 
-            # PlaceSpikesAiExit (act_type=27) stays on ai_paths[0] at frac=0.65
-            exp_ai_x, exp_ai_y = mprof.point_at_frac(0.65)
+            # PlaceSpikesAiExit (act_type=27) matches Rust v5_mdp.rs: frac=0.94 on split-path (!same_paths), 0.65 on same_paths
+            exp_ai_frac = 0.65 if getattr(mprof, "same_paths", False) else 0.94
+            exp_ai_x, exp_ai_y = mprof.point_at_frac(exp_ai_frac)
             dec_ai = self.agent_r13.decode_action(act_type=27, map_profile=mprof)
             self.assertEqual(dec_ai.spikes, "ai_exit")
             self.assertIsNotNone(dec_ai.tower_xy)
