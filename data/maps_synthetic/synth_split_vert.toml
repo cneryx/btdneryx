@@ -1,0 +1,103 @@
+# Zero-leakage synthetic disjoint-2-AI-lane training map (vertical bands).
+# Strictly outside data/maps/ (zero OOD25 leakage, zero canonical sim_hash drift).
+name = "Synth Split Vert"
+slug = "synth_split_vert"
+width = 480.0
+height = 640.0
+target_rbs = 9.92
+min_x = 12.0
+max_x = 468.0
+min_y = 26.0
+max_y = 628.0
+track_collision_half_width = 16.0
+lut_cell_size = 2.0
+rl_grid_step = 8.0
+
+# Primary AI track (backward-compatible single-lane field = Lane 0, left band x in [90, 150])
+ai_path = [
+    [90.0, 0.0],
+    [90.0, 90.0],
+    [150.0, 90.0],
+    [150.0, 200.0],
+    [90.0, 200.0],
+    [90.0, 320.0],
+    [150.0, 320.0],
+    [150.0, 440.0],
+    [90.0, 440.0],
+    [90.0, 550.0],
+    [150.0, 550.0],
+    [150.0, 640.0],
+]
+
+# Diagonal/central Sent track (same_paths = false, x in [205, 275])
+sent_path = [
+    [205.0, 0.0],
+    [275.0, 160.0],
+    [205.0, 320.0],
+    [275.0, 480.0],
+    [205.0, 640.0],
+]
+
+# Full multi-lane paths: two disjoint vertical AI bands (ai_sep_min = 180.0 px >> 129 px)
+ai_paths = [
+  [
+      [90.0, 0.0],
+      [90.0, 90.0],
+      [150.0, 90.0],
+      [150.0, 200.0],
+      [90.0, 200.0],
+      [90.0, 320.0],
+      [150.0, 320.0],
+      [150.0, 440.0],
+      [90.0, 440.0],
+      [90.0, 550.0],
+      [150.0, 550.0],
+      [150.0, 640.0],
+  ],
+  [
+      [390.0, 640.0],
+      [390.0, 550.0],
+      [330.0, 550.0],
+      [330.0, 440.0],
+      [390.0, 440.0],
+      [390.0, 320.0],
+      [330.0, 320.0],
+      [330.0, 200.0],
+      [390.0, 200.0],
+      [390.0, 90.0],
+      [330.0, 90.0],
+      [330.0, 0.0],
+  ],
+]
+
+sent_paths = [
+  [
+      [205.0, 0.0],
+      [275.0, 160.0],
+      [205.0, 320.0],
+      [275.0, 480.0],
+      [205.0, 640.0],
+  ],
+]
+
+# Balanced tactical priority spots covering left AI band, right AI band, and central Sent band
+priority_spots = [
+    [118.0, 145.0],
+    [122.0, 260.0],
+    [118.0, 380.0],
+    [122.0, 495.0],
+    [58.0, 260.0],
+    [58.0, 495.0],
+    [362.0, 145.0],
+    [358.0, 260.0],
+    [362.0, 380.0],
+    [358.0, 495.0],
+    [422.0, 145.0],
+    [422.0, 380.0],
+    [220.0, 160.0],
+    [260.0, 320.0],
+    [220.0, 480.0],
+    [182.0, 120.0],
+    [298.0, 280.0],
+    [182.0, 440.0],
+]
