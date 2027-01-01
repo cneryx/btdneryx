@@ -26,6 +26,7 @@ from .config import (
     BUCKET_FEAT_DIM,
     CALIB_DIR,
     HUD_UV,
+    HUD_UV_RIGHT_LIVES,
     LEFT_PITCH_UV,
     LiveGameSpecs,
     MAP_HEIGHT,
@@ -37,6 +38,7 @@ from .config import (
 
 _INT_RE = re.compile(r"\d+")
 _TIME_RE = re.compile(r"(\d{1,2})\s*[:;.]\s*(\d{2})")
+_TIME_4DIG_RE = re.compile(r"(?<!\d)(\d{2})(\d{2})(?!\d)")
 
 
 @dataclass
@@ -339,13 +341,17 @@ def _classify_bloon_hsv(
     if 140.0 <= h_deg < 168.0:
         return (4 if round_num >= 3 else 0), count_est, is_camo
 
-    # Yellow (3, R3+)
+    # Yellow (3, R3+) — reject green/yellow turf alignment slivers on R1-R2 instead of relabeling as Red!
     if 20.0 <= h_deg <= 36.0:
-        return (3 if round_num >= 3 else 0), count_est, is_camo
+        if round_num < 3:
+            return -1, 0.0, False
+        return 3, count_est, is_camo
 
-    # Green (2, R2+)
+    # Green (2, R2+) — reject green turf slivers on R1 instead of turning grass into phantom Red bloons!
     if 37.0 <= h_deg <= 85.0:
-        return (2 if round_num >= 2 else 0), count_est, is_camo
+        if round_num < 2:
+            return -1, 0.0, False
+        return 2, count_est, is_camo
 
     # Blue (1)
     if 86.0 <= h_deg <= 139.0:
@@ -516,6 +522,10 @@ class OffsideVision:
             )
 
         def _parse_int(txt: str) -> Optional[int]:
+            # Require at least one real ASCII digit before letter->digit normalization so
+            # non-numeric OCR strings like "OP", "ON", or "o" never fabricate bogus 0 lives!
+            if not any(ch.isdigit() for ch in txt):
+                return None
             m = _INT_RE.findall(_norm_digits(txt).replace(",", "").replace(".", ""))
             if not m:
                 return None
@@ -529,8 +539,10 @@ class OffsideVision:
             out.raw_texts["practice_banner"] = ptxt
             out.is_practice_mode = "practice" in ptxt.lower()
 
+        lives_uv = HUD_UV_RIGHT_LIVES if (self.player_side == "right" and not out.is_practice_mode) else HUD_UV
+
         # Lives P0
-        t_l0 = self._ocr_crop_text(_crop_uv(frame, HUD_UV["lives_p0"]))
+        t_l0 = self._ocr_crop_text(_crop_uv(frame, lives_uv["lives_p0"]))
         out.raw_texts["lives_p0"] = t_l0
         v_l0 = _parse_int(t_l0)
         if v_l0 is not None and 0 <= v_l0 <= 500:
@@ -538,7 +550,7 @@ class OffsideVision:
 
         # Lives P1 (only if not Practice Mode)
         if not out.is_practice_mode:
-            t_l1 = self._ocr_crop_text(_crop_uv(frame, HUD_UV["lives_p1"]))
+            t_l1 = self._ocr_crop_text(_crop_uv(frame, lives_uv["lives_p1"]))
             out.raw_texts["lives_p1"] = t_l1
             v_l1 = _parse_int(t_l1)
             if v_l1 is not None and 0 <= v_l1 <= 500:
@@ -559,12 +571,21 @@ class OffsideVision:
             if v_r is not None and 1 <= v_r <= 99:
                 out.round_num = v_r
 
-        # Match timer MM:SS
+        # Match timer MM:SS (with colon-less 4-digit MMSS fallback, e.g. RapidOCR reading '0130')
         t_tm = self._ocr_crop_text(_crop_uv(frame, HUD_UV["timer"]))
         out.raw_texts["timer"] = t_tm
-        mt = _TIME_RE.search(_norm_digits(t_tm))
+        tm_norm = _norm_digits(t_tm) if any(ch.isdigit() for ch in t_tm) else ""
+        mt = _TIME_RE.search(tm_norm)
         if mt:
-            out.timer_s = int(mt.group(1)) * 60.0 + int(mt.group(2))
+            mins, secs = int(mt.group(1)), int(mt.group(2))
+            if 0 <= secs < 60:
+                out.timer_s = mins * 60.0 + secs
+        else:
+            mt4 = _TIME_4DIG_RE.search(tm_norm)
+            if mt4:
+                mins, secs = int(mt4.group(1)), int(mt4.group(2))
+                if 0 <= mins <= 59 and 0 <= secs < 60:
+                    out.timer_s = mins * 60.0 + secs
 
         # Cash
         t_c = self._ocr_crop_text(_crop_uv(frame, HUD_UV["cash"]))
@@ -778,6 +799,9 @@ class OffsideVision:
             cx = float(m["m10"] / m["m00"])
             cy = float(m["m01"] / m["m00"])
             x, y, bw, bh = cv2.boundingRect(cnt)
+            # Reject elongated wall/spotlight/confetti seam strips (real Dart/Farm/Ace footprints are compact <= 3:1)
+            if max(float(bw) / max(float(bh), 1.0), float(bh) / max(float(bw), 1.0)) > 3.0:
+                continue
             roi_hsv = hsv[y : y + bh, x : x + bw]
             roi_mask = np.zeros((bh, bw), dtype=np.uint8)
             cv2.drawContours(roi_mask, [cnt - np.array([[[x, y]]])], -1, 255, thickness=-1)

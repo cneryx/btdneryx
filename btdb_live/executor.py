@@ -456,7 +456,9 @@ class LiveExecutor:
             self._send_key(hk)
             time.sleep(PLACE_POST_KEY_SETTLE_S)
 
+            plan["hover_nudged"] = False
             if self.hover_verify and cap_sct is not None and self._bg_pad is not None:
+                orig_px, orig_py = px, py
                 verified = self._hover_verify_and_nudge(rect, cap_sct, px, py, kind)
                 if verified is None:
                     nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
@@ -464,6 +466,7 @@ class LiveExecutor:
                     self._deselect(rect)
                     return False
                 px, py = verified
+                plan["hover_nudged"] = (abs(px - orig_px) > 1e-3) or (abs(py - orig_py) > 1e-3)
                 plan["x"], plan["y"] = px, py
                 sx, sy = self._to_screen(rect, px, py)
             else:

@@ -141,6 +141,14 @@ HUD_UV: Dict[str, Tuple[float, float, float, float]] = {
     "practice_banner": (0.630, 0.006, 0.790, 0.042),
 }
 
+# Player-2 (right-side) lives HUD boxes: when our player is on the RIGHT side,
+# the green Wi-Fi signal icon moves from top-left to top-right, shifting BOTH
+# lives counters left by ~0.025 in normalized U (verified on logs/private_live_frame.png).
+HUD_UV_RIGHT_LIVES: Dict[str, Tuple[float, float, float, float]] = {
+    "lives_p0": (0.148, 0.004, 0.193, 0.042),
+    "lives_p1": (0.780, 0.004, 0.828, 0.044),
+}
+
 # Clickable UI button centers in normalized client UV coordinates (u, v)
 # Verified directly on live 16:9 BTDB1 client captures (logs/live_practice_overlay.png & live_practice_v2_overlay.png)
 UI_UV: Dict[str, Tuple[float, float]] = {

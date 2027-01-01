@@ -41,6 +41,7 @@ from .capture import OfflineFrameSource, WindowCapture
 from .config import DECISION_DT, NUM_ACTIONS, OBS_DIM, V5_DECISION_DT, action_name, load_specs
 from .executor import KillSwitchTriggered, LiveExecutor
 from .map_loader import auto_detect_map, detect_player_side, load_map_profile
+from .match_logger import MatchTelemetryLogger, resolve_match_log_dir
 from .state_tracker import LiveStateTracker
 from .v5_adapter import V5LiveAgent
 from .vision import OffsideVision, build_bloon_hist, split_ai_vs_sent_bloons
@@ -284,6 +285,12 @@ def main() -> None:
     ap.add_argument("--no-temporal-tracker", action="store_true", help="Disable temporal 1D bloon tracker (fallback to raw single-frame vision)")
     ap.add_argument("--save-overlay", type=str, default="", help="Save annotated debug overlay PNG path")
     ap.add_argument("--log-file", type=str, default="", help="Tee stdout to a log file")
+    ap.add_argument(
+        "--log-match-dir",
+        type=str,
+        default=None,
+        help="Directory for structured per-match JSONL telemetry (default: logs/live_matches in live/advisor mode; disabled during --offline unless explicitly set; pass 'none' to disable)",
+    )
     ap.add_argument("--wait-for-match", action="store_true", help="Wait quietly until Pregame/Round HUD is visible before starting")
     ap.add_argument("--cpu", action="store_true", help="Force CPU inference")
     args = ap.parse_args()
@@ -384,6 +391,15 @@ def main() -> None:
     executor.set_map_context(map_profile.slug, clean_bg_bgr=vision.ref_bgr, player_side=player_side)
 
     source = OfflineFrameSource(args.offline, step_s=decision_dt) if args.offline else WindowCapture()
+    match_log_dir = resolve_match_log_dir(args.log_match_dir, offline=bool(args.offline))
+    match_logger = MatchTelemetryLogger(match_log_dir)
+    router_or_ckpt_str = (
+        (v5_spec_json if v5_spec_json else str(launch_cfg["v5_ckpt"]))
+        if use_v5
+        else str(launch_cfg["legacy_ckpt"] or "")
+    )
+    arch_short = "v5" if use_v5 else ("v3" if is_v3_policy else "v2")
+    control_label = "offline" if args.offline else ("live" if not dry_run else "advisor")
 
     arch_label = (
         f"v5-OraclePtr({v5_agent.active_member.name})"
@@ -419,6 +435,8 @@ def main() -> None:
             time.sleep(0.25)
 
     step_idx = 0
+    awake_tick_idx = 0
+    exit_reason = "normal"
     side_resolved = (args.side != "auto")
     zero_lives_steps = 0
     last_hud = None
@@ -490,6 +508,7 @@ def main() -> None:
                         except Exception as e:
                             print(f"[btdb_live] WARNING: Auto-map load failed for {det_slug!r}: {e}")
                             if map_guard.record_failure():
+                                exit_reason = "map_detect_abort"
                                 print(
                                     f"[btdb_live] ABORT: Unknown/unloadable map after {map_guard.attempts} frames "
                                     f"(zero clicks emitted). Pass --map <slug> explicitly to override."
@@ -498,6 +517,7 @@ def main() -> None:
                     else:
                         should_abort = map_guard.record_failure()
                         if should_abort:
+                            exit_reason = "map_detect_abort"
                             print(
                                 f"[btdb_live] ABORT: Unknown map — auto-detection failed after {map_guard.attempts} frames "
                                 f"(zero clicks emitted). Pass --map <slug> explicitly to override."
@@ -516,6 +536,7 @@ def main() -> None:
 
             # 1. HUD OCR (sync cash, eco, lives, round, timer, mode)
             t_ocr0 = time.perf_counter()
+            rollback_note = None
             if step_idx % max(1, args.ocr_every) == 0 or last_hud is None:
                 check_prac = (args.mode == "auto") or (step_idx == 0)
                 hud = vision.read_hud(frame, check_practice=check_prac)
@@ -621,6 +642,15 @@ def main() -> None:
             # 4 & 5. Build observation + mask and run policy forward pass (V5 oracle_ptr OR legacy V2/V3)
             t_nn0 = time.perf_counter()
             did_exec = False
+            exec_ms = 0.0
+            hover_nudged = False
+            reconcile_rolled_back = bool(
+                (rollback_note and "rollback" in rollback_note.lower())
+                or (vis_note and "rollback" in vis_note.lower())
+            )
+            exec_rolled_back = False
+            is_awake_tick = True
+            active_member_name = ""
             if v5_agent is not None:
                 decoded, _obs_v5, _tmask_v5 = v5_agent.step_live(
                     tracker,
@@ -641,14 +671,19 @@ def main() -> None:
                 action_id = int(decoded.act_type)
                 val_est = float(decoded.value_est)
                 act_str = decoded.format_short()
+                is_awake_tick = not bool(decoded.sleeping)
+                active_member_name = str(decoded.active_member or v5_agent.active_member.name)
                 nn_ms = (time.perf_counter() - t_nn0) * 1000.0
 
-                is_active_action = (not decoded.sleeping) and (decoded.act_type not in (0, 1, 2))
+                is_active_action = is_awake_tick and (decoded.act_type not in (0, 1, 2))
                 if is_active_action and map_guard.allow_live_clicks and rect.is_foreground:
+                    t_ex0 = time.perf_counter()
                     plan = v5_agent.apply_decoded_action(decoded, tracker, map_profile=map_profile)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
+                    exec_ms = (time.perf_counter() - t_ex0) * 1000.0
+                    hover_nudged = bool(plan.get("hover_nudged", False))
                     if not did_exec:
-                        tracker.rollback_failed_plan(plan)
+                        exec_rolled_back = bool(tracker.rollback_failed_plan(plan))
                     else:
                         if plan.get("type") == "place" and "tower_id" in plan:
                             tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
@@ -668,13 +703,17 @@ def main() -> None:
                 nn_ms = (time.perf_counter() - t_nn0) * 1000.0
 
                 act_str = action_name(action_id, specs)
+                active_member_name = str(Path(router_or_ckpt_str).stem) if router_or_ckpt_str else arch_short
 
                 # 6. Execute action (or log in dry-run)
                 if action_id != 0 and map_guard.allow_live_clicks and rect.is_foreground:
+                    t_ex0 = time.perf_counter()
                     plan = tracker.apply_action_optimistic(action_id)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
+                    exec_ms = (time.perf_counter() - t_ex0) * 1000.0
+                    hover_nudged = bool(plan.get("hover_nudged", False))
                     if not did_exec:
-                        tracker.rollback_failed_plan(plan)
+                        exec_rolled_back = bool(tracker.rollback_failed_plan(plan))
                     else:
                         if plan.get("type") == "place" and "tower_id" in plan:
                             tracker.update_tower_pos(int(plan["tower_id"]), float(plan["x"]), float(plan["y"]))
@@ -682,6 +721,47 @@ def main() -> None:
                             send_idx = action_id - 36
                             if 0 <= send_idx < len(specs.sends):
                                 bloon_tracker_p1.enqueue_known_send(specs.sends[send_idx])
+
+            if match_logger.enabled and is_awake_tick:
+                if not match_logger.header_written:
+                    map_conf = 1.0 if explicit_map else float(map_guard.detected_score)
+                    lp = match_logger.write_header(
+                        router_path=router_or_ckpt_str,
+                        map_slug=map_profile.slug,
+                        map_confidence=map_conf,
+                        player_side=player_side,
+                        deterministic=deterministic,
+                        active_member=active_member_name,
+                        active_route=(v5_agent.active_route_label if (v5_agent is not None and v5_agent.is_router) else ""),
+                        mode=("practice" if tracker.practice_mode else "private"),
+                        control=control_label,
+                        arch=arch_short,
+                    )
+                    if lp is not None:
+                        print(f"[btdb_live] Match telemetry JSONL -> {lp}")
+                match_logger.log_tick(
+                    tick_idx=awake_tick_idx,
+                    elapsed_s=tracker.time_s,
+                    round_num=tracker.round_num,
+                    cash=tracker.cash,
+                    lives_p0=tracker.lives_p0,
+                    lives_p1=tracker.lives_p1,
+                    eco=tracker.eco,
+                    n_own_towers=len(tracker.towers),
+                    n_opp_towers=len(opp_towers),
+                    n_self_ai_bloons=len(self_ai_bloons),
+                    n_self_sent_bloons=len(self_sent_bloons),
+                    action_str=act_str,
+                    act_type=action_id,
+                    value_est=val_est,
+                    nn_ms=nn_ms,
+                    exec_ms=exec_ms,
+                    exec_ok=did_exec,
+                    rolled_back=(exec_rolled_back or reconcile_rolled_back),
+                    hover_nudged=hover_nudged,
+                    active_member=active_member_name,
+                )
+                awake_tick_idx += 1
 
             if map_guard.allow_live_clicks and rect.is_foreground:
                 urgent_defense = bool(
@@ -722,6 +802,7 @@ def main() -> None:
                 if tracker.lives_p0 <= 0 or (not tracker.practice_mode and tracker.lives_p1 <= 0):
                     zero_lives_steps += 1
                     if zero_lives_steps >= 12:
+                        exit_reason = "match_ended"
                         print(f"[btdb_live] Match ended cleanly (L={tracker.lives_p0}v{tracker.lives_p1} at R{tracker.round_num} T={tracker.time_s:.1f}s).")
                         break
                 else:
@@ -789,10 +870,13 @@ def main() -> None:
                     time.sleep(rem)
 
     except KillSwitchTriggered as e:
+        exit_reason = "kill_switch"
         print(f"\n[btdb_live] STOPPED SAFELY: {e}")
     except KeyboardInterrupt:
+        exit_reason = "keyboard_interrupt"
         print("\n[btdb_live] Stopped via Ctrl+C.")
     finally:
+        match_logger.close(exit_reason=exit_reason)
         source.close()
 
 

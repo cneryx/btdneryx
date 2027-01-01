@@ -211,30 +211,70 @@ def detect_player_side(frame_bgr: np.ndarray, practice_mode: Optional[bool] = No
     """
     Detect whether our player is on the LEFT or RIGHT side of the BTDB1 arena:
       - Practice Mode is always LEFT.
-      - In Private/Arena Battles, your tower-selection bar sits on YOUR side's bottom HUD
-        (left: u=0.20..0.38, v=0.83..0.92; right: u=0.62..0.80, v=0.83..0.92) while the opponent's
-        Bloon Send bar sits on the opposite side (or vice-versa). We compare colorful tower-card
-        yellow/gold border density + dark panel framing across the two bottom quadrants.
+      - In Private/Arena Battles, the Bloon Send bar (sky-blue `< / >` page arrows, green
+        Camo/Regen modifier toggles, and yellow/gold send buttons) sits on the OPPOSITE side
+        of the bottom HUD from your tower-selection bar:
+          * Left player  -> Bloon Send bar on bottom-RIGHT (`u=0.565..0.860`), Towers on bottom-LEFT.
+          * Right player -> Bloon Send bar on bottom-LEFT  (`u=0.135..0.440`), Towers on bottom-RIGHT.
     """
     if practice_mode is True:
         return "left"
-    h, w = frame_bgr.shape[:2]
-    y0, y1 = int(round(0.835 * h)), int(round(0.925 * h))
-    left_bar = frame_bgr[y0:y1, int(round(0.195 * w)) : int(round(0.375 * w))]
-    right_bar = frame_bgr[y0:y1, int(round(0.625 * w)) : int(round(0.805 * w))]
-    if left_bar.size == 0 or right_bar.size == 0:
+    if frame_bgr is None or frame_bgr.size == 0:
         return "left"
-    # The tower-slot bar has 3 bright blue/gold square cards with higher brightness & blue-channel energy
-    # than the dark brown/red Bloon Send bar (and when right-side, left_bar holds the bloon sends).
-    def _tower_bar_score(roi: np.ndarray) -> float:
-        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-        # Tower card background in BTDB1 is bright sky-blue (H ~ 92..120, S > 90, V > 130)
-        sky_blue = (hsv[:, :, 0] >= 90) & (hsv[:, :, 0] <= 125) & (hsv[:, :, 1] >= 80) & (hsv[:, :, 2] >= 120)
-        return float(np.mean(sky_blue))
+    h, w = frame_bgr.shape[:2]
+    if h < 40 or w < 80:
+        return "left"
 
-    s_left = _tower_bar_score(left_bar)
-    s_right = _tower_bar_score(right_bar)
-    if s_right > s_left + 0.04:
+    # 1. Sky-blue send-bar page arrows (`<` / `>`) stay visible from Pregame through late-game
+    arr_y0, arr_y1 = int(round(0.870 * h)), int(round(0.960 * h))
+    l_arr_a = frame_bgr[arr_y0:arr_y1, int(round(0.135 * w)) : int(round(0.165 * w))]
+    l_arr_b = frame_bgr[arr_y0:arr_y1, int(round(0.355 * w)) : int(round(0.385 * w))]
+    r_arr_a = frame_bgr[arr_y0:arr_y1, int(round(0.565 * w)) : int(round(0.595 * w))]
+    r_arr_b = frame_bgr[arr_y0:arr_y1, int(round(0.785 * w)) : int(round(0.815 * w))]
+
+    # 2. Green Camo/Regen modifier buttons next to the send bar
+    mod_y0, mod_y1 = int(round(0.840 * h)), int(round(0.980 * h))
+    l_mod = frame_bgr[mod_y0:mod_y1, int(round(0.380 * w)) : int(round(0.440 * w))]
+    r_mod = frame_bgr[mod_y0:mod_y1, int(round(0.810 * w)) : int(round(0.860 * w))]
+
+    # 3. Send-bar yellow/gold lock & button accents
+    snd_y0, snd_y1 = int(round(0.835 * h)), int(round(0.975 * h))
+    l_send = frame_bgr[snd_y0:snd_y1, int(round(0.140 * w)) : int(round(0.380 * w))]
+    r_send = frame_bgr[snd_y0:snd_y1, int(round(0.570 * w)) : int(round(0.810 * w))]
+
+    def _blue_arrow_score(roi_a: np.ndarray, roi_b: np.ndarray) -> float:
+        if roi_a.size == 0 or roi_b.size == 0:
+            return 0.0
+        roi = np.concatenate([roi_a, roi_b], axis=1)
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        m = (hsv[:, :, 0] >= 92) & (hsv[:, :, 0] <= 122) & (hsv[:, :, 1] >= 100) & (hsv[:, :, 2] >= 130)
+        return float(np.mean(m))
+
+    def _mod_green_score(roi: np.ndarray) -> float:
+        if roi.size == 0:
+            return 0.0
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        m = (hsv[:, :, 0] >= 35) & (hsv[:, :, 0] <= 85) & (hsv[:, :, 1] >= 90) & (hsv[:, :, 2] >= 90)
+        return float(np.mean(m))
+
+    def _send_yellow_score(roi: np.ndarray) -> float:
+        if roi.size == 0:
+            return 0.0
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        m = (hsv[:, :, 0] >= 15) & (hsv[:, :, 0] <= 35) & (hsv[:, :, 1] >= 130) & (hsv[:, :, 2] >= 150)
+        return float(np.mean(m))
+
+    send_left_score = (
+        2.0 * _blue_arrow_score(l_arr_a, l_arr_b)
+        + _mod_green_score(l_mod)
+        + 0.5 * _send_yellow_score(l_send)
+    )
+    send_right_score = (
+        2.0 * _blue_arrow_score(r_arr_a, r_arr_b)
+        + _mod_green_score(r_mod)
+        + 0.5 * _send_yellow_score(r_send)
+    )
+    if send_left_score > send_right_score + 0.08:
         return "right"
     return "left"
 

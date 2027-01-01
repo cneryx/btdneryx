@@ -118,6 +118,9 @@ $env:CUDA_VISIBLE_DEVICES=""
 
 ## 3. Post-Match Logging & Troubleshooting
 
+- **Structured per-match telemetry (JSONL):** Every live and advisor match automatically saves one compact JSONL file to `logs/live_matches/match_<utc>_<map>_<side>.jsonl` (override via `--log-match-dir <dir>` or disable with `--log-match-dir none`; disabled automatically during `--offline` runs).
+  - Each file contains a `header` (router, resolved map/confidence, side, sampling mode, sampled portfolio member), per-awake-tick telemetry (`round`, `cash`, `lives`, `eco`, bloon/tower counts, action, `value_est`, `nn_ms`, `exec_ms`, `rolled_back`, `hover_nudged`), and a `summary` footer (`total_ticks`, p50/p99 latency, rollback count, action histogram, final round/lives).
+  - Quick inspection after 10–20 human games: `.\.venv\Scripts\python.exe -c "import glob,json; [print(p, json.loads(open(p).readlines()[-1])) for p in sorted(glob.glob('logs/live_matches/match_*.jsonl'))]"`
 - **Every live match log** saved via `--log-file logs/live_matches/...log` records:
   - Router path, active route (`offside` / `<map>` / `multimap`), sampled ensemble member (`main_s16_search_v4` / `main_s17_search_v5` / `main_s18_search_v6` / `main_s19_search_v7` / `main_c11`), and sampling mode (`STOCHASTIC(T=1.0)`).
   - Step-by-step round, timer, `$cash`, `Eco`, `Lives`, tower counts, decoded action, critic `V` estimate, `[EXEC]` confirmation, and `(ocr+vis+nn ms)` breakdown.
