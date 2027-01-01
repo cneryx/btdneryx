@@ -1,0 +1,1587 @@
+{
+  "timestamp_utc": "2027-01-01T05:12:54Z",
+  "target": "checkpoints_phase2_ab/arm_b_search/latest.pt",
+  "device": "cpu",
+  "wall_s": 21.19,
+  "all_passed": true,
+  "gate1_cold_oracle_summary": {
+    "maps_tested": 66,
+    "passed": true,
+    "nan_count": 0,
+    "zero_valid_pools": 0,
+    "oracle_load_ms": {
+      "count": 66,
+      "min_ms": 15.3894,
+      "mean_ms": 18.6307,
+      "p50_ms": 18.0976,
+      "p95_ms": 22.9375,
+      "p99_ms": 23.265,
+      "max_ms": 23.3522
+    },
+    "map_summary_ms": {
+      "count": 66,
+      "min_ms": 2.0898,
+      "mean_ms": 2.6663,
+      "p50_ms": 2.5247,
+      "p95_ms": 3.5517,
+      "p99_ms": 3.8922,
+      "max_ms": 3.9117
+    },
+    "combined_cold_load_ms": {
+      "count": 66,
+      "min_ms": 17.4919,
+      "mean_ms": 21.2971,
+      "p50_ms": 20.6445,
+      "p95_ms": 26.4017,
+      "p99_ms": 27.0298,
+      "max_ms": 27.0788
+    },
+    "per_map": {
+      "a_game": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 23.352,
+        "map_summary_ms": 3.494,
+        "combined_ms": 26.847,
+        "valid_dart": 128,
+        "valid_farm": 97,
+        "valid_ace": 128,
+        "map_summary_l2": 5.7545,
+        "finite": true
+      },
+      "area_52": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 22.385,
+        "map_summary_ms": 2.888,
+        "combined_ms": 25.274,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 6.2766,
+        "finite": true
+      },
+      "baggage_claim": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 21.928,
+        "map_summary_ms": 3.208,
+        "combined_ms": 25.136,
+        "valid_dart": 128,
+        "valid_farm": 123,
+        "valid_ace": 128,
+        "map_summary_l2": 4.7814,
+        "finite": true
+      },
+      "battle_park": {
+        "partition": "HELD_OUT_BP",
+        "oracle_load_ms": 21.721,
+        "map_summary_ms": 3.253,
+        "combined_ms": 24.974,
+        "valid_dart": 128,
+        "valid_farm": 65,
+        "valid_ace": 114,
+        "map_summary_l2": 5.1489,
+        "finite": true
+      },
+      "battle_river": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 21.323,
+        "map_summary_ms": 3.06,
+        "combined_ms": 24.383,
+        "valid_dart": 128,
+        "valid_farm": 32,
+        "valid_ace": 83,
+        "map_summary_l2": 5.068,
+        "finite": true
+      },
+      "battle_sands": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 23.218,
+        "map_summary_ms": 3.56,
+        "combined_ms": 26.778,
+        "valid_dart": 128,
+        "valid_farm": 113,
+        "valid_ace": 128,
+        "map_summary_l2": 5.0002,
+        "finite": true
+      },
+      "blastapopoulos": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 23.122,
+        "map_summary_ms": 3.882,
+        "combined_ms": 27.003,
+        "valid_dart": 128,
+        "valid_farm": 122,
+        "valid_ace": 128,
+        "map_summary_l2": 5.6518,
+        "finite": true
+      },
+      "bloon_circles": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 23.167,
+        "map_summary_ms": 3.912,
+        "combined_ms": 27.079,
+        "valid_dart": 128,
+        "valid_farm": 101,
+        "valid_ace": 128,
+        "map_summary_l2": 6.0437,
+        "finite": true
+      },
+      "bloonarius": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 17.879,
+        "map_summary_ms": 2.425,
+        "combined_ms": 20.303,
+        "valid_dart": 128,
+        "valid_farm": 108,
+        "valid_ace": 128,
+        "map_summary_l2": 5.4608,
+        "finite": true
+      },
+      "bottomless_pit": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 17.425,
+        "map_summary_ms": 2.448,
+        "combined_ms": 19.873,
+        "valid_dart": 128,
+        "valid_farm": 51,
+        "valid_ace": 114,
+        "map_summary_l2": 5.3649,
+        "finite": true
+      },
+      "cards": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 17.698,
+        "map_summary_ms": 2.875,
+        "combined_ms": 20.573,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.1886,
+        "finite": true
+      },
+      "celtic_knot": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 19.196,
+        "map_summary_ms": 2.287,
+        "combined_ms": 21.483,
+        "valid_dart": 128,
+        "valid_farm": 45,
+        "valid_ace": 84,
+        "map_summary_l2": 5.3364,
+        "finite": true
+      },
+      "circuit_board": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 16.888,
+        "map_summary_ms": 2.25,
+        "combined_ms": 19.138,
+        "valid_dart": 128,
+        "valid_farm": 115,
+        "valid_ace": 128,
+        "map_summary_l2": 4.7512,
+        "finite": true
+      },
+      "concrete_alley": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 16.713,
+        "map_summary_ms": 2.307,
+        "combined_ms": 19.02,
+        "valid_dart": 118,
+        "valid_farm": 55,
+        "valid_ace": 89,
+        "map_summary_l2": 4.9074,
+        "finite": true
+      },
+      "dreadbloon": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 17.242,
+        "map_summary_ms": 2.481,
+        "combined_ms": 19.723,
+        "valid_dart": 128,
+        "valid_farm": 120,
+        "valid_ace": 128,
+        "map_summary_l2": 5.0093,
+        "finite": true
+      },
+      "dungeon": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 17.353,
+        "map_summary_ms": 2.179,
+        "combined_ms": 19.532,
+        "valid_dart": 128,
+        "valid_farm": 113,
+        "valid_ace": 128,
+        "map_summary_l2": 5.0706,
+        "finite": true
+      },
+      "farmyard": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 17.909,
+        "map_summary_ms": 2.263,
+        "combined_ms": 20.172,
+        "valid_dart": 128,
+        "valid_farm": 57,
+        "valid_ace": 94,
+        "map_summary_l2": 5.2167,
+        "finite": true
+      },
+      "frozen_river": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 17.62,
+        "map_summary_ms": 2.467,
+        "combined_ms": 20.087,
+        "valid_dart": 128,
+        "valid_farm": 64,
+        "valid_ace": 121,
+        "map_summary_l2": 5.0044,
+        "finite": true
+      },
+      "ghostly_coast": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 15.951,
+        "map_summary_ms": 2.568,
+        "combined_ms": 18.52,
+        "valid_dart": 128,
+        "valid_farm": 108,
+        "valid_ace": 128,
+        "map_summary_l2": 5.6411,
+        "finite": true
+      },
+      "glacier_melt": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 16.536,
+        "map_summary_ms": 2.663,
+        "combined_ms": 19.199,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.0979,
+        "finite": true
+      },
+      "hot_tub": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 19.162,
+        "map_summary_ms": 2.241,
+        "combined_ms": 21.403,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.559,
+        "finite": true
+      },
+      "hydro_dam": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 18.262,
+        "map_summary_ms": 2.964,
+        "combined_ms": 21.225,
+        "valid_dart": 69,
+        "valid_farm": 42,
+        "valid_ace": 46,
+        "map_summary_l2": 3.8749,
+        "finite": true
+      },
+      "ice_flow": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 21.55,
+        "map_summary_ms": 2.322,
+        "combined_ms": 23.871,
+        "valid_dart": 53,
+        "valid_farm": 37,
+        "valid_ace": 33,
+        "map_summary_l2": 4.3802,
+        "finite": true
+      },
+      "in_ruins": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 16.844,
+        "map_summary_ms": 2.166,
+        "combined_ms": 19.01,
+        "valid_dart": 91,
+        "valid_farm": 5,
+        "valid_ace": 39,
+        "map_summary_l2": 4.8864,
+        "finite": true
+      },
+      "indoor_pools": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 16.582,
+        "map_summary_ms": 2.478,
+        "combined_ms": 19.06,
+        "valid_dart": 128,
+        "valid_farm": 82,
+        "valid_ace": 101,
+        "map_summary_l2": 5.6824,
+        "finite": true
+      },
+      "industrial_zone": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 16.221,
+        "map_summary_ms": 2.879,
+        "combined_ms": 19.1,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.0538,
+        "finite": true
+      },
+      "ink_blot": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 17.747,
+        "map_summary_ms": 2.21,
+        "combined_ms": 19.957,
+        "valid_dart": 128,
+        "valid_farm": 99,
+        "valid_ace": 128,
+        "map_summary_l2": 5.9211,
+        "finite": true
+      },
+      "inlets": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 16.23,
+        "map_summary_ms": 2.235,
+        "combined_ms": 18.465,
+        "valid_dart": 95,
+        "valid_farm": 52,
+        "valid_ace": 60,
+        "map_summary_l2": 5.0076,
+        "finite": true
+      },
+      "interchange": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 16.664,
+        "map_summary_ms": 2.201,
+        "combined_ms": 18.865,
+        "valid_dart": 128,
+        "valid_farm": 94,
+        "valid_ace": 128,
+        "map_summary_l2": 5.4563,
+        "finite": true
+      },
+      "leaky_pipes": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 16.751,
+        "map_summary_ms": 2.249,
+        "combined_ms": 19.001,
+        "valid_dart": 128,
+        "valid_farm": 113,
+        "valid_ace": 128,
+        "map_summary_l2": 4.7873,
+        "finite": true
+      },
+      "lily_pads": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 16.652,
+        "map_summary_ms": 2.101,
+        "combined_ms": 18.753,
+        "valid_dart": 117,
+        "valid_farm": 48,
+        "valid_ace": 73,
+        "map_summary_l2": 5.4534,
+        "finite": true
+      },
+      "marsh": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 15.775,
+        "map_summary_ms": 2.178,
+        "combined_ms": 17.953,
+        "valid_dart": 106,
+        "valid_farm": 33,
+        "valid_ace": 69,
+        "map_summary_l2": 5.5509,
+        "finite": true
+      },
+      "mayan_temple": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 16.597,
+        "map_summary_ms": 2.138,
+        "combined_ms": 18.735,
+        "valid_dart": 128,
+        "valid_farm": 37,
+        "valid_ace": 96,
+        "map_summary_l2": 5.3361,
+        "finite": true
+      },
+      "mine": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 16.088,
+        "map_summary_ms": 2.09,
+        "combined_ms": 18.178,
+        "valid_dart": 128,
+        "valid_farm": 87,
+        "valid_ace": 128,
+        "map_summary_l2": 5.5627,
+        "finite": true
+      },
+      "mondrian": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 15.915,
+        "map_summary_ms": 2.101,
+        "combined_ms": 18.016,
+        "valid_dart": 128,
+        "valid_farm": 67,
+        "valid_ace": 128,
+        "map_summary_l2": 6.305,
+        "finite": true
+      },
+      "moon_landing": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 17.933,
+        "map_summary_ms": 2.095,
+        "combined_ms": 20.028,
+        "valid_dart": 128,
+        "valid_farm": 85,
+        "valid_ace": 128,
+        "map_summary_l2": 5.7245,
+        "finite": true
+      },
+      "mountain_pass": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 15.389,
+        "map_summary_ms": 2.102,
+        "combined_ms": 17.492,
+        "valid_dart": 93,
+        "valid_farm": 36,
+        "valid_ace": 55,
+        "map_summary_l2": 4.6835,
+        "finite": true
+      },
+      "off_piste": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 15.735,
+        "map_summary_ms": 2.165,
+        "combined_ms": 17.9,
+        "valid_dart": 128,
+        "valid_farm": 54,
+        "valid_ace": 95,
+        "map_summary_l2": 5.3926,
+        "finite": true
+      },
+      "offside": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 15.76,
+        "map_summary_ms": 2.122,
+        "combined_ms": 17.882,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.0158,
+        "finite": true
+      },
+      "park": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 15.916,
+        "map_summary_ms": 2.137,
+        "combined_ms": 18.053,
+        "valid_dart": 128,
+        "valid_farm": 101,
+        "valid_ace": 128,
+        "map_summary_l2": 4.7867,
+        "finite": true
+      },
+      "patch": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 16.166,
+        "map_summary_ms": 2.162,
+        "combined_ms": 18.328,
+        "valid_dart": 128,
+        "valid_farm": 59,
+        "valid_ace": 98,
+        "map_summary_l2": 4.8001,
+        "finite": true
+      },
+      "pinball_wizard": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 15.629,
+        "map_summary_ms": 2.203,
+        "combined_ms": 17.832,
+        "valid_dart": 128,
+        "valid_farm": 51,
+        "valid_ace": 93,
+        "map_summary_l2": 5.0665,
+        "finite": true
+      },
+      "race_track": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 16.011,
+        "map_summary_ms": 2.145,
+        "combined_ms": 18.156,
+        "valid_dart": 128,
+        "valid_farm": 36,
+        "valid_ace": 74,
+        "map_summary_l2": 4.7555,
+        "finite": true
+      },
+      "riverside": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 17.636,
+        "map_summary_ms": 2.767,
+        "combined_ms": 20.403,
+        "valid_dart": 128,
+        "valid_farm": 47,
+        "valid_ace": 95,
+        "map_summary_l2": 5.2198,
+        "finite": true
+      },
+      "roadblock": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 20.174,
+        "map_summary_ms": 2.967,
+        "combined_ms": 23.142,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.6973,
+        "finite": true
+      },
+      "shallow_river": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 20.495,
+        "map_summary_ms": 2.805,
+        "combined_ms": 23.3,
+        "valid_dart": 128,
+        "valid_farm": 68,
+        "valid_ace": 111,
+        "map_summary_l2": 5.8942,
+        "finite": true
+      },
+      "shapes": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 19.235,
+        "map_summary_ms": 3.282,
+        "combined_ms": 22.517,
+        "valid_dart": 128,
+        "valid_farm": 82,
+        "valid_ace": 128,
+        "map_summary_l2": 5.7698,
+        "finite": true
+      },
+      "shipwreck": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 19.451,
+        "map_summary_ms": 2.847,
+        "combined_ms": 22.299,
+        "valid_dart": 35,
+        "valid_farm": 25,
+        "valid_ace": 63,
+        "map_summary_l2": 4.2819,
+        "finite": true
+      },
+      "shipyard": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 20.947,
+        "map_summary_ms": 2.952,
+        "combined_ms": 23.899,
+        "valid_dart": 128,
+        "valid_farm": 46,
+        "valid_ace": 119,
+        "map_summary_l2": 4.8496,
+        "finite": true
+      },
+      "snowfall": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 20.458,
+        "map_summary_ms": 2.75,
+        "combined_ms": 23.208,
+        "valid_dart": 128,
+        "valid_farm": 109,
+        "valid_ace": 128,
+        "map_summary_l2": 4.8514,
+        "finite": true
+      },
+      "snowy_castle": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 19.737,
+        "map_summary_ms": 3.387,
+        "combined_ms": 23.124,
+        "valid_dart": 128,
+        "valid_farm": 37,
+        "valid_ace": 77,
+        "map_summary_l2": 4.6882,
+        "finite": true
+      },
+      "space_station": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 19.793,
+        "map_summary_ms": 3.344,
+        "combined_ms": 23.137,
+        "valid_dart": 116,
+        "valid_farm": 61,
+        "valid_ace": 91,
+        "map_summary_l2": 4.4576,
+        "finite": true
+      },
+      "sprinkler": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 21.483,
+        "map_summary_ms": 3.528,
+        "combined_ms": 25.011,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.233,
+        "finite": true
+      },
+      "super_monkey_lane": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 18.587,
+        "map_summary_ms": 2.817,
+        "combined_ms": 21.403,
+        "valid_dart": 128,
+        "valid_farm": 80,
+        "valid_ace": 126,
+        "map_summary_l2": 4.5394,
+        "finite": true
+      },
+      "swamp": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 17.237,
+        "map_summary_ms": 2.332,
+        "combined_ms": 19.569,
+        "valid_dart": 128,
+        "valid_farm": 62,
+        "valid_ace": 107,
+        "map_summary_l2": 4.7134,
+        "finite": true
+      },
+      "swan_lake": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 20.447,
+        "map_summary_ms": 2.992,
+        "combined_ms": 23.439,
+        "valid_dart": 128,
+        "valid_farm": 55,
+        "valid_ace": 110,
+        "map_summary_l2": 4.4898,
+        "finite": true
+      },
+      "temple": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 20.808,
+        "map_summary_ms": 2.82,
+        "combined_ms": 23.628,
+        "valid_dart": 128,
+        "valid_farm": 102,
+        "valid_ace": 128,
+        "map_summary_l2": 4.6033,
+        "finite": true
+      },
+      "the_rift": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 18.601,
+        "map_summary_ms": 2.115,
+        "combined_ms": 20.716,
+        "valid_dart": 128,
+        "valid_farm": 128,
+        "valid_ace": 128,
+        "map_summary_l2": 5.3442,
+        "finite": true
+      },
+      "treasure_hunt": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 18.618,
+        "map_summary_ms": 2.692,
+        "combined_ms": 21.31,
+        "valid_dart": 71,
+        "valid_farm": 38,
+        "valid_ace": 38,
+        "map_summary_l2": 4.5104,
+        "finite": true
+      },
+      "vortex": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 19.387,
+        "map_summary_ms": 3.57,
+        "combined_ms": 22.957,
+        "valid_dart": 128,
+        "valid_farm": 62,
+        "valid_ace": 126,
+        "map_summary_l2": 5.7242,
+        "finite": true
+      },
+      "water_hazard": {
+        "partition": "TRAIN_R14",
+        "oracle_load_ms": 20.152,
+        "map_summary_ms": 2.89,
+        "combined_ms": 23.043,
+        "valid_dart": 128,
+        "valid_farm": 112,
+        "valid_ace": 128,
+        "map_summary_l2": 4.5809,
+        "finite": true
+      },
+      "wattle_resorts": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 20.39,
+        "map_summary_ms": 3.431,
+        "combined_ms": 23.821,
+        "valid_dart": 128,
+        "valid_farm": 96,
+        "valid_ace": 128,
+        "map_summary_l2": 4.6984,
+        "finite": true
+      },
+      "wizard_s_keep": {
+        "partition": "HELD_OUT_EXTENDED",
+        "oracle_load_ms": 19.434,
+        "map_summary_ms": 2.928,
+        "combined_ms": 22.363,
+        "valid_dart": 61,
+        "valid_farm": 34,
+        "valid_ace": 45,
+        "map_summary_l2": 5.6737,
+        "finite": true
+      },
+      "yellow_brick_road": {
+        "partition": "POOL_RESERVE",
+        "oracle_load_ms": 21.562,
+        "map_summary_ms": 3.131,
+        "combined_ms": 24.693,
+        "valid_dart": 128,
+        "valid_farm": 125,
+        "valid_ace": 128,
+        "map_summary_l2": 4.6806,
+        "finite": true
+      },
+      "yin_yang": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 20.413,
+        "map_summary_ms": 2.116,
+        "combined_ms": 22.529,
+        "valid_dart": 128,
+        "valid_farm": 93,
+        "valid_ace": 126,
+        "map_summary_l2": 4.7641,
+        "finite": true
+      },
+      "zen_garden": {
+        "partition": "HELD_OUT_OOD9",
+        "oracle_load_ms": 20.375,
+        "map_summary_ms": 3.359,
+        "combined_ms": 23.735,
+        "valid_dart": 128,
+        "valid_farm": 108,
+        "valid_ace": 128,
+        "map_summary_l2": 4.9654,
+        "finite": true
+      }
+    }
+  },
+  "gate2_agent_66map_bench": {
+    "maps_tested": 66,
+    "ticks_per_map": 10,
+    "total_ticks": 660,
+    "budget_ms": 300.0,
+    "over_budget_ticks": 0,
+    "headroom_vs_budget_x": 46.14,
+    "passed": true,
+    "crash_count": 0,
+    "nan_count": 0,
+    "illegal_count": 0,
+    "oob_count": 0,
+    "map_summary_dim": 48,
+    "members_exercised": {
+      "latest": 66
+    },
+    "set_map_ms": {
+      "count": 66,
+      "min_ms": 21.0298,
+      "mean_ms": 24.7253,
+      "p50_ms": 24.7324,
+      "p95_ms": 26.5818,
+      "p99_ms": 27.1583,
+      "max_ms": 27.471
+    },
+    "tick_latency_ms": {
+      "count": 660,
+      "min_ms": 2.7995,
+      "mean_ms": 4.7551,
+      "p50_ms": 4.6296,
+      "p95_ms": 6.1034,
+      "p99_ms": 6.5018,
+      "max_ms": 8.0617
+    },
+    "rss_mb": 597.56,
+    "peak_rss_mb": 611.57,
+    "top_actions": [
+      [
+        "UpgradeP2",
+        214
+      ],
+      [
+        "PlaceDart",
+        116
+      ],
+      [
+        "SendSpacedPinks",
+        73
+      ],
+      [
+        "PlaceFarm",
+        66
+      ],
+      [
+        "UpgradeP1",
+        64
+      ],
+      [
+        "SetTargetStrong",
+        62
+      ],
+      [
+        "Wait1",
+        39
+      ],
+      [
+        "Sell",
+        25
+      ],
+      [
+        "SendSpacedLeads",
+        1
+      ]
+    ],
+    "per_map": {
+      "a_game": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 25.888,
+        "tick_p50_ms": 5.111,
+        "tick_max_ms": 5.822,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c51](320,414)"
+      },
+      "area_52": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 24.637,
+        "tick_p50_ms": 4.959,
+        "tick_max_ms": 6.341,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c5](376,442)"
+      },
+      "baggage_claim": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 25.572,
+        "tick_p50_ms": 5.554,
+        "tick_max_ms": 6.279,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c21](240,298)"
+      },
+      "battle_park": {
+        "partition": "HELD_OUT_BP",
+        "active_member": "latest",
+        "set_map_ms": 25.66,
+        "tick_p50_ms": 4.667,
+        "tick_max_ms": 6.001,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c33](304,462)"
+      },
+      "battle_river": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 25.519,
+        "tick_p50_ms": 5.645,
+        "tick_max_ms": 6.935,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c30](232,438)"
+      },
+      "battle_sands": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 26.061,
+        "tick_p50_ms": 5.658,
+        "tick_max_ms": 8.062,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c49](384,434)"
+      },
+      "blastapopoulos": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.404,
+        "tick_p50_ms": 4.891,
+        "tick_max_ms": 5.775,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c88](368,442)"
+      },
+      "bloon_circles": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 24.87,
+        "tick_p50_ms": 4.535,
+        "tick_max_ms": 5.59,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c4](376,426)"
+      },
+      "bloonarius": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.68,
+        "tick_p50_ms": 4.464,
+        "tick_max_ms": 4.85,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c38](304,434)"
+      },
+      "bottomless_pit": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 25.395,
+        "tick_p50_ms": 4.687,
+        "tick_max_ms": 5.647,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c26](304,442)"
+      },
+      "cards": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 23.391,
+        "tick_p50_ms": 4.474,
+        "tick_max_ms": 5.559,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c90](376,434)"
+      },
+      "celtic_knot": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 24.422,
+        "tick_p50_ms": 4.462,
+        "tick_max_ms": 5.682,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c66](64,438)"
+      },
+      "circuit_board": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 25.039,
+        "tick_p50_ms": 4.931,
+        "tick_max_ms": 6.059,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c21](304,442)"
+      },
+      "concrete_alley": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 24.386,
+        "tick_p50_ms": 4.498,
+        "tick_max_ms": 5.17,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c36](280,434)"
+      },
+      "dreadbloon": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 21.863,
+        "tick_p50_ms": 4.571,
+        "tick_max_ms": 4.889,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c12](248,434)"
+      },
+      "dungeon": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 23.506,
+        "tick_p50_ms": 4.642,
+        "tick_max_ms": 5.527,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c0](48,306)"
+      },
+      "farmyard": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 23.989,
+        "tick_p50_ms": 4.685,
+        "tick_max_ms": 5.487,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c33](320,418)"
+      },
+      "frozen_river": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.708,
+        "tick_p50_ms": 4.491,
+        "tick_max_ms": 5.274,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c38](304,402)"
+      },
+      "ghostly_coast": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.294,
+        "tick_p50_ms": 4.517,
+        "tick_max_ms": 5.294,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c27](88,362)"
+      },
+      "glacier_melt": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 26.99,
+        "tick_p50_ms": 5.738,
+        "tick_max_ms": 6.5,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c39](304,442)"
+      },
+      "hot_tub": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.929,
+        "tick_p50_ms": 4.799,
+        "tick_max_ms": 6.755,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c21](272,442)"
+      },
+      "hydro_dam": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 24.766,
+        "tick_p50_ms": 3.582,
+        "tick_max_ms": 5.632,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c8](240,438)"
+      },
+      "ice_flow": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 23.876,
+        "tick_p50_ms": 4.201,
+        "tick_max_ms": 5.062,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c40](394,598)"
+      },
+      "in_ruins": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 25.84,
+        "tick_p50_ms": 5.661,
+        "tick_max_ms": 6.291,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c3](326,482)"
+      },
+      "indoor_pools": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 24.724,
+        "tick_p50_ms": 4.746,
+        "tick_max_ms": 6.103,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c70](400,606)"
+      },
+      "industrial_zone": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.62,
+        "tick_p50_ms": 4.33,
+        "tick_max_ms": 5.032,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c21](312,410)"
+      },
+      "ink_blot": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 24.926,
+        "tick_p50_ms": 4.863,
+        "tick_max_ms": 5.753,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c42](376,598)"
+      },
+      "inlets": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 23.641,
+        "tick_p50_ms": 4.739,
+        "tick_max_ms": 5.88,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c26](274,442)"
+      },
+      "interchange": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 23.452,
+        "tick_p50_ms": 4.313,
+        "tick_max_ms": 4.742,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c85](344,594)"
+      },
+      "leaky_pipes": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 23.465,
+        "tick_p50_ms": 4.615,
+        "tick_max_ms": 6.089,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c66](312,426)"
+      },
+      "lily_pads": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 25.677,
+        "tick_p50_ms": 5.264,
+        "tick_max_ms": 6.244,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c68](72,274)"
+      },
+      "marsh": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 23.988,
+        "tick_p50_ms": 4.852,
+        "tick_max_ms": 5.887,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c3](320,458)"
+      },
+      "mayan_temple": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 26.473,
+        "tick_p50_ms": 5.881,
+        "tick_max_ms": 7.309,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c62](328,434)"
+      },
+      "mine": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 26.709,
+        "tick_p50_ms": 4.531,
+        "tick_max_ms": 6.274,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c109](320,418)"
+      },
+      "mondrian": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 25.496,
+        "tick_p50_ms": 4.748,
+        "tick_max_ms": 5.256,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c109](384,594)"
+      },
+      "moon_landing": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 26.18,
+        "tick_p50_ms": 5.47,
+        "tick_max_ms": 6.231,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c85](288,450)"
+      },
+      "mountain_pass": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 25.321,
+        "tick_p50_ms": 4.675,
+        "tick_max_ms": 6.148,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c6](326,434)"
+      },
+      "off_piste": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 24.977,
+        "tick_p50_ms": 4.937,
+        "tick_max_ms": 5.994,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c21](368,426)"
+      },
+      "offside": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 25.187,
+        "tick_p50_ms": 5.153,
+        "tick_max_ms": 6.579,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c0](224,310)"
+      },
+      "park": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 27.471,
+        "tick_p50_ms": 5.694,
+        "tick_max_ms": 6.401,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c38](296,434)"
+      },
+      "patch": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 26.43,
+        "tick_p50_ms": 4.894,
+        "tick_max_ms": 6.415,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c9](296,418)"
+      },
+      "pinball_wizard": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 25.045,
+        "tick_p50_ms": 5.496,
+        "tick_max_ms": 6.935,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c24](304,450)"
+      },
+      "race_track": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 26.618,
+        "tick_p50_ms": 5.318,
+        "tick_max_ms": 6.037,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c38](296,434)"
+      },
+      "riverside": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.056,
+        "tick_p50_ms": 4.531,
+        "tick_max_ms": 4.98,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c20](304,458)"
+      },
+      "roadblock": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 24.219,
+        "tick_p50_ms": 4.571,
+        "tick_max_ms": 5.523,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c63](288,442)"
+      },
+      "shallow_river": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.221,
+        "tick_p50_ms": 4.281,
+        "tick_max_ms": 4.626,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c116](432,450)"
+      },
+      "shapes": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.877,
+        "tick_p50_ms": 4.881,
+        "tick_max_ms": 5.834,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c63](336,434)"
+      },
+      "shipwreck": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 25.306,
+        "tick_p50_ms": 4.209,
+        "tick_max_ms": 4.625,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c5](282,474)"
+      },
+      "shipyard": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 26.122,
+        "tick_p50_ms": 4.219,
+        "tick_max_ms": 6.288,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c27](232,434)"
+      },
+      "snowfall": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.117,
+        "tick_p50_ms": 4.64,
+        "tick_max_ms": 5.66,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c48](216,290)"
+      },
+      "snowy_castle": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 23.085,
+        "tick_p50_ms": 5.785,
+        "tick_max_ms": 6.04,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c39](232,294)"
+      },
+      "space_station": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 24.494,
+        "tick_p50_ms": 4.444,
+        "tick_max_ms": 4.762,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c104](408,434)"
+      },
+      "sprinkler": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 25.804,
+        "tick_p50_ms": 4.574,
+        "tick_max_ms": 6.488,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c74](232,434)"
+      },
+      "super_monkey_lane": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 25.073,
+        "tick_p50_ms": 4.661,
+        "tick_max_ms": 5.906,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c0](344,442)"
+      },
+      "swamp": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 23.735,
+        "tick_p50_ms": 4.415,
+        "tick_max_ms": 4.747,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c69](392,434)"
+      },
+      "swan_lake": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 24.74,
+        "tick_p50_ms": 3.856,
+        "tick_max_ms": 5.842,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c114](400,594)"
+      },
+      "temple": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 23.775,
+        "tick_p50_ms": 4.533,
+        "tick_max_ms": 4.965,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c24](320,442)"
+      },
+      "the_rift": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 23.368,
+        "tick_p50_ms": 4.47,
+        "tick_max_ms": 5.219,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c96](400,442)"
+      },
+      "treasure_hunt": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 25.008,
+        "tick_p50_ms": 4.993,
+        "tick_max_ms": 6.31,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c41](314,482)"
+      },
+      "vortex": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 23.628,
+        "tick_p50_ms": 4.446,
+        "tick_max_ms": 5.177,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c53](392,434)"
+      },
+      "water_hazard": {
+        "partition": "TRAIN_R14",
+        "active_member": "latest",
+        "set_map_ms": 21.03,
+        "tick_p50_ms": 4.566,
+        "tick_max_ms": 5.017,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c71](226,298)"
+      },
+      "wattle_resorts": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 22.219,
+        "tick_p50_ms": 4.513,
+        "tick_max_ms": 5.031,
+        "towers_placed": 3,
+        "passed": true,
+        "first_action": "PlaceDart[c30](264,442)"
+      },
+      "wizard_s_keep": {
+        "partition": "HELD_OUT_EXTENDED",
+        "active_member": "latest",
+        "set_map_ms": 25.796,
+        "tick_p50_ms": 4.383,
+        "tick_max_ms": 6.1,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c41](322,598)"
+      },
+      "yellow_brick_road": {
+        "partition": "POOL_RESERVE",
+        "active_member": "latest",
+        "set_map_ms": 23.868,
+        "tick_p50_ms": 4.447,
+        "tick_max_ms": 5.592,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c60](32,278)"
+      },
+      "yin_yang": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 23.734,
+        "tick_p50_ms": 4.595,
+        "tick_max_ms": 5.206,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c79](410,438)"
+      },
+      "zen_garden": {
+        "partition": "HELD_OUT_OOD9",
+        "active_member": "latest",
+        "set_map_ms": 24.511,
+        "tick_p50_ms": 4.853,
+        "tick_max_ms": 5.968,
+        "towers_placed": 2,
+        "passed": true,
+        "first_action": "PlaceDart[c43](296,446)"
+      }
+    }
+  },
+  "gate3_52action_decode": {
+    "maps_tested": 66,
+    "action_types_covered": 52,
+    "action_types_total": 52,
+    "missing_action_types": [],
+    "plan_types_exercised": [
+      "ability_gz",
+      "ability_smfc",
+      "bloon_boost",
+      "collect_bank",
+      "cycle_ace",
+      "noop",
+      "place",
+      "sell",
+      "send",
+      "spikes",
+      "toggle_target",
+      "tower_boost",
+      "upgrade"
+    ],
+    "total_action_decodes": 3498,
+    "total_oracle_candidates_checked": 20327,
+    "total_executor_clicks_verified": 10162,
+    "playfield_bounds": "[0, 800]x[0, 600]",
+    "canonical_bounds": "[0, 480]x[0, 640]",
+    "crash_count": 0,
+    "oob_click_count": 0,
+    "oob_canonical_count": 0,
+    "nan_count": 0,
+    "passed": true,
+    "notes": []
+  },
+  "gate4_offline_dry_run": {
+    "passed": true,
+    "returncode": 0,
+    "wall_ms": 2942.36,
+    "auto_detected_map": "Offside",
+    "action": "PlaceDart[c0](224,310)",
+    "value_est": 0.723,
+    "stderr_tail": []
+  },
+  "gate5_rust_btdb_env_parity": {
+    "maps_tested": 5,
+    "total_awake_steps": 600,
+    "max_abs_diff": 0.0,
+    "tol": 1e-05,
+    "illegal_actions": 0,
+    "argmax_match_pct": 100.0,
+    "per_map": {
+      "offside": {
+        "awake_steps": 120,
+        "max_abs_diff": 0.0,
+        "illegal_actions": 0,
+        "argmax_match_pct": 100.0
+      },
+      "bloon_circles": {
+        "awake_steps": 120,
+        "max_abs_diff": 0.0,
+        "illegal_actions": 0,
+        "argmax_match_pct": 100.0
+      },
+      "battle_park": {
+        "awake_steps": 120,
+        "max_abs_diff": 0.0,
+        "illegal_actions": 0,
+        "argmax_match_pct": 100.0
+      },
+      "battle_river": {
+        "awake_steps": 120,
+        "max_abs_diff": 0.0,
+        "illegal_actions": 0,
+        "argmax_match_pct": 100.0
+      },
+      "a_game": {
+        "awake_steps": 120,
+        "max_abs_diff": 0.0,
+        "illegal_actions": 0,
+        "argmax_match_pct": 100.0
+      }
+    },
+    "passed": true
+  }
+}
