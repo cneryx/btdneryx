@@ -1241,15 +1241,21 @@ def load_deploy_router_spec(
     base_dirs = (PROJECT_ROOT, jp.parent, Path.cwd())
     route_entries: Dict[str, List[Tuple[str, Path, float]]] = {}
     route_metas: Dict[str, Dict[str, Any]] = {}
-    for r_key in ("offside", "default"):
-        r_node = routes_raw[r_key]
+    ordered_keys = ["offside", "default"] + [
+        str(k) for k in routes_raw.keys() if str(k) not in ("offside", "default")
+    ]
+    for raw_key in ordered_keys:
+        r_node = routes_raw[raw_key]
+        if not isinstance(r_node, Mapping):
+            raise ValueError(f"Router JSON {jp} route {raw_key!r} must be a mapping")
+        r_key = raw_key if raw_key in ("offside", "default") else _normalize_map_slug(raw_key)
         entries, r_dm = _parse_route_entries_from_node(
-            r_node, base_dirs, src_desc=f"{jp}[routes.{r_key}]"
+            r_node, base_dirs, src_desc=f"{jp}[routes.{raw_key}]"
         )
         route_entries[r_key] = entries
         route_metas[r_key] = {
             "route_name": r_key,
-            "label": str(r_node.get("label") or ("offside" if r_key == "offside" else "multimap")),
+            "label": str(r_node.get("label") or ("multimap" if r_key == "default" else r_key)),
             "bundle_path": r_node.get("bundle_path"),
             "deploy_minimax": r_dm,
         }
@@ -1512,9 +1518,11 @@ class V5LiveAgent:
 
     @property
     def active_route_label(self) -> str:
-        """Human-readable active route label (`offside` vs `multimap` for routers; `ensemble`/`single` otherwise)."""
+        """Human-readable active route label (`offside` / exact map slug vs `multimap` for routers; `ensemble`/`single` otherwise)."""
         if self.is_router:
-            return "offside" if self.active_route == "offside" else "multimap"
+            if self.active_route == "default" or not self.active_route:
+                return "multimap"
+            return str(self.active_route)
         return "ensemble" if len(self.members) > 1 else "single"
 
     @property
@@ -1523,8 +1531,11 @@ class V5LiveAgent:
         return len({id(m.model) for m in self._all_members})
 
     def resolve_route_for_map(self, map_slug: str) -> str:
-        """Return `'offside'` for Offside and `'default'` (`multimap`) for all other 65 maps."""
-        return "offside" if _normalize_map_slug(map_slug) == "offside" else "default"
+        """Return an exact map route key (e.g. `'offside'`, `'indoor_pools'`) when configured, else `'default'` (`multimap`)."""
+        slug = _normalize_map_slug(map_slug)
+        if slug in self.route_members:
+            return slug
+        return "default"
 
     def _activate_route_for_map(self, map_slug: str) -> str:
         route_key = self.resolve_route_for_map(map_slug)
