@@ -1017,6 +1017,102 @@ def reset_critic_farm_residuals_init(policy: nn.Module) -> None:
         policy.critic_enc_farm.weight[:, 7::TOWER_FEAT_DIM].zero_()
 
 
+def reset_critic_farm_inc_res_only(policy: nn.Module) -> None:
+    """
+    Search-v5 surgical critic warm-start reset (`--reset-critic-farm-inc-res-only`) for
+    `decoupled_v1 -> decoupled_v1` transitions:
+      - Re-zeros ONLY `policy.critic_farm_inc_res.reset_zero_init()`.
+      - Preserves `critic_tower_pool_res`, `critic_enc_farm`, and ALL actor weights
+        bit-identically (`0.00e+00` actor diff).
+    """
+    if getattr(policy, "tower_encoder_mode", "flat") != "decoupled_v1":
+        raise ValueError(
+            f"reset_critic_farm_inc_res_only requires tower_encoder_mode='decoupled_v1', "
+            f"got {getattr(policy, 'tower_encoder_mode', None)!r}"
+        )
+    if not hasattr(policy, "critic_farm_inc_res"):
+        raise ValueError("reset_critic_farm_inc_res_only requires policy.critic_farm_inc_res")
+    with torch.no_grad():
+        policy.critic_farm_inc_res.reset_zero_init()
+
+
+def lift_ace_p2_ptr_crater_init(policy: nn.Module, delta_logits: float = 22.0) -> Dict[str, float]:
+    """
+    Search-v5 rank-1 surgical lift (`--reset-ace-p2-crater-lift`) for a cratered Ace UpgradeP2
+    pointer query in `decoupled_v1` + `decoupled_ptr_query=True` policies.
+
+    Adds `outer(dq, u1)` in-place ONLY to `policy.ptr_query_ace.weight[:, policy.gru_dim:]`, where:
+      - `V = policy.ptr_verb_emb.weight.detach().float()` (`(14, 32)`)
+      - `u1 = pinv(V)[:, 1]` satisfies `(V @ u1)[1] == 1.0` and `(V @ u1)[v != 1] == 0.0`
+        (zero leak into all 13 other pointer verbs!)
+      - `k_ref` is the mean `actor_tower_key` output over 7 synthetic valid Ace slots
+        `(p1, p2) in {(0,0),(0,1),(0,2),(0,3),(1,0),(2,0),(3,0)}` at `(x=0.5, y=0.5)` matching
+        exact `obs.rs` 12-feature tower slot encoding.
+      - `dq = (delta_logits / (policy.ptr_scale * ||k_ref||^2)) * k_ref`
+    Leaves all non-Ace towers (Dart, Farm) and all 13 other pointer verbs strictly unaffected.
+    """
+    d_val = float(delta_logits)
+    if d_val <= 0.0:
+        return {"applied": 0.0, "delta_logits": 0.0}
+    if getattr(policy, "tower_encoder_mode", "flat") != "decoupled_v1":
+        raise ValueError(
+            f"lift_ace_p2_ptr_crater_init requires tower_encoder_mode='decoupled_v1', "
+            f"got {getattr(policy, 'tower_encoder_mode', None)!r}"
+        )
+    if not bool(getattr(policy, "decoupled_ptr_query", False)) or not hasattr(policy, "ptr_query_ace"):
+        raise ValueError(
+            "lift_ace_p2_ptr_crater_init requires decoupled_ptr_query=True and policy.ptr_query_ace"
+        )
+    with torch.no_grad():
+        w_ace = policy.ptr_query_ace.weight
+        w_dev = w_ace.device
+        w_dtype = w_ace.dtype
+        gru_dim = int(policy.gru_dim)
+
+        V = policy.ptr_verb_emb.weight.detach().float()  # (14, 32)
+        u1 = torch.linalg.pinv(V)[:, 1]                  # (32,)
+        proj = V @ u1
+        verb1_proj = float(proj[1].item())
+        off_mask = torch.arange(V.shape[0], device=V.device) != 1
+        max_off_verb_leak = float(proj[off_mask].abs().max().item()) if off_mask.any() else 0.0
+
+        # Data-free, tier-agnostic batch of 7 valid Ace tower slots at (x=0.5, y=0.5)
+        # Exact obs.rs 12-feat Ace encoding:
+        # [present=1, is_dart=0, is_farm=0, is_ace=1, x=0.5, y=0.5, p1/4, p2/4, ab_ready=0, plane_x=0.5, plane_y=0.5, fp=0.0]
+        ace_tiers: Tuple[Tuple[int, int], ...] = (
+            (0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (2, 0), (3, 0)
+        )
+        syn_tw = torch.zeros((len(ace_tiers), NUM_SLOTS_PER_PLAYER, TOWER_FEAT_DIM), dtype=torch.float32)
+        for i, (p1, p2) in enumerate(ace_tiers):
+            syn_tw[i, 0, 0] = 1.0
+            syn_tw[i, 0, 3] = 1.0
+            syn_tw[i, 0, 4] = 0.5
+            syn_tw[i, 0, 5] = 0.5
+            syn_tw[i, 0, 6] = float(p1) * 0.25
+            syn_tw[i, 0, 7] = float(p2) * 0.25
+            syn_tw[i, 0, 8] = 0.0
+            syn_tw[i, 0, 9] = 0.5
+            syn_tw[i, 0, 10] = 0.5
+            syn_tw[i, 0, 11] = 0.0
+
+        k_all = policy.actor_tower_key(syn_tw.to(device=w_dev, dtype=w_dtype))[:, 0, :].float()  # (7, 64)
+        k_ref = k_all.mean(dim=0)                                                                # (64,)
+        k_norm_sq = k_ref.norm().pow(2).clamp_min(1e-6)
+        ptr_scale = float(policy.ptr_scale)
+        dq = (d_val / (ptr_scale * k_norm_sq)) * k_ref                                           # (64,)
+        delta_w = torch.outer(dq.to(device=w_dev), u1.to(device=w_dev)).to(dtype=w_dtype)
+        w_ace[:, gru_dim:].add_(delta_w)
+
+        return {
+            "applied": 1.0,
+            "delta_logits": d_val,
+            "k_ref_norm": float(k_ref.norm().item()),
+            "u1_norm": float(u1.norm().item()),
+            "verb1_proj": verb1_proj,
+            "max_off_verb_leak": max_off_verb_leak,
+        }
+
+
 # ---------------------------------------------------------------------------
 # Zero-Initialized Residual Blocks & Decoupled Pointer Key Head
 # ---------------------------------------------------------------------------

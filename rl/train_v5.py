@@ -67,7 +67,9 @@ from rl.decoupled_tower_encoder import (
     fused_decoupled_trunk_forward,
     index_select_own_tower_features,
     infer_tower_encoder_mode,
+    lift_ace_p2_ptr_crater_init,
     load_decoupled_from_flat_strict_compat,
+    reset_critic_farm_inc_res_only,
     reset_critic_farm_residuals_init,
     slice_decoupled_tower_features,
 )
@@ -4429,6 +4431,27 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     "[V5-TOWER-ENC] Reset critic farm residuals & critic_enc_farm p2 cols on warm-start",
                     flush=True,
                 )
+            if (
+                model_tower_mode == "decoupled_v1"
+                and loaded_ckpt_tower_mode == "decoupled_v1"
+                and bool(getattr(args, "reset_critic_farm_inc_res_only", False))
+                and (not bool(args.resume))
+            ):
+                reset_critic_farm_inc_res_only(model)
+                print(
+                    "[V5-TOWER-ENC] Reset critic_farm_inc_res ONLY on warm-start "
+                    "(preserved critic_tower_pool_res, critic_enc_farm, and all actor weights)",
+                    flush=True,
+                )
+            ace_p2_crater_lift = float(getattr(args, "reset_ace_p2_crater_lift", 0.0))
+            if ace_p2_crater_lift > 0.0 and (not bool(args.resume)):
+                lift_diag = lift_ace_p2_ptr_crater_init(model, delta_logits=ace_p2_crater_lift)
+                print(
+                    f"[V5-ACE-LIFT] Applied Ace UpgradeP2 pointer crater lift: "
+                    f"delta={lift_diag['delta_logits']:.2f} | k_ref_norm={lift_diag['k_ref_norm']:.4f} "
+                    f"| u1_norm={lift_diag['u1_norm']:.4f} | max_off_verb_leak={lift_diag['max_off_verb_leak']:.2e}",
+                    flush=True,
+                )
         del loaded_init_model
 
     pol_inf = V5DFAGruPolicy(
@@ -4581,6 +4604,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
     league_ema_wr: List[float] = []
     league_offside_games: List[float] = []
     league_offside_ema_wr: List[float] = []
+    league_long4_games: List[float] = []
+    league_long4_ema_wr: List[float] = []
     league_non_offside_games: List[float] = []
     league_non_offside_ema_wr: List[float] = []
     league_wins_r1: List[float] = []
@@ -4590,6 +4615,9 @@ def run_v5_training(args: argparse.Namespace) -> None:
     pfsp_offside_track = bool(getattr(args, "pfsp_offside_track", False))
     pfsp_continuous_severity = bool(getattr(args, "pfsp_continuous_severity", False))
     offside_map_ids = {i for i, mp in enumerate(map_paths) if Path(mp).stem.lower() == "offside"}
+    _LONG4_MAP_SLUGS = frozenset(("vortex", "mondrian", "race_track", "marsh"))
+    long4_map_ids_list = [i for i, mp in enumerate(map_paths) if Path(mp).stem.lower() in _LONG4_MAP_SLUGS]
+    long4_map_ids = set(long4_map_ids_list)
     env_v5_ep_is_forked = np.zeros((N_v5,), dtype=np.bool_)
     opp_obs_dim = model_obs_dim
     opp_map_summary_dim = int(model.map_summary_dim)
@@ -4674,6 +4702,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_ema_wr.append(0.5)
             league_offside_games.append(0.0)
             league_offside_ema_wr.append(0.5)
+            league_long4_games.append(0.0)
+            league_long4_ema_wr.append(0.5)
             league_non_offside_games.append(0.0)
             league_non_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
@@ -4700,6 +4730,17 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if (req_offside_slots > 0 and len(offside_map_ids) > 0 and k_sim > 1 and req_offside_slots < k_sim)
         else 0
     )
+    req_long4_slots = max(0, int(getattr(args, "pfsp_long4_slots", 0)))
+    pfsp_long4_slots = (
+        req_long4_slots
+        if (
+            req_long4_slots > 0
+            and len(long4_map_ids_list) > 0
+            and k_sim > pfsp_offside_slots
+            and (pfsp_offside_slots + req_long4_slots) <= k_sim
+        )
+        else 0
+    )
     if pfsp_offside_slots > 0:
         offside_pfsp_env_indices: List[int] = []
         for s_i in range(pfsp_offside_slots):
@@ -4710,6 +4751,30 @@ def run_v5_training(args: argparse.Namespace) -> None:
             print(
                 f"[V5-PFSP-OFFSIDE-LOCK] Locked {len(offside_pfsp_env_indices)} envs across "
                 f"slots 0..{pfsp_offside_slots - 1} to map_id={int(min(offside_map_ids))} (forbid_fork=True)",
+                flush=True,
+            )
+    if pfsp_long4_slots > 0:
+        l4_envs_by_mid: Dict[int, List[int]] = {mid: [] for mid in long4_map_ids_list}
+        l4_tot_envs = 0
+        for s_i in range(pfsp_offside_slots, pfsp_offside_slots + pfsp_long4_slots):
+            lo_s, hi_s = pfsp_slot_slices[s_i]
+            for idx_in_slot, k_e in enumerate(range(lo_s, hi_s)):
+                mid_l4 = int(long4_map_ids_list[idx_in_slot % len(long4_map_ids_list)])
+                l4_envs_by_mid[mid_l4].append(int(ext_p1_idx[n_sp + k_e]))
+                l4_tot_envs += 1
+        if l4_tot_envs > 0 and hasattr(env, "set_env_map_locks"):
+            for mid_l4, e_list in l4_envs_by_mid.items():
+                if e_list:
+                    env.set_env_map_locks(e_list, int(mid_l4), forbid_fork=False)
+            l4_names_str = ",".join(
+                f"{Path(map_paths[mid_l4]).stem}({len(e_list)})"
+                for mid_l4, e_list in l4_envs_by_mid.items()
+                if e_list
+            )
+            print(
+                f"[V5-PFSP-LONG4-LOCK] Locked {l4_tot_envs} envs across "
+                f"slots {pfsp_offside_slots}..{pfsp_offside_slots + pfsp_long4_slots - 1} "
+                f"round-robin to [{l4_names_str}] (forbid_fork=False)",
                 flush=True,
             )
     opp_slots_by_mode: Dict[str, List[Optional[V5DFAGruPolicy]]] = {
@@ -4812,6 +4877,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     payoff_wr_by_name: Dict[str, float] = {}
     payoff_nash_by_name: Dict[str, float] = {}
     payoff_nash_off_by_name: Dict[str, float] = {}
+    payoff_nash_l4_by_name: Dict[str, float] = {}
     payoff_nash_mm_by_name: Dict[str, float] = {}
     if args.payoff_json:
         p_json = json.loads(Path(args.payoff_json).read_text(encoding="utf-8"))
@@ -4877,6 +4943,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     for lb, w in nash_block["weights_mm"].items():
                         for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
                             payoff_nash_mm_by_name[ak] = float(w)
+                l4_src_block = nash_block.get("weights_l4") or nash_block.get("long4_weights")
+                if isinstance(l4_src_block, dict):
+                    for lb, w in l4_src_block.items():
+                        for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
+                            payoff_nash_l4_by_name[ak] = float(w)
             elif m_sz >= 2:
                 from scripts.eval_v5_scoreboard import solve_zero_sum_nash
 
@@ -4890,17 +4961,33 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     for ak in label_aliases.get(lb, [lb, lb.split(":")[0].split("/")[-1]]):
                         payoff_nash_by_name[ak] = float(w)
 
+    pfsp_init_weights_json = str(getattr(args, "pfsp_init_weights_json", "") or "").strip()
+    if pfsp_init_weights_json:
+        iw_data = json.loads(Path(pfsp_init_weights_json).read_text(encoding="utf-8"))
+        for key_list, dst_map in (
+            (("weights", "pooled_weights"), payoff_nash_by_name),
+            (("off_weights", "weights_off", "offside_weights"), payoff_nash_off_by_name),
+            (("mm_weights", "weights_mm", "multimap_weights"), payoff_nash_mm_by_name),
+            (("long4_weights", "weights_l4", "l4_weights"), payoff_nash_l4_by_name),
+        ):
+            for k_w in key_list:
+                blk = iw_data.get(k_w)
+                if isinstance(blk, dict):
+                    for lb, w in blk.items():
+                        dst_map[str(lb)] = float(w)
+                    break
+
     pfsp_mode = str(args.pfsp_mode)
     if pfsp_mode in ("nash", "nash_adapt"):
-        if not args.payoff_json or not payoff_nash_by_name:
+        if (not args.payoff_json and not pfsp_init_weights_json) or not payoff_nash_by_name:
             raise ValueError(
-                f"--pfsp-mode {pfsp_mode} requires --payoff-json with a valid H2H payoff matrix / Nash weights "
+                f"--pfsp-mode {pfsp_mode} requires --payoff-json or --pfsp-init-weights-json with valid Nash weights "
                 "(refusing to silently fall back to non-EMA 'hard')."
             )
         missing_nash = [nm for nm in league_names if nm not in payoff_nash_by_name]
         if missing_nash:
             raise ValueError(
-                f"--pfsp-mode {pfsp_mode}: unmatched league opponent(s) missing from --payoff-json Nash weights: "
+                f"--pfsp-mode {pfsp_mode}: unmatched league opponent(s) missing from Nash weights: "
                 f"{missing_nash} (available: {sorted(payoff_nash_by_name.keys())})"
             )
 
@@ -4929,6 +5016,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if pfsp_mode == "nash_adapt" and len(league_names) > 0
         else None
     )
+    nash_base_probs_l4: Optional[np.ndarray] = (
+        _build_base_p(
+            payoff_nash_l4_by_name or payoff_nash_mm_by_name or payoff_nash_by_name,
+            payoff_nash_mm_by_name or payoff_nash_by_name,
+        )
+        if pfsp_mode == "nash_adapt" and len(league_names) > 0
+        else None
+    )
+
+    def _pfsp_slot_regime(s_i: int) -> str:
+        if pfsp_offside_slots > 0 and s_i < pfsp_offside_slots:
+            return "offside"
+        if pfsp_long4_slots > 0 and s_i < pfsp_offside_slots + pfsp_long4_slots:
+            return "long4"
+        return "multimap" if (pfsp_offside_slots > 0 or pfsp_long4_slots > 0) else "pooled"
 
     def _compute_pfsp_probs(regime: str = "pooled") -> np.ndarray:
         M = len(league_sds)
@@ -4940,21 +5042,24 @@ def run_v5_training(args: argparse.Namespace) -> None:
             missing_now = [nm for nm in league_names if nm not in payoff_nash_by_name]
             if missing_now:
                 raise ValueError(
-                    f"--pfsp-mode nash: unmatched league opponent(s) missing from --payoff-json Nash weights: "
+                    f"--pfsp-mode nash: unmatched league opponent(s) missing from Nash weights: "
                     f"{missing_now} (available: {sorted(payoff_nash_by_name.keys())})"
                 )
-            src_map = (
-                (payoff_nash_off_by_name or payoff_nash_by_name)
-                if regime == "offside"
-                else ((payoff_nash_mm_by_name or payoff_nash_by_name) if regime == "multimap" else payoff_nash_by_name)
-            )
+            if regime == "offside":
+                src_map = payoff_nash_off_by_name or payoff_nash_by_name
+            elif regime == "long4":
+                src_map = payoff_nash_l4_by_name or payoff_nash_mm_by_name or payoff_nash_by_name
+            elif regime == "multimap":
+                src_map = payoff_nash_mm_by_name or payoff_nash_by_name
+            else:
+                src_map = payoff_nash_by_name
             weights = np.array([float(src_map.get(nm, payoff_nash_by_name[nm])) for nm in league_names], dtype=np.float64)
             return compute_pfsp_probs_with_mix(weights, floor=0.005, uniform_mix=0.05)
         if pfsp_mode == "nash_adapt":
             missing_now = [nm for nm in league_names if nm not in payoff_nash_by_name]
             if missing_now:
                 raise ValueError(
-                    f"--pfsp-mode nash_adapt: unmatched league opponent(s) missing from --payoff-json Nash weights: "
+                    f"--pfsp-mode nash_adapt: unmatched league opponent(s) missing from Nash weights: "
                     f"{missing_now} (available: {sorted(payoff_nash_by_name.keys())})"
                 )
             if regime == "offside":
@@ -4967,6 +5072,24 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     base_p,
                     np.asarray(league_offside_ema_wr, dtype=np.float64),
                     np.asarray(league_offside_games, dtype=np.float64),
+                    single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
+                    min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
+                    min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
+                    continuous_severity=pfsp_continuous_severity,
+                )
+            if regime == "long4":
+                base_p = (
+                    nash_base_probs_l4
+                    if (nash_base_probs_l4 is not None and int(nash_base_probs_l4.size) == M)
+                    else _build_base_p(
+                        payoff_nash_l4_by_name or payoff_nash_mm_by_name or payoff_nash_by_name,
+                        payoff_nash_mm_by_name or payoff_nash_by_name,
+                    )
+                )
+                return compute_nash_adapt_probs(
+                    base_p,
+                    np.asarray(league_long4_ema_wr, dtype=np.float64),
+                    np.asarray(league_long4_games, dtype=np.float64),
                     single_cap=float(getattr(args, "pfsp_nash_single_cap", 0.28)),
                     min_floor=float(getattr(args, "pfsp_nash_min_floor", 0.01)),
                     min_games_explore=int(getattr(args, "pfsp_nash_min_explore", 0)),
@@ -5006,6 +5129,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
         for i, name in enumerate(league_names):
             if regime == "offside" and float(league_offside_games[i]) >= 5.0:
                 wr = float(league_offside_ema_wr[i])
+            elif regime == "long4" and float(league_long4_games[i]) >= 5.0:
+                wr = float(league_long4_ema_wr[i])
             elif regime == "multimap" and float(league_non_offside_games[i]) >= 5.0:
                 wr = float(league_non_offside_ema_wr[i])
             else:
@@ -5027,20 +5152,48 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
     pfsp_rng = np.random.default_rng(int(args.seed) + 31337)
     if n_pfsp > 0 and k_sim > 0 and len(league_sds) > 0:
-        if pfsp_offside_slots > 0:
+        if pfsp_offside_slots > 0 or pfsp_long4_slots > 0:
             p_off_start = _compute_pfsp_probs("offside")
+            p_l4_start = _compute_pfsp_probs("long4")
             p_mm_start = _compute_pfsp_probs("multimap")
-            start_off = select_startup_pfsp_k_slots(p_off_start, k_sim=pfsp_offside_slots, rng=pfsp_rng)
-            start_mm = select_startup_pfsp_k_slots(p_mm_start, k_sim=k_sim - pfsp_offside_slots, rng=pfsp_rng)
-            start_indices = start_off + start_mm
+            start_off = (
+                select_startup_pfsp_k_slots(p_off_start, k_sim=pfsp_offside_slots, rng=pfsp_rng)
+                if pfsp_offside_slots > 0
+                else []
+            )
+            start_l4 = (
+                select_startup_pfsp_k_slots(p_l4_start, k_sim=pfsp_long4_slots, rng=pfsp_rng)
+                if pfsp_long4_slots > 0
+                else []
+            )
+            n_mm_slots = k_sim - pfsp_offside_slots - pfsp_long4_slots
+            start_mm = (
+                select_startup_pfsp_k_slots(p_mm_start, k_sim=n_mm_slots, rng=pfsp_rng)
+                if n_mm_slots > 0
+                else []
+            )
+            start_indices = start_off + start_l4 + start_mm
             for s_i, l_idx in enumerate(start_indices):
                 _load_pfsp_into_slot(s_i, l_idx)
+
+            def _reg_tag_and_p(s_i: int, l_idx: int) -> Tuple[str, float]:
+                reg = _pfsp_slot_regime(s_i)
+                if reg == "offside":
+                    return "OFF", float(p_off_start[l_idx])
+                if reg == "long4":
+                    return "L4", float(p_l4_start[l_idx])
+                return "MM", float(p_mm_start[l_idx])
+
             slot_desc = ", ".join(
-                f"slot{s_i}[{'OFF' if s_i < pfsp_offside_slots else 'MM'}]={league_names[l_idx]}"
-                f"({100.0 * float((p_off_start if s_i < pfsp_offside_slots else p_mm_start)[l_idx]):.1f}%, envs={hi_s - lo_s})"
+                f"slot{s_i}[{_reg_tag_and_p(s_i, l_idx)[0]}]={league_names[l_idx]}"
+                f"({100.0 * _reg_tag_and_p(s_i, l_idx)[1]:.1f}%, envs={hi_s - lo_s})"
                 for s_i, (l_idx, (lo_s, hi_s)) in enumerate(zip(start_indices, pfsp_slot_slices))
             )
-            print(f"[V5-PFSP] Startup K_sim={k_sim} slots (offside_slots={pfsp_offside_slots}): {slot_desc}", flush=True)
+            print(
+                f"[V5-PFSP] Startup K_sim={k_sim} slots "
+                f"(offside_slots={pfsp_offside_slots}, long4_slots={pfsp_long4_slots}): {slot_desc}",
+                flush=True,
+            )
         else:
             p_start = _compute_pfsp_probs("pooled")
             start_indices = select_startup_pfsp_k_slots(p_start, k_sim=k_sim, rng=pfsp_rng)
@@ -5066,10 +5219,10 @@ def run_v5_training(args: argparse.Namespace) -> None:
         if n_pfsp <= 0 or k_sim <= 0 or len(league_sds) <= 1:
             return
         target_slot = int(slot_next_rotate) % k_sim
-        if pfsp_offside_slots > 0:
-            regime_s = "offside" if target_slot < pfsp_offside_slots else "multimap"
+        if pfsp_offside_slots > 0 or pfsp_long4_slots > 0:
+            regime_s = _pfsp_slot_regime(target_slot)
             probs = _compute_pfsp_probs(regime_s)
-            reg_tag = f"[{'OFF' if regime_s == 'offside' else 'MM'}]"
+            reg_tag = "[OFF]" if regime_s == "offside" else ("[L4]" if regime_s == "long4" else "[MM]")
         else:
             probs = _compute_pfsp_probs("pooled")
             reg_tag = ""
@@ -5318,16 +5471,41 @@ def run_v5_training(args: argparse.Namespace) -> None:
     # Per-learner GRU burn-in counter for forked mid-game episodes
     burnin_rem = np.zeros((L,), dtype=np.int32)
 
-    # Optional periodic Gumbel Counterfactual Search state (snapshots from env_v5 live self-play slots only)
+    # Optional periodic Gumbel Counterfactual Search state (stratified full-window SP + PFSP harvesting)
     search_every = int(args.search_every)
     search_enabled = (search_every > 0) and (place_mode == "oracle_ptr")
+    search_sp_target = max(0, int(args.search_roots))
+    search_pfsp_target = (
+        max(0, int(getattr(args, "search_pfsp_roots", 0)))
+        if (n_pfsp > 0 and len(league_sds) > 0)
+        else 0
+    )
+    search_max_per_map = max(1, int(getattr(args, "search_max_per_map", 2)))
+    search_c_scale = float(getattr(args, "search_c_scale", 0.1))
+    search_ptr_c_scale = float(getattr(args, "search_ptr_c_scale", -1.0))
+    search_ptr_kl_weight = float(getattr(args, "search_ptr_kl_weight", 1.0))
+    search_probe_ptr = bool(getattr(args, "search_probe_ptr", False))
+    search_distill_actor_lr = float(getattr(args, "search_distill_actor_lr", -1.0))
+    search_distill_critic_lr = float(getattr(args, "search_distill_critic_lr", -1.0))
     search_trigger = None
+    search_pfsp_trigger = None
     search_sp_mask = np.zeros((N_v5,), dtype=np.bool_)
     if n_sp > 0:
         search_sp_mask[ext_p1_idx[:n_sp]] = True
+    search_pfsp_mask = np.zeros((N_v5,), dtype=np.bool_)
+    if n_pfsp > 0:
+        search_pfsp_mask[ext_p1_idx[n_sp : n_sp + n_pfsp]] = True
     search_distill_opt = None
-    search_root_buf: deque = deque(maxlen=max(1, int(args.search_roots)))
+    search_sp_buf: List[Any] = []
+    search_pfsp_buf: List[Any] = []
+    search_map_counts: Dict[int, int] = {}
+    search_sp_last_step = -999999
+    search_pfsp_last_step = -999999
+    search_global_step = 0
+    env_ticks_v5 = np.zeros((N_v5,), dtype=np.int64)
     search_env = None
+    search_pfsp_envs_by_size: Dict[int, Any] = {}
+    search_pfsp_scratch_opp: Dict[str, V5DFAGruPolicy] = {}
     if search_enabled:
         from rl.counterfactual_search import ConsequentialTrigger, build_distill_optimizer
 
@@ -5337,11 +5515,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
             cooldown_steps=15,
             default_selfplay_mask=search_sp_mask,
         )
+        if search_pfsp_target > 0:
+            search_pfsp_trigger = ConsequentialTrigger(
+                N_v5,
+                entropy_thresh=0.30,
+                cooldown_steps=15,
+                default_selfplay_mask=search_pfsp_mask,
+            )
         search_distill_opt = build_distill_optimizer(
             model,
-            actor_lr=float(args.lr) * 0.5,
-            critic_lr=float(critic_lr_init) * 0.5,
+            actor_lr=(search_distill_actor_lr if search_distill_actor_lr > 0.0 else float(args.lr) * 0.5),
+            critic_lr=(search_distill_critic_lr if search_distill_critic_lr > 0.0 else float(critic_lr_init) * 0.5),
             eps=1e-5,
+            actor_eps=(5e-3 if search_distill_actor_lr > 0.0 else 1e-5),
         )
 
     # Rollout storage on GPU (shape (T_cap, L, ...))
@@ -6256,7 +6442,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
     log_jsonl.parent.mkdir(parents=True, exist_ok=True)
 
     print(
-        f"[V5-PPO] arch={place_mode} tower_enc={model.tower_encoder_mode} dpq={int(model.decoupled_ptr_query)} ltc={int(model.legal_target_cond)} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim},off={pfsp_offside_slots},csev={int(pfsp_continuous_severity)}), L={L}) "
+        f"[V5-PPO] arch={place_mode} tower_enc={model.tower_encoder_mode} dpq={int(model.decoupled_ptr_query)} ltc={int(model.legal_target_cond)} map_sum={model.map_summary_dim}(opp={opp_map_summary_dim}) | N={N} (v5={N_v5}, v4={N_v4}, ext={n_ext}, sp={n_sp}, pfsp={n_pfsp}(k={k_sim},off={pfsp_offside_slots},l4={pfsp_long4_slots},csev={int(pfsp_continuous_severity)}), L={L}) "
         f"| T={T} (T_cap={T_cap}) | mbs={n_mbs}x{mb_envs} | mode={args.mode} | sim2real={args.sim2real} "
         f"| z={strat_z_mode} forbid_farm={forbid_farm} forbid_subbrf_farm_p2={forbid_subbrf_farm_p2} disable_reserve={disable_reserve} wait1_only={wait1_only} | pfsp={pfsp_mode} (seeded={len(league_sds)}) "
         f"| gamma={args.gamma} lam={args.gae_lambda} | epochs={args.ppo_epochs} target_kl={args.target_kl} "
@@ -6264,14 +6450,26 @@ def run_v5_training(args: argparse.Namespace) -> None:
         flush=True,
     )
     if len(league_sds) > 0:
-        if pfsp_offside_slots > 0:
+        if pfsp_offside_slots > 0 or pfsp_long4_slots > 0:
             p_init_off = _compute_pfsp_probs("offside")
+            p_init_l4 = _compute_pfsp_probs("long4") if pfsp_long4_slots > 0 else None
             p_init_mm = _compute_pfsp_probs("multimap")
-            lg_str = ", ".join(
-                f"{nm}(z={zr or 'none'}):off={100.0*po:.1f}%,mm={100.0*pm:.1f}%"
-                for nm, zr, po, pm in zip(league_names, league_z_roles, p_init_off.tolist(), p_init_mm.tolist())
+            if p_init_l4 is not None:
+                lg_str = ", ".join(
+                    f"{nm}(z={zr or 'none'}):off={100.0*po:.1f}%,l4={100.0*pl4:.1f}%,mm={100.0*pm:.1f}%"
+                    for nm, zr, po, pl4, pm in zip(
+                        league_names, league_z_roles, p_init_off.tolist(), p_init_l4.tolist(), p_init_mm.tolist()
+                    )
+                )
+            else:
+                lg_str = ", ".join(
+                    f"{nm}(z={zr or 'none'}):off={100.0*po:.1f}%,mm={100.0*pm:.1f}%"
+                    for nm, zr, po, pm in zip(league_names, league_z_roles, p_init_off.tolist(), p_init_mm.tolist())
+                )
+            print(
+                f"[V5-PFSP] Initial split league probs ({pfsp_mode}, off_slots={pfsp_offside_slots}, l4_slots={pfsp_long4_slots}): {lg_str}",
+                flush=True,
             )
-            print(f"[V5-PFSP] Initial split league probs ({pfsp_mode}, off_slots={pfsp_offside_slots}): {lg_str}", flush=True)
         else:
             p_init = _compute_pfsp_probs("pooled")
             lg_str = ", ".join(
@@ -6484,6 +6682,169 @@ def run_v5_training(args: argparse.Namespace) -> None:
         T_act = 0
         awake_tok_learner = 0
         target_awake_learner = T * L
+        is_search_upd = search_enabled and (upd % search_every == 0)
+        if search_enabled:
+            _pos_in_win = ((upd - 1) % search_every) + 1
+            search_sp_win_cap = int(math.ceil(float(search_sp_target * _pos_in_win) / float(search_every))) if search_sp_target > 0 else 0
+            search_pfsp_win_cap = int(math.ceil(float(search_pfsp_target * _pos_in_win) / float(search_every))) if search_pfsp_target > 0 else 0
+        else:
+            search_sp_win_cap = 0
+            search_pfsp_win_cap = 0
+
+        def _search_need_flags(step_t: int) -> Tuple[bool, bool]:
+            if not search_enabled:
+                return False, False
+            min_stride = (8 if (is_search_upd and step_t >= T // 2) else 32)
+            need_sp = (
+                search_trigger is not None
+                and search_sp_target > 0
+                and len(search_sp_buf) < (search_sp_target if is_search_upd else search_sp_win_cap)
+                and (search_global_step - search_sp_last_step) >= min_stride
+            )
+            need_pf = (
+                search_pfsp_trigger is not None
+                and search_pfsp_target > 0
+                and len(search_pfsp_buf) < (search_pfsp_target if is_search_upd else search_pfsp_win_cap)
+                and (search_global_step - search_pfsp_last_step) >= min_stride
+            )
+            return need_sp, need_pf
+
+        def _harvest_roots_after_step(
+            *,
+            need_sp: bool,
+            need_pf: bool,
+            obs_act_v5: torch.Tensor,
+            t_logits_v5: torch.Tensor,
+            tm_v5: torch.Tensor,
+            aw0_trig: np.ndarray,
+            h_p0_pre: torch.Tensor,
+            hc_p0_pre: torch.Tensor,
+            h_p1_sp_pre_t: Optional[torch.Tensor],
+            h_p1_pfsp_pre_t: Optional[torch.Tensor],
+            z_p0_v5: Optional[torch.Tensor],
+        ) -> None:
+            nonlocal search_sp_last_step, search_pfsp_last_step
+            from rl.counterfactual_search import SearchRoot
+
+            def _try_collect(
+                *,
+                trig: Any,
+                mask_np: np.ndarray,
+                dst_buf: List[Any],
+                cap_now: int,
+                is_sp_kind: bool,
+            ) -> bool:
+                rem = cap_now - len(dst_buf)
+                if rem <= 0:
+                    return False
+                hits = trig.select_indices(
+                    obs_act_v5,
+                    t_logits_v5,
+                    tm_v5,
+                    rnd_np,
+                    aw0_trig,
+                    max_triggers=min(8, max(2, rem * 3)),
+                    is_selfplay_mask=mask_np,
+                )
+                if not hits:
+                    return False
+                accepted_any = False
+                deferred: List[Tuple[int, str, int]] = []
+                for ei, reason in hits:
+                    if len(dst_buf) >= cap_now:
+                        break
+                    if burnin_rem[ei] > 0:
+                        continue
+                    mid_i = int(mids_np[ei])
+                    if search_map_counts.get(mid_i, 0) >= search_max_per_map:
+                        if is_search_upd:
+                            deferred.append((ei, reason, mid_i))
+                        continue
+                    if _append_one_root(ei, reason, mid_i, dst_buf, is_sp_kind):
+                        accepted_any = True
+                if is_search_upd and len(dst_buf) < cap_now and deferred:
+                    deferred.sort(key=lambda x: search_map_counts.get(x[2], 0))
+                    for ei, reason, mid_i in deferred:
+                        if len(dst_buf) >= cap_now:
+                            break
+                        if _append_one_root(ei, reason, mid_i, dst_buf, is_sp_kind):
+                            accepted_any = True
+                return accepted_any
+
+            def _append_one_root(ei: int, reason: str, mid_i: int, dst_buf: List[Any], is_sp_kind: bool) -> bool:
+                ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
+                has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
+                h_p1_root = None
+                z_p1_root = None
+                opp_lg_i = -1
+                opp_sl_i = -1
+                if is_sp_kind:
+                    if has_ext_i and ext_pos_i < n_sp:
+                        if h_p1_sp_pre_t is not None:
+                            h_p1_root = h_p1_sp_pre_t[0, ext_pos_i].detach().float().cpu().clone()
+                        if z_learner is not None:
+                            z_p1_root = (
+                                z_learner[N + ext_pos_i].detach().float().cpu().clone()
+                                if dual_sp
+                                else z_learner[ei].detach().float().cpu().clone()
+                            )
+                else:
+                    if not (has_ext_i and n_sp <= ext_pos_i < n_ext):
+                        return False
+                    opp_sl_i = int(pfsp_env_slot[ext_pos_i])
+                    opp_lg_i = int(slot_active_idx[opp_sl_i]) if 0 <= opp_sl_i < len(slot_active_idx) else -1
+                    if not (0 <= opp_lg_i < len(league_sds)):
+                        return False
+                    if h_p1_pfsp_pre_t is not None:
+                        h_p1_root = h_p1_pfsp_pre_t[0, ext_pos_i - n_sp].detach().float().cpu().clone()
+                    if pfsp_slot_z is not None:
+                        z_p1_root = pfsp_slot_z[opp_sl_i].detach().float().cpu().clone()
+
+                dst_buf.append(
+                    SearchRoot(
+                        snapshot=env.snapshot_env(ei),
+                        h_p0=h_p0_pre[0, ei].detach().float().cpu().clone(),
+                        hc_p0=hc_p0_pre[0, ei].detach().float().cpu().clone(),
+                        h_p1=h_p1_root,
+                        z_p0=(z_p0_v5[ei].detach().float().cpu().clone() if z_p0_v5 is not None else None),
+                        round=int(env.snapshot_env_round(ei)),
+                        map_id=mid_i,
+                        trigger_reason=reason,
+                        is_selfplay=is_sp_kind,
+                        tick=int(env_ticks_v5[ei]),
+                        z_p1=z_p1_root,
+                        map_summary=(
+                            map_summaries_gpu[mid_i].detach().float().cpu().clone()
+                            if map_summaries_gpu is not None
+                            else None
+                        ),
+                        opp_league_idx=opp_lg_i,
+                        opp_slot_idx=opp_sl_i,
+                    )
+                )
+                search_map_counts[mid_i] = search_map_counts.get(mid_i, 0) + 1
+                return True
+
+            if need_sp and search_trigger is not None:
+                cap_sp = search_sp_target if is_search_upd else search_sp_win_cap
+                if _try_collect(
+                    trig=search_trigger,
+                    mask_np=search_sp_mask,
+                    dst_buf=search_sp_buf,
+                    cap_now=cap_sp,
+                    is_sp_kind=True,
+                ):
+                    search_sp_last_step = search_global_step
+            if need_pf and search_pfsp_trigger is not None:
+                cap_pf = search_pfsp_target if is_search_upd else search_pfsp_win_cap
+                if _try_collect(
+                    trig=search_pfsp_trigger,
+                    mask_np=search_pfsp_mask,
+                    dst_buf=search_pfsp_buf,
+                    cap_now=cap_pf,
+                    is_sp_kind=False,
+                ):
+                    search_pfsp_last_step = search_global_step
 
         # ---- Rollout Phase (collect T awake decisions per learner; T_cap upper bound) ----
         with torch.no_grad():
@@ -6654,18 +7015,19 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         if not wait1_only_p1:
                             _g_aw1_u8.copy_(aw1_pin, non_blocking=True)
 
-                    need_search_pre = (
-                        search_enabled
-                        and search_trigger is not None
-                        and (upd % search_every == 0)
-                        and len(search_root_buf) < int(args.search_roots)
-                    )
+                    need_search_sp_pre, need_search_pfsp_pre = _search_need_flags(t)
+                    need_search_pre = need_search_sp_pre or need_search_pfsp_pre
                     if need_search_pre:
                         h_p0_v5_pre = _h_learn[:, :N_v5, :].clone()
                         hc_p0_v5_pre = _hc_learn[:, :N_v5, :].clone()
                         h_p1_sp_pre = (
                             (_h_learn[:, N:L, :] if dual_sp else _h_sp_only).clone()
-                            if n_sp > 0
+                            if (need_search_sp_pre and n_sp > 0)
+                            else None
+                        )
+                        h_p1_pfsp_pre = (
+                            _h_pfsp.clone()
+                            if (need_search_pfsp_pre and _h_pfsp is not None)
                             else None
                         )
 
@@ -6762,43 +7124,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     _d2h_event.synchronize()
 
                     if need_search_pre:
-                        from rl.counterfactual_search import SearchRoot
-
                         aw0_trig = aw0_in_bool if aw0_in_bool is not None else np.ones((N_v5,), dtype=np.bool_)
-                        hits = search_trigger.select_indices(
-                            _g_learn_obs_act[:N_v5], _g_learn_t_logits[:N_v5], _g_learn_tm[:N_v5], rnd_np, aw0_trig,
-                            max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
-                            is_selfplay_mask=search_sp_mask,
+                        _harvest_roots_after_step(
+                            need_sp=need_search_sp_pre,
+                            need_pf=need_search_pfsp_pre,
+                            obs_act_v5=_g_learn_obs_act[:N_v5],
+                            t_logits_v5=_g_learn_t_logits[:N_v5],
+                            tm_v5=_g_learn_tm[:N_v5],
+                            aw0_trig=aw0_trig,
+                            h_p0_pre=h_p0_v5_pre,
+                            hc_p0_pre=hc_p0_v5_pre,
+                            h_p1_sp_pre_t=h_p1_sp_pre,
+                            h_p1_pfsp_pre_t=h_p1_pfsp_pre,
+                            z_p0_v5=z_learner,
                         )
-                        for ei, reason in hits:
-                            if burnin_rem[ei] > 0:
-                                continue
-                            ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
-                            has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
-                            h_p1_root = None
-                            if has_ext_i:
-                                if ext_pos_i < n_sp:
-                                    h_p1_root = h_p1_sp_pre[0, ext_pos_i].detach().float().cpu().clone()
-                                elif _h_pfsp is not None:
-                                    h_p1_root = _h_pfsp[0, ext_pos_i - n_sp].detach().float().cpu().clone()
-                            search_root_buf.append(
-                                SearchRoot(
-                                    snapshot=env.snapshot_env(ei),
-                                    h_p0=h_p0_v5_pre[0, ei].detach().float().cpu().clone(),
-                                    hc_p0=hc_p0_v5_pre[0, ei].detach().float().cpu().clone(),
-                                    h_p1=h_p1_root,
-                                    z_p0=(z_learner[ei].detach().float().cpu().clone() if z_learner is not None else None),
-                                    round=int(env.snapshot_env_round(ei)),
-                                    map_id=int(mids_np[ei]),
-                                    trigger_reason=reason,
-                                    is_selfplay=True,
-                                    map_summary=(
-                                        map_summaries_gpu[int(mids_np[ei])].detach().float().cpu().clone()
-                                        if map_summaries_gpu is not None
-                                        else None
-                                    ),
-                                )
-                            )
+                    search_global_step += 1
 
                     buf_at_cpu[t] = _act_d2h_np[:L]
                     at0_v5_np = _act_d2h_np[:N_v5]
@@ -6841,6 +7181,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     buf_rew_cpu[t, :N_v5] = rew_np
                     buf_done_f32_cpu[t, :N_v5] = done_np
                     buf_dt_cpu[t, :N_v5] = dt0_np
+                    env_ticks_v5 += dt0_np.astype(np.int64) * int(args.frame_skip)
                     d0_bool = done_np > 0.5
                     buf_done_cpu[t, :N_v5] = d0_bool
                     if dual_sp and n_sp > 0:
@@ -6947,8 +7288,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
                             _h_anchor_cg.masked_fill_(_rst_l3, 0.0)
 
                     if any_d0:
+                        env_ticks_v5[d0_bool] = 0
                         if search_trigger is not None:
                             search_trigger.reset_done(d0_bool)
+                        if search_pfsp_trigger is not None:
+                            search_pfsp_trigger.reset_done(d0_bool)
                         if fork_burnin > 0:
                             fk_d = d0_bool & (is_forked_np > 0)
                             nf_d = d0_bool & (is_forked_np == 0)
@@ -7008,20 +7352,31 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                                 league_wins[l_idx] += sc_pf
                                                 eff_a_v5 = max(0.02, 1.0 / float(league_games[l_idx]))
                                                 league_ema_wr[l_idx] = (1.0 - eff_a_v5) * league_ema_wr[l_idx] + eff_a_v5 * sc_pf
+                                                ep_mid = int(env_v5_ep_map_id[ei])
+                                                is_l4_slot = (pfsp_long4_slots > 0) and (
+                                                    pfsp_offside_slots <= sl < pfsp_offside_slots + pfsp_long4_slots
+                                                )
                                                 if env_v5_ep_is_forked[ei]:
                                                     league_games_fork[l_idx] += 1.0
                                                     league_wins_fork[l_idx] += sc_pf
                                                 else:
                                                     league_games_r1[l_idx] += 1.0
                                                     league_wins_r1[l_idx] += sc_pf
-                                                    if (pfsp_offside_track or pfsp_offside_slots > 0) and int(env_v5_ep_map_id[ei]) in offside_map_ids:
+                                                    if (pfsp_offside_track or pfsp_offside_slots > 0) and ep_mid in offside_map_ids:
                                                         league_offside_games[l_idx] += 1.0
                                                         eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
                                                         league_offside_ema_wr[l_idx] = (
                                                             (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
                                                             + eff_a_off * sc_pf
                                                         )
-                                                if int(env_v5_ep_map_id[ei]) not in offside_map_ids:
+                                                if pfsp_long4_slots > 0 and ep_mid in long4_map_ids:
+                                                    league_long4_games[l_idx] += 1.0
+                                                    eff_a_l4 = max(0.03, 1.0 / float(league_long4_games[l_idx]))
+                                                    league_long4_ema_wr[l_idx] = (
+                                                        (1.0 - eff_a_l4) * league_long4_ema_wr[l_idx]
+                                                        + eff_a_l4 * sc_pf
+                                                    )
+                                                if (ep_mid not in offside_map_ids) and (not is_l4_slot):
                                                     league_non_offside_games[l_idx] += 1.0
                                                     eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
                                                     league_non_offside_ema_wr[l_idx] = (
@@ -7184,15 +7539,21 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     mi0_g = mids_pin.to(device, non_blocking=use_cuda)
                     z_p0_v5_g = z_learner[:N_v5] if z_learner is not None else None
 
-                    # Snapshot pre-step hidden states if search root capture is active on this update
-                    need_search_pre = (
-                        search_enabled
-                        and search_trigger is not None
-                        and (upd % search_every == 0)
-                        and len(search_root_buf) < int(args.search_roots)
-                    )
+                    # Snapshot pre-step hidden states if search root capture is active on this step
+                    need_search_sp_pre, need_search_pfsp_pre = _search_need_flags(t)
+                    need_search_pre = need_search_sp_pre or need_search_pfsp_pre
                     h_p0_v5_pre = h_p0[:, :N_v5, :].clone() if need_search_pre else h_p0[:, :N_v5, :]
                     hc_p0_v5_pre = hc_p0[:, :N_v5, :].clone() if need_search_pre else hc_p0[:, :N_v5, :]
+                    h_p1_sp_pre_e = (
+                        h_p1[:, :n_sp, :].clone()
+                        if (need_search_sp_pre and n_sp > 0 and h_p1 is not None)
+                        else None
+                    )
+                    h_p1_pfsp_pre_e = (
+                        h_p1[:, n_sp : n_sp + n_pfsp, :].clone()
+                        if (need_search_pfsp_pre and n_pfsp > 0 and h_p1 is not None)
+                        else None
+                    )
 
                     out0 = act_v5_batch(
                         model=pol_inf,
@@ -7268,38 +7629,22 @@ def run_v5_training(args: argparse.Namespace) -> None:
                         buf_anchor_tlogits[t, :N_v5].copy_(anc_tl_v5.to(amp_dtype))
 
                     # Periodic search root collection on consequential ticks (from env_v5)
-                    if search_enabled and search_trigger is not None and (upd % search_every == 0) and len(search_root_buf) < int(args.search_roots):
-                        from rl.counterfactual_search import SearchRoot
-
+                    if need_search_pre:
                         aw0_trig = aw0_in_bool if aw0_in_bool is not None else np.ones((N_v5,), dtype=np.bool_)
-                        hits = search_trigger.select_indices(
-                            obs0_act_g, out0["t_logits"], tm0_g, rnd_np, aw0_trig,
-                            max_triggers=min(2, int(args.search_roots) - len(search_root_buf)),
-                            is_selfplay_mask=search_sp_mask,
+                        _harvest_roots_after_step(
+                            need_sp=need_search_sp_pre,
+                            need_pf=need_search_pfsp_pre,
+                            obs_act_v5=obs0_act_g,
+                            t_logits_v5=out0["t_logits"],
+                            tm_v5=tm0_g,
+                            aw0_trig=aw0_trig,
+                            h_p0_pre=h_p0_v5_pre,
+                            hc_p0_pre=hc_p0_v5_pre,
+                            h_p1_sp_pre_t=h_p1_sp_pre_e,
+                            h_p1_pfsp_pre_t=h_p1_pfsp_pre_e,
+                            z_p0_v5=z_p0_v5_g,
                         )
-                        for ei, reason in hits:
-                            if burnin_rem[ei] > 0:
-                                continue
-                            ext_pos_i = int(np.searchsorted(ext_p1_idx, ei)) if n_ext > 0 else -1
-                            has_ext_i = (0 <= ext_pos_i < n_ext) and (int(ext_p1_idx[ext_pos_i]) == ei)
-                            search_root_buf.append(
-                                SearchRoot(
-                                    snapshot=env.snapshot_env(ei),
-                                    h_p0=h_p0_v5_pre[0, ei].detach().float().cpu().clone(),
-                                    hc_p0=hc_p0_v5_pre[0, ei].detach().float().cpu().clone(),
-                                    h_p1=(h_p1[0, ext_pos_i].detach().float().cpu().clone() if (has_ext_i and h_p1 is not None) else None),
-                                    z_p0=(z_p0_v5_g[ei].detach().float().cpu().clone() if z_p0_v5_g is not None else None),
-                                    round=int(env.snapshot_env_round(ei)),
-                                    map_id=int(mids_np[ei]),
-                                    trigger_reason=reason,
-                                    is_selfplay=True,
-                                    map_summary=(
-                                        map_summaries_gpu[int(mids_np[ei])].detach().float().cpu().clone()
-                                        if map_summaries_gpu is not None
-                                        else None
-                                    ),
-                                )
-                            )
+                    search_global_step += 1
 
                     # Record burn-in validity BEFORE decrementing (env_v5 P0)
                     if fork_burnin > 0:
@@ -7864,6 +8209,7 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     buf_rew_cpu[t, :N_v5] = rew_np
                     buf_done_f32_cpu[t, :N_v5] = done_np
                     buf_dt_cpu[t, :N_v5] = dt0_np
+                    env_ticks_v5 += dt0_np.astype(np.int64) * int(args.frame_skip)
                     d0_bool = done_np > 0.5
                     buf_done_cpu[t, :N_v5] = d0_bool
 
@@ -7877,8 +8223,11 @@ def run_v5_training(args: argparse.Namespace) -> None:
 
                     # Reset env_v5 GRU states on done & track episode stats + burn-in + mix-z + PFSP whole-episode drain
                     if d0_bool.any():
+                        env_ticks_v5[d0_bool] = 0
                         if search_trigger is not None:
                             search_trigger.reset_done(d0_bool)
+                        if search_pfsp_trigger is not None:
+                            search_pfsp_trigger.reset_done(d0_bool)
                         d0_gpu = torch.from_numpy(d0_bool).to(device, non_blocking=use_cuda)
                         h_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
                         hc_p0[:, :N_v5, :][:, d0_gpu, :] = 0.0
@@ -7945,20 +8294,31 @@ def run_v5_training(args: argparse.Namespace) -> None:
                                             league_wins[l_idx] += sc_pf
                                             eff_a_v5 = max(0.02, 1.0 / float(league_games[l_idx]))
                                             league_ema_wr[l_idx] = (1.0 - eff_a_v5) * league_ema_wr[l_idx] + eff_a_v5 * sc_pf
+                                            ep_mid = int(env_v5_ep_map_id[ei])
+                                            is_l4_slot = (pfsp_long4_slots > 0) and (
+                                                pfsp_offside_slots <= sl < pfsp_offside_slots + pfsp_long4_slots
+                                            )
                                             if env_v5_ep_is_forked[ei]:
                                                 league_games_fork[l_idx] += 1.0
                                                 league_wins_fork[l_idx] += sc_pf
                                             else:
                                                 league_games_r1[l_idx] += 1.0
                                                 league_wins_r1[l_idx] += sc_pf
-                                                if (pfsp_offside_track or pfsp_offside_slots > 0) and int(env_v5_ep_map_id[ei]) in offside_map_ids:
+                                                if (pfsp_offside_track or pfsp_offside_slots > 0) and ep_mid in offside_map_ids:
                                                     league_offside_games[l_idx] += 1.0
                                                     eff_a_off = max(0.04, 1.0 / float(league_offside_games[l_idx]))
                                                     league_offside_ema_wr[l_idx] = (
                                                         (1.0 - eff_a_off) * league_offside_ema_wr[l_idx]
                                                         + eff_a_off * sc_pf
                                                     )
-                                            if int(env_v5_ep_map_id[ei]) not in offside_map_ids:
+                                            if pfsp_long4_slots > 0 and ep_mid in long4_map_ids:
+                                                league_long4_games[l_idx] += 1.0
+                                                eff_a_l4 = max(0.03, 1.0 / float(league_long4_games[l_idx]))
+                                                league_long4_ema_wr[l_idx] = (
+                                                    (1.0 - eff_a_l4) * league_long4_ema_wr[l_idx]
+                                                    + eff_a_l4 * sc_pf
+                                                )
+                                            if (ep_mid not in offside_map_ids) and (not is_l4_slot):
                                                 league_non_offside_games[l_idx] += 1.0
                                                 eff_a_mm = max(0.02, 1.0 / float(league_non_offside_games[l_idx]))
                                                 league_non_offside_ema_wr[l_idx] = (
@@ -8712,58 +9072,178 @@ def run_v5_training(args: argparse.Namespace) -> None:
                 flush=True,
             )
 
-        # Optional periodic Gumbel Counterfactual Search + Distill round
-        if search_enabled and (not critic_only) and (upd % search_every == 0) and len(search_root_buf) > 0:
-            from rl.counterfactual_search import distill_search_targets, run_counterfactual_search
+        # Optional periodic Gumbel Counterfactual Search + Distill round (unified SP + PFSP)
+        if (
+            search_enabled
+            and (not critic_only)
+            and (upd % search_every == 0)
+            and (len(search_sp_buf) > 0 or len(search_pfsp_buf) > 0)
+        ):
+            from rl.counterfactual_search import (
+                concat_search_datasets,
+                distill_search_targets,
+                run_counterfactual_search,
+            )
 
-            roots_batch = list(search_root_buf)
-            search_root_buf.clear()
-            s_slots = len(roots_batch) * int(args.search_k) * int(args.search_r)
-            if search_env is None or search_env.num_envs != s_slots:
-                search_env = btdb_env.VecOffsideEnv(
-                    args.data_dir, s_slots, int(args.frame_skip), int(args.max_ticks),
-                    0, 0.0, False, map_paths, 0, True, False, int(args.seed) + upd,
-                )
-            search_env.set_disable_reserve(disable_reserve)
-            search_env.set_wait1_only(wait1_only)
-            if forbid_subbrf_farm_p2 and hasattr(search_env, "set_forbid_subbrf_farm_p2"):
-                search_env.set_forbid_subbrf_farm_p2(True)
+            sp_roots_batch = list(search_sp_buf)
+            pfsp_roots_batch = list(search_pfsp_buf)
+            search_sp_buf.clear()
+            search_pfsp_buf.clear()
+            search_map_counts.clear()
+
             _sync_bf16_copy(model, pol_inf)
-            ds_search = run_counterfactual_search(
-                roots_batch, pol_inf,
-                data_dir=args.data_dir, map_paths=map_paths, opp_mode=0,
-                K=int(args.search_k), R=int(args.search_r), H=int(args.search_h),
-                frame_skip=int(args.frame_skip), max_ticks=int(args.max_ticks),
-                gamma=float(args.gamma), force_macro_probe=bool(args.force_macro_probe),
-                sim2real=bool(args.sim2real), device=device, amp_dtype=amp_dtype,
-                seed=int(args.seed) + upd, search_env=search_env,
-                forbid_farm=forbid_farm, disable_reserve=disable_reserve,
-                wait1_only=wait1_only,
-                map_summaries=map_summaries_gpu,
-                forbid_subbrf_farm_p2=forbid_subbrf_farm_p2,
-            )
-            if search_distill_opt is not None:
-                if len(search_distill_opt.param_groups) >= 1:
-                    search_distill_opt.param_groups[0]["lr"] = 0.5 * float(cur_lr)
-                if len(search_distill_opt.param_groups) >= 2:
-                    search_distill_opt.param_groups[1]["lr"] = 0.5 * float(cur_critic_lr)
-            d_res = distill_search_targets(
-                model,
-                dataset=ds_search,
-                steps=int(args.search_distill_steps),
-                vf_coef=float(args.vf_coef),
-                max_grad_norm=float(args.max_grad_norm),
-                distill_optimizer=search_distill_opt,
-                map_summaries=map_summaries_gpu,
-            )
-            st_s = ds_search["stats"]
-            print(
-                f"  [SEARCH U{upd}] B={st_s['B']} K={st_s['K']} R={st_s['R']} H={st_s['H']} "
-                f"| Q_spread={st_s['q_spread_mean']:.4f} (max {st_s['q_spread_max']:.4f}) "
-                f"| KL {d_res['kl_before']:.4f}->{d_res['kl_after']:.4f} "
-                f"| VF {d_res['vf_before']:.4f}->{d_res['vf_after']:.4f} ({st_s['elapsed_s']:.2f}s)",
-                flush=True,
-            )
+            datasets_all: List[Dict[str, Any]] = []
+            eff_ptr_c_scale = search_ptr_c_scale if search_ptr_c_scale > 0.0 else None
+
+            if sp_roots_batch:
+                s_slots = len(sp_roots_batch) * int(args.search_k) * int(args.search_r)
+                if search_env is None or search_env.num_envs != s_slots:
+                    search_env = btdb_env.VecOffsideEnv(
+                        args.data_dir, s_slots, int(args.frame_skip), int(args.max_ticks),
+                        0, 0.0, False, map_paths, 0, True, False, int(args.seed) + upd,
+                    )
+                search_env.set_disable_reserve(disable_reserve)
+                search_env.set_wait1_only(wait1_only)
+                if hasattr(search_env, "set_forbid_subbrf_farm_p2"):
+                    search_env.set_forbid_subbrf_farm_p2(bool(forbid_subbrf_farm_p2))
+                ds_sp = run_counterfactual_search(
+                    sp_roots_batch, pol_inf,
+                    data_dir=args.data_dir, map_paths=map_paths, opp_model=None, opp_mode=0,
+                    K=int(args.search_k), R=int(args.search_r), H=int(args.search_h),
+                    frame_skip=int(args.frame_skip), max_ticks=int(args.max_ticks),
+                    gamma=float(args.gamma), force_macro_probe=bool(args.force_macro_probe),
+                    sim2real=bool(args.sim2real), device=device, amp_dtype=amp_dtype,
+                    seed=int(args.seed) + upd, search_env=search_env,
+                    forbid_farm=forbid_farm, disable_reserve=disable_reserve,
+                    wait1_only=wait1_only,
+                    c_scale=search_c_scale,
+                    require_selfplay_roots=True,
+                    map_summaries=map_summaries_gpu,
+                    forbid_subbrf_farm_p2=forbid_subbrf_farm_p2,
+                    probe_ptr_alternatives=search_probe_ptr,
+                    c_scale_ptr=eff_ptr_c_scale,
+                )
+                datasets_all.append(ds_sp)
+
+            if pfsp_roots_batch:
+                pfsp_by_lg: Dict[int, List[Any]] = {}
+                for rt_pf in pfsp_roots_batch:
+                    lg_k = int(getattr(rt_pf, "opp_league_idx", -1))
+                    if 0 <= lg_k < len(league_sds):
+                        pfsp_by_lg.setdefault(lg_k, []).append(rt_pf)
+                for grp_i, lg_idx in enumerate(sorted(pfsp_by_lg.keys())):
+                    grp_roots = pfsp_by_lg[lg_idx]
+                    opp_m: Optional[V5DFAGruPolicy] = None
+                    for s_i, active_lg in enumerate(slot_active_idx):
+                        if active_lg == lg_idx:
+                            cand_m = opp_slots_by_mode[slot_active_mode[s_i]][s_i]
+                            if cand_m is not None:
+                                opp_m = cand_m
+                                break
+                    if opp_m is None:
+                        opp_tmode = (
+                            league_tower_modes[lg_idx]
+                            if (0 <= lg_idx < len(league_tower_modes))
+                            else "flat"
+                        )
+                        opp_m = search_pfsp_scratch_opp.get(opp_tmode)
+                        if opp_m is None:
+                            opp_m = V5DFAGruPolicy(
+                                obs_dim=opp_obs_dim,
+                                num_types=V5_NUM_TYPES,
+                                spatial_arch=place_mode,
+                                z_dim=int(args.z_dim),
+                                hidden=int(args.hidden),
+                                gru_dim=int(args.gru_dim),
+                                ptr_dim=int(args.ptr_dim),
+                                has_ep_locked_feature=(opp_obs_dim == V5_OBS_DIM + 1),
+                                map_summary_dim=opp_map_summary_dim,
+                                tower_encoder_mode=opp_tmode,
+                                decoupled_ptr_query=opp_decoupled_pq,
+                                legal_target_cond=opp_legal_tc,
+                            ).to(device=device, dtype=amp_dtype).eval()
+                            if use_cuda:
+                                opp_m.gru.flatten_parameters()
+                                opp_m.critic_gru.flatten_parameters()
+                            search_pfsp_scratch_opp[opp_tmode] = opp_m
+                        _load_sd_inplace(opp_m, league_sds[lg_idx])
+
+                    opp_tm_and = build_pfsp_slot_tmask_and(
+                        forbid_farm=(league_forbid_farm[lg_idx] if lg_idx < len(league_forbid_farm) else False),
+                        disable_reserve=(league_disable_reserve[lg_idx] if lg_idx < len(league_disable_reserve) else False),
+                        wait1_only=(league_wait1_only[lg_idx] if lg_idx < len(league_wait1_only) else False),
+                        device=device,
+                    )
+                    opp_fsb = bool(
+                        league_forbid_subbrf_farm_p2[lg_idx]
+                        if lg_idx < len(league_forbid_subbrf_farm_p2)
+                        else False
+                    )
+                    g_slots = len(grp_roots) * int(args.search_k) * int(args.search_r)
+                    pf_env = search_pfsp_envs_by_size.get(g_slots)
+                    if pf_env is None:
+                        pf_env = btdb_env.VecOffsideEnv(
+                            args.data_dir, g_slots, int(args.frame_skip), int(args.max_ticks),
+                            0, 0.0, False, map_paths, 0, True, False, int(args.seed) + upd + 1000 + grp_i,
+                        )
+                        search_pfsp_envs_by_size[g_slots] = pf_env
+                    pf_env.set_disable_reserve(disable_reserve)
+                    pf_env.set_wait1_only(wait1_only)
+                    if hasattr(pf_env, "set_forbid_subbrf_farm_p2"):
+                        pf_env.set_forbid_subbrf_farm_p2(bool(forbid_subbrf_farm_p2 and opp_fsb))
+                    ds_pf = run_counterfactual_search(
+                        grp_roots, pol_inf,
+                        data_dir=args.data_dir, map_paths=map_paths, opp_model=opp_m, opp_mode=0,
+                        K=int(args.search_k), R=int(args.search_r), H=int(args.search_h),
+                        frame_skip=int(args.frame_skip), max_ticks=int(args.max_ticks),
+                        gamma=float(args.gamma), force_macro_probe=bool(args.force_macro_probe),
+                        sim2real=bool(args.sim2real), device=device, amp_dtype=amp_dtype,
+                        seed=int(args.seed) + upd + 1000 + grp_i, search_env=pf_env,
+                        forbid_farm=forbid_farm, disable_reserve=disable_reserve,
+                        wait1_only=wait1_only,
+                        c_scale=search_c_scale,
+                        require_selfplay_roots=False,
+                        map_summaries=map_summaries_gpu,
+                        forbid_subbrf_farm_p2=forbid_subbrf_farm_p2,
+                        probe_ptr_alternatives=search_probe_ptr,
+                        c_scale_ptr=eff_ptr_c_scale,
+                        opp_tmask_and=opp_tm_and,
+                        opp_forbid_subbrf_farm_p2=opp_fsb,
+                    )
+                    datasets_all.append(ds_pf)
+
+            if datasets_all:
+                ds_search = concat_search_datasets(datasets_all)
+                eff_d_actor_lr = search_distill_actor_lr if search_distill_actor_lr > 0.0 else (0.5 * float(cur_lr))
+                eff_d_critic_lr = search_distill_critic_lr if search_distill_critic_lr > 0.0 else (0.5 * float(cur_critic_lr))
+                if search_distill_opt is not None:
+                    if len(search_distill_opt.param_groups) >= 1:
+                        search_distill_opt.param_groups[0]["lr"] = eff_d_actor_lr
+                    if len(search_distill_opt.param_groups) >= 2:
+                        search_distill_opt.param_groups[1]["lr"] = eff_d_critic_lr
+                d_res = distill_search_targets(
+                    model,
+                    dataset=ds_search,
+                    steps=int(args.search_distill_steps),
+                    vf_coef=float(args.vf_coef),
+                    max_grad_norm=float(args.max_grad_norm),
+                    distill_optimizer=search_distill_opt,
+                    map_summaries=map_summaries_gpu,
+                    ptr_kl_weight=search_ptr_kl_weight,
+                )
+                st_s = ds_search["stats"]
+                unique_maps = len({int(m) for m in ds_search["map_ids"].detach().cpu().tolist()})
+                n_ptr_t = int(d_res.get("n_ptr_targets", st_s.get("n_ptr_targets", 0)))
+                print(
+                    f"  [SEARCH U{upd}] B={st_s['B']} (sp_roots={len(sp_roots_batch)}, pfsp_roots={len(pfsp_roots_batch)}, unique_maps={unique_maps}) "
+                    f"K={st_s['K']} R={st_s['R']} H={st_s['H']} "
+                    f"| Q_spread={st_s['q_spread_mean']:.4f} (max {st_s['q_spread_max']:.4f}) "
+                    f"| n_ptr_targets={n_ptr_t} "
+                    f"| KL {d_res['kl_before']:.4f}->{d_res['kl_after']:.4f} "
+                    f"| PtrKL {d_res.get('ptr_kl_before', 0.0):.4f}->{d_res.get('ptr_kl_after', 0.0):.4f} "
+                    f"| VF {d_res['vf_before']:.4f}->{d_res['vf_after']:.4f} ({st_s['elapsed_s']:.2f}s)",
+                    flush=True,
+                )
 
         # PFSP opponent rotation (smooth round-robin across K_sim simultaneous slots)
         if n_pfsp > 0 and args.pfsp_switch_every > 0 and (upd % int(args.pfsp_switch_every) == 0):
@@ -8827,6 +9307,8 @@ def run_v5_training(args: argparse.Namespace) -> None:
             league_ema_wr.append(0.5)
             league_offside_games.append(0.0)
             league_offside_ema_wr.append(0.5)
+            league_long4_games.append(0.0)
+            league_long4_ema_wr.append(0.5)
             league_non_offside_games.append(0.0)
             league_non_offside_ema_wr.append(0.5)
             league_wins_r1.append(0.0)
@@ -8944,23 +9426,41 @@ def run_v5_training(args: argparse.Namespace) -> None:
             v5_pfsp_rec = None
             if n_pfsp > 0 and len(league_names) > 0:
                 probs_v5 = _compute_pfsp_probs("pooled")
-                probs_v5_off = _compute_pfsp_probs("offside") if pfsp_offside_slots > 0 else None
-                probs_v5_mm = _compute_pfsp_probs("multimap") if pfsp_offside_slots > 0 else None
+                has_regime_split = (pfsp_offside_slots > 0 or pfsp_long4_slots > 0)
+                probs_v5_off = _compute_pfsp_probs("offside") if has_regime_split else None
+                probs_v5_l4 = _compute_pfsp_probs("long4") if pfsp_long4_slots > 0 else None
+                probs_v5_mm = _compute_pfsp_probs("multimap") if has_regime_split else None
                 v5_pfsp_rec = {}
                 v5_parts = []
-                for i_lg, (nm, ema, w, g, wr1, gr1, wfk, gfk, off_ema, off_g, mm_ema, mm_g, pr) in enumerate(zip(
+                off_parts: List[str] = []
+                l4_parts: List[str] = []
+                mm_parts: List[str] = []
+                for i_lg, (nm, ema, w, g, wr1, gr1, wfk, gfk, off_ema, off_g, l4_ema, l4_g, mm_ema, mm_g, pr) in enumerate(zip(
                     league_names, league_ema_wr, league_wins, league_games,
                     league_wins_r1, league_games_r1, league_wins_fork, league_games_fork,
                     league_offside_ema_wr, league_offside_games,
+                    league_long4_ema_wr, league_long4_games,
                     league_non_offside_ema_wr, league_non_offside_games,
                     probs_v5.tolist(),
                 )):
                     cum_pct = 100.0 * w / max(g, 1.0)
-                    if pfsp_offside_slots > 0 and probs_v5_off is not None and probs_v5_mm is not None:
+                    if has_regime_split and probs_v5_off is not None and probs_v5_mm is not None:
                         po_i = float(probs_v5_off[i_lg])
                         pm_i = float(probs_v5_mm[i_lg])
-                        off_str = f",off={100.0*off_ema:.1f}%/{int(off_g)},mm={100.0*mm_ema:.1f}%/{int(mm_g)}"
-                        p_str = f"p_off={100.0*po_i:.1f}%,p_mm={100.0*pm_i:.1f}%"
+                        if probs_v5_l4 is not None:
+                            pl4_i = float(probs_v5_l4[i_lg])
+                            off_str = (
+                                f",off={100.0*off_ema:.1f}%/{int(off_g)},"
+                                f"l4={100.0*l4_ema:.1f}%/{int(l4_g)},"
+                                f"mm={100.0*mm_ema:.1f}%/{int(mm_g)}"
+                            )
+                            p_str = f"p_off={100.0*po_i:.1f}%,p_l4={100.0*pl4_i:.1f}%,p_mm={100.0*pm_i:.1f}%"
+                            l4_parts.append(f"{nm}:{100.0*l4_ema:.1f}%/{int(l4_g)}(p={100.0*pl4_i:.1f}%)")
+                        else:
+                            off_str = f",off={100.0*off_ema:.1f}%/{int(off_g)},mm={100.0*mm_ema:.1f}%/{int(mm_g)}"
+                            p_str = f"p_off={100.0*po_i:.1f}%,p_mm={100.0*pm_i:.1f}%"
+                        off_parts.append(f"{nm}:{100.0*off_ema:.1f}%/{int(off_g)}(p={100.0*po_i:.1f}%)")
+                        mm_parts.append(f"{nm}:{100.0*mm_ema:.1f}%/{int(mm_g)}(p={100.0*pm_i:.1f}%)")
                     else:
                         off_str = f",off={100.0*off_ema:.1f}%/{int(off_g)}" if (pfsp_offside_track and off_g > 0.0) else ""
                         p_str = f"p={100.0*pr:.1f}%"
@@ -8980,13 +9480,23 @@ def run_v5_training(args: argparse.Namespace) -> None:
                     if pfsp_offside_track or pfsp_offside_slots > 0:
                         rec_i["offside_games"] = int(off_g)
                         rec_i["offside_ema_wr_pct"] = round(100.0 * off_ema, 2)
-                    if pfsp_offside_slots > 0 and probs_v5_off is not None and probs_v5_mm is not None:
+                    if pfsp_long4_slots > 0 and probs_v5_l4 is not None:
+                        rec_i["long4_games"] = int(l4_g)
+                        rec_i["long4_ema_wr_pct"] = round(100.0 * l4_ema, 2)
+                        rec_i["prob_l4_pct"] = round(100.0 * float(probs_v5_l4[i_lg]), 2)
+                    if has_regime_split and probs_v5_off is not None and probs_v5_mm is not None:
                         rec_i["non_offside_games"] = int(mm_g)
                         rec_i["non_offside_ema_wr_pct"] = round(100.0 * mm_ema, 2)
                         rec_i["prob_off_pct"] = round(100.0 * float(probs_v5_off[i_lg]), 2)
                         rec_i["prob_mm_pct"] = round(100.0 * float(probs_v5_mm[i_lg]), 2)
                     v5_pfsp_rec[nm] = rec_i
                 print(f"[V5-PFSP@upd={upd}] " + " | ".join(v5_parts), flush=True)
+                if pfsp_offside_slots > 0:
+                    print(f"[PFSP-OFF@upd={upd}] " + " | ".join(off_parts), flush=True)
+                if pfsp_long4_slots > 0:
+                    print(f"[PFSP-L4@upd={upd}] " + " | ".join(l4_parts), flush=True)
+                if has_regime_split:
+                    print(f"[PFSP-MM@upd={upd}] " + " | ".join(mm_parts), flush=True)
             rec = {
                 "update": upd,
                 "elapsed_s": round(elapsed, 2),
@@ -9266,6 +9776,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=False,
         help="On decoupled_v1 -> decoupled_v1 warm-start (NOT on --resume), cleanly re-zero critic_farm_inc_res, critic_tower_pool_res, and critic_enc_farm.weight[:, 7::12] while keeping actor weights bit-identical.",
     )
+    p.add_argument(
+        "--reset-critic-farm-inc-res-only",
+        action="store_true",
+        default=False,
+        help="Search-v5 surgical warm-start reset (NOT on --resume): re-zero ONLY critic_farm_inc_res while preserving critic_tower_pool_res, critic_enc_farm, and all actor weights bit-identically.",
+    )
+    p.add_argument(
+        "--reset-ace-p2-crater-lift",
+        type=float,
+        default=0.0,
+        help="Search-v5 surgical warm-start rank-1 lift (NOT on --resume): lifts Ace UpgradeP2 pointer query by delta_logits (>0 enabled) with zero leak into other verbs or non-Ace towers (default: 0.0).",
+    )
     p.add_argument("--init-ckpt", "--warm-start", dest="init_ckpt", default="")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--league-dir", default="")
@@ -9464,6 +9986,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     p.add_argument("--allow-hash-mismatch", action="store_true", help="Warn instead of erroring when checkpoint sim_hash differs from current simulator")
     p.add_argument("--payoff-json", default="", help="Path to eval_v5_scoreboard.py --h2h --out-json payoff matrix")
+    p.add_argument(
+        "--pfsp-init-weights-json",
+        default="",
+        help="Optional JSON seeding PFSP regime prior weights (weights, off_weights, mm_weights, long4_weights).",
+    )
     p.add_argument("--pfsp-mode", choices=("uniform", "hard", "var", "nash", "nash_adapt"), default="hard")
     p.add_argument(
         "--pfsp-nash-min-floor",
@@ -9501,12 +10028,26 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=0,
         help="Number of PFSP slots (0..K-1) locked to Offside R1-only (forbid_fork=True) with independent Offside vs Multi-Map EMA & Nash sampling (default: 0).",
     )
+    p.add_argument(
+        "--pfsp-long4-slots",
+        type=int,
+        default=0,
+        help="Number of PFSP slots after offside slots locked round-robin across Long-4 maps (vortex, mondrian, race_track, marsh) with forbid_fork=False and independent Long-4 EMA & Nash sampling (default: 0).",
+    )
     p.add_argument("--search-every", type=int, default=0, help="Run Gumbel counterfactual search + distill every N updates (0=off)")
     p.add_argument("--allow-broken-search", action="store_true", help="Deprecated no-op flag retained for backward compatibility")
     p.add_argument("--search-roots", type=int, default=16)
+    p.add_argument("--search-pfsp-roots", type=int, default=0, help="Number of PFSP opponent-matched search roots harvested per search window (default: 0)")
+    p.add_argument("--search-max-per-map", type=int, default=2, help="Maximum search roots per map within a search window before final-update relaxation (default: 2)")
     p.add_argument("--search-k", type=int, default=8)
     p.add_argument("--search-r", type=int, default=8)
     p.add_argument("--search-h", type=int, default=48)
+    p.add_argument("--search-c-scale", type=float, default=0.1, help="Completed-Q sigma c_scale for Head-1 search policy improvement (default: 0.1)")
+    p.add_argument("--search-ptr-c-scale", type=float, default=-1.0, help="Completed-Q sigma c_scale for Head-2 pointer search improvement (<=0 inherits --search-c-scale; default: -1.0)")
+    p.add_argument("--search-ptr-kl-weight", type=float, default=1.0, help="Soft-KL weight for Head-2 pointer search distillation (default: 1.0)")
+    p.add_argument("--search-probe-ptr", action="store_true", default=False, help="Enable Search-v5 Head-2 pointer-alternative probing & Two-Level Completed-Q (default: False)")
+    p.add_argument("--search-distill-actor-lr", type=float, default=-1.0, help="Decoupled actor LR for search distillation (<=0 falls back to 0.5*cur_lr; default: -1.0)")
+    p.add_argument("--search-distill-critic-lr", type=float, default=-1.0, help="Decoupled critic LR for search distillation (<=0 falls back to 0.5*cur_critic_lr; default: -1.0)")
     p.add_argument("--search-distill-steps", type=int, default=2)
     p.add_argument("--force-macro-probe", action="store_true", default=True)
     # Priority #4 optional RandLock U[14..26] (+Blimps) curriculum

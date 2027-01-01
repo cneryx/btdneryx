@@ -47,6 +47,9 @@ if str(REPO_ROOT) not in sys.path:
 import btdb_env
 from rl.cand_map_summary import build_cand_map_summary
 from rl.train_v5 import (
+    OWN_TOWERS_END,
+    OWN_TOWERS_START,
+    TOWER_FEAT_DIM,
     V4_SENT_HIST_OFFSET,
     V5_NUM_PTR_TYPES,
     V5_NUM_TYPES,
@@ -108,8 +111,12 @@ MACRO_ACTION_TYPES: Tuple[int, ...] = (
     *tuple(range(28, V5_NUM_TYPES)),
 )
 
-# Farm / Reserve probe priority order (revives dead macro logits under --force-macro-probe)
-FARM_RESERVE_PROBE_PRIORITY: Tuple[int, ...] = (4, 21, 19, 20, 22, 18)
+# Farm / Reserve / Macro probe priority orders (revives dead macro logits under --force-macro-probe)
+FARM_RESERVE_PROBE_PRIORITY: Tuple[int, ...] = (4, 6, 7, 5, 21, 19, 20, 22, 18)
+MACRO_PROBE_EARLY_PRIORITY: Tuple[int, ...] = (4, 6, 5, 7, 21, 19, 20, 22, 18)
+MACRO_PROBE_MID_PRIORITY: Tuple[int, ...] = (6, 7, 5, 4)
+MACRO_PROBE_LATE_GROUP1: Tuple[int, ...] = (6, 4)
+MACRO_PROBE_LATE_GROUP2: Tuple[int, ...] = (7, 5)
 
 
 @dataclass
@@ -128,6 +135,8 @@ class SearchRoot:
     tick: int = 0
     z_p1: Optional[torch.Tensor] = None       # (z_dim,) float32 on CPU or None
     map_summary: Optional[torch.Tensor] = None  # (map_summary_dim,) float32 on CPU or None
+    opp_league_idx: int = -1
+    opp_slot_idx: int = -1
 
 
 def filter_selfplay_roots(roots: Sequence[SearchRoot]) -> List[SearchRoot]:
@@ -657,6 +666,7 @@ def build_distill_optimizer(
     critic_lr: float = 2e-4,
     weight_decay: float = 0.0,
     eps: float = 1e-5,
+    actor_eps: Optional[float] = None,
 ) -> torch.optim.AdamW:
     """
     Creates a dedicated AdamW optimizer for search-target distillation with separate
@@ -667,7 +677,10 @@ def build_distill_optimizer(
     critic_params = [p for n, p in model.named_parameters() if p.requires_grad and _is_critic_param(n)]
     groups: List[Dict[str, Any]] = []
     if actor_params:
-        groups.append({"params": actor_params, "lr": float(actor_lr), "weight_decay": float(weight_decay)})
+        ag: Dict[str, Any] = {"params": actor_params, "lr": float(actor_lr), "weight_decay": float(weight_decay)}
+        if actor_eps is not None:
+            ag["eps"] = float(actor_eps)
+        groups.append(ag)
     if critic_params:
         groups.append({"params": critic_params, "lr": float(critic_lr), "weight_decay": float(weight_decay)})
     if not groups:
@@ -699,22 +712,17 @@ def build_distill_optimizers(
 
 
 @torch.no_grad()
-def select_gumbel_topk_candidates(
+def _select_gumbel_topk_candidates_impl(
     type_logits: torch.Tensor,          # (B, A) float
     type_mask: torch.Tensor,            # (B, A) bool
     K: int = 8,
     force_macro_probe: bool = True,
     generator: Optional[torch.Generator] = None,
-) -> Tuple[torch.Tensor, torch.Tensor]:
+    rounds: Optional[Sequence[int]] = None,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """
-    Gumbel-Top-K sampling without replacement over legal V5 action types.
-    If `force_macro_probe=True` and any Farm/Reserve action is legal on root `b` yet absent
-    from its top-K set, swaps the lowest-ranked candidate with the highest-logit legal
-    Farm/Reserve action so dead macro logits get counterfactual credit.
-
-    Returns:
-      - `cand_types`: `(B, K)` int64 legal action types
-      - `cand_valid`: `(B, K)` bool (False only if root had `< K` distinct legal actions)
+    Internal implementation of round-aware Gumbel-Top-K sampling without replacement over legal
+    V5 action types, returning `(cand_types, cand_valid, macro_probed_mask)`.
     """
     B, A = type_logits.shape
     dev = type_logits.device
@@ -729,36 +737,111 @@ def select_gumbel_topk_candidates(
     # Pad unused slots (when fewer than K legal actions exist) with top_idx[:, 0] (always legal)
     fallback = top_idx[:, :1].expand(B, K_eff)
     cand_types = torch.where(valid, top_idx, fallback)
+    probed_cpu = np.zeros((B, K_eff), dtype=np.bool_)
 
     if force_macro_probe and K_eff >= 2:
+        if rounds is not None and len(rounds) != B:
+            raise ValueError(f"rounds length mismatch: got {len(rounds)}, expected {B}")
         tm_cpu = type_mask.cpu().numpy()
         ct_cpu = cand_types.cpu().numpy()
         cv_cpu = valid.cpu().numpy()
-        lg_cpu = l.cpu().numpy()
-        valid_probes = [a for a in FARM_RESERVE_PROBE_PRIORITY if a < A]
-        probe_set = set(valid_probes)
+
         for b in range(B):
-            legal_probes = [a for a in valid_probes if tm_cpu[b, a]]
-            if not legal_probes:
-                continue
             chosen = {int(ct_cpu[b, k]) for k in range(K_eff) if cv_cpu[b, k]}
-            if chosen & probe_set:
-                continue
-            # Prefer PlaceFarm(4) / ReservePlaceFarm(21) if legal, else highest-logit legal probe
-            if 4 in legal_probes:
-                pick = 4
-            elif 21 in legal_probes:
-                pick = 21
+            protected = {0}
+
+            def _inject_one(candidates: Sequence[int]) -> bool:
+                pick: Optional[int] = None
+                for a in candidates:
+                    if a < A and tm_cpu[b, a] and (a not in chosen):
+                        pick = int(a)
+                        break
+                if pick is None:
+                    return False
+                # Place into first invalid unprotected slot, else lowest-ranked unprotected non-top-1 slot
+                slot: Optional[int] = None
+                for k in range(K_eff):
+                    if (not cv_cpu[b, k]) and (k not in protected):
+                        slot = k
+                        break
+                if slot is None:
+                    for k in range(K_eff - 1, 0, -1):
+                        if k not in protected:
+                            slot = k
+                            break
+                if slot is None:
+                    return False
+                if cv_cpu[b, slot]:
+                    old_a = int(ct_cpu[b, slot])
+                    chosen.discard(old_a)
+                ct_cpu[b, slot] = pick
+                cv_cpu[b, slot] = True
+                probed_cpu[b, slot] = True
+                chosen.add(pick)
+                protected.add(slot)
+                return True
+
+            if rounds is None:
+                _inject_one(FARM_RESERVE_PROBE_PRIORITY)
             else:
-                pick = max(legal_probes, key=lambda a: float(lg_cpu[b, a]))
-            # Place into first invalid slot if <K legal, else replace lowest-ranked slot K_eff - 1
-            inv = np.flatnonzero(~cv_cpu[b])
-            slot = int(inv[0]) if inv.size > 0 else (K_eff - 1)
-            ct_cpu[b, slot] = pick
-            cv_cpu[b, slot] = True
+                r = int(rounds[b])
+                if r <= 15:
+                    _inject_one(MACRO_PROBE_EARLY_PRIORITY)
+                elif r <= 23:
+                    both_6_7_missing = (
+                        K_eff >= 6
+                        and 6 < A and tm_cpu[b, 6] and (6 not in chosen)
+                        and 7 < A and tm_cpu[b, 7] and (7 not in chosen)
+                    )
+                    if both_6_7_missing:
+                        _inject_one((6,))
+                        _inject_one((7,))
+                    else:
+                        _inject_one(MACRO_PROBE_MID_PRIORITY)
+                else:
+                    if K_eff >= 6:
+                        _inject_one(MACRO_PROBE_LATE_GROUP1)
+                        _inject_one(MACRO_PROBE_LATE_GROUP2)
+                    else:
+                        _inject_one(MACRO_PROBE_MID_PRIORITY)
+
         cand_types = torch.from_numpy(ct_cpu).to(dev)
         valid = torch.from_numpy(cv_cpu).to(dev)
 
+    macro_probed_mask = torch.from_numpy(probed_cpu).to(dev)
+    return cand_types, valid, macro_probed_mask
+
+
+@torch.no_grad()
+def select_gumbel_topk_candidates(
+    type_logits: torch.Tensor,          # (B, A) float
+    type_mask: torch.Tensor,            # (B, A) bool
+    K: int = 8,
+    force_macro_probe: bool = True,
+    generator: Optional[torch.Generator] = None,
+    rounds: Optional[Sequence[int]] = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Round-aware Gumbel-Top-K sampling without replacement over legal V5 action types.
+    When `force_macro_probe=True`, injects missing high-leverage legal macro verbs into the
+    lowest-ranked unprotected non-top-1 slot(s) based on round regime:
+      - `rounds is None`: priority `(4, 6, 7, 5, 21, 19, 20, 22, 18)` (1 probe)
+      - `r <= 15`: priority `(4, 6, 5, 7, 21, 19, 20, 22, 18)` (1 probe)
+      - `16 <= r <= 23`: priority `(6, 7, 5, 4)` (1 probe, or both 6 & 7 when `K >= 6` and both legal & absent)
+      - `r >= 24`: up to 2 probes when `K >= 6` — first from `(6, 4)`, second from `(7, 5)`; else 1 from `(6, 7, 5, 4)`
+
+    Returns:
+      - `cand_types`: `(B, K)` int64 legal action types
+      - `cand_valid`: `(B, K)` bool (False only if root had `< K` distinct legal actions)
+    """
+    cand_types, valid, _ = _select_gumbel_topk_candidates_impl(
+        type_logits=type_logits,
+        type_mask=type_mask,
+        K=K,
+        force_macro_probe=force_macro_probe,
+        generator=generator,
+        rounds=rounds,
+    )
     return cand_types, valid
 
 
@@ -900,6 +983,10 @@ def run_counterfactual_search(
     require_selfplay_roots: bool = True,
     map_summaries: Optional[torch.Tensor] = None,
     forbid_subbrf_farm_p2: bool = False,
+    probe_ptr_alternatives: bool = False,
+    c_scale_ptr: Optional[float] = None,
+    opp_tmask_and: Optional[torch.Tensor] = None,
+    opp_forbid_subbrf_farm_p2: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Batched Tick-Indexed CRN Gumbel Completed-Q Counterfactual Search over `B = len(roots)` roots.
@@ -968,8 +1055,19 @@ def run_counterfactual_search(
         env.set_disable_reserve(bool(disable_reserve))
     if hasattr(env, "set_wait1_only"):
         env.set_wait1_only(bool(wait1_only))
-    if forbid_subbrf_farm_p2 and hasattr(env, "set_forbid_subbrf_farm_p2"):
-        env.set_forbid_subbrf_farm_p2(True)
+    eff_opp_forbid_subbrf = (
+        bool(opp_forbid_subbrf_farm_p2)
+        if (opp_forbid_subbrf_farm_p2 is not None)
+        else bool(forbid_subbrf_farm_p2)
+    )
+    if hasattr(env, "set_forbid_subbrf_farm_p2"):
+        env.set_forbid_subbrf_farm_p2(bool(forbid_subbrf_farm_p2 and (not is_ext_p1 or eff_opp_forbid_subbrf)))
+
+    opp_tmask_and_dev = (
+        opp_tmask_and.to(device=dev, dtype=torch.bool)
+        if opp_tmask_and is not None
+        else None
+    )
 
     bit_masks_64 = _make_bit_masks_64(dev)
     bit_masks_24 = _make_bit_masks_24(dev)
@@ -1085,9 +1183,15 @@ def run_counterfactual_search(
     gen = torch.Generator(device=dev)
     gen.manual_seed(int(seed) + 1337)
 
-    # 2. Select K distinct legal candidates per root via Gumbel-Top-K (+ forced Farm/Reserve probe)
-    cand_types, cand_valid = select_gumbel_topk_candidates(
-        root_type_logits, tm_root, K=K_i, force_macro_probe=force_macro_probe, generator=gen
+    # 2. Select K distinct legal candidates per root via round-aware Gumbel-Top-K (+ forced macro probe)
+    root_rounds = [int(rt.round) for rt in roots_use]
+    cand_types, cand_valid, macro_probed_mask = _select_gumbel_topk_candidates_impl(
+        root_type_logits,
+        tm_root,
+        K=K_i,
+        force_macro_probe=force_macro_probe,
+        generator=gen,
+        rounds=root_rounds,
     )  # (B, K)
 
     # Resolve arg1 (pointer slot or oracle candidate) once per (b, k) using policy argmax
@@ -1124,6 +1228,138 @@ def run_counterfactual_search(
                 slots, mids_sel, oracle_keys, cand_xy_g,
             )
         cand_arg1.view(-1).index_copy_(0, pl_bk, o_logits.float().masked_fill(~cmask, -1e9).argmax(dim=-1))
+
+    # Optional Search-v5 Pointer-Alternative Probing for UpgradeP2 (7) and UpgradeP1 (6)
+    p_logits_p1: Optional[torch.Tensor] = None
+    p_logits_p2: Optional[torch.Tensor] = None
+    p_mask_p1: Optional[torch.Tensor] = None
+    p_mask_p2: Optional[torch.Tensor] = None
+    if probe_ptr_alternatives and K_i >= 4:
+        v0_b = torch.zeros((B,), dtype=torch.int64, device=dev)
+        v1_b = torch.ones((B,), dtype=torch.int64, device=dev)
+        with torch.amp.autocast("cuda", dtype=dt_amp, enabled=use_cuda):
+            p_logits_p1 = pol.tower_ptr_logits(root_h_out, obs_act_root, v0_b).float()  # (B, 24)
+            p_logits_p2 = pol.tower_ptr_logits(root_h_out, obs_act_root, v1_b).float()  # (B, 24)
+        p_mask_p1 = unpack_u32_bits_24(pm_root[:, 0], bit_masks_24)  # (B, 24) bool
+        p_mask_p2 = unpack_u32_bits_24(pm_root[:, 1], bit_masks_24)  # (B, 24) bool
+
+        tw_own = obs_act_root[:, OWN_TOWERS_START:OWN_TOWERS_END].reshape(B, 24, TOWER_FEAT_DIM).float()
+        tw_present = (tw_own[..., 0] > 0.5).cpu().numpy()
+        tw_is_farm = tw_present & ((tw_own[..., 2] > 0.5).cpu().numpy())
+        tw_is_ace = tw_present & ((tw_own[..., 3] > 0.5).cpu().numpy())
+        tw_p1 = torch.round(tw_own[..., 6] * 4.0).long().clamp(0, 4).cpu().numpy()
+        tw_p2 = torch.round(tw_own[..., 7] * 4.0).long().clamp(0, 4).cpu().numpy()
+
+        tm_cpu = tm_root.cpu().numpy()
+        pm1_cpu = p_mask_p1.cpu().numpy()
+        pm2_cpu = p_mask_p2.cpu().numpy()
+        pl1_cpu = p_logits_p1.cpu().numpy()
+        pl2_cpu = p_logits_p2.cpu().numpy()
+        ct_cpu = cand_types.cpu().numpy()
+        cv_cpu = cand_valid.cpu().numpy()
+        ca1_cpu = cand_arg1.cpu().numpy()
+        mp_cpu = macro_probed_mask.cpu().numpy()
+
+        for b in range(B):
+            protected = {0} | {k for k in range(K_i) if mp_cpu[b, k]}
+            r_b = int(root_rounds[b])
+
+            def _avail_slots_count() -> int:
+                return sum(1 for k in range(K_i) if ((not cv_cpu[b, k]) and (k not in protected)) or (k >= 1 and k not in protected))
+
+            def _take_inject_slot() -> Optional[int]:
+                for k in range(K_i):
+                    if (not cv_cpu[b, k]) and (k not in protected):
+                        return k
+                for k in range(K_i - 1, 0, -1):
+                    if k not in protected:
+                        return k
+                return None
+
+            # 1) UpgradeP2 (verb_type=7, verb_idx=1)
+            legal_p2 = [s for s in range(24) if pm2_cpu[b, s]]
+            if tm_cpu[b, 7] and len(legal_p2) >= 2:
+                prim_p2 = max(legal_p2, key=lambda s: float(pl2_cpu[b, s]))
+                alt_pool_p2 = [s for s in legal_p2 if s != prim_p2]
+                ace_03 = [s for s in alt_pool_p2 if tw_is_ace[b, s] and int(tw_p2[b, s]) == 3]
+                ace_any = [s for s in alt_pool_p2 if tw_is_ace[b, s]] if r_b >= 18 else []
+                brf_4x = [s for s in alt_pool_p2 if tw_is_farm[b, s] and int(tw_p1[b, s]) >= 4]
+                if ace_03:
+                    alt_p2 = max(ace_03, key=lambda s: float(pl2_cpu[b, s]))
+                elif ace_any:
+                    alt_p2 = max(ace_any, key=lambda s: float(pl2_cpu[b, s]))
+                elif brf_4x:
+                    alt_p2 = max(brf_4x, key=lambda s: float(pl2_cpu[b, s]))
+                else:
+                    alt_p2 = max(alt_pool_p2, key=lambda s: float(pl2_cpu[b, s]))
+
+                existing_7 = [k for k in range(K_i) if cv_cpu[b, k] and int(ct_cpu[b, k]) == 7]
+                if existing_7:
+                    k_prim = existing_7[0]
+                    protected.add(k_prim)
+                    ca1_cpu[b, k_prim] = prim_p2
+                    k_alt = _take_inject_slot()
+                    if k_alt is not None:
+                        ct_cpu[b, k_alt] = 7
+                        cv_cpu[b, k_alt] = True
+                        ca1_cpu[b, k_alt] = alt_p2
+                        protected.add(k_alt)
+                elif _avail_slots_count() >= 2:
+                    k_prim = _take_inject_slot()
+                    if k_prim is not None:
+                        ct_cpu[b, k_prim] = 7
+                        cv_cpu[b, k_prim] = True
+                        ca1_cpu[b, k_prim] = prim_p2
+                        protected.add(k_prim)
+                        k_alt = _take_inject_slot()
+                        if k_alt is not None:
+                            ct_cpu[b, k_alt] = 7
+                            cv_cpu[b, k_alt] = True
+                            ca1_cpu[b, k_alt] = alt_p2
+                            protected.add(k_alt)
+
+            # 2) UpgradeP1 (verb_type=6, verb_idx=0)
+            legal_p1 = [s for s in range(24) if pm1_cpu[b, s]]
+            if tm_cpu[b, 6] and len(legal_p1) >= 2:
+                prim_p1 = max(legal_p1, key=lambda s: float(pl1_cpu[b, s]))
+                alt_pool_p1 = [s for s in legal_p1 if s != prim_p1]
+                farm_30 = [s for s in alt_pool_p1 if tw_is_farm[b, s] and int(tw_p1[b, s]) == 3]
+                farm_lt3 = [s for s in alt_pool_p1 if tw_is_farm[b, s] and int(tw_p1[b, s]) < 3]
+                if farm_30:
+                    alt_p1 = max(farm_30, key=lambda s: float(pl1_cpu[b, s]))
+                elif farm_lt3:
+                    alt_p1 = max(farm_lt3, key=lambda s: float(pl1_cpu[b, s]))
+                else:
+                    alt_p1 = max(alt_pool_p1, key=lambda s: float(pl1_cpu[b, s]))
+
+                existing_6 = [k for k in range(K_i) if cv_cpu[b, k] and int(ct_cpu[b, k]) == 6]
+                if existing_6:
+                    k_prim = existing_6[0]
+                    protected.add(k_prim)
+                    ca1_cpu[b, k_prim] = prim_p1
+                    k_alt = _take_inject_slot()
+                    if k_alt is not None:
+                        ct_cpu[b, k_alt] = 6
+                        cv_cpu[b, k_alt] = True
+                        ca1_cpu[b, k_alt] = alt_p1
+                        protected.add(k_alt)
+                elif _avail_slots_count() >= 2:
+                    k_prim = _take_inject_slot()
+                    if k_prim is not None:
+                        ct_cpu[b, k_prim] = 6
+                        cv_cpu[b, k_prim] = True
+                        ca1_cpu[b, k_prim] = prim_p1
+                        protected.add(k_prim)
+                        k_alt = _take_inject_slot()
+                        if k_alt is not None:
+                            ct_cpu[b, k_alt] = 6
+                            cv_cpu[b, k_alt] = True
+                            ca1_cpu[b, k_alt] = alt_p1
+                            protected.add(k_alt)
+
+        cand_types = torch.from_numpy(ct_cpu).to(dev)
+        cand_valid = torch.from_numpy(cv_cpu).to(dev)
+        cand_arg1 = torch.from_numpy(ca1_cpu).to(dev)
 
     # Tile (B, K) -> (B, R, K) -> (S,) forced step-0 actions
     forced_at_0 = cand_types.unsqueeze(1).expand(B, R_i, K_i).reshape(S)
@@ -1231,12 +1467,20 @@ def run_counterfactual_search(
         if is_ext_p1:
             obs1_priv_g = torch.from_numpy(obs1_np).view(torch.bfloat16).to(dev, dtype=dt_amp)
             obs1_act_g = apply_sim2real_obs_mask(obs1_priv_g, s2r_mask)
+            if int(opp.obs_dim) > int(obs1_act_g.shape[-1]):
+                pad_cols = int(opp.obs_dim) - int(obs1_act_g.shape[-1])
+                obs1_act_g = torch.cat(
+                    (obs1_act_g, torch.zeros((S, pad_cols), dtype=obs1_act_g.dtype, device=dev)),
+                    dim=-1,
+                )
             tm1_g = torch.from_numpy(tm1_np).to(dev)
-            if forbid_farm:
+            if opp_tmask_and_dev is not None:
+                tm1_g = tm1_g & opp_tmask_and_dev
+            elif forbid_farm:
                 tm1_g[:, 4] = False
                 tm1_g[:, 21] = False
             pm1_g = torch.from_numpy(pm1_np.view(np.int32)).to(dev).clone()
-            if forbid_subbrf_farm_p2:
+            if eff_opp_forbid_subbrf:
                 tm1_g, np2_1, nrp2_1 = apply_subbrf_farm_p2_mask_gpu(
                     tm1_g, pm1_g[:, 1], pm1_g[:, 13], obs1_priv_g, bit_masks_24=bit_masks_24
                 )
@@ -1335,13 +1579,75 @@ def run_counterfactual_search(
     leaf_v = torch.where(ep_done, term_val, leaf_boot_v)              # (S,)
     q_hat = leaf_v.view(B, R_i, K_i).mean(dim=1)                      # (B, K) in [0, 1]
 
-    # 5. Completed-Q Gumbel Policy Improvement Target over FULL legal action support
+    # 5. Two-Level Completed-Q Policy Improvement:
+    #    Level-2 (Head-2 Pointer): for each (b, v in {0, 1}) with >=2 distinct legal slots,
+    #    compute Completed-Q target `pi_search_ptr[b, v]` and collapse duplicates into ONE
+    #    Head-1 entry with `q_verb_eff = cq_ptr["v_target"][0]` (single visit weight `R_i`,
+    #    exact A/A null property for BOTH Head-1 and Head-2!).
+    eff_c_scale_ptr = (
+        float(c_scale) if (c_scale_ptr is None or float(c_scale_ptr) <= 0.0) else float(c_scale_ptr)
+    )
+    ptr_has_target = torch.zeros((B, 2), dtype=torch.bool, device=dev)
+    ptr_masks_p12 = torch.zeros((B, 2, 24), dtype=torch.bool, device=dev)
+    pi_search_ptr = torch.zeros((B, 2, 24), dtype=torch.float32, device=dev)
+
+    cand_types_h1 = cand_types.clone()
+    cand_valid_h1 = cand_valid.clone()
+    q_hat_h1 = q_hat.clone()
+
+    if p_logits_p1 is not None and p_logits_p2 is not None and p_mask_p1 is not None and p_mask_p2 is not None:
+        ct_l2 = cand_types.cpu().numpy()
+        cv_l2 = cand_valid.cpu().numpy()
+        ca1_l2 = cand_arg1.cpu().numpy()
+        pm_l2 = (p_mask_p1, p_mask_p2)
+        pl_l2 = (p_logits_p1, p_logits_p2)
+        for b in range(B):
+            for v in (0, 1):
+                verb_type = 6 + v
+                idx_bv = [k for k in range(K_i) if cv_l2[b, k] and int(ct_l2[b, k]) == verb_type]
+                if len(idx_bv) < 2:
+                    continue
+                pm_bv = pm_l2[v][b]  # (24,) bool
+                pl_bv = pl_l2[v][b]  # (24,) float32
+                legal_slots_bv = {
+                    int(ca1_l2[b, k])
+                    for k in idx_bv
+                    if 0 <= int(ca1_l2[b, k]) < 24 and bool(pm_bv[int(ca1_l2[b, k])].item())
+                }
+                if len(legal_slots_bv) < 2:
+                    continue
+                idx_t = torch.tensor(idx_bv, dtype=torch.long, device=dev)
+                slots_bv = cand_arg1[b, idx_t].unsqueeze(0)                              # (1, m)
+                valid_bv = torch.ones((1, len(idx_bv)), dtype=torch.bool, device=dev)    # (1, m)
+                q_hat_bv = q_hat[b, idx_t].unsqueeze(0)                                  # (1, m)
+                cq_ptr = compute_completed_q_policy_target(
+                    type_logits=pl_bv.unsqueeze(0),
+                    type_mask=pm_bv.unsqueeze(0),
+                    cand_types=slots_bv,
+                    cand_valid=valid_bv,
+                    q_hat=q_hat_bv,
+                    root_val=root_val[b : b + 1],
+                    visit_counts=float(R_i),
+                    c_visit=float(c_visit),
+                    c_scale=eff_c_scale_ptr,
+                )
+                ptr_has_target[b, v] = True
+                ptr_masks_p12[b, v] = pm_bv
+                pi_search_ptr[b, v] = cq_ptr["pi_improved"][0]
+                q_verb_eff = float(cq_ptr["v_target"][0].item())
+                k_keep = idx_bv[0]
+                q_hat_h1[b, k_keep] = q_verb_eff
+                cand_valid_h1[b, k_keep] = True
+                for k_drop in idx_bv[1:]:
+                    cand_valid_h1[b, k_drop] = False
+
+    # Level-1 (Head-1 Action Type) Completed-Q over FULL legal action support (deduplicated)
     cq = compute_completed_q_policy_target(
         type_logits=root_type_logits,
         type_mask=tm_root,
-        cand_types=cand_types,
-        cand_valid=cand_valid,
-        q_hat=q_hat,
+        cand_types=cand_types_h1,
+        cand_valid=cand_valid_h1,
+        q_hat=q_hat_h1,
         root_val=root_val,
         visit_counts=float(R_i),
         c_visit=float(c_visit),
@@ -1367,6 +1673,7 @@ def run_counterfactual_search(
     q_masked_hi = q_hat.masked_fill(~cand_valid, -1e9).max(dim=-1).values
     q_masked_lo = q_hat.masked_fill(~cand_valid, 1e9).min(dim=-1).values
     q_spread = (q_masked_hi - q_masked_lo).clamp_min(0.0)
+    n_ptr_targets = int(ptr_has_target.sum().item())
 
     _, kl_prior_metrics = compute_soft_kl_distill_loss(
         root_type_logits, pi_search_type, tm_root, temperature=1.0, kl_weight=1.0
@@ -1397,8 +1704,12 @@ def run_counterfactual_search(
         "map_summary": ms_root.detach() if ms_root is not None else None,
         "cand_types": cand_types.detach(),
         "cand_valid": cand_valid.detach(),
+        "cand_arg1": cand_arg1.detach(),
         "q_hat": q_hat.detach(),
         "root_val": root_val.detach(),
+        "ptr_has_target": ptr_has_target.detach(),
+        "ptr_masks_p12": ptr_masks_p12.detach(),
+        "pi_search_ptr": pi_search_ptr.detach(),
         "stats": {
             "B": B,
             "K": K_i,
@@ -1411,9 +1722,112 @@ def run_counterfactual_search(
             "v_mix_mean": float(v_mix.mean().item()),
             "v_target_mean": float(v_target.mean().item()),
             "target_entropy": float(kl_prior_metrics["target_entropy"]),
+            "n_ptr_targets": n_ptr_targets,
             "elapsed_s": float(time.perf_counter() - t0),
         },
     }
+
+
+def concat_search_datasets(datasets: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Concatenates one or more `run_counterfactual_search` dataset dicts (e.g. SP + grouped PFSP
+    batches) into ONE unified distillation dataset, concatenating batch-0 tensors along `dim=0`,
+    recurrent hidden states (`h_init`, `hc_init`) along `dim=1`, handling optional fields cleanly,
+    and merging summary stats.
+    """
+    if len(datasets) == 0:
+        raise ValueError("concat_search_datasets requires at least 1 dataset")
+    if len(datasets) == 1:
+        ds0 = datasets[0]
+        out_single = dict(ds0)
+        if "stats" in ds0 and isinstance(ds0["stats"], dict):
+            out_single["stats"] = dict(ds0["stats"])
+        return out_single
+
+    dev = datasets[0]["obs_actor"].device
+    dim1_keys = {"h_init", "hc_init"}
+    optional_keys = {"z", "map_summary", "ptr_mask", "ptr_has_target", "ptr_masks_p12", "pi_search_ptr", "cand_arg1"}
+
+    all_keys: List[str] = []
+    for ds in datasets:
+        for k in ds.keys():
+            if k != "stats" and k not in all_keys:
+                all_keys.append(k)
+
+    merged: Dict[str, Any] = {}
+    for k in all_keys:
+        vals = [ds.get(k, None) for ds in datasets]
+        if all(v is None for v in vals):
+            merged[k] = None
+            continue
+        if any(v is None for v in vals):
+            if k in optional_keys:
+                # Synthesize zero defaults for optional pointer fields if mixed with legacy dicts
+                if k == "ptr_has_target":
+                    vals = [
+                        (
+                            v.to(dev)
+                            if v is not None
+                            else torch.zeros((int(ds["obs_actor"].shape[0]), 2), dtype=torch.bool, device=dev)
+                        )
+                        for ds, v in zip(datasets, vals)
+                    ]
+                elif k == "ptr_masks_p12":
+                    vals = [
+                        (
+                            v.to(dev)
+                            if v is not None
+                            else torch.zeros((int(ds["obs_actor"].shape[0]), 2, 24), dtype=torch.bool, device=dev)
+                        )
+                        for ds, v in zip(datasets, vals)
+                    ]
+                elif k == "pi_search_ptr":
+                    vals = [
+                        (
+                            v.to(dev)
+                            if v is not None
+                            else torch.zeros((int(ds["obs_actor"].shape[0]), 2, 24), dtype=torch.float32, device=dev)
+                        )
+                        for ds, v in zip(datasets, vals)
+                    ]
+                else:
+                    raise ValueError(f"concat_search_datasets received mixed None/Tensor for key {k!r}")
+            else:
+                raise ValueError(f"concat_search_datasets missing required key {k!r} in one of the datasets")
+        cat_dim = 1 if k in dim1_keys else 0
+        merged[k] = torch.cat([v.to(dev) for v in vals], dim=cat_dim)
+
+    # Merge summary stats
+    bs = [int(ds["stats"]["B"]) if "stats" in ds else int(ds["obs_actor"].shape[0]) for ds in datasets]
+    tot_b = max(1, sum(bs))
+
+    def _wmean(key: str, default: float = 0.0) -> float:
+        return float(
+            sum(float(ds.get("stats", {}).get(key, default)) * b for ds, b in zip(datasets, bs)) / float(tot_b)
+        )
+
+    st0 = datasets[0].get("stats", {})
+    n_ptr_tot = (
+        int(merged["ptr_has_target"].sum().item())
+        if merged.get("ptr_has_target") is not None
+        else int(sum(int(ds.get("stats", {}).get("n_ptr_targets", 0)) for ds in datasets))
+    )
+    merged["stats"] = {
+        "B": int(sum(bs)),
+        "K": int(st0.get("K", merged["cand_types"].shape[1] if merged.get("cand_types") is not None else 0)),
+        "R": int(st0.get("R", 0)),
+        "H": int(st0.get("H", 0)),
+        "q_spread_mean": _wmean("q_spread_mean"),
+        "q_spread_max": float(max(float(ds.get("stats", {}).get("q_spread_max", 0.0)) for ds in datasets)),
+        "term_frac": _wmean("term_frac"),
+        "kl_prior_to_search": _wmean("kl_prior_to_search"),
+        "v_mix_mean": _wmean("v_mix_mean"),
+        "v_target_mean": _wmean("v_target_mean"),
+        "target_entropy": _wmean("target_entropy"),
+        "n_ptr_targets": n_ptr_tot,
+        "elapsed_s": float(sum(float(ds.get("stats", {}).get("elapsed_s", 0.0)) for ds in datasets)),
+    }
+    return merged
 
 
 def compute_search_distill_loss(
@@ -1423,13 +1837,16 @@ def compute_search_distill_loss(
     kl_weight: float = 1.0,
     temperature: float = 1.0,
     map_summaries: Optional[torch.Tensor] = None,
+    ptr_kl_weight: float = 1.0,
 ) -> Tuple[torch.Tensor, Dict[str, float]]:
     """
     Pure search-target distillation loss without mutating any optimizer state.
 
     Computes ONLY:
-      - Soft forward-KL distillation `KL(pi_improved || pi_theta)` strictly over legal actions
+      - Head-1 soft forward-KL distillation `KL(pi_improved || pi_theta)` strictly over legal actions
         (NO hard-argmax `pl_loss`!).
+      - Optional Head-2 pointer soft forward-KL distillation on `(b, v)` entries where
+        `dataset["ptr_has_target"][b, v]` is True (`UpgradeP1`/`UpgradeP2`).
       - Privileged BCE critic loss against `v_target`.
       - Threads `map_summary` (`dataset["map_summary"]` or `map_summaries[map_ids]`) cleanly for
         multi-map `decoupled_v1` models while remaining 100% compatible with `map_summary_dim=0`.
@@ -1454,7 +1871,7 @@ def compute_search_distill_loss(
 
     ds_pm = dataset.get("ptr_mask_p12", dataset.get("ptr_mask"))
     pm_in = ds_pm.to(dev) if ds_pm is not None else None
-    t_logits, _, _ = _forward_actor_step_compat(model, obs_act, h_init, z=z, map_summary=ms_in, ptr_mask=pm_in)
+    t_logits, h_out, _ = _forward_actor_step_compat(model, obs_act, h_init, z=z, map_summary=ms_in, ptr_mask=pm_in)
     kl_loss, kl_metrics = compute_soft_kl_distill_loss(
         t_logits,
         pi_target,
@@ -1463,6 +1880,30 @@ def compute_search_distill_loss(
         kl_weight=kl_weight,
     )
 
+    ptr_kl_loss_val = 0.0
+    ptr_kl_mean_val = 0.0
+    n_ptr_targets = 0
+    ptr_has = dataset.get("ptr_has_target")
+    if ptr_has is not None:
+        ptr_has_t = ptr_has.to(device=dev, dtype=torch.bool)
+        if ptr_has_t.any():
+            b_idx, v_idx = torch.nonzero(ptr_has_t, as_tuple=True)
+            n_ptr_targets = int(b_idx.numel())
+            ptr_masks_all = dataset["ptr_masks_p12"].to(device=dev, dtype=torch.bool)
+            pi_ptr_all = dataset["pi_search_ptr"].to(device=dev, dtype=torch.float32)
+            p_logits = model.tower_ptr_logits(h_out[b_idx], obs_act[b_idx], v_idx)
+            ptr_kl_loss, ptr_m = compute_soft_kl_distill_loss(
+                p_logits,
+                pi_ptr_all[b_idx, v_idx],
+                ptr_masks_all[b_idx, v_idx],
+                temperature=temperature,
+                kl_weight=ptr_kl_weight,
+            )
+            ptr_kl_loss_val = float(ptr_m["kl_loss"])
+            ptr_kl_mean_val = float(ptr_m["kl_raw"])
+            if float(ptr_kl_weight) > 0.0:
+                kl_loss = kl_loss + ptr_kl_loss
+
     raw_v, _ = _forward_critic_step_compat(model, obs_priv, hc_init, z=z, map_summary=ms_in)
     vf_loss = F.binary_cross_entropy_with_logits(raw_v.float(), v_target)
     total_loss = kl_loss + float(vf_coef) * vf_loss
@@ -1470,6 +1911,9 @@ def compute_search_distill_loss(
     metrics = {
         "kl_loss": float(kl_metrics["kl_loss"]),
         "kl_raw": float(kl_metrics["kl_raw"]),
+        "ptr_kl_loss": ptr_kl_loss_val,
+        "ptr_kl_mean": ptr_kl_mean_val,
+        "n_ptr_targets": float(n_ptr_targets),
         "vf_loss": float(vf_loss.detach().item()),
         "pl_loss": 0.0,
         "total_loss": float(total_loss.detach().item()),
@@ -1493,12 +1937,14 @@ def distill_search_targets(
     *,
     distill_optimizer: Optional[torch.optim.Optimizer] = None,
     kl_weight: float = 1.0,
+    ptr_kl_weight: float = 1.0,
     temperature: float = 1.0,
     map_summaries: Optional[torch.Tensor] = None,
     step_optimizers: bool = True,
 ) -> Dict[str, float]:
     """
-    Performs `steps` soft-KL + BCE search-target distillation steps on `model`.
+    Performs `steps` soft-KL (Head-1 + optional Head-2 pointer) + BCE search-target distillation
+    steps on `model`.
 
     R6 audit fixes:
       - Argmax `pl_loss` is permanently removed (`place_coef`, `oracle_cand_feats`, `oracle_cand_xy`
@@ -1525,9 +1971,10 @@ def distill_search_targets(
     if step_optimizers and active_opts:
         model.train()
 
-    kl_before = vf_before = ent_before = 0.0
-    kl_after = vf_after = ent_after = 0.0
+    kl_before = vf_before = ent_before = ptr_kl_before = 0.0
+    kl_after = vf_after = ent_after = ptr_kl_after = 0.0
     tgt_ent = 0.0
+    n_ptr_targets = 0
 
     if not step_optimizers or not active_opts:
         with torch.no_grad():
@@ -1536,6 +1983,7 @@ def distill_search_targets(
                 dataset,
                 vf_coef=vf_coef,
                 kl_weight=kl_weight,
+                ptr_kl_weight=ptr_kl_weight,
                 temperature=temperature,
                 map_summaries=map_summaries,
             )
@@ -1544,6 +1992,9 @@ def distill_search_targets(
         return {
             "kl_before": m0["kl_loss"],
             "kl_after": m0["kl_loss"],
+            "ptr_kl_before": m0["ptr_kl_mean"],
+            "ptr_kl_after": m0["ptr_kl_mean"],
+            "n_ptr_targets": int(m0["n_ptr_targets"]),
             "vf_before": m0["vf_loss"],
             "vf_after": m0["vf_loss"],
             "pl_loss": 0.0,
@@ -1560,11 +2011,14 @@ def distill_search_targets(
             dataset,
             vf_coef=vf_coef,
             kl_weight=kl_weight,
+            ptr_kl_weight=ptr_kl_weight,
             temperature=temperature,
             map_summaries=map_summaries,
         )
         if st == 0:
             kl_before = m_st["kl_loss"]
+            ptr_kl_before = m_st["ptr_kl_mean"]
+            n_ptr_targets = int(m_st["n_ptr_targets"])
             vf_before = m_st["vf_loss"]
             ent_before = m_st["policy_entropy"]
             tgt_ent = m_st["target_entropy"]
@@ -1582,10 +2036,12 @@ def distill_search_targets(
             dataset,
             vf_coef=vf_coef,
             kl_weight=kl_weight,
+            ptr_kl_weight=ptr_kl_weight,
             temperature=temperature,
             map_summaries=map_summaries,
         )
         kl_after = m_end["kl_loss"]
+        ptr_kl_after = m_end["ptr_kl_mean"]
         vf_after = m_end["vf_loss"]
         ent_after = m_end["policy_entropy"]
 
@@ -1594,6 +2050,9 @@ def distill_search_targets(
     return {
         "kl_before": kl_before,
         "kl_after": kl_after,
+        "ptr_kl_before": ptr_kl_before,
+        "ptr_kl_after": ptr_kl_after,
+        "n_ptr_targets": n_ptr_targets,
         "vf_before": vf_before,
         "vf_after": vf_after,
         "pl_loss": 0.0,
