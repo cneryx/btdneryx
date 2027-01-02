@@ -414,6 +414,37 @@ class TestLiveFocusPauseAndMapConfirmGate(unittest.TestCase):
             self.assertEqual(len(agent_calls), 0)
             self.assertEqual(list(Path(tmp).glob("match_*.jsonl")), [])
 
+    def test_auto_detect_map_yin_yang_dual_palette_right_side(self) -> None:
+        """Dual-theme maps like Yin Yang must auto-detect even when playing on the right side."""
+        import cv2
+        from btdb_live.config import LEFT_PITCH_UV, RIGHT_PITCH_UV
+        from btdb_live.map_loader import auto_detect_map
+
+        yy_path = Path("calibration/maps/yin_yang_left.png")
+        if not yy_path.exists():
+            self.skipTest("yin_yang_left.png missing")
+        yy_left = cv2.imread(str(yy_path))
+        self.assertIsNotNone(yy_left)
+
+        # Build a synthetic 16:9 full-client frame: left half = yin_yang_left, right half = inverted dark theme
+        H, W = 900, 1600
+        frame = np.zeros((H, W, 3), dtype=np.uint8)
+        lx0, ly0, lx1, ly1 = [int(round(v)) for v in (LEFT_PITCH_UV[0] * W, LEFT_PITCH_UV[1] * H, LEFT_PITCH_UV[2] * W, LEFT_PITCH_UV[3] * H)]
+        rx0, ry0, rx1, ry1 = [int(round(v)) for v in (RIGHT_PITCH_UV[0] * W, RIGHT_PITCH_UV[1] * H, RIGHT_PITCH_UV[2] * W, RIGHT_PITCH_UV[3] * H)]
+        frame[ly0:ly1, lx0:lx1] = cv2.resize(yy_left, (lx1 - lx0, ly1 - ly0), interpolation=cv2.INTER_AREA)
+        yy_right_dark = cv2.flip(255 - yy_left, 1)
+        frame[ry0:ry1, rx0:rx1] = cv2.resize(yy_right_dark, (rx1 - rx0, ry1 - ry0), interpolation=cv2.INTER_AREA)
+
+        det_r = auto_detect_map(frame, side="right")
+        self.assertIsNotNone(det_r)
+        self.assertEqual(det_r[0], "yin_yang")
+        self.assertGreater(det_r[1], 0.90)
+
+        det_l = auto_detect_map(frame, side="left")
+        self.assertIsNotNone(det_l)
+        self.assertEqual(det_l[0], "yin_yang")
+        self.assertGreater(det_l[1], 0.90)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

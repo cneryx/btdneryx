@@ -285,11 +285,15 @@ def auto_detect_map(
     min_score: float = 0.50,
 ) -> Optional[Tuple[str, float]]:
     """
-    Fast (<1ms) HUD-free pregame map identification against every calibrated
+    Fast (<1.5ms) HUD-free pregame map identification against every calibrated
     `calibration/maps/<slug>_left.png` (plus legacy `calibration/offside_left.png`).
     Applies `build_hud_free_mask` to BOTH live pitch and reference templates before zero-mean
     normalized cross-correlation so varying usernames, lives bars, round/pregame badges, boost
     counts, and right-side mirroring never corrupt map detection.
+
+    Checks BOTH the unmirrored left half (`right_side=False`, which always matches `*_left.png`
+    even on dual-palette / asymmetric maps like `yin_yang` when playing on the right side!) AND
+    the mirrored right half (`right_side=True`), taking the highest correlation score.
     Returns `(slug, correlation_score)` or None if no confident match.
     """
     if frame_bgr is None or frame_bgr.size == 0:
@@ -298,17 +302,27 @@ def auto_detect_map(
     if len(slugs) == 0:
         return None
 
-    pitch = _crop_pitch_bgr(frame_bgr, right_side=(side == "right"))
-    pitch_small = cv2.resize(pitch, (_DETECT_W, _DETECT_H), interpolation=cv2.INTER_AREA).astype(np.float32)
     mask = build_hud_free_mask(_DETECT_W, _DETECT_H)
-    pv = pitch_small[mask].reshape(-1)
-    pv = pv - float(pv.mean())
-    norm = float(np.linalg.norm(pv))
-    if norm < 1e-6:
-        return None
-    scores = ref_mat @ (pv / norm)
-    best_i = int(np.argmax(scores))
-    best_score = float(scores[best_i])
-    if best_score >= float(min_score):
-        return slugs[best_i], best_score
+    # Always probe the requested side AND the left half (reference templates are left-half captures,
+    # so dual-theme maps like Yin Yang match `*_left.png` on the left half even when player_side='right').
+    probe_sides = [False, True] if side == "left" else [True, False]
+    best_slug: Optional[str] = None
+    best_score = -2.0
+    for use_right in probe_sides:
+        pitch = _crop_pitch_bgr(frame_bgr, right_side=use_right)
+        pitch_small = cv2.resize(pitch, (_DETECT_W, _DETECT_H), interpolation=cv2.INTER_AREA).astype(np.float32)
+        pv = pitch_small[mask].reshape(-1)
+        pv = pv - float(pv.mean())
+        norm = float(np.linalg.norm(pv))
+        if norm < 1e-6:
+            continue
+        scores = ref_mat @ (pv / norm)
+        cand_i = int(np.argmax(scores))
+        cand_score = float(scores[cand_i])
+        if cand_score > best_score:
+            best_score = cand_score
+            best_slug = slugs[cand_i]
+
+    if best_slug is not None and best_score >= float(min_score):
+        return best_slug, best_score
     return None
