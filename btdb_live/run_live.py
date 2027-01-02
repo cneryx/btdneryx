@@ -1208,13 +1208,19 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 if tracker.time_s < last_farmer_attempt_s:
                     last_farmer_attempt_s = -1e9
                 if (tracker.time_s - last_farmer_attempt_s) >= 3.0:
+                    hud_has_cash = (hud is not None) and (getattr(hud, "cash", None) is not None)
+                    pending_empty = not bool(getattr(tracker, "_pending_queue", None) or (tracker._pending is not None))
                     target_farm = None
                     for t in tracker.towers:
                         if t.kind != KIND_FARM or t.is_bank():
                             continue
                         is_confirmed = bool(getattr(t, "cash_confirmed", False))
-                        is_settled = (tracker._pending is None) and ((tracker.time_s - float(t.placed_time)) >= 1.0)
-                        if (is_confirmed or is_settled) and (not tracker.has_farmer_covering(t.x, t.y)):
+                        is_settled_no_ocr = (
+                            (not hud_has_cash)
+                            and pending_empty
+                            and ((tracker.time_s - float(t.placed_time)) >= 1.5)
+                        )
+                        if (is_confirmed or is_settled_no_ocr) and (not tracker.has_farmer_covering(t.x, t.y)):
                             target_farm = t
                             break
                     if target_farm is not None:

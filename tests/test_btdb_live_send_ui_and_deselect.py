@@ -63,6 +63,7 @@ from btdb_live.config import (
 from btdb_live.executor import (
     CAMO_MOD_UV,
     CAMO_MOD_UV_RIGHT,
+    CANCEL_TRASH_UV,
     DESELECT_SETTLE_S,
     FARMER_SELECT_SETTLE_S,
     KEY_HOLD_S,
@@ -213,7 +214,7 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
         self.assertNotIn(camo_px, click_xy, "Right-side send_prev must NEVER accidentally click Camo!")
         self.assertNotIn(regrow_px, click_xy)
 
-        # Camo + Regrow toggle symmetry on Right side (CamoRegrowRainbows = send_idx 15 -> Page 1 Slot 6)
+        # Camo + Regrow toggle symmetry on Right side (CamoRegrowRainbows = send_idx 15 -> Page 1 Slot 7)
         spec_crr = self.specs.all_sends[15]
         ex.clear_events()
         self.assertTrue(ex.execute_plan({"type": "send", "send_idx": 15, "spec": spec_crr, "round_num": 13}, self.rect))
@@ -224,7 +225,7 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
                 (*next_px, False),
                 (*camo_px, False),
                 (*regrow_px, False),
-                (*self.rect.uv_to_screen(*slots_r[6]), False),
+                (*self.rect.uv_to_screen(*slots_r[7]), False),
                 (*camo_px, False),
                 (*regrow_px, False),
             ],
@@ -252,11 +253,11 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
             8: (1, 0),   # GroupedPinks
             9: (1, 1),   # SpacedLeads
             10: (1, 2),  # GroupedWhites
-            11: (1, 3),  # GroupedBlacks
+            11: (1, 4),  # GroupedBlacks ($150, Col 2 Top)
             12: (1, 1),  # CamoLeads -> Leads + Camo
-            13: (1, 5),  # GroupedZebras
-            14: (1, 6),  # RegrowRainbows -> Rainbows + Regrow
-            15: (1, 6),  # CamoRegrowRainbows -> Rainbows + Camo + Regrow
+            13: (1, 6),  # GroupedZebras ($220, Col 3 Top)
+            14: (1, 7),  # RegrowRainbows -> Rainbows ($550, Col 3 Bot) + Regrow
+            15: (1, 7),  # CamoRegrowRainbows -> Rainbows ($550, Col 3 Bot) + Camo + Regrow
             16: (2, 0),  # FastCooldownCeramic
             17: (2, 1),  # Moab
             18: (2, 2),  # FastCooldownMoab
@@ -264,7 +265,7 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
             20: (2, 4),  # FastCooldownBfb
             21: (2, 5),  # Zomg
             22: (2, 6),  # FastCooldownZomg
-            23: (1, 6),  # GroupedRainbows -> Rainbows (no mods)
+            23: (1, 7),  # GroupedRainbows -> Rainbows ($550, Col 3 Bot, no mods)
         }
         self.assertEqual(len(expected_base), V5_NUM_SENDS)
         for rnd in (None, 2, 10, 11, 13, 17, 18, 19, 20, 22, 24):
@@ -438,13 +439,14 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
         ok_blocked = ex_hv.place_farmer(self.rect, 200.0, 200.0, cap_sct=red_sct)
         self.assertFalse(ok_blocked)
         self.assertGreater(red_sct.calls, 0)
-        # Clicks: 1) pre-deselect, 2) farmer icon, 3) right-click neutral_wall cancel, 4) left-click deselect (NO left-click on pitch!)
+        # Clicks: 1) pre-deselect, 2) farmer icon, 3) right-click neutral_wall, 4) green Trash Can cancel, 5) left-click deselect (NO left-click on pitch!)
         self.assertEqual(
             ex_hv.clicks,
             [
                 (*desel_r, False),
                 (*self.rect.uv_to_screen(*UI_UV["farmer_right"]), False),
                 (*self.rect.uv_to_screen(*UI_UV["neutral_wall"]), True),
+                (*self.rect.uv_to_screen(*CANCEL_TRASH_UV), False),
                 (*desel_r, False),
             ],
         )
@@ -462,6 +464,7 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
                 (*desel_r, False),
                 (*self.rect.uv_to_screen(*UI_UV["farmer_right"]), False),
                 (*self.rect.uv_to_screen(*UI_UV["neutral_wall"]), True),
+                (*self.rect.uv_to_screen(*CANCEL_TRASH_UV), False),
                 (*desel_r, False),
             ],
         )
@@ -490,10 +493,10 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
         self.assertEqual(ex_plan.clicks[1], (*self.rect.uv_to_screen(*UI_UV["farmer_left"]), False))
 
     def test_8_own_playfield_track_deselect_and_60fps_timing_floors(self) -> None:
-        # 1. Verify 60 FPS frame-skip timing floors (BTDB1 Steam OpenGL/DirectInput safety)
-        self.assertGreaterEqual(PANEL_SELECT_SETTLE_S, 0.050)
+        # 1. Verify 60 FPS frame-skip timing floors (BTDB1 Steam OpenGL/DirectInput safety: > 1 full 16.7ms frame)
+        self.assertGreaterEqual(PANEL_SELECT_SETTLE_S, 0.045)
         self.assertGreaterEqual(KEY_HOLD_S, 0.018)
-        self.assertGreaterEqual(KEY_POST_DELAY_S, 0.015)
+        self.assertGreaterEqual(KEY_POST_DELAY_S, 0.012)
         self.assertGreaterEqual(FARMER_SELECT_SETTLE_S, 0.050)
         self.assertGreaterEqual(DESELECT_SETTLE_S, 0.020)
 

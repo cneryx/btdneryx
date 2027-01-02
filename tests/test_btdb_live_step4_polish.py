@@ -52,6 +52,7 @@ from btdb_live.config import (
     load_specs,
 )
 from btdb_live.executor import (
+    CANCEL_TRASH_UV,
     DEFAULT_CLICK_DELAY_S,
     DESELECT_SETTLE_S,
     FARMER_DRAG_HOLD_S,
@@ -59,6 +60,9 @@ from btdb_live.executor import (
     FARMER_SELECT_SETTLE_S,
     HOVER_CURSOR_MASK_H,
     HOVER_CURSOR_MASK_W,
+    HOVER_FARM_PATCH_R,
+    HOVER_FARM_RING_INNER_R,
+    HOVER_FARM_RING_OUTER_R,
     HOVER_RING_INNER_R,
     HOVER_RING_OUTER_R,
     HOVER_VERIFY_MAX_PROBES,
@@ -285,7 +289,7 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
                     f"{label} blocking sleep {total_s*1000:.1f}ms exceeded 200ms normal target",
                 )
 
-            # Multi-tab (3-key) toggles stay strictly under 250ms (well inside 300ms V5_DECISION_DT)
+            # Multi-tab (3-key) toggles stay strictly under 230ms (comfortably inside 300ms V5_DECISION_DT)
             multi_tab_cases = [
                 ("cycle_ace_3tabs", lambda: ex.execute_plan({"type": "cycle_ace", "x": 150.0, "y": 205.0, "tabs": 3}, self.rect)),
                 ("toggle_target_3tabs", lambda: ex.execute_plan({"type": "toggle_target", "x": 240.0, "y": 320.0, "tabs": 3}, self.rect)),
@@ -296,8 +300,8 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
                 self.assertTrue(all(c >= 0.005 for c in calls), f"{label} had a sleep < 5ms: {calls}")
                 self.assertLess(
                     total_s,
-                    0.250,
-                    f"{label} blocking sleep {total_s*1000:.1f}ms exceeded 250ms multi-tab target",
+                    0.230,
+                    f"{label} blocking sleep {total_s*1000:.1f}ms exceeded 230ms multi-tab target",
                 )
 
             # Send actions: plain & page flips & multi-modifier worst cases
@@ -501,6 +505,32 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
                 nudged2 = ex._hover_verify_and_nudge(self.rect, dyn, 240.0, 320.0, KIND_DART)
                 self.assertEqual(nudged2, (242.0, 320.0))
                 self.assertEqual(dyn.calls - calls_before, 1)
+
+                # E. Banana Farm (KIND_FARM) uses wider annulus r=[40..56] outside its ~60x60 brown crate:
+                # painting a 60x60 warm-brown crate (R > G > B) inside an r=110 dark-gray legal circle
+                # MUST classify as "legal" for KIND_FARM (whereas KIND_DART's r=[18..30] sees the crate as "blocked").
+                farm_pitch = _paint_hover_circle(base_turf, 240.0, 320.0, "legal", inner_r=10, outer_r=110)
+                farm_pitch[320 - 30 : 320 + 31, 240 - 30 : 240 + 31] = (45, 95, 165)  # brown wooden crate
+                sct_farm = _FakeScreenCapture(_render_pitch_into_client(farm_pitch, side))
+                self.assertEqual(ex._probe_hover_status(self.rect, sct_farm, 240.0, 320.0, kind=KIND_FARM), "legal")
+                self.assertEqual(ex._probe_hover_status(self.rect, sct_farm, 240.0, 320.0, kind=KIND_DART), "blocked")
+
+                # F. Rejected hover-verify placement clicks green Trash Can (`CANCEL_TRASH_UV`) to reliably drop held tower
+                from btdb_live.benchmark_readiness import RecordingExecutor
+
+                rec_ex = RecordingExecutor(player_side=side)
+                rec_ex.hover_verify = True
+                rec_ex.set_map_context("offside", clean_bg_bgr=base_turf, player_side=side)
+                all_red = np.full_like(base_turf, (10, 10, 210))
+                sct_red = _FakeScreenCapture(_render_pitch_into_client(all_red, side))
+                ok_place = rec_ex.execute_plan(
+                    {"type": "place", "kind": KIND_FARM, "x": 240.0, "y": 320.0},
+                    self.rect,
+                    cap_sct=sct_red,
+                )
+                self.assertFalse(ok_place)
+                trash_px = (*self.rect.uv_to_screen(*CANCEL_TRASH_UV), False)
+                self.assertIn(trash_px, rec_ex.clicks, "Rejected placement must click CANCEL_TRASH_UV!")
 
     # ------------------------------------------------------------------
     # 3. All 66 `calibration/maps/*_left.png` Orientation & Detection Audit

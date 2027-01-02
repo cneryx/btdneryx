@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from btdb_live.capture import ClientRect
 from btdb_live.config import (
     BLOON_NAMES,
     HUD_UV,
@@ -36,7 +37,9 @@ from btdb_live.config import (
     MAP_WIDTH,
     load_specs,
 )
+from btdb_live.executor import LiveExecutor
 from btdb_live.map_loader import load_map_profile
+from btdb_live.state_tracker import KIND_DART, KIND_FARM
 from btdb_live.vision import (
     OffsideVision,
     _classify_bloon_hsv,
@@ -50,6 +53,9 @@ CONCRETE_ALLEY_FRAMES_DIR = (
 )
 OFFSIDE_LEFT_FRAMES_DIR = (
     ROOT / "logs" / "live_matches" / "match_20270102T051753Z_offside_left_frames"
+)
+OFFSIDE_RIGHT_FRAMES_DIR = (
+    ROOT / "logs" / "live_matches" / "match_20270102T062659Z_offside_right_frames"
 )
 
 
@@ -385,6 +391,152 @@ class TestLiveRangeCircleAndEndscreen(unittest.TestCase):
             n_buckets = len({b.bucket for b in det})
             self.assertGreaterEqual(total_cnt, 45.0, f"Expected >= 45 bloons on {p_rush.name}, got {total_cnt}")
             self.assertEqual(n_buckets, 16, f"Expected all 16 buckets on {p_rush.name}, got {n_buckets}")
+
+    # ------------------------------------------------------------------
+    # 4. Monochrome R11+ Camo detection & real Farm hover-ring regression
+    # ------------------------------------------------------------------
+
+    def test_10_monochrome_camo_unit_and_real_frames(self) -> None:
+        """
+        Verify R11+ monochrome colored Camo bloons (Green, Yellow, Blue, Red, Pink) are detected
+        via interior blotch texture while smooth plain bloons & pre-R11 bloons stay non-camo.
+        """
+        # 1. Synthetic unit boundary checks on _classify_bloon_hsv
+        # Monochrome Camo Green (low circ_std=0.15, strong camo_patch_frac=0.22, v_hf_std=32.0) on R12 -> Camo!
+        k_cg, _, c_cg = _classify_bloon_hsv(52.0, 248.0, 192.0, 950.0, 0.15, round_num=12, camo_patch_frac=0.22, v_hf_std=32.0)
+        self.assertEqual(k_cg, 2)
+        self.assertTrue(c_cg)
+        # Same texture on R10 -> NEVER Camo (camo starts R12, -1 buffer = R11)
+        _, _, c_r10 = _classify_bloon_hsv(52.0, 248.0, 192.0, 950.0, 0.15, round_num=10, camo_patch_frac=0.22, v_hf_std=32.0)
+        self.assertFalse(c_r10)
+        # Plain smooth Green on R12 (low camo_patch_frac=0.04, low v_hf_std=12.0) -> NOT Camo!
+        k_pg, _, c_pg = _classify_bloon_hsv(52.0, 250.0, 210.0, 950.0, 0.10, round_num=12, camo_patch_frac=0.04, v_hf_std=12.0)
+        self.assertEqual(k_pg, 2)
+        self.assertFalse(c_pg)
+        # Glossy plain Blue with white highlight (cpf=0.28 from specular S<95, but smooth v_hf_std=10.0) -> NOT Camo!
+        k_pb, _, c_pb = _classify_bloon_hsv(102.0, 180.0, 219.0, 950.0, 0.25, round_num=12, camo_patch_frac=0.28, v_hf_std=10.0)
+        self.assertEqual(k_pb, 1)
+        self.assertFalse(c_pb)
+        # Monochrome Camo Yellow on R13 -> Camo!
+        k_cy, _, c_cy = _classify_bloon_hsv(28.0, 248.0, 230.0, 950.0, 0.12, round_num=13, camo_patch_frac=0.20, v_hf_std=38.0)
+        self.assertEqual(k_cy, 3)
+        self.assertTrue(c_cy)
+
+        # 2. Real Offside R12 & R13 Camo wave recall
+        if OFFSIDE_RIGHT_FRAMES_DIR.exists():
+            p_cal = OFFSIDE_RIGHT_FRAMES_DIR / "t0000_r01_0007s_first.jpg"
+            p_500 = OFFSIDE_RIGHT_FRAMES_DIR / "t0500_r12_0217s_round.jpg"
+            p_554 = OFFSIDE_RIGHT_FRAMES_DIR / "t0554_r13_0242s_lives_drop.jpg"
+            if p_cal.exists() and p_500.exists() and p_554.exists():
+                vis = OffsideVision(self.specs, enable_ocr=False)
+                vis.set_map_profile(self.offside, player_side="right")
+                vis.calibrate_background(frame_bgr=cv2.imread(str(p_cal)), mask_track=True)
+
+                _, det_500 = vis.extract_bloons(
+                    vis.warp_pitch(cv2.imread(str(p_500)), right_side=True),
+                    right_side=False,
+                    round_num=12,
+                )
+                camo_500 = sum(1 for b in det_500 if b.camo)
+                self.assertGreaterEqual(
+                    camo_500,
+                    15,
+                    f"Expected >= 15 camo detections on t0500 R12 Camo wave, got {camo_500}/{len(det_500)}",
+                )
+
+                _, det_554 = vis.extract_bloons(
+                    vis.warp_pitch(cv2.imread(str(p_554)), right_side=True),
+                    right_side=False,
+                    round_num=13,
+                )
+                camo_554 = sum(1 for b in det_554 if b.camo)
+                self.assertGreaterEqual(
+                    camo_554,
+                    26,
+                    f"Expected >= 26 camo detections on t0554 R13 Camo wave, got {camo_554}/{len(det_554)}",
+                )
+
+        # 3. Real Concrete Alley plain R11 & R22 bloons specificity (no false-positive explosion)
+        if CONCRETE_ALLEY_FRAMES_DIR.exists():
+            p_ca0 = CONCRETE_ALLEY_FRAMES_DIR / "t0000_r01_0013s_first.jpg"
+            p_336 = CONCRETE_ALLEY_FRAMES_DIR / "t0336_r11_0207s_rollback.jpg"
+            p_881 = CONCRETE_ALLEY_FRAMES_DIR / "t0881_r22_0447s_round.jpg"
+            if p_ca0.exists() and p_336.exists() and p_881.exists():
+                vis_ca = OffsideVision(self.specs, enable_ocr=False)
+                vis_ca.set_map_profile(self.concrete_alley, player_side="right")
+                vis_ca.calibrate_background(frame_bgr=cv2.imread(str(p_ca0)), mask_track=True)
+
+                _, det_336 = vis_ca.extract_bloons(
+                    vis_ca.warp_pitch(cv2.imread(str(p_336)), right_side=True),
+                    right_side=False,
+                    round_num=11,
+                )
+                camo_336 = sum(1 for b in det_336 if b.camo)
+                self.assertLessEqual(
+                    camo_336,
+                    5,
+                    f"Expected <= 5 camo flags on plain R11 t0336 (baseline 5/22), got {camo_336}/{len(det_336)}",
+                )
+
+                _, det_881 = vis_ca.extract_bloons(
+                    vis_ca.warp_pitch(cv2.imread(str(p_881)), right_side=True),
+                    right_side=False,
+                    round_num=22,
+                )
+                camo_881 = sum(1 for b in det_881 if b.camo)
+                self.assertLessEqual(
+                    camo_881,
+                    2,
+                    f"Expected <= 2 camo flags on plain R22 t0881 (baseline 2/21), got {camo_881}/{len(det_881)}",
+                )
+
+    @unittest.skipUnless(OFFSIDE_RIGHT_FRAMES_DIR.exists(), "Offside right live match frames not present")
+    def test_11_real_t0074_farm_hover_ring_classifies_legal(self) -> None:
+        """
+        Verify on real `t0074_r03_0040s_periodic.jpg` (Banana Farm held legally at canonical (344, 54)
+        on Right Offside pitch) that KIND_FARM's outer annulus `r=[40..56]` classifies as `'legal'`
+        instead of falsely hitting the brown wooden crate (`r=[18..30]` -> `'blocked'`).
+        """
+        p_cal = OFFSIDE_RIGHT_FRAMES_DIR / "t0000_r01_0007s_first.jpg"
+        p_074 = OFFSIDE_RIGHT_FRAMES_DIR / "t0074_r03_0040s_periodic.jpg"
+        if not (p_cal.exists() and p_074.exists()):
+            self.skipTest("Missing t0000 or t0074 frame")
+
+        f0 = cv2.imread(str(p_cal))
+        f74 = cv2.imread(str(p_074))
+        self.assertIsNotNone(f0)
+        self.assertIsNotNone(f74)
+
+        vis = OffsideVision(self.specs, enable_ocr=False)
+        vis.set_map_profile(self.offside, player_side="right")
+        bg_pitch = vis.warp_pitch(f0, right_side=True)
+
+        ex = LiveExecutor(dry_run=True, player_side="right", hover_verify=True)
+        ex.set_map_context(self.offside, clean_bg_bgr=bg_pitch, player_side="right")
+
+        h, w = f74.shape[:2]
+        rect = ClientRect(0, 0, 0, w, h, True)
+        bgra74 = np.empty((h, w, 4), dtype=np.uint8)
+        bgra74[:, :, :3] = f74
+        bgra74[:, :, 3] = 255
+
+        class _FrameMSS:
+            def grab(self, mon: dict) -> np.ndarray:
+                x0, y0 = int(mon["left"]), int(mon["top"])
+                mw, mh = int(mon["width"]), int(mon["height"])
+                out = np.zeros((mh, mw, 4), dtype=np.uint8)
+                out[:, :, 3] = 255
+                sx0, sy0 = max(0, x0), max(0, y0)
+                sx1, sy1 = min(w, x0 + mw), min(h, y0 + mh)
+                if sx1 > sx0 and sy1 > sy0:
+                    out[sy0 - y0 : sy1 - y0, sx0 - x0 : sx1 - x0] = bgra74[sy0:sy1, sx0:sx1]
+                return out
+
+        sct = _FrameMSS()
+        status_farm = ex._probe_hover_status(rect, sct, 344.0, 54.0, kind=KIND_FARM)
+        status_dart_ring = ex._probe_hover_status(rect, sct, 344.0, 54.0, kind=KIND_DART)
+        self.assertEqual(status_farm, "legal", "KIND_FARM outer annulus must classify t0074 held Farm as 'legal'")
+        self.assertEqual(status_dart_ring, "blocked", "Old inner r=[18..30] ring hits brown Farm crate as 'blocked'")
 
 
 if __name__ == "__main__":

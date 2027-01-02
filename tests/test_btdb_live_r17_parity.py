@@ -743,11 +743,11 @@ class TestBtdbLiveR17Parity(unittest.TestCase):
         orig_sleep = executor_mod.time.sleep
         executor_mod.time.sleep = lambda _s: None
         try:
-            # 3a. GroupedRainbows (`act_type=51`, `send_idx=23`) -> Page 1 Slot 6
+            # 3a. GroupedRainbows (`act_type=51`, `send_idx=23`) -> Page 1 Slot 7 ($550 Col 3 Bot)
             page, slot = resolve_send_ui_page_slot(23)
-            self.assertEqual((page, slot), (1, 6), f"Expected GroupedRainbows -> (1, 6), got {(page, slot)}")
-            # Confirm RegrowRainbows (`send_idx=14`) maps to the exact same base button (Page 1 Slot 6)
-            self.assertEqual(resolve_send_ui_page_slot(14), (1, 6))
+            self.assertEqual((page, slot), (1, 7), f"Expected GroupedRainbows -> (1, 7), got {(page, slot)}")
+            # Confirm RegrowRainbows (`send_idx=14`) maps to the exact same base button (Page 1 Slot 7)
+            self.assertEqual(resolve_send_ui_page_slot(14), (1, 7))
 
             agent = self.agent
             agent.set_map("offside")
@@ -778,13 +778,13 @@ class TestBtdbLiveR17Parity(unittest.TestCase):
 
                 slots_uv, _prev_uv, next_uv, camo_uv, regrow_uv = get_send_ui_uvs(side)
                 exp_next = rect800.uv_to_screen(*next_uv)
-                exp_slot6 = rect800.uv_to_screen(*slots_uv[6])
+                exp_slot7 = rect800.uv_to_screen(*slots_uv[7])
                 camo_xy = rect800.uv_to_screen(*camo_uv)
                 regrow_xy = rect800.uv_to_screen(*regrow_uv)
 
                 self.assertEqual(
                     ex.clicks,
-                    [(exp_next[0], exp_next[1], False), (exp_slot6[0], exp_slot6[1], False)],
+                    [(exp_next[0], exp_next[1], False), (exp_slot7[0], exp_slot7[1], False)],
                     msg=f"GroupedRainbows click sequence mismatch on side={side}: {ex.clicks}",
                 )
                 click_xy = [(cx, cy) for cx, cy, _ in ex.clicks]

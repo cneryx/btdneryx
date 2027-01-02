@@ -292,15 +292,17 @@ def _crop_uv(frame: np.ndarray, uv: Tuple[float, float, float, float]) -> np.nda
     return frame[y0:y1, x0:x1]
 
 
-def _compute_rainbow_camo_features(roi_hsv: np.ndarray, roi_mask: np.ndarray) -> Tuple[float, float]:
+def _compute_camo_texture_features(roi_hsv: np.ndarray, roi_mask: np.ndarray) -> Tuple[float, float]:
     """
-    Compute interior camo texture features for multi-hue Rainbow blobs:
+    Compute interior camo blotch texture features for both multi-hue Rainbow blobs and
+    R11+ monochrome colored Camo bloons (Red, Blue, Green, Yellow, Pink):
       - `camo_patch_frac`: fraction of interior foreground pixels darkened (`V < 110`)
         or desaturated (`S < 95`), characteristic of BTDB1's dark/muted camo blotches.
       - `v_hf_std`: local high-frequency luminance RMS residual against a 5x5 masked
-        neighborhood mean, separating mottled camo splotches from smooth rainbow stripes.
+        neighborhood mean, separating mottled camo splotches from smooth bloon skins
+        and glossy specular reflections.
     Erodes the 1px contour rim when interior has >= 16 pixels so normal bloon outlines
-    never trigger false-positive camo on plain Rainbows.
+    never trigger false-positive camo on plain bloons.
     """
     mask_bool = roi_mask > 0
     if int(np.count_nonzero(mask_bool)) < 16:
@@ -321,6 +323,10 @@ def _compute_rainbow_camo_features(roi_hsv: np.ndarray, roi_mask: np.ndarray) ->
     v_resid = (v_f - v_local_mean)[eval_mask]
     v_hf_std = float(np.sqrt(np.mean(v_resid * v_resid))) if v_resid.size > 0 else 0.0
     return camo_patch_frac, v_hf_std
+
+
+# Backwards-compatible alias
+_compute_rainbow_camo_features = _compute_camo_texture_features
 
 
 def _is_range_circle_shadow(
@@ -485,6 +491,21 @@ def _classify_bloon_hsv(
     # Brownish / tan -> Ceramic (10, R15+, -1 buffer)
     if round_num >= 14 and 10.0 <= h_deg <= 24.0 and 70.0 <= s <= 190.0 and 110.0 <= v <= 215.0:
         return 10, count_est, is_camo
+
+    # Monochrome Camo detection for R11+ colored bloons (Red, Blue, Green, Yellow, Pink; s >= 55.0):
+    # Monochrome Camo blotches share the bloon's base hue (low circ_std_rad), so hue dispersion alone
+    # misses them. Detect dark/desaturated interior camo blotches via (camo_patch_frac, v_hf_std),
+    # requiring bright bloon median V >= 140.0 (excludes dark brown tower edges) and elevated high-freq
+    # luminance contrast (excludes smooth plain bloons & glossy white specular highlights).
+    if (
+        round_num >= 11
+        and v >= 140.0
+        and (
+            (camo_patch_frac >= 0.105 and v_hf_std >= 28.0)
+            or (camo_patch_frac >= 0.22 and v_hf_std >= 22.0)
+        )
+    ):
+        is_camo = True
 
     # Red (0) vs Pink (4, R4+, -1 buffer)
     if h_deg <= 10.0 or h_deg >= 168.0:
@@ -1029,8 +1050,8 @@ class OffsideVision:
 
             camo_patch_frac = 0.0
             v_hf_std = 0.0
-            if round_num >= 12 and circ_std > 1.15 and med_s > 90.0 and med_v > 105.0:
-                camo_patch_frac, v_hf_std = _compute_rainbow_camo_features(sub_hsv, sub_mask)
+            if round_num >= 11:
+                camo_patch_frac, v_hf_std = _compute_camo_texture_features(sub_hsv, sub_mask)
 
             kind, cnt_est, is_camo = _classify_bloon_hsv(
                 mean_h,

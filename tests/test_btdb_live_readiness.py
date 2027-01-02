@@ -234,16 +234,18 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
 
     def test_6_grouped_rainbows_send_ui_mapping_and_all_24_sends_bounds(self) -> None:
         """
-        Verify `send_idx=23` (`GroupedRainbows`) clicks Page 1 Slot 6 with NO regrow/camo
+        Verify `send_idx=23` (`GroupedRainbows`) clicks Page 1 Slot 7 ($550) with NO regrow/camo
         modifier toggles, while `send_idx=14` (`RegrowRainbows`) and `send_idx=15`
         (`CamoRegrowRainbows`) preserve their exact modifiers and all 24 sends stay in-bounds.
         """
-        self.assertEqual(resolve_send_ui_page_slot(23), (1, 6))
-        self.assertEqual(resolve_send_ui_page_slot(14), (1, 6))
-        self.assertEqual(resolve_send_ui_page_slot(15), (1, 6))
+        self.assertEqual(resolve_send_ui_page_slot(23), (1, 7))
+        self.assertEqual(resolve_send_ui_page_slot(14), (1, 7))
+        self.assertEqual(resolve_send_ui_page_slot(15), (1, 7))
+        self.assertEqual(resolve_send_ui_page_slot(13), (1, 6))
+        self.assertEqual(resolve_send_ui_page_slot(11), (1, 4))
         self.assertEqual(resolve_send_ui_page_slot(12), (1, 1))
         for idx in range(23):
-            if idx in (12, 15):
+            if idx in (11, 12, 13, 14, 15):
                 continue
             self.assertEqual(resolve_send_ui_page_slot(idx), (min(2, idx // 8), idx % 8))
 
@@ -272,7 +274,7 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                     sx, sy = rect.uv_to_screen(*uv)
                     return (sx, sy, False)
 
-                # 1. From Page 0 -> GroupedRainbows (send_idx=23): Page 0->1 + Slot 6, NO modifiers
+                # 1. From Page 0 -> GroupedRainbows (send_idx=23): Page 0->1 + Slot 7, NO modifiers
                 ex.clear_events()
                 self.assertEqual(ex._send_page, 0)
                 ok = ex.execute_plan({"type": "send", "send_idx": 23, "spec": spec_gr}, rect)
@@ -282,13 +284,13 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                     ex.clicks,
                     [
                         _expected_click(next_uv),
-                        _expected_click(slots_uv[6]),
+                        _expected_click(slots_uv[7]),
                     ],
                 )
                 self.assertNotIn(_expected_click(camo_uv), ex.clicks)
                 self.assertNotIn(_expected_click(regrow_uv), ex.clicks)
 
-                # 2. Already on Page 1 -> RegrowRainbows (send_idx=14): Regrow ON, Slot 6, Regrow OFF
+                # 2. Already on Page 1 -> RegrowRainbows (send_idx=14): Regrow ON, Slot 7, Regrow OFF
                 ex.clear_events()
                 ok = ex.execute_plan({"type": "send", "send_idx": 14, "spec": spec_rr}, rect)
                 self.assertTrue(ok)
@@ -297,13 +299,13 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                     ex.clicks,
                     [
                         _expected_click(regrow_uv),
-                        _expected_click(slots_uv[6]),
+                        _expected_click(slots_uv[7]),
                         _expected_click(regrow_uv),
                     ],
                 )
                 self.assertNotIn(_expected_click(camo_uv), ex.clicks)
 
-                # 3. Already on Page 1 -> CamoRegrowRainbows (send_idx=15): Camo+Regrow ON, Slot 6 (Rainbows), OFF
+                # 3. Already on Page 1 -> CamoRegrowRainbows (send_idx=15): Camo+Regrow ON, Slot 7 (Rainbows), OFF
                 ex.clear_events()
                 ok = ex.execute_plan({"type": "send", "send_idx": 15, "spec": spec_crr}, rect)
                 self.assertTrue(ok)
@@ -313,13 +315,13 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                     [
                         _expected_click(camo_uv),
                         _expected_click(regrow_uv),
-                        _expected_click(slots_uv[6]),
+                        _expected_click(slots_uv[7]),
                         _expected_click(camo_uv),
                         _expected_click(regrow_uv),
                     ],
                 )
 
-                # 4. From Page 2 -> GroupedRainbows (send_idx=23): Page 2->1 via send_prev + Slot 6, NO modifiers
+                # 4. From Page 2 -> GroupedRainbows (send_idx=23): Page 2->1 via send_prev + Slot 7, NO modifiers
                 ex._send_page = 2
                 ex.clear_events()
                 ok = ex.execute_plan({"type": "send", "send_idx": 23, "spec": spec_gr}, rect)
@@ -329,7 +331,7 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                     ex.clicks,
                     [
                         _expected_click(prev_uv),
-                        _expected_click(slots_uv[6]),
+                        _expected_click(slots_uv[7]),
                     ],
                 )
 

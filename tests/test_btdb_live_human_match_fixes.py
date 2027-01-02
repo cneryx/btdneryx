@@ -306,11 +306,11 @@ class TestBtdbLiveHumanMatchFixes(unittest.TestCase):
             (8,  "GroupedPinks",            1, 0, False, False),
             (9,  "SpacedLeads",             1, 1, False, False),
             (10, "GroupedWhites",           1, 2, False, False),
-            (11, "GroupedBlacks",           1, 3, False, False),
-            (12, "CamoLeads",               1, 1, True,  False),  # Fixed: Leads button + Camo mod!
-            (13, "GroupedZebras",           1, 5, False, False),
-            (14, "RegrowRainbows",          1, 6, False, True),
-            (15, "CamoRegrowRainbows",      1, 6, True,  True),   # Fixed: Rainbows button + Camo + Regrow!
+            (11, "GroupedBlacks",           1, 4, False, False),  # Page 1 Col 2 Top ($150)
+            (12, "CamoLeads",               1, 1, True,  False),  # Leads button ($90) + Camo mod
+            (13, "GroupedZebras",           1, 6, False, False),  # Page 1 Col 3 Top ($220)
+            (14, "RegrowRainbows",          1, 7, False, True),   # Page 1 Col 3 Bot ($550) + Regrow
+            (15, "CamoRegrowRainbows",      1, 7, True,  True),   # Page 1 Col 3 Bot ($550) + Camo + Regrow
             (16, "FastCooldownCeramic",     2, 0, False, False),
             (17, "Moab",                    2, 1, False, False),
             (18, "FastCooldownMoab",        2, 2, False, False),
@@ -318,7 +318,7 @@ class TestBtdbLiveHumanMatchFixes(unittest.TestCase):
             (20, "FastCooldownBfb",         2, 4, False, False),
             (21, "Zomg",                    2, 5, False, False),
             (22, "FastCooldownZomg",        2, 6, False, False),
-            (23, "GroupedRainbows",         1, 6, False, False),
+            (23, "GroupedRainbows",         1, 7, False, False),  # Page 1 Col 3 Bot ($550, no mods)
         ]
         self.assertEqual(len(expected_table), V5_NUM_SENDS)
         self.assertEqual(len(self.specs.all_sends), V5_NUM_SENDS)

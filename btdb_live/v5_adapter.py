@@ -2099,15 +2099,17 @@ class V5LiveAgent:
                 )
             )
             tracker.cash = max(0.0, cash_before - cost)
-            tracker._pending = PendingExpectation(
-                "place",
-                tid,
-                cost,
-                cash_before,
-                tracker.time_s,
-                action_id=decoded.act_type,
-                tower_kind=kind,
-                cand_idx=cand_idx,
+            tracker.enqueue_pending(
+                PendingExpectation(
+                    "place",
+                    tid,
+                    cost,
+                    cash_before,
+                    tracker.time_s,
+                    action_id=decoded.act_type,
+                    tower_kind=kind,
+                    cand_idx=cand_idx,
+                )
             )
             if self.reserved_intent is not None and self.reserved_intent.kind == "place" and self.reserved_intent.tower_kind == kind:
                 self.reserved_intent = None
@@ -2142,8 +2144,10 @@ class V5LiveAgent:
             tracker.sync_ability_order()
             # Map V5 upgrade action_id to legacy 22..27 so PendingExpectation rollback path_idx stays exact
             legacy_aid = 22 + t.kind * 2 + path
-            tracker._pending = PendingExpectation(
-                "upgrade", t.tower_id, float(cost), cash_before, tracker.time_s, action_id=legacy_aid, prev_p1=prev_p1, prev_p2=prev_p2
+            tracker.enqueue_pending(
+                PendingExpectation(
+                    "upgrade", t.tower_id, float(cost), cash_before, tracker.time_s, action_id=legacy_aid, prev_p1=prev_p1, prev_p2=prev_p2
+                )
             )
             return {
                 "action_id": decoded.act_type,
@@ -2374,8 +2378,7 @@ class V5LiveAgent:
             if 0 <= s_idx < len(all_sends):
                 spec = all_sends[s_idx]
                 tracker.cash = max(0.0, cash_before - float(spec.cost))
-                if tracker._pending is not None:
-                    tracker._pending.other_spend += float(spec.cost)
+                tracker.record_pending_other_spend(float(spec.cost))
                 tracker.enqueue_own_send(spec, s_idx)
                 return {"action_id": decoded.act_type, "type": "send", "send_idx": s_idx, "spec": spec}
 

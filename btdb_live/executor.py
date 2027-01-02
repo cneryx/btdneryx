@@ -36,26 +36,38 @@ DEFAULT_CLICK_DELAY_S: float = 0.006
 MOUSE_MOVE_SETTLE_S: float = 0.006
 MOUSE_PRE_CLICK_SETTLE_S: float = 0.005
 MOUSE_CLICK_HOLD_S: float = 0.007
-KEY_HOLD_S: float = 0.020
-KEY_POST_DELAY_S: float = 0.018
+KEY_HOLD_S: float = 0.018
+KEY_POST_DELAY_S: float = 0.012
 PLACE_PRE_KEY_SETTLE_S: float = 0.006
 PLACE_POST_KEY_SETTLE_S: float = 0.010
 PLACE_NO_VERIFY_SETTLE_S: float = 0.006
-PANEL_SELECT_SETTLE_S: float = 0.055
-DESELECT_SETTLE_S: float = 0.025
+PANEL_SELECT_SETTLE_S: float = 0.045
+DESELECT_SETTLE_S: float = 0.020
 FARMER_SELECT_SETTLE_S: float = 0.055
 FARMER_DRAG_HOLD_S: float = 0.040
 FARMER_DRAG_SETTLE_S: float = 0.040
 SEND_PAGE_FLIP_SETTLE_S: float = 0.024
 HOVER_VERIFY_SETTLE_S: float = 0.016
-HOVER_VERIFY_MAX_PROBES: int = 8
+HOVER_VERIFY_MAX_PROBES: int = 7
 
-# Hover-Verify ring & self-occlusion geometry (canonical 480x640 pixels)
+# Hover-Verify ring & self-occlusion geometry (canonical 480x640 pixels).
+# Default towers (Dart / Ace / Farmer) sample r=[18..30]; Banana Farm's ~60x60 brown wooden crate
+# extends to diagonal r≈42px while its translucent range circle reaches r≈115px, so KIND_FARM
+# samples outside the crate at r=[40..56] to avoid false "blocked" readings from the wooden crate.
 HOVER_RING_INNER_R: int = 18
 HOVER_RING_OUTER_R: int = 30
+HOVER_DEFAULT_PATCH_R: int = 32
+HOVER_FARM_RING_INNER_R: int = 40
+HOVER_FARM_RING_OUTER_R: int = 56
+HOVER_FARM_PATCH_R: int = 58
 HOVER_CURSOR_MASK_W: int = 16
 HOVER_CURSOR_MASK_H: int = 24
 MIN_HOVER_MASK_PIXELS: int = 24
+
+# Exact center of the green Recycle Trash Can shown when a tower/farmer is held on cursor
+# (verified pixel-exact on `t0074_r03_0040s_periodic.jpg`). When no tower is held, this sits
+# on empty center divider wall directly above the match timer capsule (safe no-op click).
+CANCEL_TRASH_UV: Tuple[float, float] = (0.496, 0.672)
 
 
 user32 = ctypes.windll.user32
@@ -208,15 +220,24 @@ def get_farmer_uv(
     return UI_UV["farmer_right"] if is_right else UI_UV["farmer_left"]
 
 
-# Special-case live BTDB1 Private Battle send-bar page/slot overrides for modifier variants and
-# sends appended after index 22 (keeping checkpoint send indices 0..23 invariant):
-#   - `send_idx=12` (`CamoLeads`, R12, camo=True) -> Page 1 Slot 1 (SpacedLeads button + Camo mod)
-#   - `send_idx=15` (`CamoRegrowRainbows`, R13, camo=True, regrow=True) -> Page 1 Slot 6 (Rainbows button + Camo + Regrow)
-#   - `send_idx=23` (`GroupedRainbows`, R13, camo=False, regrow=False) -> Page 1 Slot 6 (Rainbows button, no mods)
+# Exact live BTDB1 Private Battle Page-1 send-bar page/slot overrides, visually verified
+# pixel-by-pixel on live R13 Page-1 capture (`t0554_r13_0242s_lives_drop.jpg`):
+#   Page 1 layout (cols 0..3 left-to-right, top/bottom):
+#     - Slot 0 (Col 0 Top): GroupedPinks ($90, send_idx=8)
+#     - Slot 1 (Col 0 Bot): SpacedLeads ($90, send_idx=9; CamoLeads=12 + Camo)
+#     - Slot 2 (Col 1 Top): GroupedWhites ($125, send_idx=10)
+#     - Slot 3 (Col 1 Bot): SpacedZebras ($125 — not in our 24-action set)
+#     - Slot 4 (Col 2 Top): GroupedBlacks ($150, send_idx=11)
+#     - Slot 5 (Col 2 Bot): SpacedRainbows ($150 — not in our 24-action set)
+#     - Slot 6 (Col 3 Top): GroupedZebras ($220, send_idx=13)
+#     - Slot 7 (Col 3 Bot): GroupedRainbows ($550, send_idx=14/15/23)
 SEND_UI_PAGE_SLOT_OVERRIDES: Dict[int, Tuple[int, int]] = {
-    12: (1, 1),
-    15: (1, 6),
-    23: (1, 6),
+    11: (1, 4),  # GroupedBlacks ($150)
+    12: (1, 1),  # CamoLeads -> SpacedLeads ($90) + Camo mod
+    13: (1, 6),  # GroupedZebras ($220)
+    14: (1, 7),  # RegrowRainbows -> GroupedRainbows ($550) + Regrow mod
+    15: (1, 7),  # CamoRegrowRainbows -> GroupedRainbows ($550) + Camo + Regrow
+    23: (1, 7),  # GroupedRainbows ($550, no mods)
 }
 
 
@@ -282,22 +303,34 @@ def build_hover_bg_valid_mask(pad_r: int = 32) -> np.ndarray:
     return valid_pad
 
 
-def build_hover_ring_mask(r_can: int = 32, player_side: str = "left") -> np.ndarray:
+def build_hover_ring_mask(
+    r_can: int = HOVER_DEFAULT_PATCH_R,
+    player_side: str = "left",
+    inner_r: int = HOVER_RING_INNER_R,
+    outer_r: int = HOVER_RING_OUTER_R,
+) -> np.ndarray:
     """
     Build the `(2*r_can+1, 2*r_can+1)` boolean range-ring annulus mask excluding:
-      - Center tower sprite (`r < HOVER_RING_INNER_R`) and exterior (`r > HOVER_RING_OUTER_R`),
+      - Center tower sprite (`r < inner_r`) and exterior (`r > outer_r`),
       - Windows arrow cursor tail self-occlusion (down-right on left pitch; horizontally mirrored
         to down-left on right pitch after `cv2.flip(sub_bgr, 1)`).
     """
     r = int(r_can)
     yy, xx = np.ogrid[-r : r + 1, -r : r + 1]
     r2 = xx * xx + yy * yy
-    mask = (r2 >= HOVER_RING_INNER_R * HOVER_RING_INNER_R) & (r2 <= HOVER_RING_OUTER_R * HOVER_RING_OUTER_R)
+    mask = (r2 >= inner_r * inner_r) & (r2 <= outer_r * outer_r)
     if player_side == "right":
         cursor_mask = (xx >= -HOVER_CURSOR_MASK_W) & (xx <= 0) & (yy >= 0) & (yy <= HOVER_CURSOR_MASK_H)
     else:
         cursor_mask = (xx >= 0) & (xx <= HOVER_CURSOR_MASK_W) & (yy >= 0) & (yy <= HOVER_CURSOR_MASK_H)
     return mask & (~cursor_mask)
+
+
+def _hover_ring_params(kind: Optional[int] = None) -> Tuple[int, int, int]:
+    """Return `(patch_r, inner_r, outer_r)` in canonical 480x640 px for tower `kind`."""
+    if kind == KIND_FARM:
+        return HOVER_FARM_PATCH_R, HOVER_FARM_RING_INNER_R, HOVER_FARM_RING_OUTER_R
+    return HOVER_DEFAULT_PATCH_R, HOVER_RING_INNER_R, HOVER_RING_OUTER_R
 
 
 def classify_hover_ring(
@@ -392,9 +425,10 @@ class LiveExecutor:
         self._nudge_cache: Dict[Tuple[str, int, int, int], Tuple[float, float]] = {}
         self._bg_pad: Optional[np.ndarray] = None
         self._map_slug: str = "offside"
-        self._hover_r_can: int = 32
+        # Pad `_bg_pad` / `_bg_valid_pad` to fit both default (`r=32`) and KIND_FARM (`r=58`) patches
+        self._hover_r_can: int = HOVER_FARM_PATCH_R
         self._bg_valid_pad: np.ndarray = build_hover_bg_valid_mask(self._hover_r_can)
-        self._hover_ring_mask: np.ndarray = build_hover_ring_mask(self._hover_r_can, self.player_side)
+        self._hover_ring_mask: np.ndarray = build_hover_ring_mask(HOVER_DEFAULT_PATCH_R, self.player_side)
 
     def set_map_context(
         self,
@@ -434,7 +468,7 @@ class LiveExecutor:
             self.player_side = player_side
 
         r = self._hover_r_can
-        self._hover_ring_mask = build_hover_ring_mask(r, self.player_side)
+        self._hover_ring_mask = build_hover_ring_mask(HOVER_DEFAULT_PATCH_R, self.player_side)
         self._bg_valid_pad = build_hover_bg_valid_mask(r)
 
         bg: Optional[np.ndarray] = clean_bg_bgr
@@ -457,18 +491,28 @@ class LiveExecutor:
         elif self._bg_pad is not None:
             self._bg_pad[~self._bg_valid_pad] = 0
 
-    def build_hover_patch_mask(self, cx: float, cy: float) -> np.ndarray:
+    def build_hover_patch_mask(
+        self,
+        cx: float,
+        cy: float,
+        kind: Optional[int] = None,
+    ) -> np.ndarray:
         """
-        Return the effective `(2*r+1, 2*r+1)` boolean mask for `classify_hover_ring` at canonical
-        `(cx, cy)`, intersecting the cursor-masked range ring with `_bg_valid_pad` so out-of-playfield
-        regions, HUD overlays, and cursor/center self-occlusion are completely excluded.
+        Return the effective `(2*r_sub+1, 2*r_sub+1)` boolean mask for `classify_hover_ring` at
+        canonical `(cx, cy)`, intersecting the kind-aware cursor-masked range ring with
+        `_bg_valid_pad` so out-of-playfield regions, HUD overlays, and cursor/center self-occlusion
+        are completely excluded.
         """
-        r = self._hover_r_can
-        patch_sz = 2 * r + 1
+        r_sub, inner_r, outer_r = _hover_ring_params(kind)
+        patch_sz = 2 * r_sub + 1
+        pad_off = self._hover_r_can - r_sub
         icx = int(np.clip(round(cx), 0, int(MAP_WIDTH) - 1))
         icy = int(np.clip(round(cy), 0, int(MAP_HEIGHT) - 1))
-        ring_mask = build_hover_ring_mask(r, self.player_side)
-        valid_patch = self._bg_valid_pad[icy : icy + patch_sz, icx : icx + patch_sz]
+        ring_mask = build_hover_ring_mask(r_sub, self.player_side, inner_r=inner_r, outer_r=outer_r)
+        valid_patch = self._bg_valid_pad[
+            icy + pad_off : icy + pad_off + patch_sz,
+            icx + pad_off : icx + pad_off + patch_sz,
+        ]
         return ring_mask & valid_patch
 
     def check_kill_switch(self) -> bool:
@@ -590,12 +634,24 @@ class LiveExecutor:
         time.sleep(DESELECT_SETTLE_S)
         self._tower_panel_open = False
 
+    def _cancel_held_tower(self, rect: ClientRect) -> None:
+        """
+        Reliably cancel a held tower/farmer in BTDB1 Steam: right-click the neutral center divider
+        AND left-click the green Recycle Trash Can (`CANCEL_TRASH_UV`), then deselect.
+        When no tower is held, `CANCEL_TRASH_UV` is empty center divider wall (safe no-op).
+        """
+        nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
+        self._click(nx, ny, right=True)
+        self._click_uv(rect, CANCEL_TRASH_UV)
+        self._deselect(rect)
+
     def _probe_hover_status(
         self,
         rect: ClientRect,
         cap_sct,
         cx: float,
         cy: float,
+        kind: Optional[int] = None,
     ) -> str:
         """
         Capture a patch centered on canonical `(cx, cy)` and classify the held tower's OpenGL hover
@@ -609,10 +665,11 @@ class LiveExecutor:
         u0, v0, u1, v1 = pitch_uv
         scale_x = ((u1 - u0) * rect.width) / MAP_WIDTH
         scale_y = ((v1 - v0) * rect.height) / MAP_HEIGHT
-        r_can = self._hover_r_can
-        patch_sz = 2 * r_can + 1
-        half_sw = max(4, int(round(r_can * scale_x)))
-        half_sh = max(4, int(round(r_can * scale_y)))
+        r_sub, _inner_r, _outer_r = _hover_ring_params(kind)
+        patch_sz = 2 * r_sub + 1
+        pad_off = self._hover_r_can - r_sub
+        half_sw = max(4, int(round(r_sub * scale_x)))
+        half_sh = max(4, int(round(r_sub * scale_y)))
         sx, sy = self._to_screen(rect, cx, cy)
         mon = {
             "left": sx - half_sw,
@@ -626,8 +683,11 @@ class LiveExecutor:
             sub_bgr = cv2.flip(sub_bgr, 1)
         patch = cv2.resize(sub_bgr, (patch_sz, patch_sz), interpolation=cv2.INTER_LINEAR)
         icx, icy = int(round(cx)), int(round(cy))
-        bg_patch = self._bg_pad[icy : icy + patch_sz, icx : icx + patch_sz]
-        eff_mask = self.build_hover_patch_mask(cx, cy)
+        bg_patch = self._bg_pad[
+            icy + pad_off : icy + pad_off + patch_sz,
+            icx + pad_off : icx + pad_off + patch_sz,
+        ]
+        eff_mask = self.build_hover_patch_mask(cx, cy, kind=kind)
         return classify_hover_ring(patch, bg_patch, eff_mask)
 
     def _hover_verify_and_nudge(
@@ -671,7 +731,7 @@ class LiveExecutor:
             sx, sy = self._to_screen(rect, cx, cy)
             self._move(sx, sy)
             time.sleep(settle_s)
-            status = self._probe_hover_status(rect, cap_sct, cx, cy)
+            status = self._probe_hover_status(rect, cap_sct, cx, cy, kind=kind)
             if status == "legal":
                 if (dx, dy) != (0.0, 0.0):
                     self._nudge_cache[cache_key] = (dx, dy)
@@ -707,9 +767,7 @@ class LiveExecutor:
                 orig_px, orig_py = px, py
                 verified = self._hover_verify_and_nudge(rect, cap_sct, px, py, kind)
                 if verified is None:
-                    nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
-                    self._click(nx, ny, right=True)
-                    self._deselect(rect)
+                    self._cancel_held_tower(rect)
                     return False
                 px, py = verified
                 plan["hover_nudged"] = (abs(px - orig_px) > 1e-3) or (abs(py - orig_py) > 1e-3)
@@ -888,7 +946,7 @@ class LiveExecutor:
 
         if self.hover_verify and cap_sct is not None and self._bg_pad is not None:
             time.sleep(HOVER_VERIFY_SETTLE_S)
-            status = self._probe_hover_status(rect, cap_sct, px, py)
+            status = self._probe_hover_status(rect, cap_sct, px, py, kind=_KIND_FARMER_CACHE)
             if status == "none":
                 # Click-to-pickup didn't pick up the Farmer on BTDB1 Steam: try click-and-drag fallback.
                 fx_s, fy_s = rect.uv_to_screen(*farmer_uv)
@@ -900,7 +958,7 @@ class LiveExecutor:
                     my = int(round(fy_s + (sy - fy_s) * frac))
                     self._move(mx, my)
                 time.sleep(FARMER_DRAG_SETTLE_S)
-                drag_status = self._probe_hover_status(rect, cap_sct, px, py)
+                drag_status = self._probe_hover_status(rect, cap_sct, px, py, kind=_KIND_FARMER_CACHE)
                 nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
                 if drag_status == "legal":
                     self._mouse_up(sx, sy, right=False)
@@ -908,10 +966,9 @@ class LiveExecutor:
                     self._click(nx, ny, right=True)
                     self._deselect(rect)
                     return True
-                # Still "none" or "blocked" -> release safely on neutral_wall & NEVER register a ghost Farmer!
+                # Still "none" or "blocked" -> release safely on neutral_wall, hit Trash Can & NEVER register a ghost Farmer!
                 self._mouse_up(nx, ny, right=False)
-                self._click(nx, ny, right=True)
-                self._deselect(rect)
+                self._cancel_held_tower(rect)
                 return False
 
             verified = self._hover_verify_and_nudge(
@@ -923,9 +980,7 @@ class LiveExecutor:
                 reject_on_none=True,
             )
             if verified is None:
-                nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
-                self._click(nx, ny, right=True)
-                self._deselect(rect)
+                self._cancel_held_tower(rect)
                 return False
             px, py = verified
             sx, sy = self._to_screen(rect, px, py)

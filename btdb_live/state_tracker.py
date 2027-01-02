@@ -255,6 +255,8 @@ class PendingExpectation:
     tower_kind: Optional[int] = None
     cand_idx: Optional[int] = None
     last_hud_cash: Optional[float] = None
+    _hud_reset: bool = field(default=False, repr=False, compare=False)
+    _prior_unsubtracted: List["PendingExpectation"] = field(default_factory=list, repr=False, compare=False)
 
 
 class LiveStateTracker:
@@ -368,7 +370,7 @@ class LiveStateTracker:
         self._prev_opp_farms: List[DetectedOppTower] = []
         self.spike_piles_xyr: List[Tuple[float, float, int]] = []  # (x, y, placed_round)
         self._next_tower_id: int = 1
-        self._pending: Optional[PendingExpectation] = None
+        self._pending_queue: List[PendingExpectation] = []
         self._pending_round_cand: Optional[int] = None
         self._pending_round_hits: int = 0
         self._pending_lives_p0_cand: Optional[int] = None
@@ -593,29 +595,205 @@ class LiveStateTracker:
                 extra = f" -> blacklisted action {p.action_id}"
         return extra
 
+    # ------------------------------------------------------------------
+    # FIFO Pending Expectation Queue & Cascade Rollback Helpers
+    # ------------------------------------------------------------------
+
+    @property
+    def _pending(self) -> Optional[PendingExpectation]:
+        return self._pending_queue[-1] if self._pending_queue else None
+
+    @_pending.setter
+    def _pending(self, val: Optional[PendingExpectation]) -> None:
+        if val is None:
+            self._pending_queue.clear()
+        else:
+            self.enqueue_pending(val)
+
+    def enqueue_pending(self, p: PendingExpectation) -> None:
+        """Append a PendingExpectation to the FIFO queue without overwriting older unconfirmed entries."""
+        for q in self._pending_queue:
+            if q._hud_reset:
+                p._prior_unsubtracted.append(q)
+        self._pending_queue.append(p)
+
+    def record_pending_other_spend(self, amount: float) -> None:
+        """Account for a concurrent non-pending spend (e.g. bloon send) across all queued pending entries."""
+        amt = float(amount)
+        if amt <= 0.0:
+            return
+        for q in self._pending_queue:
+            q.other_spend += amt
+
+    def _on_pending_confirmed(self, confirmed: PendingExpectation, start_idx: int = 0) -> None:
+        """Adjust later queued entries once `confirmed` is verified spent in real HUD cash."""
+        for r in self._pending_queue[start_idx:]:
+            if confirmed in r._prior_unsubtracted:
+                r._prior_unsubtracted.remove(confirmed)
+                r.other_spend += float(confirmed.expected_cost)
+
+    def _on_pending_rolled_back(self, rolled: PendingExpectation, start_idx: int = 0) -> None:
+        """Adjust later queued entries once `rolled` is cancelled/rolled back ($0 real spend)."""
+        for r in self._pending_queue[start_idx:]:
+            if rolled in r._prior_unsubtracted:
+                r._prior_unsubtracted.remove(rolled)
+            else:
+                r.cash_before += float(rolled.expected_cost)
+
+    def _cascade_remove_tower_pending(self, tower_id: int) -> int:
+        """Remove all remaining queued pending entries for `tower_id` (preserving cash parity for other towers)."""
+        tid_i = int(tower_id)
+        removed = 0
+        i = 0
+        while i < len(self._pending_queue):
+            if self._pending_queue[i].tower_id == tid_i:
+                entry = self._pending_queue.pop(i)
+                self._on_pending_rolled_back(entry, start_idx=i)
+                removed += 1
+            else:
+                i += 1
+        return removed
+
+    def _confirm_pending_entry(self, p: PendingExpectation, *, unambiguous_drop: bool = True) -> None:
+        """Mark a confirmed placement or upgrade on its tracked tower and clear miss counters."""
+        t_conf = next((t for t in self.towers if t.tower_id == p.tower_id), None)
+        if t_conf is not None:
+            if p.kind == "place":
+                if unambiguous_drop:
+                    t_conf.cash_confirmed = True
+                    t_conf.unconfirmed_upgrade_rollbacks = 0
+            elif p.kind == "upgrade":
+                t_conf.unconfirmed_upgrade_rollbacks = 0
+                if unambiguous_drop:
+                    t_conf.cash_confirmed = True
+        if p.kind == "upgrade":
+            path_idx = 0 if p.action_id in (22, 24, 26) else 1
+            self._upg_fail_counts[(p.tower_id, path_idx)] = 0
+        elif p.kind == "place" and unambiguous_drop:
+            self._place_fail_counts[p.action_id] = 0
+            ci = p.cand_idx if p.cand_idx is not None else (t_conf.cand_idx if t_conf is not None else None)
+            tk = p.tower_kind if p.tower_kind is not None else (t_conf.kind if t_conf is not None else None)
+            if tk is not None and ci is not None:
+                self._v5_cand_miss_counts[(int(tk), int(ci))] = 0
+
+    def _rollback_pending_upgrade_on_tower(self, p: PendingExpectation, t: TrackedTower, start_idx: int = 0) -> None:
+        """Revert upgrade `p` on `t`, keeping any later queued upgrades on `t` tier-consistent."""
+        path_idx = 0 if p.action_id in (22, 24, 26) else 1
+        later_same = [
+            r for r in self._pending_queue[start_idx:]
+            if r.kind == "upgrade" and r.tower_id == p.tower_id
+        ]
+        if later_same:
+            if path_idx == 0:
+                t.path1 = max(0, t.path1 - 1)
+                for r in later_same:
+                    r.prev_p1 = max(0, r.prev_p1 - 1)
+            else:
+                t.path2 = max(0, t.path2 - 1)
+                for r in later_same:
+                    r.prev_p2 = max(0, r.prev_p2 - 1)
+        else:
+            t.path1 = p.prev_p1
+            t.path2 = p.prev_p2
+        t.total_invested = max(0.0, t.total_invested - float(p.expected_cost))
+        self.sync_ability_order()
+
+    def _rollback_pending_entry(
+        self,
+        p: PendingExpectation,
+        *,
+        hud_cash: float,
+        eff_cash_before: float,
+    ) -> Optional[str]:
+        """Roll back a single timed-out pending entry, cascading all queued upgrades if a placement failed."""
+        if p.kind == "place":
+            extra = self._rollback_pending_placement(p)
+            n_casc = self._cascade_remove_tower_pending(p.tower_id)
+            casc_txt = f" (+{n_casc} cascaded)" if n_casc > 0 else ""
+            return (
+                f"Rollback phantom placement id={p.tower_id} "
+                f"(cash={hud_cash:.0f} vs before={p.cash_before:.0f}){casc_txt}{extra}"
+            )
+        if p.kind == "upgrade":
+            path_idx = 0 if p.action_id in (22, 24, 26) else 1
+            ukey = (p.tower_id, path_idx)
+            ufc = self._upg_fail_counts.get(ukey, 0) + 1
+            self._upg_fail_counts[ukey] = ufc
+            zero_spend = float(hud_cash) >= (eff_cash_before - 25.0)
+            for t in self.towers:
+                if t.tower_id == p.tower_id:
+                    # Always roll back failed upgrades — never fabricate tier 4 (e.g. phantom SMFC/GZ)!
+                    self._rollback_pending_upgrade_on_tower(p, t, start_idx=0)
+                    # Ghost-Tower Auto-Purge Safety Net:
+                    # A newly placed tower never confirmed by cash that suffers >=2 consecutive
+                    # zero-spend upgrade rollbacks does not exist in-game -> purge immediately!
+                    if (not t.cash_confirmed) and zero_spend:
+                        t.unconfirmed_upgrade_rollbacks += 1
+                        if t.unconfirmed_upgrade_rollbacks >= 2:
+                            self.towers = [tw for tw in self.towers if tw.tower_id != t.tower_id]
+                            for p_i in (0, 1):
+                                self._upg_fail_counts.pop((t.tower_id, p_i), None)
+                                self._upg_cooldown_until.pop((t.tower_id, p_i), None)
+                            n_casc = self._cascade_remove_tower_pending(t.tower_id)
+                            self.sync_ability_order()
+                            extra_ghost = ""
+                            if t.cand_idx is not None:
+                                if self.record_v5_placement_miss(t.kind, t.cand_idx):
+                                    extra_ghost = f" -> blacklisted v5 cand ({t.kind}, c{t.cand_idx})"
+                            casc_txt = f" (+{n_casc} cascaded)" if n_casc > 0 else ""
+                            return (
+                                f"Purged ghost tower id={t.tower_id} slot={t.obs_slot} kind={t.kind} "
+                                f"cand={t.cand_idx} after {t.unconfirmed_upgrade_rollbacks} zero-spend "
+                                f"upgrade rollbacks (cash={hud_cash:.0f} vs before={p.cash_before:.0f}){casc_txt}{extra_ghost}"
+                            )
+                    if ufc >= 3:
+                        self._upg_cooldown_until[ukey] = self.time_s + 15.0
+                        self._upg_fail_counts[ukey] = 0
+                        return (
+                            f"Rollback + 15s cooldown stuck upgrade id={p.tower_id} path={path_idx} "
+                            f"(stays {t.path1}-{t.path2}, cash={hud_cash:.0f} vs before={p.cash_before:.0f})"
+                        )
+                    return f"Rollback phantom upgrade id={p.tower_id} (cash={hud_cash:.0f} vs before={p.cash_before:.0f})"
+        return None
+
     def rollback_failed_plan(self, plan: dict) -> bool:
         """
         Immediately roll back an optimistic action whose execution failed (e.g., `hover_verify`
         rejected a placement so `executor.execute_plan` returned `False`), restoring `towers`,
-        `cash`, `ability_order`, and clearing `_pending` without a 0.35-0.90s lockout.
+        `cash`, `ability_order`, and popping only the matching pending entry (cascading if `place`)
+        while leaving other towers' pending entries intact.
         """
         if not plan:
             return False
         ptype = plan.get("type", "noop")
         tid = plan.get("tower_id")
-        p = self._pending
 
         if ptype == "place" and tid is not None:
-            removed_tower = next((t for t in self.towers if t.tower_id == int(tid)), None)
+            tid_i = int(tid)
+            removed_tower = next((t for t in self.towers if t.tower_id == tid_i), None)
             before_n = len(self.towers)
-            self.towers = [t for t in self.towers if t.tower_id != int(tid)]
+            self.towers = [t for t in self.towers if t.tower_id != tid_i]
+            for p_i in (0, 1):
+                self._upg_fail_counts.pop((tid_i, p_i), None)
+                self._upg_cooldown_until.pop((tid_i, p_i), None)
             p_kind = None
             p_cand = None
-            if p is not None and p.kind == "place" and p.tower_id == int(tid):
+            match_idx = next(
+                (
+                    i
+                    for i in range(len(self._pending_queue) - 1, -1, -1)
+                    if self._pending_queue[i].kind == "place" and self._pending_queue[i].tower_id == tid_i
+                ),
+                None,
+            )
+            if match_idx is not None:
+                p = self._pending_queue.pop(match_idx)
+                self._on_pending_rolled_back(p, start_idx=match_idx)
                 p_kind = p.tower_kind
                 p_cand = p.cand_idx
                 self.cash = max(self.cash, float(p.cash_before) - float(p.other_spend))
-                self._pending = None
+            self._cascade_remove_tower_pending(tid_i)
+            self.sync_ability_order()
             tk = plan.get("tower_kind")
             if tk is None:
                 tk = plan.get("kind")
@@ -635,15 +813,23 @@ class LiveStateTracker:
             return len(self.towers) < before_n
 
         if ptype == "upgrade" and tid is not None:
-            if p is not None and p.kind == "upgrade" and p.tower_id == int(tid):
+            tid_i = int(tid)
+            match_idx = next(
+                (
+                    i
+                    for i in range(len(self._pending_queue) - 1, -1, -1)
+                    if self._pending_queue[i].kind == "upgrade" and self._pending_queue[i].tower_id == tid_i
+                ),
+                None,
+            )
+            if match_idx is not None:
+                p = self._pending_queue.pop(match_idx)
+                self._on_pending_rolled_back(p, start_idx=match_idx)
                 for t in self.towers:
-                    if t.tower_id == int(tid):
-                        t.path1 = p.prev_p1
-                        t.path2 = p.prev_p2
-                        t.total_invested = max(0.0, t.total_invested - p.expected_cost)
+                    if t.tower_id == tid_i:
+                        self._rollback_pending_upgrade_on_tower(p, t, start_idx=match_idx)
                         break
                 self.cash = max(self.cash, float(p.cash_before) - float(p.other_spend))
-                self._pending = None
                 self.sync_ability_order()
                 return True
 
@@ -702,9 +888,16 @@ class LiveStateTracker:
                         return True
             return False
 
-        if p is not None and tid is not None and p.tower_id == int(tid):
-            self._pending = None
-            return True
+        if tid is not None:
+            tid_i = int(tid)
+            match_idx = next(
+                (i for i in range(len(self._pending_queue) - 1, -1, -1) if self._pending_queue[i].tower_id == tid_i),
+                None,
+            )
+            if match_idx is not None:
+                p = self._pending_queue.pop(match_idx)
+                self._on_pending_rolled_back(p, start_idx=match_idx)
+                return True
         return False
 
     # ------------------------------------------------------------------
@@ -964,27 +1157,71 @@ class LiveStateTracker:
         scalar_mode = (changed_frac is not None) or isinstance(
             pitch_bgr, (int, float, np.integer, np.floating)
         )
-        p = self._pending
-        if p is None or p.kind != "place":
-            return False if scalar_mode else None
         if not bg_calibrated_live:
             return False if scalar_mode else None
-
-        tower = next((t for t in self.towers if t.tower_id == p.tower_id), None)
-        if tower is None:
+        if not any(q.kind == "place" for q in self._pending_queue):
             return False if scalar_mode else None
 
         if scalar_mode:
+            idx = next((i for i, q in enumerate(self._pending_queue) if q.kind == "place"), None)
+            if idx is None:
+                return False
+            p = self._pending_queue[idx]
+            tower = next((t for t in self.towers if t.tower_id == p.tower_id), None)
+            if tower is None:
+                return False
             cf = float(changed_frac) if changed_frac is not None else float(pitch_bgr)
-        else:
-            if pitch_bgr is None or ref_f32 is None:
-                return None
+            eff_cash = float(current_cash) if current_cash is not None else p.last_hud_cash
+            if cf >= 0.24:
+                if eff_cash is not None:
+                    if not self._placement_cash_dropped(p, eff_cash):
+                        return False
+                    self._pending_queue.pop(idx)
+                    self._confirm_pending_entry(p, unambiguous_drop=True)
+                    self._on_pending_confirmed(p, start_idx=idx)
+                else:
+                    # Synthetic visual-only confirm without HUD cash -> keep cash_confirmed=False until verified!
+                    tower.cash_confirmed = False
+                    self._place_fail_counts[p.action_id] = 0
+                    ci = p.cand_idx if p.cand_idx is not None else tower.cand_idx
+                    if ci is not None:
+                        self._v5_cand_miss_counts[(tower.kind, int(ci))] = 0
+                    self._pending_queue.pop(idx)
+                    self._on_pending_confirmed(p, start_idx=idx)
+                return True
+            if (self.time_s - p.created_time) >= (0.35 - 1e-6) and cf < 0.08:
+                if eff_cash is not None and self._placement_cash_dropped(p, eff_cash):
+                    self._pending_queue.pop(idx)
+                    self._confirm_pending_entry(p, unambiguous_drop=True)
+                    self._on_pending_confirmed(p, start_idx=idx)
+                    return True
+                self._pending_queue.pop(idx)
+                self._on_pending_rolled_back(p, start_idx=idx)
+                self._rollback_pending_placement(p)
+                self._cascade_remove_tower_pending(p.tower_id)
+                return False
+            return False
+
+        if pitch_bgr is None or ref_f32 is None:
+            return None
+        h, w = pitch_bgr.shape[:2]
+        notes: List[str] = []
+        idx = 0
+        while idx < len(self._pending_queue):
+            p = self._pending_queue[idx]
+            if p.kind != "place":
+                idx += 1
+                continue
+            tower = next((t for t in self.towers if t.tower_id == p.tower_id), None)
+            if tower is None:
+                idx += 1
+                continue
             cx, cy = int(round(tower.x)), int(round(tower.y))
-            h, w = pitch_bgr.shape[:2]
             x0, x1 = max(0, cx - 14), min(w, cx + 15)
             y0, y1 = max(0, cy - 14), min(h, cy + 15)
             if x1 <= x0 or y1 <= y0:
-                return None
+                idx += 1
+                continue
             patch_diff = np.abs(pitch_bgr[y0:y1, x0:x1].astype(np.int16) - ref_f32[y0:y1, x0:x1]).sum(axis=2)
             if track_mask is not None:
                 valid = track_mask[y0:y1, x0:x1] == 0
@@ -995,43 +1232,48 @@ class LiveStateTracker:
             else:
                 cf = float(np.mean(patch_diff > 75))
 
-        eff_cash = float(current_cash) if current_cash is not None else p.last_hud_cash
+            eff_cash = float(current_cash) if current_cash is not None else p.last_hud_cash
 
-        if cf >= 0.24:
-            if eff_cash is not None:
-                if not self._placement_cash_dropped(p, eff_cash):
-                    # OCR cash has NOT dropped -> refuse to early-confirm! Let 0.90s cash verification decide.
-                    return False if scalar_mode else None
-                tower.cash_confirmed = True
-                tower.unconfirmed_upgrade_rollbacks = 0
-            else:
-                # Synthetic visual-only confirm without HUD cash -> keep cash_confirmed=False until verified!
-                tower.cash_confirmed = False
-            self._place_fail_counts[p.action_id] = 0
-            ci = p.cand_idx if p.cand_idx is not None else tower.cand_idx
-            if ci is not None:
-                self._v5_cand_miss_counts[(tower.kind, int(ci))] = 0
-            self._pending = None
-            return True if scalar_mode else None
+            if cf >= 0.24:
+                if eff_cash is not None:
+                    if not self._placement_cash_dropped(p, eff_cash):
+                        # OCR cash has NOT dropped -> refuse to early-confirm! Let 0.90s cash verification decide.
+                        idx += 1
+                        continue
+                    self._pending_queue.pop(idx)
+                    self._confirm_pending_entry(p, unambiguous_drop=True)
+                    self._on_pending_confirmed(p, start_idx=idx)
+                else:
+                    # Synthetic visual-only confirm without HUD cash -> keep cash_confirmed=False until verified!
+                    tower.cash_confirmed = False
+                    self._place_fail_counts[p.action_id] = 0
+                    ci = p.cand_idx if p.cand_idx is not None else tower.cand_idx
+                    if ci is not None:
+                        self._v5_cand_miss_counts[(tower.kind, int(ci))] = 0
+                    self._pending_queue.pop(idx)
+                    self._on_pending_confirmed(p, start_idx=idx)
+                continue
 
-        if (self.time_s - p.created_time) >= 0.35 and cf < 0.08:
-            # Do not fast-visual-rollback if OCR cash already confirmed the spend
-            if eff_cash is not None and self._placement_cash_dropped(p, eff_cash):
-                tower.cash_confirmed = True
-                tower.unconfirmed_upgrade_rollbacks = 0
-                self._place_fail_counts[p.action_id] = 0
-                ci = p.cand_idx if p.cand_idx is not None else tower.cand_idx
-                if ci is not None:
-                    self._v5_cand_miss_counts[(tower.kind, int(ci))] = 0
-                self._pending = None
-                return True if scalar_mode else None
-            # Grass is still completely empty -> fast rollback without waiting 0.90s!
-            extra = self._rollback_pending_placement(p)
-            self._pending = None
-            if scalar_mode:
-                return False
-            return f"Fast visual rollback phantom placement id={p.tower_id} (diff={cf:.2f}){extra}"
-        return False if scalar_mode else None
+            if (self.time_s - p.created_time) >= (0.35 - 1e-6) and cf < 0.08:
+                # Do not fast-visual-rollback if OCR cash already confirmed the spend
+                if eff_cash is not None and self._placement_cash_dropped(p, eff_cash):
+                    self._pending_queue.pop(idx)
+                    self._confirm_pending_entry(p, unambiguous_drop=True)
+                    self._on_pending_confirmed(p, start_idx=idx)
+                    continue
+                # Grass is still completely empty -> fast rollback without waiting 0.90s (cascading queued upgrades)!
+                self._pending_queue.pop(idx)
+                self._on_pending_rolled_back(p, start_idx=idx)
+                extra = self._rollback_pending_placement(p)
+                n_casc = self._cascade_remove_tower_pending(p.tower_id)
+                casc_txt = f" (+{n_casc} cascaded)" if n_casc > 0 else ""
+                notes.append(f"Fast visual rollback phantom placement id={p.tower_id} (diff={cf:.2f}){casc_txt}{extra}")
+                idx = 0
+                continue
+
+            idx += 1
+
+        return "; ".join(notes) if notes else None
 
     def update_from_hud(self, hud: HudReading) -> Optional[str]:
         """Merge sanitized HUD OCR into state and reconcile any pending tower placement/upgrade."""
@@ -1181,98 +1423,59 @@ class LiveStateTracker:
             self.eco = hud.eco
 
         if hud.cash is not None:
-            if self._pending is not None:
-                p = self._pending
-                p.last_hud_cash = float(hud.cash)
-                elapsed_p = self.time_s - p.created_time
-                crossed_eco = int(self.time_s // 6.0) > int(p.created_time // 6.0)
-                # Fast early-confirm: the instant cash starts dropping (>=20% of cost beyond concurrent sends,
-                # no eco collision), unlock immediately so rapid 4Hz upgrade chains never stall!
-                eff_cash_before = p.cash_before - p.other_spend
-                if (not crossed_eco) and hud.cash <= (eff_cash_before - max(25.0, p.expected_cost * 0.20)):
-                    t_conf = next((t for t in self.towers if t.tower_id == p.tower_id), None)
-                    if t_conf is not None:
-                        t_conf.cash_confirmed = True
-                        t_conf.unconfirmed_upgrade_rollbacks = 0
-                    if p.kind == "upgrade":
-                        path_idx = 0 if p.action_id in (22, 24, 26) else 1
-                        self._upg_fail_counts[(p.tower_id, path_idx)] = 0
-                    elif p.kind == "place":
-                        self._place_fail_counts[p.action_id] = 0
-                        ci = p.cand_idx if p.cand_idx is not None else (t_conf.cand_idx if t_conf is not None else None)
-                        tk = p.tower_kind if p.tower_kind is not None else (t_conf.kind if t_conf is not None else None)
-                        if tk is not None and ci is not None:
-                            self._v5_cand_miss_counts[(int(tk), int(ci))] = 0
-                    self._pending = None
-                elif elapsed_p >= 0.90:
-                    # Fallback full check only if cash hasn't visibly started dropping (or collided with an eco tick)
-                    eco_pad = (self.eco + 40.0) if crossed_eco else 40.0
-                    max_expected_cash = eff_cash_before + eco_pad - p.expected_cost * 0.65
-                    if hud.cash > max_expected_cash and p.expected_cost >= 90.0:
-                        if p.kind == "place":
-                            extra = self._rollback_pending_placement(p)
-                            note = f"Rollback phantom placement id={p.tower_id} (cash={hud.cash:.0f} vs before={p.cash_before:.0f}){extra}"
-                        elif p.kind == "upgrade":
-                            path_idx = 0 if p.action_id in (22, 24, 26) else 1
-                            ukey = (p.tower_id, path_idx)
-                            ufc = self._upg_fail_counts.get(ukey, 0) + 1
-                            self._upg_fail_counts[ukey] = ufc
-                            zero_spend = float(hud.cash) >= (eff_cash_before - 25.0)
-                            for t in self.towers:
-                                if t.tower_id == p.tower_id:
-                                    # Always roll back failed upgrades — never fabricate tier 4 (e.g. phantom SMFC/GZ)!
-                                    t.path1 = p.prev_p1
-                                    t.path2 = p.prev_p2
-                                    t.total_invested = max(0.0, t.total_invested - p.expected_cost)
-                                    self.sync_ability_order()
-                                    # Ghost-Tower Auto-Purge Safety Net:
-                                    # A newly placed tower never confirmed by cash that suffers >=2 consecutive
-                                    # zero-spend upgrade rollbacks does not exist in-game -> purge immediately!
-                                    if (not t.cash_confirmed) and zero_spend:
-                                        t.unconfirmed_upgrade_rollbacks += 1
-                                        if t.unconfirmed_upgrade_rollbacks >= 2:
-                                            self.towers = [tw for tw in self.towers if tw.tower_id != t.tower_id]
-                                            for p_i in (0, 1):
-                                                self._upg_fail_counts.pop((t.tower_id, p_i), None)
-                                                self._upg_cooldown_until.pop((t.tower_id, p_i), None)
-                                            self.sync_ability_order()
-                                            extra_ghost = ""
-                                            if t.cand_idx is not None:
-                                                if self.record_v5_placement_miss(t.kind, t.cand_idx):
-                                                    extra_ghost = f" -> blacklisted v5 cand ({t.kind}, c{t.cand_idx})"
-                                            note = (
-                                                f"Purged ghost tower id={t.tower_id} slot={t.obs_slot} kind={t.kind} "
-                                                f"cand={t.cand_idx} after {t.unconfirmed_upgrade_rollbacks} zero-spend "
-                                                f"upgrade rollbacks (cash={hud.cash:.0f} vs before={p.cash_before:.0f}){extra_ghost}"
-                                            )
-                                            break
-                                    if ufc >= 3:
-                                        self._upg_cooldown_until[ukey] = self.time_s + 15.0
-                                        self._upg_fail_counts[ukey] = 0
-                                        note = (
-                                            f"Rollback + 15s cooldown stuck upgrade id={p.tower_id} path={path_idx} "
-                                            f"(stays {t.path1}-{t.path2}, cash={hud.cash:.0f} vs before={p.cash_before:.0f})"
-                                        )
-                                    else:
-                                        note = f"Rollback phantom upgrade id={p.tower_id} (cash={hud.cash:.0f} vs before={p.cash_before:.0f})"
-                                    break
-                    else:
-                        unambiguous_drop = (not crossed_eco) or self._placement_cash_dropped(p, float(hud.cash))
-                        t_conf = next((t for t in self.towers if t.tower_id == p.tower_id), None)
-                        if t_conf is not None and unambiguous_drop:
-                            t_conf.cash_confirmed = True
-                            t_conf.unconfirmed_upgrade_rollbacks = 0
-                        if p.kind == "upgrade":
-                            path_idx = 0 if p.action_id in (22, 24, 26) else 1
-                            self._upg_fail_counts[(p.tower_id, path_idx)] = 0
-                        elif p.kind == "place" and unambiguous_drop:
-                            self._place_fail_counts[p.action_id] = 0
-                            ci = p.cand_idx if p.cand_idx is not None else (t_conf.cand_idx if t_conf is not None else None)
-                            tk = p.tower_kind if p.tower_kind is not None else (t_conf.kind if t_conf is not None else None)
-                            if tk is not None and ci is not None:
-                                self._v5_cand_miss_counts[(int(tk), int(ci))] = 0
-                    self._pending = None
+            notes: List[str] = []
+            if self._pending_queue:
+                hud_cash_f = float(hud.cash)
+                for q in self._pending_queue:
+                    q.last_hud_cash = hud_cash_f
+                while self._pending_queue:
+                    p = self._pending_queue[0]
+                    elapsed_p = self.time_s - p.created_time
+                    crossed_eco = int(self.time_s // 6.0) > int(p.created_time // 6.0)
+                    eff_cash_before = float(p.cash_before) - float(p.other_spend)
+                    confirm_drop = max(25.0, float(p.expected_cost) * 0.5) if p.expected_cost > 0.0 else 0.0
+                    # Fast FIFO confirmation: cash dropped enough to cover head entry (even across eco tick)
+                    if hud_cash_f <= (eff_cash_before - confirm_drop):
+                        self._pending_queue.pop(0)
+                        self._confirm_pending_entry(p, unambiguous_drop=True)
+                        self._on_pending_confirmed(p, start_idx=0)
+                        continue
+                    if elapsed_p >= (0.90 - 1e-6):
+                        # Timeout verification: roll back if cash never dropped; cascade-purge upgrades if place failed.
+                        # Guard against false eco-masked confirmation when time_s crosses a 6.0s boundary while
+                        # HUD cash never moved (e.g. offside_right tick 440 at t=191.50s -> 192.70s).
+                        eco_applicable = (
+                            crossed_eco
+                            and self.eco > 0.0
+                            and not (
+                                abs(hud_cash_f - eff_cash_before) <= 15.0
+                                and abs(self.eco - float(p.expected_cost)) > 25.0
+                            )
+                        )
+                        eco_pad = (self.eco + 40.0) if eco_applicable else 40.0
+                        max_expected_cash = eff_cash_before + eco_pad - float(p.expected_cost) * 0.65
+                        if hud_cash_f > max_expected_cash and p.expected_cost >= 90.0:
+                            self._pending_queue.pop(0)
+                            self._on_pending_rolled_back(p, start_idx=0)
+                            rb_note = self._rollback_pending_entry(
+                                p, hud_cash=hud_cash_f, eff_cash_before=eff_cash_before
+                            )
+                            if rb_note:
+                                notes.append(rb_note)
+                            continue
+                        unambiguous_drop = (not crossed_eco) or self._placement_cash_dropped(p, hud_cash_f)
+                        self._pending_queue.pop(0)
+                        self._confirm_pending_entry(p, unambiguous_drop=unambiguous_drop)
+                        self._on_pending_confirmed(p, start_idx=0)
+                        continue
+                    break
+                # Mark remaining queued entries so any subsequent actions created after self.cash = hud.cash
+                # know these entries' costs are not yet deducted from self.cash.
+                for q in self._pending_queue:
+                    q._hud_reset = True
             self.cash = hud.cash
+            if notes:
+                note = "; ".join(notes)
 
         return note
 
@@ -1664,7 +1867,7 @@ class LiveStateTracker:
                 TrackedTower(tid, KIND_DART, x, y, total_invested=cost, placed_round=self.round_num, placed_time=self.time_s)
             )
             self.cash = max(0.0, self.cash - cost)
-            self._pending = PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=action_id)
+            self.enqueue_pending(PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=action_id))
             return {"action_id": action_id, "type": "place", "kind": KIND_DART, "x": x, "y": y, "tower_id": tid}
 
         if action_id == 17:
@@ -1679,7 +1882,9 @@ class LiveStateTracker:
                 TrackedTower(tid, KIND_FARM, x, y, total_invested=cost, placed_round=self.round_num, placed_time=self.time_s)
             )
             self.cash = max(0.0, self.cash - cost)
-            self._pending = PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=17, farm_slot_idx=slot_idx)
+            self.enqueue_pending(
+                PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=17, farm_slot_idx=slot_idx)
+            )
             return {"action_id": action_id, "type": "place", "kind": KIND_FARM, "x": x, "y": y, "tower_id": tid}
 
         if 18 <= action_id <= 21:
@@ -1703,7 +1908,7 @@ class LiveStateTracker:
                 )
             )
             self.cash = max(0.0, self.cash - cost)
-            self._pending = PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=action_id)
+            self.enqueue_pending(PendingExpectation("place", tid, cost, cash_before, self.time_s, action_id=action_id))
             return {"action_id": action_id, "type": "place", "kind": KIND_ACE, "x": x, "y": y, "tower_id": tid}
 
         if 22 <= action_id <= 27:
@@ -1731,8 +1936,10 @@ class LiveStateTracker:
             t.total_invested += cost
             self.cash = max(0.0, self.cash - cost)
             self.sync_ability_order()
-            self._pending = PendingExpectation(
-                "upgrade", t.tower_id, cost, cash_before, self.time_s, action_id=action_id, prev_p1=prev_p1, prev_p2=prev_p2
+            self.enqueue_pending(
+                PendingExpectation(
+                    "upgrade", t.tower_id, cost, cash_before, self.time_s, action_id=action_id, prev_p1=prev_p1, prev_p2=prev_p2
+                )
             )
             return {
                 "action_id": action_id,
@@ -1852,8 +2059,7 @@ class LiveStateTracker:
             idx = action_id - 36
             spec = self.specs.sends[idx]
             self.cash = max(0.0, self.cash - spec.cost)
-            if self._pending is not None:
-                self._pending.other_spend += spec.cost
+            self.record_pending_other_spend(spec.cost)
             # Match crates/btdb-sim/src/state.rs: only long-cooldown blimps (MOAB/BFB/ZOMG, cd >= 5.0s)
             # get a per-send cooldown; eco/rush sends queue sequentially in the shared 5-slot FIFO queue!
             self.enqueue_own_send(spec, idx)

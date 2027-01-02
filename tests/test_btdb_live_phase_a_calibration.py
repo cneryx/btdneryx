@@ -290,7 +290,7 @@ class TestPhaseACalibrationAndHoverContext(unittest.TestCase):
     def test_3_executor_set_map_context_populates_bg_pad_both_sides_and_none_fallback(self) -> None:
         vision = OffsideVision(self.specs, enable_ocr=False)
         vision.set_map_profile(self.river_profile, player_side="left")
-        r = 32
+        r = int(getattr(executor_mod, "HOVER_FARM_PATCH_R", 32))
         expected_shape = (int(MAP_HEIGHT) + 2 * r, int(MAP_WIDTH) + 2 * r, 3)
         expected_valid = build_hover_bg_valid_mask(r)
 
@@ -339,7 +339,7 @@ class TestPhaseACalibrationAndHoverContext(unittest.TestCase):
 
     def test_4_executor_bg_pad_cleanly_refreshes_after_live_calibration(self) -> None:
         vision = OffsideVision(self.specs, enable_ocr=False)
-        r = 32
+        r = int(getattr(executor_mod, "HOVER_FARM_PATCH_R", 32))
 
         with patch.object(executor_mod, "user32", _DummyUser32()), patch.object(
             executor_mod.time, "sleep", side_effect=lambda _s: None
