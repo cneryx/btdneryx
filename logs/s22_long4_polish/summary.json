@@ -1,0 +1,3769 @@
+{
+  "schema": "s22_long4_polish_summary_v1",
+  "timestamp_utc": "2027-01-02T15:09:29Z",
+  "total_wall_s": 5686.92,
+  "updates": 350,
+  "seed": 225001,
+  "run_redteam": false,
+  "redteam_updates": 500,
+  "init_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s21_long4\\main_s21_long4.pt",
+  "release_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\main_s22_long4.pt",
+  "selected_iterate": "u300",
+  "eval_multimap_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\eval_multimap_s22_long4.json",
+  "step0_setup": {
+    "c_free_gb_start": 61.39,
+    "map_pool_slots": 4,
+    "map_pool_unique": [
+      "marsh",
+      "mondrian",
+      "race_track",
+      "vortex"
+    ],
+    "ood25_leakage": 0,
+    "pool_count": 10,
+    "pool_names": [
+      "main_s16_search_v4",
+      "main_s19_search_v7",
+      "main_s20_search_v8",
+      "main_s21_long4",
+      "redteam_long4_endurance_s17",
+      "redteam_long4_endurance_s18",
+      "redteam_long4_endurance_s19",
+      "redteam_long4_endurance_s20",
+      "redteam_long4_endurance_s21",
+      "rt_v2_long4_endurance"
+    ],
+    "breaker_names": [
+      "redteam_long4_endurance_s17",
+      "redteam_long4_endurance_s18",
+      "redteam_long4_endurance_s19",
+      "redteam_long4_endurance_s20",
+      "redteam_long4_endurance_s21",
+      "rt_v2_long4_endurance"
+    ],
+    "champion_names": [
+      "main_s16_search_v4",
+      "main_s19_search_v7",
+      "main_s20_search_v8",
+      "main_s21_long4"
+    ],
+    "l4_breaker_mass_pct": 76.0,
+    "l4_champion_mass_pct": 24.0,
+    "weights_l4": {
+      "main_s16_search_v4": 0.05,
+      "main_s19_search_v7": 0.06,
+      "main_s20_search_v8": 0.05,
+      "main_s21_long4": 0.08,
+      "redteam_long4_endurance_s17": 0.06,
+      "redteam_long4_endurance_s18": 0.08,
+      "redteam_long4_endurance_s19": 0.1,
+      "redteam_long4_endurance_s20": 0.16,
+      "redteam_long4_endurance_s21": 0.18,
+      "rt_v2_long4_endurance": 0.18
+    },
+    "pfsp_init_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\pfsp_init_weights_s22_long4.json",
+    "fork_stages_path": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\fork_stages_s22_long4.json",
+    "fork_meta": {
+      "ready_archive": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+      "bridge_archive": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+      "num_stages": 5,
+      "total_fork_prob_start": 0.25,
+      "total_fork_prob_end": 0.15,
+      "pure_r1_prob_start": 0.75,
+      "pure_r1_prob_end": 0.85,
+      "stage_summary": [
+        {
+          "stage": 0,
+          "upd_range": [
+            0,
+            70
+          ],
+          "total_fork_prob": [
+            0.25,
+            0.23
+          ],
+          "pure_r1_prob": [
+            0.75,
+            0.77
+          ],
+          "ready_effective_prob": [
+            0.1042,
+            0.0958
+          ],
+          "bridge_effective_prob": [
+            0.1458,
+            0.1342
+          ]
+        },
+        {
+          "stage": 1,
+          "upd_range": [
+            70,
+            140
+          ],
+          "total_fork_prob": [
+            0.23,
+            0.21
+          ],
+          "pure_r1_prob": [
+            0.77,
+            0.79
+          ],
+          "ready_effective_prob": [
+            0.1045,
+            0.0955
+          ],
+          "bridge_effective_prob": [
+            0.1255,
+            0.1145
+          ]
+        },
+        {
+          "stage": 2,
+          "upd_range": [
+            140,
+            210
+          ],
+          "total_fork_prob": [
+            0.21,
+            0.19
+          ],
+          "pure_r1_prob": [
+            0.79,
+            0.81
+          ],
+          "ready_effective_prob": [
+            0.105,
+            0.095
+          ],
+          "bridge_effective_prob": [
+            0.105,
+            0.095
+          ]
+        },
+        {
+          "stage": 3,
+          "upd_range": [
+            210,
+            280
+          ],
+          "total_fork_prob": [
+            0.19,
+            0.17
+          ],
+          "pure_r1_prob": [
+            0.81,
+            0.83
+          ],
+          "ready_effective_prob": [
+            0.1056,
+            0.0944
+          ],
+          "bridge_effective_prob": [
+            0.0844,
+            0.0756
+          ]
+        },
+        {
+          "stage": 4,
+          "upd_range": [
+            280,
+            350
+          ],
+          "total_fork_prob": [
+            0.17,
+            0.15
+          ],
+          "pure_r1_prob": [
+            0.83,
+            0.85
+          ],
+          "ready_effective_prob": [
+            0.1133,
+            0.1
+          ],
+          "bridge_effective_prob": [
+            0.0567,
+            0.05
+          ]
+        }
+      ],
+      "resolved_probes": {
+        "u0_prob": 0.25,
+        "u_mid_prob": 0.2,
+        "u_last_prob": 0.1503,
+        "u_end_prob": 0.15
+      }
+    }
+  },
+  "training": {
+    "main_s22_long4": {
+      "updates": 350,
+      "wall_s": 2148.18,
+      "completed_utc": "2027-01-02T14:10:30Z",
+      "init_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s21_long4\\main_s21_long4.pt",
+      "staged_iterates": {
+        "u250": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u250.pt",
+        "u300": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u300.pt",
+        "u350": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u350.pt"
+      },
+      "log_file": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\train_main_s22_long4.log",
+      "metrics_jsonl": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\main_s22_long4_run\\train_metrics.jsonl",
+      "search_telemetry": {
+        "count": 29,
+        "nan_lines": 0,
+        "pfsp_regime_headers": [
+          "[PFSP-L4] active=10/10 single_cap=0.280 regime_scoped=1",
+          "[PFSP-MM] active=10/10 single_cap=0.280 regime_scoped=1"
+        ],
+        "pfsp_rotations_by_regime": {
+          "OFF": 0,
+          "L4": 350,
+          "MM": 0
+        },
+        "pfsp_unique_opps_rotated_by_regime": {
+          "OFF": [],
+          "L4": [
+            "main_s16_search_v4",
+            "main_s19_search_v7",
+            "main_s20_search_v8",
+            "main_s21_long4",
+            "redteam_long4_endurance_s17",
+            "redteam_long4_endurance_s18",
+            "redteam_long4_endurance_s19",
+            "redteam_long4_endurance_s20",
+            "redteam_long4_endurance_s21",
+            "rt_v2_long4_endurance"
+          ],
+          "MM": []
+        },
+        "pfsp_unique_counts_by_regime": {
+          "OFF": 0,
+          "L4": 10,
+          "MM": 0
+        },
+        "masked_regime_violations": 0,
+        "masked_regime_violation_samples": [],
+        "rounds": [
+          {
+            "upd": 12,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0932,
+            "q_spread_max": 0.4291,
+            "n_ptr_targets": 10,
+            "kl_before": 0.1344,
+            "kl_after": 0.1092,
+            "ptr_kl_before": 0.3018,
+            "ptr_kl_after": 0.2457,
+            "vf_before": 0.6304,
+            "vf_after": 0.622,
+            "elapsed_s": 28.18
+          },
+          {
+            "upd": 24,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0955,
+            "q_spread_max": 0.4243,
+            "n_ptr_targets": 9,
+            "kl_before": 0.3214,
+            "kl_after": 0.3002,
+            "ptr_kl_before": 0.1602,
+            "ptr_kl_after": 0.1586,
+            "vf_before": 0.5584,
+            "vf_after": 0.5536,
+            "elapsed_s": 46.5
+          },
+          {
+            "upd": 36,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0806,
+            "q_spread_max": 0.375,
+            "n_ptr_targets": 11,
+            "kl_before": 0.5432,
+            "kl_after": 0.5332,
+            "ptr_kl_before": 0.1216,
+            "ptr_kl_after": 0.1187,
+            "vf_before": 0.583,
+            "vf_after": 0.5753,
+            "elapsed_s": 46.58
+          },
+          {
+            "upd": 48,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.078,
+            "q_spread_max": 0.5,
+            "n_ptr_targets": 5,
+            "kl_before": 0.1915,
+            "kl_after": 0.1817,
+            "ptr_kl_before": 0.5354,
+            "ptr_kl_after": 0.518,
+            "vf_before": 0.5409,
+            "vf_after": 0.5292,
+            "elapsed_s": 31.58
+          },
+          {
+            "upd": 60,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0599,
+            "q_spread_max": 0.2555,
+            "n_ptr_targets": 6,
+            "kl_before": 0.1403,
+            "kl_after": 0.1358,
+            "ptr_kl_before": 0.0086,
+            "ptr_kl_after": 0.0055,
+            "vf_before": 0.5854,
+            "vf_after": 0.5828,
+            "elapsed_s": 45.9
+          },
+          {
+            "upd": 72,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0832,
+            "q_spread_max": 0.4002,
+            "n_ptr_targets": 6,
+            "kl_before": 0.129,
+            "kl_after": 0.1231,
+            "ptr_kl_before": 0.05,
+            "ptr_kl_after": 0.0498,
+            "vf_before": 0.5421,
+            "vf_after": 0.5393,
+            "elapsed_s": 46.35
+          },
+          {
+            "upd": 84,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0649,
+            "q_spread_max": 0.346,
+            "n_ptr_targets": 6,
+            "kl_before": 0.1704,
+            "kl_after": 0.1664,
+            "ptr_kl_before": 0.0148,
+            "ptr_kl_after": 0.0119,
+            "vf_before": 0.6706,
+            "vf_after": 0.6539,
+            "elapsed_s": 20.41
+          },
+          {
+            "upd": 96,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0487,
+            "q_spread_max": 0.1998,
+            "n_ptr_targets": 1,
+            "kl_before": 0.033,
+            "kl_after": 0.0318,
+            "ptr_kl_before": 0.0442,
+            "ptr_kl_after": 0.0331,
+            "vf_before": 0.6485,
+            "vf_after": 0.6474,
+            "elapsed_s": 36.29
+          },
+          {
+            "upd": 108,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0929,
+            "q_spread_max": 0.6443,
+            "n_ptr_targets": 9,
+            "kl_before": 0.2751,
+            "kl_after": 0.2665,
+            "ptr_kl_before": 0.0125,
+            "ptr_kl_after": 0.0121,
+            "vf_before": 0.6177,
+            "vf_after": 0.6021,
+            "elapsed_s": 39.04
+          },
+          {
+            "upd": 120,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0709,
+            "q_spread_max": 0.5,
+            "n_ptr_targets": 4,
+            "kl_before": 0.3058,
+            "kl_after": 0.2982,
+            "ptr_kl_before": 0.06,
+            "ptr_kl_after": 0.0469,
+            "vf_before": 0.6045,
+            "vf_after": 0.6022,
+            "elapsed_s": 36.5
+          },
+          {
+            "upd": 132,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0684,
+            "q_spread_max": 0.25,
+            "n_ptr_targets": 4,
+            "kl_before": 0.08,
+            "kl_after": 0.077,
+            "ptr_kl_before": 0.0767,
+            "ptr_kl_after": 0.0565,
+            "vf_before": 0.5319,
+            "vf_after": 0.5287,
+            "elapsed_s": 54.5
+          },
+          {
+            "upd": 144,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0936,
+            "q_spread_max": 0.75,
+            "n_ptr_targets": 1,
+            "kl_before": 0.0825,
+            "kl_after": 0.079,
+            "ptr_kl_before": 0.0,
+            "ptr_kl_after": 0.0,
+            "vf_before": 0.6018,
+            "vf_after": 0.5988,
+            "elapsed_s": 46.42
+          },
+          {
+            "upd": 156,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0862,
+            "q_spread_max": 0.345,
+            "n_ptr_targets": 11,
+            "kl_before": 0.1609,
+            "kl_after": 0.154,
+            "ptr_kl_before": 0.0084,
+            "ptr_kl_after": 0.0084,
+            "vf_before": 0.6212,
+            "vf_after": 0.6186,
+            "elapsed_s": 37.13
+          },
+          {
+            "upd": 168,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0753,
+            "q_spread_max": 0.2944,
+            "n_ptr_targets": 5,
+            "kl_before": 0.3626,
+            "kl_after": 0.3468,
+            "ptr_kl_before": 0.0566,
+            "ptr_kl_after": 0.054,
+            "vf_before": 0.5507,
+            "vf_after": 0.5451,
+            "elapsed_s": 38.5
+          },
+          {
+            "upd": 180,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0774,
+            "q_spread_max": 0.3125,
+            "n_ptr_targets": 8,
+            "kl_before": 0.2709,
+            "kl_after": 0.265,
+            "ptr_kl_before": 0.3271,
+            "ptr_kl_after": 0.3078,
+            "vf_before": 0.6452,
+            "vf_after": 0.6369,
+            "elapsed_s": 46.14
+          },
+          {
+            "upd": 192,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0794,
+            "q_spread_max": 0.4923,
+            "n_ptr_targets": 6,
+            "kl_before": 0.2159,
+            "kl_after": 0.2089,
+            "ptr_kl_before": 0.0103,
+            "ptr_kl_after": 0.0097,
+            "vf_before": 0.6147,
+            "vf_after": 0.6127,
+            "elapsed_s": 29.22
+          },
+          {
+            "upd": 204,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0708,
+            "q_spread_max": 0.5,
+            "n_ptr_targets": 6,
+            "kl_before": 0.098,
+            "kl_after": 0.0973,
+            "ptr_kl_before": 0.1536,
+            "ptr_kl_after": 0.1355,
+            "vf_before": 0.5484,
+            "vf_after": 0.5407,
+            "elapsed_s": 38.14
+          },
+          {
+            "upd": 216,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0615,
+            "q_spread_max": 0.1727,
+            "n_ptr_targets": 5,
+            "kl_before": 0.0933,
+            "kl_after": 0.0853,
+            "ptr_kl_before": 0.0157,
+            "ptr_kl_after": 0.0137,
+            "vf_before": 0.5901,
+            "vf_after": 0.5871,
+            "elapsed_s": 37.64
+          },
+          {
+            "upd": 228,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0615,
+            "q_spread_max": 0.3376,
+            "n_ptr_targets": 6,
+            "kl_before": 0.3763,
+            "kl_after": 0.365,
+            "ptr_kl_before": 0.0014,
+            "ptr_kl_after": 0.0014,
+            "vf_before": 0.6033,
+            "vf_after": 0.6017,
+            "elapsed_s": 27.85
+          },
+          {
+            "upd": 240,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0737,
+            "q_spread_max": 0.2418,
+            "n_ptr_targets": 6,
+            "kl_before": 0.0312,
+            "kl_after": 0.0298,
+            "ptr_kl_before": 0.0372,
+            "ptr_kl_after": 0.0312,
+            "vf_before": 0.5806,
+            "vf_after": 0.5754,
+            "elapsed_s": 45.3
+          },
+          {
+            "upd": 252,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0848,
+            "q_spread_max": 0.5,
+            "n_ptr_targets": 8,
+            "kl_before": 0.0786,
+            "kl_after": 0.0736,
+            "ptr_kl_before": 0.1261,
+            "ptr_kl_after": 0.1197,
+            "vf_before": 0.652,
+            "vf_after": 0.6513,
+            "elapsed_s": 37.27
+          },
+          {
+            "upd": 264,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0908,
+            "q_spread_max": 0.3988,
+            "n_ptr_targets": 8,
+            "kl_before": 0.1648,
+            "kl_after": 0.1598,
+            "ptr_kl_before": 0.2196,
+            "ptr_kl_after": 0.2155,
+            "vf_before": 0.5979,
+            "vf_after": 0.5936,
+            "elapsed_s": 37.43
+          },
+          {
+            "upd": 276,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0589,
+            "q_spread_max": 0.2652,
+            "n_ptr_targets": 6,
+            "kl_before": 0.0542,
+            "kl_after": 0.0526,
+            "ptr_kl_before": 0.0352,
+            "ptr_kl_after": 0.0319,
+            "vf_before": 0.6153,
+            "vf_after": 0.615,
+            "elapsed_s": 46.06
+          },
+          {
+            "upd": 288,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0864,
+            "q_spread_max": 0.3125,
+            "n_ptr_targets": 5,
+            "kl_before": 0.2562,
+            "kl_after": 0.2454,
+            "ptr_kl_before": 0.0537,
+            "ptr_kl_after": 0.0493,
+            "vf_before": 0.6291,
+            "vf_after": 0.6201,
+            "elapsed_s": 46.09
+          },
+          {
+            "upd": 300,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0719,
+            "q_spread_max": 0.3742,
+            "n_ptr_targets": 2,
+            "kl_before": 0.2161,
+            "kl_after": 0.2059,
+            "ptr_kl_before": 0.0047,
+            "ptr_kl_after": 0.0044,
+            "vf_before": 0.5975,
+            "vf_after": 0.5892,
+            "elapsed_s": 37.06
+          },
+          {
+            "upd": 312,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0674,
+            "q_spread_max": 0.375,
+            "n_ptr_targets": 2,
+            "kl_before": 0.2776,
+            "kl_after": 0.268,
+            "ptr_kl_before": 0.0005,
+            "ptr_kl_after": 0.0005,
+            "vf_before": 0.5417,
+            "vf_after": 0.539,
+            "elapsed_s": 36.59
+          },
+          {
+            "upd": 324,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.065,
+            "q_spread_max": 0.2024,
+            "n_ptr_targets": 3,
+            "kl_before": 0.2008,
+            "kl_after": 0.1946,
+            "ptr_kl_before": 0.0002,
+            "ptr_kl_after": 0.0001,
+            "vf_before": 0.6214,
+            "vf_after": 0.6207,
+            "elapsed_s": 37.11
+          },
+          {
+            "upd": 336,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0656,
+            "q_spread_max": 0.4286,
+            "n_ptr_targets": 5,
+            "kl_before": 0.0151,
+            "kl_after": 0.0138,
+            "ptr_kl_before": 0.005,
+            "ptr_kl_after": 0.0035,
+            "vf_before": 0.6284,
+            "vf_after": 0.6262,
+            "elapsed_s": 45.41
+          },
+          {
+            "upd": 348,
+            "B": 24,
+            "sp_roots": 8,
+            "pfsp_roots": 16,
+            "pfsp_off_roots": 0,
+            "pfsp_l4_roots": 16,
+            "pfsp_mm_roots": 0,
+            "unique_maps": 4,
+            "K": 8,
+            "R": 8,
+            "H": 240,
+            "q_spread_mean": 0.0829,
+            "q_spread_max": 0.625,
+            "n_ptr_targets": 5,
+            "kl_before": 0.1025,
+            "kl_after": 0.1015,
+            "ptr_kl_before": 0.3465,
+            "ptr_kl_after": 0.2948,
+            "vf_before": 0.6539,
+            "vf_after": 0.6498,
+            "elapsed_s": 37.99
+          }
+        ],
+        "first_upd": 12,
+        "last_upd": 348,
+        "mean_sp_roots": 8.0,
+        "mean_pfsp_roots": 16.0,
+        "mean_pfsp_off_roots": 0.0,
+        "mean_pfsp_l4_roots": 16.0,
+        "mean_pfsp_mm_roots": 0.0,
+        "mean_unique_maps": 4.0,
+        "q_spread_mean_avg": 0.07549,
+        "q_spread_max_overall": 0.75,
+        "n_ptr_targets_total": 169,
+        "n_ptr_targets_mean": 5.83,
+        "kl_before_avg": 0.18557,
+        "kl_after_avg": 0.17826,
+        "kl_reduction_pct": 3.94,
+        "ptr_kl_before_avg": 0.09612,
+        "ptr_kl_after_avg": 0.08752,
+        "ptr_kl_reduction_pct": 8.95,
+        "vf_before_avg": 0.60023,
+        "vf_after_avg": 0.59512,
+        "total_search_rollout_s": 1139.18,
+        "pure_r1_tail": {
+          "n_logged_updates": 11,
+          "upd_range": [
+            250,
+            350
+          ],
+          "fork_prob_max": 0.1789,
+          "fp1_30_40": {
+            "mean": 4.091,
+            "max": 9.0,
+            "last": 3.0
+          },
+          "brf_42": {
+            "mean": 0.364,
+            "max": 1.0,
+            "last": 0.0
+          },
+          "bank_x3": {
+            "mean": 7.273,
+            "max": 11.0,
+            "last": 3.0
+          },
+          "bia_x4": {
+            "mean": 4.182,
+            "max": 7.0,
+            "last": 0.0
+          },
+          "wasted_01_11": {
+            "mean": 99.0,
+            "max": 122.0,
+            "last": 77.0
+          },
+          "farm_places": {
+            "mean": 151.455,
+            "max": 174.0,
+            "last": 133.0
+          },
+          "set_ace": {
+            "mean": 163.364,
+            "max": 261.0,
+            "last": 216.0
+          },
+          "wr_pct": {
+            "mean": 70.709,
+            "max": 75.0,
+            "last": 68.0
+          },
+          "avg_round": {
+            "mean": 35.575,
+            "max": 36.33,
+            "last": 35.9
+          }
+        },
+        "all_updates": {
+          "n_logged_updates": 36,
+          "upd_range": [
+            1,
+            350
+          ],
+          "fork_prob_max": 0.25,
+          "fp1_30_40": {
+            "mean": 4.556,
+            "max": 15.0,
+            "last": 3.0
+          },
+          "brf_42": {
+            "mean": 0.333,
+            "max": 2.0,
+            "last": 0.0
+          },
+          "bank_x3": {
+            "mean": 11.667,
+            "max": 60.0,
+            "last": 3.0
+          },
+          "bia_x4": {
+            "mean": 7.0,
+            "max": 27.0,
+            "last": 0.0
+          },
+          "wasted_01_11": {
+            "mean": 128.778,
+            "max": 197.0,
+            "last": 77.0
+          },
+          "farm_places": {
+            "mean": 188.417,
+            "max": 322.0,
+            "last": 133.0
+          },
+          "set_ace": {
+            "mean": 195.889,
+            "max": 565.0,
+            "last": 216.0
+          },
+          "wr_pct": {
+            "mean": 67.402,
+            "max": 76.0,
+            "last": 68.0
+          },
+          "avg_round": {
+            "mean": 33.556,
+            "max": 36.33,
+            "last": 35.9
+          }
+        }
+      },
+      "nan_lines": 0,
+      "masked_regime_violations": 0
+    }
+  },
+  "step2_iterate_selection": {
+    "selected_iterate": "u300",
+    "ranking": [
+      {
+        "iterate": "u300",
+        "gate4_pass": false,
+        "bots_pass": false,
+        "headroom_pass": false,
+        "worst_6breaker_48k_wr_pct": 56.25,
+        "worst_6breaker_name": "redteam_long4_endurance_s19",
+        "mean_6breaker_48k_wr_pct": 36.25,
+        "long4_bots_mean_wr": 95.09,
+        "vortex_wr": 97.67,
+        "mondrian_wr": 90.67,
+        "brf_30_40_dv": 0.043694,
+        "brf_4x_42_joint_p_pct": 53.6815,
+        "gz_03_04_joint_p_pct": 2.6888,
+        "mirror_avg_round": 40.03
+      },
+      {
+        "iterate": "u350",
+        "gate4_pass": false,
+        "bots_pass": false,
+        "headroom_pass": false,
+        "worst_6breaker_48k_wr_pct": 59.58,
+        "worst_6breaker_name": "redteam_long4_endurance_s19",
+        "mean_6breaker_48k_wr_pct": 41.39,
+        "long4_bots_mean_wr": 94.83,
+        "vortex_wr": 96.0,
+        "mondrian_wr": 89.33,
+        "brf_30_40_dv": 0.03975,
+        "brf_4x_42_joint_p_pct": 61.4903,
+        "gz_03_04_joint_p_pct": 2.8218,
+        "mirror_avg_round": 41.21
+      },
+      {
+        "iterate": "u250",
+        "gate4_pass": false,
+        "bots_pass": false,
+        "headroom_pass": false,
+        "worst_6breaker_48k_wr_pct": 61.67,
+        "worst_6breaker_name": "rt_v2_long4_endurance",
+        "mean_6breaker_48k_wr_pct": 39.45,
+        "long4_bots_mean_wr": 90.91,
+        "vortex_wr": 90.33,
+        "mondrian_wr": 82.0,
+        "brf_30_40_dv": 0.030986,
+        "brf_4x_42_joint_p_pct": 60.8785,
+        "gz_03_04_joint_p_pct": 3.2793,
+        "mirror_avg_round": 41.58
+      }
+    ],
+    "promoted_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\main_s22_long4.pt",
+    "promoted_source_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u300.pt",
+    "promoted_endurance_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\step2_endurance_u300.json",
+    "candidates": {
+      "u250": {
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u250.pt",
+        "endurance_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\step2_endurance_u250.json",
+        "endurance_metrics": {
+          "brf_30_40_dv": 0.030986,
+          "brf_4x_42_joint_p_pct": 60.8785,
+          "gz_03_04_joint_p_pct": 3.2793,
+          "mirror_avg_round": 41.58,
+          "mirror_pct_r35_plus": 97.4,
+          "mirror_pct_r40_plus": 96.88,
+          "mirror_pct_r45_plus": 17.71,
+          "mirror_peak_40_brf": 0.479,
+          "mirror_peak_42_brf": 0.479,
+          "mirror_peak_bia": 0.352,
+          "mirror_gz_built_per_game": 0.0
+        },
+        "frozen_6breaker_48k": {
+          "breakers": [
+            "redteam_long4_endurance_s17",
+            "redteam_long4_endurance_s18",
+            "redteam_long4_endurance_s19",
+            "redteam_long4_endurance_s20",
+            "redteam_long4_endurance_s21",
+            "rt_v2_long4_endurance"
+          ],
+          "results_48k": {
+            "redteam_long4_endurance_s17": {
+              "games": 120,
+              "wdl": "27-3-90",
+              "wr_pct": 23.75,
+              "wilson_ci95_pct": [
+                17.02,
+                32.1
+              ],
+              "paired_ci95_pct": [
+                15.83,
+                32.08
+              ],
+              "a_as_p0_wr_pct": 19.17,
+              "a_as_p1_wr_pct": 28.33,
+              "seat_skew_pp": -9.17,
+              "seat_skew_z": -1.18,
+              "avg_round": 39.45,
+              "r18_pct": 100.0,
+              "r20_pct": 100.0,
+              "r25_pct": 93.33,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s18": {
+              "games": 120,
+              "wdl": "27-7-86",
+              "wr_pct": 25.42,
+              "wilson_ci95_pct": [
+                18.47,
+                33.88
+              ],
+              "paired_ci95_pct": [
+                18.33,
+                33.33
+              ],
+              "a_as_p0_wr_pct": 20.0,
+              "a_as_p1_wr_pct": 30.83,
+              "seat_skew_pp": -10.83,
+              "seat_skew_z": -1.363,
+              "avg_round": 39.75,
+              "r18_pct": 100.0,
+              "r20_pct": 100.0,
+              "r25_pct": 94.17,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s19": {
+              "games": 120,
+              "wdl": "59-9-52",
+              "wr_pct": 52.92,
+              "wilson_ci95_pct": [
+                44.03,
+                61.62
+              ],
+              "paired_ci95_pct": [
+                43.75,
+                62.5
+              ],
+              "a_as_p0_wr_pct": 55.0,
+              "a_as_p1_wr_pct": 50.83,
+              "seat_skew_pp": 4.17,
+              "seat_skew_z": 0.457,
+              "avg_round": 41.4,
+              "r18_pct": 100.0,
+              "r20_pct": 96.67,
+              "r25_pct": 95.0,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s20": {
+              "games": 120,
+              "wdl": "57-5-58",
+              "wr_pct": 49.58,
+              "wilson_ci95_pct": [
+                40.79,
+                58.4
+              ],
+              "paired_ci95_pct": [
+                40.0,
+                59.58
+              ],
+              "a_as_p0_wr_pct": 50.83,
+              "a_as_p1_wr_pct": 48.33,
+              "seat_skew_pp": 2.5,
+              "seat_skew_z": 0.274,
+              "avg_round": 39.73,
+              "r18_pct": 100.0,
+              "r20_pct": 96.67,
+              "r25_pct": 94.17,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s21": {
+              "games": 120,
+              "wdl": "26-4-90",
+              "wr_pct": 23.33,
+              "wilson_ci95_pct": [
+                16.67,
+                31.66
+              ],
+              "paired_ci95_pct": [
+                16.67,
+                30.42
+              ],
+              "a_as_p0_wr_pct": 24.17,
+              "a_as_p1_wr_pct": 22.5,
+              "seat_skew_pp": 1.67,
+              "seat_skew_z": 0.216,
+              "avg_round": 35.13,
+              "r18_pct": 99.17,
+              "r20_pct": 95.83,
+              "r25_pct": 77.5,
+              "max_ticks": 48000
+            },
+            "rt_v2_long4_endurance": {
+              "games": 120,
+              "wdl": "69-10-41",
+              "wr_pct": 61.67,
+              "wilson_ci95_pct": [
+                52.73,
+                69.88
+              ],
+              "paired_ci95_pct": [
+                54.17,
+                68.75
+              ],
+              "a_as_p0_wr_pct": 61.67,
+              "a_as_p1_wr_pct": 61.67,
+              "seat_skew_pp": 0.0,
+              "seat_skew_z": 0.0,
+              "avg_round": 39.53,
+              "r18_pct": 100.0,
+              "r20_pct": 97.5,
+              "r25_pct": 92.5,
+              "max_ticks": 48000
+            }
+          },
+          "worst_48k_breaker": "rt_v2_long4_endurance",
+          "worst_48k_wr_pct": 61.67,
+          "mean_48k_wr_pct": 39.45
+        },
+        "long4_bots_mean_wr": 90.91,
+        "long4_bots_worst_map": "mondrian",
+        "long4_bots_worst_wr": 82.0
+      },
+      "u300": {
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u300.pt",
+        "endurance_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\step2_endurance_u300.json",
+        "endurance_metrics": {
+          "brf_30_40_dv": 0.043694,
+          "brf_4x_42_joint_p_pct": 53.6815,
+          "gz_03_04_joint_p_pct": 2.6888,
+          "mirror_avg_round": 40.03,
+          "mirror_pct_r35_plus": 92.71,
+          "mirror_pct_r40_plus": 91.67,
+          "mirror_pct_r45_plus": 13.02,
+          "mirror_peak_40_brf": 0.562,
+          "mirror_peak_42_brf": 0.562,
+          "mirror_peak_bia": 0.31,
+          "mirror_gz_built_per_game": 0.0
+        },
+        "frozen_6breaker_48k": {
+          "breakers": [
+            "redteam_long4_endurance_s17",
+            "redteam_long4_endurance_s18",
+            "redteam_long4_endurance_s19",
+            "redteam_long4_endurance_s20",
+            "redteam_long4_endurance_s21",
+            "rt_v2_long4_endurance"
+          ],
+          "results_48k": {
+            "redteam_long4_endurance_s17": {
+              "games": 120,
+              "wdl": "26-8-86",
+              "wr_pct": 25.0,
+              "wilson_ci95_pct": [
+                18.11,
+                33.44
+              ],
+              "paired_ci95_pct": [
+                17.08,
+                32.92
+              ],
+              "a_as_p0_wr_pct": 29.17,
+              "a_as_p1_wr_pct": 20.83,
+              "seat_skew_pp": 8.33,
+              "seat_skew_z": 1.054,
+              "avg_round": 39.79,
+              "r18_pct": 98.33,
+              "r20_pct": 97.5,
+              "r25_pct": 95.83,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s18": {
+              "games": 120,
+              "wdl": "18-4-98",
+              "wr_pct": 16.67,
+              "wilson_ci95_pct": [
+                11.06,
+                24.34
+              ],
+              "paired_ci95_pct": [
+                10.0,
+                23.75
+              ],
+              "a_as_p0_wr_pct": 19.17,
+              "a_as_p1_wr_pct": 14.17,
+              "seat_skew_pp": 5.0,
+              "seat_skew_z": 0.735,
+              "avg_round": 38.81,
+              "r18_pct": 100.0,
+              "r20_pct": 100.0,
+              "r25_pct": 89.17,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s19": {
+              "games": 120,
+              "wdl": "65-5-50",
+              "wr_pct": 56.25,
+              "wilson_ci95_pct": [
+                47.32,
+                64.8
+              ],
+              "paired_ci95_pct": [
+                45.83,
+                66.67
+              ],
+              "a_as_p0_wr_pct": 55.83,
+              "a_as_p1_wr_pct": 56.67,
+              "seat_skew_pp": -0.83,
+              "seat_skew_z": -0.092,
+              "avg_round": 40.23,
+              "r18_pct": 100.0,
+              "r20_pct": 90.83,
+              "r25_pct": 89.17,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s20": {
+              "games": 120,
+              "wdl": "58-6-56",
+              "wr_pct": 50.83,
+              "wilson_ci95_pct": [
+                42.0,
+                59.61
+              ],
+              "paired_ci95_pct": [
+                41.67,
+                60.42
+              ],
+              "a_as_p0_wr_pct": 50.83,
+              "a_as_p1_wr_pct": 50.83,
+              "seat_skew_pp": 0.0,
+              "seat_skew_z": 0.0,
+              "avg_round": 39.01,
+              "r18_pct": 100.0,
+              "r20_pct": 94.17,
+              "r25_pct": 90.83,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s21": {
+              "games": 120,
+              "wdl": "28-2-90",
+              "wr_pct": 24.17,
+              "wilson_ci95_pct": [
+                17.39,
+                32.55
+              ],
+              "paired_ci95_pct": [
+                17.08,
+                31.67
+              ],
+              "a_as_p0_wr_pct": 25.83,
+              "a_as_p1_wr_pct": 22.5,
+              "seat_skew_pp": 3.33,
+              "seat_skew_z": 0.426,
+              "avg_round": 32.31,
+              "r18_pct": 100.0,
+              "r20_pct": 93.33,
+              "r25_pct": 67.5,
+              "max_ticks": 48000
+            },
+            "rt_v2_long4_endurance": {
+              "games": 120,
+              "wdl": "51-5-64",
+              "wr_pct": 44.58,
+              "wilson_ci95_pct": [
+                35.99,
+                53.51
+              ],
+              "paired_ci95_pct": [
+                36.25,
+                53.75
+              ],
+              "a_as_p0_wr_pct": 45.83,
+              "a_as_p1_wr_pct": 43.33,
+              "seat_skew_pp": 2.5,
+              "seat_skew_z": 0.275,
+              "avg_round": 37.79,
+              "r18_pct": 100.0,
+              "r20_pct": 93.33,
+              "r25_pct": 84.17,
+              "max_ticks": 48000
+            }
+          },
+          "worst_48k_breaker": "redteam_long4_endurance_s19",
+          "worst_48k_wr_pct": 56.25,
+          "mean_48k_wr_pct": 36.25
+        },
+        "long4_bots_mean_wr": 95.09,
+        "long4_bots_worst_map": "mondrian",
+        "long4_bots_worst_wr": 90.67
+      },
+      "u350": {
+        "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u350.pt",
+        "endurance_json": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\logs\\s22_long4_polish\\step2_endurance_u350.json",
+        "endurance_metrics": {
+          "brf_30_40_dv": 0.03975,
+          "brf_4x_42_joint_p_pct": 61.4903,
+          "gz_03_04_joint_p_pct": 2.8218,
+          "mirror_avg_round": 41.21,
+          "mirror_pct_r35_plus": 97.92,
+          "mirror_pct_r40_plus": 94.27,
+          "mirror_pct_r45_plus": 18.23,
+          "mirror_peak_40_brf": 0.07,
+          "mirror_peak_42_brf": 0.07,
+          "mirror_peak_bia": 0.331,
+          "mirror_gz_built_per_game": 0.0
+        },
+        "frozen_6breaker_48k": {
+          "breakers": [
+            "redteam_long4_endurance_s17",
+            "redteam_long4_endurance_s18",
+            "redteam_long4_endurance_s19",
+            "redteam_long4_endurance_s20",
+            "redteam_long4_endurance_s21",
+            "rt_v2_long4_endurance"
+          ],
+          "results_48k": {
+            "redteam_long4_endurance_s17": {
+              "games": 120,
+              "wdl": "34-4-82",
+              "wr_pct": 30.0,
+              "wilson_ci95_pct": [
+                22.53,
+                38.72
+              ],
+              "paired_ci95_pct": [
+                21.67,
+                39.17
+              ],
+              "a_as_p0_wr_pct": 36.67,
+              "a_as_p1_wr_pct": 23.33,
+              "seat_skew_pp": 13.33,
+              "seat_skew_z": 1.594,
+              "avg_round": 39.25,
+              "r18_pct": 100.0,
+              "r20_pct": 99.17,
+              "r25_pct": 93.33,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s18": {
+              "games": 120,
+              "wdl": "23-4-93",
+              "wr_pct": 20.83,
+              "wilson_ci95_pct": [
+                14.53,
+                28.95
+              ],
+              "paired_ci95_pct": [
+                13.75,
+                29.17
+              ],
+              "a_as_p0_wr_pct": 15.83,
+              "a_as_p1_wr_pct": 25.83,
+              "seat_skew_pp": -10.0,
+              "seat_skew_z": -1.349,
+              "avg_round": 39.71,
+              "r18_pct": 98.33,
+              "r20_pct": 98.33,
+              "r25_pct": 94.17,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s19": {
+              "games": 120,
+              "wdl": "70-3-47",
+              "wr_pct": 59.58,
+              "wilson_ci95_pct": [
+                50.64,
+                67.93
+              ],
+              "paired_ci95_pct": [
+                49.58,
+                69.58
+              ],
+              "a_as_p0_wr_pct": 60.0,
+              "a_as_p1_wr_pct": 59.17,
+              "seat_skew_pp": 0.83,
+              "seat_skew_z": 0.093,
+              "avg_round": 41.51,
+              "r18_pct": 100.0,
+              "r20_pct": 96.67,
+              "r25_pct": 95.0,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s20": {
+              "games": 120,
+              "wdl": "61-9-50",
+              "wr_pct": 54.58,
+              "wilson_ci95_pct": [
+                45.67,
+                63.21
+              ],
+              "paired_ci95_pct": [
+                46.25,
+                62.92
+              ],
+              "a_as_p0_wr_pct": 65.0,
+              "a_as_p1_wr_pct": 44.17,
+              "seat_skew_pp": 20.83,
+              "seat_skew_z": 2.292,
+              "avg_round": 40.39,
+              "r18_pct": 100.0,
+              "r20_pct": 97.5,
+              "r25_pct": 96.67,
+              "max_ticks": 48000
+            },
+            "redteam_long4_endurance_s21": {
+              "games": 120,
+              "wdl": "27-5-88",
+              "wr_pct": 24.58,
+              "wilson_ci95_pct": [
+                17.75,
+                33.0
+              ],
+              "paired_ci95_pct": [
+                17.92,
+                31.67
+              ],
+              "a_as_p0_wr_pct": 18.33,
+              "a_as_p1_wr_pct": 30.83,
+              "seat_skew_pp": -12.5,
+              "seat_skew_z": -1.59,
+              "avg_round": 33.82,
+              "r18_pct": 100.0,
+              "r20_pct": 94.17,
+              "r25_pct": 74.17,
+              "max_ticks": 48000
+            },
+            "rt_v2_long4_endurance": {
+              "games": 120,
+              "wdl": "65-11-44",
+              "wr_pct": 58.75,
+              "wilson_ci95_pct": [
+                49.8,
+                67.15
+              ],
+              "paired_ci95_pct": [
+                49.58,
+                67.5
+              ],
+              "a_as_p0_wr_pct": 64.17,
+              "a_as_p1_wr_pct": 53.33,
+              "seat_skew_pp": 10.83,
+              "seat_skew_z": 1.205,
+              "avg_round": 37.79,
+              "r18_pct": 100.0,
+              "r20_pct": 94.17,
+              "r25_pct": 83.33,
+              "max_ticks": 48000
+            }
+          },
+          "worst_48k_breaker": "redteam_long4_endurance_s19",
+          "worst_48k_wr_pct": 59.58,
+          "mean_48k_wr_pct": 41.39
+        },
+        "long4_bots_mean_wr": 94.83,
+        "long4_bots_worst_map": "mondrian",
+        "long4_bots_worst_wr": 89.33
+      }
+    }
+  },
+  "direct_h2h": {
+    "s22_vs_s21_long4_l4_48k": {
+      "games": 200,
+      "wdl": "102-15-83",
+      "wr_pct": 54.75,
+      "wilson_ci95_pct": [
+        47.83,
+        61.49
+      ],
+      "paired_ci95_pct": [
+        48.0,
+        61.5
+      ],
+      "a_as_p0_wr_pct": 53.5,
+      "a_as_p1_wr_pct": 56.0,
+      "seat_skew_pp": -2.5,
+      "seat_skew_z": -0.355,
+      "avg_round": 39.19,
+      "r18_pct": 99.5,
+      "r20_pct": 99.0,
+      "r25_pct": 92.0,
+      "max_ticks": 48000
+    },
+    "s22_vs_s20_l4_48k": {
+      "games": 200,
+      "wdl": "108-1-91",
+      "wr_pct": 54.25,
+      "wilson_ci95_pct": [
+        47.33,
+        61.01
+      ],
+      "paired_ci95_pct": [
+        47.5,
+        61.0
+      ],
+      "a_as_p0_wr_pct": 56.0,
+      "a_as_p1_wr_pct": 52.5,
+      "seat_skew_pp": 3.5,
+      "seat_skew_z": 0.497,
+      "avg_round": 39.48,
+      "r18_pct": 100.0,
+      "r20_pct": 96.5,
+      "r25_pct": 92.5,
+      "max_ticks": 48000
+    },
+    "s22_vs_s19_l4_48k": {
+      "games": 200,
+      "wdl": "134-4-62",
+      "wr_pct": 68.0,
+      "wilson_ci95_pct": [
+        61.25,
+        74.07
+      ],
+      "paired_ci95_pct": [
+        62.25,
+        74.0
+      ],
+      "a_as_p0_wr_pct": 66.0,
+      "a_as_p1_wr_pct": 70.0,
+      "seat_skew_pp": -4.0,
+      "seat_skew_z": -0.606,
+      "avg_round": 38.21,
+      "r18_pct": 99.5,
+      "r20_pct": 94.5,
+      "r25_pct": 86.5,
+      "max_ticks": 48000
+    },
+    "s22_vs_s21_long4_l4_forks": {
+      "games": 160,
+      "wdl": "85-10-65",
+      "wr_pct": 56.25,
+      "wilson_ci95_pct": [
+        48.51,
+        63.7
+      ],
+      "paired_ci95_pct": [
+        49.06,
+        63.12
+      ],
+      "a_as_p0_wr_pct": 47.5,
+      "a_as_p1_wr_pct": 65.0,
+      "seat_skew_pp": -17.5,
+      "seat_skew_z": -2.231,
+      "avg_round": 38.73,
+      "max_round": 46,
+      "pct_r30_plus": 85.0,
+      "pct_r35_plus": 83.12,
+      "pct_r40_plus": 75.0,
+      "side_a_telem": {
+        "p40": 0.5875,
+        "p42": 0.5813,
+        "n42": 0.2938,
+        "pbnk": 0.0875,
+        "pbia": 0.0625,
+        "gzb": 0.0688,
+        "pgz": 0.1,
+        "smfc": 61.3375,
+        "ace_pct": 100.0,
+        "peak_cash_mean": 17329.4
+      },
+      "side_b_telem": {
+        "p40": 0.5125,
+        "p42": 0.5062,
+        "n42": 0.2188,
+        "pbnk": 0.1313,
+        "pbia": 0.1,
+        "gzb": 0.0688,
+        "pgz": 0.1,
+        "smfc": 55.5438,
+        "ace_pct": 100.0,
+        "peak_cash_mean": 17537.9
+      }
+    },
+    "s22_vs_s20_l4_forks": {
+      "games": 160,
+      "wdl": "133-2-25",
+      "wr_pct": 83.75,
+      "wilson_ci95_pct": [
+        77.25,
+        88.66
+      ],
+      "paired_ci95_pct": [
+        78.44,
+        88.75
+      ],
+      "a_as_p0_wr_pct": 88.75,
+      "a_as_p1_wr_pct": 78.75,
+      "seat_skew_pp": 10.0,
+      "seat_skew_z": 1.714,
+      "avg_round": 37.96,
+      "max_round": 46,
+      "pct_r30_plus": 83.12,
+      "pct_r35_plus": 78.75,
+      "pct_r40_plus": 66.88,
+      "side_a_telem": {
+        "p40": 0.5687,
+        "p42": 0.5563,
+        "n42": 0.2,
+        "pbnk": 0.0312,
+        "pbia": 0.0125,
+        "gzb": 0.0875,
+        "pgz": 0.1187,
+        "smfc": 52.8188,
+        "ace_pct": 100.0,
+        "peak_cash_mean": 17538.3
+      },
+      "side_b_telem": {
+        "p40": 0.4813,
+        "p42": 0.475,
+        "n42": 0.1187,
+        "pbnk": 0.0125,
+        "pbia": 0.0,
+        "gzb": 0.0938,
+        "pgz": 0.1187,
+        "smfc": 45.0562,
+        "ace_pct": 100.0,
+        "peak_cash_mean": 17483.4
+      }
+    },
+    "s22_vs_s19_l4_forks": {
+      "games": 160,
+      "wdl": "106-5-49",
+      "wr_pct": 67.81,
+      "wilson_ci95_pct": [
+        60.23,
+        74.56
+      ],
+      "paired_ci95_pct": [
+        60.62,
+        74.38
+      ],
+      "a_as_p0_wr_pct": 66.25,
+      "a_as_p1_wr_pct": 69.38,
+      "seat_skew_pp": -3.12,
+      "seat_skew_z": -0.423,
+      "avg_round": 36.8,
+      "max_round": 46,
+      "pct_r30_plus": 76.88,
+      "pct_r35_plus": 76.25,
+      "pct_r40_plus": 58.75,
+      "side_a_telem": {
+        "p40": 0.5938,
+        "p42": 0.5875,
+        "n42": 0.275,
+        "pbnk": 0.05,
+        "pbia": 0.0437,
+        "gzb": 0.0625,
+        "pgz": 0.1062,
+        "smfc": 50.0125,
+        "ace_pct": 100.0,
+        "peak_cash_mean": 17255.9
+      },
+      "side_b_telem": {
+        "p40": 0.525,
+        "p42": 0.5188,
+        "n42": 0.2062,
+        "pbnk": 0.025,
+        "pbia": 0.0125,
+        "gzb": 0.0938,
+        "pgz": 0.1375,
+        "smfc": 44.3937,
+        "ace_pct": 100.0,
+        "peak_cash_mean": 16872.0
+      }
+    }
+  },
+  "frozen_endurance_gauntlet": {
+    "breakers": [
+      "redteam_long4_endurance_s17",
+      "redteam_long4_endurance_s18",
+      "redteam_long4_endurance_s19",
+      "redteam_long4_endurance_s20",
+      "redteam_long4_endurance_s21",
+      "rt_v2_long4_endurance",
+      "long4_endurance"
+    ],
+    "results_48k": {
+      "redteam_long4_endurance_s17": {
+        "games": 200,
+        "wdl": "47-7-146",
+        "wr_pct": 25.25,
+        "wilson_ci95_pct": [
+          19.73,
+          31.7
+        ],
+        "paired_ci95_pct": [
+          19.5,
+          31.25
+        ],
+        "a_as_p0_wr_pct": 14.0,
+        "a_as_p1_wr_pct": 36.5,
+        "seat_skew_pp": -22.5,
+        "seat_skew_z": -3.662,
+        "avg_round": 39.94,
+        "r18_pct": 100.0,
+        "r20_pct": 99.5,
+        "r25_pct": 97.0,
+        "max_ticks": 48000
+      },
+      "redteam_long4_endurance_s18": {
+        "games": 200,
+        "wdl": "29-5-166",
+        "wr_pct": 15.75,
+        "wilson_ci95_pct": [
+          11.35,
+          21.44
+        ],
+        "paired_ci95_pct": [
+          11.25,
+          20.5
+        ],
+        "a_as_p0_wr_pct": 16.5,
+        "a_as_p1_wr_pct": 15.0,
+        "seat_skew_pp": 1.5,
+        "seat_skew_z": 0.291,
+        "avg_round": 39.31,
+        "r18_pct": 99.5,
+        "r20_pct": 96.5,
+        "r25_pct": 92.5,
+        "max_ticks": 48000
+      },
+      "redteam_long4_endurance_s19": {
+        "games": 200,
+        "wdl": "102-9-89",
+        "wr_pct": 53.25,
+        "wilson_ci95_pct": [
+          46.34,
+          60.04
+        ],
+        "paired_ci95_pct": [
+          45.5,
+          60.76
+        ],
+        "a_as_p0_wr_pct": 54.5,
+        "a_as_p1_wr_pct": 52.0,
+        "seat_skew_pp": 2.5,
+        "seat_skew_z": 0.354,
+        "avg_round": 40.51,
+        "r18_pct": 100.0,
+        "r20_pct": 95.5,
+        "r25_pct": 90.0,
+        "max_ticks": 48000
+      },
+      "redteam_long4_endurance_s20": {
+        "games": 200,
+        "wdl": "99-8-93",
+        "wr_pct": 51.5,
+        "wilson_ci95_pct": [
+          44.61,
+          58.33
+        ],
+        "paired_ci95_pct": [
+          44.25,
+          59.0
+        ],
+        "a_as_p0_wr_pct": 54.5,
+        "a_as_p1_wr_pct": 48.5,
+        "seat_skew_pp": 6.0,
+        "seat_skew_z": 0.849,
+        "avg_round": 39.45,
+        "r18_pct": 99.5,
+        "r20_pct": 96.0,
+        "r25_pct": 94.0,
+        "max_ticks": 48000
+      },
+      "redteam_long4_endurance_s21": {
+        "games": 200,
+        "wdl": "46-11-143",
+        "wr_pct": 25.75,
+        "wilson_ci95_pct": [
+          20.19,
+          32.23
+        ],
+        "paired_ci95_pct": [
+          20.0,
+          31.5
+        ],
+        "a_as_p0_wr_pct": 28.0,
+        "a_as_p1_wr_pct": 23.5,
+        "seat_skew_pp": 4.5,
+        "seat_skew_z": 0.728,
+        "avg_round": 34.73,
+        "r18_pct": 100.0,
+        "r20_pct": 93.0,
+        "r25_pct": 73.5,
+        "max_ticks": 48000
+      },
+      "rt_v2_long4_endurance": {
+        "games": 200,
+        "wdl": "104-6-90",
+        "wr_pct": 53.5,
+        "wilson_ci95_pct": [
+          46.59,
+          60.28
+        ],
+        "paired_ci95_pct": [
+          46.25,
+          60.75
+        ],
+        "a_as_p0_wr_pct": 52.5,
+        "a_as_p1_wr_pct": 54.5,
+        "seat_skew_pp": -2.0,
+        "seat_skew_z": -0.284,
+        "avg_round": 37.68,
+        "r18_pct": 100.0,
+        "r20_pct": 94.0,
+        "r25_pct": 84.5,
+        "max_ticks": 48000
+      },
+      "long4_endurance": {
+        "games": 200,
+        "wdl": "77-2-121",
+        "wr_pct": 39.0,
+        "wilson_ci95_pct": [
+          32.51,
+          45.91
+        ],
+        "paired_ci95_pct": [
+          32.25,
+          45.75
+        ],
+        "a_as_p0_wr_pct": 36.0,
+        "a_as_p1_wr_pct": 42.0,
+        "seat_skew_pp": -6.0,
+        "seat_skew_z": -0.87,
+        "avg_round": 40.1,
+        "r18_pct": 100.0,
+        "r20_pct": 97.0,
+        "r25_pct": 93.5,
+        "max_ticks": 48000
+      }
+    },
+    "worst_48k_breaker": "rt_v2_long4_endurance",
+    "worst_48k_wr_pct": 53.5,
+    "mean_48k_wr_pct": 37.71
+  },
+  "long_bot_check": {
+    "schema": "s22_long_endurance_bot_check_v1",
+    "timestamp_utc": "2027-01-02T15:09:28Z",
+    "elapsed_s": 788.04,
+    "label": "main_s22_long4",
+    "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\main_s22_long4.pt",
+    "max_ticks": 48000,
+    "games_per_map_per_bot": 50,
+    "train_r14_long4_mean_wr": 95.25,
+    "train_r14_long4_worst_map": "mondrian",
+    "train_r14_long4_worst_wr": 90.0,
+    "train_r14_long4_gm_pf_mean_wr": 99.25,
+    "train_r14_long7_mean_wr": 95.67,
+    "train_r14_long7_worst_map": "mondrian",
+    "train_r14_long7_worst_wr": 90.0,
+    "train_r14_long7_gm_pf_mean_wr": 98.86,
+    "ood25_long4_mean_wr": 90.67,
+    "ood25_long4_worst_map": "battle_river",
+    "ood25_long4_worst_wr": 86.0,
+    "ood25_long4_gm_pf_mean_wr": 98.88,
+    "long_endurance_all_mean_wr": 93.58,
+    "long_endurance_all_gm_pf_mean_wr": 98.79,
+    "per_map": {
+      "battle_park": {
+        "split": "ood25_long_endurance",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 28.5
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 29.44
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "41-0-9",
+            "wr_pct": 82.0,
+            "wilson_ci95_pct": [
+              69.2,
+              90.23
+            ],
+            "avg_round": 34.82
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "139-0-11",
+          "wr_pct": 92.67,
+          "wilson_ci95_pct": [
+            87.35,
+            95.86
+          ],
+          "avg_round": 30.92
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "98-0-2",
+          "wr_pct": 98.0,
+          "wilson_ci95_pct": [
+            93.0,
+            99.45
+          ],
+          "avg_round": 28.97
+        }
+      },
+      "battle_river": {
+        "split": "ood25_long_endurance",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 28.46
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 30.34
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "30-0-20",
+            "wr_pct": 60.0,
+            "wilson_ci95_pct": [
+              46.18,
+              72.39
+            ],
+            "avg_round": 32.38
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "129-0-21",
+          "wr_pct": 86.0,
+          "wilson_ci95_pct": [
+            79.54,
+            90.66
+          ],
+          "avg_round": 30.39
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "99-0-1",
+          "wr_pct": 99.0,
+          "wilson_ci95_pct": [
+            94.55,
+            99.82
+          ],
+          "avg_round": 29.4
+        }
+      },
+      "bloon_circles": {
+        "split": "ood25_long_endurance",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 28.98
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "49-1-0",
+            "wr_pct": 99.0,
+            "wilson_ci95_pct": [
+              91.11,
+              99.9
+            ],
+            "avg_round": 32.54
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "39-9-2",
+            "wr_pct": 87.0,
+            "wilson_ci95_pct": [
+              75.0,
+              93.72
+            ],
+            "avg_round": 43.3
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "138-10-2",
+          "wr_pct": 95.33,
+          "wilson_ci95_pct": [
+            90.68,
+            97.72
+          ],
+          "avg_round": 34.94
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "99-1-0",
+          "wr_pct": 99.5,
+          "wilson_ci95_pct": [
+            95.39,
+            99.95
+          ],
+          "avg_round": 30.76
+        }
+      },
+      "bloonarius": {
+        "split": "pool_reserve_long_endurance",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 26.26
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 24.64
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "38-0-12",
+            "wr_pct": 76.0,
+            "wilson_ci95_pct": [
+              62.59,
+              85.7
+            ],
+            "avg_round": 29.18
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "136-0-14",
+          "wr_pct": 90.67,
+          "wilson_ci95_pct": [
+            84.94,
+            94.36
+          ],
+          "avg_round": 26.69
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "98-0-2",
+          "wr_pct": 98.0,
+          "wilson_ci95_pct": [
+            93.0,
+            99.45
+          ],
+          "avg_round": 25.45
+        }
+      },
+      "concrete_alley": {
+        "split": "train_r14_long_proxy",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 24.84
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 20.76
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "41-0-9",
+            "wr_pct": 82.0,
+            "wilson_ci95_pct": [
+              69.2,
+              90.23
+            ],
+            "avg_round": 23.48
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "140-0-10",
+          "wr_pct": 93.33,
+          "wilson_ci95_pct": [
+            88.16,
+            96.34
+          ],
+          "avg_round": 23.03
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "99-0-1",
+          "wr_pct": 99.0,
+          "wilson_ci95_pct": [
+            94.55,
+            99.82
+          ],
+          "avg_round": 22.8
+        }
+      },
+      "in_ruins": {
+        "split": "train_r14_long_proxy",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "47-0-3",
+            "wr_pct": 94.0,
+            "wilson_ci95_pct": [
+              83.78,
+              97.94
+            ],
+            "avg_round": 28.06
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 23.28
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 28.82
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "145-0-5",
+          "wr_pct": 96.67,
+          "wilson_ci95_pct": [
+            92.43,
+            98.57
+          ],
+          "avg_round": 26.72
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "96-0-4",
+          "wr_pct": 96.0,
+          "wilson_ci95_pct": [
+            90.16,
+            98.43
+          ],
+          "avg_round": 25.67
+        }
+      },
+      "marsh": {
+        "split": "train_r14_long4",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 28.68
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 27.1
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "46-0-4",
+            "wr_pct": 92.0,
+            "wilson_ci95_pct": [
+              81.16,
+              96.85
+            ],
+            "avg_round": 33.82
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "146-0-4",
+          "wr_pct": 97.33,
+          "wilson_ci95_pct": [
+            93.34,
+            98.96
+          ],
+          "avg_round": 29.87
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "100-0-0",
+          "wr_pct": 100.0,
+          "wilson_ci95_pct": [
+            96.3,
+            100.0
+          ],
+          "avg_round": 27.89
+        }
+      },
+      "mondrian": {
+        "split": "train_r14_long4",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 28.44
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 27.8
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "36-0-14",
+            "wr_pct": 72.0,
+            "wilson_ci95_pct": [
+              58.33,
+              82.53
+            ],
+            "avg_round": 31.68
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "135-0-15",
+          "wr_pct": 90.0,
+          "wilson_ci95_pct": [
+            84.16,
+            93.85
+          ],
+          "avg_round": 29.31
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "99-0-1",
+          "wr_pct": 99.0,
+          "wilson_ci95_pct": [
+            94.55,
+            99.82
+          ],
+          "avg_round": 28.12
+        }
+      },
+      "race_track": {
+        "split": "train_r14_long4",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 24.86
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 22.78
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "45-0-5",
+            "wr_pct": 90.0,
+            "wilson_ci95_pct": [
+              78.64,
+              95.65
+            ],
+            "avg_round": 24.46
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "145-0-5",
+          "wr_pct": 96.67,
+          "wilson_ci95_pct": [
+            92.43,
+            98.57
+          ],
+          "avg_round": 24.03
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "100-0-0",
+          "wr_pct": 100.0,
+          "wilson_ci95_pct": [
+            96.3,
+            100.0
+          ],
+          "avg_round": 23.82
+        }
+      },
+      "roadblock": {
+        "split": "train_r14_long_proxy",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 27.8
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 30.58
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "48-0-2",
+            "wr_pct": 96.0,
+            "wilson_ci95_pct": [
+              86.54,
+              98.9
+            ],
+            "avg_round": 31.6
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "148-0-2",
+          "wr_pct": 98.67,
+          "wilson_ci95_pct": [
+            95.27,
+            99.63
+          ],
+          "avg_round": 29.99
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "100-0-0",
+          "wr_pct": 100.0,
+          "wilson_ci95_pct": [
+            96.3,
+            100.0
+          ],
+          "avg_round": 29.19
+        }
+      },
+      "treasure_hunt": {
+        "split": "ood25_long_endurance",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 24.84
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "50-0-0",
+            "wr_pct": 100.0,
+            "wilson_ci95_pct": [
+              92.87,
+              100.0
+            ],
+            "avg_round": 19.98
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "34-0-16",
+            "wr_pct": 68.0,
+            "wilson_ci95_pct": [
+              54.19,
+              79.24
+            ],
+            "avg_round": 29.82
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "133-0-17",
+          "wr_pct": 88.67,
+          "wilson_ci95_pct": [
+            82.6,
+            92.8
+          ],
+          "avg_round": 24.88
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "99-0-1",
+          "wr_pct": 99.0,
+          "wilson_ci95_pct": [
+            94.55,
+            99.82
+          ],
+          "avg_round": 22.41
+        }
+      },
+      "vortex": {
+        "split": "train_r14_long4",
+        "by_bot": {
+          "Grandmaster": {
+            "bot_mode": 21,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 27.56
+          },
+          "ProFarm": {
+            "bot_mode": 5,
+            "games": 50,
+            "wdl": "49-0-1",
+            "wr_pct": 98.0,
+            "wilson_ci95_pct": [
+              89.5,
+              99.65
+            ],
+            "avg_round": 28.7
+          },
+          "DfaReferenceBot": {
+            "bot_mode": 26,
+            "games": 50,
+            "wdl": "47-1-2",
+            "wr_pct": 95.0,
+            "wilson_ci95_pct": [
+              85.14,
+              98.44
+            ],
+            "avg_round": 34.92
+          }
+        },
+        "combined": {
+          "games": 150,
+          "wdl": "145-1-4",
+          "wr_pct": 97.0,
+          "wilson_ci95_pct": [
+            92.89,
+            98.77
+          ],
+          "avg_round": 30.39
+        },
+        "combined_gm_pf": {
+          "games": 100,
+          "wdl": "98-0-2",
+          "wr_pct": 98.0,
+          "wilson_ci95_pct": [
+            93.0,
+            99.45
+          ],
+          "avg_round": 28.13
+        }
+      }
+    }
+  },
+  "endurance_summary": {
+    "brf_30_40_dv": 0.043694,
+    "brf_4x_42_joint_p_pct": 53.6815,
+    "gz_03_04_joint_p_pct": 2.6888,
+    "mirror_avg_round": 40.03,
+    "mirror_pct_r35_plus": 92.71,
+    "mirror_pct_r40_plus": 91.67,
+    "mirror_pct_r45_plus": 13.02,
+    "mirror_peak_40_brf": 0.562,
+    "mirror_peak_42_brf": 0.562,
+    "mirror_peak_bia": 0.31,
+    "mirror_gz_built_per_game": 0.0
+  },
+  "endurance_diagnostics": {
+    "main_s22_long4": {
+      "schema": "s21_long4_endurance_and_ptr_probe_v1",
+      "timestamp_utc": "2027-01-02T14:32:02Z",
+      "elapsed_s": 252.05,
+      "label": "s22_u300",
+      "v5_ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4\\ckpt_u300.pt",
+      "max_ticks": 48000,
+      "mirror_192g": {
+        "max_ticks": 48000,
+        "games_per_map": 64,
+        "total_games": 192,
+        "elapsed_s": 250.92,
+        "per_map": {
+          "bloon_circles": {
+            "n_games": 64,
+            "n_player_samples": 128,
+            "avg_round": 43.05,
+            "median_round": 44.0,
+            "p90_round": 46.0,
+            "max_round": 46,
+            "pct_r25_plus": 100.0,
+            "pct_r30_plus": 100.0,
+            "pct_r35_plus": 100.0,
+            "pct_r40_plus": 100.0,
+            "last_farm_r": 39.53,
+            "last_farm_r_p90": 40.0,
+            "peak_30_plus": 3.148,
+            "peak_40_brf": 0.828,
+            "peak_42_brf": 0.828,
+            "peak_bank": 0.258,
+            "peak_bia": 0.172,
+            "pct_games_with_40_brf": 43.75,
+            "pct_games_with_42_brf": 43.75,
+            "pct_games_with_bia": 14.84,
+            "gz_built_per_game": 0.0,
+            "peak_gz_per_game": 0.0,
+            "gz_abilities_per_game": 0.0,
+            "smfc_per_game": 89.219,
+            "peak_smfc_towers": 16.664,
+            "smfc_abilities_per_game": 89.219,
+            "ace_pct": 0.0,
+            "peak_cash_mean": 19574.5,
+            "peak_cash_median": 17976.5,
+            "peak_cash_p90": 27411.4,
+            "peak_cash_max": 48109.2,
+            "pct_r45_plus": 39.06,
+            "sell_dart_per_game": 134.172,
+            "sell_dart_while_smfc_per_game": 54.023,
+            "sell_smfc_direct_per_game": 0.055,
+            "mirror_p0_wdl": "15-16-33",
+            "harvested_r30_48_states": 70
+          },
+          "vortex": {
+            "n_games": 64,
+            "n_player_samples": 128,
+            "avg_round": 39.98,
+            "median_round": 41.0,
+            "p90_round": 41.7,
+            "max_round": 42,
+            "pct_r25_plus": 96.88,
+            "pct_r30_plus": 96.88,
+            "pct_r35_plus": 96.88,
+            "pct_r40_plus": 95.31,
+            "last_farm_r": 36.69,
+            "last_farm_r_p90": 39.0,
+            "peak_30_plus": 2.195,
+            "peak_40_brf": 0.25,
+            "peak_42_brf": 0.25,
+            "peak_bank": 0.43,
+            "peak_bia": 0.367,
+            "pct_games_with_40_brf": 20.31,
+            "pct_games_with_42_brf": 20.31,
+            "pct_games_with_bia": 28.91,
+            "gz_built_per_game": 0.0,
+            "peak_gz_per_game": 0.0,
+            "gz_abilities_per_game": 0.0,
+            "smfc_per_game": 64.031,
+            "peak_smfc_towers": 15.094,
+            "smfc_abilities_per_game": 64.031,
+            "ace_pct": 0.78,
+            "peak_cash_mean": 17803.2,
+            "peak_cash_median": 15618.1,
+            "peak_cash_p90": 24158.2,
+            "peak_cash_max": 69999.0,
+            "pct_r45_plus": 0.0,
+            "sell_dart_per_game": 140.289,
+            "sell_dart_while_smfc_per_game": 59.695,
+            "sell_smfc_direct_per_game": 0.062,
+            "mirror_p0_wdl": "38-0-26",
+            "harvested_r30_48_states": 70
+          },
+          "mondrian": {
+            "n_games": 64,
+            "n_player_samples": 128,
+            "avg_round": 37.05,
+            "median_round": 40.5,
+            "p90_round": 42.0,
+            "max_round": 42,
+            "pct_r25_plus": 81.25,
+            "pct_r30_plus": 81.25,
+            "pct_r35_plus": 81.25,
+            "pct_r40_plus": 79.69,
+            "last_farm_r": 34.89,
+            "last_farm_r_p90": 40.0,
+            "peak_30_plus": 2.023,
+            "peak_40_brf": 0.609,
+            "peak_42_brf": 0.609,
+            "peak_bank": 0.445,
+            "peak_bia": 0.391,
+            "pct_games_with_40_brf": 38.28,
+            "pct_games_with_42_brf": 38.28,
+            "pct_games_with_bia": 30.47,
+            "gz_built_per_game": 0.0,
+            "peak_gz_per_game": 0.0,
+            "gz_abilities_per_game": 0.0,
+            "smfc_per_game": 56.781,
+            "peak_smfc_towers": 13.336,
+            "smfc_abilities_per_game": 56.773,
+            "ace_pct": 0.0,
+            "peak_cash_mean": 20695.6,
+            "peak_cash_median": 15618.1,
+            "peak_cash_p90": 38605.3,
+            "peak_cash_max": 88487.2,
+            "pct_r45_plus": 0.0,
+            "sell_dart_per_game": 133.57,
+            "sell_dart_while_smfc_per_game": 51.633,
+            "sell_smfc_direct_per_game": 0.031,
+            "mirror_p0_wdl": "32-0-32",
+            "harvested_r30_48_states": 60
+          }
+        },
+        "pooled": {
+          "n_games": 192,
+          "n_player_samples": 384,
+          "avg_round": 40.03,
+          "median_round": 41.0,
+          "p90_round": 45.0,
+          "max_round": 46,
+          "pct_r25_plus": 92.71,
+          "pct_r30_plus": 92.71,
+          "pct_r35_plus": 92.71,
+          "pct_r40_plus": 91.67,
+          "last_farm_r": 37.04,
+          "last_farm_r_p90": 40.0,
+          "peak_30_plus": 2.456,
+          "peak_40_brf": 0.562,
+          "peak_42_brf": 0.562,
+          "peak_bank": 0.378,
+          "peak_bia": 0.31,
+          "pct_games_with_40_brf": 34.11,
+          "pct_games_with_42_brf": 34.11,
+          "pct_games_with_bia": 24.74,
+          "gz_built_per_game": 0.0,
+          "peak_gz_per_game": 0.0,
+          "gz_abilities_per_game": 0.0,
+          "smfc_per_game": 70.01,
+          "peak_smfc_towers": 15.031,
+          "smfc_abilities_per_game": 70.008,
+          "ace_pct": 0.26,
+          "peak_cash_mean": 19357.8,
+          "peak_cash_median": 15618.1,
+          "peak_cash_p90": 30105.6,
+          "peak_cash_max": 88487.2,
+          "pct_r45_plus": 13.02,
+          "sell_dart_per_game": 136.01,
+          "sell_dart_while_smfc_per_game": 55.117,
+          "sell_smfc_direct_per_game": 0.049,
+          "harvested_r30_48_states_total": 200
+        }
+      },
+      "long4_forks_160g_vs_bots": {},
+      "ptr_and_critic_probe": {
+        "elapsed_s": 0.23,
+        "mirror_r30_48_states": {
+          "label": "mirror_r30_48_states",
+          "n_states": 200,
+          "critic_v_mean": 0.68162,
+          "critic_v_std": 0.14508,
+          "policy_probs": {
+            "brf_30_to_40": {
+              "n_legal": 80,
+              "p_type_pct": 19.5614,
+              "p_ptr_given_type_pct": 95.633,
+              "joint_p_pct": 18.604,
+              "p_wait1_pct": 2.4485
+            },
+            "brf_4x_to_42": {
+              "n_legal": 0,
+              "p_type_pct": null,
+              "p_ptr_given_type_pct": null,
+              "joint_p_pct": null,
+              "p_wait1_pct": null
+            },
+            "gz_03_to_04": {
+              "n_legal": 0,
+              "p_type_pct": null,
+              "p_ptr_given_type_pct": null,
+              "joint_p_pct": null,
+              "p_wait1_pct": null
+            }
+          },
+          "raw_tower_ptr_logits_verb_p2": {
+            "all_states_present_slots": {
+              "ace_03": {
+                "n_slots": 0,
+                "mean": null,
+                "median": null,
+                "std": null,
+                "min": null,
+                "max": null
+              },
+              "dart": {
+                "n_slots": 4305,
+                "mean": 22.292,
+                "median": 20.7284,
+                "std": 9.6263,
+                "min": 5.2349,
+                "max": 59.7501
+              },
+              "farm_sub": {
+                "n_slots": 198,
+                "mean": -13.7692,
+                "median": -15.6826,
+                "std": 9.2871,
+                "min": -36.72,
+                "max": 12.8373
+              },
+              "farm_brf": {
+                "n_slots": 165,
+                "mean": 6.0234,
+                "median": 5.7915,
+                "std": 3.2234,
+                "min": -2.4293,
+                "max": 16.9832
+              }
+            },
+            "all_states_legal_p2_slots": {
+              "ace_03": {
+                "n_slots": 0,
+                "mean": null,
+                "median": null,
+                "std": null,
+                "min": null,
+                "max": null
+              },
+              "dart": {
+                "n_slots": 641,
+                "mean": 29.0461,
+                "median": 32.8325,
+                "std": 9.5212,
+                "min": 5.2349,
+                "max": 43.1772
+              },
+              "farm_sub": {
+                "n_slots": 6,
+                "mean": 1.1439,
+                "median": 2.5741,
+                "std": 4.124,
+                "min": -5.4992,
+                "max": 5.1125
+              },
+              "farm_brf": {
+                "n_slots": 0,
+                "mean": null,
+                "median": null,
+                "std": null,
+                "min": null,
+                "max": null
+              }
+            },
+            "gz03_legal_states_h2h": {
+              "n_states": 0
+            }
+          },
+          "critic_dv": {
+            "brf_30_to_40": {
+              "n": 80,
+              "dV_net": {
+                "n": 80,
+                "mean": 0.020422,
+                "median": 0.017657,
+                "ci95": [
+                  0.017108,
+                  0.02379
+                ],
+                "pct_pos": 92.5
+              },
+              "dV_gross": {
+                "n": 80,
+                "mean": 0.025149,
+                "median": 0.022429,
+                "ci95": [
+                  0.021539,
+                  0.029
+                ],
+                "pct_pos": 97.5
+              }
+            },
+            "gz_03_to_04": {
+              "n": 0,
+              "dV_net": null,
+              "dV_gross": null
+            }
+          }
+        },
+        "mondrian_cash_ready_snaps": {
+          "label": "mondrian_cash_ready_500_snaps",
+          "n_states": 500,
+          "critic_v_mean": 0.60458,
+          "critic_v_std": 0.15416,
+          "policy_probs": {
+            "brf_30_to_40": {
+              "n_legal": 109,
+              "p_type_pct": 0.7892,
+              "p_ptr_given_type_pct": 85.6428,
+              "joint_p_pct": 0.5432,
+              "p_wait1_pct": 0.224
+            },
+            "brf_4x_to_42": {
+              "n_legal": 30,
+              "p_type_pct": 76.009,
+              "p_ptr_given_type_pct": 72.6561,
+              "joint_p_pct": 53.6815,
+              "p_wait1_pct": 0.3818
+            },
+            "gz_03_to_04": {
+              "n_legal": 33,
+              "p_type_pct": 92.8987,
+              "p_ptr_given_type_pct": 2.9849,
+              "joint_p_pct": 2.6888,
+              "p_wait1_pct": 0.1188
+            }
+          },
+          "raw_tower_ptr_logits_verb_p2": {
+            "all_states_present_slots": {
+              "ace_03": {
+                "n_slots": 485,
+                "mean": 7.099,
+                "median": 7.4218,
+                "std": 3.135,
+                "min": -0.8034,
+                "max": 18.4083
+              },
+              "dart": {
+                "n_slots": 4544,
+                "mean": 3.4471,
+                "median": 2.4695,
+                "std": 4.303,
+                "min": -11.2562,
+                "max": 19.7823
+              },
+              "farm_sub": {
+                "n_slots": 1200,
+                "mean": -12.0608,
+                "median": -11.8043,
+                "std": 5.0149,
+                "min": -35.6128,
+                "max": 0.8978
+              },
+              "farm_brf": {
+                "n_slots": 249,
+                "mean": 6.3729,
+                "median": 6.3185,
+                "std": 3.6737,
+                "min": -1.3812,
+                "max": 18.2155
+              }
+            },
+            "all_states_legal_p2_slots": {
+              "ace_03": {
+                "n_slots": 33,
+                "mean": 8.2328,
+                "median": 7.9543,
+                "std": 0.7663,
+                "min": 7.3392,
+                "max": 11.0664
+              },
+              "dart": {
+                "n_slots": 3602,
+                "mean": 3.6446,
+                "median": 2.4803,
+                "std": 4.2181,
+                "min": -5.5017,
+                "max": 18.025
+              },
+              "farm_sub": {
+                "n_slots": 1177,
+                "mean": -12.1116,
+                "median": -11.8194,
+                "std": 5.0122,
+                "min": -35.6128,
+                "max": 0.8978
+              },
+              "farm_brf": {
+                "n_slots": 30,
+                "mean": 9.357,
+                "median": 7.2671,
+                "std": 4.1875,
+                "min": 4.8525,
+                "max": 17.4628
+              }
+            },
+            "gz03_legal_states_h2h": {
+              "n_states": 33,
+              "legal_p2_logits": {
+                "ace_03": {
+                  "n_slots": 33,
+                  "mean": 8.2328,
+                  "median": 7.9543,
+                  "std": 0.7663,
+                  "min": 7.3392,
+                  "max": 11.0664
+                },
+                "dart": {
+                  "n_slots": 266,
+                  "mean": 8.4476,
+                  "median": 6.4026,
+                  "std": 4.2774,
+                  "min": -4.2581,
+                  "max": 16.33
+                },
+                "farm_sub": {
+                  "n_slots": 55,
+                  "mean": -2.2878,
+                  "median": -1.5662,
+                  "std": 3.2037,
+                  "min": -15.1391,
+                  "max": 0.8978
+                },
+                "farm_brf": {
+                  "n_slots": 0,
+                  "mean": null,
+                  "median": null,
+                  "std": null,
+                  "min": null,
+                  "max": null
+                }
+              },
+              "ace_minus_best_other_legal": {
+                "n_slots": 33,
+                "mean": -6.1031,
+                "median": -7.1839,
+                "std": 2.4553,
+                "min": -8.4953,
+                "max": -0.2325
+              },
+              "pct_ace03_is_argmax": 0.0
+            }
+          },
+          "critic_dv": {
+            "brf_30_to_40": {
+              "n": 109,
+              "dV_net": {
+                "n": 109,
+                "mean": 0.043694,
+                "median": 0.048207,
+                "ci95": [
+                  0.034805,
+                  0.05242
+                ],
+                "pct_pos": 77.98
+              },
+              "dV_gross": {
+                "n": 109,
+                "mean": 0.060069,
+                "median": 0.056426,
+                "ci95": [
+                  0.049539,
+                  0.070606
+                ],
+                "pct_pos": 77.06
+              }
+            },
+            "gz_03_to_04": {
+              "n": 33,
+              "dV_net": {
+                "n": 33,
+                "mean": 0.014332,
+                "median": 0.00206,
+                "ci95": [
+                  0.00772,
+                  0.021366
+                ],
+                "pct_pos": 66.67
+              },
+              "dV_gross": {
+                "n": 33,
+                "mean": 0.021981,
+                "median": 0.009735,
+                "ci95": [
+                  0.015649,
+                  0.029403
+                ],
+                "pct_pos": 100.0
+              }
+            }
+          }
+        }
+      }
+    },
+    "mirror_192g": {
+      "max_ticks": 48000,
+      "games_per_map": 64,
+      "total_games": 192,
+      "elapsed_s": 250.92,
+      "per_map": {
+        "bloon_circles": {
+          "n_games": 64,
+          "n_player_samples": 128,
+          "avg_round": 43.05,
+          "median_round": 44.0,
+          "p90_round": 46.0,
+          "max_round": 46,
+          "pct_r25_plus": 100.0,
+          "pct_r30_plus": 100.0,
+          "pct_r35_plus": 100.0,
+          "pct_r40_plus": 100.0,
+          "last_farm_r": 39.53,
+          "last_farm_r_p90": 40.0,
+          "peak_30_plus": 3.148,
+          "peak_40_brf": 0.828,
+          "peak_42_brf": 0.828,
+          "peak_bank": 0.258,
+          "peak_bia": 0.172,
+          "pct_games_with_40_brf": 43.75,
+          "pct_games_with_42_brf": 43.75,
+          "pct_games_with_bia": 14.84,
+          "gz_built_per_game": 0.0,
+          "peak_gz_per_game": 0.0,
+          "gz_abilities_per_game": 0.0,
+          "smfc_per_game": 89.219,
+          "peak_smfc_towers": 16.664,
+          "smfc_abilities_per_game": 89.219,
+          "ace_pct": 0.0,
+          "peak_cash_mean": 19574.5,
+          "peak_cash_median": 17976.5,
+          "peak_cash_p90": 27411.4,
+          "peak_cash_max": 48109.2,
+          "pct_r45_plus": 39.06,
+          "sell_dart_per_game": 134.172,
+          "sell_dart_while_smfc_per_game": 54.023,
+          "sell_smfc_direct_per_game": 0.055,
+          "mirror_p0_wdl": "15-16-33",
+          "harvested_r30_48_states": 70
+        },
+        "vortex": {
+          "n_games": 64,
+          "n_player_samples": 128,
+          "avg_round": 39.98,
+          "median_round": 41.0,
+          "p90_round": 41.7,
+          "max_round": 42,
+          "pct_r25_plus": 96.88,
+          "pct_r30_plus": 96.88,
+          "pct_r35_plus": 96.88,
+          "pct_r40_plus": 95.31,
+          "last_farm_r": 36.69,
+          "last_farm_r_p90": 39.0,
+          "peak_30_plus": 2.195,
+          "peak_40_brf": 0.25,
+          "peak_42_brf": 0.25,
+          "peak_bank": 0.43,
+          "peak_bia": 0.367,
+          "pct_games_with_40_brf": 20.31,
+          "pct_games_with_42_brf": 20.31,
+          "pct_games_with_bia": 28.91,
+          "gz_built_per_game": 0.0,
+          "peak_gz_per_game": 0.0,
+          "gz_abilities_per_game": 0.0,
+          "smfc_per_game": 64.031,
+          "peak_smfc_towers": 15.094,
+          "smfc_abilities_per_game": 64.031,
+          "ace_pct": 0.78,
+          "peak_cash_mean": 17803.2,
+          "peak_cash_median": 15618.1,
+          "peak_cash_p90": 24158.2,
+          "peak_cash_max": 69999.0,
+          "pct_r45_plus": 0.0,
+          "sell_dart_per_game": 140.289,
+          "sell_dart_while_smfc_per_game": 59.695,
+          "sell_smfc_direct_per_game": 0.062,
+          "mirror_p0_wdl": "38-0-26",
+          "harvested_r30_48_states": 70
+        },
+        "mondrian": {
+          "n_games": 64,
+          "n_player_samples": 128,
+          "avg_round": 37.05,
+          "median_round": 40.5,
+          "p90_round": 42.0,
+          "max_round": 42,
+          "pct_r25_plus": 81.25,
+          "pct_r30_plus": 81.25,
+          "pct_r35_plus": 81.25,
+          "pct_r40_plus": 79.69,
+          "last_farm_r": 34.89,
+          "last_farm_r_p90": 40.0,
+          "peak_30_plus": 2.023,
+          "peak_40_brf": 0.609,
+          "peak_42_brf": 0.609,
+          "peak_bank": 0.445,
+          "peak_bia": 0.391,
+          "pct_games_with_40_brf": 38.28,
+          "pct_games_with_42_brf": 38.28,
+          "pct_games_with_bia": 30.47,
+          "gz_built_per_game": 0.0,
+          "peak_gz_per_game": 0.0,
+          "gz_abilities_per_game": 0.0,
+          "smfc_per_game": 56.781,
+          "peak_smfc_towers": 13.336,
+          "smfc_abilities_per_game": 56.773,
+          "ace_pct": 0.0,
+          "peak_cash_mean": 20695.6,
+          "peak_cash_median": 15618.1,
+          "peak_cash_p90": 38605.3,
+          "peak_cash_max": 88487.2,
+          "pct_r45_plus": 0.0,
+          "sell_dart_per_game": 133.57,
+          "sell_dart_while_smfc_per_game": 51.633,
+          "sell_smfc_direct_per_game": 0.031,
+          "mirror_p0_wdl": "32-0-32",
+          "harvested_r30_48_states": 60
+        }
+      },
+      "pooled": {
+        "n_games": 192,
+        "n_player_samples": 384,
+        "avg_round": 40.03,
+        "median_round": 41.0,
+        "p90_round": 45.0,
+        "max_round": 46,
+        "pct_r25_plus": 92.71,
+        "pct_r30_plus": 92.71,
+        "pct_r35_plus": 92.71,
+        "pct_r40_plus": 91.67,
+        "last_farm_r": 37.04,
+        "last_farm_r_p90": 40.0,
+        "peak_30_plus": 2.456,
+        "peak_40_brf": 0.562,
+        "peak_42_brf": 0.562,
+        "peak_bank": 0.378,
+        "peak_bia": 0.31,
+        "pct_games_with_40_brf": 34.11,
+        "pct_games_with_42_brf": 34.11,
+        "pct_games_with_bia": 24.74,
+        "gz_built_per_game": 0.0,
+        "peak_gz_per_game": 0.0,
+        "gz_abilities_per_game": 0.0,
+        "smfc_per_game": 70.01,
+        "peak_smfc_towers": 15.031,
+        "smfc_abilities_per_game": 70.008,
+        "ace_pct": 0.26,
+        "peak_cash_mean": 19357.8,
+        "peak_cash_median": 15618.1,
+        "peak_cash_p90": 30105.6,
+        "peak_cash_max": 88487.2,
+        "pct_r45_plus": 13.02,
+        "sell_dart_per_game": 136.01,
+        "sell_dart_while_smfc_per_game": 55.117,
+        "sell_smfc_direct_per_game": 0.049,
+        "harvested_r30_48_states_total": 200
+      }
+    },
+    "ptr_and_critic_probe": {
+      "elapsed_s": 0.23,
+      "mirror_r30_48_states": {
+        "label": "mirror_r30_48_states",
+        "n_states": 200,
+        "critic_v_mean": 0.68162,
+        "critic_v_std": 0.14508,
+        "policy_probs": {
+          "brf_30_to_40": {
+            "n_legal": 80,
+            "p_type_pct": 19.5614,
+            "p_ptr_given_type_pct": 95.633,
+            "joint_p_pct": 18.604,
+            "p_wait1_pct": 2.4485
+          },
+          "brf_4x_to_42": {
+            "n_legal": 0,
+            "p_type_pct": null,
+            "p_ptr_given_type_pct": null,
+            "joint_p_pct": null,
+            "p_wait1_pct": null
+          },
+          "gz_03_to_04": {
+            "n_legal": 0,
+            "p_type_pct": null,
+            "p_ptr_given_type_pct": null,
+            "joint_p_pct": null,
+            "p_wait1_pct": null
+          }
+        },
+        "raw_tower_ptr_logits_verb_p2": {
+          "all_states_present_slots": {
+            "ace_03": {
+              "n_slots": 0,
+              "mean": null,
+              "median": null,
+              "std": null,
+              "min": null,
+              "max": null
+            },
+            "dart": {
+              "n_slots": 4305,
+              "mean": 22.292,
+              "median": 20.7284,
+              "std": 9.6263,
+              "min": 5.2349,
+              "max": 59.7501
+            },
+            "farm_sub": {
+              "n_slots": 198,
+              "mean": -13.7692,
+              "median": -15.6826,
+              "std": 9.2871,
+              "min": -36.72,
+              "max": 12.8373
+            },
+            "farm_brf": {
+              "n_slots": 165,
+              "mean": 6.0234,
+              "median": 5.7915,
+              "std": 3.2234,
+              "min": -2.4293,
+              "max": 16.9832
+            }
+          },
+          "all_states_legal_p2_slots": {
+            "ace_03": {
+              "n_slots": 0,
+              "mean": null,
+              "median": null,
+              "std": null,
+              "min": null,
+              "max": null
+            },
+            "dart": {
+              "n_slots": 641,
+              "mean": 29.0461,
+              "median": 32.8325,
+              "std": 9.5212,
+              "min": 5.2349,
+              "max": 43.1772
+            },
+            "farm_sub": {
+              "n_slots": 6,
+              "mean": 1.1439,
+              "median": 2.5741,
+              "std": 4.124,
+              "min": -5.4992,
+              "max": 5.1125
+            },
+            "farm_brf": {
+              "n_slots": 0,
+              "mean": null,
+              "median": null,
+              "std": null,
+              "min": null,
+              "max": null
+            }
+          },
+          "gz03_legal_states_h2h": {
+            "n_states": 0
+          }
+        },
+        "critic_dv": {
+          "brf_30_to_40": {
+            "n": 80,
+            "dV_net": {
+              "n": 80,
+              "mean": 0.020422,
+              "median": 0.017657,
+              "ci95": [
+                0.017108,
+                0.02379
+              ],
+              "pct_pos": 92.5
+            },
+            "dV_gross": {
+              "n": 80,
+              "mean": 0.025149,
+              "median": 0.022429,
+              "ci95": [
+                0.021539,
+                0.029
+              ],
+              "pct_pos": 97.5
+            }
+          },
+          "gz_03_to_04": {
+            "n": 0,
+            "dV_net": null,
+            "dV_gross": null
+          }
+        }
+      },
+      "mondrian_cash_ready_snaps": {
+        "label": "mondrian_cash_ready_500_snaps",
+        "n_states": 500,
+        "critic_v_mean": 0.60458,
+        "critic_v_std": 0.15416,
+        "policy_probs": {
+          "brf_30_to_40": {
+            "n_legal": 109,
+            "p_type_pct": 0.7892,
+            "p_ptr_given_type_pct": 85.6428,
+            "joint_p_pct": 0.5432,
+            "p_wait1_pct": 0.224
+          },
+          "brf_4x_to_42": {
+            "n_legal": 30,
+            "p_type_pct": 76.009,
+            "p_ptr_given_type_pct": 72.6561,
+            "joint_p_pct": 53.6815,
+            "p_wait1_pct": 0.3818
+          },
+          "gz_03_to_04": {
+            "n_legal": 33,
+            "p_type_pct": 92.8987,
+            "p_ptr_given_type_pct": 2.9849,
+            "joint_p_pct": 2.6888,
+            "p_wait1_pct": 0.1188
+          }
+        },
+        "raw_tower_ptr_logits_verb_p2": {
+          "all_states_present_slots": {
+            "ace_03": {
+              "n_slots": 485,
+              "mean": 7.099,
+              "median": 7.4218,
+              "std": 3.135,
+              "min": -0.8034,
+              "max": 18.4083
+            },
+            "dart": {
+              "n_slots": 4544,
+              "mean": 3.4471,
+              "median": 2.4695,
+              "std": 4.303,
+              "min": -11.2562,
+              "max": 19.7823
+            },
+            "farm_sub": {
+              "n_slots": 1200,
+              "mean": -12.0608,
+              "median": -11.8043,
+              "std": 5.0149,
+              "min": -35.6128,
+              "max": 0.8978
+            },
+            "farm_brf": {
+              "n_slots": 249,
+              "mean": 6.3729,
+              "median": 6.3185,
+              "std": 3.6737,
+              "min": -1.3812,
+              "max": 18.2155
+            }
+          },
+          "all_states_legal_p2_slots": {
+            "ace_03": {
+              "n_slots": 33,
+              "mean": 8.2328,
+              "median": 7.9543,
+              "std": 0.7663,
+              "min": 7.3392,
+              "max": 11.0664
+            },
+            "dart": {
+              "n_slots": 3602,
+              "mean": 3.6446,
+              "median": 2.4803,
+              "std": 4.2181,
+              "min": -5.5017,
+              "max": 18.025
+            },
+            "farm_sub": {
+              "n_slots": 1177,
+              "mean": -12.1116,
+              "median": -11.8194,
+              "std": 5.0122,
+              "min": -35.6128,
+              "max": 0.8978
+            },
+            "farm_brf": {
+              "n_slots": 30,
+              "mean": 9.357,
+              "median": 7.2671,
+              "std": 4.1875,
+              "min": 4.8525,
+              "max": 17.4628
+            }
+          },
+          "gz03_legal_states_h2h": {
+            "n_states": 33,
+            "legal_p2_logits": {
+              "ace_03": {
+                "n_slots": 33,
+                "mean": 8.2328,
+                "median": 7.9543,
+                "std": 0.7663,
+                "min": 7.3392,
+                "max": 11.0664
+              },
+              "dart": {
+                "n_slots": 266,
+                "mean": 8.4476,
+                "median": 6.4026,
+                "std": 4.2774,
+                "min": -4.2581,
+                "max": 16.33
+              },
+              "farm_sub": {
+                "n_slots": 55,
+                "mean": -2.2878,
+                "median": -1.5662,
+                "std": 3.2037,
+                "min": -15.1391,
+                "max": 0.8978
+              },
+              "farm_brf": {
+                "n_slots": 0,
+                "mean": null,
+                "median": null,
+                "std": null,
+                "min": null,
+                "max": null
+              }
+            },
+            "ace_minus_best_other_legal": {
+              "n_slots": 33,
+              "mean": -6.1031,
+              "median": -7.1839,
+              "std": 2.4553,
+              "min": -8.4953,
+              "max": -0.2325
+            },
+            "pct_ace03_is_argmax": 0.0
+          }
+        },
+        "critic_dv": {
+          "brf_30_to_40": {
+            "n": 109,
+            "dV_net": {
+              "n": 109,
+              "mean": 0.043694,
+              "median": 0.048207,
+              "ci95": [
+                0.034805,
+                0.05242
+              ],
+              "pct_pos": 77.98
+            },
+            "dV_gross": {
+              "n": 109,
+              "mean": 0.060069,
+              "median": 0.056426,
+              "ci95": [
+                0.049539,
+                0.070606
+              ],
+              "pct_pos": 77.06
+            }
+          },
+          "gz_03_to_04": {
+            "n": 33,
+            "dV_net": {
+              "n": 33,
+              "mean": 0.014332,
+              "median": 0.00206,
+              "ci95": [
+                0.00772,
+                0.021366
+              ],
+              "pct_pos": 66.67
+            },
+            "dV_gross": {
+              "n": 33,
+              "mean": 0.021981,
+              "median": 0.009735,
+              "ci95": [
+                0.015649,
+                0.029403
+              ],
+              "pct_pos": 100.0
+            }
+          }
+        }
+      }
+    },
+    "mondrian_500snap_probe": {
+      "brf_30_40_dv": 0.043694,
+      "brf_4x_to_42_joint_p_pct": 53.6815,
+      "gz_03_to_04_joint_p_pct": 2.6888
+    }
+  },
+  "fresh_redteam_long4_48k": {
+    "skipped": true,
+    "reason": "Skipped standalone 500u red-team by default (Portfolio v3 runs full 500u mode=0 red-team); pass --run-redteam to enable."
+  },
+  "disk_hygiene": {
+    "pruned_files": 11,
+    "pruned_gb": 1.121,
+    "c_drive_free_gb_start": 61.39,
+    "c_drive_free_gb_end": 61.3
+  },
+  "scorecard": {
+    "direct_h2h": {
+      "passed": true,
+      "vs_s21_long4_48k": 54.75,
+      "vs_s20_48k": 54.25,
+      "vs_s19_48k": 68.0
+    },
+    "frozen_endurance_gauntlet": {
+      "passed": true,
+      "target_lt_pct": 55.0,
+      "worst_48k_wr_pct": 53.5,
+      "worst_48k_breaker": "rt_v2_long4_endurance",
+      "mean_48k_wr_pct": 37.71
+    },
+    "long_bot_check": {
+      "passed": false,
+      "train_r14_long4_3bot_mean_wr": 95.25,
+      "vortex_3bot_wr": 97.0,
+      "mondrian_3bot_wr": 90.0,
+      "train_r14_long7_gm_pf_mean_wr": 98.86,
+      "ood25_long4_gm_pf_mean_wr": 98.88
+    },
+    "gate4_endurance_and_gz_floor": {
+      "passed": false,
+      "target_headroom_passed": false,
+      "brf_30_40_dv": 0.043694,
+      "brf_4x_42_joint_p_pct": 53.6815,
+      "gz_03_04_joint_p_pct": 2.6888,
+      "mirror_avg_round": 40.03,
+      "mirror_pct_r35_plus": 92.71,
+      "mirror_pct_r40_plus": 91.67,
+      "mirror_pct_r45_plus": 13.02,
+      "mirror_peak_40_brf": 0.562,
+      "mirror_peak_42_brf": 0.562,
+      "mirror_peak_bia": 0.31,
+      "mirror_gz_built_per_game": 0.0
+    },
+    "optional_redteam_500u_48k": {
+      "ran": false,
+      "passed": true,
+      "best_wr_48k_pct": null
+    },
+    "all_gates_passed": false
+  }
+}

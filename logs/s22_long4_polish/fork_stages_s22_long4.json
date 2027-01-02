@@ -1,0 +1,102 @@
+{
+  "schema": "v5_fork_stages_v1",
+  "created_utc": "2027-01-02T13:34:42Z",
+  "description": "S22 Long-4 Polish persistent-floor fork schedule (350u @ 48k, 5 stages): persistent 10.0% brf_gz_ready floor + 15.0%->5.0% r12_24_bridge (total fork 25.0%->15.0%, pure R1 75.0%->85.0%).",
+  "ready_archive": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+  "bridge_archive": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+  "ready_floor_target": 0.1,
+  "bridge_start_target": 0.15,
+  "bridge_end_target": 0.05,
+  "stages": [
+    {
+      "name": "stage0_u0_to_u70_persistent_ready10_bridge_anneal",
+      "start_upd": 0,
+      "end_upd": 70,
+      "schedule": "linear",
+      "prob_start": 0.25,
+      "prob_end": 0.23,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.416667
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+          "weight": 0.583333
+        }
+      ]
+    },
+    {
+      "name": "stage1_u70_to_u140_persistent_ready10_bridge_anneal",
+      "start_upd": 70,
+      "end_upd": 140,
+      "schedule": "linear",
+      "prob_start": 0.23,
+      "prob_end": 0.21,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.454545
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+          "weight": 0.545455
+        }
+      ]
+    },
+    {
+      "name": "stage2_u140_to_u210_persistent_ready10_bridge_anneal",
+      "start_upd": 140,
+      "end_upd": 210,
+      "schedule": "linear",
+      "prob_start": 0.21,
+      "prob_end": 0.19,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.5
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "name": "stage3_u210_to_u280_persistent_ready10_bridge_anneal",
+      "start_upd": 210,
+      "end_upd": 280,
+      "schedule": "linear",
+      "prob_start": 0.19,
+      "prob_end": 0.17,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.555556
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+          "weight": 0.444444
+        }
+      ]
+    },
+    {
+      "name": "stage4_u280_to_u350_persistent_ready10_bridge_anneal",
+      "start_upd": 280,
+      "end_upd": 350,
+      "schedule": "linear",
+      "prob_start": 0.17,
+      "prob_end": 0.15,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.666667
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+          "weight": 0.333333
+        }
+      ]
+    }
+  ]
+}
