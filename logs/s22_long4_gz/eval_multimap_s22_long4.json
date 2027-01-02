@@ -1,0 +1,651 @@
+{
+  "schema": "s22_long_endurance_multimap_compat_v1",
+  "timestamp_utc": "2027-01-02T17:47:03Z",
+  "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4_gz\\main_s22_long4.pt",
+  "max_ticks": 48000,
+  "subjects": [
+    {
+      "label": "main_s22_long4",
+      "ckpt": "C:\\Users\\Chris\\.t3\\projects\\btdneryx\\checkpoints_s22_long4_gz\\main_s22_long4.pt",
+      "suites": {
+        "train_r14": {
+          "mean_wr_pct": 99.0,
+          "per_map": {
+            "concrete_alley": {
+              "combined": {
+                "games": 100,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "avg_round": 21.35
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "149-0-1",
+                "wr_pct": 99.33,
+                "wilson_ci95_pct": [
+                  96.32,
+                  99.88
+                ],
+                "avg_round": 21.54
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "49-0-1",
+                  "wr_pct": 98.0,
+                  "wilson_ci95_pct": [
+                    89.5,
+                    99.65
+                  ],
+                  "avg_round": 23.32
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 19.38
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 21.92
+                }
+              }
+            },
+            "in_ruins": {
+              "combined": {
+                "games": 100,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "avg_round": 23.38
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "150-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  97.5,
+                  100.0
+                ],
+                "avg_round": 25.25
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 25.6
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 21.16
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 29.0
+                }
+              }
+            },
+            "marsh": {
+              "combined": {
+                "games": 100,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "avg_round": 26.14
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "146-0-4",
+                "wr_pct": 97.33,
+                "wilson_ci95_pct": [
+                  93.34,
+                  98.96
+                ],
+                "avg_round": 28.97
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 28.98
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 23.3
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "46-0-4",
+                  "wr_pct": 92.0,
+                  "wilson_ci95_pct": [
+                    81.16,
+                    96.85
+                  ],
+                  "avg_round": 34.62
+                }
+              }
+            },
+            "mondrian": {
+              "combined": {
+                "games": 100,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "avg_round": 27.74
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "148-0-2",
+                "wr_pct": 98.67,
+                "wilson_ci95_pct": [
+                  95.27,
+                  99.63
+                ],
+                "avg_round": 29.67
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 30.06
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 25.42
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "48-0-2",
+                  "wr_pct": 96.0,
+                  "wilson_ci95_pct": [
+                    86.54,
+                    98.9
+                  ],
+                  "avg_round": 33.54
+                }
+              }
+            },
+            "race_track": {
+              "combined": {
+                "games": 100,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "avg_round": 22.69
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "145-0-5",
+                "wr_pct": 96.67,
+                "wilson_ci95_pct": [
+                  92.43,
+                  98.57
+                ],
+                "avg_round": 23.19
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 25.02
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 20.36
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "45-0-5",
+                  "wr_pct": 90.0,
+                  "wilson_ci95_pct": [
+                    78.64,
+                    95.65
+                  ],
+                  "avg_round": 24.2
+                }
+              }
+            },
+            "roadblock": {
+              "combined": {
+                "games": 100,
+                "wdl": "99-0-1",
+                "wr_pct": 99.0,
+                "wilson_ci95_pct": [
+                  94.55,
+                  99.82
+                ],
+                "avg_round": 28.87
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "146-0-4",
+                "wr_pct": 97.33,
+                "wilson_ci95_pct": [
+                  93.34,
+                  98.96
+                ],
+                "avg_round": 29.71
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "49-0-1",
+                  "wr_pct": 98.0,
+                  "wilson_ci95_pct": [
+                    89.5,
+                    99.65
+                  ],
+                  "avg_round": 27.62
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 30.12
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "47-0-3",
+                  "wr_pct": 94.0,
+                  "wilson_ci95_pct": [
+                    83.78,
+                    97.94
+                  ],
+                  "avg_round": 31.38
+                }
+              }
+            },
+            "vortex": {
+              "combined": {
+                "games": 100,
+                "wdl": "95-0-5",
+                "wr_pct": 95.0,
+                "wilson_ci95_pct": [
+                  88.82,
+                  97.85
+                ],
+                "avg_round": 26.94
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "137-0-13",
+                "wr_pct": 91.33,
+                "wilson_ci95_pct": [
+                  85.74,
+                  94.87
+                ],
+                "avg_round": 28.44
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "48-0-2",
+                  "wr_pct": 96.0,
+                  "wilson_ci95_pct": [
+                    86.54,
+                    98.9
+                  ],
+                  "avg_round": 27.66
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "47-0-3",
+                  "wr_pct": 94.0,
+                  "wilson_ci95_pct": [
+                    83.78,
+                    97.94
+                  ],
+                  "avg_round": 26.22
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "42-0-8",
+                  "wr_pct": 84.0,
+                  "wilson_ci95_pct": [
+                    71.49,
+                    91.66
+                  ],
+                  "avg_round": 31.44
+                }
+              }
+            }
+          }
+        },
+        "ood25": {
+          "mean_wr_pct": 98.0,
+          "per_map": {
+            "battle_park": {
+              "combined": {
+                "games": 100,
+                "wdl": "95-0-5",
+                "wr_pct": 95.0,
+                "wilson_ci95_pct": [
+                  88.82,
+                  97.85
+                ],
+                "avg_round": 27.68
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "139-1-10",
+                "wr_pct": 93.0,
+                "wilson_ci95_pct": [
+                  87.75,
+                  96.1
+                ],
+                "avg_round": 30.27
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "48-0-2",
+                  "wr_pct": 96.0,
+                  "wilson_ci95_pct": [
+                    86.54,
+                    98.9
+                  ],
+                  "avg_round": 28.6
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "47-0-3",
+                  "wr_pct": 94.0,
+                  "wilson_ci95_pct": [
+                    83.78,
+                    97.94
+                  ],
+                  "avg_round": 26.76
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "44-1-5",
+                  "wr_pct": 89.0,
+                  "wilson_ci95_pct": [
+                    77.41,
+                    95.03
+                  ],
+                  "avg_round": 35.46
+                }
+              }
+            },
+            "battle_river": {
+              "combined": {
+                "games": 100,
+                "wdl": "97-0-3",
+                "wr_pct": 97.0,
+                "wilson_ci95_pct": [
+                  91.55,
+                  98.97
+                ],
+                "avg_round": 29.38
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "126-0-24",
+                "wr_pct": 84.0,
+                "wilson_ci95_pct": [
+                  77.3,
+                  89.01
+                ],
+                "avg_round": 30.29
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "48-0-2",
+                  "wr_pct": 96.0,
+                  "wilson_ci95_pct": [
+                    86.54,
+                    98.9
+                  ],
+                  "avg_round": 28.38
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "49-0-1",
+                  "wr_pct": 98.0,
+                  "wilson_ci95_pct": [
+                    89.5,
+                    99.65
+                  ],
+                  "avg_round": 30.38
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "29-0-21",
+                  "wr_pct": 58.0,
+                  "wilson_ci95_pct": [
+                    44.23,
+                    70.62
+                  ],
+                  "avg_round": 32.1
+                }
+              }
+            },
+            "bloon_circles": {
+              "combined": {
+                "games": 100,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "avg_round": 31.65
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "134-14-2",
+                "wr_pct": 94.0,
+                "wilson_ci95_pct": [
+                  88.99,
+                  96.81
+                ],
+                "avg_round": 35.55
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 30.36
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 32.94
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "34-14-2",
+                  "wr_pct": 82.0,
+                  "wilson_ci95_pct": [
+                    69.2,
+                    90.23
+                  ],
+                  "avg_round": 43.36
+                }
+              }
+            },
+            "treasure_hunt": {
+              "combined": {
+                "games": 100,
+                "wdl": "100-0-0",
+                "wr_pct": 100.0,
+                "wilson_ci95_pct": [
+                  96.3,
+                  100.0
+                ],
+                "avg_round": 22.08
+              },
+              "combined_3bot": {
+                "games": 150,
+                "wdl": "143-0-7",
+                "wr_pct": 95.33,
+                "wilson_ci95_pct": [
+                  90.68,
+                  97.72
+                ],
+                "avg_round": 25.11
+              },
+              "by_bot": {
+                "Grandmaster": {
+                  "bot_mode": 21,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 25.02
+                },
+                "ProFarm": {
+                  "bot_mode": 5,
+                  "games": 50,
+                  "wdl": "50-0-0",
+                  "wr_pct": 100.0,
+                  "wilson_ci95_pct": [
+                    92.87,
+                    100.0
+                  ],
+                  "avg_round": 19.14
+                },
+                "DfaReferenceBot": {
+                  "bot_mode": 26,
+                  "games": 50,
+                  "wdl": "43-0-7",
+                  "wr_pct": 86.0,
+                  "wilson_ci95_pct": [
+                    73.81,
+                    93.05
+                  ],
+                  "avg_round": 31.16
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "schema": "v5_pfsp_init_weights_v2_regime_scoped",
+  "created_utc": "2027-01-02T16:06:48Z",
+  "description": "S22 Long-4 Polish zero-rusher regime-scoped PFSP priors (8/8 L4 slots @ cap=0.28 across 6 Long-4 endurance breakers [76%] + 4 macro champions [24%], 0 Offside slots, 0.0 Offside rushers).",
+  "regime_scoped": true,
+  "single_cap_l4": 0.28,
+  "single_cap_mm": 0.28,
+  "pool_count": 10,
+  "active_counts": {
+    "off": 0,
+    "l4": 10,
+    "mm": 10
+  },
+  "pool_names": [
+    "main_s16_search_v4",
+    "main_s19_search_v7",
+    "main_s20_search_v8",
+    "main_s21_long4",
+    "redteam_long4_endurance_s17",
+    "redteam_long4_endurance_s18",
+    "redteam_long4_endurance_s19",
+    "redteam_long4_endurance_s20",
+    "redteam_long4_endurance_s21",
+    "rt_v2_long4_endurance"
+  ],
+  "weights": {
+    "main_s16_search_v4": 0.05,
+    "main_s19_search_v7": 0.06,
+    "main_s20_search_v8": 0.05,
+    "main_s21_long4": 0.08,
+    "redteam_long4_endurance_s17": 0.06,
+    "redteam_long4_endurance_s18": 0.08,
+    "redteam_long4_endurance_s19": 0.1,
+    "redteam_long4_endurance_s20": 0.16,
+    "redteam_long4_endurance_s21": 0.18,
+    "rt_v2_long4_endurance": 0.18
+  },
+  "weights_l4": {
+    "main_s16_search_v4": 0.05,
+    "main_s19_search_v7": 0.06,
+    "main_s20_search_v8": 0.05,
+    "main_s21_long4": 0.08,
+    "redteam_long4_endurance_s17": 0.06,
+    "redteam_long4_endurance_s18": 0.08,
+    "redteam_long4_endurance_s19": 0.1,
+    "redteam_long4_endurance_s20": 0.16,
+    "redteam_long4_endurance_s21": 0.18,
+    "rt_v2_long4_endurance": 0.18
+  },
+  "weights_mm": {
+    "main_s16_search_v4": 0.05,
+    "main_s19_search_v7": 0.06,
+    "main_s20_search_v8": 0.05,
+    "main_s21_long4": 0.08,
+    "redteam_long4_endurance_s17": 0.06,
+    "redteam_long4_endurance_s18": 0.08,
+    "redteam_long4_endurance_s19": 0.1,
+    "redteam_long4_endurance_s20": 0.16,
+    "redteam_long4_endurance_s21": 0.18,
+    "rt_v2_long4_endurance": 0.18
+  }
+}
