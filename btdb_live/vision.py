@@ -808,8 +808,60 @@ class OffsideVision:
         hsv = cv2.cvtColor(pitch_bgr, cv2.COLOR_BGR2HSV)
 
         # Collect candidate centroids & features
-        pts = []
-        blobs = []
+        pts: List[Tuple[float, float]] = []
+        blobs: List[Tuple[float, float, int, float, float, bool]] = []
+
+        def _eval_and_append_region(
+            sub_hsv: np.ndarray,
+            sub_mask: np.ndarray,
+            sub_diff: np.ndarray,
+            rcx: float,
+            rcy: float,
+            r_area: float,
+        ) -> None:
+            pix = sub_hsv[sub_mask > 0]
+            if len(pix) == 0:
+                return
+            # Circular hue mean & dispersion (fixes Red wrap-around at H=0/179!)
+            ang = pix[:, 0].astype(np.float32) * (2.0 * np.pi / 180.0)
+            mc = float(np.mean(np.cos(ang)))
+            ms = float(np.mean(np.sin(ang)))
+            R = max(1e-5, min(1.0, float(np.hypot(mc, ms))))
+            mean_h = (float(np.arctan2(ms, mc)) % (2.0 * np.pi)) * (180.0 / (2.0 * np.pi))
+            circ_std = float(np.sqrt(max(0.0, -2.0 * np.log(R))))
+            med_s = float(np.median(pix[:, 1]))
+            med_v = float(np.median(pix[:, 2]))
+
+            # Reject subtle stadium-grass lighting shifts (pure green low-diff shadow)
+            if 36.0 <= mean_h <= 56.0 and 110.0 <= med_s <= 210.0 and 115.0 <= med_v <= 185.0 and r_area < 1500.0:
+                roi_diff_vals = sub_diff[sub_mask > 0]
+                if float(np.median(roi_diff_vals)) < 135.0:
+                    return
+
+            # Reject transient orange/yellow "Round N" splash banner letters near center divider
+            if round_elapsed_s < 2.2 and rcx >= 315.0 and 205.0 <= rcy <= 325.0 and 10.0 <= mean_h <= 34.0:
+                return
+
+            camo_patch_frac = 0.0
+            v_hf_std = 0.0
+            if round_num >= 12 and circ_std > 1.15 and med_s > 90.0 and med_v > 105.0:
+                camo_patch_frac, v_hf_std = _compute_rainbow_camo_features(sub_hsv, sub_mask)
+
+            kind, cnt_est, is_camo = _classify_bloon_hsv(
+                mean_h,
+                med_s,
+                med_v,
+                r_area,
+                circ_std,
+                round_num=round_num,
+                camo_patch_frac=camo_patch_frac,
+                v_hf_std=v_hf_std,
+            )
+            if kind < 0:
+                return
+            pts.append((rcx, rcy))
+            blobs.append((rcx, rcy, kind, cnt_est, r_area, is_camo))
+
         for cnt in contours:
             area = float(cv2.contourArea(cnt))
             if area < 90.0:
@@ -823,49 +875,57 @@ class OffsideVision:
             x, y, bw, bh = cv2.boundingRect(cnt)
             roi_mask = np.zeros((bh, bw), dtype=np.uint8)
             cv2.drawContours(roi_mask, [cnt - np.array([[[x, y]]])], -1, 255, thickness=-1)
+            # Intersect with actual fg mask so closed-loop bloon snakes around islands/water tanks
+            # never include interior background holes inside the contour mask.
+            roi_mask = cv2.bitwise_and(roi_mask, fg[y : y + bh, x : x + bw])
             roi_hsv = hsv[y : y + bh, x : x + bw]
-            pix = roi_hsv[roi_mask > 0]
-            if len(pix) == 0:
-                continue
-            # Circular hue mean & dispersion (fixes Red wrap-around at H=0/179!)
-            ang = pix[:, 0].astype(np.float32) * (2.0 * np.pi / 180.0)
-            mc = float(np.mean(np.cos(ang)))
-            ms = float(np.mean(np.sin(ang)))
-            R = max(1e-5, min(1.0, float(np.hypot(mc, ms))))
-            mean_h = (float(np.arctan2(ms, mc)) % (2.0 * np.pi)) * (180.0 / (2.0 * np.pi))
-            circ_std = float(np.sqrt(max(0.0, -2.0 * np.log(R))))
-            med_s = float(np.median(pix[:, 1]))
-            med_v = float(np.median(pix[:, 2]))
+            roi_diff = diff_sum[y : y + bh, x : x + bw]
 
-            # Reject subtle stadium-grass lighting shifts (pure green low-diff shadow)
-            if 36.0 <= mean_h <= 56.0 and 110.0 <= med_s <= 210.0 and 115.0 <= med_v <= 185.0 and area < 1500.0:
-                roi_diff = diff_sum[y : y + bh, x : x + bw][roi_mask > 0]
-                if float(np.median(roi_diff)) < 135.0:
-                    continue
+            # Detect merged/multi-bloon snake contours so dense rushes & curved loops
+            # distribute accurately across track buckets instead of collapsing to one
+            # off-track centroid (while keeping single compact R17+ MOABs/BFBs/ZOMGs intact).
+            should_split = False
+            if area >= 1800.0:
+                if round_num < 17 or max(bw, bh) > 110 or area > 9000.0:
+                    should_split = True
+                else:
+                    _, c_dists = self._project_points(np.array([[cx, cy]], dtype=np.float32))
+                    if len(c_dists) > 0 and float(c_dists[0]) > 26.0:
+                        should_split = True
 
-            # Reject transient orange/yellow "Round N" splash banner letters near center divider
-            if round_elapsed_s < 2.2 and cx >= 315.0 and 205.0 <= cy <= 325.0 and 10.0 <= mean_h <= 34.0:
-                continue
-
-            camo_patch_frac = 0.0
-            v_hf_std = 0.0
-            if round_num >= 12 and circ_std > 1.15 and med_s > 90.0 and med_v > 105.0:
-                camo_patch_frac, v_hf_std = _compute_rainbow_camo_features(roi_hsv, roi_mask)
-
-            kind, cnt_est, is_camo = _classify_bloon_hsv(
-                mean_h,
-                med_s,
-                med_v,
-                area,
-                circ_std,
-                round_num=round_num,
-                camo_patch_frac=camo_patch_frac,
-                v_hf_std=v_hf_std,
-            )
-            if kind < 0:
-                continue
-            pts.append((cx, cy))
-            blobs.append((cx, cy, kind, cnt_est, area, is_camo))
+            if should_split:
+                tile = 56 if round_num >= 17 else 40
+                gx0 = (x // tile) * tile
+                gy0 = (y // tile) * tile
+                gx1 = x + bw
+                gy1 = y + bh
+                for ty0 in range(gy0, gy1, tile):
+                    ry0 = max(0, ty0 - y)
+                    ry1 = min(bh, ty0 + tile - y)
+                    if ry1 <= ry0:
+                        continue
+                    for tx0 in range(gx0, gx1, tile):
+                        rx0 = max(0, tx0 - x)
+                        rx1 = min(bw, tx0 + tile - x)
+                        if rx1 <= rx0:
+                            continue
+                        sub_mask = roi_mask[ry0:ry1, rx0:rx1]
+                        ys, xs = np.nonzero(sub_mask)
+                        tile_area = float(len(xs))
+                        if tile_area < 90.0:
+                            continue
+                        tcx = float(x + rx0) + float(xs.mean())
+                        tcy = float(y + ry0) + float(ys.mean())
+                        _eval_and_append_region(
+                            roi_hsv[ry0:ry1, rx0:rx1],
+                            sub_mask,
+                            roi_diff[ry0:ry1, rx0:rx1],
+                            tcx,
+                            tcy,
+                            tile_area,
+                        )
+            else:
+                _eval_and_append_region(roi_hsv, roi_mask, roi_diff, cx, cy, area)
 
         if not pts:
             return hist, detected

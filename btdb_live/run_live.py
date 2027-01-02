@@ -23,7 +23,7 @@ import inspect
 from pathlib import Path
 import sys
 import time
-from typing import Optional
+from typing import Optional, Sequence
 
 import cv2
 import numpy as np
@@ -361,7 +361,40 @@ def resolve_live_launch_config(
     }
 
 
-def main() -> None:
+def configure_cpu_torch_threads(device: torch.device, torch_threads: int) -> Optional[int]:
+    """Set PyTorch intra-op CPU threads when running on CPU (`torch_threads > 0`; `0` keeps default)."""
+    n = int(torch_threads)
+    if device.type == "cpu" and n > 0:
+        torch.set_num_threads(n)
+        return n
+    return None
+
+
+def evaluate_live_tick_gate(
+    *,
+    offline: bool,
+    is_foreground: bool,
+    map_confirmed: bool,
+) -> Optional[str]:
+    """
+    Decide whether the live decision loop must pause/skip before running HUD/vision/policy/logging.
+
+    Returns:
+      - `None` when `--offline` is active (offline behavior stays 100% unchanged) or when live
+        BTDB1 is both in the foreground AND `map_confirmed` is True.
+      - `"background"` when live (`not offline`) and BTDB1 is not the foreground window.
+      - `"unconfirmed_map"` when live (`not offline`) and map auto-detection is not yet confirmed.
+    """
+    if offline:
+        return None
+    if not is_foreground:
+        return "background"
+    if not map_confirmed:
+        return "unconfirmed_map"
+    return None
+
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
     ap = argparse.ArgumentParser(description="Live BTDB1 Offside DFA AI Driver (Practice / Private Battle)")
     ap.add_argument("--arch", choices=["auto", "v2", "v3", "v5"], default="auto", help="Policy architecture (default: auto -> prefers V5 release router when present; use 'v2'/'v3' for legacy)")
     ap.add_argument("--ckpt", type=str, default="", help="Path to legacy v2/v3 GRU policy .pt checkpoint (or fallback for --arch v5)")
@@ -414,7 +447,13 @@ def main() -> None:
     )
     ap.add_argument("--wait-for-match", action="store_true", help="Wait quietly until Pregame/Round HUD is visible before starting")
     ap.add_argument("--cpu", action="store_true", help="Force CPU inference")
-    args = ap.parse_args()
+    ap.add_argument(
+        "--torch-threads",
+        type=int,
+        default=4,
+        help="PyTorch CPU intra-op thread count when running on CPU (default: 4; 0 = leave default)",
+    )
+    args = ap.parse_args(argv)
 
     if args.log_file:
         lf_path = Path(args.log_file)
@@ -429,6 +468,9 @@ def main() -> None:
 
     dry_run = (not args.live) or args.dry_run or bool(args.offline)
     device = torch.device("cpu" if (args.cpu or not torch.cuda.is_available()) else "cuda")
+    applied_torch_threads = configure_cpu_torch_threads(device, args.torch_threads)
+    if applied_torch_threads is not None:
+        print(f"[btdb_live] CPU inference: torch.set_num_threads({applied_torch_threads})")
 
     specs = load_specs()
     if args.v5_ensemble_json and args.v5_router_json:
@@ -570,6 +612,7 @@ def main() -> None:
     last_hud = None
     last_wall = time.perf_counter()
     last_vis_wall = last_wall
+    last_bg_log_wall = -1e9
     is_offline_image = bool(args.offline) and (Path(args.offline).suffix.lower() not in {".mp4", ".avi", ".mkv", ".mov"})
 
     try:
@@ -586,12 +629,27 @@ def main() -> None:
                 print("[btdb_live] Waiting for 'Bloons TD Battles' window...", end="\r", flush=True)
                 time.sleep(0.5)
                 last_wall = time.perf_counter()
+                last_vis_wall = last_wall
                 continue
 
-            now_wall = time.perf_counter()
-            dt = decision_dt if args.offline else min(1.0, max(0.05, now_wall - last_wall))
-            last_wall = now_wall
-            tracker.advance_timers(dt)
+            # Pause cleanly while BTDB1 is not in the foreground (live/advisor mode only):
+            # skip OCR, vision, tracker updates, policy, executor, JSONL logging, and snapshots.
+            if (
+                evaluate_live_tick_gate(
+                    offline=bool(args.offline),
+                    is_foreground=bool(rect.is_foreground),
+                    map_confirmed=True,
+                )
+                == "background"
+            ):
+                now_bg = time.perf_counter()
+                last_wall = now_bg
+                last_vis_wall = now_bg
+                if (now_bg - last_bg_log_wall) >= 2.0:
+                    print("[btdb_live] PAUSED (BTDB1 not in foreground) — waiting for window focus...")
+                    last_bg_log_wall = now_bg
+                time.sleep(0.15)
+                continue
 
             # 0. Foreground Side + Map Auto-Detection (strict no-click until confirmed; aborts live mode on unknown map!)
             if (args.offline or rect.is_foreground) and ((not side_resolved) or (not map_guard.map_confirmed)):
@@ -599,7 +657,8 @@ def main() -> None:
                     player_side = detect_player_side(frame, practice_mode=(True if args.mode == "practice" else None))
                     vision.player_side = player_side
                     executor.player_side = player_side
-                    side_resolved = True
+                    if map_guard.map_confirmed or args.offline:
+                        side_resolved = True
                     if map_guard.map_confirmed:
                         sync_executor_map_context(
                             executor,
@@ -632,6 +691,7 @@ def main() -> None:
                                 player_side=player_side,
                             )
                             map_guard.record_success(map_profile.slug, det_score)
+                            side_resolved = True
                             print(
                                 f"[btdb_live] Auto-detected map='{map_profile.name}' (corr={det_score:.3f}, "
                                 f"side={player_side}, empirical_lut={map_profile.has_empirical_terrain})"
@@ -669,6 +729,27 @@ def main() -> None:
                                 f"[btdb_live] WARNING: Map not yet identified (attempt {map_guard.attempts}/"
                                 f"{map_guard.max_attempts}) — live clicks BLOCKED until map is confirmed."
                             )
+
+            # Confirmed-map gate (live/advisor mode only): wait cleanly until map_guard.map_confirmed
+            # before running HUD/vision/policy or writing the JSONL header & ticks.
+            if (
+                evaluate_live_tick_gate(
+                    offline=bool(args.offline),
+                    is_foreground=bool(rect.is_foreground),
+                    map_confirmed=bool(map_guard.map_confirmed),
+                )
+                == "unconfirmed_map"
+            ):
+                now_mc = time.perf_counter()
+                last_wall = now_mc
+                last_vis_wall = now_mc
+                time.sleep(0.15)
+                continue
+
+            now_wall = time.perf_counter()
+            dt = decision_dt if args.offline else min(1.0, max(0.05, now_wall - last_wall))
+            last_wall = now_wall
+            tracker.advance_timers(dt)
 
             # 1. HUD OCR (sync cash, eco, lives, round, timer, mode)
             t_ocr0 = time.perf_counter()

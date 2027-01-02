@@ -1034,15 +1034,23 @@ class LiveStateTracker:
             self.practice_mode = bool(hud.is_practice_mode)
 
         # Self-healing debounced lives tracker:
-        # - Normal drop (<=30): 2 consecutive matching frames
-        # - Large drop (>30, e.g. 68->8 OCR clip): 4 consecutive matching frames
+        # - Normal drop (<=30): 2 consecutive consistent/monotonically-falling frames
+        # - Large drop (>30, e.g. fast leak or 150->3 OCR clip): 3 consecutive frames
+        #   * Monotonic continuation (`0 < hud <= pending_cand`) and fatal drop (`hud == 0` with `pending_cand <= 15`)
+        #     advance hits smoothly during fast leaks (>5 lives/tick) without freezing lives!
         # - Recovery/heal upward (<=150): 3 consecutive consistent frames recover from any transient OCR dip!
         if hud.lives_p0 is not None and 0 <= hud.lives_p0 <= 150:
             if hud.lives_p0 < self.lives_p0:
                 self._heal_lives_p0_cand = None
                 self._heal_lives_p0_hits = 0
-                need = 4 if (self.lives_p0 - hud.lives_p0) > 30 else 2
-                if self._pending_lives_p0_cand is not None and abs(self._pending_lives_p0_cand - hud.lives_p0) <= 5:
+                need = 3 if (self.lives_p0 - hud.lives_p0) > 30 else 2
+                cand0 = self._pending_lives_p0_cand
+                is_cont0 = cand0 is not None and (
+                    abs(cand0 - hud.lives_p0) <= 5
+                    or (0 < hud.lives_p0 <= cand0)
+                    or (hud.lives_p0 == 0 and cand0 <= 15)
+                )
+                if is_cont0:
                     self._pending_lives_p0_hits += 1
                     self._pending_lives_p0_cand = hud.lives_p0
                 else:
@@ -1075,8 +1083,14 @@ class LiveStateTracker:
             if hud.lives_p1 < self.lives_p1:
                 self._heal_lives_p1_cand = None
                 self._heal_lives_p1_hits = 0
-                need = 4 if (self.lives_p1 - hud.lives_p1) > 30 else 2
-                if self._pending_lives_p1_cand is not None and abs(self._pending_lives_p1_cand - hud.lives_p1) <= 5:
+                need = 3 if (self.lives_p1 - hud.lives_p1) > 30 else 2
+                cand1 = self._pending_lives_p1_cand
+                is_cont1 = cand1 is not None and (
+                    abs(cand1 - hud.lives_p1) <= 5
+                    or (0 < hud.lives_p1 <= cand1)
+                    or (hud.lives_p1 == 0 and cand1 <= 15)
+                )
+                if is_cont1:
                     self._pending_lives_p1_hits += 1
                     self._pending_lives_p1_cand = hud.lives_p1
                 else:
@@ -1114,14 +1128,17 @@ class LiveStateTracker:
             self._pending_round_hits = 0
         elif hud.round_num is not None:
             self.pregame_remaining_s = 0.0
-            # Monotonic 2-frame debounce (+1..+4 handles fast early round skips while blocking 1-frame glitches)
+            # Monotonic round debounce:
+            # - Normal +1 advance: 2 consecutive frames
+            # - Larger +2..+4 jump (blocks 2-frame transition glitches like R1->R3 during R2): 3 consecutive frames
             if self.round_num < hud.round_num <= self.round_num + 4:
                 if self._pending_round_cand == hud.round_num:
                     self._pending_round_hits += 1
                 else:
                     self._pending_round_cand = hud.round_num
                     self._pending_round_hits = 1
-                if self._pending_round_hits >= 2:
+                need_round_hits = 2 if (hud.round_num - self.round_num) == 1 else 3
+                if self._pending_round_hits >= need_round_hits:
                     self.round_num = hud.round_num
                     self.round_start_time_s = self.time_s
                     self._pending_round_cand = None

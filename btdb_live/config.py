@@ -134,7 +134,7 @@ HUD_UV: Dict[str, Tuple[float, float, float, float]] = {
     "lives_p0": (0.177, 0.004, 0.222, 0.042),
     "lives_p1": (0.805, 0.004, 0.854, 0.044),
     "round_hdr": (0.455, 0.002, 0.540, 0.040),
-    "round": (0.478, 0.042, 0.516, 0.086),
+    "round": (0.478, 0.042, 0.516, 0.072),
     "timer": (0.478, 0.782, 0.542, 0.826),
     "cash": (0.474, 0.834, 0.544, 0.878),
     "eco": (0.474, 0.888, 0.544, 0.932),
@@ -146,7 +146,7 @@ HUD_UV: Dict[str, Tuple[float, float, float, float]] = {
 # lives counters left by ~0.025 in normalized U (verified on logs/private_live_frame.png).
 HUD_UV_RIGHT_LIVES: Dict[str, Tuple[float, float, float, float]] = {
     "lives_p0": (0.148, 0.004, 0.193, 0.042),
-    "lives_p1": (0.780, 0.004, 0.828, 0.044),
+    "lives_p1": (0.780, 0.004, 0.822, 0.044),
 }
 
 # Clickable UI button centers in normalized client UV coordinates (u, v)
