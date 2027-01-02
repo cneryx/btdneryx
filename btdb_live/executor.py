@@ -13,15 +13,16 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from pathlib import Path
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import cv2
 import numpy as np
 
 from .capture import ClientRect
 from .config import LEFT_PITCH_UV, LiveGameSpecs, MAP_HEIGHT, MAP_WIDTH, RIGHT_PITCH_UV, UI_UV, VK_CODES
-from .map_loader import build_hud_free_mask
+from .map_loader import _resolve_bg_path, build_hud_free_mask
 from .state_tracker import KIND_ACE, KIND_DART, KIND_FARM, TrackedTower
 
 
@@ -251,24 +252,60 @@ class LiveExecutor:
 
     def set_map_context(
         self,
-        map_slug: str,
+        map_slug: Union[str, Any],
         clean_bg_bgr: Optional[np.ndarray] = None,
         player_side: Optional[str] = None,
     ) -> None:
-        self._map_slug = map_slug
+        """
+        Configure map slug, playfield side, and scrubbed `_bg_pad` / `_bg_valid_pad` for `--hover-verify`.
+
+        Accepts either a map slug `str` or a `LiveMapProfile`-like object (reading `.slug` and optional
+        `.bg_path` / `.ref_path`). When `clean_bg_bgr` is `None`, gracefully auto-loads the map's clean
+        `*_left.png` reference image so `--hover-verify` is never silently bypassed. Calling a second
+        time after `vision.calibrate_background(...)` cleanly refreshes `_bg_pad` with zero stale state.
+        """
+        profile_bg_path: Optional[Path] = None
+        if isinstance(map_slug, str):
+            resolved_slug = map_slug.strip().lower().replace(" ", "_") or "offside"
+        else:
+            raw_slug = getattr(map_slug, "slug", None) or getattr(map_slug, "name", None) or "offside"
+            resolved_slug = str(raw_slug).strip().lower().replace(" ", "_") or "offside"
+            for attr in ("bg_path", "ref_path"):
+                cand = getattr(map_slug, attr, None)
+                if cand is not None:
+                    p = Path(cand)
+                    if p.exists():
+                        profile_bg_path = p
+                        break
+
+        map_changed = resolved_slug != self._map_slug
+        self._map_slug = resolved_slug
         if player_side is not None:
             self.player_side = player_side
+
         r = self._hover_r_can
         self._hover_ring_mask = build_hover_ring_mask(r, self.player_side)
         self._bg_valid_pad = build_hover_bg_valid_mask(r)
-        if clean_bg_bgr is not None:
-            bg = clean_bg_bgr
+
+        bg: Optional[np.ndarray] = clean_bg_bgr
+        if bg is None and (self._bg_pad is None or map_changed or profile_bg_path is not None):
+            bg_path = profile_bg_path if profile_bg_path is not None else _resolve_bg_path(resolved_slug)
+            if bg_path is not None and bg_path.exists():
+                loaded = cv2.imread(str(bg_path))
+                if loaded is not None:
+                    bg = loaded
+
+        if bg is not None and bg.size > 0:
             if bg.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
                 bg = cv2.resize(bg, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
-            bg_pad = cv2.copyMakeBorder(bg, r, r, r, r, cv2.BORDER_REPLICATE)
+            bg_pad = cv2.copyMakeBorder(bg.copy(), r, r, r, r, cv2.BORDER_REPLICATE)
             # Physically scrub HUD overlays & out-of-playfield padding from `_bg_pad`
             bg_pad[~self._bg_valid_pad] = 0
             self._bg_pad = bg_pad
+        elif map_changed:
+            self._bg_pad = None
+        elif self._bg_pad is not None:
+            self._bg_pad[~self._bg_valid_pad] = 0
 
     def build_hover_patch_mask(self, cx: float, cy: float) -> np.ndarray:
         """

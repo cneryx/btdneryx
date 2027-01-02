@@ -897,6 +897,18 @@ def build_v5_live_masks(
     ptr_masks = np.zeros((V5_NUM_PTR_TYPES, MAX_OBS_TOWERS), dtype=np.bool_)
     cand_masks = oracle_table.compute_live_cand_masks(tracker.towers, tracker.specs)
 
+    # Mask out per-candidate `(tower_kind, cand_idx)` spots blacklisted after >=2 confirmed misses
+    blocked_v5 = getattr(tracker, "blocked_v5_cands", None)
+    if blocked_v5:
+        k_lim = int(cand_masks.shape[1])
+        for k_slot in (0, 1, 2):
+            bset = blocked_v5.get(k_slot)
+            if bset:
+                for c_idx in bset:
+                    ci = int(c_idx)
+                    if 0 <= ci < k_lim:
+                        cand_masks[k_slot, ci] = False
+
     slots = list(slot_towers) if slot_towers is not None else sync_stable_tower_slots(tracker.towers)
 
     # 0..=2: Interruptible Wait(1), Wait(4), Wait(12)
@@ -2058,6 +2070,7 @@ class V5LiveAgent:
         # Place Dart / Farm / Ace
         if decoded.act_type in (3, 4, 5) and decoded.tower_xy is not None:
             kind = int(decoded.tower_kind if decoded.tower_kind is not None else (decoded.act_type - 3))
+            cand_idx = int(decoded.oracle_cand_idx) if decoded.oracle_cand_idx is not None else None
             x, y = decoded.tower_xy
             spec = tracker.specs.dart if kind == KIND_DART else (tracker.specs.farm if kind == KIND_FARM else tracker.specs.ace)
             cost = float(spec.base_cost)
@@ -2080,16 +2093,30 @@ class V5LiveAgent:
                     plane_y=(float(y) if kind == KIND_ACE else None),
                     ace_vel_x=0.0,
                     ace_vel_y=-1.0,
+                    cand_idx=cand_idx,
+                    cash_confirmed=False,
+                    unconfirmed_upgrade_rollbacks=0,
                 )
             )
             tracker.cash = max(0.0, cash_before - cost)
-            tracker._pending = PendingExpectation("place", tid, cost, cash_before, tracker.time_s, action_id=decoded.act_type)
+            tracker._pending = PendingExpectation(
+                "place",
+                tid,
+                cost,
+                cash_before,
+                tracker.time_s,
+                action_id=decoded.act_type,
+                tower_kind=kind,
+                cand_idx=cand_idx,
+            )
             if self.reserved_intent is not None and self.reserved_intent.kind == "place" and self.reserved_intent.tower_kind == kind:
                 self.reserved_intent = None
             return {
                 "action_id": decoded.act_type,
                 "type": "place",
                 "kind": kind,
+                "tower_kind": kind,
+                "oracle_cand_idx": cand_idx,
                 "x": x,
                 "y": y,
                 "tower_id": tid,

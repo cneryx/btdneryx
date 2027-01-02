@@ -24,7 +24,7 @@ import math
 from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List, Optional, Sequence, TextIO
+from typing import Any, Dict, List, Optional, Sequence, TextIO, Union
 
 from .config import PROJECT_ROOT
 
@@ -113,10 +113,12 @@ class MatchTelemetryLogger:
         *,
         flush_every: int = 16,
         utc_now: Optional[datetime] = None,
+        snapshotter: Optional[Any] = None,
     ) -> None:
         self.log_dir: Optional[Path] = Path(log_dir) if log_dir is not None else None
         self.flush_every: int = max(1, int(flush_every))
         self._utc_start: datetime = utc_now if utc_now is not None else datetime.now(timezone.utc)
+        self._snapshotter: Optional[Any] = snapshotter
         self._fh: Optional[TextIO] = None
         self._path: Optional[Path] = None
         self._buf: List[str] = []
@@ -150,8 +152,16 @@ class MatchTelemetryLogger:
         return self._path
 
     @property
+    def match_stem(self) -> Optional[str]:
+        return self._path.stem if self._path is not None else None
+
+    @property
     def header_written(self) -> bool:
         return self._header_written
+
+    def attach_snapshotter(self, snapshotter: Optional[Any]) -> None:
+        """Attach (or detach) an `AsyncFrameSnapshotter` for header/summary telemetry linkage."""
+        self._snapshotter = snapshotter
 
     def _handle_error(self, context: str, exc: Exception) -> None:
         self._disabled = True
@@ -226,14 +236,29 @@ class MatchTelemetryLogger:
         mode: str = "auto",
         control: str = "dry-run",
         arch: str = "v5",
+        frames_dir: Optional[Union[str, Path]] = None,
     ) -> Optional[Path]:
         """Open the match JSONL file and write the match header line (idempotent)."""
         if self._disabled or self._closed or self._header_written:
             return self._path
         if not self._open_file(map_slug, player_side):
             return None
+
+        eff_frames_dir: Optional[str] = None
+        if frames_dir is not None:
+            eff_frames_dir = str(frames_dir)
+        elif self._snapshotter is not None and bool(getattr(self._snapshotter, "enabled", False)):
+            try:
+                snap_dir = getattr(self._snapshotter, "frames_dir", None)
+                if snap_dir is None and self._path is not None and hasattr(self._snapshotter, "set_frames_dir"):
+                    snap_dir = self._snapshotter.set_frames_dir(self._path.parent / f"{self._path.stem}_frames")
+                if snap_dir is not None:
+                    eff_frames_dir = str(snap_dir)
+            except Exception:
+                eff_frames_dir = None
+
         det_b = bool(deterministic)
-        rec = {
+        rec: Dict[str, Any] = {
             "record_type": "header",
             "schema_version": 1,
             "utc_start": self._utc_start.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -249,6 +274,8 @@ class MatchTelemetryLogger:
             "control": str(control or "dry-run"),
             "arch": str(arch or "v5"),
         }
+        if eff_frames_dir is not None:
+            rec["frames_dir"] = eff_frames_dir
         self._header_meta = rec
         self._header_written = True
         self._enqueue_record(rec, force_flush=True)
@@ -352,9 +379,15 @@ class MatchTelemetryLogger:
         except Exception as exc:
             self._handle_error("log_tick", exc)
 
-    def build_summary(self, *, exit_reason: str = "normal") -> Dict[str, Any]:
+    def build_summary(
+        self,
+        *,
+        exit_reason: str = "normal",
+        snapshots_saved: Optional[int] = None,
+        snapshots_dropped: Optional[int] = None,
+    ) -> Dict[str, Any]:
         """Compute the match summary footer dict from accumulated tick metrics."""
-        return {
+        summary: Dict[str, Any] = {
             "record_type": "summary",
             "utc_end": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "exit_reason": str(exit_reason or "normal"),
@@ -374,8 +407,24 @@ class MatchTelemetryLogger:
             "final_eco": _safe_float(self._final_eco, 0.0, ndigits=1),
             "elapsed_s": _safe_float(self._final_elapsed_s, 0.0, ndigits=3),
         }
+        if snapshots_saved is not None or snapshots_dropped is not None:
+            summary["snapshots_saved"] = _safe_int(snapshots_saved, 0)
+            summary["snapshots_dropped"] = _safe_int(snapshots_dropped, 0)
+        elif self._snapshotter is not None and bool(getattr(self._snapshotter, "enabled", False)):
+            try:
+                summary["snapshots_saved"] = _safe_int(getattr(self._snapshotter, "saved_count", 0), 0)
+                summary["snapshots_dropped"] = _safe_int(getattr(self._snapshotter, "dropped_count", 0), 0)
+            except Exception:
+                pass
+        return summary
 
-    def close(self, *, exit_reason: str = "normal") -> Optional[Dict[str, Any]]:
+    def close(
+        self,
+        *,
+        exit_reason: str = "normal",
+        snapshots_saved: Optional[int] = None,
+        snapshots_dropped: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
         """Flush buffered ticks, write summary footer, and close file handle (idempotent, exception-safe)."""
         if self._closed:
             return None
@@ -390,7 +439,11 @@ class MatchTelemetryLogger:
             return None
         summary: Optional[Dict[str, Any]] = None
         try:
-            summary = self.build_summary(exit_reason=exit_reason)
+            summary = self.build_summary(
+                exit_reason=exit_reason,
+                snapshots_saved=snapshots_saved,
+                snapshots_dropped=snapshots_dropped,
+            )
             self._enqueue_record(summary, force_flush=True)
         except Exception as exc:
             self._handle_error("close", exc)

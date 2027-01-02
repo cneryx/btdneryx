@@ -18,6 +18,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import inspect
 from pathlib import Path
 import sys
 import time
@@ -40,8 +42,9 @@ from .bloon_tracker import TemporalBloonTracker, load_bloon_physics
 from .capture import OfflineFrameSource, WindowCapture
 from .config import DECISION_DT, NUM_ACTIONS, OBS_DIM, V5_DECISION_DT, action_name, load_specs
 from .executor import KillSwitchTriggered, LiveExecutor
+from .frame_snapshotter import AsyncFrameSnapshotter, resolve_snapshot_every_s
 from .map_loader import auto_detect_map, detect_player_side, load_map_profile
-from .match_logger import MatchTelemetryLogger, resolve_match_log_dir
+from .match_logger import DEFAULT_MATCH_LOG_DIR, MatchTelemetryLogger, _sanitize_slug, resolve_match_log_dir
 from .state_tracker import LiveStateTracker
 from .v5_adapter import V5LiveAgent
 from .vision import OffsideVision, build_bloon_hist, split_ai_vs_sent_bloons
@@ -173,6 +176,118 @@ class MapDetectionGuard:
         return False
 
 
+def sync_executor_map_context(
+    executor: LiveExecutor,
+    map_profile,
+    *,
+    clean_bg_bgr: Optional[np.ndarray],
+    player_side: str,
+) -> None:
+    """
+    Sync `executor.set_map_context(...)` with `map_profile`, clean background, and `player_side`
+    so `executor._bg_pad` is ALWAYS populated immediately on map confirmation (even starting on R1+).
+
+    Signature-safe across both legacy `set_map_context(map_slug: str, ...)` and Track-A2
+    `set_map_context(map_profile, ...)` / `map_profile=` signatures.
+    """
+    fn = executor.set_map_context
+    slug = str(getattr(map_profile, "slug", map_profile))
+    try:
+        sig = inspect.signature(fn)
+        params = list(sig.parameters.values())
+        first = params[0] if params else None
+        first_name = first.name if first is not None else "map_slug"
+        first_ann = str(first.annotation) if (first is not None and first.annotation is not inspect.Parameter.empty) else ""
+        if "map_profile" in sig.parameters and first_name != "map_profile":
+            fn(slug, clean_bg_bgr=clean_bg_bgr, player_side=player_side, map_profile=map_profile)
+            return
+        if ("profile" in first_name) or (first_name != "map_slug") or (first_ann not in ("str", "<class 'str'>")):
+            fn(map_profile, clean_bg_bgr=clean_bg_bgr, player_side=player_side)
+            return
+    except (TypeError, ValueError):
+        pass
+    fn(slug, clean_bg_bgr=clean_bg_bgr, player_side=player_side)
+
+
+def maybe_calibrate_live_background(
+    vision: OffsideVision,
+    executor: LiveExecutor,
+    map_profile,
+    *,
+    left_pitch: np.ndarray,
+    right_pitch: Optional[np.ndarray],
+    in_pregame: bool,
+    n_own_towers: int,
+    is_foreground_or_offline: bool,
+    player_side: str,
+    map_confirmed: bool = True,
+) -> bool:
+    """
+    Run live background calibration on the first clean foreground frame whenever
+    `not vision._bg_calibrated_live` and `n_own_towers == 0` (works both in Pregame and when
+    starting on Round 1+ by passing `mask_track=(not in_pregame)` when supported).
+
+    Immediately refreshes `executor.set_map_context(...)` with the calibrated `vision.ref_bgr`.
+    """
+    if (not is_foreground_or_offline) or (not map_confirmed):
+        return False
+    if bool(getattr(vision, "_bg_calibrated_live", False)) or int(n_own_towers) != 0:
+        return False
+
+    mask_track = not bool(in_pregame)
+    fn = vision.calibrate_background
+    used_mask_kw = False
+    try:
+        params = inspect.signature(fn).parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if has_varkw or "mask_track" in params:
+            fn(left_pitch, right_pitch_mirrored_bgr=right_pitch, mask_track=mask_track)
+            used_mask_kw = True
+        else:
+            fn(left_pitch, right_pitch_mirrored_bgr=right_pitch)
+    except TypeError:
+        if used_mask_kw:
+            fn(left_pitch, right_pitch_mirrored_bgr=right_pitch)
+        else:
+            raise
+
+    sync_executor_map_context(
+        executor,
+        map_profile,
+        clean_bg_bgr=vision.ref_bgr,
+        player_side=player_side,
+    )
+    return True
+
+
+def call_confirm_pending_placement_visual(
+    tracker: LiveStateTracker,
+    left_pitch: np.ndarray,
+    vision: OffsideVision,
+    *,
+    current_cash: Optional[float],
+) -> Optional[str]:
+    """
+    Signature-safe Track-A3 hook for `tracker.confirm_pending_placement_visual(...)`, passing
+    `bg_calibrated_live` and `current_cash` whenever accepted by the tracker.
+    """
+    fn = tracker.confirm_pending_placement_visual
+    kwargs: dict = {"track_mask": vision.track_mask}
+    try:
+        params = inspect.signature(fn).parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if has_varkw or "bg_calibrated_live" in params:
+            kwargs["bg_calibrated_live"] = bool(getattr(vision, "_bg_calibrated_live", False))
+        if has_varkw or "current_cash" in params:
+            kwargs["current_cash"] = current_cash
+    except (TypeError, ValueError):
+        pass
+    try:
+        return fn(left_pitch, vision.ref_f32, **kwargs)
+    except TypeError:
+        return fn(left_pitch, vision.ref_f32, track_mask=vision.track_mask)
+
+
 def resolve_live_launch_config(
     args: argparse.Namespace,
     *,
@@ -291,6 +406,12 @@ def main() -> None:
         default=None,
         help="Directory for structured per-match JSONL telemetry (default: logs/live_matches in live/advisor mode; disabled during --offline unless explicitly set; pass 'none' to disable)",
     )
+    ap.add_argument(
+        "--snapshot-every-s",
+        type=float,
+        default=None,
+        help="Periodic raw-frame JPEG snapshot interval in seconds (default: 5.0 in live/advisor mode; 0 to disable; auto-disabled during --offline unless explicitly set)",
+    )
     ap.add_argument("--wait-for-match", action="store_true", help="Wait quietly until Pregame/Round HUD is visible before starting")
     ap.add_argument("--cpu", action="store_true", help="Force CPU inference")
     args = ap.parse_args()
@@ -388,11 +509,18 @@ def main() -> None:
         player_side=player_side,
         hover_verify=hover_verify,
     )
-    executor.set_map_context(map_profile.slug, clean_bg_bgr=vision.ref_bgr, player_side=player_side)
+    sync_executor_map_context(executor, map_profile, clean_bg_bgr=vision.ref_bgr, player_side=player_side)
 
     source = OfflineFrameSource(args.offline, step_s=decision_dt) if args.offline else WindowCapture()
+    run_utc_start = datetime.now(timezone.utc)
     match_log_dir = resolve_match_log_dir(args.log_match_dir, offline=bool(args.offline))
-    match_logger = MatchTelemetryLogger(match_log_dir)
+    snapshot_every_s = resolve_snapshot_every_s(args.snapshot_every_s, offline=bool(args.offline))
+    snapshotter = AsyncFrameSnapshotter(frames_dir=None, every_s=snapshot_every_s)
+    match_logger = MatchTelemetryLogger(
+        match_log_dir,
+        utc_now=run_utc_start,
+        snapshotter=(snapshotter if snapshotter.enabled else None),
+    )
     router_or_ckpt_str = (
         (v5_spec_json if v5_spec_json else str(launch_cfg["v5_ckpt"]))
         if use_v5
@@ -472,6 +600,13 @@ def main() -> None:
                     vision.player_side = player_side
                     executor.player_side = player_side
                     side_resolved = True
+                    if map_guard.map_confirmed:
+                        sync_executor_map_context(
+                            executor,
+                            map_profile,
+                            clean_bg_bgr=vision.ref_bgr,
+                            player_side=player_side,
+                        )
                 if not map_guard.map_confirmed:
                     det = auto_detect_map(frame, side=player_side)
                     if det is not None:
@@ -490,8 +625,9 @@ def main() -> None:
                             bloon_tracker_p1.set_map_profile(map_profile)
                             if v5_agent is not None:
                                 v5_agent.set_map(map_profile.slug)
-                            executor.set_map_context(
-                                map_profile.slug,
+                            sync_executor_map_context(
+                                executor,
+                                map_profile,
                                 clean_bg_bgr=vision.ref_bgr,
                                 player_side=player_side,
                             )
@@ -557,10 +693,24 @@ def main() -> None:
             own_is_right = (player_side == "right")
             left_pitch = vision.warp_pitch(frame, right_side=own_is_right)
             right_pitch = vision.warp_pitch(frame, right_side=(not own_is_right)) if not tracker.practice_mode else None
-            if (args.offline or rect.is_foreground) and hud.in_pregame and len(tracker.towers) == 0 and not vision._bg_calibrated_live:
-                vision.calibrate_background(left_pitch, right_pitch_mirrored_bgr=right_pitch)
-                executor.set_map_context(map_profile.slug, clean_bg_bgr=vision.ref_bgr, player_side=player_side)
-            vis_note = tracker.confirm_pending_placement_visual(left_pitch, vision.ref_f32, track_mask=vision.track_mask)
+            maybe_calibrate_live_background(
+                vision,
+                executor,
+                map_profile,
+                left_pitch=left_pitch,
+                right_pitch=right_pitch,
+                in_pregame=bool(hud.in_pregame),
+                n_own_towers=len(tracker.towers),
+                is_foreground_or_offline=bool(args.offline or rect.is_foreground),
+                player_side=player_side,
+                map_confirmed=bool(map_guard.map_confirmed),
+            )
+            vis_note = call_confirm_pending_placement_visual(
+                tracker,
+                left_pitch,
+                vision,
+                current_cash=hud.cash,
+            )
             if vis_note:
                 print(f"  [reconcile] {vis_note}")
             excl = [
@@ -650,6 +800,7 @@ def main() -> None:
             )
             exec_rolled_back = False
             is_awake_tick = True
+            active_exec_attempted = False
             active_member_name = ""
             if v5_agent is not None:
                 decoded, _obs_v5, _tmask_v5 = v5_agent.step_live(
@@ -677,6 +828,7 @@ def main() -> None:
 
                 is_active_action = is_awake_tick and (decoded.act_type not in (0, 1, 2))
                 if is_active_action and map_guard.allow_live_clicks and rect.is_foreground:
+                    active_exec_attempted = True
                     t_ex0 = time.perf_counter()
                     plan = v5_agent.apply_decoded_action(decoded, tracker, map_profile=map_profile)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
@@ -707,6 +859,7 @@ def main() -> None:
 
                 # 6. Execute action (or log in dry-run)
                 if action_id != 0 and map_guard.allow_live_clicks and rect.is_foreground:
+                    active_exec_attempted = True
                     t_ex0 = time.perf_counter()
                     plan = tracker.apply_action_optimistic(action_id)
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
@@ -762,6 +915,30 @@ def main() -> None:
                     active_member=active_member_name,
                 )
                 awake_tick_idx += 1
+
+            # Capture raw clean full-client BGR frame (zero HUD overlay) via non-blocking async writer
+            if snapshotter.enabled and (args.offline or rect.is_foreground):
+                if snapshotter.frames_dir is None:
+                    if match_logger.file_path is not None:
+                        snapshotter.set_frames_dir(
+                            match_logger.file_path.parent / f"{match_logger.file_path.stem}_frames"
+                        )
+                    elif not match_logger.enabled:
+                        ts_s = run_utc_start.strftime("%Y%m%dT%H%M%SZ")
+                        base_dir = match_log_dir if match_log_dir is not None else DEFAULT_MATCH_LOG_DIR
+                        mslug = _sanitize_slug(map_profile.slug, "unknown")
+                        pside = _sanitize_slug(player_side, "left")
+                        snapshotter.set_frames_dir(base_dir / f"match_{ts_s}_{mslug}_{pside}_frames")
+                snapshotter.maybe_capture(
+                    frame,
+                    tick_idx=step_idx,
+                    elapsed_s=tracker.time_s,
+                    round_num=tracker.round_num,
+                    lives_p0=tracker.lives_p0,
+                    rolled_back=bool(exec_rolled_back or reconcile_rolled_back),
+                    exec_ok=(did_exec if active_exec_attempted else None),
+                    is_active_action=bool(active_exec_attempted),
+                )
 
             if map_guard.allow_live_clicks and rect.is_foreground:
                 urgent_defense = bool(
@@ -876,6 +1053,12 @@ def main() -> None:
         exit_reason = "keyboard_interrupt"
         print("\n[btdb_live] Stopped via Ctrl+C.")
     finally:
+        snap_stats = snapshotter.close(timeout=2.0)
+        if snapshotter.enabled and snap_stats.get("saved_count", 0) > 0:
+            print(
+                f"[btdb_live] Raw-frame snapshots saved={snap_stats['saved_count']} "
+                f"dropped={snap_stats['dropped_count']} -> {snap_stats['frames_dir']}"
+            )
         match_logger.close(exit_reason=exit_reason)
         source.close()
 

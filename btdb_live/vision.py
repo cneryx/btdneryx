@@ -11,6 +11,7 @@ Extracts:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 import re
 from typing import Any, List, Optional, Sequence, Tuple
 
@@ -34,6 +35,7 @@ from .config import (
     RIGHT_PITCH_UV,
     TRACK_BUCKETS,
 )
+from .map_loader import _resolve_bg_path, build_hud_free_mask
 
 
 _INT_RE = re.compile(r"\d+")
@@ -421,12 +423,14 @@ class OffsideVision:
             raise RuntimeError(f"Missing calibration reference: {ref_path}")
         if ref.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
             ref = cv2.resize(ref, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+        self._static_ref_bgr = ref.copy()
         self.ref_bgr = ref
         self.ref_hsv = cv2.cvtColor(ref, cv2.COLOR_BGR2HSV)
         self.ref_f32 = ref.astype(np.int16)
         self.ref_right_f32 = self.ref_f32.copy()
-        self._bg_calibrated_live = False
-        self._bg_right_calibrated_live = False
+        self._bg_calibrated_live: bool = False
+        self._bg_right_calibrated_live: bool = False
+        self._hud_free_mask: np.ndarray = build_hud_free_mask(int(MAP_WIDTH), int(MAP_HEIGHT))
 
         # Build exact binary track corridor mask (±22 px around empirically fitted polyline)
         # Strictly inside playable green turf x in [36..464] so goal-net & stone-wall seams never false-trigger!
@@ -463,17 +467,27 @@ class OffsideVision:
         """Hot-swap background reference, multi-lane track corridor mask, and lane projection tables."""
         if player_side is not None:
             self.player_side = player_side
-        if map_profile.bg_path is not None and map_profile.bg_path.exists():
-            ref = cv2.imread(str(map_profile.bg_path))
+        # Switching maps ALWAYS invalidates any prior live background calibration
+        self._bg_calibrated_live = False
+        self._bg_right_calibrated_live = False
+
+        bg_path = getattr(map_profile, "bg_path", None) or getattr(map_profile, "ref_path", None)
+        if bg_path is not None:
+            bg_path = Path(bg_path)
+        if bg_path is None or not bg_path.exists():
+            slug = str(getattr(map_profile, "slug", "") or "")
+            if slug:
+                bg_path = _resolve_bg_path(slug)
+        if bg_path is not None and bg_path.exists():
+            ref = cv2.imread(str(bg_path))
             if ref is not None:
                 if ref.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
                     ref = cv2.resize(ref, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+                self._static_ref_bgr = ref.copy()
                 self.ref_bgr = ref
                 self.ref_hsv = cv2.cvtColor(ref, cv2.COLOR_BGR2HSV)
                 self.ref_f32 = ref.astype(np.int16)
                 self.ref_right_f32 = self.ref_f32.copy()
-                self._bg_calibrated_live = False
-                self._bg_right_calibrated_live = False
 
         # Stamp ALL AI + Sent lanes into track_mask & opp_tower_mask
         self.track_mask = np.zeros((int(MAP_HEIGHT), int(MAP_WIDTH)), dtype=np.uint8)
@@ -648,24 +662,102 @@ class OffsideVision:
 
         return out
 
+    def _blend_live_bg(
+        self,
+        live_pitch: np.ndarray,
+        static_ref: np.ndarray,
+        *,
+        mask_track: bool,
+    ) -> np.ndarray:
+        """
+        Build a live-calibrated 480x640 canonical background pitch:
+          - `mask_track=False` (Pregame): uses the full live pitch directly.
+          - `mask_track=True` (R1+ start where bloons may already be on the track):
+              * Off-track pixels (`~self.track_mask`, i.e., grass, tower-placement areas, and
+                opponent tower spots) take the exact live pixels so lighting/DPI/compression shifts
+                never cause phantom `opp_towers` or degrade `hover_verify`.
+              * On-track pixels (`self.track_mask`, ±22 px around all `ai_paths + sent_paths`) keep
+                the clean static reference shifted by the robust per-channel median off-track color
+                offset, so R1 bloons on the track are NEVER baked into the background reference.
+        """
+        if live_pitch.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
+            live_pitch = cv2.resize(live_pitch, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
+        if not mask_track:
+            return live_pitch.copy()
+
+        track_bool = self.track_mask > 0
+        if not bool(track_bool.any()):
+            return live_pitch.copy()
+
+        live_f = live_pitch.astype(np.float32)
+        static_f = static_ref.astype(np.float32)
+
+        # Estimate global lighting/color shift strictly from HUD-free off-track playfield pixels
+        sample_mask = (~track_bool) & self._hud_free_mask
+        if int(np.count_nonzero(sample_mask)) < 64:
+            sample_mask = ~track_bool
+
+        if bool(sample_mask.any()):
+            delta_bgr = np.median(live_f[sample_mask] - static_f[sample_mask], axis=0)
+            delta_bgr = np.clip(delta_bgr, -64.0, 64.0)
+        else:
+            delta_bgr = np.zeros((3,), dtype=np.float32)
+
+        out = live_pitch.copy()
+        matched_track = np.clip(np.round(static_f + delta_bgr.reshape((1, 1, 3))), 0.0, 255.0).astype(np.uint8)
+        out[track_bool] = matched_track[track_bool]
+        return out
+
     def calibrate_background(
         self,
-        pitch_bgr: np.ndarray,
+        pitch_bgr: Optional[np.ndarray] = None,
         right_pitch_mirrored_bgr: Optional[np.ndarray] = None,
-    ) -> None:
-        """Snapshot clean live Pregame pitches (left + optional mirrored right) for zero-error diffing."""
-        if pitch_bgr.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
-            pitch_bgr = cv2.resize(pitch_bgr, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
-        self.ref_bgr = pitch_bgr.copy()
+        *,
+        mask_track: bool = False,
+        frame_bgr: Optional[np.ndarray] = None,
+    ) -> bool:
+        """
+        Snapshot clean live background references for zero-error bloon & opponent-tower diffing.
+
+        Accepts either:
+          - Canonical warped own pitch `pitch_bgr` (480x640) + optional `right_pitch_mirrored_bgr`, OR
+          - A full 16:9 client window `frame_bgr` (passed positionally or via `frame_bgr=`), which is
+            automatically warped into both own and mirrored-opponent pitches using `self.player_side`.
+
+        When `mask_track=True` (R1+ live start), preserves color-matched static reference pixels along
+        `self.track_mask` while replacing all off-track pixels with live pixels so on-track bloons
+        are never baked into the reference and off-track lighting/DPI offsets produce 0 phantom towers.
+        """
+        src = frame_bgr if frame_bgr is not None else pitch_bgr
+        if src is None or src.size == 0 or src.ndim != 3:
+            return False
+
+        # Detect full landscape client window frame vs canonical portrait pitch crop
+        h, w = src.shape[:2]
+        if right_pitch_mirrored_bgr is None and w > int(round(h * 1.15)):
+            own_is_right = self.player_side == "right"
+            left_src = self.warp_pitch(src, right_side=own_is_right)
+            right_src: Optional[np.ndarray] = self.warp_pitch(src, right_side=(not own_is_right))
+            explicit_right = True
+        else:
+            left_src = src
+            right_src = right_pitch_mirrored_bgr
+            explicit_right = right_pitch_mirrored_bgr is not None
+
+        cal_left = self._blend_live_bg(left_src, self._static_ref_bgr, mask_track=mask_track)
+        self.ref_bgr = cal_left
         self.ref_hsv = cv2.cvtColor(self.ref_bgr, cv2.COLOR_BGR2HSV)
         self.ref_f32 = self.ref_bgr.astype(np.int16)
         self._bg_calibrated_live = True
-        if right_pitch_mirrored_bgr is not None:
-            rp = right_pitch_mirrored_bgr
-            if rp.shape[:2] != (int(MAP_HEIGHT), int(MAP_WIDTH)):
-                rp = cv2.resize(rp, (int(MAP_WIDTH), int(MAP_HEIGHT)), interpolation=cv2.INTER_AREA)
-            self.ref_right_f32 = rp.astype(np.int16)
-            self._bg_right_calibrated_live = True
+
+        if right_src is not None and right_src.size > 0:
+            cal_right = self._blend_live_bg(right_src, self._static_ref_bgr, mask_track=mask_track)
+            self.ref_right_f32 = cal_right.astype(np.int16)
+            self._bg_right_calibrated_live = bool(explicit_right)
+        else:
+            self.ref_right_f32 = self.ref_f32.copy()
+            self._bg_right_calibrated_live = False
+        return True
 
     def warp_pitch(self, frame: np.ndarray, right_side: bool = False) -> np.ndarray:
         uv = RIGHT_PITCH_UV if right_side else LEFT_PITCH_UV
