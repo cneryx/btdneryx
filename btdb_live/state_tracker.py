@@ -41,6 +41,8 @@ KIND_DART = 0
 KIND_FARM = 1
 KIND_ACE = 2
 MAX_SEND_QUEUE = 5
+FARMER_PICKUP_RADIUS: float = 120.0
+FARMER_FOOTPRINT_RADIUS: float = 18.0
 _BLOON_NAME_TO_KIND: Dict[str, int] = {name.lower(): idx for idx, name in enumerate(BLOON_NAMES)}
 
 
@@ -258,6 +260,9 @@ class PendingExpectation:
 class LiveStateTracker:
     """Maintains match & self-tower state, reconciles with OCR HUD, builds v2 (796,) or v3 (1002,) obs & mask (63,)."""
 
+    FARMER_PICKUP_RADIUS: float = FARMER_PICKUP_RADIUS
+    FARMER_FOOTPRINT_RADIUS: float = FARMER_FOOTPRINT_RADIUS
+
     def __init__(
         self,
         specs: LiveGameSpecs,
@@ -351,6 +356,7 @@ class LiveStateTracker:
         self.sell_cd_s: float = 0.0
 
         self.towers: List[TrackedTower] = []
+        self.farmers_xyr: List[Tuple[float, float, float]] = []  # Placed Monkey Farmers (NEVER added to self.towers!)
         self.ability_order: List[str] = []  # Exact BTDB1 tray order of owned tier-4 abilities ("smfc", "gz")
         self.opp_towers: List[DetectedOppTower] = []
         # Screen-legal Priority #3 rolling event histories (exact parity with crates/btdb-sim/src/state.rs)
@@ -1279,6 +1285,224 @@ class LiveStateTracker:
                 return False
         return True
 
+    # ------------------------------------------------------------------
+    # Monkey Farmer State Tracking & Optimal Placement (Track B2)
+    # Kept strictly separate from `self.towers` so obs/masks stay 100% invariant.
+    # ------------------------------------------------------------------
+
+    def has_farmer_covering(self, x: float, y: float, margin: float = 0.0) -> bool:
+        """Return True iff any placed Monkey Farmer covers canonical `(x, y)` within `pickup_radius - margin`."""
+        px = float(x)
+        py = float(y)
+        m = float(margin)
+        for fx, fy, fr in self.farmers_xyr:
+            if math.hypot(px - float(fx), py - float(fy)) <= (float(fr) - m):
+                return True
+        return False
+
+    def register_farmer(
+        self,
+        x: float,
+        y: float,
+        pickup_radius: float = FARMER_PICKUP_RADIUS,
+    ) -> Tuple[float, float, float]:
+        """Record a placed Monkey Farmer separately from `self.towers` (zero obs/mask drift)."""
+        entry = (float(x), float(y), float(pickup_radius))
+        self.farmers_xyr.append(entry)
+        return entry
+
+    @staticmethod
+    def _min_dist_to_polylines(x: float, y: float, polylines: Sequence) -> float:
+        """Minimum Euclidean distance from `(x, y)` to any segment across `polylines`."""
+        best_d2 = float("inf")
+        for pl in polylines:
+            arr = np.asarray(pl, dtype=np.float64)
+            if arr.ndim != 2 or arr.shape[0] < 2 or arr.shape[1] < 2:
+                continue
+            a = arr[:-1, :2]
+            b = arr[1:, :2]
+            ab = b - a
+            ab_len2 = ab[:, 0] * ab[:, 0] + ab[:, 1] * ab[:, 1]
+            apx = x - a[:, 0]
+            apy = y - a[:, 1]
+            t = np.where(ab_len2 > 1e-9, (apx * ab[:, 0] + apy * ab[:, 1]) / np.maximum(ab_len2, 1e-9), 0.0)
+            t = np.clip(t, 0.0, 1.0)
+            dx = x - (a[:, 0] + t * ab[:, 0])
+            dy = y - (a[:, 1] + t * ab[:, 1])
+            d2 = float(np.min(dx * dx + dy * dy))
+            if d2 < best_d2:
+                best_d2 = d2
+        return math.sqrt(best_d2) if math.isfinite(best_d2) else float("inf")
+
+    @staticmethod
+    def _check_terrain_lut(lut: np.ndarray, x: float, y: float, radius: float) -> bool:
+        """Verify center and perimeter samples at `radius` are legal land (>0) in a 2D terrain LUT."""
+        h, w = lut.shape[:2]
+        if h <= 0 or w <= 0:
+            return False
+        sx = float(w) / float(MAP_WIDTH)
+        sy = float(h) / float(MAP_HEIGHT)
+        pts = [(x, y)] + [
+            (x + radius * math.cos(k * math.pi * 0.25), y + radius * math.sin(k * math.pi * 0.25))
+            for k in range(8)
+        ]
+        for px, py in pts:
+            ix = int(round(px * sx))
+            iy = int(round(py * sy))
+            if ix < 0 or ix >= w or iy < 0 or iy >= h:
+                return False
+            if not bool(lut[iy, ix]):
+                return False
+        return True
+
+    def find_farmer_placement_xy(
+        self,
+        farm_x: float,
+        farm_y: float,
+        map_profile=None,
+    ) -> Optional[Tuple[float, float]]:
+        """
+        Find a clean legal land spot near `(farm_x, farm_y)` for a Monkey Farmer:
+          - Searches rings at radii `38, 46, 56, 68, 82` px across 16 angles.
+          - Stays strictly inside playfield `[22..458] x [34..610]`.
+          - Clears all tracked towers (`dist >= tower_r + FARMER_FOOTPRINT_RADIUS + 4`)
+            and existing farmers (`dist >= 2*FARMER_FOOTPRINT_RADIUS + 4`).
+          - Verifies land legality via `map_profile.is_land_legal(...)` / terrain LUT if present,
+            and verifies `>= 24px` track centerline clearance (`ai_paths + sent_paths`) when no
+            explicit LUT check is available.
+          - Prefers spots closer to the centroid of nearby non-bank farms / farm zone while
+            maximizing clearance from track and towers.
+        """
+        fx0 = float(farm_x)
+        fy0 = float(farm_y)
+        mprof = map_profile if map_profile is not None else self.map_profile
+
+        is_land_fn = getattr(mprof, "is_land_legal", None) if mprof is not None else None
+        has_is_land_fn = callable(is_land_fn)
+        terrain_lut: Optional[np.ndarray] = None
+        if (not has_is_land_fn) and mprof is not None:
+            for attr in ("terrain_lut", "land_mask", "land_lut"):
+                cand_lut = getattr(mprof, attr, None)
+                if isinstance(cand_lut, np.ndarray) and cand_lut.ndim == 2:
+                    terrain_lut = cand_lut
+                    break
+        has_explicit_lut = has_is_land_fn or (terrain_lut is not None)
+
+        track_polylines: List = []
+        if mprof is not None:
+            ai_p = getattr(mprof, "ai_paths", None)
+            sent_p = getattr(mprof, "sent_paths", None)
+            if ai_p:
+                track_polylines.extend(ai_p)
+            if sent_p:
+                track_polylines.extend(sent_p)
+        if not track_polylines:
+            tpts = getattr(self.specs, "track_pts", None)
+            if tpts is not None:
+                track_polylines.append(tpts)
+
+        # Compute target centroid of nearby non-bank farms / farm zone
+        non_bank_farms = [t for t in self.towers if t.kind == KIND_FARM and not t.is_bank()]
+        cluster_farms = [
+            t for t in non_bank_farms
+            if math.hypot(t.x - fx0, t.y - fy0) <= (1.5 * FARMER_PICKUP_RADIUS)
+        ]
+        if len(cluster_farms) >= 2:
+            cent_x = sum(t.x for t in cluster_farms) / float(len(cluster_farms))
+            cent_y = sum(t.y for t in cluster_farms) / float(len(cluster_farms))
+        else:
+            zone_pts: List[Tuple[float, float]] = [(fx0, fy0)]
+            for i, (sx, sy) in enumerate(self.farm_slots):
+                if i < len(self.farm_static_ok) and not self.farm_static_ok[i]:
+                    continue
+                if math.hypot(sx - fx0, sy - fy0) <= FARMER_PICKUP_RADIUS:
+                    zone_pts.append((float(sx), float(sy)))
+            cent_x = sum(p[0] for p in zone_pts) / float(len(zone_pts))
+            cent_y = sum(p[1] for p in zone_pts) / float(len(zone_pts))
+
+        farmer_r = float(FARMER_FOOTPRINT_RADIUS)
+        min_farmer_d = 2.0 * farmer_r + 4.0
+        radii = (38.0, 46.0, 56.0, 68.0, 82.0)
+        angles = tuple((2.0 * math.pi * k) / 16.0 for k in range(16))
+
+        best_xy: Optional[Tuple[float, float]] = None
+        best_score = -1e18
+
+        for rad in radii:
+            for ang in angles:
+                cx = fx0 + rad * math.cos(ang)
+                cy = fy0 + rad * math.sin(ang)
+
+                # Playfield bounds [22..458] x [34..610]
+                if cx < 22.0 or cx > 458.0 or cy < 34.0 or cy > 610.0:
+                    continue
+
+                # Clear of all existing tracked towers
+                tower_ok = True
+                min_tower_clear = 40.0
+                for t in self.towers:
+                    req_d = float(t.footprint_radius(self.specs)) + farmer_r + 4.0
+                    d = math.hypot(cx - t.x, cy - t.y)
+                    if d < req_d:
+                        tower_ok = False
+                        break
+                    clear = d - req_d
+                    if clear < min_tower_clear:
+                        min_tower_clear = clear
+                if not tower_ok:
+                    continue
+
+                # Clear of all existing placed farmers
+                farmer_ok = True
+                for ex_fx, ex_fy, _ex_fr in self.farmers_xyr:
+                    if math.hypot(cx - float(ex_fx), cy - float(ex_fy)) < min_farmer_d:
+                        farmer_ok = False
+                        break
+                if not farmer_ok:
+                    continue
+
+                # Explicit land legality check when available
+                if has_is_land_fn:
+                    try:
+                        legal = bool(is_land_fn(cx, cy, farmer_r))
+                    except TypeError:
+                        legal = bool(is_land_fn(cx, cy))
+                    if not legal:
+                        continue
+                elif terrain_lut is not None:
+                    if not self._check_terrain_lut(terrain_lut, cx, cy, farmer_r):
+                        continue
+
+                # Track centerline distance (required >= 24px when no explicit LUT check)
+                track_dist = (
+                    self._min_dist_to_polylines(cx, cy, track_polylines)
+                    if track_polylines
+                    else float("inf")
+                )
+                if (not has_explicit_lut) and track_polylines and track_dist < 24.0:
+                    continue
+
+                covered_farms = sum(
+                    1
+                    for t in non_bank_farms
+                    if math.hypot(cx - t.x, cy - t.y) <= FARMER_PICKUP_RADIUS
+                )
+                d_centroid = math.hypot(cx - cent_x, cy - cent_y)
+                d_farm = math.hypot(cx - fx0, cy - fy0)
+                track_clear = min(track_dist, 60.0) if math.isfinite(track_dist) else 60.0
+                score = (
+                    25.0 * float(covered_farms)
+                    - 0.8 * d_centroid
+                    - 0.3 * d_farm
+                    + 0.6 * track_clear
+                    + 0.5 * min(min_tower_clear, 40.0)
+                )
+                if score > best_score:
+                    best_score = score
+                    best_xy = (float(cx), float(cy))
+
+        return best_xy
+
     def next_farm_slot(self) -> Optional[Tuple[int, float, float]]:
         r = self.specs.farm.footprint_radius
         for i, (x, y) in enumerate(self.farm_slots):
@@ -1633,7 +1857,13 @@ class LiveStateTracker:
             # Match crates/btdb-sim/src/state.rs: only long-cooldown blimps (MOAB/BFB/ZOMG, cd >= 5.0s)
             # get a per-send cooldown; eco/rush sends queue sequentially in the shared 5-slot FIFO queue!
             self.enqueue_own_send(spec, idx)
-            return {"action_id": action_id, "type": "send", "send_idx": idx, "spec": spec}
+            return {
+                "action_id": action_id,
+                "type": "send",
+                "send_idx": idx,
+                "spec": spec,
+                "round_num": int(self.round_num),
+            }
 
         if action_id in (59, 60) and self.spikes_left > 0 and self.spikes_cd_s <= 0.0:
             frac = 0.94 if action_id == 59 else 0.65

@@ -53,6 +53,7 @@ class HudReading:
     cash: Optional[float] = None
     eco: Optional[float] = None
     is_practice_mode: Optional[bool] = None
+    match_outcome: Optional[str] = None
     raw_texts: dict = field(default_factory=dict)
 
 
@@ -322,6 +323,111 @@ def _compute_rainbow_camo_features(roi_hsv: np.ndarray, roi_mask: np.ndarray) ->
     return camo_patch_frac, v_hf_std
 
 
+def _is_range_circle_shadow(
+    roi_bgr: np.ndarray,
+    ref_bgr_roi: np.ndarray,
+    mask_bool: np.ndarray,
+    med_s: float,
+    med_v: float,
+) -> bool:
+    """
+    Detect a selected tower's translucent dark-gray range circle alpha-shadow so it is
+    never misclassified as phantom Black/Lead/Green bloons.
+
+    A range circle multiplies underlying track pixels uniformly across all 3 BGR channels
+    (typically ~0.40..0.85x) with near-zero saturation shift, near-zero hue shift, and no
+    bright white specular highlight of a real monochrome bloon.
+    """
+    if med_v < 35.0 or roi_bgr.size == 0 or ref_bgr_roi.size == 0 or not bool(np.any(mask_bool)):
+        return False
+
+    cur_u8 = roi_bgr[mask_bool]
+    bg_u8 = ref_bgr_roi[mask_bool]
+    if cur_u8.size == 0:
+        return False
+
+    cur_f = cur_u8.astype(np.float32)
+    bg_f = np.maximum(bg_u8.astype(np.float32), 12.0)
+    ratios = cur_f / bg_f
+    med_rat = np.median(ratios, axis=0)
+    rb, rg, rr = float(med_rat[0]), float(med_rat[1]), float(med_rat[2])
+    r_min = min(rb, rg, rr)
+    r_max = max(rb, rg, rr)
+    spread = r_max - r_min
+
+    # Fast exit: real bloons either brighten channels (> 0.86), are ultra-dark (< 0.38),
+    # or shift color channels non-uniformly (spread > 0.14).
+    if r_min < 0.38 or r_max > 0.86 or spread > 0.14:
+        return False
+
+    cur_hsv = cv2.cvtColor(cur_u8.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    bg_hsv = cv2.cvtColor(bg_u8.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    med_bg_s = float(np.median(bg_hsv[:, 1]))
+    p95_v = float(np.percentile(cur_hsv[:, 2], 95))
+
+    # Case 1: Low-saturation / grayish track darkened by range circle (e.g. Concrete Alley, Industrial Zone)
+    if med_s < 60.0:
+        if p95_v < 185.0 and abs(med_s - med_bg_s) < 20.0:
+            return True
+        return False
+
+    # Case 2: Colored ground darkened by range circle (e.g. Offside green turf, tan sand)
+    if 0.45 <= r_min and r_max <= 0.85 and spread <= 0.12 and abs(med_s - med_bg_s) < 22.0 and p95_v < 210.0:
+        # Compute circular hue difference in standard [0, 360) degrees (OpenCV H is [0, 180))
+        cur_ang = cur_hsv[:, 0].astype(np.float32) * (2.0 * np.pi / 180.0)
+        bg_ang = bg_hsv[:, 0].astype(np.float32) * (2.0 * np.pi / 180.0)
+        cur_h_deg = (float(np.arctan2(np.mean(np.sin(cur_ang)), np.mean(np.cos(cur_ang)))) % (2.0 * np.pi)) * (
+            180.0 / np.pi
+        )
+        bg_h_deg = (float(np.arctan2(np.mean(np.sin(bg_ang)), np.mean(np.cos(bg_ang)))) % (2.0 * np.pi)) * (
+            180.0 / np.pi
+        )
+        hue_diff_deg = abs((cur_h_deg - bg_h_deg + 180.0) % 360.0 - 180.0)
+        if hue_diff_deg < 12.0:
+            return True
+
+    return False
+
+
+def _match_outcome_text(text: str) -> Optional[str]:
+    """Classify OCR text from an end-of-match modal into 'victory', 'defeat', 'match_ended', or None."""
+    if not text:
+        return None
+    raw_low = text.lower().strip()
+    if not raw_low:
+        return None
+    # Normalize common OCR digit->letter confusions (e.g. 'vict0ry', 'd3feat', 'defe4t')
+    norm = (
+        raw_low.replace("0", "o")
+        .replace("1", "i")
+        .replace("3", "e")
+        .replace("4", "a")
+        .replace("5", "s")
+    )
+    compact = re.sub(r"[^a-z]", "", norm)
+    if not compact:
+        return None
+
+    if "victory" in compact or "youwin" in compact:
+        return "victory"
+    if (
+        "defeat" in compact
+        or "defeet" in compact
+        or "dereat" in compact
+        or "deffat" in compact
+        or "youlose" in compact
+    ):
+        return "defeat"
+    if (
+        "rematch" in compact
+        or "sharereplay" in compact
+        or "reportplayer" in compact
+        or "battlearena" in compact
+    ):
+        return "match_ended"
+    return None
+
+
 def _classify_bloon_hsv(
     h_deg: float,
     s: float,
@@ -366,15 +472,15 @@ def _classify_bloon_hsv(
         if round_num < 5:
             # On R1-R4 no monochrome bloon exists (likely Spike-o-pult grey ball / dart pop flash!)
             return -1, 0.0, False
-        if v < 75.0:
-            return 5, count_est, is_camo   # Black
+        if v < 65.0:
+            return 5, count_est, is_camo   # Black (real Black bloons are very dark V < 65)
         if v > 205.0 and round_num >= 7:
             return 6, count_est, is_camo   # White
         if circ_std_rad > 0.50 and round_num >= 10:
             return 8, count_est, is_camo   # Zebra
-        if round_num >= 9:
+        if round_num >= 9 and 65.0 <= v <= 190.0:
             return 7, count_est, is_camo   # Lead (metallic grey)
-        return 5, count_est, is_camo
+        return -1, 0.0, False
 
     # Brownish / tan -> Ceramic (10, R15+, -1 buffer)
     if round_num >= 14 and 10.0 <= h_deg <= 24.0 and 70.0 <= s <= 190.0 and 110.0 <= v <= 215.0:
@@ -414,6 +520,8 @@ class OffsideVision:
         self.specs = specs
         # Recognition-only RapidOCR skips DBNet text detection -> ~25x faster (~30-90ms for all 7 HUD boxes!)
         self._ocr: Optional[RapidOCR] = RapidOCR(use_det=False, use_cls=False) if enable_ocr else None
+        # Lazy detection-enabled OCR used ONLY as a fallback on potential end-of-match modal screens
+        self._ocr_det: Optional[RapidOCR] = None
 
         # Load clean spotlight-lit 480x640 Offside reference pitch for background subtraction
         live_bg = CALIB_DIR / "offside_live_bg.png"
@@ -565,6 +673,65 @@ class OffsideVision:
             return ""
         return str(res[0][0]).strip()
 
+    def detect_match_outcome(self, frame: np.ndarray) -> Optional[str]:
+        """
+        Detect BTDB1 end-of-match screens ('victory', 'defeat', or 'match_ended'):
+          1. Fast recognition-only OCR on calibrated Victory/Defeat banner crops:
+               - Center real BTDB1 Victory/Defeat splash: (0.33, 0.40, 0.67, 0.59)
+               - Center-upper modal banners: (0.26, 0.10, 0.74, 0.36) and (0.28, 0.18, 0.72, 0.44)
+          2. Fast recognition-only OCR on Battle Arena post-match Rematch modal crops:
+               - 'REMATCH?' (0.38, 0.68, 0.62, 0.77), 'BATTLE ARENA' (0.38, 0.37, 0.62, 0.44),
+                 'SHARE REPLAY' (0.71, 0.45, 0.87, 0.56), 'REPORT PLAYER?' (0.14, 0.45, 0.28, 0.55)
+          3. Lazy detection-enabled OCR fallback on (0.24, 0.10, 0.76, 0.62) for centered/multi-line
+             modals where recognition-only crops miss smaller text.
+        """
+        if self._ocr is None or frame is None or frame.size == 0:
+            return None
+
+        # Stage 1a: Primary Victory / Defeat banner crops (real center splash + upper modal fallbacks)
+        banner_uvs = (
+            (0.33, 0.40, 0.67, 0.59),
+            (0.26, 0.10, 0.74, 0.36),
+            (0.28, 0.18, 0.72, 0.44),
+        )
+        for uv in banner_uvs:
+            txt = self._ocr_crop_text(_crop_uv(frame, uv))
+            hit = _match_outcome_text(txt)
+            if hit in ("victory", "defeat"):
+                return hit
+
+        # Stage 1b: Battle Arena post-match Rematch modal crops
+        postmatch_uvs = (
+            (0.38, 0.68, 0.62, 0.77),
+            (0.38, 0.37, 0.62, 0.44),
+            (0.71, 0.45, 0.87, 0.56),
+            (0.14, 0.45, 0.28, 0.55),
+        )
+        for uv in postmatch_uvs:
+            txt = self._ocr_crop_text(_crop_uv(frame, uv))
+            hit = _match_outcome_text(txt)
+            if hit is not None:
+                return hit
+
+        # Stage 2: Lazy det=True fallback on the combined modal region for smaller/offset text
+        if self._ocr_det is None:
+            self._ocr_det = RapidOCR(use_det=True, use_cls=False)
+        modal_crop = _crop_uv(frame, (0.24, 0.10, 0.76, 0.62))
+        if modal_crop.size == 0:
+            return None
+        res, _ = self._ocr_det(modal_crop, use_det=True, use_cls=False, use_rec=True)
+        if not res:
+            return None
+        fallback_ended = False
+        texts = [str(item[1]).strip() for item in res if len(item) >= 2 and item[1]]
+        for t in texts + [" ".join(texts)]:
+            hit = _match_outcome_text(t)
+            if hit in ("victory", "defeat"):
+                return hit
+            if hit == "match_ended":
+                fallback_ended = True
+        return "match_ended" if fallback_ended else None
+
     def read_hud(self, frame: np.ndarray, check_practice: bool = True) -> HudReading:
         out = HudReading()
         if self._ocr is None:
@@ -659,6 +826,16 @@ class OffsideVision:
         v_e = _parse_int(t_e)
         if v_e is not None and 0 <= v_e <= 50_000:
             out.eco = float(v_e)
+
+        # Only run end-of-match modal detector when normal HUD shows a potential match end
+        # (adds 0.0 ms overhead during normal live gameplay).
+        if (
+            out.cash is None
+            or out.round_num is None
+            or out.lives_p0 in (None, 0)
+            or ((not out.is_practice_mode) and out.lives_p1 in (None, 0))
+        ):
+            out.match_outcome = self.detect_match_outcome(frame)
 
         return out
 
@@ -806,12 +983,15 @@ class OffsideVision:
             return hist, detected
 
         hsv = cv2.cvtColor(pitch_bgr, cv2.COLOR_BGR2HSV)
+        ref_bgr_full = np.clip(ref_arr, 0, 255).astype(np.uint8) if right_side else self.ref_bgr
 
         # Collect candidate centroids & features
         pts: List[Tuple[float, float]] = []
         blobs: List[Tuple[float, float, int, float, float, bool]] = []
 
         def _eval_and_append_region(
+            sub_bgr: np.ndarray,
+            sub_ref_bgr: np.ndarray,
             sub_hsv: np.ndarray,
             sub_mask: np.ndarray,
             sub_diff: np.ndarray,
@@ -819,7 +999,8 @@ class OffsideVision:
             rcy: float,
             r_area: float,
         ) -> None:
-            pix = sub_hsv[sub_mask > 0]
+            mask_bool = sub_mask > 0
+            pix = sub_hsv[mask_bool]
             if len(pix) == 0:
                 return
             # Circular hue mean & dispersion (fixes Red wrap-around at H=0/179!)
@@ -832,9 +1013,13 @@ class OffsideVision:
             med_s = float(np.median(pix[:, 1]))
             med_v = float(np.median(pix[:, 2]))
 
+            # Reject selected-tower range-circle translucent dark-gray alpha-shadows
+            if _is_range_circle_shadow(sub_bgr, sub_ref_bgr, mask_bool, med_s, med_v):
+                return
+
             # Reject subtle stadium-grass lighting shifts (pure green low-diff shadow)
             if 36.0 <= mean_h <= 56.0 and 110.0 <= med_s <= 210.0 and 115.0 <= med_v <= 185.0 and r_area < 1500.0:
-                roi_diff_vals = sub_diff[sub_mask > 0]
+                roi_diff_vals = sub_diff[mask_bool]
                 if float(np.median(roi_diff_vals)) < 135.0:
                     return
 
@@ -878,6 +1063,8 @@ class OffsideVision:
             # Intersect with actual fg mask so closed-loop bloon snakes around islands/water tanks
             # never include interior background holes inside the contour mask.
             roi_mask = cv2.bitwise_and(roi_mask, fg[y : y + bh, x : x + bw])
+            roi_bgr = pitch_bgr[y : y + bh, x : x + bw]
+            roi_ref_bgr = ref_bgr_full[y : y + bh, x : x + bw]
             roi_hsv = hsv[y : y + bh, x : x + bw]
             roi_diff = diff_sum[y : y + bh, x : x + bw]
 
@@ -917,6 +1104,8 @@ class OffsideVision:
                         tcx = float(x + rx0) + float(xs.mean())
                         tcy = float(y + ry0) + float(ys.mean())
                         _eval_and_append_region(
+                            roi_bgr[ry0:ry1, rx0:rx1],
+                            roi_ref_bgr[ry0:ry1, rx0:rx1],
                             roi_hsv[ry0:ry1, rx0:rx1],
                             sub_mask,
                             roi_diff[ry0:ry1, rx0:rx1],
@@ -925,7 +1114,7 @@ class OffsideVision:
                             tile_area,
                         )
             else:
-                _eval_and_append_region(roi_hsv, roi_mask, roi_diff, cx, cy, area)
+                _eval_and_append_region(roi_bgr, roi_ref_bgr, roi_hsv, roi_mask, roi_diff, cx, cy, area)
 
         if not pts:
             return hist, detected

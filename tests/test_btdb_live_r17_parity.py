@@ -78,6 +78,7 @@ from btdb_live.executor import (
     CAMO_MOD_UV,
     PRIVATE_SEND_UI_UV,
     REGROW_MOD_UV,
+    get_send_ui_uvs,
     resolve_send_ui_page_slot,
 )
 from btdb_live.map_loader import load_map_profile
@@ -775,10 +776,11 @@ class TestBtdbLiveR17Parity(unittest.TestCase):
                 self.assertTrue(ok)
                 self.assertEqual(ex._send_page, 1, f"GroupedRainbows must switch to Page 1 (side={side})")
 
-                exp_next = rect800.uv_to_screen(*ex._ui_uv(UI_UV["send_next"], mirror_on_right=True))
-                exp_slot6 = rect800.uv_to_screen(*ex._ui_uv(PRIVATE_SEND_UI_UV[6], mirror_on_right=True))
-                camo_xy = rect800.uv_to_screen(*ex._ui_uv(CAMO_MOD_UV, mirror_on_right=True))
-                regrow_xy = rect800.uv_to_screen(*ex._ui_uv(REGROW_MOD_UV, mirror_on_right=True))
+                slots_uv, _prev_uv, next_uv, camo_uv, regrow_uv = get_send_ui_uvs(side)
+                exp_next = rect800.uv_to_screen(*next_uv)
+                exp_slot6 = rect800.uv_to_screen(*slots_uv[6])
+                camo_xy = rect800.uv_to_screen(*camo_uv)
+                regrow_xy = rect800.uv_to_screen(*regrow_uv)
 
                 self.assertEqual(
                     ex.clicks,

@@ -45,7 +45,7 @@ from .executor import KillSwitchTriggered, LiveExecutor
 from .frame_snapshotter import AsyncFrameSnapshotter, resolve_snapshot_every_s
 from .map_loader import auto_detect_map, detect_player_side, load_map_profile
 from .match_logger import DEFAULT_MATCH_LOG_DIR, MatchTelemetryLogger, _sanitize_slug, resolve_match_log_dir
-from .state_tracker import LiveStateTracker
+from .state_tracker import KIND_FARM, LiveStateTracker
 from .v5_adapter import V5LiveAgent
 from .vision import OffsideVision, build_bloon_hist, split_ai_vs_sent_bloons
 
@@ -288,6 +288,66 @@ def call_confirm_pending_placement_visual(
         return fn(left_pitch, vision.ref_f32, track_mask=vision.track_mask)
 
 
+def call_place_farmer(
+    executor: LiveExecutor,
+    rect,
+    fx: float,
+    fy: float,
+    *,
+    cap_sct=None,
+) -> bool:
+    """Signature-safe Track-B2 hook calling `executor.place_farmer(...)` if implemented."""
+    fn = getattr(executor, "place_farmer", None)
+    if not callable(fn):
+        return False
+    try:
+        params = inspect.signature(fn).parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if has_varkw or "cap_sct" in params:
+            return bool(fn(rect, float(fx), float(fy), cap_sct=cap_sct))
+        return bool(fn(rect, float(fx), float(fy)))
+    except TypeError:
+        try:
+            return bool(fn(rect, float(fx), float(fy)))
+        except TypeError:
+            return False
+
+
+def call_maybe_sweep_bananas(
+    executor: LiveExecutor,
+    rect,
+    towers,
+    now_s: float,
+    *,
+    interval_s: float = 0.75,
+    max_farms_per_tick: int = 2,
+    urgent_defense: bool = False,
+    farmers_xyr=None,
+) -> bool:
+    """Signature-safe wrapper passing `farmers_xyr` to `executor.maybe_sweep_bananas(...)` when supported."""
+    fn = executor.maybe_sweep_bananas
+    kwargs: dict = {
+        "interval_s": interval_s,
+        "max_farms_per_tick": max_farms_per_tick,
+        "urgent_defense": urgent_defense,
+    }
+    try:
+        params = inspect.signature(fn).parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if has_varkw or "farmers_xyr" in params:
+            kwargs["farmers_xyr"] = farmers_xyr
+    except (TypeError, ValueError):
+        pass
+    try:
+        return bool(fn(rect, towers, now_s, **kwargs))
+    except TypeError:
+        kwargs.pop("farmers_xyr", None)
+        return bool(fn(rect, towers, now_s, **kwargs))
+
+
+MATCH_END_OUTCOMES = ("victory", "defeat", "match_ended")
+
+
 def resolve_live_launch_config(
     args: argparse.Namespace,
     *,
@@ -409,6 +469,18 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--side", choices=["auto", "left", "right"], default="auto", help="Arena side (auto-mirrors right side!)")
     ap.add_argument("--hover-verify", action="store_true", default=True, help="Closed-loop Hover-Verify-Nudge for 1-2px live placements")
     ap.add_argument("--no-hover-verify", action="store_true", help="Disable closed-loop Hover-Verify-Nudge")
+    ap.add_argument(
+        "--use-farmer",
+        action="store_true",
+        default=False,
+        help="Auto-place Monkey Farmer near first confirmed non-bank Banana Farm (default: off)",
+    )
+    ap.add_argument(
+        "--max-farmers",
+        type=int,
+        default=2,
+        help="Maximum Monkey Farmers to auto-place per match when --use-farmer is enabled (default: 2)",
+    )
     ap.add_argument("--old-school", action="store_true", help="Old School ruleset (0 boosts, 0 spikes, 0 energy)")
     ap.add_argument("--live", action="store_true", help="Enable live mouse/hotkey control (omit for safe --dry-run)")
     ap.add_argument("--dry-run", action="store_true", help="Read-only advisor mode (prints AI actions, never clicks)")
@@ -581,10 +653,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if (v5_agent is not None and v5_agent.is_router)
         else ""
     )
+    farmer_tag = f"Farmer=ON(max={max(0, int(args.max_farmers))})" if args.use_farmer else "Farmer=OFF"
     print(
         f"[btdb_live] Arch={arch_label}{route_tag} | Policy={'ARGMAX' if deterministic else 'STOCHASTIC(T=1.0)'} | Mode={args.mode}"
         f"{' (OLD SCHOOL)' if args.old_school else ''} | Map={map_profile.slug}{'' if map_guard.map_confirmed else ' (unconfirmed: waiting for auto-detect)'} | Side={args.side} | "
-        f"HoverVerify={hover_verify} | TemporalTrack={use_temporal}({args.track_hz:.0f}Hz) | "
+        f"HoverVerify={hover_verify} | {farmer_tag} | TemporalTrack={use_temporal}({args.track_hz:.0f}Hz) | "
         f"Control={'LIVE' if not dry_run else 'DRY-RUN (no clicks)'} | "
         f"Rate={1.0/decision_dt:.2f}Hz ({decision_dt*1000.0:.0f}ms) | Kill-switch: F9 or mouse top-left corner"
     )
@@ -609,6 +682,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     exit_reason = "normal"
     side_resolved = (args.side != "auto")
     zero_lives_steps = 0
+    modal_outcome_cand: Optional[str] = None
+    modal_outcome_hits: int = 0
+    last_farmer_attempt_s: float = -1e9
     last_hud = None
     last_wall = time.perf_counter()
     last_vis_wall = last_wall
@@ -754,7 +830,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             # 1. HUD OCR (sync cash, eco, lives, round, timer, mode)
             t_ocr0 = time.perf_counter()
             rollback_note = None
-            if step_idx % max(1, args.ocr_every) == 0 or last_hud is None:
+            if step_idx % max(1, args.ocr_every) == 0 or last_hud is None or modal_outcome_hits > 0:
                 check_prac = (args.mode == "auto") or (step_idx == 0)
                 hud = vision.read_hud(frame, check_practice=check_prac)
                 if args.mode == "practice":
@@ -768,6 +844,97 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             else:
                 hud = last_hud
             ocr_ms = (time.perf_counter() - t_ocr0) * 1000.0
+
+            # 1b. Victory / Defeat / Match-Ended modal clean termination (Track B3)
+            modal_block_clicks = False
+            if not args.offline:
+                raw_outcome = getattr(hud, "match_outcome", None)
+                outcome = str(raw_outcome).strip().lower() if isinstance(raw_outcome, str) else None
+                if outcome in MATCH_END_OUTCOMES:
+                    modal_block_clicks = True
+                    if modal_outcome_cand == outcome:
+                        modal_outcome_hits += 1
+                    elif modal_outcome_cand in ("victory", "defeat") and outcome == "match_ended":
+                        # Brief Victory/Defeat banner transitioned into post-match Rematch screen:
+                        # keep the more specific outcome label and confirm cleanly on frame 2.
+                        modal_outcome_hits += 1
+                    elif modal_outcome_cand == "match_ended" and outcome in ("victory", "defeat"):
+                        modal_outcome_cand = outcome
+                        modal_outcome_hits += 1
+                    else:
+                        modal_outcome_cand = outcome
+                        modal_outcome_hits = 1
+
+                    confirmed_outcome = str(modal_outcome_cand or outcome)
+                    lives_zero = (tracker.lives_p0 <= 0) or (tracker.lives_p1 <= 0)
+                    if modal_outcome_hits >= 2 or lives_zero:
+                        if match_logger.enabled and not match_logger.header_written:
+                            map_conf = 1.0 if explicit_map else float(map_guard.detected_score)
+                            end_member = (
+                                str(v5_agent.active_member.name)
+                                if v5_agent is not None
+                                else (str(Path(router_or_ckpt_str).stem) if router_or_ckpt_str else arch_short)
+                            )
+                            lp = match_logger.write_header(
+                                router_path=router_or_ckpt_str,
+                                map_slug=map_profile.slug,
+                                map_confidence=map_conf,
+                                player_side=player_side,
+                                deterministic=deterministic,
+                                active_member=end_member,
+                                active_route=(
+                                    v5_agent.active_route_label
+                                    if (v5_agent is not None and v5_agent.is_router)
+                                    else ""
+                                ),
+                                mode=("practice" if tracker.practice_mode else "private"),
+                                control=control_label,
+                                arch=arch_short,
+                            )
+                            if lp is not None:
+                                print(f"[btdb_live] Match telemetry JSONL -> {lp}")
+                        if snapshotter.enabled and rect.is_foreground:
+                            if snapshotter.frames_dir is None:
+                                if match_logger.file_path is not None:
+                                    snapshotter.set_frames_dir(
+                                        match_logger.file_path.parent / f"{match_logger.file_path.stem}_frames"
+                                    )
+                                elif not match_logger.enabled:
+                                    ts_s = run_utc_start.strftime("%Y%m%dT%H%M%SZ")
+                                    base_dir = match_log_dir if match_log_dir is not None else DEFAULT_MATCH_LOG_DIR
+                                    mslug = _sanitize_slug(map_profile.slug, "unknown")
+                                    pside = _sanitize_slug(player_side, "left")
+                                    snapshotter.set_frames_dir(base_dir / f"match_{ts_s}_{mslug}_{pside}_frames")
+                            capture_exit_fn = getattr(snapshotter, "capture_exit", None)
+                            if callable(capture_exit_fn):
+                                try:
+                                    capture_exit_fn(
+                                        frame,
+                                        tick_idx=step_idx,
+                                        elapsed_s=tracker.time_s,
+                                        round_num=tracker.round_num,
+                                        reason=confirmed_outcome,
+                                    )
+                                except TypeError:
+                                    capture_exit_fn(frame)
+                            else:
+                                snapshotter.maybe_capture(
+                                    frame,
+                                    tick_idx=step_idx,
+                                    elapsed_s=tracker.time_s,
+                                    round_num=tracker.round_num,
+                                    lives_p0=tracker.lives_p0,
+                                    force_reason=confirmed_outcome,
+                                )
+                        exit_reason = confirmed_outcome
+                        print(
+                            f"[btdb_live] Match ended cleanly ({confirmed_outcome.upper()} modal detected at "
+                            f"R{tracker.round_num} T={tracker.time_s:.1f}s, L={tracker.lives_p0}v{tracker.lives_p1})."
+                        )
+                        break
+                else:
+                    modal_outcome_cand = None
+                    modal_outcome_hits = 0
 
             # 2. Own-pitch Bloon Track Histogram (auto-mirrors right side into canonical left-facing 480x640!)
             t_vis0 = time.perf_counter()
@@ -794,10 +961,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             )
             if vis_note:
                 print(f"  [reconcile] {vis_note}")
-            excl = [
-                (t.x, t.y, max(28.0, t.footprint_radius(specs) + 18.0))
-                for t in tracker.towers
-            ] + [(sx, sy, 26.0) for (sx, sy, _r) in tracker.spike_piles_xyr]
+            excl = (
+                [
+                    (t.x, t.y, max(28.0, t.footprint_radius(specs) + 18.0))
+                    for t in tracker.towers
+                ]
+                + [(sx, sy, 26.0) for (sx, sy, _r) in tracker.spike_piles_xyr]
+                + [(fx, fy, 26.0) for (fx, fy, _fr) in tracker.farmers_xyr]
+            )
             round_elapsed = max(0.0, tracker.time_s - tracker.round_start_time_s)
             now_vis = time.perf_counter()
             vis_dt = decision_dt if args.offline else min(1.0, max(0.01, now_vis - last_vis_wall))
@@ -908,10 +1079,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 nn_ms = (time.perf_counter() - t_nn0) * 1000.0
 
                 is_active_action = is_awake_tick and (decoded.act_type not in (0, 1, 2))
-                if is_active_action and map_guard.allow_live_clicks and rect.is_foreground:
+                if is_active_action and map_guard.allow_live_clicks and rect.is_foreground and (not modal_block_clicks):
                     active_exec_attempted = True
                     t_ex0 = time.perf_counter()
                     plan = v5_agent.apply_decoded_action(decoded, tracker, map_profile=map_profile)
+                    if plan.get("type") == "send":
+                        plan.setdefault("round_num", int(tracker.round_num))
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
                     exec_ms = (time.perf_counter() - t_ex0) * 1000.0
                     hover_nudged = bool(plan.get("hover_nudged", False))
@@ -939,10 +1112,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 active_member_name = str(Path(router_or_ckpt_str).stem) if router_or_ckpt_str else arch_short
 
                 # 6. Execute action (or log in dry-run)
-                if action_id != 0 and map_guard.allow_live_clicks and rect.is_foreground:
+                if action_id != 0 and map_guard.allow_live_clicks and rect.is_foreground and (not modal_block_clicks):
                     active_exec_attempted = True
                     t_ex0 = time.perf_counter()
                     plan = tracker.apply_action_optimistic(action_id)
+                    if plan.get("type") == "send":
+                        plan.setdefault("round_num", int(tracker.round_num))
                     did_exec = executor.execute_plan(plan, rect, cap_sct=getattr(source, "_sct", None))
                     exec_ms = (time.perf_counter() - t_ex0) * 1000.0
                     hover_nudged = bool(plan.get("hover_nudged", False))
@@ -1021,19 +1196,56 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     is_active_action=bool(active_exec_attempted),
                 )
 
-            if map_guard.allow_live_clicks and rect.is_foreground:
+            # 6b. Auto-place Monkey Farmer near confirmed/settled uncovered non-bank Banana Farm (Track B2)
+            max_farmers = max(0, int(args.max_farmers))
+            if (
+                args.use_farmer
+                and map_guard.allow_live_clicks
+                and rect.is_foreground
+                and (not modal_block_clicks)
+                and len(tracker.farmers_xyr) < max_farmers
+            ):
+                if tracker.time_s < last_farmer_attempt_s:
+                    last_farmer_attempt_s = -1e9
+                if (tracker.time_s - last_farmer_attempt_s) >= 3.0:
+                    target_farm = None
+                    for t in tracker.towers:
+                        if t.kind != KIND_FARM or t.is_bank():
+                            continue
+                        is_confirmed = bool(getattr(t, "cash_confirmed", False))
+                        is_settled = (tracker._pending is None) and ((tracker.time_s - float(t.placed_time)) >= 1.0)
+                        if (is_confirmed or is_settled) and (not tracker.has_farmer_covering(t.x, t.y)):
+                            target_farm = t
+                            break
+                    if target_farm is not None:
+                        xy = tracker.find_farmer_placement_xy(target_farm.x, target_farm.y, map_profile=map_profile)
+                        if xy is not None:
+                            last_farmer_attempt_s = tracker.time_s
+                            fx, fy = xy
+                            if call_place_farmer(executor, rect, fx, fy, cap_sct=getattr(source, "_sct", None)):
+                                tracker.register_farmer(fx, fy)
+                                excl.append((fx, fy, 26.0))
+                                farm_slot_lbl = target_farm.obs_slot if target_farm.obs_slot >= 0 else target_farm.tower_id
+                                print(
+                                    f"[btdb_live] Placed Monkey Farmer #{len(tracker.farmers_xyr)} "
+                                    f"at ({fx:.1f}, {fy:.1f}) covering Farm s{farm_slot_lbl}"
+                                )
+
+            if map_guard.allow_live_clicks and rect.is_foreground and (not modal_block_clicks):
                 urgent_defense = bool(
                     did_exec
                     or len(self_sent_bloons) > 0
                     or any(b.track_frac >= 0.65 for b in bloons_p0)
                 )
-                executor.maybe_sweep_bananas(
+                call_maybe_sweep_bananas(
+                    executor,
                     rect,
                     tracker.towers,
                     time.perf_counter(),
                     interval_s=0.75,
                     max_farms_per_tick=2,
                     urgent_defense=urgent_defense,
+                    farmers_xyr=tracker.farmers_xyr,
                 )
 
             # Save annotated debug overlay if requested

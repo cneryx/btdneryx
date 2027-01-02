@@ -150,34 +150,66 @@ HUD_UV_RIGHT_LIVES: Dict[str, Tuple[float, float, float, float]] = {
 }
 
 # Clickable UI button centers in normalized client UV coordinates (u, v)
-# Verified directly on live 16:9 BTDB1 client captures (logs/live_practice_overlay.png & live_practice_v2_overlay.png)
+# Verified directly on live 16:9 BTDB1 client captures:
+#   - Left 3-tower:  `logs/private_live_overlay.png`, `logs/match5_start.png`
+#   - Left 4-tower:  `logs/live_dryrun_overlay.png`
+#   - Right 3-tower: `logs/private_live_frame.png`
+#   - Right 4-tower: `logs/live_matches/.../t0045_r03_0027s_round.jpg`, `t0881_r22_0447s_round.jpg`
+#   - Tower panel:   `logs/live_practice_overlay.png` (Left) & `t0320_r11_0199s_round.jpg` (Right)
 UI_UV: Dict[str, Tuple[float, float]] = {
-    # Bottom-left tower slots (DFA must be equipped in slots 1, 2, 3!)
-    "tower_dart": (0.216, 0.870),
-    "tower_farm": (0.273, 0.870),
-    "tower_ace": (0.333, 0.870),
+    # Bottom-left tower slots — Left side 4-tower layout (cols 0..3 left-to-right: Dart, Farm, Ace, Bonus)
+    "tower_dart": (0.2172, 0.8772),
+    "tower_farm": (0.2756, 0.8772),
+    "tower_ace": (0.3341, 0.8772),
+    # Bottom-right tower slots — Right side 4-tower layout (rigid +0.4342 translation, cols 0..3 left-to-right)
+    "tower_dart_right": (0.6513, 0.8772),
+    "tower_farm_right": (0.7099, 0.8772),
+    "tower_ace_right": (0.7686, 0.8772),
     # Top-center boost circles
     "tower_boost": (0.448, 0.080),
     "bloon_boost": (0.498, 0.125),
     "spikes": (0.548, 0.080),
-    # Activated abilities row (4-tower Practice/Classic layout)
-    "ability_0": (0.216, 0.960),
-    "ability_1": (0.273, 0.960),
-    "ability_2": (0.333, 0.960),
-    "ability_3": (0.390, 0.960),
-    # Old School 3-tower layout (verified from logs/oldschool_bottom_left.png: SMFC under Dart, Farmer under Farm, GZ under Ace)
-    "ability_smfc_os": (0.275, 0.955),
-    "ability_gz_os": (0.391, 0.955),
-    # Private Battle Bloon Send bar page arrows
-    "send_prev": (0.578, 0.912),
-    "send_next": (0.798, 0.912),
-    # Selected-tower bottom panel buttons (verified directly from logs/live_practice_overlay.png)
+    # Activated abilities row — Left side (4-tower layout, cols 0..3 left-to-right)
+    "ability_0": (0.2172, 0.9650),
+    "ability_1": (0.2756, 0.9650),
+    "ability_2": (0.3341, 0.9650),
+    "ability_3": (0.3928, 0.9650),
+    # Activated abilities row — Right side (4-tower layout, rigid +0.4342 shift, cols 0..3 left-to-right — NEVER mirrored!)
+    "ability_0_right": (0.6513, 0.9669),
+    "ability_1_right": (0.7099, 0.9669),
+    "ability_2_right": (0.7686, 0.9669),
+    "ability_3_right": (0.8271, 0.9669),
+    # Old School 3-tower layout (SMFC under Dart = col 0, Farmer under Farm = col 1, GZ under Ace = col 2,
+    # left-to-right on BOTH sides!)
+    "ability_smfc_os": (0.2756, 0.9650),
+    "ability_gz_os": (0.3928, 0.9650),
+    "ability_smfc_os_right": (0.7091, 0.9650),
+    "ability_gz_os_right": (0.8266, 0.9650),
+    # Monkey Farmer icon directly under Banana Farm (col 1): default 4-tower & 3-tower Old School
+    "farmer_left": (0.2756, 0.9650),
+    "farmer_right": (0.7099, 0.9669),
+    "farmer_left_os": (0.3342, 0.9650),
+    "farmer_right_os": (0.7678, 0.9650),
+    # Private Battle Bloon Send bar page arrows — Left side (`logs/private_live_overlay.png`)
+    "send_prev": (0.5797, 0.9194),
+    "send_next": (0.7997, 0.9183),
+    # Private Battle Bloon Send bar page arrows — Right side (`logs/private_live_frame.png` & `t0045`):
+    # Rigidly translated left by -0.4336 preserving left-to-right order (NEVER mirrored 1.0 - u!).
+    "send_prev_right": (0.1461, 0.9195),
+    "send_next_right": (0.3664, 0.9190),
+    # Selected-tower bottom panel buttons (identical non-mirrored layout on BOTH Left & Right sides,
+    # verified from logs/live_practice_overlay.png Left & t0320_r11_0199s_round.jpg Right)
     "panel_upg_p1": (0.672, 0.915),
     "panel_upg_p2": (0.825, 0.915),
     "panel_sell": (0.362, 0.905),
     "panel_target": (0.315, 0.960),
-    # Safe neutral click point on center stone wall ABOVE the Private Battle '...' emote bubble (0.500, 0.500)!
+    # Safe neutral click point on center stone wall ABOVE the Private Battle '...' emote bubble (0.500, 0.500)
+    # (kept for backward compatibility & right-click cancellation of held placement cursors).
     "neutral_wall": (0.500, 0.280),
+    # Real tower-panel deselect points inside the OPPONENT's half-pitch (zero own selectable towers,
+    # well below top lives HUD v=0.044 and clear of center divider, boosts, emote bubble, & Quit).
+    "deselect_on_left": (0.800, 0.160),
+    "deselect_on_right": (0.200, 0.160),
 }
 
 # BTDB1 Steam default keyboard shortcuts (Win32 virtual-key codes)

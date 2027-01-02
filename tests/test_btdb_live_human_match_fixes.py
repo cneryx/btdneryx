@@ -64,6 +64,8 @@ from btdb_live.executor import (
     CAMO_MOD_UV,
     PRIVATE_SEND_UI_UV,
     REGROW_MOD_UV,
+    get_ability_uv,
+    get_send_ui_uvs,
     resolve_send_ui_page_slot,
     resolve_send_ui_spec,
 )
@@ -278,11 +280,11 @@ class TestBtdbLiveHumanMatchFixes(unittest.TestCase):
             tracker.apply_action_optimistic(29)
             self.assertEqual(tracker.ability_order, ["gz", "smfc"])
 
-            # Case D: Clean single-click fallback to ability_0 when executor has no ability_order
+            # Case D: Clean single-click fallback to right-side ability_0 (translated, NOT mirrored!) when executor has no ability_order
             ex_fb = RecordingExecutor(player_side="right")
             ex_fb.execute_plan({"type": "ability_gz"}, rect)
-            u_m, v_m = ex_fb._ui_uv(UI_UV["ability_0"], mirror_on_right=True)
-            self.assertEqual(ex_fb.clicks, [(*rect.uv_to_screen(u_m, v_m), False)])
+            u_r, v_r = get_ability_uv(0, player_side="right", old_school=False, ability_name="gz")
+            self.assertEqual(ex_fb.clicks, [(*rect.uv_to_screen(u_r, v_r), False)])
         finally:
             executor_mod.time.sleep = orig_sleep
 
@@ -327,10 +329,10 @@ class TestBtdbLiveHumanMatchFixes(unittest.TestCase):
         try:
             for side in ("left", "right"):
                 ex = RecordingExecutor(player_side=side)
+                slots_uv, _prev_uv, _next_uv, camo_uv, regrow_uv = get_send_ui_uvs(side)
 
                 def _click_for(uv):
-                    u, v = ex._ui_uv(uv, mirror_on_right=True)
-                    return (*rect.uv_to_screen(u, v), False)
+                    return (*rect.uv_to_screen(*uv), False)
 
                 for idx, exp_name, exp_page, exp_slot, exp_camo, exp_regrow in expected_table:
                     spec = self.specs.all_sends[idx]
@@ -348,14 +350,14 @@ class TestBtdbLiveHumanMatchFixes(unittest.TestCase):
 
                     expected_clicks = []
                     if exp_camo:
-                        expected_clicks.append(_click_for(CAMO_MOD_UV))
+                        expected_clicks.append(_click_for(camo_uv))
                     if exp_regrow:
-                        expected_clicks.append(_click_for(REGROW_MOD_UV))
-                    expected_clicks.append(_click_for(PRIVATE_SEND_UI_UV[exp_slot]))
+                        expected_clicks.append(_click_for(regrow_uv))
+                    expected_clicks.append(_click_for(slots_uv[exp_slot]))
                     if exp_camo:
-                        expected_clicks.append(_click_for(CAMO_MOD_UV))
+                        expected_clicks.append(_click_for(camo_uv))
                     if exp_regrow:
-                        expected_clicks.append(_click_for(REGROW_MOD_UV))
+                        expected_clicks.append(_click_for(regrow_uv))
                     self.assertEqual(
                         ex.clicks,
                         expected_clicks,
@@ -393,18 +395,18 @@ class TestBtdbLiveHumanMatchFixes(unittest.TestCase):
         orig_sleep = executor_mod.time.sleep
         executor_mod.time.sleep = lambda _s: None
         try:
-            # 4b. Right-side CollectBank mirrors UI_UV["panel_upg_p2"]
+            # 4b. Selected-tower CollectBank button stays at UI_UV["panel_upg_p2"] (bottom-right) on BOTH sides,
+            # while the tower click is on each player's own pitch and _deselect clicks the opponent's pitch.
             ex_l = RecordingExecutor(player_side="left")
             ex_r = RecordingExecutor(player_side="right")
             bank_plan = {"type": "collect_bank", "x": 144.0, "y": 82.0, "tower_id": 1}
             self.assertTrue(ex_l.execute_plan(bank_plan, rect))
             self.assertTrue(ex_r.execute_plan(bank_plan, rect))
-            left_btn = rect.uv_to_screen(*UI_UV["panel_upg_p2"])
-            right_btn = rect.uv_to_screen(1.0 - UI_UV["panel_upg_p2"][0], UI_UV["panel_upg_p2"][1])
-            self.assertEqual(ex_l.clicks[1][:2], left_btn)
-            self.assertEqual(ex_r.clicks[1][:2], right_btn)
-            self.assertNotEqual(left_btn[0], right_btn[0])
-            self.assertTrue(0 <= right_btn[0] <= 800 and 0 <= right_btn[1] <= 600)
+            panel_btn = rect.uv_to_screen(*UI_UV["panel_upg_p2"])
+            self.assertEqual(ex_l.clicks[1][:2], panel_btn)
+            self.assertEqual(ex_r.clicks[1][:2], panel_btn)
+            self.assertNotEqual(ex_l.clicks[0][:2], ex_r.clicks[0][:2])
+            self.assertTrue(0 <= panel_btn[0] <= 800 and 0 <= panel_btn[1] <= 600)
 
             # 4c. Non-blocking staggered banana sweep: <=2 farms/tick, urgent_defense skip, ±34px BRF radius
             farms = [

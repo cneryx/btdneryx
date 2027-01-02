@@ -61,6 +61,7 @@ from btdb_live.executor import (
     CAMO_MOD_UV,
     PRIVATE_SEND_UI_UV,
     REGROW_MOD_UV,
+    get_send_ui_uvs,
     resolve_send_ui_page_slot,
 )
 from btdb_live.state_tracker import LiveStateTracker
@@ -265,10 +266,10 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
         try:
             for side in ("left", "right"):
                 ex = RecordingExecutor(player_side=side)
+                slots_uv, prev_uv, next_uv, camo_uv, regrow_uv = get_send_ui_uvs(side)
 
                 def _expected_click(uv: tuple[float, float]) -> tuple[int, int, bool]:
-                    u, v = (1.0 - uv[0], uv[1]) if side == "right" else uv
-                    sx, sy = rect.uv_to_screen(u, v)
+                    sx, sy = rect.uv_to_screen(*uv)
                     return (sx, sy, False)
 
                 # 1. From Page 0 -> GroupedRainbows (send_idx=23): Page 0->1 + Slot 6, NO modifiers
@@ -280,12 +281,12 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                 self.assertEqual(
                     ex.clicks,
                     [
-                        _expected_click(UI_UV["send_next"]),
-                        _expected_click(PRIVATE_SEND_UI_UV[6]),
+                        _expected_click(next_uv),
+                        _expected_click(slots_uv[6]),
                     ],
                 )
-                self.assertNotIn(_expected_click(CAMO_MOD_UV), ex.clicks)
-                self.assertNotIn(_expected_click(REGROW_MOD_UV), ex.clicks)
+                self.assertNotIn(_expected_click(camo_uv), ex.clicks)
+                self.assertNotIn(_expected_click(regrow_uv), ex.clicks)
 
                 # 2. Already on Page 1 -> RegrowRainbows (send_idx=14): Regrow ON, Slot 6, Regrow OFF
                 ex.clear_events()
@@ -295,12 +296,12 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                 self.assertEqual(
                     ex.clicks,
                     [
-                        _expected_click(REGROW_MOD_UV),
-                        _expected_click(PRIVATE_SEND_UI_UV[6]),
-                        _expected_click(REGROW_MOD_UV),
+                        _expected_click(regrow_uv),
+                        _expected_click(slots_uv[6]),
+                        _expected_click(regrow_uv),
                     ],
                 )
-                self.assertNotIn(_expected_click(CAMO_MOD_UV), ex.clicks)
+                self.assertNotIn(_expected_click(camo_uv), ex.clicks)
 
                 # 3. Already on Page 1 -> CamoRegrowRainbows (send_idx=15): Camo+Regrow ON, Slot 6 (Rainbows), OFF
                 ex.clear_events()
@@ -310,11 +311,11 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                 self.assertEqual(
                     ex.clicks,
                     [
-                        _expected_click(CAMO_MOD_UV),
-                        _expected_click(REGROW_MOD_UV),
-                        _expected_click(PRIVATE_SEND_UI_UV[6]),
-                        _expected_click(CAMO_MOD_UV),
-                        _expected_click(REGROW_MOD_UV),
+                        _expected_click(camo_uv),
+                        _expected_click(regrow_uv),
+                        _expected_click(slots_uv[6]),
+                        _expected_click(camo_uv),
+                        _expected_click(regrow_uv),
                     ],
                 )
 
@@ -327,8 +328,8 @@ class TestBtdbLive66MapReadiness(unittest.TestCase):
                 self.assertEqual(
                     ex.clicks,
                     [
-                        _expected_click(UI_UV["send_prev"]),
-                        _expected_click(PRIVATE_SEND_UI_UV[6]),
+                        _expected_click(prev_uv),
+                        _expected_click(slots_uv[6]),
                     ],
                 )
 

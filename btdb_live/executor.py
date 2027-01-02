@@ -99,18 +99,109 @@ class _INPUT(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("union", _INPUT_UNION)]
 
 
-# Exact Private Battle (Host = Left Side) bottom-right Bloon Send bar layout,
-# verified pixel-by-pixel from live host capture `logs/private_live_overlay.png`:
-# Cols 0..3 at u = 0.618, 0.665, 0.712, 0.760 | Top row v = 0.875, Bottom row v = 0.950
+# Exact Private Battle (Left Side) bottom-right Bloon Send bar layout,
+# verified pixel-by-pixel from live host capture `logs/private_live_overlay.png` (1600x900):
+# Cols 0..3 left-to-right at u = 0.618, 0.665, 0.712, 0.760 | Top row v = 0.880, Bottom row v = 0.955
 # Camo & Regen toggles sit to the RIGHT of the send bar at u = 0.838.
 PRIVATE_SEND_UI_UV: List[Tuple[float, float]] = [
-    (0.618, 0.875), (0.618, 0.950),  # Col 0: Top=GroupedReds,   Bottom=SpacedBlues
-    (0.665, 0.875), (0.665, 0.950),  # Col 1: Top=GroupedBlues,  Bottom=SpacedPinks
-    (0.712, 0.875), (0.712, 0.950),  # Col 2: Top=GroupedGreens, Bottom=SpacedBlacks
-    (0.760, 0.875), (0.760, 0.950),  # Col 3: Top=GroupedYellows, Bottom=SpacedWhites
+    (0.618, 0.880), (0.618, 0.955),  # Col 0: Top=GroupedReds,    Bottom=SpacedBlues
+    (0.665, 0.880), (0.665, 0.955),  # Col 1: Top=GroupedBlues,   Bottom=SpacedPinks
+    (0.712, 0.880), (0.712, 0.955),  # Col 2: Top=GroupedGreens,  Bottom=SpacedBlacks
+    (0.760, 0.880), (0.760, 0.955),  # Col 3: Top=GroupedYellows, Bottom=SpacedWhites
 ]
-CAMO_MOD_UV = (0.838, 0.875)
-REGROW_MOD_UV = (0.838, 0.950)
+CAMO_MOD_UV: Tuple[float, float] = (0.838, 0.880)
+REGROW_MOD_UV: Tuple[float, float] = (0.838, 0.955)
+
+# Exact Private Battle (Right Side) bottom-left Bloon Send bar layout,
+# verified pixel-by-pixel from `logs/private_live_frame.png` (1600x900) & `t0045`/`t0881` (2498x1405):
+# The Right-side send bar is NOT mirrored (`1.0 - u` is backwards — it clicked Camo when clicking
+# `send_prev` and reversed cols 0..3!). It is rigidly translated left by `-0.4336`, preserving
+# exact left-to-right order:
+# Cols 0..3 left-to-right at u = 0.1852, 0.2340, 0.2828, 0.3317 | Top row v = 0.885, Bottom row v = 0.958
+# Camo & Regen toggles sit to the RIGHT of the send bar at u = 0.4077.
+PRIVATE_SEND_UI_UV_RIGHT: List[Tuple[float, float]] = [
+    (0.1852, 0.885), (0.1852, 0.958),  # Col 0: Top=GroupedReds,    Bottom=SpacedBlues
+    (0.2340, 0.885), (0.2340, 0.958),  # Col 1: Top=GroupedBlues,   Bottom=SpacedPinks
+    (0.2828, 0.885), (0.2828, 0.958),  # Col 2: Top=GroupedGreens,  Bottom=SpacedBlacks
+    (0.3317, 0.885), (0.3317, 0.958),  # Col 3: Top=GroupedYellows, Bottom=SpacedWhites
+]
+CAMO_MOD_UV_RIGHT: Tuple[float, float] = (0.4077, 0.885)
+REGROW_MOD_UV_RIGHT: Tuple[float, float] = (0.4077, 0.958)
+
+# Distinct internal kind id for Monkey Farmer hover-verify nudge cache (never collides with Dart/Farm/Ace 0..2)
+_KIND_FARMER_CACHE: int = 3
+
+
+def get_send_ui_uvs(
+    player_side: str,
+) -> Tuple[
+    List[Tuple[float, float]],
+    Tuple[float, float],
+    Tuple[float, float],
+    Tuple[float, float],
+    Tuple[float, float],
+]:
+    """
+    Return side-aware `(slots_uv, prev_uv, next_uv, camo_uv, regrow_uv)` for the Bloon Send bar.
+    Right side uses the exact rigidly translated left-to-right coordinates (never `1.0 - u` mirroring).
+    """
+    if player_side == "right":
+        return (
+            PRIVATE_SEND_UI_UV_RIGHT,
+            UI_UV["send_prev_right"],
+            UI_UV["send_next_right"],
+            CAMO_MOD_UV_RIGHT,
+            REGROW_MOD_UV_RIGHT,
+        )
+    return (
+        PRIVATE_SEND_UI_UV,
+        UI_UV["send_prev"],
+        UI_UV["send_next"],
+        CAMO_MOD_UV,
+        REGROW_MOD_UV,
+    )
+
+
+def get_deselect_uv(player_side: str) -> Tuple[float, float]:
+    """Return safe opponent-half canvas UV that reliably dismisses any selected-tower panel."""
+    return UI_UV["deselect_on_right"] if player_side == "right" else UI_UV["deselect_on_left"]
+
+
+def get_ability_uv(
+    slot_idx: int,
+    player_side: str = "left",
+    old_school: bool = False,
+    ability_name: Optional[str] = None,
+) -> Tuple[float, float]:
+    """
+    Return exact side-aware UV for an activated ability button (strictly left-to-right on BOTH sides).
+    When `old_school=True` (3-tower layout), `ability_name='smfc'` uses the Dart slot (col 0) and
+    `ability_name='gz'` uses the Ace slot (col 2), skipping Monkey Farmer under Farm (col 1).
+    """
+    is_right = player_side == "right"
+    if old_school and ability_name in ("smfc", "gz"):
+        if ability_name == "smfc":
+            return UI_UV["ability_smfc_os_right"] if is_right else UI_UV["ability_smfc_os"]
+        return UI_UV["ability_gz_os_right"] if is_right else UI_UV["ability_gz_os"]
+    idx = max(0, min(3, int(slot_idx)))
+    return UI_UV[f"ability_{idx}_right"] if is_right else UI_UV[f"ability_{idx}"]
+
+
+def get_farmer_uv(
+    player_side: str = "left",
+    old_school: bool = False,
+    num_towers: Optional[int] = None,
+) -> Tuple[float, float]:
+    """
+    Return exact side-aware UV for the Monkey Farmer button (directly under Banana Farm = col 1).
+    Supports both 4-tower (default Battle Arena / Private) and 3-tower (`old_school=True` or `num_towers=3`).
+    """
+    is_right = player_side == "right"
+    use_3tower = (num_towers == 3) if num_towers is not None else bool(old_school)
+    if use_3tower:
+        return UI_UV["farmer_right_os"] if is_right else UI_UV["farmer_left_os"]
+    return UI_UV["farmer_right"] if is_right else UI_UV["farmer_left"]
+
 
 # Special-case live BTDB1 Private Battle send-bar page/slot overrides for modifier variants and
 # sends appended after index 22 (keeping checkpoint send indices 0..23 invariant):
@@ -124,8 +215,15 @@ SEND_UI_PAGE_SLOT_OVERRIDES: Dict[int, Tuple[int, int]] = {
 }
 
 
-def resolve_send_ui_page_slot(send_idx: int) -> Tuple[int, int]:
-    """Return `(target_page, slot_idx)` in the BTDB1 Private Battle send bar for `send_idx` (0..23)."""
+def resolve_send_ui_page_slot(send_idx: int, round_num: Optional[int] = None) -> Tuple[int, int]:
+    """
+    Return `(target_page, slot_idx)` in the BTDB1 Private Battle send bar for `send_idx` (0..23).
+
+    Visually verified on live R22 captures (`t0881_r22_0447s_round.jpg`): BTDB1 Steam Assault Mode
+    keeps fixed static Page 0/1/2 button positions across all rounds (early bloons do NOT disappear
+    or shift columns left). `round_num` is accepted optionally for forward compatibility.
+    """
+    _ = round_num
     idx = int(send_idx)
     if idx in SEND_UI_PAGE_SLOT_OVERRIDES:
         return SEND_UI_PAGE_SLOT_OVERRIDES[idx]
@@ -133,10 +231,14 @@ def resolve_send_ui_page_slot(send_idx: int) -> Tuple[int, int]:
     return min(2, idx // n_slots), idx % n_slots
 
 
-def resolve_send_ui_spec(send_idx: int, specs: LiveGameSpecs) -> Tuple[int, int, bool, bool]:
+def resolve_send_ui_spec(
+    send_idx: int,
+    specs: LiveGameSpecs,
+    round_num: Optional[int] = None,
+) -> Tuple[int, int, bool, bool]:
     """Return `(page, slot, camo, regrow)` for `send_idx` (0..23) using `specs.all_sends`."""
     idx = int(send_idx)
-    page, slot = resolve_send_ui_page_slot(idx)
+    page, slot = resolve_send_ui_page_slot(idx, round_num=round_num)
     all_sends = getattr(specs, "all_sends", specs.sends)
     spec = all_sends[idx]
     return page, slot, bool(spec.camo), bool(spec.regrow)
@@ -240,6 +342,7 @@ class LiveExecutor:
         self._last_banana_sweep_t: float = 0.0
         self._banana_sweep_cursor: int = 0
         self._send_page: int = 0
+        self._tower_panel_open: bool = False
         self.ability_order: List[str] = []
         self._killed: bool = False
         # Per-map, per-spot cached (dx, dy) canonical nudge learned automatically from Hover-Verify-Nudge
@@ -399,9 +502,10 @@ class LiveExecutor:
         self._click(sx, sy)
 
     def _deselect(self, rect: ClientRect) -> None:
-        # Pressing Esc in BTDB1 Steam clears placement cursor without opening pause if a tower is held;
-        # clicking neutral center wall cleanly deselects any selected tower panel.
-        self._click_uv(rect, UI_UV["neutral_wall"])
+        # Click inside the opponent's half-pitch (zero own selectable towers, well clear of HUD,
+        # boosts, emote bubble, and Quit) — reliably dismisses any open selected-tower panel.
+        self._click_uv(rect, get_deselect_uv(self.player_side))
+        self._tower_panel_open = False
 
     def _hover_verify_and_nudge(
         self,
@@ -516,8 +620,18 @@ class LiveExecutor:
             self._deselect(rect)
             return True
 
+        if ptype == "place_farmer":
+            return self.place_farmer(
+                rect,
+                float(plan["x"]),
+                float(plan["y"]),
+                cap_sct=cap_sct,
+                num_towers=plan.get("num_towers"),
+            )
+
         if ptype == "upgrade":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
+            self._tower_panel_open = True
             time.sleep(PANEL_SELECT_SETTLE_S)
             vk = VK_CODES["comma"] if int(plan["path"]) == 0 else VK_CODES["period"]
             self._send_key(vk)
@@ -529,6 +643,7 @@ class LiveExecutor:
 
         if ptype == "sell":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
+            self._tower_panel_open = True
             time.sleep(PANEL_SELECT_SETTLE_S)
             self._send_key(VK_CODES["backspace"])
             self._deselect(rect)
@@ -536,13 +651,16 @@ class LiveExecutor:
 
         if ptype == "collect_bank":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
+            self._tower_panel_open = True
             time.sleep(PANEL_SELECT_SETTLE_S)
-            self._click_uv(rect, UI_UV["panel_upg_p2"], mirror_on_right=True)
+            # Selected-tower upgrade/collect panel is NOT mirrored on Right side (stays on bottom-right!)
+            self._click_uv(rect, UI_UV["panel_upg_p2"])
             self._deselect(rect)
             return True
 
         if ptype == "cycle_ace":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
+            self._tower_panel_open = True
             time.sleep(PANEL_SELECT_SETTLE_S)
             for _ in range(int(plan.get("tabs", 1))):
                 self._send_key(VK_CODES["tab"])
@@ -551,6 +669,7 @@ class LiveExecutor:
 
         if ptype == "toggle_target":
             self._click_offside(rect, float(plan["x"]), float(plan["y"]))
+            self._tower_panel_open = True
             time.sleep(PANEL_SELECT_SETTLE_S)
             for _ in range(int(plan.get("tabs", 1))):
                 self._send_key(VK_CODES["tab"])
@@ -558,20 +677,29 @@ class LiveExecutor:
             return True
 
         if ptype == "ability_smfc":
-            if self.old_school:
-                self._click_uv(rect, UI_UV["ability_smfc_os"], mirror_on_right=True)
-            else:
-                slot_idx = self.resolve_ability_slot("smfc", plan)
-                self._click_uv(rect, UI_UV[f"ability_{slot_idx}"], mirror_on_right=True)
+            if self._tower_panel_open:
+                self._deselect(rect)
+            slot_idx = 0 if self.old_school else self.resolve_ability_slot("smfc", plan)
+            uv = get_ability_uv(
+                slot_idx,
+                player_side=self.player_side,
+                old_school=self.old_school,
+                ability_name="smfc",
+            )
+            self._click_uv(rect, uv)
             return True
 
         if ptype == "ability_gz":
-            if self.old_school:
-                # Old School places Ground Zero strictly under Ace slot (avoids Monkey Farmer in middle!)
-                self._click_uv(rect, UI_UV["ability_gz_os"], mirror_on_right=True)
-            else:
-                slot_idx = self.resolve_ability_slot("gz", plan)
-                self._click_uv(rect, UI_UV[f"ability_{slot_idx}"], mirror_on_right=True)
+            if self._tower_panel_open:
+                self._deselect(rect)
+            slot_idx = 2 if self.old_school else self.resolve_ability_slot("gz", plan)
+            uv = get_ability_uv(
+                slot_idx,
+                player_side=self.player_side,
+                old_school=self.old_school,
+                ability_name="gz",
+            )
+            self._click_uv(rect, uv)
             return True
 
         if ptype == "tower_boost":
@@ -588,32 +716,84 @@ class LiveExecutor:
             return True
 
         if ptype == "send":
-            # Private Battle bloon send via exact send button clicks + page arrows + Camo/Regen toggles
-            # (mirrors horizontally onto bottom-left when playing on right side!)
+            # Private Battle bloon send via exact side-aware (non-mirrored!) send button clicks,
+            # page arrows, and Camo/Regen toggles. Dismiss any open tower panel first so it never
+            # covers the send bar.
+            if self._tower_panel_open:
+                self._deselect(rect)
             spec = plan["spec"]
             send_idx = int(plan["send_idx"])
-            target_page, slot_idx = resolve_send_ui_page_slot(send_idx)
+            target_page, slot_idx = resolve_send_ui_page_slot(send_idx, round_num=plan.get("round_num"))
+            slots_uv, prev_uv, next_uv, camo_uv, regrow_uv = get_send_ui_uvs(self.player_side)
             while self._send_page < target_page:
-                self._click_uv(rect, UI_UV["send_next"], mirror_on_right=True)
+                self._click_uv(rect, next_uv)
                 time.sleep(SEND_PAGE_FLIP_SETTLE_S)
                 self._send_page += 1
             while self._send_page > target_page:
-                self._click_uv(rect, UI_UV["send_prev"], mirror_on_right=True)
+                self._click_uv(rect, prev_uv)
                 time.sleep(SEND_PAGE_FLIP_SETTLE_S)
                 self._send_page -= 1
             if spec.camo:
-                self._click_uv(rect, CAMO_MOD_UV, mirror_on_right=True)
+                self._click_uv(rect, camo_uv)
             if spec.regrow:
-                self._click_uv(rect, REGROW_MOD_UV, mirror_on_right=True)
-            uv = PRIVATE_SEND_UI_UV[slot_idx]
-            self._click_uv(rect, uv, mirror_on_right=True)
+                self._click_uv(rect, regrow_uv)
+            self._click_uv(rect, slots_uv[slot_idx])
             if spec.camo:
-                self._click_uv(rect, CAMO_MOD_UV, mirror_on_right=True)
+                self._click_uv(rect, camo_uv)
             if spec.regrow:
-                self._click_uv(rect, REGROW_MOD_UV, mirror_on_right=True)
+                self._click_uv(rect, regrow_uv)
             return True
 
         return False
+
+    def place_farmer(
+        self,
+        rect: ClientRect,
+        x: float,
+        y: float,
+        cap_sct=None,
+        num_towers: Optional[int] = None,
+    ) -> bool:
+        """
+        Place a Monkey Farmer at canonical `(x, y)` using the exact side-aware Farmer icon under Farm.
+        Runs `_hover_verify_and_nudge` when `self.hover_verify` and background reference are available.
+        Returns `True` on placement, or `False` if skipped (`dry_run` / unfocused) or hover-verify rejected.
+        """
+        self._guard()
+        if self.dry_run or not rect.is_foreground:
+            return False
+        if self._tower_panel_open:
+            self._deselect(rect)
+
+        farmer_uv = get_farmer_uv(
+            player_side=self.player_side,
+            old_school=self.old_school,
+            num_towers=num_towers,
+        )
+        self._click_uv(rect, farmer_uv)
+        time.sleep(PLACE_POST_KEY_SETTLE_S)
+
+        px, py = float(x), float(y)
+        sx, sy = self._to_screen(rect, px, py)
+        self._move(sx, sy)
+
+        if self.hover_verify and cap_sct is not None and self._bg_pad is not None:
+            verified = self._hover_verify_and_nudge(rect, cap_sct, px, py, _KIND_FARMER_CACHE)
+            if verified is None:
+                nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
+                self._click(nx, ny, right=True)
+                self._deselect(rect)
+                return False
+            px, py = verified
+            sx, sy = self._to_screen(rect, px, py)
+        else:
+            time.sleep(PLACE_NO_VERIFY_SETTLE_S)
+
+        self._click(sx, sy)
+        nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
+        self._click(nx, ny, right=True)
+        self._deselect(rect)
+        return True
 
     def set_ability_order(self, order: Sequence[str]) -> None:
         """Update cached BTDB1 activated-ability tray order (e.g. `['smfc', 'gz']` or `['gz', 'smfc']`)."""
@@ -638,17 +818,36 @@ class LiveExecutor:
         interval_s: float = 2.0,
         max_farms_per_tick: int = 2,
         urgent_defense: bool = False,
+        farmers_xyr: Optional[Sequence[Tuple[float, float, float]]] = None,
     ) -> bool:
         """
         Staggered non-blocking cursor sweep across non-bank Banana Farms to collect bunches/crates.
         Sweeps at most `max_farms_per_tick` (1-2) farms round-robin per idle tick (skipping sweeps
         on urgent active-defense ticks) and widens sweep reach to `±34 px` for `4-2` BRF green crates.
+        When `farmers_xyr` (sequence of `(fx, fy, radius)`) is provided, skips any Farm whose center
+        `(t.x, t.y)` lies within `radius` of a placed Monkey Farmer.
         """
         if self.dry_run or not rect.is_foreground or urgent_defense:
             return False
         if now_s - self._last_banana_sweep_t < interval_s:
             return False
         farms = [t for t in towers if t.kind == KIND_FARM and not t.is_bank()]
+        if farmers_xyr:
+            uncovered: List[TrackedTower] = []
+            for t in farms:
+                covered = False
+                for fx, fy, fr in farmers_xyr:
+                    rad = float(fr)
+                    if rad < 0.0:
+                        continue
+                    dx = float(t.x) - float(fx)
+                    dy = float(t.y) - float(fy)
+                    if (dx * dx + dy * dy) <= (rad * rad):
+                        covered = True
+                        break
+                if not covered:
+                    uncovered.append(t)
+            farms = uncovered
         if not farms:
             return False
         self._last_banana_sweep_t = now_s
