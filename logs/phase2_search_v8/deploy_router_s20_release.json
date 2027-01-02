@@ -1,0 +1,341 @@
+{
+  "schema": "v5_deploy_router_v1",
+  "created_utc": "2027-01-02T02:24:59Z",
+  "description": "Phase-2 Search v8 66-map release router: main_s20_search_v8 across 65 maps + main_c11 rescue route for indoor_pools (86% WR).",
+  "routing_policy": {
+    "exact_map_routes": [
+      "offside",
+      "indoor_pools"
+    ],
+    "fallback_route": "default",
+    "default_route_alias": "multimap",
+    "indoor_pools_rescue_enabled": true,
+    "main_s20_search_v8_indoor_pools_wr_pct": 7.0
+  },
+  "env": {
+    "sim_physics_version": "btdb-sim-v2026.5-parity",
+    "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+    "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+    "sim_hash": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+    "sim_hashes": {
+      "offside:main_s20_search_v8": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+      "default:main_s20_search_v8": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+      "indoor_pools:main_c11": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+    },
+    "unique_sim_hashes": [
+      "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+    ],
+    "uniform_sim_physics_version": true,
+    "uniform_v5_mask_version": true,
+    "uniform_sim_hash": true,
+    "missing_sim_physics_version": [],
+    "missing_v5_mask_version": [],
+    "cand_map_summary_dim": 48,
+    "cand_map_summary_dims": {
+      "offside:main_s20_search_v8": 48,
+      "default:main_s20_search_v8": 48,
+      "indoor_pools:main_c11": 48
+    },
+    "map_summary_dim": 48,
+    "map_summary_dims": {
+      "offside:main_s20_search_v8": 48,
+      "default:main_s20_search_v8": 48,
+      "indoor_pools:main_c11": 48
+    },
+    "uniform_cand_map_summary_dim": true,
+    "obs_dims": {
+      "offside:main_s20_search_v8": 1102,
+      "default:main_s20_search_v8": 1102,
+      "indoor_pools:main_c11": 1102
+    },
+    "payoff_env_sim_hash": null,
+    "payoff_env_mask_version": null
+  },
+  "routes": {
+    "offside": {
+      "route_name": "offside",
+      "label": "offside",
+      "source_weights_key": "single_ckpt",
+      "weights_sum": 1.0,
+      "weight_drift": 0.0,
+      "eff_support": 1.0,
+      "num_active_members": 1,
+      "env": {
+        "sim_physics_version": "btdb-sim-v2026.5-parity",
+        "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+        "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "sim_hash": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+        "sim_hashes": {
+          "main_s20_search_v8": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+        },
+        "unique_sim_hashes": [
+          "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+        ],
+        "uniform_sim_physics_version": true,
+        "uniform_v5_mask_version": true,
+        "uniform_sim_hash": true,
+        "missing_sim_physics_version": [],
+        "missing_v5_mask_version": [],
+        "cand_map_summary_dim": 48,
+        "cand_map_summary_dims": {
+          "main_s20_search_v8": 48
+        },
+        "map_summary_dim": 48,
+        "map_summary_dims": {
+          "main_s20_search_v8": 48
+        },
+        "uniform_cand_map_summary_dim": true,
+        "obs_dims": {
+          "main_s20_search_v8": 1102
+        },
+        "payoff_env_sim_hash": null,
+        "payoff_env_mask_version": null
+      },
+      "weights": {
+        "main_s20_search_v8": 1.0
+      },
+      "paths": {
+        "main_s20_search_v8": "checkpoints_phase2_v8/main_s20_search_v8.pt"
+      },
+      "members": [
+        {
+          "name": "main_s20_search_v8",
+          "weight": 1.0,
+          "weight_pct": 100.0,
+          "raw_weight": 1.0,
+          "path": "checkpoints_phase2_v8/main_s20_search_v8.pt",
+          "abs_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_phase2_v8/main_s20_search_v8.pt",
+          "sha256": "b46d99964a2f68a0ed9b0cd818ceef0771a94e053f30d2b6d975dce74bc5e3a5",
+          "size_bytes": 109462308,
+          "arch": "v5_dfa_gru",
+          "spatial_arch": "oracle_ptr",
+          "obs_dim": 1102,
+          "has_ep_locked_feature": false,
+          "num_types": 52,
+          "z_dim": 4,
+          "strategy_z": "zero",
+          "hidden": 512,
+          "gru_dim": 384,
+          "ptr_dim": 64,
+          "oracle_feat_dim": 17,
+          "spatial_feat_dim": 11,
+          "cand_map_summary_dim": 48,
+          "map_summary_dim": 48,
+          "sim_hash": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+          "sim_physics_version": "btdb-sim-v2026.5-parity",
+          "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+          "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+          "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+          "disable_reserve": true,
+          "wait1_only": true,
+          "forbid_farm": false,
+          "sim2real": true,
+          "update": 450,
+          "tag": "phase2_v8_main_s20_search_v8"
+        }
+      ]
+    },
+    "default": {
+      "route_name": "default",
+      "label": "multimap",
+      "source_weights_key": "single_ckpt",
+      "weights_sum": 1.0,
+      "weight_drift": 0.0,
+      "eff_support": 1.0,
+      "num_active_members": 1,
+      "env": {
+        "sim_physics_version": "btdb-sim-v2026.5-parity",
+        "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+        "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "sim_hash": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+        "sim_hashes": {
+          "main_s20_search_v8": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+        },
+        "unique_sim_hashes": [
+          "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+        ],
+        "uniform_sim_physics_version": true,
+        "uniform_v5_mask_version": true,
+        "uniform_sim_hash": true,
+        "missing_sim_physics_version": [],
+        "missing_v5_mask_version": [],
+        "cand_map_summary_dim": 48,
+        "cand_map_summary_dims": {
+          "main_s20_search_v8": 48
+        },
+        "map_summary_dim": 48,
+        "map_summary_dims": {
+          "main_s20_search_v8": 48
+        },
+        "uniform_cand_map_summary_dim": true,
+        "obs_dims": {
+          "main_s20_search_v8": 1102
+        },
+        "payoff_env_sim_hash": null,
+        "payoff_env_mask_version": null
+      },
+      "weights": {
+        "main_s20_search_v8": 1.0
+      },
+      "paths": {
+        "main_s20_search_v8": "checkpoints_phase2_v8/main_s20_search_v8.pt"
+      },
+      "members": [
+        {
+          "name": "main_s20_search_v8",
+          "weight": 1.0,
+          "weight_pct": 100.0,
+          "raw_weight": 1.0,
+          "path": "checkpoints_phase2_v8/main_s20_search_v8.pt",
+          "abs_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_phase2_v8/main_s20_search_v8.pt",
+          "sha256": "b46d99964a2f68a0ed9b0cd818ceef0771a94e053f30d2b6d975dce74bc5e3a5",
+          "size_bytes": 109462308,
+          "arch": "v5_dfa_gru",
+          "spatial_arch": "oracle_ptr",
+          "obs_dim": 1102,
+          "has_ep_locked_feature": false,
+          "num_types": 52,
+          "z_dim": 4,
+          "strategy_z": "zero",
+          "hidden": 512,
+          "gru_dim": 384,
+          "ptr_dim": 64,
+          "oracle_feat_dim": 17,
+          "spatial_feat_dim": 11,
+          "cand_map_summary_dim": 48,
+          "map_summary_dim": 48,
+          "sim_hash": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+          "sim_physics_version": "btdb-sim-v2026.5-parity",
+          "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+          "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+          "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+          "disable_reserve": true,
+          "wait1_only": true,
+          "forbid_farm": false,
+          "sim2real": true,
+          "update": 450,
+          "tag": "phase2_v8_main_s20_search_v8"
+        }
+      ]
+    },
+    "indoor_pools": {
+      "route_name": "indoor_pools",
+      "label": "indoor_pools",
+      "source_weights_key": "single_ckpt",
+      "weights_sum": 1.0,
+      "weight_drift": 0.0,
+      "eff_support": 1.0,
+      "num_active_members": 1,
+      "env": {
+        "sim_physics_version": "btdb-sim-v2026.5-parity",
+        "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+        "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+        "sim_hash": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+        "sim_hashes": {
+          "main_c11": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+        },
+        "unique_sim_hashes": [
+          "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f"
+        ],
+        "uniform_sim_physics_version": true,
+        "uniform_v5_mask_version": true,
+        "uniform_sim_hash": true,
+        "missing_sim_physics_version": [],
+        "missing_v5_mask_version": [],
+        "cand_map_summary_dim": 48,
+        "cand_map_summary_dims": {
+          "main_c11": 48
+        },
+        "map_summary_dim": 48,
+        "map_summary_dims": {
+          "main_c11": 48
+        },
+        "uniform_cand_map_summary_dim": true,
+        "obs_dims": {
+          "main_c11": 1102
+        },
+        "payoff_env_sim_hash": null,
+        "payoff_env_mask_version": null
+      },
+      "weights": {
+        "main_c11": 1.0
+      },
+      "paths": {
+        "main_c11": "checkpoints_multimap_league/main_c11.pt"
+      },
+      "members": [
+        {
+          "name": "main_c11",
+          "weight": 1.0,
+          "weight_pct": 100.0,
+          "raw_weight": 1.0,
+          "path": "checkpoints_multimap_league/main_c11.pt",
+          "abs_path": "C:/Users/Chris/.t3/projects/btdneryx/checkpoints_multimap_league/main_c11.pt",
+          "sha256": "82697918bb79cef7b27edad221c928075d45e6303acf8b4d8d1b033925c1fc5e",
+          "size_bytes": 66076491,
+          "arch": "v5_dfa_gru",
+          "spatial_arch": "oracle_ptr",
+          "obs_dim": 1102,
+          "has_ep_locked_feature": false,
+          "num_types": 52,
+          "z_dim": 4,
+          "strategy_z": "zero",
+          "hidden": 512,
+          "gru_dim": 384,
+          "ptr_dim": 64,
+          "oracle_feat_dim": 17,
+          "spatial_feat_dim": 11,
+          "cand_map_summary_dim": 48,
+          "map_summary_dim": 48,
+          "sim_hash": "dd39a2f4077db993b6a90a6b28c2980b6c5f72e1012791eb4acaa20f922c5e0f",
+          "sim_physics_version": "btdb-sim-v2026.5-parity",
+          "v5_mask_version": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+          "SIM_PHYSICS_VERSION": "btdb-sim-v2026.5-parity",
+          "V5_MASK_VERSION": "v5-mask-2026.5-tgt1.5s-ace2s-24sends",
+          "disable_reserve": true,
+          "wait1_only": true,
+          "forbid_farm": false,
+          "sim2real": true,
+          "update": 600,
+          "tag": "main_unified_c11"
+        }
+      ]
+    }
+  },
+  "dedup_checkpoint_count": 2,
+  "total_route_member_slots": 3,
+  "warnings": [],
+  "cpu_route_switch_smoke": {
+    "unique_models": 2,
+    "routes": {
+      "offside": {
+        "route": "offside",
+        "label": "offside",
+        "member": "main_s20_search_v8"
+      },
+      "indoor_pools": {
+        "route": "indoor_pools",
+        "label": "indoor_pools",
+        "member": "main_c11"
+      },
+      "bloon_circles": {
+        "route": "default",
+        "label": "multimap",
+        "member": "main_s20_search_v8"
+      },
+      "mondrian": {
+        "route": "default",
+        "label": "multimap",
+        "member": "main_s20_search_v8"
+      }
+    }
+  }
+}
