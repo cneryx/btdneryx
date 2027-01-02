@@ -225,7 +225,50 @@ OPTIONAL_WAVE2_SPECIALISTS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# Base pool_47 + s20 & portfolio_v1 red-team/audit additions -> pool_58 (+ up to 8 s21 = pool_66!)
+OPTIONAL_WAVE3_SPECIALISTS: Dict[str, Dict[str, Any]] = {
+    "s22_long4": {
+        "ckpt_rel": "checkpoints_s22_long4/main_s22_long4.pt",
+        "canonical_name": "main_s22_long4",
+        "summary_rel": "logs/s22_long4_polish/summary.json",
+        "summary_rel_fallbacks": (
+            "logs/s22_long4_specialist/summary.json",
+            "logs/s22_long4_fortress/summary.json",
+            "logs/s22_long4/summary.json",
+        ),
+        "multimap_rel": "logs/s22_long4_polish/eval_multimap_s22_long4.json",
+        "multimap_rel_fallbacks": (
+            "logs/s22_long4_specialist/eval_multimap_s22_long4.json",
+            "logs/s22_long4_fortress/eval_multimap_s22_long4.json",
+            "logs/s22_long4/eval_multimap_s22_long4.json",
+        ),
+        "offside_full_rel": "",
+        "role": "long_endurance_specialist",
+        "redteam_ckpts": (
+            ("main_s22_long4_snap", "checkpoints_s22_long4/main_s22_long4.pt"),
+            ("redteam_long4_endurance_s22", "checkpoints_s22_long4/redteam_long4_endurance/best.pt"),
+        ),
+    },
+    "s22_offside": {
+        "ckpt_rel": "checkpoints_s22_offside/main_s22_offside.pt",
+        "canonical_name": "main_s22_offside",
+        "summary_rel": "logs/s22_offside_fortress/summary.json",
+        "summary_rel_fallbacks": (
+            "logs/s22_offside_specialist/summary.json",
+            "logs/s22_offside/summary.json",
+        ),
+        "multimap_rel": "",
+        "offside_full_rel": "logs/s22_offside_fortress/eval_offside_full_main_s22_offside.json",
+        "role": "offside_specialist",
+        "redteam_ckpts": (
+            ("main_s22_offside_snap", "checkpoints_s22_offside/main_s22_offside.pt"),
+            ("rt_s22_off_s1_main", "checkpoints_s22_offside/rt_s22_s1_main/best.pt"),
+            ("rt_s22_off_s2_cross", "checkpoints_s22_offside/rt_s22_s2_cross/best.pt"),
+            ("rt_s22_off_s3_rush", "checkpoints_s22_offside/rt_s22_s3_rush/best.pt"),
+        ),
+    },
+}
+
+# Base pool_47 + s20 & portfolio_v1 red-team/audit additions -> pool_58 (+ s21 = pool_66, + rt_v2 = pool_71+!)
 BASE_POOL_47_CANDIDATE_DIRS: Tuple[str, ...] = (
     "checkpoints_portfolio_v1/pool_47",
     "checkpoints_phase2_v8/pool_47",
@@ -245,7 +288,16 @@ S20_AND_PV1_POOL_ADDITIONS: Tuple[Tuple[str, str], ...] = (
     ("rt_pv1_default_s1_main", "checkpoints_portfolio_v1/rt_default_s1_main/best.pt"),
 )
 
-# Frozen Long-4 endurance breakers (auto-includes s20 & s21 when present)
+# Portfolio v2 fresh mode=0 red-team exploiters (auto-added into Wave-3/Portfolio v3 expanded pool!)
+PV2_POOL_ADDITIONS: Tuple[Tuple[str, str], ...] = (
+    ("rt_v2_off_s3_rush", "checkpoints_portfolio_v2/rt_v2_off_s3_rush/best.pt"),
+    ("rt_v2_off_s2_cross", "checkpoints_portfolio_v2/rt_v2_off_s2_cross/best.pt"),
+    ("rt_v2_off_s1_main", "checkpoints_portfolio_v2/rt_v2_off_s1_main/best.pt"),
+    ("rt_v2_long4_endurance", "checkpoints_portfolio_v2/rt_v2_long4_endurance/best.pt"),
+    ("rt_v2_default_s1_main", "checkpoints_portfolio_v2/rt_v2_default_s1_main/best.pt"),
+)
+
+# Frozen Long-4 endurance breakers (auto-includes s20, s21, rt_v2, & s22 when present)
 LONG4_BREAKER_SPECS: Tuple[Tuple[str, str], ...] = (
     ("long4_endurance", "checkpoints_portfolio_v1/pool_47/long4_endurance.pt"),
     ("redteam_long4_endurance_s17", "checkpoints_portfolio_v1/pool_47/redteam_long4_endurance_s17.pt"),
@@ -253,9 +305,11 @@ LONG4_BREAKER_SPECS: Tuple[Tuple[str, str], ...] = (
     ("redteam_long4_endurance_s19", "checkpoints_portfolio_v1/pool_47/redteam_long4_endurance_s19.pt"),
     ("redteam_long4_endurance_s20", "checkpoints_phase2_v8/redteam_long4_endurance/best.pt"),
     ("redteam_long4_endurance_s21", "checkpoints_s21_long4/redteam_long4_endurance/best.pt"),
+    ("rt_v2_long4_endurance", "checkpoints_portfolio_v2/rt_v2_long4_endurance/best.pt"),
+    ("redteam_long4_endurance_s22", "checkpoints_s22_long4/redteam_long4_endurance/best.pt"),
 )
 
-# Top-20 MM24 threats + rt_default_s1_main + optional rt_midmap_s1_main_s21
+# Top-20 MM24 threats + rt_default_s1_main + optional rt_midmap_s1_main_s21 + rt_v2_default_s1_main
 TOP_20_MM24_BASE_THREATS: Tuple[str, ...] = (
     "rt_pv1_default_s1_main",
     "audit_s1_main_s20",
@@ -283,6 +337,8 @@ HIGH_THREAT_OFFSIDE_200G_PREFIXES: Tuple[str, ...] = (
     "redteam_off100_",
     "rt_pv1_off_",
     "rt_s21_off_",
+    "rt_v2_off_",
+    "rt_s22_off_",
     "off100_s3_rush",
     "audit_s3_rush_",
     "audit_s2_cross_",
@@ -290,6 +346,7 @@ HIGH_THREAT_OFFSIDE_200G_PREFIXES: Tuple[str, ...] = (
     "audit_s1_main_s19",
     "audit_s1_main_s18",
     "audit_s1_main_s17",
+    "main_s22_",
     "main_s21_",
     "main_s20_",
     "main_s19_",
@@ -298,10 +355,12 @@ HIGH_THREAT_OFFSIDE_200G_PREFIXES: Tuple[str, ...] = (
     "main_s16_",
 )
 
-# Canonical Portfolio v1 baseline artifacts
+# Canonical Portfolio v1 & v2 baseline artifacts
 PORTFOLIO_V1_SUMMARY_REL = "logs/portfolio_v1/summary.json"
 PORTFOLIO_V1_ROUTER_REL = "logs/portfolio_v1/deploy_router_portfolio_v1.json"
+PORTFOLIO_V2_SUMMARY_REL = "logs/portfolio_v2/summary.json"
 PORTFOLIO_V2_ROUTER_NAME = "deploy_router_portfolio_v2.json"
+DEFAULT_PORTFOLIO_TAG = "portfolio_v2"
 RUN_LIVE_REL = "btdb_live/run_live.py"
 
 MAIN_C8_INDOOR_POOLS_WR: float = 92.0
@@ -395,6 +454,69 @@ def _is_high_threat_offside(name: str) -> bool:
     return any(name.startswith(pref) for pref in HIGH_THREAT_OFFSIDE_200G_PREFIXES)
 
 
+def _resolve_portfolio_tag_config(
+    portfolio_tag: str,
+    *,
+    ckpt_root_arg: str = "",
+    log_root_arg: str = "",
+    report_md_arg: str = "",
+) -> Dict[str, Any]:
+    """
+    Resolve clean isolated output paths, red-team prefixes, display names, and RNG seeds
+    from `--portfolio-tag` (default `portfolio_v2`, overridable to `portfolio_v3`).
+    """
+    tag = str(portfolio_tag or DEFAULT_PORTFOLIO_TAG).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_\-]*", tag):
+        raise ValueError(f"Invalid --portfolio-tag {portfolio_tag!r}; expected alphanumeric/_/-.")
+
+    m_ver = re.search(r"v(\d+)$", tag.lower())
+    if m_ver:
+        ver_num = int(m_ver.group(1))
+        short_tag = f"v{ver_num}"
+        display_name = f"Portfolio v{ver_num}"
+        base_seed = SEED_PORTFOLIO_V2 + max(0, ver_num - 2) * 1000
+    else:
+        short_tag = re.sub(r"[^a-z0-9]+", "_", tag.lower()).strip("_") or "v2"
+        display_name = tag.replace("_", " ").title()
+        base_seed = SEED_PORTFOLIO_V2 + (sum(ord(ch) for ch in tag) % 50 + 5) * 1000
+
+    ckpt_root_rel = ckpt_root_arg.strip() if ckpt_root_arg.strip() else f"checkpoints_{tag}"
+    log_root_rel = log_root_arg.strip() if log_root_arg.strip() else f"logs/{tag}"
+    report_md_rel = report_md_arg.strip() if report_md_arg.strip() else f"docs/{tag}_certification_report.md"
+    router_name = f"deploy_router_{tag}.json"
+    verify_json_name = f"verify_66map_{tag}.json"
+    verify_log_name = f"verify_66map_{tag}.log"
+
+    rt_names = {
+        "off_s3_rush": f"rt_{short_tag}_off_s3_rush",
+        "off_s2_cross": f"rt_{short_tag}_off_s2_cross",
+        "off_s1_main": f"rt_{short_tag}_off_s1_main",
+        "long4_endurance": f"rt_{short_tag}_long4_endurance",
+        "default_s1_main": f"rt_{short_tag}_default_s1_main",
+    }
+    rt_seeds = {
+        rt_names["off_s3_rush"]: base_seed + 1,
+        rt_names["off_s2_cross"]: base_seed + 2,
+        rt_names["off_s1_main"]: base_seed + 3,
+        rt_names["long4_endurance"]: base_seed + 4,
+        rt_names["default_s1_main"]: base_seed + 5,
+    }
+    return {
+        "portfolio_tag": tag,
+        "short_tag": short_tag,
+        "display_name": display_name,
+        "ckpt_root_rel": ckpt_root_rel,
+        "log_root_rel": log_root_rel,
+        "report_md_rel": report_md_rel,
+        "router_name": router_name,
+        "verify_json_name": verify_json_name,
+        "verify_log_name": verify_log_name,
+        "base_seed": base_seed,
+        "rt_names": rt_names,
+        "rt_seeds": rt_seeds,
+    }
+
+
 def _redteam_iterates(updates: int) -> Tuple[int, ...]:
     step = 100
     iters = list(range(step, int(updates) + 1, step))
@@ -420,10 +542,21 @@ class DiscoveredCandidate:
     has_summary: bool
 
 
+def _first_existing_file(repo_root: Path, rel_paths: Sequence[str]) -> str:
+    for rel in rel_paths:
+        if not rel:
+            continue
+        p = (repo_root / rel).resolve()
+        if p.is_file():
+            return str(p)
+    return ""
+
+
 def discover_candidates(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
     """
-    Auto-discover ALL always-present champions (`s16..s20` + `main_c8`) and any
-    completed Wave-2 specialists (`s21_long4`, `s21_offside`, `s21_midmap`) on disk.
+    Auto-discover ALL always-present champions (`s16..s20` + `main_c8`), any
+    completed Wave-2 specialists (`s21_long4`, `s21_offside`, `s21_midmap`), and
+    any completed Wave-3 specialists (`s22_long4`, `s22_offside`) on disk.
     """
     candidates: Dict[str, DiscoveredCandidate] = {}
     missing_required: List[str] = []
@@ -433,19 +566,19 @@ def discover_candidates(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
         if not ckpt_p.is_file():
             missing_required.append(f"{nm}:{spec['ckpt_rel']}")
             continue
-        sum_p = (repo_root / spec["summary_rel"]).resolve() if spec["summary_rel"] else Path("")
-        mm_p = (repo_root / spec["multimap_rel"]).resolve() if spec["multimap_rel"] else Path("")
-        of_p = (repo_root / spec["offside_full_rel"]).resolve() if spec["offside_full_rel"] else Path("")
+        sum_s = _first_existing_file(repo_root, [spec["summary_rel"]])
+        mm_s = _first_existing_file(repo_root, [spec["multimap_rel"]])
+        of_s = _first_existing_file(repo_root, [spec["offside_full_rel"]])
         candidates[nm] = DiscoveredCandidate(
             short_name=nm,
             canonical_name=spec["canonical_name"],
             ckpt_path=str(ckpt_p),
-            summary_path=(str(sum_p) if (spec["summary_rel"] and sum_p.is_file()) else ""),
-            multimap_path=(str(mm_p) if (spec["multimap_rel"] and mm_p.is_file()) else ""),
-            offside_full_path=(str(of_p) if (spec["offside_full_rel"] and of_p.is_file()) else ""),
+            summary_path=sum_s,
+            multimap_path=mm_s,
+            offside_full_path=of_s,
             role=spec["role"],
             is_wave2=False,
-            has_summary=bool(spec["summary_rel"] and sum_p.is_file()),
+            has_summary=bool(sum_s),
         )
 
     if missing_required:
@@ -459,32 +592,60 @@ def discover_candidates(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
             wave2_pending.append(nm)
             continue
         wave2_present.append(nm)
-        sum_p = (repo_root / spec["summary_rel"]).resolve() if spec["summary_rel"] else Path("")
-        mm_p = (repo_root / spec["multimap_rel"]).resolve() if spec["multimap_rel"] else Path("")
-        of_p = (repo_root / spec["offside_full_rel"]).resolve() if spec["offside_full_rel"] else Path("")
+        sum_s = _first_existing_file(repo_root, [spec["summary_rel"]])
+        mm_s = _first_existing_file(repo_root, [spec["multimap_rel"]])
+        of_s = _first_existing_file(repo_root, [spec["offside_full_rel"]])
         candidates[nm] = DiscoveredCandidate(
             short_name=nm,
             canonical_name=spec["canonical_name"],
             ckpt_path=str(ckpt_p),
-            summary_path=(str(sum_p) if (spec["summary_rel"] and sum_p.is_file()) else ""),
-            multimap_path=(str(mm_p) if (spec["multimap_rel"] and mm_p.is_file()) else ""),
-            offside_full_path=(str(of_p) if (spec["offside_full_rel"] and of_p.is_file()) else ""),
+            summary_path=sum_s,
+            multimap_path=mm_s,
+            offside_full_path=of_s,
             role=spec["role"],
             is_wave2=True,
-            has_summary=bool(spec["summary_rel"] and sum_p.is_file()),
+            has_summary=bool(sum_s),
         )
 
-    # Route defender candidate pools
-    offside_defs = [d for d in ("s16", "s18", "s19", "s20", "s21_offside") if d in candidates]
-    long_defs = [d for d in ("s19", "s21_long4", "s20") if d in candidates]
+    wave3_present: List[str] = []
+    wave3_pending: List[str] = []
+    for nm, spec in OPTIONAL_WAVE3_SPECIALISTS.items():
+        ckpt_p = (repo_root / spec["ckpt_rel"]).resolve()
+        if not ckpt_p.is_file():
+            wave3_pending.append(nm)
+            continue
+        wave3_present.append(nm)
+        sum_s = _first_existing_file(repo_root, [spec["summary_rel"], *spec.get("summary_rel_fallbacks", ())])
+        mm_s = _first_existing_file(repo_root, [spec["multimap_rel"], *spec.get("multimap_rel_fallbacks", ())])
+        of_s = _first_existing_file(repo_root, [spec["offside_full_rel"]])
+        candidates[nm] = DiscoveredCandidate(
+            short_name=nm,
+            canonical_name=spec["canonical_name"],
+            ckpt_path=str(ckpt_p),
+            summary_path=sum_s,
+            multimap_path=mm_s,
+            offside_full_path=of_s,
+            role=spec["role"],
+            is_wave2=True,
+            has_summary=bool(sum_s),
+        )
+
+    # Route defender candidate pools (auto-include s22_offside & s22_long4 when present!)
+    offside_defs = [d for d in ("s16", "s18", "s19", "s20", "s21_offside", "s22_offside") if d in candidates]
+    long_defs = [d for d in ("s19", "s21_long4", "s22_long4", "s20") if d in candidates]
     mid_short_defs = [d for d in ("s16", "s17", "s18", "s19", "s20", "s21_midmap") if d in candidates]
-    single_h2h_opps = [d for d in ("s16", "s17", "s18", "s19", "s20", "s21_long4", "s21_offside", "s21_midmap") if d in candidates]
+    single_h2h_opps = [
+        d for d in ("s16", "s17", "s18", "s19", "s20", "s21_long4", "s21_offside", "s21_midmap", "s22_long4", "s22_offside")
+        if d in candidates
+    ]
 
     return {
         "candidates": candidates,
         "candidate_names": list(candidates.keys()),
         "wave2_present": wave2_present,
         "wave2_pending": wave2_pending,
+        "wave3_present": wave3_present,
+        "wave3_pending": wave3_pending,
         "route_defenders": {
             "offside": offside_defs,
             "dual_ai_short": [d for d in ("main_c8", "s21_midmap") if d in candidates],
@@ -498,11 +659,13 @@ def discover_candidates(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
 
 def discover_expanded_opponent_pool(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
     """
-    Auto-discover the full expanded frozen opponent pool (`pool_55+`):
+    Auto-discover the full expanded frozen opponent pool (`pool_71+`):
       - Base `pool_47` (47 opponents from `checkpoints_portfolio_v1/pool_47` or `checkpoints_phase2_v8/pool_47`)
       - All `s20` audit/redteam/snap checkpoints (+7)
       - All Portfolio v1 `mode=0` redteam checkpoints (+4)
       - All completed `s21_*` specialist snap & redteam checkpoints (+0..8)
+      - All Portfolio v2 `mode=0` redteam exploiters (`rt_v2_*` from `checkpoints_portfolio_v2/`) (+0..5)
+      - All completed `s22_*` specialist snap & redteam checkpoints (+0..6)
     """
     base_dir: Optional[Path] = None
     for rel in BASE_POOL_47_CANDIDATE_DIRS:
@@ -522,12 +685,27 @@ def discover_expanded_opponent_pool(repo_root: Path = REPO_ROOT) -> Dict[str, An
             added_s20_pv1.append(nm)
 
     added_s21: List[str] = []
-    for sp_nm, spec in OPTIONAL_WAVE2_SPECIALISTS.items():
+    for _sp_nm, spec in OPTIONAL_WAVE2_SPECIALISTS.items():
         for opp_nm, rel in spec.get("redteam_ckpts", ()):
             p = (repo_root / rel).resolve()
             if p.is_file():
                 entries[opp_nm] = p
                 added_s21.append(opp_nm)
+
+    added_pv2: List[str] = []
+    for nm, rel in PV2_POOL_ADDITIONS:
+        p = (repo_root / rel).resolve()
+        if p.is_file():
+            entries[nm] = p
+            added_pv2.append(nm)
+
+    added_s22: List[str] = []
+    for _sp_nm, spec in OPTIONAL_WAVE3_SPECIALISTS.items():
+        for opp_nm, rel in spec.get("redteam_ckpts", ()):
+            p = (repo_root / rel).resolve()
+            if p.is_file():
+                entries[opp_nm] = p
+                added_s22.append(opp_nm)
 
     long4_breakers: Dict[str, Path] = {}
     for nm, rel in LONG4_BREAKER_SPECS:
@@ -538,10 +716,12 @@ def discover_expanded_opponent_pool(repo_root: Path = REPO_ROOT) -> Dict[str, An
             long4_breakers[nm] = entries[nm]
 
     mm24_threats: List[str] = [nm for nm in TOP_20_MM24_BASE_THREATS if nm in entries]
-    if "rt_midmap_s1_main_s21" in entries and "rt_midmap_s1_main_s21" not in mm24_threats:
-        mm24_threats.insert(0, "rt_midmap_s1_main_s21")
-    if "main_s21_midmap_snap" in entries and "main_s21_midmap_snap" not in mm24_threats:
-        mm24_threats.append("main_s21_midmap_snap")
+    for extra_front in ("rt_v2_default_s1_main", "rt_midmap_s1_main_s21"):
+        if extra_front in entries and extra_front not in mm24_threats:
+            mm24_threats.insert(0, extra_front)
+    for extra_tail in ("rt_v2_long4_endurance", "main_s21_midmap_snap"):
+        if extra_tail in entries and extra_tail not in mm24_threats:
+            mm24_threats.append(extra_tail)
 
     return {
         "base_pool_dir": str(base_dir),
@@ -550,6 +730,8 @@ def discover_expanded_opponent_pool(repo_root: Path = REPO_ROOT) -> Dict[str, An
         "pool_count": len(entries),
         "added_s20_pv1": added_s20_pv1,
         "added_s21": added_s21,
+        "added_pv2": added_pv2,
+        "added_s22": added_s22,
         "long4_breakers": long4_breakers,
         "long4_breaker_names": sorted(long4_breakers.keys()),
         "mm24_threat_names": mm24_threats,
@@ -831,78 +1013,126 @@ def load_candidate_telemetry(
                     else:
                         cached_other19_matrix.setdefault(str(d_nm), {})[pool_k] = float(d_info["wr_pct"])
 
-    # 4. Ingest completed Wave-2 specialist summaries if present on disk!
-    if "s21_offside" in raw_summaries:
-        s21o = raw_summaries["s21_offside"]
-        cd = ((s21o.get("step5_critic_and_hygiene") or {}).get("critic_diagnostics") or {}).get("s21") or {}
+    # 3B. Merge Portfolio v2's completed Offside, Long-4, & rt_v2_* per-defender cells!
+    pv2_sum = _safe_load_json(str(repo_root / PORTFOLIO_V2_SUMMARY_REL))
+    if pv2_sum is not None:
+        m_off_v2 = (pv2_sum.get("step1a_offside_lp") or {}).get("matrix_offside") or {}
+        for att_nm, row in m_off_v2.items():
+            if isinstance(row, Mapping):
+                for d_nm, wr in row.items():
+                    cached_offside_matrix.setdefault(str(d_nm), {})[str(att_nm)] = float(wr)
+        m_l4_v2 = (pv2_sum.get("step1b_long_dual_lp") or {}).get("matrix_long4") or {}
+        for b_nm, row in m_l4_v2.items():
+            if isinstance(row, Mapping):
+                for d_nm, wr in row.items():
+                    cached_long4_matrix.setdefault(str(d_nm), {})[str(b_nm)] = float(wr)
+        rt_v2 = (pv2_sum.get("step2_mode0_route_redteam") or {}).get("exploiters") or {}
+        for rt_k, reg in (
+            ("rt_v2_off_s3_rush", "offside"),
+            ("rt_v2_off_s2_cross", "offside"),
+            ("rt_v2_off_s1_main", "offside"),
+            ("rt_v2_long4_endurance", "long4"),
+            ("rt_v2_default_s1_main", "other19"),
+        ):
+            per_d = (rt_v2.get(rt_k) or {}).get("best_per_defender") or {}
+            for d_nm, d_info in per_d.items():
+                if isinstance(d_info, Mapping) and "wr_pct" in d_info:
+                    if reg == "offside":
+                        cached_offside_matrix.setdefault(str(d_nm), {})[rt_k] = float(d_info["wr_pct"])
+                    elif reg == "long4":
+                        cached_long4_matrix.setdefault(str(d_nm), {})[rt_k] = float(d_info["wr_pct"])
+                    else:
+                        cached_other19_matrix.setdefault(str(d_nm), {})[rt_k] = float(d_info["wr_pct"])
+
+    # 4. Ingest completed Wave-2 & Wave-3 specialist summaries if present on disk!
+    def _ingest_offside_specialist(sp_key: str, short_alias: str, log_dir_name: str) -> None:
+        if sp_key not in raw_summaries:
+            return
+        sp_sum = raw_summaries[sp_key]
+        cd_root = (
+            ((sp_sum.get("step5_critic_and_hygiene") or {}).get("critic_diagnostics") or {})
+            or ((sp_sum.get("step3_critic_and_hygiene") or {}).get("critic_diagnostics") or {})
+        )
+        cd = cd_root.get(sp_key) or cd_root.get(short_alias) or {}
         if cd:
-            critic_diag["s21_offside"] = {
+            critic_diag[sp_key] = {
                 "a_pre20_dv": float(cd.get("a_pre20_dv", 0.0)),
                 "r7_dv": float(cd.get("r7_dv", 0.0)),
             }
-        # Extract s21_offside Offside Full metrics from step2 selected iterate
-        s2_sel = s21o.get("step2_ckpt_selection") or {}
+        s2_sel = sp_sum.get("step2_ckpt_selection") or {}
         w_it = s2_sel.get("selected_iterate") or s2_sel.get("winner_iterate")
         w_off = s2_sel.get("selected_offside_full") or (
             ((s2_sel.get("candidates") or {}).get(w_it) or {}).get("offside_full") if w_it else None
         )
-        m4_by_opp_s21: Dict[str, float] = {}
+        m4_by_opp_sp: Dict[str, float] = {}
         if isinstance(w_off, Mapping) and isinstance(w_off.get("m4_per_opponent"), Mapping) and w_off["m4_per_opponent"]:
-            m4_by_opp_s21 = {str(k): float(v) for k, v in w_off["m4_per_opponent"].items()}
-        else:
-            cand_of_paths = []
-            if cands["s21_offside"].offside_full_path:
-                cand_of_paths.append(Path(cands["s21_offside"].offside_full_path))
-            if w_it:
-                cand_of_paths.append(repo_root / "logs" / "s21_offside_specialist" / f"eval_offside_full_{w_it}.json")
-            for of_p in cand_of_paths:
-                if of_p.is_file():
-                    of_raw = json.loads(of_p.read_text(encoding="utf-8"))
+            m4_by_opp_sp = {str(k): float(v) for k, v in w_off["m4_per_opponent"].items()}
+        cand_of_paths: List[Path] = []
+        if sp_key in cands and cands[sp_key].offside_full_path:
+            cand_of_paths.append(Path(cands[sp_key].offside_full_path))
+        if s2_sel.get("selected_offside_full_json"):
+            cand_of_paths.append(Path(str(s2_sel["selected_offside_full_json"])))
+        if w_it:
+            cand_of_paths.append(repo_root / "logs" / log_dir_name / f"eval_offside_full_{w_it}.json")
+        for of_p in cand_of_paths:
+            if of_p.is_file():
+                of_raw = json.loads(of_p.read_text(encoding="utf-8"))
+                if not m4_by_opp_sp:
                     m4_matches = ((of_raw.get("modules") or {}).get("m4_v5_gauntlet") or {}).get("matches") or {}
                     if isinstance(m4_matches, dict):
                         for lbl, rec in m4_matches.items():
-                            m4_by_opp_s21[str(lbl)] = float(rec.get("score_pct", rec.get("wr_pct", 0.0)))
+                            m4_by_opp_sp[str(lbl)] = float(rec.get("score_pct", rec.get("wr_pct", 0.0)))
                     elif isinstance(m4_matches, list):
                         for rec in m4_matches:
                             lbl = str(rec.get("label", rec.get("opponent", "")))
-                            m4_by_opp_s21[lbl] = float(rec.get("score_pct", rec.get("wr_pct", 0.0)))
-                    # Also populate exact `offside` GM+ProFarm WR for TRAIN_R14 composition
-                    pb = (((of_raw.get("modules") or {}).get("m2_bot_combat") or {}).get("gauntlet_10bot") or {}).get("per_bot") or {}
-                    if "Grandmaster" in pb and "ProFarm" in pb:
-                        gm_wr = float(pb["Grandmaster"].get("wr_pct", pb["Grandmaster"].get("score_pct", 0.0)))
-                        pf_wr = float(pb["ProFarm"].get("wr_pct", pb["ProFarm"].get("score_pct", 0.0)))
-                        r14_per_map.setdefault("s21_offside", {})["offside"] = round((gm_wr + pf_wr) / 2.0, 2)
-                    break
+                            m4_by_opp_sp[lbl] = float(rec.get("score_pct", rec.get("wr_pct", 0.0)))
+                pb = (((of_raw.get("modules") or {}).get("m2_bot_combat") or {}).get("gauntlet_10bot") or {}).get("per_bot") or {}
+                if "Grandmaster" in pb and "ProFarm" in pb:
+                    gm_wr = float(pb["Grandmaster"].get("wr_pct", pb["Grandmaster"].get("score_pct", 0.0)))
+                    pf_wr = float(pb["ProFarm"].get("wr_pct", pb["ProFarm"].get("score_pct", 0.0)))
+                    r14_per_map.setdefault(sp_key, {})["offside"] = round((gm_wr + pf_wr) / 2.0, 2)
+                break
         if isinstance(w_off, Mapping):
-            off_full["s21_offside"] = {
+            off_full[sp_key] = {
                 "dfa_ref_wr": float(w_off.get("dfa_ref_wr", 0.0)),
                 "r13_punisher_wr": float(w_off.get("r13_punisher_wr", 0.0)),
                 "m2_10bot_macro_wr": float(w_off.get("m2_10bot_macro_wr", 0.0)),
                 "m4_mean_wr": float(w_off.get("m4_mean_wr", 0.0)),
                 "m4_worst_member": str(w_off.get("m4_worst_member", "")),
                 "m4_worst_wr": float(w_off.get("m4_worst_wr", 0.0)),
-                "m4_per_opponent": m4_by_opp_s21,
+                "m4_per_opponent": m4_by_opp_sp,
                 "m5_passed_count": int(w_off.get("m5_passed_count", 3)),
                 "w01_11": float(w_off.get("w01_11", 0.0)),
                 "max_20_plus": float(w_off.get("max_20_plus", 0.0)),
             }
-        # Ingest s21_offside's Step 3 full Offside payoff matrix cells (`matrix_4xn` or `matrix`)
-        s3_node = s21o.get("step3_matrix_and_lp") or {}
+        # Ingest Step 2/Step 3 Offside payoff matrix cells
+        s3_node = sp_sum.get("step3_matrix_and_lp") or {}
         m3 = s3_node.get("matrix_4xn") or s3_node.get("matrix") or {}
         for att_nm, row in m3.items():
             if isinstance(row, Mapping):
                 for d_nm, wr in row.items():
-                    mapped_d = "s21_offside" if d_nm == "s21" else str(d_nm)
+                    mapped_d = sp_key if d_nm == short_alias else str(d_nm)
                     cached_offside_matrix.setdefault(mapped_d, {})[str(att_nm)] = float(wr)
-        s21_wrs = s3_node.get("s21_offside_wrs") or {}
-        if isinstance(s21_wrs, Mapping):
-            for att_nm, wr in s21_wrs.items():
-                cached_offside_matrix.setdefault("s21_offside", {})[str(att_nm)] = float(wr)
+        for wr_dict in (
+            s3_node.get(f"{sp_key}_wrs"),
+            s3_node.get(f"{short_alias}_offside_wrs"),
+            s2_sel.get(f"{sp_key}_wrs"),
+            s2_sel.get(f"{short_alias}_offside_wrs"),
+            (((s2_sel.get("candidates") or {}).get(w_it) or {}).get("top12_wrs") if w_it else None),
+        ):
+            if isinstance(wr_dict, Mapping):
+                for att_nm, wr in wr_dict.items():
+                    cached_offside_matrix.setdefault(sp_key, {})[str(att_nm)] = float(wr)
 
-    if "s21_long4" in raw_summaries:
-        s21l = raw_summaries["s21_long4"]
-        ed_root = s21l.get("endurance_diagnostics") or {}
-        ed = ed_root.get("main_s21_long4") if isinstance(ed_root.get("main_s21_long4"), Mapping) else ed_root
+    _ingest_offside_specialist("s21_offside", "s21", "s21_offside_specialist")
+    _ingest_offside_specialist("s22_offside", "s22", "s22_offside_fortress")
+
+    def _ingest_long4_specialist(sp_key: str, canon_key: str, rt_breaker_name: str) -> None:
+        if sp_key not in raw_summaries:
+            return
+        sp_sum = raw_summaries[sp_key]
+        ed_root = sp_sum.get("endurance_diagnostics") or {}
+        ed = ed_root.get(canon_key) if isinstance(ed_root.get(canon_key), Mapping) else ed_root
         m_p = ((ed.get("mirror_192g") or ed.get("mirror_192g_48k") or {}).get("pooled")) or {}
         mon_probe = ((ed.get("ptr_and_critic_probe") or {}).get("mondrian_cash_ready_snaps")) or {}
         mon_legacy = ed.get("mondrian_500snap_probe") or {}
@@ -915,20 +1145,23 @@ def load_candidate_telemetry(
             brf_dv_l4 = float(mon_legacy.get("brf_30_40_dv", 0.05))
             brf42_p_l4 = float(mon_legacy.get("brf_4x_to_42_joint_p_pct", 0.0))
             gz_p_l4 = float(mon_legacy.get("gz_03_to_04_joint_p_pct", 0.0))
-        endurance_diag["s21_long4"] = {
+        endurance_diag[sp_key] = {
             "brf_30_40_dv": brf_dv_l4,
             "brf_4x_42_joint_p_pct": brf42_p_l4,
             "gz_03_04_joint_p_pct": gz_p_l4,
             "mirror_avg_round": float(m_p.get("avg_round", 0.0)),
             "mirror_pct_r35_plus": float(m_p.get("pct_r35_plus", 0.0)),
         }
-        fg = s21l.get("frozen_endurance_gauntlet") or {}
+        fg = sp_sum.get("frozen_endurance_gauntlet") or {}
         for bk, rec in (fg.get("results_48k") or fg.get("results_42k") or fg.get("eval_48k") or fg.get("eval_42k") or {}).items():
             if isinstance(rec, Mapping) and "wr_pct" in rec:
-                cached_long4_matrix.setdefault("s21_long4", {})[str(bk)] = float(rec["wr_pct"])
-        frt = s21l.get("fresh_redteam_long4_48k") or {}
+                cached_long4_matrix.setdefault(sp_key, {})[str(bk)] = float(rec["wr_pct"])
+        frt = sp_sum.get("fresh_redteam_long4_48k") or {}
         if "best_wr_48k_pct" in frt:
-            cached_long4_matrix.setdefault("s21_long4", {})["redteam_long4_endurance_s21"] = float(frt["best_wr_48k_pct"])
+            cached_long4_matrix.setdefault(sp_key, {})[rt_breaker_name] = float(frt["best_wr_48k_pct"])
+
+    _ingest_long4_specialist("s21_long4", "main_s21_long4", "redteam_long4_endurance_s21")
+    _ingest_long4_specialist("s22_long4", "main_s22_long4", "redteam_long4_endurance_s22")
 
     if "s21_midmap" in raw_summaries:
         s21m = raw_summaries["s21_midmap"]
@@ -945,13 +1178,14 @@ def load_candidate_telemetry(
                 r14_per_map["s21_midmap"] = {m: float(v["combined"]["wr_pct"]) for m, v in sub["train_r14"]["per_map"].items()}
                 ood_per_map["s21_midmap"] = {m: float(v["combined"]["wr_pct"]) for m, v in sub["ood25"]["per_map"].items()}
 
-    # Also ingest any previously computed Portfolio v2 cached eval_multimap_<nm>.json for Wave-2 specialists
-    for sp_nm in ("s21_long4", "s21_midmap"):
+    # Also ingest any previously computed Portfolio v2/v3 cached eval_multimap_<nm>.json for specialists
+    for sp_nm in ("s21_long4", "s21_midmap", "s22_long4"):
         if sp_nm not in cands:
             continue
         if sp_nm not in r14_per_map or sp_nm not in ood_per_map:
             for cand_mm in (
                 Path(cands[sp_nm].multimap_path) if cands[sp_nm].multimap_path else Path(""),
+                repo_root / "logs" / "portfolio_v3" / f"eval_multimap_{sp_nm}.json",
                 repo_root / "logs" / "portfolio_v2" / f"eval_multimap_{sp_nm}.json",
             ):
                 if str(cand_mm) and cand_mm.is_file():
@@ -964,6 +1198,7 @@ def load_candidate_telemetry(
     return {
         "raw_summaries": raw_summaries,
         "portfolio_v1_summary": pv1_sum,
+        "portfolio_v2_summary": pv2_sum,
         "r14_per_map": r14_per_map,
         "ood_per_map": ood_per_map,
         "off_full": off_full,
@@ -1242,11 +1477,18 @@ def solve_mid_short_route_lp(
     """
     Solve the multi-constraint minimax LP for `mid_long` or `short_mid` across
     `{s16, s17, s18, s19, s20, [s21_midmap]}` against top-20 MM24 threats +
-    `rt_default_s1_main` + `[rt_midmap_s1_main]`:
-      - Tier 1 (`target_v2_99_99`): `TRAIN_R14 >= 99.0%`, `OOD25 >= 99.0%`
+    `rt_default_s1_main` + `[rt_midmap_s1_main]` + `[rt_v2_default_s1_main]`:
+      - Tier 1 (`target_v2_99_99`):   `TRAIN_R14 >= 99.0%`, `OOD25 >= 99.0%`
       - Tier 2 (`strict_v2_99_98_5`): `TRAIN_R14 >= 99.0%`, `OOD25 >= 98.5%`
-      - Tier 3 (`gate3_diverse`): `TRAIN_R14 >= 98.5%`, `OOD25 >= 97.5%`, `max_single_weight <= 0.70`
-      - Tier 4 (`gate3_base`): `TRAIN_R14 >= 98.5%`, `OOD25 >= 97.5%`
+      - Tier 3 (`gate3_diverse`):     `TRAIN_R14 >= 98.5%`, `OOD25 >= 97.5%`, `max_single_weight <= 0.70`
+      - Tier 4 (`ood_and_r14_soft`):  `OOD25 >= 98.0%`, `TRAIN_R14 >= max_feasible_r14 - 0.15%`,
+                                      `max_single_weight <= 0.70` (prevents 95% single-model collapse
+                                      & strictly protects held-out OOD25 >= Portfolio v1's 98.00%!)
+      - Tier 5 (`gate3_base`):        `TRAIN_R14 >= 98.5%`, `OOD25 >= 97.5%`
+      - Tier 6 (`ood_and_r14_soft_capped`): safety net if `max_feasible_ood25 < 98.0%`, enforcing
+                                      `OOD25 >= max(97.5%, max_feasible_ood25 - 0.15%)`,
+                                      `TRAIN_R14 >= max_feasible_r14 - 0.15%`, `max_single_weight <= 0.70`
+      - Tier 7 (`unconstrained_reference`): unconstrained minimax baseline.
     """
     defs = [str(d) for d in defenders]
     M_rt, def_names, att_names = matrix_dict_to_array(matrix_route, defs)
@@ -1255,11 +1497,27 @@ def solve_mid_short_route_lp(
     r14_vec = {d: float(r14_coeff[d]) for d in defs}
     ood_vec = {d: float(ood25_coeff[d]) for d in defs}
 
+    # Exact maximum achievable R14 & OOD25 under the diversity cap `max_single_weight <= 0.70`
+    r14_sorted = sorted(r14_vec.values(), reverse=True)
+    max_feasible_r14 = (
+        0.70 * r14_sorted[0] + 0.30 * r14_sorted[1]
+        if len(r14_sorted) >= 2 else r14_sorted[0]
+    )
+    ood_sorted = sorted(ood_vec.values(), reverse=True)
+    max_feasible_ood25 = (
+        0.70 * ood_sorted[0] + 0.30 * ood_sorted[1]
+        if len(ood_sorted) >= 2 else ood_sorted[0]
+    )
+    soft_r14_floor = max(0.0, (max_feasible_r14 - 0.15) / 100.0)
+    soft_ood_capped_floor = max(0.975, (max_feasible_ood25 - 0.15) / 100.0)
+
     tier_specs: List[Tuple[str, Dict[str, Any]]] = [
         ("target_v2_99_99", {"min_train_r14": 0.990, "min_ood25": 0.990, "max_single_weight": None}),
         ("strict_v2_99_98_5", {"min_train_r14": 0.990, "min_ood25": 0.985, "max_single_weight": None}),
         ("gate3_diverse", {"min_train_r14": 0.985, "min_ood25": 0.975, "max_single_weight": 0.70}),
+        ("ood_and_r14_soft", {"min_train_r14": soft_r14_floor, "min_ood25": 0.980, "max_single_weight": 0.70}),
         ("gate3_base", {"min_train_r14": 0.985, "min_ood25": 0.975, "max_single_weight": None}),
+        ("ood_and_r14_soft_capped", {"min_train_r14": soft_r14_floor, "min_ood25": soft_ood_capped_floor, "max_single_weight": 0.70}),
         ("unconstrained_reference", {"min_train_r14": None, "min_ood25": None, "max_single_weight": None}),
     ]
 
@@ -1293,6 +1551,9 @@ def solve_mid_short_route_lp(
         "num_threats": len(att_names),
         "r14_coeff": {k: round(v, 4) for k, v in r14_vec.items()},
         "ood25_coeff": {k: round(v, 4) for k, v in ood_vec.items()},
+        "max_feasible_r14_pct": round(max_feasible_r14, 4),
+        "max_feasible_ood25_pct": round(max_feasible_ood25, 4),
+        "ood_and_r14_soft_r14_floor_pct": round(soft_r14_floor * 100.0, 4),
         "lp_tiers": tiers_out,
         "selected_tier": selected_tier,
         "selected_weights": chosen["active_defenders"],
@@ -1300,6 +1561,7 @@ def solve_mid_short_route_lp(
         "selected_worst_attacker": chosen["worst_attacker"],
         "expected_benchmarks": chosen["expected_benchmarks"],
         "strict_v2_feasible": bool(tiers_out["strict_v2_99_98_5"]["feasible"]),
+        "ood_and_r14_soft_feasible": bool(tiers_out["ood_and_r14_soft"]["feasible"]),
     }
 
 
@@ -1316,6 +1578,7 @@ def build_portfolio_v2_router_payload(
     maps_dir: Path = REPO_ROOT / "data" / "maps",
     inspect_checkpoints: bool = True,
     out_path: Optional[Path] = None,
+    display_name: str = "Portfolio v2",
 ) -> Dict[str, Any]:
     """
     Build the exact 66-map `v5_deploy_router_v1` JSON via `build_geometric_router_spec`
@@ -1339,7 +1602,7 @@ def build_portfolio_v2_router_payload(
     mid_overrides = {slug: mid_w for slug in mid_22} if not _weights_match(mid_w, short_w, tol=1e-6) else {}
 
     desc = (
-        "Portfolio v2 Clean 5-Route Principled Geometric Router (ZERO OOD map-name overfitting): "
+        f"{display_name} Clean 5-Route Principled Geometric Router (ZERO OOD map-name overfitting): "
         f"offside={dict(five_route_weights['offside'])}, "
         f"dual_ai_short={dict(five_route_weights['dual_ai_short'])}, "
         f"long_endurance(12)={dict(five_route_weights['long_endurance'])}, "
@@ -1545,11 +1808,18 @@ def _try_reuse_specialist_redteam(
     when the deployed route weights match the certified specialist/route weights within
     `1e-3`, `mode == 0`, and `updates >= required_updates`!
     """
-    # 1. Long-4 endurance (`s21_long4` solo @ 48k, 500u mode=0)
-    if job_name == "rt_v2_long4_endurance" and _weights_match(route_weights, {"s21_long4": 1.0}):
-        s21l = raw_summaries.get("s21_long4")
-        if s21l:
-            frt = s21l.get("fresh_redteam_long4_48k") or {}
+    # 1. Long-4 endurance (`s21_long4` or `s22_long4` solo @ 48k, 500u mode=0)
+    if job_name.endswith("_long4_endurance"):
+        for sp_key, src_lbl in (
+            ("s22_long4", "logs/s22_long4_polish/summary.json"),
+            ("s21_long4", "logs/s21_long4_specialist/summary.json"),
+        ):
+            if not _weights_match(route_weights, {sp_key: 1.0}):
+                continue
+            sp_sum = raw_summaries.get(sp_key)
+            if not sp_sum:
+                continue
+            frt = sp_sum.get("fresh_redteam_long4_48k") or {}
             if (
                 int(frt.get("mode", -1)) == 0
                 and int(frt.get("updates", 0)) >= int(required_updates)
@@ -1563,7 +1833,7 @@ def _try_reuse_specialist_redteam(
                     "name": job_name,
                     "route": route_key,
                     "route_weights": dict(route_weights),
-                    "reused_from": "logs/s21_long4_specialist/summary.json",
+                    "reused_from": src_lbl,
                     "mode": 0,
                     "updates": int(frt["updates"]),
                     "max_ticks": int(frt["max_ticks"]),
@@ -1576,19 +1846,28 @@ def _try_reuse_specialist_redteam(
                     "iterates_wr_pct": iter_wrs,
                 }
 
-    # 2. Offside routes (`s21_offside` exact route weights, 500u mode=0)
-    off_map = {
-        "rt_v2_off_s3_rush": "rt_s21_s3_rush",
-        "rt_v2_off_s2_cross": "rt_s21_s2_cross",
-        "rt_v2_off_s1_main": "rt_s21_s1_main",
+    # 2. Offside routes (`s21_offside` or `s22_offside` exact route weights, 500u mode=0)
+    off_suffix_map = {
+        "_off_s3_rush": ("rt_s21_s3_rush", "rt_s22_s3_rush"),
+        "_off_s2_cross": ("rt_s21_s2_cross", "rt_s22_s2_cross"),
+        "_off_s1_main": ("rt_s21_s1_main", "rt_s22_s1_main"),
     }
-    if job_name in off_map:
-        s21o = raw_summaries.get("s21_offside")
-        if s21o:
-            s4 = s21o.get("step4_mode0_redteam") or {}
+    for suf, (s21_exp_k, s22_exp_k) in off_suffix_map.items():
+        if not job_name.endswith(suf):
+            continue
+        for sp_key, short_alias, exp_k, src_lbl in (
+            ("s22_offside", "s22", s22_exp_k, "logs/s22_offside_fortress/summary.json"),
+            ("s21_offside", "s21", s21_exp_k, "logs/s21_offside_specialist/summary.json"),
+        ):
+            sp_sum = raw_summaries.get(sp_key)
+            if not sp_sum:
+                continue
+            s4 = sp_sum.get("step4_mode0_redteam") or {}
+            if s4.get("skipped"):
+                continue
             raw_tw = s4.get("target_route_weights") or {}
-            mapped_tw = {("s21_offside" if k == "s21" else str(k)): float(v) for k, v in raw_tw.items()}
-            exp = (s4.get("exploiters") or {}).get(off_map[job_name]) or {}
+            mapped_tw = {(sp_key if k == short_alias else str(k)): float(v) for k, v in raw_tw.items()}
+            exp = (s4.get("exploiters") or {}).get(exp_k) or {}
             if (
                 _weights_match(route_weights, mapped_tw)
                 and int(exp.get("mode", -1)) == 0
@@ -1600,7 +1879,7 @@ def _try_reuse_specialist_redteam(
                     "name": job_name,
                     "route": route_key,
                     "route_weights": dict(route_weights),
-                    "reused_from": "logs/s21_offside_specialist/summary.json",
+                    "reused_from": src_lbl,
                     "mode": 0,
                     "updates": int(exp["updates"]),
                     "max_ticks": int(exp.get("max_ticks", 28000)),
@@ -1613,7 +1892,7 @@ def _try_reuse_specialist_redteam(
                 }
 
     # 3. Default midmap route (`s21_midmap` solo on BOTH mid_long & short_mid, 500u mode=0)
-    if job_name == "rt_v2_default_s1_main" and _weights_match(route_weights, {"s21_midmap": 1.0}):
+    if job_name.endswith("_default_s1_main") and _weights_match(route_weights, {"s21_midmap": 1.0}):
         s21m = raw_summaries.get("s21_midmap")
         if s21m:
             frt = s21m.get("step4_fresh_redteam") or {}
@@ -1755,24 +2034,26 @@ def evaluate_strict_v2_promotion_gate(
     v1_summary: Mapping[str, Any],
     direct_h2h_vs_v1: Mapping[str, Any],
     verify_raw: Mapping[str, Any],
+    display_name: str = "Portfolio v2",
+    short_tag: str = "v2",
 ) -> Dict[str, Any]:
     """
-    Step 5 Strict Dominance Promotion Gate (`PROMOTE_V2` vs `HOLD_V1`):
+    Step 5 Strict Dominance Promotion Gate (`PROMOTE_V2` / `PROMOTE_V3` vs `HOLD_V1`):
       1. ALL 5 Dual-Layer Gates PASS (including CPU 66-map `verify_btdb_live_release.py`
          5/5 PASS with `max_live_obs_diff == 0.0`, `lategame_max_live_obs_diff == 0.0`,
          `mask_mismatches == 0`).
-      2. `compare_portfolios_from_summaries` reports `recommendation == "PROMOTE_V2"`.
+      2. `compare_portfolios_from_summaries` reports strict dominance.
       3. Strict improvement on worst-case `mode=0` exploitability (`v2_g2b < v1_g2b`).
       4. Non-regression + improvement on `OOD25` & `TRAIN_R14` (`v2_ood25 >= v1_ood25` AND
          `v2_r14 >= v1_r14`).
-      5. Direct Mirrored H2H `Portfolio v2 vs Portfolio v1`: 4-regime mean `> 50.0%` AND
+      5. Direct Mirrored H2H vs Portfolio v1: 4-regime mean `> 50.0%` AND
          `24m >= 50.0%` AND `OOD25 >= 50.0%`.
     """
     comp = compare_portfolios_from_summaries(
         portfolio_v1_summary=v1_summary,
-        candidate_summaries={"Portfolio v2": v2_summary_like},
+        candidate_summaries={display_name: v2_summary_like},
     )
-    dom = comp["dominance"]["Portfolio v2"]
+    dom = comp["dominance"][display_name]
 
     v1_sc = v1_summary["scorecard"]
     v2_sc = v2_summary_like["scorecard"]
@@ -1829,9 +2110,11 @@ def evaluate_strict_v2_promotion_gate(
             f"Direct H2H vs Portfolio v1 insufficient (mean4={h2h_mean4:.2f}%, 24m={h2h_24m:.2f}%, OOD25={h2h_ood:.2f}%)."
         )
 
+    promote_label = f"PROMOTE_{short_tag.upper()}"
     return {
-        "decision": "PROMOTE_V2" if promote else "HOLD_V1",
+        "decision": promote_label if promote else "HOLD_V1",
         "promote_v2": promote,
+        "promote_candidate": promote,
         "checks": checks,
         "deltas_v2_minus_v1": {
             "mode0_worst_route_wr_pp": round(v2_g2b - v1_g2b, 2),
@@ -1923,6 +2206,7 @@ def apply_promotion_and_run_cpu_tests(
 # =============================================================================
 
 def render_portfolio_v2_report_md(summary: Mapping[str, Any]) -> str:
+    display_name = str(summary.get("display_name") or "Portfolio v2")
     sc = summary["scorecard"]
     promo = summary["step5_promotion_gate"]
     part = summary["step0_discovery"]["partition_66"]
@@ -1934,13 +2218,15 @@ def render_portfolio_v2_report_md(summary: Mapping[str, Any]) -> str:
     dh = summary["step3_benchmarks_and_h2h"]["direct_h2h_vs_all"]
 
     lines: List[str] = [
-        "# Portfolio v2 — Master Certification Report",
+        f"# {display_name} — Master Certification Report",
         "",
         f"- **Timestamp (UTC):** `{summary['timestamp_utc']}`",
+        f"- **Portfolio Tag:** `{summary.get('portfolio_tag', 'portfolio_v2')}`",
         f"- **Release Router:** `{summary['router_json']}` (`v5_deploy_router_v1`)",
         f"- **Summary Artifact:** `{summary['summary_json']}`",
         f"- **Orchestrator:** `scripts/run_portfolio_v2_certification.py`",
         f"- **Discovered Wave-2 Specialists:** `{summary['step0_discovery']['wave2_present']}` (pending: `{summary['step0_discovery']['wave2_pending']}`)",
+        f"- **Discovered Wave-3 Specialists:** `{summary['step0_discovery'].get('wave3_present', [])}` (pending: `{summary['step0_discovery'].get('wave3_pending', [])}`)",
         f"- **Strict Dominance Promotion Gate:** **`{promo['decision']}`** (all 5 gates: `{sc['all_5_gates_passed']}`)",
         "",
         "---",
@@ -2020,20 +2306,54 @@ def render_portfolio_v2_report_md(summary: Mapping[str, Any]) -> str:
 # 9. CPU-Only `--dry-run` Full Verification Harness
 # =============================================================================
 
+def _partner_route_placeholder_score(
+    m: str,
+    *,
+    suite: str,
+    ms_defs: Sequence[str],
+    route_group: str,
+    suite_maps: Sequence[str],
+    per_map_5: Mapping[str, Mapping[str, Any]],
+    telemetry: Mapping[str, Any],
+) -> float:
+    """
+    Purely geometric 0.70/0.30 top-2 defender placeholder score on `route_group`
+    for `suite` (`r14` or `ood`) so solving `mid_long` before `short_mid` does
+    not artificially depress `ood25_coeff` below 98.0% (ZERO OOD map hardcoding!).
+    """
+    src = telemetry["r14_per_map"] if suite == "r14" else telemetry["ood_per_map"]
+    grp_maps = [x for x in suite_maps if per_map_5[x]["route_group"] == route_group]
+    avail = [d for d in ms_defs if d in src]
+    if not avail:
+        return 95.0
+    ranked = sorted(
+        avail,
+        key=lambda d: sum(float(src[d].get(x, 95.0)) for x in grp_maps),
+        reverse=True,
+    )
+    if len(ranked) >= 2:
+        return 0.70 * float(src[ranked[0]].get(m, 95.0)) + 0.30 * float(src[ranked[1]].get(m, 95.0))
+    return float(src[ranked[0]].get(m, 95.0))
+
+
 def run_dry_run_verification(
     *,
     maps_dir: Path,
+    tag_cfg: Mapping[str, Any],
+    ckpt_root: Path,
     log_root: Path,
+    report_md_path: Path,
 ) -> Dict[str, Any]:
     """
     Strictly CPU-only `--dry-run` verification (ZERO GPU usage, ZERO heavy checkpoints written):
-      1. Auto-discovers all existing champions (`s16..s20` + `main_c8`) + any completed `s21_*`.
-      2. Auto-discovers expanded frozen opponent pool (`pool_55+`).
+      1. Auto-discovers all existing champions (`s16..s20` + `main_c8`) + Wave-2 (`s21_*`)
+         + Wave-3 (`s22_long4`, `s22_offside`) specialists.
+      2. Auto-discovers expanded frozen opponent pool (`pool_71+`, incl. `rt_v2_*` exploiters).
       3. Verifies exact 66-map 5-route geometric partition (`1 + 1 + 12 + 22 + 30 = 66`,
          exact 12 `long_endurance` maps, `indoor_pools` = sole `dual_ai_short` map).
       4. Loads historical telemetry & runs multi-constraint minimax LP smoke across ALL 5 routes
-         (real `s16..s20` matrices + synthetic Wave-2 feasibility check proving `strict_v2`
-         triggers cleanly once `s21_*` land).
+         (verifying `ood_and_r14_soft` prevents 95% single-model collapse and preserves
+         `OOD25 >= 98.0%` & `max_single_weight <= 0.70` with ZERO OOD map hardcoding!).
       5. Verifies `build_geometric_router_spec(..., inspect_checkpoints=False)` export schema
          and exact `compute_exact_nash_raw_weights` inverse-mix math (`drift < 1e-6`).
       6. Verifies `compare_portfolios_from_summaries` against `logs/portfolio_v1/summary.json`.
@@ -2049,7 +2369,7 @@ def run_dry_run_verification(
     if len(leak_audit["offending_slugs"]) != 0:
         raise RuntimeError(f"Training pool zero-leakage check failed: {leak_audit}")
 
-    # 1. Offside LP smoke using real cached Offside cells across {s16, s18, s19, s20}
+    # 1. Offside LP smoke using real cached Offside cells across discovered Offside defenders
     off_defs_smoke = [d for d in discovery["route_defenders"]["offside"] if d in telemetry["cached_offside_matrix"]]
     common_off_att = sorted(
         set.intersection(*(set(telemetry["cached_offside_matrix"][d].keys()) for d in off_defs_smoke))
@@ -2065,25 +2385,25 @@ def run_dry_run_verification(
         critic_diag=telemetry["critic_diag"],
     )
 
-    # 2. Synthetic Wave-2 Offside LP smoke (proving strict_v2 tier solves when s21_offside arrives!)
-    synth_d = "s21_offside_synth" if "s21_offside" in off_defs_smoke else "s21_offside"
-    M_off_w2 = {a: dict(row, **{synth_d: max(0.0, min(42.0, min(row.values()) - 3.0))}) for a, row in M_off_real.items()}
-    off_full_w2 = dict(telemetry["off_full"], **{synth_d: {"dfa_ref_wr": 99.5, "r13_punisher_wr": 99.2, "m4_worst_wr": 86.0}})
-    critic_w2 = dict(telemetry["critic_diag"], **{synth_d: {"a_pre20_dv": -0.0012, "r7_dv": -0.0008}})
-    off_lp_w2_smoke = solve_offside_route_lp(
-        M_off_w2,
+    # 2. Synthetic Wave-3 Offside LP smoke (proving strict_v2 tier solves when s22_offside arrives!)
+    synth_d = "s22_offside_synth" if "s22_offside" in off_defs_smoke else "s22_offside"
+    M_off_w3 = {a: dict(row, **{synth_d: max(0.0, min(42.0, min(row.values()) - 3.0))}) for a, row in M_off_real.items()}
+    off_full_w3 = dict(telemetry["off_full"], **{synth_d: {"dfa_ref_wr": 99.5, "r13_punisher_wr": 99.2, "m4_worst_wr": 86.0}})
+    critic_w3 = dict(telemetry["critic_diag"], **{synth_d: {"a_pre20_dv": -0.0012, "r7_dv": -0.0008}})
+    off_lp_w3_smoke = solve_offside_route_lp(
+        M_off_w3,
         off_defs_smoke + [synth_d],
-        off_full=off_full_w2,
-        critic_diag=critic_w2,
+        off_full=off_full_w3,
+        critic_diag=critic_w3,
     )
-    if not off_lp_w2_smoke["strict_v2_feasible"]:
-        raise RuntimeError("Synthetic Wave-2 strict_v2 Offside LP unexpectedly infeasible!")
+    if not off_lp_w3_smoke["strict_v2_feasible"]:
+        raise RuntimeError("Synthetic Wave-3 strict_v2 Offside LP unexpectedly infeasible!")
 
     # 3. dual_ai_short route selection (`main_c8` 92.0%!)
     dual_sel = select_dual_ai_short_route(telemetry, discovery)
 
-    # 4. long_endurance LP smoke on real frozen breakers for {s19, s20} (all 4 historical breakers cached)
-    l4_defs_smoke = [d for d in ("s19", "s20") if d in telemetry["cached_long4_matrix"]]
+    # 4. long_endurance LP smoke on real cached frozen breakers
+    l4_defs_smoke = [d for d in discovery["route_defenders"]["long_endurance"] if d in telemetry["cached_long4_matrix"]]
     common_l4_att = sorted(
         set.intersection(*(set(telemetry["cached_long4_matrix"][d].keys()) for d in l4_defs_smoke))
     )
@@ -2097,15 +2417,23 @@ def run_dry_run_verification(
         endurance_diag=telemetry["endurance_diag"],
     )
 
-    # 5. mid_long & short_mid LP smoke on real Other-19 cached cells ({s16..s19})
-    ms_defs_smoke = [d for d in ("s16", "s17", "s18", "s19") if d in telemetry["cached_other19_matrix"]]
-    common_o19_att = sorted(
-        set.intersection(*(set(telemetry["cached_other19_matrix"][d].keys()) for d in ms_defs_smoke))
-    )
-    M_o19_real = {
-        a: {d: float(telemetry["cached_other19_matrix"][d][a]) for d in ms_defs_smoke}
-        for a in common_o19_att
-    }
+    # 5. mid_long & short_mid LP smoke (prefers real Portfolio v2 Step 1C matrices when present!)
+    pv2_s1c = _safe_load_json(str(REPO_ROOT / "logs" / "portfolio_v2" / "step1c_mid_short_lp.json"))
+    if pv2_s1c and pv2_s1c.get("matrix_mid_long") and pv2_s1c.get("matrix_short_mid"):
+        M_ml_smoke = pv2_s1c["matrix_mid_long"]
+        M_sm_smoke = pv2_s1c["matrix_short_mid"]
+        sample_row = next(iter(M_ml_smoke.values()))
+        ms_defs_smoke = [d for d in discovery["route_defenders"]["mid_long"] if d in sample_row]
+        ms_matrix_source = "logs/portfolio_v2/step1c_mid_short_lp.json"
+    else:
+        ms_defs_smoke = [d for d in ("s16", "s17", "s18", "s19") if d in telemetry["cached_other19_matrix"]]
+        common_o19_att = sorted(
+            set.intersection(*(set(telemetry["cached_other19_matrix"][d].keys()) for d in ms_defs_smoke))
+        )
+        M_ml_smoke = {a: {d: float(telemetry["cached_other19_matrix"][d][a]) for d in ms_defs_smoke} for a in common_o19_att}
+        M_sm_smoke = M_ml_smoke
+        ms_matrix_source = "cached_other19_matrix"
+
     r14_maps = sorted(telemetry["r14_per_map"]["s16"].keys())
     ood_maps = sorted(telemetry["ood_per_map"]["s16"].keys())
     per_map_5 = partition_66["per_map"]
@@ -2121,13 +2449,16 @@ def run_dry_run_verification(
             if grp == target_group:
                 r14_var.append(m)
             elif grp == "long_endurance":
-                r14_fix[m] = sum(w * telemetry["r14_per_map"][d][m] for d, w in l4_lp_real["selected_weights"].items())
+                r14_fix[m] = sum(w * float((telemetry["r14_per_map"].get(d) or telemetry["r14_per_map"]["s19"]).get(m, 95.0)) for d, w in l4_lp_real["selected_weights"].items())
             elif grp == "offside":
-                r14_fix[m] = sum(w * telemetry["r14_per_map"][d][m] for d, w in off_lp_real["selected_weights"].items())
+                r14_fix[m] = sum(w * float((telemetry["r14_per_map"].get(d) or telemetry["r14_per_map"]["s16"]).get(m, 95.0)) for d, w in off_lp_real["selected_weights"].items())
             elif grp == "mid_long" and mid_long_override:
-                r14_fix[m] = sum(w * telemetry["r14_per_map"][d][m] for d, w in mid_long_override.items())
+                r14_fix[m] = sum(w * float((telemetry["r14_per_map"].get(d) or telemetry["r14_per_map"]["s16"]).get(m, 95.0)) for d, w in mid_long_override.items())
             else:
-                r14_fix[m] = float(telemetry["r14_per_map"]["s18"][m])
+                r14_fix[m] = _partner_route_placeholder_score(
+                    m, suite="r14", ms_defs=ms_defs_smoke, route_group=grp,
+                    suite_maps=r14_maps, per_map_5=per_map_5, telemetry=telemetry,
+                )
         ood_fix: Dict[str, float] = {}
         ood_var: List[str] = []
         for m in ood_maps:
@@ -2137,17 +2468,20 @@ def run_dry_run_verification(
             elif grp == "dual_ai_short":
                 ood_fix[m] = dual_sel["expected_indoor_pools_wr_pct"]
             elif grp == "long_endurance":
-                ood_fix[m] = sum(w * telemetry["ood_per_map"][d][m] for d, w in l4_lp_real["selected_weights"].items())
+                ood_fix[m] = sum(w * float((telemetry["ood_per_map"].get(d) or telemetry["ood_per_map"]["s19"]).get(m, 95.0)) for d, w in l4_lp_real["selected_weights"].items())
             elif grp == "mid_long" and mid_long_override:
-                ood_fix[m] = sum(w * telemetry["ood_per_map"][d][m] for d, w in mid_long_override.items())
+                ood_fix[m] = sum(w * float((telemetry["ood_per_map"].get(d) or telemetry["ood_per_map"]["s16"]).get(m, 95.0)) for d, w in mid_long_override.items())
             else:
-                ood_fix[m] = float(telemetry["ood_per_map"]["s18"][m])
+                ood_fix[m] = _partner_route_placeholder_score(
+                    m, suite="ood", ms_defs=ms_defs_smoke, route_group=grp,
+                    suite_maps=ood_maps, per_map_5=per_map_5, telemetry=telemetry,
+                )
         return r14_fix, r14_var, ood_fix, ood_var
 
     r14_f_ml, r14_v_ml, ood_f_ml, ood_v_ml = _fixed_r14_ood("mid_long")
     ml_lp_real = solve_mid_short_route_lp(
         route_name="mid_long",
-        matrix_route=M_o19_real,
+        matrix_route=M_ml_smoke,
         defenders=ms_defs_smoke,
         r14_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=r14_v_ml, fixed_map_scores=r14_f_ml, per_map_scores=telemetry["r14_per_map"], total_suite_maps=len(r14_maps)),
         ood25_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=ood_v_ml, fixed_map_scores=ood_f_ml, per_map_scores=telemetry["ood_per_map"], total_suite_maps=len(ood_maps)),
@@ -2155,11 +2489,17 @@ def run_dry_run_verification(
     r14_f_sm, r14_v_sm, ood_f_sm, ood_v_sm = _fixed_r14_ood("short_mid", mid_long_override=ml_lp_real["selected_weights"])
     sm_lp_real = solve_mid_short_route_lp(
         route_name="short_mid",
-        matrix_route=M_o19_real,
+        matrix_route=M_sm_smoke,
         defenders=ms_defs_smoke,
         r14_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=r14_v_sm, fixed_map_scores=r14_f_sm, per_map_scores=telemetry["r14_per_map"], total_suite_maps=len(r14_maps)),
         ood25_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=ood_v_sm, fixed_map_scores=ood_f_sm, per_map_scores=telemetry["ood_per_map"], total_suite_maps=len(ood_maps)),
     )
+
+    # Assert Step 1C infeasibility cascade fix: never collapses >0.70 onto one model when soft tier solves!
+    assert ml_lp_real["selected_tier"] != "unconstrained_reference", "mid_long unexpectedly fell to unconstrained_reference!"
+    assert sm_lp_real["selected_tier"] != "unconstrained_reference", "short_mid unexpectedly fell to unconstrained_reference!"
+    assert max(ml_lp_real["selected_weights"].values()) <= 0.70 + 1e-6
+    assert max(sm_lp_real["selected_weights"].values()) <= 0.70 + 1e-6
 
     five_route_weights = {
         "offside": off_lp_real["selected_weights"],
@@ -2175,15 +2515,19 @@ def run_dry_run_verification(
         partition_66=partition_66,
         discovery=discovery,
         lp_audit_summary={
+            "portfolio_tag": tag_cfg["portfolio_tag"],
             "offside_tier": off_lp_real["selected_tier"],
             "offside_minimax_wr_pct": off_lp_real["selected_minimax_wr_pct"],
             "long_endurance_minimax_wr_pct": l4_lp_real["selected_minimax_wr_pct"],
+            "mid_long_tier": ml_lp_real["selected_tier"],
             "mid_long_minimax_wr_pct": ml_lp_real["selected_minimax_wr_pct"],
+            "short_mid_tier": sm_lp_real["selected_tier"],
             "short_mid_minimax_wr_pct": sm_lp_real["selected_minimax_wr_pct"],
         },
         maps_dir=maps_dir,
         inspect_checkpoints=False,
         out_path=None,
+        display_name=tag_cfg["display_name"],
     )
 
     # 7. Exact inverse-mix Nash weight math verification
@@ -2200,20 +2544,37 @@ def run_dry_run_verification(
         ood_per_map=telemetry["ood_per_map"],
         off_full=telemetry["off_full"],
     )
+    assert core_exp["ood25"]["mean_wr_pct"] >= 98.0 - 1e-6, (
+        f"Expected OOD25 >= 98.0% under ood_and_r14_soft, got {core_exp['ood25']['mean_wr_pct']}"
+    )
     v1_comp = compare_portfolios_from_summaries(portfolio_v1_summary=telemetry["portfolio_v1_summary"])
 
     return {
         "dry_run": "PASS",
         "device": "cpu_only",
+        "portfolio_tag": tag_cfg["portfolio_tag"],
+        "display_name": tag_cfg["display_name"],
+        "output_paths": {
+            "ckpt_root": str(ckpt_root),
+            "log_root": str(log_root),
+            "report_md": str(report_md_path),
+            "router_json": str(log_root / tag_cfg["router_name"]),
+            "verify_66map_json": str(log_root / tag_cfg["verify_json_name"]),
+            "redteam_names": dict(tag_cfg["rt_names"]),
+        },
         "wall_s": round(time.perf_counter() - t0, 3),
         "c_free_gb": _c_free_gb(),
         "candidates_discovered": discovery["candidate_names"],
         "wave2_present": discovery["wave2_present"],
         "wave2_pending": discovery["wave2_pending"],
+        "wave3_present": discovery["wave3_present"],
+        "wave3_pending": discovery["wave3_pending"],
         "route_defenders": discovery["route_defenders"],
         "expanded_pool_count": pool_info["pool_count"],
         "expanded_pool_s20_pv1_added": len(pool_info["added_s20_pv1"]),
         "expanded_pool_s21_added": len(pool_info["added_s21"]),
+        "expanded_pool_pv2_rt_added": list(pool_info["added_pv2"]),
+        "expanded_pool_s22_added": list(pool_info["added_s22"]),
         "long4_breakers_discovered": pool_info["long4_breaker_names"],
         "mm24_threats_count": len(pool_info["mm24_threat_names"]),
         "partition_66_counts": partition_66["counts"],
@@ -2221,20 +2582,20 @@ def run_dry_run_verification(
         "partition_66_long_endurance_12": partition_66["by_route"]["long_endurance"],
         "partition_66_dual_ai_short": partition_66["by_route"]["dual_ai_short"],
         "lp_smoke": {
-            "offside_real_pre_w2": {
+            "offside_real": {
                 "defenders": off_defs_smoke,
                 "common_attackers": len(common_off_att),
-                "strict_v2_feasible_pre_w2": off_lp_real["strict_v2_feasible"],
+                "strict_v2_feasible": off_lp_real["strict_v2_feasible"],
                 "selected_tier": off_lp_real["selected_tier"],
                 "minimax_wr_pct": off_lp_real["selected_minimax_wr_pct"],
                 "worst_rusher_wr_pct": off_lp_real["selected_worst_rusher_wr_pct"],
                 "weights": off_lp_real["selected_weights"],
             },
-            "offside_synthetic_wave2_strict_v2": {
-                "strict_v2_feasible": off_lp_w2_smoke["strict_v2_feasible"],
-                "selected_tier": off_lp_w2_smoke["selected_tier"],
-                "minimax_wr_pct": off_lp_w2_smoke["selected_minimax_wr_pct"],
-                "weights": off_lp_w2_smoke["selected_weights"],
+            "offside_synthetic_wave3_strict_v2": {
+                "strict_v2_feasible": off_lp_w3_smoke["strict_v2_feasible"],
+                "selected_tier": off_lp_w3_smoke["selected_tier"],
+                "minimax_wr_pct": off_lp_w3_smoke["selected_minimax_wr_pct"],
+                "weights": off_lp_w3_smoke["selected_weights"],
             },
             "dual_ai_short": dual_sel,
             "long_endurance_real": {
@@ -2245,14 +2606,20 @@ def run_dry_run_verification(
                 "weights": l4_lp_real["selected_weights"],
             },
             "mid_long_real": {
+                "matrix_source": ms_matrix_source,
                 "selected_tier": ml_lp_real["selected_tier"],
+                "ood_and_r14_soft_feasible": ml_lp_real["ood_and_r14_soft_feasible"],
                 "minimax_wr_pct": ml_lp_real["selected_minimax_wr_pct"],
                 "weights": ml_lp_real["selected_weights"],
+                "expected_benchmarks": ml_lp_real["expected_benchmarks"],
             },
             "short_mid_real": {
+                "matrix_source": ms_matrix_source,
                 "selected_tier": sm_lp_real["selected_tier"],
+                "ood_and_r14_soft_feasible": sm_lp_real["ood_and_r14_soft_feasible"],
                 "minimax_wr_pct": sm_lp_real["selected_minimax_wr_pct"],
                 "weights": sm_lp_real["selected_weights"],
+                "expected_benchmarks": sm_lp_real["expected_benchmarks"],
             },
         },
         "router_spec_smoke": {
@@ -2267,11 +2634,13 @@ def run_dry_run_verification(
             "train_r14_mean_wr_pct": core_exp["train_r14"]["mean_wr_pct"],
             "ood25_mean_wr_pct": core_exp["ood25"]["mean_wr_pct"],
             "indoor_pools_wr_pct": core_exp["ood25"]["indoor_pools_wr_pct"],
+            "wizard_s_keep_wr_pct": core_exp["ood25"]["wizard_s_keep_wr_pct"],
             "offside_dfa_ref_pct": core_exp["offside_full_9800g_expectation"]["dfa_ref_wr_pct"],
             "offside_m4_worst_pct": core_exp["offside_full_9800g_expectation"]["m4_worst_wr_pct"],
         },
         "inverse_mix_max_err": round(inv_mix_err, 9),
         "v1_baseline_loaded_ok": bool(v1_comp["baseline"]["dual_layer_passed"]),
+        "v2_summary_cached_ok": bool(telemetry["portfolio_v2_summary"] is not None),
         "btdb_live_cpu_test_suites_count": sum(1 for p in BTDB_LIVE_CPU_TEST_SUITES if (REPO_ROOT / p).is_file()),
         "log_root_configured": str(log_root),
     }
@@ -2283,14 +2652,20 @@ def run_dry_run_verification(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Portfolio v2 Master Certification & Conditional Promotion Orchestrator."
+        description="Portfolio v2/v3 Master Certification & Conditional Promotion Orchestrator."
     )
     ap.add_argument("--data-dir", type=str, default="data")
-    ap.add_argument("--ckpt-root", type=str, default="checkpoints_portfolio_v2")
-    ap.add_argument("--log-root", type=str, default="logs/portfolio_v2")
-    ap.add_argument("--report-md", type=str, default="docs/portfolio_v2_certification_report.md")
+    ap.add_argument(
+        "--portfolio-tag",
+        type=str,
+        default=DEFAULT_PORTFOLIO_TAG,
+        help="Portfolio tag (default: portfolio_v2; overridable to portfolio_v3 to isolate logs/ckpts/report/router).",
+    )
+    ap.add_argument("--ckpt-root", type=str, default="", help="Override checkpoints root (default: checkpoints_<portfolio-tag>).")
+    ap.add_argument("--log-root", type=str, default="", help="Override logs root (default: logs/<portfolio-tag>).")
+    ap.add_argument("--report-md", type=str, default="", help="Override report path (default: docs/<portfolio-tag>_certification_report.md).")
     ap.add_argument("--redteam-updates", type=int, default=DEFAULT_REDTEAM_UPDATES)
-    ap.add_argument("--allow-promote", action="store_true", help="Allow updating DEFAULT_V5_RELEASE_ROUTER in btdb_live/run_live.py ONLY if PROMOTE_V2 passes.")
+    ap.add_argument("--allow-promote", action="store_true", help="Allow updating DEFAULT_V5_RELEASE_ROUTER in btdb_live/run_live.py ONLY if strict dominance passes.")
     ap.add_argument("--skip-prune", action="store_true", help="Skip disk cleanup of intermediate red-team checkpoints.")
     ap.add_argument("--dry-run", action="store_true", help="CPU-only dry-run verification (candidate discovery, 66-map partition, LP smoke, router schema).")
     ap.add_argument("--h2h-worker-json", type=str, default="")
@@ -2304,13 +2679,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         run_mix_bot_verify_worker(Path(args.mix_bot_worker_json))
         return 0
 
+    tag_cfg = _resolve_portfolio_tag_config(
+        args.portfolio_tag,
+        ckpt_root_arg=args.ckpt_root,
+        log_root_arg=args.log_root,
+        report_md_arg=args.report_md,
+    )
+    portfolio_tag = tag_cfg["portfolio_tag"]
+    short_tag = tag_cfg["short_tag"]
+    display_name = tag_cfg["display_name"]
+    base_seed = int(tag_cfg["base_seed"])
+    rt_names = tag_cfg["rt_names"]
+    rt_seeds = tag_cfg["rt_seeds"]
+
     maps_dir = (REPO_ROOT / args.data_dir / "maps").resolve()
-    ckpt_root = (REPO_ROOT / args.ckpt_root).resolve()
-    log_root = (REPO_ROOT / args.log_root).resolve()
-    report_md_path = (REPO_ROOT / args.report_md).resolve()
+    ckpt_root = (REPO_ROOT / tag_cfg["ckpt_root_rel"]).resolve()
+    log_root = (REPO_ROOT / tag_cfg["log_root_rel"]).resolve()
+    report_md_path = (REPO_ROOT / tag_cfg["report_md_rel"]).resolve()
 
     if args.dry_run:
-        res = run_dry_run_verification(maps_dir=maps_dir, log_root=log_root)
+        res = run_dry_run_verification(
+            maps_dir=maps_dir,
+            tag_cfg=tag_cfg,
+            ckpt_root=ckpt_root,
+            log_root=log_root,
+            report_md_path=report_md_path,
+        )
         print(json.dumps(res, indent=2))
         return 0
 
@@ -2361,26 +2755,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
 
     _mark_done(log_root, "step0_setup", {
+        "portfolio_tag": portfolio_tag,
         "candidates": discovery["candidate_names"],
         "wave2_present": discovery["wave2_present"],
+        "wave3_present": discovery["wave3_present"],
         "pool_count": pool_info["pool_count"],
         "c_free_gb": c_free_start,
     })
     _log(
-        f"=== STEP 0 COMPLETE: candidates={discovery['candidate_names']} | wave2={discovery['wave2_present']} | "
+        f"=== STEP 0 COMPLETE [{portfolio_tag}]: candidates={discovery['candidate_names']} | "
+        f"wave2={discovery['wave2_present']} | wave3={discovery['wave3_present']} | "
         f"pool={pool_info['pool_count']} | 66-map partition={partition_66['counts']} | C_free={c_free_start:.2f}GB ===",
         campaign_log,
     )
 
-    # Ensure every discovered Wave-2 multimap/long specialist has measured TRAIN_R14 + OOD25 per-map JSON
-    for sp_nm in ("s21_long4", "s21_midmap"):
+    # Ensure every discovered Wave-2/Wave-3 multimap/long specialist has measured TRAIN_R14 + OOD25 per-map JSON
+    for sp_i, sp_nm in enumerate(("s21_long4", "s21_midmap", "s22_long4")):
         if sp_nm not in cands:
             continue
         if sp_nm in telemetry["r14_per_map"] and sp_nm in telemetry["ood_per_map"]:
             continue
         mm_out = log_root / f"eval_multimap_{sp_nm}.json"
         if not _done_marker(log_root, f"step0_multimap_{sp_nm}").is_file() or not mm_out.is_file():
-            _log(f"Running missing TRAIN_R14 + OOD25 eval for discovered Wave-2 specialist `{sp_nm}`...", campaign_log)
+            _log(f"Running missing TRAIN_R14 + OOD25 eval for discovered specialist `{sp_nm}`...", campaign_log)
             _run_cmd(
                 [
                     PY_EXE, str(REPO_ROOT / "scripts" / "eval_r14_multimap_suite.py"),
@@ -2390,7 +2787,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "--batch-size", "128",
                     "--max-ticks", "28000",
                     "--data-dir", args.data_dir,
-                    "--seed", str(SEED_PORTFOLIO_V2 + 50),
+                    "--seed", str(base_seed + 50 + sp_i),
                     "--out-json", str(mm_out),
                     "--out-md", str(log_root / f"eval_multimap_{sp_nm}.md"),
                 ],
@@ -2606,7 +3003,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         l4_w = step1b["long_endurance"]["selected_weights"]
         off_w = step1a["selected_weights"]
         dual_ip_wr = float(step1b["dual_ai_short"]["expected_indoor_pools_wr_pct"])
-        best_r14_ref = max(ms_defs, key=lambda d: float(np.mean(list((telemetry["r14_per_map"].get(d) or {"x": 0.0}).values()))))
 
         def _score_fixed_map(m: str, suite: str) -> float:
             grp = per_map_5[m]["route_group"]
@@ -2617,7 +3013,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 return sum(float(w) * float((src.get(d) or src["s19"]).get(m, 95.0)) for d, w in l4_w.items())
             if grp == "offside":
                 return sum(float(w) * float((src.get(d) or src["s16"]).get(m, 95.0)) for d, w in off_w.items())
-            return float((src.get(best_r14_ref) or src["s16"]).get(m, 95.0))
+            return _partner_route_placeholder_score(
+                m,
+                suite=suite,
+                ms_defs=ms_defs,
+                route_group=grp,
+                suite_maps=(r14_maps if suite == "r14" else ood_maps),
+                per_map_5=per_map_5,
+                telemetry=telemetry,
+            )
 
         # Solve mid_long
         r14_ml_var = [m for m in r14_maps if per_map_5[m]["route_group"] == "mid_long"]
@@ -2681,9 +3085,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
 
     # =========================================================================
-    # STEP 1D: Export `deploy_router_portfolio_v2.json` & CPU RAM Dedup Smoke
+    # STEP 1D: Export `deploy_router_<portfolio_tag>.json` & CPU RAM Dedup Smoke
     # =========================================================================
-    router_json_path = log_root / PORTFOLIO_V2_ROUTER_NAME
+    router_json_path = log_root / tag_cfg["router_name"]
     step1d_path = log_root / "step1d_router_export.json"
     if _done_marker(log_root, "step1d_router_export").is_file() and router_json_path.is_file() and step1d_path.is_file():
         router_export_meta = json.loads(step1d_path.read_text(encoding="utf-8"))
@@ -2694,15 +3098,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             partition_66=partition_66,
             discovery=discovery,
             lp_audit_summary={
+                "portfolio_tag": portfolio_tag,
                 "offside_tier": step1a["selected_tier"],
                 "offside_minimax_wr_pct": step1a["selected_minimax_wr_pct"],
                 "long_endurance_minimax_wr_pct": step1b["long_endurance"]["selected_minimax_wr_pct"],
+                "mid_long_tier": step1c["mid_long"]["selected_tier"],
                 "mid_long_minimax_wr_pct": step1c["mid_long"]["selected_minimax_wr_pct"],
+                "short_mid_tier": step1c["short_mid"]["selected_tier"],
                 "short_mid_minimax_wr_pct": step1c["short_mid"]["selected_minimax_wr_pct"],
             },
             maps_dir=maps_dir,
             inspect_checkpoints=True,
             out_path=router_json_path,
+            display_name=display_name,
         )
         router_export_meta = run_cpu_router_dedup_smoke(
             router_json_path, five_route_weights, partition_66, campaign_log=campaign_log
@@ -2759,7 +3167,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         top_def = max(default_o19_weights, key=lambda d: float(default_o19_weights[d]))
 
         # Long-4 red-team 15%->0% annealed fork stages JSON (matching s21_long4 500u protocol)
-        rt_l4_fork_path = log_root / "fork_stages_rt_v2_long4.json"
+        rt_l4_fork_path = log_root / f"fork_stages_{rt_names['long4_endurance']}.json"
         _write_json_atomic(rt_l4_fork_path, {
             "schema": "v5_fork_stages_v1",
             "stages": [
@@ -2785,11 +3193,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         })
 
         rt_specs = [
-            {"name": "rt_v2_off_s3_rush", "route": "offside", "weights": five_route_weights["offside"], "map_paths": [OFFSIDE_MAP_REL], "eval_maps": list(offside_map), "max_ticks": 28000, "init_ckpt": (REPO_ROOT / RUSH_INIT_REL).resolve(), "dpq_ltc": False, "fork_json": None, "seed": RT_V2_SEEDS["rt_v2_off_s3_rush"]},
-            {"name": "rt_v2_off_s2_cross", "route": "offside", "weights": five_route_weights["offside"], "map_paths": [OFFSIDE_MAP_REL], "eval_maps": list(offside_map), "max_ticks": 28000, "init_ckpt": (REPO_ROOT / CROSS_INIT_REL).resolve(), "dpq_ltc": False, "fork_json": None, "seed": RT_V2_SEEDS["rt_v2_off_s2_cross"]},
-            {"name": "rt_v2_off_s1_main", "route": "offside", "weights": five_route_weights["offside"], "map_paths": [OFFSIDE_MAP_REL], "eval_maps": list(offside_map), "max_ticks": 42000, "init_ckpt": Path(cands[top_off].ckpt_path), "dpq_ltc": True, "fork_json": None, "seed": RT_V2_SEEDS["rt_v2_off_s1_main"]},
-            {"name": "rt_v2_long4_endurance", "route": "long_endurance", "weights": five_route_weights["long_endurance"], "map_paths": list(long4_paths), "eval_maps": list(long4_paths), "max_ticks": 48000, "init_ckpt": Path(cands[top_l4].ckpt_path), "dpq_ltc": True, "fork_json": rt_l4_fork_path, "seed": RT_V2_SEEDS["rt_v2_long4_endurance"]},
-            {"name": "rt_v2_default_s1_main", "route": "default_mid_short", "weights": default_o19_weights, "map_paths": list(other19_paths), "eval_maps": list(other19_paths), "max_ticks": 28000, "init_ckpt": Path(cands[top_def].ckpt_path), "dpq_ltc": True, "fork_json": None, "seed": RT_V2_SEEDS["rt_v2_default_s1_main"]},
+            {"name": rt_names["off_s3_rush"], "route": "offside", "weights": five_route_weights["offside"], "map_paths": [OFFSIDE_MAP_REL], "eval_maps": list(offside_map), "max_ticks": 28000, "init_ckpt": (REPO_ROOT / RUSH_INIT_REL).resolve(), "dpq_ltc": False, "fork_json": None, "seed": rt_seeds[rt_names["off_s3_rush"]]},
+            {"name": rt_names["off_s2_cross"], "route": "offside", "weights": five_route_weights["offside"], "map_paths": [OFFSIDE_MAP_REL], "eval_maps": list(offside_map), "max_ticks": 28000, "init_ckpt": (REPO_ROOT / CROSS_INIT_REL).resolve(), "dpq_ltc": False, "fork_json": None, "seed": rt_seeds[rt_names["off_s2_cross"]]},
+            {"name": rt_names["off_s1_main"], "route": "offside", "weights": five_route_weights["offside"], "map_paths": [OFFSIDE_MAP_REL], "eval_maps": list(offside_map), "max_ticks": 42000, "init_ckpt": Path(cands[top_off].ckpt_path), "dpq_ltc": True, "fork_json": None, "seed": rt_seeds[rt_names["off_s1_main"]]},
+            {"name": rt_names["long4_endurance"], "route": "long_endurance", "weights": five_route_weights["long_endurance"], "map_paths": list(long4_paths), "eval_maps": list(long4_paths), "max_ticks": 48000, "init_ckpt": Path(cands[top_l4].ckpt_path), "dpq_ltc": True, "fork_json": rt_l4_fork_path, "seed": rt_seeds[rt_names["long4_endurance"]]},
+            {"name": rt_names["default_s1_main"], "route": "default_mid_short", "weights": default_o19_weights, "map_paths": list(other19_paths), "eval_maps": list(other19_paths), "max_ticks": 28000, "init_ckpt": Path(cands[top_def].ckpt_path), "dpq_ltc": True, "fork_json": None, "seed": rt_seeds[rt_names["default_s1_main"]]},
         ]
 
         rt_results: Dict[str, Any] = {}
@@ -2822,7 +3230,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if not best_pt.is_file() and not (rt_dir / "latest.pt").is_file():
                 _log(f"Training `{nm}` ({rt_upds}u, mode=0, 512/512 ZERO bots, route={sp['route']}, ticks={sp['max_ticks']})...", campaign_log)
                 cmd = _build_redteam_cmd_with_updates(
-                    name=f"pv2_{nm}",
+                    name=f"p{short_tag}_{nm}",
                     map_paths=sp["map_paths"],
                     max_ticks=sp["max_ticks"],
                     init_ckpt=sp["init_ckpt"],
@@ -3124,7 +3532,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # =========================================================================
     # STEP 4: CPU-Only `scripts/verify_btdb_live_release.py` (5/5 PASS!)
     # =========================================================================
-    verify_path = log_root / "verify_66map_portfolio_v2.json"
+    verify_path = log_root / tag_cfg["verify_json_name"]
     if not _done_marker(log_root, "step4_verify_66map").is_file() or not verify_path.is_file():
         _log("=== STEP 4: CPU-Only 66-Map verify_btdb_live_release.py (Bit-Exact Gate 5!) ===", campaign_log)
         _run_cmd(
@@ -3134,14 +3542,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "--ticks-per-map", "10",
                 "--out-json", str(verify_path),
             ],
-            log_path=log_root / "verify_66map_portfolio_v2.log",
-            label="verify_66map:portfolio_v2",
+            log_path=log_root / tag_cfg["verify_log_name"],
+            label=f"verify_66map:{portfolio_tag}",
             extra_env={"CUDA_VISIBLE_DEVICES": "", "RAYON_NUM_THREADS": "4"},
         )
         _mark_done(log_root, "step4_verify_66map", {"out_json": str(verify_path)})
 
     verify_raw = json.loads(verify_path.read_text(encoding="utf-8"))
-    verify_packed = _pack_verify("portfolio_v2", str(router_json_path), verify_path)
+    verify_packed = _pack_verify(portfolio_tag, str(router_json_path), verify_path)
     g5 = verify_raw["gate5_rust_btdb_env_parity"]
     g5_mask_mm = (
         int(g5["live_type_mask_mismatches"])
@@ -3164,25 +3572,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
 
     rt_exps = step2_rt["exploiters"]
+    k_rush = rt_names["off_s3_rush"]
+    k_cross = rt_names["off_s2_cross"]
+    k_main = rt_names["off_s1_main"]
+    k_l4 = rt_names["long4_endurance"]
+    k_def = rt_names["default_s1_main"]
     fresh_off_3seed = {
         k: rt_exps[k]["iterates_wr_pct"]
-        for k in ("rt_v2_off_s3_rush", "rt_v2_off_s2_cross", "rt_v2_off_s1_main")
+        for k in (k_rush, k_cross, k_main)
     }
     fresh_mm24_seeds = {
-        "rt_v2_default_s1_main": {
-            "route_default_best": float(rt_exps["rt_v2_default_s1_main"]["best_wr_pct"]),
-            "full_24m": float(rt_exps["rt_v2_default_s1_main"]["full_24m_portfolio_wr_pct"]),
+        k_def: {
+            "route_default_best": float(rt_exps[k_def]["best_wr_pct"]),
+            "full_24m": float(rt_exps[k_def]["full_24m_portfolio_wr_pct"]),
         },
-        "rt_v2_off_s1_main": float(rt_exps["rt_v2_off_s1_main"]["full_24m_portfolio_wr_pct"]),
-        "rt_v2_off_s2_cross": float(rt_exps["rt_v2_off_s2_cross"]["full_24m_portfolio_wr_pct"]),
-        "rt_v2_off_s3_rush": float(rt_exps["rt_v2_off_s3_rush"]["full_24m_portfolio_wr_pct"]),
+        k_main: float(rt_exps[k_main]["full_24m_portfolio_wr_pct"]),
+        k_cross: float(rt_exps[k_cross]["full_24m_portfolio_wr_pct"]),
+        k_rush: float(rt_exps[k_rush]["full_24m_portfolio_wr_pct"]),
     }
     gate2b_routes = {
-        "off100_s3_rush": {"mode": 0, "iterates": rt_exps["rt_v2_off_s3_rush"]["iterates_wr_pct"]},
-        "off100_s2_cross": {"mode": 0, "iterates": rt_exps["rt_v2_off_s2_cross"]["iterates_wr_pct"]},
-        "off100_s1_main": {"mode": 0, "iterates": rt_exps["rt_v2_off_s1_main"]["iterates_wr_pct"]},
-        "default_s1_main": {"mode": 0, "iterates": rt_exps["rt_v2_default_s1_main"]["iterates_wr_pct"]},
-        "long4_endurance_42k": {"mode": 0, "iterates": rt_exps["rt_v2_long4_endurance"]["iterates_wr_pct"]},
+        "off100_s3_rush": {"mode": 0, "iterates": rt_exps[k_rush]["iterates_wr_pct"]},
+        "off100_s2_cross": {"mode": 0, "iterates": rt_exps[k_cross]["iterates_wr_pct"]},
+        "off100_s1_main": {"mode": 0, "iterates": rt_exps[k_main]["iterates_wr_pct"]},
+        "default_s1_main": {"mode": 0, "iterates": rt_exps[k_def]["iterates_wr_pct"]},
+        "long4_endurance_42k": {"mode": 0, "iterates": rt_exps[k_l4]["iterates_wr_pct"]},
     }
 
     a_pre20_mix = round(sum(float(w) * float((telemetry["critic_diag"].get(d) or {}).get("a_pre20_dv", 0.0)) for d, w in five_route_weights["offside"].items()), 6)
@@ -3214,7 +3627,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
 
     dual_layer_verdict = evaluate_dual_layer_verdict(
-        policy_name="portfolio_v2",
+        policy_name=portfolio_tag,
         known_offside=known_offside_all,
         known_mm24=known_mm24_all,
         known_long4_42k=known_long4_all,
@@ -3304,6 +3717,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         v1_summary=v1_summary,
         direct_h2h_vs_v1=dh["portfolio_v1"],
         verify_raw=verify_raw,
+        display_name=display_name,
+        short_tag=short_tag,
     )
     promo_action: Dict[str, Any] = {"promoted": False, "allow_promote_flag": bool(args.allow_promote)}
     if promo_gate["promote_v2"] and args.allow_promote:
@@ -3322,7 +3737,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     pruned_files: List[str] = []
     pruned_bytes = 0
     if not args.skip_prune:
-        for rt_d in sorted(ckpt_root.glob("rt_v2_*")):
+        for rt_d in sorted(ckpt_root.glob(f"rt_{short_tag}_*")):
             if not rt_d.is_dir() or not (rt_d / "best.pt").is_file():
                 continue
             for pt in sorted(rt_d.glob("*.pt")):
@@ -3339,6 +3754,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     summary_path = log_root / "summary.json"
     summary: Dict[str, Any] = {
         "schema": "portfolio_v2_master_certification_v1",
+        "portfolio_tag": portfolio_tag,
+        "display_name": display_name,
         "timestamp_utc": _utc_now(),
         "total_wall_s": round(time.perf_counter() - t_start, 2),
         "router_json": str(router_json_path),
@@ -3349,7 +3766,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "candidate_names": discovery["candidate_names"],
             "wave2_present": discovery["wave2_present"],
             "wave2_pending": discovery["wave2_pending"],
+            "wave3_present": discovery["wave3_present"],
+            "wave3_pending": discovery["wave3_pending"],
             "pool_count": pool_info["pool_count"],
+            "added_pv2": pool_info["added_pv2"],
+            "added_s22": pool_info["added_s22"],
             "partition_66": partition_66,
         },
         "step1a_offside_lp": step1a,
@@ -3375,6 +3796,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     report_md_path.parent.mkdir(parents=True, exist_ok=True)
     report_md_path.write_text(render_portfolio_v2_report_md(summary), encoding="utf-8")
     _mark_done(log_root, "step6_finalize", {
+        "portfolio_tag": portfolio_tag,
         "summary_json": str(summary_path),
         "report_md": str(report_md_path),
         "decision": promo_gate["decision"],
@@ -3382,7 +3804,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     })
 
     _log(
-        f"=== PORTFOLIO V2 CERTIFICATION COMPLETE ({summary['total_wall_s']}s) === "
+        f"=== {display_name.upper()} CERTIFICATION COMPLETE ({summary['total_wall_s']}s) === "
         f"ALL_5_GATES={all_5_gates_passed} | DECISION={promo_gate['decision']} | "
         f"PROMOTED={promo_action.get('promoted', False)} | summary={summary_path} | report={report_md_path}",
         campaign_log,
