@@ -1,0 +1,55 @@
+{
+  "schema": "v5_pfsp_init_weights_v2_unified",
+  "created_utc": "2027-01-02T07:21:53Z",
+  "description": "Unified Mid-Map Specialist PFSP priors (48% hard mid-map exploiters w/ rt_default_s1_main=0.22 #1 prior, 38% champions, 14% short-map rush guards; single_cap=0.25, min_explore=20, min_floor=0.015, k_sim=8).",
+  "regime_scoped": false,
+  "single_cap_mm": 0.25,
+  "pool_count": 15,
+  "pool_names": [
+    "arm_b_search_v1",
+    "audit_s1_main_s16",
+    "audit_s1_main_s17",
+    "audit_s1_main_s18",
+    "audit_s1_main_s19",
+    "audit_s1_main_s20",
+    "audit_s3_rush_s16",
+    "main_s16_search_v4",
+    "main_s17_search_v5",
+    "main_s18_search_v6",
+    "main_s19_search_v7",
+    "main_s20_search_v8",
+    "redteam_off100_s3_rush_s18",
+    "redteam_off100_s3_rush_s19",
+    "rt_default_s1_main"
+  ],
+  "weights": {
+    "arm_b_search_v1": 0.04130435,
+    "audit_s1_main_s16": 0.03823529,
+    "audit_s1_main_s17": 0.03823529,
+    "audit_s1_main_s18": 0.04588235,
+    "audit_s1_main_s19": 0.07647059,
+    "audit_s1_main_s20": 0.06117647,
+    "audit_s3_rush_s16": 0.04,
+    "main_s16_search_v4": 0.05782609,
+    "main_s17_search_v5": 0.06608696,
+    "main_s18_search_v6": 0.06608696,
+    "main_s19_search_v7": 0.08260869,
+    "main_s20_search_v8": 0.06608696,
+    "redteam_off100_s3_rush_s18": 0.05,
+    "redteam_off100_s3_rush_s19": 0.05,
+    "rt_default_s1_main": 0.22
+  },
+  "meta": {
+    "category_shares_pct": {
+      "hard_midmap_exploiters_pct": 48.0,
+      "champions_pct": 38.0,
+      "short_map_rush_guards_pct": 14.0
+    },
+    "optional_s20_included": [
+      "audit_s1_main_s20",
+      "main_s20_search_v8"
+    ],
+    "top_prior": "rt_default_s1_main",
+    "top_prior_weight": 0.22
+  }
+}
