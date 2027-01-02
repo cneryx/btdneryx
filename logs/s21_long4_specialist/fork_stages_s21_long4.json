@@ -1,0 +1,56 @@
+{
+  "schema": "v5_fork_stages_v1",
+  "created_utc": "2027-01-02T02:30:05Z",
+  "description": "S21 Long-4 Specialist 3-Stage Annealed Bridge+Ready Fork Curriculum (600u @ 48k): Stage 0 u0..175 (0.30->0.15, 65% bridge + 35% ready), Stage 1 u175..350 (0.15->0.00, 75% bridge + 25% ready), Stage 2 u350..600 (0.00->0.00, [] pure-R1 tail = 250u).",
+  "bridge_archive_requested": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+  "bridge_archive_used": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+  "bridge_archive_fallback_used": false,
+  "ready_archive_used": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+  "stages": [
+    {
+      "name": "stage0_bridge65_ready35_anneal_30_to_15",
+      "start_upd": 0,
+      "end_upd": 175,
+      "schedule": "linear",
+      "prob_start": 0.3,
+      "prob_end": 0.15,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+          "weight": 0.65
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.35
+        }
+      ]
+    },
+    {
+      "name": "stage1_bridge75_ready25_anneal_15_to_00",
+      "start_upd": 175,
+      "end_upd": 350,
+      "schedule": "linear",
+      "prob_start": 0.15,
+      "prob_end": 0.0,
+      "archives": [
+        {
+          "path": "data/fork_archives/multimap_long4_r12_24_bridge_train.btdbarch",
+          "weight": 0.75
+        },
+        {
+          "path": "data/fork_archives/multimap_long4_brf_gz_ready_train.btdbarch",
+          "weight": 0.25
+        }
+      ]
+    },
+    {
+      "name": "stage2_pure_r1_tail_48k",
+      "start_upd": 350,
+      "end_upd": 600,
+      "schedule": "linear",
+      "prob_start": 0.0,
+      "prob_end": 0.0,
+      "archives": []
+    }
+  ]
+}
