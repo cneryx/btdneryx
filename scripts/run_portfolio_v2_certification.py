@@ -840,10 +840,39 @@ def load_candidate_telemetry(
                 "a_pre20_dv": float(cd.get("a_pre20_dv", 0.0)),
                 "r7_dv": float(cd.get("r7_dv", 0.0)),
             }
-        # Extract s21_offside Offside Full metrics from step2 winner
+        # Extract s21_offside Offside Full metrics from step2 selected iterate
         s2_sel = s21o.get("step2_ckpt_selection") or {}
-        w_it = s2_sel.get("winner_iterate")
-        w_off = ((s2_sel.get("candidates") or {}).get(w_it) or {}).get("offside_full") if w_it else None
+        w_it = s2_sel.get("selected_iterate") or s2_sel.get("winner_iterate")
+        w_off = s2_sel.get("selected_offside_full") or (
+            ((s2_sel.get("candidates") or {}).get(w_it) or {}).get("offside_full") if w_it else None
+        )
+        m4_by_opp_s21: Dict[str, float] = {}
+        if isinstance(w_off, Mapping) and isinstance(w_off.get("m4_per_opponent"), Mapping) and w_off["m4_per_opponent"]:
+            m4_by_opp_s21 = {str(k): float(v) for k, v in w_off["m4_per_opponent"].items()}
+        else:
+            cand_of_paths = []
+            if cands["s21_offside"].offside_full_path:
+                cand_of_paths.append(Path(cands["s21_offside"].offside_full_path))
+            if w_it:
+                cand_of_paths.append(repo_root / "logs" / "s21_offside_specialist" / f"eval_offside_full_{w_it}.json")
+            for of_p in cand_of_paths:
+                if of_p.is_file():
+                    of_raw = json.loads(of_p.read_text(encoding="utf-8"))
+                    m4_matches = ((of_raw.get("modules") or {}).get("m4_v5_gauntlet") or {}).get("matches") or {}
+                    if isinstance(m4_matches, dict):
+                        for lbl, rec in m4_matches.items():
+                            m4_by_opp_s21[str(lbl)] = float(rec.get("score_pct", rec.get("wr_pct", 0.0)))
+                    elif isinstance(m4_matches, list):
+                        for rec in m4_matches:
+                            lbl = str(rec.get("label", rec.get("opponent", "")))
+                            m4_by_opp_s21[lbl] = float(rec.get("score_pct", rec.get("wr_pct", 0.0)))
+                    # Also populate exact `offside` GM+ProFarm WR for TRAIN_R14 composition
+                    pb = (((of_raw.get("modules") or {}).get("m2_bot_combat") or {}).get("gauntlet_10bot") or {}).get("per_bot") or {}
+                    if "Grandmaster" in pb and "ProFarm" in pb:
+                        gm_wr = float(pb["Grandmaster"].get("wr_pct", pb["Grandmaster"].get("score_pct", 0.0)))
+                        pf_wr = float(pb["ProFarm"].get("wr_pct", pb["ProFarm"].get("score_pct", 0.0)))
+                        r14_per_map.setdefault("s21_offside", {})["offside"] = round((gm_wr + pf_wr) / 2.0, 2)
+                    break
         if isinstance(w_off, Mapping):
             off_full["s21_offside"] = {
                 "dfa_ref_wr": float(w_off.get("dfa_ref_wr", 0.0)),
@@ -852,33 +881,49 @@ def load_candidate_telemetry(
                 "m4_mean_wr": float(w_off.get("m4_mean_wr", 0.0)),
                 "m4_worst_member": str(w_off.get("m4_worst_member", "")),
                 "m4_worst_wr": float(w_off.get("m4_worst_wr", 0.0)),
-                "m4_per_opponent": dict(w_off.get("m4_per_opponent") or {}),
+                "m4_per_opponent": m4_by_opp_s21,
                 "m5_passed_count": int(w_off.get("m5_passed_count", 3)),
                 "w01_11": float(w_off.get("w01_11", 0.0)),
                 "max_20_plus": float(w_off.get("max_20_plus", 0.0)),
             }
-        # Ingest s21_offside's Step 3 full Offside payoff matrix cells
-        m3 = (s21o.get("step3_matrix_and_lp") or {}).get("matrix") or {}
+        # Ingest s21_offside's Step 3 full Offside payoff matrix cells (`matrix_4xn` or `matrix`)
+        s3_node = s21o.get("step3_matrix_and_lp") or {}
+        m3 = s3_node.get("matrix_4xn") or s3_node.get("matrix") or {}
         for att_nm, row in m3.items():
             if isinstance(row, Mapping):
                 for d_nm, wr in row.items():
                     mapped_d = "s21_offside" if d_nm == "s21" else str(d_nm)
                     cached_offside_matrix.setdefault(mapped_d, {})[str(att_nm)] = float(wr)
+        s21_wrs = s3_node.get("s21_offside_wrs") or {}
+        if isinstance(s21_wrs, Mapping):
+            for att_nm, wr in s21_wrs.items():
+                cached_offside_matrix.setdefault("s21_offside", {})[str(att_nm)] = float(wr)
 
     if "s21_long4" in raw_summaries:
         s21l = raw_summaries["s21_long4"]
-        ed = s21l.get("endurance_diagnostics") or {}
-        m_p = ((ed.get("mirror_192g_48k") or {}).get("pooled")) or {}
-        mon = ed.get("mondrian_500snap_probe") or {}
+        ed_root = s21l.get("endurance_diagnostics") or {}
+        ed = ed_root.get("main_s21_long4") if isinstance(ed_root.get("main_s21_long4"), Mapping) else ed_root
+        m_p = ((ed.get("mirror_192g") or ed.get("mirror_192g_48k") or {}).get("pooled")) or {}
+        mon_probe = ((ed.get("ptr_and_critic_probe") or {}).get("mondrian_cash_ready_snaps")) or {}
+        mon_legacy = ed.get("mondrian_500snap_probe") or {}
+        if mon_probe:
+            brf_dv_l4 = float((((mon_probe.get("critic_dv") or {}).get("brf_30_to_40") or {}).get("dV_net") or {}).get("mean", 0.0))
+            pp = mon_probe.get("policy_probs") or {}
+            brf42_p_l4 = float((pp.get("brf_4x_to_42") or {}).get("joint_p_pct") or 0.0)
+            gz_p_l4 = float((pp.get("gz_03_to_04") or {}).get("joint_p_pct") or 0.0)
+        else:
+            brf_dv_l4 = float(mon_legacy.get("brf_30_40_dv", 0.05))
+            brf42_p_l4 = float(mon_legacy.get("brf_4x_to_42_joint_p_pct", 0.0))
+            gz_p_l4 = float(mon_legacy.get("gz_03_to_04_joint_p_pct", 0.0))
         endurance_diag["s21_long4"] = {
-            "brf_30_40_dv": float(mon.get("brf_30_40_dv", 0.05)),
-            "brf_4x_42_joint_p_pct": float(mon.get("brf_4x_to_42_joint_p_pct", 0.0)),
-            "gz_03_04_joint_p_pct": float(mon.get("gz_03_to_04_joint_p_pct", 0.0)),
+            "brf_30_40_dv": brf_dv_l4,
+            "brf_4x_42_joint_p_pct": brf42_p_l4,
+            "gz_03_04_joint_p_pct": gz_p_l4,
             "mirror_avg_round": float(m_p.get("avg_round", 0.0)),
             "mirror_pct_r35_plus": float(m_p.get("pct_r35_plus", 0.0)),
         }
         fg = s21l.get("frozen_endurance_gauntlet") or {}
-        for bk, rec in (fg.get("eval_48k") or fg.get("eval_42k") or {}).items():
+        for bk, rec in (fg.get("results_48k") or fg.get("results_42k") or fg.get("eval_48k") or fg.get("eval_42k") or {}).items():
             if isinstance(rec, Mapping) and "wr_pct" in rec:
                 cached_long4_matrix.setdefault("s21_long4", {})[str(bk)] = float(rec["wr_pct"])
         frt = s21l.get("fresh_redteam_long4_48k") or {}
@@ -2021,12 +2066,13 @@ def run_dry_run_verification(
     )
 
     # 2. Synthetic Wave-2 Offside LP smoke (proving strict_v2 tier solves when s21_offside arrives!)
-    M_off_w2 = {a: dict(row, s21_offside=max(0.0, min(42.0, min(row.values()) - 3.0))) for a, row in M_off_real.items()}
-    off_full_w2 = dict(telemetry["off_full"], s21_offside={"dfa_ref_wr": 99.5, "r13_punisher_wr": 99.2, "m4_worst_wr": 86.0})
-    critic_w2 = dict(telemetry["critic_diag"], s21_offside={"a_pre20_dv": -0.0012, "r7_dv": -0.0008})
+    synth_d = "s21_offside_synth" if "s21_offside" in off_defs_smoke else "s21_offside"
+    M_off_w2 = {a: dict(row, **{synth_d: max(0.0, min(42.0, min(row.values()) - 3.0))}) for a, row in M_off_real.items()}
+    off_full_w2 = dict(telemetry["off_full"], **{synth_d: {"dfa_ref_wr": 99.5, "r13_punisher_wr": 99.2, "m4_worst_wr": 86.0}})
+    critic_w2 = dict(telemetry["critic_diag"], **{synth_d: {"a_pre20_dv": -0.0012, "r7_dv": -0.0008}})
     off_lp_w2_smoke = solve_offside_route_lp(
         M_off_w2,
-        off_defs_smoke + ["s21_offside"],
+        off_defs_smoke + [synth_d],
         off_full=off_full_w2,
         critic_diag=critic_w2,
     )
@@ -2717,8 +2763,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _write_json_atomic(rt_l4_fork_path, {
             "schema": "v5_fork_stages_v1",
             "stages": [
-                {"start_update": 0, "end_update": int(rt_upds * 0.4), "start_frac": 0.15, "end_frac": 0.00, "archives": [LONG4_ARCHIVE_REL]},
-                {"start_update": int(rt_upds * 0.4), "end_update": rt_upds, "start_frac": 0.00, "end_frac": 0.00, "archives": []},
+                {
+                    "name": "long4_rt_anneal_15_to_00",
+                    "start_upd": 0,
+                    "end_upd": int(rt_upds * 0.4),
+                    "schedule": "linear",
+                    "prob_start": 0.15,
+                    "prob_end": 0.00,
+                    "archives": [{"path": LONG4_ARCHIVE_REL, "weight": 1.0}],
+                },
+                {
+                    "name": "long4_rt_pure_r1_tail",
+                    "start_upd": int(rt_upds * 0.4),
+                    "end_upd": rt_upds,
+                    "schedule": "linear",
+                    "prob_start": 0.00,
+                    "prob_end": 0.00,
+                    "archives": [],
+                },
             ],
         })
 
