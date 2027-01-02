@@ -27,23 +27,28 @@ from .state_tracker import KIND_ACE, KIND_DART, KIND_FARM, TrackedTower
 
 
 # Named Win32 / BTDB1 input settle delays (seconds).
-# Keeps safe non-zero OS/OpenGL settle floors (>= 5ms) while keeping every action comfortably
-# inside the 300ms V5 live decision cadence (`V5_DECISION_DT = 0.30s`):
-#   - Normal actions (place, upgrade, sell, bank_collect, spikes, abilities, banana_sweep): < 120ms
-#   - Worst-case multi-modifier page-flip send (even 2 page flips + camo + regrow):         < 180ms
+# Keeps safe non-zero OS/OpenGL settle floors (>= 5ms; >= 1 full 60Hz frame on panel select & key
+# holds so BTDB1 Steam OpenGL/DirectInput never drops `,`/`.`/`Backspace`/`Tab`) while keeping every
+# action comfortably inside the 300ms V5 live decision cadence (`V5_DECISION_DT = 0.30s`):
+#   - Normal single actions (place, upgrade, sell, bank_collect, abilities, sends): < 200ms
+#   - Multi-tab target/Ace toggles & worst-case hover-verify blocked probe:         < 300ms
 DEFAULT_CLICK_DELAY_S: float = 0.006
 MOUSE_MOVE_SETTLE_S: float = 0.006
 MOUSE_PRE_CLICK_SETTLE_S: float = 0.005
 MOUSE_CLICK_HOLD_S: float = 0.007
-KEY_HOLD_S: float = 0.012
-KEY_POST_DELAY_S: float = 0.008
+KEY_HOLD_S: float = 0.020
+KEY_POST_DELAY_S: float = 0.018
 PLACE_PRE_KEY_SETTLE_S: float = 0.006
 PLACE_POST_KEY_SETTLE_S: float = 0.010
 PLACE_NO_VERIFY_SETTLE_S: float = 0.006
-PANEL_SELECT_SETTLE_S: float = 0.015
+PANEL_SELECT_SETTLE_S: float = 0.055
+DESELECT_SETTLE_S: float = 0.025
+FARMER_SELECT_SETTLE_S: float = 0.055
+FARMER_DRAG_HOLD_S: float = 0.040
+FARMER_DRAG_SETTLE_S: float = 0.040
 SEND_PAGE_FLIP_SETTLE_S: float = 0.024
 HOVER_VERIFY_SETTLE_S: float = 0.016
-HOVER_VERIFY_MAX_PROBES: int = 9
+HOVER_VERIFY_MAX_PROBES: int = 8
 
 # Hover-Verify ring & self-occlusion geometry (canonical 480x640 pixels)
 HOVER_RING_INNER_R: int = 18
@@ -323,6 +328,43 @@ def classify_hover_ring(
     return "none"
 
 
+def _compute_own_deselect_xy(map_profile: Any) -> Optional[Tuple[float, float]]:
+    """
+    Compute a guaranteed-empty own-playfield track midpoint (`frac = 0.50` of `ai_paths[0]`) in
+    canonical `[0..480] x [0..640]` coordinates, clamped to `[30..450] x [60..580]` to stay well
+    clear of the top HUD and bottom timer capsule. Returns `None` if `ai_paths` is missing/empty.
+    """
+    ai_paths = getattr(map_profile, "ai_paths", None)
+    if not ai_paths:
+        return None
+    try:
+        wp = np.asarray(ai_paths[0], dtype=np.float64)
+    except Exception:
+        return None
+    if wp.ndim != 2 or wp.shape[0] == 0 or wp.shape[1] < 2:
+        return None
+    if wp.shape[0] == 1:
+        px, py = float(wp[0, 0]), float(wp[0, 1])
+    else:
+        diffs = np.diff(wp[:, :2], axis=0)
+        segs = np.sqrt((diffs * diffs).sum(axis=1))
+        total = float(segs.sum())
+        if total <= 1e-6:
+            px, py = float(wp[0, 0]), float(wp[0, 1])
+        else:
+            cum = np.concatenate(([0.0], np.cumsum(segs)))
+            target = 0.50 * total
+            idx = int(np.searchsorted(cum, target, side="right")) - 1
+            idx = max(0, min(len(segs) - 1, idx))
+            seg_len = max(float(segs[idx]), 1e-6)
+            t = (target - float(cum[idx])) / seg_len
+            pt = wp[idx, :2] + (wp[idx + 1, :2] - wp[idx, :2]) * t
+            px, py = float(pt[0]), float(pt[1])
+    dx = float(np.clip(px, 30.0, 450.0))
+    dy = float(np.clip(py, 60.0, 580.0))
+    return (dx, dy)
+
+
 class LiveExecutor:
     """Translates 63-action plans into clean OS clicks/hotkeys with Left/Right mirroring & Hover-Verify-Nudge."""
 
@@ -343,6 +385,7 @@ class LiveExecutor:
         self._banana_sweep_cursor: int = 0
         self._send_page: int = 0
         self._tower_panel_open: bool = False
+        self._own_deselect_xy: Optional[Tuple[float, float]] = None
         self.ability_order: List[str] = []
         self._killed: bool = False
         # Per-map, per-spot cached (dx, dy) canonical nudge learned automatically from Hover-Verify-Nudge
@@ -360,19 +403,23 @@ class LiveExecutor:
         player_side: Optional[str] = None,
     ) -> None:
         """
-        Configure map slug, playfield side, and scrubbed `_bg_pad` / `_bg_valid_pad` for `--hover-verify`.
+        Configure map slug, playfield side, guaranteed-empty own-playfield track deselect point,
+        and scrubbed `_bg_pad` / `_bg_valid_pad` for `--hover-verify`.
 
-        Accepts either a map slug `str` or a `LiveMapProfile`-like object (reading `.slug` and optional
-        `.bg_path` / `.ref_path`). When `clean_bg_bgr` is `None`, gracefully auto-loads the map's clean
-        `*_left.png` reference image so `--hover-verify` is never silently bypassed. Calling a second
-        time after `vision.calibrate_background(...)` cleanly refreshes `_bg_pad` with zero stale state.
+        Accepts either a map slug `str` or a `LiveMapProfile`-like object (reading `.slug`,
+        `.ai_paths`, and optional `.bg_path` / `.ref_path`). When `clean_bg_bgr` is `None`,
+        gracefully auto-loads the map's clean `*_left.png` reference image so `--hover-verify`
+        is never silently bypassed. Calling a second time after `vision.calibrate_background(...)`
+        cleanly refreshes `_bg_pad` with zero stale state.
         """
         profile_bg_path: Optional[Path] = None
         if isinstance(map_slug, str):
             resolved_slug = map_slug.strip().lower().replace(" ", "_") or "offside"
+            self._own_deselect_xy = None
         else:
             raw_slug = getattr(map_slug, "slug", None) or getattr(map_slug, "name", None) or "offside"
             resolved_slug = str(raw_slug).strip().lower().replace(" ", "_") or "offside"
+            self._own_deselect_xy = _compute_own_deselect_xy(map_slug)
             for attr in ("bg_path", "ref_path"):
                 cand = getattr(map_slug, attr, None)
                 if cand is not None:
@@ -481,6 +528,36 @@ class LiveExecutor:
         user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
         time.sleep(self.click_delay_s)
 
+    def _mouse_down(self, sx: int, sy: int, right: bool = False) -> None:
+        self._guard()
+        if self.dry_run:
+            return
+        if type(self)._click is not LiveExecutor._click:
+            # Recording/mock subclass overrides `_click`/`_move` to avoid Win32 OS input.
+            self._move(int(sx), int(sy))
+            return
+        user32.SetCursorPos(int(sx), int(sy))
+        time.sleep(MOUSE_PRE_CLICK_SETTLE_S)
+        down_flag = MOUSEEVENTF_RIGHTDOWN if right else MOUSEEVENTF_LEFTDOWN
+        down = _INPUT(type=INPUT_MOUSE)
+        down.union.mi = _MOUSEINPUT(dx=0, dy=0, mouseData=0, dwFlags=down_flag, time=0, dwExtraInfo=None)
+        user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT))
+
+    def _mouse_up(self, sx: int, sy: int, right: bool = False) -> None:
+        self._guard()
+        if self.dry_run:
+            return
+        if type(self)._click is not LiveExecutor._click:
+            self._move(int(sx), int(sy))
+            return
+        user32.SetCursorPos(int(sx), int(sy))
+        time.sleep(MOUSE_PRE_CLICK_SETTLE_S)
+        up_flag = MOUSEEVENTF_RIGHTUP if right else MOUSEEVENTF_LEFTUP
+        up = _INPUT(type=INPUT_MOUSE)
+        up.union.mi = _MOUSEINPUT(dx=0, dy=0, mouseData=0, dwFlags=up_flag, time=0, dwExtraInfo=None)
+        user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
+        time.sleep(self.click_delay_s)
+
     def _ui_uv(self, uv: Tuple[float, float], mirror_on_right: bool = False) -> Tuple[float, float]:
         if mirror_on_right and self.player_side == "right":
             return (1.0 - uv[0], uv[1])
@@ -502,10 +579,56 @@ class LiveExecutor:
         self._click(sx, sy)
 
     def _deselect(self, rect: ClientRect) -> None:
-        # Click inside the opponent's half-pitch (zero own selectable towers, well clear of HUD,
-        # boosts, emote bubble, and Quit) — reliably dismisses any open selected-tower panel.
-        self._click_uv(rect, get_deselect_uv(self.player_side))
+        # In BTDB1 Steam, clicking the opponent's half-pitch is ignored; only clicking an empty
+        # non-tower spot inside our own playfield (the bloon track midpoint, where no tower can
+        # ever be placed) reliably dismisses an open selected-tower panel.
+        if self._own_deselect_xy is not None:
+            sx, sy = self._to_screen(rect, self._own_deselect_xy[0], self._own_deselect_xy[1])
+            self._click(sx, sy)
+        else:
+            self._click_uv(rect, get_deselect_uv(self.player_side))
+        time.sleep(DESELECT_SETTLE_S)
         self._tower_panel_open = False
+
+    def _probe_hover_status(
+        self,
+        rect: ClientRect,
+        cap_sct,
+        cx: float,
+        cy: float,
+    ) -> str:
+        """
+        Capture a patch centered on canonical `(cx, cy)` and classify the held tower's OpenGL hover
+        ring (`"legal"`, `"blocked"`, or `"none"`) using `build_hover_patch_mask` + `classify_hover_ring`.
+        """
+        if cap_sct is None or self._bg_pad is None:
+            return "none"
+        cx = float(np.clip(cx, 8.0, MAP_WIDTH - 9.0))
+        cy = float(np.clip(cy, 8.0, MAP_HEIGHT - 9.0))
+        pitch_uv = RIGHT_PITCH_UV if self.player_side == "right" else LEFT_PITCH_UV
+        u0, v0, u1, v1 = pitch_uv
+        scale_x = ((u1 - u0) * rect.width) / MAP_WIDTH
+        scale_y = ((v1 - v0) * rect.height) / MAP_HEIGHT
+        r_can = self._hover_r_can
+        patch_sz = 2 * r_can + 1
+        half_sw = max(4, int(round(r_can * scale_x)))
+        half_sh = max(4, int(round(r_can * scale_y)))
+        sx, sy = self._to_screen(rect, cx, cy)
+        mon = {
+            "left": sx - half_sw,
+            "top": sy - half_sh,
+            "width": 2 * half_sw + 1,
+            "height": 2 * half_sh + 1,
+        }
+        raw = cap_sct.grab(mon)
+        sub_bgr = np.asarray(raw, dtype=np.uint8)[:, :, :3]
+        if self.player_side == "right":
+            sub_bgr = cv2.flip(sub_bgr, 1)
+        patch = cv2.resize(sub_bgr, (patch_sz, patch_sz), interpolation=cv2.INTER_LINEAR)
+        icx, icy = int(round(cx)), int(round(cy))
+        bg_patch = self._bg_pad[icy : icy + patch_sz, icx : icx + patch_sz]
+        eff_mask = self.build_hover_patch_mask(cx, cy)
+        return classify_hover_ring(patch, bg_patch, eff_mask)
 
     def _hover_verify_and_nudge(
         self,
@@ -516,6 +639,7 @@ class LiveExecutor:
         kind: int,
         settle_s: float = HOVER_VERIFY_SETTLE_S,
         max_probes: Optional[int] = HOVER_VERIFY_MAX_PROBES,
+        reject_on_none: bool = False,
     ) -> Optional[Tuple[float, float]]:
         """
         Closed-loop live Hover-Verify-Nudge:
@@ -524,18 +648,11 @@ class LiveExecutor:
         overlays, out-of-playfield borders, and cursor/center self-occlusion never contaminate verification.
         If RED, runs a fast expanding 2px spiral search (bounded by `max_probes`) and caches the winning
         `(dx, dy)` offset per map spot!
-        Returns canonical `(placed_x, placed_y)` if legal, or `None` if every probed spiral offset stayed RED.
+        Returns canonical `(placed_x, placed_y)` if legal, or `None` if every probed spiral offset stayed RED
+        (or if `reject_on_none=True` and status is `"none"`).
         """
         if cap_sct is None or self._bg_pad is None:
             return (x, y)
-        pitch_uv = RIGHT_PITCH_UV if self.player_side == "right" else LEFT_PITCH_UV
-        u0, v0, u1, v1 = pitch_uv
-        scale_x = ((u1 - u0) * rect.width) / MAP_WIDTH
-        scale_y = ((v1 - v0) * rect.height) / MAP_HEIGHT
-        r_can = self._hover_r_can
-        patch_sz = 2 * r_can + 1
-        half_sw = max(4, int(round(r_can * scale_x)))
-        half_sh = max(4, int(round(r_can * scale_y)))
 
         cache_key = (self._map_slug, kind, int(round(x)), int(round(y)))
         cached = self._nudge_cache.get(cache_key)
@@ -554,26 +671,14 @@ class LiveExecutor:
             sx, sy = self._to_screen(rect, cx, cy)
             self._move(sx, sy)
             time.sleep(settle_s)
-            mon = {
-                "left": sx - half_sw,
-                "top": sy - half_sh,
-                "width": 2 * half_sw + 1,
-                "height": 2 * half_sh + 1,
-            }
-            raw = cap_sct.grab(mon)
-            sub_bgr = np.asarray(raw, dtype=np.uint8)[:, :, :3]
-            if self.player_side == "right":
-                sub_bgr = cv2.flip(sub_bgr, 1)
-            patch = cv2.resize(sub_bgr, (patch_sz, patch_sz), interpolation=cv2.INTER_LINEAR)
-            icx, icy = int(round(cx)), int(round(cy))
-            bg_patch = self._bg_pad[icy : icy + patch_sz, icx : icx + patch_sz]
-            eff_mask = self.build_hover_patch_mask(cx, cy)
-            status = classify_hover_ring(patch, bg_patch, eff_mask)
+            status = self._probe_hover_status(rect, cap_sct, cx, cy)
             if status == "legal":
                 if (dx, dy) != (0.0, 0.0):
                     self._nudge_cache[cache_key] = (dx, dy)
                 return (cx, cy)
             if status == "none":
+                if reject_on_none:
+                    return None
                 # Tower wasn't held or HUD obscured -> fall back to original coordinate without wasting spiral steps
                 return (x, y)
         return None
@@ -756,14 +861,18 @@ class LiveExecutor:
     ) -> bool:
         """
         Place a Monkey Farmer at canonical `(x, y)` using the exact side-aware Farmer icon under Farm.
-        Runs `_hover_verify_and_nudge` when `self.hover_verify` and background reference are available.
-        Returns `True` on placement, or `False` if skipped (`dry_run` / unfocused) or hover-verify rejected.
+        Always calls `_deselect(rect)` first so the bottom tray is guaranteed uncovered even if
+        `_tower_panel_open` drifted. When `self.hover_verify` and background reference are available,
+        verifies the Farmer is held on cursor (falling back to click-and-drag if click-to-pickup sees
+        `"none"`) and NEVER returns `True` unless hover verification confirms a `"legal"` drop.
+        Returns `True` on placement, or `False` if skipped (`dry_run` / unfocused) or unverified/rejected.
         """
         self._guard()
         if self.dry_run or not rect.is_foreground:
             return False
-        if self._tower_panel_open:
-            self._deselect(rect)
+
+        # Always deselect first so the bottom tray is guaranteed uncovered even if `_tower_panel_open` drifted.
+        self._deselect(rect)
 
         farmer_uv = get_farmer_uv(
             player_side=self.player_side,
@@ -771,14 +880,48 @@ class LiveExecutor:
             num_towers=num_towers,
         )
         self._click_uv(rect, farmer_uv)
-        time.sleep(PLACE_POST_KEY_SETTLE_S)
+        time.sleep(FARMER_SELECT_SETTLE_S)
 
         px, py = float(x), float(y)
         sx, sy = self._to_screen(rect, px, py)
         self._move(sx, sy)
 
         if self.hover_verify and cap_sct is not None and self._bg_pad is not None:
-            verified = self._hover_verify_and_nudge(rect, cap_sct, px, py, _KIND_FARMER_CACHE)
+            time.sleep(HOVER_VERIFY_SETTLE_S)
+            status = self._probe_hover_status(rect, cap_sct, px, py)
+            if status == "none":
+                # Click-to-pickup didn't pick up the Farmer on BTDB1 Steam: try click-and-drag fallback.
+                fx_s, fy_s = rect.uv_to_screen(*farmer_uv)
+                self._mouse_down(fx_s, fy_s, right=False)
+                time.sleep(FARMER_DRAG_HOLD_S)
+                for step_i in range(1, 5):
+                    frac = step_i / 4.0
+                    mx = int(round(fx_s + (sx - fx_s) * frac))
+                    my = int(round(fy_s + (sy - fy_s) * frac))
+                    self._move(mx, my)
+                time.sleep(FARMER_DRAG_SETTLE_S)
+                drag_status = self._probe_hover_status(rect, cap_sct, px, py)
+                nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
+                if drag_status == "legal":
+                    self._mouse_up(sx, sy, right=False)
+                    time.sleep(HOVER_VERIFY_SETTLE_S)
+                    self._click(nx, ny, right=True)
+                    self._deselect(rect)
+                    return True
+                # Still "none" or "blocked" -> release safely on neutral_wall & NEVER register a ghost Farmer!
+                self._mouse_up(nx, ny, right=False)
+                self._click(nx, ny, right=True)
+                self._deselect(rect)
+                return False
+
+            verified = self._hover_verify_and_nudge(
+                rect,
+                cap_sct,
+                px,
+                py,
+                _KIND_FARMER_CACHE,
+                reject_on_none=True,
+            )
             if verified is None:
                 nx, ny = rect.uv_to_screen(*UI_UV["neutral_wall"])
                 self._click(nx, ny, right=True)

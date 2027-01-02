@@ -63,6 +63,11 @@ from btdb_live.config import (
 from btdb_live.executor import (
     CAMO_MOD_UV,
     CAMO_MOD_UV_RIGHT,
+    DESELECT_SETTLE_S,
+    FARMER_SELECT_SETTLE_S,
+    KEY_HOLD_S,
+    KEY_POST_DELAY_S,
+    PANEL_SELECT_SETTLE_S,
     PRIVATE_SEND_UI_UV,
     PRIVATE_SEND_UI_UV_RIGHT,
     REGROW_MOD_UV,
@@ -74,6 +79,7 @@ from btdb_live.executor import (
     resolve_send_ui_page_slot,
     resolve_send_ui_spec,
 )
+from btdb_live.map_loader import load_map_profile
 from btdb_live.state_tracker import KIND_FARM, TrackedTower
 
 
@@ -92,6 +98,26 @@ class _FakeMSS:
         arr[:, :, 0] = self.color_bgr[0]
         arr[:, :, 1] = self.color_bgr[1]
         arr[:, :, 2] = self.color_bgr[2]
+        arr[:, :, 3] = 255
+        return arr
+
+
+class _SequenceMSS:
+    """MSS grab stub returning a sequence of BGRX colors per grab call (clamping at the last color)."""
+
+    def __init__(self, colors_bgr: list[tuple[int, int, int]]) -> None:
+        self.colors_bgr = list(colors_bgr)
+        self.calls = 0
+
+    def grab(self, mon: dict) -> np.ndarray:
+        c = self.colors_bgr[min(self.calls, len(self.colors_bgr) - 1)]
+        self.calls += 1
+        w = int(mon["width"])
+        h = int(mon["height"])
+        arr = np.zeros((h, w, 4), dtype=np.uint8)
+        arr[:, :, 0] = c[0]
+        arr[:, :, 1] = c[1]
+        arr[:, :, 2] = c[2]
         arr[:, :, 3] = 255
         return arr
 
@@ -371,20 +397,22 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
         self.assertLess(UI_UV["ability_0_right"][0], UI_UV["farmer_right"][0])
         self.assertLess(UI_UV["farmer_right"][0], UI_UV["ability_2_right"][0])
 
-        # Standard placement on Left and Right sides
+        # Standard placement on Left and Right sides (always deselects first to uncover bottom tray)
         for side, exp_uv in (("left", UI_UV["farmer_left"]), ("right", UI_UV["farmer_right"])):
             ex = RecordingExecutor(player_side=side, old_school=False)
             ok = ex.place_farmer(self.rect, 180.0, 115.0)
             self.assertTrue(ok)
             target_px = ex._to_screen(self.rect, 180.0, 115.0)
+            desel_px = self.rect.uv_to_screen(*get_deselect_uv(side))
             self.assertEqual(ex.moves, [target_px])
             self.assertEqual(
                 ex.clicks,
                 [
+                    (*desel_px, False),
                     (*self.rect.uv_to_screen(*exp_uv), False),
                     (*target_px, False),
                     (*self.rect.uv_to_screen(*UI_UV["neutral_wall"]), True),
-                    (*self.rect.uv_to_screen(*get_deselect_uv(side)), False),
+                    (*desel_px, False),
                 ],
             )
 
@@ -404,20 +432,46 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
         ex_hv.hover_verify = True
         clean_bg = np.full((int(MAP_HEIGHT), int(MAP_WIDTH), 3), 120, dtype=np.uint8)
         ex_hv.set_map_context("offside", clean_bg_bgr=clean_bg, player_side="right")
+        desel_r = self.rect.uv_to_screen(*get_deselect_uv("right"))
         # Bright red overlay in BGR = (20, 20, 220) -> classify_hover_ring returns "blocked"
         red_sct = _FakeMSS((20, 20, 220))
         ok_blocked = ex_hv.place_farmer(self.rect, 200.0, 200.0, cap_sct=red_sct)
         self.assertFalse(ok_blocked)
         self.assertGreater(red_sct.calls, 0)
-        # Clicks: 1) farmer icon, 2) right-click neutral_wall cancel, 3) left-click deselect (NO left-click on pitch!)
+        # Clicks: 1) pre-deselect, 2) farmer icon, 3) right-click neutral_wall cancel, 4) left-click deselect (NO left-click on pitch!)
         self.assertEqual(
             ex_hv.clicks,
             [
+                (*desel_r, False),
                 (*self.rect.uv_to_screen(*UI_UV["farmer_right"]), False),
                 (*self.rect.uv_to_screen(*UI_UV["neutral_wall"]), True),
-                (*self.rect.uv_to_screen(*get_deselect_uv("right")), False),
+                (*desel_r, False),
             ],
         )
+
+        # Hover-verify REJECTS unheld ("none") farmer even after click-and-drag fallback -> NEVER registers a ghost farmer!
+        ex_hv.clear_events()
+        # Same color as bg (120, 120, 120) -> classify_hover_ring returns "none" on both click pickup & drag fallback
+        none_sct = _FakeMSS((120, 120, 120))
+        ok_none = ex_hv.place_farmer(self.rect, 200.0, 200.0, cap_sct=none_sct)
+        self.assertFalse(ok_none, "place_farmer MUST return False when hover_verify sees 'none' (no ghost farmer!)")
+        self.assertGreaterEqual(none_sct.calls, 2, "Must probe both initial click-pickup and drag fallback")
+        self.assertEqual(
+            ex_hv.clicks,
+            [
+                (*desel_r, False),
+                (*self.rect.uv_to_screen(*UI_UV["farmer_right"]), False),
+                (*self.rect.uv_to_screen(*UI_UV["neutral_wall"]), True),
+                (*desel_r, False),
+            ],
+        )
+
+        # Hover-verify click-and-drag fallback SUCCEEDS when initial click sees "none" but drag sees "legal"!
+        ex_hv.clear_events()
+        drag_ok_sct = _SequenceMSS([(120, 120, 120), (60, 60, 60)])
+        ok_drag = ex_hv.place_farmer(self.rect, 200.0, 200.0, cap_sct=drag_ok_sct)
+        self.assertTrue(ok_drag)
+        self.assertEqual(drag_ok_sct.calls, 2)
 
         # Hover-verify ACCEPTS legal (DARK-GRAY) farmer spot -> left-clicks target & returns True!
         ex_hv.clear_events()
@@ -427,12 +481,63 @@ class TestBtdbLiveSendUIAndDeselect(unittest.TestCase):
         self.assertTrue(ok_legal)
         self.assertGreater(gray_sct.calls, 0)
         target_px = ex_hv._to_screen(self.rect, 200.0, 200.0)
-        self.assertEqual(ex_hv.clicks[1], (*target_px, False))
+        self.assertEqual(ex_hv.clicks[2], (*target_px, False))
 
         # execute_plan also cleanly dispatches type="place_farmer"
         ex_plan = RecordingExecutor(player_side="left")
         self.assertTrue(ex_plan.execute_plan({"type": "place_farmer", "x": 144.0, "y": 115.0}, self.rect))
-        self.assertEqual(ex_plan.clicks[0], (*self.rect.uv_to_screen(*UI_UV["farmer_left"]), False))
+        self.assertEqual(ex_plan.clicks[0], (*self.rect.uv_to_screen(*get_deselect_uv("left")), False))
+        self.assertEqual(ex_plan.clicks[1], (*self.rect.uv_to_screen(*UI_UV["farmer_left"]), False))
+
+    def test_8_own_playfield_track_deselect_and_60fps_timing_floors(self) -> None:
+        # 1. Verify 60 FPS frame-skip timing floors (BTDB1 Steam OpenGL/DirectInput safety)
+        self.assertGreaterEqual(PANEL_SELECT_SETTLE_S, 0.050)
+        self.assertGreaterEqual(KEY_HOLD_S, 0.018)
+        self.assertGreaterEqual(KEY_POST_DELAY_S, 0.015)
+        self.assertGreaterEqual(FARMER_SELECT_SETTLE_S, 0.050)
+        self.assertGreaterEqual(DESELECT_SETTLE_S, 0.020)
+
+        # 2. Verify `_deselect` clicks own-playfield `ai_paths[0]` midpoint on BOTH left and right sides!
+        profile = load_map_profile("battle_sands", legacy_offside=False)
+        exp_mid_x, exp_mid_y = profile.point_at_frac(0.50, lane_idx=0)
+        exp_mid_x = float(np.clip(exp_mid_x, 30.0, 450.0))
+        exp_mid_y = float(np.clip(exp_mid_y, 60.0, 580.0))
+
+        for side, pitch_uv in (("left", LEFT_PITCH_UV), ("right", RIGHT_PITCH_UV)):
+            ex = RecordingExecutor(player_side=side)
+            ex.set_map_context(profile, player_side=side)
+            self.assertIsNotNone(ex._own_deselect_xy)
+            self.assertAlmostEqual(ex._own_deselect_xy[0], exp_mid_x, places=4)
+            self.assertAlmostEqual(ex._own_deselect_xy[1], exp_mid_y, places=4)
+
+            ex._tower_panel_open = True
+            ex.clear_events()
+            ex._deselect(self.rect)
+            self.assertFalse(ex._tower_panel_open)
+            expected_px = ex._to_screen(self.rect, exp_mid_x, exp_mid_y)
+            self.assertEqual(ex.clicks, [(*expected_px, False)])
+
+            # Confirm clicked screen coordinate lies strictly inside OWN half-pitch (NOT opponent's!)
+            u_click = expected_px[0] / float(self.rect.width)
+            v_click = expected_px[1] / float(self.rect.height)
+            self.assertTrue(
+                pitch_uv[0] < u_click < pitch_uv[2],
+                f"side={side}: own track deselect u={u_click:.4f} outside own pitch {pitch_uv}",
+            )
+            self.assertTrue(
+                pitch_uv[1] < v_click < pitch_uv[3],
+                f"side={side}: own track deselect v={v_click:.4f} outside own pitch {pitch_uv}",
+            )
+            self.assertNotEqual(expected_px, self.rect.uv_to_screen(*get_deselect_uv(side)))
+
+        # 3. Verify clamping on synthetic extreme-corner `ai_paths[0]`
+        class _CornerProfile:
+            slug = "synthetic_corner"
+            ai_paths = [np.array([[5.0, 10.0], [10.0, 20.0]], dtype=np.float32)]
+
+        ex_clamp = RecordingExecutor(player_side="left")
+        ex_clamp.set_map_context(_CornerProfile(), player_side="left")
+        self.assertEqual(ex_clamp._own_deselect_xy, (30.0, 60.0))
 
     def test_7_maybe_sweep_bananas_skips_farmer_covered_farms(self) -> None:
         farms = [

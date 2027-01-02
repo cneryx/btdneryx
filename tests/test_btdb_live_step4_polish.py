@@ -53,6 +53,10 @@ from btdb_live.config import (
 )
 from btdb_live.executor import (
     DEFAULT_CLICK_DELAY_S,
+    DESELECT_SETTLE_S,
+    FARMER_DRAG_HOLD_S,
+    FARMER_DRAG_SETTLE_S,
+    FARMER_SELECT_SETTLE_S,
     HOVER_CURSOR_MASK_H,
     HOVER_CURSOR_MASK_W,
     HOVER_RING_INNER_R,
@@ -215,12 +219,16 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
             "PLACE_POST_KEY_SETTLE_S": PLACE_POST_KEY_SETTLE_S,
             "PLACE_NO_VERIFY_SETTLE_S": PLACE_NO_VERIFY_SETTLE_S,
             "PANEL_SELECT_SETTLE_S": PANEL_SELECT_SETTLE_S,
+            "DESELECT_SETTLE_S": DESELECT_SETTLE_S,
+            "FARMER_SELECT_SETTLE_S": FARMER_SELECT_SETTLE_S,
+            "FARMER_DRAG_HOLD_S": FARMER_DRAG_HOLD_S,
+            "FARMER_DRAG_SETTLE_S": FARMER_DRAG_SETTLE_S,
             "SEND_PAGE_FLIP_SETTLE_S": SEND_PAGE_FLIP_SETTLE_S,
             "HOVER_VERIFY_SETTLE_S": HOVER_VERIFY_SETTLE_S,
         }
         for name, val in named_sleeps.items():
             self.assertGreaterEqual(val, 0.005, f"{name}={val}s fell below 5ms safe Win32 settle floor")
-            self.assertLessEqual(val, 0.050, f"{name}={val}s is unexpectedly large")
+            self.assertLessEqual(val, 0.060, f"{name}={val}s is unexpectedly large")
 
         # 1b. Measure exact blocking sleep sum for EVERY action type via real LiveExecutor (mocked user32 & sleep)
         recorded: list[float] = []
@@ -239,7 +247,7 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
             ex = LiveExecutor(dry_run=False, player_side="left", hover_verify=False)
             self.assertAlmostEqual(ex.click_delay_s, DEFAULT_CLICK_DELAY_S, places=6)
 
-            # Normal actions must all be strictly < 120ms (0.120s)
+            # Normal single-step actions must stay well under 200ms (comfortably inside 300ms V5 cadence)
             normal_cases = [
                 ("place_no_verify", lambda: ex.execute_plan({"type": "place", "kind": KIND_DART, "x": 240.0, "y": 320.0}, self.rect)),
                 ("upgrade", lambda: ex.execute_plan({"type": "upgrade", "x": 240.0, "y": 320.0, "path": 0}, self.rect)),
@@ -247,8 +255,6 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
                 ("sell", lambda: ex.execute_plan({"type": "sell", "x": 240.0, "y": 320.0}, self.rect)),
                 ("collect_bank", lambda: ex.execute_plan({"type": "collect_bank", "x": 144.0, "y": 82.0}, self.rect)),
                 ("cycle_ace_1tab", lambda: ex.execute_plan({"type": "cycle_ace", "x": 150.0, "y": 205.0, "tabs": 1}, self.rect)),
-                ("cycle_ace_3tabs", lambda: ex.execute_plan({"type": "cycle_ace", "x": 150.0, "y": 205.0, "tabs": 3}, self.rect)),
-                ("toggle_target_3tabs", lambda: ex.execute_plan({"type": "toggle_target", "x": 240.0, "y": 320.0, "tabs": 3}, self.rect)),
                 ("ability_smfc", lambda: ex.execute_plan({"type": "ability_smfc", "ability_slot": 0}, self.rect)),
                 ("ability_gz", lambda: ex.execute_plan({"type": "ability_gz", "ability_slot": 1}, self.rect)),
                 ("tower_boost", lambda: ex.execute_plan({"type": "tower_boost"}, self.rect)),
@@ -275,8 +281,23 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
                 self.assertTrue(all(c >= 0.005 for c in calls), f"{label} had a sleep < 5ms: {calls}")
                 self.assertLess(
                     total_s,
-                    0.120,
-                    f"{label} blocking sleep {total_s*1000:.1f}ms exceeded 120ms normal target",
+                    0.200,
+                    f"{label} blocking sleep {total_s*1000:.1f}ms exceeded 200ms normal target",
+                )
+
+            # Multi-tab (3-key) toggles stay strictly under 250ms (well inside 300ms V5_DECISION_DT)
+            multi_tab_cases = [
+                ("cycle_ace_3tabs", lambda: ex.execute_plan({"type": "cycle_ace", "x": 150.0, "y": 205.0, "tabs": 3}, self.rect)),
+                ("toggle_target_3tabs", lambda: ex.execute_plan({"type": "toggle_target", "x": 240.0, "y": 320.0, "tabs": 3}, self.rect)),
+            ]
+            for label, fn in multi_tab_cases:
+                total_s, calls = _measure(fn)
+                self.assertGreater(len(calls), 0, f"{label} emitted zero sleeps")
+                self.assertTrue(all(c >= 0.005 for c in calls), f"{label} had a sleep < 5ms: {calls}")
+                self.assertLess(
+                    total_s,
+                    0.250,
+                    f"{label} blocking sleep {total_s*1000:.1f}ms exceeded 250ms multi-tab target",
                 )
 
             # Send actions: plain & page flips & multi-modifier worst cases
@@ -321,7 +342,7 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
             self.assertTrue(all(c >= 0.005 for c in calls))
             self.assertLess(t_s, 0.180, f"2-page-flip camo+regrow send {t_s*1000:.1f}ms >= 180ms")
 
-            # Hover-verify placement: legal on 1st probe (< 120ms) AND worst-case all-probes-blocked (< 300ms V5_DECISION_DT)
+            # Hover-verify placement: legal on 1st probe (< 200ms) AND worst-case all-probes-blocked (< 300ms V5_DECISION_DT)
             bg = np.full((int(MAP_HEIGHT), int(MAP_WIDTH), 3), (60, 145, 70), dtype=np.uint8)
             ex_hv = LiveExecutor(dry_run=False, player_side="left", hover_verify=True)
             ex_hv.set_map_context("offside", clean_bg_bgr=bg, player_side="left")
@@ -332,7 +353,7 @@ class TestBtdbLiveStep4Polish(unittest.TestCase):
                 lambda: ex_hv.execute_plan({"type": "place", "kind": KIND_DART, "x": 240.0, "y": 320.0}, self.rect, cap_sct=sct_legal)
             )
             self.assertTrue(all(c >= 0.005 for c in calls))
-            self.assertLess(t_hv_ok, 0.120, f"hover_verify legal place {t_hv_ok*1000:.1f}ms >= 120ms")
+            self.assertLess(t_hv_ok, 0.200, f"hover_verify legal place {t_hv_ok*1000:.1f}ms >= 200ms")
 
             blocked_pitch = np.full_like(bg, (10, 10, 210))
             sct_blk = _FakeScreenCapture(_render_pitch_into_client(blocked_pitch, "left"))
