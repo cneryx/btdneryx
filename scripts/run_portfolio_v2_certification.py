@@ -87,6 +87,9 @@ if str(REPO_ROOT) not in sys.path:
 
 from rl.map_partitions import OOD25, TRAIN_R14_SET, resolve_map_paths
 from scripts.build_portfolio_v2 import (
+    _effective_support,
+    _shannon_entropy,
+    _solve_lp,
     build_geometric_router_spec,
     classify_attackers_by_role,
     compare_portfolios_from_summaries,
@@ -248,6 +251,19 @@ OPTIONAL_WAVE3_SPECIALISTS: Dict[str, Dict[str, Any]] = {
             ("redteam_long4_endurance_s22", "checkpoints_s22_long4/redteam_long4_endurance/best.pt"),
         ),
     },
+    "s22_long4_gz": {
+        "ckpt_rel": "checkpoints_s22_long4_gz/main_s22_long4.pt",
+        "canonical_name": "main_s22_long4_gz",
+        "summary_rel": "logs/s22_long4_gz/summary.json",
+        "multimap_rel": "logs/s22_long4_gz/eval_multimap_s22_long4.json",
+        "offside_full_rel": "",
+        "role": "long_endurance_specialist",
+        "optional_variant": True,
+        "redteam_ckpts": (
+            ("main_s22_long4_gz", "checkpoints_s22_long4_gz/main_s22_long4.pt"),
+            ("redteam_long4_endurance_s22_gz", "checkpoints_s22_long4_gz/redteam_long4_endurance/best.pt"),
+        ),
+    },
     "s22_offside": {
         "ckpt_rel": "checkpoints_s22_offside/main_s22_offside.pt",
         "canonical_name": "main_s22_offside",
@@ -307,6 +323,7 @@ LONG4_BREAKER_SPECS: Tuple[Tuple[str, str], ...] = (
     ("redteam_long4_endurance_s21", "checkpoints_s21_long4/redteam_long4_endurance/best.pt"),
     ("rt_v2_long4_endurance", "checkpoints_portfolio_v2/rt_v2_long4_endurance/best.pt"),
     ("redteam_long4_endurance_s22", "checkpoints_s22_long4/redteam_long4_endurance/best.pt"),
+    ("redteam_long4_endurance_s22_gz", "checkpoints_s22_long4_gz/redteam_long4_endurance/best.pt"),
 )
 
 # Top-20 MM24 threats + rt_default_s1_main + optional rt_midmap_s1_main_s21 + rt_v2_default_s1_main
@@ -612,7 +629,8 @@ def discover_candidates(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
     for nm, spec in OPTIONAL_WAVE3_SPECIALISTS.items():
         ckpt_p = (repo_root / spec["ckpt_rel"]).resolve()
         if not ckpt_p.is_file():
-            wave3_pending.append(nm)
+            if not spec.get("optional_variant"):
+                wave3_pending.append(nm)
             continue
         wave3_present.append(nm)
         sum_s = _first_existing_file(repo_root, [spec["summary_rel"], *spec.get("summary_rel_fallbacks", ())])
@@ -630,12 +648,12 @@ def discover_candidates(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
             has_summary=bool(sum_s),
         )
 
-    # Route defender candidate pools (auto-include s22_offside & s22_long4 when present!)
+    # Route defender candidate pools (auto-include s22_offside, s22_long4, & s22_long4_gz when present!)
     offside_defs = [d for d in ("s16", "s18", "s19", "s20", "s21_offside", "s22_offside") if d in candidates]
-    long_defs = [d for d in ("s19", "s21_long4", "s22_long4", "s20") if d in candidates]
+    long_defs = [d for d in ("s19", "s21_long4", "s22_long4", "s22_long4_gz", "s20") if d in candidates]
     mid_short_defs = [d for d in ("s16", "s17", "s18", "s19", "s20", "s21_midmap") if d in candidates]
     single_h2h_opps = [
-        d for d in ("s16", "s17", "s18", "s19", "s20", "s21_long4", "s21_offside", "s21_midmap", "s22_long4", "s22_offside")
+        d for d in ("s16", "s17", "s18", "s19", "s20", "s21_long4", "s21_offside", "s21_midmap", "s22_long4", "s22_long4_gz", "s22_offside")
         if d in candidates
     ]
 
@@ -1162,6 +1180,7 @@ def load_candidate_telemetry(
 
     _ingest_long4_specialist("s21_long4", "main_s21_long4", "redteam_long4_endurance_s21")
     _ingest_long4_specialist("s22_long4", "main_s22_long4", "redteam_long4_endurance_s22")
+    _ingest_long4_specialist("s22_long4_gz", "main_s22_long4", "redteam_long4_endurance_s22_gz")
 
     if "s21_midmap" in raw_summaries:
         s21m = raw_summaries["s21_midmap"]
@@ -1179,7 +1198,7 @@ def load_candidate_telemetry(
                 ood_per_map["s21_midmap"] = {m: float(v["combined"]["wr_pct"]) for m, v in sub["ood25"]["per_map"].items()}
 
     # Also ingest any previously computed Portfolio v2/v3 cached eval_multimap_<nm>.json for specialists
-    for sp_nm in ("s21_long4", "s21_midmap", "s22_long4"):
+    for sp_nm in ("s21_long4", "s21_midmap", "s22_long4", "s22_long4_gz"):
         if sp_nm not in cands:
             continue
         if sp_nm not in r14_per_map or sp_nm not in ood_per_map:
@@ -1464,6 +1483,707 @@ def _compute_route_benchmark_coeffs(
         d_sum = sum(float(d_map.get(m, 95.0)) for m in route_maps_target)
         coeffs[d] = (fixed_sum + d_sum) / float(max(total_suite_maps, 1))
     return coeffs
+
+
+def _offside_r14_score(
+    defender: str,
+    r14_per_map: Mapping[str, Mapping[str, float]],
+    off_full: Optional[Mapping[str, Mapping[str, Any]]] = None,
+) -> float:
+    """
+    Resolve a defender's TRAIN_R14 `offside` map score without crashing when an
+    Offside specialist hasn't been evaluated on the full 16-map multimap suite:
+      1. Exact `r14_per_map[defender]["offside"]` (incl. GM+PF from `eval_offside_full`)
+      2. Fallback to `off_full[defender]["m2_10bot_macro_wr"]` (e.g. 99.55% for `s22_offside`)
+      3. Clean fallback to `r14_per_map["s16"]["offside"]` (or 95.0).
+    """
+    d_r14 = r14_per_map.get(defender) or {}
+    if "offside" in d_r14 and d_r14["offside"] is not None:
+        return float(d_r14["offside"])
+    d_off = (off_full or {}).get(defender) or {}
+    if "m2_10bot_macro_wr" in d_off and d_off["m2_10bot_macro_wr"] is not None:
+        return float(d_off["m2_10bot_macro_wr"])
+    return float((r14_per_map.get("s16") or {}).get("offside", 95.0))
+
+
+def _compute_joint_mid_short_benchmark_inputs(
+    *,
+    defenders: Sequence[str],
+    partition_66: Mapping[str, Any],
+    r14_per_map: Mapping[str, Mapping[str, float]],
+    ood_per_map: Mapping[str, Mapping[str, float]],
+    off_full: Mapping[str, Mapping[str, Any]],
+    offside_weights: Mapping[str, float],
+    long_endurance_weights: Mapping[str, float],
+    dual_ai_indoor_pools_wr: float,
+) -> Dict[str, Any]:
+    """
+    Compute exact fixed-route sums and per-defender `(mid_long, short_mid)` sums for
+    portfolio-wide `TRAIN_R14` and `OOD25` linear constraints in the joint LP.
+    ZERO OOD map hardcoding — strictly driven by the 5-route geometric partition!
+    """
+    ref_r14 = "s16" if "s16" in r14_per_map else max(r14_per_map.keys(), key=lambda k: len(r14_per_map[k]))
+    ref_ood = "s16" if "s16" in ood_per_map else max(ood_per_map.keys(), key=lambda k: len(ood_per_map[k]))
+    r14_maps = sorted(r14_per_map[ref_r14].keys())
+    ood_maps = sorted(ood_per_map[ref_ood].keys())
+    per_map_5 = partition_66["per_map"]
+
+    r14_ml_maps = [m for m in r14_maps if per_map_5[m]["route_group"] == "mid_long"]
+    r14_sm_maps = [m for m in r14_maps if per_map_5[m]["route_group"] == "short_mid"]
+    ood_ml_maps = [m for m in ood_maps if per_map_5[m]["route_group"] == "mid_long"]
+    ood_sm_maps = [m for m in ood_maps if per_map_5[m]["route_group"] == "short_mid"]
+
+    r14_fixed_sum = 0.0
+    for m in r14_maps:
+        grp = per_map_5[m]["route_group"]
+        if grp in ("mid_long", "short_mid"):
+            continue
+        if grp == "dual_ai_short":
+            r14_fixed_sum += float(dual_ai_indoor_pools_wr)
+        elif grp == "long_endurance":
+            r14_fixed_sum += sum(
+                float(w) * float((r14_per_map.get(d) or r14_per_map["s19"]).get(m, r14_per_map["s19"].get(m, 95.0)))
+                for d, w in long_endurance_weights.items()
+                if float(w) > 1e-9
+            )
+        elif grp == "offside":
+            r14_fixed_sum += sum(
+                float(w) * _offside_r14_score(d, r14_per_map, off_full)
+                for d, w in offside_weights.items()
+                if float(w) > 1e-9
+            )
+
+    ood_fixed_sum = 0.0
+    for m in ood_maps:
+        grp = per_map_5[m]["route_group"]
+        if grp in ("mid_long", "short_mid"):
+            continue
+        if grp == "dual_ai_short":
+            ood_fixed_sum += float(dual_ai_indoor_pools_wr)
+        elif grp == "long_endurance":
+            ood_fixed_sum += sum(
+                float(w) * float((ood_per_map.get(d) or ood_per_map["s19"]).get(m, ood_per_map["s19"].get(m, 95.0)))
+                for d, w in long_endurance_weights.items()
+                if float(w) > 1e-9
+            )
+        elif grp == "offside":
+            ood_fixed_sum += sum(
+                float(w) * float((ood_per_map.get(d) or ood_per_map["s16"]).get(m, 95.0))
+                for d, w in offside_weights.items()
+                if float(w) > 1e-9
+            )
+
+    r14_ml_sum = {
+        str(d): sum(float((r14_per_map.get(d) or {}).get(m, 95.0)) for m in r14_ml_maps)
+        for d in defenders
+    }
+    r14_sm_sum = {
+        str(d): sum(float((r14_per_map.get(d) or {}).get(m, 95.0)) for m in r14_sm_maps)
+        for d in defenders
+    }
+    ood_ml_sum = {
+        str(d): sum(float((ood_per_map.get(d) or {}).get(m, 95.0)) for m in ood_ml_maps)
+        for d in defenders
+    }
+    ood_sm_sum = {
+        str(d): sum(float((ood_per_map.get(d) or {}).get(m, 95.0)) for m in ood_sm_maps)
+        for d in defenders
+    }
+    return {
+        "r14_maps": r14_maps,
+        "ood_maps": ood_maps,
+        "r14_ml_maps": r14_ml_maps,
+        "r14_sm_maps": r14_sm_maps,
+        "ood_ml_maps": ood_ml_maps,
+        "ood_sm_maps": ood_sm_maps,
+        "n_r14_maps": len(r14_maps),
+        "n_ood_maps": len(ood_maps),
+        "r14_fixed_sum": r14_fixed_sum,
+        "ood_fixed_sum": ood_fixed_sum,
+        "r14_ml_sum": r14_ml_sum,
+        "r14_sm_sum": r14_sm_sum,
+        "ood_ml_sum": ood_ml_sum,
+        "ood_sm_sum": ood_sm_sum,
+    }
+
+
+def _round_simplex_respecting_cap(
+    w_arr: np.ndarray,
+    def_names: Sequence[str],
+    *,
+    max_single_weight: Optional[float] = None,
+    round_digits: int = 6,
+) -> Tuple[Dict[str, float], np.ndarray]:
+    """Round simplex weights to `round_digits` summing to 1.0 without violating `max_single_weight`."""
+    w = np.clip(np.asarray(w_arr, dtype=np.float64), 0.0, 1.0)
+    tot = float(w.sum())
+    if tot <= 0.0:
+        raise ValueError("Cannot round zero-sum simplex weights.")
+    w = w / tot
+    weights_dict = {def_names[i]: round(float(w[i]), round_digits) for i in range(len(def_names))}
+    drift = round(1.0 - sum(weights_dict.values()), round_digits)
+    if abs(drift) > 0.0:
+        cap = 1.0 if max_single_weight is None else float(max_single_weight)
+        cands_k = [
+            k for k, v in weights_dict.items()
+            if v > 0.0 and (0.0 <= round(v + drift, round_digits) <= cap + 1e-12)
+        ]
+        target_k = (
+            max(cands_k, key=lambda k: (weights_dict[k], k))
+            if cands_k
+            else max(weights_dict.keys(), key=lambda k: (weights_dict[k], k))
+        )
+        weights_dict[target_k] = round(weights_dict[target_k] + drift, round_digits)
+    w_final = np.array([weights_dict[d] for d in def_names], dtype=np.float64)
+    return weights_dict, w_final
+
+
+def solve_mid_short_joint_lp(
+    *,
+    matrix_mid_long: Mapping[str, Mapping[str, float]],
+    matrix_short_mid: Mapping[str, Mapping[str, float]],
+    defenders: Sequence[str],
+    r14_fixed_sum: float,
+    r14_ml_sum: Mapping[str, float],
+    r14_sm_sum: Mapping[str, float],
+    n_r14_maps: int,
+    ood_fixed_sum: float,
+    ood_ml_sum: Mapping[str, float],
+    ood_sm_sum: Mapping[str, float],
+    n_ood_maps: int,
+    min_active_weight: float = 0.05,
+    prune_max_vmax_delta_pp: float = 0.5,
+    solver: str = "auto",
+) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """
+    Exact Joint `(mid_long, short_mid)` Minimax LP using the dependency-free `_solve_lp`
+    backend from `scripts/build_portfolio_v2.py` (SciPy HiGHS when available, pure-NumPy
+    Two-Phase Simplex otherwise).
+
+    Solves simultaneously over `w_ml in Delta_D`, `w_sm in Delta_D`, `v_ml`, `v_sm`, `v_max`:
+        min  v_max + 0.05 * (v_ml + v_sm) + 1e-4 * (mean_ml^T w_ml + mean_sm^T w_sm)
+        s.t. (M_ml^T w_ml)_j <= v_ml <= v_max   for all mid_long attackers j
+             (M_sm^T w_sm)_j <= v_sm <= v_max   for all short_mid attackers j
+             sum(w_ml) == 1, sum(w_sm) == 1, 0 <= w_ml[d], w_sm[d] <= max_single_weight
+             (r14_fixed + w_ml . r14_ml + w_sm . r14_sm) / n_r14_maps >= min_train_r14
+             (ood_fixed + w_ml . ood_ml + w_sm . ood_sm) / n_ood_maps >= min_ood25
+
+    Priority tier cascade (ZERO OOD map hardcoding!):
+      1. `target_v2_99_99`:              TRAIN_R14 >= 99.00%, OOD25 >= 99.00%, max_w <= 0.70
+      2. `strict_v2_99_98_5`:            TRAIN_R14 >= 99.00%, OOD25 >= 98.50%, max_w <= 0.70
+      3. `gate3_strict_v1_dom`:          TRAIN_R14 >= 98.50%, OOD25 >= 98.00%, max_w <= 0.70
+      4. `gate3_strict_v1_dom_uncapped`: TRAIN_R14 >= 98.50%, OOD25 >= 98.00%, max_w = None
+      5. `ood_and_r14_soft`:             OOD25 >= 98.00%, TRAIN_R14 >= max_feasible_r14 - 0.15%, max_w <= 0.70
+      6. `gate3_diverse_975`:            TRAIN_R14 >= 98.50%, OOD25 >= 97.50%, max_w <= 0.70
+      7. `unconstrained_reference`:      unconstrained minimax baseline.
+
+    Returns `(ml_lp_res, sm_lp_res, joint_meta)` 100% compatible with Step 1C, Step 1D,
+    `run_dry_run_verification`, `summary.json`, and `render_portfolio_v2_report_md`.
+    """
+    defs = [str(d) for d in defenders]
+    D = len(defs)
+    M_ml_pct, def_names, att_ml = matrix_dict_to_array(matrix_mid_long, defs)
+    M_sm_pct, _, att_sm = matrix_dict_to_array(matrix_short_mid, defs)
+    M_ml = np.clip(M_ml_pct / 100.0, 0.0, 1.0)
+    M_sm = np.clip(M_sm_pct / 100.0, 0.0, 1.0)
+    A_ml, A_sm = int(M_ml.shape[1]), int(M_sm.shape[1])
+
+    roles_ml = classify_attackers_by_role(att_ml)
+    roles_sm = classify_attackers_by_role(att_sm)
+
+    n_r14 = float(max(int(n_r14_maps), 1))
+    n_ood = float(max(int(n_ood_maps), 1))
+    r14_ml_vec = np.array([float(r14_ml_sum[d]) for d in def_names], dtype=np.float64)
+    r14_sm_vec = np.array([float(r14_sm_sum[d]) for d in def_names], dtype=np.float64)
+    ood_ml_vec = np.array([float(ood_ml_sum[d]) for d in def_names], dtype=np.float64)
+    ood_sm_vec = np.array([float(ood_sm_sum[d]) for d in def_names], dtype=np.float64)
+
+    r14_ml_frac = r14_ml_vec / (100.0 * n_r14)
+    r14_sm_frac = r14_sm_vec / (100.0 * n_r14)
+    r14_fix_frac = float(r14_fixed_sum) / (100.0 * n_r14)
+
+    ood_ml_frac = ood_ml_vec / (100.0 * n_ood)
+    ood_sm_frac = ood_sm_vec / (100.0 * n_ood)
+    ood_fix_frac = float(ood_fixed_sum) / (100.0 * n_ood)
+
+    def _eval_r14_pct(w_ml: np.ndarray, w_sm: np.ndarray) -> float:
+        return float((float(r14_fixed_sum) + float(w_ml @ r14_ml_vec) + float(w_sm @ r14_sm_vec)) / n_r14)
+
+    def _eval_ood_pct(w_ml: np.ndarray, w_sm: np.ndarray) -> float:
+        return float((float(ood_fixed_sum) + float(w_ml @ ood_ml_vec) + float(w_sm @ ood_sm_vec)) / n_ood)
+
+    def _top2_cap70(vec: np.ndarray) -> float:
+        s = sorted(float(v) for v in vec)
+        if len(s) >= 2:
+            return 0.70 * s[-1] + 0.30 * s[-2]
+        return s[-1]
+
+    max_feasible_r14_pct = (float(r14_fixed_sum) + _top2_cap70(r14_ml_vec) + _top2_cap70(r14_sm_vec)) / n_r14
+    max_feasible_ood25_pct = (float(ood_fixed_sum) + _top2_cap70(ood_ml_vec) + _top2_cap70(ood_sm_vec)) / n_ood
+
+    # Exact max TRAIN_R14 achievable under OOD25 >= 98.00% and max_single_weight <= 0.70
+    max_feasible_r14_under_ood98_pct: Optional[float] = None
+    if D >= 2:
+        c_maxr14 = np.concatenate([-r14_ml_frac, -r14_sm_frac])
+        ub_rows_m: List[np.ndarray] = []
+        ub_rhs_m: List[float] = []
+        for i in range(D):
+            e1 = np.zeros((2 * D,), dtype=np.float64)
+            e1[i] = 1.0
+            ub_rows_m.append(e1)
+            ub_rhs_m.append(0.70)
+            e2 = np.zeros((2 * D,), dtype=np.float64)
+            e2[D + i] = 1.0
+            ub_rows_m.append(e2)
+            ub_rhs_m.append(0.70)
+        ub_rows_m.append(np.concatenate([-ood_ml_frac, -ood_sm_frac]))
+        ub_rhs_m.append(-(0.980 - ood_fix_frac))
+        A_eq_m = np.zeros((2, 2 * D), dtype=np.float64)
+        A_eq_m[0, :D] = 1.0
+        A_eq_m[1, D:] = 1.0
+        ok_m, x_m, _obj_m, _st_m, _su_m = _solve_lp(
+            c=c_maxr14,
+            A_ub=np.stack(ub_rows_m, axis=0),
+            b_ub=np.array(ub_rhs_m, dtype=np.float64),
+            A_eq=A_eq_m,
+            b_eq=np.array([1.0, 1.0], dtype=np.float64),
+            solver=solver,
+        )
+        if ok_m and x_m is not None:
+            max_feasible_r14_under_ood98_pct = _eval_r14_pct(x_m[:D], x_m[D:])
+
+    r14_soft_ref_pct = (
+        max_feasible_r14_under_ood98_pct
+        if max_feasible_r14_under_ood98_pct is not None
+        else max_feasible_r14_pct
+    )
+    soft_r14_floor = max(0.0, (r14_soft_ref_pct - 0.15) / 100.0)
+
+    def _solve_joint_subproblem(
+        *,
+        min_train_r14: Optional[float],
+        min_ood25: Optional[float],
+        max_single_weight: Optional[float],
+        supp_ml: Optional[Sequence[int]] = None,
+        supp_sm: Optional[Sequence[int]] = None,
+    ) -> Tuple[bool, Optional[np.ndarray], Optional[np.ndarray], str, str]:
+        idx_ml = list(range(D)) if supp_ml is None else [int(i) for i in supp_ml]
+        idx_sm = list(range(D)) if supp_sm is None else [int(i) for i in supp_sm]
+        d_ml = len(idx_ml)
+        d_sm = len(idx_sm)
+        if d_ml == 0 or d_sm == 0:
+            return False, None, None, "empty_support", "precheck"
+        if max_single_weight is not None:
+            if d_ml * float(max_single_weight) < 1.0 - 1e-9 or d_sm * float(max_single_weight) < 1.0 - 1e-9:
+                return False, None, None, "support_cap_infeasible", "precheck"
+
+        M_ml_sub = M_ml[idx_ml, :]  # (d_ml, A_ml)
+        M_sm_sub = M_sm[idx_sm, :]  # (d_sm, A_sm)
+        n_var = d_ml + d_sm + 3  # [w_ml, w_sm, v_ml, v_sm, v_max]
+        iv_ml = d_ml + d_sm
+        iv_sm = iv_ml + 1
+        iv_max = iv_ml + 2
+
+        c = np.zeros((n_var,), dtype=np.float64)
+        c[:d_ml] = 1e-4 * np.mean(M_ml_sub, axis=1)
+        c[d_ml : d_ml + d_sm] = 1e-4 * np.mean(M_sm_sub, axis=1)
+        c[iv_ml] = 0.05
+        c[iv_sm] = 0.05
+        c[iv_max] = 1.0
+
+        ub_rows: List[np.ndarray] = []
+        ub_rhs: List[float] = []
+
+        # (M_ml^T w_ml)_j - v_ml <= 0
+        epi_ml = np.zeros((A_ml, n_var), dtype=np.float64)
+        epi_ml[:, :d_ml] = M_ml_sub.T
+        epi_ml[:, iv_ml] = -1.0
+        ub_rows.append(epi_ml)
+        ub_rhs.extend([0.0] * A_ml)
+
+        # (M_sm^T w_sm)_j - v_sm <= 0
+        epi_sm = np.zeros((A_sm, n_var), dtype=np.float64)
+        epi_sm[:, d_ml : d_ml + d_sm] = M_sm_sub.T
+        epi_sm[:, iv_sm] = -1.0
+        ub_rows.append(epi_sm)
+        ub_rhs.extend([0.0] * A_sm)
+
+        # v_ml - v_max <= 0, v_sm - v_max <= 0
+        epi_v = np.zeros((2, n_var), dtype=np.float64)
+        epi_v[0, iv_ml] = 1.0
+        epi_v[0, iv_max] = -1.0
+        epi_v[1, iv_sm] = 1.0
+        epi_v[1, iv_max] = -1.0
+        ub_rows.append(epi_v)
+        ub_rhs.extend([0.0, 0.0])
+
+        # max_single_weight bounds
+        if max_single_weight is not None:
+            msw = float(max_single_weight)
+            cap_mat = np.zeros((d_ml + d_sm, n_var), dtype=np.float64)
+            for i in range(d_ml):
+                cap_mat[i, i] = 1.0
+            for i in range(d_sm):
+                cap_mat[d_ml + i, d_ml + i] = 1.0
+            ub_rows.append(cap_mat)
+            ub_rhs.extend([msw] * (d_ml + d_sm))
+
+        # Exact portfolio-wide TRAIN_R14 floor
+        if min_train_r14 is not None:
+            row_r14 = np.zeros((1, n_var), dtype=np.float64)
+            row_r14[0, :d_ml] = -r14_ml_frac[idx_ml]
+            row_r14[0, d_ml : d_ml + d_sm] = -r14_sm_frac[idx_sm]
+            ub_rows.append(row_r14)
+            ub_rhs.append(-(float(min_train_r14) - r14_fix_frac))
+
+        # Exact portfolio-wide OOD25 floor
+        if min_ood25 is not None:
+            row_ood = np.zeros((1, n_var), dtype=np.float64)
+            row_ood[0, :d_ml] = -ood_ml_frac[idx_ml]
+            row_ood[0, d_ml : d_ml + d_sm] = -ood_sm_frac[idx_sm]
+            ub_rows.append(row_ood)
+            ub_rhs.append(-(float(min_ood25) - ood_fix_frac))
+
+        A_ub = np.vstack(ub_rows)
+        b_ub = np.array(ub_rhs, dtype=np.float64)
+        A_eq = np.zeros((2, n_var), dtype=np.float64)
+        A_eq[0, :d_ml] = 1.0
+        A_eq[1, d_ml : d_ml + d_sm] = 1.0
+        b_eq = np.array([1.0, 1.0], dtype=np.float64)
+
+        ok, x, _obj, st, su = _solve_lp(c=c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, solver=solver)
+        if not ok or x is None:
+            return False, None, None, st, su
+
+        w_ml_full = np.zeros((D,), dtype=np.float64)
+        w_sm_full = np.zeros((D,), dtype=np.float64)
+        w_ml_sub = np.clip(x[:d_ml], 0.0, 1.0)
+        w_sm_sub = np.clip(x[d_ml : d_ml + d_sm], 0.0, 1.0)
+        w_ml_sub /= max(float(w_ml_sub.sum()), 1e-15)
+        w_sm_sub /= max(float(w_sm_sub.sum()), 1e-15)
+        w_ml_full[idx_ml] = w_ml_sub
+        w_sm_full[idx_sm] = w_sm_sub
+        return True, w_ml_full, w_sm_full, "optimal", su
+
+    def _constraints_ok(
+        w_ml: np.ndarray,
+        w_sm: np.ndarray,
+        min_train_r14: Optional[float],
+        min_ood25: Optional[float],
+        max_single_weight: Optional[float],
+        tol: float = 1e-5,
+    ) -> bool:
+        if max_single_weight is not None:
+            if float(np.max(w_ml)) > float(max_single_weight) + tol:
+                return False
+            if float(np.max(w_sm)) > float(max_single_weight) + tol:
+                return False
+        if min_train_r14 is not None:
+            if _eval_r14_pct(w_ml, w_sm) / 100.0 < float(min_train_r14) - tol:
+                return False
+        if min_ood25 is not None:
+            if _eval_ood_pct(w_ml, w_sm) / 100.0 < float(min_ood25) - tol:
+                return False
+        return True
+
+    def _build_route_tier_dict(
+        *,
+        feasible: bool,
+        status: str,
+        solver_used: str,
+        w_arr: Optional[np.ndarray],
+        M_mat: np.ndarray,
+        att_names: Sequence[str],
+        roles: Mapping[str, Sequence[int]],
+        r14_pct: Optional[float],
+        ood_pct: Optional[float],
+        max_single_weight: Optional[float],
+        support_pruned: bool,
+        v_max_pct: Optional[float],
+    ) -> Dict[str, Any]:
+        if not feasible or w_arr is None:
+            return {
+                "feasible": False,
+                "status": "infeasible",
+                "solver": solver_used,
+                "wr_unit": "frac",
+                "weights": {},
+                "weights_array": [],
+                "active_defenders": {},
+                "minimax_attacker_wr": None,
+                "minimax_attacker_wr_pct": None,
+                "mean_attacker_wr": None,
+                "mean_attacker_wr_pct": None,
+                "worst_attacker": None,
+                "worst_attacker_idx": None,
+                "worst_rusher": None,
+                "worst_rusher_wr": None,
+                "worst_rusher_wr_pct": None,
+                "worst_macro": None,
+                "worst_macro_wr": None,
+                "worst_macro_wr_pct": None,
+                "worst_endurance": None,
+                "worst_endurance_wr": None,
+                "worst_endurance_wr_pct": None,
+                "entropy": None,
+                "effective_support": None,
+                "max_weight": None,
+                "expected_benchmarks": {},
+                "mixture_attacker_wrs": {},
+                "diagnostics": {
+                    "infeasibility_reason": status,
+                    "num_defenders": D,
+                    "num_attackers": len(att_names),
+                    "joint_lp": True,
+                },
+            }
+
+        weights_dict, w_final = _round_simplex_respecting_cap(
+            w_arr, def_names, max_single_weight=max_single_weight, round_digits=6
+        )
+        mix_frac = M_mat.T @ w_final
+        worst_idx = int(np.argmax(mix_frac))
+        worst_wr = float(mix_frac[worst_idx])
+        mean_wr = float(np.mean(mix_frac))
+
+        def _sub_worst(cols: Sequence[int]) -> Tuple[Optional[str], Optional[float], Optional[float]]:
+            if not cols:
+                return None, None, None
+            wj, wv = max(((j, float(mix_frac[j])) for j in cols), key=lambda kv: kv[1])
+            return str(att_names[wj]), round(wv, 6), round(wv * 100.0, 4)
+
+        wr_nm, wr_f, wr_p = _sub_worst(roles["rusher_cols"])
+        wm_nm, wm_f, wm_p = _sub_worst(roles["macro_cols"])
+        we_nm, we_f, we_p = _sub_worst(roles["endurance_cols"])
+
+        return {
+            "feasible": True,
+            "status": "optimal",
+            "solver": solver_used,
+            "wr_unit": "frac",
+            "weights": weights_dict,
+            "weights_array": [float(v) for v in w_final.tolist()],
+            "active_defenders": {d: w for d, w in weights_dict.items() if w > 1e-6},
+            "minimax_attacker_wr": round(worst_wr, 6),
+            "minimax_attacker_wr_pct": round(worst_wr * 100.0, 4),
+            "mean_attacker_wr": round(mean_wr, 6),
+            "mean_attacker_wr_pct": round(mean_wr * 100.0, 4),
+            "worst_attacker": str(att_names[worst_idx]),
+            "worst_attacker_idx": worst_idx,
+            "worst_rusher": wr_nm,
+            "worst_rusher_wr": wr_f,
+            "worst_rusher_wr_pct": wr_p,
+            "worst_macro": wm_nm,
+            "worst_macro_wr": wm_f,
+            "worst_macro_wr_pct": wm_p,
+            "worst_endurance": we_nm,
+            "worst_endurance_wr": we_f,
+            "worst_endurance_wr_pct": we_p,
+            "entropy": round(_shannon_entropy(w_final), 6),
+            "effective_support": round(_effective_support(w_final), 4),
+            "max_weight": round(float(np.max(w_final)), 6),
+            "expected_benchmarks": {
+                "train_r14_wr": round(float(r14_pct), 4) if r14_pct is not None else None,
+                "ood25_wr": round(float(ood_pct), 4) if ood_pct is not None else None,
+            },
+            "mixture_attacker_wrs": {
+                str(att_names[j]): round(float(mix_frac[j]), 4) for j in range(len(att_names))
+            },
+            "diagnostics": {
+                "num_defenders": D,
+                "num_attackers": len(att_names),
+                "joint_lp": True,
+                "joint_v_max_pct": round(float(v_max_pct), 4) if v_max_pct is not None else None,
+                "support_pruned": bool(support_pruned),
+            },
+        }
+
+    tier_specs: List[Tuple[str, Dict[str, Any]]] = [
+        ("target_v2_99_99", {"min_train_r14": 0.990, "min_ood25": 0.990, "max_single_weight": 0.70}),
+        ("strict_v2_99_98_5", {"min_train_r14": 0.990, "min_ood25": 0.985, "max_single_weight": 0.70}),
+        ("gate3_strict_v1_dom", {"min_train_r14": 0.985, "min_ood25": 0.980, "max_single_weight": 0.70}),
+        ("gate3_strict_v1_dom_uncapped", {"min_train_r14": 0.985, "min_ood25": 0.980, "max_single_weight": None}),
+        ("ood_and_r14_soft", {"min_train_r14": soft_r14_floor, "min_ood25": 0.980, "max_single_weight": 0.70}),
+        ("gate3_diverse_975", {"min_train_r14": 0.985, "min_ood25": 0.975, "max_single_weight": 0.70}),
+        ("unconstrained_reference", {"min_train_r14": None, "min_ood25": None, "max_single_weight": None}),
+    ]
+
+    ml_tiers: Dict[str, Any] = {}
+    sm_tiers: Dict[str, Any] = {}
+    joint_tier_summary: Dict[str, Any] = {}
+    selected_tier: Optional[str] = None
+    last_solver_used = "numpy_simplex_2phase"
+
+    for t_name, kw in tier_specs:
+        min_r14 = kw["min_train_r14"]
+        min_ood = kw["min_ood25"]
+        msw = kw["max_single_weight"]
+
+        ok, w_ml, w_sm, st, su = _solve_joint_subproblem(
+            min_train_r14=min_r14, min_ood25=min_ood, max_single_weight=msw
+        )
+        last_solver_used = su
+
+        if not ok or w_ml is None or w_sm is None:
+            ml_tiers[t_name] = _build_route_tier_dict(
+                feasible=False, status=st, solver_used=su, w_arr=None,
+                M_mat=M_ml, att_names=att_ml, roles=roles_ml,
+                r14_pct=None, ood_pct=None, max_single_weight=msw,
+                support_pruned=False, v_max_pct=None,
+            )
+            sm_tiers[t_name] = _build_route_tier_dict(
+                feasible=False, status=st, solver_used=su, w_arr=None,
+                M_mat=M_sm, att_names=att_sm, roles=roles_sm,
+                r14_pct=None, ood_pct=None, max_single_weight=msw,
+                support_pruned=False, v_max_pct=None,
+            )
+            joint_tier_summary[t_name] = {"feasible": False, "status": st}
+            continue
+
+        v_ml_raw = float(np.max(M_ml.T @ w_ml))
+        v_sm_raw = float(np.max(M_sm.T @ w_sm))
+        v_max_raw = max(v_ml_raw, v_sm_raw)
+        support_pruned = False
+
+        # Clean support pruning: re-solve restricted to {d : w >= min_active_weight}
+        if min_active_weight > 0.0 and (
+            np.any((w_ml > 1e-6) & (w_ml < float(min_active_weight)))
+            or np.any((w_sm > 1e-6) & (w_sm < float(min_active_weight)))
+        ):
+            min_k = 1 if msw is None else max(1, int(math.ceil(1.0 / float(msw) - 1e-9)))
+
+            def _select_support(w_vec: np.ndarray) -> List[int]:
+                kept = [i for i in range(D) if float(w_vec[i]) >= float(min_active_weight)]
+                if len(kept) < min_k:
+                    ranked = sorted(range(D), key=lambda i: float(w_vec[i]), reverse=True)
+                    kept = sorted(set(kept + ranked[:min_k]))
+                return kept
+
+            supp_ml = _select_support(w_ml)
+            supp_sm = _select_support(w_sm)
+            ok_p, w_ml_p, w_sm_p, _st_p, _su_p = _solve_joint_subproblem(
+                min_train_r14=min_r14,
+                min_ood25=min_ood,
+                max_single_weight=msw,
+                supp_ml=supp_ml,
+                supp_sm=supp_sm,
+            )
+            if ok_p and w_ml_p is not None and w_sm_p is not None:
+                v_max_p = max(float(np.max(M_ml.T @ w_ml_p)), float(np.max(M_sm.T @ w_sm_p)))
+                if (
+                    v_max_p <= v_max_raw + float(prune_max_vmax_delta_pp) / 100.0 + 1e-9
+                    and _constraints_ok(w_ml_p, w_sm_p, min_r14, min_ood, msw, tol=1e-5)
+                ):
+                    w_ml, w_sm = w_ml_p, w_sm_p
+                    support_pruned = True
+
+        # Drop < 1e-4 numerical noise and renormalize safely (preserving constraints)
+        for eps_drop in (1e-4, 1e-6):
+            w_ml_c = np.where(w_ml >= eps_drop, w_ml, 0.0)
+            w_sm_c = np.where(w_sm >= eps_drop, w_sm, 0.0)
+            if float(w_ml_c.sum()) > 0.0 and float(w_sm_c.sum()) > 0.0:
+                w_ml_c /= float(w_ml_c.sum())
+                w_sm_c /= float(w_sm_c.sum())
+                if _constraints_ok(w_ml_c, w_sm_c, min_r14, min_ood, msw, tol=1e-5):
+                    w_ml, w_sm = w_ml_c, w_sm_c
+                    break
+
+        # Finalize exact rounded simplex weights and exact joint metrics
+        _, w_ml_fin = _round_simplex_respecting_cap(w_ml, def_names, max_single_weight=msw, round_digits=6)
+        _, w_sm_fin = _round_simplex_respecting_cap(w_sm, def_names, max_single_weight=msw, round_digits=6)
+        r14_pct = _eval_r14_pct(w_ml_fin, w_sm_fin)
+        ood_pct = _eval_ood_pct(w_ml_fin, w_sm_fin)
+        v_ml_pct = float(np.max(M_ml.T @ w_ml_fin)) * 100.0
+        v_sm_pct = float(np.max(M_sm.T @ w_sm_fin)) * 100.0
+        v_max_pct = max(v_ml_pct, v_sm_pct)
+
+        ml_tiers[t_name] = _build_route_tier_dict(
+            feasible=True, status="optimal", solver_used=su, w_arr=w_ml_fin,
+            M_mat=M_ml, att_names=att_ml, roles=roles_ml,
+            r14_pct=r14_pct, ood_pct=ood_pct, max_single_weight=msw,
+            support_pruned=support_pruned, v_max_pct=v_max_pct,
+        )
+        sm_tiers[t_name] = _build_route_tier_dict(
+            feasible=True, status="optimal", solver_used=su, w_arr=w_sm_fin,
+            M_mat=M_sm, att_names=att_sm, roles=roles_sm,
+            r14_pct=r14_pct, ood_pct=ood_pct, max_single_weight=msw,
+            support_pruned=support_pruned, v_max_pct=v_max_pct,
+        )
+        joint_tier_summary[t_name] = {
+            "feasible": True,
+            "v_max_pct": round(v_max_pct, 4),
+            "v_ml_pct": round(v_ml_pct, 4),
+            "v_sm_pct": round(v_sm_pct, 4),
+            "train_r14_pct": round(r14_pct, 4),
+            "ood25_pct": round(ood_pct, 4),
+            "max_weight_ml": ml_tiers[t_name]["max_weight"],
+            "max_weight_sm": sm_tiers[t_name]["max_weight"],
+            "support_pruned": support_pruned,
+        }
+        if selected_tier is None and t_name != "unconstrained_reference":
+            selected_tier = t_name
+
+    if selected_tier is None:
+        selected_tier = "unconstrained_reference"
+
+    ch_ml = ml_tiers[selected_tier]
+    ch_sm = sm_tiers[selected_tier]
+    ch_j = joint_tier_summary[selected_tier]
+
+    ml_lp_res: Dict[str, Any] = {
+        "route_name": "mid_long",
+        "solver_mode": "joint_mid_short_lp",
+        "defenders": def_names,
+        "num_threats": A_ml,
+        "max_feasible_r14_pct": round(max_feasible_r14_pct, 4),
+        "max_feasible_ood25_pct": round(max_feasible_ood25_pct, 4),
+        "ood_and_r14_soft_r14_floor_pct": round(soft_r14_floor * 100.0, 4),
+        "lp_tiers": ml_tiers,
+        "selected_tier": selected_tier,
+        "selected_weights": ch_ml["active_defenders"],
+        "selected_minimax_wr_pct": ch_ml["minimax_attacker_wr_pct"],
+        "selected_worst_attacker": ch_ml["worst_attacker"],
+        "expected_benchmarks": ch_ml["expected_benchmarks"],
+        "strict_v2_feasible": bool(ml_tiers["strict_v2_99_98_5"]["feasible"]),
+        "gate3_strict_v1_dom_feasible": bool(ml_tiers["gate3_strict_v1_dom"]["feasible"]),
+        "ood_and_r14_soft_feasible": bool(ml_tiers["ood_and_r14_soft"]["feasible"]),
+    }
+    sm_lp_res: Dict[str, Any] = {
+        "route_name": "short_mid",
+        "solver_mode": "joint_mid_short_lp",
+        "defenders": def_names,
+        "num_threats": A_sm,
+        "max_feasible_r14_pct": round(max_feasible_r14_pct, 4),
+        "max_feasible_ood25_pct": round(max_feasible_ood25_pct, 4),
+        "ood_and_r14_soft_r14_floor_pct": round(soft_r14_floor * 100.0, 4),
+        "lp_tiers": sm_tiers,
+        "selected_tier": selected_tier,
+        "selected_weights": ch_sm["active_defenders"],
+        "selected_minimax_wr_pct": ch_sm["minimax_attacker_wr_pct"],
+        "selected_worst_attacker": ch_sm["worst_attacker"],
+        "expected_benchmarks": ch_sm["expected_benchmarks"],
+        "strict_v2_feasible": bool(sm_tiers["strict_v2_99_98_5"]["feasible"]),
+        "gate3_strict_v1_dom_feasible": bool(sm_tiers["gate3_strict_v1_dom"]["feasible"]),
+        "ood_and_r14_soft_feasible": bool(sm_tiers["ood_and_r14_soft"]["feasible"]),
+    }
+    joint_meta: Dict[str, Any] = {
+        "solver": last_solver_used,
+        "selected_tier": selected_tier,
+        "selected_v_max_pct": ch_j.get("v_max_pct"),
+        "selected_v_ml_pct": ch_j.get("v_ml_pct"),
+        "selected_v_sm_pct": ch_j.get("v_sm_pct"),
+        "selected_train_r14_pct": ch_j.get("train_r14_pct"),
+        "selected_ood25_pct": ch_j.get("ood25_pct"),
+        "selected_support_pruned": bool(ch_j.get("support_pruned", False)),
+        "max_feasible_r14_pct": round(max_feasible_r14_pct, 4),
+        "max_feasible_ood25_pct": round(max_feasible_ood25_pct, 4),
+        "max_feasible_r14_under_ood98_pct": (
+            None if max_feasible_r14_under_ood98_pct is None else round(max_feasible_r14_under_ood98_pct, 4)
+        ),
+        "ood_and_r14_soft_r14_floor_pct": round(soft_r14_floor * 100.0, 4),
+        "tier_summary": joint_tier_summary,
+    }
+    return ml_lp_res, sm_lp_res, joint_meta
 
 
 def solve_mid_short_route_lp(
@@ -1808,9 +2528,10 @@ def _try_reuse_specialist_redteam(
     when the deployed route weights match the certified specialist/route weights within
     `1e-3`, `mode == 0`, and `updates >= required_updates`!
     """
-    # 1. Long-4 endurance (`s21_long4` or `s22_long4` solo @ 48k, 500u mode=0)
+    # 1. Long-4 endurance (`s21_long4`, `s22_long4`, or `s22_long4_gz` solo @ 48k, 500u mode=0)
     if job_name.endswith("_long4_endurance"):
         for sp_key, src_lbl in (
+            ("s22_long4_gz", "logs/s22_long4_gz/summary.json"),
             ("s22_long4", "logs/s22_long4_polish/summary.json"),
             ("s21_long4", "logs/s21_long4_specialist/summary.json"),
         ):
@@ -1944,7 +2665,7 @@ def compute_portfolio_v2_core_expectations(
         return five_route_weights[grp]
 
     # TRAIN_R14 (16 maps)
-    ref_d = next(iter(r14_per_map.keys()))
+    ref_d = "s16" if "s16" in r14_per_map else max(r14_per_map.keys(), key=lambda k: len(r14_per_map[k]))
     r14_maps = sorted(r14_per_map[ref_d].keys())
     r14_out: Dict[str, float] = {}
     for m in r14_maps:
@@ -1954,13 +2675,17 @@ def compute_portfolio_v2_core_expectations(
             wf = float(w)
             if wf <= 1e-9:
                 continue
-            val += wf * float((r14_per_map.get(d) or {}).get(m, r14_per_map["s19"].get(m, 95.0)))
+            if m == "offside":
+                val += wf * _offside_r14_score(d, r14_per_map, off_full)
+            else:
+                val += wf * float((r14_per_map.get(d) or {}).get(m, r14_per_map["s19"].get(m, 95.0)))
         r14_out[m] = round(val, 2)
     r14_mean = round(sum(r14_out.values()) / max(len(r14_out), 1), 2)
     r14_worst_m = min(r14_out, key=lambda k: r14_out[k])
 
     # OOD25 (25 maps)
-    ood_maps = sorted(ood_per_map[ref_d].keys())
+    ref_ood = "s16" if "s16" in ood_per_map else max(ood_per_map.keys(), key=lambda k: len(ood_per_map[k]))
+    ood_maps = sorted(ood_per_map[ref_ood].keys())
     ood_out: Dict[str, float] = {}
     for m in ood_maps:
         rw = _weights_for_slug(m)
@@ -2434,68 +3159,31 @@ def run_dry_run_verification(
         M_sm_smoke = M_ml_smoke
         ms_matrix_source = "cached_other19_matrix"
 
-    r14_maps = sorted(telemetry["r14_per_map"]["s16"].keys())
-    ood_maps = sorted(telemetry["ood_per_map"]["s16"].keys())
-    per_map_5 = partition_66["per_map"]
-
-    def _fixed_r14_ood(
-        target_group: str,
-        mid_long_override: Optional[Mapping[str, float]] = None,
-    ) -> Tuple[Dict[str, float], List[str], Dict[str, float], List[str]]:
-        r14_fix: Dict[str, float] = {}
-        r14_var: List[str] = []
-        for m in r14_maps:
-            grp = per_map_5[m]["route_group"]
-            if grp == target_group:
-                r14_var.append(m)
-            elif grp == "long_endurance":
-                r14_fix[m] = sum(w * float((telemetry["r14_per_map"].get(d) or telemetry["r14_per_map"]["s19"]).get(m, 95.0)) for d, w in l4_lp_real["selected_weights"].items())
-            elif grp == "offside":
-                r14_fix[m] = sum(w * float((telemetry["r14_per_map"].get(d) or telemetry["r14_per_map"]["s16"]).get(m, 95.0)) for d, w in off_lp_real["selected_weights"].items())
-            elif grp == "mid_long" and mid_long_override:
-                r14_fix[m] = sum(w * float((telemetry["r14_per_map"].get(d) or telemetry["r14_per_map"]["s16"]).get(m, 95.0)) for d, w in mid_long_override.items())
-            else:
-                r14_fix[m] = _partner_route_placeholder_score(
-                    m, suite="r14", ms_defs=ms_defs_smoke, route_group=grp,
-                    suite_maps=r14_maps, per_map_5=per_map_5, telemetry=telemetry,
-                )
-        ood_fix: Dict[str, float] = {}
-        ood_var: List[str] = []
-        for m in ood_maps:
-            grp = per_map_5[m]["route_group"]
-            if grp == target_group:
-                ood_var.append(m)
-            elif grp == "dual_ai_short":
-                ood_fix[m] = dual_sel["expected_indoor_pools_wr_pct"]
-            elif grp == "long_endurance":
-                ood_fix[m] = sum(w * float((telemetry["ood_per_map"].get(d) or telemetry["ood_per_map"]["s19"]).get(m, 95.0)) for d, w in l4_lp_real["selected_weights"].items())
-            elif grp == "mid_long" and mid_long_override:
-                ood_fix[m] = sum(w * float((telemetry["ood_per_map"].get(d) or telemetry["ood_per_map"]["s16"]).get(m, 95.0)) for d, w in mid_long_override.items())
-            else:
-                ood_fix[m] = _partner_route_placeholder_score(
-                    m, suite="ood", ms_defs=ms_defs_smoke, route_group=grp,
-                    suite_maps=ood_maps, per_map_5=per_map_5, telemetry=telemetry,
-                )
-        return r14_fix, r14_var, ood_fix, ood_var
-
-    r14_f_ml, r14_v_ml, ood_f_ml, ood_v_ml = _fixed_r14_ood("mid_long")
-    ml_lp_real = solve_mid_short_route_lp(
-        route_name="mid_long",
-        matrix_route=M_ml_smoke,
+    ms_bench = _compute_joint_mid_short_benchmark_inputs(
         defenders=ms_defs_smoke,
-        r14_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=r14_v_ml, fixed_map_scores=r14_f_ml, per_map_scores=telemetry["r14_per_map"], total_suite_maps=len(r14_maps)),
-        ood25_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=ood_v_ml, fixed_map_scores=ood_f_ml, per_map_scores=telemetry["ood_per_map"], total_suite_maps=len(ood_maps)),
+        partition_66=partition_66,
+        r14_per_map=telemetry["r14_per_map"],
+        ood_per_map=telemetry["ood_per_map"],
+        off_full=telemetry["off_full"],
+        offside_weights=off_lp_real["selected_weights"],
+        long_endurance_weights=l4_lp_real["selected_weights"],
+        dual_ai_indoor_pools_wr=dual_sel["expected_indoor_pools_wr_pct"],
     )
-    r14_f_sm, r14_v_sm, ood_f_sm, ood_v_sm = _fixed_r14_ood("short_mid", mid_long_override=ml_lp_real["selected_weights"])
-    sm_lp_real = solve_mid_short_route_lp(
-        route_name="short_mid",
-        matrix_route=M_sm_smoke,
+    ml_lp_real, sm_lp_real, ms_joint_meta = solve_mid_short_joint_lp(
+        matrix_mid_long=M_ml_smoke,
+        matrix_short_mid=M_sm_smoke,
         defenders=ms_defs_smoke,
-        r14_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=r14_v_sm, fixed_map_scores=r14_f_sm, per_map_scores=telemetry["r14_per_map"], total_suite_maps=len(r14_maps)),
-        ood25_coeff=_compute_route_benchmark_coeffs(ms_defs_smoke, route_maps_target=ood_v_sm, fixed_map_scores=ood_f_sm, per_map_scores=telemetry["ood_per_map"], total_suite_maps=len(ood_maps)),
+        r14_fixed_sum=ms_bench["r14_fixed_sum"],
+        r14_ml_sum=ms_bench["r14_ml_sum"],
+        r14_sm_sum=ms_bench["r14_sm_sum"],
+        n_r14_maps=ms_bench["n_r14_maps"],
+        ood_fixed_sum=ms_bench["ood_fixed_sum"],
+        ood_ml_sum=ms_bench["ood_ml_sum"],
+        ood_sm_sum=ms_bench["ood_sm_sum"],
+        n_ood_maps=ms_bench["n_ood_maps"],
     )
 
-    # Assert Step 1C infeasibility cascade fix: never collapses >0.70 onto one model when soft tier solves!
+    # Assert Step 1C joint LP fix: never collapses >0.70 onto one model when constrained tier solves!
     assert ml_lp_real["selected_tier"] != "unconstrained_reference", "mid_long unexpectedly fell to unconstrained_reference!"
     assert sm_lp_real["selected_tier"] != "unconstrained_reference", "short_mid unexpectedly fell to unconstrained_reference!"
     assert max(ml_lp_real["selected_weights"].values()) <= 0.70 + 1e-6
@@ -2544,8 +3232,11 @@ def run_dry_run_verification(
         ood_per_map=telemetry["ood_per_map"],
         off_full=telemetry["off_full"],
     )
+    assert core_exp["train_r14"]["mean_wr_pct"] >= 98.5 - 1e-6, (
+        f"Expected TRAIN_R14 >= 98.5% under joint mid/short LP, got {core_exp['train_r14']['mean_wr_pct']}"
+    )
     assert core_exp["ood25"]["mean_wr_pct"] >= 98.0 - 1e-6, (
-        f"Expected OOD25 >= 98.0% under ood_and_r14_soft, got {core_exp['ood25']['mean_wr_pct']}"
+        f"Expected OOD25 >= 98.0% under joint mid/short LP, got {core_exp['ood25']['mean_wr_pct']}"
     )
     v1_comp = compare_portfolios_from_summaries(portfolio_v1_summary=telemetry["portfolio_v1_summary"])
 
@@ -2621,6 +3312,7 @@ def run_dry_run_verification(
                 "weights": sm_lp_real["selected_weights"],
                 "expected_benchmarks": sm_lp_real["expected_benchmarks"],
             },
+            "mid_short_joint_meta": ms_joint_meta,
         },
         "router_spec_smoke": {
             "schema": router_payload["schema"],
@@ -2770,7 +3462,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
 
     # Ensure every discovered Wave-2/Wave-3 multimap/long specialist has measured TRAIN_R14 + OOD25 per-map JSON
-    for sp_i, sp_nm in enumerate(("s21_long4", "s21_midmap", "s22_long4")):
+    for sp_i, sp_nm in enumerate(("s21_long4", "s21_midmap", "s22_long4", "s22_long4_gz")):
         if sp_nm not in cands:
             continue
         if sp_nm in telemetry["r14_per_map"] and sp_nm in telemetry["ood_per_map"]:
@@ -2997,71 +3689,36 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             for a_nm in threats
         }
 
-        # Compute coupled TRAIN_R14 / OOD25 linear coefficients for mid_long first, then short_mid
-        r14_maps = sorted(telemetry["r14_per_map"]["s16"].keys())
-        ood_maps = sorted(telemetry["ood_per_map"]["s16"].keys())
-        l4_w = step1b["long_endurance"]["selected_weights"]
-        off_w = step1a["selected_weights"]
-        dual_ip_wr = float(step1b["dual_ai_short"]["expected_indoor_pools_wr_pct"])
-
-        def _score_fixed_map(m: str, suite: str) -> float:
-            grp = per_map_5[m]["route_group"]
-            src = telemetry["r14_per_map"] if suite == "r14" else telemetry["ood_per_map"]
-            if grp == "dual_ai_short":
-                return dual_ip_wr
-            if grp == "long_endurance":
-                return sum(float(w) * float((src.get(d) or src["s19"]).get(m, 95.0)) for d, w in l4_w.items())
-            if grp == "offside":
-                return sum(float(w) * float((src.get(d) or src["s16"]).get(m, 95.0)) for d, w in off_w.items())
-            return _partner_route_placeholder_score(
-                m,
-                suite=suite,
-                ms_defs=ms_defs,
-                route_group=grp,
-                suite_maps=(r14_maps if suite == "r14" else ood_maps),
-                per_map_5=per_map_5,
-                telemetry=telemetry,
-            )
-
-        # Solve mid_long
-        r14_ml_var = [m for m in r14_maps if per_map_5[m]["route_group"] == "mid_long"]
-        r14_ml_fix = {m: _score_fixed_map(m, "r14") for m in r14_maps if m not in r14_ml_var}
-        ood_ml_var = [m for m in ood_maps if per_map_5[m]["route_group"] == "mid_long"]
-        ood_ml_fix = {m: _score_fixed_map(m, "ood") for m in ood_maps if m not in ood_ml_var}
-        ml_lp = solve_mid_short_route_lp(
-            route_name="mid_long",
-            matrix_route=M_ml,
+        # Solve exact Joint (mid_long, short_mid) Minimax LP with exact portfolio-wide TRAIN_R14 & OOD25 constraints
+        ms_bench = _compute_joint_mid_short_benchmark_inputs(
             defenders=ms_defs,
-            r14_coeff=_compute_route_benchmark_coeffs(ms_defs, route_maps_target=r14_ml_var, fixed_map_scores=r14_ml_fix, per_map_scores=telemetry["r14_per_map"], total_suite_maps=len(r14_maps)),
-            ood25_coeff=_compute_route_benchmark_coeffs(ms_defs, route_maps_target=ood_ml_var, fixed_map_scores=ood_ml_fix, per_map_scores=telemetry["ood_per_map"], total_suite_maps=len(ood_maps)),
+            partition_66=partition_66,
+            r14_per_map=telemetry["r14_per_map"],
+            ood_per_map=telemetry["ood_per_map"],
+            off_full=telemetry["off_full"],
+            offside_weights=step1a["selected_weights"],
+            long_endurance_weights=step1b["long_endurance"]["selected_weights"],
+            dual_ai_indoor_pools_wr=float(step1b["dual_ai_short"]["expected_indoor_pools_wr_pct"]),
         )
-
-        # Solve short_mid holding mid_long at its exact solved weights
-        ml_w = ml_lp["selected_weights"]
-        r14_sm_var = [m for m in r14_maps if per_map_5[m]["route_group"] == "short_mid"]
-        r14_sm_fix = {}
-        for m in r14_maps:
-            if m in r14_sm_var:
-                continue
-            if per_map_5[m]["route_group"] == "mid_long":
-                r14_sm_fix[m] = sum(float(w) * float((telemetry["r14_per_map"].get(d) or telemetry["r14_per_map"]["s16"]).get(m, 95.0)) for d, w in ml_w.items())
-            else:
-                r14_sm_fix[m] = _score_fixed_map(m, "r14")
-        ood_sm_var = [m for m in ood_maps if per_map_5[m]["route_group"] == "short_mid"]
-        ood_sm_fix = {}
-        for m in ood_maps:
-            if m in ood_sm_var:
-                continue
-            if per_map_5[m]["route_group"] == "mid_long":
-                ood_sm_fix[m] = sum(float(w) * float((telemetry["ood_per_map"].get(d) or telemetry["ood_per_map"]["s16"]).get(m, 95.0)) for d, w in ml_w.items())
-            else:
-                ood_sm_fix[m] = _score_fixed_map(m, "ood")
-        sm_lp = solve_mid_short_route_lp(
-            route_name="short_mid",
-            matrix_route=M_sm,
+        ml_lp, sm_lp, ms_joint_meta = solve_mid_short_joint_lp(
+            matrix_mid_long=M_ml,
+            matrix_short_mid=M_sm,
             defenders=ms_defs,
-            r14_coeff=_compute_route_benchmark_coeffs(ms_defs, route_maps_target=r14_sm_var, fixed_map_scores=r14_sm_fix, per_map_scores=telemetry["r14_per_map"], total_suite_maps=len(r14_maps)),
-            ood25_coeff=_compute_route_benchmark_coeffs(ms_defs, route_maps_target=ood_sm_var, fixed_map_scores=ood_sm_fix, per_map_scores=telemetry["ood_per_map"], total_suite_maps=len(ood_maps)),
+            r14_fixed_sum=ms_bench["r14_fixed_sum"],
+            r14_ml_sum=ms_bench["r14_ml_sum"],
+            r14_sm_sum=ms_bench["r14_sm_sum"],
+            n_r14_maps=ms_bench["n_r14_maps"],
+            ood_fixed_sum=ms_bench["ood_fixed_sum"],
+            ood_ml_sum=ms_bench["ood_ml_sum"],
+            ood_sm_sum=ms_bench["ood_sm_sum"],
+            n_ood_maps=ms_bench["n_ood_maps"],
+        )
+        _log(
+            f"Step 1C Joint (mid_long, short_mid) LP -> tier={ms_joint_meta['selected_tier']} | "
+            f"v_ml={ml_lp['selected_minimax_wr_pct']:.2f}% ({ml_lp['selected_weights']}) | "
+            f"v_sm={sm_lp['selected_minimax_wr_pct']:.2f}% ({sm_lp['selected_weights']}) | "
+            f"R14={ms_joint_meta['selected_train_r14_pct']:.2f}% OOD25={ms_joint_meta['selected_ood25_pct']:.2f}%",
+            campaign_log,
         )
 
         step1c = {
@@ -3069,9 +3726,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "matrix_short_mid": M_sm,
             "mid_long": ml_lp,
             "short_mid": sm_lp,
+            "joint_meta": ms_joint_meta,
         }
         _write_json_atomic(step1c_path, step1c)
         _mark_done(log_root, "step1c_mid_short_lp", {
+            "selected_tier": ms_joint_meta["selected_tier"],
             "mid_long": ml_lp["selected_weights"],
             "short_mid": sm_lp["selected_weights"],
         })
