@@ -2036,8 +2036,8 @@ def run_dry_run_verification(
     # 3. dual_ai_short route selection (`main_c8` 92.0%!)
     dual_sel = select_dual_ai_short_route(telemetry, discovery)
 
-    # 4. long_endurance LP smoke on real frozen breakers for {s19, s20}
-    l4_defs_smoke = [d for d in discovery["route_defenders"]["long_endurance"] if d in telemetry["cached_long4_matrix"]]
+    # 4. long_endurance LP smoke on real frozen breakers for {s19, s20} (all 4 historical breakers cached)
+    l4_defs_smoke = [d for d in ("s19", "s20") if d in telemetry["cached_long4_matrix"]]
     common_l4_att = sorted(
         set.intersection(*(set(telemetry["cached_long4_matrix"][d].keys()) for d in l4_defs_smoke))
     )
